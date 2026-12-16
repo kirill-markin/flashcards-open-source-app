@@ -936,7 +936,9 @@ export function captureWebException(event: WebExceptionEvent): void {
 
 export function buildWebExceptionFingerprint(event: WebExceptionEvent): Array<string> {
   if (isIndexedDbOpenRecoveryError(event.error)) {
-    return ["web.indexeddb.open.unknown_error"];
+    return [event.error.indexedDbErrorName === "VersionError"
+      ? "web.indexeddb.open.version_error"
+      : "web.indexeddb.open.unknown_error"];
   }
 
   if (isBrowserApiNetworkError(event.error)) {

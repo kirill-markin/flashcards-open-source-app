@@ -5,19 +5,13 @@ import ReactDOM from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, vi } from "vitest";
 import { createStorageMock } from "../../../api/ApiTestSupport";
+import { AppErrorDialogProvider } from "../../../appError/AppErrorContext";
 import { I18nProvider } from "../../../i18n";
 import type { Card } from "../../../types";
 
 const mocks = vi.hoisted(() => ({
   deleteCardItemMock: vi.fn(),
   handoffCardToAiMock: vi.fn(),
-  indexedDbOpenRecoveryState: {
-    hasFailed: (): boolean => false,
-    isFailed: false,
-    markFailed: (): "not_recovery" => "not_recovery",
-    signal: new AbortController().signal,
-    throwIfFailed: (): void => {},
-  },
   loadCardByIdMock: vi.fn(),
   loadMediaAssetRecordMock: vi.fn(),
   loadMediaBlobCacheRecordMock: vi.fn(),
@@ -41,7 +35,7 @@ vi.mock("../../../appError/AppErrorContext", async (importOriginal) => {
   return {
     ...actual,
     useAppErrorDialog: () => ({
-      indexedDbOpenRecoveryState: mocks.indexedDbOpenRecoveryState,
+      ...actual.useAppErrorDialog(),
       showCapturedTechnicalError: mocks.showCapturedTechnicalErrorMock,
     }),
   };
@@ -247,14 +241,16 @@ export function setupCardFormScreenTest(): CardFormScreenTestHarness {
     await act(async () => {
       root.render(
         <I18nProvider>
-          <MemoryRouter initialEntries={[initialEntry]}>
-            {adjacentContent}
-            <Routes>
-              <Route path="/cards/new" element={<CardFormScreen />} />
-              <Route path="/cards/:cardId" element={<CardFormScreen />} />
-              <Route path="/cards" element={<div />} />
-            </Routes>
-          </MemoryRouter>
+          <AppErrorDialogProvider>
+            <MemoryRouter initialEntries={[initialEntry]}>
+              {adjacentContent}
+              <Routes>
+                <Route path="/cards/new" element={<CardFormScreen />} />
+                <Route path="/cards/:cardId" element={<CardFormScreen />} />
+                <Route path="/cards" element={<div />} />
+              </Routes>
+            </MemoryRouter>
+          </AppErrorDialogProvider>
         </I18nProvider>,
       );
     });

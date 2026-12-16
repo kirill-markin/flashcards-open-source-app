@@ -10,6 +10,7 @@ import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
 } from "../../../../appError/AppErrorContext";
+import { buildReloadRecoveryCardDraft } from "../../../../appError/appErrorPresentation";
 import type { TranslationKey } from "../../../../i18n";
 import { UnsupportedImagePreparationError } from "../../../../media/imagePreparation";
 import { captureAppOperationError } from "../../../../observability/appOperationObservation";
@@ -47,6 +48,7 @@ export type ReviewEditorPresentationToken = Readonly<{
 
 type ReviewEditorIdentity = ReviewEditorPresentationToken & Readonly<{
   cardId: string;
+  userId: string | null;
   workspaceId: string | null;
 }>;
 
@@ -106,6 +108,7 @@ function areReviewEditorIdentitiesEqual(
   return left !== null
     && left.cardId === right.cardId
     && left.presentationGeneration === right.presentationGeneration
+    && left.userId === right.userId
     && left.workspaceId === right.workspaceId;
 }
 
@@ -145,7 +148,7 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
     userId,
     workspaceId,
   } = params;
-  const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
+  const { indexedDbOpenRecoveryState, registerReloadCardDraftReader, showCapturedTechnicalError } = useAppErrorDialog();
   const editorIdentityRef = useRef<ReviewEditorIdentity | null>(null);
   const reconciliationBaselineCardRef = useRef<Card | null>(null);
   const lastProcessedObservedCardMarkerRef = useRef<ReviewCardObservationMarker | null>(null);
@@ -172,6 +175,19 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
   const isAuthoringMedia = isCardFormManagedMediaProcessing(managedMediaState);
   const isEditorSubmissionBlocked = mediaLifecycleConflict !== null
     && isGeneratedMediaLifecycleConflictPresent(mediaLifecycleConflict, editorFormState);
+
+  useLayoutEffect(() => {
+    if (!isEditorPresented) return;
+
+    return registerReloadCardDraftReader(() => {
+      const identity = editorIdentityRef.current;
+      const baseline = reconciliationBaselineCardRef.current;
+      if (!isEditorPresentedRef.current || identity === null || baseline?.cardId !== identity.cardId
+        || identity.userId !== userId || identity.workspaceId !== workspaceId) return null;
+
+      return buildReloadRecoveryCardDraft(editorFormStateRef.current, baseline);
+    });
+  }, [isEditorPresented, registerReloadCardDraftReader, userId, workspaceId]);
 
   const cancelPendingTextareaSelectionRestore = useCallback(
     function cancelPendingTextareaSelectionRestore(): void {
@@ -388,6 +404,7 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
     editorIdentityRef.current = {
       cardId: card.cardId,
       presentationGeneration,
+      userId,
       workspaceId,
     };
     reconciliationBaselineCardRef.current = card;

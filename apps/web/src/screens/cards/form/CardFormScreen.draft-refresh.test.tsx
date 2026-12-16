@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { act, type ReactElement } from "react";
 import { Link } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { useAppErrorDialog } from "../../../appError/AppErrorContext";
 import type { Card, UpdateCardInput } from "../../../types";
 import {
   clickElementAsync,
@@ -36,7 +37,61 @@ async function renderScreenWithIdentitySwitcher(): Promise<void> {
   );
 }
 
+function IndexedDbVersionMismatchTrigger(): ReactElement {
+  const { indexedDbOpenRecoveryState } = useAppErrorDialog();
+  return (
+    <button
+      type="button"
+      data-testid="report-indexed-db-version-mismatch"
+      onClick={() => indexedDbOpenRecoveryState.markFailed(Object.assign(new Error("IndexedDB open failed"), {
+        indexedDbOperation: "open",
+        indexedDbErrorName: "VersionError",
+      }))}
+    >
+      Report storage version mismatch
+    </button>
+  );
+}
+
 describe("CardFormScreen draft and refresh lifecycle", () => {
+  it.each([
+    { entry: "/cards/new", backDraft: "New answer" },
+    { entry: "/cards/card-media-lifecycle", backDraft: null },
+  ])("offers only unsaved text from $entry after a storage version mismatch", async ({ entry, backDraft }) => {
+    mocks.loadCardByIdMock.mockResolvedValue(makeCard("Saved question", "Saved answer", ["saved tag"]));
+    await renderScreenAt(entry, <IndexedDbVersionMismatchTrigger />);
+
+    const front = getContainer().querySelector('[data-testid="card-form-front-text"]');
+    const back = getContainer().querySelector('[data-testid="card-form-back-text"]');
+    const trigger = getContainer().querySelector('[data-testid="report-indexed-db-version-mismatch"]');
+    if (!(front instanceof HTMLTextAreaElement) || !(back instanceof HTMLTextAreaElement) || !(trigger instanceof HTMLButtonElement)) {
+      throw new Error("Card fields or version mismatch trigger were not found");
+    }
+
+    const frontDraft = " Edited question\nSecond line ";
+    await setTextFieldValueAsync(front, frontDraft);
+    if (backDraft !== null) {
+      await setTextFieldValueAsync(back, backDraft);
+    }
+    await clickElementAsync(trigger);
+
+    expect(front.isConnected).toBe(false);
+    expect(back.isConnected).toBe(false);
+    expect(document.getElementById("app-error-dialog-message")).toBeNull();
+    expect(document.getElementById("app-error-dialog-guidance")).not.toBeNull();
+    expect(document.querySelector('[data-testid="app-error-dialog-reload"]')).toBeInstanceOf(HTMLButtonElement);
+    expect(document.querySelector('[data-testid="app-error-dialog-card-draft-front"]')).toMatchObject({
+      readOnly: true,
+      value: frontDraft,
+    });
+    const recoveredBack = document.querySelector('[data-testid="app-error-dialog-card-draft-back"]');
+    if (backDraft === null) {
+      expect(recoveredBack).toBeNull();
+    } else {
+      expect(recoveredBack).toMatchObject({ readOnly: true, value: backDraft });
+    }
+  });
+
   it("keeps draft text when a sync suspends the card and distinguishes standalone and mixed status edits", async () => {
     const initialCard = makeCard("Question", "Answer", []);
     mocks.loadCardByIdMock.mockResolvedValue(initialCard);

@@ -70,7 +70,7 @@ export function AppErrorDialog(props: AppErrorDialogProps): ReactElement | null 
     previousFocusRef.current = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
-    initialFocusButtonRef.current?.focus();
+    (dialogRef.current?.querySelector("textarea") ?? initialFocusButtonRef.current)?.focus();
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (isRecoveryPresentation) {
@@ -116,7 +116,7 @@ export function AppErrorDialog(props: AppErrorDialogProps): ReactElement | null 
     }
     if (presentation?.kind === "reload-recovery") {
       event.preventDefault();
-      initialFocusButtonRef.current?.focus();
+      (dialogRef.current?.querySelector("textarea") ?? initialFocusButtonRef.current)?.focus();
       return;
     }
 
@@ -130,6 +130,7 @@ export function AppErrorDialog(props: AppErrorDialogProps): ReactElement | null 
   }
 
   const guidance = presentation.kind === "reload-recovery" ? presentation.guidance : null;
+  const cardDraft = presentation.kind === "reload-recovery" ? presentation.cardDraft : null;
   const descriptionIds = [
     presentation.message === null ? null : "app-error-dialog-message",
     guidance === null ? null : "app-error-dialog-guidance",
@@ -156,6 +157,35 @@ export function AppErrorDialog(props: AppErrorDialogProps): ReactElement | null 
             <p id="app-error-dialog-guidance" className="subtitle">{guidance}</p>
           )}
         </div>
+
+        {cardDraft?.frontText != null ? (
+          <label className="form-label">
+            <span>{t("cardForm.fields.front")}</span>
+            <textarea
+              className="settings-input"
+              rows={3}
+              value={cardDraft.frontText}
+              readOnly
+              dir="auto"
+              spellCheck={false}
+              data-testid="app-error-dialog-card-draft-front"
+            />
+          </label>
+        ) : null}
+        {cardDraft?.backText != null ? (
+          <label className="form-label">
+            <span>{t("cardForm.fields.back")}</span>
+            <textarea
+              className="settings-input"
+              rows={3}
+              value={cardDraft.backText}
+              readOnly
+              dir="auto"
+              spellCheck={false}
+              data-testid="app-error-dialog-card-draft-back"
+            />
+          </label>
+        ) : null}
 
         <details className="app-error-dialog-details" data-testid="app-error-dialog-details">
           <summary>{t("appError.technicalError.detailsToggle")}</summary>

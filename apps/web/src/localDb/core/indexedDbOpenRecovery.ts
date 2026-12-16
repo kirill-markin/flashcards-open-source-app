@@ -2,7 +2,7 @@ import { IndexedDbStorageFullError } from "./indexedDbStorageFull";
 
 export type IndexedDbOpenRecoveryError = Error & Readonly<{
   indexedDbOperation: "open";
-  indexedDbErrorName: "UnknownError";
+  indexedDbErrorName: "UnknownError" | "VersionError";
 }>;
 
 export function isIndexedDbOpenRecoveryError(error: unknown): error is IndexedDbOpenRecoveryError {
@@ -10,6 +10,6 @@ export function isIndexedDbOpenRecoveryError(error: unknown): error is IndexedDb
     && "indexedDbOperation" in error
     && error.indexedDbOperation === "open"
     && "indexedDbErrorName" in error
-    && error.indexedDbErrorName === "UnknownError"
+    && (error.indexedDbErrorName === "UnknownError" || error.indexedDbErrorName === "VersionError")
     && (error instanceof IndexedDbStorageFullError) === false;
 }

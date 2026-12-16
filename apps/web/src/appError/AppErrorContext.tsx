@@ -29,6 +29,7 @@ import {
   type AppErrorAction,
   type AppErrorPresentation,
   type AppErrorPresentationMessages,
+  type ReloadRecoveryCardDraft,
 } from "./appErrorPresentation";
 
 type AppErrorTranslate = (key: TranslationKey, values?: TranslationValues) => string;
@@ -65,12 +66,15 @@ export function markIndexedDbOpenRecoveryFailureAndCheckActive(
   return isIndexedDbOpenRecoveryFailureMark(markResult) || hasFailed;
 }
 
+type ReloadCardDraftReader = () => ReloadRecoveryCardDraft | null;
+
 type AppErrorDialogContextValue = Readonly<{
   showTechnicalError: (error: unknown, context: AppTechnicalErrorContext) => boolean;
   showCapturedTechnicalError: (error: unknown) => void;
   showTechnicalErrorPreview: () => void;
   dismiss: () => void;
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
+  registerReloadCardDraftReader: (readDraft: ReloadCardDraftReader) => () => void;
   requireSyncCacheOwnerReload: (error: SyncCacheOwnerChangedError, captureFailure: () => void) => void;
 }>;
 
@@ -152,6 +156,16 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
   const [isReloadRequired, setIsReloadRequired] = useState<boolean>(false);
   const [reloadRecoveryAbortController] = useState<AbortController>(() => new AbortController());
   const firstReloadErrorRef = useRef<Error | null>(null);
+  const reloadCardDraftReaderRef = useRef<ReloadCardDraftReader | null>(null);
+
+  const registerReloadCardDraftReader = useCallback((readDraft: ReloadCardDraftReader): (() => void) => {
+    reloadCardDraftReaderRef.current = readDraft;
+    return () => {
+      if (reloadCardDraftReaderRef.current === readDraft) {
+        reloadCardDraftReaderRef.current = null;
+      }
+    };
+  }, []);
 
   useLayoutEffect(() => bindIndexedDbOpenRecoverySignal(reloadRecoveryAbortController.signal), [
     reloadRecoveryAbortController,
@@ -173,10 +187,13 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
     const firstError = firstReloadErrorRef.current;
     if (firstError === null) {
       firstReloadErrorRef.current = error;
+      const cardDraft = isIndexedDbOpenRecoveryError(error) && error.indexedDbErrorName === "VersionError"
+        ? reloadCardDraftReaderRef.current?.() ?? null
+        : null;
       captureFailure();
       reloadRecoveryAbortController.abort(error);
       setIsReloadRequired(true);
-      setPresentation(buildReloadRecoveryPresentation(error, buildPresentationMessages(t)));
+      setPresentation(buildReloadRecoveryPresentation(error, buildPresentationMessages(t), cardDraft));
       return "first_failure";
     }
 
@@ -275,8 +292,17 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
     showTechnicalErrorPreview,
     dismiss,
     indexedDbOpenRecoveryState,
+    registerReloadCardDraftReader,
     requireSyncCacheOwnerReload,
-  }), [dismiss, indexedDbOpenRecoveryState, requireSyncCacheOwnerReload, showCapturedTechnicalError, showTechnicalError, showTechnicalErrorPreview]);
+  }), [
+    dismiss,
+    indexedDbOpenRecoveryState,
+    registerReloadCardDraftReader,
+    requireSyncCacheOwnerReload,
+    showCapturedTechnicalError,
+    showTechnicalError,
+    showTechnicalErrorPreview,
+  ]);
 
   return (
     <AppErrorDialogContext.Provider value={contextValue}>
