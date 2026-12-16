@@ -37,6 +37,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
+import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import com.flashcardsopensourceapp.feature.settings.subscription.SubscriptionUiState
 import com.flashcardsopensourceapp.feature.settings.theme.themeChoiceLabel
 import com.flashcardsopensourceapp.feature.friendinvite.R as FriendInviteR
@@ -692,7 +694,10 @@ private fun SettingsRootSectionTitle(title: String, topPadding: Dp, testTag: Str
     Text(
         text = title,
         style = MaterialTheme.typography.titleSmallEmphasized,
-        color = MaterialTheme.colorScheme.secondary,
+        color = when (LocalFlashcardsAppearance.current) {
+            FlashcardsAppearance.DARK -> MaterialTheme.colorScheme.secondary
+            FlashcardsAppearance.LIGHT -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
         modifier = Modifier
             .testTag(tag = testTag)
             .padding(start = 12.dp, top = topPadding, end = 12.dp, bottom = 10.dp)

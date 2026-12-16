@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
+import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
 import com.flashcardsopensourceapp.feature.progress.ProgressLeaderboardProfileIdentityUiState
 import com.flashcardsopensourceapp.feature.progress.ProgressLeaderboardRowUiState
@@ -571,7 +573,12 @@ internal fun ProgressLeaderboardPlaceholder(
         if (buttonLabel != null && onButtonClick != null) {
             TextButton(
                 onClick = onButtonClick,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.secondary)
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = when (LocalFlashcardsAppearance.current) {
+                        FlashcardsAppearance.DARK -> MaterialTheme.colorScheme.secondary
+                        FlashcardsAppearance.LIGHT -> MaterialTheme.colorScheme.onSurface
+                    }
+                )
             ) {
                 Text(buttonLabel)
             }

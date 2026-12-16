@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
+import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import com.flashcardsopensourceapp.feature.cards.R
 import com.flashcardsopensourceapp.feature.cards.formatCardsCount
 import com.flashcardsopensourceapp.feature.cards.libraryCardsRowTag
@@ -171,7 +173,10 @@ private fun LibraryRootSectionTitle(title: String) {
     Text(
         text = title,
         style = MaterialTheme.typography.titleSmallEmphasized,
-        color = MaterialTheme.colorScheme.secondary,
+        color = when (LocalFlashcardsAppearance.current) {
+            FlashcardsAppearance.DARK -> MaterialTheme.colorScheme.secondary
+            FlashcardsAppearance.LIGHT -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
         modifier = Modifier
             .padding(start = 28.dp, top = 20.dp, end = 16.dp, bottom = 12.dp)
             .semantics { heading() }
