@@ -549,7 +549,13 @@ internal class FakeCloudRemoteGateway private constructor(
         name: String
     ): CloudWorkspaceSummary {
         createWorkspaceCalls += 1
-        return createdWorkspace.copy(name = name)
+        val workspace = createdWorkspace.copy(name = name, isSelected = true)
+        accountSnapshot = accountSnapshot.copy(
+            workspaces = accountSnapshot.workspaces
+                .filterNot { it.workspaceId == workspace.workspaceId }
+                .map { it.copy(isSelected = false) } + workspace
+        )
+        return workspace
     }
 
     override suspend fun selectWorkspace(

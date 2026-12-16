@@ -218,7 +218,9 @@ internal class CloudAccountPreferencesStore(
             }
         }
         if (failure != null) failSave(failure)
-        if (granting) onProductAnalyticsConsentChanged?.invoke(true, null)
+        if (granting) {
+            val _ = onProductAnalyticsConsentChanged?.invoke(true, null)
+        }
         accountPreferencesState.value = preferences
     }
 
