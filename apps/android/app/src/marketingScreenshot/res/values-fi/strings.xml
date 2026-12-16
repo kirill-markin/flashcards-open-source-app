@@ -77,4 +77,30 @@
         <item quantity="one">%d päivän kuluttua</item>
         <item quantity="other">%d päivän kuluttua</item>
     </plurals>
+    <string name="review_later">Myöhemmin</string>
+    <string name="review_later_content_description">Näytä tämä kortti myöhemmin</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Harjoittele</string>
+    <string name="review_mode_title">Opiskelutila</string>
+    <string name="review_mode_review_description">Arviosi määräävät, milloin näet kunkin kortin uudelleen.</string>
+    <string name="review_mode_practice_description">Harjoittele valituilla korteilla muuttamatta niiden aikataulua. Jos kaikki kortit odottavat vuoroaan, yksi voi tulla vastaan etuajassa.</string>
+    <string name="review_options_title">Opiskeluasetukset</string>
+    <string name="review_options_open_content_description">Opiskeluasetukset</string>
+    <string name="review_options_close_content_description">Sulje ja ota valittu tila käyttöön</string>
+    <string name="review_queue_title">Jono</string>
+    <string name="review_options_leaderboard">Arviointien tulostaulu</string>
+    <string name="review_options_advanced">Lisäasetukset</string>
+    <string name="review_options_later_settings">Myöhemmin-toiminnon asetukset</string>
+    <string name="review_options_practice_settings">Harjoittelun asetukset</string>
+    <string name="review_leaderboard_shortcut_content_description">Avaa tulostaulukko</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Avaa tulostaulukko. Paras sijoitus %1$d.</string>
+    <string name="review_edit_card_content_description">Muokkaa korttia</string>
+    <string name="review_current_chip">Nykyinen</string>
+    <string name="review_queue_load_failed_title">Jonoa ei voitu ladata</string>
+    <string name="review_preview_empty_title">Ei vastaavia kortteja</string>
+    <string name="ai_chat_instructions_add">Lisää mukautetut ohjeet</string>
+    <string name="card_review_status_active">Aktiivinen</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Näytä korttijono (%d)</item>
+    </plurals>
 </resources>

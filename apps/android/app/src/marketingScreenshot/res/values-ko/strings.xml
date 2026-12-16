@@ -79,4 +79,30 @@
     <plurals name="review_interval_days">
         <item quantity="other">%d일 후</item>
     </plurals>
+    <string name="review_later">나중에</string>
+    <string name="review_later_content_description">이 카드를 나중에 표시</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">연습</string>
+    <string name="review_mode_title">학습 모드</string>
+    <string name="review_mode_review_description">평가에 따라 각 카드를 다시 볼 시점이 정해집니다.</string>
+    <string name="review_mode_practice_description">복습 일정을 바꾸지 않고 선택한 카드를 반복해서 연습합니다. 모든 카드가 대기 중이면 그중 한 장이 예정보다 일찍 다시 나올 수 있습니다.</string>
+    <string name="review_options_title">학습 옵션</string>
+    <string name="review_options_open_content_description">학습 옵션</string>
+    <string name="review_options_close_content_description">닫고 선택한 모드 사용</string>
+    <string name="review_queue_title">대기열</string>
+    <string name="review_options_leaderboard">복습 순위</string>
+    <string name="review_options_advanced">고급</string>
+    <string name="review_options_later_settings">‘나중에’ 설정</string>
+    <string name="review_options_practice_settings">연습 설정</string>
+    <string name="review_leaderboard_shortcut_content_description">순위표 열기</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">순위표 열기. 최고 순위 %1$d.</string>
+    <string name="review_edit_card_content_description">카드 편집</string>
+    <string name="review_current_chip">현재</string>
+    <string name="review_queue_load_failed_title">대기열을 불러오지 못함</string>
+    <string name="review_preview_empty_title">일치하는 카드 없음</string>
+    <string name="ai_chat_instructions_add">맞춤 지침 추가</string>
+    <string name="card_review_status_active">활성</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">카드 대기열 보기 (%d)</item>
+    </plurals>
 </resources>

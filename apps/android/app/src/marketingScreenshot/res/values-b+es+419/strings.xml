@@ -73,4 +73,30 @@
     <string name="ai_send">Enviar</string>
     <string name="ai_empty_title">Inicia un nuevo chat con AI</string>
     <string name="ai_empty_body">Pregunta sobre tarjetas, historial de repaso o adjunta notas para extraer contenido en %1$s.</string>
+    <string name="review_later">Más tarde</string>
+    <string name="review_later_content_description">Mostrar esta tarjeta más tarde</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Practicar</string>
+    <string name="review_mode_title">Modo de estudio</string>
+    <string name="review_mode_review_description">Tus valoraciones determinan cuándo volverás a ver cada tarjeta.</string>
+    <string name="review_mode_practice_description">Repite las tarjetas seleccionadas sin cambiar su calendario de repaso. Si todas las tarjetas están en espera, una puede volver a aparecer antes de tiempo.</string>
+    <string name="review_options_title">Opciones de estudio</string>
+    <string name="review_options_open_content_description">Opciones de estudio</string>
+    <string name="review_options_close_content_description">Cerrar y usar el modo seleccionado</string>
+    <string name="review_queue_title">Cola</string>
+    <string name="review_options_leaderboard">Clasificación por valoración</string>
+    <string name="review_options_advanced">Avanzado</string>
+    <string name="review_options_later_settings">Configuración de «Más tarde»</string>
+    <string name="review_options_practice_settings">Configuración de práctica</string>
+    <string name="review_leaderboard_shortcut_content_description">Abrir tabla de posiciones</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Abrir tabla de posiciones. Mejor posición %1$d.</string>
+    <string name="review_edit_card_content_description">Editar tarjeta</string>
+    <string name="review_current_chip">Actual</string>
+    <string name="review_queue_load_failed_title">No se pudo cargar la cola</string>
+    <string name="review_preview_empty_title">No hay tarjetas coincidentes</string>
+    <string name="ai_chat_instructions_add">Agregar instrucciones personalizadas</string>
+    <string name="card_review_status_active">Activa</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Mostrar la cola de tarjetas (%d)</item>
+    </plurals>
 </resources>

@@ -46,6 +46,7 @@
     <string name="review_progress_badge_not_reviewed_today">Belum menilai kad hari ini</string>
     <string name="review_filter_title_with_count">%1$s (%2$d)</string>
     <string name="review_edit_card_content_description">Edit kad</string>
+    <string name="review_ai_action_label">AI</string>
     <string name="review_front_label">Depan</string>
     <string name="review_back_label">Belakang</string>
     <string name="review_copy_markdown_content_description">Salin bahagian %1$s sebagai Markdown</string>

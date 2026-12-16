@@ -77,4 +77,30 @@
         <item quantity="one">σε %d ημέρα</item>
         <item quantity="other">σε %d ημέρες</item>
     </plurals>
+    <string name="review_later">Αργότερα</string>
+    <string name="review_later_content_description">Εμφάνιση αυτής της κάρτας αργότερα</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Εξάσκηση</string>
+    <string name="review_mode_title">Τρόπος μελέτης</string>
+    <string name="review_mode_review_description">Οι βαθμοί σας καθορίζουν πότε θα δείτε ξανά κάθε κάρτα.</string>
+    <string name="review_mode_practice_description">Εξασκηθείτε με τις επιλεγμένες κάρτες χωρίς να αλλάξετε το πρόγραμμά τους. Αν όλες οι κάρτες είναι σε αναμονή, μία μπορεί να εμφανιστεί νωρίτερα.</string>
+    <string name="review_options_title">Επιλογές μελέτης</string>
+    <string name="review_options_open_content_description">Επιλογές μελέτης</string>
+    <string name="review_options_close_content_description">Κλείσιμο και χρήση του επιλεγμένου τρόπου μελέτης</string>
+    <string name="review_queue_title">Ουρά</string>
+    <string name="review_options_leaderboard">Κατάταξη αξιολογήσεων</string>
+    <string name="review_options_advanced">Για προχωρημένους</string>
+    <string name="review_options_later_settings">Ρυθμίσεις «Αργότερα»</string>
+    <string name="review_options_practice_settings">Ρυθμίσεις εξάσκησης</string>
+    <string name="review_leaderboard_shortcut_content_description">Άνοιγμα κατάταξης</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Άνοιγμα κατάταξης. Καλύτερη θέση %1$d.</string>
+    <string name="review_edit_card_content_description">Επεξεργασία κάρτας</string>
+    <string name="review_current_chip">Τρέχον</string>
+    <string name="review_queue_load_failed_title">Δεν ήταν δυνατή η φόρτωση της ουράς</string>
+    <string name="review_preview_empty_title">Δεν βρέθηκαν αντίστοιχες κάρτες</string>
+    <string name="ai_chat_instructions_add">Προσθήκη προσαρμοσμένων οδηγιών</string>
+    <string name="card_review_status_active">Ενεργή</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Εμφάνιση ουράς καρτών (%d)</item>
+    </plurals>
 </resources>

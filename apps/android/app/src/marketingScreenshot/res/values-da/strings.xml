@@ -77,4 +77,30 @@
         <item quantity="one">om %d dag</item>
         <item quantity="other">om %d dage</item>
     </plurals>
+    <string name="review_later">Senere</string>
+    <string name="review_later_content_description">Vis dette kort senere</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Øvelse</string>
+    <string name="review_mode_title">Studietilstand</string>
+    <string name="review_mode_review_description">Dine bedømmelser afgør, hvornår du ser hvert kort igen.</string>
+    <string name="review_mode_practice_description">Øv dig på de valgte kort uden at ændre deres tidsplan. Hvis alle kort venter, kan ét blive vist igen før tid.</string>
+    <string name="review_options_title">Studieindstillinger</string>
+    <string name="review_options_open_content_description">Studieindstillinger</string>
+    <string name="review_options_close_content_description">Luk og brug den valgte tilstand</string>
+    <string name="review_queue_title">Kø</string>
+    <string name="review_options_leaderboard">Rangliste efter vurdering</string>
+    <string name="review_options_advanced">Avanceret</string>
+    <string name="review_options_later_settings">Indstillinger for »Senere«</string>
+    <string name="review_options_practice_settings">Øvelsesindstillinger</string>
+    <string name="review_leaderboard_shortcut_content_description">Åbn rangliste</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Åbn rangliste. Bedste placering %1$d.</string>
+    <string name="review_edit_card_content_description">Rediger kort</string>
+    <string name="review_current_chip">Aktuel</string>
+    <string name="review_queue_load_failed_title">Køen kunne ikke indlæses</string>
+    <string name="review_preview_empty_title">Ingen matchende kort</string>
+    <string name="ai_chat_instructions_add">Tilføj brugerdefinerede instruktioner</string>
+    <string name="card_review_status_active">Aktivt</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Vis kortkøen (%d)</item>
+    </plurals>
 </resources>

@@ -77,4 +77,30 @@
     <string name="ai_send">Отправить</string>
     <string name="ai_empty_title">Начните новый AI-чат</string>
     <string name="ai_empty_body">Спрашивайте о карточках и истории повторений или прикрепляйте заметки для извлечения в %1$s.</string>
+    <string name="review_later">Позже</string>
+    <string name="review_later_content_description">Показать эту карточку позже</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Практика</string>
+    <string name="review_mode_title">Режим занятия</string>
+    <string name="review_mode_review_description">От ваших оценок зависит, когда вы снова увидите каждую карточку.</string>
+    <string name="review_mode_practice_description">Повторяйте выбранные карточки, не меняя расписание. Если все карточки ждут своей очереди, одна из них может появиться раньше срока.</string>
+    <string name="review_options_title">Параметры занятия</string>
+    <string name="review_options_open_content_description">Параметры занятия</string>
+    <string name="review_options_close_content_description">Закрыть и включить выбранный режим</string>
+    <string name="review_queue_title">Очередь</string>
+    <string name="review_options_leaderboard">Рейтинг повторений</string>
+    <string name="review_options_advanced">Дополнительно</string>
+    <string name="review_options_later_settings">Настройки «Позже»</string>
+    <string name="review_options_practice_settings">Настройки практики</string>
+    <string name="review_leaderboard_shortcut_content_description">Открыть таблицу лидеров</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Открыть таблицу лидеров. Лучшее место %1$d.</string>
+    <string name="review_edit_card_content_description">Редактировать карточку</string>
+    <string name="review_current_chip">Текущая</string>
+    <string name="review_queue_load_failed_title">Не удалось загрузить очередь</string>
+    <string name="review_preview_empty_title">Нет подходящих карточек</string>
+    <string name="ai_chat_instructions_add">Добавить пользовательские инструкции</string>
+    <string name="card_review_status_active">Активна</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Показать очередь карточек (%d)</item>
+    </plurals>
 </resources>

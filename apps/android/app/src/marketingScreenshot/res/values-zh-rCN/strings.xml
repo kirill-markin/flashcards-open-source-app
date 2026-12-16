@@ -71,4 +71,30 @@
     <string name="ai_send">发送</string>
     <string name="ai_empty_title">开始新的 AI 对话</string>
     <string name="ai_empty_body">询问卡片、复习历史，或附加笔记以在 %1$s 中提取内容。</string>
+    <string name="review_later">稍后</string>
+    <string name="review_later_content_description">稍后显示这张卡片</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">练习</string>
+    <string name="review_mode_title">学习模式</string>
+    <string name="review_mode_review_description">你的评分决定每张卡片下次出现的时间。</string>
+    <string name="review_mode_practice_description">反复练习所选卡片，不改变复习计划。如果所有卡片都在等待，其中一张可能会提前出现。</string>
+    <string name="review_options_title">学习选项</string>
+    <string name="review_options_open_content_description">学习选项</string>
+    <string name="review_options_close_content_description">关闭并使用所选模式</string>
+    <string name="review_queue_title">队列</string>
+    <string name="review_options_leaderboard">评分排行榜</string>
+    <string name="review_options_advanced">高级</string>
+    <string name="review_options_later_settings">“稍后”设置</string>
+    <string name="review_options_practice_settings">练习设置</string>
+    <string name="review_leaderboard_shortcut_content_description">打开排行榜</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">打开排行榜。最佳排名 %1$d。</string>
+    <string name="review_edit_card_content_description">编辑卡片</string>
+    <string name="review_current_chip">当前</string>
+    <string name="review_queue_load_failed_title">无法加载队列</string>
+    <string name="review_preview_empty_title">没有匹配的卡片</string>
+    <string name="ai_chat_instructions_add">添加自定义指令</string>
+    <string name="card_review_status_active">启用</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">查看卡片队列 (%d)</item>
+    </plurals>
 </resources>

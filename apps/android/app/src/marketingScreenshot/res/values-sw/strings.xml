@@ -84,4 +84,30 @@
         <item quantity="one">baada ya siku %d</item>
         <item quantity="other">baada ya siku %d</item>
     </plurals>
+    <string name="review_later">Baadaye</string>
+    <string name="review_later_content_description">Onyesha kadi hii baadaye</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Mazoezi</string>
+    <string name="review_mode_title">Hali ya kujifunza</string>
+    <string name="review_mode_review_description">Ukadiriaji wako huamua lini utaona kila kadi tena.</string>
+    <string name="review_mode_practice_description">Jizoeze kwa kurudia kadi ulizochagua bila kubadili ratiba yake. Ikiwa kadi zote zinasubiri, moja inaweza kuonekana tena mapema.</string>
+    <string name="review_options_title">Chaguo za kujifunza</string>
+    <string name="review_options_open_content_description">Chaguo za kujifunza</string>
+    <string name="review_options_close_content_description">Funga na utumie hali uliyochagua</string>
+    <string name="review_queue_title">Foleni</string>
+    <string name="review_options_leaderboard">Orodha ya viwango</string>
+    <string name="review_options_advanced">Mahiri</string>
+    <string name="review_options_later_settings">Mipangilio ya “Baadaye”</string>
+    <string name="review_options_practice_settings">Mipangilio ya mazoezi</string>
+    <string name="review_leaderboard_shortcut_content_description">Fungua ubao wa viwango</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Fungua ubao wa viwango. Nafasi bora %1$d.</string>
+    <string name="review_edit_card_content_description">Hariri kadi</string>
+    <string name="review_current_chip">Ya sasa</string>
+    <string name="review_queue_load_failed_title">Foleni haikuweza kupakiwa</string>
+    <string name="review_preview_empty_title">Hakuna Kadi Zinazolingana</string>
+    <string name="ai_chat_instructions_add">Ongeza maagizo maalum</string>
+    <string name="card_review_status_active">Inatumika</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Onyesha foleni ya kadi (%d)</item>
+    </plurals>
 </resources>

@@ -605,7 +605,7 @@ private fun ReviewCardSideSection(
                         .size(reviewSideActionButtonSize)
                 ) {
                     Text(
-                        text = "AI",
+                        text = stringResource(R.string.review_ai_action_label),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1

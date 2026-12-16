@@ -83,4 +83,30 @@
         <item quantity="one">pēc %d dienas</item>
         <item quantity="other">pēc %d dienām</item>
     </plurals>
+    <string name="review_later">Vēlāk</string>
+    <string name="review_later_content_description">Rādīt šo kartīti vēlāk</string>
+    <string name="review_ai_action_label">MI</string>
+    <string name="review_practice_title">Treniņš</string>
+    <string name="review_mode_title">Mācību režīms</string>
+    <string name="review_mode_review_description">Jūsu vērtējumi nosaka, kad katru kartīti redzēsiet atkal.</string>
+    <string name="review_mode_practice_description">Atkārtojiet izvēlētās kartītes, nemainot to grafiku. Ja visas kartītes ir gaidīšanas režīmā, viena var parādīties agrāk.</string>
+    <string name="review_options_title">Mācību iespējas</string>
+    <string name="review_options_open_content_description">Mācību iespējas</string>
+    <string name="review_options_close_content_description">Aizvērt un izmantot atlasīto režīmu</string>
+    <string name="review_queue_title">Rinda</string>
+    <string name="review_options_leaderboard">Atkārtojumu tops</string>
+    <string name="review_options_advanced">Papildu</string>
+    <string name="review_options_later_settings">Funkcijas “Vēlāk” iestatījumi</string>
+    <string name="review_options_practice_settings">Vingrināšanās iestatījumi</string>
+    <string name="review_leaderboard_shortcut_content_description">Atvērt līderu sarakstu</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Atvērt līderu sarakstu. Labākā vieta %1$d.</string>
+    <string name="review_edit_card_content_description">Rediģēt kartīti</string>
+    <string name="review_current_chip">Pašreizējais</string>
+    <string name="review_queue_load_failed_title">Neizdevās ielādēt rindu</string>
+    <string name="review_preview_empty_title">Nav atbilstošu kartīšu</string>
+    <string name="ai_chat_instructions_add">Pievienot pielāgotus norādījumus</string>
+    <string name="card_review_status_active">Aktīva</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Rādīt kartīšu rindu (%d)</item>
+    </plurals>
 </resources>

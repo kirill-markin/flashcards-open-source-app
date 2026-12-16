@@ -84,4 +84,30 @@
         <item quantity="one">%d دن میں</item>
         <item quantity="other">%d دنوں میں</item>
     </plurals>
+    <string name="review_later">بعد میں</string>
+    <string name="review_later_content_description">یہ کارڈ بعد میں دکھائیں</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">مشق</string>
+    <string name="review_mode_title">مطالعے کا طریقہ</string>
+    <string name="review_mode_review_description">آپ کی دی ہوئی درجہ بندی طے کرتی ہے کہ ہر کارڈ دوبارہ کب نظر آئے گا۔</string>
+    <string name="review_mode_practice_description">شیڈول بدلے بغیر منتخب کارڈز کی بار بار مشق کریں۔ اگر تمام کارڈز انتظار میں ہوں تو ان میں سے ایک مقررہ وقت سے پہلے دکھائی دے سکتا ہے۔</string>
+    <string name="review_options_title">مطالعے کے اختیارات</string>
+    <string name="review_options_open_content_description">مطالعے کے اختیارات</string>
+    <string name="review_options_close_content_description">بند کریں اور منتخب طریقہ استعمال کریں</string>
+    <string name="review_queue_title">قطار</string>
+    <string name="review_options_leaderboard">درجہ بندی کی فہرست</string>
+    <string name="review_options_advanced">اعلیٰ ترتیبات</string>
+    <string name="review_options_later_settings">“بعد میں” کی ترتیبات</string>
+    <string name="review_options_practice_settings">مشق کی ترتیبات</string>
+    <string name="review_leaderboard_shortcut_content_description">درجہ بندی کھولیں</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">درجہ بندی کھولیں۔ بہترین رتبہ %1$d۔</string>
+    <string name="review_edit_card_content_description">کارڈ میں ترمیم کریں</string>
+    <string name="review_current_chip">موجودہ</string>
+    <string name="review_queue_load_failed_title">قطار لوڈ نہیں ہو سکی</string>
+    <string name="review_preview_empty_title">کوئی مماثل کارڈ نہیں</string>
+    <string name="ai_chat_instructions_add">حسب ضرورت ہدایات شامل کریں</string>
+    <string name="card_review_status_active">فعال</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">کارڈز کی قطار دکھائیں (%d)</item>
+    </plurals>
 </resources>

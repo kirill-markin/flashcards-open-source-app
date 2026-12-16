@@ -82,4 +82,30 @@
     <plurals name="review_interval_days">
         <item quantity="other">sau %d ngày</item>
     </plurals>
+    <string name="review_later">Để sau</string>
+    <string name="review_later_content_description">Để thẻ này lại sau</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Luyện</string>
+    <string name="review_mode_title">Chế độ học</string>
+    <string name="review_mode_review_description">Mức đánh giá của bạn quyết định khi nào mỗi thẻ sẽ xuất hiện lại.</string>
+    <string name="review_mode_practice_description">Luyện lại các thẻ đã chọn mà không thay đổi lịch ôn. Nếu tất cả thẻ đang chờ, một thẻ có thể xuất hiện lại sớm hơn dự kiến.</string>
+    <string name="review_options_title">Tùy chọn học</string>
+    <string name="review_options_open_content_description">Tùy chọn học</string>
+    <string name="review_options_close_content_description">Đóng và dùng chế độ đã chọn</string>
+    <string name="review_queue_title">Hàng đợi</string>
+    <string name="review_options_leaderboard">Bảng xếp hạng đánh giá</string>
+    <string name="review_options_advanced">Nâng cao</string>
+    <string name="review_options_later_settings">Cài đặt “Để sau”</string>
+    <string name="review_options_practice_settings">Cài đặt luyện tập</string>
+    <string name="review_leaderboard_shortcut_content_description">Mở bảng xếp hạng</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Mở bảng xếp hạng. Thứ hạng cao nhất %1$d.</string>
+    <string name="review_edit_card_content_description">Sửa thẻ</string>
+    <string name="review_current_chip">Hiện tại</string>
+    <string name="review_queue_load_failed_title">Không thể tải hàng đợi</string>
+    <string name="review_preview_empty_title">Không có thẻ phù hợp</string>
+    <string name="ai_chat_instructions_add">Thêm hướng dẫn tùy chỉnh</string>
+    <string name="card_review_status_active">Đang học</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Xem hàng đợi thẻ (%d)</item>
+    </plurals>
 </resources>

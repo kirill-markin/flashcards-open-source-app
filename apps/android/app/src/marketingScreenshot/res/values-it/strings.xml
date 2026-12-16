@@ -81,4 +81,30 @@
         <item quantity="one">tra %d giorno</item>
         <item quantity="other">tra %d giorni</item>
     </plurals>
+    <string name="review_later">Più avanti</string>
+    <string name="review_later_content_description">Mostra questa scheda più avanti</string>
+    <string name="review_ai_action_label">IA</string>
+    <string name="review_practice_title">Esercizio</string>
+    <string name="review_mode_title">Modalità di studio</string>
+    <string name="review_mode_review_description">Le tue valutazioni determinano quando rivedrai ogni scheda.</string>
+    <string name="review_mode_practice_description">Ripeti le schede selezionate senza modificarne la pianificazione. Se tutte le schede sono in attesa, una può riapparire in anticipo.</string>
+    <string name="review_options_title">Opzioni di studio</string>
+    <string name="review_options_open_content_description">Opzioni di studio</string>
+    <string name="review_options_close_content_description">Chiudi e usa la modalità selezionata</string>
+    <string name="review_queue_title">Coda</string>
+    <string name="review_options_leaderboard">Classifica dei ripassi</string>
+    <string name="review_options_advanced">Avanzate</string>
+    <string name="review_options_later_settings">Impostazioni di «Più avanti»</string>
+    <string name="review_options_practice_settings">Impostazioni di esercizio</string>
+    <string name="review_leaderboard_shortcut_content_description">Apri classifica</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Apri classifica. Miglior posizione %1$d.</string>
+    <string name="review_edit_card_content_description">Modifica scheda</string>
+    <string name="review_current_chip">Attuale</string>
+    <string name="review_queue_load_failed_title">Impossibile caricare la coda</string>
+    <string name="review_preview_empty_title">Nessuna scheda corrispondente</string>
+    <string name="ai_chat_instructions_add">Aggiungi istruzioni personalizzate</string>
+    <string name="card_review_status_active">Attiva</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Mostra la coda delle schede (%d)</item>
+    </plurals>
 </resources>

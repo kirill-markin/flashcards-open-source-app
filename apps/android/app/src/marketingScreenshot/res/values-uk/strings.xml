@@ -88,4 +88,30 @@
         <item quantity="many">за %d днів</item>
         <item quantity="other">за %d дня</item>
     </plurals>
+    <string name="review_later">Пізніше</string>
+    <string name="review_later_content_description">Показати цю картку пізніше</string>
+    <string name="review_ai_action_label">ШІ</string>
+    <string name="review_practice_title">Практика</string>
+    <string name="review_mode_title">Режим заняття</string>
+    <string name="review_mode_review_description">Від ваших оцінок залежить, коли ви знову побачите кожну картку.</string>
+    <string name="review_mode_practice_description">Повторюйте вибрані картки, не змінюючи розкладу. Якщо всі картки чекають своєї черги, одна з них може з’явитися раніше.</string>
+    <string name="review_options_title">Параметри заняття</string>
+    <string name="review_options_open_content_description">Параметри заняття</string>
+    <string name="review_options_close_content_description">Закрити й увімкнути вибраний режим</string>
+    <string name="review_queue_title">Черга</string>
+    <string name="review_options_leaderboard">Рейтинг за оцінками</string>
+    <string name="review_options_advanced">Додатково</string>
+    <string name="review_options_later_settings">Налаштування «Пізніше»</string>
+    <string name="review_options_practice_settings">Налаштування практики</string>
+    <string name="review_leaderboard_shortcut_content_description">Відкрити таблицю лідерів</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Відкрити таблицю лідерів. Найкраще місце: %1$d.</string>
+    <string name="review_edit_card_content_description">Редагувати картку</string>
+    <string name="review_current_chip">Поточна</string>
+    <string name="review_queue_load_failed_title">Не вдалося завантажити чергу</string>
+    <string name="review_preview_empty_title">Немає відповідних карток</string>
+    <string name="ai_chat_instructions_add">Додати власні інструкції</string>
+    <string name="card_review_status_active">Активна</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Показати чергу карток (%d)</item>
+    </plurals>
 </resources>

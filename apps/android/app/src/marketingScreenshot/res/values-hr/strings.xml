@@ -79,4 +79,30 @@
         <item quantity="few">za %d dana</item>
         <item quantity="other">za %d dana</item>
     </plurals>
+    <string name="review_later">Kasnije</string>
+    <string name="review_later_content_description">Prikaži ovu karticu kasnije</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Vježbanje</string>
+    <string name="review_mode_title">Način učenja</string>
+    <string name="review_mode_review_description">Vaše ocjene određuju kada ćete ponovno vidjeti svaku karticu.</string>
+    <string name="review_mode_practice_description">Vježbajte s odabranim karticama bez promjene njihova rasporeda. Ako su sve kartice na čekanju, jedna se može pojaviti ranije.</string>
+    <string name="review_options_title">Opcije učenja</string>
+    <string name="review_options_open_content_description">Opcije učenja</string>
+    <string name="review_options_close_content_description">Zatvori i primijeni odabrani način</string>
+    <string name="review_queue_title">Red čekanja</string>
+    <string name="review_options_leaderboard">Poredak po ocjenama</string>
+    <string name="review_options_advanced">Napredno</string>
+    <string name="review_options_later_settings">Postavke za „Kasnije”</string>
+    <string name="review_options_practice_settings">Postavke vježbanja</string>
+    <string name="review_leaderboard_shortcut_content_description">Otvori ljestvicu</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Otvori ljestvicu. Najbolji plasman %1$d.</string>
+    <string name="review_edit_card_content_description">Uredi karticu</string>
+    <string name="review_current_chip">Trenutačno</string>
+    <string name="review_queue_load_failed_title">Nije moguće učitati red</string>
+    <string name="review_preview_empty_title">Nema odgovarajućih kartica</string>
+    <string name="ai_chat_instructions_add">Dodaj prilagođene upute</string>
+    <string name="card_review_status_active">Aktivna</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Prikaži red čekanja kartica (%d)</item>
+    </plurals>
 </resources>

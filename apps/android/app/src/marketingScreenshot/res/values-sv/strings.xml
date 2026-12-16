@@ -84,4 +84,30 @@
         <item quantity="one">om %d dag</item>
         <item quantity="other">om %d dagar</item>
     </plurals>
+    <string name="review_later">Senare</string>
+    <string name="review_later_content_description">Visa det här kortet senare</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Öva</string>
+    <string name="review_mode_title">Studieläge</string>
+    <string name="review_mode_review_description">Dina bedömningar avgör när du ser varje kort igen.</string>
+    <string name="review_mode_practice_description">Öva på de valda korten utan att ändra schemat. Om alla kort väntar kan ett av dem dyka upp tidigare än planerat.</string>
+    <string name="review_options_title">Studiealternativ</string>
+    <string name="review_options_open_content_description">Studiealternativ</string>
+    <string name="review_options_close_content_description">Stäng och använd det valda läget</string>
+    <string name="review_queue_title">Kö</string>
+    <string name="review_options_leaderboard">Topplista för omdömen</string>
+    <string name="review_options_advanced">Avancerat</string>
+    <string name="review_options_later_settings">Inställningar för ”Senare”</string>
+    <string name="review_options_practice_settings">Övningsinställningar</string>
+    <string name="review_leaderboard_shortcut_content_description">Öppna topplistan</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Öppna topplistan. Bästa placering %1$d.</string>
+    <string name="review_edit_card_content_description">Redigera kort</string>
+    <string name="review_current_chip">Aktuell</string>
+    <string name="review_queue_load_failed_title">Kön kunde inte läsas in</string>
+    <string name="review_preview_empty_title">Inga matchande kort</string>
+    <string name="ai_chat_instructions_add">Lägg till anpassade instruktioner</string>
+    <string name="card_review_status_active">Aktivt</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Visa kortkön (%d)</item>
+    </plurals>
 </resources>

@@ -74,4 +74,30 @@
     <string name="ai_send">Envoyer</string>
     <string name="ai_empty_title">Démarrer un nouveau chat IA</string>
     <string name="ai_empty_body">Posez des questions sur les cartes et l\'historique de révision, ou joignez des notes à analyser dans %1$s.</string>
+    <string name="review_later">Plus tard</string>
+    <string name="review_later_content_description">Afficher cette carte plus tard</string>
+    <string name="review_ai_action_label">IA</string>
+    <string name="review_practice_title">S’entraîner</string>
+    <string name="review_mode_title">Mode d’étude</string>
+    <string name="review_mode_review_description">Vos évaluations déterminent quand chaque carte réapparaît.</string>
+    <string name="review_mode_practice_description">Répétez les cartes sélectionnées sans modifier leur calendrier de révision. Si toutes les cartes sont en attente, l’une d’elles peut réapparaître plus tôt que prévu.</string>
+    <string name="review_options_title">Options d’étude</string>
+    <string name="review_options_open_content_description">Options d’étude</string>
+    <string name="review_options_close_content_description">Fermer et utiliser le mode sélectionné</string>
+    <string name="review_queue_title">File d’attente</string>
+    <string name="review_options_leaderboard">Classement par note</string>
+    <string name="review_options_advanced">Avancé</string>
+    <string name="review_options_later_settings">Paramètres de « Plus tard »</string>
+    <string name="review_options_practice_settings">Paramètres d’entraînement</string>
+    <string name="review_leaderboard_shortcut_content_description">Ouvrir le classement</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Ouvrir le classement. Meilleure place %1$d.</string>
+    <string name="review_edit_card_content_description">Modifier la carte</string>
+    <string name="review_current_chip">Actuelle</string>
+    <string name="review_queue_load_failed_title">Impossible de charger la file</string>
+    <string name="review_preview_empty_title">Aucune carte correspondante</string>
+    <string name="ai_chat_instructions_add">Ajouter des instructions personnalisées</string>
+    <string name="card_review_status_active">Active</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Afficher la file d’attente des cartes (%d)</item>
+    </plurals>
 </resources>

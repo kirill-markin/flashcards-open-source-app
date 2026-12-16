@@ -79,4 +79,30 @@
         <item quantity="two">בעוד %d ימים</item>
         <item quantity="other">בעוד %d ימים</item>
     </plurals>
+    <string name="review_later">בהמשך</string>
+    <string name="review_later_content_description">הצגת הכרטיסייה הזו בהמשך</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">תרגול</string>
+    <string name="review_mode_title">מצב למידה</string>
+    <string name="review_mode_review_description">הדירוגים שלך קובעים מתי כל כרטיסייה תופיע שוב.</string>
+    <string name="review_mode_practice_description">אפשר לתרגל שוב את הכרטיסיות שנבחרו בלי לשנות את לוח הזמנים שלהן. אם כל הכרטיסיות בהמתנה, אחת מהן עשויה להופיע מוקדם מהמתוכנן.</string>
+    <string name="review_options_title">אפשרויות למידה</string>
+    <string name="review_options_open_content_description">אפשרויות למידה</string>
+    <string name="review_options_close_content_description">סגירה ושימוש במצב שנבחר</string>
+    <string name="review_queue_title">תור</string>
+    <string name="review_options_leaderboard">דירוג הערכות</string>
+    <string name="review_options_advanced">מתקדם</string>
+    <string name="review_options_later_settings">הגדרות ״בהמשך״</string>
+    <string name="review_options_practice_settings">הגדרות תרגול</string>
+    <string name="review_leaderboard_shortcut_content_description">פתיחת טבלת הדירוג</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">פתיחת טבלת הדירוג. המיקום הטוב ביותר %1$d.</string>
+    <string name="review_edit_card_content_description">עריכת כרטיסייה</string>
+    <string name="review_current_chip">נוכחי</string>
+    <string name="review_queue_load_failed_title">לא ניתן לטעון את התור</string>
+    <string name="review_preview_empty_title">אין כרטיסיות תואמות</string>
+    <string name="ai_chat_instructions_add">הוספת הוראות מותאמות אישית</string>
+    <string name="card_review_status_active">פעיל</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">הצגת תור הכרטיסיות (%d)</item>
+    </plurals>
 </resources>

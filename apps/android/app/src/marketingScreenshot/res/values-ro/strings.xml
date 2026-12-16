@@ -86,4 +86,30 @@
         <item quantity="few">în %d zile</item>
         <item quantity="other">în %d de zile</item>
     </plurals>
+    <string name="review_later">Mai târziu</string>
+    <string name="review_later_content_description">Arată această fișă mai târziu</string>
+    <string name="review_ai_action_label">IA</string>
+    <string name="review_practice_title">Exersare</string>
+    <string name="review_mode_title">Mod de studiu</string>
+    <string name="review_mode_review_description">Evaluările tale stabilesc când vei revedea fiecare fișă.</string>
+    <string name="review_mode_practice_description">Repetă fișele selectate fără a le schimba programul de recapitulare. Dacă toate fișele sunt în așteptare, una dintre ele poate reapărea mai devreme.</string>
+    <string name="review_options_title">Opțiuni de studiu</string>
+    <string name="review_options_open_content_description">Opțiuni de studiu</string>
+    <string name="review_options_close_content_description">Închide și folosește modul selectat</string>
+    <string name="review_queue_title">Coadă</string>
+    <string name="review_options_leaderboard">Clasament după evaluări</string>
+    <string name="review_options_advanced">Avansat</string>
+    <string name="review_options_later_settings">Setări pentru „Mai târziu”</string>
+    <string name="review_options_practice_settings">Setări de exersare</string>
+    <string name="review_leaderboard_shortcut_content_description">Deschide clasamentul</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Deschide clasamentul. Cea mai bună poziție %1$d.</string>
+    <string name="review_edit_card_content_description">Editează fișa</string>
+    <string name="review_current_chip">Actual</string>
+    <string name="review_queue_load_failed_title">Coada nu a putut fi încărcată</string>
+    <string name="review_preview_empty_title">Nicio fișă corespunzătoare</string>
+    <string name="ai_chat_instructions_add">Adaugă instrucțiuni personalizate</string>
+    <string name="card_review_status_active">Activ</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Arată coada de fișe (%d)</item>
+    </plurals>
 </resources>

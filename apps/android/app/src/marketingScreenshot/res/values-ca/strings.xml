@@ -77,4 +77,30 @@
         <item quantity="one">d\'aquí a %d dia</item>
         <item quantity="other">d\'aquí a %d dies</item>
     </plurals>
+    <string name="review_later">Més tard</string>
+    <string name="review_later_content_description">Mostra aquesta targeta més tard</string>
+    <string name="review_ai_action_label">IA</string>
+    <string name="review_practice_title">Pràctica</string>
+    <string name="review_mode_title">Mode d’estudi</string>
+    <string name="review_mode_review_description">Les valoracions determinen quan tornaràs a veure cada targeta.</string>
+    <string name="review_mode_practice_description">Repeteix les targetes seleccionades sense canviar-ne el calendari. Si totes les targetes estan en espera, una pot tornar a aparèixer abans d’hora.</string>
+    <string name="review_options_title">Opcions d’estudi</string>
+    <string name="review_options_open_content_description">Opcions d’estudi</string>
+    <string name="review_options_close_content_description">Tanca i fes servir el mode seleccionat</string>
+    <string name="review_queue_title">Cua</string>
+    <string name="review_options_leaderboard">Classificació per valoració</string>
+    <string name="review_options_advanced">Avançat</string>
+    <string name="review_options_later_settings">Configuració de «Més tard»</string>
+    <string name="review_options_practice_settings">Configuració de pràctica</string>
+    <string name="review_leaderboard_shortcut_content_description">Obre la classificació</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Obre la classificació. Millor posició %1$d.</string>
+    <string name="review_edit_card_content_description">Edita la targeta</string>
+    <string name="review_current_chip">Actual</string>
+    <string name="review_queue_load_failed_title">No s\'ha pogut carregar la cua</string>
+    <string name="review_preview_empty_title">No hi ha targetes coincidents</string>
+    <string name="ai_chat_instructions_add">Afegeix instruccions personalitzades</string>
+    <string name="card_review_status_active">Activa</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Mostra la cua de targetes (%d)</item>
+    </plurals>
 </resources>

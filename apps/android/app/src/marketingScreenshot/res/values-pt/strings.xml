@@ -74,4 +74,30 @@
     <string name="ai_send">Enviar</string>
     <string name="ai_empty_title">Começar um novo chat com IA</string>
     <string name="ai_empty_body">Pergunte sobre cartões e histórico de revisões ou anexe anotações para extração em %1$s.</string>
+    <string name="review_later">Depois</string>
+    <string name="review_later_content_description">Mostrar este cartão depois</string>
+    <string name="review_ai_action_label">IA</string>
+    <string name="review_practice_title">Praticar</string>
+    <string name="review_mode_title">Modo de estudo</string>
+    <string name="review_mode_review_description">Suas avaliações determinam quando você verá cada cartão de novo.</string>
+    <string name="review_mode_practice_description">Repita os cartões selecionados sem alterar o cronograma de revisão. Se todos os cartões estiverem aguardando, um deles pode reaparecer antes do previsto.</string>
+    <string name="review_options_title">Opções de estudo</string>
+    <string name="review_options_open_content_description">Opções de estudo</string>
+    <string name="review_options_close_content_description">Fechar e usar o modo selecionado</string>
+    <string name="review_queue_title">Fila</string>
+    <string name="review_options_leaderboard">Ranking de avaliações</string>
+    <string name="review_options_advanced">Avançado</string>
+    <string name="review_options_later_settings">Configurações de “Depois”</string>
+    <string name="review_options_practice_settings">Configurações de prática</string>
+    <string name="review_leaderboard_shortcut_content_description">Abrir ranking</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Abrir ranking. Melhor posição %1$d.</string>
+    <string name="review_edit_card_content_description">Editar cartão</string>
+    <string name="review_current_chip">Atual</string>
+    <string name="review_queue_load_failed_title">Não foi possível carregar a fila</string>
+    <string name="review_preview_empty_title">Nenhum cartão correspondente</string>
+    <string name="ai_chat_instructions_add">Adicionar instruções personalizadas</string>
+    <string name="card_review_status_active">Ativo</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Mostrar fila de cartões (%d)</item>
+    </plurals>
 </resources>

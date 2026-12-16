@@ -81,4 +81,30 @@
         <item quantity="one">eftir %d dag</item>
         <item quantity="other">eftir %d daga</item>
     </plurals>
+    <string name="review_later">Síðar</string>
+    <string name="review_later_content_description">Sýna þetta spjald síðar</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Æfing</string>
+    <string name="review_mode_title">Námshamur</string>
+    <string name="review_mode_review_description">Matið þitt ræður því hvenær þú sérð hvert spjald aftur.</string>
+    <string name="review_mode_practice_description">Æfðu þig á völdum spjöldum án þess að breyta áætluninni. Ef öll spjöld bíða getur eitt birst aftur fyrr en áætlað var.</string>
+    <string name="review_options_title">Námsvalkostir</string>
+    <string name="review_options_open_content_description">Námsvalkostir</string>
+    <string name="review_options_close_content_description">Loka og nota valinn ham</string>
+    <string name="review_queue_title">Röð</string>
+    <string name="review_options_leaderboard">Stigalisti upprifjana</string>
+    <string name="review_options_advanced">Ítarlegt</string>
+    <string name="review_options_later_settings">Stillingar fyrir „Síðar“</string>
+    <string name="review_options_practice_settings">Æfingastillingar</string>
+    <string name="review_leaderboard_shortcut_content_description">Opna stigatöflu</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Opna stigatöflu. Besta sæti %1$d.</string>
+    <string name="review_edit_card_content_description">Breyta spjaldi</string>
+    <string name="review_current_chip">Núverandi</string>
+    <string name="review_queue_load_failed_title">Ekki tókst að hlaða röð</string>
+    <string name="review_preview_empty_title">Engin samsvarandi spjöld</string>
+    <string name="ai_chat_instructions_add">Bæta við sérsniðnum fyrirmælum</string>
+    <string name="card_review_status_active">Virkt</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Sýna spjaldaröð (%d)</item>
+    </plurals>
 </resources>
