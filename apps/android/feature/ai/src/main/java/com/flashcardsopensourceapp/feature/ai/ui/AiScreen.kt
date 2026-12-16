@@ -19,9 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -51,7 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -463,8 +462,13 @@ internal fun AiRouteContent(
             topBar = {
                 Column {
                     TopAppBar(
+                        expandedHeight = 80.dp,
                         title = {
-                            Text(stringResource(id = R.string.ai_title))
+                            Text(
+                                text = stringResource(id = R.string.ai_title),
+                                style = MaterialTheme.typography.headlineLargeEmphasized,
+                                fontWeight = FontWeight.Bold
+                            )
                         },
                         actions = {
                             IconButton(
@@ -473,7 +477,7 @@ internal fun AiRouteContent(
                                 modifier = Modifier.testTag(tag = aiHistoryButtonTag)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                                    painter = painterResource(id = R.drawable.ms_format_list_bulleted),
                                     contentDescription = stringResource(id = R.string.ai_history_content_description)
                                 )
                             }
@@ -483,7 +487,7 @@ internal fun AiRouteContent(
                                 modifier = Modifier.testTag(tag = aiNewChatButtonTag)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.AddComment,
+                                    painter = painterResource(id = R.drawable.ms_add_comment),
                                     contentDescription = stringResource(id = R.string.ai_new_chat_content_description)
                                 )
                             }
