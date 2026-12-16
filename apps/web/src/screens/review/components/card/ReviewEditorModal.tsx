@@ -73,6 +73,15 @@ export function ReviewEditorModal(props: ReviewEditorModalProps): ReactElement |
     }
   }, [editorOpener, shouldRestoreOpenerFocus]);
 
+  useLayoutEffect(() => {
+    const activeDialog = dialog.current;
+    const activeElement = document.activeElement;
+    if (isEditorSaving && activeDialog !== null
+      && (!activeDialog.contains(activeElement) || activeElement?.matches(":disabled"))) {
+      activeDialog.focus({ preventScroll: true });
+    }
+  }, [isEditorSaving]);
+
   if (!isEditorPresented || editingCard === null) {
     return null;
   }

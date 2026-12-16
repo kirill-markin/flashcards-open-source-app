@@ -82,7 +82,7 @@ function installAnimationFrameController(): AnimationFrameController {
 }
 
 describe("ReviewScreen editor lifecycle controls", () => {
-  it("saves card edits from the review editor", async () => {
+  it("saves card edits while keeping keyboard focus in the review editor", async () => {
     const state = getState();
     const card = createCard({
       cardId: "card-edit",
@@ -115,11 +115,25 @@ describe("ReviewScreen editor lifecycle controls", () => {
       throw new Error("Review editor save button was not found");
     }
 
+    const pendingUpdate = createDeferredPromise<Card>();
+    state.appData.updateCardItem.mockReturnValueOnce(pendingUpdate.promise);
+    saveButton.focus();
     await clickElementAsync(saveButton);
+
+    const dialog = frontTextField.closest("[role='dialog']");
+    expect(dialog).not.toBeNull();
+    expect(document.activeElement).toBe(dialog);
+    frontTextField.focus();
+    const backTab = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+    await act(async () => { frontTextField.dispatchEvent(backTab); });
+    expect(backTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).not.toBe(frontTextField);
+    expect(dialog?.contains(document.activeElement)).toBe(true);
 
     expect(state.appData.updateCardItem).toHaveBeenCalledWith("card-edit", {
       frontText: "After",
     });
+    await act(async () => { pendingUpdate.resolve({ ...card, frontText: "After" }); });
   });
 
 
