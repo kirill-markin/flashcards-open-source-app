@@ -7,6 +7,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
@@ -70,7 +71,8 @@ class LocalSyncRepositoryDisconnectedStateTest {
         environment.prepareLinkedCloudIdentity(localWorkspaceId = initialLocalWorkspaceId)
         environment.aiChatPreferencesStore.updateConsent(hasConsent = true)
 
-        repository.syncNow()
+        val failure = runCatching { repository.syncNow() }.exceptionOrNull()
+        assertTrue(failure is BoundCloudAccountDeletedException)
 
         val localWorkspace = requireNotNull(environment.database.workspaceDao().loadAnyWorkspace()) {
             "Expected a local workspace after remote deletion."

@@ -318,7 +318,7 @@ class LocalProgressRepository(
         val shouldRecomputeCharts = visible || inputs.heavyInputs !== previous?.heavyInputs
         // A repeat on an active day advances both checkpoints, but must not republish
         // the timestamped local leaderboard and remap the entire hidden screen.
-        if (!shouldRecomputeCharts && previous != null && previous.practice.versions != inputs.practice.versions &&
+        if (!shouldRecomputeCharts && previous.practice.versions != inputs.practice.versions &&
             previous.copy(practice = previous.practice.copy(versions = inputs.practice.versions)) == inputs
         ) {
             summaryOrchestration.launchSyncCompletedRefreshIfNeeded(summaryHandledInputs)
