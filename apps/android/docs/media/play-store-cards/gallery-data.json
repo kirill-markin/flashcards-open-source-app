@@ -1,9 +1,8 @@
 [
   {
     "tag": "en-US",
-    "label": "English (English)",
+    "label": "English (English (United States))",
     "preview": "previews/en-US-phone.png",
-    "banner": "../play-store-feature-graphic/en-US-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -31,13 +30,13 @@
         "heading": "Your Cards",
         "caption": "All your cards in one place"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/en-US-feature-graphic.png"
   },
   {
     "tag": "ar",
     "label": "العربية (Arabic)",
     "preview": "previews/ar-phone.png",
-    "banner": "../play-store-feature-graphic/ar-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -65,13 +64,13 @@
         "heading": "بطاقاتك",
         "caption": "كل بطاقاتك في مكان واحد"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/ar-feature-graphic.png"
   },
   {
     "tag": "zh-CN",
     "label": "简体中文 (Chinese (Simplified))",
     "preview": "previews/zh-CN-phone.png",
-    "banner": "../play-store-feature-graphic/zh-CN-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -99,13 +98,13 @@
         "heading": "你的卡片",
         "caption": "所有卡片尽在一处"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/zh-CN-feature-graphic.png"
   },
   {
     "tag": "fr-FR",
     "label": "Français (French)",
     "preview": "previews/fr-FR-phone.png",
-    "banner": "../play-store-feature-graphic/fr-FR-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -133,13 +132,13 @@
         "heading": "Vos cartes",
         "caption": "Toutes vos cartes au même endroit"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/fr-FR-feature-graphic.png"
   },
   {
     "tag": "de-DE",
     "label": "Deutsch (German)",
     "preview": "previews/de-DE-phone.png",
-    "banner": "../play-store-feature-graphic/de-DE-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -167,13 +166,13 @@
         "heading": "Deine Karten",
         "caption": "Alle Karten an einem Ort"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/de-DE-feature-graphic.png"
   },
   {
     "tag": "hi-IN",
     "label": "हिन्दी (Hindi)",
     "preview": "previews/hi-IN-phone.png",
-    "banner": "../play-store-feature-graphic/hi-IN-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -201,13 +200,13 @@
         "heading": "आपके कार्ड",
         "caption": "सारे कार्ड एक जगह"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/hi-IN-feature-graphic.png"
   },
   {
     "tag": "ja-JP",
     "label": "日本語 (Japanese)",
     "preview": "previews/ja-JP-phone.png",
-    "banner": "../play-store-feature-graphic/ja-JP-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -235,13 +234,13 @@
         "heading": "カード一覧",
         "caption": "すべてのカードをひとつに"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/ja-JP-feature-graphic.png"
   },
   {
     "tag": "pt-BR",
     "label": "Português (Brasil) (Portuguese (Brazil))",
     "preview": "previews/pt-BR-phone.png",
-    "banner": "../play-store-feature-graphic/pt-BR-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -269,13 +268,13 @@
         "heading": "Seus cartões",
         "caption": "Todos os cartões em um só lugar"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/pt-BR-feature-graphic.png"
   },
   {
     "tag": "ru-RU",
     "label": "Русский (Russian)",
     "preview": "previews/ru-RU-phone.png",
-    "banner": "../play-store-feature-graphic/ru-RU-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -303,13 +302,13 @@
         "heading": "Ваши карточки",
         "caption": "Все карточки под рукой"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/ru-RU-feature-graphic.png"
   },
   {
     "tag": "es-419",
     "label": "Español · Latinoamérica (Spanish)",
     "preview": "previews/es-419-phone.png",
-    "banner": "../play-store-feature-graphic/es-419-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -337,13 +336,13 @@
         "heading": "Tus tarjetas",
         "caption": "Todas tus tarjetas en un lugar"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/es-419-feature-graphic.png"
   },
   {
     "tag": "es-ES",
     "label": "Español · España (Spanish)",
     "preview": "previews/es-ES-phone.png",
-    "banner": "../play-store-feature-graphic/es-ES-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -371,13 +370,13 @@
         "heading": "Tus tarjetas",
         "caption": "Todas tus tarjetas en un lugar"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/es-ES-feature-graphic.png"
   },
   {
     "tag": "es-US",
     "label": "Español · Estados Unidos (Spanish)",
     "preview": "previews/es-US-phone.png",
-    "banner": "../play-store-feature-graphic/es-US-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -405,13 +404,13 @@
         "heading": "Tus tarjetas",
         "caption": "Todas tus tarjetas en un lugar"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/es-US-feature-graphic.png"
   },
   {
     "tag": "bg",
     "label": "Български (Bulgarian)",
     "preview": "previews/bg-phone.png",
-    "banner": "../play-store-feature-graphic/bg-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -439,13 +438,13 @@
         "heading": "Вашите карти",
         "caption": "Всички карти на едно място"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/bg-feature-graphic.png"
   },
   {
     "tag": "bn-BD",
     "label": "বাংলা (Bengali)",
     "preview": "previews/bn-BD-phone.png",
-    "banner": "../play-store-feature-graphic/bn-BD-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -473,13 +472,13 @@
         "heading": "আপনার কার্ড",
         "caption": "সব কার্ড এক জায়গায়"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/bn-BD-feature-graphic.png"
   },
   {
     "tag": "ca",
     "label": "Català (Catalan)",
     "preview": "previews/ca-phone.png",
-    "banner": "../play-store-feature-graphic/ca-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -507,13 +506,13 @@
         "heading": "Les teves targetes",
         "caption": "Totes les targetes en un sol lloc"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/ca-feature-graphic.png"
   },
   {
     "tag": "cs-CZ",
     "label": "Čeština (Czech)",
     "preview": "previews/cs-CZ-phone.png",
-    "banner": "../play-store-feature-graphic/cs-CZ-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -541,13 +540,13 @@
         "heading": "Vaše kartičky",
         "caption": "Všechny kartičky na jednom místě"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/cs-CZ-feature-graphic.png"
   },
   {
     "tag": "da-DK",
     "label": "Dansk (Danish)",
     "preview": "previews/da-DK-phone.png",
-    "banner": "../play-store-feature-graphic/da-DK-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -575,13 +574,13 @@
         "heading": "Dine kort",
         "caption": "Alle kort på ét sted"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/da-DK-feature-graphic.png"
   },
   {
     "tag": "el-GR",
     "label": "Ελληνικά (Greek)",
     "preview": "previews/el-GR-phone.png",
-    "banner": "../play-store-feature-graphic/el-GR-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -609,13 +608,13 @@
         "heading": "Οι κάρτες σου",
         "caption": "Όλες οι κάρτες σε ένα μέρος"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/el-GR-feature-graphic.png"
   },
   {
     "tag": "et",
     "label": "Eesti (Estonian)",
     "preview": "previews/et-phone.png",
-    "banner": "../play-store-feature-graphic/et-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -643,13 +642,13 @@
         "heading": "Sinu kaardid",
         "caption": "Kõik kaardid ühes kohas"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/et-feature-graphic.png"
   },
   {
     "tag": "fa",
     "label": "فارسی (Persian)",
     "preview": "previews/fa-phone.png",
-    "banner": "../play-store-feature-graphic/fa-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -677,13 +676,13 @@
         "heading": "کارت‌های شما",
         "caption": "همهٔ کارت‌ها در یک جا"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/fa-feature-graphic.png"
   },
   {
     "tag": "fi-FI",
     "label": "Suomi (Finnish)",
     "preview": "previews/fi-FI-phone.png",
-    "banner": "../play-store-feature-graphic/fi-FI-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -711,13 +710,13 @@
         "heading": "Omat kortit",
         "caption": "Kaikki kortit yhdessä paikassa"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/fi-FI-feature-graphic.png"
   },
   {
     "tag": "gu",
     "label": "ગુજરાતી (Gujarati)",
     "preview": "previews/gu-phone.png",
-    "banner": "../play-store-feature-graphic/gu-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -745,13 +744,13 @@
         "heading": "તમારા કાર્ડ",
         "caption": "બધા કાર્ડ એક જગ્યાએ"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/gu-feature-graphic.png"
   },
   {
     "tag": "iw-IL",
     "label": "עברית (Hebrew)",
     "preview": "previews/iw-IL-phone.png",
-    "banner": "../play-store-feature-graphic/iw-IL-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -779,13 +778,13 @@
         "heading": "הכרטיסיות שלכם",
         "caption": "כל הכרטיסיות במקום אחד"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/iw-IL-feature-graphic.png"
   },
   {
     "tag": "hr",
     "label": "Hrvatski (Croatian)",
     "preview": "previews/hr-phone.png",
-    "banner": "../play-store-feature-graphic/hr-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -813,13 +812,13 @@
         "heading": "Vaše kartice",
         "caption": "Sve kartice na jednom mjestu"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/hr-feature-graphic.png"
   },
   {
     "tag": "hu-HU",
     "label": "Magyar (Hungarian)",
     "preview": "previews/hu-HU-phone.png",
-    "banner": "../play-store-feature-graphic/hu-HU-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -847,13 +846,13 @@
         "heading": "Kártyáid",
         "caption": "Minden kártyád egy helyen"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/hu-HU-feature-graphic.png"
   },
   {
     "tag": "id",
     "label": "Bahasa Indonesia (Indonesian)",
     "preview": "previews/id-phone.png",
-    "banner": "../play-store-feature-graphic/id-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -881,13 +880,13 @@
         "heading": "Kartumu",
         "caption": "Semua kartu di satu tempat"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/id-feature-graphic.png"
   },
   {
     "tag": "is-IS",
     "label": "Íslenska (Icelandic)",
     "preview": "previews/is-IS-phone.png",
-    "banner": "../play-store-feature-graphic/is-IS-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -915,13 +914,13 @@
         "heading": "Kortin þín",
         "caption": "Öll kort á einum stað"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/is-IS-feature-graphic.png"
   },
   {
     "tag": "it-IT",
     "label": "Italiano (Italian)",
     "preview": "previews/it-IT-phone.png",
-    "banner": "../play-store-feature-graphic/it-IT-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -949,13 +948,13 @@
         "heading": "Le tue carte",
         "caption": "Tutte le carte in un unico posto"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/it-IT-feature-graphic.png"
   },
   {
     "tag": "kn-IN",
     "label": "ಕನ್ನಡ (Kannada)",
     "preview": "previews/kn-IN-phone.png",
-    "banner": "../play-store-feature-graphic/kn-IN-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -983,13 +982,13 @@
         "heading": "ನಿಮ್ಮ ಕಾರ್ಡ್‌ಗಳು",
         "caption": "ಎಲ್ಲಾ ಕಾರ್ಡ್‌ಗಳು ಒಂದೇ ಕಡೆ"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/kn-IN-feature-graphic.png"
   },
   {
     "tag": "ko-KR",
     "label": "한국어 (Korean)",
     "preview": "previews/ko-KR-phone.png",
-    "banner": "../play-store-feature-graphic/ko-KR-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1017,13 +1016,13 @@
         "heading": "나의 카드",
         "caption": "모든 카드를 한곳에"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/ko-KR-feature-graphic.png"
   },
   {
     "tag": "lt",
     "label": "Lietuvių (Lithuanian)",
     "preview": "previews/lt-phone.png",
-    "banner": "../play-store-feature-graphic/lt-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1051,13 +1050,13 @@
         "heading": "Jūsų kortelės",
         "caption": "Visos kortelės vienoje vietoje"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/lt-feature-graphic.png"
   },
   {
     "tag": "lv",
     "label": "Latviešu (Latvian)",
     "preview": "previews/lv-phone.png",
-    "banner": "../play-store-feature-graphic/lv-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1085,13 +1084,13 @@
         "heading": "Jūsu kartītes",
         "caption": "Visas kartītes vienuviet"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/lv-feature-graphic.png"
   },
   {
     "tag": "ml-IN",
     "label": "മലയാളം (Malayalam)",
     "preview": "previews/ml-IN-phone.png",
-    "banner": "../play-store-feature-graphic/ml-IN-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1119,13 +1118,13 @@
         "heading": "കാർഡുകൾ",
         "caption": "എല്ലാ കാർഡുകളും ഒരിടത്ത്"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/ml-IN-feature-graphic.png"
   },
   {
     "tag": "mr-IN",
     "label": "मराठी (Marathi)",
     "preview": "previews/mr-IN-phone.png",
-    "banner": "../play-store-feature-graphic/mr-IN-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1153,13 +1152,13 @@
         "heading": "तुमची कार्डे",
         "caption": "सर्व कार्डे एकाच ठिकाणी"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/mr-IN-feature-graphic.png"
   },
   {
     "tag": "nl-NL",
     "label": "Nederlands (Dutch)",
     "preview": "previews/nl-NL-phone.png",
-    "banner": "../play-store-feature-graphic/nl-NL-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1187,13 +1186,13 @@
         "heading": "Jouw kaarten",
         "caption": "Al je kaarten op één plek"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/nl-NL-feature-graphic.png"
   },
   {
     "tag": "no-NO",
     "label": "Norsk bokmål (Norwegian Bokmål)",
     "preview": "previews/no-NO-phone.png",
-    "banner": "../play-store-feature-graphic/no-NO-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1221,13 +1220,13 @@
         "heading": "Dine kort",
         "caption": "Alle kort på ett sted"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/no-NO-feature-graphic.png"
   },
   {
     "tag": "pa",
     "label": "ਪੰਜਾਬੀ (Punjabi)",
     "preview": "previews/pa-phone.png",
-    "banner": "../play-store-feature-graphic/pa-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1255,13 +1254,13 @@
         "heading": "ਤੁਹਾਡੇ ਕਾਰਡ",
         "caption": "ਸਾਰੇ ਕਾਰਡ ਇੱਕ ਥਾਂ"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/pa-feature-graphic.png"
   },
   {
     "tag": "pl-PL",
     "label": "Polski (Polish)",
     "preview": "previews/pl-PL-phone.png",
-    "banner": "../play-store-feature-graphic/pl-PL-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1289,13 +1288,13 @@
         "heading": "Twoje fiszki",
         "caption": "Wszystkie fiszki w jednym miejscu"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/pl-PL-feature-graphic.png"
   },
   {
     "tag": "ro",
     "label": "Română (Romanian)",
     "preview": "previews/ro-phone.png",
-    "banner": "../play-store-feature-graphic/ro-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1323,13 +1322,13 @@
         "heading": "Fișele tale",
         "caption": "Toate fișele într-un singur loc"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/ro-feature-graphic.png"
   },
   {
     "tag": "sk",
     "label": "Slovenčina (Slovak)",
     "preview": "previews/sk-phone.png",
-    "banner": "../play-store-feature-graphic/sk-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1357,13 +1356,13 @@
         "heading": "Vaše kartičky",
         "caption": "Všetky kartičky na jednom mieste"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/sk-feature-graphic.png"
   },
   {
     "tag": "sl",
     "label": "Slovenščina (Slovenian)",
     "preview": "previews/sl-phone.png",
-    "banner": "../play-store-feature-graphic/sl-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1391,13 +1390,13 @@
         "heading": "Vaše kartice",
         "caption": "Vse kartice na enem mestu"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/sl-feature-graphic.png"
   },
   {
     "tag": "sv-SE",
     "label": "Svenska (Swedish)",
     "preview": "previews/sv-SE-phone.png",
-    "banner": "../play-store-feature-graphic/sv-SE-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1425,13 +1424,13 @@
         "heading": "Dina kort",
         "caption": "Alla kort på ett ställe"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/sv-SE-feature-graphic.png"
   },
   {
     "tag": "sw",
     "label": "Kiswahili (Swahili)",
     "preview": "previews/sw-phone.png",
-    "banner": "../play-store-feature-graphic/sw-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1459,13 +1458,13 @@
         "heading": "Kadi Zako",
         "caption": "Kadi zote sehemu moja"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/sw-feature-graphic.png"
   },
   {
     "tag": "ta-IN",
     "label": "தமிழ் (Tamil)",
     "preview": "previews/ta-IN-phone.png",
-    "banner": "../play-store-feature-graphic/ta-IN-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1493,13 +1492,13 @@
         "heading": "உங்கள் கார்டுகள்",
         "caption": "எல்லா கார்டுகளும் ஒரே இடத்தில்"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/ta-IN-feature-graphic.png"
   },
   {
     "tag": "te-IN",
     "label": "తెలుగు (Telugu)",
     "preview": "previews/te-IN-phone.png",
-    "banner": "../play-store-feature-graphic/te-IN-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1527,13 +1526,13 @@
         "heading": "మీ కార్డులు",
         "caption": "అన్ని కార్డులు ఒకే చోట"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/te-IN-feature-graphic.png"
   },
   {
     "tag": "th",
     "label": "ไทย (Thai)",
     "preview": "previews/th-phone.png",
-    "banner": "../play-store-feature-graphic/th-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1561,13 +1560,13 @@
         "heading": "การ์ดของคุณ",
         "caption": "ทุกการ์ดรวมอยู่ในที่เดียว"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/th-feature-graphic.png"
   },
   {
     "tag": "tr-TR",
     "label": "Türkçe (Turkish)",
     "preview": "previews/tr-TR-phone.png",
-    "banner": "../play-store-feature-graphic/tr-TR-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1595,13 +1594,13 @@
         "heading": "Kartların",
         "caption": "Tüm kartların tek bir yerde"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/tr-TR-feature-graphic.png"
   },
   {
     "tag": "uk",
     "label": "Українська (Ukrainian)",
     "preview": "previews/uk-phone.png",
-    "banner": "../play-store-feature-graphic/uk-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1629,13 +1628,13 @@
         "heading": "Ваші картки",
         "caption": "Усі картки під рукою"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/uk-feature-graphic.png"
   },
   {
     "tag": "ur",
     "label": "اردو (Urdu)",
     "preview": "previews/ur-phone.png",
-    "banner": "../play-store-feature-graphic/ur-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1663,13 +1662,13 @@
         "heading": "آپ کے کارڈز",
         "caption": "تمام کارڈز ایک جگہ"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/ur-feature-graphic.png"
   },
   {
     "tag": "vi",
     "label": "Tiếng Việt (Vietnamese)",
     "preview": "previews/vi-phone.png",
-    "banner": "../play-store-feature-graphic/vi-feature-graphic.png",
     "consoleAvailability": "listed-in-google-help",
     "files": [
       {
@@ -1697,13 +1696,13 @@
         "heading": "Thẻ của bạn",
         "caption": "Tất cả thẻ ở một nơi"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/vi-feature-graphic.png"
   },
   {
     "tag": "zu",
     "label": "isiZulu (Zulu)",
     "preview": "previews/zu-phone.png",
-    "banner": "../play-store-feature-graphic/zu-feature-graphic.png",
     "consoleAvailability": "verified-in-play-console",
     "files": [
       {
@@ -1731,6 +1730,313 @@
         "heading": "Amakhadi Akho",
         "caption": "Wonke amakhadi endaweni eyodwa"
       }
-    ]
+    ],
+    "banner": "../play-store-feature-graphic/zu-feature-graphic.png"
+  },
+  {
+    "tag": "zh-TW",
+    "label": "繁體中文 (Chinese (Traditional))",
+    "preview": "previews/zh-TW-phone.png",
+    "consoleAvailability": "listed-in-google-help",
+    "files": [
+      {
+        "path": "ready/zh-TW/phoneScreenshots/01_ai-flashcards.png",
+        "heading": "Nibomo App",
+        "caption": "用 AI 製作閃卡"
+      },
+      {
+        "path": "ready/zh-TW/phoneScreenshots/02_start-learning.png",
+        "heading": "開始學習",
+        "caption": "先試著回想答案"
+      },
+      {
+        "path": "ready/zh-TW/phoneScreenshots/03_smart-reviews.png",
+        "heading": "智慧複習",
+        "caption": "在適當的時間複習"
+      },
+      {
+        "path": "ready/zh-TW/phoneScreenshots/04_your-progress.png",
+        "heading": "學習進度",
+        "caption": "記錄你的學習天數"
+      },
+      {
+        "path": "ready/zh-TW/phoneScreenshots/05_your-cards.png",
+        "heading": "你的卡片",
+        "caption": "集中查看所有卡片"
+      }
+    ],
+    "banner": "../play-store-feature-graphic/zh-TW-feature-graphic.png"
+  },
+  {
+    "tag": "zh-HK",
+    "label": "繁體中文 (Chinese (Hong Kong))",
+    "preview": "previews/zh-HK-phone.png",
+    "consoleAvailability": "listed-in-google-help",
+    "files": [
+      {
+        "path": "ready/zh-HK/phoneScreenshots/01_ai-flashcards.png",
+        "heading": "Nibomo App",
+        "caption": "用 AI 製作閃卡"
+      },
+      {
+        "path": "ready/zh-HK/phoneScreenshots/02_start-learning.png",
+        "heading": "開始學習",
+        "caption": "先試著回想答案"
+      },
+      {
+        "path": "ready/zh-HK/phoneScreenshots/03_smart-reviews.png",
+        "heading": "智慧複習",
+        "caption": "在適當的時間複習"
+      },
+      {
+        "path": "ready/zh-HK/phoneScreenshots/04_your-progress.png",
+        "heading": "學習進度",
+        "caption": "記錄你的學習天數"
+      },
+      {
+        "path": "ready/zh-HK/phoneScreenshots/05_your-cards.png",
+        "heading": "你的卡片",
+        "caption": "集中查看所有卡片"
+      }
+    ],
+    "banner": "../play-store-feature-graphic/zh-HK-feature-graphic.png"
+  },
+  {
+    "tag": "en-AU",
+    "label": "English (English (Australia))",
+    "preview": "previews/en-AU-phone.png",
+    "consoleAvailability": "listed-in-google-help",
+    "files": [
+      {
+        "path": "ready/en-AU/phoneScreenshots/01_ai-flashcards.png",
+        "heading": "Nibomo App",
+        "caption": "Create flashcards with AI"
+      },
+      {
+        "path": "ready/en-AU/phoneScreenshots/02_start-learning.png",
+        "heading": "Start Learning",
+        "caption": "Recall the answer yourself"
+      },
+      {
+        "path": "ready/en-AU/phoneScreenshots/03_smart-reviews.png",
+        "heading": "Smart Reviews",
+        "caption": "Review at the right time"
+      },
+      {
+        "path": "ready/en-AU/phoneScreenshots/04_your-progress.png",
+        "heading": "Your Progress",
+        "caption": "Track your study days"
+      },
+      {
+        "path": "ready/en-AU/phoneScreenshots/05_your-cards.png",
+        "heading": "Your Cards",
+        "caption": "All your cards in one place"
+      }
+    ],
+    "banner": "../play-store-feature-graphic/en-AU-feature-graphic.png"
+  },
+  {
+    "tag": "en-CA",
+    "label": "English (English (Canada))",
+    "preview": "previews/en-CA-phone.png",
+    "consoleAvailability": "listed-in-google-help",
+    "files": [
+      {
+        "path": "ready/en-CA/phoneScreenshots/01_ai-flashcards.png",
+        "heading": "Nibomo App",
+        "caption": "Create flashcards with AI"
+      },
+      {
+        "path": "ready/en-CA/phoneScreenshots/02_start-learning.png",
+        "heading": "Start Learning",
+        "caption": "Recall the answer yourself"
+      },
+      {
+        "path": "ready/en-CA/phoneScreenshots/03_smart-reviews.png",
+        "heading": "Smart Reviews",
+        "caption": "Review at the right time"
+      },
+      {
+        "path": "ready/en-CA/phoneScreenshots/04_your-progress.png",
+        "heading": "Your Progress",
+        "caption": "Track your study days"
+      },
+      {
+        "path": "ready/en-CA/phoneScreenshots/05_your-cards.png",
+        "heading": "Your Cards",
+        "caption": "All your cards in one place"
+      }
+    ],
+    "banner": "../play-store-feature-graphic/en-AU-feature-graphic.png"
+  },
+  {
+    "tag": "en-GB",
+    "label": "English (English (United Kingdom))",
+    "preview": "previews/en-GB-phone.png",
+    "consoleAvailability": "listed-in-google-help",
+    "files": [
+      {
+        "path": "ready/en-GB/phoneScreenshots/01_ai-flashcards.png",
+        "heading": "Nibomo App",
+        "caption": "Create flashcards with AI"
+      },
+      {
+        "path": "ready/en-GB/phoneScreenshots/02_start-learning.png",
+        "heading": "Start Learning",
+        "caption": "Recall the answer yourself"
+      },
+      {
+        "path": "ready/en-GB/phoneScreenshots/03_smart-reviews.png",
+        "heading": "Smart Reviews",
+        "caption": "Review at the right time"
+      },
+      {
+        "path": "ready/en-GB/phoneScreenshots/04_your-progress.png",
+        "heading": "Your Progress",
+        "caption": "Track your study days"
+      },
+      {
+        "path": "ready/en-GB/phoneScreenshots/05_your-cards.png",
+        "heading": "Your Cards",
+        "caption": "All your cards in one place"
+      }
+    ],
+    "banner": "../play-store-feature-graphic/en-AU-feature-graphic.png"
+  },
+  {
+    "tag": "fr-CA",
+    "label": "Français (French (Canada))",
+    "preview": "previews/fr-CA-phone.png",
+    "consoleAvailability": "listed-in-google-help",
+    "files": [
+      {
+        "path": "ready/fr-CA/phoneScreenshots/01_ai-flashcards.png",
+        "heading": "Nibomo App",
+        "caption": "Créez des cartes avec l’IA"
+      },
+      {
+        "path": "ready/fr-CA/phoneScreenshots/02_start-learning.png",
+        "heading": "Étudiez",
+        "caption": "Retrouvez la réponse par vous-même"
+      },
+      {
+        "path": "ready/fr-CA/phoneScreenshots/03_smart-reviews.png",
+        "heading": "Révisions",
+        "caption": "Révisez au bon moment"
+      },
+      {
+        "path": "ready/fr-CA/phoneScreenshots/04_your-progress.png",
+        "heading": "Votre progression",
+        "caption": "Suivez vos jours d’étude"
+      },
+      {
+        "path": "ready/fr-CA/phoneScreenshots/05_your-cards.png",
+        "heading": "Vos cartes",
+        "caption": "Toutes vos cartes au même endroit"
+      }
+    ],
+    "banner": "../play-store-feature-graphic/fr-CA-feature-graphic.png"
+  },
+  {
+    "tag": "pt-PT",
+    "label": "Português (Portugal) (Portuguese (Portugal))",
+    "preview": "previews/pt-PT-phone.png",
+    "consoleAvailability": "listed-in-google-help",
+    "files": [
+      {
+        "path": "ready/pt-PT/phoneScreenshots/01_ai-flashcards.png",
+        "heading": "Nibomo App",
+        "caption": "Crie flashcards com IA"
+      },
+      {
+        "path": "ready/pt-PT/phoneScreenshots/02_start-learning.png",
+        "heading": "Comece a estudar",
+        "caption": "Recorde a resposta sem ajuda"
+      },
+      {
+        "path": "ready/pt-PT/phoneScreenshots/03_smart-reviews.png",
+        "heading": "Revisão inteligente",
+        "caption": "Reveja no momento certo"
+      },
+      {
+        "path": "ready/pt-PT/phoneScreenshots/04_your-progress.png",
+        "heading": "O seu progresso",
+        "caption": "Registe os dias de estudo"
+      },
+      {
+        "path": "ready/pt-PT/phoneScreenshots/05_your-cards.png",
+        "heading": "Os seus cartões",
+        "caption": "Todos os cartões num só lugar"
+      }
+    ],
+    "banner": "../play-store-feature-graphic/pt-PT-feature-graphic.png"
+  },
+  {
+    "tag": "ms",
+    "label": "Bahasa Melayu (Malay)",
+    "preview": "previews/ms-phone.png",
+    "consoleAvailability": "listed-in-google-help",
+    "files": [
+      {
+        "path": "ready/ms/phoneScreenshots/01_ai-flashcards.png",
+        "heading": "Nibomo App",
+        "caption": "Cipta kad imbas dengan AI"
+      },
+      {
+        "path": "ready/ms/phoneScreenshots/02_start-learning.png",
+        "heading": "Mula belajar",
+        "caption": "Ingat jawapannya tanpa bantuan"
+      },
+      {
+        "path": "ready/ms/phoneScreenshots/03_smart-reviews.png",
+        "heading": "Ulang kaji pintar",
+        "caption": "Ulang kaji pada masa yang tepat"
+      },
+      {
+        "path": "ready/ms/phoneScreenshots/04_your-progress.png",
+        "heading": "Kemajuan anda",
+        "caption": "Jejaki hari anda belajar"
+      },
+      {
+        "path": "ready/ms/phoneScreenshots/05_your-cards.png",
+        "heading": "Kad anda",
+        "caption": "Semua kad di satu tempat"
+      }
+    ],
+    "banner": "../play-store-feature-graphic/ms-feature-graphic.png"
+  },
+  {
+    "tag": "ms-MY",
+    "label": "Bahasa Melayu (Malay (Malaysia))",
+    "preview": "previews/ms-MY-phone.png",
+    "consoleAvailability": "listed-in-google-help",
+    "files": [
+      {
+        "path": "ready/ms-MY/phoneScreenshots/01_ai-flashcards.png",
+        "heading": "Nibomo App",
+        "caption": "Cipta kad imbas dengan AI"
+      },
+      {
+        "path": "ready/ms-MY/phoneScreenshots/02_start-learning.png",
+        "heading": "Mula belajar",
+        "caption": "Ingat jawapannya tanpa bantuan"
+      },
+      {
+        "path": "ready/ms-MY/phoneScreenshots/03_smart-reviews.png",
+        "heading": "Ulang kaji pintar",
+        "caption": "Ulang kaji pada masa yang tepat"
+      },
+      {
+        "path": "ready/ms-MY/phoneScreenshots/04_your-progress.png",
+        "heading": "Kemajuan anda",
+        "caption": "Jejaki hari anda belajar"
+      },
+      {
+        "path": "ready/ms-MY/phoneScreenshots/05_your-cards.png",
+        "heading": "Kad anda",
+        "caption": "Semua kad di satu tempat"
+      }
+    ],
+    "banner": "../play-store-feature-graphic/ms-feature-graphic.png"
   }
 ]
