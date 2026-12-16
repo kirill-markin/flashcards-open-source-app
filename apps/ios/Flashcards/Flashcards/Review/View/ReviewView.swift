@@ -1119,8 +1119,11 @@ struct ReviewView: View {
     }
 
     private var isReviewContentVisible: Bool {
-        self.isReviewScreenVisible
-            && self.navigation.selectedTab == .review
+        self.isReviewScreenVisible && self.isReviewSelectedAndUnobstructed
+    }
+
+    private var isReviewSelectedAndUnobstructed: Bool {
+        self.navigation.selectedTab == .review
             && self.scenePhase == .active
             && self.editedCard == nil
             && self.textSelection == nil
@@ -1154,11 +1157,15 @@ struct ReviewView: View {
     }
 
     private var canUseReviewKeyboardShortcuts: Bool {
-        #if !targetEnvironment(macCatalyst)
+        #if targetEnvironment(macCatalyst)
+        // Opening a presentation in the AI pane can fire Review's onDisappear with both columns still on screen.
+        let isReviewKeyboardSurfaceVisible = self.isReviewSelectedAndUnobstructed
+        #else
         guard self.reviewScreen.mode == .practice || self.store.pendingReviewCardIds.isEmpty else { return false }
+        let isReviewKeyboardSurfaceVisible = self.isReviewContentVisible
         #endif
         return UIDevice.current.userInterfaceIdiom == .pad
-            && self.isReviewContentVisible
+            && isReviewKeyboardSurfaceVisible
             && !self.isTextInputEditing
             && !self.shouldShowReviewLoader
             && self.reviewScreen.widgetAnswerScrollRequest == nil
