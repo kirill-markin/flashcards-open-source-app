@@ -76,7 +76,7 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         id: aws_credentials
         continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -187,13 +187,13 @@ jobs:
       # A service container would pull before any step could log in, and
       # anonymous ECR Public pulls hit a shared data limit.
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
 
       - name: Log in to Amazon ECR Public
-        uses: aws-actions/amazon-ecr-login@v2.2.0
+        uses: aws-actions/amazon-ecr-login@v2.2.1
         with:
           registry-type: public
 
@@ -308,7 +308,7 @@ jobs:
         run: npm run build --prefix apps/admin
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -317,7 +317,7 @@ jobs:
       # The action authenticates ECR Public in us-east-1 itself.
       - name: Log in to Amazon ECR Public
         if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
-        uses: aws-actions/amazon-ecr-login@v2.2.0
+        uses: aws-actions/amazon-ecr-login@v2.2.1
         with:
           registry-type: public
 
@@ -659,7 +659,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -696,7 +696,7 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -734,7 +734,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -1010,7 +1010,7 @@ jobs:
 
       - name: Configure AWS credentials for isolated capacity smoke
         if: ${{ needs.changes.outputs.mcp_capacity == 'true' }}
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -1073,7 +1073,7 @@ jobs:
 
     steps:
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}

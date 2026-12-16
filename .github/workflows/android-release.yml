@@ -229,7 +229,7 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v3
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
-          version: '594.0.1'
+          version: '596.0.0'
           install_components: beta
 
       - name: Check out Device Run evidence tooling from the workflow source
@@ -432,7 +432,7 @@ jobs:
           java-version: '17'
           check-latest: true
 
-      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Install Android SDK packages
         env:
