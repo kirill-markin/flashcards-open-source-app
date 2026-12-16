@@ -64,7 +64,6 @@ async function readRemoteImageResponse(response: Response, signal: AbortSignal):
     // An errored stream rejects cancellation. Preserve the download error and its deadline.
     void reader?.cancel().catch(() => {});
   };
-  // guardedFetch removes its external abort listener after returning the response headers.
   signal.addEventListener("abort", cancelBody, { once: true });
 
   try {

@@ -72,9 +72,6 @@ private const val linkedWorkspaceIdKey: String = "linked-workspace-id"
 private const val linkedEmailKey: String = "linked-email"
 private const val activeWorkspaceIdKey: String = "active-workspace-id"
 private const val updatedAtMillisKey: String = "updated-at-millis"
-private const val accountDeletionStatusKey: String = "account-deletion-status"
-private const val accountDeletionFailureMessageKey: String = "account-deletion-failure-message"
-private const val accountDeletionFailureReportIdKey: String = "account-deletion-failure-report-id"
 private const val customOriginKey: String = "custom-origin"
 private const val owedCardAdditionRefreshKey = "first-card-addition-owed-refresh"
 private const val cloudCredentialRecoveryStateKey: String = "cloud-credential-recovery-state"
@@ -112,14 +109,6 @@ private data class RefreshedLinkCredentials(
     val userId: String,
     val linkContextCredentials: StoredCloudCredentials,
     val refreshedCredentials: StoredCloudCredentials
-)
-
-@Serializable
-internal data class DeletedAccountDisconnection(
-    val apiBaseUrl: String,
-    val installationId: String,
-    val userId: String,
-    val workspaceId: String?
 )
 
 @Serializable
@@ -199,7 +188,7 @@ class CloudPreferencesStore(
     private var pendingFirstCardAdditionRefresh: (suspend () -> CloudAccountSnapshot)? = null
     private val firstCardAdditionStore = FirstCardAdditionOnboardingStore(metadataPreferences)
     private val entitlementStore = CloudEntitlementStore(metadataPreferences = metadataPreferences)
-    private val accountDeletionState = MutableStateFlow(loadAccountDeletionState())
+    private val accountDeletionStore = CloudAccountDeletionStore(metadataPreferences = metadataPreferences)
     private val serverConfigurationState = MutableStateFlow(loadServerConfiguration())
     internal val cardMaintenanceAttemptStore = CloudCardMaintenanceAttemptStore(
         metadataPreferences = metadataPreferences,
@@ -267,7 +256,7 @@ class CloudPreferencesStore(
     }
 
     fun observeAccountDeletionState(): StateFlow<AccountDeletionState> {
-        return accountDeletionState.asStateFlow()
+        return accountDeletionStore.observeAccountDeletionState()
     }
 
     fun observeCloudCredentialRecoveryState(): Flow<CloudCredentialRecoveryState?> {
@@ -292,7 +281,7 @@ class CloudPreferencesStore(
     }
 
     fun currentAccountDeletionState(): AccountDeletionState {
-        return accountDeletionState.value
+        return accountDeletionStore.currentAccountDeletionState()
     }
 
     internal fun observeReviewSyncWarning(): StateFlow<ScopedReviewSyncWarning?> = reviewSyncWarning.asStateFlow()
@@ -1214,73 +1203,31 @@ class CloudPreferencesStore(
     }
 
     fun markAccountDeletionInProgress() {
-        if (hasConfirmedAccountDeletion()) return
-        saveAccountDeletionStatus(
-            accountDeletionStatusInProgress, AccountDeletionState.InProgress,
-            "Could not save the account deletion request. Try again."
-        )
+        accountDeletionStore.markAccountDeletionInProgress()
     }
 
-    private fun storedAccountDeletionStatus(): String? = synchronized(cloudMetadataWriteLock) {
-        metadataPreferences.getString(accountDeletionStatusKey, null)
+    internal fun hasConfirmedAccountDeletion(): Boolean {
+        return accountDeletionStore.hasConfirmedAccountDeletion()
     }
 
-    internal fun hasConfirmedAccountDeletion(): Boolean = storedAccountDeletionStatus() == accountDeletionStatusConfirmed
-
-    // A passive 410 can interrupt cleanup between Room and the two credential stores. It must never
-    // become a request to delete an account or wipe the shared workspace.
     internal fun pendingDeletedAccountDisconnection(): DeletedAccountDisconnection? {
-        val status = storedAccountDeletionStatus() ?: return null
-        if (!status.startsWith(accountDisconnectionPrefix)) return null
-        return Json.decodeFromString<DeletedAccountDisconnection>(status.removePrefix(accountDisconnectionPrefix))
+        return accountDeletionStore.pendingDeletedAccountDisconnection()
     }
 
     internal fun markDeletedAccountDisconnection(owner: DeletedAccountDisconnection) {
-        check(currentAccountDeletionState() == AccountDeletionState.Hidden)
-        val status = accountDisconnectionPrefix + Json.encodeToString(owner)
-        saveAccountDeletionStatus(
-            status, AccountDeletionState.Hidden, "Could not save the deleted account before disconnecting it."
-        )
+        accountDeletionStore.markDeletedAccountDisconnection(owner = owner)
     }
 
     internal fun markAccountDeletionConfirmed() {
-        saveAccountDeletionStatus(
-            accountDeletionStatusConfirmed, AccountDeletionState.InProgress,
-            "Could not save confirmation of account deletion. Retry to finish clearing local data."
-        )
+        accountDeletionStore.markAccountDeletionConfirmed()
     }
 
     fun markAccountDeletionFailed(message: String) {
-        saveAccountDeletionStatus(
-            accountDeletionStatusFailed, AccountDeletionState.Failed(message, nextAccountDeletionFailureReportId()),
-            "Could not save the account deletion failure. $message"
-        )
+        accountDeletionStore.markAccountDeletionFailed(message = message)
     }
 
     fun clearAccountDeletionState() {
-        saveAccountDeletionStatus(
-            accountDeletionStatusHidden, AccountDeletionState.Hidden, "Could not finish saving the account deletion status."
-        )
-    }
-
-    private fun saveAccountDeletionStatus(status: String, state: AccountDeletionState, failureMessage: String) {
-        synchronized(cloudMetadataWriteLock) {
-            val previousStatus = metadataPreferences.getString(accountDeletionStatusKey, null)
-            fun persist(value: String?, failure: AccountDeletionState.Failed?): Boolean = metadataPreferences.edit()
-                .putString(accountDeletionStatusKey, value)
-                .putString(accountDeletionFailureMessageKey, failure?.message)
-                .putString(accountDeletionFailureReportIdKey, failure?.technicalDetailsReportId)
-                .commit()
-
-            if (!persist(status, state as? AccountDeletionState.Failed)) {
-                // A failed commit still changes the in-memory file that the next editor will write.
-                check(persist(previousStatus, accountDeletionState.value as? AccountDeletionState.Failed)) {
-                    "$failureMessage Could not restore the previous deletion status on disk."
-                }
-                error(failureMessage)
-            }
-            accountDeletionState.value = state
-        }
+        accountDeletionStore.clearAccountDeletionState()
     }
 
     suspend fun regenerateInstallationId(): String {
@@ -1336,32 +1283,6 @@ class CloudPreferencesStore(
         } else {
             makeCustomCloudServiceConfiguration(customOrigin = customOrigin)
         }
-    }
-
-    private fun loadAccountDeletionState(): AccountDeletionState {
-        return when (storedAccountDeletionStatus()) {
-            accountDeletionStatusInProgress, accountDeletionStatusConfirmed -> AccountDeletionState.InProgress
-            accountDeletionStatusFailed -> {
-                val message = metadataPreferences.getString(accountDeletionFailureMessageKey, null)
-                    ?: "Account deletion failed."
-                AccountDeletionState.Failed(
-                    message = message,
-                    technicalDetailsReportId = metadataPreferences.getString(
-                        accountDeletionFailureReportIdKey,
-                        null
-                    ) ?: legacyAccountDeletionFailureReportId(message = message)
-                )
-            }
-            else -> AccountDeletionState.Hidden
-        }
-    }
-
-    private fun nextAccountDeletionFailureReportId(): String {
-        return "account-deletion-state-failed:${UUID.randomUUID()}"
-    }
-
-    private fun legacyAccountDeletionFailureReportId(message: String): String {
-        return "account-deletion-state-failed:legacy:${message.hashCode()}"
     }
 
     private fun loadCloudCredentialRecoveryStateJsonFromPreferences(): String? {
@@ -1565,9 +1486,3 @@ internal fun JSONObject.getNullableString(key: String): String? {
         getString(key)
     }
 }
-
-private const val accountDeletionStatusHidden: String = "hidden"
-private const val accountDeletionStatusInProgress: String = "in_progress"
-private const val accountDeletionStatusConfirmed: String = "confirmed"
-private const val accountDisconnectionPrefix = "disconnect_deleted:"
-private const val accountDeletionStatusFailed: String = "failed"
