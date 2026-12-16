@@ -13,17 +13,17 @@
   },
   "dependencies": {
     "@aws-crypto/client-node": "^5.0.2",
-    "@aws-sdk/client-cloudwatch": "^3.1187.0",
-    "@aws-sdk/client-s3": "^3.1187.0",
-    "@sentry/aws-serverless": "^11.24.0",
-    "@sentry/server-runtime-injection": "11.24.0",
-    "aws-cdk-lib": "^2.278.0",
+    "@aws-sdk/client-cloudwatch": "^3.1191.0",
+    "@aws-sdk/client-s3": "^3.1191.0",
+    "@sentry/aws-serverless": "^11.27.0",
+    "@sentry/server-runtime-injection": "11.27.0",
+    "aws-cdk-lib": "^2.279.0",
     "constructs": "^10.8.1"
   },
   "devDependencies": {
-    "@sentry/server-utils": "^11.24.0",
-    "@types/node": "^24.19.4",
-    "aws-cdk": "^2.1149.0",
+    "@sentry/server-utils": "^11.27.0",
+    "@types/node": "^24.19.5",
+    "aws-cdk": "^2.1151.0",
     "esbuild": "^0.28.2",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"
@@ -35,7 +35,7 @@
     }
   },
   "engines": {
-    "node": ">=24.23.0 <25"
+    "node": ">=24.24.0 <25"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
