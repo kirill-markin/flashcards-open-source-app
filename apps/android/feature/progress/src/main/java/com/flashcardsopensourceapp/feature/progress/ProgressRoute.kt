@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -20,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -146,8 +148,13 @@ fun ProgressRoute(
     Scaffold(
         topBar = {
             TopAppBar(
+                expandedHeight = 80.dp,
                 title = {
-                    Text(stringResource(id = R.string.progress_title))
+                    Text(
+                        text = stringResource(id = R.string.progress_title),
+                        style = MaterialTheme.typography.headlineLargeEmphasized,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             )
         }
@@ -156,7 +163,7 @@ fun ProgressRoute(
             state = listState,
             contentPadding = PaddingValues(
                 start = 16.dp,
-                top = innerPadding.calculateTopPadding() + 16.dp,
+                top = innerPadding.calculateTopPadding() + 6.dp,
                 end = 16.dp,
                 bottom = innerPadding.calculateBottomPadding() + 24.dp
             ),

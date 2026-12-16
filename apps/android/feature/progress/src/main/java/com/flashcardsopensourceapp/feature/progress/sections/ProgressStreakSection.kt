@@ -4,14 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.Info
@@ -33,15 +39,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
 import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressStreakDayState
@@ -52,6 +63,14 @@ import com.flashcardsopensourceapp.feature.progress.ProgressSummaryUiState
 import com.flashcardsopensourceapp.feature.progress.R
 
 private const val progressStreakOverflowThreshold: Int = 99
+private val streakChipGap = 8.dp
+private val streakChipPadding = 12.dp
+private val streakChipCorner = 24.dp
+private val streakChipJoinCorner = CornerSize(6.dp)
+private val streakIconSize = 32.dp
+private val freezeIconSize = 28.dp
+private val freezeHelpTargetSize = 48.dp
+private const val freezeChipWeight: Float = 1.25f
 private val frozenStreakBorderColor = Color(0xFF90CAF9)
 private val frozenStreakContentColor = Color(0xFF1E88E5)
 // A white disk disappears on the white Light card, so Light uses a pale ice tint.
@@ -72,15 +91,19 @@ internal fun StreakSectionCard(
         shape = progressSectionShape
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .padding(vertical = 16.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
                     text = stringResource(id = R.string.progress_streak_title),
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = stringResource(id = R.string.progress_streak_subtitle),
@@ -89,37 +112,51 @@ internal fun StreakSectionCard(
                 )
             }
 
-            ProgressStreakSummary(
-                summary = summary,
-                freezeBankSummary = uiState.freezeBankSummary
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                uiState.weekdayLabels.forEach { label ->
-                    Text(
-                        text = label,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            Box(Modifier.padding(horizontal = 20.dp)) {
+                ProgressStreakSummary(
+                    summary = summary,
+                    freezeBankSummary = uiState.freezeBankSummary
+                )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                uiState.weeks.forEach { week ->
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                // Keep two digits readable at the minimum text size, even in a narrow split window.
+                val minimumDatesWidth = 26.dp * 7
+                val calendarPadding = ((maxWidth - minimumDatesWidth) / 2).coerceIn(0.dp, 20.dp)
+                val spaceForGaps = maxWidth - minimumDatesWidth - calendarPadding * 2
+                val columnGap = (spaceForGaps / 6).coerceIn(0.dp, 8.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = calendarPadding),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(columnGap),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        week.days.forEach { day ->
-                            StreakDayCell(
-                                day = day,
+                        uiState.weekdayLabels.forEach { label ->
+                            Text(
+                                text = label,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium,
+                                textAlign = TextAlign.Center,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        uiState.weeks.forEach { week ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(columnGap),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                week.days.forEach { day ->
+                                    StreakDayCell(
+                                        day = day,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -128,23 +165,71 @@ internal fun StreakSectionCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProgressStreakSummary(
     summary: ProgressSummaryUiState,
     freezeBankSummary: ProgressFreezeBankUiState?
 ) {
-    when (summary) {
-        ProgressSummaryUiState.Loading -> Unit
+    if (summary !is ProgressSummaryUiState.Loaded) return
 
-        is ProgressSummaryUiState.Loaded -> {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ProgressStreakValueChip(summary = summary)
-                freezeBankSummary?.let { freezeBank ->
-                    ProgressFreezeBankChip(freezeBank = freezeBank)
-                }
+    val valueStyle = MaterialTheme.typography.headlineMediumEmphasized.copy(fontWeight = FontWeight.SemiBold)
+    val streakValue = formatProgressStreakValue(streakDays = summary.summary.currentStreakDays)
+    val freezeValue = freezeBankSummary?.let {
+        stringResource(
+            id = R.string.progress_streak_freeze_bank_value,
+            it.availableCredits,
+            it.capacity
+        )
+    }
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val joinChips = if (freezeValue == null) {
+            false
+        } else {
+            val streakMinWidth = with(density) {
+                textMeasurer.measure(text = streakValue, style = valueStyle, softWrap = false).size.width.toDp()
+            } + streakChipPadding * 2 + streakIconSize + streakChipGap
+            val freezeMinWidth = with(density) {
+                textMeasurer.measure(text = freezeValue, style = valueStyle, softWrap = false).size.width.toDp()
+            } + streakChipPadding + freezeIconSize + streakChipGap + freezeHelpTargetSize
+            val streakWidth = (maxWidth - streakChipGap) / (1f + freezeChipWeight)
+            streakWidth >= streakMinWidth && streakWidth * freezeChipWeight >= freezeMinWidth
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(streakChipGap),
+            verticalArrangement = Arrangement.spacedBy(streakChipGap),
+            maxItemsInEachRow = if (joinChips) 2 else 1,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val outerShape = RoundedCornerShape(streakChipCorner)
+            ProgressStreakValueChip(
+                summary = summary,
+                value = streakValue,
+                valueStyle = valueStyle,
+                shape = if (joinChips) {
+                    outerShape.copy(topEnd = streakChipJoinCorner, bottomEnd = streakChipJoinCorner)
+                } else {
+                    outerShape
+                },
+                modifier = Modifier.weight(1f)
+            )
+
+            if (freezeBankSummary != null && freezeValue != null) {
+                ProgressFreezeBankChip(
+                    freezeBank = freezeBankSummary,
+                    value = freezeValue,
+                    valueStyle = valueStyle,
+                    shape = if (joinChips) {
+                        outerShape.copy(topStart = streakChipJoinCorner, bottomStart = streakChipJoinCorner)
+                    } else {
+                        outerShape
+                    },
+                    modifier = Modifier.weight(freezeChipWeight)
+                )
             }
         }
     }
@@ -152,13 +237,17 @@ private fun ProgressStreakSummary(
 
 @Composable
 private fun ProgressStreakValueChip(
-    summary: ProgressSummaryUiState.Loaded
+    summary: ProgressSummaryUiState.Loaded,
+    value: String,
+    valueStyle: TextStyle,
+    shape: CornerBasedShape,
+    modifier: Modifier
 ) {
     val streakDays = summary.summary.currentStreakDays
     val contentColor = if (summary.summary.hasReviewedToday) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.onSurface
     }
     val contentDescription = pluralStringResource(
         id = R.plurals.progress_streak_summary_content_description,
@@ -175,35 +264,38 @@ private fun ProgressStreakValueChip(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
+        horizontalArrangement = Arrangement.spacedBy(streakChipGap),
+        modifier = modifier
+            .heightIn(min = 64.dp)
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
                 this.stateDescription = stateDescription
             }
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = streakChipPadding, vertical = 8.dp)
     ) {
         Icon(
-            imageVector = Icons.Outlined.LocalFireDepartment,
+            painter = painterResource(id = R.drawable.ms_local_fire_department_filled),
             contentDescription = null,
-            tint = contentColor
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(streakIconSize)
         )
         Text(
-            text = formatProgressStreakValue(
-                streakDays = streakDays
-            ),
+            text = value,
             color = contentColor,
-            fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.titleMedium
+            style = valueStyle
         )
     }
 }
 
 @Composable
 private fun ProgressFreezeBankChip(
-    freezeBank: ProgressFreezeBankUiState
+    freezeBank: ProgressFreezeBankUiState,
+    value: String,
+    valueStyle: TextStyle,
+    shape: CornerBasedShape,
+    modifier: Modifier
 ) {
     var isInfoDialogVisible by rememberSaveable { mutableStateOf(false) }
     val contentDescription = stringResource(
@@ -214,39 +306,38 @@ private fun ProgressFreezeBankChip(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(streakChipGap),
             modifier = Modifier
+                .weight(1f, fill = false)
                 .semantics(mergeDescendants = true) {
                     this.contentDescription = contentDescription
                 }
-                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
+                .padding(start = streakChipPadding, top = 8.dp, bottom = 8.dp)
         ) {
             Icon(
-                imageVector = Icons.Outlined.AcUnit,
+                painter = painterResource(id = R.drawable.ms_ac_unit),
                 contentDescription = null,
-                tint = frozenStreakContentColor
+                tint = when (LocalFlashcardsAppearance.current) {
+                    FlashcardsAppearance.DARK -> frozenStreakBorderColor
+                    FlashcardsAppearance.LIGHT -> frozenStreakContentColor
+                },
+                modifier = Modifier.size(freezeIconSize)
             )
             Text(
-                text = stringResource(
-                    id = R.string.progress_streak_freeze_bank_value,
-                    freezeBank.availableCredits,
-                    freezeBank.capacity
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.titleMedium
+                text = value,
+                style = valueStyle
             )
         }
         IconButton(
             onClick = { isInfoDialogVisible = true },
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(freezeHelpTargetSize)
         ) {
             Icon(
                 imageVector = Icons.Outlined.Info,
@@ -333,7 +424,7 @@ private fun StreakDayCell(
 
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .heightIn(min = 38.dp)
             .semantics {
                 this.contentDescription = contentDescription
             }
@@ -425,11 +516,14 @@ private fun DateStreakMarker(
             .then(todayOutlineModifier),
         contentAlignment = Alignment.Center
     ) {
+        val dateStyle = MaterialTheme.typography.bodyMedium
         Text(
             text = day.dayOfMonthLabel,
             color = dateTextColor,
             fontWeight = if (day.isToday) FontWeight.SemiBold else FontWeight.Normal,
-            style = MaterialTheme.typography.bodyMedium
+            style = dateStyle,
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = dateStyle.fontSize)
         )
     }
 }

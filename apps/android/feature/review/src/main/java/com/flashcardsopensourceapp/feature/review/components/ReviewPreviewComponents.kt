@@ -104,8 +104,8 @@ internal fun PreviewCardRow(
                 )
                 if (item.isCurrent) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        contentColor = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         shape = MaterialTheme.shapes.large
                     ) {
                         Text(

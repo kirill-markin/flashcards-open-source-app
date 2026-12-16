@@ -1,14 +1,16 @@
 package com.flashcardsopensourceapp.core.ui.theme
 
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 
 enum class FlashcardsAppearance {
@@ -32,6 +34,38 @@ val FlashcardsDarkColorScheme = darkColorScheme(
     onSurface = FlashcardsOnSurface,
     surfaceVariant = FlashcardsSurfaceVariant,
     onSurfaceVariant = FlashcardsOnSurfaceVariant
+)
+
+private val graphiteBackground = Color(0xFF141311)
+private val graphiteOnSurface = Color(0xFFF6F1EC)
+private val graphiteHigh = Color(0xFF302E2B)
+private val graphiteHighest = Color(0xFF3D3A36)
+private val graphiteOutline = Color(0xFF938E88)
+
+private val flashcardsAppDarkColorScheme = FlashcardsDarkColorScheme.copy(
+    secondary = Color(0xFFFFB48B),
+    primaryContainer = Color(0xFF602F16),
+    onPrimaryContainer = Color(0xFFFFDACA),
+    secondaryContainer = Color(0xFF56311E),
+    onSecondaryContainer = Color(0xFFFFD9C6),
+    background = graphiteBackground,
+    onBackground = graphiteOnSurface,
+    surface = graphiteBackground,
+    onSurface = graphiteOnSurface,
+    surfaceVariant = graphiteHigh,
+    onSurfaceVariant = Color(0xFFC9C4BD),
+    surfaceTint = graphiteOutline,
+    inverseSurface = graphiteOnSurface,
+    inverseOnSurface = graphiteBackground,
+    surfaceBright = graphiteHighest,
+    surfaceDim = graphiteBackground,
+    surfaceContainerLowest = Color(0xFF100F0E),
+    surfaceContainerLow = Color(0xFF1E1D1B),
+    surfaceContainer = Color(0xFF252422),
+    surfaceContainerHigh = graphiteHigh,
+    surfaceContainerHighest = graphiteHighest,
+    outline = graphiteOutline,
+    outlineVariant = Color(0xFF4B4844)
 )
 
 private val FlashcardsLightColorScheme = lightColorScheme(
@@ -73,20 +107,45 @@ fun FlashcardsTheme(content: @Composable () -> Unit) {
 
 @Composable
 fun FlashcardsTheme(appearance: FlashcardsAppearance, accentColor: Color, content: @Composable () -> Unit) {
-    val colorScheme: ColorScheme = when (appearance) {
-        FlashcardsAppearance.DARK -> FlashcardsDarkColorScheme
-        FlashcardsAppearance.LIGHT -> FlashcardsLightColorScheme
+    val colorScheme: ColorScheme = remember(appearance, accentColor) {
+        val baseScheme = when (appearance) {
+            FlashcardsAppearance.DARK -> darkSchemeForAccent(accentColor = accentColor)
+            FlashcardsAppearance.LIGHT -> FlashcardsLightColorScheme.copy(secondary = accentColor)
+        }
+        val onAccent = contrastingContentColor(background = accentColor)
+        baseScheme.copy(
+            primary = accentColor,
+            onPrimary = onAccent,
+            onSecondary = contrastingContentColor(background = baseScheme.secondary),
+            tertiary = accentColor,
+            onTertiary = onAccent
+        )
     }
     CompositionLocalProvider(LocalFlashcardsAppearance provides appearance) {
-        MaterialTheme(
-            colorScheme = colorScheme.copy(
-                primary = accentColor,
-                onPrimary = if (accentColor.luminance() > 0.179f) Color.Black else Color.White,
-                secondary = accentColor,
-                tertiary = accentColor
-            ),
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
             typography = FlashcardsTypography,
             content = content
         )
     }
+}
+
+private fun darkSchemeForAccent(accentColor: Color): ColorScheme {
+    val colorScheme = flashcardsAppDarkColorScheme
+    if (accentColor == FlashcardsOrange) {
+        return colorScheme
+    }
+
+    // Keep dark-theme labels readable even when the saved accent is black.
+    return colorScheme.copy(
+        secondary = accentColor.copy(alpha = 0.30f).compositeOver(colorScheme.onSurface),
+        primaryContainer = accentColor.copy(alpha = 0.30f).compositeOver(colorScheme.surfaceContainer),
+        onPrimaryContainer = colorScheme.onSurface,
+        secondaryContainer = accentColor.copy(alpha = 0.16f).compositeOver(colorScheme.surfaceContainer),
+        onSecondaryContainer = colorScheme.onSurface
+    )
+}
+
+private fun contrastingContentColor(background: Color): Color {
+    return if (background.luminance() > 0.179f) Color.Black else Color.White
 }

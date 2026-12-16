@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
+import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
 import com.flashcardsopensourceapp.feature.progress.ProgressLeaderboardProfileIdentityUiState
 import com.flashcardsopensourceapp.feature.progress.ProgressLeaderboardRowUiState
@@ -90,10 +93,10 @@ internal fun LeaderboardSectionCard(
         shape = progressSectionShape
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -101,7 +104,8 @@ internal fun LeaderboardSectionCard(
             ) {
                 Text(
                     text = stringResource(id = R.string.progress_leaderboard_title),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
@@ -130,7 +134,7 @@ internal fun LeaderboardSectionCard(
                     .testTag(progressLeaderboardInviteButtonTag)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.PersonAdd,
+                    painter = painterResource(id = R.drawable.ms_person_add),
                     contentDescription = null
                 )
                 Spacer(modifier = Modifier.size(8.dp))
@@ -560,14 +564,22 @@ internal fun ProgressLeaderboardPlaceholder(
     buttonLabel: String?,
     onButtonClick: (() -> Unit)?
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = message,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium
         )
         if (buttonLabel != null && onButtonClick != null) {
-            FilledTonalButton(onClick = onButtonClick) {
+            TextButton(
+                onClick = onButtonClick,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = when (LocalFlashcardsAppearance.current) {
+                        FlashcardsAppearance.DARK -> MaterialTheme.colorScheme.secondary
+                        FlashcardsAppearance.LIGHT -> MaterialTheme.colorScheme.onSurface
+                    }
+                )
+            ) {
                 Text(buttonLabel)
             }
         }

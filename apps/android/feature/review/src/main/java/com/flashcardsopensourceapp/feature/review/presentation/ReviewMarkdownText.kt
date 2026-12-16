@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.flashcardsopensourceapp.core.ui.content.InlineMathContent
 import com.flashcardsopensourceapp.core.ui.content.InlineMathFormula
 import com.flashcardsopensourceapp.core.ui.content.InlineMathRenderState
@@ -128,6 +129,11 @@ internal fun ReviewMarkdownText(
             inlineFormulas = inlineFormulas,
             components = components,
             makeUriHandler = ::makeReviewMarkdownUriHandler,
+            paragraphStyle = MaterialTheme.typography.bodyLarge.copy(
+                lineHeight = 22.sp,
+                letterSpacing = 0.1.sp
+            ),
+            blockSpacing = 5.dp,
             modifier = modifier
         )
     }
@@ -163,6 +169,8 @@ fun ReviewMarkdownDocument(
                         inlineFormulas = block.inlineFormulas,
                         components = reviewMarkdownGalleryComponents,
                         makeUriHandler = ::makeReviewDocumentUriHandler,
+                        paragraphStyle = MaterialTheme.typography.bodyLarge,
+                        blockSpacing = 8.dp,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -209,6 +217,8 @@ private fun ReviewMarkdownStateText(
     inlineFormulas: List<InlineMathFormula>,
     components: MarkdownComponents,
     makeUriHandler: (UriHandler) -> UriHandler,
+    paragraphStyle: TextStyle,
+    blockSpacing: Dp,
     modifier: Modifier
 ) {
     val platformUriHandler: UriHandler = LocalUriHandler.current
@@ -251,20 +261,20 @@ private fun ReviewMarkdownStateText(
                 h4 = MaterialTheme.typography.titleMedium,
                 h5 = MaterialTheme.typography.titleMedium,
                 h6 = MaterialTheme.typography.titleMedium,
-                text = MaterialTheme.typography.bodyLarge,
+                text = paragraphStyle,
                 code = MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = FontFamily.Monospace
                 ),
-                inlineCode = MaterialTheme.typography.bodyLarge.copy(
+                inlineCode = paragraphStyle.copy(
                     fontFamily = FontFamily.Monospace
                 ),
-                quote = MaterialTheme.typography.bodyLarge,
-                paragraph = MaterialTheme.typography.bodyLarge,
-                ordered = MaterialTheme.typography.bodyLarge,
-                bullet = MaterialTheme.typography.bodyLarge,
-                list = MaterialTheme.typography.bodyLarge,
+                quote = paragraphStyle,
+                paragraph = paragraphStyle,
+                ordered = paragraphStyle,
+                bullet = paragraphStyle,
+                list = paragraphStyle,
                 textLink = TextLinkStyles(
-                    style = MaterialTheme.typography.bodyLarge.copy(
+                    style = paragraphStyle.copy(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
                         textDecoration = TextDecoration.Underline
@@ -274,7 +284,7 @@ private fun ReviewMarkdownStateText(
             ),
             modifier = modifier.fillMaxWidth(),
             padding = markdownPadding(
-                block = 8.dp,
+                block = blockSpacing,
                 list = 4.dp,
                 listItemTop = 4.dp,
                 listItemBottom = 4.dp,
