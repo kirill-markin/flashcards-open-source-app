@@ -121,6 +121,10 @@ private func analyticsPurchaseErrorCode(error: any Error) -> AnalyticsPurchaseEr
             return AnalyticsPurchaseErrorCode(source: .storekit, code: "missingOfferParameters")
         case .paymentMethodBindingConfigurationRequired:
             return AnalyticsPurchaseErrorCode(source: .storekit, code: "paymentMethodBindingConfigurationRequired")
+        case .multiSeatPurchaseDisabled:
+            return AnalyticsPurchaseErrorCode(source: .storekit, code: "multiSeatPurchaseDisabled")
+        case .seatReductionNotAllowed:
+            return AnalyticsPurchaseErrorCode(source: .storekit, code: "seatReductionNotAllowed")
         @unknown default:
             return nsErrorPurchaseErrorCode(error: purchaseError)
         }
