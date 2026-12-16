@@ -10,22 +10,22 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@aws-sdk/client-cognito-identity-provider": "^3.1187.0",
-    "@aws-sdk/client-kms": "^3.1187.0",
-    "@aws-sdk/client-lambda": "^3.1187.0",
-    "@aws-sdk/client-secrets-manager": "^3.1187.0",
-    "@hono/node-server": "^2.1.11",
-    "@sentry/aws-serverless": "^11.24.0",
-    "@sentry/server-runtime-injection": "11.24.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1191.0",
+    "@aws-sdk/client-kms": "^3.1191.0",
+    "@aws-sdk/client-lambda": "^3.1191.0",
+    "@aws-sdk/client-secrets-manager": "^3.1191.0",
+    "@hono/node-server": "^2.1.13",
+    "@sentry/aws-serverless": "^11.27.0",
+    "@sentry/server-runtime-injection": "11.27.0",
     "aws-jwt-verify": "^5.2.1",
-    "hono": "^4.13.24",
-    "nodemailer": "10.6.5",
+    "hono": "^4.13.27",
+    "nodemailer": "10.6.7",
     "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
   "overrides": {
@@ -34,7 +34,7 @@
     }
   },
   "engines": {
-    "node": ">=24.23.0 <25"
+    "node": ">=24.24.0 <25"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
