@@ -1,6 +1,7 @@
 <resources>
     <string name="review_title">Ulang</string>
     <string name="review_practice_title">Latihan</string>
+    <string name="review_mode_title">Mod belajar</string>
     <string name="review_mode_review_description">Penilaian anda menentukan bila setiap kad akan muncul untuk ulang kaji.</string>
     <string name="review_mode_practice_description">Ulangi kad yang dipilih tanpa mengubah jadual ulang kaji. Jika semua kad masih menunggu, satu kad boleh muncul lebih awal.</string>
     <string name="review_options_title">Pilihan belajar</string>

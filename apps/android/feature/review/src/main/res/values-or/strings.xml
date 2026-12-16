@@ -1,6 +1,7 @@
 <resources>
     <string name="review_title">ପୁନରାବୃତ୍ତି</string>
     <string name="review_practice_title">ଅଭ୍ୟାସ</string>
+    <string name="review_mode_title">ଅଧ୍ୟୟନ ମୋଡ୍</string>
     <string name="review_mode_review_description">ଆପଣଙ୍କ ରେଟିଂ ଅନୁସାରେ ପ୍ରତି କାର୍ଡର ପରବର୍ତ୍ତୀ ପୁନରାବୃତ୍ତି ସମୟ ଧାର୍ଯ୍ୟ ହୁଏ।</string>
     <string name="review_mode_practice_description">ପୁନରାବୃତ୍ତି ସୂଚୀ ନ ବଦଳାଇ ବଛା କାର୍ଡଗୁଡ଼ିକର ଅଭ୍ୟାସ କରନ୍ତୁ। କୌଣସି କାର୍ଡର ସମୟ ହୋଇନଥିଲେ ଗୋଟିଏ କାର୍ଡ ଆଗରୁ ଆସିପାରେ।</string>
     <string name="review_options_title">ପଢ଼ିବାର ବିକଳ୍ପ</string>

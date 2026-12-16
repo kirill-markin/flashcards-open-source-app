@@ -87,7 +87,7 @@ export function ReviewMoreActionsMenu(props: ReviewMoreActionsMenuProps): ReactE
         {isQueueOpen ? <ReviewQueuePanel {...queue} onClose={closeQueue} /> : (
           <>
             <div className="review-options-heading">
-              <h2 className="panel-subtitle" id="review-options-title">{t("reviewScreen.mode.label")}</h2>
+              <h2 className="panel-subtitle" id="review-options-title">{t("reviewScreen.moreActions.ariaLabel")}</h2>
               <button
                 type="button"
                 className="ghost-btn review-options-close"
@@ -99,22 +99,27 @@ export function ReviewMoreActionsMenu(props: ReviewMoreActionsMenuProps): ReactE
                 <span aria-hidden="true">&times;</span>
               </button>
             </div>
-            <div className="review-mode-options" role="group" aria-labelledby="review-options-title">
-              {(["review", "practice"] as const).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  className={option === mode ? "primary-btn" : "ghost-btn"}
-                  aria-pressed={option === mode}
-                  aria-describedby={option === mode ? "review-mode-description" : undefined}
-                  disabled={modeUnavailableMessage !== null}
-                  data-testid={`review-mode-${option}`}
-                  onClick={() => onSelectMode(option)}
-                >
-                  {t(`reviewScreen.mode.${option}`)}
-                </button>
-              ))}
-            </div>
+            <fieldset className="review-mode-group">
+              <legend>{t("reviewScreen.mode.label")}</legend>
+              <div className="review-mode-options">
+                {(["review", "practice"] as const).map((option) => (
+                  <label key={option} className="review-mode-option">
+                    <input
+                      type="radio"
+                      name="review-study-mode"
+                      value={option}
+                      checked={option === mode}
+                      aria-describedby={option === mode ? "review-mode-description" : undefined}
+                      disabled={modeUnavailableMessage !== null}
+                      data-testid={`review-mode-${option}`}
+                      onChange={() => onSelectMode(option)}
+                    />
+                    <span className="review-mode-check" aria-hidden="true">✓</span>
+                    <span>{t(`reviewScreen.mode.${option}`)}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <p className="subtitle" id="review-mode-description" aria-live="polite">
               {t(`reviewScreen.mode.${mode}Description`)}
             </p>

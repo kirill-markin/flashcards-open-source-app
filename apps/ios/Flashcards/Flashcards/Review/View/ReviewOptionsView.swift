@@ -109,9 +109,11 @@ struct ReviewOptionsView: View {
     }
 
     private var modeSection: some View {
-        Section {
+        let title = String(localized: "review.mode.title", defaultValue: "Study mode", table: reviewCardsStringsTableName)
+
+        return Section {
             Picker(
-                String(localized: "review.mode.title", defaultValue: "Study mode", table: reviewCardsStringsTableName),
+                title,
                 selection: Binding(get: { self.selectedMode }, set: self.selectMode)
             ) {
                 Text(AnalyticsReviewMode.review.studyTitle)
@@ -121,7 +123,11 @@ struct ReviewOptionsView: View {
                     .accessibilityIdentifier(UITestIdentifier.reviewModePractice)
                     .tag(AnalyticsReviewMode.practice)
             }
-            .pickerStyle(.inline)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        } header: {
+            Text(title)
+                .textCase(nil)
         } footer: {
             Text(self.selectedMode.studyDescription)
                 .fixedSize(horizontal: false, vertical: true)
