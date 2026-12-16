@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.core.ui.content.MarkdownPreviewText
 
@@ -117,14 +116,6 @@ internal fun PreviewCardRow(
                     }
                 }
             }
-
-            MarkdownPreviewText(
-                markdown = previewCard.backText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

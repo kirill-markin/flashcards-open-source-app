@@ -312,7 +312,6 @@ private struct ReviewQueuePreviewCardRow: View {
 
     var body: some View {
         let frontPreview = makeReviewPreviewText(text: card.frontText)
-        let backPreview = makeReviewPreviewText(text: card.backText)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 MathContentText(text: frontPreview.text, textStyle: .headline, weight: .semibold, parsedBlocks: frontPreview.mathBlocks)
@@ -330,8 +329,6 @@ private struct ReviewQueuePreviewCardRow: View {
                         )
                 }
             }
-
-            MathContentText(text: backPreview.text, textStyle: .subheadline, color: .secondaryLabel, lineLimit: 2, parsedBlocks: backPreview.mathBlocks)
 
             HStack(spacing: 12) {
                 if self.mode == .review {
