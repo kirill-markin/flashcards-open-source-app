@@ -246,7 +246,7 @@ class DeletedWorkspaceReplacementContractTest {
     }
 
     @Test
-    fun replacementPersistsTheLegacySelectionWhenTheSettingsRowIsMissing(): Unit = runBlocking {
+    fun replacementUsesTheLegacySelectionRestoredAtStartup(): Unit = runBlocking {
         withTimeout(10_000) {
             val database = environment.database
             val installationId = environment.cloudPreferencesStore.currentCloudSettings().installationId
@@ -255,6 +255,8 @@ class DeletedWorkspaceReplacementContractTest {
             database.withTransaction {
                 assertEquals(deletedWorkspaceId, loadCurrentWorkspaceOrNull(database, legacyPreferences)?.workspaceId)
             }
+            environment.cloudPreferencesStore.hydrateCloudSettingsFromDatabase()
+            assertPersistedSelection(deletedWorkspaceId)
 
             val remote = linkedWorkspaceGateway()
             val repository = environment.createCloudAccountRepository(deleteGateway(remote))
