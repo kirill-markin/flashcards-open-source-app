@@ -32,7 +32,7 @@ The approved inventory is:
 | `apps/ios/docs/media/app-store-cards/ready/iphone-duo-inner/` | 210 landscape | Uploaded to the iOS 1.33.0 listing in all 42 Store locales |
 | `apps/ios/docs/media/app-store-cards/ready/macos/` | 210 landscape | Prepared in all 42 Store locales; not uploaded |
 | `apps/ios/docs/media/app-store-cards/additional-languages/iphone/` | 40 | Prepared; these languages have no separate App Store listing |
-| `apps/android/docs/media/play-store-cards/ready/*/phoneScreenshots/` | 255 | Uploaded to Google Play, including Zulu |
+| `apps/android/docs/media/play-store-cards/ready/*/phoneScreenshots/` | 300 | Prepared for Google Play across 60 locale variants |
 
 Each output's `export-manifest.json` records output/source SHA-256 hashes,
 row-level processing provenance and rendering measurements. The

@@ -1,7 +1,6 @@
 {
-  "generatedAt": "2026-10-09T13:08:44.185Z",
-  "screenshotChecksumsVerified": 255,
-  "featureGraphicChecksumsVerified": 51,
+  "generatedAt": "2026-12-16T12:19:58.756Z",
+  "screenshotChecksumsVerified": 300,
   "headingStyles": [
     "Arial, sans-serif;91.5607px;700;110.289px"
   ],
@@ -19,5 +18,6 @@
   "nativeSourceScreensUnmodified": true,
   "sourceAspectPreserved": true,
   "formatSource": "https://support.google.com/googleplay/android-developer/answer/9866151?hl=en",
-  "scope": "Local files and format/layout validation; no Play Console publication or review"
+  "scope": "Local files and format/layout validation; no Play Console publication or review",
+  "featureGraphicChecksumsVerified": 57
 }
