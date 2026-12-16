@@ -15,12 +15,11 @@ authorize dispatch, signed local execution, submission or publication. Apply the
    `com.flashcards-open-source-app.app` and marketing version with iOS, but has
    separate platform builds and review drafts. Preserve every pending submission
    on other platforms. A Mac-only request does not dispatch their workflows.
-2. Resume the recorded target and exact artifact under
-   [reuse rules](evidence.md#reuse-existing-artifacts). Verify a matching submitted
-   version and its saved release mode without resubmission; a matching approved
-   `PENDING_DEVELOPER_RELEASE` build goes to publication below. Record an
-   already-live matching artifact without reconstructing historical native logs.
-   Handle an older `MAC_OS` version still in review in step 10.
+2. Apply [scope selection](README.md#select-release-scope) and the
+   [reuse rules](evidence.md#reuse-existing-artifacts). Verify a retained
+   submission's exact identity and saved release mode and continue from its
+   observed state. A selected approved `PENDING_DEVELOPER_RELEASE` build goes to step 12.
+   Verify and record a retained public build in step 13.
    New artifacts require all gates below. For a new coordinated version follow
    [release preparation](versioning.md#release-preparation); a same-version Mac
    release uses [Mac source/tag handling](versioning.md#mac-only-source-and-tags).
@@ -103,12 +102,17 @@ authorize dispatch, signed local execution, submission or publication. Apply the
    bound to the verified source and artifact before either action. Resolve
    required store blockers before submission.
 10. Re-read the current Mac version and submission state through the App Store
-    Connect API. If an older version is in `PENDING_DEVELOPER_RELEASE`,
-    complete its manual publication in step 12 before continuing, honoring any
-    [user reservation](README.md).
-    If an older Mac version is still in review, follow the
-    [replacement procedure](ios.md#replacing-a-version-still-in-review).
-    Otherwise, create or resume the intended editable `MAC_OS` version draft.
+    Connect API and confirm the [scope decision](README.md#select-release-scope).
+    For a version in `PENDING_DEVELOPER_RELEASE`, complete its authorized manual
+    publication in step 12 only if scope selection calls for publishing the exact
+    approved build, then reassess scope. Otherwise keep this platform pending,
+    preserve the approval and record the conflict and owner. If publication is
+    [user-reserved](README.md), record the pending handoff.
+    Use the [replacement procedure](ios.md#replacing-a-version-still-in-review)
+    only for a Mac submission selected for replacement. If retaining the
+    submission, verify its identity and saved release mode and continue from
+    its current state. If proceeding with a new submission, create or resume the
+    intended editable `MAC_OS` version draft.
     Before saving What's New, recheck the last Mac version actually released to
     users. If step 12 just published an older version, confirm it as the baseline
     first. Regenerate every locale's [release notes](release-notes.md) if the
@@ -143,8 +147,9 @@ authorize dispatch, signed local execution, submission or publication. Apply the
     **Waiting for Review**, **In Review** or approved state. Record the submission
     ID, saved release mode, observation time and native/artifact evidence.
     Rejection blocks completion.
-12. In manual mode, complete an available `PENDING_DEVELOPER_RELEASE` action
-    through the supported API or Release This Version, then verify success.
+12. For an authorized manual publication in `PENDING_DEVELOPER_RELEASE`, verify
+    that the exact approved build is selected, then publish it through the
+    supported API or **Release This Version** and verify success.
     If approval is pending, record the operator's later action and condition
     without replacing the submission. On resume, inspect state first and reuse
     an externally submitted/published matching artifact. Record observations

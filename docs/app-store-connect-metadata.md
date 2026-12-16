@@ -103,8 +103,10 @@ version fields and native Mac screenshots.
    Each must be `PREPARE_FOR_SUBMISSION` or `DEVELOPER_REJECTED`; all other
    states are refused. Apple permits screenshot uploads in
    [Developer Rejected](https://developer.apple.com/help/app-store-connect/manage-app-information/upload-app-previews-and-screenshots).
-   If the intended version is awaiting review, preserve it unless the user
-   explicitly authorizes its withdrawal. After an authorized
+   For a metadata-only upload, preserve a version awaiting review unless the
+   user explicitly authorizes its withdrawal. For a coordinated binary
+   replacement, follow the [iOS replacement procedure](release/ios.md#replacing-a-version-still-in-review).
+   After an authorized
    [withdrawal](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/remove-a-submission-from-review),
    inspect the actual version and app-info states before continuing; do not
    assume both changed. If replacing it with a newer build, rename the editable

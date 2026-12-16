@@ -8,13 +8,12 @@ Apply [Reuse Existing Artifacts](evidence.md#reuse-existing-artifacts) and the
 [Local Mobile Release Gate](evidence.md#local-mobile-release-gate) to this flow.
 
 Read the current version/build and review state through the App Store Connect
-API first. For a matching approved build in `PENDING_DEVELOPER_RELEASE`,
-continue at step 8. An already-published matching build counts complete under
-the shared reuse rules; record its identity and observed availability in step 9
-without reconstructing historical logs. Preserve an existing review submission
-and verify its identity and release setting at step 7 instead of uploading or
-resubmitting the same artifact. If an older version is still in review, complete
-the [exact-artifact checks in step 6](#exact-artifact-checks) before replacing it.
+API first and apply [scope selection](README.md#select-release-scope).
+For a retained submission, verify its exact identity and saved release setting
+and continue from its observed state. For a selected approved build in
+`PENDING_DEVELOPER_RELEASE`, continue at step 8. For a retained public build,
+verify and record its identity and availability in step 9 under the shared
+reuse rules.
 New artifacts follow all pre-submission gates under the [standing best-effort policy](README.md#standing-best-effort-release-policy), including its separate operator decision for unavailable testing.
 For a user-reserved final Submit, apply the [handoff and resume rules](#user-reserved-final-submit).
 
@@ -96,11 +95,17 @@ For a user-reserved final Submit, apply the [handoff and resume rules](#user-res
    and a dated [standing-policy](README.md#standing-best-effort-release-policy)
    decision bound to the verified source and artifact before either action.
    Re-read the current iOS version and submission state through the App Store
-   Connect API. If an older version is in `PENDING_DEVELOPER_RELEASE`, complete
-   its manual publication in step 8 before continuing, honoring any
-   [user reservation](README.md).
-   If the older version is still in review, [replace it](#replacing-a-version-still-in-review).
-   Otherwise, create or reuse the intended editable iOS draft.
+   Connect API and confirm the [scope decision](README.md#select-release-scope).
+   For a version in `PENDING_DEVELOPER_RELEASE`, complete its authorized manual
+   publication in step 8 only if scope selection calls for publishing the exact
+   approved build, then reassess scope. Otherwise keep this platform pending,
+   preserve the approval and record the conflict and owner. If publication is
+   [user-reserved](README.md), record the pending handoff.
+   Use the [replacement procedure](#replacing-a-version-still-in-review) only
+   for a submission selected for replacement. If retaining the submission,
+   verify its identity and saved release mode and continue from its current
+   state. If proceeding with a new submission, create or reuse the intended
+   editable iOS draft.
 
    Before saving What's New, recheck the last iOS version actually released to
    users. If step 8 just published an older version, confirm it as the baseline
@@ -133,8 +138,8 @@ For a user-reserved final Submit, apply the [handoff and resume rules](#user-res
    correction and does not satisfy this boundary. A **Ready for Review** draft or an
    attached build alone does not complete submission. Successful submission
    with automatic release enabled completes our iOS work; review is follow-up.
-8. In manual mode, complete any final release action already available. For
-   `PENDING_DEVELOPER_RELEASE`, publish that same build using the supported
+8. For an authorized manual publication in `PENDING_DEVELOPER_RELEASE`, verify
+   that the exact approved build is selected, then publish it using the supported
    App Store Connect API action or **Release This Version** and confirm the
    action succeeded. If approval is still pending, record the later manual
    release action as follow-up; it does not hold overall closeout open. Follow
@@ -156,7 +161,7 @@ For a user-reserved final Submit, apply the [handoff and resume rules](#user-res
 Completion follows the [canonical boundary](README.md#release-inventory-and-completion):
 required gates pass or unavailable testing is recorded under the standing policy before submission, the exact submission and saved
 release setting are verified, and any currently available manual publication
-action is completed. Already-published matching builds use the shared historical
+action is completed. Retained public builds use the shared historical
 evidence rule. Public availability is a separate observed state.
 
 Build configuration: [iOS CI/CD](../ios-ci-cd.md). API diagnostics and result
@@ -164,20 +169,33 @@ bundles: [Xcode Cloud data access](../xcode-cloud-data-access.md).
 
 ## Replacing a Version Still in Review
 
+Confirm replacement under [scope selection](README.md#select-release-scope).
 Complete the replacement's checks in [iOS step 6](#exact-artifact-checks) or
 [macOS steps 8–9](macos.md#exact-artifact-and-review-preparation), as applicable,
-before cancelling an older submission still **Waiting for Review** or **In Review**.
+before cancelling the same platform's submission still **Waiting for Review**
+or **In Review**. Verify that App Store Connect permits the intended replacement
+version and recheck the submission's state and items. Record the required review
+items before cancellation. For a subscription that requires review with the app
+version, record its observed review state and verify its saved review materials,
+catalog and agreements before cancellation. The subscription's eligibility for a
+new submission is checked when preparing the replacement draft.
+If cancellation would also withdraw unrelated review items, preserve the
+submission and resolve the conflict with the release owner.
 
 1. Cancel its submission (`PATCH /v1/reviewSubmissions/{id}` with
    `canceled: true`, or **Remove from Review**); the release request authorizes
    this. Record it in the [ledger](evidence.md#release-ledger).
-2. Reuse that version record (one open version per platform) and set the new
-   version string.
+2. Reuse that version record (one open version per platform), set the intended
+   version string if it differs, and verify the saved value.
 3. Each locale's What's New covers its saved unreleased notes plus the new
    changes.
 
-Return to the platform procedure to attach the verified build and submit.
-Release approved versions and keep the existing GitHub tag and Release.
+Return to the platform procedure to attach the verified build. If the replacement
+includes a subscription, verify its eligibility for resubmission under the
+[Apple subscription procedure](../apple-subscriptions.md#prepare-app-review-materials).
+Add any required related review items and verify them in the draft before Submit
+or the user handoff.
+Keep the existing GitHub tag and Release.
 
 ## User-Reserved Final Submit
 

@@ -18,44 +18,52 @@ and continue independent work. Honor any narrower release scope the user sets.
 
 ## Select Release Scope
 
-Before version preparation, preflight, builds or publication, check each
-[inventory destination](mcp-and-plugins.md#release-inventory) within the request.
-Compare the intended inputs with submitted artifacts or exact sources for
-resume or recovery, and with the current publication or deployment before
-selecting new work. Record both comparisons when applicable in the
+Before version preparation, preflight, builds or publication, check each versioned
+surface in the requested [release inventory](mcp-and-plugins.md#release-inventory).
+Independently verify the current publication or deployment and the identity and
+state of any in-flight submission. Compare the intended payload separately with
+each observed artifact or its exact source. Inspect shipped source, resources,
+resolved dependencies, build configuration and reviewable metadata. Use unpacked
+package contents where available and resolve uncertain inputs before deciding.
+
+Judge each difference by its effect on behavior, installation or runtime
+compatibility, security, and material provider or listing requirements. Shipped
+docs or skills can be material when they change user or agent behavior. Wording
+or documentation clarifications that keep the same guidance, version alignment,
+and unrelated changes are immaterial when they have none of those effects.
+When only immaterial differences remain against the live payload, keep the
+verified publication and applicable evidence without a new artifact, version
+bump or submission for that surface. Use the provider's metadata-only flow for
+independent listing or subscription changes when available. Automatic
+deployments continue through [normal CI](web-backend.md).
+
+Keep an in-flight submission for the selected work when its payload and the
+intended candidate are materially equivalent. Continue its normal review and
+publication process. Consider replacement only for a material difference,
+including a material removal or reversion.
+Follow the provider's replacement rules and required approvals, honor user
+reservations, and complete the applicable replacement checks before withdrawal.
+Preserve unrelated active submissions. For approved versions awaiting publication,
+follow the saved release mode when the exact approved build is selected for
+publication. Otherwise preserve the approval and record the conflict and owner.
+If provider limits prevent replacement, preserve the submission and record the
+remaining action. When keeping the live
+version leaves a materially different submission for the selected work in flight,
+resolve that conflict before marking the surface complete. Within the same
+safeguards, use an authorized hold or withdrawal where available, or record the
+pending action and owner. For unpublished material work, recover a matching
+rejected or withdrawn submission and its artifact when provider rules allow.
+
+Recheck the comparisons for every affected surface when preflight, version
+preparation or recovery changes its inputs. Bind acceptance evidence to the exact
+artifact and relevant inputs under the [reuse rules](evidence.md#reuse-existing-artifacts).
+Choose acceptance checks for affected behavior and install paths, including shared
+inputs that the surface uses. Repeat affected checks when their inputs change and
+run the required CI, signing and submission gates for any new artifact. Record
+both comparisons where applicable and the decision in the
 [ledger](evidence.md#release-ledger).
-
-Compare shipped source, resources, shared dependencies and resolved pins, build
-configuration and submitted metadata. Use unpacked package contents when
-available. Version labels, rebuilt archives and unrelated commits alone are
-insufficient. Resolve uncertain inputs. Resume active matching submissions,
-including approved versions awaiting release. Preserve and report unmatched
-active submissions unless the selected platform procedure requires replacing a
-version still in review or publishing an approved version, subject to user
-reservations. If the live payload matches, verify its publication and record it
-as unchanged. If the intended changes are still unpublished, recover a matching
-rejected or withdrawn submission under provider rules and reuse its artifact
-when allowed.
-
-When preflight, version preparation, or a recovery fix changes any shipped input,
-recheck every destination that consumes it. Compare each affected destination's
-final prepared payload with the exact last successfully published artifact or
-deployment before reusing its publication. Update any earlier scope decision in
-the ledger. For example, a shared skill or reference can change every plugin ZIP
-that includes it, even when the change was made for one provider.
-
-Select the binary, package or runtime changes and the separate listing or
-subscription metadata changes that each destination needs. When the provider
-allows metadata-only publication, use its metadata review and publication
-steps without a new build. Follow the gates for the selected work and
-[reuse matching submissions and publications](evidence.md#reuse-existing-artifacts).
-
-Choose acceptance tests by the behavior and install paths affected on each
-platform. Include shared code or dependencies that the platform actually uses.
-For version-only changes and unrelated work, reuse the existing publication and
-test evidence for the unchanged platform. If a provider requires a new artifact,
-run its required CI, signing, and submission checks, and reuse acceptance
-evidence whose relevant inputs still match. Record the scope in the ledger.
+Tell Kirill which version or submission each surface keeps and why, including
+the materiality decision for any minor differences.
 
 ## Standing Best-Effort Release Policy
 
@@ -89,7 +97,7 @@ and exception or legacy procedures when applicable.
 ## Release Sequence
 
 1. [Select release scope](#select-release-scope) in the ledger and identify
-   matching pending work to resume.
+   pending work to resume.
 2. Complete [early preflight](#early-preflight) for the remaining work.
 3. [Choose and verify versions](versioning.md#release-preparation) where new
    versions are needed. Pin release sources and prepare the applicable
@@ -112,8 +120,8 @@ and exception or legacy procedures when applicable.
    when required by a channel or at closeout. Apply the
    [development safeguards](versioning.md#release-closeout-and-development).
 7. Report channel states, public links, release versions and source SHAs,
-   including reused publications, and remaining actions from the
-   [ledger](evidence.md#release-ledger).
+   decisions to keep existing versions or submissions, and remaining actions
+   from the [ledger](evidence.md#release-ledger).
 8. Clean the release record at the end of its [evidence lifetime](evidence.md#evidence-lifetime).
 
 ### Early preflight
@@ -148,13 +156,13 @@ separately from required operator actions.
 | Android binaries | Required CI and the [physical Device Run gates](android.md) pass, applicable checks or coverage decisions are recorded, and the exact production version is public at the intended rollout scope. |
 | Store metadata only | Intended listing or subscription changes reach the provider's required review or publication boundary. |
 | Web/backend and MCP Registry | Intended runtime or registry version verified. |
-| Established connectors, plugins and directories | Required scans/checks pass and the exact update is accepted or unchanged publication is verified. For OpenAI, verify [hosted MCP and package](mcp-and-plugins.md#openai) separately. |
+| Established connectors, plugins and directories | Verify the retained publication, or verify acceptance of the exact update after required scans/checks pass. For OpenAI, verify [hosted MCP and package](mcp-and-plugins.md#openai) separately. |
 
 A user-reserved action or [reviewer-disabled plugin publication](mcp-and-plugins.md#reviewer-disabled-plugin-publication)
 leaves that channel and the overall release pending. Record its owner and next
 condition, complete independent work and retain required tags and assets.
 External review and propagation are follow-up after the applicable operator
-boundary. [Matching live mobile artifacts](evidence.md#reuse-existing-artifacts)
+boundary. [Reused live mobile artifacts](evidence.md#reuse-existing-artifacts)
 count complete with their retained evidence.
 
 ## Release Warning Policy

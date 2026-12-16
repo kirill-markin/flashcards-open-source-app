@@ -181,8 +181,8 @@ immutable manifest fails. For an unpublished version, it authenticates with core
 MCP_PRIVATE_KEY, publishes and verifies the exact registry endpoint.
 Check source/version and successful run evidence;
 there is no console publication step. Registry versions cannot be overwritten.
-A metadata refresh needs a user-selected new coordinated version under
-[release preparation](release/versioning.md#release-preparation). Do not bootstrap
+A manifest update selected under the MCP gate needs a user-selected new version
+under [release preparation](release/versioning.md#release-preparation). Do not bootstrap
 credentials or repeat local validation for every release.
 
 For diagnosis of an authorized publish outside Actions, use official mcp-publisher
@@ -225,8 +225,11 @@ is for detection failure/retry. Require applicable scans and [workflow checks](#
 Validation notes about the ignored root plugin.json, unrecognized listing-only
 URL fields and the unloaded root CLAUDE.md are expected.
 Inspect saved settings, **Overview → Auto-publish** reviewer policy and actual
-version status. For a changed payload with a passing scan, complete the offered
-**Publish** / **Publish update** or reviewer request. If disabled, follow the
+version status. For an update selected under the
+[Anthropic release procedure](release/mcp-and-plugins.md#anthropic-connector-and-plugin)
+with a passing scan, verify automatic publication when it applies. When the
+saved mode requires a portal action, complete the offered **Publish** /
+**Publish update** or reviewer request. If disabled, follow the
 [reviewer-held action procedure](release/mcp-and-plugins.md#reviewer-disabled-plugin-publication);
 preserve accepted pending requests and exact source, without bypassing the hold
 through ref/settings changes. Never create another plugin or MCP submission.
@@ -266,18 +269,20 @@ OAuth/DCR; discovery supplies endpoints. CI validates the portable schema projec
 and exact vendor extension separately because the portable schema rejects that
 OpenAI extension. Keep copy within [submission limits](https://developers.openai.com/plugins/deploy/submission#manifest-fields).
 
-1. Inspect published package, draft and **Review status**. Only one review can
-   be active; preserve accepted pending source and record the next action.
-   Cancellation needs explicit direction. For a legacy MCP-only package, use
-   **… → Download release ZIP** and inspect actual skills/installed copy; an MCP
-   listing does not establish bundled skills.
+1. Inspect the published package, draft and **Review status** and apply
+   [scope selection](release/README.md#select-release-scope). Only one review can
+   be active. Preserve accepted pending source and record the next action.
+   If a material update is needed while review is active, defer it until that
+   review ends unless the user explicitly directs cancellation. For a legacy
+   MCP-only package, use **… → Download release ZIP** and inspect the bundled
+   skills and installed copy.
 2. For hosted MCP changes, deploy the existing endpoint. OpenAI scans daily;
    eligible tool updates go live after checks without a package publish. Inspect
    **MCPs → connected server → Issues → Rescan**, **Held update** and **Live
    definition** where offered, plus tool availability. Preserve approved-schema
    compatibility while held. Compatible result changes need no ZIP; a changed
    MCP URL requires support.
-3. For changed metadata, assets or skills under the
+3. For a package update selected under the
    [release decision](release/versioning.md#mcp-and-plugin-release-decisions), use
    the complete [exact-source durable ZIP](#release-source-and-durable-packages).
    With no active review, select **Upload plugin to make changes** on the same plugin. Inspect
