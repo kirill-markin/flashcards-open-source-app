@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useSyncExternalStore } from "react";
 import { ApiError, ApiNetworkError, isAuthRedirectError } from "../../api";
+import { markIndexedDbOpenRecoveryFailureAndCheckActive } from "../../appError/AppErrorContext";
 import { loadReviewTiming, type ReviewTimingState } from "../../localDb/sync/cloudSettings";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
 import { readEntitlementIdentityGeneration, subscribeToEntitlement } from "../../premium/entitlementStore";
@@ -57,10 +58,11 @@ function useReviewTimingPreferenceSync(params: UseWorkspaceSessionParams, initia
       handledReconnect.current = reconnect;
       await initialize();
     }).catch((error: unknown) => {
-      if (active) setErrorMessage(getErrorMessage(error));
+      if (!active || markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) return;
+      setErrorMessage(getErrorMessage(error));
     });
     return () => { active = false; };
-  }, [generation, initialize, installationId, reconnect, sessionLoadState, setErrorMessage, userId, verified]);
+  }, [generation, indexedDbOpenRecoveryState, initialize, installationId, reconnect, sessionLoadState, setErrorMessage, userId, verified]);
 
   useEffect(() => {
     if (userId === null || sessionLoadState !== "ready" || indexedDbOpenRecoveryState.hasFailed()) return;

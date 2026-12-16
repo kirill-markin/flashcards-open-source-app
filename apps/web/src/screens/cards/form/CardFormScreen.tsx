@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAppData } from "../../../appData";
 import { normalizeOptionalCardText } from "../../../appData/domain";
@@ -7,6 +7,7 @@ import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
 } from "../../../appError/AppErrorContext";
+import { buildReloadRecoveryCardDraft } from "../../../appError/appErrorPresentation";
 import { useAiCardHandoff } from "../../../chat/handoff/useAiCardHandoff";
 import { useI18n } from "../../../i18n";
 import { CardMaintenanceAction } from "../../settings/workspace/CardMaintenanceAction";
@@ -88,10 +89,15 @@ export function CardFormScreen(): ReactElement {
     session,
     isSessionVerified,
   } = useAppData();
-  const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
+  const { indexedDbOpenRecoveryState, registerReloadCardDraftReader, showCapturedTechnicalError } = useAppErrorDialog();
   const cardFormFieldsRef = useRef<CardFormFieldsHandle | null>(null);
   const formIdentityRef = useRef<CardFormIdentity | null>(null);
   const reconciliationBaselineCardRef = useRef<Card | null>(null);
+  const submittedCardTextRef = useRef<Readonly<{
+    identity: CardFormIdentity;
+    frontText: string;
+    backText: string;
+  }> | null>(null);
   const pendingTextareaSelectionRestoreRef = useRef<PendingCardFormTextareaSelectionRestore | null>(null);
   const textareaSelectionRestoreGenerationRef = useRef<number>(0);
   const textareaSelectionRef = useRef<CardFormTextareaSelectionSnapshot | null>(null);
@@ -382,6 +388,24 @@ export function CardFormScreen(): ReactElement {
     beginLoadRequest,
   });
 
+  useLayoutEffect(() => {
+    if (isLoading || loadErrorMessage !== "") {
+      return;
+    }
+
+    return registerReloadCardDraftReader(() => {
+      if (areCardFormIdentitiesEqual(formIdentityRef.current, renderedFormIdentity) === false) {
+        return null;
+      }
+
+      const submittedCardText = submittedCardTextRef.current;
+      const baseline = submittedCardText?.identity === renderedFormIdentity
+        ? submittedCardText
+        : reconciliationBaselineCardRef.current;
+      return buildReloadRecoveryCardDraft(formStateRef.current, baseline);
+    });
+  }, [isLoading, loadErrorMessage, registerReloadCardDraftReader, renderedFormIdentity]);
+
   useEffect(() => () => {
     resetTextareaSelectionRestore();
   }, [resetTextareaSelectionRestore]);
@@ -498,19 +522,21 @@ export function CardFormScreen(): ReactElement {
     setErrorMessage("");
 
     try {
+      const { frontText, backText, tags } = formStateRef.current;
       if (isCreateMode) {
-        const currentFormState = formStateRef.current;
-        const payload: CreateCardInput = {
-          frontText: currentFormState.frontText,
-          backText: currentFormState.backText,
-          tags: currentFormState.tags,
-        };
+        const payload: CreateCardInput = { frontText, backText, tags };
         await createCardItem(payload);
-        indexedDbOpenRecoveryState.throwIfFailed();
-        track({ name: "manual_card_saved", screen: "card_editor" });
       } else if (cardId !== undefined) {
         await updateCardItem(cardId, buildUpdatePayload());
-        indexedDbOpenRecoveryState.throwIfFailed();
+      }
+
+      indexedDbOpenRecoveryState.throwIfFailed();
+      if (areCardFormIdentitiesEqual(formIdentityRef.current, renderedFormIdentity)) {
+        // A completed save can still be visible while navigation commits.
+        submittedCardTextRef.current = { identity: renderedFormIdentity, frontText, backText };
+      }
+      if (isCreateMode) {
+        track({ name: "manual_card_saved", screen: "card_editor" });
       }
 
       navigate(workspacePath(cardsRoute));

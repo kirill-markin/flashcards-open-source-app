@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Card } from "../../../../types";
 import { clearWebSyncCache } from "../../../../localDb/core/cache";
+import { openDatabase } from "../../../../localDb/core/database";
+import { databaseName, databaseVersion } from "../../../../localDb/core/databaseSchema";
 import {
   clickElementAsync,
   createCard,
@@ -117,6 +120,56 @@ describe("ReviewScreen editor lifecycle controls", () => {
       frontText: "After",
       backText: "Existing back",
     });
+  });
+
+  it("preserves edited Review card text when the database version changes before save", async () => {
+    vi.useRealTimers();
+    const factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    (await openDatabase()).close();
+    const state = getState();
+    const card = createCard({ cardId: "card-edit-upgrade", frontText: "Before", backText: "Existing back" });
+    state.cards = [card];
+    state.reviewQueue = [card];
+    state.reviewTimeline = [card];
+    state.appData.updateCardItem.mockImplementation(async () => {
+      const database = await openDatabase();
+      database.close();
+      return card;
+    });
+
+    await renderReviewScreen();
+    const edit = getContainer().querySelector("[data-testid='review-edit-front']");
+    if (!(edit instanceof HTMLButtonElement)) throw new Error("Review edit button was not found");
+    await clickElementAsync(edit);
+
+    const front = document.getElementById("review-card-editor-front-text");
+    const back = document.getElementById("review-card-editor-back-text");
+    const save = document.querySelector(".review-editor-modal .primary-btn");
+    if (!(front instanceof HTMLTextAreaElement) || !(back instanceof HTMLTextAreaElement) || !(save instanceof HTMLButtonElement)) {
+      throw new Error("Review editor fields or save button were not found");
+    }
+
+    await setTextFieldValueAsync(front, "Unsaved front");
+    await setTextFieldValueAsync(back, "");
+    await new Promise<void>((resolve, reject) => {
+      const request = factory.open(databaseName, databaseVersion + 1);
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("Fixture upgrade was blocked"));
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+    });
+
+    await clickElementAsync(save);
+
+    const recoveryFront = document.querySelector("[data-testid='app-error-dialog-card-draft-front']");
+    const recoveryBack = document.querySelector("[data-testid='app-error-dialog-card-draft-back']");
+    expect(document.querySelector(".review-editor-modal")).toBeNull();
+    expect(recoveryFront).toHaveProperty("value", "Unsaved front");
+    expect(recoveryBack).toHaveProperty("value", "");
+    expect(document.activeElement).toBe(recoveryFront);
   });
 
   it("preserves edits made while an AI pre-save is pending and does not hand off stale text", async () => {

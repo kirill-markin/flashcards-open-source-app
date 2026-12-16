@@ -21,11 +21,25 @@ type TechnicalErrorPresentation = Readonly<{
   action: DismissAppErrorAction;
 }>;
 
+export type ReloadRecoveryCardDraft = Readonly<{
+  frontText: string | null;
+  backText: string | null;
+}>;
+
+type CardText = Readonly<{ frontText: string; backText: string }>;
+
+export function buildReloadRecoveryCardDraft(draft: CardText, baseline: CardText | null): ReloadRecoveryCardDraft | null {
+  const frontText = draft.frontText === (baseline?.frontText ?? "") ? null : draft.frontText;
+  const backText = draft.backText === (baseline?.backText ?? "") ? null : draft.backText;
+  return frontText === null && backText === null ? null : { frontText, backText };
+}
+
 type ReloadRecoveryPresentation = Readonly<{
   kind: "reload-recovery";
   title: string;
   message: string | null;
   guidance: string | null;
+  cardDraft: ReloadRecoveryCardDraft | null;
   technicalDetails: string;
   action: ReloadPageAppErrorAction;
 }>;
@@ -136,13 +150,15 @@ function buildTechnicalDetails(error: Error, labels: AppErrorPresentationLabels)
 export function buildReloadRecoveryPresentation(
   error: Error,
   messages: AppErrorPresentationMessages,
+  cardDraft: ReloadRecoveryCardDraft | null,
 ): ReloadRecoveryPresentation {
-  const isOpenFailure = isIndexedDbOpenRecoveryError(error);
+  const isUnresponsiveStorage = isIndexedDbOpenRecoveryError(error) && error.indexedDbErrorName === "UnknownError";
   return {
     kind: "reload-recovery",
     title: messages.indexedDbReloadRecovery.title,
-    message: isOpenFailure ? messages.indexedDbReloadRecovery.message : null,
-    guidance: isOpenFailure ? messages.indexedDbReloadRecovery.guidance : null,
+    message: isUnresponsiveStorage ? messages.indexedDbReloadRecovery.message : null,
+    guidance: isUnresponsiveStorage || cardDraft !== null ? messages.indexedDbReloadRecovery.guidance : null,
+    cardDraft,
     technicalDetails: buildTechnicalDetails(error, messages.labels),
     action: {
       kind: "reload-page",
@@ -157,7 +173,7 @@ export function buildAppErrorPresentation(
 ): AppErrorPresentation {
   const error = normalizeCaughtError(caughtError);
   if (isIndexedDbOpenRecoveryError(error)) {
-    return buildReloadRecoveryPresentation(error, messages);
+    return buildReloadRecoveryPresentation(error, messages, null);
   }
 
   return {

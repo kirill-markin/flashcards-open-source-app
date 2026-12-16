@@ -1,18 +1,23 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
 import { act, useEffect, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJsonResponse, createSessionResponse } from "../api/ApiTestSupport";
 import { getSession, resetApiClientStateForTests } from "../api/transport/transport";
+import { buildCardUpsertOperation } from "../appData/domain";
+import { clearAllLocalBrowserData } from "../appData/session/browserSessionRecovery";
 import { useSyncEngine } from "../appData/sync/engine/useSyncEngine";
 import { I18nProvider } from "../i18n";
 import { loadCardById } from "../localDb/cards/cards";
 import { clearWebSyncCache } from "../localDb/core/cache";
-import { databaseName } from "../localDb/core/databaseSchema";
+import { getFromStore } from "../localDb/core/database";
+import { databaseName, databaseVersion } from "../localDb/core/databaseSchema";
 import type { IndexedDbOpenRecoveryError } from "../localDb/core/indexedDbOpenRecovery";
 import { makeCard, workspaceId } from "../localDb/core/testSupport";
 import { putCloudSettings, SyncCacheOwnerChangedError } from "../localDb/sync/cloudSettings";
+import { putOutboxRecord, type PersistedOutboxRecord } from "../localDb/sync/outbox";
 import {
   buildWebExceptionFingerprint,
   type WebExceptionEvent,
@@ -122,6 +127,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
   resetApiClientStateForTests();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("AppErrorDialogProvider IndexedDB open recovery", () => {
@@ -180,6 +186,63 @@ describe("AppErrorDialogProvider IndexedDB open recovery", () => {
     expect(recoveryState.signal.reason).toBe(firstError);
     expect(events).toEqual(["capture", "abort", "unmount"]);
     expect(container?.querySelector("[data-testid='recovery-child']")).toBeNull();
+  });
+
+  it("requires a reload and preserves pending writes after another tab upgrades IndexedDB", async () => {
+    const factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    const deleteDatabaseSpy = vi.spyOn(factory, "deleteDatabase");
+    const createdAt = "2026-03-10T09:00:00.000Z";
+    const card = makeCard({ cardId: "pending-card", frontText: "Question", backText: "Answer", tags: [], dueAt: null, createdAt });
+    const pendingWrite: PersistedOutboxRecord = {
+      operationId: card.lastOperationId,
+      workspaceId,
+      createdAt,
+      attemptCount: 0,
+      lastError: "",
+      operation: buildCardUpsertOperation(card, undefined),
+    };
+    const events: Array<string> = [];
+    const recoveryState = renderRecoveryHarness(events, null).getRecoveryState();
+    await putOutboxRecord(pendingWrite);
+
+    function openUpgradedDatabase(): Promise<IDBDatabase> {
+      return new Promise((resolve, reject) => {
+        const request = factory.open(databaseName, databaseVersion + 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    (await openUpgradedDatabase()).close();
+    const cleanup = clearAllLocalBrowserData("logout_marker", recoveryState.throwIfFailed);
+    await expect(cleanup).rejects.toMatchObject({
+      indexedDbOperation: "open",
+      indexedDbErrorName: "VersionError",
+      cause: expect.objectContaining({ name: "VersionError" }),
+    });
+    const failure: unknown = await cleanup.catch((error: unknown) => error);
+    act(() => {
+      expect(recoveryState.markFailed(failure)).toBe("first_failure");
+    });
+
+    expect(events).toEqual(["abort", "unmount"]);
+    expect(recoveryState.signal.reason).toBe(failure);
+    expect(observabilityMocks.captureWebExceptionMock).toHaveBeenCalledTimes(1);
+    expect(buildWebExceptionFingerprint(observabilityMocks.captureWebExceptionMock.mock.calls[0][0]))
+      .toEqual(["web.indexeddb.open.version_error"]);
+    expect(document.querySelector("[data-testid='app-error-dialog-reload']")).not.toBeNull();
+    expect(document.getElementById("app-error-dialog-message")).toBeNull();
+    expect(document.getElementById("app-error-dialog-guidance")).toBeNull();
+    expect(document.querySelector("[data-testid='app-error-dialog'] textarea")).toBeNull();
+
+    expect(deleteDatabaseSpy).not.toHaveBeenCalled();
+    const database = await openUpgradedDatabase();
+    try {
+      await expect(getFromStore(database, "outbox", [workspaceId, pendingWrite.operationId])).resolves.toEqual(pendingWrite);
+    } finally {
+      database.close();
+    }
   });
 });
 
