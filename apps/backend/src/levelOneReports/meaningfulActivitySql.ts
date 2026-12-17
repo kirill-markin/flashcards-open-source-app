@@ -1,21 +1,29 @@
 import { buildTrustedActorRowsFilterSql } from "./filterSql";
-import { buildExcludedActorSqlLines } from "../reviewMetricsSql";
+import {
+  buildExcludedActorSqlLines,
+  buildReviewAnsweredEventFilterSql,
+  buildStudyAnsweredEventsFilterSql,
+} from "../reviewMetricsSql";
 import type { DailyActivitySource } from "./dailyNewReturning";
 
-export const reviewRowsFromSql = `FROM analytics.product_events_resolved AS events
-  WHERE events.event_name = 'review_answered'
+function buildAnswerRowsFromSql(eventFilterSql: string): string {
+  return `FROM analytics.product_events_resolved AS events
+  WHERE ${eventFilterSql}
     AND events.actor_id IS NOT NULL
     AND ${buildTrustedActorRowsFilterSql("events.trust_level")}`;
+}
 
-// Meaningful use is any trusted answered review, whatever its rating. No bounds: first use must
-// survive every selection, and today's reviews are shown in progress.
-export function buildMeaningfulActivityCtesSql(): string {
+export const reviewRowsFromSql = buildAnswerRowsFromSql(buildReviewAnsweredEventFilterSql("events.event_name"));
+export const studyRowsFromSql = buildAnswerRowsFromSql(buildStudyAnsweredEventsFilterSql("events.event_name"));
+
+// First use must survive every selection, and today's answers are shown in progress.
+function buildAnswerActivityCtesSql(answerRowsFromSql: string): string {
   return `activity_clock AS (
   SELECT (now() AT TIME ZONE 'UTC')::date - 1 AS latest_complete_date
 ), recorded_activity AS MATERIALIZED (
   SELECT events.actor_id::text AS actor_id,
     (events.occurred_at AT TIME ZONE 'UTC')::date AS activity_date
-  ${reviewRowsFromSql}
+  ${answerRowsFromSql}
 ), activity_coverage AS (
   SELECT MIN(activity_date) AS history_from FROM recorded_activity
 ), included_actors AS MATERIALIZED (
@@ -34,11 +42,24 @@ ${buildExcludedActorSqlLines("recorded_activity.actor_id").join("\n")}
 )`;
 }
 
-export const reviewActivitySource: DailyActivitySource = {
-  ctesSql: buildMeaningfulActivityCtesSql(),
-  activityCte: "meaningful_activity",
-  firstUseCte: "actor_first_use",
-  coverageCte: "activity_coverage",
-  eventRowsFromSql: reviewRowsFromSql,
-  eventRowsAppVersionSql: null,
-};
+export function buildMeaningfulActivityCtesSql(): string {
+  return buildAnswerActivityCtesSql(reviewRowsFromSql);
+}
+
+export function buildStudyActivityCtesSql(): string {
+  return buildAnswerActivityCtesSql(studyRowsFromSql);
+}
+
+function buildAnswerActivitySource(ctesSql: string, answerRowsFromSql: string): DailyActivitySource {
+  return {
+    ctesSql,
+    activityCte: "meaningful_activity",
+    firstUseCte: "actor_first_use",
+    coverageCte: "activity_coverage",
+    eventRowsFromSql: answerRowsFromSql,
+    eventRowsAppVersionSql: null,
+  };
+}
+
+export const reviewActivitySource = buildAnswerActivitySource(buildMeaningfulActivityCtesSql(), reviewRowsFromSql);
+export const studyActivitySource = buildAnswerActivitySource(buildStudyActivityCtesSql(), studyRowsFromSql);

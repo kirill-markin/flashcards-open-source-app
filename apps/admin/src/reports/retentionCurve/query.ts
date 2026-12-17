@@ -8,7 +8,7 @@ import {
 } from "../../filters/filterSql";
 import { escapeSqlStringLiteral } from "../../sql";
 import type { DailyActivitySource } from "../dailyNewReturning/query";
-import { buildActorFirstUsePlatformCteSql, reviewActivitySource } from "../levelOneMetrics/meaningfulActivitySql";
+import { buildActorFirstStudyPlatformCteSql, studyActivitySource } from "../levelOneMetrics/meaningfulActivitySql";
 import { assertValidDateRange, parseActivityCount, parseActivityDate, toInteger } from "../reportValues";
 import { appOpenActivitySource, buildAppOpenFirstUsePlatformCteSql } from "../whoOpenedTheApp/appOpenActivitySql";
 
@@ -33,9 +33,9 @@ type RetentionCurveSource = Readonly<{
 }>;
 
 const studiedRetentionCurveSource: RetentionCurveSource = {
-  activity: reviewActivitySource,
+  activity: studyActivitySource,
   firstUsePlatformCte: "actor_first_use_platform",
-  buildFirstUsePlatformCteSql: buildActorFirstUsePlatformCteSql,
+  buildFirstUsePlatformCteSql: buildActorFirstStudyPlatformCteSql,
 };
 
 const appOpenRetentionCurveSource: RetentionCurveSource = {
@@ -106,7 +106,6 @@ CROSS JOIN retention_clock AS clock
 ORDER BY counts.day_number`;
 }
 
-/** Day 0 is the first-ever answered review, any rating; active on day N means an answered review that day. */
 export function buildStudiedRetentionCurveSql(
   dateRange: AnalyticsDateRange,
   cohortFilters: RetentionCurveCohortFilters,

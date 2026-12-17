@@ -1,6 +1,8 @@
 // Pure SQL only: this module is also imported by the admin browser bundle.
 // Stored account ids are TEXT and may use uppercase UUID hex; resolved actor ids are canonical.
 
+import { buildTrustedActorRowsFilterSql } from "./levelOneReports/filterSql";
+
 function indentSqlLines(lines: ReadonlyArray<string>, indent: string): ReadonlyArray<string> {
   return lines.map((line) => `${indent}${line}`);
 }
@@ -129,30 +131,60 @@ export function buildExcludedActorSqlLines(
   ];
 }
 
-export function buildReviewAnswersCteSql(
+export function buildReviewAnsweredEventFilterSql(eventNameSqlExpression: string): string {
+  return `${eventNameSqlExpression} = 'review_answered'`;
+}
+
+// Both event names describe committed answers, including Review facts reconstructed from persisted reviews.
+export function buildStudyAnsweredEventsFilterSql(eventNameSqlExpression: string): string {
+  return `${eventNameSqlExpression} IN ('review_answered', 'practice_answered')`;
+}
+
+function buildAnswerHistoryCtesSql(
+  activity: "review" | "study",
   endExclusiveSql: string,
   actorSelectionSql: string,
+  answerPredicatesSql: ReadonlyArray<string>,
 ): string {
   return [
-    "review_answers AS (",
+    `${activity}_answers AS (`,
     "  SELECT resolved.actor_id::text AS actor_id,",
-    "    (resolved.occurred_at AT TIME ZONE 'UTC')::date AS review_date,",
+    `    (resolved.occurred_at AT TIME ZONE 'UTC')::date AS ${activity}_date,`,
     "    CASE WHEN resolved.platform IN ('web', 'android', 'ios', 'agent')",
     "      THEN resolved.platform ELSE 'unattributed' END AS platform",
     "  FROM analytics.product_events_resolved AS resolved",
-    "  WHERE resolved.event_name = 'review_answered'",
+    `  WHERE ${answerPredicatesSql.join("\n    AND ")}`,
     "    AND resolved.actor_id IS NOT NULL",
     `    AND resolved.occurred_at < ${endExclusiveSql}`,
     `    AND ${actorSelectionSql}`,
     ...buildExcludedActorSqlLines("resolved.actor_id::text"),
     "),",
-    // No lower date/platform bound: selecting a range must never redefine somebody's first review.
+    // Both earlier dates and other platforms can establish a person's first answer.
     // Materialization prevents a nested-loop plan from recalculating history for each outer row.
-    "actor_first_review_date AS MATERIALIZED (",
-    "  SELECT actor_id, MIN(review_date) AS first_review_date",
-    "  FROM review_answers GROUP BY actor_id",
+    `actor_first_${activity}_date AS MATERIALIZED (`,
+    `  SELECT actor_id, MIN(${activity}_date) AS first_${activity}_date`,
+    `  FROM ${activity}_answers GROUP BY actor_id`,
     ")",
   ].join("\n");
+}
+
+export function buildReviewAnswersCteSql(
+  endExclusiveSql: string,
+  actorSelectionSql: string,
+): string {
+  return buildAnswerHistoryCtesSql("review", endExclusiveSql, actorSelectionSql, [
+    buildReviewAnsweredEventFilterSql("resolved.event_name"),
+  ]);
+}
+
+export function buildStudyAnswersCteSql(
+  endExclusiveSql: string,
+  actorSelectionSql: string,
+): string {
+  return buildAnswerHistoryCtesSql("study", endExclusiveSql, actorSelectionSql, [
+    buildStudyAnsweredEventsFilterSql("resolved.event_name"),
+    buildTrustedActorRowsFilterSql("resolved.trust_level"),
+  ]);
 }
 
 export function buildDailyReviewActorPlatformSql(selectionSql: string): string {

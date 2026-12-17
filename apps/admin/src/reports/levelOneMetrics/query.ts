@@ -5,10 +5,10 @@ import { assertIsString, assertValidDateRange } from "../reportValues";
 import { buildWhoSawUsAvailableRangeSql } from "../whoSawUs/query";
 import { buildWhoPaidUsAvailableRangeSql } from "../whoPaidUs/query";
 import { buildAppOpenActivityCtesSql } from "../whoOpenedTheApp/appOpenActivitySql";
-import { buildMeaningfulActivityCtesSql } from "./meaningfulActivitySql";
+import { buildStudyActivityCtesSql } from "./meaningfulActivitySql";
 
 export function buildLevelOneMetricsAvailableRangeSql(): string {
-  return `WITH ${buildMeaningfulActivityCtesSql()}, ${buildAppOpenActivityCtesSql()}, sight_range AS (
+  return `WITH ${buildStudyActivityCtesSql()}, ${buildAppOpenActivityCtesSql()}, sight_range AS (
 ${buildWhoSawUsAvailableRangeSql()}
 ), payment_range AS (
 ${buildWhoPaidUsAvailableRangeSql()}

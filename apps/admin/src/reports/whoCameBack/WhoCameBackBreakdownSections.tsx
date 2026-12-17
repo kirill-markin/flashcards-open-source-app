@@ -59,7 +59,7 @@ const retentionBreakdowns: ReadonlyArray<RetentionBreakdown> = [
   {
     dimension: "platform",
     label: "platform of first use",
-    placement: <li>A person counts under the platform of the answered review that was their first use: the earliest, ties broken by event id.</li>,
+    placement: <li>Each person counts under the platform of their earliest saved answer in Review or Practice. Event ID breaks timestamp ties.</li>,
     formatValue: (value) => (isReviewEventPlatform(value) ? platformLabels[value] : value),
   },
   {
@@ -174,7 +174,7 @@ function RetentionWindowSection(props: Readonly<{
           <h2>{title}</h2>
           <ExplanationTip label={`What ${title} shows`} explanationId={`${testId}-explanation`}>
             <ul>
-              <li>The cohorts of Retention by first-use cohort: W1 and W4, people whose first-ever answered review falls on the bucket’s selected days. A line is one value’s {retentionLabels[props.window]}: its people with any answered review on days {retentionWindowDays[props.window]} after their own first-use day, over its people in the cohort.</li>
+              <li>Each line tracks people whose first saved answer in Review or Practice falls in the selected cohort. {retentionLabels[props.window]} divides people who saved an answer in either mode on days {retentionWindowDays[props.window]} after their first day by everyone in that cohort and breakdown group.</li>
               {props.breakdown.placement}
               <li>Only the date range and this page’s own Group by apply; the other Journeys filters do not change it.</li>
               <li>The five values with the most cohort people over the selected first-use dates get their own line; the rest are summed into Other. A missing value is Unknown and ranks like any other.</li>
