@@ -72,6 +72,15 @@ export function buildMeaningfulRangeStudyAnswersCteSql(
 )`;
 }
 
+/** Place each person by their latest answer in the bucket across both study modes. */
+export function buildMeaningfulLastStudyAnswersCteSql(): string {
+  return `meaningful_last_study_answers AS (
+  SELECT DISTINCT ON (bucket_date, actor_id) bucket_date, actor_id, platform
+  FROM meaningful_range_study_answers
+  ORDER BY bucket_date, actor_id, occurred_at DESC, event_id DESC
+)`;
+}
+
 /**
  * The `meaningful_last_reviews` CTE, composed after `buildMeaningfulActivityCtesSql`: one row per
  * bucket of the range and person `meaningful_activity` counts in it on `eventPlatforms` and

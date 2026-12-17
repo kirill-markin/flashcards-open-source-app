@@ -12,17 +12,16 @@ import { loadWhoStudiedByDeviceReport } from "./deviceBreakdownQuery";
 const metricTitle = "Who studied";
 const showDevice = (value: string): string => value;
 
-const fromLastAppOpen = "The server records answered reviews without the app’s context, so this comes from the person’s last app open in the same bar; someone who studied there without opening the app is Unknown.";
+const fromLastAppOpen = "This comes from the person’s last app open on a selected platform and device in the same bar. A person who studied there without opening the app appears as Unknown.";
 
 const whoStudiedBreakdowns = buildPeopleBreakdowns(metricTitle, {
-  platform: <li>A person counts once per bar, under the platform of their last answered review in it, as the server resolved it from the device or agent connection that stored the review.</li>,
-  country: <li>Answered reviews carry no country, so a person counts once per bar under the one connection country a funnel’s Group by places them in over the whole selection: the alphabetically first of their retained connection samples. Samples are kept 90 days and agent requests carry none, so older bars and agent-only people are mostly Unknown.</li>,
+  platform: <li>A person counts once per bar, under the platform of their last Review or Practice answer on a selected platform and device. The server resolves the platform from the device or agent connection that stored the answer.</li>,
+  country: <li>A person counts once per bar under the alphabetically first country in their retained connection samples for the whole selection. Samples are kept 90 days and agent requests carry none, so older bars and agent-only people are mostly Unknown.</li>,
   "app-ui-language": <li>A person counts once per bar, under one app interface language. {fromLastAppOpen} An older client sends none.</li>,
   "sign-in-state": <li>A person counts once per bar, under one sign-in state: Guest or Signed in. {fromLastAppOpen} A reconstructed open shows its trust level as stored.</li>,
   "app-version": <li>A person counts once per bar, under one app version. {fromLastAppOpen}</li>,
 }, loadWhoStudiedBreakdownReport);
 
-/** The Who studied Details breakdowns. */
 export function WhoStudiedBreakdownSections(props: Readonly<{
   config: AdminAppConfig;
   dateRange: AnalyticsDateRange;
@@ -58,11 +57,11 @@ export function WhoStudiedBreakdownSections(props: Readonly<{
           testId="who-studied-by-device-section"
           explanationId="who-studied-by-device-explanation"
           explanation={<>
-            <li>A person counts once per UTC day, week or month in each native or Web device category they used to answer a review. The same person can count in several categories.</li>
-            <li>Unknown includes native reviews with missing or unsupported device details. Web · Unknown device covers browser reviews with missing or unsupported device class.</li>
-            <li>The Platform and Device filters apply to each review. The App version filter keeps a person when their last app open in the same bucket, on a selected platform and device class, has a selected version.</li>
+            <li>A person counts once per UTC day, week or month in each native or Web device category they used to answer in Review or Practice. The same person can count in several categories.</li>
+            <li>Unknown includes native answers with missing or unsupported device details. Web · Unknown device covers browser answers with missing or unsupported device class.</li>
+            <li>The Platform and Device filters apply to each answer. The App version filter keeps a person when their last app open in the same bucket, on a selected platform and device class, has a selected version.</li>
             <li>The shared actor exclusions apply, and only credentialed rows count. Edge bars hold only the selected days. Today’s bucket is in progress. A bucket that starts before the retained history is unavailable.</li>
-            <li>Later offline review syncs can revise past bars.</li>
+            <li>Later offline syncs can revise past bars.</li>
           </>}
           countLabel="Unique people"
           unavailableBarText="Unavailable: retained source history does not cover all of its days."
