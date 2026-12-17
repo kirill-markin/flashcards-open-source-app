@@ -32,19 +32,9 @@ import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNotificationKind
-import com.flashcardsopensourceapp.core.ui.R as CoreUiR
-import com.flashcardsopensourceapp.core.ui.content.makeMarkdownPlainText
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
-import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
-import com.flashcardsopensourceapp.data.local.database.review.loadTopActiveReviewCard
-import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
-import com.flashcardsopensourceapp.data.local.model.cards.decodeDeckFilterDefinitionJson
-import com.flashcardsopensourceapp.data.local.model.cards.normalizeTagKey
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
-import com.flashcardsopensourceapp.data.local.model.review.makeReviewTagFilter
-import com.flashcardsopensourceapp.data.local.model.review.resolveReviewTagFilter
-import com.flashcardsopensourceapp.data.local.notifications.CurrentReviewNotificationCard
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationMode
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsStore
@@ -55,7 +45,6 @@ import com.flashcardsopensourceapp.data.local.notifications.buildFallbackDailyRe
 import com.flashcardsopensourceapp.data.local.notifications.buildFallbackInactivityReminderPayloads
 import com.flashcardsopensourceapp.data.local.notifications.buildDailyReminderPayloads
 import com.flashcardsopensourceapp.data.local.notifications.buildInactivityReminderPayloads
-import com.flashcardsopensourceapp.data.local.notifications.makePersistedReviewFilter
 import com.flashcardsopensourceapp.data.local.notifications.mergeReportedScheduledNotifications
 import com.flashcardsopensourceapp.data.local.notifications.reviewNotificationWorkLimit
 import com.flashcardsopensourceapp.data.local.notifications.reviewReminderScheduledNotificationIdentities
@@ -277,20 +266,23 @@ class ReviewNotificationsManager(
         if (preferencesStore.currentCloudSettings().activeWorkspaceId != workspaceId) return ReviewSourceRefresh.Stale
         val scheduled = reviewNotificationsStore.loadScheduledPayloads()
         if (scheduled.none { it.workspaceId == workspaceId && matches(it) }) return ReviewSourceRefresh.Stale
-        val filterPlan = loadReviewNotificationFilterPlan(
+        val resolvedSource = resolveReviewNotificationSource(
+            context = context,
+            database = database,
+            preferencesStore = preferencesStore,
             workspaceId = workspaceId,
-            selectedReviewFilter = reviewPreferencesStore.loadSelectedReviewFilter(workspaceId)
+            selectedReviewFilter = reviewPreferencesStore.loadSelectedReviewFilter(workspaceId),
+            evaluationTimeMillis = System::currentTimeMillis
         )
-        val plan = when (filterPlan) {
-            is ReviewNotificationFilterPlan.Schedule -> filterPlan
-            ReviewNotificationFilterPlan.SuppressScheduledPayloads -> return ReviewSourceRefresh.Suppressed
+        val source = when (resolvedSource) {
+            is ReviewNotificationSource.Ready -> resolvedSource
+            ReviewNotificationSource.Suppressed -> return ReviewSourceRefresh.Suppressed
         }
-        val card = loadCurrentReviewNotificationCard(workspaceId, plan.queryReviewFilter, System.currentTimeMillis())
+        val card = source.currentCard
         val text = card?.frontText ?: reviewTextProvider(context = context).notificationFallbackFrontText
-        val filter = makePersistedReviewFilter(plan.payloadReviewFilter)
         val updated = scheduled.map { payload ->
             if (payload.workspaceId == workspaceId && matches(payload)) {
-                payload.copy(reviewFilter = filter, cardId = card?.cardId, frontText = text)
+                payload.copy(reviewFilter = source.reviewFilter, cardId = card?.cardId, frontText = text)
             } else payload
         }
         if (updated != scheduled) reviewNotificationsStore.saveScheduledPayloads(updated)
@@ -504,13 +496,17 @@ class ReviewNotificationsManager(
         val selectedReviewFilter = reviewPreferencesStore.loadSelectedReviewFilter(
             workspaceId = workspaceId
         )
-        val reviewNotificationFilterPlan = loadReviewNotificationFilterPlan(
+        val resolvedSource = resolveReviewNotificationSource(
+            context = context,
+            database = database,
+            preferencesStore = preferencesStore,
             workspaceId = workspaceId,
-            selectedReviewFilter = selectedReviewFilter
+            selectedReviewFilter = selectedReviewFilter,
+            evaluationTimeMillis = { nowMillis }
         )
-        val scheduledFilterPlan = when (reviewNotificationFilterPlan) {
-            is ReviewNotificationFilterPlan.Schedule -> reviewNotificationFilterPlan
-            ReviewNotificationFilterPlan.SuppressScheduledPayloads -> {
+        val source = when (resolvedSource) {
+            is ReviewNotificationSource.Ready -> resolvedSource
+            ReviewNotificationSource.Suppressed -> {
                 saveEmptyReviewSchedulingAndEmitSkippedDiagnostic(
                     stage = "filter_suppressed",
                     trigger = trigger,
@@ -524,15 +520,7 @@ class ReviewNotificationsManager(
                 return
             }
         }
-        val persistedPayloadReviewFilter = makePersistedReviewFilter(
-            reviewFilter = scheduledFilterPlan.payloadReviewFilter
-        )
-
-        val currentCard = loadCurrentReviewNotificationCard(
-            workspaceId = workspaceId,
-            reviewFilter = scheduledFilterPlan.queryReviewFilter,
-            nowMillis = nowMillis
-        )?.copy(reviewFilter = persistedPayloadReviewFilter)
+        val currentCard = source.currentCard
 
         val zoneId = ZoneId.systemDefault()
         val payloads = if (currentCard != null) {
@@ -574,7 +562,7 @@ class ReviewNotificationsManager(
             when (settings.selectedMode) {
                 ReviewNotificationMode.DAILY -> buildFallbackDailyReminderPayloads(
                     workspaceId = workspaceId,
-                    reviewFilter = persistedPayloadReviewFilter,
+                    reviewFilter = source.reviewFilter,
                     fallbackFrontText = fallbackFrontText,
                     nowMillis = nowMillis,
                     zoneId = zoneId,
@@ -596,7 +584,7 @@ class ReviewNotificationsManager(
                         )
                     buildFallbackInactivityReminderPayloads(
                         workspaceId = workspaceId,
-                        reviewFilter = persistedPayloadReviewFilter,
+                        reviewFilter = source.reviewFilter,
                         fallbackFrontText = fallbackFrontText,
                         nowMillis = nowMillis,
                         lastActiveAtMillis = lastActiveAtMillis,
@@ -901,280 +889,6 @@ class ReviewNotificationsManager(
             )
         )
     }
-
-    private suspend fun loadCurrentReviewNotificationCard(
-        workspaceId: String,
-        reviewFilter: ReviewFilter,
-        nowMillis: Long
-    ): CurrentReviewNotificationCard? {
-        return when (reviewFilter) {
-            ReviewFilter.AllCards -> loadCurrentAllCardsReviewNotificationCard(
-                workspaceId = workspaceId,
-                nowMillis = nowMillis
-            )
-
-            is ReviewFilter.Deck -> loadCurrentDeckReviewNotificationCard(
-                workspaceId = workspaceId,
-                deckId = reviewFilter.deckId,
-                nowMillis = nowMillis
-            )
-
-            is ReviewFilter.Tags -> loadCurrentTagsReviewNotificationCard(
-                workspaceId = workspaceId,
-                tags = reviewFilter.tags,
-                nowMillis = nowMillis
-            )
-        }
-    }
-
-    private suspend fun loadReviewNotificationFilterPlan(
-        workspaceId: String,
-        selectedReviewFilter: ReviewFilter
-    ): ReviewNotificationFilterPlan {
-        val selectedDeckFilterDefinition = when (selectedReviewFilter) {
-            is ReviewFilter.Deck -> loadCurrentWorkspaceDeckFilterDefinitionOrNull(
-                workspaceId = workspaceId,
-                deckId = selectedReviewFilter.deckId
-            )
-
-            ReviewFilter.AllCards,
-            is ReviewFilter.Tags -> null
-        }
-
-        return resolveReviewNotificationFilterPlan(
-            selectedReviewFilter = selectedReviewFilter,
-            activeReviewTagNames = loadActiveReviewTagNames(workspaceId = workspaceId),
-            selectedDeckFilterDefinition = selectedDeckFilterDefinition
-        )
-    }
-
-    private suspend fun loadCurrentWorkspaceDeckFilterDefinitionOrNull(
-        workspaceId: String,
-        deckId: String
-    ): DeckFilterDefinition? {
-        val deck = database.deckDao().loadDeck(deckId = deckId) ?: return null
-        if (deck.workspaceId != workspaceId || deck.deletedAtMillis != null) {
-            return null
-        }
-
-        return decodeDeckFilterDefinitionJson(filterDefinitionJson = deck.filterDefinitionJson)
-    }
-
-    private fun makeReviewNotificationFrontText(card: CardEntity): String {
-        return makeMarkdownPlainText(
-            markdown = card.frontText,
-            emptyImageAltText = context.getString(CoreUiR.string.markdown_preview_image)
-        )
-    }
-
-    private suspend fun loadCurrentAllCardsReviewNotificationCard(
-        workspaceId: String,
-        nowMillis: Long
-    ): CurrentReviewNotificationCard? {
-        val card = loadTopActiveReviewCard(
-            database = database,
-            preferencesStore = preferencesStore,
-            workspaceId = workspaceId,
-            nowMillis = nowMillis,
-            tagNames = emptyList()
-        ) ?: return null
-
-        return CurrentReviewNotificationCard(
-            reviewFilter = makePersistedReviewFilter(reviewFilter = ReviewFilter.AllCards),
-            cardId = card.cardId,
-            frontText = makeReviewNotificationFrontText(card = card)
-        )
-    }
-
-    private suspend fun loadCurrentDeckReviewNotificationCard(
-        workspaceId: String,
-        deckId: String,
-        nowMillis: Long
-    ): CurrentReviewNotificationCard? {
-        val deck = database.deckDao().loadDeck(deckId = deckId)
-        if (deck == null || deck.workspaceId != workspaceId || deck.deletedAtMillis != null) {
-            return loadCurrentAllCardsReviewNotificationCard(
-                workspaceId = workspaceId,
-                nowMillis = nowMillis
-            )
-        }
-
-        val filterDefinition = decodeDeckFilterDefinitionJson(filterDefinitionJson = deck.filterDefinitionJson)
-        val card = loadCurrentDeckReviewCardEntity(
-            workspaceId = workspaceId,
-            nowMillis = nowMillis,
-            filterDefinition = filterDefinition
-        ) ?: return null
-
-        return CurrentReviewNotificationCard(
-            reviewFilter = makePersistedReviewFilter(reviewFilter = ReviewFilter.Deck(deckId = deck.deckId)),
-            cardId = card.cardId,
-            frontText = makeReviewNotificationFrontText(card = card)
-        )
-    }
-
-    private suspend fun loadCurrentTagsReviewNotificationCard(
-        workspaceId: String,
-        tags: List<String>,
-        nowMillis: Long
-    ): CurrentReviewNotificationCard? {
-        val exactTagNames = loadExactStoredReviewTagNames(
-            workspaceId = workspaceId,
-            requestedTagNames = tags
-        )
-        if (exactTagNames.isEmpty()) {
-            return null
-        }
-
-        val card = loadTopActiveReviewCard(
-            database = database,
-            preferencesStore = preferencesStore,
-            workspaceId = workspaceId,
-            nowMillis = nowMillis,
-            tagNames = exactTagNames
-        ) ?: return null
-
-        return CurrentReviewNotificationCard(
-            reviewFilter = makePersistedReviewFilter(
-                reviewFilter = makeReviewTagFilter(tagNames = exactTagNames)
-            ),
-            cardId = card.cardId,
-            frontText = makeReviewNotificationFrontText(card = card)
-        )
-    }
-
-    private suspend fun loadCurrentDeckReviewCardEntity(
-        workspaceId: String,
-        nowMillis: Long,
-        filterDefinition: DeckFilterDefinition
-    ): CardEntity? {
-        val exactTagNames = loadExactStoredReviewTagNames(
-            workspaceId = workspaceId,
-            requestedTagNames = filterDefinition.tags
-        )
-        val hasTagPredicate = filterDefinition.tags.isNotEmpty()
-        if (hasTagPredicate && exactTagNames.isEmpty()) {
-            return null
-        }
-
-        return loadTopActiveReviewCard(
-            database = database,
-            preferencesStore = preferencesStore,
-            workspaceId = workspaceId,
-            nowMillis = nowMillis,
-            tagNames = exactTagNames
-        )
-    }
-
-    private suspend fun loadExactStoredReviewTagNames(
-        workspaceId: String,
-        requestedTagNames: List<String>
-    ): List<String> {
-        return resolveExactStoredReviewTagNames(
-            requestedTagNames = requestedTagNames,
-            storedTagNames = loadActiveReviewTagNames(workspaceId = workspaceId)
-        )
-    }
-
-    private suspend fun loadActiveReviewTagNames(workspaceId: String): List<String> {
-        return database.tagDao().loadReviewTagNames(workspaceId = workspaceId)
-    }
-}
-
-internal sealed interface ReviewNotificationFilterPlan {
-    data class Schedule(
-        val queryReviewFilter: ReviewFilter,
-        val payloadReviewFilter: ReviewFilter
-    ) : ReviewNotificationFilterPlan
-
-    data object SuppressScheduledPayloads : ReviewNotificationFilterPlan
-}
-
-internal fun resolveReviewNotificationFilterPlan(
-    selectedReviewFilter: ReviewFilter,
-    activeReviewTagNames: List<String>,
-    selectedDeckFilterDefinition: DeckFilterDefinition?
-): ReviewNotificationFilterPlan {
-    return when (selectedReviewFilter) {
-        ReviewFilter.AllCards -> ReviewNotificationFilterPlan.Schedule(
-            queryReviewFilter = ReviewFilter.AllCards,
-            payloadReviewFilter = ReviewFilter.AllCards
-        )
-        is ReviewFilter.Tags -> {
-            when (
-                val resolvedReviewFilter = resolveReviewTagFilter(
-                    selectedTagNames = selectedReviewFilter.tags,
-                    availableTagNames = activeReviewTagNames
-                )
-            ) {
-                is ReviewFilter.Tags -> if (resolvedReviewFilter.tags.isEmpty()) {
-                    ReviewNotificationFilterPlan.SuppressScheduledPayloads
-                } else {
-                    ReviewNotificationFilterPlan.Schedule(
-                        queryReviewFilter = resolvedReviewFilter,
-                        payloadReviewFilter = selectedReviewFilter
-                    )
-                }
-
-                ReviewFilter.AllCards -> ReviewNotificationFilterPlan.Schedule(
-                    queryReviewFilter = ReviewFilter.AllCards,
-                    payloadReviewFilter = ReviewFilter.AllCards
-                )
-                is ReviewFilter.Deck -> error("Tag filter resolution cannot produce a deck filter.")
-            }
-        }
-
-        is ReviewFilter.Deck -> {
-            if (selectedDeckFilterDefinition == null) {
-                return ReviewNotificationFilterPlan.Schedule(
-                    queryReviewFilter = ReviewFilter.AllCards,
-                    payloadReviewFilter = ReviewFilter.AllCards
-                )
-            }
-
-            if (hasImpossibleStoredTagDeckPredicate(
-                    filterDefinition = selectedDeckFilterDefinition,
-                    storedTagNames = activeReviewTagNames
-                )
-            ) {
-                ReviewNotificationFilterPlan.SuppressScheduledPayloads
-            } else {
-                ReviewNotificationFilterPlan.Schedule(
-                    queryReviewFilter = selectedReviewFilter,
-                    payloadReviewFilter = selectedReviewFilter
-                )
-            }
-        }
-    }
-}
-
-internal fun hasImpossibleStoredTagDeckPredicate(
-    filterDefinition: DeckFilterDefinition,
-    storedTagNames: List<String>
-): Boolean {
-    return filterDefinition.tags.isNotEmpty() && resolveExactStoredReviewTagNames(
-        requestedTagNames = filterDefinition.tags,
-        storedTagNames = storedTagNames
-    ).isEmpty()
-}
-
-internal fun resolveExactStoredReviewTagNames(
-    requestedTagNames: List<String>,
-    storedTagNames: List<String>
-): List<String> {
-    val requestedTagKeys: List<String> = requestedTagNames.map { tagName ->
-        normalizeTagKey(tag = tagName)
-    }.filter { tagKey ->
-        tagKey.isNotEmpty()
-    }.distinct()
-    if (requestedTagKeys.isEmpty()) {
-        return emptyList()
-    }
-
-    val requestedTagKeySet: Set<String> = requestedTagKeys.toSet()
-    return storedTagNames.filter { storedTagName ->
-        requestedTagKeySet.contains(normalizeTagKey(tag = storedTagName))
-    }.distinct()
 }
 
 fun reviewNotificationWorkspaceTag(workspaceId: String): String {
