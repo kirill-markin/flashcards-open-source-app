@@ -26,8 +26,7 @@ export { defaultSiteVisitorFilterState, siteDeviceCategories, siteSources, type 
 // one deck apart.
 export const deckVersionDiscriminatorLength = 8;
 
-// The event types a per-user threshold can be set on. Each one is a product event every area can
-// count per user, which is what makes a "users with at least N of them" question answerable.
+// Threshold keys are stored in URLs, including `review_answered` for Cards answered.
 export const analyticsThresholdEventTypes = [
   "app_opened",
   "review_answered",
@@ -36,8 +35,6 @@ export const analyticsThresholdEventTypes = [
 
 export type AnalyticsThresholdEventType = (typeof analyticsThresholdEventTypes)[number];
 
-// What each counted event is called in the filter bar, because the stored event name is a producer
-// contract rather than UI copy.
 export const analyticsThresholdEventTypeLabels: Readonly<
   Record<AnalyticsThresholdEventType, string>
 > = {
@@ -372,7 +369,7 @@ const analyticsFilterFieldExplanations: Readonly<Record<AnalyticsFilterField, st
   comparisonDateRange:
     "An optional second entry range, empty by default. When it is set, every funnel is counted again on it with every other filter unchanged, and drawn beside the main range as series B, each series measured from its own first step. On Retention it draws a second, lighter curve whose cohort is the people whose day 0 falls in this range.",
   users:
-    "Keeps only events produced by the people you pick. The match is on the resolved actor id, so a guest and the account that guest became stay one person; picking nobody keeps every user.",
+    "Keeps only events produced by the people you pick. The match is on the resolved actor id, so a guest and the account that guest became stay one person; picking nobody keeps every user. The count shown for each person is their saved answers in Review and Practice in the selected date range.",
   // The on-screen sentence now carries the split rule itself, including its one exception.
   // The rule it states is owned elsewhere and is deliberately not restated here: the catalog side of
   // it, the NULL cohort and the both-sides-only rule for an installer with no app open day in range
@@ -422,7 +419,7 @@ const analyticsFilterFieldExplanations: Readonly<Record<AnalyticsFilterField, st
   //   collector row - is already gone from every set of users a threshold is applied to, by
   //   `buildExcludedActorSqlLines` in `apps/admin/src/filters/filterSql.ts`.
   minimumEventCounts:
-    "Keeps only users who produced at least the given number of each listed event inside the selected date range, and a user has to clear every listed threshold at once. It judges the person rather than the rows on screen and ignores the platform filter, so one app open on iOS and two on the web still clear a threshold of three app opens while only iOS is picked. App open counts mix live events with reconstructed history, so no range is free of people whose launches are under-counted.",
+    "Keeps only users who clear every listed threshold inside the selected date range. Cards answered counts saved answers in Review and Practice together. Thresholds ignore the platform filter, so one app open on iOS and two on the web still clear a threshold of three app opens while only iOS is picked. App open counts mix live events with reconstructed history, so no range is free of people whose launches are under-counted.",
   // Cut from the on-screen text: a country is read from a retained connection sample matched to the
   // events uploaded in the same accepted batch, taken across every client platform whatever the
   // platform filter says, and one retained sample is enough for a user to match a country. The

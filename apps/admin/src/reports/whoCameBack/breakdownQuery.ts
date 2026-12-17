@@ -4,7 +4,7 @@ import type { AdminAppConfig } from "../../config";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import { buildActorConnectionCountrySql } from "../../filters/filterSql";
 import { buildBreakdownValueSql, buildSeriesRankCtesSql, listSeriesValues } from "../levelOneMetrics/breakdownQuery";
-import { buildActorFirstUsePlatformCteSql } from "../levelOneMetrics/meaningfulActivitySql";
+import { buildActorFirstStudyPlatformCteSql } from "../levelOneMetrics/meaningfulActivitySql";
 import {
   buildReportBucketColumnsSql,
   parseReportBucket,
@@ -58,7 +58,7 @@ function buildDimensionSql(
   switch (dimension) {
     case "platform":
       return {
-        ctesSql: `, ${buildActorFirstUsePlatformCteSql(range)}`,
+        ctesSql: `, ${buildActorFirstStudyPlatformCteSql(range)}`,
         valueSql: "first_use_platform.platform",
         joinSql: "LEFT JOIN actor_first_use_platform AS first_use_platform ON first_use_platform.actor_id = returns.actor_id",
       };

@@ -308,7 +308,10 @@ function buildProfileSections(subject: UserSubjectSql): ReadonlyArray<ProfileSec
         date("first-seen", "First seen", "event_totals.first_seen_at"),
         date("last-seen", "Last seen", "event_totals.last_seen_at"),
         text("ui-locale", "Latest UI locale", "event_totals.ui_locale"),
-        numberField("reviews", "Reviews", `(SELECT count(*) FROM content.review_events AS reviews WHERE ${matches("reviews.reviewed_by_user_id")})::int`),
+        numberField("reviews", "Reviews", `(
+          (SELECT count(*) FROM content.review_events AS reviews WHERE ${matches("reviews.reviewed_by_user_id")})
+          + (SELECT count(*) FROM content.practice_answers AS attempts WHERE ${matches("attempts.user_id")})
+        )::int`),
         numberField("ai-messages", "AI messages sent", "chat_totals.user_messages"),
         numberField("ai-chars", "AI chat characters", "chat_totals.characters"),
         numberField("ai-calls", "AI provider calls", "usage_totals.call_count"),

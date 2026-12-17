@@ -2,6 +2,7 @@ import {
   automatedActorIdsSqlLines,
   automationInstallationActorIdsSqlLines,
   buildExcludedActorSqlLines,
+  buildStudyAnsweredEventsFilterSql,
   excludedAdminActorIdsSqlLines,
   excludedListedActorIdsSqlLines,
   excludedTestEmailActorIdsSqlLines,
@@ -112,10 +113,14 @@ function buildMinimumEventCountFilterSql(
     );
   }
 
+  const eventFilterSql = minimumEventCount.eventType === "review_answered"
+    ? buildStudyAnsweredEventsFilterSql("threshold_events.event_name")
+    : `threshold_events.event_name = ${escapeSqlStringLiteral(minimumEventCount.eventType)}`;
+
   return buildSubqueryMembershipSql(actorIdSqlExpression, [
     "  SELECT threshold_events.actor_id::text",
     "  FROM analytics.product_events_resolved AS threshold_events",
-    `  WHERE threshold_events.event_name = ${escapeSqlStringLiteral(minimumEventCount.eventType)}`,
+    `  WHERE ${eventFilterSql}`,
     "    AND threshold_events.actor_id IS NOT NULL",
     `    AND ${buildTrustedActorRowsFilterSql("threshold_events.trust_level")}`,
     "    AND threshold_events.occurred_at >= (",

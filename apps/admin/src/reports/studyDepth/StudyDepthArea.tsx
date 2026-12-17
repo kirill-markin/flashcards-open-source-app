@@ -92,7 +92,6 @@ function StudyDepthReachChart(
   );
 }
 
-/** The Study depth area: how far a cohort of people, placed by their first review, went on. */
 export function StudyDepthArea(
   props: Readonly<{
     config: AdminAppConfig;
@@ -159,11 +158,10 @@ export function StudyDepthArea(
           <h2>Study depth</h2>
           <ExplanationTip label="Who Study depth counts" explanationId="study-depth-explanation">
             <ul>
-              <li><strong>Cohort:</strong> the people whose first counted review falls inside the selected range and at least the chosen number of days ago, so everybody had that long to come back</li>
-              <li>A person&rsquo;s reviews and review days count over their whole history up to now, not only inside the range</li>
-              <li>A review is an answered card, including one answered through the AI chat or the machine API</li>
-              <li>With a platform picked, only reviews on those platforms count, and a person&rsquo;s first review is their first one there. A review carries no country or language, so those two filters judge the person</li>
-              <li>A review day is the local date in the time zone the review was saved with, starting at {dayStart}; a review saved without one is dated in UTC</li>
+              <li>The cohort contains people whose first counted answer falls in the selected range and is at least the chosen number of days old</li>
+              <li>Each chart counts the cohort&rsquo;s full study history up to now</li>
+              <li>This report counts answers from Review and Practice, including cards answered through the AI chat or the machine API</li>
+              <li>The platform filter limits which answers count, including the first answer. Country and language filter the person</li>
               <li>A guest and the account it became are one person. Test accounts, admins, automation and probable bots are left out</li>
               {report !== null ? <li>Generated {formatGeneratedAt(report.generatedAtUtc)}.</li> : null}
             </ul>
@@ -223,7 +221,10 @@ export function StudyDepthArea(
         explanation={(
           <ul>
             <ReachBarsExplanationItems unitLabel="review days" thresholds={studyDepthReviewDayThresholds} />
-            <li>A review day is the local date in the time zone the review was saved with, starting at {dayStart}, or the UTC date when none was saved</li>
+            <li>A review day starts at {dayStart} in the recorded time zone. If the time zone is unavailable, the day starts at {dayStart} UTC</li>
+            {report !== null && report.reviewCount > 0 ? (
+              <li>{formatShare(report.noTimeZoneReviewCount / report.reviewCount)} of this cohort&rsquo;s answers use the UTC cutoff because their time zone is unavailable</li>
+            ) : null}
           </ul>
         )}
       />
@@ -233,13 +234,6 @@ export function StudyDepthArea(
         onSelectMode={(nextMatrixMode) => selectControls({ ...controls, matrixMode: nextMatrixMode })}
         note={chartNote}
       />
-
-      {report !== null && report.reviewCount > 0 ? (
-        <p className="study-depth-note">
-          {formatShare(report.noTimeZoneReviewCount / report.reviewCount)} of this cohort&rsquo;s reviews have no stored
-          time zone, so their review day is the UTC date.
-        </p>
-      ) : null}
     </section>
   );
 }

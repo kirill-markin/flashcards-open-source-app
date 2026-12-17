@@ -179,7 +179,7 @@ const userColumnSql = {
   "device-time-zones": "COALESCE(installation_profiles.timezones, ARRAY[]::text[])",
   "first-countries": "COALESCE(installation_profiles.first_countries, ARRAY[]::text[])",
   "workspace-replicas": "COALESCE(replicas.replica_count, 0)",
-  reviews: "COALESCE(reviews.review_count, 0)",
+  reviews: "COALESCE(answers.answer_count, 0)",
   cards: "COALESCE(workspace_content.card_count, 0)",
   decks: "COALESCE(workspace_content.deck_count, 0)",
   workspaces: "COALESCE(workspace_content.workspace_count, 0)",
@@ -411,10 +411,18 @@ ${buildConnectionCountrySamplesSql(countrySampleRange, null)}
     SELECT user_id, count(*)::int AS replica_count
     FROM sync.workspace_replicas
     GROUP BY user_id
-  ), reviews AS (
-    SELECT reviewed_by_user_id AS user_id, count(*)::int AS review_count
-    FROM content.review_events
-    GROUP BY reviewed_by_user_id
+  ), answers AS (
+    SELECT user_id, sum(answer_count)::int AS answer_count
+    FROM (
+      SELECT reviewed_by_user_id AS user_id, count(*) AS answer_count
+      FROM content.review_events
+      GROUP BY reviewed_by_user_id
+      UNION ALL
+      SELECT user_id, count(*) AS answer_count
+      FROM content.practice_answers
+      GROUP BY user_id
+    ) AS mode_counts
+    GROUP BY user_id
   ), workspace_cards AS (
     SELECT workspace_id, count(*)::int AS card_count
     FROM content.cards
@@ -524,7 +532,7 @@ const usersFromSql = `FROM org.user_settings AS settings
   LEFT JOIN installations ON installations.user_id = settings.user_id
   LEFT JOIN installation_profiles ON installation_profiles.user_id = ${actorIdSql}
   LEFT JOIN replicas ON replicas.user_id = settings.user_id
-  LEFT JOIN reviews ON reviews.user_id = settings.user_id
+  LEFT JOIN answers ON answers.user_id = settings.user_id
   LEFT JOIN workspace_content ON workspace_content.user_id = settings.user_id
   LEFT JOIN org.workspaces AS current_workspace ON current_workspace.workspace_id = settings.workspace_id
   LEFT JOIN org.workspace_memberships AS current_membership

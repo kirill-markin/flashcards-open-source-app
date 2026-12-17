@@ -1,5 +1,5 @@
 import { useState, type JSX } from "react";
-import { WarningTip } from "../../explanations/ExplanationTip";
+import { ExplanationTip, WarningTip, type TipOpenControl } from "../../explanations/ExplanationTip";
 import { findFunnelDetail, getFunnelDetailsPath } from "../../routing";
 import { LevelOneMetricDetailsButton, type LevelOneMetricDetailsLink } from "../levelOneMetrics/LevelOneMetricDetailsLink";
 import { FunnelsLink } from "./FunnelsLink";
@@ -7,39 +7,49 @@ import type { FunnelWarning } from "./funnelWarnings";
 
 const detailsButtonClassName = "filter-button filter-button-compact level-1-metric-details-link";
 
-/**
- * A funnel card's heading row, styled like a Level 1 one, with a `⚠` after the title for each warning
- * the card's ranges trigger, of which one shows its text at a time. Its Details button links to the
- * funnel's Details page, stays disabled for a funnel without one, and is absent on that page itself.
- */
 export function FunnelSectionHeader(
   props: Readonly<{
     funnelId: string;
     title: string;
     warnings: ReadonlyArray<FunnelWarning>;
+    explanation?: string;
     onDetailsNavigate: ((path: string) => void) | null;
     levelOneDetailsLink?: LevelOneMetricDetailsLink;
   }>,
 ): JSX.Element {
   const funnelDetail = findFunnelDetail(props.funnelId);
   const testId = `funnel-${props.funnelId}-details-button`;
-  const [openWarningId, setOpenWarningId] = useState<string | null>(null);
+  const explanationId = `funnel-${props.funnelId}-explanation`;
+  const [openTipId, setOpenTipId] = useState<string | null>(null);
+  const getTipOpenControl = (tipId: string): TipOpenControl => ({
+    isOpen: openTipId === tipId,
+    onOpenChange: (isOpen) => setOpenTipId((current) => (
+      isOpen ? tipId : current === tipId ? null : current
+    )),
+  });
 
   return (
     <header className="dashboard-section-header level-1-metric-section-header">
       <div className="explained-heading-row funnel-heading-row">
         <h2>{props.title}</h2>
-        {props.warnings.map((warning) => (
-          <WarningTip
-            key={warning.id}
-            label={`${props.title} data warning: ${warning.label}`}
-            explanationId={`funnel-${props.funnelId}-${warning.id}-warning`}
-            isOpen={openWarningId === warning.id}
-            onOpenChange={(isOpen) => setOpenWarningId((current) => (
-              isOpen ? warning.id : current === warning.id ? null : current
-            ))}
-          >{warning.text}</WarningTip>
-        ))}
+        {props.explanation === undefined ? null : (
+          <ExplanationTip
+            label={`How ${props.title} is counted`}
+            explanationId={explanationId}
+            openControl={getTipOpenControl(explanationId)}
+          >{props.explanation}</ExplanationTip>
+        )}
+        {props.warnings.map((warning) => {
+          const warningId = `funnel-${props.funnelId}-${warning.id}-warning`;
+          return (
+            <WarningTip
+              key={warning.id}
+              label={`${props.title} data warning: ${warning.label}`}
+              explanationId={warningId}
+              {...getTipOpenControl(warningId)}
+            >{warning.text}</WarningTip>
+          );
+        })}
       </div>
       {props.levelOneDetailsLink !== undefined ? <LevelOneMetricDetailsButton link={props.levelOneDetailsLink} /> : null}
       {props.onDetailsNavigate !== null && funnelDetail !== undefined ? (

@@ -1,3 +1,4 @@
+import { buildStudyAnsweredEventsFilterSql } from "../../../../backend/src/reviewMetricsSql";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
 import {
   buildAppUiLanguagesFilterSql,
@@ -75,8 +76,6 @@ function buildActedWindowEndsAtSql(alias: string): string {
  * one automatic feedback prompt row, placed in the range by its own UTC day. The platform and app
  * version filters read the showing; the country and language filters and the exclusion rule judge its
  * person.
- * Gone is no `app_opened` and no `review_answered` by that person in the 7 days after it, and stays
- * `maturing` while those days are not over.
  *
  * Every acted window here fits inside the 7-day follow-up the rows are fetched for, except the
  * paywall's, whose trial or first payment the attribution CTEs fetch and credit per presentation.
@@ -155,7 +154,7 @@ export function buildReviewPromptShowingsCtes(filters: AnalyticsFilterState): st
   SELECT event.event_id, event.actor_id::text AS actor_id, event.event_name, event.occurred_at,
     event.event_properties ->> 'rating' AS rating
   FROM analytics.product_events_resolved AS event
-  WHERE event.event_name IN ('app_opened', 'review_answered')
+  WHERE (event.event_name = 'app_opened' OR ${buildStudyAnsweredEventsFilterSql("event.event_name")})
     AND event.actor_id IS NOT NULL
     AND ${buildTrustedActorRowsFilterSql("event.trust_level")}
     AND event.occurred_at >= ${rangeStart}
@@ -175,7 +174,7 @@ export function buildReviewPromptShowingsCtes(filters: AnalyticsFilterState): st
     ) AS answer_rank
   FROM showings_base AS showing
   JOIN activity_rows AS activity ON activity.actor_id = showing.actor_id
-    AND activity.event_name = 'review_answered'
+    AND ${buildStudyAnsweredEventsFilterSql("activity.event_name")}
     AND activity.occurred_at > showing.shown_at
     AND activity.occurred_at <= showing.acted_window_ends_at
   WHERE showing.prompt_id = ${buildPromptIdSql("hard-reminder")}

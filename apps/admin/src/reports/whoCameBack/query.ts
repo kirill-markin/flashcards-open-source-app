@@ -2,7 +2,7 @@ import { runAdminQuery } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import { escapeSqlStringLiteral } from "../../sql";
-import { buildMeaningfulActivityCtesSql } from "../levelOneMetrics/meaningfulActivitySql";
+import { buildStudyActivityCtesSql } from "../levelOneMetrics/meaningfulActivitySql";
 import {
   buildReportBucketColumnsSql,
   buildReportBucketSql,
@@ -67,7 +67,7 @@ export function describeUnavailableRetention(
 export function buildWhoCameBackMemberCtesSql(range: AnalyticsDateRange, period: ReportPeriod): string {
   const fromSql = `${escapeSqlStringLiteral(range.from)}::date`;
   const toSql = `${escapeSqlStringLiteral(range.to)}::date`;
-  return `${buildMeaningfulActivityCtesSql()}, ${buildReportBucketsCteSql(period, range)}, cohort_members AS MATERIALIZED (
+  return `${buildStudyActivityCtesSql()}, ${buildReportBucketsCteSql(period, range)}, cohort_members AS MATERIALIZED (
   SELECT actor_id, first_use_date, ${buildReportBucketSql(period, "first_use_date")} AS bucket_date
   FROM actor_first_use
   WHERE first_use_date BETWEEN ${fromSql} AND ${toSql}

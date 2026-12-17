@@ -4,12 +4,19 @@ set -euo pipefail
 STACK_NAME="FlashcardsOpenSourceApp"
 SNAPSHOT_FUNCTION_NAME=""
 FRESHNESS_FUNCTION_NAME=""
+SNAPSHOT_SCOPE="all"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --stack-name) STACK_NAME="$2"; shift 2 ;;
     --function-name) SNAPSHOT_FUNCTION_NAME="$2"; shift 2 ;;
     --freshness-function-name) FRESHNESS_FUNCTION_NAME="$2"; shift 2 ;;
+    --scope)
+      case "${2:-}" in
+        all|public|admin-first-launch) SNAPSHOT_SCOPE="$2"; shift 2 ;;
+        *) echo "Expected --scope all, public, or admin-first-launch." >&2; exit 1 ;;
+      esac
+      ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -86,10 +93,15 @@ if [[ -z "$SNAPSHOT_FUNCTION_NAME" ]]; then
   SNAPSHOT_FUNCTION_NAME=$(resolve_stack_output "GlobalMetricsSnapshotFunctionName")
 fi
 
-if [[ -z "$FRESHNESS_FUNCTION_NAME" ]]; then
-  FRESHNESS_FUNCTION_NAME=$(resolve_stack_output "GlobalMetricsSnapshotFreshnessCheckerFunctionName")
+if [[ "$SNAPSHOT_SCOPE" != "admin-first-launch" ]]; then
+  if [[ -z "$FRESHNESS_FUNCTION_NAME" ]]; then
+    FRESHNESS_FUNCTION_NAME=$(resolve_stack_output "GlobalMetricsSnapshotFreshnessCheckerFunctionName")
+  fi
+
+  invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Global metrics snapshots generated." '{}' levelOneDashboardV2 levelOneDashboardV3
+  invoke_lambda_and_print_payload "$FRESHNESS_FUNCTION_NAME" "Global metrics snapshot freshness metric seeded." '{}'
 fi
 
-invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Global metrics snapshots generated." '{}' levelOneDashboardV2 levelOneDashboardV3
-invoke_lambda_and_print_payload "$FRESHNESS_FUNCTION_NAME" "Global metrics snapshot freshness metric seeded." '{}'
-invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Admin First launch snapshot seeded." '{"kind":"admin-first-launch-snapshot"}'
+if [[ "$SNAPSHOT_SCOPE" != "public" ]]; then
+  invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Admin First launch snapshot seeded." '{"kind":"admin-first-launch-snapshot"}'
+fi

@@ -1,3 +1,4 @@
+import { buildStudyAnsweredEventsFilterSql } from "../../../../backend/src/reviewMetricsSql";
 import { runAdminQuery } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
@@ -13,16 +14,12 @@ import type { StudyDepthMaturityDays } from "./studyDepthUrl";
 
 const reportLabel = "Study depth";
 
-/** A review day starts at this local hour, so a late-night session counts on the day it began. */
+/** A study day starts at this local hour, so a late-night session counts on the day it began. */
 export const studyDepthDayStartHour = 4;
 
-// `serverDerivedProductAnalyticsEventIdSalt` in
-// `apps/backend/src/productAnalytics/serverFacts/serverEvents.ts`, which cannot be imported into the
-// browser bundle. A `review_answered` event id is derived from it and the review event id, which is
-// the only link from the event to the time zone its review was saved with.
-const serverDerivedEventIdSalt = "flashcards-open-source-app:product-analytics:server-derived-event-id:v1";
+// Inline the canonical Review ID hash to avoid a SQL function call for each historical Review row.
+const reviewEventIdPrefix = "flashcards-open-source-app:product-analytics:server-derived-event-id:v1:review_answered:";
 
-/** How many cohort members ended at exactly this many reviews and review days. */
 export type StudyDepthCell = Readonly<{
   reviewCount: number;
   reviewDayCount: number;
@@ -41,24 +38,18 @@ export type StudyDepthReport = Readonly<{
   cells: ReadonlyArray<StudyDepthCell>;
   cohortPeopleCount: number;
   reviewCount: number;
-  /** Reviews dated in UTC because no time zone was stored with them. */
+  /** Answers using the UTC boundary because their recorded time zone is unavailable. */
   noTimeZoneReviewCount: number;
 }>;
 
 /**
- * One row per `(review_count, review_day_count)` pair with the cohort members who have it.
- *
- * The cohort is the people whose first counted review falls inside the range and at least
- * `maturityDays` before now; their counts span every counted review up to now. The platform filter
- * picks the reviews counted, so it moves a person's first review too; a review carries no country or
- * language, so those two judge the person. A review day is the local date in the time zone stored
- * with the review, starting at `studyDepthDayStartHour`, or the UTC date when none was stored.
+ * Country and language filter the person. Platform filters their answers, including the first answer
+ * used to place them in a cohort.
  */
 export function buildStudyDepthSql(filters: AnalyticsFilterState, maturityDays: StudyDepthMaturityDays): string {
   const { from, to } = assertValidDateRange(filters.dateRange, reportLabel);
   const rangeStart = `(${escapeSqlStringLiteral(from)}::date)::timestamp AT TIME ZONE 'UTC'`;
   const rangeEnd = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
-  const eventIdPrefix = escapeSqlStringLiteral(`${serverDerivedEventIdSalt}:review_answered:`);
   // Each is deduplicated once and tested once per person after grouping, not per review row: the shared
   // filters probe an undeduplicated array linearly, which over every review ever outlasts the timeout.
   const personFilters: ReadonlyArray<PersonFilter> = [
@@ -82,33 +73,33 @@ ${personFilter.actorIdsSqlLines.join("\n")}
     .join("\n  AND ")}
 `;
 
-  return `WITH ${personFilterCtesSql}review_time_zones AS (
-  SELECT (substr(hashed.digest, 1, 8) || '-' || substr(hashed.digest, 9, 4) || '-' || substr(hashed.digest, 13, 4)
-      || '-' || substr(hashed.digest, 17, 4) || '-' || substr(hashed.digest, 21, 12))::uuid AS event_id,
-    hashed.reviewed_time_zone
-  FROM (
-    SELECT encode(sha256(convert_to(${eventIdPrefix} || review_event.review_event_id::text, 'UTF8')), 'hex') AS digest,
-      review_event.reviewed_time_zone
-    FROM content.review_events AS review_event
-    WHERE review_event.reviewed_time_zone IS NOT NULL
-  ) AS hashed
+  return `WITH ${personFilterCtesSql}answer_time_zones AS (
+  SELECT 'review_answered' AS event_name,
+    left(encode(sha256(convert_to(${escapeSqlStringLiteral(reviewEventIdPrefix)} || review_event_id::text, 'UTF8')), 'hex'), 32)::uuid AS event_id,
+    reviewed_time_zone AS time_zone
+  FROM content.review_events
+  WHERE reviewed_time_zone IS NOT NULL
+  UNION ALL
+  SELECT 'practice_answered',
+    analytics.derive_server_event_id('practice_answered', ARRAY[attempt_id::text]), time_zone
+  FROM content.practice_answers
 ), people AS (
-  SELECT review.actor_id,
+  SELECT answer.actor_id,
     COUNT(*)::int AS review_count,
-    COUNT(DISTINCT ((review.occurred_at AT TIME ZONE COALESCE(time_zone.reviewed_time_zone, 'UTC'))
+    COUNT(DISTINCT ((answer.occurred_at AT TIME ZONE COALESCE(answer_time_zones.time_zone, 'UTC'))
       - INTERVAL '${studyDepthDayStartHour} hours')::date)::int AS review_day_count,
-    (COUNT(*) FILTER (WHERE time_zone.reviewed_time_zone IS NULL))::int AS no_time_zone_review_count
-  FROM analytics.product_events_resolved AS review
-  LEFT JOIN review_time_zones AS time_zone ON time_zone.event_id = review.event_id
-  WHERE review.event_name = 'review_answered'
-    AND review.actor_id IS NOT NULL
-    AND review.occurred_at <= now()
-    AND ${buildEventPlatformsFilterSql("COALESCE(review.platform, 'unattributed')", filters.eventPlatforms)}
-    ${buildExcludedActorSqlLines("review.actor_id::text").join("\n")}
-  GROUP BY review.actor_id
-  HAVING MIN(review.occurred_at) >= ${rangeStart}
-    AND MIN(review.occurred_at) < ${rangeEnd}
-    AND MIN(review.occurred_at) <= now() - INTERVAL '${maturityDays} days'
+    (COUNT(*) FILTER (WHERE answer_time_zones.time_zone IS NULL))::int AS no_time_zone_review_count
+  FROM analytics.product_events_resolved AS answer
+  LEFT JOIN answer_time_zones USING (event_name, event_id)
+  WHERE ${buildStudyAnsweredEventsFilterSql("answer.event_name")}
+    AND answer.actor_id IS NOT NULL
+    AND answer.occurred_at <= now()
+    AND ${buildEventPlatformsFilterSql("COALESCE(answer.platform, 'unattributed')", filters.eventPlatforms)}
+    ${buildExcludedActorSqlLines("answer.actor_id::text").join("\n")}
+  GROUP BY answer.actor_id
+  HAVING MIN(answer.occurred_at) >= ${rangeStart}
+    AND MIN(answer.occurred_at) < ${rangeEnd}
+    AND MIN(answer.occurred_at) <= now() - INTERVAL '${maturityDays} days'
 )
 SELECT person.review_count, person.review_day_count,
   COUNT(*)::int AS people_count,

@@ -9,7 +9,11 @@ import {
   buildEventPlatformsFilterSql,
   buildTrustedActorRowsFilterSql,
 } from "./filterSql";
-import { buildExcludedActorSqlLines } from "../reviewMetricsSql";
+import {
+  buildExcludedActorSqlLines,
+  buildReviewAnsweredEventFilterSql,
+  buildStudyAnsweredEventsFilterSql,
+} from "../reviewMetricsSql";
 import { buildEventDeviceSql } from "./eventDeviceSql";
 import { escapeSqlStringLiteral } from "./sql";
 import { funnelConversionWindowDays } from "./funnelConversionWindow";
@@ -204,6 +208,8 @@ const firstLaunchGroupByDimensions = {
 
 export type FirstLaunchGroupByDimensionId = keyof typeof firstLaunchGroupByDimensions;
 
+type FirstLaunchStudyScope = "scheduled-review" | "review-and-practice";
+
 type FirstLaunchGrouping = Readonly<{ id: FirstLaunchGroupByDimensionId; unresolvedKey: string }>;
 
 /**
@@ -232,27 +238,27 @@ type FirstLaunchGrouping = Readonly<{ id: FirstLaunchGroupByDimensionId; unresol
  *   was creating cards through the agent API or MCP must not pass as new. Trusted is `buildTrustedActorRowsFilterSql`,
  *   so a marketing-site visit sent through the credential-free collector is not an earlier event.
  *
- * A person can add their first card before or after their first accepted review. The engagement
- * aggregate starts at that first review, but stays empty until the person reviews again after
- * both events. That lets reviews before the first card addition contribute to the totals without
- * letting the addition itself qualify someone for a later study step.
+ * Answers before the first card addition contribute to engagement totals, but a later answer
+ * must follow both the first accepted answer and the card addition.
  * Two launches at the same microsecond on different platforms count as a first launch when either
  * platform is selected.
  */
 export function buildFirstLaunchFunnelSql(
   filters: FirstLaunchFilters,
   grouping: FirstLaunchGrouping | null,
+  studyScope: FirstLaunchStudyScope,
 ): string {
-  return buildFirstLaunchReportSql(filters, grouping);
+  return buildFirstLaunchReportSql(filters, grouping, studyScope);
 }
 
-export function buildFirstLaunchCohortSql(filters: FirstLaunchFilters): string {
-  return buildFirstLaunchReportSql(filters, "cohort-week");
+export function buildFirstLaunchCohortSql(filters: FirstLaunchFilters, studyScope: FirstLaunchStudyScope): string {
+  return buildFirstLaunchReportSql(filters, "cohort-week", studyScope);
 }
 
 function buildFirstLaunchReportSql(
   filters: FirstLaunchFilters,
   grouping: FirstLaunchGrouping | "cohort-week" | null,
+  studyScope: FirstLaunchStudyScope,
 ): string {
   const selectedRange = assertValidDateRange(filters.dateRange, firstLaunchFunnelReportLabel);
   const { from: selectedFrom, to } = selectedRange;
@@ -276,6 +282,16 @@ function buildFirstLaunchReportSql(
   const groupSourceJoinSqlLines = dimension?.buildSourceJoinSqlLines?.(filters, rangeStartSql, rangeEndSql) ?? [];
   const reportBucketsSql = isWeeklyCohort ? `${buildReportBucketsCteSql("week", selectedRange)}, ` : "";
   const launchEventSql = buildLaunchEventSql("resolved");
+  // One IN predicate preserves the indexed admission scan for reveal and answer events.
+  const studyStepEventNamesSql = studyScope === "scheduled-review"
+    ? "('review_card_revealed', 'review_answered')"
+    : "('review_card_revealed', 'practice_card_revealed', 'review_answered', 'practice_answered')";
+  const revealEventFilterSql = studyScope === "scheduled-review"
+    ? "revealed_event.event_name = 'review_card_revealed'"
+    : "revealed_event.event_name IN ('review_card_revealed', 'practice_card_revealed')";
+  const buildAnsweredEventFilterSql = studyScope === "scheduled-review"
+    ? buildReviewAnsweredEventFilterSql
+    : buildStudyAnsweredEventsFilterSql;
   const liveCardCreationSql = "(step_event.event_name = 'card_created' AND step_event.origin = 'server')";
   const cardAdditionSourceSql = "step_event.event_properties->>'source' IN ('ai_chat', 'agent', 'package_import')";
 
@@ -362,7 +378,7 @@ function buildFirstLaunchReportSql(
     `      OR (step_event.occurred_at >= ${rangeStartSql}`,
     `        AND step_event.occurred_at < ${stepWindowEndSql}`,
     "        AND (",
-    "          step_event.event_name IN ('review_card_revealed', 'review_answered')",
+    `          step_event.event_name IN ${studyStepEventNamesSql}`,
     "          OR (step_event.event_name = 'screen_viewed' AND step_event.screen = 'review')",
     "          OR (step_event.event_name = 'manual_card_saved' AND step_event.origin = 'client')",
     "          OR (step_event.event_name = 'card_created' AND step_event.origin = 'backfill'",
@@ -388,7 +404,7 @@ function buildFirstLaunchReportSql(
     "  INNER JOIN review_screens AS review_screen",
     "    ON review_screen.actor_id = revealed_event.actor_id",
     "    AND revealed_event.step_at >= review_screen.review_screen_at",
-    "  WHERE revealed_event.event_name = 'review_card_revealed'",
+    `  WHERE ${revealEventFilterSql}`,
     "  GROUP BY revealed_event.actor_id",
     "), first_reviews AS MATERIALIZED (",
     "  SELECT review_event.actor_id, MIN(review_event.step_at) AS first_review_at",
@@ -396,7 +412,7 @@ function buildFirstLaunchReportSql(
     "  INNER JOIN reveals AS revealed",
     "    ON revealed.actor_id = review_event.actor_id",
     "    AND review_event.step_at >= revealed.revealed_at",
-    "  WHERE review_event.event_name = 'review_answered'",
+    `  WHERE ${buildAnsweredEventFilterSql("review_event.event_name")}`,
     "  GROUP BY review_event.actor_id",
     "), bounded_card_events AS MATERIALIZED (",
     "  SELECT creation.event_id, creation.event_name, creation.actor_id, creation.subject_user_id,",
@@ -532,7 +548,7 @@ function buildFirstLaunchReportSql(
     "  INNER JOIN activations AS activation",
     "    ON activation.actor_id = review.actor_id",
     "    AND review.step_at >= activation.first_review_at",
-    "  WHERE review.event_name = 'review_answered'",
+    `  WHERE ${buildAnsweredEventFilterSql("review.event_name")}`,
     "    AND review.has_occurrence_time",
     "  GROUP BY review.actor_id",
     "  HAVING BOOL_OR(review.step_at > activation.review_after)",
@@ -570,13 +586,16 @@ function buildFirstLaunchReportSql(
   ].join("\n");
 }
 
-export function buildDefaultFirstLaunchFunnelSql(dateRange: AnalyticsDateRange): string {
+export function buildDefaultFirstLaunchFunnelSql(
+  dateRange: AnalyticsDateRange,
+  studyScope: FirstLaunchStudyScope,
+): string {
   return buildFirstLaunchFunnelSql({
     dateRange,
     eventPlatforms: reviewEventPlatforms,
     connectionCountries: [],
     appUiLanguages: [],
-  }, null);
+  }, null, studyScope);
 }
 
 function getFirstLaunchReportRows(response: ReportQueryResponse): ReadonlyArray<AdminQueryRow> {

@@ -97,7 +97,7 @@ const reviewPromptMetadata: Readonly<Record<ReviewPromptId, ReviewPromptMetadata
     unreleasedPlatforms: mobilePlatforms,
     acted: {
       kind: "rule",
-      rule: `${hardReminderAnswerCount} more answers, fewer than ${hardReminderHardLimit} of them Hard,`,
+      rule: `Fewer than ${hardReminderHardLimit} Hard ratings in the first ${hardReminderAnswerCount} saved answers`,
       window: { amount: reviewPromptGoneWindowDays, unit: "day" },
     },
     source: "product-events",

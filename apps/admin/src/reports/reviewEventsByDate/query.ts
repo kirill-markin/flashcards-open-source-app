@@ -1,4 +1,4 @@
-import { buildReviewAnswersCteSql as buildCanonicalReviewAnswersCteSql } from "../../../../backend/src/reviewMetricsSql";
+import { buildStudyAnswersCteSql } from "../../../../backend/src/reviewMetricsSql";
 import { runAdminQuery } from "../../adminApi";
 import type {
   AdminQueryResultSet,
@@ -12,7 +12,7 @@ import { buildCatalogAttributionFiltersSql } from "../../filters/catalogInstallS
 import {
   buildAppUiLanguagesFilterSql,
   buildConnectionCountriesFilterSql,
-  buildEventPlatformsFilterSql,
+  buildEventPlatformsNarrowingSql,
   buildExcludedActorSqlLines,
   buildMinimumEventCountsFilterSql,
   buildUserCohortsFilterSql,
@@ -121,14 +121,7 @@ function buildReviewEventsByDateReport(
   };
 }
 
-// The first calendar day the dashboard has anything to show, read from the same event table the
-// charts read. Four scalar subqueries rather than one `event_name IN (...)` aggregate: each of them
-// is a `MIN` over a single leading key value of `idx_product_events_event_name_occurred_at` (0119),
-// which is the shape Postgres can answer as an ordered index scan stopping at the first row. That is
-// the intent rather than a guarantee: these read `analytics.product_events_resolved`, so reaching
-// the index needs the planner to drop the view's two `LEFT JOIN`s first, and only `EXPLAIN` against
-// production settles whether it does. `LEAST` ignores NULLs, so an event name that has never been
-// emitted simply does not contribute a candidate.
+// Keep each event name in its own scalar so PostgreSQL can use the event-time index's leading key.
 export function buildReviewEventsByDateAvailableRangeSql(): string {
   return [
     "SELECT",
@@ -140,6 +133,13 @@ export function buildReviewEventsByDateAvailableRangeSql(): string {
     "            SELECT MIN(resolved.occurred_at)",
     "            FROM analytics.product_events_resolved AS resolved",
     "            WHERE resolved.event_name = 'review_answered'",
+    "          ),",
+    "          (",
+    "            SELECT resolved.occurred_at",
+    "            FROM analytics.product_events_resolved AS resolved",
+    "            WHERE resolved.event_name = 'practice_answered'",
+    "            ORDER BY resolved.occurred_at",
+    "            LIMIT 1",
     "          ),",
     "          (",
     "            SELECT MIN(resolved.occurred_at)",
@@ -168,17 +168,7 @@ export function buildReviewEventsByDateAvailableRangeSql(): string {
   ].join("\n");
 }
 
-// New on the day this actor first answered a card, returning on every later day: the expression the
-// cohort filter is applied to.
-const reviewCohortSqlExpression = "CASE WHEN review_answers.review_date = actor_first_review_date.first_review_date THEN 'new' ELSE 'returning' END";
-
-// User selection retains a selected actor's entire history; community rows still need their own filter.
-function buildReviewAnswersCteSql(to: string, users: ReadonlyArray<string>): string {
-  return buildCanonicalReviewAnswersCteSql(
-    `((${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC')`,
-    buildUsersFilterSql("resolved.actor_id::text", users),
-  );
-}
+const studyCohortSqlExpression = "CASE WHEN study_answers.study_date = actor_first_study_date.first_study_date THEN 'new' ELSE 'returning' END";
 
 // Per-actor community activity for the admin "Review events by date" report.
 // One row per (report date, actor) with at least one non-zero count; the client fills the remaining
@@ -225,9 +215,6 @@ export function buildReviewEventsByDateCommunitySql(filters: AnalyticsFilterStat
   const from = dateRange.from;
   const to = dateRange.to;
   const userSelectionSql = buildUsersFilterSql("community_user_dates.actor_id", filters.users);
-  // A threshold, a connection country, an app UI language and a catalog attribution are properties of
-  // the person and not of the row, unlike the cohort and the platform below, so they restrict these
-  // rows directly instead of through the review actors.
   const minimumEventCountSelectionSql = buildMinimumEventCountsFilterSql(
     "community_user_dates.actor_id",
     filters.minimumEventCounts,
@@ -247,26 +234,23 @@ export function buildReviewEventsByDateCommunitySql(filters: AnalyticsFilterStat
     filters.appUiLanguages,
     dateRange,
   );
-  // A community row carries no cohort and no platform of its own: the invite and the friendship say
-  // nothing about a device, and neither is the activity either cohort is defined on. So a narrowed
-  // cohort or platform selection cannot be applied to these rows directly, and they fall back to the
-  // actors that still have review events in range under the same selection - the rule the client-side
-  // filter applied before this moved into SQL. While both selections span every value, these rows are
-  // not restricted to review actors at all, and the person-level fields above still apply to them.
-  const isRestrictedToFilteredReviewActors = isCohortOrPlatformNarrowed(filters);
+  // Invitations and friendships have no study cohort or platform. Only narrowed study filters
+  // restrict them to people who answered a card in the selected range.
+  const isRestrictedToFilteredStudyActors = isCohortOrPlatformNarrowed(filters);
 
   return [
-    ...(isRestrictedToFilteredReviewActors ? [
-      `WITH ${buildReviewAnswersCteSql(to, filters.users)},`,
-      "filtered_review_actors AS (",
-      "  SELECT DISTINCT review_answers.actor_id",
-      "  FROM review_answers",
-      "  INNER JOIN actor_first_review_date",
-      "    ON actor_first_review_date.actor_id = review_answers.actor_id",
-      `  WHERE review_answers.review_date >= ${escapeSqlStringLiteral(from)}::date`,
-      `    AND review_answers.review_date <= ${escapeSqlStringLiteral(to)}::date`,
-      `    AND ${buildUserCohortsFilterSql(reviewCohortSqlExpression, filters.userCohorts)}`,
-      `    AND ${buildEventPlatformsFilterSql("review_answers.platform", filters.eventPlatforms)}`,
+    ...(isRestrictedToFilteredStudyActors ? [
+      `WITH ${buildStudyAnswersCteSql(
+        `((${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC')`,
+        buildUsersFilterSql("resolved.actor_id::text", filters.users),
+      )},`,
+      "filtered_study_actors AS (",
+      "  SELECT DISTINCT study_answers.actor_id",
+      "  FROM study_answers",
+      "  JOIN actor_first_study_date USING (actor_id)",
+      `  WHERE study_answers.study_date >= ${escapeSqlStringLiteral(from)}::date`,
+      `    AND ${buildUserCohortsFilterSql(studyCohortSqlExpression, filters.userCohorts)}`,
+      `    ${buildEventPlatformsNarrowingSql("study_answers.platform", filters.eventPlatforms)}`,
       "),",
       "requested_dates AS (",
     ] : ["WITH requested_dates AS ("]),
@@ -372,8 +356,8 @@ export function buildReviewEventsByDateCommunitySql(filters: AnalyticsFilterStat
     `  AND ${countrySelectionSql}`,
     `  AND ${appUiLanguageSelectionSql}`,
     `  AND ${catalogAttributionSelectionSql}`,
-    ...(isRestrictedToFilteredReviewActors ? [
-      "  AND community_user_dates.actor_id IN (SELECT actor_id FROM filtered_review_actors)",
+    ...(isRestrictedToFilteredStudyActors ? [
+      "  AND community_user_dates.actor_id IN (SELECT actor_id FROM filtered_study_actors)",
     ] : []),
     "ORDER BY",
     "  community_user_dates.report_date ASC,",

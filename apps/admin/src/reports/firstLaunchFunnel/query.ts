@@ -29,7 +29,7 @@ export function buildFirstLaunchFunnelSql(
   return buildSharedFirstLaunchFunnelSql(filters, groupByDimensionId === null ? null : {
     id: groupByDimensionId,
     unresolvedKey: unresolvedFunnelGroupKey,
-  });
+  }, "review-and-practice");
 }
 
 export async function loadFirstLaunchFunnelReport(
@@ -58,7 +58,7 @@ export async function loadFirstLaunchCohortReport(
   filters: AnalyticsFilterState,
   signal: AbortSignal,
 ): Promise<FirstLaunchBreakdownReport> {
-  const response = await runAdminQuery(config, buildFirstLaunchCohortSql(filters), signal);
+  const response = await runAdminQuery(config, buildFirstLaunchCohortSql(filters, "review-and-practice"), signal);
   const report = parseFirstLaunchCohortReport(response);
   return {
     generatedAtUtc: report.generatedAtUtc,

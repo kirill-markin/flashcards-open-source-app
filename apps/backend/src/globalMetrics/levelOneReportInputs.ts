@@ -279,7 +279,7 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
   }
 
   const firstLaunch = parseFirstLaunchFunnelReport(await runStatements([
-    buildDefaultFirstLaunchFunnelSql(validatedRange),
+    buildDefaultFirstLaunchFunnelSql(validatedRange, "scheduled-review"),
   ]));
   const launch = firstLaunch.groups[0];
   const launchIsProvisional = launch !== undefined && launch.maturingCount > 0;

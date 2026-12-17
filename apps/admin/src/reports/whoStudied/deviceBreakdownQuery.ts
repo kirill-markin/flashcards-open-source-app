@@ -6,10 +6,11 @@ import { liveSourceBarFreshness, type BreakdownReport } from "../levelOneMetrics
 import { buildDeviceBreakdownSql, buildEventDeviceSql } from "../levelOneMetrics/deviceBreakdownQuery";
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { assertValidDateRange } from "../reportValues";
-import { buildMeasuredReviewsCtesSql } from "./reviewEventsBreakdownQuery";
+import { buildMeasuredReviewAnswersCtesSql, buildMeasuredStudyAnswersCtesSql } from "./measuredStudyAnswersSql";
 
-function buildReviewDeviceBreakdownLoader(
-  countSql: string,
+function buildStudyDeviceBreakdownLoader(
+  valueCountSql: string,
+  buildMeasuredCtesSql: typeof buildMeasuredStudyAnswersCtesSql,
   reportLabel: string,
 ) {
   return function load(
@@ -22,12 +23,12 @@ function buildReviewDeviceBreakdownLoader(
     signal: AbortSignal,
   ): Promise<BreakdownReport> {
     const range = assertValidDateRange(dateRange, reportLabel);
-    const sql = buildDeviceBreakdownSql(`${buildMeasuredReviewsCtesSql(range, period, eventPlatforms, eventDeviceTypes, appVersions)}, review_devices AS (
-  SELECT review.bucket_date, review.actor_id, ${buildEventDeviceSql("review", "NULL")} AS device
-  FROM measured_reviews AS review
+    const sql = buildDeviceBreakdownSql(`${buildMeasuredCtesSql(range, period, eventPlatforms, eventDeviceTypes, appVersions)}, answer_devices AS (
+  SELECT answer.bucket_date, answer.actor_id, ${buildEventDeviceSql("answer", "NULL")} AS device
+  FROM measured_answers AS answer
 ), measured_values AS (
-  SELECT bucket_date, device AS dimension_value, ${countSql} AS value_count
-  FROM review_devices
+  SELECT bucket_date, device AS dimension_value, ${valueCountSql} AS value_count
+  FROM answer_devices
   WHERE device IS NOT NULL
   GROUP BY bucket_date, device
 )`);
@@ -42,5 +43,5 @@ function buildReviewDeviceBreakdownLoader(
   };
 }
 
-export const loadWhoStudiedByDeviceReport = buildReviewDeviceBreakdownLoader("COUNT(DISTINCT actor_id)", "Who studied by device report");
-export const loadReviewEventsByDeviceReport = buildReviewDeviceBreakdownLoader("COUNT(*)", "Review events by device report");
+export const loadWhoStudiedByDeviceReport = buildStudyDeviceBreakdownLoader("COUNT(DISTINCT actor_id)", buildMeasuredStudyAnswersCtesSql, "Who studied by device report");
+export const loadReviewEventsByDeviceReport = buildStudyDeviceBreakdownLoader("COUNT(*)", buildMeasuredReviewAnswersCtesSql, "Review events by device report");

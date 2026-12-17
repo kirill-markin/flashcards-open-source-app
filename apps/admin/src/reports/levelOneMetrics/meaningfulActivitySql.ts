@@ -3,14 +3,21 @@ import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import { buildEventDeviceTypesNarrowingSql, buildEventPlatformsNarrowingSql } from "../../filters/filterSql";
 import { escapeSqlStringLiteral } from "../../sql";
 import { buildReportBucketSql, type ReportPeriod } from "./reportPeriod";
-import { reviewRowsFromSql } from "../../../../backend/src/levelOneReports/meaningfulActivitySql";
-export { buildMeaningfulActivityCtesSql, reviewActivitySource } from "../../../../backend/src/levelOneReports/meaningfulActivitySql";
+import { reviewRowsFromSql, studyRowsFromSql } from "../../../../backend/src/levelOneReports/meaningfulActivitySql";
+export {
+  buildMeaningfulActivityCtesSql,
+  buildStudyActivityCtesSql,
+  reviewActivitySource,
+  studyActivitySource,
+} from "../../../../backend/src/levelOneReports/meaningfulActivitySql";
 
-/**
- * Every trusted `review_answered` of `range` on `eventPlatforms` and `eventDeviceTypes`, with its day
- * and `period` bucket.
- */
-function buildRangeReviewsSql(
+function buildAnswerRangeFilterSql(range: AnalyticsDateRange): string {
+  return `AND events.occurred_at >= (${escapeSqlStringLiteral(range.from)}::date)::timestamp AT TIME ZONE 'UTC'
+      AND events.occurred_at < (${escapeSqlStringLiteral(range.to)}::date + 1)::timestamp AT TIME ZONE 'UTC'`;
+}
+
+function buildRangeAnswersSql(
+  answerRowsFromSql: string,
   period: ReportPeriod,
   range: AnalyticsDateRange,
   eventPlatforms: ReadonlyArray<ReviewEventPlatform>,
@@ -21,10 +28,9 @@ function buildRangeReviewsSql(
   return `SELECT events.actor_id::text AS actor_id,
       (events.occurred_at AT TIME ZONE 'UTC')::date AS activity_date,
       ${buildReportBucketSql(period, "(events.occurred_at AT TIME ZONE 'UTC')::date")} AS bucket_date,
-      events.occurred_at, events.event_id, events.platform, events.os_name, events.device_type
-    ${reviewRowsFromSql}
-      AND events.occurred_at >= (${escapeSqlStringLiteral(range.from)}::date)::timestamp AT TIME ZONE 'UTC'
-      AND events.occurred_at < (${escapeSqlStringLiteral(range.to)}::date + 1)::timestamp AT TIME ZONE 'UTC'
+      events.occurred_at, events.event_id, events.event_name, events.platform, events.os_name, events.device_type
+    ${answerRowsFromSql}
+      ${buildAnswerRangeFilterSql(range)}
       ${buildEventPlatformsNarrowingSql("COALESCE(events.platform, 'unattributed')", eventPlatforms)}${deviceTypesNarrowingLineSql}`;
 }
 
@@ -44,9 +50,34 @@ export function buildMeaningfulRangeReviewsCteSql(
   SELECT range_reviews.actor_id, range_reviews.activity_date, range_reviews.bucket_date,
     range_reviews.platform, range_reviews.os_name, range_reviews.device_type
   FROM (
-    ${buildRangeReviewsSql(period, range, eventPlatforms, eventDeviceTypes)}
+    ${buildRangeAnswersSql(reviewRowsFromSql, period, range, eventPlatforms, eventDeviceTypes)}
   ) AS range_reviews
   JOIN meaningful_activity USING (actor_id, activity_date)
+)`;
+}
+
+/** Compose after `buildStudyActivityCtesSql` so the person-day join applies the shared actor exclusions. */
+export function buildMeaningfulRangeStudyAnswersCteSql(
+  period: ReportPeriod,
+  range: AnalyticsDateRange,
+  eventPlatforms: ReadonlyArray<ReviewEventPlatform>,
+  eventDeviceTypes: ReadonlyArray<ProductEventDeviceType>,
+): string {
+  return `meaningful_range_study_answers AS MATERIALIZED (
+  SELECT range_answers.*
+  FROM (
+    ${buildRangeAnswersSql(studyRowsFromSql, period, range, eventPlatforms, eventDeviceTypes)}
+  ) AS range_answers
+  JOIN meaningful_activity USING (actor_id, activity_date)
+)`;
+}
+
+/** Place each person by their latest answer in the bucket across both study modes. */
+export function buildMeaningfulLastStudyAnswersCteSql(): string {
+  return `meaningful_last_study_answers AS (
+  SELECT DISTINCT ON (bucket_date, actor_id) bucket_date, actor_id, platform
+  FROM meaningful_range_study_answers
+  ORDER BY bucket_date, actor_id, occurred_at DESC, event_id DESC
 )`;
 }
 
@@ -65,7 +96,7 @@ export function buildMeaningfulLastReviewsCteSql(
   return `meaningful_last_reviews AS (
   SELECT DISTINCT ON (range_reviews.bucket_date, range_reviews.actor_id) range_reviews.*
   FROM (
-    ${buildRangeReviewsSql(period, range, eventPlatforms, eventDeviceTypes)}
+    ${buildRangeAnswersSql(reviewRowsFromSql, period, range, eventPlatforms, eventDeviceTypes)}
   ) AS range_reviews
   JOIN meaningful_activity USING (actor_id, activity_date)
   ORDER BY range_reviews.bucket_date, range_reviews.actor_id, range_reviews.occurred_at DESC, range_reviews.event_id DESC
@@ -73,21 +104,19 @@ export function buildMeaningfulLastReviewsCteSql(
 }
 
 /**
- * The `actor_first_use_platform` CTE, composed after `buildMeaningfulActivityCtesSql`: for each person
- * whose first use falls in `range`, the `platform` of the answered review that is that first use
- * (earliest `occurred_at`, then `event_id`).
+ * Compose after `buildStudyActivityCtesSql`. The first answer anywhere determines cohort platform,
+ * even when a platform selection later narrows that cohort.
  */
-export function buildActorFirstUsePlatformCteSql(range: AnalyticsDateRange): string {
+export function buildActorFirstStudyPlatformCteSql(range: AnalyticsDateRange): string {
   return `actor_first_use_platform AS (
-  SELECT DISTINCT ON (range_reviews.actor_id) range_reviews.actor_id, range_reviews.platform
+  SELECT DISTINCT ON (range_answers.actor_id) range_answers.actor_id, range_answers.platform
   FROM (
     SELECT events.actor_id::text AS actor_id, events.occurred_at, events.event_id, events.platform
-    ${reviewRowsFromSql}
-      AND events.occurred_at >= (${escapeSqlStringLiteral(range.from)}::date)::timestamp AT TIME ZONE 'UTC'
-      AND events.occurred_at < (${escapeSqlStringLiteral(range.to)}::date + 1)::timestamp AT TIME ZONE 'UTC'
-  ) AS range_reviews
-  JOIN actor_first_use ON actor_first_use.actor_id = range_reviews.actor_id
-    AND actor_first_use.first_use_date = (range_reviews.occurred_at AT TIME ZONE 'UTC')::date
-  ORDER BY range_reviews.actor_id, range_reviews.occurred_at, range_reviews.event_id
+    ${studyRowsFromSql}
+      ${buildAnswerRangeFilterSql(range)}
+  ) AS range_answers
+  JOIN actor_first_use ON actor_first_use.actor_id = range_answers.actor_id
+    AND actor_first_use.first_use_date = (range_answers.occurred_at AT TIME ZONE 'UTC')::date
+  ORDER BY range_answers.actor_id, range_answers.occurred_at, range_answers.event_id
 )`;
 }

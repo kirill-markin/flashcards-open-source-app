@@ -1775,7 +1775,8 @@ h2 {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.level-1-metrics-grid > .journeys-first-launch {
+.level-1-metrics-grid > .journeys-first-launch,
+.level-1-metrics-grid > .who-studied-person-events-grid {
   grid-column: 1 / -1;
   min-width: 0;
 }

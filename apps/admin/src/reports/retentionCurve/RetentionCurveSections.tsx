@@ -52,9 +52,8 @@ const studiedRetentionCurveCopy: RetentionCurveCopy = {
   testId: "retention-curve-studied",
   buildSql: buildStudiedRetentionCurveSql,
   explanation: <>
-    <li>Day 0 is each person’s first-ever answered review, with any rating, on its UTC day.</li>
-    <li>Active on day N means at least one answered review, with any rating, on exactly the UTC day N days after day 0. Opening the app or AI chat alone does not count.</li>
-    <li>The same review history and actor exclusions as Who studied and Retention by first-use cohort: W1 and W4.</li>
+    <li>Day 0 is the UTC day of each person’s first saved answer in Review or Practice. Any rating counts.</li>
+    <li>Active on day N requires at least one saved answer in either mode on exactly the UTC day N days after day 0.</li>
   </>,
 };
 
@@ -347,7 +346,6 @@ function RetentionCurveSection(props: RetentionCurveSectionProps & Readonly<{
   );
 }
 
-/** Classic N-day retention of answered reviews over the whole selected range. */
 export function StudiedRetentionCurveSection(props: RetentionCurveSectionProps & Readonly<{
   onDetailsNavigate: ((path: string) => void) | null;
 }>): JSX.Element {

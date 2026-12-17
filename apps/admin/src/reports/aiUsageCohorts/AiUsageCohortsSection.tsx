@@ -217,7 +217,8 @@ export function AiUsageCohortsSection(props: Readonly<{
                   <li>
                     <strong>Horizontal:</strong> reviews per week
                     <ul>
-                      <li>A review answered through the AI chat or the machine API counts too, so somebody who has the assistant review their cards moves right and up at once; part of the correlation on screen is that, not a habit</li>
+                      <li>Review counts include saved answers in Review and Practice</li>
+                      <li>Answers submitted through AI chat or the machine API count too. When the assistant answers a card during a chat, that activity can increase both measures.</li>
                     </ul>
                   </li>
                   <li>
@@ -230,9 +231,9 @@ export function AiUsageCohortsSection(props: Readonly<{
                   <li>Both rates are per week of that person&rsquo;s own exposure inside the period, so somebody who arrived halfway through is not counted as idle</li>
                   <li>Every panel uses the same pair of scales, so the clouds are directly comparable</li>
                   <li>
-                    <strong>Medians:</strong> vertical over everybody in the panel, horizontal only over the people who reviewed at all
+                    <strong>Medians:</strong> vertical over everybody in the panel, horizontal only over the people who answered a card
                     <ul>
-                      <li>Most people in a panel never review, so the true median review rate is zero, and a line in the zero strip would say nothing about how the people who study are studying</li>
+                      <li>Including people who never answered a card can put the median in the zero strip</li>
                     </ul>
                   </li>
                 </ul>
@@ -242,9 +243,9 @@ export function AiUsageCohortsSection(props: Readonly<{
                 <ul>
                   <li>Equal-length and anchored at the recent end of the range, so the most recent one is always whole and leftover days fall off the old end rather than forming a short panel</li>
                   <li>
-                    A person is in a period when they have any review or chat message inside it
+                    A person is in a period when they have a saved answer or chat message inside it
                     <ul>
-                      <li>Left out of a period they had fewer than {minAiUsageExposureDays} days of exposure in, counted from their first ever review or chat message</li>
+                      <li>Left out of a period they had fewer than {minAiUsageExposureDays} days of exposure in, counted from their first ever saved answer or chat message</li>
                     </ul>
                   </li>
                   <li>No free period lengths: a length nobody else uses produces panels nobody can compare</li>
@@ -253,7 +254,7 @@ export function AiUsageCohortsSection(props: Readonly<{
               <li>
                 <strong>Filters:</strong> the date range is the only shared one
                 <ul>
-                  <li>A chat message carries no platform, cohort, catalog click or locale of its own, and narrowing only the review half of every dot would move people across the chart instead of removing them</li>
+                  <li>A chat message carries no platform, cohort, catalog click or locale of its own, and narrowing only the study half of every dot would move people across the chart instead of removing them</li>
                 </ul>
               </li>
             </ul>

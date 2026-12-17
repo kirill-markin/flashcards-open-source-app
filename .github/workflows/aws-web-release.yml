@@ -258,6 +258,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.deploy_any == 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
+    outputs:
+      admin_first_launch_seed_outcome: ${{ steps.admin_first_launch_seed.outcome }}
 
     steps:
       - uses: actions/checkout@v7
@@ -586,13 +588,18 @@ jobs:
         if: ${{ needs.changes.outputs.deploy_web == 'true' }}
         run: bash scripts/deploy/deploy-web.sh --stack-name ${{ env.STACK_NAME }}
 
-      - name: Deploy admin assets
-        if: ${{ needs.changes.outputs.deploy_admin == 'true' }}
-        run: bash scripts/deploy/deploy-admin.sh --stack-name ${{ env.STACK_NAME }}
-
       - name: Check API health
         if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
         run: bash scripts/checks/check-api-health.sh --stack-name ${{ env.STACK_NAME }}
+
+      - name: Seed Admin First launch snapshot
+        id: admin_first_launch_seed
+        if: ${{ needs.changes.outputs.deploy_platform == 'true' && needs.changes.outputs.deploy_admin == 'true' }}
+        run: bash scripts/generate/generate-global-metrics-snapshot.sh --stack-name ${{ env.STACK_NAME }} --scope admin-first-launch
+
+      - name: Deploy admin assets
+        if: ${{ needs.changes.outputs.deploy_admin == 'true' }}
+        run: bash scripts/deploy/deploy-admin.sh --stack-name ${{ env.STACK_NAME }}
 
       - name: Summarize deployed release
         run: |
@@ -651,7 +658,9 @@ jobs:
     needs:
       - changes
       - aws_deploy
-    if: ${{ !cancelled() && needs.aws_deploy.result == 'success' }}
+    # The private seed runs only after a healthy platform deploy. Its failure stops Admin
+    # asset publication, while public snapshots and the catalog can use the live platform.
+    if: ${{ !cancelled() && (needs.aws_deploy.result == 'success' || needs.aws_deploy.outputs.admin_first_launch_seed_outcome == 'failure') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -666,7 +675,9 @@ jobs:
 
       - name: Seed global metrics snapshot
         if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
-        run: bash scripts/generate/generate-global-metrics-snapshot.sh --stack-name ${{ env.STACK_NAME }}
+        env:
+          SNAPSHOT_SCOPE: ${{ needs.changes.outputs.deploy_admin == 'true' && 'public' || 'all' }}
+        run: bash scripts/generate/generate-global-metrics-snapshot.sh --stack-name ${{ env.STACK_NAME }} --scope "$SNAPSHOT_SCOPE"
 
       # No schedule rebuilds the dump; only catalog publication events do, so
       # every release reseeds it whatever the components.

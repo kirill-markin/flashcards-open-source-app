@@ -2,15 +2,15 @@ import { runAdminQuery, type ProductEventDeviceType, type ReviewEventPlatform } 
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import { parseDailyNewReturningReport, type DailyNewReturningReport } from "../dailyNewReturning/query";
-import { buildMeaningfulActivityCtesSql, buildMeaningfulRangeReviewsCteSql } from "../levelOneMetrics/meaningfulActivitySql";
+import { buildMeaningfulRangeStudyAnswersCteSql, buildStudyActivityCtesSql } from "../levelOneMetrics/meaningfulActivitySql";
 import { buildReportBucketColumnsSql, buildReportBucketsCteSql, type ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { assertValidDateRange } from "../reportValues";
 import { buildLastAppOpenVersionPeopleCtesSql } from "../whoOpenedTheApp/appOpenActivitySql";
 
-export const studyReviewThresholds = [1, 2, 9] as const;
-export type StudyReviewThreshold = (typeof studyReviewThresholds)[number];
+export const studyAnswerThresholds = [1, 2, 9] as const;
+export type StudyAnswerThreshold = (typeof studyAnswerThresholds)[number];
 
-const thresholdColumns = studyReviewThresholds.map((threshold) => ({
+const thresholdColumns = studyAnswerThresholds.map((threshold) => ({
   threshold,
   newUsers: `new_users_${threshold}`,
   returningUsers: `returning_users_${threshold}`,
@@ -31,16 +31,16 @@ export function buildWhoStudiedThresholdsSql(
     : "";
   const appVersionPeopleJoinSql = isVersionNarrowed ? "\n  JOIN app_version_people USING (bucket_date, actor_id)" : "";
   const thresholdCountsSql = thresholdColumns.map(({ threshold, newUsers, returningUsers }) => `CASE WHEN buckets.selected_from >= coverage.history_from THEN
-    COUNT(*) FILTER (WHERE first_use.first_use_date >= buckets.selected_from AND people.max_daily_reviews >= ${threshold}) END AS ${newUsers},
+    COUNT(*) FILTER (WHERE first_use.first_use_date >= buckets.selected_from AND people.max_daily_answers >= ${threshold}) END AS ${newUsers},
   CASE WHEN buckets.selected_from >= coverage.history_from THEN
-    COUNT(*) FILTER (WHERE first_use.first_use_date < buckets.selected_from AND people.max_daily_reviews >= ${threshold}) END AS ${returningUsers}`).join(",\n  ");
-  return `WITH ${buildMeaningfulActivityCtesSql()}, ${buildReportBucketsCteSql(period, range)}, ${buildMeaningfulRangeReviewsCteSql(period, range, eventPlatforms, eventDeviceTypes)}${appVersionPeopleCtesSql}, daily_review_counts AS (
-  SELECT bucket_date, actor_id, COUNT(*) AS review_count
-  FROM meaningful_range_reviews
+    COUNT(*) FILTER (WHERE first_use.first_use_date < buckets.selected_from AND people.max_daily_answers >= ${threshold}) END AS ${returningUsers}`).join(",\n  ");
+  return `WITH ${buildStudyActivityCtesSql()}, ${buildReportBucketsCteSql(period, range)}, ${buildMeaningfulRangeStudyAnswersCteSql(period, range, eventPlatforms, eventDeviceTypes)}${appVersionPeopleCtesSql}, daily_answer_counts AS (
+  SELECT bucket_date, actor_id, COUNT(*) AS answer_count
+  FROM meaningful_range_study_answers
   GROUP BY bucket_date, actor_id, activity_date
 ), bucket_people AS (
-  SELECT bucket_date, actor_id, MAX(review_count) AS max_daily_reviews
-  FROM daily_review_counts${appVersionPeopleJoinSql}
+  SELECT bucket_date, actor_id, MAX(answer_count) AS max_daily_answers
+  FROM daily_answer_counts${appVersionPeopleJoinSql}
   GROUP BY bucket_date, actor_id
 )
 SELECT ${buildReportBucketColumnsSql("buckets")},
@@ -63,11 +63,11 @@ export async function loadWhoStudiedThresholdReports(
   appVersions: ReadonlyArray<string>,
   reportLabel: string,
   signal: AbortSignal,
-): Promise<ReadonlyArray<Readonly<{ threshold: StudyReviewThreshold; report: DailyNewReturningReport }>>> {
+): Promise<ReadonlyArray<Readonly<{ threshold: StudyAnswerThreshold; report: DailyNewReturningReport }>>> {
   const sql = buildWhoStudiedThresholdsSql(dateRange, period, eventPlatforms, eventDeviceTypes, appVersions, reportLabel);
   const response = await runAdminQuery(config, sql, signal);
   return thresholdColumns.map(({ threshold, ...countColumns }) => ({
     threshold,
-    report: parseDailyNewReturningReport(response, period, `${reportLabel} (${threshold}+ reviews per day)`, countColumns),
+    report: parseDailyNewReturningReport(response, period, `${reportLabel} (${threshold}+ answers per day)`, countColumns),
   }));
 }

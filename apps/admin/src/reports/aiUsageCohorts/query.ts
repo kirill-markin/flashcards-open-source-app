@@ -1,3 +1,4 @@
+import { buildStudyAnsweredEventsFilterSql } from "../../../../backend/src/reviewMetricsSql";
 import { runAdminQuery, type AdminQueryRow, type AdminQueryValue } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
@@ -77,12 +78,12 @@ function buildAudiencePredicateSql(audience: AiUsageAudience): string {
  * be read back - and admin report SQL is never executed before deploy in this repository, so a
  * statement that can be checked by reading it is worth more here than one that is shorter.
  *
- * TWO SOURCES, ONE PERSON KEY. Reviews come from `analytics.product_events_resolved`, keyed on
+ * TWO SOURCES, ONE PERSON KEY. Study answers come from `analytics.product_events_resolved`, keyed on
  * `actor_id`, which is where every other section of this dashboard counts people. Chat messages come
  * from `ai.chat_items`, whose session carries the raw `org.user_settings.user_id` instead, so
  * `chat_actors` below folds that id through the same `analytics.identity_links` lookup the view's own
  * `actor_id` uses. Without it a guest who was later merged into an account would appear as two
- * people: their chat under the guest id and their reviews under the account, each with half the
+ * people: their chat under the guest id and their study answers under the account, each with half the
  * story, and the report exists to compare exactly those two halves.
  *
  * TWO COLUMNS AND NEVER THE PAYLOAD. `role` and `content_char_count` are stored generated columns on
@@ -109,12 +110,12 @@ function buildAudiencePredicateSql(audience: AiUsageAudience): string {
  * cost would be a 500 on the live page.
  *
  * `first_activity` STAYS UNBOUNDED, WHICH IS A DIFFERENT THING FROM THE ABOVE. It is the person's
- * first ever review or chat message, whenever that was, because it is the left end of the exposure
- * both rates are divided by. Bounding it to the selected range would raise `first_at` for everybody
+ * first ever study answer or chat message, because it is the left end of the exposure both rates
+ * are divided by. Bounding it to the selected range would raise `first_at` for everybody
  * who was already here, shrink their divisor and inflate both rates - a wrong number rather than a
- * failure, and one nothing on screen would show. So both sources are split the same way: `review_first`
+ * failure, and one nothing on screen would show. So both sources are split the same way: `study_first`
  * and `chat_first` keep their lower end open and read the whole history of the active actors alone,
- * while `review_events` and `chat_text`, which feed nothing but the period aggregation, are each
+ * while `study_answers` and `chat_text`, which feed nothing but the period aggregation, are each
  * bounded to the span the drawn periods cover. Leaving either whole-history scan attached to the
  * period aggregation would materialize it to serve a count that only needs the periods' span.
  *
@@ -145,9 +146,8 @@ export function buildAiUsageCohortsSql(
 
   const rangeEndSql = `(${escapeSqlStringLiteral(dateRange.to)}::date + 1)::timestamp AT TIME ZONE 'UTC'`;
   // The union of the drawn periods: every instant the period aggregation can read, and therefore the
-  // bound both of its sources, `review_events` and `chat_text`, are cut to. The periods are equal-length, contiguous and anchored at the recent
-  // end, so their union is one span rather than a set with holes; taking a minimum and a maximum over
-  // the list anyway keeps this correct whatever order a caller hands them over in.
+  // bound both of its sources, `study_answers` and `chat_text`, are cut to. The periods are adjacent,
+  // so their earliest start and latest end bound the union regardless of input order.
   const earliestPeriodStart = periods.reduce(
     (earliest, period) => (period.from < earliest ? period.from : earliest),
     periods[0].from,
@@ -175,10 +175,10 @@ export function buildAiUsageCohortsSql(
   return `WITH periods (period_index, starts_on, ends_on) AS (
   VALUES
 ${buildPeriodValuesSql(periods)}
-), review_events AS MATERIALIZED (
+), study_answers AS MATERIALIZED (
   SELECT events.actor_id::text AS actor_id, events.occurred_at
   FROM analytics.product_events_resolved AS events
-  WHERE events.event_name = 'review_answered'
+  WHERE ${buildStudyAnsweredEventsFilterSql("events.event_name")}
     AND events.actor_id IS NOT NULL
     AND events.occurred_at >= ${periodsStartSql}
     AND events.occurred_at < ${periodsEndSql}
@@ -204,17 +204,17 @@ ${buildPeriodValuesSql(periods)}
     AND chat_items.created_at >= ${periodsStartSql}
     AND chat_items.created_at < ${periodsEndSql}
 ), period_activity AS (
-  SELECT review_events.actor_id, periods.period_index,
+  SELECT study_answers.actor_id, periods.period_index,
     count(*) AS reviews,
     0::bigint AS chat_messages,
     0::bigint AS chat_chars,
     0::bigint AS prompt_chars,
     0::bigint AS response_chars
-  FROM review_events
+  FROM study_answers
   JOIN periods
-    ON review_events.occurred_at >= (periods.starts_on)::timestamp AT TIME ZONE 'UTC'
-    AND review_events.occurred_at < (periods.ends_on + 1)::timestamp AT TIME ZONE 'UTC'
-  GROUP BY review_events.actor_id, periods.period_index
+    ON study_answers.occurred_at >= (periods.starts_on)::timestamp AT TIME ZONE 'UTC'
+    AND study_answers.occurred_at < (periods.ends_on + 1)::timestamp AT TIME ZONE 'UTC'
+  GROUP BY study_answers.actor_id, periods.period_index
   UNION ALL
   SELECT chat_text.actor_id, periods.period_index,
     0::bigint AS reviews,
@@ -239,11 +239,11 @@ ${buildPeriodValuesSql(periods)}
 ), active_actors AS (
   SELECT DISTINCT person_periods.actor_id
   FROM person_periods
-), review_first AS (
+), study_first AS (
   SELECT events.actor_id::text AS actor_id, min(events.occurred_at) AS first_at
   FROM active_actors
   JOIN analytics.product_events_resolved AS events ON events.actor_id::text = active_actors.actor_id
-  WHERE events.event_name = 'review_answered'
+  WHERE ${buildStudyAnsweredEventsFilterSql("events.event_name")}
     AND events.actor_id IS NOT NULL
     AND events.occurred_at < ${rangeEndSql}
     AND ${buildTrustedActorRowsFilterSql("events.trust_level")}
@@ -258,7 +258,7 @@ ${buildPeriodValuesSql(periods)}
 ), first_activity AS (
   SELECT actor_id, min(first_at) AS first_at
   FROM (
-    SELECT review_first.actor_id, review_first.first_at FROM review_first
+    SELECT study_first.actor_id, study_first.first_at FROM study_first
     UNION ALL
     SELECT chat_first.actor_id, chat_first.first_at FROM chat_first
   ) AS sources

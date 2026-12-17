@@ -159,7 +159,15 @@ export function ReviewPromptFunnelSection(
 
   return (
     <section className="dashboard-section funnel-report" data-testid="review-prompt-funnel">
-      <FunnelSectionHeader funnelId={funnel.anchor.funnelId} title={prompt.title} warnings={warnings} onDetailsNavigate={null} />
+      <FunnelSectionHeader
+        funnelId={funnel.anchor.funnelId}
+        title={prompt.title}
+        warnings={warnings}
+        explanation={prompt.id === "hard-reminder"
+          ? "The Hard rating outcome counts saved answers in Review and Practice."
+          : undefined}
+        onDetailsNavigate={null}
+      />
 
       {loadState.status === "error" ? <FunnelQueryError message={loadState.message} onRetry={retry} /> : null}
       {coverageLoad.state.status === "error" ? <FunnelQueryError message={coverageLoad.state.message} onRetry={coverageLoad.retry} /> : null}
