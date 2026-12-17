@@ -1,13 +1,15 @@
-import { practiceRowsFromSql, reviewRowsFromSql } from "../../../../backend/src/levelOneReports/meaningfulActivitySql";
+import { practiceRowsFromSql, reviewRowsFromSql, studyRowsFromSql } from "../../../../backend/src/levelOneReports/meaningfulActivitySql";
 import { runAdminQuery, type AdminQueryResponse, type AdminQueryRow, type ProductEventDeviceType, type ReviewEventPlatform } from "../../adminApi";
 import { breakdownOtherValue, breakdownUnknownValue } from "../../charts/stackedBreakdownChart";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
+import { buildExcludedActorSqlLines } from "../../filters/filterSql";
 import { buildBreakdownSql, parseBreakdownReport } from "../levelOneMetrics/breakdownQuery";
 import { liveSourceBarFreshness, type BreakdownReport } from "../levelOneMetrics/breakdownReport";
-import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
+import { buildRangeAnswersSql } from "../levelOneMetrics/meaningfulActivitySql";
+import { buildReportBucketsCteSql, type ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { assertIsString, assertValidDateRange } from "../reportValues";
-import { buildMeasuredStudyAnswersCtesSql } from "./measuredStudyAnswersSql";
+import { buildLastAppOpenVersionPeopleCtesSql } from "../whoOpenedTheApp/appOpenActivitySql";
 
 type StudyEventsByPersonReports = Readonly<{
   review: BreakdownReport;
@@ -26,8 +28,19 @@ export function buildStudyEventsByPersonSql(
   appVersions: ReadonlyArray<string>,
 ): string {
   const range = assertValidDateRange(dateRange, "Study events by person report");
+  const isVersionNarrowed = appVersions.length > 0;
+  const appVersionPeopleCtesSql = isVersionNarrowed
+    ? `, ${buildLastAppOpenVersionPeopleCtesSql(period, range, eventPlatforms, eventDeviceTypes, appVersions)}`
+    : "";
+  const appVersionPeopleJoinSql = isVersionNarrowed ? "\n  JOIN app_version_people USING (bucket_date, actor_id)" : "";
   // Order by the raw timestamp so each coverage lookup can use the event-time index.
-  return `WITH ${buildMeasuredStudyAnswersCtesSql(range, period, eventPlatforms, eventDeviceTypes, appVersions)}, review_coverage AS (
+  return `WITH ${buildReportBucketsCteSql(period, range)}, range_answers AS MATERIALIZED (
+  SELECT actor_id, event_name, bucket_date
+  FROM (
+    ${buildRangeAnswersSql(studyRowsFromSql, period, range, eventPlatforms, eventDeviceTypes)}
+${buildExcludedActorSqlLines("events.actor_id::text").join("\n")}
+  ) AS eligible_answers
+)${appVersionPeopleCtesSql}, review_coverage AS (
   SELECT (events.occurred_at AT TIME ZONE 'UTC')::date AS history_from
   ${reviewRowsFromSql}
   ORDER BY events.occurred_at
@@ -49,8 +62,8 @@ export function buildStudyEventsByPersonSql(
   WHERE buckets.selected_from >= coverage.history_from
 ), person_counts AS MATERIALIZED (
   SELECT event_name, bucket_date, actor_id AS dimension_value, COUNT(*) AS value_count
-  FROM measured_answers
-  JOIN measured_mode_buckets USING (event_name, bucket_date)
+  FROM range_answers
+  JOIN measured_mode_buckets USING (event_name, bucket_date)${appVersionPeopleJoinSql}
   GROUP BY event_name, bucket_date, actor_id
 )
 SELECT modes.event_name, breakdown.*, actor_email.email AS series_email

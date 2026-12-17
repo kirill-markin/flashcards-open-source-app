@@ -16,7 +16,7 @@ function buildAnswerRangeFilterSql(range: AnalyticsDateRange): string {
       AND events.occurred_at < (${escapeSqlStringLiteral(range.to)}::date + 1)::timestamp AT TIME ZONE 'UTC'`;
 }
 
-function buildRangeAnswersSql(
+export function buildRangeAnswersSql(
   answerRowsFromSql: string,
   period: ReportPeriod,
   range: AnalyticsDateRange,
