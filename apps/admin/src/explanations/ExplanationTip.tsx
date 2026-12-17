@@ -13,7 +13,7 @@ type TipProps = Readonly<{
 }>;
 
 /** A parent that holds whether the tip is open, so that of several tips it can keep one open. */
-type TipOpenControl = Readonly<{
+export type TipOpenControl = Readonly<{
   isOpen: boolean;
   /** Told what the tip's own hover and clicks ask for, `false` included, from its first render on. */
   onOpenChange: (isOpen: boolean) => void;
@@ -36,9 +36,9 @@ const tipKinds: Readonly<Record<TipKind, Readonly<{ className: string; glyph: Re
   warning: { className: "explanation-tip explanation-tip-warning", glyph: warningGlyph },
 };
 
-export function ExplanationTip(props: TipProps): JSX.Element {
+export function ExplanationTip(props: TipProps & Readonly<{ openControl?: TipOpenControl }>): JSX.Element {
   return (
-    <Tip kind="explanation" label={props.label} explanationId={props.explanationId} openControl={null}>
+    <Tip kind="explanation" label={props.label} explanationId={props.explanationId} openControl={props.openControl ?? null}>
       {props.children}
     </Tip>
   );

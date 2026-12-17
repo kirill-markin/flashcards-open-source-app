@@ -23,7 +23,7 @@ async function generateAdminFirstLaunchSnapshot(): Promise<AdminFirstLaunchSnaps
     return await withReportingReadOnlyTransaction(async (client) => {
       const generatedAtUtc = await readReportingTransactionTimestamp(client);
       const range = buildAdminFirstLaunchSnapshotRange(generatedAtUtc);
-      const { rows } = await client.query<AdminQueryRow>(buildDefaultFirstLaunchFunnelSql(range));
+      const { rows } = await client.query<AdminQueryRow>(buildDefaultFirstLaunchFunnelSql(range, "review-and-practice"));
       const report = parseFirstLaunchFunnelReport({ executedAtUtc: generatedAtUtc, resultSets: [{ rows }] });
 
       return { schemaVersion: adminFirstLaunchSnapshotSchemaVersion, ...range, report };
