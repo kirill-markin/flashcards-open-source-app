@@ -1,3 +1,4 @@
+import { buildStudyAnsweredEventsFilterSql } from "../../../backend/src/reviewMetricsSql";
 import {
   runAdminQuery,
   type AdminQueryResultSet,
@@ -95,18 +96,13 @@ export type CatalogDeckOption = Readonly<{
   packageSlug: string;
 }>;
 
-// The people the General and Audience user filter offers inside the range. No chart there draws
-// `review_answered`: it feeds the review-event count the popup prints and ranks people by, and still
-// offers someone whose only activity in range is reviewing. Every source applies the shared exclusion
-// rule of `buildExcludedActorSqlLines`, and the install source drops the delisted `test` fixture on
-// top of it.
-//
 // `friendship_created` is the one source that reaches back before the range, because the community
 // chart carries a running friendship total: a friendship created earlier still shows on every day in
 // range, so its actor is still offered. Every other source has to happen inside the range.
 function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): string {
   const fromLiteral = escapeSqlStringLiteral(dateRange.from);
   const toLiteral = escapeSqlStringLiteral(dateRange.to);
+  const optionStudyAnswersSql = buildStudyAnsweredEventsFilterSql("option_events.event_name");
 
   return [
     "WITH",
@@ -115,7 +111,7 @@ function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): stri
     // Folding can merge two stored rows, and a join on them would fan every event row out once per
     // folded row and double `COUNT(*)`. Deduping the stored side here
     // rather than aggregating the fan-out away downstream keeps one row per event structural, so the
-    // review count below stays the real one.
+    // answer count below stays the real one.
     // `MIN` over the nullable address keeps a real email whenever any folded row carries one and
     // falls back to NULL only when none does.
     "user_emails AS (",
@@ -141,12 +137,9 @@ function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): stri
     // whole General and Audience load down. `apps/admin/src/reports/audience/query.ts` guards the
     // same column.
     "  WHERE resolved.actor_id IS NOT NULL",
-    "    AND resolved.event_name IN (",
-    "      'review_answered',",
-    "      'app_opened',",
-    "      'catalog_deck_installed',",
-    "      'friend_invitation_created',",
-    "      'friendship_created'",
+    "    AND (",
+    `      ${buildStudyAnsweredEventsFilterSql("resolved.event_name")}`,
+    "      OR resolved.event_name IN ('app_opened', 'catalog_deck_installed', 'friend_invitation_created', 'friendship_created')",
     "    )",
     "    AND resolved.occurred_at < (",
     `      (${toLiteral}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`,
@@ -173,11 +166,12 @@ function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): stri
     "SELECT",
     "  option_events.actor_id AS user_id,",
     "  COALESCE(option_events.email, '(no email)') AS email,",
-    "  CAST(COUNT(*) FILTER (WHERE option_events.event_name = 'review_answered') AS INTEGER) AS review_event_count",
+    `  CAST(COUNT(*) FILTER (WHERE ${optionStudyAnswersSql}) AS INTEGER) AS review_event_count`,
     "FROM option_events",
     "WHERE option_events.event_name = 'friendship_created'",
     `  OR (option_events.event_date >= ${fromLiteral}::date AND (`,
-    "    option_events.event_name IN ('review_answered', 'app_opened', 'friend_invitation_created')",
+    `    ${optionStudyAnswersSql}`,
+    "    OR option_events.event_name IN ('app_opened', 'friend_invitation_created')",
     "    OR (",
     "      option_events.event_name = 'catalog_deck_installed'",
     "      AND option_events.package_slug <> 'test'",
