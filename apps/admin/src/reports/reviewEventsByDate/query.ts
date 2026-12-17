@@ -121,14 +121,7 @@ function buildReviewEventsByDateReport(
   };
 }
 
-// The first calendar day the dashboard has anything to show, read from the same event table the
-// charts read. Four scalar subqueries rather than one `event_name IN (...)` aggregate: each of them
-// is a `MIN` over a single leading key value of `idx_product_events_event_name_occurred_at` (0119),
-// which is the shape Postgres can answer as an ordered index scan stopping at the first row. That is
-// the intent rather than a guarantee: these read `analytics.product_events_resolved`, so reaching
-// the index needs the planner to drop the view's two `LEFT JOIN`s first, and only `EXPLAIN` against
-// production settles whether it does. `LEAST` ignores NULLs, so an event name that has never been
-// emitted simply does not contribute a candidate.
+// Keep each event name in its own scalar so PostgreSQL can use the event-time index's leading key.
 export function buildReviewEventsByDateAvailableRangeSql(): string {
   return [
     "SELECT",
@@ -140,6 +133,13 @@ export function buildReviewEventsByDateAvailableRangeSql(): string {
     "            SELECT MIN(resolved.occurred_at)",
     "            FROM analytics.product_events_resolved AS resolved",
     "            WHERE resolved.event_name = 'review_answered'",
+    "          ),",
+    "          (",
+    "            SELECT resolved.occurred_at",
+    "            FROM analytics.product_events_resolved AS resolved",
+    "            WHERE resolved.event_name = 'practice_answered'",
+    "            ORDER BY resolved.occurred_at",
+    "            LIMIT 1",
     "          ),",
     "          (",
     "            SELECT MIN(resolved.occurred_at)",

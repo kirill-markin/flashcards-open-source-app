@@ -1,4 +1,4 @@
-import { reviewRowsFromSql } from "../../../../backend/src/levelOneReports/meaningfulActivitySql";
+import { practiceRowsFromSql, reviewRowsFromSql } from "../../../../backend/src/levelOneReports/meaningfulActivitySql";
 import { runAdminQuery, type AdminQueryResponse, type AdminQueryRow, type ProductEventDeviceType, type ReviewEventPlatform } from "../../adminApi";
 import { breakdownOtherValue, breakdownUnknownValue } from "../../charts/stackedBreakdownChart";
 import type { AdminAppConfig } from "../../config";
@@ -26,10 +26,15 @@ export function buildStudyEventsByPersonSql(
   appVersions: ReadonlyArray<string>,
 ): string {
   const range = assertValidDateRange(dateRange, "Study events by person report");
-  // Order by the raw timestamp so the first Review can use an index.
+  // Order by the raw timestamp so each coverage lookup can use the event-time index.
   return `WITH ${buildMeasuredStudyAnswersCtesSql(range, period, eventPlatforms, eventDeviceTypes, appVersions)}, review_coverage AS (
   SELECT (events.occurred_at AT TIME ZONE 'UTC')::date AS history_from
   ${reviewRowsFromSql}
+  ORDER BY events.occurred_at
+  LIMIT 1
+), practice_coverage AS (
+  SELECT (events.occurred_at AT TIME ZONE 'UTC')::date AS history_from
+  ${practiceRowsFromSql}
   ORDER BY events.occurred_at
   LIMIT 1
 ), measured_mode_buckets AS (
@@ -38,8 +43,10 @@ export function buildStudyEventsByPersonSql(
   CROSS JOIN review_coverage AS coverage
   WHERE buckets.selected_from >= coverage.history_from
   UNION ALL
-  SELECT bucket_date, 'practice_answered' AS event_name
-  FROM measured_buckets
+  SELECT buckets.bucket_date, 'practice_answered' AS event_name
+  FROM report_buckets AS buckets
+  CROSS JOIN practice_coverage AS coverage
+  WHERE buckets.selected_from >= coverage.history_from
 ), person_counts AS MATERIALIZED (
   SELECT event_name, bucket_date, actor_id AS dimension_value, COUNT(*) AS value_count
   FROM measured_answers
