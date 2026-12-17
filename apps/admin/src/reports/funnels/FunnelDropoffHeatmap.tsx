@@ -54,23 +54,27 @@ export function FunnelDropoffHeatmap(props: Readonly<{
 }>): JSX.Element {
   const [stepSort, setStepSort] = useState<StepSort | null>(null);
   const steps = props.groups[0]?.steps ?? [];
-  const rows = props.groups.map((group) => ({
-    group,
-    label: props.isGrouped ? group.label : "All people",
-    cells: group.steps.map((step, index) => {
-      const previousStep = group.steps[index - 1];
-      const previousCount = previousStep?.count ?? step.count;
-      const conversion = !group.unavailable && previousCount > 0 ? step.count / previousCount : null;
-      return { step, previousStep, conversion };
-    }),
-  })).sort((a, b) => groupLabelCollator.compare(a.label, b.label));
-  const conversionRanges = steps.map((_, index) => extent(rows, (row) => row.cells[index].conversion ?? undefined));
+  const rows = props.groups.map((group) => {
+    const startCount = group.steps[0]?.count ?? 0;
+    return {
+      group,
+      label: props.isGrouped ? group.label : "All people",
+      cells: group.steps.map((step, index) => {
+        const previousStep = group.steps[index - 1];
+        const previousCount = previousStep?.count ?? step.count;
+        const startConversion = !group.unavailable && startCount > 0 ? step.count / startCount : null;
+        const previousConversion = !group.unavailable && previousCount > 0 ? step.count / previousCount : null;
+        return { step, previousStep, startConversion, previousConversion };
+      }),
+    };
+  }).sort((a, b) => groupLabelCollator.compare(a.label, b.label));
+  const startConversionRanges = steps.map((_, index) => extent(rows, (row) => row.cells[index].startConversion ?? undefined));
 
   if (stepSort !== null) {
     const { stepIndex, direction } = stepSort;
     rows.sort((a, b) => {
-      const left = a.cells[stepIndex].conversion;
-      const right = b.cells[stepIndex].conversion;
+      const left = a.cells[stepIndex].startConversion;
+      const right = b.cells[stepIndex].startConversion;
       if (left === null || right === null) {
         return Number(left === null) - Number(right === null);
       }
@@ -87,9 +91,12 @@ export function FunnelDropoffHeatmap(props: Readonly<{
       tabIndex={0}
     >
       <table className="funnel-dropoff-table" data-testid="funnel-dropoff-heatmap">
-        <caption>Percent of the previous step. Brighter cells show higher conversion within each step.</caption>
+        <caption>
+          Start % compares with the first step, and Prev % with the previous step.
+          Select a step to sort by Start %. Brighter cells show higher Start % within each step.
+        </caption>
         <colgroup />
-        {steps.map((step) => <colgroup key={step.label} span={2} />)}
+        {steps.map((step) => <colgroup key={step.label} span={3} />)}
         <thead>
           <tr>
             <th scope="col" rowSpan={2} aria-sort={stepSort === null ? "ascending" : undefined}>
@@ -104,20 +111,19 @@ export function FunnelDropoffHeatmap(props: Readonly<{
               </button>
             </th>
             {steps.map((step, index) => {
-              const previousStep = steps[index - 1];
               const direction = stepSort?.stepIndex === index ? stepSort.direction : undefined;
               return (
                 <th
                   key={step.label}
                   scope="colgroup"
-                  colSpan={2}
-                  aria-sort={direction}
-                  aria-label={previousStep === undefined ? `${step.label}, cohort start` : `${previousStep.label} to ${step.label}`}
+                  colSpan={3}
+                  data-sort-direction={direction}
                 >
                   <button
                     className="funnel-dropoff-sort-button"
                     type="button"
                     data-testid={`funnel-dropoff-sort-step-${index}`}
+                    aria-label={`${step.label}, sort by Start %`}
                     onFocus={revealFocusedSortButton}
                     onClick={() => setStepSort((current) => ({
                       stepIndex: index,
@@ -135,9 +141,10 @@ export function FunnelDropoffHeatmap(props: Readonly<{
             })}
           </tr>
           <tr>
-            {steps.map((step) => (
+            {steps.map((step, index) => (
               <Fragment key={step.label}>
-                <th scope="col" aria-label="Percent">%</th>
+                <th scope="col" aria-sort={stepSort?.stepIndex === index ? stepSort.direction : undefined}>Start %</th>
+                <th scope="col">Prev %</th>
                 <th scope="col">Count</th>
               </Fragment>
             ))}
@@ -157,25 +164,30 @@ export function FunnelDropoffHeatmap(props: Readonly<{
                     </span>
                   </span>
                 </th>
-                {cells.map(({ step, previousStep, conversion }, index) => {
+                {cells.map(({ step, previousStep, startConversion, previousConversion }, index) => {
                   const countLabel = group.unavailable ? null : countFormatter.format(step.count);
                   const stepCountDetail = countLabel === null ? "Data unavailable" : `${step.label}: ${countLabel}`;
                   const title = countLabel === null || previousStep === undefined
                     ? stepCountDetail
                     : `${stepCountDetail}\n${previousStep.label}: ${countFormatter.format(previousStep.count)}`;
-                  const [minimum, maximum] = conversionRanges[index];
-                  const tint = conversion !== null && minimum !== undefined && maximum !== undefined && minimum < maximum
-                    ? 10 + ((conversion - minimum) / (maximum - minimum)) * 40
+                  const [minimum, maximum] = startConversionRanges[index];
+                  const tint = startConversion !== null && minimum !== undefined && maximum !== undefined && minimum < maximum
+                    ? 10 + ((startConversion - minimum) / (maximum - minimum)) * 40
                     : 0;
                   const style = tint > 0
                     ? { backgroundColor: `color-mix(in srgb, var(--accent) ${tint}%, var(--panel))` }
                     : undefined;
                   return (
                     <Fragment key={step.label}>
-                      <td className={conversion === null ? "funnel-dropoff-unavailable" : undefined} style={style} title={title}>
-                        {conversion === null ? (
+                      <td className={startConversion === null ? "funnel-dropoff-unavailable" : undefined} style={style} title={stepCountDetail}>
+                        {startConversion === null ? (
+                          <><span aria-hidden="true">—</span><span className="visually-hidden">Start conversion unavailable</span></>
+                        ) : formatConversion(startConversion)}
+                      </td>
+                      <td className={previousConversion === null ? "funnel-dropoff-unavailable" : undefined} style={style} title={title}>
+                        {previousConversion === null ? (
                           <><span aria-hidden="true">—</span><span className="visually-hidden">Conversion unavailable</span></>
-                        ) : formatConversion(conversion)}
+                        ) : formatConversion(previousConversion)}
                       </td>
                       <td className={countLabel === null ? "funnel-dropoff-unavailable" : undefined} style={style} title={title}>
                         {countLabel === null ? (

@@ -432,12 +432,14 @@ h2 {
 }
 
 .funnel-dropoff-table th[scope="colgroup"]:not(:last-child),
-.funnel-dropoff-table thead tr:nth-child(2) th:nth-child(even):not(:last-child),
-.funnel-dropoff-table td:nth-of-type(even):not(:last-child) {
+.funnel-dropoff-table thead tr:nth-child(2) th:nth-child(3n):not(:last-child),
+.funnel-dropoff-table td:nth-of-type(3n):not(:last-child) {
   border-inline-end: 1px solid var(--panel-border);
 }
 
+.funnel-dropoff-table thead tr:nth-child(2) th,
 .funnel-dropoff-table td {
+  padding-inline: 5px;
   white-space: nowrap;
 }
 
@@ -478,6 +480,7 @@ h2 {
 }
 
 .funnel-dropoff-sort-button:hover,
+.funnel-dropoff-table th[data-sort-direction] .funnel-dropoff-sort-button,
 .funnel-dropoff-table th[aria-sort] .funnel-dropoff-sort-button {
   color: var(--text);
 }
