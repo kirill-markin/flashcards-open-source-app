@@ -4,10 +4,15 @@ import { readStandaloneGuestChatBudgetInExecutor } from "../../aiUsage/standalon
 import { canStandaloneGuestSignInForChat } from "../../chat/standaloneAllowance";
 import { transactionWithUserScopeReadOnly } from "../../database";
 import { isStandaloneDeployment, readStandaloneGuestChatBudgetLimits } from "../../deployment/standalone";
-import { getBrowserGuestCapabilities, readProductGuestSessionId } from "../../guestAuth/webPlatform";
-import type { loadAiUsageStatus } from "../../aiUsage";
+import {
+  getBrowserGuestCapabilities,
+  isWebGuestSessionPlatform,
+  readProductGuestSessionId,
+} from "../../guestAuth/webPlatform";
+import type { AiUsageStatus, loadAiUsageStatus } from "../../aiUsage";
 import { resolveEntitlementLimits } from "../../billing/limits";
 import { resolveAccountKindForTransport } from "../../billing/snapshot";
+import { freeEntitlementTier } from "../../billing/tiers";
 import type { AppEnv } from "../../server/app";
 import type { loadRequestContextFromRequest } from "../../server/requestContext";
 import { assertAiUsageHumanTransport } from "./support";
@@ -18,6 +23,13 @@ type AiUsageRouteOptions = Readonly<{
   loadAiUsageStatusFn: typeof loadAiUsageStatus;
   loadBrowserGuestAiTrialStatusFn: typeof loadBrowserGuestAiTrialStatus;
 }>;
+
+function canContinueWithFreeAccount(status: AiUsageStatus): boolean {
+  const freeAccountLimit = resolveEntitlementLimits(freeEntitlementTier, "account").aiMonthlyMessages;
+  return status.entitlement.hasPremiumAi === false
+    && status.usage.remainingMessages === 0
+    && (freeAccountLimit === null || status.usage.usedMessages < freeAccountLimit);
+}
 
 /**
  * The account kind is read from the transport exactly as the
@@ -45,6 +57,8 @@ export function registerAiUsageRoute(
     const standalone = isStandaloneDeployment();
     const standaloneGuest = standalone && accountKind === "guest";
     const guestSessionId = readProductGuestSessionId(requestContext);
+    const hostedNativeGuest = !standalone && guestSessionId !== null
+      && !isWebGuestSessionPlatform(requestContext.guestPlatform);
     const limits = standaloneGuest ? readStandaloneGuestChatBudgetLimits() : null;
     const standaloneGuestChatBudget = limits === null || guestSessionId === null ? null : {
       ...limits,
@@ -54,6 +68,7 @@ export function registerAiUsageRoute(
     return context.json({
       browserGuestAiTrial,
       ...status,
+      ...(hostedNativeGuest ? { canContinueWithFreeAccount: canContinueWithFreeAccount(status) } : {}),
       ...(standaloneGuest ? {
         standaloneGuestChatBudget,
         standaloneGuestChatCanSignIn: canStandaloneGuestSignInForChat(),
