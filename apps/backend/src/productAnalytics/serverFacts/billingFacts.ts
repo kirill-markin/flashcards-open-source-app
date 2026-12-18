@@ -16,11 +16,6 @@ import {
   emitServerDerivedProductAnalyticsEvent,
 } from "./serverEvents";
 
-// The eight facts the billing layer writes, and no others
-// (docs/premium-entitlements.md, "Analytics facts written by the billing layer"). Each reports what
-// happened to one person's access; conversion, churn and cohorts are queries over them at analysis
-// time, so nothing here is shaped to feed a report.
-//
 // THE OFF SWITCH DOES NOT APPLY, ON PURPOSE. This is the implementation of that exemption, so a later
 // reader does not take it for an oversight and "fix" it. Nothing below reads
 // org.user_settings.product_analytics_enabled, and the switch itself is applied to client batches in
@@ -185,17 +180,24 @@ export type PurchasePrice = Readonly<{
   currency: string;
 }>;
 
-export type PurchaseCompletedFact = ProviderPurchaseFact & Readonly<{
-  kind: ProductAnalyticsPurchaseKind;
-  // Absent on a `one_time` purchase, which has no period at all.
-  period: ProductAnalyticsSubscriptionPeriod | null;
-  // The store's own id for what was bought.
+type OneTimePurchaseFact = ProviderPurchaseFact & Readonly<{
+  environment: ProductAnalyticsBillingEnvironment;
   productId: string;
-  // Absent when the provider did not report the amount at this call site.
-  price: PurchasePrice | null;
-  // The provider transaction of a resubscribe after a lapse, null on the purchase's first payment.
-  resubscribeTransactionId: string | null;
 }>;
+
+export type PurchaseCompletedFact = Readonly<{ price: PurchasePrice | null }> & (
+  | (ProviderPurchaseFact & Readonly<{
+    kind: "subscription";
+    period: ProductAnalyticsSubscriptionPeriod | null;
+    productId: string;
+    resubscribeTransactionId: string | null;
+  }>)
+  | (OneTimePurchaseFact & Readonly<{
+    kind: "one_time";
+    period: null;
+    resubscribeTransactionId: null;
+  }>)
+);
 
 /**
  * Reports one purchase decision the person paid for, keyed on the purchase so a renewal of it is
@@ -206,6 +208,7 @@ export type PurchaseCompletedFact = ProviderPurchaseFact & Readonly<{
 export async function recordPurchaseCompletedAnalytics(
   fact: PurchaseCompletedFact,
 ): Promise<void> {
+  if (fact.kind === "one_time" && fact.environment !== "production") return;
   const period = fact.period;
   const price = fact.price;
   await emitServerDerivedProductAnalyticsEvent({
@@ -230,9 +233,47 @@ export async function recordPurchaseCompletedAnalytics(
       tier: fact.tier,
       provider: fact.provider,
       kind: fact.kind,
+      ...(fact.kind === "one_time" ? { purchase_id: fact.purchaseId, environment: fact.environment } : {}),
       ...(period === null ? {} : { period }),
       product_id: fact.productId,
       ...(price === null ? {} : { price_amount_micros: price.amountMicros, price_currency: price.currency }),
+    },
+    details: null,
+  });
+}
+
+export type OneTimePurchaseRevokedFact = OneTimePurchaseFact & Readonly<{
+  reason: ProductAnalyticsSubscriptionRevokedReason;
+  // Only money the provider confirms was returned, never the original price by inference.
+  refund: PurchasePrice | null;
+}>;
+
+export async function recordOneTimePurchaseRevokedAnalytics(
+  fact: OneTimePurchaseRevokedFact,
+): Promise<void> {
+  if (fact.environment !== "production") return;
+  await emitServerDerivedProductAnalyticsEvent({
+    eventId: deriveServerDerivedProductAnalyticsEventId("purchase_revoked", [fact.purchaseId]),
+    eventName: "purchase_revoked",
+    occurredAt: fact.occurredAt,
+    serverReceivedAt: fact.receivedAt,
+    userId: fact.userId,
+    subjectUserId: fact.userId,
+    guestSessionId: null,
+    workspaceId: null,
+    anonymousId: null,
+    platform: null,
+    osName: null,
+    deviceType: null,
+    properties: {
+      tier: fact.tier,
+      provider: fact.provider,
+      environment: fact.environment,
+      kind: "one_time",
+      purchase_id: fact.purchaseId,
+      product_id: fact.productId,
+      reason: fact.reason,
+      ...(fact.refund === null ? {} : { refund_amount_micros: fact.refund.amountMicros, refund_currency: fact.refund.currency }),
     },
     details: null,
   });

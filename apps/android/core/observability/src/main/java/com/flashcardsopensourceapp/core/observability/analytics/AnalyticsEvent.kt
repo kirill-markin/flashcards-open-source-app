@@ -382,6 +382,8 @@ enum class AnalyticsCardCreateEntryPoint(val wireValue: String) {
 enum class AnalyticsPaywallEntryPoint(val wireValue: String) {
     SUBSCRIPTION_SETTINGS(wireValue = "subscription_settings"),
     AI_LIMIT(wireValue = "ai_limit"),
+    APP_OPEN(wireValue = "app_open"),
+    CHAT_RESULT(wireValue = "chat_result"),
     THEME(wireValue = "theme"),
     ACCENT_COLOR(wireValue = "accent_color"),
     REVIEW_ANIMATIONS(wireValue = "review_animations"),
@@ -391,10 +393,27 @@ enum class AnalyticsPaywallEntryPoint(val wireValue: String) {
     AI_LOW_BALANCE(wireValue = "ai_low_balance")
 }
 
+enum class AnalyticsStyleEntryPoint(val wireValue: String) {
+    THEME(AnalyticsPaywallEntryPoint.THEME.wireValue),
+    ACCENT_COLOR(AnalyticsPaywallEntryPoint.ACCENT_COLOR.wireValue),
+    REVIEW_ANIMATIONS(AnalyticsPaywallEntryPoint.REVIEW_ANIMATIONS.wireValue),
+    AI_CHAT_SUGGESTIONS(AnalyticsPaywallEntryPoint.AI_CHAT_SUGGESTIONS.wireValue),
+    APP_ICON(AnalyticsPaywallEntryPoint.APP_ICON.wireValue)
+}
+
 data class AnalyticsPaywallPresentation(
     val id: String,
-    val entryPoint: AnalyticsPaywallEntryPoint
-)
+    val entryPoint: AnalyticsPaywallEntryPoint,
+    val contentVersion: String
+) {
+    constructor(id: String, entryPoint: AnalyticsPaywallEntryPoint) : this(id, entryPoint, "union-v1")
+
+    val attributionProperties: Map<String, AnalyticsPropertyValue> = mapOf(
+        "presentation_id" to AnalyticsPropertyValue.Text(id),
+        "entry_point" to AnalyticsPropertyValue.Text(entryPoint.wireValue),
+        "content_version" to AnalyticsPropertyValue.Text(contentVersion)
+    )
+}
 
 enum class AnalyticsReviewPaywallTrigger(val wireValue: String) {
     INITIAL(wireValue = "initial"),
@@ -407,10 +426,16 @@ enum class AnalyticsPaywallAccountKind(val wireValue: String) {
     REGISTERED(wireValue = "registered")
 }
 
-enum class AnalyticsPaywallChoice(val wireValue: String) {
-    FREE(wireValue = "free"),
-    PREMIUM(wireValue = "premium"),
-    DISMISSED(wireValue = "dismissed")
+enum class AnalyticsPaywallChoice(val wireValue: String, val kind: AnalyticsPurchaseKind?) {
+    FREE(wireValue = "free", kind = null),
+    PREMIUM(wireValue = "premium", kind = AnalyticsPurchaseKind.SUBSCRIPTION),
+    STYLES(wireValue = "styles", kind = AnalyticsPurchaseKind.ONE_TIME),
+    DISMISSED(wireValue = "dismissed", kind = null)
+}
+
+enum class AnalyticsPurchaseKind(val wireValue: String) {
+    SUBSCRIPTION(wireValue = "subscription"),
+    ONE_TIME(wireValue = "one_time")
 }
 
 /** Whether the offer being bought starts with a Google Play free-trial phase. */
@@ -1190,11 +1215,58 @@ sealed interface AnalyticsEvent {
      * surface beneath the paywall, passed by every caller with no default, because the same sheet
      * opens over several destinations.
      */
+    data class StylePreviewStarted(
+        val previewId: String,
+        val entryPoint: AnalyticsStyleEntryPoint,
+        override val screen: AnalyticsSurface?
+    ) : AnalyticsEvent {
+        override val eventName: String = "style_preview_started"
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "preview_id" to AnalyticsPropertyValue.Text(previewId),
+            "entry_point" to AnalyticsPropertyValue.Text(entryPoint.wireValue)
+        )
+    }
+
+    data class StylePreviewKeepRequested(
+        val previewId: String,
+        val presentationId: String,
+        override val screen: AnalyticsSurface?
+    ) : AnalyticsEvent {
+        override val eventName: String = "style_preview_keep_requested"
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "preview_id" to AnalyticsPropertyValue.Text(previewId),
+            "presentation_id" to AnalyticsPropertyValue.Text(presentationId)
+        )
+    }
+
+    data class StylePreviewExpired(val previewId: String, override val screen: AnalyticsSurface?) : AnalyticsEvent {
+        override val eventName: String = "style_preview_expired"
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf("preview_id" to AnalyticsPropertyValue.Text(previewId))
+    }
+
+    data class PaywallHintShown(
+        val presentationId: String,
+        val contentVersion: String,
+        val createdCardCount: Int,
+        override val screen: AnalyticsSurface?
+    ) : AnalyticsEvent {
+        init {
+            require(createdCardCount >= 0) { "A created card count cannot be negative." }
+        }
+
+        override val eventName: String = "paywall_hint_shown"
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "presentation_id" to AnalyticsPropertyValue.Text(presentationId),
+            "entry_point" to AnalyticsPropertyValue.Text(AnalyticsPaywallEntryPoint.CHAT_RESULT.wireValue),
+            "content_version" to AnalyticsPropertyValue.Text(contentVersion),
+            "created_card_count" to AnalyticsPropertyValue.Count(createdCardCount)
+        )
+    }
+
     data class PaywallShown(
         val presentation: AnalyticsPaywallPresentation,
         val localDate: String,
         val timeZone: String,
-        val contentVersion: String,
         override val screen: AnalyticsSurface?,
         val reviewTrigger: AnalyticsReviewPaywallTrigger?,
         val accountKind: AnalyticsPaywallAccountKind?,
@@ -1207,16 +1279,26 @@ sealed interface AnalyticsEvent {
             localDate: String,
             timeZone: String,
             contentVersion: String,
+            screen: AnalyticsSurface?,
+            reviewTrigger: AnalyticsReviewPaywallTrigger?,
+            accountKind: AnalyticsPaywallAccountKind?,
+            offerType: AnalyticsPurchaseOfferType?,
+            reviewPromptConfigVersion: String?
+        ) : this(presentation.copy(contentVersion = contentVersion), localDate, timeZone, screen, reviewTrigger,
+            accountKind, offerType, reviewPromptConfigVersion)
+
+        constructor(
+            presentation: AnalyticsPaywallPresentation,
+            localDate: String,
+            timeZone: String,
+            contentVersion: String,
             screen: AnalyticsSurface?
         ) : this(presentation, localDate, timeZone, contentVersion, screen, null, null, null, null)
 
         override val eventName: String = "paywall_shown"
-        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
-            "entry_point" to AnalyticsPropertyValue.Text(value = presentation.entryPoint.wireValue),
-            "presentation_id" to AnalyticsPropertyValue.Text(value = presentation.id),
+        override val properties: Map<String, AnalyticsPropertyValue> = presentation.attributionProperties + mapOf(
             "local_date" to AnalyticsPropertyValue.Text(value = localDate),
-            "time_zone" to AnalyticsPropertyValue.Text(value = timeZone),
-            "content_version" to AnalyticsPropertyValue.Text(value = contentVersion)
+            "time_zone" to AnalyticsPropertyValue.Text(value = timeZone)
         ) + (reviewTrigger?.let {
             mapOf("review_trigger" to AnalyticsPropertyValue.Text(value = it.wireValue))
         } ?: emptyMap()) + (accountKind?.let {
@@ -1235,27 +1317,36 @@ sealed interface AnalyticsEvent {
         val offerType: AnalyticsPurchaseOfferType?
     ) : AnalyticsEvent {
         override val eventName: String = "paywall_choice"
-        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
-            "entry_point" to AnalyticsPropertyValue.Text(value = presentation.entryPoint.wireValue),
-            "presentation_id" to AnalyticsPropertyValue.Text(value = presentation.id),
-            "outcome" to AnalyticsPropertyValue.Text(value = outcome.wireValue)
-        ) + (offerType?.let {
-            mapOf("offer_type" to AnalyticsPropertyValue.Text(value = it.wireValue))
-        } ?: emptyMap())
+        override val properties: Map<String, AnalyticsPropertyValue> = buildMap {
+            putAll(presentation.attributionProperties)
+            put("outcome", AnalyticsPropertyValue.Text(outcome.wireValue))
+            outcome.kind?.let { put("kind", AnalyticsPropertyValue.Text(it.wireValue)) }
+            if (outcome != AnalyticsPaywallChoice.STYLES && offerType != null) {
+                put("offer_type", AnalyticsPropertyValue.Text(offerType.wireValue))
+            }
+        }
     }
 
     data class PurchaseStarted(
-        val offerType: AnalyticsPurchaseOfferType,
+        val offerType: AnalyticsPurchaseOfferType?,
         val presentation: AnalyticsPaywallPresentation?,
-        override val screen: AnalyticsSurface?
+        override val screen: AnalyticsSurface?,
+        val kind: AnalyticsPurchaseKind
     ) : AnalyticsEvent {
+        constructor(offerType: AnalyticsPurchaseOfferType, presentation: AnalyticsPaywallPresentation?, screen: AnalyticsSurface?) :
+            this(offerType, presentation, screen, AnalyticsPurchaseKind.SUBSCRIPTION)
+
+        init {
+            require(kind != AnalyticsPurchaseKind.ONE_TIME || offerType != AnalyticsPurchaseOfferType.FREE_TRIAL) {
+                "A one-time purchase cannot start a free trial."
+            }
+        }
+
         override val eventName: String = "purchase_started"
         override val properties: Map<String, AnalyticsPropertyValue> = buildMap {
-            put("offer_type", AnalyticsPropertyValue.Text(value = offerType.wireValue))
-            if (presentation != null) {
-                put("presentation_id", AnalyticsPropertyValue.Text(value = presentation.id))
-                put("entry_point", AnalyticsPropertyValue.Text(value = presentation.entryPoint.wireValue))
-            }
+            if (presentation != null) putAll(presentation.attributionProperties)
+            put("kind", AnalyticsPropertyValue.Text(kind.wireValue))
+            if (offerType != null) put("offer_type", AnalyticsPropertyValue.Text(offerType.wireValue))
         }
     }
 
@@ -1263,8 +1354,13 @@ sealed interface AnalyticsEvent {
         val outcome: AnalyticsPurchaseOutcome,
         val errorCode: AnalyticsPurchaseErrorCode?,
         val presentation: AnalyticsPaywallPresentation?,
-        override val screen: AnalyticsSurface?
+        override val screen: AnalyticsSurface?,
+        val kind: AnalyticsPurchaseKind
     ) : AnalyticsEvent {
+        constructor(outcome: AnalyticsPurchaseOutcome, errorCode: AnalyticsPurchaseErrorCode?,
+            presentation: AnalyticsPaywallPresentation?, screen: AnalyticsSurface?) :
+            this(outcome, errorCode, presentation, screen, AnalyticsPurchaseKind.SUBSCRIPTION)
+
         init {
             require((outcome == AnalyticsPurchaseOutcome.FAILED) == (errorCode != null)) {
                 "purchase_finished carries an error code exactly when the outcome is failed, got $outcome with $errorCode."
@@ -1277,10 +1373,8 @@ sealed interface AnalyticsEvent {
             if (errorCode != null) {
                 put("error_code", AnalyticsPropertyValue.Text(value = errorCode.wireValue))
             }
-            if (presentation != null) {
-                put("presentation_id", AnalyticsPropertyValue.Text(value = presentation.id))
-                put("entry_point", AnalyticsPropertyValue.Text(value = presentation.entryPoint.wireValue))
-            }
+            put("kind", AnalyticsPropertyValue.Text(kind.wireValue))
+            if (presentation != null) putAll(presentation.attributionProperties)
         }
     }
 

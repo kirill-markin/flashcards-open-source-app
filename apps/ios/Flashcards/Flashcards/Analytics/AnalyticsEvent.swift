@@ -187,15 +187,19 @@ enum AnalyticsEvent: Sendable, Equatable {
     case syncFailed(reason: AnalyticsSyncFailureReason)
     case catalogDeckInstallStarted(packageSlug: String)
     case catalogAIDeckClicked(resultCount: Int)
+    case stylePreviewStarted(previewId: UUID, entryPoint: AnalyticsStyleEntryPoint)
+    case stylePreviewKeepRequested(previewId: UUID, presentationId: UUID)
+    case stylePreviewExpired(previewId: UUID)
+    case paywallHintShown(presentationId: UUID, contentVersion: String, createdCardCount: Int)
     /// The premium offer sheet reaching the screen, once per presentation. The test-settings previews
     /// have no entry point and report nothing.
     case paywallShown(presentation: AnalyticsPaywallPresentation, localDate: String, timeZone: String, accountKind: AnalyticsPaywallAccountKind?, offerType: AnalyticsPurchaseOfferType?, reviewPromptConfigVersion: String?)
     case paywallChoice(presentation: AnalyticsPaywallPresentation, outcome: AnalyticsPaywallChoiceOutcome, offerType: AnalyticsPurchaseOfferType?)
     /// The store purchase sheet being launched, after the account and offer checks passed.
-    case purchaseStarted(offerType: AnalyticsPurchaseOfferType, presentation: AnalyticsPaywallPresentation?)
+    case purchaseStarted(offerType: AnalyticsPurchaseOfferType?, presentation: AnalyticsPaywallPresentation?, kind: AnalyticsPurchaseKind)
     /// What StoreKit reported back for that sheet. `completed` is the client's view only; the
     /// server-derived `trial_started` and `purchase_completed` remain the truth about a sale.
-    case purchaseFinished(outcome: AnalyticsPurchaseOutcome, presentation: AnalyticsPaywallPresentation?)
+    case purchaseFinished(outcome: AnalyticsPurchaseOutcome, presentation: AnalyticsPaywallPresentation?, kind: AnalyticsPurchaseKind)
     /// What the App Store returned for the restore. `restored` means it returned a premium
     /// transaction, whether or not the server then accepted it.
     case purchaseRestoreFinished(outcome: AnalyticsPurchaseRestoreOutcome)
@@ -642,6 +646,8 @@ enum AnalyticsSyncFailureReason: String, Sendable, Equatable {
 enum AnalyticsPaywallEntryPoint: String, Sendable, Equatable {
     case subscriptionSettings = "subscription_settings"
     case aiLimit = "ai_limit"
+    case appOpen = "app_open"
+    case chatResult = "chat_result"
     case theme
     case accentColor = "accent_color"
     case reviewAnimations = "review_animations"
@@ -651,20 +657,36 @@ enum AnalyticsPaywallEntryPoint: String, Sendable, Equatable {
     case aiLowBalance = "ai_low_balance"
 }
 
+enum AnalyticsStyleEntryPoint: String, Sendable, Equatable {
+    case theme
+    case accentColor = "accent_color"
+    case reviewAnimations = "review_animations"
+    case aiChatSuggestions = "ai_chat_suggestions"
+    case appIcon = "app_icon"
+}
+
 struct AnalyticsPaywallPresentation: Sendable, Equatable {
     let id: UUID
     let entryPoint: AnalyticsPaywallEntryPoint
     let reviewTrigger: ReviewPaywallTrigger?
+    let contentVersion: String
 
     var attributionProperties: [String: AnalyticsPropertyValue] {
         var properties: [String: AnalyticsPropertyValue] = [
             "presentation_id": .string(self.id.uuidString.lowercased()),
-            "entry_point": .string(self.entryPoint.rawValue)
+            "entry_point": .string(self.entryPoint.rawValue),
+            "content_version": .string(self.contentVersion)
         ]
         if let reviewTrigger = self.reviewTrigger {
             properties["review_trigger"] = .string(reviewTrigger.rawValue)
         }
         return properties
+    }
+}
+
+extension AnalyticsPaywallPresentation {
+    init(id: UUID, entryPoint: AnalyticsPaywallEntryPoint, reviewTrigger: ReviewPaywallTrigger?) {
+        self.init(id: id, entryPoint: entryPoint, reviewTrigger: reviewTrigger, contentVersion: "union-v1")
     }
 }
 
@@ -676,7 +698,13 @@ enum AnalyticsPaywallAccountKind: String, Sendable, Equatable {
 enum AnalyticsPaywallChoiceOutcome: String, Sendable, Equatable {
     case free
     case premium
+    case styles
     case dismissed
+}
+
+enum AnalyticsPurchaseKind: String, Sendable, Equatable {
+    case subscription
+    case oneTime = "one_time"
 }
 
 /// Whether the offer being bought starts with an App Store free trial for this person.
@@ -799,6 +827,14 @@ enum AnalyticsPropertyValue: Sendable, Equatable, Codable {
 }
 
 extension AnalyticsEvent {
+    static func purchaseStarted(offerType: AnalyticsPurchaseOfferType, presentation: AnalyticsPaywallPresentation?) -> Self {
+        .purchaseStarted(offerType: offerType, presentation: presentation, kind: .subscription)
+    }
+
+    static func purchaseFinished(outcome: AnalyticsPurchaseOutcome, presentation: AnalyticsPaywallPresentation?) -> Self {
+        .purchaseFinished(outcome: outcome, presentation: presentation, kind: .subscription)
+    }
+
     var eventName: String {
         switch self {
         case .firstReviewOnboardingCompleted:
@@ -909,6 +945,14 @@ extension AnalyticsEvent {
             return "catalog_deck_install_started"
         case .catalogAIDeckClicked:
             return "catalog_ai_deck_clicked"
+        case .stylePreviewStarted:
+            return "style_preview_started"
+        case .stylePreviewKeepRequested:
+            return "style_preview_keep_requested"
+        case .stylePreviewExpired:
+            return "style_preview_expired"
+        case .paywallHintShown:
+            return "paywall_hint_shown"
         case .paywallShown:
             return "paywall_shown"
         case .paywallChoice:
@@ -1122,11 +1166,26 @@ extension AnalyticsEvent {
             return ["package_slug": .string(packageSlug)]
         case .catalogAIDeckClicked(let resultCount):
             return ["result_count": .integer(max(0, resultCount))]
+        case .stylePreviewStarted(let previewId, let entryPoint):
+            return ["preview_id": .string(previewId.uuidString.lowercased()), "entry_point": .string(entryPoint.rawValue)]
+        case .stylePreviewKeepRequested(let previewId, let presentationId):
+            return [
+                "preview_id": .string(previewId.uuidString.lowercased()),
+                "presentation_id": .string(presentationId.uuidString.lowercased())
+            ]
+        case .stylePreviewExpired(let previewId):
+            return ["preview_id": .string(previewId.uuidString.lowercased())]
+        case .paywallHintShown(let presentationId, let contentVersion, let createdCardCount):
+            return [
+                "presentation_id": .string(presentationId.uuidString.lowercased()),
+                "entry_point": .string(AnalyticsPaywallEntryPoint.chatResult.rawValue),
+                "content_version": .string(contentVersion),
+                "created_card_count": .integer(createdCardCount)
+            ]
         case .paywallShown(let presentation, let localDate, let timeZone, let accountKind, let offerType, let reviewPromptConfigVersion):
             var properties = presentation.attributionProperties
             properties["local_date"] = .string(localDate)
             properties["time_zone"] = .string(timeZone)
-            properties["content_version"] = .string("union-v1")
             if let accountKind { properties["account_kind"] = .string(accountKind.rawValue) }
             if let offerType { properties["offer_type"] = .string(offerType.rawValue) }
             if let reviewPromptConfigVersion { properties["review_prompt_config_version"] = .string(reviewPromptConfigVersion) }
@@ -1134,12 +1193,18 @@ extension AnalyticsEvent {
         case .paywallChoice(let presentation, let outcome, let offerType):
             var properties = presentation.attributionProperties
             properties["outcome"] = .string(outcome.rawValue)
+            if outcome == .styles { properties["kind"] = .string(AnalyticsPurchaseKind.oneTime.rawValue) }
+            if outcome == .premium { properties["kind"] = .string(AnalyticsPurchaseKind.subscription.rawValue) }
+            if outcome != .styles, let offerType { properties["offer_type"] = .string(offerType.rawValue) }
+            return properties
+        case .purchaseStarted(let offerType, let presentation, let kind):
+            var properties = presentation?.attributionProperties ?? [:]
+            properties["kind"] = .string(kind.rawValue)
             if let offerType { properties["offer_type"] = .string(offerType.rawValue) }
             return properties
-        case .purchaseStarted(let offerType, let presentation):
-            return (presentation?.attributionProperties ?? [:]).merging(["offer_type": .string(offerType.rawValue)]) { _, value in value }
-        case .purchaseFinished(let outcome, let presentation):
+        case .purchaseFinished(let outcome, let presentation, let kind):
             var properties = presentation?.attributionProperties ?? [:]
+            properties["kind"] = .string(kind.rawValue)
             properties["outcome"] = .string(outcome.catalogValue)
             if case .failed(let errorCode) = outcome { properties["error_code"] = .string(errorCode.value) }
             return properties
@@ -1163,6 +1228,10 @@ extension AnalyticsEvent {
             return previousMode != mode
         case .reviewTimingSaved(_, let seconds), .reviewDeferred(_, let seconds):
             return (1...Int(Int32.max)).contains(seconds)
+        case .paywallHintShown(_, _, let createdCardCount):
+            return createdCardCount >= 0
+        case .purchaseStarted(let offerType, _, let kind):
+            return kind != .oneTime || offerType != .freeTrial
         case .catalogDeckInstallStarted(let packageSlug):
             return isAnalyticsCatalogSlug(value: packageSlug)
         default:
