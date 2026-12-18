@@ -4,7 +4,6 @@ import OSLog
 import StoreKit
 import UIKit
 
-private let applePremiumProductId: String = "premium_monthly"
 private let appleSubscriptionLogger: Logger = Logger(
     subsystem: appBundleIdentifier(),
     category: "apple_subscription"
@@ -17,6 +16,7 @@ enum AppleSubscriptionError: LocalizedError {
     case attachmentNotConfirmed
     case entitlementNotConfirmed
     case premiumAlreadyAvailable
+    case stylesAlreadyAvailable
     case unexpectedPurchaseResult
     case subscriptionManagementOpenFailed
 
@@ -27,13 +27,15 @@ enum AppleSubscriptionError: LocalizedError {
         case .identityChanged:
             return "The account changed during the Apple subscription operation. Retry from the current account."
         case .productUnavailable:
-            return "The App Store did not return the premium_monthly subscription."
+            return PremiumCopy.subscriptionUnavailable
         case .attachmentNotConfirmed:
             return "The server did not confirm processing of the Apple transaction."
         case .entitlementNotConfirmed:
-            return "The server did not return account access. Check your connection and retry."
+            return aiSettingsLocalized("premium.apple.pending", "Waiting for Apple or account confirmation. Restore purchases to retry.")
         case .premiumAlreadyAvailable:
             return "Your account already has Premium access. No purchase is needed."
+        case .stylesAlreadyAvailable:
+            return PremiumCopy.stylesPurchased
         case .unexpectedPurchaseResult:
             return "The App Store returned an unsupported purchase result."
         case .subscriptionManagementOpenFailed:
@@ -59,8 +61,13 @@ enum AppleSubscriptionPurchaseResult {
     case cancelled
 }
 
-private enum ApplePremiumStorePurchase {
-    case verified(verification: VerificationResult<StoreKit.Transaction>, transaction: StoreKit.Transaction)
+struct AppleSubscriptionRestoreResult {
+    let confirmed: Set<AppleStoreProduct>
+    let unconfirmed: Set<AppleStoreProduct>
+}
+
+private enum AppleStorePurchase {
+    case verified(AppleStoreTransaction)
     case pending
     case cancelled
 
@@ -76,7 +83,6 @@ private enum ApplePremiumStorePurchase {
     }
 }
 
-/// The provider's own code for what failed, named as `purchase_finished.error_code` in the catalog.
 private func analyticsPurchaseErrorCode(error: any Error) -> AnalyticsPurchaseErrorCode {
     switch error {
     case let storeKitError as StoreKitError:
@@ -159,6 +165,8 @@ private func analyticsPurchaseErrorCode(error: any Error) -> AnalyticsPurchaseEr
             return AnalyticsPurchaseErrorCode(source: .app, code: "entitlementNotConfirmed")
         case .premiumAlreadyAvailable:
             return AnalyticsPurchaseErrorCode(source: .app, code: "premiumAlreadyAvailable")
+        case .stylesAlreadyAvailable:
+            return AnalyticsPurchaseErrorCode(source: .app, code: "stylesAlreadyAvailable")
         case .unexpectedPurchaseResult:
             return AnalyticsPurchaseErrorCode(source: .app, code: "unexpectedPurchaseResult")
         case .subscriptionManagementOpenFailed:
@@ -179,9 +187,25 @@ private struct CachedPremiumAIAllowance {
     let allowance: PremiumAIUsageStatusResponse
 }
 
-private struct ApplePremiumRestoredPurchase {
-    let verification: VerificationResult<StoreKit.Transaction>
-    let transaction: StoreKit.Transaction
+private enum AppleReconciliationTrigger {
+    case foreground
+    case manual
+}
+
+private struct AppleStoreTransactions {
+    private(set) var purchases: [AppleStoreTransaction] = []
+    private(set) var verificationError: (any Error)?
+
+    mutating func collect(_ verification: VerificationResult<StoreKit.Transaction>) {
+        do {
+            guard let purchase = try AppleStoreTransaction(verification),
+                  !self.purchases.contains(where: { $0.transaction.id == purchase.transaction.id }) else { return }
+            self.purchases.append(purchase)
+        } catch {
+            // A bad receipt must not prevent delivery of another verified product.
+            self.verificationError = self.verificationError ?? error
+        }
+    }
 }
 
 @MainActor
@@ -195,18 +219,25 @@ final class AppleSubscriptionService {
     @ObservationIgnored private var isRuntimeActive: Bool = false
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var reconciliationTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingEntitlementRefresh: (id: UUID, identity: AppleSubscriptionIdentity)?
     @ObservationIgnored private var paywallPrefetchIdentity: AppleSubscriptionIdentity?
 
     private(set) var confirmationRevision: Int = 0
+    private(set) var lastReconciledProducts: Set<AppleStoreProduct> = []
     var runtimeErrorMessage: String?
     private var detailsIdentity: AppleSubscriptionIdentity?
     private var verifiedPurchases: [StoreKit.Transaction] = []
-    /// The last App Store offer loaded in this process, so the paywall opens with its price drawn.
-    private(set) var offer: AppleSubscriptionOffer?
+    private(set) var offers: AppleStoreOffers?
+    var offer: AppleSubscriptionOffer? { self.offers?.premium }
     private var cachedPremiumAIAllowance: CachedPremiumAIAllowance?
 
-    var currentPurchases: [StoreKit.Transaction] {
+    var currentStorePurchases: [StoreKit.Transaction] {
         self.detailsIdentity == (try? self.store.appleSubscriptionIdentity()) ? self.verifiedPurchases : []
+    }
+
+    // Account deletion warns about recurring charges only.
+    var currentPurchases: [StoreKit.Transaction] {
+        self.currentStorePurchases.filter { $0.productType == .autoRenewable }
     }
 
     init(store: FlashcardsStore, session: URLSession) {
@@ -215,12 +246,14 @@ final class AppleSubscriptionService {
     }
 
     func updateRuntime(identity: AppleSubscriptionIdentity?, isActive: Bool) {
+        let identity = identity?.configurationMode == .official ? identity : nil
         guard self.runtimeIdentity != identity || self.isRuntimeActive != isActive else { return }
         if self.runtimeIdentity != identity {
             let previousUpdates = self.updatesTask
             previousUpdates?.cancel()
             self.runtimeIdentity = identity
             self.runtimeErrorMessage = nil
+            self.lastReconciledProducts = []
             self.updatesTask = Task { @MainActor in
                 await previousUpdates?.value
                 guard let identity else { return }
@@ -240,7 +273,7 @@ final class AppleSubscriptionService {
         self.reconciliationTask = Task { @MainActor in
             do {
                 try self.store.requireAppleSubscriptionIdentity(identity)
-                try await self.reconcileCurrentEntitlements()
+                try await self.reconcileCurrentEntitlements(trigger: .foreground)
             } catch {
                 self.publishRuntimeError(error, identity: identity)
             }
@@ -248,13 +281,12 @@ final class AppleSubscriptionService {
         self.prefetchPaywall(identity: identity)
     }
 
-    /// The paywall refreshes both itself, so a failed prefetch only stays in the log.
     private func prefetchPaywall(identity: AppleSubscriptionIdentity) {
         guard self.paywallPrefetchIdentity != identity else { return }
         self.paywallPrefetchIdentity = identity
         Task { @MainActor in
             do {
-                _ = try await self.loadOffer()
+                _ = try await self.loadOffers()
             } catch {
                 appleSubscriptionLogger.warning(
                     "event=apple_paywall_prefetch_failed resource=offer error=\(String(describing: error), privacy: .public)"
@@ -277,17 +309,17 @@ final class AppleSubscriptionService {
         self.runtimeErrorMessage = error.localizedDescription
     }
 
+    func loadOffers() async throws -> AppleStoreOffers {
+        let offers = try await AppleStoreOffers.load()
+        try Task.checkCancellation()
+        self.offers = offers
+        return offers
+    }
+
     func loadOffer() async throws -> AppleSubscriptionOffer {
-        guard let product = try await Product.products(for: [applePremiumProductId]).first,
-              product.id == applePremiumProductId, product.type == .autoRenewable,
-              let subscription = product.subscription else {
+        guard let offer = try await self.loadOffers().premium else {
             throw AppleSubscriptionError.productUnavailable
         }
-        let offer = AppleSubscriptionOffer(
-            product: product,
-            isEligibleForIntroOffer: await subscription.isEligibleForIntroOffer
-        )
-        self.offer = offer
         return offer
     }
 
@@ -302,110 +334,121 @@ final class AppleSubscriptionService {
         return allowance
     }
 
-    func purchasePremium(offer: AppleSubscriptionOffer, presentation: AnalyticsPaywallPresentation?) async throws -> AppleSubscriptionPurchaseResult {
-        let identity = try self.store.appleSubscriptionIdentity()
+    func purchasePremium(
+        offer: AppleSubscriptionOffer,
+        presentation: AnalyticsPaywallPresentation?
+    ) async throws -> AppleSubscriptionPurchaseResult {
+        try await self.purchase(
+            product: offer.product,
+            selection: .premium,
+            offerType: offer.includesFreeTrial ? .freeTrial : .standard,
+            presentation: presentation
+        )
+    }
+
+    func purchaseStyles(
+        offer: AppleStylesOffer,
+        presentation: AnalyticsPaywallPresentation?
+    ) async throws -> AppleSubscriptionPurchaseResult {
+        try await self.purchase(product: offer.product, selection: .styles, offerType: nil, presentation: presentation)
+    }
+
+    private func purchase(
+        product: Product,
+        selection: AppleStoreProduct,
+        offerType: AnalyticsPurchaseOfferType?,
+        presentation: AnalyticsPaywallPresentation?
+    ) async throws -> AppleSubscriptionPurchaseResult {
+        guard selection.matches(product) else { throw AppleSubscriptionError.unexpectedPurchaseResult }
+        let identity = try self.store.appleBillingIdentity()
         let token = try await self.store.appleSubscriptionAccountToken(identity: identity, transport: self.transport)
         try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
-        try self.store.requireAppleSubscriptionIdentity(identity)
-        guard let entitlement = self.store.cloudEntitlement else {
-            throw AppleSubscriptionError.entitlementNotConfirmed
-        }
-        guard hasPremiumAccess(entitlement: entitlement) == false else {
-            throw AppleSubscriptionError.premiumAlreadyAvailable
-        }
+        let entitlement = try self.store.currentAppleSubscriptionEntitlement(identity: identity)
+        try selection.requireAvailablePurchase(entitlement: entitlement)
         self.trackForCurrentIdentity(
-            .purchaseStarted(offerType: offer.includesFreeTrial ? .freeTrial : .standard, presentation: presentation),
+            .purchaseStarted(offerType: offerType, presentation: presentation, kind: selection.analyticsKind),
             identity: identity
         )
-        let purchase: ApplePremiumStorePurchase
+        let purchase: AppleStorePurchase
         do {
-            purchase = try await self.storePurchase(product: offer.product, token: token)
+            let result = try await product.purchase(options: [.appAccountToken(token)])
+            purchase = try self.storePurchase(result, product: product, token: token)
+        } catch StoreKitError.userCancelled {
+            purchase = .cancelled
         } catch {
             self.trackForCurrentIdentity(
-                .purchaseFinished(outcome: .failed(errorCode: analyticsPurchaseErrorCode(error: error)), presentation: presentation),
+                .purchaseFinished(
+                    outcome: .failed(errorCode: analyticsPurchaseErrorCode(error: error)),
+                    presentation: presentation,
+                    kind: selection.analyticsKind
+                ),
                 identity: identity
             )
             throw error
         }
-        self.trackForCurrentIdentity(.purchaseFinished(outcome: purchase.analyticsOutcome, presentation: presentation), identity: identity)
+        self.trackForCurrentIdentity(
+            .purchaseFinished(outcome: purchase.analyticsOutcome, presentation: presentation, kind: selection.analyticsKind),
+            identity: identity
+        )
         try self.store.requireAppleSubscriptionIdentity(identity)
         switch purchase {
         case .pending:
             return .pending
         case .cancelled:
             return .cancelled
-        case .verified(let verification, let transaction):
-            try await self.attach(verification: verification, transaction: transaction, identity: identity, intent: .explicit)
+        case .verified(let purchase):
+            try await self.deliver(purchase, identity: identity, intent: .explicit)
             return .attached
         }
     }
 
-    private func storePurchase(product: Product, token: UUID) async throws -> ApplePremiumStorePurchase {
-        let result = try await product.purchase(options: [.appAccountToken(token)])
+    private func storePurchase(_ result: Product.PurchaseResult, product: Product, token: UUID) throws -> AppleStorePurchase {
         switch result {
         case .pending:
             return .pending
         case .userCancelled:
             return .cancelled
         case .success(let verification):
-            guard let transaction = try self.verifiedPremiumTransaction(verification) else {
+            guard let purchase = try AppleStoreTransaction(verification),
+                  purchase.transaction.productID == product.id else {
                 appleSubscriptionLogger.error("event=apple_store_purchase_rejected reason=product_mismatch")
                 throw AppleSubscriptionError.unexpectedPurchaseResult
             }
-            if transaction.appAccountToken != token {
+            // Apple can retain the original account token after an explicit transfer.
+            if purchase.transaction.appAccountToken != token {
                 appleSubscriptionLogger.warning(
-                    """
-                    event=apple_store_purchase_account_token_mismatch \
-                    token_present=\(String(transaction.appAccountToken != nil), privacy: .public)
-                    """
+                    "event=apple_store_purchase_account_token_mismatch token_present=\(purchase.transaction.appAccountToken != nil, privacy: .public)"
                 )
             }
-            return .verified(verification: verification, transaction: transaction)
+            return .verified(purchase)
         @unknown default:
             appleSubscriptionLogger.error("event=apple_store_purchase_rejected reason=unknown_result")
             throw AppleSubscriptionError.unexpectedPurchaseResult
         }
     }
 
-    func restorePurchases() async throws {
-        let identity = try self.store.appleSubscriptionIdentity()
-        let restoredPurchases: [ApplePremiumRestoredPurchase]
+    func restorePurchases() async throws -> AppleSubscriptionRestoreResult {
+        let identity = try self.store.appleBillingIdentity()
+        let restored: AppleStoreTransactions
         do {
-            restoredPurchases = try await self.storeRestoredPremiumPurchases(identity: identity)
+            try await AppStore.sync()
+            try self.store.requireAppleSubscriptionIdentity(identity)
+            restored = try await self.currentTransactions(identity: identity)
         } catch {
             self.trackForCurrentIdentity(.purchaseRestoreFinished(outcome: .failed), identity: identity)
             throw error
         }
-        self.trackForCurrentIdentity(
-            .purchaseRestoreFinished(outcome: restoredPurchases.isEmpty ? .nothingToRestore : .restored),
-            identity: identity
-        )
-        for purchase in restoredPurchases {
-            // An explicit restore is the deliberate last-presenter-wins transfer path.
-            try await self.attach(
-                verification: purchase.verification,
-                transaction: purchase.transaction,
-                identity: identity,
-                intent: .explicit
-            )
-        }
-        try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
-        try await self.refreshPurchaseDetails(identity: identity)
+        let outcome: AnalyticsPurchaseRestoreOutcome = restored.verificationError != nil
+            ? .failed
+            : restored.purchases.isEmpty ? .nothingToRestore : .restored
+        self.trackForCurrentIdentity(.purchaseRestoreFinished(outcome: outcome), identity: identity)
+        let delivery = try await self.deliver(restored.purchases, identity: identity, intent: .explicit)
+        if let error = restored.verificationError ?? delivery.verificationError { throw error }
         self.runtimeErrorMessage = nil
-    }
-
-    private func storeRestoredPremiumPurchases(
-        identity: AppleSubscriptionIdentity
-    ) async throws -> [ApplePremiumRestoredPurchase] {
-        try await AppStore.sync()
-        try self.store.requireAppleSubscriptionIdentity(identity)
-        var purchases: [ApplePremiumRestoredPurchase] = []
-        for await verification in StoreKit.Transaction.currentEntitlements {
-            try self.store.requireAppleSubscriptionIdentity(identity)
-            guard let transaction = try self.verifiedPremiumTransaction(verification) else { continue }
-            purchases.append(ApplePremiumRestoredPurchase(verification: verification, transaction: transaction))
-        }
-        return purchases
+        return AppleSubscriptionRestoreResult(
+            confirmed: delivery.confirmed,
+            unconfirmed: Set(restored.purchases.map(\.product)).subtracting(delivery.confirmed)
+        )
     }
 
     /// An account that changed while the store sheet was open may already have rotated the analytics
@@ -416,26 +459,35 @@ final class AppleSubscriptionService {
     }
 
     func reconcileCurrentEntitlements() async throws {
-        let identity = try self.store.appleSubscriptionIdentity()
-        try await self.refreshPurchaseDetails(identity: identity)
-        for await verification in StoreKit.Transaction.currentEntitlements {
-            try await self.reconcileTransaction(verification, identity: identity)
-        }
+        try await self.reconcileCurrentEntitlements(trigger: .manual)
+    }
+
+    private func reconcileCurrentEntitlements(trigger: AppleReconciliationTrigger) async throws {
+        let identity = try self.store.appleBillingIdentity()
+        var transactions = try await self.currentTransactions(identity: identity)
         // Revoked/expired unfinished transactions may be absent from currentEntitlements.
         for await verification in StoreKit.Transaction.unfinished {
-            try await self.reconcileTransaction(verification, identity: identity)
+            try self.store.requireAppleSubscriptionIdentity(identity)
+            transactions.collect(verification)
         }
-        try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
-        try await self.refreshPurchaseDetails(identity: identity)
+        try self.store.requireAppleSubscriptionIdentity(identity)
+        let needsRefresh = trigger == .manual || self.pendingEntitlementRefresh?.identity == identity
+        var verificationError = transactions.verificationError
+        if needsRefresh || !transactions.purchases.isEmpty {
+            let delivery = try await self.deliver(transactions.purchases, identity: identity, intent: .passive)
+            verificationError = verificationError ?? delivery.verificationError
+        }
+        if let verificationError { throw verificationError }
         self.runtimeErrorMessage = nil
     }
 
     func consumeTransactionUpdates(onError: @MainActor (Error) -> Void) async throws {
-        let identity = try self.store.appleSubscriptionIdentity()
+        let identity = try self.store.appleBillingIdentity()
         for await verification in StoreKit.Transaction.updates {
             try self.store.requireAppleSubscriptionIdentity(identity)
             do {
-                try await self.reconcileTransaction(verification, identity: identity)
+                guard let purchase = try AppleStoreTransaction(verification) else { continue }
+                try await self.deliver(purchase, identity: identity, intent: .passive)
             } catch {
                 try self.store.requireAppleSubscriptionIdentity(identity)
                 onError(error)
@@ -461,47 +513,78 @@ final class AppleSubscriptionService {
         #endif
     }
 
-    func refreshPurchaseDetails(identity: AppleSubscriptionIdentity) async throws {
-        var purchases: [StoreKit.Transaction] = []
+    private func currentTransactions(identity: AppleSubscriptionIdentity) async throws -> AppleStoreTransactions {
+        var transactions = AppleStoreTransactions()
         for await verification in StoreKit.Transaction.currentEntitlements {
             try self.store.requireAppleSubscriptionIdentity(identity)
-            if let transaction = try self.verifiedPremiumTransaction(verification) {
-                purchases.append(transaction)
-            }
+            transactions.collect(verification)
         }
         try self.store.requireAppleSubscriptionIdentity(identity)
-        self.verifiedPurchases = purchases
+        if transactions.purchases.isEmpty, transactions.verificationError == nil, !self.currentStorePurchases.isEmpty {
+            self.pendingEntitlementRefresh = (UUID(), identity)
+        }
+        self.verifiedPurchases = transactions.purchases.map(\.transaction)
         self.detailsIdentity = identity
+        return transactions
     }
 
-    private func reconcileTransaction(
-        _ verification: VerificationResult<StoreKit.Transaction>,
-        identity: AppleSubscriptionIdentity
-    ) async throws {
-        try self.store.requireAppleSubscriptionIdentity(identity)
-        guard let transaction = try self.verifiedPremiumTransaction(verification) else { return }
-        // Apple's original token is not ownership after Restore; only the server can resolve it.
-        try await self.attach(verification: verification, transaction: transaction, identity: identity, intent: .passive)
-    }
-
-    private func verifiedPremiumTransaction(
-        _ verification: VerificationResult<StoreKit.Transaction>
-    ) throws -> StoreKit.Transaction? {
-        switch verification {
-        case .verified(let transaction):
-            return transaction.productID == applePremiumProductId ? transaction : nil
-        case .unverified(let transaction, let error):
-            guard transaction.productID == applePremiumProductId else { return nil }
-            throw error
-        }
-    }
-
-    private func attach(
-        verification: VerificationResult<StoreKit.Transaction>,
-        transaction: StoreKit.Transaction,
+    private func deliver(
+        _ purchase: AppleStoreTransaction,
         identity: AppleSubscriptionIdentity,
         intent: AppleBillingTransactionIntent
     ) async throws {
+        let delivery = try await self.deliver([purchase], identity: identity, intent: intent)
+        if let error = delivery.verificationError {
+            self.publishRuntimeError(error, identity: identity)
+        }
+    }
+
+    private func deliver(
+        _ purchases: [AppleStoreTransaction],
+        identity: AppleSubscriptionIdentity,
+        intent: AppleBillingTransactionIntent
+    ) async throws -> (confirmed: Set<AppleStoreProduct>, verificationError: (any Error)?) {
+        var accepted: [AppleStoreTransaction] = []
+        var deliveryError: (any Error)?
+        for purchase in purchases {
+            do {
+                try await self.attach(purchase, identity: identity, intent: intent)
+                accepted.append(purchase)
+            } catch {
+                try self.store.requireAppleSubscriptionIdentity(identity)
+                deliveryError = deliveryError ?? error
+            }
+        }
+        if accepted.isEmpty, let deliveryError { throw deliveryError }
+
+        let current = try await self.currentTransactions(identity: identity)
+        let pending = self.pendingEntitlementRefresh
+        // Processing a receipt acknowledges delivery, not ownership. Only sync supplies account access.
+        try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
+        let entitlement = try self.store.currentAppleSubscriptionEntitlement(identity: identity)
+        if let pending, pending.identity == identity, self.pendingEntitlementRefresh?.id == pending.id {
+            self.pendingEntitlementRefresh = nil
+        }
+        let currentPurchases = self.currentStorePurchases
+        let confirmed = Set(accepted.compactMap { purchase -> AppleStoreProduct? in
+            guard currentPurchases.contains(where: purchase.matchesCurrentPurchase),
+                  purchase.product.isConfirmed(by: entitlement, intent: intent) else { return nil }
+            return purchase.product
+        })
+        if !confirmed.isEmpty {
+            self.lastReconciledProducts = confirmed
+            self.confirmationRevision += 1
+        }
+        if let deliveryError { throw deliveryError }
+        return (confirmed, current.verificationError)
+    }
+
+    private func attach(
+        _ purchase: AppleStoreTransaction,
+        identity: AppleSubscriptionIdentity,
+        intent: AppleBillingTransactionIntent
+    ) async throws {
+        let transaction = purchase.transaction
         while let active = self.processing[transaction.id] {
             if active.identity == identity, active.intent == intent {
                 try await active.task.value
@@ -518,18 +601,16 @@ final class AppleSubscriptionService {
         try self.store.requireAppleSubscriptionIdentity(identity)
         let operationId = UUID()
         let task = Task { @MainActor in
-            try await self.store.attachAppleSubscription(
-                signedTransaction: verification.jwsRepresentation,
+            try await self.store.attachApplePurchase(
+                signedTransaction: purchase.signedTransaction,
                 intent: intent,
                 identity: identity,
                 transport: self.transport
             )
             try self.store.requireAppleSubscriptionIdentity(identity)
+            // A finished revocation can disappear from both StoreKit sequences before sync succeeds.
+            self.pendingEntitlementRefresh = (operationId, identity)
             await transaction.finish()
-            try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
-            try self.store.requireAppleSubscriptionIdentity(identity)
-            self.confirmationRevision += 1
-            try await self.refreshPurchaseDetails(identity: identity)
         }
         self.processing[transaction.id] = (operationId, identity, intent, task)
         defer {
