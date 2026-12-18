@@ -12,19 +12,16 @@ decision:
 
 - Per-person limit overrides (see [Limits resolve on the backend](#limits-resolve-on-the-backend)).
 
-Prices, the plan name, limit numbers, and whether sandbox purchases grant entitlement are decided in
-[docs/premium-offer.md](premium-offer.md).
+The [offer table](premium-offer.md#price-and-products) defines prices, duration, style access
+and AI limits for each combination.
 
 ## Tiers
 
-[`tiers.ts`](../apps/backend/src/billing/tiers.ts) holds the tiers: a stable id and an integer rank
-with gaps. `lifetime` is granted as a gift, not sold for now (see
-[docs/premium-offer.md](premium-offer.md#lifetime-is-a-gift)).
-
-Every client gates on the rank, never on a tier name: a feature asks whether the resolved rank is at
-or above the rank it requires, so a `lifetime` holder passes every `premium` check. A client renders
-the published display name and never holds its own table of tier names, so a tier shipped after its
-release still renders and gates correctly.
+[`tiers.ts`](../apps/backend/src/billing/tiers.ts) defines stable ids, display names and ranks.
+Keep the existing `free`, `premium` and [gifted `lifetime`](premium-offer.md#lifetime-is-a-gift)
+ids and ranks. The one-time purchase uses `styles`. It shares rank 20 with `premium` so
+released clients can keep checking `tierRank >= 20` for custom styles. Clients display
+`tierDisplayName`. Rank alone cannot establish permanent ownership or an AI allowance.
 
 ## `guest` is not a tier
 
@@ -37,30 +34,46 @@ their existing fields so clients can distinguish access from allowance.
 
 ## Access status
 
-Every provider's state maps into one vocabulary per purchase: `active` and `in_grace` grant access;
-`expired` and `revoked` do not. `expired` is not terminal, because a provider can revive the same
-purchase; `revoked` (refund, chargeback, family removal) is terminal for Apple and Google, while for
-Stripe it covers only the current paid period. `is_trial` and `will_renew` are flags beside the
-status, and the provider's own status is kept verbatim for support. The mappings are
+Subscription states `active` and `in_grace` grant access through their respective end dates.
+`expired` and `revoked` grant none. Providers can revive an expired subscription.
+Subscription revocation is terminal for Apple and Google and covers the current paid period
+for Stripe. Keep `is_trial` and `will_renew` alongside the status and the provider's own state
+for support. The subscription mappings are
 [Apple](../apps/backend/src/billing/apple/provider.ts),
 [Google](../apps/backend/src/billing/google/provider.ts) (RTDN revocation in
 [`notifications.ts`](../apps/backend/src/billing/google/notifications.ts)) and
 [Stripe](../apps/backend/src/billing/stripe/state.ts).
 
-A cancelled subscription is not an ended one: a cancellation that has not reached its period end
-stays `active` with `will_renew = false` on every provider. Revoking access at the cancellation
-signal takes away time the person paid for.
+Cancelling renewal leaves a paid subscription `active` with `will_renew = false` until its period ends.
 
-## Effective entitlement is the highest rank
+A verified `kind=one_time`, `tier=styles` purchase is `active` without an end date, trial or renewal.
+Pending payments grant nothing. A confirmed full refund or revocation sets that purchase to
+`revoked`. Reconcile against current provider state so a replay cannot undo a revocation.
 
-A person's effective entitlement is the highest-ranked tier across all of their purchases and grants
-that currently grant access, sandbox purchases included (see
-[docs/premium-offer.md](premium-offer.md#sandbox-purchases-grant-entitlement)). Holding several
-active purchases, even of the same purchase on two platforms, is a supported state, so no code may
-assume a single row ([`resolver.ts`](../apps/backend/src/billing/resolver.ts)).
+## Combining ownership and Premium access
 
-A standalone self-host has no billing and resolves every account to the highest rank
-(`resolveStandaloneEntitlement` in [`snapshot.ts`](../apps/backend/src/billing/snapshot.ts)).
+The [resolver](../apps/backend/src/billing/resolver.ts) considers all attached purchases and
+grants, including [sandbox purchases](premium-offer.md#sandbox-purchases-grant-entitlement).
+An active one-time styles purchase sets `ownsStyles=true` regardless of Premium access.
+The highest-ranked qualifying subscription or grant determines Premium access. When a
+guest links to an account, apply both rules to the combined purchases and grants.
+
+- An active early `lifetime` gift (rank 30) takes precedence even with both purchases.
+  Publish `tier=lifetime`, `status=active`, `until=null`, `isTrial=false` and `willRenew=false`.
+- The resolver chooses among qualifying subscriptions and grants independently of
+  `ownsStyles`, using its existing tie-breakers. Publish the winner's `tier`, `status`,
+  `until`, `isTrial` and `willRenew`.
+- With only styles, publish `tier=styles`, `status=active`, `until=null`, `isTrial=false` and
+  `willRenew=false`. Apply the free AI allowance for the account kind.
+- Recompute both rights on expiry, refund, restoration and ownership changes, even when
+  the rank stays the same. Revoking one purchase preserves every independent source of access.
+
+## Standalone deployments
+
+A self-host has no billing and resolves every account to the highest rank
+([`resolveStandaloneEntitlement`](../apps/backend/src/billing/snapshot.ts)).
+[Operator settings](../apps/backend/src/deployment/standalone.ts) govern AI funding and
+[guest chat budgets](../apps/backend/src/aiUsage/standaloneGuestChatBudget.ts) independently.
 
 ## Derivation is a pure function; the snapshot is a cache
 
@@ -72,15 +85,20 @@ than patched by a migration, and a missing snapshot is a cache miss, never an er
 
 ## What a client receives
 
-The resolved entitlement reaches clients inside the sync pull response
-([`EntitlementWire`](../apps/backend/src/billing/snapshot.ts)). Its published `status` is `none`,
-`active` or `in_grace`. Current AI consumption is left out on purpose, so the object does not change
-after every AI call.
+The sync pull [`EntitlementWire`](../apps/backend/src/billing/snapshot.ts) keeps its existing
+status and limit fields. Two additive flags distinguish the rights on Nibomo.
 
-A client reads `status` before `until`, because a null `until` means something different under each:
-under `active` it is access with no known end, the shape of a lifetime purchase; under `in_grace` it
-is a grace end the provider has not sent, which no client may read as unlimited access; under `none`
-there is nothing to end.
+- `ownsStyles` reports an active one-time purchase. A subscription or gift alone leaves it false.
+- `hasPremiumAi` reports access to the higher allowance through Premium, including trial and
+  grace, or the lifetime gift. It says nothing about messages remaining.
+
+Both flags can be true. Accept snapshots and caches that predate them. Preserve the published
+rank and limits and refresh before assuming ownership. Apply flag changes even at the same rank.
+Current usage comes separately from [`/me/ai-usage`](../apps/backend/src/routes/system/aiUsage.ts).
+
+Read `status` before interpreting a null `until`. Under `active` it means access with no known
+end. Under `in_grace` the provider has yet to supply the grace end. Under `none` there is
+no access to end.
 
 An absent entitlement means unknown, never free: a client keeps the last value it saw and downgrades
 nobody on it. A billing-data problem may cost the paywall its input, and must never cost a person
@@ -118,11 +136,13 @@ The store transaction is the identity of a purchase; our account is an attachmen
 - A purchase whose owner we cannot determine is stored with no `user_id`; server notifications
   routinely arrive this way. An unattached purchase grants nothing: guessing by email or device would
   grant a stranger's subscription.
-- A purchase attaches when a client deliberately presents the transaction (purchase or Restore) while
+- A native purchase attaches when a client deliberately presents the transaction (purchase or Restore) while
   authenticated as that account, and moves to whichever account presented it last, which is what a
   shared family device produces. Automatic replay never moves it: it preserves the attached owner
   ([Apple](../apps/backend/src/routes/appleBilling.ts),
   [Google](../apps/backend/src/routes/googleBilling.ts)).
+- Stripe uses the verified account on the server's [Checkout reservation](stripe-subscriptions.md#regional-offers-and-managed-activation-gate).
+  A browser redirect or matching email alone cannot establish ownership.
 
 ## Guest upgrade, reaping, and deletion
 
@@ -155,8 +175,10 @@ The billing layer writes only the facts declared in the
 [`billingFacts.ts`](../apps/backend/src/productAnalytics/serverFacts/billingFacts.ts). They are exempt
 from the user-facing product-analytics off switch because accounting and support need what we sold
 and when we granted or withdrew access; no other billing event may be added to route product
-analytics around the switch. The paywall and purchase-flow events clients report are ordinary client
-analytics, subject to the switch.
+analytics around the switch. Record a confirmed sale once per transaction, with a separate
+fact for a refund or revocation. A restore or retry creates no new sale. Client reports of
+previews, visible hints and prices, choices, dismissals, limit hits and purchase outcomes
+are subject to consent. Access and cooldowns work independently of those reports.
 
 ## Trials
 
@@ -168,10 +190,11 @@ enforced from them.
 
 ## Limits resolve on the backend
 
-Limits live in [`limits.ts`](../apps/backend/src/billing/limits.ts) and reach clients already resolved
-to numbers. A client never holds a limit table, maps a tier to a number, or computes a limit from a
-plan name, so changing a limit is a backend deploy that applies to every shipped client at once, with
-no store release. Per-person overrides, when they land, resolve inside the same backend path.
+[`limits.ts`](../apps/backend/src/billing/limits.ts) resolves `limits.aiMonthlyMessages` for
+each person. Use that number directly. A null value means uncapped. The
+[usage report](../apps/backend/src/aiUsage/status.ts) shares this resolution with enforcement,
+sync, MCP `get_usage_limits` and `/agent/usage-limits`. Reporting the in-app allowance imposes
+no message limit on external assistants.
 
 ## Sandbox and production are separated by a column
 

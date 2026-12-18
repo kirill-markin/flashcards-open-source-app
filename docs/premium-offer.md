@@ -1,50 +1,54 @@
 # Premium Offer
 
-The product decisions behind the paid offer: what premium sells, what counts against a limit, the
-price, the plan name, and who gets what for free. Each one is closed by the repository owner. Do not
-reopen, reinterpret, or extend them in code or copy; a change here is a product decision first.
+These are the approved product rules for one release to everyone. Use them as the target
+for implementation and translations. The [entitlement contract](premium-entitlements.md)
+defines how clients and the server apply them.
 
-This document names decisions and links to where they ship:
+## Plan name
 
-- the platform contract — tiers, ranks, access status, derivation, what a client may trust — is
-  [docs/premium-entitlements.md](premium-entitlements.md);
-- limit numbers are [apps/backend/src/billing/limits.ts](../apps/backend/src/billing/limits.ts);
-  where the code and this document disagree, the code has not caught up and this document is the
-  target;
-- store product identifiers and store texts are
-  [docs/subscription-store-metadata.md](subscription-store-metadata.md).
+**Premium** is the monthly subscription. The separate one-time purchase is for permanent
+access to [custom styles](#style-settings) only. Review and sync are free for everyone.
 
-What is still open is listed in
-[Decided later, on purpose](premium-entitlements.md#decided-later-on-purpose).
+## Price and products
 
-## Premium sells AI
+Prices below are USD targets for the [standard and discounted country groups](regional-subscription-pricing.md).
+Each person can send up to the listed number of Nibomo-funded in-app chat messages per
+[UTC calendar month](premium-entitlements.md#the-monthly-ai-window-is-utc).
+[Browser guests](#browser-guest-ai-trial) have a separate trial.
 
-Server-enforced limits are the paid AI axis. Custom styles are the local premium cosmetic specified
-below.
+| Access | Standard / discounted price | Custom styles | Native guest messages | Signed-in messages |
+| --- | --- | --- | ---: | ---: |
+| Free | Free | Defaults and previews | 3 | 7 |
+| Styles only | $9.99 / $4.99 once | Permanent | 3 | 7 |
+| Premium, including an eligible trial | $6.99 / $3.49 per month after any trial | During Premium access | 1,000 | 1,000 |
+| Both purchases | One styles payment plus the monthly Premium price | Permanent, even after Premium ends | 1,000 during Premium, then 3 | 1,000 during Premium, then 7 |
+| [Early lifetime gift](#lifetime-is-a-gift) | Free, no renewal | Permanent | 1,000 | 1,000 |
 
-The standard shared offer stays compact; allowance-reset details live in Subscription settings,
-and the own-key explanation and action appear in the offer only for an AI-limit request (see
-[Own OpenAI key](#own-openai-key)).
+Both products unlock Theme, Accent color, Review Animations, AI Chat Suggestions and
+App icon where supported. The one-time purchase covers only these settings. It has no
+renewal, trial or extra AI messages. Buying styles leaves any subscription in place.
+Cancelling Premium stops renewal and keeps access through the paid period. A refund
+that revokes one purchase leaves the other purchase and any gift intact. See the
+[access rules](premium-entitlements.md#access-status).
+
+Premium renews monthly. Only [eligible subscribers](premium-entitlements.md#trials) get
+7 days free. The [monthly store products](subscription-store-metadata.md) stay the same.
 
 ## The AI limit counts messages
 
-One message is one chat turn that reached the model on the platform key. Only in-app chat turns
-count.
+One message is one in-app chat turn that reached the model on Nibomo's key, however many
+cards it created. The [backend limits](../apps/backend/src/billing/limits.ts) and
+[usage counter](../apps/backend/src/aiUsage/cap.ts) apply across devices. Signing in carries
+usage forward. After 3 guest messages, a new free account has 4 of its 7 messages left.
+Usage already on an existing account also counts. Changing access never resets the month.
+At or above the current limit, further Nibomo-funded turns are blocked and history stays intact.
 
 - Registered and native dictation is not limited; browser guests use the [browser trial](#browser-guest-ai-trial).
 - Card image generation keeps its own ceilings.
 - Composer suggestions never count.
 - A turn made with the person's own OpenAI key never counts.
-
-## Limits
-
-All limits are per person per month, in the [UTC monthly window](premium-entitlements.md#the-monthly-ai-window-is-utc).
-
-| Who | Messages per month |
-| --- | --- |
-| Free account | 50 |
-| Free guest | 15 |
-| Premium or lifetime, account or guest | 1000, as an anti-abuse refusal |
+- External assistants using MCP or the Agent API spend none of this allowance.
+- [Self-hosted deployments](premium-entitlements.md#standalone-deployments) keep their own AI budgets.
 
 Weighted tokens are not refused. A person's monthly total of 5,000,000 weighted tokens on the
 platform key raises a Sentry warning.
@@ -58,8 +62,7 @@ publishes their current availability separately from monthly usage. Only a new l
 spends a message; dictation spends validated audio seconds rounded up. Paid failures and unknown
 provider outcomes retain spend. Image and dictation trials use one provider attempt per operation.
 Normal refusals invite sign-in inside the conversation without discarding drafts or disabling the
-other features. Analytics consent does not control access. Native, registered and own-key behavior
-is unchanged; legacy web tokens remain analytics-only. See
+other features. Analytics consent does not control access. Legacy web tokens remain analytics-only. See
 [browser guest credentials](auth-service.md#browser-guest-credentials).
 
 ## Own OpenAI key
@@ -72,60 +75,65 @@ is unchanged; legacy web tokens remain analytics-only. See
 - It is not offered on MCP or the Agent API.
 - Usage made with it is still recorded, and excluded from limits.
 
-## Price and products
-
-One monthly subscription at a base price of USD 6.99, with a 7-day free trial. No annual plan and
-no lifetime product is for sale for now. The [regional pricing policy](regional-subscription-pricing.md)
-defines the target country bands and provider approach. Native prices and their formatting come
-from the store.
-
-## Plan name
-
-The customer-facing plan name is "Premium".
-
 ## Lifetime is a gift
 
-Lifetime is a gift only. The one-time early-user gift is complete: it covered accounts with an
-email and iOS or Android guests in the selected early cohort, excluding web guests. Opening
-public sales does not grant another cohort lifetime access. A gift on a guest moves to the
-account when the guest links an email. It is lost only if the guest identity is lost before that,
-for example on a reinstall without linking, because a gift is not a store purchase and cannot be
-restored.
-
-## Sync stays free
-
-Sync is free for everyone. It is a public selling point of the app, not a subscription benefit.
+The `lifetime` tier is a Premium gift. The completed early grant covered accounts with an
+email and iOS or Android guests in the selected cohort, excluding web guests. Opening sales
+creates no new cohort. A guest's gift moves to the account when the guest links an email.
+Losing the guest identity before linking also loses the gift. Store restoration requires
+a purchase and cannot recover a gift.
 
 ## Sandbox purchases grant entitlement
 
 A purchase marked `sandbox` grants entitlement in production, so TestFlight and Play testing reach
 the real backend. Reports separate test purchases from revenue by filtering on `environment`.
 
-## Store rail order
+## Choosing an offer
 
-Apple and Google purchases use the shared native Premium offers on iOS and Android. Android
-shows an explicit unavailable state until Google Play returns an eligible catalog offer. The web
-uses the shared Stripe offer; new live purchases remain gated by backend configuration. Web guests
-see the full trial offer. Their Premium choice continues through sign-in and guest conversion directly
-to Stripe with the verified account email. Account trial history selects a trial or paid Checkout,
-with the charge shown before confirmation when the trial has been consumed. Existing Premium access skips
-Checkout and resumes any pending feature choice.
+Premium is the first main row in Settings. One tap takes a free user directly to prices.
+Subscribers see status, remaining messages and management actions. Styles-only owners see their
+purchase and can upgrade for more AI messages. People with style access see no style
+upsell, crowns or preview prompts.
 
-## Plan order
+- **Settings and app open** lead with Premium and show the one-time styles option second.
+- **Keep styles** shows the chosen look, lists what will be saved and leads with the one-time
+  price. Explain that Premium includes the same settings while active.
+- **Chat limit** shows usage, remaining messages and reset date from
+  [`/me/ai-usage`](../apps/backend/src/routes/system/aiUsage.ts). With one message left, show a
+  quiet notice. On a blocked send, preserve the draft and attachments. Lead with sign-in when
+  it helps a guest. Offer Premium to signed-in users on the free allowance. Leave styles
+  out of this offer. People at the Premium limit keep the same alternatives as everyone
+  else, including [their own key](#own-openai-key), external AI via MCP and returning to
+  the draft to wait for the reset.
 
-Every shared Premium offer shows the Premium plan first and the Free plan second. The offer shows
-the monthly price alone, with no base-price label or discount wording. The Premium plan leads with
-supporting the creator; the Free plan marks what it lacks with red crosses, and its button reads "Don’t pay the app’s creator".
+Show a close action and “Continue free” immediately. Use neutral, localized wording. Before
+confirmation show the provider's actual total, payment frequency, renewal and cancellation
+terms where applicable, recovery options, terms and privacy links. Show the trial and first
+charge date and amount only after confirming eligibility. Otherwise show today's charge.
+Disable only the purchase whose price is missing and offer retry.
+
+Apple and Google supply localized prices and Restore Purchases. For Stripe, carry the web
+guest's choice and country through sign-in. Recheck access, price and trial eligibility before
+Checkout, confirm any changed price and skip payment for access already held. Web buyers
+recover access by signing in to the purchasing account.
 
 ## Style settings
 
-The Style section of Settings holds the custom styles: Theme, Accent color, Review Animations, AI
-Chat Suggestions, and, on iOS and Android, App icon. Premium and lifetime (effective rank at least 20)
-can change them. Free users see each setting's default and a premium note, and a change opens the
-shared Premium offer on every client.
+For a known free user, the first change from a default applies immediately and starts a
+five-minute (300-second) local preview. All changed settings share one deadline, including
+across backgrounding and restarts. Show the time left, explain the reset and offer to keep
+the whole selection or return to defaults. Reverting every change ends the preview. In Review,
+only a tap on the timer opens the offer.
+
+Expiry restores defaults silently. Keep the last combination inactive for purchase from
+Settings. A new manual change starts a fresh preview from defaults as often as desired.
+Keep this draft separate from saved preferences and private to the current account. Carry it
+through a confirmed guest merge only. Capture the full selection before purchase and save
+it once after the server confirms style access, even if the timer has expired. Pending,
+cancelled and failed payments never extend the preview.
 
 Each selection is stored independently of entitlement and distinct from what is displayed. A
-confirmed downgrade displays the default while retaining the selection; resubscription restores it.
+confirmed loss of all style access displays defaults while retaining the selection for renewed access.
 While a person cannot customize, choosing the default writes nothing, so the retained selection survives.
 Unknown or offline entitlement follows the [cached local-feature policy](premium-entitlements.md#offline-behaviour).
 Client setting and display boundaries gate usage; the backend adds no billing gate for storing a
@@ -138,7 +146,7 @@ icon are stored per device. The launcher icon follows the displayed App icon on
 
 Theme offers Dark, Light and Follow System. Dark is the default, including when the operating system
 is in light mode. Follow System displays the device's current light or dark appearance and follows
-its changes live. Light and Follow System are for Premium and lifetime like the other styles.
+its changes live. Light and Follow System follow the same access rules as other custom styles.
 Choosing Dark or Light stops following ([persistence](../apps/backend/src/routes/system/account/accountPreferences.ts)),
 and app versions without Follow System display the stored Dark or Light. The launch screen stays dark
 for everyone.
@@ -158,18 +166,30 @@ The wire contract is [account preference parsing](../apps/backend/src/routes/sys
 [guest merge](../apps/backend/src/guestAuth/store/identity.ts) states which accent color and theme an
 upgraded guest keeps.
 
-## Review paywall schedule
+## Automatic offers
 
-On web, iOS, and Android, automatic review offers apply only to a known free entitlement, for
-existing and new users alike. Unknown entitlement, premium, an active trial, and lifetime never
-qualify. Thresholds, cooldowns, and order live in
-[reviewPromptConfig.ts](../apps/backend/src/reviewPrompts/reviewPromptConfig.ts).
+Only confirmed free users qualify, including native guests and excluding browser guests.
+Skip automatic offers offline or when access is unknown. A saved answer never triggers an
+offer. Keep [after-review prompts](../apps/backend/src/reviewPrompts/reviewPromptConfig.ts)
+separate from these two opportunities.
 
-Display history is functional account state and syncs even when product analytics is off; guest
-upgrades and connected accounts retain it.
+- **App open** (`app_open`) can show prices on the first ordinary launch after two distinct previous
+  study days. A study day starts at 04:00 local time and counts if the person answered a
+  card. Repeat only after the cooldown and at least one separate study day strictly between
+  the last display day and launch day. Show before the first action or skip. Never interrupt
+  review, a deep link, a notification, a widget, a return from background or another prompt.
+- **Chat result** (`chat_result`) takes priority and can qualify before the two study days.
+  When one successful live in-app AI request creates at least 5 new cards, show the
+  confirmed `createdCardCount` and an action
+  to start review once the cards are available. At most once per person, add a nonblocking
+  Premium hint. Only a tap opens prices. Replayed results, edits and imports do not qualify.
 
-Only a saved app review can trigger an automatic offer, and at most one presentation follows each
-review; no timer or catch-up presentation opens an offer.
+Both share a **168-hour cooldown** across devices. It starts when a price actually appears
+from any entry point or the chat hint becomes visible. Settings, keeping a preview and a
+blocked send remain available during the cooldown. A crown, preview, low-balance notice,
+failed opening or skipped display never starts it. No timer opens an offer.
 
-MCP may later offer a card-shaped soft paywall with an explicit choice to continue free. This is
-deferred; it adds no tool or schema contract now.
+Use the [paywall routes](../apps/backend/src/routes/system/paywall.ts) to reserve one automatic
+presentation at a time. Confirm visibility or release the reservation by `presentationId`.
+[Display history](../apps/backend/src/paywallState.ts) survives guest upgrades and account
+linking even with analytics off.
