@@ -160,7 +160,8 @@ func canonicalizedPendingGuestUpgradeState(
         return .completed(
             PendingGuestUpgradeCompletedState(
                 common: canonicalCommon,
-                workspace: completedState.workspace
+                workspace: completedState.workspace,
+                guestUserId: completedState.guestUserId
             )
         )
     }

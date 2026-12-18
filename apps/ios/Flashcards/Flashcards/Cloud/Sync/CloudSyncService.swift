@@ -135,7 +135,7 @@ private func makeCloudAccountContext(
         firstCardAdditionOnboarding: meResponse.preferences.firstCardAdditionOnboarding
     )
     preferences.reviewTiming = meResponse.preferences.reviewTiming
-    preferences.reviewTimingRequestStartedAt = snapshotGenerations.requestedAt
+    preferences.recordSnapshotTimes(requestedAt: snapshotGenerations.requestedAt, patch: nil)
     preferences.firstReviewOnboardingSnapshotGeneration = snapshotGenerations.firstReview
     preferences.firstCardAdditionOnboardingSnapshot = snapshotGenerations.firstCardAddition
     return CloudAccountContext(
@@ -280,7 +280,7 @@ final class CloudSyncService: @unchecked Sendable {
             body: patch
         )
         var preferences = response.preferences
-        preferences.reviewTimingRequestStartedAt = snapshotGenerations.requestedAt
+        preferences.recordSnapshotTimes(requestedAt: snapshotGenerations.requestedAt, patch: patch)
         preferences.firstReviewOnboardingSnapshotGeneration = snapshotGenerations.firstReview
         preferences.firstCardAdditionOnboardingSnapshot = snapshotGenerations.firstCardAddition
         return preferences

@@ -10,21 +10,24 @@ func loadAIChatComposerSuggestionsEnabled(userDefaults: UserDefaults) -> Bool {
     return userDefaults.bool(forKey: aiChatComposerSuggestionsEnabledUserDefaultsKey)
 }
 
-private func persistAIChatComposerSuggestionsEnabled(userDefaults: UserDefaults, isEnabled: Bool) -> Void {
-    userDefaults.set(isEnabled, forKey: aiChatComposerSuggestionsEnabledUserDefaultsKey)
-}
-
 extension FlashcardsStore {
     var effectiveAIChatComposerSuggestionsEnabled: Bool {
-        self.canCustomizeStyle ? self.aiChatComposerSuggestionsEnabled : true
+        self.activeStylePreview?.aiChatComposerSuggestionsEnabled
+            ?? (self.canCustomizeStyle ? self.aiChatComposerSuggestionsEnabled : true)
     }
 
     func updateAIChatComposerSuggestionsEnabled(isEnabled: Bool) throws -> Void {
-        guard isEnabled || self.canCustomizeStyle else {
-            throw LocalStoreError.validation("Turning off AI chat suggestions requires Premium")
+        guard self.canCustomizeStyle else {
+            try self.editStylePreview { $0.aiChatComposerSuggestionsEnabled = isEnabled ? nil : false }
+            return
         }
+        try self.acknowledgePaidStyleEdit(\.aiChatComposerSuggestionsEnabled)
+        self.storeAIChatComposerSuggestionsEnabled(isEnabled: isEnabled)
+    }
+
+    func storeAIChatComposerSuggestionsEnabled(isEnabled: Bool) -> Void {
         self.aiChatComposerSuggestionsEnabled = isEnabled
-        persistAIChatComposerSuggestionsEnabled(userDefaults: self.userDefaults, isEnabled: isEnabled)
+        self.userDefaults.set(isEnabled, forKey: aiChatComposerSuggestionsEnabledUserDefaultsKey)
     }
 }
 

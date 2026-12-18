@@ -2,10 +2,8 @@ import SwiftUI
 
 @MainActor
 extension FlashcardsStore {
-    // Gates every Style setting; a confirmed free plan gets the defaults while saved values wait for Premium.
-    // An omitted snapshot is unknown; cached local cosmetics never expire by the device clock.
     var canCustomizeStyle: Bool {
-        self.cloudEntitlement.map { $0.tierRank >= premiumTierRank } ?? true
+        self.cloudEntitlement?.hasStyleAccess ?? true
     }
 
     var effectiveAccountAccentColor: AccountAccentColor {
@@ -13,18 +11,20 @@ extension FlashcardsStore {
         if let pending = self.pendingAccentColor, pending.identityKey == self.accountPreferencesIdentityKey {
             return pending.color
         }
-        return self.accountPreferences.accentColor
+        return self.displayedStylePreview?.accentColor ?? self.accountPreferences.accentColor
     }
 
-    /// The accent to paint with in the resolved `colorScheme`; selecting and saving compare `effectiveAccountAccentColor`.
+    // Widget snapshots use the effective account value and must never carry a temporary color.
+    var selectedAccountAccentColor: AccountAccentColor {
+        self.activeStylePreview?.accentColor ?? self.effectiveAccountAccentColor
+    }
+
     func displayedAccountAccentColor(colorScheme: ColorScheme) -> AccountAccentColor {
-        self.effectiveAccountAccentColor.displayed(colorScheme: colorScheme)
+        self.selectedAccountAccentColor.displayed(colorScheme: colorScheme)
     }
-}
 
-@MainActor
-extension FlashcardsStore {
     var effectiveAccountThemeSelection: AccountThemeSelection {
+        if let theme = self.displayedStylePreview?.theme { return theme }
         guard self.canCustomizeStyle else { return .defaultSelection }
         return AccountThemeSelection(
             theme: self.accountPreferences.theme,

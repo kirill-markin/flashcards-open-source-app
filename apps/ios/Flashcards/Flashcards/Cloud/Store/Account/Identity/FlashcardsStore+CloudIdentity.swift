@@ -4,9 +4,6 @@ import UserNotifications
 @MainActor
 extension FlashcardsStore {
     /**
-     Clears all account-scoped local state so the next cloud link starts from a
-     fresh local database and a freshly generated sync device id.
-     
      This reset is the boundary that intentionally breaks identity continuity
      across logout and account deletion. The next guest cloud restore creates a
      brand new server-side guest session with a new guest user/workspace, so we
@@ -27,6 +24,7 @@ extension FlashcardsStore {
     func resetLocalStateForUITestLaunch() throws {
         self.cloudNativeSignIn.resetPendingSignIn()
         try self.cloudNativeSignIn.forgetRememberedHint()
+        self.eraseStylePreviewForCurrentIdentity()
         _ = try self.clearLocalStateForCloudIdentityChange()
         try self.reloadAfterCloudIdentityReset()
     }
