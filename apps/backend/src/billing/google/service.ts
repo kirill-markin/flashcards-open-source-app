@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
+import type { DatabaseExecutor } from "../../database";
 import { unsafeTransaction } from "../../database/unsafe";
-import { GoogleBillingError, googleProductId, googleBasePlanId, type GooglePurchaseState } from "./contracts";
+import {
+  GoogleBillingError, GoogleExpiredSubscriptionLookup, googleProductId, googleBasePlanId,
+  type GooglePresenter, type GooglePurchaseState, type GoogleStylesState,
+} from "./contracts";
 import { GoogleProvider } from "./provider";
+import { GoogleStylesPendingRefund, syncGoogleStyles } from "./styles";
+import { nativeStylesProductId } from "../oneTime/store";
 import {
   googleAccountId, googlePredecessorToken, lockGooglePurchaseOwners, lockGooglePurchaseTokens,
   persistGooglePurchase, readGooglePurchase, type GooglePurchaseLink,
@@ -17,6 +23,7 @@ export type GoogleBillingService = Readonly<{
   getOrCreateAccountId: (userId: string) => Promise<Readonly<{ obfuscatedAccountId: string }>>;
   attachPurchase: (userId: string, purchaseToken: string) => Promise<Readonly<{ attached: true }>>;
   reconcilePurchase: (purchaseToken: string) => Promise<Readonly<{ attached: true }>>;
+  verifyStylesPurchase: (purchaseToken: string, presenter: GooglePresenter | null) => Promise<Readonly<{ attached: true }>>;
 }>;
 
 async function discoverGoogleLineage(
@@ -132,15 +139,35 @@ export async function persistGoogleNotification(
   return commitGoogleCurrentState(provider, notification.purchaseToken, null, notification);
 }
 
+async function readLockedGooglePurchaseByToken(
+  executor: DatabaseExecutor, purchaseToken: string,
+): Promise<StoredGooglePurchase | null> {
+  // Without a fresh environment, an insert on either side could change an absent or unique match.
+  const link = { purchaseToken, predecessorToken: null, state: null };
+  await lockGooglePurchaseTokens(executor, [link], "production");
+  await lockGooglePurchaseTokens(executor, [link], "sandbox");
+  return readGooglePurchaseByToken(executor, purchaseToken);
+}
+
+async function lockKnownSubscription(
+  executor: DatabaseExecutor, purchaseToken: string,
+): Promise<Awaited<ReturnType<typeof lockKnownGooglePurchase>> | "absent" | null> {
+  const observed = await readLockedGooglePurchaseByToken(executor, purchaseToken);
+  if (observed === null) return "absent";
+  // Token-only subscription fallbacks have no fresh product proof and cannot settle an INAPP row.
+  const subscription = await executor.query(
+    "SELECT 1 FROM billing.purchases WHERE purchase_id = $1 AND kind = 'subscription' AND tier = 'premium'", [observed.purchase_id]);
+  return subscription.rowCount === 1 ? lockKnownGooglePurchase(executor, observed) : null;
+}
+
 export async function revokeKnownGoogleNotification(
   notification: GoogleNotification,
 ): Promise<GoogleCommittedTransition | null> {
   const purchaseToken = notification.purchaseToken;
   if (purchaseToken === null || (notification.kind !== "revoked" && notification.kind !== "voided")) return null;
   return unsafeTransaction(async (executor) => {
-    const observed = await readGooglePurchaseByToken(executor, purchaseToken);
-    if (observed === null) return null;
-    const locked = await lockKnownGooglePurchase(executor, observed);
+    const locked = await lockKnownSubscription(executor, purchaseToken);
+    if (locked === null || locked === "absent") return null;
     if (await readGoogleNotification(executor, notification)) return null;
     if (notification.kind === "voided" && notification.revokedOrderId !== locked.purchase.google_latest_order_id) return null;
     const purchase = await revokeGooglePurchase(executor, locked.purchase);
@@ -154,11 +181,10 @@ export async function revokeKnownGoogleNotification(
 
 export async function settleUnavailableGoogleToken(
   purchaseToken: string, failedAt: Date, httpStatus: number, notification: GoogleNotification | null,
-): Promise<GoogleCommittedTransition | null> {
+): Promise<GoogleCommittedTransition | "absent" | null> {
   return unsafeTransaction(async (executor) => {
-    const observed = await readGooglePurchaseByToken(executor, purchaseToken);
-    if (observed === null) return null;
-    const locked = await lockKnownGooglePurchase(executor, observed);
+    const locked = await lockKnownSubscription(executor, purchaseToken);
+    if (locked === null || locked === "absent") return locked;
     const previous = locked.purchase;
     if (previous.google_verified_at !== null && previous.google_verified_at.getTime() >= failedAt.getTime()) return null;
     const lookupExpired = previous.until !== null && previous.until.getTime() < failedAt.getTime() - 60 * 86_400_000;
@@ -217,13 +243,52 @@ export async function acknowledgeGoogleTransition(
 async function verifyAndAcknowledge(
   provider: GoogleProvider, purchaseToken: string, presentingUserId: string | null,
 ): Promise<Readonly<{ attached: true }>> {
-  const transition = await persistGoogleCurrentState(provider, purchaseToken, presentingUserId);
+  const lookupStartedAt = new Date();
+  let transition: GoogleCommittedTransition;
+  try {
+    transition = await persistGoogleCurrentState(provider, purchaseToken, presentingUserId);
+  } catch (error) {
+    if (!(error instanceof GoogleExpiredSubscriptionLookup)) throw error;
+    const expired = await settleUnavailableGoogleToken(purchaseToken, lookupStartedAt, 410, null);
+    if (expired === null) throw error;
+    if (expired !== "absent") await publishGoogleTransition(expired);
+    throw new GoogleBillingError("GOOGLE_SUBSCRIPTION_EXPIRED", false, 410,
+      "Google Play confirmed this subscription has expired.");
+  }
   if (!transition.state.completed) {
     throw new GoogleBillingError("GOOGLE_PURCHASE_INCOMPLETE", false, null,
       "Google purchase is pending or its initial payment was canceled. Complete payment in Google Play.");
   }
+  if (transition.state.providerStatus === "SUBSCRIPTION_STATE_EXPIRED" && transition.state.until !== null
+    && transition.state.until.getTime() <= transition.state.verifiedAt.getTime()) {
+    throw new GoogleBillingError("GOOGLE_SUBSCRIPTION_EXPIRED", false, null,
+      "Google Play confirmed this subscription has expired.");
+  }
   await acknowledgeGoogleTransition(provider, transition);
   return { attached: true };
+}
+
+async function hasVerifiedStylesRevocation(purchaseToken: string, observed: GoogleStylesState | null): Promise<boolean> {
+  return unsafeTransaction(async (executor) => {
+    let purchase: StoredGooglePurchase | null;
+    try {
+      purchase = await readLockedGooglePurchaseByToken(executor, purchaseToken);
+    } catch (error) {
+      if (error instanceof GoogleBillingError && error.code === "GOOGLE_TOKEN_ENVIRONMENT_AMBIGUOUS") return false;
+      throw error;
+    }
+    if (purchase?.status !== "revoked" || purchase.invalidated_at !== null || purchase.google_verified_at === null
+      || purchase.google_latest_order_id === null) return false;
+    if (observed !== null && (observed.providerStatus === "PENDING" || observed.purchaseToken !== purchaseToken
+      || observed.environment !== purchase.environment
+      || (observed.orderId !== null && observed.orderId !== purchase.google_latest_order_id))) return false;
+    const evidence = await executor.query(`SELECT 1 FROM billing.purchases
+      WHERE purchase_id = $1 AND kind = 'one_time' AND tier = 'styles'
+        AND one_time_evidence->>'productId' = $2 AND jsonb_typeof(one_time_evidence->'revocation') = 'object'
+        AND ($3::timestamptz IS NULL OR (one_time_evidence->>'purchasedAt')::timestamptz = $3)`,
+    [purchase.purchase_id, nativeStylesProductId, observed?.purchasedAt ?? null]);
+    return evidence.rowCount === 1;
+  });
 }
 
 export function createGoogleBillingService(): GoogleBillingService {
@@ -237,6 +302,20 @@ export function createGoogleBillingService(): GoogleBillingService {
     },
     async reconcilePurchase(purchaseToken) {
       return verifyAndAcknowledge(provider, purchaseToken, null);
+    },
+    async verifyStylesPurchase(purchaseToken, presenter) {
+      let observed: GoogleStylesState | null = null;
+      try {
+        observed = await provider.currentStylesState(purchaseToken);
+        const transition = await syncGoogleStyles(provider, purchaseToken, { presenter, observed });
+        if (transition?.purchase.status === "active") return { attached: true };
+      } catch (error) {
+        const pendingRefund = error instanceof GoogleStylesPendingRefund && error.matches(observed);
+        if (!(error instanceof GoogleBillingError) || (error.code !== "GOOGLE_PROVIDER_FAILED" && !pendingRefund)
+          || !await hasVerifiedStylesRevocation(purchaseToken, observed)) throw error;
+      }
+      throw new GoogleBillingError("GOOGLE_STYLES_REVOKED", false, null,
+        "Google Play confirmed this Styles purchase was canceled or revoked.");
     },
   };
 }
