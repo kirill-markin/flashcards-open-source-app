@@ -283,3 +283,131 @@ func premiumOfferTitle() -> String {
 func premiumAILimitTitle() -> String {
     aiSettingsLocalized("premium.aiLimit.title", "AI message limit reached")
 }
+
+enum PremiumCopy {
+    static let settingsSubtitle = aiSettingsLocalized("premium.settings.subtitle", "More AI messages and all styles")
+    static let stylesPurchased = aiSettingsLocalized("premium.settings.stylesPurchased", "Styles purchased")
+    static let moreAI = aiSettingsLocalized("premium.settings.moreAI", "More AI messages")
+    static let crownLabel = aiSettingsLocalized("premium.accessibility.available", "Available with Premium")
+    static let changedLabel = aiSettingsLocalized("premium.accessibility.changed", "Changed for this preview")
+
+    static let keepStyles = aiSettingsLocalized("premium.preview.keep", "Keep my styles")
+
+    static func previewTime(remainingSeconds: Int) -> String {
+        Duration.seconds(remainingSeconds).formatted(.time(pattern: .minuteSecond))
+    }
+
+    static func previewTimer(remainingSeconds: Int) -> String {
+        aiSettingsLocalizedFormat("premium.preview.timer", "Preview · %@", previewTime(remainingSeconds: remainingSeconds))
+    }
+
+    static let previewExplanation = aiSettingsLocalized(
+        "premium.preview.explanation",
+        "If you don’t save your changes, the default look will return when the preview ends."
+    )
+    static let restoreDefaults = aiSettingsLocalized("premium.preview.reset", "Restore defaults")
+    static let defaultsRestored = aiSettingsLocalized("premium.preview.restored", "Default look restored")
+    static let keepPrevious = aiSettingsLocalized("premium.preview.keepPrevious", "Keep this look")
+
+    static func previewRemaining(remainingSeconds: Int) -> String {
+        let duration = Duration.seconds(remainingSeconds).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+        return aiSettingsLocalizedFormat("premium.preview.remaining", "Style preview, %@ left", duration)
+    }
+
+    static let continueFree = aiSettingsLocalized("premium.offer.continueFree", "Continue for free")
+    static let stylesTitle = aiSettingsLocalized("premium.styles.title", "Lifetime styles")
+    static let stylesOnly = aiSettingsLocalized("premium.styles.only", "Get lifetime styles only")
+
+    static func buyStyles(displayPrice: String) -> String {
+        aiSettingsLocalizedFormat("premium.styles.buy", "Buy lifetime styles for %@", displayPrice)
+    }
+
+    static let stylesTerms = aiSettingsLocalized(
+        "premium.styles.terms",
+        "One-time purchase. Your AI message limit stays the same."
+    )
+    static let stylesIncluded = aiSettingsLocalized(
+        "premium.styles.included",
+        "All styles are included while your Premium subscription is active."
+    )
+    static let styleSelection = aiSettingsLocalized("premium.styles.selection", "Your style choices")
+    static let notesTitle = aiSettingsLocalized("premium.offer.notes", "Make more cards from your notes")
+    static let lectureTitle = aiSettingsLocalized("premium.offer.lecture", "Turn your next lecture into cards")
+    static let allStyles = aiSettingsLocalized("premium.offer.allStyles", "All styles")
+
+    static func messageLimit(_ limit: Int) -> String {
+        if limit == 1 {
+            return aiSettingsLocalized("premium.offer.messageLimit.one", "One AI message a month")
+        }
+        return aiSettingsLocalizedFormat("premium.offer.messageLimit.other", "Up to %@ AI messages a month", limit.formatted())
+    }
+
+    static func messageHint(_ limit: Int) -> String {
+        if limit == 1 {
+            return aiSettingsLocalized("premium.aiResult.messageHint.one", "One message a month with Premium")
+        }
+        return aiSettingsLocalizedFormat(
+            "premium.aiResult.messageHint.other",
+            "Up to %@ messages a month with Premium",
+            limit.formatted()
+        )
+    }
+
+    static func monthlyPrice(displayPrice: String) -> String {
+        aiSettingsLocalizedFormat("premium.apple.monthlyPrice", "%@ per month", displayPrice)
+    }
+
+    static func chargeToday(displayPrice: String) -> String {
+        aiSettingsLocalizedFormat("premium.apple.chargeToday", "You’ll be charged %@ today.", displayPrice)
+    }
+
+    static func renewsOn(_ date: Date) -> String {
+        aiSettingsLocalizedFormat("premium.apple.renewsOn", "Renews on %@.", date.formatted(date: .long, time: .omitted))
+    }
+
+    static func trialTerms(duration: String, displayPrice: String, firstChargeDate: Date) -> String {
+        aiSettingsLocalizedFormat(
+            "premium.apple.trialTerms",
+            "%1$@ free, then %2$@ per month starting %3$@.",
+            duration,
+            displayPrice,
+            firstChargeDate.formatted(date: .long, time: .omitted)
+        )
+    }
+
+    static let noPurchases = aiSettingsLocalized("premium.apple.noPurchases", "No purchases to restore.")
+    static let stylesUnavailable = aiSettingsLocalized(
+        "premium.apple.stylesUnavailable",
+        "Lifetime styles are unavailable in the App Store."
+    )
+    static let subscriptionUnavailable = aiSettingsLocalized(
+        "premium.apple.subscriptionUnavailable",
+        "The Premium subscription is unavailable in the App Store."
+    )
+
+    static let resumeChat = aiSettingsLocalized("premium.aiLimit.resume", "Pick up where you left off")
+    static let oneMessageLeft = aiSettingsLocalized("premium.aiLimit.oneLeft", "One message left")
+    static let signIn = aiSettingsLocalized("premium.aiLimit.signIn", "Sign in and continue")
+    static let ownKey = aiSettingsLocalized("premium.aiLimit.ownKey", "Use your own OpenAI key")
+    static let externalAI = aiSettingsLocalized("premium.aiLimit.externalAI", "Use external AI via MCP")
+    static let backToDraft = aiSettingsLocalized("premium.aiLimit.backToDraft", "Back to draft")
+    static let messagesUsed = aiSettingsLocalized("premium.aiLimit.used", "AI messages used")
+    static let messagesRemaining = aiSettingsLocalized("premium.aiLimit.remaining", "AI messages left")
+
+    static func resetDate(_ date: Date) -> String {
+        aiSettingsLocalizedFormat(
+            "premium.aiLimit.resetDate",
+            "Your message limit resets on %@.",
+            date.formatted(date: .abbreviated, time: .shortened)
+        )
+    }
+
+    static func cardsReady(count: Int) -> String {
+        if count == 1 {
+            return aiSettingsLocalized("premium.aiResult.cardsReady.one", "One card ready")
+        }
+        return aiSettingsLocalizedFormat("premium.aiResult.cardsReady.other", "%@ cards ready", count.formatted())
+    }
+
+    static let startReview = aiSettingsLocalized("premium.aiResult.startReview", "Start review")
+}
