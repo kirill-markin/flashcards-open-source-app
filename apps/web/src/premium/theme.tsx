@@ -1,7 +1,7 @@
 import { useLayoutEffect, useSyncExternalStore, type ReactElement } from "react";
 import { useAppData } from "../appData";
 import { defaultAppTheme, type AppTheme, type AppThemeSelection } from "../types/account";
-import { useCanCustomizeStyle } from "./styleSettings";
+import { useCanCustomizeStyle, useStylePreview, useStylePreviewLifecycle } from "./styleSettings";
 import { readThemeSelection } from "./themeSelection";
 
 const systemDarkQuery = "(prefers-color-scheme: dark)";
@@ -27,7 +27,9 @@ function readDefaultTheme(): AppTheme {
 export function useAccountTheme(): Readonly<{ effectiveSelection: AppThemeSelection; effectiveTheme: AppTheme; canCustomize: boolean }> {
   const preferences = useAppData().session?.preferences ?? null;
   const canCustomize = useCanCustomizeStyle();
-  const effectiveSelection = canCustomize && preferences !== null ? readThemeSelection(preferences) : defaultAppTheme;
+  const { active } = useStylePreview();
+  const effectiveSelection = canCustomize && preferences !== null
+    ? readThemeSelection(preferences) : active?.changes.theme ?? defaultAppTheme;
   const isFollowingSystem = effectiveSelection === "system";
   // The browser's scheme is read and listened to only while it decides the theme.
   const systemTheme = useSyncExternalStore(
@@ -39,6 +41,7 @@ export function useAccountTheme(): Readonly<{ effectiveSelection: AppThemeSelect
 }
 
 export function AccountThemeAttribute(): ReactElement | null {
+  useStylePreviewLifecycle();
   const { effectiveTheme } = useAccountTheme();
   useLayoutEffect(() => {
     const dataset = document.documentElement.dataset;

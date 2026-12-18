@@ -2,7 +2,7 @@ import { useLayoutEffect, type ReactElement } from "react";
 import { useAppData } from "../appData";
 import { defaultAccentColor, type AppTheme } from "../types/account";
 import { darkenAccentForLightTheme, parseHexColorChannels, scaleColorChannels } from "./lightThemeAccent";
-import { useCanCustomizeStyle } from "./styleSettings";
+import { useCanCustomizeStyle, useStylePreview } from "./styleSettings";
 import { useAccountTheme } from "./theme";
 
 export const accentPresets = [
@@ -19,10 +19,6 @@ export function displayedAccentColor(color: string, theme: AppTheme): string {
   return theme === "light" ? darkenAccentForLightTheme(color) : color;
 }
 
-/**
- * `effectiveColor` is the color the account uses, the one to save and name; `displayedColor` is the
- * shade to paint with in the current theme.
- */
 export function useAccountAccentColor(): Readonly<{
   selectedColor: string;
   effectiveColor: string;
@@ -32,8 +28,9 @@ export function useAccountAccentColor(): Readonly<{
   const session = useAppData().session;
   const selectedColor = session?.preferences.accentColor ?? defaultAccentColor;
   const canCustomize = useCanCustomizeStyle();
+  const { active } = useStylePreview();
   const { effectiveTheme } = useAccountTheme();
-  const effectiveColor = canCustomize ? selectedColor : defaultAccentColor;
+  const effectiveColor = canCustomize ? selectedColor : active?.changes.accent_color ?? defaultAccentColor;
   return { selectedColor, effectiveColor, displayedColor: displayedAccentColor(effectiveColor, effectiveTheme), canCustomize };
 }
 
