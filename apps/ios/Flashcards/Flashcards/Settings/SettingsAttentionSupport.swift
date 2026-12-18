@@ -2,6 +2,7 @@ import SwiftUI
 
 enum SettingsAttentionIssue: Hashable, Sendable {
     case accountNotLinked
+    case stylePreview
 }
 
 enum SettingsAttentionTarget: Hashable, Sendable {
@@ -70,5 +71,7 @@ private func settingsAttentionTargets(issue: SettingsAttentionIssue) -> [Setting
     switch issue {
     case .accountNotLinked:
         return [.settingsTab, .accountStatusRow, .accountStatusPrimaryAction]
+    case .stylePreview:
+        return [.settingsTab]
     }
 }

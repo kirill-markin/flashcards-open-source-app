@@ -94,6 +94,12 @@ struct SettingsView: View {
 
     var body: some View {
         List {
+            Section {
+                PremiumSettingsRow()
+                    .accessibilityIdentifier(UITestIdentifier.settingsSubscriptionRow)
+                    .rememberedListRow(id: UITestIdentifier.settingsSubscriptionRow)
+            }
+
             Section(aiSettingsLocalized("settings.section.feedback", "Feedback")) {
                 Link(destination: flashcardsAppStoreUrl) {
                     SettingsNavigationRow(
@@ -155,86 +161,58 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier(UITestIdentifier.settingsCurrentWorkspaceRow)
                 .rememberedListRow(id: UITestIdentifier.settingsCurrentWorkspaceRow)
-
-                NavigationLink(value: SettingsNavigationDestination.subscription) {
-                    SettingsNavigationRow(
-                        title: aiSettingsLocalized("settings.subscription.title", "Subscription"),
-                        value: store.cloudEntitlement?.tierDisplayName,
-                        systemImage: "creditcard",
-                        attentionCount: nil
-                    )
-                }
-                .accessibilityIdentifier(UITestIdentifier.settingsSubscriptionRow)
-                .rememberedListRow(id: UITestIdentifier.settingsSubscriptionRow)
             }
 
             Section(aiSettingsLocalized("settings.section.style", "Style")) {
                 NavigationLink(value: SettingsNavigationDestination.theme) {
-                    SettingsNavigationRow(
-                        title: themeSettingsTitle(),
-                        value: store.effectiveAccountThemeSelection.title,
-                        systemImage: "circle.lefthalf.filled",
-                        attentionCount: nil
-                    )
+                    self.styleRow(.theme, systemImage: "circle.lefthalf.filled") {
+                        Text(store.effectiveAccountThemeSelection.title)
+                    }
                 }
                 .accessibilityIdentifier(UITestIdentifier.settingsThemeRow)
                 .rememberedListRow(id: UITestIdentifier.settingsThemeRow)
 
                 NavigationLink(value: SettingsNavigationDestination.accentColor) {
-                    HStack {
-                        Label {
-                            Text(accentColorSettingsTitle())
-                                .foregroundStyle(Color.primary)
-                        } icon: {
-                            Image(systemName: "paintpalette")
-                        }
-                        Spacer()
+                    self.styleRow(.accentColor, systemImage: "paintpalette") {
                         Circle()
                             .fill(store.displayedAccountAccentColor(colorScheme: self.colorScheme).color)
                             .frame(width: 22, height: 22)
-                            .accessibilityLabel(store.effectiveAccountAccentColor.hex)
+                            .accessibilityLabel(store.selectedAccountAccentColor.hex)
                     }
                 }
                 .accessibilityIdentifier(UITestIdentifier.settingsAccentColorRow)
                 .rememberedListRow(id: UITestIdentifier.settingsAccentColorRow)
 
                 NavigationLink(value: SettingsNavigationDestination.reviewAnimations) {
-                    SettingsNavigationRow(
-                        title: aiSettingsLocalized("settings.row.reviewAnimations", "Review Animations"),
-                        value: store.effectiveReviewReactionAnimationsEnabled
+                    self.styleRow(.reviewAnimations, systemImage: "sparkles") {
+                        Text(store.effectiveReviewReactionAnimationsEnabled
                             ? aiSettingsLocalized("common.on", "On")
-                            : aiSettingsLocalized("common.off", "Off"),
-                        systemImage: "sparkles",
-                        attentionCount: nil
-                    )
+                            : aiSettingsLocalized("common.off", "Off"))
+                    }
                 }
                 .accessibilityIdentifier(UITestIdentifier.settingsReviewAnimationsRow)
                 .rememberedListRow(id: UITestIdentifier.settingsReviewAnimationsRow)
 
                 NavigationLink(value: SettingsNavigationDestination.aiChatSuggestions) {
-                    SettingsNavigationRow(
-                        title: aiSettingsLocalized("settings.row.aiChatSuggestions", "AI Chat Suggestions"),
-                        value: self.aiChatSuggestionsValue,
-                        systemImage: "lightbulb",
-                        attentionCount: nil
-                    )
+                    self.styleRow(.aiChatSuggestions, systemImage: "lightbulb") {
+                        Text(self.aiChatSuggestionsValue)
+                    }
                 }
                 .accessibilityIdentifier(UITestIdentifier.settingsAIChatSuggestionsRow)
                 .rememberedListRow(id: UITestIdentifier.settingsAIChatSuggestionsRow)
 
                 if UIApplication.shared.supportsAlternateIcons {
                     NavigationLink(value: SettingsNavigationDestination.appIcon) {
-                        SettingsNavigationRow(
-                            title: appIconSettingsTitle(),
-                            value: store.effectiveAppIcon.title,
-                            systemImage: "apps.iphone",
-                            attentionCount: nil
-                        )
+                        self.styleRow(.appIcon, systemImage: "apps.iphone") {
+                            Text(store.effectiveAppIcon.title)
+                        }
                     }
                     .accessibilityIdentifier(UITestIdentifier.settingsAppIconRow)
                     .rememberedListRow(id: UITestIdentifier.settingsAppIconRow)
                 }
             }
+
+            StylePreviewSection(setting: nil)
 
             Section(aiSettingsLocalized("settings.section.general", "General")) {
                 NavigationLink(value: SettingsNavigationDestination.notifications) {
@@ -514,6 +492,32 @@ struct SettingsView: View {
         .friendInviteSheet(isPresented: self.$isFriendInvitePresented, store: self.store)
     }
 
+    private func styleRow<Value: View>(
+        _ setting: AnalyticsStyleEntryPoint, systemImage: String, @ViewBuilder value: () -> Value
+    ) -> some View {
+        let changed = self.store.activeStylePreview?.changedSettings.contains(setting) == true
+        return HStack(alignment: .top) {
+            LabeledContent {
+                value()
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            } label: {
+                Label {
+                    HStack(spacing: 6) {
+                        Text(setting.settingsTitle).foregroundStyle(Color.primary)
+                        if !changed { PremiumCrown(size: 16) }
+                    }
+                } icon: {
+                    Image(systemName: systemImage)
+                }
+            }
+            if changed {
+                SettingsAttentionBadgeView(count: 1)
+                    .accessibilityLabel(PremiumCopy.changedLabel)
+            }
+        }
+    }
+
     private var friendInviteButton: some View {
         Button {
             self.openFriendInviteFlow()
@@ -537,6 +541,154 @@ struct SettingsView: View {
         }
 
         self.isFriendInvitePresented = true
+    }
+}
+
+private struct PremiumSettingsRow: View {
+    @Environment(FlashcardsStore.self) private var store: FlashcardsStore
+    @Environment(PremiumPresenter.self) private var presenter: PremiumPresenter
+    @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isOpening = false
+    @State private var expiredMonthEnd: Date?
+
+    private struct UsageExpiry: Equatable {
+        let identity: AppleSubscriptionIdentity?
+        let monthEndsAt: Date?
+    }
+
+    private var premiumUsageIdentity: AppleSubscriptionIdentity? {
+        guard self.store.cloudEntitlement?.hasPremiumAi == true,
+              let identity = try? self.store.appleSubscriptionIdentity() else { return nil }
+        guard identity.isGuest else { return identity }
+        guard !self.store.isCloudSyncBlocked else { return nil }
+        let runtime = self.store.cloudRuntime
+        guard let session = runtime.activeCloudSession() else {
+            return runtime.state.activeGuestCloudSessionPreparation == nil ? nil : identity
+        }
+        guard session.authorization.isGuest, session.userId == identity.userId,
+              session.configurationMode == identity.configurationMode, session.apiBaseUrl == identity.apiBaseUrl else {
+            return nil
+        }
+        return identity
+    }
+
+    private func premiumUsage(for identity: AppleSubscriptionIdentity?) -> AIMonthlyUsage? {
+        guard let identity, let usage = self.store.currentAIMonthlyUsage,
+              usage.premiumAccountKind == (identity.isGuest ? .guest : .account) else { return nil }
+        return usage
+    }
+
+    private func refreshUsage(for identity: AppleSubscriptionIdentity) async {
+        if identity.isGuest, self.store.cloudRuntime.activeCloudSession() == nil,
+           let preparation = self.store.cloudRuntime.state.activeGuestCloudSessionPreparation {
+            guard case .success = await preparation.task.result else { return }
+        }
+        guard !Task.isCancelled, self.premiumUsageIdentity == identity else { return }
+        self.store.aiChatStore.refreshAIUsage()
+    }
+
+    var body: some View {
+        Group {
+            if let entitlement = self.store.cloudEntitlement, !entitlement.canPurchasePremium {
+                let usageIdentity = self.premiumUsageIdentity
+                let usage = self.premiumUsage(for: usageIdentity)
+                let activeUsageIdentity = self.scenePhase == .active ? usageIdentity : nil
+                let expiry = UsageExpiry(identity: activeUsageIdentity, monthEndsAt: usage?.monthEndsAt)
+                NavigationLink(value: SettingsNavigationDestination.subscription) {
+                    self.label(usage: usage)
+                }
+                .task(id: activeUsageIdentity) {
+                    guard let identity = activeUsageIdentity else { return }
+                    if let usage, usage.monthEndsAt <= .now { return }
+                    await self.refreshUsage(for: identity)
+                }
+                .task(id: expiry) {
+                    guard let identity = expiry.identity, let deadline = expiry.monthEndsAt else { return }
+                    do {
+                        while deadline > .now {
+                            try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                        }
+                    } catch {
+                        return
+                    }
+                    guard !Task.isCancelled else { return }
+                    self.expiredMonthEnd = deadline
+                    guard self.premiumUsage(for: identity)?.monthEndsAt == deadline else { return }
+                    await self.refreshUsage(for: identity)
+                }
+            } else {
+                Button {
+                    self.isOpening = true
+                } label: {
+                    self.label(usage: nil)
+                }
+                .disabled(self.isOpening)
+            }
+        }
+        .task(id: self.isOpening) {
+            guard self.isOpening else { return }
+            defer { self.isOpening = false }
+            do {
+                let identity = try await self.store.prepareAppleSubscriptionIdentity()
+                if self.store.cloudEntitlement == nil {
+                    try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
+                }
+                let entitlement = try self.store.currentAppleSubscriptionEntitlement(identity: identity)
+                guard self.navigation.selectedTab == .settings, self.navigation.settingsPath.isEmpty else { return }
+                if entitlement.canPurchasePremium {
+                    self.presenter.present(
+                        reason: .offerPreview, analyticsEntryPoint: .subscriptionSettings,
+                        entitlement: entitlement, identity: identity
+                    )
+                } else {
+                    self.navigation.openSettings(destination: .subscription)
+                }
+            } catch {
+                if !isRequestCancellationError(error: error) { self.store.presentTechnicalError(error) }
+            }
+        }
+    }
+
+    private func label(usage: AIMonthlyUsage?) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(premiumOfferTitle()).font(.headline).foregroundStyle(Color.primary)
+                    PremiumCrown(size: 20)
+                    if self.isOpening { ProgressView() }
+                }
+                if let entitlement = self.store.cloudEntitlement {
+                    if entitlement.isKnownFree {
+                        Text(PremiumCopy.settingsSubtitle)
+                    } else if entitlement.ownsStyles == true && entitlement.canPurchasePremium {
+                        Text(PremiumCopy.stylesPurchased)
+                        Text(PremiumCopy.moreAI).foregroundStyle(Color.primary)
+                    } else if entitlement.hasStyleAccess {
+                        if entitlement.status == .inGrace {
+                            Text(aiSettingsLocalized("settings.subscription.status.inGrace", "Grace period"))
+                        } else if entitlement.isTrial {
+                            Text(aiSettingsLocalized("settings.subscription.status.trial", "Free trial"))
+                        } else if entitlement.tierDisplayName != premiumOfferTitle() {
+                            Text(entitlement.tierDisplayName)
+                        } else {
+                            Text(aiSettingsLocalized("settings.subscription.manage", "Manage subscription"))
+                        }
+                        if let usage, usage.monthEndsAt != self.expiredMonthEnd,
+                           usage.monthEndsAt > .now, let remaining = usage.remainingMessages {
+                            LabeledContent(PremiumCopy.messagesRemaining, value: remaining.formatted())
+                        }
+                    }
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } icon: {
+            Image(systemName: "creditcard")
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -649,6 +801,8 @@ func isSyncInFlight(status: SyncStatus) -> Bool {
         SettingsView()
             .environment(FlashcardsStore())
             .environment(SettingsScrollModel())
+            .environment(PremiumPresenter())
+            .environment(AppNavigationModel())
     }
 }
 
@@ -657,6 +811,8 @@ func isSyncInFlight(status: SyncStatus) -> Bool {
         SettingsView()
             .environment(FlashcardsStore())
             .environment(SettingsScrollModel())
+            .environment(PremiumPresenter())
+            .environment(AppNavigationModel())
     }
     .arabicRTLPreview()
 }
