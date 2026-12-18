@@ -1,7 +1,9 @@
 import { Buffer } from "node:buffer";
 import { Hono } from "hono";
 import { z } from "zod";
-import { createStripeCheckout, requoteStripeCheckout, reconcileStripeCheckoutReturn, type StripeHumanActor } from "../billing/stripe/checkout";
+import { stripeStylesOfferSchema, stripeStylesPriceSchema } from "../billing/regionalPricing/publicOffer";
+import { createStripeCheckout, legacyCheckoutConflict, requoteStripeCheckout, reconcileStripeCheckoutReturn,
+  type StripeCheckoutResult, type StripeHumanActor } from "../billing/stripe/checkout";
 import { StripeBillingError, type StripeEnvironment } from "../billing/stripe/contracts";
 import { createStripePortal, getStripeBillingDetails, getStripeGuestOffer, type StripeBillingDetails, type StripeBillingOffer } from "../billing/stripe/portal";
 import { handleStripeWebhook } from "../billing/stripe/service";
@@ -9,6 +11,7 @@ import type { AppEnv } from "../server/appEnv";
 import { loadRequestContextFromRequest, type RequestContext } from "../server/requestContext";
 import { parseJsonBodyWithByteLimit } from "../server/requestParsing";
 import { HttpError } from "../shared/errors";
+import { stripeQuoteDeadlineAtMs } from "./regionalPricing";
 
 export const stripeWebhookPaths = [
   "/billing/stripe/webhooks/sandbox", "/billing/stripe/webhooks/live",
@@ -23,37 +26,57 @@ const sessionIdSchema = z.string().regex(/^cs_[A-Za-z0-9_]+$/).max(255);
 const dateSchema = z.iso.datetime();
 const hostedUrlSchema = z.url().refine((value) => new URL(value).protocol === "https:");
 const countrySchema = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/);
+const productSchema = z.enum(["premium", "styles"]);
+const checkoutInputSchema = z.object({ country: countrySchema.optional(), product: productSchema.optional() }).strict();
+const requoteInputSchema = checkoutInputSchema.extend({ attemptId: z.uuid(), country: countrySchema });
 const offerPriceSchema = z.object({ currency: z.string().regex(/^[a-z]{3}$/), unitAmount: z.number().int().nonnegative(),
   interval: z.literal("month"), taxBehavior: z.literal("inclusive") });
 const offerDetailsSchema = z.object({ selectedCountry: countrySchema.nullable(), pricingBand: z.enum(["full", "discounted"]),
   priceId: z.string().min(1), checkoutMode: z.enum(["legacy", "managed"]), basePrice: offerPriceSchema });
+const premiumCheckoutOfferSchema = offerDetailsSchema.extend({ product: z.literal("premium") });
+const stylesCheckoutOfferSchema = offerDetailsSchema.extend({
+  product: z.literal("styles"), checkoutMode: z.literal("managed"), basePrice: stripeStylesPriceSchema,
+});
+const reservedOfferSchema = z.discriminatedUnion("product", [premiumCheckoutOfferSchema, stylesCheckoutOfferSchema]);
 const checkoutResultSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("checkout"), attemptId: z.uuid(), sessionId: sessionIdSchema,
     url: hostedUrlSchema, expiresAt: dateSchema, trialDays: z.union([z.literal(0), z.literal(7)]),
-    offer: offerDetailsSchema, requoteRequired: z.boolean() }),
+    offer: reservedOfferSchema, requoteRequired: z.boolean() }),
+  z.object({ outcome: z.literal("requote"), attemptId: z.uuid(), pendingProduct: productSchema,
+    offer: reservedOfferSchema.nullable(), requoteRequired: z.literal(true) }),
   z.object({ outcome: z.literal("existing_subscription"), identityId: z.uuid() }),
-  z.object({ outcome: z.literal("complete"), attemptId: z.uuid(), sessionId: sessionIdSchema }),
+  z.object({ outcome: z.literal("existing_access"), product: productSchema }),
+  z.object({ outcome: z.literal("complete"), attemptId: z.uuid(), sessionId: sessionIdSchema, product: productSchema }),
 ]);
-const checkoutReturnInputSchema = z.object({ attemptId: z.uuid(), sessionId: sessionIdSchema }).strict();
-const checkoutReturnResultSchema = checkoutReturnInputSchema.extend({ status: z.enum(["open", "complete", "expired"]) });
+const checkoutReturnIds = z.object({ attemptId: z.uuid(), sessionId: sessionIdSchema });
+const checkoutReturnInputSchema = checkoutReturnIds.extend({ product: productSchema.optional() }).strict();
+const legacyReturnSchema = checkoutReturnIds.extend({ status: z.enum(["open", "complete", "expired"]) });
+const checkoutReturnResultSchema = legacyReturnSchema.extend({ product: productSchema });
 const portalInputSchema = z.object({ identityId: z.uuid() }).strict();
 const portalResultSchema = z.object({ url: hostedUrlSchema });
-const billingDetailsSchema = z.object({
+const billingOfferSchema = z.object({
   environment: environmentSchema,
   checkoutAvailable: z.boolean(),
   premiumAiMonthlyMessages: z.number().int().nonnegative().nullable(),
+  premiumPriceUnavailable: z.boolean(),
   checkoutUnavailableReason: z.enum(["purchases_disabled", "existing_subscription", "checkout_pending", "country_unavailable"]).nullable(),
   basePrice: offerPriceSchema.nullable(),
   selectedOffer: offerDetailsSchema.nullable(),
+  styles: stripeStylesOfferSchema,
   trialEligible: z.boolean().nullable(),
+});
+const pendingCheckoutSchema = z.object({ attemptId: z.uuid(), identityId: z.uuid(), sessionId: sessionIdSchema.nullable(),
+  status: z.enum(["pending", "open"]), expiresAt: dateSchema, offer: premiumCheckoutOfferSchema });
+const billingDetailsSchema = billingOfferSchema.extend({
   customers: z.array(z.object({ identityId: z.uuid(), environment: environmentSchema,
     managementAvailable: z.boolean(), subscriptions: z.array(z.object({
       subscriptionId: z.string().min(1), status: z.enum(["active", "in_grace", "expired", "revoked"]),
       providerStatus: z.string().min(1), isTrial: z.boolean(), willRenew: z.boolean(), until: dateSchema,
       trialEnd: dateSchema.nullable(), cancelAt: dateSchema.nullable(), invalidated: z.boolean(), basePrice: offerPriceSchema,
     })) })),
-  pendingCheckouts: z.array(z.object({ attemptId: z.uuid(), identityId: z.uuid(), sessionId: sessionIdSchema.nullable(),
-    status: z.enum(["pending", "open"]), expiresAt: dateSchema, offer: offerDetailsSchema })),
+  pendingCheckouts: z.array(pendingCheckoutSchema),
+  pendingStylesCheckouts: z.array(pendingCheckoutSchema.extend({ offer: stylesCheckoutOfferSchema })),
+  unpricedPendingCheckouts: z.array(pendingCheckoutSchema.omit({ offer: true }).extend({ product: productSchema })),
 });
 
 export type { StripeBillingOffer } from "../billing/stripe/portal";
@@ -95,6 +118,18 @@ function parsePublicResult<Value>(schema: z.ZodType<Value>, value: Value): Value
   if (!parsed.success) throw new StripeBillingError("STRIPE_RESPONSE_INVALID", true,
     "Stripe billing returned an invalid response. Retry the same operation.");
   return parsed.data;
+}
+
+function checkoutResponse(result: StripeCheckoutResult, product: z.infer<typeof productSchema> | undefined) {
+  const parsed = parsePublicResult(checkoutResultSchema, result);
+  if (product !== undefined || parsed.outcome === "existing_subscription") return parsed;
+  if (parsed.outcome === "complete" && parsed.product === "premium") {
+    return { outcome: parsed.outcome, attemptId: parsed.attemptId, sessionId: parsed.sessionId };
+  }
+  if (parsed.outcome === "checkout" && parsed.offer.product === "premium") {
+    return { ...parsed, offer: offerDetailsSchema.parse(parsed.offer) };
+  }
+  throw legacyCheckoutConflict();
 }
 
 async function parseStripeInput<Value>(request: Request, schema: z.ZodType<Value>): Promise<Value> {
@@ -188,53 +223,51 @@ export function createStripeBillingRoutes(options: Readonly<{ allowedOrigins: Re
     });
   }
   app.get("/billing/stripe/offer", async (context) => {
+    const quoteDeadlineAtMs = stripeQuoteDeadlineAtMs(context.env?.event);
     const country = parseStripeCountry(context.req.query("country"));
     const { requestContext } = await loadRequestContextFromRequest(context.req.raw, options.allowedOrigins);
     if (requestContext.transport === "guest") {
       try {
-        return context.json(parsePublicResult<StripeBillingOffer>(billingDetailsSchema.pick({ environment: true,
-          premiumAiMonthlyMessages: true, checkoutAvailable: true, checkoutUnavailableReason: true,
-          basePrice: true, trialEligible: true, selectedOffer: true }), await getStripeGuestOffer(country)));
+        return context.json(parsePublicResult<StripeBillingOffer>(billingOfferSchema,
+          await getStripeGuestOffer(country, quoteDeadlineAtMs)));
       } catch (error) { throw stripeHttpError(error); }
     }
     const actor = requireStripeHumanActor(requestContext);
     try {
-      const details = parsePublicResult<StripeBillingDetails>(billingDetailsSchema, await getStripeBillingDetails(actor, country));
-      const offer: StripeBillingOffer = {
-        premiumAiMonthlyMessages: details.premiumAiMonthlyMessages,
-        environment: details.environment, checkoutAvailable: details.checkoutAvailable,
-        checkoutUnavailableReason: details.checkoutUnavailableReason, basePrice: details.basePrice,
-        trialEligible: details.trialEligible, selectedOffer: details.selectedOffer,
-      };
-      return context.json(offer);
+      return context.json(parsePublicResult<StripeBillingOffer>(billingOfferSchema,
+        await getStripeBillingDetails(actor, country, quoteDeadlineAtMs)));
     } catch (error) { throw stripeHttpError(error); }
   });
   app.get("/billing/stripe/subscriptions", async (context) => {
+    const quoteDeadlineAtMs = stripeQuoteDeadlineAtMs(context.env?.event);
     const country = parseStripeCountry(context.req.query("country"));
     const actor = await loadStripeHumanActor(context.req.raw, options.allowedOrigins);
     try {
-      return context.json(parsePublicResult<StripeBillingDetails>(billingDetailsSchema, await getStripeBillingDetails(actor, country)));
+      return context.json(parsePublicResult<StripeBillingDetails>(billingDetailsSchema,
+        await getStripeBillingDetails(actor, country, quoteDeadlineAtMs)));
     } catch (error) { throw stripeHttpError(error); }
   });
   app.post("/billing/stripe/checkout", async (context) => {
     const actor = await loadStripeHumanActor(context.req.raw, options.allowedOrigins);
-    const input = await parseStripeInput(context.req.raw, z.object({ country: countrySchema.optional() }).strict());
+    const input = await parseStripeInput(context.req.raw, checkoutInputSchema);
     try {
-      return context.json(parsePublicResult(checkoutResultSchema, await createStripeCheckout(actor, input.country)));
+      return context.json(checkoutResponse(await createStripeCheckout(actor, input.country, input.product), input.product));
     } catch (error) { throw stripeHttpError(error); }
   });
   app.post("/billing/stripe/checkout/requote", async (context) => {
     const actor = await loadStripeHumanActor(context.req.raw, options.allowedOrigins);
-    const input = await parseStripeInput(context.req.raw, z.object({ attemptId: z.uuid(), country: countrySchema }).strict());
+    const input = await parseStripeInput(context.req.raw, requoteInputSchema);
     try {
-      return context.json(parsePublicResult(checkoutResultSchema, await requoteStripeCheckout(actor, input.attemptId, input.country)));
+      const result = await requoteStripeCheckout(actor, input.attemptId, input.country, input.product);
+      return context.json(checkoutResponse(result, input.product));
     } catch (error) { throw stripeHttpError(error); }
   });
   app.post("/billing/stripe/checkout/return", async (context) => {
     const actor = await loadStripeHumanActor(context.req.raw, options.allowedOrigins);
     const input = await parseStripeInput(context.req.raw, checkoutReturnInputSchema);
     try {
-      return context.json(parsePublicResult(checkoutReturnResultSchema, await reconcileStripeCheckoutReturn(actor, input)));
+      const result = await reconcileStripeCheckoutReturn(actor, input);
+      return context.json(parsePublicResult(input.product === undefined ? legacyReturnSchema : checkoutReturnResultSchema, result));
     } catch (error) { throw stripeHttpError(error); }
   });
   app.post("/billing/stripe/portal", async (context) => {

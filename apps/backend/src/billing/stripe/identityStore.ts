@@ -165,6 +165,17 @@ export async function loadStripeCheckoutAttemptInExecutor(
   return result.rows[0] === undefined ? null : toCheckout(result.rows[0]);
 }
 
+export async function listRevokedStripeStylesPaymentsInExecutor(
+  executor: DatabaseExecutor, identity: StripeCustomerIdentity, attempts: ReadonlyArray<StripeCheckoutAttempt>,
+): Promise<ReadonlySet<string>> {
+  if (!attempts.some((attempt) => attempt.product === "styles" && attempt.status === "complete")) return new Set();
+  const result = await executor.query<{ provider_purchase_id: string }>(`SELECT provider_purchase_id FROM billing.purchases
+    WHERE provider = 'stripe' AND environment = $1 AND user_id = $2
+      AND kind = 'one_time' AND tier = 'styles' AND status = 'revoked' AND account_deleted_at IS NULL`,
+  [identity.environment, identity.userId]);
+  return new Set(result.rows.map((row) => row.provider_purchase_id));
+}
+
 // Caller holds lockStripeAccountInExecutor and commits this reservation before calling Stripe.
 // Reconciliation must close the prior attempt and record any consumed trial before reserving again.
 export async function reserveStripeCheckoutAttemptInExecutor(
@@ -200,18 +211,28 @@ export async function reserveStripeCheckoutAttemptInExecutor(
   return await loadStripeCheckoutAttemptInExecutor(executor, attemptId, identity.environment) ?? storageConflict();
 }
 
+export function requireOwnedStripeCheckout(attempt: StripeCheckoutAttempt, session: Stripe.Checkout.Session): void {
+  const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
+  if (attempt.accountDeletedAt !== null || session.client_reference_id !== attempt.attemptId
+    || session.metadata?.nibomo_checkout_attempt_id !== attempt.attemptId || session.metadata.application !== "nibomo"
+    || session.mode !== (attempt.product === "styles" ? "payment" : "subscription")
+    || (attempt.product === "styles" && (session.subscription !== null || attempt.trialDays !== 0 || attempt.checkoutMode !== "managed"))
+    || customerId !== attempt.customerId || session.livemode !== (attempt.environment === "production")
+    || (session.managed_payments?.enabled === true) !== (attempt.checkoutMode === "managed")
+    || session.line_items?.has_more !== false || session.line_items.data.length !== 1
+    || session.line_items.data[0].quantity !== 1 || session.line_items.data[0].price?.id !== attempt.priceId
+    || (attempt.sessionId !== null && attempt.sessionId !== session.id)) {
+    throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
+      "Checkout does not belong to this account and operation. Open Subscription settings for the current account.");
+  }
+}
+
 // Caller holds the account/identity locks and passes the provider-validated session for this attempt.
 export async function recordStripeCheckoutSessionInExecutor(
   executor: DatabaseExecutor, attempt: StripeCheckoutAttempt, session: Stripe.Checkout.Session,
 ): Promise<void> {
-  const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
-  if (customerId !== attempt.customerId || session.client_reference_id !== attempt.attemptId
-    || session.livemode !== (attempt.environment === "production")
-    || (session.managed_payments?.enabled === true) !== (attempt.checkoutMode === "managed")
-    || session.line_items?.data[0]?.price?.id !== attempt.priceId
-    || (session.status !== "open" && session.status !== "complete" && session.status !== "expired")) {
-    return storageConflict();
-  }
+  requireOwnedStripeCheckout(attempt, session);
+  if (session.status !== "open" && session.status !== "complete" && session.status !== "expired") return storageConflict();
   const result = await executor.query(`UPDATE billing.stripe_checkout_attempts
     SET session_id = $3, status = $4, updated_at = now()
     WHERE attempt_id = $1 AND environment = $2 AND user_id = $5 AND identity_id = $6

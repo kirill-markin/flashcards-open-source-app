@@ -3,11 +3,13 @@ import { z } from "zod";
 import { unsafeTransaction } from "../../database/unsafe";
 import type { PurchaseStatus } from "../resolver";
 import { resolveEntitlementLimits } from "../limits";
-import { describeStripeOffer, resolveStripeOffer, type StripeOfferDetails, type StripeOfferPrice } from "../regionalPricing/offers";
-import { stripeHostedLocale } from "./checkoutPresentation";
-import { lockStripeHumanAccountInExecutor, observeStripeAccountInExecutor, stripeSubscriptionCanBill,
+import { resolveEntitlementSnapshotForUser, type EntitlementWire } from "../snapshot";
+import type { StripeOfferDetails, StripeOfferPrice } from "../regionalPricing/offers";
+import { getStripeProductOffers, requireStripeOfferCountry, type StripeStylesOffer } from "../regionalPricing/publicOffer";
+import { stripeHostedLocale, type StripeCheckoutOffer } from "./checkoutPresentation";
+import { getPendingStripeOffer, lockStripeHumanAccountInExecutor, observeStripeAccountInExecutor, stripeCheckoutState,
   type StripeAccountContext, type StripeCustomerView, type StripeHumanActor } from "./checkout";
-import { StripeBillingError, type StripeEnvironment } from "./contracts";
+import { StripeBillingError, type StripeCheckoutProduct, type StripeEnvironment } from "./contracts";
 import { publishStripeTransitions } from "./facts";
 import { getStripeAccountTrialEligibilityInExecutor } from "./identityStore";
 import { loadStripeProvider } from "./provider";
@@ -23,59 +25,90 @@ export type StripeSubscriptionDetails = Readonly<{
     cancelAt: string | null; invalidated: boolean; basePrice: StripeOfferPrice;
   }>>;
 }>;
+type PendingStripeCheckout = Readonly<{
+  attemptId: string; identityId: string; sessionId: string | null;
+  status: "pending" | "open"; expiresAt: string;
+}>;
+type PricedCheckout = PendingStripeCheckout & Readonly<{ offer: StripeCheckoutOffer }>;
+type UnpricedCheckout = PendingStripeCheckout & Readonly<{ product: StripeCheckoutProduct }>;
 export type StripeBillingDetails = Readonly<{
   environment: StripeEnvironment;
   checkoutAvailable: boolean;
   premiumAiMonthlyMessages: number | null;
+  premiumPriceUnavailable: boolean;
   checkoutUnavailableReason: "purchases_disabled" | "existing_subscription" | "checkout_pending" | "country_unavailable" | null;
   basePrice: StripeOfferPrice | null;
   selectedOffer: StripeOfferDetails | null;
+  styles: StripeStylesOffer;
   trialEligible: boolean | null;
   customers: ReadonlyArray<StripeSubscriptionDetails>;
-  pendingCheckouts: ReadonlyArray<Readonly<{
-    attemptId: string; identityId: string; sessionId: string | null;
-    status: "pending" | "open"; expiresAt: string; offer: StripeOfferDetails;
-  }>>;
+  pendingCheckouts: ReadonlyArray<PricedCheckout>;
+  pendingStylesCheckouts: ReadonlyArray<PricedCheckout>;
+  unpricedPendingCheckouts: ReadonlyArray<UnpricedCheckout>;
 }>;
-export type StripeBillingOffer = Pick<StripeBillingDetails,
-  "environment" | "premiumAiMonthlyMessages" | "checkoutAvailable" | "checkoutUnavailableReason" | "basePrice" | "trialEligible" | "selectedOffer">;
+export type StripeBillingOffer = Omit<StripeBillingDetails,
+  "customers" | "pendingCheckouts" | "pendingStylesCheckouts" | "unpricedPendingCheckouts">;
 
 export type StripePortalResult = Readonly<{ url: string }>;
 
-async function getStripeOffer(environment: StripeEnvironment, country: string | null): Promise<StripeOfferDetails> {
-  const offer = resolveStripeOffer(environment, country);
-  const price = await (await loadStripeProvider(environment)).retrieveCheckoutPrice(offer.priceId);
-  return describeStripeOffer(offer, price);
+type StripeOfferAccount = Readonly<{
+  context: Pick<StripeAccountContext, "environment" | "checkoutEnabled">;
+  trialEligible: boolean | null;
+  customers: ReadonlyArray<StripeCustomerView>;
+  access: Pick<EntitlementWire, "ownsStyles" | "hasPremiumAi" | "tier"> | null;
+}>;
+
+async function getStripeOffer(
+  account: StripeOfferAccount, country: string | null, quoteDeadlineAtMs: number,
+): Promise<Readonly<{ offer: StripeBillingOffer; pending: StripeCustomerView["pending"] }>> {
+  const { context: { environment, checkoutEnabled }, customers, access, trialEligible } = account;
+  if (country !== null) requireStripeOfferCountry(country);
+  const { restrictions, pending } = stripeCheckoutState(environment, customers, access);
+  const hasPending = pending.length > 0;
+  const stylesRestriction = access?.ownsStyles || access?.tier === "lifetime" ? "already_owned"
+    : restrictions.styles?.outcome === "complete" ? "checkout_pending"
+      : restrictions.styles !== null ? "existing_subscription" : hasPending ? "checkout_pending" : null;
+  const quotes = checkoutEnabled
+    ? await getStripeProductOffers(environment, country, stylesRestriction, quoteDeadlineAtMs) : null;
+  const selectedOffer = quotes?.selectedOffer ?? null;
+  const premiumPriceUnavailable = checkoutEnabled && selectedOffer === null;
+  // Released clients only accept the original reason codes. Report a failed quote independently.
+  const checkoutUnavailableReason = !checkoutEnabled || access?.tier === "lifetime" ? "purchases_disabled"
+    : restrictions.premium !== null ? "existing_subscription" : hasPending ? "checkout_pending"
+      : premiumPriceUnavailable ? "purchases_disabled" : quotes?.region?.salesAvailable ? null : "country_unavailable";
+  const offer: StripeBillingOffer = {
+    environment, checkoutAvailable: checkoutUnavailableReason === null, checkoutUnavailableReason, premiumPriceUnavailable,
+    premiumAiMonthlyMessages: resolveEntitlementLimits("premium", "account").aiMonthlyMessages,
+    basePrice: selectedOffer?.basePrice ?? null, selectedOffer, trialEligible,
+    styles: quotes?.styles ?? { price: null, salesAvailable: false, salesUnavailableReason: "purchases_disabled" },
+  };
+  return { offer, pending };
 }
 
-export async function getStripeGuestOffer(country?: string): Promise<StripeBillingOffer> {
-  const checkoutEnabled = process.env.STRIPE_CHECKOUT_LIVE_ENABLED === "true";
-  const selection = resolveStripeOffer("production", country ?? null);
-  const selectedOffer = checkoutEnabled ? await getStripeOffer("production", country ?? null) : null;
-  return {
-    environment: "production", checkoutAvailable: checkoutEnabled && selection.salesAvailable,
-    checkoutUnavailableReason: !checkoutEnabled ? "purchases_disabled" : selection.salesAvailable ? null : "country_unavailable",
-    premiumAiMonthlyMessages: resolveEntitlementLimits("premium", "account").aiMonthlyMessages,
-    basePrice: selectedOffer?.basePrice ?? null, selectedOffer, trialEligible: null,
-  };
+export async function getStripeGuestOffer(country: string | undefined, quoteDeadlineAtMs: number): Promise<StripeBillingOffer> {
+  const { offer } = await getStripeOffer({
+    context: { environment: "production", checkoutEnabled: process.env.STRIPE_CHECKOUT_LIVE_ENABLED === "true" },
+    customers: [], access: null, trialEligible: null,
+  }, country ?? null, quoteDeadlineAtMs);
+  return offer;
 }
 
 async function buildStripeBillingDetails(
-  account: Readonly<{ context: Pick<StripeAccountContext, "environment" | "checkoutEnabled">;
-    trialEligible: boolean | null; customers: ReadonlyArray<StripeCustomerView> }>,
-  country: string | null,
+  account: StripeOfferAccount, country: string | null, quoteDeadlineAtMs: number,
 ): Promise<StripeBillingDetails> {
-  const { context, trialEligible, customers: observations } = account;
-  const hasSubscription = observations.some((customer) => customer.subscriptions.some(stripeSubscriptionCanBill));
-  const pending = observations.flatMap((customer) => customer.pending);
-  const selection = resolveStripeOffer(context.environment, country);
-  const selectedOffer = context.checkoutEnabled ? await getStripeOffer(context.environment, country) : null;
-  const pendingCheckouts: Array<StripeBillingDetails["pendingCheckouts"][number]> = [];
+  const { customers: observations } = account;
+  const { offer, pending } = await getStripeOffer(account, country, quoteDeadlineAtMs);
+  const pendingCheckouts: Array<PricedCheckout> = [];
+  const pendingStylesCheckouts: Array<PricedCheckout> = [];
+  const unpricedPendingCheckouts: Array<UnpricedCheckout> = [];
   for (const attempt of pending) {
-    const price = await (await loadStripeProvider(attempt.environment)).retrieveCheckoutPrice(attempt.priceId);
-    pendingCheckouts.push({ attemptId: attempt.attemptId, identityId: attempt.identityId,
+    const details: PendingStripeCheckout = { attemptId: attempt.attemptId, identityId: attempt.identityId,
       sessionId: attempt.sessionId, status: attempt.status === "open" ? "open" : "pending",
-      expiresAt: attempt.expiresAt.toISOString(), offer: describeStripeOffer(attempt, price) });
+      expiresAt: attempt.expiresAt.toISOString() };
+    const reserved = await getPendingStripeOffer(attempt, quoteDeadlineAtMs);
+    // Released clients require a monthly interval on every entry in pendingCheckouts.
+    if (reserved === null) unpricedPendingCheckouts.push({ ...details, product: attempt.product });
+    else (attempt.product === "styles" ? pendingStylesCheckouts : pendingCheckouts).push({ ...details, offer: reserved });
   }
   const customers = observations.map((customer): StripeSubscriptionDetails => ({
     identityId: customer.identity.identityId, environment: customer.identity.environment,
@@ -94,30 +127,27 @@ async function buildStripeBillingDetails(
           unitAmount: subscription.items.data[0].price.unit_amount!, interval: "month", taxBehavior: "inclusive" } };
     }),
   }));
-  return {
-    premiumAiMonthlyMessages: resolveEntitlementLimits("premium", "account").aiMonthlyMessages,
-    environment: context.environment, checkoutAvailable: context.checkoutEnabled && selection.salesAvailable && !hasSubscription && pending.length === 0,
-    checkoutUnavailableReason: !context.checkoutEnabled ? "purchases_disabled"
-      : hasSubscription ? "existing_subscription" : pending.length > 0 ? "checkout_pending"
-        : selection.salesAvailable ? null : "country_unavailable",
-    basePrice: selectedOffer?.basePrice ?? null, selectedOffer, trialEligible, customers, pendingCheckouts,
-  };
+  return { ...offer, customers, pendingCheckouts, pendingStylesCheckouts, unpricedPendingCheckouts };
 }
 
 // Session loads must not queue the account's other requests behind Stripe calls, so the locks are
 // taken only when Stripe differs from the stored rows. Nothing changed, so there is nothing to publish.
-export async function getStripeBillingDetails(actor: StripeHumanActor, country?: string): Promise<StripeBillingDetails> {
-  const unchanged = await observeUnchangedStripeAccount(actor);
-  if (unchanged !== null) return buildStripeBillingDetails(unchanged, country ?? null);
-  const observed = await unsafeTransaction(async (executor) => {
-    const context = await lockStripeHumanAccountInExecutor(executor, actor);
-    const observations = await observeStripeAccountInExecutor(executor, context);
-    const trialEligible = await getStripeAccountTrialEligibilityInExecutor(executor, actor.userId, context.environment);
-    const result = await buildStripeBillingDetails({ context, trialEligible, customers: observations }, country ?? null);
-    return { result, transitions: observations.flatMap((customer) => customer.transitions) };
-  });
-  await publishStripeTransitions(observed.transitions);
-  return observed.result;
+export async function getStripeBillingDetails(
+  actor: StripeHumanActor, country: string | undefined, quoteDeadlineAtMs: number,
+): Promise<StripeBillingDetails> {
+  let account = await observeUnchangedStripeAccount(actor);
+  if (account === null) {
+    const observed = await unsafeTransaction(async (executor) => {
+      const context = await lockStripeHumanAccountInExecutor(executor, actor);
+      const customers = await observeStripeAccountInExecutor(executor, context);
+      const trialEligible = await getStripeAccountTrialEligibilityInExecutor(executor, actor.userId, context.environment);
+      return { context, trialEligible, customers };
+    });
+    await publishStripeTransitions(observed.customers.flatMap((customer) => customer.transitions));
+    account = observed;
+  }
+  const access = await resolveEntitlementSnapshotForUser(actor.userId, "account", new Date());
+  return buildStripeBillingDetails({ ...account, access }, country ?? null, quoteDeadlineAtMs);
 }
 
 // identityId selects only an owned historical mapping, never an arbitrary provider customer.

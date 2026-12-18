@@ -2,11 +2,11 @@ import { isDeletedSubjectInExecutor } from "../../auth/deletedSubjects";
 import { loadCognitoIdentityMappingInExecutor } from "../../auth/userIdentities";
 import { applyUserDatabaseScopeInExecutor } from "../../database";
 import { unsafeRepeatableReadReadOnlyTransaction } from "../../database/core";
-import { requireOwnedStripeCheckout, requireOwnedStripeCustomer, toStripeAccountContext,
+import { requireOwnedStripeCheckout, requireOwnedStripeCustomer, stripeCheckoutView, toStripeAccountContext,
   type StripeAccountContext, type StripeCustomerView, type StripeHumanActor } from "./checkout";
 import type { StripeCheckoutAttempt, StripeCustomerIdentity, StripeEnvironment, StripePurchaseState } from "./contracts";
 import { getStripeAccountTrialEligibilityInExecutor, hasStripeTrialConsumptionInExecutor,
-  listStripeCheckoutAttemptsInExecutor, listStripePersonIdentitiesInExecutor } from "./identityStore";
+  listRevokedStripeStylesPaymentsInExecutor, listStripeCheckoutAttemptsInExecutor, listStripePersonIdentitiesInExecutor } from "./identityStore";
 import { loadStripeProvider, type StripeProvider } from "./provider";
 import { retrieveStableStripePurchaseState } from "./service";
 import { listEverPurchasedAtInExecutor, listStripePurchasesOfUsersInExecutor,
@@ -21,6 +21,7 @@ type StoredStripeCustomer = Readonly<{
   identity: StripeCustomerIdentity;
   customerId: string;
   attempts: ReadonlyArray<StripeCheckoutAttempt>;
+  revokedStylesPayments: ReadonlySet<string>;
   trialConsumed: boolean;
 }>;
 type StoredStripeAccount = Readonly<{
@@ -49,8 +50,9 @@ async function readStoredStripeAccount(actor: StripeHumanActor): Promise<StoredS
     const customers: Array<StoredStripeCustomer> = [];
     for (const identity of identities) {
       if (identity.customerId === null) continue;
-      customers.push({ identity, customerId: identity.customerId,
-        attempts: await listStripeCheckoutAttemptsInExecutor(executor, identity),
+      const attempts = await listStripeCheckoutAttemptsInExecutor(executor, identity);
+      customers.push({ identity, customerId: identity.customerId, attempts,
+        revokedStylesPayments: await listRevokedStripeStylesPaymentsInExecutor(executor, identity, attempts),
         trialConsumed: await hasStripeTrialConsumptionInExecutor(executor, identity.identityId, identity.environment) });
     }
     const userIds = [...new Set(identities.map((identity) => identity.userId))];
@@ -104,7 +106,7 @@ async function observeUnchangedStripeCustomer(
       account.everPurchasedAt.get(identity.userId))) return null;
     transitions.push({ purchase, state });
   }
-  return { identity, subscriptions, transitions, pending: attempts.filter(isLiveCheckout) };
+  return { identity, subscriptions, transitions, ...stripeCheckoutView(attempts, sessions, stored.revokedStylesPayments) };
 }
 
 // Holds no lock and writes nothing: no transaction is open during the Stripe calls. Null means the
