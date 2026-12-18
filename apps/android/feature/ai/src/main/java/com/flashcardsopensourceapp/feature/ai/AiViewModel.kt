@@ -13,7 +13,6 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.ai.hasActiveOwnOpenAiKey
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
-import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.makeOfficialCloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
@@ -92,12 +91,7 @@ class AiViewModel(
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
         initialValue = aiChatRepository.hasConsent()
     )
-    private val composerSuggestionsEnabledState = combine(
-        aiChatRepository.observeComposerSuggestionsEnabled(),
-        cloudAccountRepository.observeEntitlement()
-    ) { isEnabled, entitlement ->
-        canUseLocalPremiumFeatures(entitlement = entitlement).not() || isEnabled
-    }.stateIn(
+    private val composerSuggestionsEnabledState = aiChatRepository.observeComposerSuggestionsEnabled().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
         initialValue = aiChatRepository.areComposerSuggestionsEnabled()

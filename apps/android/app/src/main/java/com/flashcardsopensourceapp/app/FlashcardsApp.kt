@@ -106,8 +106,6 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackTrigger
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
-import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
-import com.flashcardsopensourceapp.data.local.model.sync.defaultAccentColor
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.feature.settings.accent.AccentColorViewModel
 import com.flashcardsopensourceapp.feature.settings.theme.ThemeChoice
@@ -180,23 +178,14 @@ fun FlashcardsApp(
             factory = appGraph.themeViewModelFactory
         )
         val themeState by themeViewModel.uiState.collectAsStateWithLifecycle()
-        val entitlement by appGraph.cloudAccountRepository.observeEntitlement()
-            .collectAsStateWithLifecycle(initialValue = null)
-        val canCustomizeStyle: Boolean = canUseLocalPremiumFeatures(entitlement = entitlement)
-        val effectiveAccentColor = if (canCustomizeStyle) {
-            accentColorState.selectedColor
-        } else {
-            defaultAccentColor
-        }
+        val style by appGraph.stylePreview.state.collectAsStateWithLifecycle()
+        val entitlement = style.entitlement
+        val effectiveAccentColor = style.accentColor ?: accentColorState.selectedColor
         val isSystemDark: Boolean = isSystemInDarkTheme()
-        val effectiveAppearance: FlashcardsAppearance = if (canCustomizeStyle) {
-            when (themeState.selectedTheme) {
-                ThemeChoice.DARK -> FlashcardsAppearance.DARK
-                ThemeChoice.LIGHT -> FlashcardsAppearance.LIGHT
-                ThemeChoice.SYSTEM -> if (isSystemDark) FlashcardsAppearance.DARK else FlashcardsAppearance.LIGHT
-            }
-        } else {
-            FlashcardsAppearance.DARK
+        val effectiveAppearance = when (style.theme ?: themeState.selectedTheme) {
+            ThemeChoice.DARK -> FlashcardsAppearance.DARK
+            ThemeChoice.LIGHT -> FlashcardsAppearance.LIGHT
+            ThemeChoice.SYSTEM -> if (isSystemDark) FlashcardsAppearance.DARK else FlashcardsAppearance.LIGHT
         }
         LaunchedEffect(effectiveAppearance) {
             applySystemBarAppearance(effectiveAppearance)
@@ -266,7 +255,7 @@ fun FlashcardsApp(
         val snackbarHostState = remember { SnackbarHostState() }
         val isPowerSaveMode: Boolean = rememberIsPowerSaveMode()
         val effectiveReviewReactionAnimationsEnabled: Boolean =
-            (canCustomizeStyle.not() || accountPreferences?.reviewReactionAnimationsEnabled == true) &&
+            (style.reviewReactionAnimationsEnabled ?: (accountPreferences?.reviewReactionAnimationsEnabled == true)) &&
                 isPowerSaveMode.not()
         val reviewReactionLottieConfigurationStore = rememberReviewReactionLottieConfigurationStore(
             loadLottieCompositions = effectiveReviewReactionAnimationsEnabled,
@@ -655,6 +644,7 @@ fun FlashcardsApp(
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> {
                         isAppResumed = true
+                        appGraph.stylePreview.refresh()
                         if (currentCanRefreshCloudAccountContext) {
                             appGraph.refreshAccountContextInBackground(source = "app_foreground")
                             appGraph.saveAppLocaleInBackground(source = "app_foreground")

@@ -16,17 +16,24 @@ data class CloudEntitlement(
     val status: CloudEntitlementStatus,
     val untilMillis: Long?,
     val isTrial: Boolean,
-    val willRenew: Boolean
+    val willRenew: Boolean,
+    val ownsStyles: Boolean?,
+    val hasPremiumAi: Boolean?
 )
 
-private const val premiumTierRank: Int = 20
+private const val stylesTierRank: Int = 20
+
+fun hasStyleAccess(entitlement: CloudEntitlement?): Boolean {
+    return entitlement != null && entitlement.tierRank >= stylesTierRank &&
+        entitlement.status != CloudEntitlementStatus.NONE
+}
 
 fun hasPremiumAccess(entitlement: CloudEntitlement?): Boolean {
-    return entitlement != null && entitlement.tierRank >= premiumTierRank &&
-        entitlement.status != CloudEntitlementStatus.NONE
+    // Older snapshots only had the rank. Keep their access without inferring permanent ownership.
+    return hasStyleAccess(entitlement) && entitlement?.hasPremiumAi != false
 }
 
 /** Local premium features fail open while access is unknown: docs/premium-entitlements.md, "Offline behaviour". */
 fun canUseLocalPremiumFeatures(entitlement: CloudEntitlement?): Boolean {
-    return entitlement == null || hasPremiumAccess(entitlement = entitlement)
+    return entitlement == null || hasStyleAccess(entitlement = entitlement)
 }
