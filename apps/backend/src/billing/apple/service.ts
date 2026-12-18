@@ -1,22 +1,83 @@
 import { z } from "zod";
+import { getDatabaseErrorFields } from "../../database/transient";
 import { unsafeTransaction } from "../../database/unsafe";
 import { persistAppleTransactionInExecutor } from "../history/apple";
+import { publishOneTimeTransition } from "../oneTime/facts";
+import {
+  nativeStylesProductId, OneTimePurchaseError, persistOneTimePurchaseInExecutor, type OneTimeCommittedTransition,
+} from "../oneTime/store";
 import { AppleProvider } from "./provider";
-import { AppleBillingError, type AppleSigningSecret, type ApplePurchaseIdentity, type AppleNotification } from "./contracts";
-import { accountToken, lockPurchase, recordNotification, persistPurchase, finishNotification } from "./store";
+import {
+  AppleBillingError, type AppleSigningSecret, type AppleTransactionIdentity, type AppleNotification,
+  type ApplePresenter, type AppleStylesIdentity,
+} from "./contracts";
+import {
+  accountToken, lockPurchase, recordNotification, persistPurchase, finishNotification, readStylesPurchase,
+  readStylesCharge, recordStylesNotification, stylesNotificationProcessed,
+} from "./store";
 import { publishCommittedTransition, type AppleCommittedTransition } from "./facts";
 
 export type AppleBillingService = Readonly<{
   getOrCreateAccountToken: (userId: string) => Promise<Readonly<{ appAccountToken: string }>>;
-  attachTransaction: (userId: string, signedTransaction: string) => Promise<Readonly<{ attached: true }>>;
+  attachTransaction: (presenter: ApplePresenter, signedTransaction: string) => Promise<Readonly<{ attached: true }>>;
   reconcileTransaction: (signedTransaction: string) => Promise<Readonly<{ attached: true }>>;
   processNotification: (signedPayload: string) => Promise<void>;
 }>;
 
-async function persistCurrentState(
-  provider: AppleProvider, identity: ApplePurchaseIdentity, presentingUserId: string | null,
+async function persistStyles(
+  provider: AppleProvider, identity: AppleStylesIdentity, presenter: ApplePresenter | null,
   notification: AppleNotification | null,
 ): Promise<void> {
+  const key = { provider: "apple", environment: identity.environment, providerPurchaseId: identity.originalTransactionId } as const;
+  if (notification !== null) {
+    await unsafeTransaction((executor) => recordStylesNotification(executor, notification, identity));
+  }
+  let transition: OneTimeCommittedTransition | null;
+  try {
+    transition = await unsafeTransaction(async (executor) => {
+      const result = await persistOneTimePurchaseInExecutor(executor, key, notification, async () => {
+        if (notification !== null && await stylesNotificationProcessed(executor, notification.eventId)) return null;
+        const state = await provider.currentStylesPurchase(identity, presenter, notification);
+        if (state === null) {
+          if (notification !== null) return null;
+          throw new AppleBillingError("APPLE_PURCHASE_UNPAID", false, "Apple did not confirm an individually purchased styles transaction.");
+        }
+        if (state.status === "revoked" && state.fullRefund && state.price === null) {
+          const refund = await readStylesCharge(executor, identity);
+          if (refund !== null) return { ...state, revocation: { ...state.revocation, refund } };
+        }
+        if (state.price === null && await readStylesPurchase(executor, identity) === null) {
+          throw new AppleBillingError("APPLE_PRICE_UNAVAILABLE", true, "Apple revoked styles without a known original charge. Retry.");
+        }
+        if (state.status === "refund_reversed" && notification !== null) {
+          const previous = await readStylesPurchase(executor, identity);
+          if (previous?.revoked_at != null && previous.revoked_at >= notification.occurredAt) return null;
+        }
+        return state;
+      });
+      if (notification !== null) await finishNotification(executor, notification.eventId);
+      return result;
+    });
+  } catch (error) {
+    if (notification !== null) {
+      const sqlState = z.string().regex(/^[A-Z0-9]{5}$/).safeParse(getDatabaseErrorFields(error).sqlState);
+      const diagnostic = error instanceof AppleBillingError ? error.code
+        : error instanceof OneTimePurchaseError ? "APPLE_STYLES_PURCHASE_FAILED"
+          : sqlState.success ? sqlState.data : "APPLE_PERSISTENCE_FAILED";
+      await unsafeTransaction((executor) => executor.query(`UPDATE billing.provider_events SET processing_error = $2
+        WHERE provider = 'apple' AND event_id = $1 AND processed_at IS NULL`, [notification.eventId, diagnostic]));
+    }
+    throw error;
+  }
+  if (transition !== null) await publishOneTimeTransition(transition);
+}
+
+async function persistCurrentState(
+  provider: AppleProvider, identity: AppleTransactionIdentity, presenter: ApplePresenter | null,
+  notification: AppleNotification | null,
+): Promise<void> {
+  if (identity.productId === nativeStylesProductId) return persistStyles(provider, identity, presenter, notification);
+  const presentingUserId = presenter?.userId ?? null;
   const receivedAt = new Date();
   const outcome = await unsafeTransaction(async (executor): Promise<AppleCommittedTransition | AppleBillingError | null> => {
     const { previous, accounts, ownerUserId } = await lockPurchase(executor, identity, presentingUserId);
@@ -57,10 +118,10 @@ export function createAppleBillingService(loadSecret: () => Promise<AppleSigning
     async getOrCreateAccountToken(userId) {
       return { appAccountToken: await unsafeTransaction((executor) => accountToken(executor, userId)) };
     },
-    async attachTransaction(userId, signedTransaction) {
+    async attachTransaction(presenter, signedTransaction) {
       const apple = await provider();
       const identity = await apple.verifyTransaction(signedTransaction);
-      await persistCurrentState(apple, identity, userId, null);
+      await persistCurrentState(apple, identity, presenter, null);
       return { attached: true };
     },
     async reconcileTransaction(signedTransaction) {
