@@ -35,15 +35,14 @@ import {
  * person's rows won is a support question, not something a client should read. Current AI consumption
  * is not published either, so this object does not change after every AI call.
  *
- * The rank travels with the id because gating is defined as a rank comparison and a client must never
- * hold a tier table of its own (docs/premium-entitlements.md, "Tiers"). Without it, every client would
- * have to map ids to ranks itself, and a tier shipped after a client's release would fail closed there
- * instead of rendering its display name and gating correctly.
+ * The winning tier alone cannot tell a subscriber whether they will keep styles after expiry.
  */
 export type EntitlementWire = Readonly<{
   tier: EntitlementTier;
   tierRank: number;
   tierDisplayName: string;
+  ownsStyles: boolean;
+  hasPremiumAi: boolean;
   status: EntitlementStatus;
   until: string | null;
   isTrial: boolean;
@@ -56,6 +55,8 @@ export function toEntitlementWire(resolved: ResolvedEntitlement): EntitlementWir
     tier: resolved.tier,
     tierRank: getEntitlementTierRank(resolved.tier),
     tierDisplayName: getEntitlementTierDisplayName(resolved.tier),
+    ownsStyles: resolved.ownsStyles,
+    hasPremiumAi: resolved.hasPremiumAi,
     status: resolved.status,
     until: resolved.until === null ? null : resolved.until.toISOString(),
     isTrial: resolved.isTrial,
@@ -85,12 +86,14 @@ export function resolveAccountKindForSignedInAuth(initiatingAuthIsSignedIn: bool
 }
 
 /**
- * A standalone self-host has no billing: every account holds the highest tier for good, and the
- * purchases, grants and cached snapshot are never read.
+ * Standalone grants the highest tier for local features without reading billing data.
+ * The server operator controls AI funding separately.
  */
 function resolveStandaloneEntitlement(accountKind: AccountKind): ResolvedEntitlement {
   return {
     tier: highestEntitlementTier,
+    ownsStyles: false,
+    hasPremiumAi: false,
     status: "active",
     until: null,
     isTrial: false,

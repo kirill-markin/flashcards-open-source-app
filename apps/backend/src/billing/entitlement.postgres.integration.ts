@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { Hono } from "hono";
 import type pg from "pg";
+import { loadAiUsageStatus } from "../aiUsage/status";
 import type { DatabaseExecutor, SqlValue } from "../database";
 import { createSyncRoutes } from "../routes/sync";
 import type { AppEnv } from "../server/app";
@@ -179,11 +180,13 @@ test("a person without purchases or grants resolves to the free tier and is cach
         tier: "free",
         tierRank: 10,
         tierDisplayName: "Free",
+        ownsStyles: false,
+        hasPremiumAi: false,
         status: "none",
         until: null,
         isTrial: false,
         willRenew: false,
-        limits: { aiMonthlyMessages: 50, aiMonthlyWeightedTokens: null },
+        limits: { aiMonthlyMessages: 7, aiMonthlyWeightedTokens: null },
       });
 
       const cachedAfterFirst = await fixture.ownerPool.query<EntitlementSnapshotStateRow>(
@@ -222,7 +225,7 @@ test("a person without purchases or grants resolves to the free tier and is cach
   });
 });
 
-test("the sync pull response publishes the highest-ranked entitlement that currently grants", async () => {
+test("sync preserves purchased styles independently of a lifetime grant and a subscription", async () => {
   await withPostgresIntegrationFixture(async (fixture) => {
     try {
       const purchase = await fixture.ownerPool.query<PurchaseUntilRow>(
@@ -258,6 +261,8 @@ test("the sync pull response publishes the highest-ranked entitlement that curre
         tier: "lifetime",
         tierRank: 30,
         tierDisplayName: "Lifetime",
+        ownsStyles: false,
+        hasPremiumAi: true,
         status: "active",
         until: null,
         isTrial: false,
@@ -276,16 +281,19 @@ test("the sync pull response publishes the highest-ranked entitlement that curre
         "UPDATE billing.grants SET revoked_at = now() WHERE user_id = $1",
         [fixture.userId],
       );
-      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), {
+      const premium: EntitlementWire = {
         tier: "premium",
         tierRank: 20,
         tierDisplayName: "Premium",
+        ownsStyles: false,
+        hasPremiumAi: true,
         status: "active",
         until: purchaseUntil.toISOString(),
         isTrial: false,
         willRenew: true,
         limits: { aiMonthlyMessages: 1000, aiMonthlyWeightedTokens: null },
-      });
+      };
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), premium);
       const cachedAfterRevoke = await fixture.ownerPool.query<EntitlementSnapshotStateRow>(
         entitlementSnapshotStateQuery,
         [fixture.userId],
@@ -294,21 +302,67 @@ test("the sync pull response publishes the highest-ranked entitlement that curre
       assert.equal(cachedAfterRevoke.rows[0]?.source, "purchase");
       assert.equal(cachedAfterRevoke.rows[0]?.will_renew, true);
 
-      // The paid-through date passing is enough on its own: no worker rewrites the purchase row, and
-      // the stored status stays 'active'.
       await fixture.ownerPool.query(
-        "UPDATE billing.purchases SET until = now() - interval '1 day' WHERE user_id = $1",
+        `INSERT INTO billing.purchases (provider, provider_purchase_id, kind, user_id, tier, status, environment)
+         VALUES ('stripe', $1, 'one_time', $2, 'styles', 'active', 'production')`,
+        [randomUUID(), fixture.userId],
+      );
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), {
+        ...premium, ownsStyles: true,
+      });
+
+      await fixture.ownerPool.query(
+        "UPDATE billing.purchases SET until = now() - interval '1 day' WHERE user_id = $1 AND kind = 'subscription'",
+        [fixture.userId],
+      );
+      const styles = await pullEntitlement(app, fixture.workspaceId, installationId);
+      assert.deepEqual(styles, {
+        tier: "styles",
+        tierRank: 20,
+        tierDisplayName: "Styles",
+        ownsStyles: true,
+        hasPremiumAi: false,
+        status: "active",
+        until: null,
+        isTrial: false,
+        willRenew: false,
+        limits: { aiMonthlyMessages: 7, aiMonthlyWeightedTokens: null },
+      });
+      assert.deepEqual((await loadAiUsageStatus(fixture.userId, "account", new Date())).entitlement, styles);
+      assert.deepEqual((await loadAiUsageStatus(fixture.userId, "guest", new Date())).entitlement, {
+        ...styles, limits: { aiMonthlyMessages: 3, aiMonthlyWeightedTokens: null },
+      });
+
+      await fixture.ownerPool.query(
+        `UPDATE billing.purchases SET status = 'in_grace', grace_until = $2, will_renew = FALSE
+         WHERE user_id = $1 AND kind = 'subscription'`,
+        [fixture.userId, purchaseUntil],
+      );
+      const grace = { ...premium, status: "in_grace", willRenew: false };
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), {
+        ...grace, ownsStyles: true,
+      });
+      await fixture.ownerPool.query(
+        "UPDATE billing.purchases SET status = 'revoked' WHERE user_id = $1 AND kind = 'one_time'",
+        [fixture.userId],
+      );
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), grace);
+
+      await fixture.ownerPool.query(
+        "UPDATE billing.purchases SET grace_until = now() - interval '1 minute' WHERE user_id = $1 AND kind = 'subscription'",
         [fixture.userId],
       );
       assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), {
         tier: "free",
         tierRank: 10,
         tierDisplayName: "Free",
+        ownsStyles: false,
+        hasPremiumAi: false,
         status: "none",
         until: null,
         isTrial: false,
         willRenew: false,
-        limits: { aiMonthlyMessages: 50, aiMonthlyWeightedTokens: null },
+        limits: { aiMonthlyMessages: 7, aiMonthlyWeightedTokens: null },
       });
       const cachedAfterExpiry = await fixture.ownerPool.query<EntitlementSnapshotStateRow>(
         entitlementSnapshotStateQuery,
