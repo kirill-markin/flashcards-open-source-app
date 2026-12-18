@@ -15,7 +15,6 @@ import com.flashcardsopensourceapp.data.local.cloud.sync.LocalOutboxWriteGate
 import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewSyncScope
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.cloud.sync.guideCreateRows
-import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
@@ -24,7 +23,6 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecover
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
-import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkContext
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
@@ -59,7 +57,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 import java.util.UUID
@@ -74,7 +71,6 @@ private const val activeWorkspaceIdKey: String = "active-workspace-id"
 private const val updatedAtMillisKey: String = "updated-at-millis"
 private const val customOriginKey: String = "custom-origin"
 private const val owedCardAdditionRefreshKey = "first-card-addition-owed-refresh"
-private const val cloudCredentialRecoveryStateKey: String = "cloud-credential-recovery-state"
 private const val reviewDeferralSnapshotScopeKey = "review-deferral-snapshot-scope"
 private const val reviewSyncWarningKey = "review-sync-warning"
 private const val savedAppLocaleUserIdKey: String = "saved-app-locale-user-id"
@@ -194,7 +190,10 @@ class CloudPreferencesStore(
         metadataPreferences = metadataPreferences,
         currentApiBaseUrl = { currentServerConfiguration().apiBaseUrl }
     )
-    private val cloudCredentialRecoveryStateJson = MutableStateFlow(loadCloudCredentialRecoveryStateJsonFromPreferences())
+    private val credentialRecoveryStore = CloudCredentialRecoveryStore(
+        metadataPreferences = metadataPreferences,
+        beforePublish = { firstCardAdditionIdentityRevision++ }
+    )
     private val firstReviewOnboardingDeliveryGate = Mutex()
     private val reviewTimingWriteGate = Mutex()
     private val submittingReviewTiming = MutableStateFlow<List<ReviewTimingEdit>>(emptyList())
@@ -260,9 +259,7 @@ class CloudPreferencesStore(
     }
 
     fun observeCloudCredentialRecoveryState(): Flow<CloudCredentialRecoveryState?> {
-        return cloudCredentialRecoveryStateJson.map { rawValue ->
-            decodeCloudCredentialRecoveryStateFromRawValue(rawValue = rawValue)
-        }
+        return credentialRecoveryStore.observe()
     }
 
     fun currentCloudSettings(): CloudSettings {
@@ -311,27 +308,17 @@ class CloudPreferencesStore(
     }
 
     fun loadCloudCredentialRecoveryState(): CloudCredentialRecoveryState? {
-        return decodeCloudCredentialRecoveryStateFromRawValue(rawValue = cloudCredentialRecoveryStateJson.value)
+        return credentialRecoveryStore.load()
     }
 
     @Synchronized
     fun saveCloudCredentialRecoveryState(recoveryState: CloudCredentialRecoveryState) {
-        val rawValue = encodeCloudCredentialRecoveryState(recoveryState = recoveryState).toString()
-        check(metadataPreferences.edit().putString(cloudCredentialRecoveryStateKey, rawValue).commit()) {
-            "Could not save credential recovery before disconnecting the account."
-        }
-        if (cloudCredentialRecoveryStateJson.value != rawValue) firstCardAdditionIdentityRevision++
-        cloudCredentialRecoveryStateJson.value = rawValue
+        credentialRecoveryStore.save(recoveryState = recoveryState)
     }
 
     @Synchronized
     fun clearCloudCredentialRecoveryState() {
-        metadataPreferences.edit(commit = true) {
-            remove(cloudCredentialRecoveryStateKey)
-        }
-        if (cloudCredentialRecoveryStateJson.value != null) {
-            firstCardAdditionIdentityRevision++
-            cloudCredentialRecoveryStateJson.value = null
+        if (credentialRecoveryStore.clear()) {
             bindReviewTiming(currentCloudSettings())
         }
     }
@@ -1285,23 +1272,6 @@ class CloudPreferencesStore(
         }
     }
 
-    private fun loadCloudCredentialRecoveryStateJsonFromPreferences(): String? {
-        return metadataPreferences.getString(cloudCredentialRecoveryStateKey, null)
-    }
-
-    private fun decodeCloudCredentialRecoveryStateFromRawValue(rawValue: String?): CloudCredentialRecoveryState? {
-        rawValue ?: return null
-        return try {
-            decodeCloudCredentialRecoveryState(jsonObject = JSONObject(rawValue))
-        } catch (error: JSONException) {
-            invalidStoredCloudCredentialRecoveryState()
-        } catch (error: IllegalArgumentException) {
-            invalidStoredCloudCredentialRecoveryState()
-        } catch (error: IllegalStateException) {
-            invalidStoredCloudCredentialRecoveryState()
-        }
-    }
-
     private fun createInstallationId(): String {
         // The first generated installation id survives user and workspace switches.
         val installationId = UUID.randomUUID().toString()
@@ -1411,71 +1381,6 @@ private fun AppLocalSettingsEntity.toCloudSettings(): CloudSettings {
         linkedEmail = linkedEmail,
         activeWorkspaceId = activeWorkspaceId,
         updatedAtMillis = updatedAtMillis
-    )
-}
-
-private fun encodeCloudCredentialRecoveryState(recoveryState: CloudCredentialRecoveryState): JSONObject {
-    return JSONObject()
-        .put("reason", recoveryState.reason.name)
-        .put("previousCloudState", recoveryState.previousCloudState.name)
-        .put("installationId", recoveryState.installationId)
-        .putNullableString(key = "linkedUserId", value = recoveryState.linkedUserId)
-        .putNullableString(key = "linkedWorkspaceId", value = recoveryState.linkedWorkspaceId)
-        .putNullableString(key = "activeWorkspaceId", value = recoveryState.activeWorkspaceId)
-        .putNullableString(key = "linkedEmail", value = recoveryState.linkedEmail)
-        .put("configurationMode", recoveryState.configurationMode.name)
-        .put("apiBaseUrl", recoveryState.apiBaseUrl)
-        .put("detectedAtMillis", recoveryState.detectedAtMillis)
-}
-
-private fun decodeCloudCredentialRecoveryState(jsonObject: JSONObject): CloudCredentialRecoveryState {
-    requireCloudCredentialRecoveryStateKnownKeys(jsonObject = jsonObject)
-    return CloudCredentialRecoveryState(
-        reason = CloudCredentialRecoveryReason.valueOf(jsonObject.getString("reason")),
-        previousCloudState = CloudAccountState.valueOf(jsonObject.getString("previousCloudState")),
-        installationId = jsonObject.getString("installationId"),
-        linkedUserId = jsonObject.getNullableString(key = "linkedUserId"),
-        linkedWorkspaceId = jsonObject.getNullableString(key = "linkedWorkspaceId"),
-        activeWorkspaceId = jsonObject.getNullableString(key = "activeWorkspaceId"),
-        linkedEmail = jsonObject.getNullableString(key = "linkedEmail"),
-        configurationMode = CloudServiceConfigurationMode.valueOf(jsonObject.getString("configurationMode")),
-        apiBaseUrl = jsonObject.getString("apiBaseUrl"),
-        detectedAtMillis = jsonObject.getLong("detectedAtMillis")
-    )
-}
-
-private fun requireCloudCredentialRecoveryStateKnownKeys(jsonObject: JSONObject) {
-    val expectedKeys = setOf(
-        "reason",
-        "previousCloudState",
-        "installationId",
-        "linkedUserId",
-        "linkedWorkspaceId",
-        "activeWorkspaceId",
-        "linkedEmail",
-        "configurationMode",
-        "apiBaseUrl",
-        "detectedAtMillis"
-    )
-    val actualKeys = jsonObject.keys().asSequence().toSet()
-    val unknownKeys = actualKeys - expectedKeys
-    require(unknownKeys.isEmpty()) {
-        "Cloud credential recovery state contains unknown keys: ${unknownKeys.sorted().joinToString()}."
-    }
-}
-
-private fun invalidStoredCloudCredentialRecoveryState(): CloudCredentialRecoveryState {
-    return CloudCredentialRecoveryState(
-        reason = CloudCredentialRecoveryReason.INVALID_STORED_STATE,
-        previousCloudState = CloudAccountState.DISCONNECTED,
-        installationId = "",
-        linkedUserId = null,
-        linkedWorkspaceId = null,
-        activeWorkspaceId = null,
-        linkedEmail = null,
-        configurationMode = CloudServiceConfigurationMode.OFFICIAL,
-        apiBaseUrl = "",
-        detectedAtMillis = System.currentTimeMillis()
     )
 }
 
