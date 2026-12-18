@@ -6,4 +6,24 @@
     <string name="settings_accent_custom">Custom colour</string>
     <string name="settings_accent_hex">HEX colour</string>
     <string name="settings_accent_update_failed">Could not save your accent colour. Check your connection and try again.</string>
+    <string name="settings_premium_title">Premium</string>
+    <string name="settings_premium_summary">More AI messages and all styles</string>
+    <string name="settings_styles_purchased">Styles purchased</string>
+    <string name="settings_more_ai_messages">Get more AI messages</string>
+    <string name="settings_premium_available_content_description">Available with Premium</string>
+    <string name="settings_style_preview_changed_content_description">Changed in this preview</string>
+    <string name="settings_style_preview_timer">Preview · %1$s</string>
+    <string name="settings_style_preview_reset_hint">If you don’t keep your changes, the default look will return when the preview ends.</string>
+    <string name="settings_style_preview_keep">Keep my style</string>
+    <string name="settings_style_preview_reset">Restore default look</string>
+    <string name="settings_style_preview_ended">Default look restored</string>
+    <string name="settings_style_preview_keep_last">Keep this look</string>
+    <plurals name="settings_ai_messages_used">
+        <item quantity="one">%1$d AI message used this month</item>
+        <item quantity="other">%1$d AI messages used this month</item>
+    </plurals>
+    <plurals name="settings_ai_messages_left">
+        <item quantity="one">%1$d AI message left</item>
+        <item quantity="other">%1$d AI messages left</item>
+    </plurals>
 </resources>

@@ -5,6 +5,7 @@
     <string name="review_mode_title">Study mode</string>
     <string name="review_mode_review_description">Your rating determines when you’ll review each card again.</string>
     <string name="review_mode_practice_description">Repeat the selected cards without changing their review schedule. If all cards are waiting, one can return early.</string>
+    <string name="review_style_preview_time_left">Style preview · %1$s left</string>
     <string name="review_options_title">Study options</string>
     <string name="review_options_open_content_description">Open study options</string>
     <string name="review_options_close_content_description">Close study options</string>

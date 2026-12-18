@@ -25,4 +25,26 @@
     <string name="settings_post_auth_bound_keep_local_workspace">Votre espace de travail infonuagique d’origine est indisponible. Vous pouvez toujours réviser et modifier vos cartes sur cet appareil.</string>
     <string name="settings_post_auth_bound_account_deleted">Votre compte infonuagique a été supprimé. Vos cartes sont encore sur cet appareil. Connectez-vous pour associer un compte infonuagique.</string>
     <string name="settings_post_auth_open_local_cards">Ouvrir les cartes locales</string>
+    <string name="settings_premium_title">Premium</string>
+    <string name="settings_premium_summary">Plus de messages d’IA et tous les styles</string>
+    <string name="settings_styles_purchased">Styles achetés</string>
+    <string name="settings_more_ai_messages">Obtenir plus de messages d’IA</string>
+    <string name="settings_premium_available_content_description">Offert avec Premium</string>
+    <string name="settings_style_preview_changed_content_description">Réglage modifié dans cet aperçu</string>
+    <string name="settings_style_preview_timer">Aperçu · %1$s</string>
+    <string name="settings_style_preview_reset_hint">Si vous ne conservez pas vos changements, le style par défaut reviendra à la fin de l’aperçu.</string>
+    <string name="settings_style_preview_keep">Conserver mon style</string>
+    <string name="settings_style_preview_reset">Rétablir le style par défaut</string>
+    <string name="settings_style_preview_ended">Style par défaut rétabli</string>
+    <string name="settings_style_preview_keep_last">Garder ce style</string>
+    <plurals name="settings_ai_messages_used">
+        <item quantity="one">%1$d message d’IA utilisé ce mois-ci</item>
+        <item quantity="many">%1$d messages d’IA utilisés ce mois-ci</item>
+        <item quantity="other">%1$d messages d’IA utilisés ce mois-ci</item>
+    </plurals>
+    <plurals name="settings_ai_messages_left">
+        <item quantity="one">%1$d message d’IA restant</item>
+        <item quantity="many">%1$d messages d’IA restants</item>
+        <item quantity="other">%1$d messages d’IA restants</item>
+    </plurals>
 </resources>

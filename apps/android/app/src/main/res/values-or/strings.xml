@@ -170,6 +170,26 @@
     <string name="widget_reveal_answer">ଉତ୍ତର ଦେଖାନ୍ତୁ</string>
     <string name="question_widget_preview_due">12 ବାକି</string>
     <string name="premium_title">ପ୍ରିମିୟମ୍</string>
+    <string name="premium_notes_heading">ନିଜ ନୋଟ୍‌ରୁ ଅଧିକ ଫ୍ଲାସ୍‌କାର୍ଡ ତିଆରି କରନ୍ତୁ</string>
+    <string name="premium_next_lecture_heading">ପରବର୍ତ୍ତୀ କ୍ଲାସ୍‌ର ନୋଟ୍‌ରୁ ଫ୍ଲାସ୍‌କାର୍ଡ ତିଆରି କରନ୍ତୁ</string>
+    <string name="premium_chat_heading">ଯେଉଁଠି ଅଟକିଥିଲେ, ସେଇଠୁ ଜାରି ରଖନ୍ତୁ</string>
+    <string name="premium_styles_lifetime_title">ସବୁ ଷ୍ଟାଇଲ୍ ସବୁଦିନ ପାଇଁ</string>
+    <string name="premium_styles_only">କେବଳ ଷ୍ଟାଇଲ୍, ସବୁଦିନ ପାଇଁ</string>
+    <string name="premium_buy_styles_lifetime"><xliff:g id="price">%1$s</xliff:g> ଦେଇ ସବୁଦିନ ପାଇଁ ଷ୍ଟାଇଲ୍ କିଣନ୍ତୁ</string>
+    <string name="premium_styles_one_time">ଥରେ ମାତ୍ର ଦେୟ ଦିଅନ୍ତୁ। ଆପଣଙ୍କ AI ମେସେଜ୍ ସୀମା ବଦଳିବ ନାହିଁ।</string>
+    <string name="premium_styles_included">ପ୍ରିମିୟମ୍ ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ସକ୍ରିୟ ଥିବା ଯାଏଁ ସବୁ ଷ୍ଟାଇଲ୍ ବ୍ୟବହାର କରିପାରିବେ।</string>
+    <string name="premium_continue_free">ମାଗଣାରେ ଜାରି ରଖନ୍ତୁ</string>
+    <string name="premium_charge_today">ଆଜି <xliff:g id="price_today">%1$s</xliff:g> କଟିବ।</string>
+    <string name="premium_monthly_renewal"><xliff:g id="renewal_date">%2$s</xliff:g>ରେ ମାସକୁ <xliff:g id="monthly_price">%1$s</xliff:g> ହାରରେ ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ଆପେଆପେ ନବୀକରଣ ହେବ। ପରବର୍ତ୍ତୀ ଦେୟ ଏଡ଼ାଇବାକୁ ନବୀକରଣ ଆଗରୁ Google Playରେ ବାତିଲ କରନ୍ତୁ।</string>
+    <string name="premium_trial_renewal">ପ୍ରଥମ <xliff:g id="trial_duration">%3$s</xliff:g> ମାଗଣା। <xliff:g id="first_charge_date">%2$s</xliff:g>ରୁ ମାସକୁ <xliff:g id="monthly_price">%1$s</xliff:g> କଟିବ। ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ଆପେଆପେ ନବୀକରଣ ହେବ। ଟଙ୍କା କଟିବା ଏଡ଼ାଇବାକୁ ଟ୍ରାଏଲ୍ ସରିବା ଆଗରୁ Google Playରେ ବାତିଲ କରନ୍ତୁ।</string>
+    <string name="premium_styles_unavailable">Google Playରେ ଏବେ ସବୁଦିନ ପାଇଁ ଷ୍ଟାଇଲ୍ କିଣିହେବ ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ଆଗରୁ କିଣିଥିବା ସୁବିଧା ଫେରାଇ ଆଣନ୍ତୁ।</string>
+    <string name="premium_styles_pending">Google Playରେ ଦେୟ ପ୍ରକ୍ରିୟା ଏଯାଏ ସରିନାହିଁ। କିଣାକିଣି ଯାଞ୍ଚ ସରିଲେ ଆପଣଙ୍କ ପସନ୍ଦର ଷ୍ଟାଇଲ୍ ବ୍ୟବହାର କରିପାରିବେ।</string>
+    <string name="premium_styles_active">କିଣାକିଣି ଯାଞ୍ଚ ସରିଛି। ଏବେ ସବୁ ଷ୍ଟାଇଲ୍ ସବୁଦିନ ପାଇଁ ବ୍ୟବହାର କରିପାରିବେ।</string>
+    <string name="premium_no_purchases_to_restore">ଏହି Google Play ଆକାଉଣ୍ଟରେ କିଣିଥିବା କୌଣସି ସୁବିଧା ମିଳିଲା ନାହିଁ।</string>
+    <string name="premium_purchase_offer_changed">ଅଫର୍ ବଦଳିଛି। କିଣିବା ଆଗରୁ ଅଫର୍ ପୁଣି ଲୋଡ୍ କରି ମୂଲ୍ୟ ଦେଖନ୍ତୁ।</string>
+    <string name="premium_purchase_account_changed">ଆପଣଙ୍କ Nibomo ଆକାଉଣ୍ଟ ବଦଳିଛି। ପୂର୍ବ ଆକାଉଣ୍ଟକୁ ଫେରନ୍ତୁ କିମ୍ବା କିଣିଥିବା ସୁବିଧା ଏହି ଆକାଉଣ୍ଟରେ ଫେରାଇ ଆଣନ୍ତୁ।</string>
+    <string name="premium_purchase_access_missing">ଆପଣ କିଣିଥିବା ସୁବିଧା ଏହି ଆକାଉଣ୍ଟରେ ମିଳୁନାହିଁ। Google Playରେ କିଣାକିଣି ଯାଞ୍ଚ କରନ୍ତୁ କିମ୍ବା ଏଠାରେ ସେହି ସୁବିଧା ଫେରାଇ ଆଣନ୍ତୁ।</string>
+    <string name="premium_purchase_access_unknown">କିଣିବା ଆଗରୁ ଆପଣଙ୍କ ପାଖରେ କେଉଁ ସୁବିଧା ଅଛି ଯାଞ୍ଚ କରନ୍ତୁ। ଆଗରୁ କିଣିଥିବା ସୁବିଧା ଏବେ ମଧ୍ୟ ଫେରାଇ ଆଣିପାରିବେ।</string>
     <string name="premium_benefit_creator_support">ଆପ୍‌ର ନିର୍ମାତାଙ୍କୁ ସହଯୋଗ</string>
     <string name="premium_benefit_accent_color">ନିଜ ପସନ୍ଦର ଆପ୍ ରଙ୍ଗ</string>
     <string name="premium_benefit_themes">ଗାଢ଼ ଓ ହାଲୁକା ଥିମ୍</string>

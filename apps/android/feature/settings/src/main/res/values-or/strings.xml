@@ -93,6 +93,26 @@
     <string name="settings_product_analytics_update_failed">ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ହୋଇଛି। ଆକାଉଣ୍ଟରେ ଏଯାଏ ସେଭ୍ ହୋଇନାହିଁ। ଆପ୍ ଚେଷ୍ଟା ଜାରି ରଖିଛି।</string>
     <string name="settings_product_analytics_update_refused">ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ହୋଇଛି। ଆକାଉଣ୍ଟରେ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ ଓ ଆପ୍ ନିଜେ ପୁଣି ଚେଷ୍ଟା କରିବ ନାହିଁ।</string>
     <string name="settings_product_analytics_update_undeliverable">ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ହୋଇଛି। ଅପଡେଟ୍ କରିବାକୁ ଆକାଉଣ୍ଟରେ କପି ନାହିଁ। ସାଇନ୍ ଇନ୍ କଲେ ସେଠାରେ ମଧ୍ୟ ସେଭ୍ ହେବ।</string>
+    <string name="settings_premium_title">ପ୍ରିମିୟମ୍</string>
+    <string name="settings_premium_summary">ଅଧିକ AI ମେସେଜ୍ ଓ ସବୁ ଷ୍ଟାଇଲ୍</string>
+    <string name="settings_styles_purchased">ଷ୍ଟାଇଲ୍ କିଣାଯାଇଛି</string>
+    <string name="settings_more_ai_messages">ଅଧିକ AI ମେସେଜ୍ ପାଆନ୍ତୁ</string>
+    <string name="settings_premium_available_content_description">ପ୍ରିମିୟମ୍‌ରେ ଉପଲବ୍ଧ</string>
+    <string name="settings_style_preview_changed_content_description">ଏହି ପୂର୍ବଦୃଶ୍ୟରେ ସେଟିଂ ବଦଳାଯାଇଛି</string>
+    <string name="settings_style_preview_timer">ପୂର୍ବଦୃଶ୍ୟ · %1$s</string>
+    <string name="settings_style_preview_reset_hint">ପରିବର୍ତ୍ତନ ସେଭ୍ ନ କଲେ ପୂର୍ବଦୃଶ୍ୟ ସରିବା ପରେ ପୁଣି ଡିଫଲ୍ଟ ଷ୍ଟାଇଲ୍ ଦେଖାଯିବ।</string>
+    <string name="settings_style_preview_keep">ନିଜ ପସନ୍ଦର ଷ୍ଟାଇଲ୍ ରଖନ୍ତୁ</string>
+    <string name="settings_style_preview_reset">ଡିଫଲ୍ଟ ଷ୍ଟାଇଲ୍‌କୁ ଫେରନ୍ତୁ</string>
+    <string name="settings_style_preview_ended">ଡିଫଲ୍ଟ ଷ୍ଟାଇଲ୍ ଫେରିଆସିଛି</string>
+    <string name="settings_style_preview_keep_last">ଏହି ଷ୍ଟାଇଲ୍ ରଖନ୍ତୁ</string>
+    <plurals name="settings_ai_messages_used">
+        <item quantity="one">ଏହି ମାସରେ %1$dଟି AI ମେସେଜ୍ ବ୍ୟବହାର କରିଛନ୍ତି</item>
+        <item quantity="other">ଏହି ମାସରେ %1$dଟି AI ମେସେଜ୍ ବ୍ୟବହାର କରିଛନ୍ତି</item>
+    </plurals>
+    <plurals name="settings_ai_messages_left">
+        <item quantity="one">%1$dଟି AI ମେସେଜ୍ ବାକି</item>
+        <item quantity="other">%1$dଟି AI ମେସେଜ୍ ବାକି</item>
+    </plurals>
     <string name="settings_subscription_title">ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍</string>
     <string name="settings_subscription_current_plan_label">ଏବେର ପ୍ଲାନ୍</string>
     <string name="settings_subscription_plan_unknown">ଏଯାଏ ଜଣାନାହିଁ</string>

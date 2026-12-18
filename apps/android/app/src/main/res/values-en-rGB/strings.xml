@@ -1,3 +1,23 @@
-<resources>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="premium_benefit_accent_color">Any accent colour</string>
+    <string name="premium_notes_heading">Make more flashcards from your notes</string>
+    <string name="premium_next_lecture_heading">Turn your next lecture into flashcards</string>
+    <string name="premium_chat_heading">Pick up where you left off</string>
+    <string name="premium_styles_lifetime_title">Lifetime access to styles</string>
+    <string name="premium_styles_only">Just the styles, for life</string>
+    <string name="premium_buy_styles_lifetime">Buy lifetime access to styles for <xliff:g id="price">%1$s</xliff:g></string>
+    <string name="premium_styles_one_time">Pay once. Your AI message limit stays the same.</string>
+    <string name="premium_styles_included">Premium includes all styles while your subscription is active.</string>
+    <string name="premium_continue_free">Continue for free</string>
+    <string name="premium_charge_today">You’ll be charged <xliff:g id="price_today">%1$s</xliff:g> today.</string>
+    <string name="premium_monthly_renewal">Renews automatically on <xliff:g id="renewal_date">%2$s</xliff:g> at <xliff:g id="monthly_price">%1$s</xliff:g> a month. Cancel in Google Play before renewal to avoid the next charge.</string>
+    <string name="premium_trial_renewal">Free for <xliff:g id="trial_duration">%3$s</xliff:g>, then <xliff:g id="monthly_price">%1$s</xliff:g> a month starting <xliff:g id="first_charge_date">%2$s</xliff:g>. Renews automatically. Cancel in Google Play before the trial ends to avoid being charged.</string>
+    <string name="premium_styles_unavailable">Lifetime access to styles is currently unavailable on Google Play. Try again or restore a purchase.</string>
+    <string name="premium_styles_pending">Payment is pending in Google Play. Your styles will be available once your purchase is verified.</string>
+    <string name="premium_styles_active">Purchase verified. You now have lifetime access to all styles.</string>
+    <string name="premium_no_purchases_to_restore">No purchases were found for this Google Play account.</string>
+    <string name="premium_purchase_offer_changed">The offer changed. Reload it to check the price before buying.</string>
+    <string name="premium_purchase_account_changed">Your Nibomo account changed. Switch back to the original account or restore your purchase on this one.</string>
+    <string name="premium_purchase_access_missing">This account doesn’t have access to your purchase. Check the purchase in Google Play or restore it here.</string>
+    <string name="premium_purchase_access_unknown">Check your current access before buying. You can still restore purchases.</string>
 </resources>

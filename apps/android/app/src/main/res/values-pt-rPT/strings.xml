@@ -170,6 +170,26 @@
     <string name="widget_reveal_answer">Mostrar resposta</string>
     <string name="question_widget_preview_due">12 pendentes</string>
     <string name="premium_title">Premium</string>
+    <string name="premium_notes_heading">Crie mais cartões a partir dos seus apontamentos</string>
+    <string name="premium_next_lecture_heading">Transforme a próxima aula em cartões</string>
+    <string name="premium_chat_heading">Continue de onde ficou</string>
+    <string name="premium_styles_lifetime_title">Acesso vitalício aos estilos</string>
+    <string name="premium_styles_only">Apenas os estilos, para sempre</string>
+    <string name="premium_buy_styles_lifetime">Comprar acesso vitalício aos estilos por <xliff:g id="price">%1$s</xliff:g></string>
+    <string name="premium_styles_one_time">Pagamento único. O limite de mensagens de IA mantém-se.</string>
+    <string name="premium_styles_included">Todos os estilos estão incluídos enquanto a sua subscrição Premium estiver ativa.</string>
+    <string name="premium_continue_free">Continuar gratuitamente</string>
+    <string name="premium_charge_today">Hoje paga <xliff:g id="price_today">%1$s</xliff:g>.</string>
+    <string name="premium_monthly_renewal">Renovação automática a <xliff:g id="renewal_date">%2$s</xliff:g> por <xliff:g id="monthly_price">%1$s</xliff:g> mensais. Cancele a subscrição no Google Play antes da renovação para evitar a próxima cobrança.</string>
+    <string name="premium_trial_renewal">Teste gratuito de <xliff:g id="trial_duration">%3$s</xliff:g> e, a partir de <xliff:g id="first_charge_date">%2$s</xliff:g>, <xliff:g id="monthly_price">%1$s</xliff:g> por mês. A subscrição renova-se automaticamente. Cancele no Google Play antes do fim do teste para evitar cobranças.</string>
+    <string name="premium_styles_unavailable">O acesso vitalício aos estilos não está disponível no Google Play neste momento. Tente novamente ou restaure uma compra.</string>
+    <string name="premium_styles_pending">O pagamento está pendente no Google Play. Os estilos ficarão disponíveis assim que a compra for verificada.</string>
+    <string name="premium_styles_active">Compra verificada. Tem agora acesso vitalício a todos os estilos.</string>
+    <string name="premium_no_purchases_to_restore">Não foram encontradas compras nesta conta do Google Play.</string>
+    <string name="premium_purchase_offer_changed">A oferta mudou. Volte a carregá-la para confirmar o preço antes de comprar.</string>
+    <string name="premium_purchase_account_changed">Mudou de conta Nibomo. Volte à conta original ou restaure a compra nesta conta.</string>
+    <string name="premium_purchase_access_missing">Esta conta não tem acesso ao que comprou. Verifique a compra no Google Play ou restaure-a aqui.</string>
+    <string name="premium_purchase_access_unknown">Antes de comprar, confirme a que funcionalidades tem acesso. Pode continuar a restaurar compras.</string>
     <string name="premium_benefit_creator_support">Apoia o criador da aplicação</string>
     <string name="premium_benefit_accent_color">Qualquer cor de destaque</string>
     <string name="premium_benefit_themes">Temas escuro e claro</string>

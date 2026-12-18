@@ -139,6 +139,26 @@
     <string name="widget_reveal_answer">Tunjukkan jawapan</string>
     <string name="question_widget_preview_due">12 tamat tempoh</string>
     <string name="premium_title">Premium</string>
+    <string name="premium_notes_heading">Cipta lebih banyak kad imbas daripada nota anda</string>
+    <string name="premium_next_lecture_heading">Jadikan nota kuliah seterusnya sebagai kad imbas</string>
+    <string name="premium_chat_heading">Sambung dari tempat anda berhenti</string>
+    <string name="premium_styles_lifetime_title">Akses seumur hidup kepada gaya</string>
+    <string name="premium_styles_only">Gaya sahaja, untuk selamanya</string>
+    <string name="premium_buy_styles_lifetime">Beli gaya seumur hidup dengan harga <xliff:g id="price">%1$s</xliff:g></string>
+    <string name="premium_styles_one_time">Bayar sekali sahaja. Had mesej AI anda kekal sama.</string>
+    <string name="premium_styles_included">Semua gaya disertakan selagi langganan Premium anda aktif.</string>
+    <string name="premium_continue_free">Teruskan secara percuma</string>
+    <string name="premium_charge_today">Anda akan dicaj <xliff:g id="price_today">%1$s</xliff:g> hari ini.</string>
+    <string name="premium_monthly_renewal">Langganan diperbaharui secara automatik pada <xliff:g id="renewal_date">%2$s</xliff:g> dengan caj <xliff:g id="monthly_price">%1$s</xliff:g> sebulan. Batalkan langganan di Google Play sebelum pembaharuan untuk mengelakkan caj seterusnya.</string>
+    <string name="premium_trial_renewal">Percuma selama <xliff:g id="trial_duration">%3$s</xliff:g>, kemudian <xliff:g id="monthly_price">%1$s</xliff:g> sebulan mulai <xliff:g id="first_charge_date">%2$s</xliff:g>. Langganan diperbaharui secara automatik. Batalkan langganan di Google Play sebelum tempoh percubaan tamat untuk mengelakkan caj.</string>
+    <string name="premium_styles_unavailable">Akses seumur hidup kepada gaya tidak tersedia di Google Play buat masa ini. Cuba lagi atau pulihkan pembelian.</string>
+    <string name="premium_styles_pending">Bayaran masih belum selesai di Google Play. Anda boleh menggunakan gaya pilihan anda selepas pembelian disahkan.</string>
+    <string name="premium_styles_active">Pembelian disahkan. Kini anda boleh menggunakan semua gaya seumur hidup.</string>
+    <string name="premium_no_purchases_to_restore">Tiada pembelian ditemui untuk akaun Google Play ini.</string>
+    <string name="premium_purchase_offer_changed">Tawaran telah berubah. Muatkan semula tawaran untuk menyemak harga sebelum membeli.</string>
+    <string name="premium_purchase_account_changed">Anda telah bertukar akaun Nibomo. Kembali ke akaun asal atau pulihkan pembelian pada akaun ini.</string>
+    <string name="premium_purchase_access_missing">Akaun ini tidak mempunyai akses kepada pembelian anda. Semak pembelian di Google Play atau pulihkannya di sini.</string>
+    <string name="premium_purchase_access_unknown">Semak akses semasa anda sebelum membeli. Anda masih boleh memulihkan pembelian.</string>
     <string name="premium_benefit_creator_support">Menyokong pencipta aplikasi</string>
     <string name="premium_benefit_accent_color">Sebarang warna aksen</string>
     <string name="premium_benefit_themes">Tema gelap dan cerah</string>

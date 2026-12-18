@@ -118,6 +118,24 @@
     <string name="ai_chat_failed">A conversa com a IA falhou.</string>
     <string name="ai_live_stream_ended_before_completion">A transmissão da IA terminou antes de concluir a mensagem.</string>
     <string name="ai_consent_required_message">Leia como a IA usa os dados e dê o seu consentimento neste dispositivo antes de usar as funcionalidades de IA.</string>
+    <plurals name="ai_cards_ready">
+        <item quantity="one">%1$d cartão pronto</item>
+        <item quantity="many">%1$d cartões prontos</item>
+        <item quantity="other">%1$d cartões prontos</item>
+    </plurals>
+    <string name="ai_start_review">Começar a rever</string>
+    <plurals name="ai_premium_monthly_messages">
+        <item quantity="one">Até %1$d mensagem de IA por mês com o Premium</item>
+        <item quantity="many">Até %1$d mensagens de IA por mês com o Premium</item>
+        <item quantity="other">Até %1$d mensagens de IA por mês com o Premium</item>
+    </plurals>
+    <string name="ai_one_message_left">Resta uma mensagem</string>
+    <string name="ai_no_messages_left">Já utilizou todas as mensagens de IA deste mês.</string>
+    <string name="ai_messages_reset">O limite de mensagens de IA é reposto a %1$s.</string>
+    <string name="ai_sign_in_and_continue">Iniciar sessão e continuar</string>
+    <string name="ai_use_own_openai_key">Usar a minha própria chave da OpenAI</string>
+    <string name="ai_external_ai_mcp">Usar outro assistente de IA via MCP</string>
+    <string name="ai_back_to_draft">Voltar ao rascunho</string>
     <string name="ai_limit_reached_guest_message">Já usou as mensagens de IA gratuitas deste mês. Crie uma conta ou adicione a sua chave da OpenAI nas Definições para continuar.</string>
     <string name="ai_guest_quota_button_title">Criar conta ou iniciar sessão</string>
     <string name="ai_limit_reached_account_message">Já usou as mensagens de IA deste mês. Renovam-se a %1$s. Pode adicionar a sua chave da OpenAI nas Definições para continuar.</string>

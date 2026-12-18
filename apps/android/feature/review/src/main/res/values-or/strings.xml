@@ -4,6 +4,7 @@
     <string name="review_mode_title">ଅଧ୍ୟୟନ ମୋଡ୍</string>
     <string name="review_mode_review_description">ଆପଣଙ୍କ ରେଟିଂ ଅନୁସାରେ ପ୍ରତି କାର୍ଡର ପରବର୍ତ୍ତୀ ପୁନରାବୃତ୍ତି ସମୟ ଧାର୍ଯ୍ୟ ହୁଏ।</string>
     <string name="review_mode_practice_description">ପୁନରାବୃତ୍ତି ସୂଚୀ ନ ବଦଳାଇ ବଛା କାର୍ଡଗୁଡ଼ିକର ଅଭ୍ୟାସ କରନ୍ତୁ। କୌଣସି କାର୍ଡର ସମୟ ହୋଇନଥିଲେ ଗୋଟିଏ କାର୍ଡ ଆଗରୁ ଆସିପାରେ।</string>
+    <string name="review_style_preview_time_left">ଷ୍ଟାଇଲ୍ ପୂର୍ବଦୃଶ୍ୟ · %1$s ବାକି</string>
     <string name="review_options_title">ପଢ଼ିବାର ବିକଳ୍ପ</string>
     <string name="review_options_open_content_description">ପଢ଼ିବାର ବିକଳ୍ପ ଖୋଲନ୍ତୁ</string>
     <string name="review_options_close_content_description">ପଢ଼ିବାର ବିକଳ୍ପ ବନ୍ଦ କରନ୍ତୁ</string>
