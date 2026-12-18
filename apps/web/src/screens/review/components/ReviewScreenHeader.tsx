@@ -5,6 +5,7 @@ import { useI18n } from "../../../i18n";
 import { progressLeaderboardRoute, progressStreakRoute } from "../../../routes";
 import { useWorkspacePath } from "../../../useWorkspacePath";
 import type { ReviewProgressBadgeState } from "../../../types";
+import { ReviewStylePreviewButton } from "../../settings/StylePreviewControls";
 import { ProgressLeaderboardShortcutIcon, ReviewProgressBadgeIcon, ReviewQueueShortcutIcon } from "../../shared/ReviewProgressBadgeIcon";
 import type { ReviewMode } from "../data/useReviewModeActions";
 import { ReviewFilterMenu } from "../filters/ReviewFilterMenu";
@@ -76,8 +77,9 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
   return (
     <div className="review-screen-header">
       <div className="screen-head review-screen-head">
-        <div>
+        <div className="review-mode-heading">
           <h1 className="title" data-testid="review-current-mode">{t(`reviewScreen.mode.${mode}`)}</h1>
+          <ReviewStylePreviewButton />
         </div>
         <div className="screen-actions review-screen-head-actions">
           <ReviewFilterMenu {...filterMenuProps} />

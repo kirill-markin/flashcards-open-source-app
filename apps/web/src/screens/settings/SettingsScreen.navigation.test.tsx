@@ -394,6 +394,7 @@ describe("SettingsScreen navigation", () => {
     expectRowVisible("settings-invite-open");
     expectRowVisible("settings-share-app-open");
     expect(getContainer().querySelector("[data-testid='settings-invite-open']")?.textContent).toBe("Add friend");
+    expect(rowIndex("settings-row-subscription")).toBeLessThan(rowIndex("settings-group-feedback"));
     expect(rowIndex("settings-group-feedback")).toBeLessThan(rowIndex("settings-row-review-app-store"));
     expect(rowIndex("settings-row-review-app-store")).toBeLessThan(rowIndex("settings-row-private-feedback"));
     expect(rowIndex("settings-row-private-feedback")).toBeLessThan(rowIndex("settings-invite-open"));
@@ -401,8 +402,8 @@ describe("SettingsScreen navigation", () => {
     expect(rowIndex("settings-share-app-open")).toBeLessThan(rowIndex("settings-row-account-status"));
     expect(rowIndex("settings-row-private-feedback")).toBeLessThan(rowIndex("settings-row-account-status"));
     expect(rowIndex("settings-row-account-status")).toBeLessThan(rowIndex("settings-row-current-workspace"));
-    expect(rowIndex("settings-row-current-workspace")).toBeLessThan(rowIndex("settings-row-subscription"));
-    expect(rowIndex("settings-row-subscription")).toBeLessThan(rowIndex("settings-row-accent-color"));
+    expect(rowIndex("settings-row-current-workspace")).toBeLessThan(rowIndex("settings-row-theme"));
+    expect(rowIndex("settings-row-theme")).toBeLessThan(rowIndex("settings-row-accent-color"));
     expect(rowIndex("settings-row-accent-color")).toBeLessThan(rowIndex("settings-row-review-animations"));
     expect(rowIndex("settings-row-review-animations")).toBeLessThan(rowIndex("settings-row-ai-chat-suggestions"));
     expect(rowIndex("settings-row-ai-chat-suggestions")).toBeLessThan(rowIndex("settings-row-review-reminders"));

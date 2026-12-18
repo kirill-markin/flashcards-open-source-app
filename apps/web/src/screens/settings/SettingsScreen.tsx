@@ -6,8 +6,12 @@ import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
 } from "../../appError/AppErrorContext";
+import { useChatSession } from "../../chat/sessionController";
+import { isHeldAiUsageCurrent } from "../../chat/shared/chatAiLimitPolicy";
 import { useAccountAccentColor } from "../../premium/accentColor";
-import { useEffectiveReviewReactionAnimationsEnabled } from "../../premium/styleSettings";
+import { useEntitlementSnapshot } from "../../premium/entitlementStore";
+import type { StyleSetting } from "../../premium/stylePreview";
+import { canOfferPremium, useEffectiveReviewReactionAnimationsEnabled, useStylePreview } from "../../premium/styleSettings";
 import { useAccountTheme } from "../../premium/theme";
 import { getAppConfig } from "../../config";
 import { autoLocalePreference, useI18n } from "../../i18n";
@@ -47,6 +51,7 @@ import { useAIChatPreferences } from "../../chat/preferences/AIChatPreferencesCo
 import { useOwnOpenAIKeySetting } from "../../chat/preferences/ownOpenAIKeyStorage";
 import { useTestMode } from "../../testMode";
 import { FriendInviteCreateDialog } from "../friends/FriendInviteCreateDialog";
+import { PremiumCrown, StyleIndicator, StylePreviewPanel, useSettingsOffer } from "./StylePreviewControls";
 import {
   SettingsActionCard,
   SettingsExternalLinkCard,
@@ -56,6 +61,56 @@ import {
 } from "./SettingsShared";
 
 const appStoreListingUrl = "https://apps.apple.com/app/id6760538964";
+
+function PremiumSettingsCard(): ReactElement {
+  const { session } = useAppData();
+  const entitlement = useEntitlementSnapshot(session?.userId ?? null);
+  const { isKnownFree } = useStylePreview();
+  const openOffer = useSettingsOffer();
+  const { t } = useI18n();
+  const workspacePath = useWorkspacePath();
+  if (canOfferPremium(entitlement)) {
+    return (
+      <SettingsActionCard
+        title={<>{t("stripe.offer.title")}{isKnownFree ? <PremiumCrown size={20} /> : null}</>}
+        description={isKnownFree ? t("stripe.offer.description") : t("paywall.stylesPurchased")}
+        value={isKnownFree ? null : t("paywall.moreAiMessages")}
+        onClick={() => openOffer({ reason: "offer", entryPoint: "subscription_settings" })}
+        testId="settings-row-subscription"
+      />
+    );
+  }
+  if (entitlement?.hasPremiumAi === true) {
+    const status = entitlement.status === "in_grace" ? t("premium.grace")
+      : entitlement.isTrial ? t("premium.trial") : entitlement.until === null ? t("premium.noExpiry") : t("common.active");
+    return <PremiumAccessCard status={status} tier={entitlement.tier} />;
+  }
+  return (
+    <SettingsNavigationCard title={t("stripe.offer.title")} description={t("premium.subscriptionDescription")}
+      value={null} to={workspacePath(settingsSubscriptionRoute)} testId="settings-row-subscription" />
+  );
+}
+
+function PremiumAccessCard({ status, tier }: Readonly<{ status: string; tier: string }>): ReactElement {
+  const { aiUsage, aiUsageLoadStatus, refreshAiUsage } = useChatSession();
+  const { t, formatCount, messages } = useI18n();
+  const workspacePath = useWorkspacePath();
+  useEffect(() => { refreshAiUsage(); }, [refreshAiUsage]);
+  const remaining = aiUsageLoadStatus === "ready" && aiUsage?.accountKind === "account" && isHeldAiUsageCurrent(aiUsage)
+    ? aiUsage.usage.remainingMessages : null;
+  const balance = remaining === null ? null : t("chatPanel.aiUsage.remaining", {
+    count: formatCount(remaining, messages.chatPanel.aiUsage.countLabels.aiMessage),
+  });
+  return (
+    <SettingsNavigationCard
+      title={t("stripe.offer.title")}
+      description={balance === null ? status : `${status} · ${balance}`}
+      value={tier === "premium" ? t("stripe.subscription.manage") : null}
+      to={workspacePath(settingsSubscriptionRoute)}
+      testId="settings-row-subscription"
+    />
+  );
+}
 
 function accountStatusValue(linkedEmail: string | null, unavailableLabel: string): string {
   if (linkedEmail === null || linkedEmail === "") {
@@ -138,6 +193,7 @@ export function SettingsScreen(): ReactElement {
   const workspacePath = useWorkspacePath();
   const { effectiveColor } = useAccountAccentColor();
   const { effectiveSelection } = useAccountTheme();
+  const { active, isKnownFree } = useStylePreview();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
   const { localePreference, getLocaleName, t } = useI18n();
   const { aiChatComposerSuggestionsEnabled } = useAIChatPreferences();
@@ -156,6 +212,10 @@ export function SettingsScreen(): ReactElement {
   const schedulerValue = workspaceSettings === null ? t("common.unavailable") : workspaceSettings.algorithm.toUpperCase();
   const canCreateInvite = canLoadProgressServerBase(sessionVerificationState, cloudSettings);
   const appShareUrl = `${getAppConfig().appBaseUrl}${shareRoute}`;
+
+  function styleTitle(title: string, setting: StyleSetting): ReactElement {
+    return <>{title}{isKnownFree ? <StyleIndicator changed={active?.changes[setting] !== undefined} /> : null}</>;
+  }
 
   function openInviteDialog(): void {
     if (indexedDbOpenRecoveryState.hasFailed()) {
@@ -240,6 +300,12 @@ export function SettingsScreen(): ReactElement {
       subtitle={null}
       activeTab="general"
     >
+      <SettingsGroup>
+        <div className="settings-nav-list style-settings">
+          <PremiumSettingsCard />
+        </div>
+      </SettingsGroup>
+
       <SettingsGroup title={t("settingsHome.groups.feedback")} testId="settings-group-feedback">
         <div className="settings-nav-list">
           <SettingsExternalLinkCard
@@ -308,47 +374,41 @@ export function SettingsScreen(): ReactElement {
             to={workspacePath(settingsCurrentWorkspaceRoute)}
             testId="settings-row-current-workspace"
           />
-          <SettingsNavigationCard
-            title={t("premium.subscription")}
-            description={t("premium.subscriptionDescription")}
-            value={null}
-            to={workspacePath(settingsSubscriptionRoute)}
-            testId="settings-row-subscription"
-          />
         </div>
       </SettingsGroup>
 
       <SettingsGroup title={t("settingsHome.groups.style")}>
-        <div className="settings-nav-list">
+        <div className="settings-nav-list style-settings">
           <SettingsNavigationCard
-            title={t("themeSettings.title")}
+            title={styleTitle(t("themeSettings.title"), "theme")}
             description={t("themeSettings.subtitle")}
             value={t(`themeSettings.${effectiveSelection}`)}
             to={workspacePath(settingsThemeRoute)}
             testId="settings-row-theme"
           />
           <SettingsNavigationCard
-            title={t("accentColorSettings.title")}
+            title={styleTitle(t("accentColorSettings.title"), "accent_color")}
             description={t("accentColorSettings.subtitle")}
             value={effectiveColor}
             to={workspacePath(settingsAccentColorRoute)}
             testId="settings-row-accent-color"
           />
           <SettingsNavigationCard
-            title={t("reviewAnimationsSettings.title")}
+            title={styleTitle(t("reviewAnimationsSettings.title"), "review_animations")}
             description={t("reviewAnimationsSettings.subtitle")}
             value={reviewReactionAnimationsEnabled ? t("common.on") : t("common.off")}
             to={workspacePath(settingsReviewAnimationsRoute)}
             testId="settings-row-review-animations"
           />
           <SettingsNavigationCard
-            title={t("aiChatSuggestionsSettings.title")}
+            title={styleTitle(t("aiChatSuggestionsSettings.title"), "ai_chat_suggestions")}
             description={t("aiChatSuggestionsSettings.subtitle")}
             value={aiChatComposerSuggestionsEnabled ? t("common.on") : t("common.off")}
             to={workspacePath(settingsAIChatSuggestionsRoute)}
             testId="settings-row-ai-chat-suggestions"
           />
         </div>
+        <StylePreviewPanel setting={null} />
       </SettingsGroup>
 
       <SettingsGroup title={t("settingsHome.groups.general")}>

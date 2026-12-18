@@ -374,3 +374,126 @@
     padding: 18px;
   }
 }
+
+.settings-panel,
+.review-screen-header {
+  --style-preview-ink: #b79aff;
+}
+
+:root[data-theme="light"] :is(.settings-panel, .review-screen-header) {
+  --style-preview-ink: #6d28d9;
+}
+
+.premium-crown {
+  margin-inline-start: 6px;
+  vertical-align: -0.08em;
+  color: var(--style-preview-ink);
+}
+
+.style-settings .settings-nav-card,
+.style-toggle,
+.style-preview-panel,
+.accent-option {
+  overflow-wrap: anywhere;
+}
+
+.style-toggle {
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+
+.style-toggle:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.style-toggle:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.settings-panel .content-card:has(.style-preview-badge) {
+  position: relative;
+  padding-inline-end: 34px;
+}
+
+.style-preview-badge {
+  right: auto;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+}
+
+.guest-account-attention-target > .guest-attention {
+  right: auto;
+  inset-inline-end: -4px;
+}
+
+.style-preview-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.style-preview-selection,
+.style-preview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.style-preview-actions button {
+  max-inline-size: 100%;
+  padding-block: 8px;
+}
+
+.style-preview-actions .primary-btn {
+  color: var(--bg);
+  background: var(--style-preview-ink);
+}
+
+/* Use the same wrapping threshold before and after the timer expires mid-card. */
+.review-screen-head > .review-mode-heading:first-child {
+  --review-timer-width: max(3rem, var(--screen-head-control-height));
+  position: relative;
+  flex: 1 1 max-content;
+  align-items: center;
+  max-inline-size: 100%;
+  min-block-size: var(--screen-head-control-height);
+  padding-inline-end: calc(var(--review-timer-width) + 4px);
+}
+
+.review-mode-heading .title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.review-style-preview {
+  position: absolute;
+  inset-inline-end: 0;
+  justify-content: center;
+  inline-size: var(--review-timer-width);
+  min-block-size: var(--screen-head-control-height);
+  padding-inline: 4px;
+  white-space: nowrap;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--style-preview-ink);
+  border-color: currentColor;
+}
+
+:is(.style-settings .settings-nav-card, .style-toggle, .style-preview-actions button, .review-style-preview):focus-visible,
+.accent-option:has(input:focus-visible),
+.accent-custom :is(input[type="color"], input[type="text"]):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}
+
+.style-preview-actions .primary-btn:focus-visible {
+  outline-color: var(--bg);
+}

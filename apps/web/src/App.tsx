@@ -120,7 +120,7 @@ import { ShareAppScreen } from "./screens/share/ShareAppScreen";
 
 import { GuestConversionGate } from "./screens/settings/account/guest/GuestConversionGate";
 import { GuestSignIn } from "./screens/settings/account/guest/GuestSignIn";
-import { GuestAccountAttentionBadge } from "./screens/settings/account/guest/GuestAccountAttentionBadge";
+import { SettingsAttentionBadge } from "./screens/settings/account/guest/GuestAccountAttentionBadge";
 
 const SentryRoutes = wrapRoutesComponent(RouterRoutes);
 
@@ -1038,7 +1038,7 @@ export function AppShell(): ReactElement {
                     {({ isActive }) => (
                       <>
                         {t(item.labelKey)}
-                        {item.route === settingsHubRoute ? <GuestAccountAttentionBadge /> : null}
+                        {item.route === settingsHubRoute ? <SettingsAttentionBadge /> : null}
                         {item.route === reviewRoute && !isActive ? <ReviewDueBadge dueCount={reviewDueCount} /> : null}
                       </>
                     )}
@@ -1104,7 +1104,7 @@ export function AppShell(): ReactElement {
                 {({ isActive }) => (
                   <>
                     {t(item.labelKey)}
-                    {item.route === settingsHubRoute ? <GuestAccountAttentionBadge /> : null}
+                    {item.route === settingsHubRoute ? <SettingsAttentionBadge /> : null}
                     {item.route === reviewRoute && !isActive ? <ReviewDueBadge dueCount={reviewDueCount} /> : null}
                   </>
                 )}

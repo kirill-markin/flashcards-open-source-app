@@ -24,7 +24,7 @@ type SettingsNavigationState = Readonly<{
 }>;
 
 type SettingsNavigationCardProps = Readonly<{
-  title: string;
+  title: string | ReactElement;
   description: string | null;
   value: string | null;
   to: string;
@@ -34,7 +34,7 @@ type SettingsNavigationCardProps = Readonly<{
 }>;
 
 type SettingsActionCardProps = Readonly<{
-  title: string;
+  title: string | ReactElement;
   description: string | null;
   value: string | null;
   ariaLabel?: string;
