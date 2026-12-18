@@ -10,10 +10,7 @@ import type { DatabaseExecutor, SqlValue } from "../database";
 import { createSyncRoutes } from "../routes/sync";
 import type { AppEnv } from "../server/app";
 import type { RequestContext } from "../server/requestContext";
-import {
-  withPostgresIntegrationFixture,
-  type PostgresIntegrationFixture,
-} from "../testSupport/postgresIntegration";
+import { withPostgresIntegrationFixture } from "../testSupport/postgresIntegration";
 import { createWebGuestEverPurchasedGuardSql } from "../guestAuth/reaper";
 import {
   anonymizeBillingForDeletedPersonInExecutor,
@@ -87,6 +84,10 @@ const stripeRegionalCheckoutMigrationSql = readFileSync(resolve(
 
 const stripeStylesCheckoutMigrationSql = readFileSync(resolve(
   __dirname, "../../../../db/migrations/0280_stripe_styles_checkout.sql",
+), "utf8");
+
+const oneTimePurchaseEvidenceMigrationSql = readFileSync(resolve(
+  __dirname, "../../../../db/migrations/0282_one_time_purchase_evidence.sql",
 ), "utf8");
 
 function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {
@@ -561,10 +562,10 @@ type SnapshotUserIdRow = Readonly<{ user_id: string }>;
  * statements actually left behind.
  */
 async function withRolledBackBillingTransaction(
-  fixture: PostgresIntegrationFixture,
+  pool: pg.Pool,
   work: (executor: DatabaseExecutor) => Promise<void>,
 ): Promise<void> {
-  const client = await fixture.runtimePool.connect();
+  const client = await pool.connect();
   try {
     await client.query("BEGIN");
     await work({
@@ -637,7 +638,7 @@ test("a guest upgrade moves the paid history and merges the billing state withou
     const movingStripeCustomerId = `cus_${randomUUID()}`;
     const guestAppleToken = randomUUID();
     const targetAppleToken = randomUUID();
-    await withRolledBackBillingTransaction(fixture, async (executor) => {
+    await withRolledBackBillingTransaction(fixture.runtimePool, async (executor) => {
       await insertPurchase(executor, guestUserId, null, `transfer-${randomUUID()}`);
       await executor.query(
         [
@@ -744,7 +745,10 @@ test("account deletion anonymises the billing history without deleting a row", a
     const ownPurchaseId = `erasure-own-${randomUUID()}`;
     const transferredPurchaseId = `erasure-transferred-${randomUUID()}`;
     const accountStripeCustomerId = `cus_${randomUUID()}`;
-    await withRolledBackBillingTransaction(fixture, async (executor) => {
+    // Keep the 0206 baseline for the union tests that apply their own checkout migrations.
+    await withRolledBackBillingTransaction(fixture.ownerPool, async (executor) => {
+      await executor.query(oneTimePurchaseEvidenceMigrationSql, []);
+      await executor.query("SET LOCAL ROLE backend_app", []);
       await insertPurchase(executor, fixture.userId, null, ownPurchaseId);
       // Bought by this person and since transferred away, so it is somebody else's live access now.
       await insertPurchase(executor, otherPersonUserId, fixture.userId, transferredPurchaseId);
