@@ -23,7 +23,9 @@ internal fun parseCloudEntitlement(json: JSONObject, fieldPath: String): CloudEn
         ),
         untilMillis = json.requireCloudNullableIsoTimestampMillis("until", "$fieldPath.until"),
         isTrial = json.requireCloudBoolean("isTrial", "$fieldPath.isTrial"),
-        willRenew = json.requireCloudBoolean("willRenew", "$fieldPath.willRenew")
+        willRenew = json.requireCloudBoolean("willRenew", "$fieldPath.willRenew"),
+        ownsStyles = json.optCloudBooleanOrNull("ownsStyles", "$fieldPath.ownsStyles"),
+        hasPremiumAi = json.optCloudBooleanOrNull("hasPremiumAi", "$fieldPath.hasPremiumAi")
     )
 }
 
@@ -43,6 +45,8 @@ internal fun encodeCloudEntitlement(entitlement: CloudEntitlement): JSONObject {
         .putNullableString(key = "until", value = entitlement.untilMillis?.let(::formatIsoTimestamp))
         .put("isTrial", entitlement.isTrial)
         .put("willRenew", entitlement.willRenew)
+        .put("ownsStyles", entitlement.ownsStyles)
+        .put("hasPremiumAi", entitlement.hasPremiumAi)
 }
 
 private fun parseCloudEntitlementStatus(rawValue: String, fieldPath: String): CloudEntitlementStatus {

@@ -113,6 +113,12 @@ class SyncLocalStore(
     timeProvider: TimeProvider
 ) {
     private val reviewHistoryChangePublisher = ReviewHistoryChangePublisher()
+    private var onGuestMerged: (suspend (apiBaseUrl: String, guestId: String, userId: String) -> Unit)? = null
+
+    fun bindGuestMerge(handler: suspend (apiBaseUrl: String, guestId: String, userId: String) -> Unit) {
+        onGuestMerged = handler
+    }
+
     private val outboxLocalStore = SyncOutboxLocalStore(
         database = database,
         preferencesStore = preferencesStore,
@@ -741,6 +747,9 @@ class SyncLocalStore(
                 database.syncStateDao().deleteReviewModeScope(retired, targetId)
             }
             result
+        }
+        if (guest.userId != userId) {
+            onGuestMerged?.invoke(configuration.apiBaseUrl, guest.userId, userId)
         }
         if (migration != null) {
             workspaceIdentityLocalStore.publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty = false)

@@ -127,6 +127,14 @@ class LocalCloudAccountRepository(
      */
     onProductAnalyticsPreferencePushRefused: (Int?) -> Unit = {}
 ) : CloudAccountRepository {
+    private var onStylePreferencesSaved: (suspend (String, String, AccountPreferencesUpdate) -> Unit)? = null
+
+    fun bindStylePreferencesSaved(
+        handler: suspend (apiBaseUrl: String, userId: String, update: AccountPreferencesUpdate) -> Unit
+    ) {
+        onStylePreferencesSaved = handler
+    }
+
     private val sessionProvider: CloudSessionProvider = CloudSessionProvider(
         preferencesStore = preferencesStore,
         remoteService = remoteService,
@@ -347,11 +355,14 @@ class LocalCloudAccountRepository(
                     "Account preferences require an active linked or guest cloud account."
                 }
                 preferencesStore.pushAccountPreferences(session.firstCardAdditionAccount) {
-                    remoteService.updateAccountPreferences(
+                    val saved = remoteService.updateAccountPreferences(
                         apiBaseUrl = session.apiBaseUrl,
                         authorizationHeader = session.authorizationHeader,
                         update = update
                     )
+                    // The PATCH is acknowledged even if caching its response subsequently fails.
+                    currentIdentity.linkedUserId?.let { onStylePreferencesSaved?.invoke(session.apiBaseUrl, it, update) }
+                    saved
                 }
             } catch (error: CancellationException) {
                 preferencesStore.saveLocalAccountPreferences(preferences = previousPreferences)

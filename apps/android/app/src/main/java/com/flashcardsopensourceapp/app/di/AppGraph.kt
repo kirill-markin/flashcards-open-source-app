@@ -7,9 +7,11 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
+import com.flashcardsopensourceapp.app.R
 import com.flashcardsopensourceapp.app.premium.PremiumAiUsage
 import com.flashcardsopensourceapp.app.premium.PremiumPresenter
 import com.flashcardsopensourceapp.app.premium.PremiumReviewScheduler
+import com.flashcardsopensourceapp.app.premium.StylePreview
 import com.flashcardsopensourceapp.data.local.cloud.PaywallStateStore
 import com.flashcardsopensourceapp.data.local.repository.billing.LocalPaywallRepository
 import com.flashcardsopensourceapp.app.AutoSyncController
@@ -74,7 +76,6 @@ import com.flashcardsopensourceapp.data.local.ai.store.AiChatStagedAttachmentSto
 import com.flashcardsopensourceapp.data.local.ai.store.OwnOpenAiKeyStore
 import com.flashcardsopensourceapp.data.local.appicon.AppIcon
 import com.flashcardsopensourceapp.data.local.appicon.AppIconPreferencesStore
-import com.flashcardsopensourceapp.data.local.appicon.effectiveAppIcon
 import com.flashcardsopensourceapp.data.local.ai.remote.AiCoroutineDispatchers
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteService
 import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
@@ -96,7 +97,6 @@ import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersStore
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
-import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
 import com.flashcardsopensourceapp.data.local.model.sync.isProductAnalyticsEnabled
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import com.flashcardsopensourceapp.data.local.review.SharedPreferencesReviewPreferencesStore
@@ -194,6 +194,7 @@ class AppGraph(
 ) {
     private val applicationContext: Context = context.applicationContext
     private val appJob = SupervisorJob()
+    private val launcherIconLock = Mutex()
     // Backstop for any uncaught exception escaping an appScope.launch site so the
     // process never crashes on a missed try/catch. Coroutine machinery filters
     // CancellationException out before it reaches this handler.
@@ -551,6 +552,18 @@ class AppGraph(
         onProductAnalyticsPreferencePushRefused = ::reportProductAnalyticsPreferencePushRefused
     )
     val cloudAccountRepository: CloudAccountRepository = localCloudAccountRepository
+    internal val stylePreview = StylePreview(
+        noBackupDirectory = applicationContext.noBackupFilesDir,
+        scope = appScope,
+        preferences = cloudPreferencesStore,
+        account = cloudAccountRepository,
+        operations = cloudOperationCoordinator,
+        ai = aiChatPreferencesStore,
+        icons = appIconPreferencesStore,
+        analytics = analytics,
+        reportFailure = ::reportAppScopeException,
+        onIconExpired = ::syncLauncherAppIconInBackground
+    )
     val cloudSocialSignInRepository: CloudSocialSignInRepository = LocalCloudSocialSignInRepository(
         preferencesStore = cloudPreferencesStore,
         socialGateway = cloudRemoteService,
@@ -813,9 +826,12 @@ class AppGraph(
                 analyticsClient::applyProductAnalyticsConsent
             )
         }
+        syncLocalStore.bindGuestMerge(stylePreview::onGuestMerged)
+        localCloudAccountRepository.bindStylePreferencesSaved(stylePreview::onStylePreferencesSaved)
         analyticsNetworkMonitor.startObservingConnectivityRestored(
             onConnectivityRestored = {
                 analytics.onConnectivityRestored()
+                stylePreview.refresh()
                 refreshAccountContextInBackground(source = "connectivity_restored")
                 reviewPaywallScheduler.requestSynchronization()
             }
@@ -1012,6 +1028,7 @@ class AppGraph(
                 ensureLocalWorkspaceShell(currentTimeMillis = System.currentTimeMillis())
                 cloudPreferencesStore.hydrateCloudSettingsFromDatabase()
                 cloudGuestSessionCoordinator.reconcilePersistedCloudStateForStartup()
+                stylePreview.start()
                 requestAnalyticsGuestIdentityLink()
                 notificationReconciliation.startWorkspaceObserver(
                     initialWorkspaceId = workspaceRepository.observeWorkspace().first()?.workspaceId
@@ -1235,21 +1252,25 @@ class AppGraph(
         }
     }
 
-    /**
-     * Applies the effective App icon to the launcher when the app leaves the foreground;
-     * [syncLauncherAppIcon] defers the switch while the person is still in the app. The stored
-     * choice and entitlement persist, so a deferred change is picked up by the next call, also after
-     * a process restart.
-     */
-    fun syncLauncherAppIconInBackground() {
-        val appIcon: AppIcon = effectiveAppIcon(
-            storedAppIcon = appIconPreferencesStore.observeAppIcon().value,
-            canCustomizeStyle = canUseLocalPremiumFeatures(
-                entitlement = cloudPreferencesStore.observeEntitlement().value
+    internal fun saveAppIcon(appIcon: AppIcon) {
+        stylePreview.saveAppIcon(appIcon) { error ->
+            appMessageBus.showTechnicalError(
+                error = com.flashcardsopensourceapp.core.ui.makeAppTechnicalError(
+                    title = applicationContext.getString(com.flashcardsopensourceapp.feature.settings.R.string.settings_app_icon_title),
+                    message = applicationContext.getString(R.string.technical_error_dialog_default_message),
+                    throwable = error
+                ),
+                throwable = error
             )
-        )
+        }
+    }
+
+    fun syncLauncherAppIconInBackground() {
         appScope.launch {
-            syncLauncherAppIcon(context = applicationContext, appIcon = appIcon)
+            launcherIconLock.withLock {
+                val icon = stylePreview.state.value.appIcon ?: appIconPreferencesStore.observeAppIcon().value
+                syncLauncherAppIcon(context = applicationContext, appIcon = icon)
+            }
         }
     }
 

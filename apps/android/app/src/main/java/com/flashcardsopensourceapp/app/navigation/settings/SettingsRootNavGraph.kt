@@ -408,14 +408,14 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
                     premiumPresenter.dismiss()
                     // Default is already displayed without Premium; writing it would drop the retained choice.
                     if (canUseLocalPremiumFeatures(entitlement = premiumPresenter.entitlement)) {
-                        appGraph.appIconPreferencesStore.updateAppIcon(appIcon = appIcon)
+                        appGraph.saveAppIcon(appIcon)
                     }
                 } else {
                     premiumPresenter.requestFeature(
                         paywallEntryPoint = AnalyticsPaywallEntryPoint.APP_ICON
                     ) { result ->
                         if (result == PremiumResult.ACCESS_GRANTED) {
-                            appGraph.appIconPreferencesStore.updateAppIcon(appIcon = appIcon)
+                            appGraph.saveAppIcon(appIcon)
                         }
                     }
                 }
