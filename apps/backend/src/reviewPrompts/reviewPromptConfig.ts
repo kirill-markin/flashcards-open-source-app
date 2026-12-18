@@ -23,8 +23,7 @@
 // - reviewsToday: review events whose local day in the device's current time zone is today;
 // - reviewDays: distinct local days with at least one review event.
 // An absent setting is no condition. `cooldownDays` passes when this same prompt was never shown,
-// or `now - lastShownAt(this prompt) >= cooldownDays * 24h`; it never counts from another prompt or
-// another event, except that the three paywalls share one clock (see Paywalls below).
+// or `now - lastShownAt(this prompt) >= cooldownDays * 24h`.
 //
 // A remote config with a `schemaVersion` other than 1, or with malformed values, is rejected whole:
 // the app reports the error and keeps its last valid cached config or built-in defaults. An unknown
@@ -33,13 +32,8 @@
 // Fixed code rules, not configurable:
 // - hard-reminder: the saved answer is Hard and at least 5 of the last 8 answers in this review
 //   session are Hard.
-// - Paywalls: free users only; on web, never guests (mobile guests do see them). The
-//   `cooldownDays` of a paywall counts from the latest after-review showing of any of the three
-//   (server `introShownAt`, `followUpShownAt`, `periodicShownAt`); paywalls opened from Settings,
-//   the AI limit or premium features do not affect them.
-//   - paywall-initial: once per account (server `introShownAt` is null).
-//   - paywall-second: once per account (server `followUpShownAt` is null).
-//   - paywall-periodic: repeats whenever its conditions pass.
+// - The disabled paywall ids keep the config readable by released clients. Automatic offers
+//   require a separate reservation in paywallClaim.ts.
 // - notifications-pre-prompt (mobile): only while the OS notification permission is not granted.
 //   "Continue" opens the OS permission dialog when the OS can still show it, otherwise the app's
 //   page in system Settings ("Open Settings"); "Later" does nothing else.
@@ -83,7 +77,7 @@ export type ReviewPromptConfig = Readonly<{
 
 export const reviewPromptConfig: ReviewPromptConfig = {
   schemaVersion: 1,
-  version: "2026-11-03-1",
+  version: "2026-12-18-1",
   order: [
     "web-mobile-app-promo",
     "guest-sign-in",
@@ -100,9 +94,9 @@ export const reviewPromptConfig: ReviewPromptConfig = {
     "guest-sign-in": { enabled: true, minReviewsToday: 5, cooldownDays: 3 },
     "rating-request": { enabled: true, minReviewsToday: 2, minReviewDays: 2, cooldownDays: 90 },
     "automatic-feedback": { enabled: true, minReviewsToday: 5, minReviewDays: 3, cooldownDays: 30 },
-    "paywall-initial": { enabled: true, minReviewsToday: 2, minReviewDays: 3 },
-    "paywall-second": { enabled: true, minReviewsToday: 2, minReviewDays: 5, cooldownDays: 2 },
-    "paywall-periodic": { enabled: true, minReviewsToday: 2, minReviewDays: 15, cooldownDays: 7 },
+    "paywall-initial": { enabled: false, minReviewsToday: 2, minReviewDays: 3 },
+    "paywall-second": { enabled: false, minReviewsToday: 2, minReviewDays: 5, cooldownDays: 2 },
+    "paywall-periodic": { enabled: false, minReviewsToday: 2, minReviewDays: 15, cooldownDays: 7 },
     "notifications-pre-prompt": { enabled: true, minTotalReviews: 10, minReviewsToday: 3, cooldownDays: 3 },
     "hard-reminder": { enabled: true, cooldownDays: 3 },
   },
