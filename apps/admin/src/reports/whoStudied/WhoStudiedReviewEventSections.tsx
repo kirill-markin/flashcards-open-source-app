@@ -22,10 +22,12 @@ const getPersonPath = (value: string): string | null => (isNamedPerson(value) ? 
 
 const reviewEventsCount = <li>Every answered review of the Who studied people, with any rating, so a person adds each of their reviews to a bar, not one point.</li>;
 
+const reviewHistoryRule = <li>A bar that starts before retained history is unavailable.</li>;
+
 const studyEventRules = <>
   <li>The Platform and Device filters keep answers on the selected platforms and device classes. Unresolved means no resolved platform. Unknown means no recorded device class.</li>
   <li>The App version filter keeps a person’s answers in a bar when their last app open in it, on a selected platform and device, has a selected version.</li>
-  <li>The shared actor exclusions apply, and only credentialed rows count. Guests merged into one account count as one person. Edge bars hold only the selected days. The bar holding today is in progress. A bar that starts before retained history is unavailable.</li>
+  <li>The shared actor exclusions apply, and only credentialed rows count. Guests merged into one account count as one person. Edge bars hold only the selected days. The bar holding today is in progress.</li>
   <li>Later offline syncs can revise past bars.</li>
 </>;
 
@@ -69,9 +71,14 @@ export function WhoStudiedReviewEventSections(props: Readonly<{
               <li>Each saved {label} answer of any rating counts as one event.</li>
               <li>The five people with the most {label} answers over the available bars get their own colour. The key shows their email or (no email) and the start of their id, with a link to their Activity. Everyone else is summed into Other.</li>
               {studyEventRules}
+              {key === "practice"
+                ? <li>The first bar counts from the first recorded Practice answer. Earlier bars are unavailable.</li>
+                : reviewHistoryRule}
             </>}
             countLabel={`${label} events`}
-            unavailableBarText="Unavailable: retained source history does not cover all of its days."
+            unavailableBarText={key === "practice"
+              ? "Unavailable: before retained Practice history."
+              : "Unavailable: retained source history does not cover all of its days."}
             noAvailableBarText="Retained source history does not cover this range."
             load={{ state: chartState, retry }}
             formatValue={showValue}
@@ -92,6 +99,7 @@ export function WhoStudiedReviewEventSections(props: Readonly<{
           {reviewEventsCount}
           <li>Each review counts under its own platform, as the server resolved it from the device or agent connection that stored it. The five platforms with the most reviews over the available bars get their own colour; the rest are summed into Other. A missing platform is Unknown and ranks like any other.</li>
           {studyEventRules}
+          {reviewHistoryRule}
         </>}
         countLabel="Review events"
         unavailableBarText="Unavailable: retained source history does not cover all of its days."
@@ -113,6 +121,7 @@ export function WhoStudiedReviewEventSections(props: Readonly<{
           <li>Each review recorded on a native device or in a browser counts once under its own device category, whatever its rating.</li>
           <li>Unknown includes native reviews with missing or unsupported device details. Web · Unknown device covers browser reviews with missing or unsupported device class.</li>
           {studyEventRules}
+          {reviewHistoryRule}
         </>}
         countLabel="Review events"
         unavailableBarText="Unavailable: retained source history does not cover all of its days."
