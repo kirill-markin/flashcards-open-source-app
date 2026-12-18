@@ -20,16 +20,16 @@ uses these inputs for Nibomo's shared iPhone, iPad and Mac Catalyst listing.
 ## Canonical English App Review notes
 
 Copy only the text inside the block into the purchase's `reviewNote`
-(983 of 4000 characters, including line breaks).
+(1146 of 4000 characters, including line breaks).
 
 ```text
-Styles Forever (styles_lifetime) is a one-time purchase for iPhone, iPad and Mac. It permanently unlocks the theme, accent color, review animations, AI chat suggestion settings and the app icon where supported. It adds no AI messages and has no trial or recurring charge.
+Styles Forever (styles_lifetime) is a one-time purchase for iPhone, iPad and Mac. It permanently unlocks the theme, accent color, review animations, AI chat suggestions and the app icon where supported. It has no renewal or trial and adds no AI messages.
 
-Start as a new guest or use the free review account. In Settings, under Style, open Accent color and choose Blue. This starts a five-minute preview. Select Keep this style below the timer to see the one-time offer. Select the purchase button showing the local price to open Apple's confirmation.
+Start as a new guest or use a free account. In Settings, under Style, open Accent color and choose Blue. This starts a five-minute preview. Choosing a color does not start a purchase. Select Keep my styles below the timer to see the selected settings, the local App Store price and the one-time terms. Select Buy lifetime styles for the displayed price to open Apple's confirmation.
 
-You can also open Settings > Premium and choose the one-time styles option. To restore a previous purchase, use the same Apple Account and select Settings > Premium > Restore purchases.
+Another route is Settings > Premium > Get lifetime styles only. To recover a previous purchase, use the same Apple Account and select Settings > Premium > Restore purchases.
 
-Active Premium subscribers, including users on a trial, already have styles while Premium is active. The one-time offer is hidden for them, for users with a lifetime Premium gift and for anyone who already owns Styles Forever.
+The one-time offer is hidden for people who own styles, active Premium subscribers, trial users and holders of a lifetime Premium gift. A styles owner can still subscribe for more AI messages. At the chat limit, signing in may help a guest. Eligible accounts can choose Premium. The limit screen never offers the one-time purchase.
 ```
 
 ## App Store Connect texts
