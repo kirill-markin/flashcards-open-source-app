@@ -626,10 +626,14 @@ export async function insertChatItemRowWithExecutor(
   payload: ChatItemPayload,
 ): Promise<ChatItemRow> {
   return withScopedExecutor(executor, scope, async () => {
+    // Only a run tracked from the start can report a complete count, including zero.
+    const initialPayload = payload.role === "assistant" && state === "in_progress"
+      ? { ...payload, pendingCreatedCardCount: 0 }
+      : payload;
     const rows = await executeQuery<ChatItemRow>(executor, INSERT_CHAT_ITEM_SQL, [
       sessionId,
       state,
-      JSON.stringify(payload),
+      JSON.stringify(initialPayload),
     ]);
     return requireChatItemRow(rows[0], "insert");
   });
@@ -655,8 +659,10 @@ export async function addChatRunCardCreationsWithExecutor(
          FOR UPDATE OF item NOWAIT
        )
        UPDATE ai.chat_items AS item
-       SET payload = jsonb_set(item.payload, '{pendingCreatedCardCount}',
-         to_jsonb(COALESCE((item.payload->>'pendingCreatedCardCount')::bigint, 0) + $3::bigint))
+       SET payload = CASE WHEN jsonb_typeof(item.payload->'pendingCreatedCardCount') = 'number'
+         THEN jsonb_set(item.payload, '{pendingCreatedCardCount}',
+           to_jsonb((item.payload->>'pendingCreatedCardCount')::bigint + $3::bigint))
+         ELSE item.payload END
        FROM target WHERE item.item_id = target.item_id`,
       [claim.runId, claim.sessionId, createdCardCount],
     );
