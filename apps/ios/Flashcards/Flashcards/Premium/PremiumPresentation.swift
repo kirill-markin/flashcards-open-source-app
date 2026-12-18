@@ -2,12 +2,10 @@ import Foundation
 import Observation
 
 let premiumTierRank: Int = 20
+let premiumOfferContentVersion = "premium-styles-v1"
 
 func hasPremiumAccess(entitlement: CloudEntitlement?) -> Bool {
-    guard let entitlement else {
-        return false
-    }
-    return entitlement.tierRank >= premiumTierRank
+    entitlement?.hasPremiumAi == true
 }
 
 struct AIChatQuotaRefusal: Equatable {
@@ -21,6 +19,19 @@ struct PremiumPresentationRequest: Identifiable, Equatable {
     let reason: PremiumPresentationReason
     let analyticsEntryPoint: AnalyticsPaywallEntryPoint?
     let identity: AppleSubscriptionIdentity?
+    let contentVersion = premiumOfferContentVersion
+
+    var isAIEntry: Bool {
+        self.reason == .aiLimit || self.analyticsEntryPoint == .aiLowBalance
+    }
+
+    var keepsStyles: Bool {
+        guard case .premiumFeature = self.reason else { return false }
+        switch self.analyticsEntryPoint {
+        case .theme, .accentColor, .reviewAnimations, .aiChatSuggestions, .appIcon: return true
+        default: return false
+        }
+    }
 
     var reviewTrigger: ReviewPaywallTrigger? {
         if case .review(let trigger, _) = self.reason { return trigger }
@@ -34,7 +45,9 @@ struct PremiumPresentationRequest: Identifiable, Equatable {
 
     var analyticsPresentation: AnalyticsPaywallPresentation? {
         self.analyticsEntryPoint.map {
-            AnalyticsPaywallPresentation(id: self.id, entryPoint: $0, reviewTrigger: self.reviewTrigger)
+            AnalyticsPaywallPresentation(
+                id: self.id, entryPoint: $0, reviewTrigger: self.reviewTrigger, contentVersion: self.contentVersion
+            )
         }
     }
 }
@@ -55,14 +68,14 @@ struct PremiumPresentationResult: Equatable {
 @MainActor
 @Observable
 final class PremiumPresenter {
-    private(set) var request: PremiumPresentationRequest? = nil
-    private var hadPremiumAccessAtPresentation: Bool = false
-    private var awaitingAppleRequestId: UUID?
-    private var awaitingAppleIdentity: AppleSubscriptionIdentity?
-    @ObservationIgnored private var shownRequestId: UUID?
+    private(set) var request: PremiumPresentationRequest?
+    private(set) var result: PremiumPresentationResult?
+    @ObservationIgnored private var eligibleProducts: Set<AppleStoreProduct> = []
+    @ObservationIgnored private var awaitingApple: (product: AppleStoreProduct, revision: Int, service: AppleSubscriptionService)?
+    @ObservationIgnored private var restoreProgress: AppleSubscriptionRestoreProgress?
     @ObservationIgnored private var shownScreen: AnalyticsSurface?
     @ObservationIgnored private var displayedOfferType: AnalyticsPurchaseOfferType?
-    private(set) var result: PremiumPresentationResult? = nil
+    @ObservationIgnored private var chatSignIn: (() -> Void)?
 
     @discardableResult
     func present(
@@ -71,110 +84,145 @@ final class PremiumPresenter {
         entitlement: CloudEntitlement?,
         identity: AppleSubscriptionIdentity?
     ) -> UUID {
-        self.finish(outcome: .superseded)
-        let request = PremiumPresentationRequest(
-            id: UUID(),
-            reason: reason,
-            analyticsEntryPoint: analyticsEntryPoint,
-            identity: identity
+        self.present(
+            request: PremiumPresentationRequest(
+                id: UUID(), reason: reason, analyticsEntryPoint: analyticsEntryPoint, identity: identity
+            ),
+            entitlement: entitlement
         )
-        self.displayedOfferType = nil
-        self.hadPremiumAccessAtPresentation = hasPremiumAccess(entitlement: entitlement)
+    }
+
+    @discardableResult
+    func present(request: PremiumPresentationRequest, entitlement: CloudEntitlement?) -> UUID {
+        if case .review = request.reason { return request.id }
+        self.finish(outcome: .superseded)
         self.result = nil
         self.request = request
-        self.reconcileAccess(entitlement: entitlement, identity: identity)
+        self.reconcileAccess(entitlement: entitlement, identity: request.identity)
         return request.id
     }
 
+    @discardableResult
+    func presentChatLimit(
+        entitlement: CloudEntitlement?, identity: AppleSubscriptionIdentity?, onSignIn: @escaping () -> Void
+    ) -> UUID {
+        let id = self.present(reason: .aiLimit, analyticsEntryPoint: .aiLimit, entitlement: entitlement, identity: identity)
+        self.chatSignIn = onSignIn
+        return id
+    }
+
+    func signIn(requestId: UUID, openAccount: () -> Void) {
+        guard self.request?.id == requestId else { return }
+        let signIn = self.chatSignIn
+        self.finish(outcome: .dismissed)
+        if let signIn { signIn() } else { openAccount() }
+    }
+
     func reconcileAccess(entitlement: CloudEntitlement?, identity: AppleSubscriptionIdentity?) {
-        guard let request = self.request, let entitlement,
+        guard let request = self.request, request.analyticsEntryPoint != nil, let entitlement,
               let identity, request.identity == identity else { return }
-        switch request.reason {
-        case .premiumFeature(let requiredTierRank):
-            if entitlement.tierRank >= requiredTierRank {
-                self.finish(outcome: .accessGranted)
-            }
-        case .aiLimit, .review:
-            // The AI screen keeps the refused draft; granting access never sends a billable turn.
-            if self.hadPremiumAccessAtPresentation == false, hasPremiumAccess(entitlement: entitlement) {
-                self.finish(outcome: .accessGranted)
-            }
-        case .offerPreview:
-            break
+        if entitlement.canPurchasePremium { self.eligibleProducts.insert(.premium) }
+        if entitlement.isKnownFree && !request.isAIEntry { self.eligibleProducts.insert(.styles) }
+        if case .waiting = self.restoreProgress { return }
+        if case .failed = self.restoreProgress {
+            self.confirmAppleAccess(entitlement: entitlement, identity: identity)
+        } else if let awaitingApple {
+            self.confirmAccess(products: [awaitingApple.product], entitlement: entitlement, identity: identity)
+        } else if request.keepsStyles, case .premiumFeature(let rank) = request.reason,
+           entitlement.hasStyleAccess, entitlement.tierRank >= rank {
+            self.finish(outcome: .accessGranted)
+        } else if request.isAIEntry && self.eligibleProducts.contains(.premium) && entitlement.hasPremiumAi == true {
+            self.finish(outcome: .accessGranted)
         }
     }
 
-    func recordShown(requestId: UUID, screen: AnalyticsSurface, store: FlashcardsStore) {
-        guard let request = self.request, request.id == requestId, self.shownRequestId != requestId,
-              request.analyticsEntryPoint != nil else { return }
-        self.shownRequestId = requestId
+    func recordShown(
+        requestId: UUID, offerType: AnalyticsPurchaseOfferType?, screen: AnalyticsSurface, store: FlashcardsStore
+    ) {
+        guard let request = self.request, request.id == requestId, let presentation = request.analyticsPresentation,
+              let identity = request.identity, identity == (try? store.appleBillingIdentity()) else { return }
+        self.displayedOfferType = offerType
+        guard self.shownScreen == nil else { return }
         self.shownScreen = screen
         let now = Date()
         let timeZone = TimeZone.current
         store.recordActualPaywallShown(request: request, now: now, timeZone: timeZone)
-        if let presentation = request.analyticsPresentation {
-            Analytics.track(
-                .paywallShown(
-                    presentation: presentation,
-                    localDate: paywallLocalDate(now: now, timeZone: timeZone),
-                    timeZone: timeZone.identifier,
-                    accountKind: request.identity.map { $0.isGuest ? .guest : .registered },
-                    offerType: self.displayedOfferType,
-                    reviewPromptConfigVersion: request.reviewPromptConfigVersion
-                ),
-                screen: screen
-            )
-        }
-    }
-
-    func updateDisplayedOffer(requestId: UUID, offerType: AnalyticsPurchaseOfferType?) {
-        guard self.request?.id == requestId else { return }
-        self.displayedOfferType = offerType
+        Analytics.track(
+            .paywallShown(
+                presentation: presentation,
+                localDate: paywallLocalDate(now: now, timeZone: timeZone),
+                timeZone: timeZone.identifier,
+                accountKind: identity.isGuest ? .guest : .registered,
+                offerType: offerType,
+                reviewPromptConfigVersion: request.reviewPromptConfigVersion
+            ),
+            screen: screen
+        )
     }
 
     func recordChoice(requestId: UUID, outcome: AnalyticsPaywallChoiceOutcome) {
         guard let request = self.request, request.id == requestId,
-              self.shownRequestId == requestId, let presentation = request.analyticsPresentation else { return }
-        Analytics.track(.paywallChoice(presentation: presentation, outcome: outcome, offerType: self.displayedOfferType), screen: self.shownScreen)
+              let screen = self.shownScreen, let presentation = request.analyticsPresentation else { return }
+        Analytics.track(.paywallChoice(presentation: presentation, outcome: outcome, offerType: self.displayedOfferType), screen: screen)
     }
 
-    func awaitAppleConfirmation(requestId: UUID, identity: AppleSubscriptionIdentity?) {
-        guard self.request?.id == requestId, let identity, self.request?.identity == identity else { return }
-        self.awaitingAppleRequestId = requestId
-        self.awaitingAppleIdentity = identity
+    func awaitAppleConfirmation(requestId: UUID, product: AppleStoreProduct, service: AppleSubscriptionService) {
+        guard self.request?.id == requestId else { return }
+        self.restoreProgress = nil
+        self.awaitingApple = (product, service.confirmationRevision, service)
     }
 
     func cancelAppleConfirmation(requestId: UUID) {
-        if self.awaitingAppleRequestId == requestId {
-            self.awaitingAppleRequestId = nil
-            self.awaitingAppleIdentity = nil
-        }
+        if self.request?.id == requestId { self.awaitingApple = nil }
     }
 
     func confirmAppleAccess(entitlement: CloudEntitlement?, identity: AppleSubscriptionIdentity?) {
-        guard let request = self.request, self.awaitingAppleRequestId == request.id,
-              let identity, request.identity == identity, self.awaitingAppleIdentity == identity,
-              hasPremiumAccess(entitlement: entitlement) else { return }
-        switch request.reason {
-        case .premiumFeature, .aiLimit, .review:
-            self.reconcileAccess(entitlement: entitlement, identity: identity)
-        case .offerPreview:
-            if self.hadPremiumAccessAtPresentation == false {
-                self.finish(outcome: .accessGranted)
+        guard let awaitingApple,
+              awaitingApple.service.confirmedProducts(after: awaitingApple.revision).contains(awaitingApple.product) else { return }
+        self.confirmAccess(products: [awaitingApple.product], entitlement: entitlement, identity: identity)
+    }
+
+    func updateRestore(
+        requestId: UUID, progress: AppleSubscriptionRestoreProgress,
+        entitlement: CloudEntitlement?, identity: AppleSubscriptionIdentity?
+    ) {
+        guard self.request?.id == requestId else { return }
+        self.restoreProgress = progress
+        switch progress {
+        case .waiting:
+            break
+        case .failed:
+            // Restore can publish partial confirmations before throwing.
+            if let awaitingApple {
+                self.awaitingApple?.revision = awaitingApple.service.confirmationRevision
             }
+        case .finished(let confirmed):
+            self.confirmAccess(products: confirmed, entitlement: entitlement, identity: identity)
         }
     }
 
+    private func confirmAccess(products: Set<AppleStoreProduct>, entitlement: CloudEntitlement?, identity: AppleSubscriptionIdentity?) {
+        if case .waiting = self.restoreProgress { return }
+        guard let request = self.request, let identity, request.identity == identity, let entitlement else { return }
+        let expected = self.awaitingApple.map { Set([$0.product]) } ?? self.eligibleProducts
+        let confirmed = products.intersection(expected)
+        let premium = confirmed.contains(.premium) && entitlement.hasPremiumAi == true
+        let styles = confirmed.contains(.styles) && entitlement.ownsStyles == true
+        if premium || styles { self.finish(outcome: .accessGranted) }
+    }
+
     func finish(outcome: PremiumPresentationOutcome) {
-        guard let request = self.request else {
-            return
-        }
-        if outcome == .dismissed {
-            self.recordChoice(requestId: request.id, outcome: .dismissed)
+        guard let request = self.request else { return }
+        if outcome == .dismissed || outcome == .continuedFree {
+            self.recordChoice(requestId: request.id, outcome: outcome == .dismissed ? .dismissed : .free)
         }
         self.request = nil
-        self.awaitingAppleRequestId = nil
-        self.awaitingAppleIdentity = nil
+        self.eligibleProducts = []
+        self.awaitingApple = nil
+        self.restoreProgress = nil
+        self.shownScreen = nil
+        self.displayedOfferType = nil
+        self.chatSignIn = nil
         self.result = PremiumPresentationResult(requestId: request.id, outcome: outcome)
     }
 }

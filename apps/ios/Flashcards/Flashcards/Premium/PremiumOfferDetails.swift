@@ -1,0 +1,232 @@
+import SwiftUI
+
+private let reviewCardsStringsTableName = "ReviewCards"
+
+struct PremiumUsageReport: Decodable, Sendable {
+    let usage: AIMonthlyUsage
+    let usedMessages: Int
+    let allowance: PremiumAIUsageStatusResponse
+    let entitlement: CloudEntitlement
+    let canContinueWithFreeAccount: Bool?
+    let standaloneGuestChatCanSignIn: Bool?
+
+    private enum CodingKeys: CodingKey {
+        case usage, usedMessages, entitlement, canContinueWithFreeAccount, standaloneGuestChatCanSignIn
+    }
+
+    init(from decoder: Decoder) throws {
+        let response = try decoder.container(keyedBy: CodingKeys.self)
+        let usage = try response.nestedContainer(keyedBy: CodingKeys.self, forKey: .usage)
+        self.usedMessages = try usage.decode(Int.self, forKey: .usedMessages)
+        self.usage = try response.decode(AIMonthlyUsage.self, forKey: .usage)
+        self.allowance = try PremiumAIUsageStatusResponse(from: decoder)
+        self.entitlement = try response.decode(CloudEntitlement.self, forKey: .entitlement)
+        self.canContinueWithFreeAccount = try response.decodeIfPresent(Bool.self, forKey: .canContinueWithFreeAccount)
+        self.standaloneGuestChatCanSignIn = try response.decodeIfPresent(Bool.self, forKey: .standaloneGuestChatCanSignIn)
+        guard self.usedMessages >= 0, self.usage.remainingMessages.map({ $0 >= 0 }) != false else {
+            throw DecodingError.dataCorruptedError(forKey: .usage, in: response, debugDescription: "Negative AI usage count")
+        }
+    }
+
+    @MainActor
+    static func load(store: FlashcardsStore, identity: AppleSubscriptionIdentity) async throws -> Self {
+        try await store.withAppleSubscriptionSession(identity: identity) { session in
+            try await CloudSyncTransport(session: .shared).request(
+                apiBaseUrl: session.apiBaseUrl, authorizationHeader: session.authorizationHeaderValue,
+                path: "/me/ai-usage", method: "GET", body: Optional<String>.none
+            )
+        }
+    }
+}
+
+struct PremiumMessageUsage: View {
+    let usage: AIMonthlyUsage
+
+    var body: some View {
+        if let remaining = self.usage.remainingMessages {
+            LabeledContent(PremiumCopy.messagesRemaining, value: remaining.formatted())
+            Text(PremiumCopy.resetDate(self.usage.monthEndsAt))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else {
+            Text(aiSettingsLocalized("premium.offer.unlimitedAI", "AI messages with no monthly cap"))
+        }
+    }
+}
+
+// The scene's appearance precedes the app's window override, even after a preview expires.
+private struct PremiumSystemAppearance: UIViewRepresentable {
+    let onChange: (ColorScheme) -> Void
+
+    func makeUIView(context: Context) -> AppearanceView {
+        let view = AppearanceView()
+        view.onChange = self.onChange
+        return view
+    }
+
+    func updateUIView(_ view: AppearanceView, context: Context) {
+        view.onChange = self.onChange
+    }
+
+    final class AppearanceView: UIView {
+        var onChange: ((ColorScheme) -> Void)?
+        private weak var scene: UIWindowScene?
+        private var registration: (any UITraitChangeRegistration)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let registration { self.scene?.unregisterForTraitChanges(registration) }
+            self.scene = self.window?.windowScene
+            self.registration = self.scene?.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+                [weak self] (_: UIWindowScene, _: UITraitCollection) in self?.reportAppearance()
+            }
+            self.reportAppearance()
+        }
+
+        private func reportAppearance() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let scene = self.scene,
+                      let scheme = ColorScheme(scene.traitCollection.userInterfaceStyle) else { return }
+                self.onChange?(scheme)
+            }
+        }
+    }
+}
+
+struct PremiumCardExample: View {
+    @Environment(FlashcardsStore.self) private var store: FlashcardsStore
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var systemScheme: ColorScheme?
+    let selection: StylePreview?
+
+    var body: some View {
+        if self.selection?.theme == .automatic {
+            Group {
+                if let systemScheme {
+                    self.card(scheme: systemScheme)
+                } else {
+                    ProgressView()
+                }
+            }
+            .background {
+                PremiumSystemAppearance { self.systemScheme = $0 }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        } else {
+            let theme = self.selection.map { $0.theme ?? .defaultSelection }
+            self.card(scheme: theme?.colorScheme ?? self.colorScheme)
+        }
+    }
+
+    private func card(scheme: ColorScheme) -> some View {
+        let accent = (self.selection?.accentColor ?? self.store.selectedAccountAccentColor).displayed(colorScheme: scheme)
+        return VStack(alignment: .leading, spacing: 8) {
+            if self.selection != nil, let card = self.store.presentedReviewCard ?? self.store.cards.first(where: \.isReviewable) {
+                let front = makeReviewPreviewText(text: card.frontText)
+                MathContentText(text: front.text, textStyle: .headline, weight: .semibold, lineLimit: 3, parsedBlocks: front.mathBlocks)
+            } else {
+                LabeledContent(String(localized: "Front", table: reviewCardsStringsTableName)) {
+                    Text(verbatim: "f(x) = x²   f′(x) = ?")
+                }
+                Divider()
+                LabeledContent(String(localized: "Back", table: reviewCardsStringsTableName)) {
+                    Text(verbatim: "2x")
+                }
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(alignment: .leading) {
+            Capsule().fill(accent.color).frame(width: 5).padding(.vertical, 12)
+        }
+        .environment(\.colorScheme, scheme)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+@MainActor
+func styleSettingNames() -> String {
+    var names = [
+        themeSettingsTitle(), accentColorSettingsTitle(),
+        aiSettingsLocalized("settings.reviewAnimations.title", "Review Animations"),
+        aiSettingsLocalized("settings.aiChatSuggestions.title", "AI Chat Suggestions")
+    ]
+    if UIApplication.shared.supportsAlternateIcons { names.append(appIconSettingsTitle()) }
+    return names.formatted(.list(type: .and))
+}
+
+struct PremiumStyleChoices: View {
+    let selection: StylePreview
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let theme = self.selection.theme {
+                LabeledContent(themeSettingsTitle(), value: theme.title)
+            }
+            if let accent = self.selection.accentColor {
+                LabeledContent(accentColorSettingsTitle(), value: accent.hex)
+            }
+            if let enabled = self.selection.reviewReactionAnimationsEnabled {
+                LabeledContent(aiSettingsLocalized("settings.reviewAnimations.title", "Review Animations"), value: self.toggleText(enabled))
+            }
+            if let enabled = self.selection.aiChatComposerSuggestionsEnabled {
+                LabeledContent(aiSettingsLocalized("settings.aiChatSuggestions.title", "AI Chat Suggestions"), value: self.toggleText(enabled))
+            }
+            if let icon = self.selection.appIcon {
+                LabeledContent(appIconSettingsTitle()) {
+                    Image(icon.previewImageName).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
+                    Text(icon.title)
+                }
+            }
+        }
+        .font(.subheadline)
+    }
+
+    private func toggleText(_ enabled: Bool) -> String {
+        enabled ? aiSettingsLocalized("common.on", "On") : aiSettingsLocalized("common.off", "Off")
+    }
+}
+
+struct MergedStyleChoices: View {
+    @Environment(FlashcardsStore.self) private var store: FlashcardsStore
+    @State private var errorMessage: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        if self.store.stylePreviewPurchaseCaptures.count > 1, self.store.cloudEntitlement?.hasStyleAccess == true {
+            Section(PremiumCopy.styleSelection) {
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(.red)
+                    Button(aiSettingsLocalized("common.retry", "Retry")) { self.attempt += 1 }
+                } else if let key = self.store.stylePreviewStorageKey, self.store.stylePreviewState.pulledAccessKey == key {
+                    ForEach(self.store.stylePreviewPurchaseCaptures, id: \.id) { purchase in
+                        VStack(alignment: .leading, spacing: 12) {
+                            PremiumStyleChoices(selection: purchase.selection)
+                            Button(PremiumCopy.keepPrevious) {
+                                do {
+                                    try self.store.selectMergedStylePreviewPurchase(id: purchase.id)
+                                } catch {
+                                    self.errorMessage = error.localizedDescription
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                } else {
+                    ProgressView(aiSettingsLocalized("common.loading", "Loading..."))
+                }
+            }
+            .task(id: self.attempt) {
+                self.errorMessage = nil
+                guard self.store.stylePreviewState.pulledAccessKey == nil else { return }
+                do {
+                    try await self.store.refreshAppleSubscriptionEntitlement(identity: self.store.appleBillingIdentity())
+                } catch {
+                    if !Task.isCancelled { self.errorMessage = error.localizedDescription }
+                }
+            }
+        }
+    }
+}

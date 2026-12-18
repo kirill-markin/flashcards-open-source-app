@@ -45,11 +45,36 @@ private func localizedCloudEntitlementStatusTitle(entitlement: CloudEntitlement)
     }
 }
 
+struct PremiumAccountStatus: View {
+    @Environment(FlashcardsStore.self) private var store: FlashcardsStore
+    let entitlement: CloudEntitlement
+
+    var body: some View {
+        if self.entitlement.ownsStyles == true {
+            Label(PremiumCopy.stylesPurchased, systemImage: "checkmark.circle")
+        }
+        if self.entitlement.tier != "styles" {
+            LabeledContent(aiSettingsLocalized("settings.subscription.plan", "Plan"), value: self.entitlement.tierDisplayName)
+            LabeledContent(
+                aiSettingsLocalized("settings.subscription.status", "Status"),
+                value: localizedCloudEntitlementStatusTitle(entitlement: self.entitlement)
+            )
+            if let end = makeCloudEntitlementEndPresentation(entitlement: self.entitlement) {
+                LabeledContent(end.title, value: end.value)
+            }
+        }
+        if let usage = self.store.currentAIMonthlyUsage, usage.monthEndsAt > Date() {
+            PremiumMessageUsage(usage: usage)
+        }
+    }
+}
+
 struct SubscriptionSettingsView: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(AppleSubscriptionService.self) private var subscriptions: AppleSubscriptionService
     @Environment(PremiumPresenter.self) private var premiumPresenter: PremiumPresenter
 
+    @State private var isBusy = false
     @State private var isPreparingAccount: Bool = true
     @State private var accountPreparationError: String?
     @State private var accountPreparationAttempt: Int = 0
@@ -58,19 +83,7 @@ struct SubscriptionSettingsView: View {
         List {
             Section {
                 if let entitlement = store.cloudEntitlement {
-                    LabeledContent(aiSettingsLocalized("settings.subscription.plan", "Plan")) {
-                        Text(entitlement.tierDisplayName)
-                    }
-
-                    LabeledContent(aiSettingsLocalized("settings.subscription.status", "Status")) {
-                        Text(localizedCloudEntitlementStatusTitle(entitlement: entitlement))
-                    }
-
-                    if let endPresentation = makeCloudEntitlementEndPresentation(entitlement: entitlement) {
-                        LabeledContent(endPresentation.title) {
-                            Text(endPresentation.value)
-                        }
-                    }
+                    PremiumAccountStatus(entitlement: entitlement)
                 } else {
                     Text(
                         aiSettingsLocalized(
@@ -81,24 +94,20 @@ struct SubscriptionSettingsView: View {
                     .foregroundStyle(.secondary)
                 }
 
-                if hasPremiumAccess(entitlement: store.cloudEntitlement) == false {
-                    Button(aiSettingsLocalized("settings.subscription.change", "Change subscription")) {
+                if let entitlement = self.store.cloudEntitlement, entitlement.canPurchasePremium,
+                   let identity = try? self.store.appleBillingIdentity() {
+                    Button(entitlement.ownsStyles == true ? PremiumCopy.moreAI : premiumOfferTitle()) {
                         self.premiumPresenter.present(
-                            reason: .premiumFeature(requiredTierRank: premiumTierRank),
-                            analyticsEntryPoint: .subscriptionSettings,
-                            entitlement: store.cloudEntitlement,
-                            identity: try? store.appleSubscriptionIdentity()
+                            reason: .offerPreview, analyticsEntryPoint: .subscriptionSettings,
+                            entitlement: entitlement, identity: identity
                         )
                     }
-                    .disabled(self.isPreparingAccount || (try? store.appleSubscriptionIdentity()) == nil)
+                    .disabled(self.isPreparingAccount || self.isBusy)
                     .accessibilityIdentifier(UITestIdentifier.subscriptionSettingsPremiumButton)
                 }
-            } footer: {
-                Text(aiSettingsLocalized(
-                    "settings.subscription.allowanceReset",
-                    "Your AI message allowance resets on the first day of each month at 00:00 UTC."
-                ))
             }
+
+            MergedStyleChoices()
 
             if self.isPreparingAccount {
                 Section {
@@ -123,21 +132,32 @@ struct SubscriptionSettingsView: View {
                 }
             }
 
-            AppleSubscriptionControls(
-                summaryEndDate: self.store.cloudEntitlement?.status == .active ? self.store.cloudEntitlement?.until : nil,
-                isRestoreDisabled: self.isPreparingAccount || (try? store.appleSubscriptionIdentity()) == nil,
-                onRestore: {}
-            )
+            if (try? self.store.appleBillingIdentity()) != nil {
+                AppleSubscriptionControls(
+                    summaryEndDate: self.store.cloudEntitlement?.status == .active ? self.store.cloudEntitlement?.until : nil,
+                    isRestoreDisabled: self.isPreparingAccount,
+                    onRestore: { _ in },
+                    isBusy: self.$isBusy
+                )
+            }
         }
         .listStyle(.insetGrouped)
+        .tint(Color.primary)
         .accessibilityIdentifier(UITestIdentifier.subscriptionSettingsScreen)
-        .nativeNavigationTitle(aiSettingsLocalized("settings.subscription.title", "Subscription"))
+        .nativeNavigationTitle(premiumOfferTitle())
+        .onChange(of: self.store.cloudEntitlement) {
+            if !self.isPreparingAccount { self.store.aiChatStore.refreshAIUsage() }
+        }
         .task(id: self.accountPreparationAttempt) {
             self.isPreparingAccount = true
             self.accountPreparationError = nil
             defer { self.isPreparingAccount = false }
             do {
-                _ = try await self.store.prepareAppleSubscriptionIdentity()
+                let identity = try await self.store.prepareAppleSubscriptionIdentity()
+                if self.store.cloudEntitlement?.hasPremiumAi == nil {
+                    try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
+                }
+                self.store.aiChatStore.refreshAIUsage()
             } catch {
                 guard Task.isCancelled == false, isRequestCancellationError(error: error) == false else { return }
                 self.accountPreparationError = aiSettingsLocalized("premium.apple.loadFailed", "Could not load the App Store offer. Check your connection and retry.") + "\n" + error.localizedDescription

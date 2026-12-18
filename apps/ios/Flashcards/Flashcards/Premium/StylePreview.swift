@@ -246,6 +246,19 @@ extension FlashcardsStore {
         try self.reconcileStylePreviewPurchases(next)
     }
 
+    func cancelStylePreviewPurchase(id: UUID, ownerKey: String) throws {
+        let isLoaded = self.stylePreviewPurchaseCaptures.contains { $0.id == id && !$0.confirmed }
+        if isLoaded || self.stylePreviewStorageKey == ownerKey {
+            try self.cancelStylePreviewPurchase(id: id)
+            return
+        }
+        guard let data = self.userDefaults.data(forKey: ownerKey) else { return }
+        var stored = try self.decoder.decode(StylePreviewState.self, from: data)
+        guard let index = stored.captures.firstIndex(where: { $0.id == id && !$0.confirmed }) else { return }
+        stored.captures.remove(at: index)
+        try self.writeStylePreview(stored, forKey: ownerKey)
+    }
+
     func selectMergedStylePreviewPurchase(id: UUID) throws {
         var next = self.stylePreviewState
         guard self.cloudEntitlement?.hasStyleAccess == true, next.captures.count > 1,
@@ -400,15 +413,19 @@ extension FlashcardsStore {
             throw LocalStoreError.uninitialized("Style preview account is unavailable")
         }
         guard next != self.stylePreviewState else { return }
-        if next == StylePreviewState() {
-            self.userDefaults.removeObject(forKey: key)
-        } else {
-            self.userDefaults.set(try self.encoder.encode(next), forKey: key)
-        }
+        try self.writeStylePreview(next, forKey: key)
         self.stylePreviewState = next
         if next.active == nil {
             self.stylePreviewExpiryTask?.cancel()
             self.stylePreviewExpiryTask = nil
+        }
+    }
+
+    private func writeStylePreview(_ state: StylePreviewState, forKey key: String) throws {
+        if state == StylePreviewState() {
+            self.userDefaults.removeObject(forKey: key)
+        } else {
+            self.userDefaults.set(try self.encoder.encode(state), forKey: key)
         }
     }
 
