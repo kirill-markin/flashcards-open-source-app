@@ -28,6 +28,8 @@ export type UserSettingsState = Readonly<{
   paywall_follow_up_shown_at: string | null;
   paywall_last_shown_at: string | null;
   paywall_periodic_shown_at: string | null;
+  paywall_chat_result_shown_at: string | null;
+  paywall_app_open_shown_at: string | null;
 }>;
 
 export type WorkspaceState = Readonly<{

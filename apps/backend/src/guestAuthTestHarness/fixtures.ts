@@ -78,6 +78,8 @@ export function createUserSettingsState(userId: string, workspaceId: string | nu
     paywall_follow_up_shown_at: null,
     paywall_last_shown_at: null,
     paywall_periodic_shown_at: null,
+    paywall_chat_result_shown_at: null,
+    paywall_app_open_shown_at: null,
   };
 }
 
