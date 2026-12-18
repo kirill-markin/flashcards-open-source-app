@@ -394,7 +394,8 @@ h2 {
   scroll-padding-inline: calc(var(--funnel-dropoff-group-width) + 2px) 2px;
 }
 
-.funnel-dropoff-scroll:focus-visible {
+.funnel-dropoff-scroll:focus-visible,
+.paywall-table-scroll:focus-visible {
   outline: 2px solid var(--accent-strong);
 }
 
@@ -1776,6 +1777,7 @@ h2 {
 }
 
 .level-1-metrics-grid > .journeys-first-launch,
+.level-1-metrics-grid > .journeys-paywall,
 .level-1-metrics-grid > .who-studied-person-events-grid {
   grid-column: 1 / -1;
   min-width: 0;
@@ -1958,6 +1960,49 @@ h2 {
   padding: 0 8px 12px;
   text-align: left;
   color: var(--muted);
+}
+
+.journeys-paywall h4 {
+  margin: 20px 0 4px;
+  font-size: 14px;
+}
+
+.paywall-table-scroll {
+  margin-bottom: 16px;
+  overflow-x: auto;
+}
+
+.paywall-table-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.paywall-table-scroll thead th {
+  vertical-align: bottom;
+}
+
+.paywall-table-scroll tr > :not(:first-child) {
+  text-align: right;
+}
+
+.paywall-table-scroll th:first-child {
+  --label-width: min(30vw, 11rem);
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  width: var(--label-width);
+  min-width: var(--label-width);
+  max-width: var(--label-width);
+  border-inline-end: 1px solid var(--panel-border);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.paywall-table-scroll th span {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .activity-chart-hit:focus,

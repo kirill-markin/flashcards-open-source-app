@@ -1,4 +1,4 @@
-import { useMemo, type JSX } from "react";
+import { useId, useMemo, type JSX } from "react";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
 import type { FunnelAnchor } from "../funnels/funnelAnchorUrl";
@@ -87,10 +87,13 @@ function fraction(value: number, total: number): string {
 }
 
 function PaywallBreakdown({ report, label }: Readonly<{ report: PaywallFunnelReport; label: string }>): JSX.Element {
+  const rangeId = useId();
+  const cohortsId = `${rangeId}-cohorts`;
+  const sourcesId = `${rangeId}-sources`;
   const people = report.groups[0] ?? emptyCounts;
   return (
     <div className="funnel-detail-card">
-      <h3>{label}</h3>
+      <h3 id={rangeId}>{label}</h3>
       <p><strong>First payers by charge date · {report.coverage === "unavailable" ? "Unavailable" : report.payers}</strong>
         {report.coverage === "partial" ? " (partial)" : null}
         {report.payers > 0 ? ` · No linked checkout ${report.unlinked} · Ambiguous source ${report.ambiguous}` : null}</p>
@@ -98,9 +101,10 @@ function PaywallBreakdown({ report, label }: Readonly<{ report: PaywallFunnelRep
         <p>Store records before country and language filters · No verified buyer {report.missingOwner} · Unclassified charges {report.unclassified} · Styles sales missing a price {report.unpriced}. These groups can overlap.</p>
       ) : null}
       {report.unknownAccess > 0 ? <p>Access at entry was uncertain for {report.unknownAccess} people. Those starts are excluded.</p> : null}
-      <div className="chart-scroll">
-        <table className="payment-import-status-table">
-          <caption>Verified first payments within 21 days across all stores. Counts and rates are partial. New users are split by their first confirmed price view before payment.</caption>
+      <h4 id={cohortsId}>Verified first payments within {paywallFirstPaymentWindowDays} days across all stores</h4>
+      <p id={`${cohortsId}-note`}>Counts and rates are partial. New users are split by their first confirmed price view before payment.</p>
+      <div className="paywall-table-scroll" role="region" aria-labelledby={`${rangeId} ${cohortsId}`} tabIndex={0}>
+        <table className="payment-import-status-table" aria-labelledby={cohortsId} aria-describedby={`${cohortsId}-note`}>
           <thead><tr><th scope="col">Starting point</th><th scope="col">People</th><th scope="col">Paid so far</th>
             <th scope="col">Still open</th><th scope="col">Paid / elapsed</th><th scope="col">Per 1,000</th>
             <th scope="col">Within import dates</th><th scope="col">Unresolved charges in window</th>
@@ -110,7 +114,7 @@ function PaywallBreakdown({ report, label }: Readonly<{ report: PaywallFunnelRep
             {report.cohorts.length === 0 ? <tr><td colSpan={13}>No eligible starts in these dates.</td></tr> : null}
             {report.cohorts.map((group) => (
               <tr key={`${group.segment}/${group.version ?? ""}`}>
-                <th scope="row">{group.version === null ? group.segment : `↳ ${group.version}`}</th>
+                <th scope="row">{group.segment}{group.version === null ? null : <span>↳ {group.version}</span>}</th>
                 <td>{group.people}</td><td>{group.paid ?? "—"}</td><td>{group.people - group.mature}</td>
                 <td>{group.mature > 0 ? `${group.maturePaid ?? "—"} / ${group.mature}` : "—"}</td>
                 <td>{group.maturePaid === null ? "—" : (1000 * group.maturePaid / group.mature).toFixed(1)}</td>
@@ -131,21 +135,25 @@ function PaywallBreakdown({ report, label }: Readonly<{ report: PaywallFunnelRep
         <p><strong>People who opened a paywall</strong> · Premium {people.premiumCount} · Trial {people.trialCount} · Continue free {people.freeCount} · Closed {people.dismissedCount} · No reported choice {people.unknownChoiceCount}</p>
       ) : null}
       {report.sources.length > 0 ? (
-        <div className="chart-scroll">
-          <table className="payment-import-status-table">
-            <caption>Paywall openings by entry point and version. Older openings do not establish price visibility. Actions can overlap.</caption>
-            <thead><tr><th scope="col">Entry point</th><th scope="col">Version</th><th scope="col">Opened</th><th scope="col">Price visible</th>
-              <th scope="col">Premium</th><th scope="col">Styles</th><th scope="col">Checkout</th><th scope="col">Linked first payment</th>
-              <th scope="col">Free</th><th scope="col">Closed</th><th scope="col">No choice reported</th>
-              <th scope="col">Cancelled</th><th scope="col">Failed</th><th scope="col">Pending</th></tr></thead>
-            <tbody>{report.sources.map((row) => (
-              <tr key={`${row.entry}/${row.version}`}><th scope="row">{row.entry.replaceAll("_", " ")}</th><td>{row.version}</td>
-                <td>{row.shown}</td><td>{row.prices ?? "—"}</td><td>{row.premium}</td><td>{row.styles}</td><td>{row.checkout}</td><td>{row.paid}</td>
-                <td>{row.free}</td><td>{row.dismissed}</td><td>{row.noChoice}</td>
-                <td>{row.cancelled}</td><td>{row.failed}</td><td>{row.pending}</td></tr>
-            ))}</tbody>
-          </table>
-        </div>
+        <>
+          <h4 id={sourcesId}>Paywall openings by entry point and version</h4>
+          <p id={`${sourcesId}-note`}>Older openings do not establish price visibility. Actions can overlap.</p>
+          <div className="paywall-table-scroll" role="region" aria-labelledby={`${rangeId} ${sourcesId}`} tabIndex={0}>
+            <table className="payment-import-status-table" aria-labelledby={sourcesId} aria-describedby={`${sourcesId}-note`}>
+              <thead><tr><th scope="col">Entry point / version</th><th scope="col">Opened</th><th scope="col">Price visible</th>
+                <th scope="col">Premium</th><th scope="col">Styles</th><th scope="col">Checkout</th><th scope="col">Linked first payment</th>
+                <th scope="col">Free</th><th scope="col">Closed</th><th scope="col">No choice reported</th>
+                <th scope="col">Cancelled</th><th scope="col">Failed</th><th scope="col">Pending</th></tr></thead>
+              <tbody>{report.sources.map((row) => (
+                <tr key={`${row.entry}/${row.version}`}>
+                  <th scope="row">{row.entry.replaceAll("_", " ")}<span>{row.version}</span></th>
+                  <td>{row.shown}</td><td>{row.prices ?? "—"}</td><td>{row.premium}</td><td>{row.styles}</td><td>{row.checkout}</td><td>{row.paid}</td>
+                  <td>{row.free}</td><td>{row.dismissed}</td><td>{row.noChoice}</td>
+                  <td>{row.cancelled}</td><td>{row.failed}</td><td>{row.pending}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
       ) : null}
       <p>Apple and Google cover only known records. Styles sales have no completeness guarantee. Stripe subscription coverage (UTC, end exclusive) · {report.covered ?? "unavailable"}. A dash means the result is unknown or has no denominator.</p>
     </div>
@@ -179,7 +187,7 @@ export function PaywallFunnelSection(props: FunnelSectionProps): JSX.Element {
   const isComparing = props.filters.comparisonDateRange !== null;
 
   return (
-    <section className="dashboard-section funnel-report">
+    <section className="dashboard-section funnel-report journeys-paywall">
       <FunnelSectionHeader funnelId={paywallFunnelAnchor.funnelId} title={paywallFunnelTitle} warnings={warnings} onDetailsNavigate={props.onDetailsNavigate} />
 
       {loadState.status === "error" ? <div className="report-state report-state-error"><strong>Funnel query failed.</strong><span>{loadState.message}</span><button className="filter-button" type="button" onClick={retry}>Retry</button></div> : null}
