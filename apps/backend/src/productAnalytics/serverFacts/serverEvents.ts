@@ -18,8 +18,10 @@ import {
   type ProductAnalyticsOsName,
   type ProductAnalyticsPlatform,
 } from "../catalog";
-import type { ProductAnalyticsEventDetails, ProductAnalyticsEventRow } from "../types";
-import { insertProductAnalyticsEvents, insertProductAnalyticsIdentityLink } from "../writer";
+import type { ProductAnalyticsEventDetails } from "../types";
+import {
+  insertProductAnalyticsEvents, insertProductAnalyticsIdentityLink, type ServerProductAnalyticsEventRow,
+} from "../writer";
 
 // A server-derived emission carries only what the backend observed itself. There is no field for
 // client context here on purpose: the row below leaves client_occurred_at, client_sent_at and
@@ -83,6 +85,7 @@ export type ServerDerivedProductAnalyticsEvent = Readonly<{
   serverReceivedAt: Date;
   userId: string | null;
   subjectUserId: string | null;
+  identityState?: "anonymized";
   guestSessionId: string | null;
   workspaceId: string | null;
   anonymousId: string | null;
@@ -140,7 +143,7 @@ export function deriveServerDerivedProductAnalyticsEventId(
 
 function createServerDerivedProductAnalyticsRow(
   event: ServerDerivedProductAnalyticsEvent,
-): ProductAnalyticsEventRow {
+): ServerProductAnalyticsEventRow {
   return {
     eventId: event.eventId,
     schemaVersion: productAnalyticsSchemaVersion,
@@ -177,6 +180,7 @@ function createServerDerivedProductAnalyticsRow(
     occurredAt: event.occurredAt,
     userId: event.userId,
     subjectUserId: event.subjectUserId,
+    identityState: event.identityState,
     authTransport: null,
     trustLevel: "server_derived",
     guestSessionId: event.guestSessionId,

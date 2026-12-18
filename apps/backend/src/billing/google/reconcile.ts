@@ -24,7 +24,7 @@ async function claimGoogleCandidate(): Promise<GoogleReconciliationCandidate | n
     const result = await executor.query<GoogleReconciliationCandidate>(`
       WITH candidate AS (
         SELECT purchase_id FROM billing.purchases
-        WHERE provider = 'google' AND google_reconcile_stopped_at IS NULL
+        WHERE provider = 'google' AND kind = 'subscription' AND google_reconcile_stopped_at IS NULL
           AND invalidated_at IS NULL AND status <> 'revoked'
           AND (google_last_attempt_at IS NULL OR google_last_attempt_at < now() - interval '15 minutes')
           AND (provider_status_raw NOT IN ('SUBSCRIPTION_STATE_EXPIRED', 'SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED')

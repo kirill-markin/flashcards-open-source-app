@@ -264,7 +264,10 @@ export async function transferBillingToUpgradedAccountInExecutor(
       "UPDATE billing.purchases SET",
       "user_id = $2,",
       "previous_user_id = $1",
-      "WHERE user_id = $1",
+      "WHERE purchase_id = ANY(ARRAY(",
+      "SELECT purchase_id FROM billing.purchases WHERE user_id = $1",
+      "ORDER BY purchase_id FOR UPDATE",
+      "))",
     ].join(" "),
     [guestUserId, targetUserId],
   );
@@ -317,64 +320,49 @@ export async function anonymizeBillingForDeletedPersonInExecutor(
   await executor.query(`UPDATE billing.stripe_checkout_attempts SET user_id = $1,
     account_deleted_at = COALESCE(account_deleted_at, now()), updated_at = now()
     WHERE user_id = ANY($2::text[])`, [anonymizedUserId, personUserIds]);
-  // First, and while billing.purchases still carries the real ids the second half of this predicate
-  // reads. An event usually names no person at all - most providers identify the purchase and not the
-  // buyer - so the person's events are reached through their purchases as well as through user_id.
-  //
-  // Only an event that actually names one of this person's ids is renamed, which is why user_id is a CASE
-  // and not a plain assignment: a matched event can carry a third party's id or none at all, and writing
-  // the pseudonym there would both misattribute their notification and erase their own attribution.
-  //
-  // Both payload columns go. payload_raw exists to verify a signature at ingestion and has no use after
-  // that, and the decoded payload is the provider's own copy of who bought what. Neither can be reduced
-  // to the personal fields inside it, because the shape belongs to the provider. What survives is the
-  // accounting trail: which provider sent what kind of notification, when, about which purchase, and
-  // whether it was processed. payload_raw is NOT NULL, so it is emptied rather than nulled.
-  //
-  // The reach is current ownership, and nothing finer is available: an event is attributable to a
-  // purchase rather than to a person, and no column records when a transfer happened, so the two sides of
-  // one cannot be told apart. That cuts both ways and is one rule, not two. A purchase this person
-  // transferred away is not followed, so a renewal notification that arrived afterwards keeps the new
-  // holder's details, because erasing a third party's data from their own live audit trail is not
-  // something this person's request may do. A purchase transferred in is followed in full, so events
-  // produced while somebody else held it are cleared too and their user_id is left alone - the row is
-  // this person's now, and the alternative would leave their own payloads behind. Where the rule cannot
-  // reach at all is an event that never decoded, which docs/premium-entitlements.md states as a
-  // requirement on the store rails rather than leaving to be discovered.
+  // Replay locks purchases before events. Consume the same ordered set as transfer, even
+  // when no provider event exists, before rewriting any of the person's purchase identities.
   await executor.query(
     [
+      "WITH purchase_locks AS MATERIALIZED (",
+      "SELECT count(*) FROM (",
+      "SELECT purchase_id FROM billing.purchases",
+      "WHERE user_id = ANY($2::text[]) OR previous_user_id = ANY($2::text[])",
+      "OR one_time_buyer_id = ANY($2::text[])",
+      "ORDER BY purchase_id FOR UPDATE",
+      ") AS affected",
+      "), scrubbed_events AS (",
       "UPDATE billing.provider_events SET",
       "user_id = CASE WHEN user_id = ANY($2::text[]) THEN $1 ELSE user_id END,",
       "payload = NULL,",
       "payload_raw = ''",
+      "FROM purchase_locks",
       "WHERE user_id = ANY($2::text[])",
       "OR (provider, provider_purchase_id, environment) IN (",
       "SELECT purchases.provider, purchases.provider_purchase_id, purchases.environment",
       "FROM billing.purchases AS purchases",
       "WHERE purchases.user_id = ANY($2::text[])",
       ")",
+      ") SELECT * FROM purchase_locks",
     ].join(" "),
     [anonymizedUserId, personUserIds],
   );
-  // previous_user_id is rewritten wherever it names this person, including on a purchase that has since
-  // been transferred to somebody else and is therefore not theirs any more. Leaving it would keep their
-  // real id on a live row, and on their own rows it would sit beside the pseudonym in user_id and make it
-  // trivially re-identifiable, which is the one property the rewrite exists to have.
-  //
-  // account_deleted_at is stamped only where the purchase is still theirs. Stamping it on a transferred
-  // purchase would invalidate it for the person who now holds it: the resolver ignores a purchase that
-  // carries it. It is also not overwritten, because the first deletion is when the account went.
+  // A transferred purchase still names its buyer, but only erasing its current holder ends access.
   await executor.query(
     [
       "UPDATE billing.purchases SET",
       "user_id = CASE WHEN user_id = ANY($2::text[]) THEN $1 ELSE user_id END,",
       "previous_user_id = CASE WHEN previous_user_id = ANY($2::text[]) THEN $1 ELSE previous_user_id END,",
+      "one_time_buyer_id = CASE WHEN one_time_buyer_id = ANY($2::text[]) THEN $1 ELSE one_time_buyer_id END,",
+      "one_time_buyer_deleted_at = CASE WHEN one_time_buyer_id = ANY($2::text[])",
+      "THEN COALESCE(one_time_buyer_deleted_at, now()) ELSE one_time_buyer_deleted_at END,",
       "account_deleted_at = CASE",
       "WHEN user_id = ANY($2::text[]) THEN COALESCE(account_deleted_at, now())",
       "ELSE account_deleted_at",
       "END",
       "WHERE user_id = ANY($2::text[])",
       "OR previous_user_id = ANY($2::text[])",
+      "OR one_time_buyer_id = ANY($2::text[])",
     ].join(" "),
     [anonymizedUserId, personUserIds],
   );
@@ -401,6 +389,7 @@ export async function anonymizeBillingForDeletedPersonInExecutor(
       "WHEN person_billing_state.person_rank = 1 THEN $1",
       "ELSE gen_random_uuid()::text",
       "END,",
+      "account_deleted_at = COALESCE(state.account_deleted_at, now()),",
       "updated_at = now()",
       "FROM person_billing_state",
       "WHERE state.user_id = person_billing_state.user_id",

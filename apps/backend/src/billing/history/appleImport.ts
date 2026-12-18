@@ -3,7 +3,7 @@ import { z } from "zod";
 import { unsafeTransaction } from "../../database/unsafe";
 import { addBackendBreadcrumb, type BackendObservationScope } from "../../observability/sentry";
 import { loadAppleSigningSecret } from "../apple/config";
-import { AppleBillingError, appleBundleId, type AppleEnvironment } from "../apple/contracts";
+import { AppleBillingError, appleBundleId, appleProductId, type AppleEnvironment } from "../apple/contracts";
 import { AppleProvider } from "../apple/provider";
 import { persistAppleTransactionInExecutor, type AppleTransactionHistory } from "./apple";
 import {
@@ -108,12 +108,19 @@ async function nextSubject(environment: AppleEnvironment, after: string | null):
   return unsafeTransaction(async (executor) => {
     const result = await executor.query<{ source_id: string }>(
       `SELECT source_id FROM (
-        SELECT provider_purchase_id AS source_id FROM billing.purchases WHERE provider = 'apple' AND environment = $1
-        UNION SELECT original_transaction_id FROM billing.apple_transactions WHERE environment = $1
+        SELECT provider_purchase_id AS source_id FROM billing.purchases
+          WHERE provider = 'apple' AND environment = $1 AND kind = 'subscription'
+        UNION SELECT original_transaction_id FROM billing.apple_transactions
+          WHERE environment = $1 AND product_id = $3
         UNION SELECT provider_purchase_id FROM billing.provider_events
           WHERE provider = 'apple' AND environment = $1 AND provider_purchase_id IS NOT NULL
+            AND event_type IS DISTINCT FROM 'ONE_TIME_CHARGE'
+        EXCEPT SELECT provider_purchase_id FROM billing.purchases
+          WHERE provider = 'apple' AND environment = $1 AND kind = 'one_time'
+        EXCEPT SELECT original_transaction_id FROM billing.apple_transactions
+          WHERE environment = $1 AND product_id <> $3
       ) AS subjects WHERE ($2::text IS NULL OR source_id COLLATE "C" > $2 COLLATE "C")
-      ORDER BY source_id COLLATE "C" LIMIT 1`, [environment, after]);
+      ORDER BY source_id COLLATE "C" LIMIT 1`, [environment, after, appleProductId]);
     return result.rows[0]?.source_id ?? null;
   });
 }

@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { anonymizeBillingForDeletedPersonInExecutor } from "../../billing/identity";
+import { anonymizeProductAnalyticsInExecutor } from "../../productAnalytics/accountDeletion";
 import {
   applyUserDatabaseScopeInExecutor,
   type DatabaseExecutor,
@@ -77,4 +80,8 @@ export async function deleteGuestSessionInExecutor(
     guestSession.sessionId,
     guestWorkspaceId,
   );
+  // Upgrades share source cleanup but keep the buyer and the analytics link.
+  const pseudonym = randomUUID();
+  const personUserIds = await anonymizeProductAnalyticsInExecutor(executor, guestSession.userId, pseudonym);
+  await anonymizeBillingForDeletedPersonInExecutor(executor, personUserIds, pseudonym);
 }
