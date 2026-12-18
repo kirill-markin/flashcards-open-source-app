@@ -82,6 +82,12 @@ extension FlashcardsStore {
         }
     }
 
+    func appleBillingIdentity() throws -> AppleSubscriptionIdentity {
+        let identity = try self.appleSubscriptionIdentity()
+        guard identity.configurationMode == .official else { throw AppleSubscriptionError.accountUnavailable }
+        return identity
+    }
+
     func appleSubscriptionAccountToken(
         identity: AppleSubscriptionIdentity,
         transport: CloudSyncTransport
@@ -91,7 +97,7 @@ extension FlashcardsStore {
         }
     }
 
-    func attachAppleSubscription(
+    func attachApplePurchase(
         signedTransaction: String,
         intent: AppleBillingTransactionIntent,
         identity: AppleSubscriptionIdentity,
@@ -113,39 +119,26 @@ extension FlashcardsStore {
     }
 
     func refreshAppleSubscriptionEntitlement(identity: AppleSubscriptionIdentity) async throws {
-        await self.cloudRuntime.waitForActiveCloudSyncToSettle()
-        try self.requireAppleSubscriptionIdentity(identity)
-        let syncResult = try await self.withAppleSubscriptionSession(identity: identity) { session in
-            try self.throwIfCustomGuestWorkspacePausedDuringSync(linkedSession: session)
+        try await self.withAppleSubscriptionSession(identity: identity) { session in
             let syncGeneration = self.cloudRuntime.syncGeneration
-            let result: CloudSyncResult
-            do {
-                result = try await self.cloudRuntime.runLinkedSync(linkedSession: session)
-                self.markUnrebuiltSyncWritesIfNeeded(syncResult: result)
-            } catch {
-                try self.requireAppleSubscriptionIdentity(identity)
-                try self.cloudRuntime.checkSyncGeneration(syncGeneration)
-                self.hasUnrebuiltSyncWrites = true
-                throw try await self.failureErrorAfterRefreshingCommittedSyncWrites(
-                    error: error,
-                    linkedSession: session,
-                    now: Date(),
-                    syncGeneration: syncGeneration
-                )
-            }
+            let result = try await self.runFreshLinkedSyncAfterActiveSyncSettles(linkedSession: session)
             try self.requireAppleSubscriptionIdentity(identity)
-            self.applyPulledCloudEntitlement(syncResult: result, linkedSession: session)
-            return result
+            try await self.applyCurrentLinkedSyncResult(
+                syncResult: result,
+                linkedSession: session,
+                syncGeneration: syncGeneration,
+                now: Date(),
+                trigger: self.manualCloudSyncTrigger(now: Date())
+            )
+            // Offline access may keep its cache. A purchase needs this pull's server response.
+            guard result.entitlement != nil else { throw AppleSubscriptionError.entitlementNotConfirmed }
         }
+    }
+
+    func currentAppleSubscriptionEntitlement(identity: AppleSubscriptionIdentity) throws -> CloudEntitlement {
         try self.requireAppleSubscriptionIdentity(identity)
-        try await self.applySyncResultWithoutBlockingReset(
-            syncResult: syncResult,
-            now: Date(),
-            trigger: self.manualCloudSyncTrigger(now: Date())
-        )
-        try self.requireAppleSubscriptionIdentity(identity)
-        // Keep cached offline access, but never complete a purchase using that cache as confirmation.
-        guard syncResult.entitlement != nil else { throw AppleSubscriptionError.entitlementNotConfirmed }
+        guard let entitlement = self.cloudEntitlement else { throw AppleSubscriptionError.entitlementNotConfirmed }
+        return entitlement
     }
 
     func withAppleSubscriptionSession<Result>(

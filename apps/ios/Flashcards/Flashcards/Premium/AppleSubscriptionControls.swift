@@ -14,9 +14,13 @@ struct AppleSubscriptionControls: View {
 
     var body: some View {
         Section {
-            ForEach(self.subscriptions.currentPurchases, id: \.id) { purchase in
+            ForEach(self.subscriptions.currentStorePurchases, id: \.id) { purchase in
                 LabeledContent("App Store") {
-                    Text(aiSettingsLocalizedFormat("premium.apple.monthlyProduct", "%@ · Monthly", premiumOfferTitle()))
+                    if purchase.productType == .nonConsumable {
+                        Text(PremiumCopy.stylesTitle)
+                    } else {
+                        Text(aiSettingsLocalizedFormat("premium.apple.monthlyProduct", "%@ · Monthly", premiumOfferTitle()))
+                    }
                 }
                 if let expiration = purchase.expirationDate, expiration != self.summaryEndDate {
                     LabeledContent("App Store · \(aiSettingsLocalized("settings.subscription.ends", "Ends"))") {
@@ -45,20 +49,29 @@ struct AppleSubscriptionControls: View {
     }
 
     private func restore() {
+        let identity = try? self.store.appleSubscriptionIdentity()
         self.isBusy = true
         self.message = nil
         Task { @MainActor in
             defer { self.isBusy = false }
-            let identity = try? self.store.appleSubscriptionIdentity()
             do {
-                try await self.subscriptions.restorePurchases()
-                guard identity == (try? self.store.appleSubscriptionIdentity()) else { return }
-                self.message = self.subscriptions.currentPurchases.isEmpty
-                    ? aiSettingsLocalized("settings.subscription.status.none", "No subscription")
-                    : aiSettingsLocalized("common.done", "Done")
+                guard let identity else { throw AppleSubscriptionError.accountUnavailable }
+                try self.store.requireAppleSubscriptionIdentity(identity)
+                let restored = try await self.subscriptions.restorePurchases()
+                try self.store.requireAppleSubscriptionIdentity(identity)
+                guard restored.unconfirmed.isEmpty else { throw AppleSubscriptionError.entitlementNotConfirmed }
+                guard !restored.confirmed.isEmpty else {
+                    self.message = PremiumCopy.noPurchases
+                    return
+                }
+                self.message = aiSettingsLocalized("common.done", "Done")
                 self.onRestore()
             } catch {
                 guard identity == (try? self.store.appleSubscriptionIdentity()) else { return }
+                if case AppleSubscriptionError.entitlementNotConfirmed = error {
+                    self.message = error.localizedDescription
+                    return
+                }
                 self.message = aiSettingsLocalized("premium.apple.failed", "Purchase could not be confirmed. Restore purchases to retry without buying again.") + "\n" + error.localizedDescription
             }
         }
