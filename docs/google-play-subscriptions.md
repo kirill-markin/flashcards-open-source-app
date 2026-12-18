@@ -2,8 +2,9 @@
 
 Human setup and handoff for Android billing. Product decisions live in
 [Premium offer](premium-offer.md), access and ownership rules in
-[Premium entitlements](premium-entitlements.md), and catalog IDs and current locale inputs in
-[Subscription store metadata](subscription-store-metadata.md#google-play).
+[Premium entitlements](premium-entitlements.md), and catalog IDs and locale inputs in
+[Subscription store metadata](subscription-store-metadata.md#google-play) and
+[Lifetime Styles](play-styles-product.md).
 
 Regional price changes follow the [native-store pricing runbook](regional-subscription-pricing-stores.md),
 including baseline capture, trial alignment and legacy-cohort limits.
@@ -120,10 +121,13 @@ acceptance.
 
 ## Notifications
 
-The topic grants `roles/pubsub.publisher` only on that topic to Google's
-`google-play-developer-notifications@system.gserviceaccount.com`. In Play
-Console **Monetization setup**, RTDN is enabled with the full topic above and
-subscriptions plus voided purchases selected. Pause remains enabled.
+Before changing real-time developer notifications (RTDN), save a private, dated
+readback of **Monetization setup** for the selected package, including the enabled
+flag, full `projects/<project>/topics/<topic>` name and notification selection.
+The subscription setup uses subscriptions plus voided purchases. Match the topic
+to the existing Pub/Sub push subscription and verify the topic-level
+`roles/pubsub.publisher` grant to Google's
+`google-play-developer-notifications@system.gserviceaccount.com`. Leave Pause enabled.
 
 The subscription uses authenticated Push to the existing endpoint/audience,
 with a 60-second acknowledgment deadline, 7-day retention, Never expire,
@@ -143,10 +147,37 @@ keys. Read back the saved configuration using Google's
 3. Use **Send test notification** in Play. Correlate its message ID with
    `google_test_notification_received` in the exact deployed BackendHandler
    CloudWatch log group and successful delivery. Do not pull/ack it manually
-   as evidence of backend receipt. A test message grants no entitlement.
-4. Test a real license-tester subscription event and the recovery rows below.
-   Verify sanitized processing/acknowledgment records and the resulting server
-   entitlement. Never expose the request body, token or Authorization header.
+   as evidence of backend receipt. This proves transport only.
+
+### Enable one-time product notifications
+
+1. Before widening delivery, verify the deployed
+   [handler](../apps/backend/src/billing/google/notifications.ts) processes
+   `oneTimeProductNotification` purchases and cancellations and one-time
+   `voidedPurchaseNotification` events. A handler that logs
+   `google_notification_unsupported` and returns 204 is insufficient. Verify
+   package and OIDC checks, message ID deduplication, Play purchase lookup and
+   server acknowledgment are in place. Stop on any gap.
+2. In [Monetization setup](https://developer.android.com/google/play/billing/getting-ready),
+   select **Subscriptions, voided purchases, and all one-time products**. Keep the
+   same topic, wrapped Push, OIDC identity, audience, subscription and
+   `/v1/billing/google/notifications` endpoint. Save, reopen, compare with the
+   baseline and repeat the transport test. On delivery regressions, halt checkout
+   testing, restore the saved selection and verify subscription delivery before retrying.
+3. Use the [license tester and internal build](#runtime-and-real-device-acceptance-gates)
+   with the [verified Buy option](play-styles-product.md#verify-and-activate-buy).
+   Correlate actual [Play events](https://developer.android.com/google/play/billing/rtdn-reference)
+   by Pub/Sub `messageId` with backend processing, the
+   [one-time purchase readback](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.productsv2/getproductpurchasev2)
+   and the synced entitlement. Keep sanitized IDs, UTC times and outcomes privately.
+   Never expose the body, purchase token or Authorization header.
+
+| License-tester action | Required evidence |
+| --- | --- |
+| Approve a single purchase | `ONE_TIME_PRODUCT_PURCHASED` (1) for `styles_lifetime`, verified `PURCHASED` state and quantity one, one durable styles grant, then server acknowledgment confirmed by a fresh Play read. Restore recovers it without consumption, extra AI messages or a second charge. Test orders stay out of production revenue. |
+| Cancel a pending test payment | `ONE_TIME_PRODUCT_CANCELED` (2) clears the pending payment without a grant, acknowledgment or refund. Dismissing a sheet alone does not exercise this event. |
+| Refund and revoke the test order | A matching voided event (`productType=2`, full refund) removes only that order's grant. A duplicate or older delivery cannot remove another purchase or duplicate a billing fact. |
+| Exercise a subscription and its refund | Verify real subscription and voided subscription (`productType=1`) delivery, acknowledgment and recovery against the subscription gates below. |
 
 The [handler](../apps/backend/src/billing/google/notifications.ts) returns 204 on success and
 leaves processing failures retryable by Pub/Sub; scheduled reconciliation repairs missed updates.
