@@ -85,21 +85,34 @@ export const paymentFactActorIdsSql = "ARRAY[fact.user_id::text, fact.actor_id::
 
 export function buildOneTimePaymentEventsCteSql(): string {
   // Join before excluding so a refund cannot reappear as an orphan of an excluded sale.
+  // The unqualified one_time_evidence binds to billing.purchases when present, otherwise to
+  // the outer NULL on pre-0282 databases. Reporting has column grants only.
   return `one_time_facts AS (
   SELECT fact.event_id, fact.event_name, fact.occurred_at AS event_at, fact_actor.id AS user_id,
     fact_actor.recorded_id, ${paymentFactActorIdsSql} AS actor_ids,
     fact.identity_state = 'active' AND fact.user_id IS NOT NULL
       AND ${buildDurablePayerSql("fact_actor.id")} AS identified,
     fact.event_properties->>'provider' AS provider, fact.event_properties->>'purchase_id' AS purchase_id,
-    CASE WHEN fact.event_name = 'purchase_completed' THEN (fact.event_properties->>'price_amount_micros')::numeric
-      ELSE (fact.event_properties->>'refund_amount_micros')::numeric END AS amount_micros,
-    CASE WHEN fact.event_name = 'purchase_completed' THEN fact.event_properties->>'price_currency'
-      ELSE fact.event_properties->>'refund_currency' END AS currency
+    COALESCE(original.micros, purchase.money->>'amountMicros')::numeric AS amount_micros,
+    COALESCE(original.currency, purchase.money->>'currency') AS currency
   FROM analytics.product_events_resolved AS fact
-  LEFT JOIN billing.purchases AS purchase
-    ON purchase.purchase_id::text = fact.event_properties->>'purchase_id'
-    AND purchase.provider = fact.event_properties->>'provider' AND purchase.environment = 'production'
-    AND purchase.kind = 'one_time' AND purchase.tier = 'styles'
+  CROSS JOIN (SELECT NULL::jsonb AS one_time_evidence) AS legacy
+  LEFT JOIN LATERAL (
+    SELECT provider, user_id, previous_user_id, account_deleted_at,
+      CASE WHEN one_time_evidence->>'productId' = fact.event_properties->>'product_id' THEN
+        CASE fact.event_name WHEN 'purchase_completed' THEN one_time_evidence->'price'
+          WHEN 'purchase_revoked' THEN one_time_evidence#>'{revocation,refund}' END
+      END AS money
+    FROM billing.purchases
+    WHERE purchase_id::text = fact.event_properties->>'purchase_id'
+      AND provider = fact.event_properties->>'provider' AND environment = 'production'
+      AND kind = 'one_time' AND tier = 'styles'
+  ) AS purchase ON true
+  LEFT JOIN LATERAL (VALUES
+    ('purchase_completed', fact.event_properties->>'price_amount_micros', fact.event_properties->>'price_currency'),
+    ('purchase_revoked', fact.event_properties->>'refund_amount_micros', fact.event_properties->>'refund_currency')
+  ) AS original(event_name, micros, currency) ON original.event_name = fact.event_name
+    AND original.micros IS NOT NULL AND original.currency IS NOT NULL
   ${buildPaymentFactActorSql()}
   WHERE fact.origin = 'server' AND fact.trust_level = 'server_derived'
     AND fact.event_name IN ('purchase_completed', 'purchase_revoked')
