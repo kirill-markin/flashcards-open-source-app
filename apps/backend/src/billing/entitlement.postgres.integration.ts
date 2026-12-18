@@ -83,11 +83,11 @@ const stripeRegionalCheckoutMigrationSql = readFileSync(resolve(
 ), "utf8");
 
 const stripeStylesCheckoutMigrationSql = readFileSync(resolve(
-  __dirname, "../../../../db/migrations/0280_stripe_styles_checkout.sql",
+  __dirname, "../../../../db/migrations/0281_stripe_styles_checkout.sql",
 ), "utf8");
 
 const oneTimePurchaseEvidenceMigrationSql = readFileSync(resolve(
-  __dirname, "../../../../db/migrations/0282_one_time_purchase_evidence.sql",
+  __dirname, "../../../../db/migrations/0283_one_time_purchase_evidence.sql",
 ), "utf8");
 
 function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {

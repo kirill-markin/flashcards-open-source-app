@@ -73,8 +73,8 @@ export const createdRolesByMigration = new Map([
 // SQL-only migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
-    migrationFileName: "0282_one_time_purchase_evidence.sql",
-    expectedMigrationCount: 282,
+    migrationFileName: "0283_one_time_purchase_evidence.sql",
+    expectedMigrationCount: 283,
     testFiles: Object.freeze([
       "src/productAnalytics/cardAdditionRecovery.postgres.integration.ts",
       "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",

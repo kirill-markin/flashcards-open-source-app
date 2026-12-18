@@ -40,7 +40,7 @@ integrations; this integration always sends its pinned version. Catalog and endp
 
 The [regional resolver](../apps/backend/src/billing/regionalPricing/offers.ts) owns
 country-to-band-to-Price selection for both products. New reservations use Managed Payments,
-including when country is omitted. Deploy [migration 0280](../db/migrations/0280_stripe_styles_checkout.sql)
+including when country is omitted. Deploy [migration 0281](../db/migrations/0281_stripe_styles_checkout.sql)
 before the backend reads or writes the product. Existing attempts and inserts without a
 product retain monthly Premium, including legacy retries. Existing subscriptions keep their Prices.
 
