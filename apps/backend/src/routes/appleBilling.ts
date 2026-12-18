@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { loadAppleSigningSecret } from "../billing/apple/config";
-import { AppleBillingError } from "../billing/apple/contracts";
+import { AppleBillingError, type ApplePresenter } from "../billing/apple/contracts";
 import { createAppleBillingService } from "../billing/apple/service";
+import { OneTimePurchaseError } from "../billing/oneTime/store";
 import { getDatabaseErrorFields } from "../database/transient";
 import type { AppEnv } from "../server/appEnv";
 import { loadRequestContextFromRequest } from "../server/requestContext";
@@ -13,12 +14,12 @@ export const appleNotificationPath = "/billing/apple/notifications";
 const appleJsonBodyMaxBytes = 262_144;
 const billing = createAppleBillingService(loadAppleSigningSecret);
 
-async function loadAppleBillingUserId(request: Request, allowedOrigins: ReadonlyArray<string>): Promise<string> {
+async function loadApplePresenter(request: Request, allowedOrigins: ReadonlyArray<string>): Promise<ApplePresenter> {
   const { requestContext } = await loadRequestContextFromRequest(request, allowedOrigins);
   if (requestContext.transport !== "guest" && requestContext.transport !== "bearer" && requestContext.transport !== "session") {
     throw new HttpError(403, "Apple billing requires Guest, Bearer, or Session authentication.", "APPLE_HUMAN_AUTH_REQUIRED");
   }
-  return requestContext.userId;
+  return { userId: requestContext.userId, guestSessionId: requestContext.transport === "guest" ? requestContext.guestSessionId : null };
 }
 
 async function parseAppleBody(request: Request): Promise<Record<string, unknown>> {
@@ -28,6 +29,9 @@ async function parseAppleBody(request: Request): Promise<Record<string, unknown>
 }
 
 function appleHttpError(error: unknown): HttpError {
+  if (error instanceof OneTimePurchaseError) {
+    return new HttpError(error.retryable ? 503 : 400, error.message, "APPLE_STYLES_PURCHASE_FAILED");
+  }
   if (error instanceof AppleBillingError) {
     const status = error.retryable || error.code === "APPLE_CONFIGURATION_INVALID" ? 503
       : error.code === "APPLE_ACCOUNT_RETIRED" ? 410
@@ -47,7 +51,7 @@ export function createAppleBillingRoutes(options: Readonly<{ allowedOrigins: Rea
 
   app.get("/billing/apple/account", async (context) => {
     context.header("Cache-Control", "no-store");
-    const userId = await loadAppleBillingUserId(context.req.raw, options.allowedOrigins);
+    const { userId } = await loadApplePresenter(context.req.raw, options.allowedOrigins);
     try {
       await loadAppleSigningSecret();
       return context.json(await billing.getOrCreateAccountToken(userId));
@@ -58,7 +62,7 @@ export function createAppleBillingRoutes(options: Readonly<{ allowedOrigins: Rea
 
   app.post("/billing/apple/transactions", async (context) => {
     context.header("Cache-Control", "no-store");
-    const userId = await loadAppleBillingUserId(context.req.raw, options.allowedOrigins);
+    const presenter = await loadApplePresenter(context.req.raw, options.allowedOrigins);
     const body = await parseAppleBody(context.req.raw);
     const signedTransaction = expectNonEmptyString(body.signedTransaction, "signedTransaction");
     // Omitted intent stays explicit for released clients that send none. Only an explicit Purchase or
@@ -71,7 +75,7 @@ export function createAppleBillingRoutes(options: Readonly<{ allowedOrigins: Rea
     try {
       return context.json(intent === "passive"
         ? await billing.reconcileTransaction(signedTransaction)
-        : await billing.attachTransaction(userId, signedTransaction));
+        : await billing.attachTransaction(presenter, signedTransaction));
     } catch (error) {
       throw appleHttpError(error);
     }
