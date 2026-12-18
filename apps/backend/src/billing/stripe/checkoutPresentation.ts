@@ -1,4 +1,7 @@
 import type Stripe from "stripe";
+import { describeStripeOffer, type StripeOfferDetails, type StripeOfferSelection, type StripeStylesPrice } from "../regionalPricing/offers";
+import { matchesStripeStylesCatalogPrice, stripeCatalog, stripeCheckoutSuccessUrl, stripeSubscriptionReturnUrl, type StripeCatalog } from "./catalog";
+import { StripeBillingError, type StripeCheckoutAttempt } from "./contracts";
 import { getStripeCopy } from "./copy/catalog";
 
 const hostedLocales = new Set(["bg", "cs", "da", "de", "el", "en", "en-GB", "et", "fi", "fr", "fr-CA", "hr",
@@ -16,6 +19,45 @@ const hostedCopyLocales = new Map([
 // Checkout's auto locale follows the browser. Select a hosted locale from the app language.
 export function stripeHostedLocale(locale: string): Stripe.Checkout.SessionCreateParams.Locale {
   return hostedLocaleOverrides.get(locale) ?? (hostedLocales.has(locale) ? locale : "en");
+}
+
+export type StripeCheckoutOffer =
+  | (StripeOfferDetails & Readonly<{ product: "premium" }>)
+  | (StripeOfferSelection & Readonly<{ product: "styles"; basePrice: StripeStylesPrice }>);
+
+// An existing Session retains its Price even if Stripe stops offering it for new sales.
+export function describeReservedOffer(attempt: StripeCheckoutAttempt, price: Stripe.Price): StripeCheckoutOffer {
+  if (attempt.product === "premium") return { product: "premium", ...describeStripeOffer(attempt, price) };
+  if (price.id !== attempt.priceId || price.unit_amount === null
+    || !matchesStripeStylesCatalogPrice(stripeCatalog[attempt.environment], attempt.pricingBand, price)) {
+    throw new StripeBillingError("STRIPE_RESPONSE_INVALID", false, "Stripe returned a different Price for the reserved styles Checkout.");
+  }
+  return { product: "styles", selectedCountry: attempt.selectedCountry, pricingBand: attempt.pricingBand,
+    priceId: attempt.priceId, checkoutMode: attempt.checkoutMode,
+    basePrice: { currency: "usd", unitAmount: price.unit_amount, taxBehavior: "inclusive" } };
+}
+
+export function stripeCheckoutParameters(
+  attempt: StripeCheckoutAttempt, catalog: StripeCatalog,
+): Stripe.Checkout.SessionCreateParams {
+  const metadata = { application: "nibomo", nibomo_checkout_attempt_id: attempt.attemptId };
+  const returnQuery = `checkout_attempt_id=${attempt.attemptId}${attempt.product === "styles" ? "&product=styles" : ""}`;
+  const common = {
+    customer: attempt.customerId, client_reference_id: attempt.attemptId,
+    line_items: [{ price: attempt.priceId, quantity: 1 }],
+    ...(attempt.checkoutMode === "managed" ? { managed_payments: { enabled: true } } : {}),
+    branding_settings: { display_name: "Nibomo", icon: { type: "file", file: catalog.iconFileId } },
+    metadata, locale: attempt.locale, expires_at: Math.floor(attempt.expiresAt.getTime() / 1000),
+    success_url: `${stripeCheckoutSuccessUrl}&checkout=success&${returnQuery}`,
+    cancel_url: `${stripeSubscriptionReturnUrl}?checkout=cancelled&${returnQuery}`,
+  } satisfies Stripe.Checkout.SessionCreateParams;
+  if (attempt.product === "styles") {
+    return { ...common, mode: "payment", payment_intent_data: { metadata } };
+  }
+  return { ...common, mode: "subscription",
+    subscription_data: { metadata, billing_mode: { type: "flexible" }, ...(attempt.trialDays === 7 ? {
+      trial_period_days: 7, trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
+    } : {}) } };
 }
 
 export function stripeCheckoutCustomText(

@@ -1,22 +1,28 @@
 import type Stripe from "stripe";
-import { describeStripeOffer, requireStripeOfferAvailable, resolveStripeOffer,
-  type StripeOfferDetails } from "../regionalPricing/offers";
+import { requireStripeOfferAvailable, resolveStripeOffer, resolveStripeStylesOffer,
+  type StripeResolvedOffer } from "../regionalPricing/offers";
+import { readStripeQuote, requireStripeOfferCountry } from "../regionalPricing/publicOffer";
+import { resolveEntitlement, type ResolvedEntitlement } from "../resolver";
+import { loadEntitlementResolutionInputsInExecutor } from "../store";
 import { z } from "zod";
 import { isConfiguredDemoEmail } from "../../auth/demoEmailAccess";
 import type { DatabaseExecutor } from "../../database";
 import { unsafeTransaction } from "../../database/unsafe";
-import { StripeBillingError, type StripeCheckoutAttempt, type StripeCustomerIdentity,
+import { StripeBillingError, type StripeCheckoutAttempt, type StripeCheckoutProduct, type StripeCustomerIdentity,
   type StripeEnvironment } from "./contracts";
-import { stripeHostedLocale } from "./checkoutPresentation";
+import { describeReservedOffer, stripeHostedLocale, type StripeCheckoutOffer } from "./checkoutPresentation";
 import { resolveStripeCopyLocale } from "./copy/catalog";
 import { publishStripeTransitions, type StripeCommittedTransition } from "./facts";
 import { abandonStripeCheckoutAttemptInExecutor, getOrCreateStripeCustomer,
-  hasStripeTrialConsumptionInExecutor, listStripeCheckoutAttemptsInExecutor, loadStripeCheckoutAttemptInExecutor,
+  hasStripeTrialConsumptionInExecutor, listRevokedStripeStylesPaymentsInExecutor,
+  listStripeCheckoutAttemptsInExecutor, loadStripeCheckoutAttemptInExecutor,
   lockStripeAccountInExecutor, lockStripePersonIdentitiesInExecutor,
   recordStripeCheckoutSessionInExecutor, recordStripeTrialConsumptionInExecutor,
-  reserveStripeCheckoutAttemptInExecutor } from "./identityStore";
+  requireOwnedStripeCheckout, reserveStripeCheckoutAttemptInExecutor } from "./identityStore";
 import { loadStripeProvider, type StripeProvider } from "./provider";
 import { reconcileStripeSubscriptionsInExecutor } from "./service";
+
+export { requireOwnedStripeCheckout } from "./identityStore";
 
 // Construct only from verified human authentication; never spread a request body into this value.
 export type StripeHumanActor = Readonly<{ subject: string; userId: string }>;
@@ -29,24 +35,30 @@ export type StripeAccountContext = Readonly<{
 }>;
 export type StripeCheckoutResult =
   | Readonly<{ outcome: "checkout"; attemptId: string; sessionId: string; url: string;
-      expiresAt: string; trialDays: 0 | 7; offer: StripeOfferDetails; requoteRequired: boolean }>
+      expiresAt: string; trialDays: 0 | 7; offer: StripeCheckoutOffer; requoteRequired: boolean }>
+  | Readonly<{ outcome: "requote"; attemptId: string; pendingProduct: StripeCheckoutProduct;
+      offer: StripeCheckoutOffer | null; requoteRequired: true }>
   | Readonly<{ outcome: "existing_subscription"; identityId: string }>
-  | Readonly<{ outcome: "complete"; attemptId: string; sessionId: string }>;
+  | Readonly<{ outcome: "existing_access"; product: StripeCheckoutProduct }>
+  | Readonly<{ outcome: "complete"; attemptId: string; sessionId: string; product: StripeCheckoutProduct }>;
 export type StripeCheckoutReturn = Readonly<{ attemptId: string; sessionId: string }>;
 export type StripeCheckoutReturnResult = Readonly<{
-  attemptId: string; sessionId: string; status: "open" | "complete" | "expired";
+  attemptId: string; sessionId: string; product: StripeCheckoutProduct; status: "open" | "complete" | "expired";
 }>;
-export type StripeCustomerObservation = Readonly<{
+type PendingAttempt = StripeCheckoutAttempt & Readonly<{ reservedPrice: Stripe.Price | null }>;
+type StripeCheckoutView = Readonly<{
+  pending: ReadonlyArray<PendingAttempt>;
+  unresolvedStylesPayment: StripeCheckoutReturn | null;
+}>;
+export type StripeCustomerObservation = StripeCheckoutView & Readonly<{
   identity: StripeCustomerIdentity;
   provider: StripeProvider;
   subscriptions: ReadonlyArray<Stripe.Subscription>;
-  pending: ReadonlyArray<StripeCheckoutAttempt>;
   transitions: ReadonlyArray<StripeCommittedTransition>;
 }>;
-export type StripeCustomerView = Readonly<{
+export type StripeCustomerView = StripeCheckoutView & Readonly<{
   identity: StripeCustomerIdentity;
   subscriptions: ReadonlyArray<Stripe.Subscription>;
-  pending: ReadonlyArray<StripeCheckoutAttempt>;
   transitions: ReadonlyArray<Pick<StripeCommittedTransition, "purchase" | "state">>;
 }>;
 
@@ -72,20 +84,67 @@ export function stripeSubscriptionCanBill(subscription: Stripe.Subscription): bo
   return subscription.status !== "canceled" && subscription.status !== "incomplete_expired";
 }
 
-export function requireOwnedStripeCheckout(
-  attempt: StripeCheckoutAttempt, session: Stripe.Checkout.Session,
-): void {
-  const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
-  if (attempt.accountDeletedAt !== null || session.client_reference_id !== attempt.attemptId
-    || session.metadata?.nibomo_checkout_attempt_id !== attempt.attemptId
-    || session.metadata?.application !== "nibomo" || session.mode !== "subscription"
-    || customerId !== attempt.customerId || session.livemode !== (attempt.environment === "production")
-    || (session.managed_payments?.enabled === true) !== (attempt.checkoutMode === "managed")
-    || session.line_items?.data[0]?.price?.id !== attempt.priceId
-    || (attempt.sessionId !== null && attempt.sessionId !== session.id)) {
-    throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
-      "Checkout does not belong to this account and operation. Open Subscription settings for the current account.");
+// Both observation paths have verified the Sessions against their owned attempts.
+export function stripeCheckoutView(
+  attempts: ReadonlyArray<StripeCheckoutAttempt>, sessions: ReadonlyArray<Stripe.Checkout.Session>,
+  revokedStylesPayments: ReadonlySet<string>,
+): StripeCheckoutView {
+  const pending: Array<PendingAttempt> = [];
+  let unresolvedStylesPayment: StripeCheckoutReturn | null = null;
+  for (const attempt of attempts) {
+    const session = sessions.find((candidate) => candidate.id === attempt.sessionId);
+    if (attempt.status === "pending" || attempt.status === "open") {
+      pending.push({ ...attempt, reservedPrice: session?.line_items?.data[0]?.price ?? null });
+    } else if (attempt.product === "styles" && attempt.status === "complete" && attempt.sessionId !== null) {
+      // Completion alone does not establish payment. Only a verified revocation releases a previous purchase here.
+      const intent = session?.payment_intent;
+      const id = typeof intent === "string" ? intent : intent?.id;
+      if (id === undefined || !revokedStylesPayments.has(id)) {
+        unresolvedStylesPayment = { attemptId: attempt.attemptId, sessionId: attempt.sessionId };
+      }
+    }
   }
+  return { pending, unresolvedStylesPayment };
+}
+
+type CheckoutRestriction = Exclude<StripeCheckoutResult, { outcome: "checkout" | "requote" }>;
+type BlockedCheckout<Customer> = Readonly<{ customer: Customer; attempt: PendingAttempt }>;
+
+export function stripeCheckoutState<Customer extends StripeCustomerView>(
+  environment: StripeEnvironment, customers: ReadonlyArray<Customer>,
+  access: Pick<ResolvedEntitlement, "hasPremiumAi" | "ownsStyles" | "tier"> | null,
+): Readonly<{
+  restrictions: Readonly<Record<StripeCheckoutProduct, CheckoutRestriction | null>>;
+  pending: ReadonlyArray<PendingAttempt>;
+  blocked: ReadonlyArray<BlockedCheckout<Customer>>;
+}> {
+  const subscriber = customers.find((customer) => customer.subscriptions.some(stripeSubscriptionCanBill));
+  // Tagging the shared Customer for Managed Checkout would also subject a resumable legacy renewal to Radar.
+  const legacy = customers.find(({ identity, subscriptions, pending }) => identity.environment === environment
+    && (identity.isPrimary || pending.some((attempt) => attempt.product === "styles"))
+    && subscriptions.some((subscription) => stripeSubscriptionCanBill(subscription) && subscription.managed_payments?.enabled !== true));
+  const hasPremium = access?.hasPremiumAi || access?.tier === "lifetime";
+  const payment = customers.find((customer) => customer.unresolvedStylesPayment !== null)?.unresolvedStylesPayment;
+  const restrictions: Record<StripeCheckoutProduct, CheckoutRestriction | null> = {
+    premium: subscriber !== undefined ? { outcome: "existing_subscription", identityId: subscriber.identity.identityId }
+      : hasPremium ? { outcome: "existing_access", product: "premium" } : null,
+    styles: access?.ownsStyles || hasPremium ? { outcome: "existing_access", product: "styles" }
+      : payment ? { outcome: "complete", product: "styles", ...payment }
+        : legacy !== undefined ? { outcome: "existing_subscription", identityId: legacy.identity.identityId } : null,
+  };
+  const pending: Array<PendingAttempt> = [];
+  const blocked: Array<BlockedCheckout<Customer>> = [];
+  for (const customer of customers) {
+    for (const attempt of customer.pending) {
+      if (restrictions[attempt.product] !== null) {
+        blocked.push({ customer, attempt });
+        // Only a known Session can be expired under lock. An ambiguous creation still blocks both offers.
+        if (attempt.sessionId !== null) continue;
+      }
+      pending.push(attempt);
+    }
+  }
+  return { restrictions, pending, blocked };
 }
 
 export function requireOwnedStripeCustomer(identity: StripeCustomerIdentity, customer: Stripe.Customer): void {
@@ -106,7 +165,6 @@ export async function observeStripeCustomerInExecutor(
     const attempt = attempts.find((candidate) => candidate.attemptId === session.client_reference_id);
     if (attempt === undefined) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", false,
       "A Nibomo Checkout has no owned reservation. Contact support before starting another purchase.");
-    requireOwnedStripeCheckout(attempt, session);
     await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
   }
   for (const attempt of attempts) {
@@ -130,15 +188,14 @@ export async function observeStripeCustomerInExecutor(
       if (attempt.sessionId === null) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
         "Trial eligibility changed during Checkout creation. Wait for its reservation to expire before retrying.");
       const session = await provider.expireCheckout(attempt.sessionId, attempt.customerId);
-      requireOwnedStripeCheckout(attempt, session);
       await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
       if (session.status !== "expired") throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
         "Checkout completed during trial reconciliation. Refresh Subscription settings.");
     }
   }
   const reconciledAttempts = await listStripeCheckoutAttemptsInExecutor(executor, identity);
-  return { identity, provider, subscriptions, transitions,
-    pending: reconciledAttempts.filter((attempt) => attempt.status === "pending" || attempt.status === "open") };
+  const revoked = await listRevokedStripeStylesPaymentsInExecutor(executor, identity, reconciledAttempts);
+  return { identity, provider, subscriptions, transitions, ...stripeCheckoutView(reconciledAttempts, sessions, revoked) };
 }
 
 export async function observeStripeAccountInExecutor(
@@ -158,11 +215,30 @@ export async function observeStripeAccountInExecutor(
   return observations;
 }
 
-function existingSubscription(
-  observations: ReadonlyArray<StripeCustomerObservation>,
-): StripeCheckoutResult | null {
-  const customer = observations.find((observation) => observation.subscriptions.some(stripeSubscriptionCanBill));
-  return customer === undefined ? null : { outcome: "existing_subscription", identityId: customer.identity.identityId };
+function resolveCheckoutOffer(
+  environment: StripeEnvironment, country: string | null, product: StripeCheckoutProduct,
+): StripeResolvedOffer {
+  return product === "styles" ? resolveStripeStylesOffer(environment, country) : resolveStripeOffer(environment, country);
+}
+
+export function getPendingStripeOffer(attempt: PendingAttempt, quoteDeadlineAtMs?: number): Promise<StripeCheckoutOffer | null> {
+  const deadline = attempt.reservedPrice === null ? quoteDeadlineAtMs : undefined;
+  return readStripeQuote(attempt.environment, attempt.product, deadline, async (deadlineAtMs) => {
+    const price = attempt.reservedPrice
+      ?? await (await loadStripeProvider(attempt.environment)).retrieveReservedPrice(attempt.priceId, deadlineAtMs);
+    return describeReservedOffer(attempt, price);
+  });
+}
+
+function matchesCheckoutOffer(attempt: StripeCheckoutAttempt, requested: StripeResolvedOffer): boolean {
+  return attempt.environment === requested.environment && attempt.product === requested.product
+    && attempt.selectedCountry === requested.selectedCountry && attempt.pricingBand === requested.pricingBand
+    && attempt.priceId === requested.priceId;
+}
+
+export function legacyCheckoutConflict(): StripeBillingError {
+  return new StripeBillingError("STRIPE_STORAGE_CONFLICT", false,
+    "The account already has access or another product in Checkout. Refresh Subscription settings before purchasing.");
 }
 
 function requireCheckoutEnabled(context: StripeAccountContext): void {
@@ -173,7 +249,8 @@ function requireCheckoutEnabled(context: StripeAccountContext): void {
 function checkoutResult(
   attempt: StripeCheckoutAttempt, session: Stripe.Checkout.Session, country: string | undefined,
 ): StripeCheckoutResult {
-  if (session.status === "complete") return { outcome: "complete", attemptId: attempt.attemptId, sessionId: session.id };
+  if (session.status === "complete") return { outcome: "complete", product: attempt.product,
+    attemptId: attempt.attemptId, sessionId: session.id };
   if (session.status !== "open" || session.url === null) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
     "Checkout is no longer open. Refresh Subscription settings before starting another purchase.");
   const price = session.line_items?.data[0]?.price;
@@ -181,59 +258,63 @@ function checkoutResult(
     "Stripe returned no verified price for the reserved Checkout.");
   return { outcome: "checkout", attemptId: attempt.attemptId, sessionId: session.id, url: session.url,
     expiresAt: new Date(session.expires_at * 1000).toISOString(), trialDays: attempt.trialDays,
-    offer: describeStripeOffer(attempt, price), requoteRequired: country !== undefined
-      && resolveStripeOffer(attempt.environment, country).selectedCountry !== attempt.selectedCountry };
+    offer: describeReservedOffer(attempt, price), requoteRequired: country !== undefined
+      && !matchesCheckoutOffer(attempt, resolveCheckoutOffer(attempt.environment, country, attempt.product)) };
 }
 
 async function prepareStripeCheckoutInExecutor(
-  executor: DatabaseExecutor, actor: StripeHumanActor,
+  executor: DatabaseExecutor, actor: StripeHumanActor, product: StripeCheckoutProduct,
 ): Promise<Readonly<{
   context: StripeAccountContext;
   existing: StripeCheckoutResult | null;
-  attempt: StripeCheckoutAttempt | null;
+  attempt: PendingAttempt | null;
   transitions: ReadonlyArray<StripeCommittedTransition>;
 }>> {
   const context = await lockStripeHumanAccountInExecutor(executor, actor);
   const observations = await observeStripeAccountInExecutor(executor, context);
-  const existing = existingSubscription(observations);
+  const { purchases, grants } = await loadEntitlementResolutionInputsInExecutor(executor, actor.userId);
+  const access = resolveEntitlement(purchases, grants, "account", new Date());
+  const { restrictions, pending, blocked } = stripeCheckoutState(context.environment, observations, access);
   const transitions = observations.flatMap((observation) => observation.transitions);
-  const pending = observations.flatMap((observation) => observation.pending);
-  if (existing !== null) {
-    for (const observation of observations) {
-      for (const attempt of observation.pending) {
-        if (attempt.sessionId === null) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
-          "A prior Checkout is still being confirmed. Refresh its status before purchasing again.");
-        const session = await observation.provider.expireCheckout(attempt.sessionId, attempt.customerId);
-        requireOwnedStripeCheckout(attempt, session);
-        await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
-      }
-    }
-    return { context, existing, attempt: null, transitions };
+  for (const { customer, attempt } of blocked) {
+    if (attempt.sessionId === null) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
+      "A prior Checkout is still being confirmed. Refresh its status before purchasing again.");
+    const session = await customer.provider.expireCheckout(attempt.sessionId, attempt.customerId);
+    await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
   }
+  const existing = restrictions[product];
+  if (existing !== null) return { context, existing, attempt: null, transitions };
   if (pending.length > 1) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", false,
     "Multiple historical Checkout operations need reconciliation. Contact support before another purchase.");
   return { context, existing: null, attempt: pending[0] ?? null, transitions };
 }
 
-export async function createStripeCheckout(actor: StripeHumanActor, country?: string): Promise<StripeCheckoutResult> {
-  if (country !== undefined) resolveStripeOffer("production", country);
-  const prepared = await unsafeTransaction((executor) => prepareStripeCheckoutInExecutor(executor, actor));
+export async function createStripeCheckout(
+  actor: StripeHumanActor, country: string | undefined, requestedProduct: StripeCheckoutProduct | undefined,
+): Promise<StripeCheckoutResult> {
+  const product = requestedProduct ?? "premium";
+  if (country !== undefined) requireStripeOfferCountry(country);
+  const prepared = await unsafeTransaction((executor) => prepareStripeCheckoutInExecutor(executor, actor, product));
   await publishStripeTransitions(prepared.transitions);
   if (prepared.existing !== null) return prepared.existing;
-  let reservedAttempt = prepared.attempt;
+  let reservedAttempt: StripeCheckoutAttempt | null = prepared.attempt;
   if (reservedAttempt === null) {
     requireCheckoutEnabled(prepared.context);
-    requireStripeOfferAvailable(resolveStripeOffer(prepared.context.environment, country ?? null));
-    const provider = await loadStripeProvider(prepared.context.environment);
-    const identity = await getOrCreateStripeCustomer(actor.subject, actor.userId, provider);
+    const offer = resolveCheckoutOffer(prepared.context.environment, country ?? null, product);
+    requireStripeOfferAvailable(offer);
+    const provider = await loadStripeProvider(offer.environment);
+    await provider.retrieveCheckoutPrice(offer.priceId);
+    const primary = prepared.context.identities.find((identity) => identity.environment === offer.environment
+      && identity.isPrimary && identity.customerId !== null);
+    const identity = primary ?? await getOrCreateStripeCustomer(actor.subject, actor.userId, provider);
     const reserved = await unsafeTransaction(async (executor) => {
-      const current = await prepareStripeCheckoutInExecutor(executor, actor);
+      const current = await prepareStripeCheckoutInExecutor(executor, actor, product);
       if (current.existing !== null || current.attempt !== null) return current;
       requireCheckoutEnabled(current.context);
       if (current.context.environment !== identity.environment) throw new StripeBillingError("STRIPE_STORAGE_CONFLICT", true,
         "Billing account eligibility changed. Refresh Subscription settings.");
       return { ...current, attempt: await reserveStripeCheckoutAttemptInExecutor(executor, identity,
-        stripeHostedLocale(current.context.locale), resolveStripeOffer(current.context.environment, country ?? null)) };
+        stripeHostedLocale(current.context.locale), offer) };
     });
     await publishStripeTransitions(reserved.transitions);
     if (reserved.existing !== null) return reserved.existing;
@@ -244,23 +325,30 @@ export async function createStripeCheckout(actor: StripeHumanActor, country?: st
   const { attemptId, environment } = reservedAttempt;
   // The reservation has committed. Keep lifecycle/profile/identity locks across the provider request.
   const created = await unsafeTransaction(async (executor) => {
-    const current = await prepareStripeCheckoutInExecutor(executor, actor);
+    const current = await prepareStripeCheckoutInExecutor(executor, actor, product);
     if (current.existing !== null) return { result: current.existing, transitions: current.transitions };
     const attempt = await loadStripeCheckoutAttemptInExecutor(executor, attemptId, environment);
     if (attempt === null || attempt.userId !== actor.userId || attempt.accountDeletedAt !== null
       || !current.context.identities.some((candidate) => candidate.identityId === attempt.identityId)) {
       throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false, "Checkout ownership changed. Sign in again.");
     }
-    if (attempt.sessionId === null) {
-      requireCheckoutEnabled(current.context);
-      if (current.context.environment !== attempt.environment) throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
-        "The pending Checkout environment is no longer eligible for new purchases.");
+    if (current.context.environment !== attempt.environment) throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
+      "The pending Checkout environment is no longer eligible for new purchases.");
+    if (attempt.status === "expired" || attempt.status === "abandoned") throw new StripeBillingError("STRIPE_STORAGE_CONFLICT", false,
+      "The Checkout expired or was replaced. Refresh its offer before purchasing.");
+    if (attempt.sessionId === null) requireCheckoutEnabled(current.context);
+    if (attempt.product !== product) {
+      if (requestedProduct === undefined) throw legacyCheckoutConflict();
+      if (current.attempt?.attemptId !== attemptId) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", false,
+        "Checkout changed while switching products. Refresh Subscription settings.");
+      const result: StripeCheckoutResult = { outcome: "requote", attemptId, requoteRequired: true,
+        pendingProduct: attempt.product, offer: await getPendingStripeOffer(current.attempt) };
+      return { result, transitions: current.transitions };
     }
     const provider = await loadStripeProvider(environment);
     const session = attempt.checkoutMode === "managed"
       ? await provider.createManagedCheckout({ ...attempt, checkoutMode: "managed" }, current.context.email)
       : await provider.createCheckout(attempt, current.context.email);
-    requireOwnedStripeCheckout(attempt, session);
     await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
     const identity = current.context.identities.find((candidate) => candidate.identityId === attempt.identityId);
     if (identity === undefined) throw new StripeBillingError("STRIPE_STORAGE_CONFLICT", true,
@@ -275,35 +363,38 @@ export async function createStripeCheckout(actor: StripeHumanActor, country?: st
 }
 
 export async function requoteStripeCheckout(
-  actor: StripeHumanActor, attemptId: string, country: string,
+  actor: StripeHumanActor, attemptId: string, country: string, requestedProduct: StripeCheckoutProduct | undefined,
 ): Promise<StripeCheckoutResult> {
+  const product = requestedProduct ?? "premium";
   const expired = await unsafeTransaction(async (executor) => {
-    const current = await prepareStripeCheckoutInExecutor(executor, actor);
-    if (current.existing !== null) return { existing: current.existing, transitions: current.transitions };
-    requireCheckoutEnabled(current.context);
-    requireStripeOfferAvailable(resolveStripeOffer(current.context.environment, country));
+    const current = await prepareStripeCheckoutInExecutor(executor, actor, product);
     const attempt = await loadStripeCheckoutAttemptInExecutor(executor, attemptId, current.context.environment);
     if (attempt === null || attempt.userId !== actor.userId || attempt.accountDeletedAt !== null
       || !current.context.identities.some((identity) => identity.identityId === attempt.identityId)) {
       throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false, "The Checkout to replace is not owned by this account.");
     }
+    if (requestedProduct === undefined && attempt.product !== "premium") throw legacyCheckoutConflict();
+    if (current.existing !== null) return { existing: current.existing, transitions: current.transitions };
+    requireCheckoutEnabled(current.context);
+    const requested = resolveCheckoutOffer(current.context.environment, country, product);
+    requireStripeOfferAvailable(requested);
     if (current.attempt !== null && current.attempt.attemptId !== attemptId) {
-      const requested = resolveStripeOffer(current.context.environment, country);
       if ((attempt.status === "expired" || attempt.status === "abandoned")
-        && current.attempt.checkoutMode === "managed" && current.attempt.selectedCountry === requested.selectedCountry) {
+        && current.attempt.checkoutMode === "managed" && matchesCheckoutOffer(current.attempt, requested)) {
         return { existing: null, transitions: current.transitions };
       }
       throw new StripeBillingError("STRIPE_STORAGE_CONFLICT", false,
         "Another Checkout is pending. Refresh its offer before replacing it.");
     }
     if (attempt.status === "pending" || attempt.status === "open") {
+      if (matchesCheckoutOffer(attempt, requested)) return { existing: null, transitions: current.transitions };
       const provider = await loadStripeProvider(attempt.environment);
+      await provider.retrieveCheckoutPrice(requested.priceId);
       const recovered = attempt.checkoutMode === "managed"
         ? await provider.createManagedCheckout({ ...attempt, checkoutMode: "managed" }, current.context.email)
         : await provider.createCheckout(attempt, current.context.email);
       requireOwnedStripeCheckout(attempt, recovered);
       const session = await provider.expireCheckout(recovered.id, attempt.customerId);
-      requireOwnedStripeCheckout(attempt, session);
       await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
       if (session.status !== "expired") throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
         "Checkout completed while replacing the offer. Refresh Subscription settings.");
@@ -314,11 +405,11 @@ export async function requoteStripeCheckout(
     return { existing: null, transitions: current.transitions };
   });
   await publishStripeTransitions(expired.transitions);
-  return expired.existing ?? createStripeCheckout(actor, country);
+  return expired.existing ?? createStripeCheckout(actor, country, requestedProduct);
 }
 
 export async function reconcileStripeCheckoutReturn(
-  actor: StripeHumanActor, input: StripeCheckoutReturn,
+  actor: StripeHumanActor, input: StripeCheckoutReturn & Readonly<{ product?: StripeCheckoutProduct }>,
 ): Promise<StripeCheckoutReturnResult> {
   if (!z.uuid().safeParse(input.attemptId).success || !/^cs_[A-Za-z0-9_]+$/.test(input.sessionId)) {
     throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false, "Checkout return identifiers are invalid.");
@@ -328,9 +419,12 @@ export async function reconcileStripeCheckoutReturn(
     for (const identity of context.identities) {
       const attempt = await loadStripeCheckoutAttemptInExecutor(executor, input.attemptId, identity.environment);
       if (attempt === null || attempt.identityId !== identity.identityId || attempt.userId !== actor.userId) continue;
+      if (attempt.product !== (input.product ?? "premium")) {
+        if (input.product === undefined) throw legacyCheckoutConflict();
+        throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false, "The Checkout belongs to a different product.");
+      }
       const provider = await loadStripeProvider(identity.environment);
       const session = await provider.retrieveCheckout(input.sessionId, attempt.customerId);
-      requireOwnedStripeCheckout(attempt, session);
       await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
       const observation = await observeStripeCustomerInExecutor(executor, identity, provider);
       const confirmed = await loadStripeCheckoutAttemptInExecutor(executor, attempt.attemptId, identity.environment);
@@ -338,7 +432,7 @@ export async function reconcileStripeCheckoutReturn(
         && confirmed.status !== "expired")) throw new StripeBillingError("STRIPE_RESPONSE_INVALID", true,
         "Stripe returned no confirmed Checkout status. Retry confirmation.");
       const result: StripeCheckoutReturnResult = {
-        attemptId: attempt.attemptId, sessionId: session.id, status: confirmed.status,
+        attemptId: attempt.attemptId, sessionId: session.id, product: attempt.product, status: confirmed.status,
       };
       return { result, transitions: observation.transitions };
     }
