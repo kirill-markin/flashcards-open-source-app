@@ -3,6 +3,7 @@ import { z } from "zod";
 import { unsafeTransaction } from "../../database/unsafe";
 import { HttpError } from "../../shared/errors";
 import { parseJsonBodyWithByteLimit } from "../../server/requestParsing";
+import { nativeStylesProductId } from "../oneTime/store";
 import { GoogleBillingError, googlePackageName } from "./contracts";
 import { GoogleProvider } from "./provider";
 import { readGoogleBillingConfig } from "../../googleCloudConfig";
@@ -12,6 +13,7 @@ import {
 } from "./service";
 import { publishGoogleTransition } from "./facts";
 import { finishGoogleNotification, readGoogleNotification, recordGoogleNotification } from "./store";
+import { syncGoogleStyles } from "./styles";
 
 export const googleNotificationPath = "/billing/google/notifications";
 const pushVerifier = new OAuth2Client({
@@ -42,7 +44,12 @@ const notificationSchema = z.object({
     productType: z.number().int(),
     refundType: z.number().int(),
   }).optional(),
-  oneTimeProductNotification: z.object({}).optional(),
+  oneTimeProductNotification: z.object({
+    version: z.literal("1.0"),
+    notificationType: z.number().int().positive(),
+    purchaseToken: tokenSchema,
+    sku: z.string().min(1),
+  }).optional(),
   pendingRefundReviewNotification: z.object({}).optional(),
 }).refine((value) => [value.testNotification, value.subscriptionNotification, value.voidedPurchaseNotification,
   value.oneTimeProductNotification, value.pendingRefundReviewNotification].filter((item) => item !== undefined).length === 1);
@@ -54,7 +61,7 @@ export type GoogleNotification = Readonly<{
   occurredAt: Date;
   purchaseToken: string | null;
   revokedOrderId: string | null;
-  kind: "test" | "subscription" | "revoked" | "voided" | "unsupported";
+  kind: "test" | "subscription" | "revoked" | "voided" | "styles-purchased" | "styles-canceled" | "styles-voided" | "unsupported";
 }>;
 
 export async function authenticateGooglePush(request: Request): Promise<void> {
@@ -114,8 +121,20 @@ export async function decodeGooglePush(request: Request): Promise<GoogleNotifica
       kind: !supported ? "unsupported" : item.notificationType === 12 ? "revoked" : "subscription",
       purchaseToken: supported ? item.purchaseToken : null, revokedOrderId: null };
   }
+  if (data.oneTimeProductNotification !== undefined) {
+    const item = data.oneTimeProductNotification;
+    if (item.sku === nativeStylesProductId && (item.notificationType === 1 || item.notificationType === 2)) {
+      return { ...common, eventType: `one_time:${item.notificationType}`,
+        kind: item.notificationType === 1 ? "styles-purchased" : "styles-canceled",
+        purchaseToken: item.purchaseToken, revokedOrderId: null };
+    }
+  }
   if (data.voidedPurchaseNotification !== undefined) {
     const item = data.voidedPurchaseNotification;
+    if (item.productType === 2 && item.refundType === 1) {
+      return { ...common, eventType: "voided:one_time", kind: "styles-voided",
+        purchaseToken: item.purchaseToken, revokedOrderId: item.orderId };
+    }
     const supported = item.productType === 1 && item.refundType === 1;
     return { ...common, eventType: supported ? "voided:subscription" : "unsupported:voided",
       kind: supported ? "voided" : "unsupported", purchaseToken: supported ? item.purchaseToken : null,
@@ -141,6 +160,13 @@ export async function processGoogleNotification(notification: GoogleNotification
     return;
   }
   const provider = new GoogleProvider();
+  if (notification.kind === "styles-purchased" || notification.kind === "styles-canceled" || notification.kind === "styles-voided") {
+    const transition = await syncGoogleStyles(provider, notification.purchaseToken, { notification });
+    await unsafeTransaction((executor) => finishGoogleNotification(executor, notification.eventId));
+    console.info(JSON.stringify({ event: "google_notification_processed", eventId: notification.eventId,
+      eventType: notification.eventType, purchaseId: transition?.purchase.purchase_id ?? null }));
+    return;
+  }
   const lookupStartedAt = new Date();
   // A token-scoped authenticated revocation is terminal even during a Play API outage.
   const knownRevocation = notification.kind === "revoked" ? await revokeKnownGoogleNotification(notification) : null;
@@ -155,12 +181,12 @@ export async function processGoogleNotification(notification: GoogleNotification
       // terminal event can be applied without a fresh response.
       transition = await revokeKnownGoogleNotification(notification);
       if (transition === null) {
-        transition = await settleUnavailableGoogleToken(notification.purchaseToken, lookupStartedAt, error.httpStatus, notification);
-        if (transition === null) throw error;
-        await publishGoogleTransition(transition);
+        const settled = await settleUnavailableGoogleToken(notification.purchaseToken, lookupStartedAt, error.httpStatus, notification);
+        if (settled === null || settled === "absent") throw error;
+        await publishGoogleTransition(settled);
         await unsafeTransaction((executor) => finishGoogleNotification(executor, notification.eventId));
         console.info(JSON.stringify({ event: "google_notification_token_unavailable", eventId: notification.eventId,
-          purchaseId: transition.purchase.purchase_id, providerHttpStatus: error.httpStatus }));
+          purchaseId: settled.purchase.purchase_id, providerHttpStatus: error.httpStatus }));
         return;
       }
     }

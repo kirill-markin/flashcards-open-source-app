@@ -30,9 +30,7 @@ internal class CloudGoogleBillingRemoteApi(private val httpClient: CloudJsonHttp
         sanitizedBillingRequest(product = intent.product) {
             require(purchaseToken.isNotBlank()) { "Google purchase token is missing." }
             val body = JSONObject().put("purchaseToken", purchaseToken).put("intent", intent.mode.wireValue)
-            if (intent.product == GooglePlayProduct.STYLES) {
-                body.put("productId", intent.product.productId)
-            }
+                .put("productId", intent.product.productId)
             val response = httpClient.postJson(
                 baseUrl = apiBaseUrl,
                 path = "/billing/google/purchases",

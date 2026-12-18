@@ -8,9 +8,21 @@ export const googlePackageName = "com.flashcardsopensourceapp.app";
 export const googleProductId = "premium";
 export const googleBasePlanId = "monthly";
 export const googleTrialOfferId = "free-trial-7d";
+export const googleStylesOptionId = "buy";
 export type GoogleEnvironment = "production" | "sandbox";
 export type GoogleOfferPhase = "free_trial" | "base_price" | "introductory_price" | "proration" | "unknown";
 export type GoogleAcknowledgementState = "pending" | "acknowledged";
+export type GooglePresenter = Readonly<{ userId: string; guestSessionId: string | null }>;
+export type GoogleStylesState = Readonly<{
+  purchaseToken: string;
+  environment: GoogleEnvironment;
+  providerStatus: "PURCHASED" | "PENDING" | "CANCELLED";
+  orderId: string | null;
+  purchasedAt: Date | null;
+  acknowledgementState: GoogleAcknowledgementState | null;
+  obfuscatedExternalAccountId: string | null;
+  refundableQuantity: number | null;
+}>;
 export type GoogleOutOfAppPurchaseContext = Readonly<{
   expiredPurchaseToken: string | null;
   expiredObfuscatedExternalAccountId: string | null;
@@ -51,6 +63,13 @@ export class GoogleBillingError extends Error {
   constructor(readonly code: string, readonly retryable: boolean, readonly httpStatus: number | null, message: string) {
     super(message);
     this.name = "GoogleBillingError";
+  }
+}
+
+// A provider lookup failure stays distinct from the client receipt until the stored token is settled.
+export class GoogleExpiredSubscriptionLookup extends GoogleBillingError {
+  constructor() {
+    super("GOOGLE_PROVIDER_FAILED", false, 410, "Google Play no longer serves this expired subscription.");
   }
 }
 
