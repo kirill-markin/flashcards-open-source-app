@@ -1,8 +1,10 @@
 import { createBrowserUuidV4 } from "../browserUuid";
 import { isAnalyticsEnabledForCurrentRuntime, isAwaitingAnalyticsConsentDecision, isProductAnalyticsCollectionEnabled, type AnalyticsPaywallEntryPoint } from "../analytics";
-import { ApiContractError, parseEnum, parseObject, parseString } from "../apiContracts/core";
+import { ApiContractError, parseEnum, parseObject, parseString, type JsonObject } from "../apiContracts/core";
 import { parseStripeSessionId, parseStripeUuid } from "../apiContracts/stripeBilling";
+import { getAppConfig } from "../config";
 import { validatedPricingCountry } from "./regionalCountry";
+import { completedGuestStyleSource, finishGuestStyleTransfer } from "./stylePreview";
 import type { SessionInfo } from "../types";
 import type { AppThemeSelection } from "../types/account";
 
@@ -108,6 +110,7 @@ export function readPremiumReturnContinuation(query: URLSearchParams): PremiumCo
 export type StripeIntent = Readonly<{
   userId: string;
   checkoutAfterSignIn?: string | null;
+  guestStyleSourceUserId?: string;
   country?: string | null;
   attemptId: string | null;
   sessionId: string | null;
@@ -122,10 +125,14 @@ export function clearStripeIntent(): void {
 }
 
 export function storeStripeIntent(intent: StripeIntent): void {
-  window.localStorage.setItem(intentKey, JSON.stringify({ ...intent, presentation: canCollectPaywallAnalytics() && !isAwaitingAnalyticsConsentDecision() ? intent.presentation : null }));
+  window.localStorage.setItem(intentKey, JSON.stringify({
+    ...intent,
+    ...(intent.checkoutAfterSignIn == null ? {} : { guestApiBaseUrl: getAppConfig().apiBaseUrl }),
+    presentation: canCollectPaywallAnalytics() && !isAwaitingAnalyticsConsentDecision() ? intent.presentation : null,
+  }));
 }
 
-export function readStripeIntent(userId: string): StripeIntent | null {
+function readStripeIntentRecord<T>(read: (value: JsonObject) => T | null): T | null {
   const raw = window.localStorage.getItem(intentKey);
   if (raw === null) return null;
   let decoded: unknown;
@@ -134,16 +141,36 @@ export function readStripeIntent(userId: string): StripeIntent | null {
     throw new ApiContractError("localStorage", "stripeIntent", "valid JSON");
   }
   try {
-    const value = parseObject(decoded, "localStorage", "stripeIntent");
-    if (parseString(value.userId, "localStorage", "stripeIntent.userId") !== userId) {
-      return null;
-    }
+    return read(parseObject(decoded, "localStorage", "stripeIntent"));
+  } catch (error) {
+    clearStripeIntent();
+    throw error;
+  }
+}
+
+function isLegacyGuestCheckout(value: JsonObject): boolean {
+  return value.checkoutAfterSignIn != null && value.guestApiBaseUrl === undefined && value.guestStyleSourceUserId === undefined
+    && value.attemptId === null && value.sessionId === null && value.reportedReturn == null;
+}
+
+function readStoredStripeIntent(userId: string, conversionDestination?: string): StripeIntent | null {
+  if (conversionDestination !== undefined && completedGuestStyleSource(conversionDestination) !== userId) return null;
+  return readStripeIntentRecord((value) => {
+    const legacyGuest = conversionDestination !== undefined && isLegacyGuestCheckout(value);
+    if (value.checkoutAfterSignIn != null && value.guestApiBaseUrl !== getAppConfig().apiBaseUrl && !legacyGuest) return null;
+    const owner = parseString(value.userId, "localStorage", "stripeIntent.userId");
+    // A previous client may already have rebound this checkout before guest retirement was interrupted.
+    const rebound = legacyGuest && owner === conversionDestination
+      && typeof value.checkoutAfterSignIn === "string" && isCheckoutReturn(value.checkoutAfterSignIn);
+    if (owner !== userId && !rebound) return null;
     let continuation: PremiumContinuation | null = null;
     if (value.continuation !== null) {
       continuation = parsePremiumContinuation(value.continuation);
     }
     return {
-      userId, continuation, country: validatedPricingCountry(value.country),
+      userId: owner, continuation, country: validatedPricingCountry(value.country),
+      ...(value.checkoutAfterSignIn == null || value.guestStyleSourceUserId === undefined ? {}
+        : { guestStyleSourceUserId: parseString(value.guestStyleSourceUserId, "localStorage", "stripeIntent.guestStyleSourceUserId") }),
       checkoutAfterSignIn: value.checkoutAfterSignIn === undefined || value.checkoutAfterSignIn === null ? null
         : parseStripeUuid(value.checkoutAfterSignIn, "localStorage", "stripeIntent.checkoutAfterSignIn"),
       presentation: value.presentation === undefined || value.presentation === null || !canCollectPaywallAnalytics() ? null
@@ -154,10 +181,19 @@ export function readStripeIntent(userId: string): StripeIntent | null {
       reportedReturn: value.reportedReturn === undefined || value.reportedReturn === null
         ? null : parseString(value.reportedReturn, "localStorage", "stripeIntent.reportedReturn"),
     };
-  } catch (error) {
-    clearStripeIntent();
-    throw error;
-  }
+  });
+}
+
+function isCheckoutReturn(token: string): boolean {
+  const query = new URLSearchParams(window.location.search);
+  return query.get("premium") === "checkout" && query.get("premium_checkout_token") === token;
+}
+
+export function readStripeIntent(userId: string): StripeIntent | null {
+  const intent = readStoredStripeIntent(userId);
+  if (intent?.guestStyleSourceUserId !== undefined && intent.checkoutAfterSignIn != null
+    && !isCheckoutReturn(intent.checkoutAfterSignIn)) return null;
+  return intent;
 }
 
 export function isCurrentStripeIntent(expected: StripeIntent): boolean {
@@ -169,13 +205,13 @@ export function isCurrentStripeIntent(expected: StripeIntent): boolean {
 }
 
 export function consumeStripeIntent(expected: StripeIntent): StripeIntent | null {
-  if (!isCurrentStripeIntent(expected)) return null;
+  if (expected.checkoutAfterSignIn != null || !isCurrentStripeIntent(expected)) return null;
   clearStripeIntent();
   return expected;
 }
 
 export function consumeStripeContinuation(expected: StripeIntent): PremiumContinuation | null {
-  if (!isCurrentStripeIntent(expected)) return null;
+  if (expected.checkoutAfterSignIn != null || !isCurrentStripeIntent(expected)) return null;
   storeStripeIntent({ ...expected, continuation: null });
   return expected.continuation;
 }
@@ -188,23 +224,30 @@ export function storeGuestStripeCheckout(userId: string, continuation: PremiumCo
 }
 
 export function guestStripeCheckoutReturnUrl(sourceUserId: string): string | null {
-  const intent = readStripeIntent(sourceUserId);
-  if (intent?.checkoutAfterSignIn == null) return null;
+  // Before conversion, only the matching guest's opaque token may leave a legacy record.
+  const token = readStripeIntentRecord((value) => {
+    if (value.userId !== sourceUserId || value.checkoutAfterSignIn == null) return null;
+    if (value.guestApiBaseUrl !== getAppConfig().apiBaseUrl && !isLegacyGuestCheckout(value)) return null;
+    const checkout = parseStripeUuid(value.checkoutAfterSignIn, "localStorage", "stripeIntent.checkoutAfterSignIn");
+    return value.guestStyleSourceUserId === undefined || isCheckoutReturn(checkout) ? checkout : null;
+  });
+  if (token === null) return null;
   const url = new URL("/settings/subscription?premium=checkout", window.location.origin);
-  url.searchParams.set("premium_checkout_token", intent.checkoutAfterSignIn);
+  url.searchParams.set("premium_checkout_token", token);
   return url.toString();
 }
 
 export function bindGuestStripeCheckout(sourceUserId: string, destinationUserId: string): boolean {
-  const query = new URLSearchParams(window.location.search);
-  if (query.get("premium") !== "checkout") return true;
-  const token = query.get("premium_checkout_token");
-  if (token === null) return false;
-  if (readStripeIntent(destinationUserId)?.checkoutAfterSignIn === token) return true;
-  const intent = readStripeIntent(sourceUserId);
-  if (intent?.checkoutAfterSignIn !== token) return false;
-  storeStripeIntent({ ...intent, userId: destinationUserId });
-  return true;
+  // Any tab can retire the guest. Preserve the verified owner before the conversion record disappears.
+  const intent = readStoredStripeIntent(sourceUserId, destinationUserId);
+  if (intent?.checkoutAfterSignIn != null && intent.guestStyleSourceUserId === undefined) {
+    storeStripeIntent({ ...intent, userId: destinationUserId,
+      guestStyleSourceUserId: sourceUserId === destinationUserId ? undefined : sourceUserId });
+  }
+  if (new URLSearchParams(window.location.search).get("premium") !== "checkout") return true;
+  const bound = readStoredStripeIntent(destinationUserId);
+  return bound?.checkoutAfterSignIn != null && isCheckoutReturn(bound.checkoutAfterSignIn)
+    && (sourceUserId === destinationUserId || bound.guestStyleSourceUserId === sourceUserId);
 }
 
 export function cancelGuestStripeCheckout(sourceUserId: string): void {
@@ -218,8 +261,9 @@ export function cancelGuestStripeCheckout(sourceUserId: string): void {
 
 export function consumeGuestStripeCheckout(userId: string, token: string | null): StripeIntent | null {
   const intent = readStripeIntent(userId);
-  if (token === null || intent?.checkoutAfterSignIn !== token) return null;
-  const consumed = { ...intent, checkoutAfterSignIn: null };
+  if (token === null || !isCheckoutReturn(token) || intent?.checkoutAfterSignIn !== token) return null;
+  finishGuestStyleTransfer(userId, intent.guestStyleSourceUserId ?? null);
+  const consumed = { ...intent, checkoutAfterSignIn: null, guestStyleSourceUserId: undefined };
   storeStripeIntent(consumed);
   return consumed;
 }

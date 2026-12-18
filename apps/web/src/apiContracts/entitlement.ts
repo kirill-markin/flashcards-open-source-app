@@ -42,10 +42,14 @@ function parseLimits(value: unknown, endpoint: string, path: string): Entitlemen
 
 export function parseEntitlementSnapshot(value: unknown, endpoint: string, path: string): EntitlementSnapshot {
   const objectValue = parseObject(value, endpoint, path);
+  const ownsStyles = parseOptionalField(objectValue, "ownsStyles", endpoint, path, parseBoolean);
+  const hasPremiumAi = parseOptionalField(objectValue, "hasPremiumAi", endpoint, path, parseBoolean);
   return {
     tier: parseRequiredField(objectValue, "tier", endpoint, path, parseString),
     tierRank: parseRequiredField(objectValue, "tierRank", endpoint, path, parseNonNegativeInteger),
     tierDisplayName: parseRequiredField(objectValue, "tierDisplayName", endpoint, path, parseString),
+    ...(ownsStyles === undefined ? {} : { ownsStyles }),
+    ...(hasPremiumAi === undefined ? {} : { hasPremiumAi }),
     status: parseRequiredField(objectValue, "status", endpoint, path, parseEntitlementStatus),
     until: parseRequiredField(objectValue, "until", endpoint, path, parseUntil),
     isTrial: parseRequiredField(objectValue, "isTrial", endpoint, path, parseBoolean),

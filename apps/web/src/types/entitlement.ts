@@ -4,6 +4,8 @@ export type EntitlementSnapshot = Readonly<{
   tier: string;
   tierRank: number;
   tierDisplayName: string;
+  ownsStyles?: boolean;
+  hasPremiumAi?: boolean;
   status: EntitlementStatus;
   until: string | null;
   isTrial: boolean;

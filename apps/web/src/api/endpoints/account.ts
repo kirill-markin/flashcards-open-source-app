@@ -6,6 +6,7 @@ import {
   parseCommunityPublicProfileResponse,
   parseDeleteAccountResponse,
 } from "../../apiContracts/account";
+import { getAppConfig } from "../../config";
 import type {
   AccountPreferencesEnvelope,
   AccountPreferencesUpdate,
@@ -17,7 +18,7 @@ import type {
   CommunityPublicProfile,
 } from "../../types";
 import { parseContractResponse } from "../transport/response";
-import { allowAuthRecovery, requestJson } from "../transport/transport";
+import { allowAuthRecovery, bindSessionIdentitySignal, getCachedSessionAccountId, requestJson } from "../transport/transport";
 
 const collectionPageLimit = 100;
 
@@ -69,19 +70,75 @@ export async function revokeAgentApiKey(connectionId: string): Promise<AgentApiK
   );
 }
 
-export async function updateAccountPreferences(
+type PreferenceIdentity = Readonly<{ userId: string; signal: AbortSignal; beforeSend?: () => Promise<void> }>;
+type SendPreferences = (request: AccountPreferencesUpdate) => Promise<AccountPreferencesEnvelope>;
+export type StylePreferenceField = "theme" | "accentColor" | "reviewReactionAnimationsEnabled";
+
+export function stylePreferenceScope(userId: string | undefined): string {
+  const accountId = getCachedSessionAccountId() ?? userId;
+  if (accountId === undefined) throw new Error("Style changes require a verified account.");
+  return `flashcards-style-preferences:${JSON.stringify([getAppConfig().apiBaseUrl, accountId])}`;
+}
+
+export function stylePreferenceRevisionKey(scope: string, field: StylePreferenceField): string {
+  return `${scope}:${field}`;
+}
+
+async function sendAccountPreferences(
   request: AccountPreferencesUpdate,
-  identity?: Readonly<{ userId: string; signal: AbortSignal; beforeSend?: () => Promise<void> }>,
+  identity: PreferenceIdentity | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<AccountPreferencesEnvelope> {
   return parseContractResponse(await requestJson("/me/preferences", {
     method: "PATCH",
     body: JSON.stringify(request),
-    signal: identity?.signal,
+    signal,
   }, {
     ...allowAuthRecovery,
     expectedUserId: identity?.userId ?? null,
     beforeSend: identity?.beforeSend,
   }), "PATCH /me/preferences", parseAccountPreferencesEnvelopeResponse);
+}
+
+// Queue confirmation before it awaits the capture lock, so a newer manual PATCH cannot overtake it.
+export async function withStylePreferenceWrite<T>(
+  identity: PreferenceIdentity | undefined,
+  action: (send: SendPreferences, signal: AbortSignal, scope: string) => Promise<T>,
+): Promise<T> {
+  const lock = stylePreferenceScope(identity?.userId);
+  const binding = bindSessionIdentitySignal(identity?.signal ?? new AbortController().signal);
+  try {
+    return await navigator.locks.request(lock, { signal: binding.signal }, async () =>
+      action((request) => sendAccountPreferences(request, identity, binding.signal), binding.signal, lock));
+  } finally {
+    binding.dispose();
+  }
+}
+
+export async function updateAccountPreferences(
+  request: AccountPreferencesUpdate,
+  identity?: PreferenceIdentity,
+): Promise<AccountPreferencesEnvelope> {
+  if (request.theme !== undefined || request.followSystemAppearance !== undefined
+    || request.accentColor !== undefined || request.reviewReactionAnimationsEnabled !== undefined) {
+    return withStylePreferenceWrite(identity, async (send, _signal, scope) => {
+      const result = await send(request);
+      const { preferences } = result;
+      const confirmed: Array<StylePreferenceField> = [];
+      if (request.followSystemAppearance === true ? preferences.followSystemAppearance
+        : request.theme === preferences.theme && !preferences.followSystemAppearance) confirmed.push("theme");
+      if (request.accentColor === preferences.accentColor) confirmed.push("accentColor");
+      if (request.reviewReactionAnimationsEnabled === preferences.reviewReactionAnimationsEnabled) confirmed.push("reviewReactionAnimationsEnabled");
+      // A manual save supersedes only captures made before this confirmation, even in another tab.
+      try {
+        for (const field of confirmed) window.localStorage.removeItem(stylePreferenceRevisionKey(scope, field));
+      } catch (error) {
+        console.error("Could not record confirmed style edits", { confirmed, error });
+      }
+      return result;
+    });
+  }
+  return sendAccountPreferences(request, identity, identity?.signal);
 }
 
 export async function loadCommunityProfile(): Promise<CommunityPublicProfile> {

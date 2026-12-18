@@ -4,6 +4,7 @@ import { ApiContractError } from "../apiContracts/core";
 import { parseEntitlementSnapshot } from "../apiContracts/entitlement";
 import { captureAppOperationError } from "../observability/appOperationObservation";
 import type { EntitlementSnapshot } from "../types/entitlement";
+import { carryCompletedGuestStylePreview } from "./stylePreview";
 
 const storageKeyPrefix = "flashcards-entitlement:";
 const resetStorageKey = "flashcards-entitlement-reset";
@@ -11,6 +12,7 @@ const changeEventName = "flashcards-entitlement-change";
 let activeUserId: string | null = null;
 let identityGeneration = 0;
 let snapshot: EntitlementSnapshot | null = null;
+let confirmedSnapshot: EntitlementSnapshot | null = null;
 
 function storageKey(userId: string): string {
   return `${storageKeyPrefix}${userId}`;
@@ -71,6 +73,7 @@ export function setEntitlementIdentity(userId: string | null, generation: number
     return true;
   }
   activeUserId = userId;
+  confirmedSnapshot = null;
   snapshot = userId === null ? null : readPersistedSnapshot(userId) ?? null;
   notifySubscribers();
   return true;
@@ -79,6 +82,7 @@ export function setEntitlementIdentity(userId: string | null, generation: number
 function resetEntitlementIdentity(): void {
   identityGeneration += 1;
   activeUserId = null;
+  confirmedSnapshot = null;
   snapshot = null;
   notifySubscribers();
 }
@@ -107,10 +111,17 @@ export function publishEntitlementSnapshot(
   nextSnapshot: EntitlementSnapshot | undefined,
   generation: number,
 ): void {
-  if (generation !== identityGeneration || userId !== activeUserId || nextSnapshot === undefined) {
+  if (generation !== identityGeneration || userId !== activeUserId) {
     return;
   }
+  try {
+    carryCompletedGuestStylePreview(userId);
+  } catch (error) {
+    reportCacheError(error, userId, "guest_style_preview");
+  }
+  if (nextSnapshot === undefined) return;
   snapshot = nextSnapshot;
+  confirmedSnapshot = nextSnapshot;
   try {
     window.localStorage.setItem(storageKey(userId), JSON.stringify(nextSnapshot));
   } catch (error) {
@@ -122,6 +133,11 @@ export function publishEntitlementSnapshot(
 
 export function readEntitlementSnapshot(userId: string | null): EntitlementSnapshot | null {
   return userId !== null && userId === activeUserId ? snapshot : null;
+}
+
+/** A cached style entitlement can control display, but cannot confirm a purchase. */
+export function readConfirmedEntitlementSnapshot(userId: string): EntitlementSnapshot | null {
+  return userId === activeUserId && snapshot === confirmedSnapshot ? confirmedSnapshot : null;
 }
 
 export function subscribeToEntitlement(listener: () => void): () => void {
