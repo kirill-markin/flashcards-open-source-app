@@ -666,7 +666,6 @@ extension FlashcardsStore {
                     authorization: .bearer(credentials.idToken)
                 ))
             )
-            // The completed checkpoint keeps the destination but no longer carries the guest identity.
             try requireLocalDatabase(database: self.database).bindRejectedGuestPracticeAnswers(
                 guest: inFlightState.guestIdentity, linkedUserId: completionState.common.userId
             )

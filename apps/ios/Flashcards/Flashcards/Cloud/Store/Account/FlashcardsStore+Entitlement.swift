@@ -2,26 +2,33 @@ import Foundation
 
 private let cloudEntitlementCacheUserDefaultsKey: String = "cloud-entitlement-cache-v1"
 
-/// The last entitlement a sync pull reported, bound to the user it was reported for so a relaunch
-/// under another identity never shows it.
 private struct PersistedCloudEntitlement: Codable, Hashable {
     let userId: String
     let entitlement: CloudEntitlement
 }
 
+extension CloudEntitlement {
+    var hasStyleAccess: Bool { self.tierRank >= premiumTierRank }
+
+    var isKnownFree: Bool {
+        self.tier == "free" && !self.hasStyleAccess && self.status == .noEntitlement
+            && !self.isTrial && self.ownsStyles != true && self.hasPremiumAi != true
+    }
+
+    var canPurchasePremium: Bool {
+        self.isKnownFree || (self.tier == "styles" && self.hasPremiumAi == false)
+    }
+}
+
 @MainActor
 extension FlashcardsStore {
-    /**
-     * Stores the entitlement a completed sync pulled. A sync that pulled none leaves the last value
-     * in place: an absent entitlement means unknown, never free, and downgrades nobody
-     * (docs/premium-entitlements.md, "What a client receives").
-     */
     func applyPulledCloudEntitlement(syncResult: CloudSyncResult, linkedSession: CloudLinkedSession) {
         guard let entitlement = syncResult.entitlement else {
             return
         }
-        // The identity can move while a sync is in flight; the value belongs to the one it was pulled for.
-        guard self.currentCloudEntitlementUserId() == linkedSession.userId else {
+        guard self.currentAccountPreferencesIdentity() == AccountPreferencesIdentity(
+            userId: linkedSession.userId, configurationMode: linkedSession.configurationMode, apiBaseUrl: linkedSession.apiBaseUrl
+        ), linkedSession.authorization.isGuest == (self.cloudSettings?.cloudState == .guest) else {
             return
         }
 
@@ -29,6 +36,7 @@ extension FlashcardsStore {
         self.savePersistedCloudEntitlement(
             PersistedCloudEntitlement(userId: linkedSession.userId, entitlement: entitlement)
         )
+        self.reconcileStylePreviewAfterPull(entitlement: entitlement)
     }
 
     func reloadCachedCloudEntitlementForCurrentIdentity() {
@@ -43,6 +51,7 @@ extension FlashcardsStore {
     }
 
     func resetCloudEntitlementForCloudIdentityReset() {
+        self.resetStylePreviewForCloudIdentityReset()
         self.cloudEntitlement = nil
         self.userDefaults.removeObject(forKey: cloudEntitlementCacheUserDefaultsKey)
     }

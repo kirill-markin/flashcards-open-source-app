@@ -795,12 +795,14 @@ extension FlashcardsStore {
     }
 
     var effectiveReviewReactionAnimationsEnabled: Bool {
-        self.canCustomizeStyle ? self.accountPreferences.reviewReactionAnimationsEnabled : true
+        self.displayedStylePreview?.reviewReactionAnimationsEnabled
+            ?? (self.canCustomizeStyle ? self.accountPreferences.reviewReactionAnimationsEnabled : true)
     }
 
     func updateReviewReactionAnimationsEnabled(isEnabled: Bool) async throws {
-        guard isEnabled || self.canCustomizeStyle else {
-            throw LocalStoreError.validation("Turning off review animations requires Premium")
+        guard self.canCustomizeStyle else {
+            try self.editStylePreview { $0.reviewReactionAnimationsEnabled = isEnabled ? nil : false }
+            return
         }
         let identityKey = self.accountPreferencesIdentityKey
         let identityGeneration = self.accentColorIdentityGeneration
@@ -811,8 +813,8 @@ extension FlashcardsStore {
                 outcome.failure = LocalStoreError.validation("The account changed before review animations could be saved")
                 return
             }
-            guard isEnabled || self.canCustomizeStyle else {
-                outcome.failure = LocalStoreError.validation("Turning off review animations requires Premium")
+            guard self.canCustomizeStyle else {
+                outcome.failure = LocalStoreError.validation("Style access changed before review animations could be saved")
                 return
             }
             let previousPreferences = self.accountPreferences
@@ -840,6 +842,7 @@ extension FlashcardsStore {
                     updateGeneration: updateGeneration
                 ), self.accentColorIdentityGeneration == identityGeneration {
                     self.applyCloudAccountPreferences(preferences: updateResult.preferences, session: updateResult.session)
+                    try self.acknowledgePaidStyleEdit(\.reviewReactionAnimationsEnabled)
                 }
             } catch {
                 if self.isCurrentAccountPreferencesUpdate(
@@ -858,8 +861,9 @@ extension FlashcardsStore {
     }
 
     func updateThemeSelection(_ selection: AccountThemeSelection) async throws {
-        guard selection == .defaultSelection || self.canCustomizeStyle else {
-            throw LocalStoreError.validation("This theme requires Premium")
+        guard self.canCustomizeStyle else {
+            try self.editStylePreview { $0.theme = selection == .defaultSelection ? nil : selection }
+            return
         }
         let identityKey = self.accountPreferencesIdentityKey
         let identityGeneration = self.accentColorIdentityGeneration
@@ -870,8 +874,8 @@ extension FlashcardsStore {
                 outcome.failure = LocalStoreError.validation("The account changed before the theme could be saved")
                 return
             }
-            guard selection == .defaultSelection || self.canCustomizeStyle else {
-                outcome.failure = LocalStoreError.validation("This theme requires Premium")
+            guard self.canCustomizeStyle else {
+                outcome.failure = LocalStoreError.validation("Style access changed before the theme could be saved")
                 return
             }
             let previousPreferences = self.accountPreferences
@@ -918,6 +922,7 @@ extension FlashcardsStore {
                     updateGeneration: updateGeneration
                 ), self.accentColorIdentityGeneration == identityGeneration {
                     self.applyCloudAccountPreferences(preferences: updateResult.preferences, session: updateResult.session)
+                    try self.acknowledgePaidStyleEdit(\.theme)
                 }
             } catch {
                 if self.isCurrentAccountPreferencesUpdate(
@@ -940,8 +945,9 @@ extension FlashcardsStore {
         guard self.canPersistAccountPreferences, let identityKey = self.accountPreferencesIdentityKey else {
             throw LocalStoreError.uninitialized("Cloud account is unavailable")
         }
-        guard color == .defaultColor || self.canCustomizeStyle else {
-            throw LocalStoreError.validation("A custom accent color requires Premium")
+        guard self.canCustomizeStyle else {
+            try self.editStylePreview { $0.accentColor = color == .defaultColor ? nil : color }
+            return
         }
         if self.pendingAccentColor?.color == color {
             return
@@ -990,8 +996,8 @@ extension FlashcardsStore {
         await self.serializedAccountPreferencesUpdate {
             do {
                 guard self.pendingAccentColor?.id == selection.id else { return }
-                guard selection.color == .defaultColor || self.canCustomizeStyle else {
-                    throw LocalStoreError.validation("A custom accent color requires Premium")
+                guard self.canCustomizeStyle else {
+                    throw LocalStoreError.validation("Style access changed before the accent color could be saved")
                 }
                 let updateGeneration = self.accountPreferencesRefreshGeneration
                 let updateResult = try await self.updateCloudAccountPreferences(
@@ -1014,6 +1020,7 @@ extension FlashcardsStore {
                     updateGeneration: updateGeneration
                 ), self.accentColorIdentityGeneration == selection.identityGeneration else { return }
                 self.applyCloudAccountPreferences(preferences: updateResult.preferences, session: updateResult.session)
+                try self.acknowledgePaidStyleEdit(\.accentColor)
             } catch {
                 outcome.failure = error
             }
@@ -1080,6 +1087,7 @@ extension FlashcardsStore {
         let previousIdentityKey = self.accountPreferencesIdentityKey
         let identity = self.currentAccountPreferencesIdentity()
         self.accountPreferencesIdentityKey = identity?.storageKey
+        self.reloadStylePreview(identity: identity)
         let cache = self.loadPersistedAccountPreferencesCache()
         var preferences = identity.flatMap {
             self.cachedAccountPreferences(cache: cache, identityKey: $0.storageKey)
@@ -1087,6 +1095,7 @@ extension FlashcardsStore {
         if previousIdentityKey == identity?.storageKey {
             preferences.reviewTimingRequestStartedAt = self.accountPreferences.reviewTimingRequestStartedAt
             preferences.reviewTimingAcknowledgement = self.accountPreferences.reviewTimingAcknowledgement
+            preferences.styleSnapshotTimes = self.accountPreferences.styleSnapshotTimes
         }
         self.accountPreferences = preferences
         self.restorePendingReviewTiming(cache: cache, identity: identity, previousIdentityKey: previousIdentityKey)
@@ -1368,6 +1377,7 @@ extension FlashcardsStore {
             let cache = self.loadPersistedAccountPreferencesCache()
             let confirmed = self.mergingLatestReviewTiming(preferences: preferences, identity: identity, cache: cache)
             try self.storeCloudAccountPreferences(preferences: confirmed, identity: identity, cache: cache)
+            self.resumeConfirmedStyleSaveIfNeeded()
         } catch {
             self.captureAccountPreferencesSilentFailure(
                 error: error, action: "account_preferences_cache_save", stage: "encode"
@@ -1400,12 +1410,35 @@ extension FlashcardsStore {
         return confirmed
     }
 
+    private func mergingLatestAccountStyles(
+        preferences: AccountPreferences, identity: AccountPreferencesIdentity, cache: PersistedAccountPreferencesCache
+    ) -> AccountPreferences {
+        guard self.accountPreferencesIdentityKey == identity.storageKey,
+              let cached = self.cachedAccountPreferences(cache: cache, identityKey: identity.storageKey) else { return preferences }
+        let latest = self.accountPreferences.styleSnapshotTimes
+        var merged = preferences
+        if let time = latest.theme, preferences.styleSnapshotTimes.theme.map({ $0 < time }) ?? true {
+            merged.theme = cached.theme
+            merged.followSystemAppearance = cached.followSystemAppearance
+            merged.styleSnapshotTimes.theme = time
+        }
+        if let time = latest.accentColor, preferences.styleSnapshotTimes.accentColor.map({ $0 < time }) ?? true {
+            merged.accentColor = cached.accentColor
+            merged.styleSnapshotTimes.accentColor = time
+        }
+        if let time = latest.reviewAnimations, preferences.styleSnapshotTimes.reviewAnimations.map({ $0 < time }) ?? true {
+            merged.reviewReactionAnimationsEnabled = cached.reviewReactionAnimationsEnabled
+            merged.styleSnapshotTimes.reviewAnimations = time
+        }
+        return merged
+    }
+
     func storeCloudAccountPreferences(
         preferences: AccountPreferences, identity: AccountPreferencesIdentity, cache: PersistedAccountPreferencesCache
     ) throws {
         let identityKey = identity.storageKey
         var cache = cache
-        var confirmed = preferences
+        var confirmed = self.mergingLatestAccountStyles(preferences: preferences, identity: identity, cache: cache)
         cache.preferencesByIdentityKey[identityKey] = confirmed
         try self.savePersistedAccountPreferencesCache(cache)
         self.adoptServerFirstReviewOnboarding(preferences: preferences, userId: identity.userId)

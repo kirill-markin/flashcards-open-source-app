@@ -122,8 +122,11 @@ final class FlashcardsStore {
     var progressErrorMessage: String
     var isProgressRefreshing: Bool
     var communityPublicProfile: CommunityPublicProfile?
-    /// The last entitlement a sync pull reported for the current identity; see `FlashcardsStore+Entitlement`.
     var cloudEntitlement: CloudEntitlement?
+    var stylePreviewState = StylePreviewState()
+    @ObservationIgnored var stylePreviewStorageKey: String?
+    @ObservationIgnored var stylePreviewExpiryTask: Task<Void, Never>?
+    @ObservationIgnored var stylePreviewSaveId: UUID?
     var globalErrorMessage: String
     var syncStatus: SyncStatus
     var lastSuccessfulCloudSyncAt: String?
@@ -139,7 +142,6 @@ final class FlashcardsStore {
     var queuedTransientBanners: [TransientBanner]
     var isTestModeEnabled: Bool
     var aiChatComposerSuggestionsEnabled: Bool
-    /// The stored Home Screen icon choice for this device; see `FlashcardsStore+AppIcon`.
     var appIconSelection: AppIconOption
     @ObservationIgnored var isAppIconChangeInFlight: Bool
     /// The "Use my own OpenAI key" switch; the key itself is read from the Keychain only when needed.
@@ -343,6 +345,7 @@ final class FlashcardsStore {
     }
 
     func shutdownForTests() {
+        self.stylePreviewExpiryTask?.cancel()
         self.visibleProgressRefreshTasks.values.forEach { $0.cancel() }
         self.visibleProgressRefreshTasks.removeAll()
         self.deferredProgressRefreshTask?.cancel()

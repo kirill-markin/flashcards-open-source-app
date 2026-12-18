@@ -161,6 +161,12 @@ struct ReviewTimingPreferences: Codable, Hashable, Sendable {
     }
 }
 
+struct AccountStyleSnapshotTimes: Sendable {
+    var theme: ContinuousClock.Instant?
+    var accentColor: ContinuousClock.Instant?
+    var reviewAnimations: ContinuousClock.Instant?
+}
+
 struct AccountPreferences: Codable, Hashable, Sendable {
     var reviewReactionAnimationsEnabled: Bool
     var reviewTiming = ReviewTimingPreferences()
@@ -171,7 +177,7 @@ struct AccountPreferences: Codable, Hashable, Sendable {
     /// stored on this device and is forced off in a UI-test launch. Reading a switch state off this
     /// snapshot would bypass both.
     let productAnalyticsEnabled: Bool?
-    let accentColor: AccountAccentColor
+    var accentColor: AccountAccentColor
     var theme: AccountTheme
     var followSystemAppearance: Bool
     let firstReviewOnboardingCompleted: Bool?
@@ -180,6 +186,18 @@ struct AccountPreferences: Codable, Hashable, Sendable {
     var firstCardAdditionOnboardingSnapshot: FirstCardAdditionOnboardingSnapshot?
     var reviewTimingRequestStartedAt: ContinuousClock.Instant?
     var reviewTimingAcknowledgement: (receivedAt: ContinuousClock.Instant, enabled: Bool?, delays: [ReviewTimingDelay: Int])?
+    var styleSnapshotTimes = AccountStyleSnapshotTimes()
+
+    // A concurrent /me can still see the pre-write value until the PATCH is acknowledged.
+    mutating func recordSnapshotTimes(requestedAt: ContinuousClock.Instant, patch: AccountPreferencesPatchRequest?) {
+        self.reviewTimingRequestStartedAt = requestedAt
+        let receivedAt = ContinuousClock.Instant.now
+        self.styleSnapshotTimes = AccountStyleSnapshotTimes(
+            theme: patch?.theme != nil || patch?.followSystemAppearance != nil ? receivedAt : requestedAt,
+            accentColor: patch?.accentColor != nil ? receivedAt : requestedAt,
+            reviewAnimations: patch?.reviewReactionAnimationsEnabled != nil ? receivedAt : requestedAt
+        )
+    }
 
     // Guest-upgrade checkpoints compare only persisted values, excluding request-local snapshots and clocks.
     static func == (lhs: Self, rhs: Self) -> Bool {

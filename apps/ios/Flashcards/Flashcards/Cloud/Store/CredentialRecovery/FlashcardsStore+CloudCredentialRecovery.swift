@@ -70,6 +70,7 @@ extension FlashcardsStore {
         self.endCloudSignInAttempt()
         self.cloudNativeSignIn.resetPendingSignIn()
         try self.cloudNativeSignIn.forgetRememberedHint()
+        self.eraseStylePreviewForCurrentIdentity()
         try self.resetLocalStateForCloudIdentityChange()
     }
 

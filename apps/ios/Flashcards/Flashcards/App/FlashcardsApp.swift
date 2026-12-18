@@ -325,6 +325,9 @@ struct FlashcardsApp: App {
                 .onChange(of: self.navigation.libraryPath) {
                     self.libraryPageDidChange()
                 }
+                .onChange(of: self.navigation.selectedTab) { previous, _ in
+                    if previous == .review { self.store.applyEffectiveAppIcon() }
+                }
                 #if targetEnvironment(macCatalyst)
                 .onChange(of: self.navigation.librarySection) {
                     self.libraryPageDidChange()
@@ -349,6 +352,7 @@ struct FlashcardsApp: App {
                     if nextPhase == .active {
                         self.presentFirstSceneIfNeeded()
                         self.refreshLowPowerModeState()
+                        self.store.refreshStylePreview()
                         self.store.applyEffectiveAppIcon()
                     }
                     logAppLifecycleBreadcrumb(
@@ -423,6 +427,7 @@ struct FlashcardsApp: App {
                     self.refreshLowPowerModeState()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    self.store.refreshStylePreview()
                     self.handleProgressContextSystemChange()
                 }
                 .onReceive(

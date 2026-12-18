@@ -95,6 +95,7 @@ struct PendingGuestUpgradeInFlightState: Hashable {
 struct PendingGuestUpgradeCompletedState: Hashable {
     let common: PendingGuestUpgradeCommonState
     let workspace: CloudWorkspaceSummary
+    let guestUserId: String?
 }
 
 /// UserDefaults stores only the resumable guest-upgrade checkpoint: target
@@ -208,7 +209,8 @@ enum PendingGuestUpgradeState: Codable, Hashable {
             self = .completed(
                 PendingGuestUpgradeCompletedState(
                     common: common,
-                    workspace: workspace
+                    workspace: workspace,
+                    guestUserId: try container.decodeIfPresent(String.self, forKey: .guestUserId)
                 )
             )
         }
@@ -235,6 +237,7 @@ enum PendingGuestUpgradeState: Codable, Hashable {
         case .completed(let state):
             try container.encode(PendingGuestUpgradePhase.completed, forKey: .phase)
             try container.encode(state.workspace, forKey: .workspace)
+            try container.encodeIfPresent(state.guestUserId, forKey: .guestUserId)
         }
     }
 }
@@ -348,7 +351,8 @@ func pendingGuestUpgradeCompletedState(
 ) -> PendingGuestUpgradeCompletedState {
     PendingGuestUpgradeCompletedState(
         common: state.common,
-        workspace: workspace
+        workspace: workspace,
+        guestUserId: state.guestIdentity.userId
     )
 }
 
