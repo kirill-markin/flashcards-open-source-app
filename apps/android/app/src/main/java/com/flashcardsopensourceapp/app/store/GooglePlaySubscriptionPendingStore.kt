@@ -3,20 +3,24 @@ package com.flashcardsopensourceapp.app.store
 import android.util.AtomicFile
 import com.flashcardsopensourceapp.data.local.repository.billing.GoogleBillingAccount
 import com.flashcardsopensourceapp.data.local.repository.billing.GoogleBillingIdentity
-import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchaseIntent
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePlayProduct
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchaseMode
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class GooglePlayLaunch(val account: GoogleBillingAccount, val product: GooglePlayProduct)
+
 internal class GooglePlayPendingPurchase(
     val token: String,
     val identity: GoogleBillingIdentity,
-    val intent: GooglePurchaseIntent
+    val product: GooglePlayProduct,
+    val mode: GooglePurchaseMode,
+    val awaitingPayment: Boolean
 )
 
-internal class GooglePlayPendingState(
-    val launch: GoogleBillingAccount?,
-    val pendingLaunchToken: String?,
+internal data class GooglePlayPendingState(
+    val launch: GooglePlayLaunch?,
     val purchases: List<GooglePlayPendingPurchase>
 )
 
@@ -30,26 +34,38 @@ internal class GooglePlaySubscriptionPendingStore(noBackupDirectory: File) {
 
     fun load(): GooglePlayPendingState {
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) {
-            return GooglePlayPendingState(launch = null, pendingLaunchToken = null, purchases = emptyList())
+            return GooglePlayPendingState(launch = null, purchases = emptyList())
         }
         try {
             val json = JSONObject(file.readFully().toString(Charsets.UTF_8))
             val launch = if (json.isNull("launch")) null else json.getJSONObject("launch").let { value ->
-                GoogleBillingAccount(identity = decodeIdentity(value), obfuscatedAccountId = value.getString("accountId"))
+                GooglePlayLaunch(
+                    account = GoogleBillingAccount(identity = decodeIdentity(value), obfuscatedAccountId = value.getString("accountId")),
+                    product = decodeProduct(value)
+                )
             }
-            val purchases = json.getJSONArray("purchases")
-            return GooglePlayPendingState(
-                launch = launch,
-                pendingLaunchToken = if (json.isNull("pendingLaunchToken")) null else json.getString("pendingLaunchToken"),
-                purchases = List(purchases.length()) { index ->
-                    val value = purchases.getJSONObject(index)
-                    GooglePlayPendingPurchase(
-                        token = value.getString("token"),
-                        identity = decodeIdentity(value),
-                        intent = GooglePurchaseIntent.valueOf(value.getString("intent"))
-                    )
+            val values = json.getJSONArray("purchases")
+            val purchases = MutableList(values.length()) { index ->
+                val value = values.getJSONObject(index)
+                GooglePlayPendingPurchase(
+                    token = value.getString("token"),
+                    identity = decodeIdentity(value),
+                    product = decodeProduct(value),
+                    mode = GooglePurchaseMode.valueOf(value.getString("intent")),
+                    awaitingPayment = value.has("productId") && value.getBoolean("awaitingPayment")
+                )
+            }
+            // Legacy pendingLaunchToken may already be queued for verification after payment.
+            if (launch != null && !json.isNull("pendingLaunchToken")) {
+                val token = json.getString("pendingLaunchToken")
+                if (purchases.none { it.token == token }) {
+                    purchases.add(GooglePlayPendingPurchase(
+                        token, launch.account.identity, launch.product, GooglePurchaseMode.EXPLICIT, awaitingPayment = true
+                    ))
                 }
-            )
+                return GooglePlayPendingState(launch = null, purchases = purchases)
+            }
+            return GooglePlayPendingState(launch = launch, purchases = purchases)
         } catch (error: Exception) {
             throw GooglePlaySubscriptionStorageException()
         }
@@ -58,12 +74,17 @@ internal class GooglePlaySubscriptionPendingStore(noBackupDirectory: File) {
     fun save(state: GooglePlayPendingState) {
         val json = JSONObject()
             .put("launch", state.launch?.let { launch ->
-                encodeIdentity(launch.identity).put("accountId", launch.obfuscatedAccountId)
+                encodeIdentity(launch.account.identity)
+                    .put("accountId", launch.account.obfuscatedAccountId)
+                    .put("productId", launch.product.productId)
             } ?: JSONObject.NULL)
-            .put("pendingLaunchToken", state.pendingLaunchToken ?: JSONObject.NULL)
             .put("purchases", JSONArray().also { values ->
                 state.purchases.forEach { purchase ->
-                    values.put(encodeIdentity(purchase.identity).put("token", purchase.token).put("intent", purchase.intent.name))
+                    values.put(encodeIdentity(purchase.identity)
+                        .put("token", purchase.token)
+                        .put("productId", purchase.product.productId)
+                        .put("awaitingPayment", purchase.awaitingPayment)
+                        .put("intent", purchase.mode.name))
                 }
             })
         try {
@@ -79,6 +100,13 @@ internal class GooglePlaySubscriptionPendingStore(noBackupDirectory: File) {
             throw GooglePlaySubscriptionStorageException()
         }
     }
+}
+
+private fun decodeProduct(json: JSONObject): GooglePlayProduct {
+    // Only subscription records can predate the product discriminator.
+    if (!json.has("productId")) return GooglePlayProduct.PREMIUM
+    val productId = json.getString("productId")
+    return GooglePlayProduct.entries.single { product -> product.productId == productId }
 }
 
 private fun encodeIdentity(identity: GoogleBillingIdentity): JSONObject {
