@@ -30,6 +30,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -94,6 +95,7 @@ import com.flashcardsopensourceapp.app.navigation.reviewDueBadgeTag
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountMethodsDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountPostAuthDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
+import com.flashcardsopensourceapp.app.navigation.settings.settingsStyles
 import com.flashcardsopensourceapp.app.navigation.topLevelDestinations
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptContext
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptDialog
@@ -127,8 +129,10 @@ import com.flashcardsopensourceapp.core.ui.theme.FlashcardsTheme
 import com.flashcardsopensourceapp.core.ui.theme.displayedAccentColor
 import com.flashcardsopensourceapp.core.observability.AndroidReviewReactionSource
 import com.flashcardsopensourceapp.feature.review.reaction.rememberReviewReactionLottieConfigurationStore
+import com.flashcardsopensourceapp.feature.settings.LocalSettingsStyles
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.feature.settings.SettingsAttentionBadge
+import com.flashcardsopensourceapp.feature.settings.SettingsAttentionIssue
 import com.flashcardsopensourceapp.feature.settings.SettingsAttentionSummary
 import com.flashcardsopensourceapp.feature.settings.makeSettingsAttentionIssues
 import com.flashcardsopensourceapp.feature.settings.makeSettingsAttentionSummary
@@ -179,10 +183,15 @@ fun FlashcardsApp(
         )
         val themeState by themeViewModel.uiState.collectAsStateWithLifecycle()
         val style by appGraph.stylePreview.state.collectAsStateWithLifecycle()
+        val pendingAccentEdit by appGraph.stylePreview.pendingAccentEdit.collectAsStateWithLifecycle()
         val entitlement = style.entitlement
-        val effectiveAccentColor = style.accentColor ?: accentColorState.selectedColor
+        val effectiveAccentColor = pendingAccentEdit?.takeIf { style.isFree && it.owner == style.owner }?.color
+            ?: style.accentColor?.takeUnless { accentColorState.isSaving && !style.isFree }
+            ?: accentColorState.selectedColor
+        val effectiveTheme = style.theme?.takeUnless { themeState.isSaving && !style.isFree }
+            ?: themeState.selectedTheme
         val isSystemDark: Boolean = isSystemInDarkTheme()
-        val effectiveAppearance = when (style.theme ?: themeState.selectedTheme) {
+        val effectiveAppearance = when (effectiveTheme) {
             ThemeChoice.DARK -> FlashcardsAppearance.DARK
             ThemeChoice.LIGHT -> FlashcardsAppearance.LIGHT
             ThemeChoice.SYSTEM -> if (isSystemDark) FlashcardsAppearance.DARK else FlashcardsAppearance.LIGHT
@@ -465,8 +474,12 @@ fun FlashcardsApp(
             accountDeletionState = accountDeletionState
         )
         val settingsAttentionSummary: SettingsAttentionSummary = makeSettingsAttentionSummary(
-            issues = makeSettingsAttentionIssues(cloudState = cloudSettings.cloudState)
+            issues = buildList {
+                addAll(makeSettingsAttentionIssues(cloudState = cloudSettings.cloudState))
+                if (style.active != null) add(SettingsAttentionIssue.STYLE_PREVIEW)
+            }
         )
+        val settingsStyle = remember(appGraph, style) { settingsStyles(appGraph, style) }
         // Collection restarts on every return to the foreground, so a resume re-reads the count.
         val reviewDueBadgeCountFlow = remember(appGraph) {
             appGraph.reviewRepository.observeWorkspaceReviewDueCount()
@@ -855,18 +868,20 @@ fun FlashcardsApp(
             }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                AppNavHost(
-                    appGraph = appGraph,
-                    navController = navController,
-                    reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
-                    reviewReactionAnimationsEnabled = effectiveReviewReactionAnimationsEnabled,
-                    isPowerSaveMode = isPowerSaveMode,
-                    appNotificationTapRequest = appNotificationTapRequest,
-                    consumeAppNotificationTap = consumeAppNotificationTap,
-                    reviewWidgetTapState = reviewWidgetTapState,
-                    consumeReviewWidgetTap = consumeReviewWidgetTap,
-                    premiumPresenter = premiumPresenter
-                )
+                CompositionLocalProvider(LocalSettingsStyles provides settingsStyle) {
+                    AppNavHost(
+                        appGraph = appGraph,
+                        navController = navController,
+                        reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
+                        reviewReactionAnimationsEnabled = effectiveReviewReactionAnimationsEnabled,
+                        isPowerSaveMode = isPowerSaveMode,
+                        appNotificationTapRequest = appNotificationTapRequest,
+                        consumeAppNotificationTap = consumeAppNotificationTap,
+                        reviewWidgetTapState = reviewWidgetTapState,
+                        consumeReviewWidgetTap = consumeReviewWidgetTap,
+                        premiumPresenter = premiumPresenter
+                    )
+                }
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier

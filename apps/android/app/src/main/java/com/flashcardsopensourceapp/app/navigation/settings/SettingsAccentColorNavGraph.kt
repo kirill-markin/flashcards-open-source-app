@@ -1,19 +1,17 @@
 package com.flashcardsopensourceapp.app.navigation.settings
 
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
+import com.flashcardsopensourceapp.app.R
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.premium.PremiumPresenter
-import com.flashcardsopensourceapp.app.premium.PremiumResult
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
-import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
-import com.flashcardsopensourceapp.data.local.model.sync.defaultAccentColor
+import com.flashcardsopensourceapp.core.ui.renderTechnicalErrorDetails
+import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.feature.settings.accent.AccentColorRoute
 import com.flashcardsopensourceapp.feature.settings.accent.AccentColorViewModel
 
@@ -27,44 +25,36 @@ internal fun NavGraphBuilder.registerAccentColorDestination(
             viewModelStoreOwner = appGraph.accentColorViewModelStoreOwner,
             factory = appGraph.accentColorViewModelFactory
         )
-        val uiState by accentColorViewModel.uiState.collectAsStateWithLifecycle()
-        DisposableEffect(premiumPresenter, uiState.identityKey) {
-            onDispose { premiumPresenter.dismiss() }
-        }
-        val canCustomizeStyle = canUseLocalPremiumFeatures(entitlement = premiumPresenter.entitlement)
-        key(premiumPresenter, uiState.identityKey) {
+        val uiState = accentColorViewModel.uiState.collectAsStateWithLifecycle().value
+        val preview = appGraph.stylePreview
+        val style = preview.state.collectAsStateWithLifecycle().value
+        val pending = preview.pendingAccentEdit.collectAsStateWithLifecycle().value
+        val resources = LocalResources.current
+        key(premiumPresenter, uiState.identityKey, style.owner) {
             AccentColorRoute(
                 uiState = uiState,
-                effectiveColor = if (canCustomizeStyle) uiState.selectedColor else defaultAccentColor,
-                isPremiumRequired = canCustomizeStyle.not(),
+                effectiveColor = pending?.takeIf { style.isFree && it.owner == style.owner }?.color
+                    ?: style.accentColor?.takeUnless { uiState.isSaving && !style.isFree }
+                    ?: uiState.selectedColor,
+                currentPreviewColor = {
+                    preview.pendingAccentEdit.value?.takeIf { it.owner == style.owner }?.color
+                        ?: preview.state.value.takeIf { it.owner == style.owner && it.isFree }?.accentColor
+                },
                 onSelectColor = { color ->
-                    val identityKey = uiState.identityKey
-                    if (color == defaultAccentColor) {
-                        premiumPresenter.dismiss()
-                        // Writing Default here would overwrite the retained premium selection that resubscription restores.
-                        if (canCustomizeStyle) {
-                            accentColorViewModel.selectColor(color = color, identityKey = identityKey)
+                    if (style.isFree) {
+                        preview.selectAccentColor(style.owner, color) { error ->
+                            appGraph.showReportedTechnicalErrorDialog(
+                                title = resources.getString(SettingsR.string.settings_accent_title),
+                                message = resources.getString(R.string.technical_error_dialog_default_message),
+                                technicalDetails = renderTechnicalErrorDetails(error)
+                            )
                         }
                     } else {
-                        premiumPresenter.requestFeature(
-                            paywallEntryPoint = AnalyticsPaywallEntryPoint.ACCENT_COLOR
-                        ) { result ->
-                            if (result == PremiumResult.ACCESS_GRANTED) {
-                                accentColorViewModel.selectColor(color = color, identityKey = identityKey)
-                            }
-                        }
-                    }
-                },
-                onRequestCustom = { openDialog ->
-                    val identityKey = uiState.identityKey
-                    premiumPresenter.requestFeature(
-                        paywallEntryPoint = AnalyticsPaywallEntryPoint.ACCENT_COLOR
-                    ) { result ->
-                        if (result == PremiumResult.ACCESS_GRANTED &&
-                            accentColorViewModel.uiState.value.identityKey == identityKey
-                        ) {
-                            openDialog()
-                        }
+                        accentColorViewModel.selectColor(
+                            color = color,
+                            identityKey = uiState.identityKey,
+                            purchaseColor = style.accentColor
+                        )
                     }
                 },
                 onBack = { navController.popBackStack() }

@@ -88,6 +88,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
 val LocalReviewRecentTagBadges = staticCompositionLocalOf<RecentTagBadgeStore?> { null }
+val LocalReviewStylePreviewAction = staticCompositionLocalOf<@Composable () -> Unit> { {} }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -585,6 +586,7 @@ fun ReviewRoute(
     Scaffold(
         topBar = {
             ReviewTopBar(
+                stylePreviewAction = LocalReviewStylePreviewAction.current,
                 isLoading = isLoading,
                 remainingCount = if (
                     workspaceId != null && uiState.sessionWorkspaceId == workspaceId &&

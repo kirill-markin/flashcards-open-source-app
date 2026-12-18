@@ -8,6 +8,10 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -16,7 +20,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -38,6 +49,7 @@ import com.flashcardsopensourceapp.app.navigation.navigateToTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsLaterDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsPracticeDestination
+import com.flashcardsopensourceapp.app.navigation.settings.stylePreviewKeepAction
 import com.flashcardsopensourceapp.app.notifications.canShowNotificationPermissionDialog
 import com.flashcardsopensourceapp.app.notifications.hasNotificationPermission
 import com.flashcardsopensourceapp.app.widget.WidgetTapDestination
@@ -52,15 +64,34 @@ import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLo
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersReconcileTrigger
 import com.flashcardsopensourceapp.feature.review.LocalReviewRecentTagBadges
+import com.flashcardsopensourceapp.feature.review.LocalReviewStylePreviewAction
 import com.flashcardsopensourceapp.feature.review.NotificationPermissionPromptContinueAction
+import com.flashcardsopensourceapp.feature.review.R as ReviewR
 import com.flashcardsopensourceapp.feature.review.ReviewQueueRoute
 import com.flashcardsopensourceapp.feature.review.ReviewScreenState
 import com.flashcardsopensourceapp.feature.review.ReviewRoute
 import com.flashcardsopensourceapp.feature.review.createReviewViewModelFactory
 import com.flashcardsopensourceapp.feature.review.reaction.ReviewReactionLottieConfigurationStore
+import com.flashcardsopensourceapp.feature.settings.stylePreviewTime
 import kotlinx.coroutines.flow.StateFlow
 
 private const val previewModeKey = "reviewPreviewMode"
+
+@Composable
+private fun ReviewStylePreviewButton(appGraph: AppGraph) {
+    val style by appGraph.stylePreview.state.collectAsStateWithLifecycle()
+    if (style.active == null) return
+    val keep = stylePreviewKeepAction(appGraph, style.owner, field = null, screen = AnalyticsSurface.REVIEW)
+    val time = stylePreviewTime(appGraph.stylePreview.remainingSeconds)
+    val label = stringResource(ReviewR.string.review_style_preview_time_left, time)
+    FilledTonalButton(
+        onClick = keep,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.testTag("review_style_preview_keep").semantics { contentDescription = label }
+    ) {
+        Text(time, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+    }
+}
 
 private class ReviewQueueVisit(
     private val analytics: Analytics,
@@ -285,7 +316,11 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                 val state = ReviewScreenState(presentation)
                 if (uiState === observedUiState) state else state.copy(uiState = uiState, presentationId = null)
             }
-            CompositionLocalProvider(LocalReviewRecentTagBadges provides appGraph.recentTagBadges) {
+            val stylePreviewAction: @Composable () -> Unit = { ReviewStylePreviewButton(appGraph) }
+            CompositionLocalProvider(
+                LocalReviewRecentTagBadges provides appGraph.recentTagBadges,
+                LocalReviewStylePreviewAction provides stylePreviewAction
+            ) {
                 ReviewRoute(
                     screen = screen,
                     analytics = appGraph.analytics,
