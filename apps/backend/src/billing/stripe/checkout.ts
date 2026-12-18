@@ -4,6 +4,8 @@ import { requireStripeOfferAvailable, resolveStripeOffer, resolveStripeStylesOff
 import { readStripeQuote, requireStripeOfferCountry } from "../regionalPricing/publicOffer";
 import { resolveEntitlement, type ResolvedEntitlement } from "../resolver";
 import { loadEntitlementResolutionInputsInExecutor } from "../store";
+import { publishOneTimeTransition } from "../oneTime/facts";
+import type { OneTimeCommittedTransition } from "../oneTime/store";
 import { z } from "zod";
 import { isConfiguredDemoEmail } from "../../auth/demoEmailAccess";
 import type { DatabaseExecutor } from "../../database";
@@ -14,13 +16,14 @@ import { describeReservedOffer, stripeHostedLocale, type StripeCheckoutOffer } f
 import { resolveStripeCopyLocale } from "./copy/catalog";
 import { publishStripeTransitions, type StripeCommittedTransition } from "./facts";
 import { abandonStripeCheckoutAttemptInExecutor, getOrCreateStripeCustomer,
-  hasStripeTrialConsumptionInExecutor, listRevokedStripeStylesPaymentsInExecutor,
+  hasStripeTrialConsumptionInExecutor,
   listStripeCheckoutAttemptsInExecutor, loadStripeCheckoutAttemptInExecutor,
   lockStripeAccountInExecutor, lockStripePersonIdentitiesInExecutor,
   recordStripeCheckoutSessionInExecutor, recordStripeTrialConsumptionInExecutor,
   requireOwnedStripeCheckout, reserveStripeCheckoutAttemptInExecutor } from "./identityStore";
 import { loadStripeProvider, type StripeProvider } from "./provider";
-import { reconcileStripeSubscriptionsInExecutor } from "./service";
+import { reconcileStripeCheckoutsInExecutor, reconcileStripeSubscriptionsInExecutor } from "./service";
+import { reconcileStripeStylesInExecutor } from "./styles";
 
 export { requireOwnedStripeCheckout } from "./identityStore";
 
@@ -55,12 +58,28 @@ export type StripeCustomerObservation = StripeCheckoutView & Readonly<{
   provider: StripeProvider;
   subscriptions: ReadonlyArray<Stripe.Subscription>;
   transitions: ReadonlyArray<StripeCommittedTransition>;
+  stylesTransitions: ReadonlyArray<OneTimeCommittedTransition>;
 }>;
 export type StripeCustomerView = StripeCheckoutView & Readonly<{
   identity: StripeCustomerIdentity;
   subscriptions: ReadonlyArray<Stripe.Subscription>;
   transitions: ReadonlyArray<Pick<StripeCommittedTransition, "purchase" | "state">>;
 }>;
+
+type CheckoutTransition = StripeCommittedTransition | OneTimeCommittedTransition;
+
+export function checkoutTransitions(observations: ReadonlyArray<StripeCustomerObservation>): ReadonlyArray<CheckoutTransition> {
+  return observations.flatMap(({ transitions, stylesTransitions }) => [...transitions, ...stylesTransitions]);
+}
+
+export async function publishCheckoutTransitions(transitions: ReadonlyArray<CheckoutTransition>): Promise<void> {
+  const subscriptions: Array<StripeCommittedTransition> = [];
+  for (const transition of transitions) {
+    if ("state" in transition) subscriptions.push(transition);
+    else await publishOneTimeTransition(transition);
+  }
+  if (subscriptions.length > 0) await publishStripeTransitions(subscriptions);
+}
 
 export function toStripeAccountContext(
   profile: Readonly<{ email: string; locale: string }>, identities: ReadonlyArray<StripeCustomerIdentity>,
@@ -87,7 +106,7 @@ export function stripeSubscriptionCanBill(subscription: Stripe.Subscription): bo
 // Both observation paths have verified the Sessions against their owned attempts.
 export function stripeCheckoutView(
   attempts: ReadonlyArray<StripeCheckoutAttempt>, sessions: ReadonlyArray<Stripe.Checkout.Session>,
-  revokedStylesPayments: ReadonlySet<string>,
+  releasedStylesSessions: ReadonlySet<string>,
 ): StripeCheckoutView {
   const pending: Array<PendingAttempt> = [];
   let unresolvedStylesPayment: StripeCheckoutReturn | null = null;
@@ -95,13 +114,9 @@ export function stripeCheckoutView(
     const session = sessions.find((candidate) => candidate.id === attempt.sessionId);
     if (attempt.status === "pending" || attempt.status === "open") {
       pending.push({ ...attempt, reservedPrice: session?.line_items?.data[0]?.price ?? null });
-    } else if (attempt.product === "styles" && attempt.status === "complete" && attempt.sessionId !== null) {
-      // Completion alone does not establish payment. Only a verified revocation releases a previous purchase here.
-      const intent = session?.payment_intent;
-      const id = typeof intent === "string" ? intent : intent?.id;
-      if (id === undefined || !revokedStylesPayments.has(id)) {
-        unresolvedStylesPayment = { attemptId: attempt.attemptId, sessionId: attempt.sessionId };
-      }
+    } else if (attempt.product === "styles" && attempt.status === "complete" && attempt.sessionId !== null
+      && !releasedStylesSessions.has(attempt.sessionId)) {
+      unresolvedStylesPayment = { attemptId: attempt.attemptId, sessionId: attempt.sessionId };
     }
   }
   return { pending, unresolvedStylesPayment };
@@ -161,16 +176,14 @@ export async function observeStripeCustomerInExecutor(
   requireOwnedStripeCustomer(identity, await provider.retrieveCustomer(identity.customerId));
   const attempts = await listStripeCheckoutAttemptsInExecutor(executor, identity);
   const sessions = await provider.listCheckouts(identity.customerId);
-  for (const session of sessions) {
-    const attempt = attempts.find((candidate) => candidate.attemptId === session.client_reference_id);
-    if (attempt === undefined) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", false,
-      "A Nibomo Checkout has no owned reservation. Contact support before starting another purchase.");
-    await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
-  }
+  const { stylesTransitions, released } = await reconcileStripeCheckoutsInExecutor(
+    executor, provider, identity, attempts, sessions);
   for (const attempt of attempts) {
     if (sessions.some((session) => session.client_reference_id === attempt.attemptId)) continue;
-    if (attempt.status === "open") throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
-      "An open Checkout could not be found at Stripe. Retry reconciliation before purchasing.");
+    if (attempt.status === "open" || (attempt.product === "styles" && attempt.status === "complete")) {
+      throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
+        "A reserved Checkout could not be found at Stripe. Retry reconciliation before purchasing.");
+    }
     if (attempt.status === "pending" && attempt.expiresAt.getTime() <= Date.now()) {
       await abandonStripeCheckoutAttemptInExecutor(executor, attempt);
     }
@@ -178,9 +191,6 @@ export async function observeStripeCustomerInExecutor(
   const trial = await provider.retrieveFirstCustomerTrial(identity.customerId);
   if (trial !== null) await recordStripeTrialConsumptionInExecutor(executor, identity.identityId, identity.environment,
     trial.subscriptionId, trial.consumedAt);
-  const subscriptions = await provider.listSubscriptions(identity.customerId);
-  const transitions = await reconcileStripeSubscriptionsInExecutor(executor, provider, identity,
-    subscriptions.map((subscription) => subscription.id), new Date());
   const current = await listStripeCheckoutAttemptsInExecutor(executor, identity);
   if (await hasStripeTrialConsumptionInExecutor(executor, identity.identityId, identity.environment)) {
     for (const attempt of current) {
@@ -189,13 +199,16 @@ export async function observeStripeCustomerInExecutor(
         "Trial eligibility changed during Checkout creation. Wait for its reservation to expire before retrying.");
       const session = await provider.expireCheckout(attempt.sessionId, attempt.customerId);
       await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
-      if (session.status !== "expired") throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
+      if (session.status !== "expired" && session.status !== "complete") throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
         "Checkout completed during trial reconciliation. Refresh Subscription settings.");
     }
   }
+  const subscriptions = await provider.listSubscriptions(identity.customerId);
+  const transitions = await reconcileStripeSubscriptionsInExecutor(executor, provider, identity,
+    subscriptions.map((subscription) => subscription.id), new Date());
   const reconciledAttempts = await listStripeCheckoutAttemptsInExecutor(executor, identity);
-  const revoked = await listRevokedStripeStylesPaymentsInExecutor(executor, identity, reconciledAttempts);
-  return { identity, provider, subscriptions, transitions, ...stripeCheckoutView(reconciledAttempts, sessions, revoked) };
+  return { identity, provider, subscriptions, transitions, stylesTransitions,
+    ...stripeCheckoutView(reconciledAttempts, sessions, released) };
 }
 
 export async function observeStripeAccountInExecutor(
@@ -268,20 +281,29 @@ async function prepareStripeCheckoutInExecutor(
   context: StripeAccountContext;
   existing: StripeCheckoutResult | null;
   attempt: PendingAttempt | null;
-  transitions: ReadonlyArray<StripeCommittedTransition>;
+  transitions: ReadonlyArray<CheckoutTransition>;
 }>> {
   const context = await lockStripeHumanAccountInExecutor(executor, actor);
-  const observations = await observeStripeAccountInExecutor(executor, context);
-  const { purchases, grants } = await loadEntitlementResolutionInputsInExecutor(executor, actor.userId);
-  const access = resolveEntitlement(purchases, grants, "account", new Date());
-  const { restrictions, pending, blocked } = stripeCheckoutState(context.environment, observations, access);
-  const transitions = observations.flatMap((observation) => observation.transitions);
-  for (const { customer, attempt } of blocked) {
+  const observe = async () => {
+    const observations = await observeStripeAccountInExecutor(executor, context);
+    const { purchases, grants } = await loadEntitlementResolutionInputsInExecutor(executor, actor.userId);
+    const access = resolveEntitlement(purchases, grants, "account", new Date());
+    return { ...stripeCheckoutState(context.environment, observations, access), transitions: checkoutTransitions(observations) };
+  };
+  const initial = await observe();
+  let completed = false;
+  for (const { customer, attempt } of initial.blocked) {
     if (attempt.sessionId === null) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
       "A prior Checkout is still being confirmed. Refresh its status before purchasing again.");
     const session = await customer.provider.expireCheckout(attempt.sessionId, attempt.customerId);
     await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
+    if (session.status === "complete") completed = true;
+    else if (session.status !== "expired") throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
+      "Stripe has not confirmed the previous Checkout expiration. Retry reconciliation.");
   }
+  const current = completed ? await observe() : initial;
+  const transitions = completed ? [...initial.transitions, ...current.transitions] : initial.transitions;
+  const { restrictions, pending } = current;
   const existing = restrictions[product];
   if (existing !== null) return { context, existing, attempt: null, transitions };
   if (pending.length > 1) throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", false,
@@ -295,7 +317,7 @@ export async function createStripeCheckout(
   const product = requestedProduct ?? "premium";
   if (country !== undefined) requireStripeOfferCountry(country);
   const prepared = await unsafeTransaction((executor) => prepareStripeCheckoutInExecutor(executor, actor, product));
-  await publishStripeTransitions(prepared.transitions);
+  await publishCheckoutTransitions(prepared.transitions);
   if (prepared.existing !== null) return prepared.existing;
   let reservedAttempt: StripeCheckoutAttempt | null = prepared.attempt;
   if (reservedAttempt === null) {
@@ -316,7 +338,7 @@ export async function createStripeCheckout(
       return { ...current, attempt: await reserveStripeCheckoutAttemptInExecutor(executor, identity,
         stripeHostedLocale(current.context.locale), offer) };
     });
-    await publishStripeTransitions(reserved.transitions);
+    await publishCheckoutTransitions(reserved.transitions);
     if (reserved.existing !== null) return reserved.existing;
     reservedAttempt = reserved.attempt;
   }
@@ -356,9 +378,9 @@ export async function createStripeCheckout(
     const completed = session.status === "complete"
       ? await observeStripeCustomerInExecutor(executor, identity, provider) : null;
     return { result: checkoutResult(attempt, session, country),
-      transitions: [...current.transitions, ...(completed?.transitions ?? [])] };
+      transitions: [...current.transitions, ...(completed === null ? [] : checkoutTransitions([completed]))] };
   });
-  await publishStripeTransitions(created.transitions);
+  await publishCheckoutTransitions(created.transitions);
   return created.result;
 }
 
@@ -396,15 +418,25 @@ export async function requoteStripeCheckout(
       requireOwnedStripeCheckout(attempt, recovered);
       const session = await provider.expireCheckout(recovered.id, attempt.customerId);
       await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
+      if (session.status === "complete") {
+        const fresh = await prepareStripeCheckoutInExecutor(executor, actor, attempt.product);
+        const existing: StripeCheckoutResult = fresh.existing ?? { outcome: "complete", attemptId,
+          sessionId: session.id, product: attempt.product };
+        return { existing, transitions: [...current.transitions, ...fresh.transitions] };
+      }
       if (session.status !== "expired") throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", true,
-        "Checkout completed while replacing the offer. Refresh Subscription settings.");
+        "Stripe has not confirmed the previous Checkout expiration. Retry reconciliation.");
+    } else if (attempt.status === "complete" && attempt.sessionId !== null) {
+      const existing: StripeCheckoutResult = { outcome: "complete", attemptId,
+        sessionId: attempt.sessionId, product: attempt.product };
+      return { existing, transitions: current.transitions };
     } else if (attempt.status !== "expired" && attempt.status !== "abandoned") {
       throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", false,
         "A completed Checkout cannot be requoted. Refresh Subscription settings.");
     }
     return { existing: null, transitions: current.transitions };
   });
-  await publishStripeTransitions(expired.transitions);
+  await publishCheckoutTransitions(expired.transitions);
   return expired.existing ?? createStripeCheckout(actor, country, requestedProduct);
 }
 
@@ -426,6 +458,12 @@ export async function reconcileStripeCheckoutReturn(
       const provider = await loadStripeProvider(identity.environment);
       const session = await provider.retrieveCheckout(input.sessionId, attempt.customerId);
       await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
+      if (attempt.product === "styles" && session.status === "complete") {
+        const payment = await reconcileStripeStylesInExecutor(executor, provider, attempt, session, null);
+        const result: StripeCheckoutReturnResult = { attemptId: attempt.attemptId, sessionId: session.id,
+          product: attempt.product, status: "complete" };
+        return { result, transitions: payment.transition === null ? [] : [payment.transition] };
+      }
       const observation = await observeStripeCustomerInExecutor(executor, identity, provider);
       const confirmed = await loadStripeCheckoutAttemptInExecutor(executor, attempt.attemptId, identity.environment);
       if (confirmed === null || (confirmed.status !== "open" && confirmed.status !== "complete"
@@ -434,11 +472,11 @@ export async function reconcileStripeCheckoutReturn(
       const result: StripeCheckoutReturnResult = {
         attemptId: attempt.attemptId, sessionId: session.id, product: attempt.product, status: confirmed.status,
       };
-      return { result, transitions: observation.transitions };
+      return { result, transitions: checkoutTransitions([observation]) };
     }
     throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
       "Checkout does not belong to the current account. Open its Subscription settings.");
   });
-  await publishStripeTransitions(reconciled.transitions);
+  await publishCheckoutTransitions(reconciled.transitions);
   return reconciled.result;
 }

@@ -86,7 +86,7 @@ const stripeZeroDecimalCurrencies: ReadonlySet<string> = new Set([
 ]);
 const stripeThreeDecimalCurrencies: ReadonlySet<string> = new Set(["bhd", "jod", "kwd", "omr", "tnd"]);
 
-function stripeMinorUnitsToMicros(amount: number, currency: string): number {
+export function stripeMinorUnitsToMicros(amount: number, currency: string): number {
   if (stripeZeroDecimalCurrencies.has(currency)) return amount * 1_000_000;
   if (stripeThreeDecimalCurrencies.has(currency)) return amount * 1_000;
   return amount * 10_000;

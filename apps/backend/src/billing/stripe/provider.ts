@@ -18,7 +18,13 @@ export type StripeManagedCheckoutAttempt = StripeCheckoutAttempt & Readonly<{
   checkoutMode: "managed";
 }>;
 
-function objectId(value: string | Readonly<{ id: string }> | null): string | null {
+export type StripeChargeAttribution = Readonly<{
+  customerId: string | null;
+  paymentIntentId: string | null;
+  attemptId: string | null;
+}>;
+
+export function objectId(value: string | Readonly<{ id: string }> | null): string | null {
   return typeof value === "string" ? value : value?.id ?? null;
 }
 
@@ -171,7 +177,7 @@ export class StripeProvider {
     return customer;
   }
 
-  private async validateCheckout(
+  async validateCheckout(
     session: Stripe.Checkout.Session, customerId: string, expectedPriceId: string | null,
   ): Promise<Stripe.Checkout.Session> {
     this.requireEnvironment(session);
@@ -194,10 +200,35 @@ export class StripeProvider {
     return { ...session, line_items: lines };
   }
 
-  async retrieveCheckout(sessionId: string, customerId: string): Promise<Stripe.Checkout.Session> {
-    const session = await callStripe("retrieve checkout", () => this.#client.checkout.sessions.retrieve(sessionId));
+  async retrieveCheckoutSession(sessionId: string): Promise<Stripe.Checkout.Session> {
+    const session = await callStripe("retrieve checkout", () =>
+      this.#client.checkout.sessions.retrieve(sessionId, { expand: ["payment_intent.latest_charge"] }));
     requireMatch(session.id === sessionId);
-    return this.validateCheckout(session, customerId, null);
+    return session;
+  }
+
+  async retrieveCheckout(sessionId: string, customerId: string): Promise<Stripe.Checkout.Session> {
+    return this.validateCheckout(await this.retrieveCheckoutSession(sessionId), customerId, null);
+  }
+
+  async findPaymentCheckout(paymentIntentId: string): Promise<Stripe.Checkout.Session | null> {
+    const sessions = await callStripe("find checkout for payment", () =>
+      this.#client.checkout.sessions.list({ payment_intent: paymentIntentId, limit: 2 }));
+    if (sessions.data.length === 0) return null;
+    const session = sessions.data[0];
+    requireMatch(!sessions.has_more && sessions.data.length === 1 && session.mode === "payment"
+      && objectId(session.payment_intent) === paymentIntentId);
+    return session;
+  }
+
+  async retrieveStylesCheckout(sessionId: string): Promise<Stripe.Checkout.Session> {
+    const session = await callStripe("verify checkout payment and charge", () =>
+      this.#client.checkout.sessions.retrieve(sessionId, {
+        expand: ["customer", "line_items", "payment_intent.latest_charge"],
+      }));
+    this.requireEnvironment(session);
+    requireMatch(session.id === sessionId && session.mode === "payment");
+    return session;
   }
 
   async listCheckouts(customerId: string): Promise<ReadonlyArray<Stripe.Checkout.Session>> {
@@ -308,9 +339,18 @@ export class StripeProvider {
   async expireCheckout(sessionId: string, customerId: string): Promise<Stripe.Checkout.Session> {
     const session = await this.retrieveCheckout(sessionId, customerId);
     if (session.status !== "open") return session;
-    const expired = await callStripe("expire checkout", () => this.#client.checkout.sessions.expire(sessionId, {},
-      { idempotencyKey: `nibomo:expire:${this.environment}:${sessionId}` }));
-    return this.validateCheckout(expired, customerId, null);
+    try {
+      const expired = await callStripe("expire checkout", () => this.#client.checkout.sessions.expire(sessionId, {},
+        { idempotencyKey: `nibomo:expire:${this.environment}:${sessionId}` }));
+      requireMatch(expired.id === sessionId);
+      return this.validateCheckout(expired, customerId, null);
+    } catch (error) {
+      if (!(error instanceof StripeBillingError) || error.code !== "STRIPE_PROVIDER_FAILED") throw error;
+      // Payment may have won the race with expiration, including after an ambiguous POST.
+      const current = await this.retrieveCheckout(sessionId, customerId);
+      if (current.status !== "complete" && current.status !== "expired") throw error;
+      return current;
+    }
   }
 
   async createPortal(
@@ -421,12 +461,13 @@ export class StripeProvider {
     return charge;
   }
 
-  // Attribution probes return only identifiers; callers must resolve our durable identity before
-  // retaining an event, and validate the Nibomo subscription before writing a purchase.
-  async retrieveChargeCustomerId(chargeId: string): Promise<string | null> {
+  async retrieveChargeAttribution(chargeId: string): Promise<StripeChargeAttribution> {
     const charge = await callStripe("attribute charge", () => this.#client.charges.retrieve(chargeId));
     this.requireEnvironment(charge);
-    return objectId(charge.customer);
+    requireMatch(charge.id === chargeId);
+    const attempt = charge.metadata.application === "nibomo" ? charge.metadata.nibomo_checkout_attempt_id : null;
+    return { customerId: objectId(charge.customer), paymentIntentId: objectId(charge.payment_intent),
+      attemptId: z.uuid().safeParse(attempt).data ?? null };
   }
 
   async retrieveChargeSubscriptionIds(chargeId: string, customerId: string): Promise<ReadonlyArray<string>> {
@@ -467,6 +508,26 @@ export class StripeProvider {
         if (subscriptionId !== null) ids.add(subscriptionId);
       }
       return [...ids];
+    });
+  }
+
+  async retrieveChargeAdjustments(charge: Stripe.Charge): Promise<Readonly<{
+    refunds: ReadonlyArray<Stripe.Refund>; disputes: ReadonlyArray<Stripe.Dispute>;
+  }>> {
+    return callStripe("retrieve charge refunds and disputes", async () => {
+      const refunds: Array<Stripe.Refund> = [];
+      for await (const refund of this.#client.refunds.list({ charge: charge.id, limit: 100 })) {
+        requireMatch(objectId(refund.charge) === charge.id && refund.currency === charge.currency
+          && Number.isSafeInteger(refund.amount) && refund.amount >= 0);
+        refunds.push(refund);
+      }
+      const disputes: Array<Stripe.Dispute> = [];
+      for await (const dispute of this.#client.disputes.list({ charge: charge.id, limit: 100 })) {
+        this.requireEnvironment(dispute);
+        requireMatch(objectId(dispute.charge) === charge.id);
+        disputes.push(dispute);
+      }
+      return { refunds, disputes };
     });
   }
 
@@ -536,19 +597,7 @@ export class StripeProvider {
           this.requireEnvironment(charge);
           requireMatch(objectId(charge.customer) === customerId && charge.paid
             && charge.currency === payment.currency && charge.amount_captured === payment.amount_paid);
-          const refunds: Array<Stripe.Refund> = [];
-          for await (const refund of this.#client.refunds.list({ charge: charge.id, limit: 100 })) {
-            requireMatch(objectId(refund.charge) === charge.id && refund.currency === charge.currency
-              && Number.isSafeInteger(refund.amount) && refund.amount >= 0);
-            refunds.push(refund);
-          }
-          const disputes: Array<Stripe.Dispute> = [];
-          for await (const dispute of this.#client.disputes.list({ charge: charge.id, limit: 100 })) {
-            this.requireEnvironment(dispute);
-            requireMatch(objectId(dispute.charge) === charge.id);
-            disputes.push(dispute);
-          }
-          payments.push({ payment, charge, refunds, disputes });
+          payments.push({ payment, charge, ...await this.retrieveChargeAdjustments(charge) });
         }
       }
       return { invoice: currentInvoice, firstPaidAt, firstPaidInvoiceId, payments };

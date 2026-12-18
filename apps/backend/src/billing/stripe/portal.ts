@@ -7,10 +7,10 @@ import { resolveEntitlementSnapshotForUser, type EntitlementWire } from "../snap
 import type { StripeOfferDetails, StripeOfferPrice } from "../regionalPricing/offers";
 import { getStripeProductOffers, requireStripeOfferCountry, type StripeStylesOffer } from "../regionalPricing/publicOffer";
 import { stripeHostedLocale, type StripeCheckoutOffer } from "./checkoutPresentation";
-import { getPendingStripeOffer, lockStripeHumanAccountInExecutor, observeStripeAccountInExecutor, stripeCheckoutState,
+import { checkoutTransitions, getPendingStripeOffer, lockStripeHumanAccountInExecutor,
+  observeStripeAccountInExecutor, publishCheckoutTransitions, stripeCheckoutState,
   type StripeAccountContext, type StripeCustomerView, type StripeHumanActor } from "./checkout";
 import { StripeBillingError, type StripeCheckoutProduct, type StripeEnvironment } from "./contracts";
-import { publishStripeTransitions } from "./facts";
 import { getStripeAccountTrialEligibilityInExecutor } from "./identityStore";
 import { loadStripeProvider } from "./provider";
 import { observeUnchangedStripeAccount } from "./unchangedObservation";
@@ -143,7 +143,7 @@ export async function getStripeBillingDetails(
       const trialEligible = await getStripeAccountTrialEligibilityInExecutor(executor, actor.userId, context.environment);
       return { context, trialEligible, customers };
     });
-    await publishStripeTransitions(observed.customers.flatMap((customer) => customer.transitions));
+    await publishCheckoutTransitions(checkoutTransitions(observed.customers));
     account = observed;
   }
   const access = await resolveEntitlementSnapshotForUser(actor.userId, "account", new Date());
