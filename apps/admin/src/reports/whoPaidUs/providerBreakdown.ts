@@ -1,6 +1,6 @@
 import { liveSourceBarFreshness, type BreakdownBucket, type BreakdownReport } from "../levelOneMetrics/breakdownReport";
 import {
-  getPaymentSeriesTotal, paymentProviderLabels, paymentProviders, paymentSeries,
+  getPaymentSeriesTotal, paymentProviderLabels, paymentProviders, positiveEventSeries,
   type PaymentProvider, type WhoPaidUsBucket, type WhoPaidUsReport,
 } from "./query";
 
@@ -11,13 +11,13 @@ export function formatPaymentProvider(value: string): string {
 }
 
 function sumProviderEvents(entry: WhoPaidUsBucket, provider: PaymentProvider): number {
-  return paymentSeries.reduce((sum, series) => sum + (entry.providers[provider].counts[series] ?? 0), 0);
+  return positiveEventSeries.reduce((sum, series) => sum + (entry.providers[provider].counts[series] ?? 0), 0);
 }
 
 function buildProviderBucket(entry: WhoPaidUsBucket, providers: ReadonlyArray<PaymentProvider>): BreakdownBucket {
   return {
     bucket: entry.bucket,
-    countsByValue: paymentSeries.every((series) => getPaymentSeriesTotal(entry, series) === null)
+    countsByValue: positiveEventSeries.every((series) => getPaymentSeriesTotal(entry, series) === null)
       ? null
       : new Map<string, number>(providers.map((provider) => [provider, sumProviderEvents(entry, provider)])),
     freshness: liveSourceBarFreshness(entry.bucket),
