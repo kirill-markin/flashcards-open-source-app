@@ -51,15 +51,16 @@ ${buildExcludedActorSqlLines("events.actor_id::text").join("\n")}
   ORDER BY events.occurred_at
   LIMIT 1
 ), measured_mode_buckets AS (
-  SELECT buckets.bucket_date, 'review_answered' AS event_name
+  SELECT buckets.bucket_date, buckets.selected_from, 'review_answered' AS event_name
   FROM report_buckets AS buckets
   CROSS JOIN review_coverage AS coverage
   WHERE buckets.selected_from >= coverage.history_from
   UNION ALL
-  SELECT buckets.bucket_date, 'practice_answered' AS event_name
+  SELECT buckets.bucket_date, GREATEST(buckets.selected_from, coverage.history_from) AS selected_from,
+    'practice_answered' AS event_name
   FROM report_buckets AS buckets
   CROSS JOIN practice_coverage AS coverage
-  WHERE buckets.selected_from >= coverage.history_from
+  WHERE buckets.selected_to >= coverage.history_from
 ), person_counts AS MATERIALIZED (
   SELECT event_name, bucket_date, actor_id AS dimension_value, COUNT(*) AS value_count
   FROM range_answers
@@ -70,9 +71,14 @@ SELECT modes.event_name, breakdown.*, actor_email.email AS series_email
 FROM (VALUES ('review_answered'), ('practice_answered')) AS modes(event_name)
 CROSS JOIN LATERAL (
 ${buildBreakdownSql(`measured_buckets AS (
-  SELECT bucket_date
+  SELECT bucket_date, selected_from
   FROM measured_mode_buckets
   WHERE measured_mode_buckets.event_name = modes.event_name
+), report_buckets AS (
+  SELECT buckets.bucket_date, COALESCE(measured_buckets.selected_from, buckets.selected_from) AS selected_from,
+    buckets.selected_to
+  FROM report_buckets AS buckets
+  LEFT JOIN measured_buckets USING (bucket_date)
 ), measured_values AS (
   SELECT bucket_date, dimension_value, value_count
   FROM person_counts
