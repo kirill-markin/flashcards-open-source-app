@@ -1,4 +1,5 @@
 import { getChatConfig, type ChatConfig } from "./config";
+import type { ChatRunResult, StoredMessage } from "./history";
 import type { ChatLiveStreamEnvelope } from "./live/auth";
 import {
   getAssistantMessageCompletedAt,
@@ -11,7 +12,7 @@ import {
 import type { ChatComposerSuggestion } from "./composerSuggestions";
 import type { ContentPart, FileContentPart, ImageContentPart, ReasoningSummaryContentPart } from "./types";
 
-type ChatConversationMessage = Readonly<{
+type ChatConversationMessage = Partial<ChatRunResult> & Readonly<{
   role: "user" | "assistant";
   content: ReadonlyArray<ChatWireContentPart>;
   timestamp: number;
@@ -127,7 +128,7 @@ export type ChatLiveEvent =
     itemId: string;
     outputIndex: number;
   }>)
-  | (ChatLiveEventMetadata & Readonly<{
+  | (ChatLiveEventMetadata & Partial<ChatRunResult> & Readonly<{
     type: "assistant_message_done";
     itemId: string;
     content: ReadonlyArray<ChatWireContentPart>;
@@ -147,7 +148,7 @@ export type ChatLiveEvent =
     maxAttempts: number;
     toolName: string | null;
   }>)
-  | (ChatLiveEventMetadata & Readonly<{
+  | (ChatLiveEventMetadata & Partial<ChatRunResult> & Readonly<{
     type: "run_terminal";
     outcome: ChatRunTerminalOutcome;
     message?: string;
@@ -197,7 +198,7 @@ export type ChatLiveEventPayload =
     itemId: string;
     outputIndex: number;
   }>
-  | Readonly<{
+  | (Partial<ChatRunResult> & Readonly<{
     type: "assistant_message_done";
     cursor: string;
     itemId: string;
@@ -206,7 +207,7 @@ export type ChatLiveEventPayload =
     errorCode: string | null;
     isStopped: boolean;
     completedAt: number | null;
-  }>
+  }>)
   | Readonly<{
     type: "composer_suggestions_updated";
     cursor: string | null;
@@ -220,7 +221,7 @@ export type ChatLiveEventPayload =
     maxAttempts: number;
     toolName: string | null;
   }>
-  | Readonly<{
+  | (Partial<ChatRunResult> & Readonly<{
     type: "run_terminal";
     cursor: string | null;
     outcome: ChatRunTerminalOutcome;
@@ -228,7 +229,7 @@ export type ChatLiveEventPayload =
     assistantItemId?: string;
     isError?: boolean;
     isStopped?: boolean;
-  }>;
+  }>);
 
 /** Released clients decode attachments in this shape and never receive their bytes or file references. */
 type ChatWireAttachmentContentPart =
@@ -289,20 +290,9 @@ export function toLegacyChatWireContentParts(
   return content.map(toLegacyChatWireContentPart);
 }
 
-export function toConversationMessage(
-  message: Readonly<{
-    role: "user" | "assistant";
-    content: ReadonlyArray<ContentPart>;
-    timestamp: number;
-    isError: boolean;
-    errorCode: string | null;
-    isStopped: boolean;
-    cursor: string | null;
-    itemId: string | null;
-    completedAt: number | null;
-  }>,
-): ChatConversationMessage {
+export function toConversationMessage(message: StoredMessage): ChatConversationMessage {
   return {
+    ...message.runResult,
     role: message.role,
     content: toLegacyChatWireContentParts(message.content),
     timestamp: message.timestamp,
@@ -320,6 +310,7 @@ export function toConversationMessageFromPersisted(
 ): ChatConversationMessage {
   return toConversationMessage({
     role: message.role,
+    runResult: message.runResult,
     content: message.content,
     timestamp: message.timestamp,
     isError: message.isError,

@@ -238,19 +238,39 @@ ${CHAT_RUN_COLUMNS_SQL}
 `;
 
 const UPDATE_CLAIMED_CHAT_RUN_STATUS_SQL = `
-  UPDATE ai.chat_runs
-  SET status = $3,
-      worker_heartbeat_at = $4,
-      cancel_requested_at = $5,
-      started_at = $6,
-      finished_at = $7,
-      last_error_message = $8,
-      updated_at = now()
-  WHERE run_id = $1
-    AND status = 'running'
-    AND worker_claimed_at = $2::timestamptz
-  RETURNING
+  WITH updated_run AS (
+    UPDATE ai.chat_runs
+    SET status = $3,
+        worker_heartbeat_at = $4,
+        cancel_requested_at = $5,
+        started_at = $6,
+        finished_at = $7,
+        last_error_message = $8,
+        updated_at = now()
+    WHERE run_id = $1
+      AND status = 'running'
+      AND worker_claimed_at = $2::timestamptz
+    RETURNING
 ${CHAT_RUN_COLUMNS_SQL}
+  ),
+  completed_result AS (
+    UPDATE ai.chat_items AS item
+    SET payload = (item.payload - 'pendingCreatedCardCount') || jsonb_build_object(
+      'runResult', jsonb_build_object(
+        'runId', run.run_id,
+        'workspaceId', session.workspace_id,
+        'createdCardCount', COALESCE((item.payload->>'pendingCreatedCardCount')::bigint, 0)
+      )
+    )
+    FROM updated_run AS run
+    JOIN ai.chat_sessions AS session ON session.session_id = run.session_id
+    WHERE item.item_id = run.assistant_item_id
+      AND item.session_id = run.session_id
+      AND item.state = 'completed'
+      AND run.status = 'completed'
+      AND run.cancel_requested_at IS NULL
+  )
+  SELECT * FROM updated_run
 `;
 
 // One statement that writes only the heartbeat and `updated_at` timestamps and never reads `turn_input`,

@@ -4,6 +4,7 @@ import {
   readActiveChatRunClaimWithoutRowLocksWithExecutor,
   type ChatRunClaimFenceParams,
 } from "../chat/runs/claimFence";
+import { addChatRunCardCreationsWithExecutor } from "../chat/store/repository";
 import type { DatabaseExecutor, SqlValue } from "../database";
 import { setCardAdditionChatPlatformInExecutor } from "../productAnalytics/serverFacts/cardAdditions";
 import {
@@ -352,6 +353,10 @@ export async function createCard(
   );
 }
 
+export function countNonDemoCardCreations(cards: ReadonlyArray<Card>): number {
+  return cards.filter((card) => card.metadata.onboardingDemo === undefined).length;
+}
+
 export async function createCards(
   userId: string,
   workspaceId: string,
@@ -373,10 +378,12 @@ export async function createCards(
       createdCards.push(await createSqlCardInExecutor(executor, workspaceId, item.input, item.metadata));
     }
 
-    if (createdCards.some((card) => card.metadata.onboardingDemo === undefined)) {
+    const createdCardCount = countNonDemoCardCreations(createdCards);
+    if (createdCardCount > 0) {
       await completeServerCardAdditionOnboardingInExecutor(executor);
     }
     if (chatClaim !== undefined) {
+      await addChatRunCardCreationsWithExecutor(executor, chatClaim, workspaceId, createdCardCount);
       await lockActiveChatRunClaimNowaitWithExecutor(executor, chatClaim, scope);
     }
     return createdCards;

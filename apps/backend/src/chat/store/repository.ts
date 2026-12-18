@@ -4,6 +4,7 @@ import {
   type DatabaseExecutor,
   type WorkspaceDatabaseScope,
 } from "../../database";
+import { getDatabaseErrorFields } from "../../database/transient";
 import type {
   ChatComposerSuggestionInvalidationReason,
   ChatComposerSuggestionSource,
@@ -12,7 +13,13 @@ import {
   ChatItemRowNotFoundError,
   ChatSessionRowNotFoundError,
 } from "../errors";
+import type { ChatRunResult } from "../history";
 import type { StoredOpenAIReplayItem } from "../openai/replayItems";
+import {
+  ChatRunClaimBusyError,
+  InactiveChatRunClaimError,
+  type ChatRunClaimFenceParams,
+} from "../runs/claimFence";
 import type { ContentPart } from "../types";
 import type {
   ChatItemState,
@@ -49,6 +56,8 @@ export type ChatComposerSuggestionGenerationRow = Readonly<{
 export type ChatItemPayload = Readonly<{
   role: "user" | "assistant";
   content: ReadonlyArray<ContentPart>;
+  pendingCreatedCardCount?: number;
+  runResult?: ChatRunResult;
   openaiItems?: ReadonlyArray<StoredOpenAIReplayItem>;
   /** Present only on a terminal error item stored with a code. */
   errorCode?: string;
@@ -254,19 +263,24 @@ const INSERT_CHAT_ITEM_SQL = `
   FROM inserted_item
 `;
 
+// Progress snapshots replace the visible message, but tool transactions own these fields.
+const CHAT_ITEM_PAYLOAD_UPDATE_SQL = `
+  ($2::jsonb - ARRAY['generatedCardImageOperations', 'pendingCreatedCardCount', 'runResult']::text[])
+  || CASE WHEN payload ? 'generatedCardImageOperations'
+       THEN jsonb_build_object('generatedCardImageOperations', payload->'generatedCardImageOperations')
+       ELSE '{}'::jsonb END
+  || CASE WHEN payload ? 'pendingCreatedCardCount'
+       THEN jsonb_build_object('pendingCreatedCardCount', payload->'pendingCreatedCardCount')
+       ELSE '{}'::jsonb END
+  || CASE WHEN payload ? 'runResult'
+       THEN jsonb_build_object('runResult', payload->'runResult')
+       ELSE '{}'::jsonb END
+`;
+
 const UPDATE_CHAT_ITEM_SQL = `
   WITH updated_item AS (
     UPDATE ai.chat_items
-    SET payload = (
-          $2::jsonb - ARRAY['generatedCardImageOperations']::text[]
-        ) || CASE
-          WHEN payload ? 'generatedCardImageOperations'
-          THEN jsonb_build_object(
-            'generatedCardImageOperations',
-            payload->'generatedCardImageOperations'
-          )
-          ELSE '{}'::jsonb
-        END,
+    SET payload = ${CHAT_ITEM_PAYLOAD_UPDATE_SQL},
         state = $3,
         updated_at = now()
     WHERE item_id = $1
@@ -377,16 +391,7 @@ const UPDATE_CHAT_SESSION_ACTIVE_COMPOSER_SUGGESTION_GENERATION_SQL = `
 const UPDATE_CHAT_ITEM_AND_INVALIDATE_MAIN_CONTENT_SQL = `
   WITH updated_item AS (
     UPDATE ai.chat_items
-    SET payload = (
-          $2::jsonb - ARRAY['generatedCardImageOperations']::text[]
-        ) || CASE
-          WHEN payload ? 'generatedCardImageOperations'
-          THEN jsonb_build_object(
-            'generatedCardImageOperations',
-            payload->'generatedCardImageOperations'
-          )
-          ELSE '{}'::jsonb
-        END,
+    SET payload = ${CHAT_ITEM_PAYLOAD_UPDATE_SQL},
         state = $3,
         updated_at = now()
     WHERE item_id = $1
@@ -628,6 +633,38 @@ export async function insertChatItemRowWithExecutor(
     ]);
     return requireChatItemRow(rows[0], "insert");
   });
+}
+
+// The insert transaction and its final claim check cover this increment too. A keyed
+// replay skips the mutation body, even if the original sandbox response was lost.
+export async function addChatRunCardCreationsWithExecutor(
+  executor: DatabaseExecutor,
+  claim: ChatRunClaimFenceParams,
+  workspaceId: string,
+  createdCardCount: number,
+): Promise<void> {
+  if (workspaceId !== claim.workspaceId || createdCardCount === 0) return;
+
+  // Never wait on chat locks while holding the workspace sync lock.
+  try {
+    const result = await executor.query(
+      `WITH target AS (
+         SELECT item.item_id FROM ai.chat_runs AS run
+         JOIN ai.chat_items AS item ON item.item_id = run.assistant_item_id AND item.session_id = run.session_id
+         WHERE run.run_id = $1 AND run.session_id = $2 AND item.state = 'in_progress'
+         FOR UPDATE OF item NOWAIT
+       )
+       UPDATE ai.chat_items AS item
+       SET payload = jsonb_set(item.payload, '{pendingCreatedCardCount}',
+         to_jsonb(COALESCE((item.payload->>'pendingCreatedCardCount')::bigint, 0) + $3::bigint))
+       FROM target WHERE item.item_id = target.item_id`,
+      [claim.runId, claim.sessionId, createdCardCount],
+    );
+    if (result.rowCount !== 1) throw new InactiveChatRunClaimError(claim.runId);
+  } catch (error) {
+    if (getDatabaseErrorFields(error).sqlState === "55P03") throw new ChatRunClaimBusyError(claim.runId);
+    throw error;
+  }
 }
 
 export async function updateChatItemRowWithExecutor(

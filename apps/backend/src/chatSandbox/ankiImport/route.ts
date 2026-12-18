@@ -9,6 +9,7 @@ import {
   lockActiveChatRunClaimNowaitWithExecutor,
   readActiveChatRunClaimWithoutRowLocksWithExecutor,
 } from "../../chat/runs/claimFence";
+import { addChatRunCardCreationsWithExecutor } from "../../chat/store/repository";
 import { transactionWithWorkspaceScope, type DatabaseExecutor } from "../../database";
 import { setCardAdditionChatPlatformInExecutor } from "../../productAnalytics/serverFacts/cardAdditions";
 import {
@@ -106,8 +107,10 @@ function writeAnkiImportBatch(
       });
       result.push({ sourceCardId, cardId, created });
     }
-    if (result.some((card) => card.created)) {
+    const createdCardCount = result.filter((card) => card.created).length;
+    if (createdCardCount > 0) {
       await completeServerCardAdditionOnboardingInExecutor(executor);
+      await addChatRunCardCreationsWithExecutor(executor, capability, workspaceId, createdCardCount);
     }
     await lockActiveChatRunClaimNowaitWithExecutor(executor, capability);
     return result;

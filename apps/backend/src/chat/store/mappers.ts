@@ -75,6 +75,7 @@ export function parseItemOrder(value: string | number): number {
 export function mapChatItemRow(row: ChatItemRow): PersistedChatMessageItem {
   return {
     itemId: row.item_id,
+    ...(row.payload.runResult === undefined ? {} : { runResult: row.payload.runResult }),
     sessionId: row.session_id,
     itemOrder: parseItemOrder(row.item_order),
     role: row.payload.role,
@@ -103,6 +104,7 @@ export function mapPersistedMessagesToStoredMessages(
 ): ReadonlyArray<StoredMessage> {
   return messages.map((message) => ({
     role: message.role,
+    ...(message.runResult === undefined ? {} : { runResult: message.runResult }),
     content: message.content,
     timestamp: message.timestamp,
     isError: message.isError,
