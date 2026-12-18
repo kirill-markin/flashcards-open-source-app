@@ -13,6 +13,7 @@ import {
   SUBMIT_REVIEW_TOOL_NAME,
 } from "../aiTools/toolRegistry/specs";
 import { UPLOAD_MEDIA_TOOL_NAME } from "../aiTools/toolRegistry/uploadMedia";
+import { entitlementTiers } from "../billing/tiers";
 
 const count = z.number();
 // SQL chooses its column names and JSON cell shapes at runtime.
@@ -136,9 +137,11 @@ const outputSchemas: Readonly<Record<string, z.ZodObject | undefined>> = {
   [USAGE_LIMITS_TOOL_NAME]: envelope(z.object({
     accountKind: z.enum(["account", "guest"]),
     entitlement: z.object({
-      tier: z.enum(["free", "premium", "lifetime"]),
+      tier: z.enum(entitlementTiers),
       tierRank: count,
       tierDisplayName: z.string(),
+      ownsStyles: z.boolean().optional(),
+      hasPremiumAi: z.boolean().optional(),
       status: z.enum(["none", "active", "in_grace"]),
       until: z.string().nullable(),
       isTrial: z.boolean(),

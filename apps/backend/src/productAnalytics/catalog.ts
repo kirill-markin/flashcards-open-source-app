@@ -208,7 +208,7 @@ const productAnalyticsWidgetKinds = [
 // row would be refused at the writer's catalog assertion and dropped as a warning. The producers
 // therefore assign the billing types to these, so the omission is a compile error in the backend
 // instead of a silently missing series.
-const productAnalyticsEntitlementTiers = ["free", "premium", "lifetime"] as const;
+const productAnalyticsEntitlementTiers = ["free", "styles", "premium", "lifetime"] as const;
 
 // The resolved status, which is not a purchase status: `expired` and `revoked` describe one purchase
 // and a purchase that grants nothing can never be the effective entitlement, so `none` is how holding

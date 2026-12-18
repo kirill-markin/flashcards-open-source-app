@@ -1,34 +1,32 @@
 /**
- * The tier catalogue: the stable id is the identity, and the rank is an explicit integer with gaps
- * so a later tier can land between two existing ones without renumbering the others
- * (docs/premium-entitlements.md, "Tiers").
- *
- * Comparison is by rank only. Nothing may branch on a single tier id to mean "has paid", because a
- * `lifetime` holder fails that test: ask isEntitlementTierAtLeast for the rank a feature requires.
- *
- * The display name is sent on the wire beside the stable id so a client renders a tier shipped after
- * its own release instead of falling back to "unknown", and never holds a tier table of its own.
- * "Premium" is the decided customer-facing plan name (docs/premium-offer.md, "Plan name"); the
- * other names are the tier ids in title case.
+ * Released clients unlock local styles at rank 20. AI access is independent of that threshold.
  */
-export type EntitlementTier = "free" | "premium" | "lifetime";
+export type EntitlementTier = "free" | "styles" | "premium" | "lifetime";
 
 type EntitlementTierDefinition = Readonly<{
   rank: number;
   displayName: string;
+  hasPremiumAi: boolean;
 }>;
 
 const entitlementTierDefinitions: Readonly<Record<EntitlementTier, EntitlementTierDefinition>> = {
-  free: { rank: 10, displayName: "Free" },
-  premium: { rank: 20, displayName: "Premium" },
-  lifetime: { rank: 30, displayName: "Lifetime" },
+  free: { rank: 10, displayName: "Free", hasPremiumAi: false },
+  styles: { rank: 20, displayName: "Styles", hasPremiumAi: false },
+  premium: { rank: 20, displayName: "Premium", hasPremiumAi: true },
+  lifetime: { rank: 30, displayName: "Lifetime", hasPremiumAi: true },
 };
 
 export const freeEntitlementTier: EntitlementTier = "free";
 
-export const highestEntitlementTier: EntitlementTier = Object.keys(entitlementTierDefinitions)
-  .filter(isEntitlementTier)
+export const entitlementTiers: ReadonlyArray<EntitlementTier> = Object.keys(entitlementTierDefinitions)
+  .filter(isEntitlementTier);
+
+export const highestEntitlementTier: EntitlementTier = entitlementTiers
   .reduce((highest, tier) => (getEntitlementTierRank(tier) > getEntitlementTierRank(highest) ? tier : highest));
+
+export function tierIncludesPremiumAi(tier: EntitlementTier): boolean {
+  return entitlementTierDefinitions[tier].hasPremiumAi;
+}
 
 export function getEntitlementTierRank(tier: EntitlementTier): number {
   return entitlementTierDefinitions[tier].rank;

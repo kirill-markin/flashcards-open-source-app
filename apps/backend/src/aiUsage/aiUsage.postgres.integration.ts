@@ -8,6 +8,7 @@ import {
   type PostgresIntegrationFixture,
 } from "../testSupport/postgresIntegration";
 import {
+  aiLimitReachedCode,
   assertAiUsageAllowanceNotReached,
   getAiUsageMonthWindow,
   guestAiLimitReachedCode,
@@ -20,6 +21,7 @@ import {
   transferAiUsageToUpgradedAccountInExecutor,
 } from "./identity";
 import { appendAiUsageEvent, type AiUsageCounters, type AiUsageEvent } from "./record";
+import { loadAiUsageStatus } from "./status";
 
 // The allowance is a count over rows the surfaces append, so what is worth pinning is the part no pure
 // test can reach: that the append matches the shipped ai.usage_events grants and columns, that every
@@ -144,9 +146,7 @@ test("the monthly allowance counts this UTC month's chat messages and refuses th
       const monthWindow = getAiUsageMonthWindow(now);
       const allowance = await resolveAiUsageAllowance(fixture.userId, "guest", now);
       const monthlyMessages = allowance.monthlyMessages;
-      if (monthlyMessages === null) {
-        throw new Error("A free guest must resolve a capped monthly AI allowance for this test to mean anything.");
-      }
+      assert.equal(monthlyMessages, 3);
 
       await assertAiUsageAllowanceNotReached(allowance, fixture.userId, now);
 
@@ -250,6 +250,29 @@ test("the monthly allowance counts this UTC month's chat messages and refuses th
         },
       );
 
+      const signedIn = await loadAiUsageStatus(fixture.userId, "account", now);
+      assert.equal(signedIn.usage.usedMessages, 3);
+      assert.equal(signedIn.usage.remainingMessages, 4);
+      const accountAllowance = await resolveAiUsageAllowance(fixture.userId, "account", now);
+      assert.equal(accountAllowance.monthlyMessages, 7);
+      for (let index = 0; index < signedIn.usage.remainingMessages; index += 1) {
+        await assertAiUsageAllowanceNotReached(accountAllowance, fixture.userId, now);
+        await appendAiUsageEvent(createChatUsageEvent(
+          fixture.userId,
+          fixture.workspaceId,
+          now,
+          `ai-usage-integration-signed-in-${String(index)}`,
+          createCounters({ inputTokens: 1 }),
+        ));
+      }
+      await assert.rejects(
+        () => assertAiUsageAllowanceNotReached(accountAllowance, fixture.userId, now),
+        { statusCode: 429, code: aiLimitReachedCode },
+      );
+      const exhausted = await loadAiUsageStatus(fixture.userId, "account", now);
+      assert.equal(exhausted.usage.usedMessages, 7);
+      assert.equal(exhausted.usage.remainingMessages, 0);
+
       // The window moves with the clock rather than with the rows: the next UTC month starts clear.
       await assertAiUsageAllowanceNotReached(
         allowance,
@@ -267,7 +290,7 @@ test("a card image never counts against the allowance, and a call the provider r
     try {
       const now = new Date("2026-09-15T12:00:00.000Z");
       const allowance = await resolveAiUsageAllowance(fixture.userId, "account", now);
-      assert.equal(allowance.monthlyMessages, 50);
+      assert.equal(allowance.monthlyMessages, 7);
 
       await appendAiUsageEvent({
         userId: fixture.userId,
