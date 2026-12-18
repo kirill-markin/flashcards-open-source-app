@@ -1,7 +1,5 @@
 package com.flashcardsopensourceapp.app.navigation.settings
 
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -10,10 +8,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.premium.PremiumPresenter
-import com.flashcardsopensourceapp.app.premium.PremiumResult
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
-import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
-import com.flashcardsopensourceapp.feature.settings.theme.ThemeChoice
 import com.flashcardsopensourceapp.feature.settings.theme.ThemeRoute
 import com.flashcardsopensourceapp.feature.settings.theme.ThemeViewModel
 
@@ -27,37 +21,22 @@ internal fun NavGraphBuilder.registerThemeDestination(
             viewModelStoreOwner = appGraph.themeViewModelStoreOwner,
             factory = appGraph.themeViewModelFactory
         )
-        val uiState by themeViewModel.uiState.collectAsStateWithLifecycle()
-        DisposableEffect(premiumPresenter, uiState.identityKey) {
-            onDispose { premiumPresenter.dismiss() }
-        }
-        val canCustomizeStyle = canUseLocalPremiumFeatures(entitlement = premiumPresenter.entitlement)
-        key(premiumPresenter, uiState.identityKey) {
+        val uiState = themeViewModel.uiState.collectAsStateWithLifecycle().value
+        val style = appGraph.stylePreview.state.collectAsStateWithLifecycle().value
+        key(premiumPresenter, uiState.identityKey, style.owner) {
             ThemeRoute(
                 uiState = uiState,
-                effectiveTheme = if (canCustomizeStyle) uiState.selectedTheme else ThemeChoice.DARK,
-                isPremiumRequired = canCustomizeStyle.not(),
+                effectiveTheme = style.theme?.takeUnless { uiState.isSaving && !style.isFree }
+                    ?: uiState.selectedTheme,
                 onSelectTheme = { theme ->
-                    val identityKey = uiState.identityKey
-                    when (theme) {
-                        ThemeChoice.DARK -> {
-                            premiumPresenter.dismiss()
-                            // Writing Dark here would overwrite the retained premium selection that resubscription restores.
-                            if (canCustomizeStyle) {
-                                themeViewModel.selectTheme(theme = theme, identityKey = identityKey)
-                            }
-                        }
-
-                        ThemeChoice.LIGHT,
-                        ThemeChoice.SYSTEM -> {
-                            premiumPresenter.requestFeature(
-                                paywallEntryPoint = AnalyticsPaywallEntryPoint.THEME
-                            ) { result ->
-                                if (result == PremiumResult.ACCESS_GRANTED) {
-                                    themeViewModel.selectTheme(theme = theme, identityKey = identityKey)
-                                }
-                            }
-                        }
+                    if (style.isFree) {
+                        appGraph.stylePreview.selectTheme(style.owner, theme)
+                    } else {
+                        themeViewModel.selectTheme(
+                            theme = theme,
+                            identityKey = uiState.identityKey,
+                            purchaseTheme = style.theme
+                        )
                     }
                 },
                 onBack = { navController.popBackStack() }

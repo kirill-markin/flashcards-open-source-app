@@ -26,6 +26,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -107,6 +108,9 @@ private data class PreviewRecord(val draft: StylePreviewDraft?, val purchases: L
     val confirmedPurchase: StylePurchase? get() = purchases.singleOrNull()?.takeIf { it.confirmed }
 }
 
+// Even a repeat of the same RGB value is a distinct queued edit.
+internal class PendingAccentEdit(val owner: String, val color: String)
+
 internal class StylePreview(
     noBackupDirectory: File,
     private val scope: CoroutineScope,
@@ -127,6 +131,8 @@ internal class StylePreview(
     private val entitlement = preferences.observeEntitlement()
     private val current = MutableStateFlow(StylePreviewState(currentOwner(), entitlement.value, null, null))
     private val seconds = MutableStateFlow(0)
+    private val accentEdit = MutableStateFlow<PendingAccentEdit?>(null)
+    val pendingAccentEdit: StateFlow<PendingAccentEdit?> = accentEdit.asStateFlow()
     val state: StateFlow<StylePreviewState> = current.asStateFlow()
     val remainingSeconds: StateFlow<Int> = seconds.asStateFlow()
 
@@ -174,8 +180,15 @@ internal class StylePreview(
     fun selectTheme(owner: String?, theme: ThemeChoice) =
         select(owner) { it.copy(theme = theme) }
 
-    fun selectAccentColor(owner: String?, color: String) =
-        select(owner) { it.copy(accentColor = color) }
+    fun selectAccentColor(owner: String?, color: String) {
+        selectAccentColor(owner, color, null)
+    }
+
+    fun selectAccentColor(owner: String?, color: String, onFailure: ((Throwable) -> Unit)?) {
+        trackAccentEdit(owner, color, onFailure) {
+            enqueueSelection(owner) { it.copy(accentColor = color) }
+        }
+    }
 
     fun selectReviewAnimations(owner: String?, enabled: Boolean) =
         select(owner) { it.copy(reviewReactionAnimationsEnabled = enabled) }
@@ -187,11 +200,37 @@ internal class StylePreview(
         select(owner) { it.copy(appIcon = icon) }
 
     fun reset(owner: String?) {
-        edit(owner) { record -> record.copy(draft = null) }
+        trackAccentEdit(owner, defaultAccentColor, null) {
+            edit(owner) { record -> record.copy(draft = null) }
+        }
+    }
+
+    private fun trackAccentEdit(
+        owner: String?,
+        color: String,
+        onFailure: ((Throwable) -> Unit)?,
+        enqueue: () -> Job
+    ) {
+        val style = current.value
+        if (owner == null || owner != style.owner || !style.isFree) return
+        val edit = PendingAccentEdit(owner, color)
+        accentEdit.value = edit
+        enqueue().invokeOnCompletion { error ->
+            if (!accentEdit.compareAndSet(edit, null) || error == null || error is CancellationException) {
+                return@invokeOnCompletion
+            }
+            if (owner == currentOwner() && !canUseLocalPremiumFeatures(entitlement.value)) {
+                onFailure?.invoke(error)
+            }
+        }
     }
 
     private fun select(owner: String?, change: (StyleSelection) -> StyleSelection) {
-        edit(owner) { record ->
+        enqueueSelection(owner, change)
+    }
+
+    private fun enqueueSelection(owner: String?, change: (StyleSelection) -> StyleSelection): Job {
+        return edit(owner) { record ->
             val active = record.draft?.takeIf { it.expiresAtMillis != null }
             val previous = active?.selection ?: freeStyles
             val selection = change(previous)
@@ -205,8 +244,8 @@ internal class StylePreview(
         }
     }
 
-    private fun edit(owner: String?, change: (PreviewRecord) -> PreviewRecord) {
-        scope.launch(io) {
+    private fun edit(owner: String?, change: (PreviewRecord) -> PreviewRecord): Job {
+        return scope.launch(io) {
             val before = reconcile() ?: return@launch
             if (owner == null || owner != current.value.owner || owner != currentOwner() ||
                 canUseLocalPremiumFeatures(entitlement.value)

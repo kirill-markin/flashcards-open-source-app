@@ -19,12 +19,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
+import com.flashcardsopensourceapp.feature.settings.LocalSettingsStyles
 import com.flashcardsopensourceapp.feature.settings.R
 import com.flashcardsopensourceapp.feature.settings.SettingsScreenScaffold
+import com.flashcardsopensourceapp.feature.settings.StyleLabel
+import com.flashcardsopensourceapp.feature.settings.optionMarker
 import com.flashcardsopensourceapp.feature.settings.settingsScreenCardSpacing
 import com.flashcardsopensourceapp.feature.settings.settingsScreenContentPadding
 import com.flashcardsopensourceapp.feature.settings.settingsThemeOptionTag
 import com.flashcardsopensourceapp.feature.settings.settingsThemeScreenTag
+import com.flashcardsopensourceapp.feature.settings.stylePreviewItem
 
 @StringRes
 fun themeChoiceLabel(theme: ThemeChoice): Int {
@@ -39,11 +44,12 @@ fun themeChoiceLabel(theme: ThemeChoice): Int {
 fun ThemeRoute(
     uiState: ThemeUiState,
     effectiveTheme: ThemeChoice,
-    isPremiumRequired: Boolean,
     onSelectTheme: (ThemeChoice) -> Unit,
     onBack: () -> Unit
 ) {
     val isEnabled = uiState.canManagePreferences
+    val styles = LocalSettingsStyles.current
+    val field = AnalyticsStyleEntryPoint.THEME
     SettingsScreenScaffold(
         title = stringResource(R.string.settings_theme_title),
         onBack = onBack,
@@ -54,14 +60,6 @@ fun ThemeRoute(
             verticalArrangement = Arrangement.spacedBy(settingsScreenCardSpacing),
             modifier = Modifier.fillMaxSize().selectableGroup().testTag(settingsThemeScreenTag)
         ) {
-            if (isPremiumRequired) {
-                item {
-                    Text(
-                        text = stringResource(R.string.settings_theme_premium_note),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
             uiState.errorMessage?.let { message ->
                 item {
                     Text(text = message, color = MaterialTheme.colorScheme.error)
@@ -85,13 +83,19 @@ fun ThemeRoute(
                         )
                 ) {
                     ListItem(
-                        content = { Text(stringResource(themeChoiceLabel(theme = theme))) },
+                        content = {
+                            StyleLabel(
+                                title = stringResource(themeChoiceLabel(theme)),
+                                marker = styles.optionMarker(field, isDefault = theme == ThemeChoice.DARK, selected = selected)
+                            )
+                        },
                         trailingContent = {
                             RadioButton(selected = selected, onClick = null, enabled = isEnabled)
                         }
                     )
                 }
             }
+            stylePreviewItem(styles, field)
         }
     }
 }
