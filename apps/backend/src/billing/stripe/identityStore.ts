@@ -165,6 +165,38 @@ export async function loadStripeCheckoutAttemptInExecutor(
   return result.rows[0] === undefined ? null : toCheckout(result.rows[0]);
 }
 
+export async function findStripeEventAttemptInExecutor(
+  executor: DatabaseExecutor, environment: StripeEnvironment, sessionId: string | null, attemptIds: ReadonlyArray<string>,
+): Promise<StripeCheckoutAttempt | null> {
+  const result = await executor.query<CheckoutRow>(`SELECT ${checkoutColumns}
+    FROM billing.stripe_checkout_attempts AS attempt JOIN billing.stripe_customer_identities AS identity
+      USING (identity_id, environment)
+    WHERE attempt.environment = $1 AND (attempt.session_id = $2 OR attempt.attempt_id = ANY($3::uuid[]))`,
+  [environment, sessionId, attemptIds]);
+  if (result.rows.length > 1) throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
+    "The Stripe Session and payment identify different Checkout reservations.");
+  return result.rows[0] === undefined ? null : toCheckout(result.rows[0]);
+}
+
+// Only an existing erased purchase can admit a financial adjustment without a live profile.
+export async function lockRetiredStripePaymentIdentityInExecutor(
+  executor: DatabaseExecutor, environment: StripeEnvironment, customerId: string, paymentIntentId: string,
+): Promise<StripeCustomerIdentity | null> {
+  const result = await executor.query<IdentityRow>(`SELECT identity.* FROM billing.stripe_customer_identities AS identity
+    JOIN billing.purchases AS purchase ON purchase.environment = identity.environment AND purchase.user_id = identity.user_id
+    WHERE identity.environment = $1 AND identity.customer_id = $2 AND identity.account_deleted_at IS NOT NULL
+      AND purchase.provider = 'stripe' AND purchase.provider_purchase_id = $3
+      AND purchase.kind = 'one_time' AND purchase.tier = 'styles' AND purchase.invalidated_at IS NULL
+      AND purchase.account_deleted_at IS NOT NULL AND purchase.one_time_buyer_id = identity.user_id
+      AND purchase.one_time_buyer_deleted_at IS NOT NULL AND purchase.one_time_evidence IS NOT NULL
+    FOR UPDATE OF identity`, [environment, customerId, paymentIntentId]);
+  const row = result.rows[0];
+  if (row === undefined) return null;
+  await executor.query(`SELECT attempt_id FROM billing.stripe_checkout_attempts
+    WHERE identity_id = $1 AND environment = $2 ORDER BY attempt_id FOR UPDATE`, [row.identity_id, environment]);
+  return toIdentity(row);
+}
+
 export async function listRevokedStripeStylesPaymentsInExecutor(
   executor: DatabaseExecutor, identity: StripeCustomerIdentity, attempts: ReadonlyArray<StripeCheckoutAttempt>,
 ): Promise<ReadonlySet<string>> {
@@ -212,8 +244,16 @@ export async function reserveStripeCheckoutAttemptInExecutor(
 }
 
 export function requireOwnedStripeCheckout(attempt: StripeCheckoutAttempt, session: Stripe.Checkout.Session): void {
+  if (attempt.accountDeletedAt !== null) throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
+    "This Checkout belongs to a deleted account.");
+  requireStripeCheckoutBinding(attempt, session);
+}
+
+export function requireStripeCheckoutBinding(attempt: StripeCheckoutAttempt, session: Stripe.Checkout.Session): void {
   const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
-  if (attempt.accountDeletedAt !== null || session.client_reference_id !== attempt.attemptId
+  if ((attempt.accountDeletedAt !== null && (attempt.product !== "styles" || attempt.status !== "complete"
+    || attempt.sessionId !== session.id || session.status !== "complete"))
+    || session.client_reference_id !== attempt.attemptId
     || session.metadata?.nibomo_checkout_attempt_id !== attempt.attemptId || session.metadata.application !== "nibomo"
     || session.mode !== (attempt.product === "styles" ? "payment" : "subscription")
     || (attempt.product === "styles" && (session.subscription !== null || attempt.trialDays !== 0 || attempt.checkoutMode !== "managed"))
