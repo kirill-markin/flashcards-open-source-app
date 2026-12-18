@@ -99,6 +99,18 @@ const productAnalyticsInsertColumns: ReadonlyArray<ProductAnalyticsInsertColumn<
   },
 ];
 
+// Only a server fact can arrive under an already erased buyer's pseudonym.
+export type ServerProductAnalyticsEventRow = ProductAnalyticsEventRow & Readonly<{
+  identityState?: "anonymized";
+}>;
+
+const serverProductAnalyticsInsertColumns: ReadonlyArray<
+  ProductAnalyticsInsertColumn<ServerProductAnalyticsEventRow>
+> = [
+  ...productAnalyticsInsertColumns,
+  { columnName: "identity_state", columnType: "text", readValue: (row) => row.identityState ?? "active" },
+];
+
 // Both client ingests' columns: the shared list plus the facts derived from the request that
 // carried the event.
 const clientProductAnalyticsInsertColumns: ReadonlyArray<
@@ -142,7 +154,7 @@ function buildInsertProductAnalyticsEventsSql<Row extends ProductAnalyticsEventR
   ].join("");
 }
 
-const insertProductAnalyticsEventsSql = buildInsertProductAnalyticsEventsSql(productAnalyticsInsertColumns);
+const insertProductAnalyticsEventsSql = buildInsertProductAnalyticsEventsSql(serverProductAnalyticsInsertColumns);
 const insertClientProductAnalyticsEventsSql = buildInsertProductAnalyticsEventsSql(
   clientProductAnalyticsInsertColumns,
 );
@@ -366,11 +378,11 @@ async function runAnalyticsWrite<Result>(
 
 async function insertEventRowsInTransaction(
   client: pg.PoolClient,
-  rows: ReadonlyArray<ProductAnalyticsEventRow>,
+  rows: ReadonlyArray<ServerProductAnalyticsEventRow>,
 ): Promise<number> {
   const result = await client.query(
     insertProductAnalyticsEventsSql,
-    buildInsertParameters(productAnalyticsInsertColumns, rows),
+    buildInsertParameters(serverProductAnalyticsInsertColumns, rows),
   );
   return result.rowCount ?? 0;
 }
@@ -524,7 +536,7 @@ async function upsertInstallationProfileInTransaction(
 // Returns the number of rows actually stored. A redelivered batch conflicts on event_id and stores
 // nothing, so a smaller number than the input length means the events were already ingested.
 export async function insertProductAnalyticsEvents(
-  rows: ReadonlyArray<ProductAnalyticsEventRow>,
+  rows: ReadonlyArray<ServerProductAnalyticsEventRow>,
 ): Promise<number> {
   if (rows.length === 0) {
     return 0;

@@ -181,6 +181,7 @@ export type PurchasePrice = Readonly<{
 }>;
 
 type OneTimePurchaseFact = ProviderPurchaseFact & Readonly<{
+  identityState?: "anonymized";
   environment: ProductAnalyticsBillingEnvironment;
   productId: string;
 }>;
@@ -223,6 +224,7 @@ export async function recordPurchaseCompletedAnalytics(
     serverReceivedAt: fact.receivedAt,
     userId: fact.userId,
     subjectUserId: fact.userId,
+    identityState: fact.kind === "one_time" ? fact.identityState : undefined,
     guestSessionId: null,
     workspaceId: null,
     anonymousId: null,
@@ -259,6 +261,7 @@ export async function recordOneTimePurchaseRevokedAnalytics(
     serverReceivedAt: fact.receivedAt,
     userId: fact.userId,
     subjectUserId: fact.userId,
+    identityState: fact.identityState,
     guestSessionId: null,
     workspaceId: null,
     anonymousId: null,

@@ -41,10 +41,44 @@ export function handleMonetizationExecutorQuery<Row extends pg.QueryResultRow>(
 ): pg.QueryResult<Row> | null {
   const { state } = context;
 
-  // Existing guest fixtures contain no Stripe identities, Checkout or browser trial reservations.
-  if (text.startsWith("UPDATE billing.stripe_customer_identities")
+  // Explicit deletion has no linked accounts, analytics events or provider payloads in these fixtures.
+  if (text.startsWith("WITH RECURSIVE identity_edges AS")
+    || text.startsWith("DELETE FROM analytics.installation_profiles")
+    || text.startsWith("UPDATE analytics.product_events")
+    || text.startsWith("UPDATE analytics.guest_browser_checks")
+    || text.startsWith("DELETE FROM analytics.identity_links")
+    || text.startsWith("UPDATE billing.stripe_email_deliveries")
+    || text.includes("UPDATE billing.provider_events SET")
+    || text.startsWith("UPDATE billing.stripe_customer_identities")
     || text.startsWith("UPDATE billing.stripe_checkout_attempts")
     || text === "SELECT ai.transfer_browser_guest_trial($1, $2)") {
+    return createQueryResult<Row>([]);
+  }
+
+  if (text.startsWith("UPDATE billing.purchases SET user_id = CASE")
+    || text.startsWith("UPDATE billing.grants SET user_id = $1 WHERE user_id = ANY")
+    || text.startsWith("WITH person_billing_state AS")) {
+    const pseudonym = String(params[0]);
+    const person = params[1];
+    if (!Array.isArray(person) || person.length !== 1) throw new Error("Expected one guest for erasure.");
+    const guest = person[0];
+    if (text.startsWith("UPDATE billing.purchases")) {
+      state.purchases = state.purchases.map((row) => ({ ...row,
+        user_id: row.user_id === guest ? pseudonym : row.user_id,
+        previous_user_id: row.previous_user_id === guest ? pseudonym : row.previous_user_id,
+      }));
+    } else if (text.startsWith("UPDATE billing.grants")) {
+      state.grants = state.grants.map((row) => row.user_id === guest ? { ...row, user_id: pseudonym } : row);
+    } else {
+      state.userBillingState = state.userBillingState.map((row) => row.user_id === guest ? { ...row, user_id: pseudonym } : row);
+    }
+    return createQueryResult<Row>([]);
+  }
+
+  if (text === "DELETE FROM billing.entitlement_snapshots WHERE user_id = ANY($1::text[])") {
+    const person = params[0];
+    if (!Array.isArray(person)) throw new Error("Expected guest IDs for snapshot erasure.");
+    state.entitlementSnapshots = state.entitlementSnapshots.filter((row) => !person.includes(row.user_id));
     return createQueryResult<Row>([]);
   }
 
