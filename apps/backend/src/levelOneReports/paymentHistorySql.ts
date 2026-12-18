@@ -8,7 +8,9 @@ export const paymentProviderPlatforms = {
   apple: "ios", google: "android", stripe: "web",
 } as const satisfies Readonly<Record<PaymentProvider, ReviewEventPlatform>>;
 
-/** The `paymentProviderPlatforms` platform of the provider code `providerSqlExpression`. */
+// Styles products were created on this UTC day. Server facts have no completeness watermark.
+export const oneTimeSalesPossibleFrom = "2026-12-18";
+
 export function buildPaymentProviderPlatformSql(providerSqlExpression: string): string {
   const branches = Object.entries(paymentProviderPlatforms)
     .map(([provider, platform]) => `WHEN ${escapeSqlStringLiteral(provider)} THEN ${escapeSqlStringLiteral(platform)}`);
@@ -42,6 +44,80 @@ export function buildGoogleSubscriptionOrdersCteSql(): string {
   WHERE orders.environment = 'production'
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(orders.native_fields->'lineItems') AS item
       WHERE item ? 'subscriptionDetails')
+)`;
+}
+
+export function buildDurablePayerSql(actorIdSql: string): string {
+  // Retired shells and erased accounts cannot establish eligibility.
+  return `(EXISTS (
+      SELECT 1 FROM auth.user_identities AS identity WHERE lower(identity.user_id) = ${actorIdSql}
+    ) OR EXISTS (
+      SELECT 1 FROM org.workspace_memberships AS membership WHERE lower(membership.user_id) = ${actorIdSql}
+    ))`;
+}
+
+// Stripe follows the account. Only an account union moves an attached native purchase without
+// recording a previous holder. A guest may upgrade into a different account after Restore.
+export function buildPaymentFactActorSql(): string {
+  return `CROSS JOIN LATERAL (
+    SELECT recorded.id AS recorded_id,
+      CASE WHEN lower(purchase.user_id) <> recorded.id AND purchase.account_deleted_at IS NULL
+        AND fact.identity_state = 'active' AND fact.user_id IS NOT NULL
+        AND (purchase.provider = 'stripe' OR (purchase.previous_user_id IS NULL AND recorded.id = fact.user_id::text
+          AND EXISTS (SELECT 1 FROM org.user_settings AS profile WHERE lower(profile.user_id) = recorded.id)
+          AND NOT ${buildDurablePayerSql("recorded.id")}))
+      THEN lower(purchase.user_id) ELSE recorded.id END AS id,
+      purchase.previous_user_id IS NULL OR EXISTS (
+        SELECT 1 FROM auth.guest_upgrade_history AS upgrade
+        WHERE upgrade.source_guest_user_id = purchase.previous_user_id
+          AND lower(upgrade.target_user_id) = recorded.id
+          AND lower(purchase.user_id) = recorded.id
+      ) AS no_transfer
+    FROM (SELECT COALESCE((
+      SELECT lower(target_user_id) FROM auth.guest_upgrade_history
+      WHERE lower(source_guest_user_id) = fact.user_id::text ORDER BY merged_at DESC LIMIT 1
+    ), fact.actor_id::text) AS id) AS recorded
+  ) AS fact_actor`;
+}
+
+// A guest upgrade may be present only in auth history. A later account merge can change the payer again.
+export const paymentFactActorIdsSql = "ARRAY[fact.user_id::text, fact.actor_id::text, fact_actor.recorded_id, fact_actor.id]";
+
+export function buildOneTimePaymentEventsCteSql(): string {
+  // Join before excluding so a refund cannot reappear as an orphan of an excluded sale.
+  return `one_time_facts AS (
+  SELECT fact.event_id, fact.event_name, fact.occurred_at AS event_at, fact_actor.id AS user_id,
+    fact_actor.recorded_id, ${paymentFactActorIdsSql} AS actor_ids,
+    fact.identity_state = 'active' AND fact.user_id IS NOT NULL
+      AND ${buildDurablePayerSql("fact_actor.id")} AS identified,
+    fact.event_properties->>'provider' AS provider, fact.event_properties->>'purchase_id' AS purchase_id,
+    CASE WHEN fact.event_name = 'purchase_completed' THEN (fact.event_properties->>'price_amount_micros')::numeric
+      ELSE (fact.event_properties->>'refund_amount_micros')::numeric END AS amount_micros,
+    CASE WHEN fact.event_name = 'purchase_completed' THEN fact.event_properties->>'price_currency'
+      ELSE fact.event_properties->>'refund_currency' END AS currency
+  FROM analytics.product_events_resolved AS fact
+  LEFT JOIN billing.purchases AS purchase
+    ON purchase.purchase_id::text = fact.event_properties->>'purchase_id'
+    AND purchase.provider = fact.event_properties->>'provider' AND purchase.environment = 'production'
+    AND purchase.kind = 'one_time' AND purchase.tier = 'styles'
+  ${buildPaymentFactActorSql()}
+  WHERE fact.origin = 'server' AND fact.trust_level = 'server_derived'
+    AND fact.event_name IN ('purchase_completed', 'purchase_revoked')
+    AND fact.event_properties->>'kind' = 'one_time' AND fact.event_properties->>'tier' = 'styles'
+    AND fact.event_properties->>'environment' = 'production'
+    AND fact.event_id = analytics.derive_server_event_id(fact.event_name, ARRAY[fact.event_properties->>'purchase_id'])
+    AND ((fact.event_properties->>'provider' IN ('apple', 'google') AND fact.event_properties->>'product_id' = 'styles_lifetime')
+      OR (fact.event_properties->>'provider' = 'stripe' AND fact.event_properties->>'product_id' ~ '^prod_[A-Za-z0-9]+$'))
+), one_time_events AS (
+  SELECT event.event_id, event.event_name, event.event_at, event.provider, event.purchase_id,
+    event.amount_micros, event.currency, COALESCE(sale.user_id, event.user_id) AS user_id,
+    COALESCE(sale.identified, event.identified) AS identified,
+    COALESCE(sale.recorded_id, event.recorded_id) AS recorded_id
+  FROM one_time_facts AS event
+  LEFT JOIN one_time_facts AS sale ON event.event_name = 'purchase_revoked'
+    AND sale.event_name = 'purchase_completed' AND sale.purchase_id = event.purchase_id AND sale.provider = event.provider
+  WHERE true
+${buildExcludedActorSqlLines("ANY(event.actor_ids || sale.actor_ids)").join("\n")}
 )`;
 }
 
@@ -88,7 +164,7 @@ export function buildPaymentHistoryCtesSql(): string {
             AND (previous.purchased_at, previous.transaction_id) < (period.purchased_at, period.transaction_id)
         ) THEN 'recurring' ELSE 'first' END ELSE 'unclassified' END
     END AS series,
-    period.native_reason = 'PURCHASE' AS native_purchase
+    period.native_reason = 'PURCHASE' AS native_purchase, period.transaction_id AS payment_id
   FROM apple_periods AS period
   WHERE period.price > 0 OR (period.is_trial AND period.price = 0)
 ), ${buildGoogleSubscriptionOrdersCteSql()}, google_periods AS (
@@ -105,7 +181,8 @@ export function buildPaymentHistoryCtesSql(): string {
       OR item->'subscriptionDetails'->'offerPhaseDetails' ? 'freeTrialDetails'
   ) AS trial ON true
 ), google_events AS (
-  SELECT 'google'::text AS provider, subject_id, trial_at AS event_at, 'trial'::text AS series, false AS native_purchase
+  SELECT 'google'::text AS provider, subject_id, trial_at AS event_at, 'trial'::text AS series, false AS native_purchase,
+    NULL::text AS payment_id
   FROM (
     SELECT root_id, subject_id, MIN(trial_at) AS trial_at
     FROM google_periods WHERE trial_at IS NOT NULL AND amount = 0
@@ -125,7 +202,7 @@ export function buildPaymentHistoryCtesSql(): string {
         AND previous.amount > 0 AND previous.paid_at IS NOT NULL
         AND (previous.paid_at, previous.order_id) < (period.paid_at, period.order_id)
     ) THEN 'recurring' ELSE 'first' END ELSE 'unclassified' END,
-    false
+    false, period.order_id
   FROM google_periods AS period WHERE period.amount > 0 AND period.paid_at IS NOT NULL
 ), ${buildStripePositiveInvoicePaymentsCteSql()}, stripe_paid_periods AS (
   SELECT invoice_id, subscription_id, subject_id, MIN(paid_at) AS paid_at
@@ -134,7 +211,7 @@ export function buildPaymentHistoryCtesSql(): string {
 ), stripe_events AS (
   SELECT 'stripe'::text AS provider, subject_id,
     to_timestamp((native_fields->>'trial_start')::double precision) AS event_at,
-    'trial'::text AS series, false AS native_purchase
+    'trial'::text AS series, false AS native_purchase, NULL::text AS payment_id
   FROM billing.stripe_subscriptions WHERE environment = 'production'
     AND native_fields->>'trial_start' IS NOT NULL
   UNION ALL
@@ -154,19 +231,22 @@ export function buildPaymentHistoryCtesSql(): string {
       WHERE previous.subscription_id = period.subscription_id
         AND (previous.paid_at, previous.invoice_id) < (period.paid_at, period.invoice_id)
     ) THEN 'recurring' ELSE 'first' END ELSE 'unclassified' END,
-    false
+    false, period.invoice_id
   FROM stripe_paid_periods AS period
-), payment_events AS (
+), subscription_events AS (
+  SELECT provider, subject_id, event_at, series, native_purchase, payment_id FROM apple_events
+  UNION ALL SELECT provider, subject_id, event_at, series, native_purchase, payment_id FROM google_events
+  UNION ALL SELECT provider, subject_id, event_at, series, native_purchase, payment_id FROM stripe_events
+), ${buildOneTimePaymentEventsCteSql()}, payment_events AS (
   SELECT events.provider, events.event_at, events.series, events.native_purchase,
-    pg_catalog.lower(subjects.user_id) AS user_id
-  FROM (
-    SELECT provider, subject_id, event_at, series, native_purchase FROM apple_events
-    UNION ALL SELECT provider, subject_id, event_at, series, native_purchase FROM google_events
-    UNION ALL SELECT provider, subject_id, event_at, series, native_purchase FROM stripe_events
-  ) AS events
+    pg_catalog.lower(subjects.user_id) AS user_id, events.payment_id
+  FROM subscription_events AS events
   JOIN billing.history_subjects AS subjects ON subjects.subject_id = events.subject_id
   WHERE subjects.environment = 'production'
 ${buildExcludedActorSqlLines("pg_catalog.lower(subjects.user_id)").join("\n")}
+  UNION ALL
+  SELECT provider, event_at, 'one_time', false, user_id, event_id::text
+  FROM one_time_events WHERE event_name = 'purchase_completed' AND amount_micros > 0
 )`;
 }
 

@@ -29,11 +29,18 @@ export const paymentSourceProviders = {
 } as const;
 type PaymentSource = keyof typeof paymentSourceProviders;
 export const paymentProviders = ["apple", "google", "stripe"] as const;
+// Public dashboard v1 and v3 publish subscription series only.
 export const paymentSeries = ["trial", "first", "recurring"] as const;
+export const positiveEventSeries = [...paymentSeries, "one_time"] as const;
+export const paymentEventSeries = [...positiveEventSeries, "refund"] as const;
 export type PaymentProvider = (typeof paymentProviders)[number];
 export type PaymentSeries = (typeof paymentSeries)[number];
+export type PaymentEventSeries = (typeof paymentEventSeries)[number];
 export const paymentProviderLabels = { apple: "Apple", google: "Google", stripe: "Stripe" } as const;
-export const paymentSeriesLabels = { trial: "Trial starts", first: "First payments", recurring: "Recurring payments" } as const;
+export const paymentSeriesLabels = {
+  trial: "Trial starts", first: "First subscription payments", recurring: "Recurring payments",
+  one_time: "One-time purchases", refund: "One-time refunds",
+} as const;
 // The provider survey codes of `autorenew_disabled` in apps/backend/src/productAnalytics/catalog.ts.
 export const cancellationSurveyReasonLabels = {
   unused: "Not using it", too_expensive: "Too expensive", switched_service: "Switched service",
@@ -42,8 +49,20 @@ export const cancellationSurveyReasonLabels = {
 } as const;
 type CancellationSurveyReason = keyof typeof cancellationSurveyReasonLabels;
 
+export type OneTimeAmounts = Readonly<{
+  currency: string | null;
+  charged: string | null;
+  refunded: string | null;
+  purchases: number;
+  refundedPurchases: number;
+  refunds: number;
+  unpriced: number;
+  refundedUnpriced?: number;
+  revokedWithoutRefund: number;
+}>;
 export type ProviderPaymentBucket = Readonly<{
-  counts: Readonly<Record<PaymentSeries, number | null>>;
+  counts: Readonly<Record<PaymentSeries, number | null> & Partial<Record<"one_time" | "refund", number | null>>>;
+  oneTime?: ReadonlyArray<OneTimeAmounts>;
   complete: boolean;
   unclassified: number;
   nativeRepurchases: number;
@@ -83,7 +102,8 @@ export type WhoPaidUsReport = Readonly<{
 
 export function buildWhoPaidUsAvailableRangeSql(): string {
   return `WITH ${buildPaymentHistoryCtesSql()}
-SELECT (MIN(event_at) AT TIME ZONE 'UTC')::date AS history_from FROM payment_events`;
+SELECT (LEAST((SELECT MIN(event_at) FROM payment_events),
+  (SELECT MIN(event_at) FROM one_time_events)) AT TIME ZONE 'UTC')::date AS history_from`;
 }
 
 /** Shared time boundary for classified payment events in a report bucket. */
@@ -92,9 +112,33 @@ export function buildPaymentBucketEventTimeSql(): string {
     AND event.event_at < (buckets.selected_to + 1)::timestamp AT TIME ZONE 'UTC'`;
 }
 
-// Events summed per bucket, since they are events rather than people. A bucket is complete only when
-// every latest Stripe catalog scan succeeded and covers all of its selected days. A provider outside
-// the selected platforms keeps its rows but joins no event and is complete, so it proves its zero.
+// Refunds belong to their own UTC date. The purchase cohort also shows its known outcome at the report cutoff.
+function buildOneTimeTotalsSql(eventPlatforms: ReadonlyArray<ReviewEventPlatform>): string {
+  return `one_time_totals AS (
+  SELECT buckets.bucket_date, event.provider, event.currency,
+    COUNT(*) FILTER (WHERE event.event_name = 'purchase_completed' AND event.amount_micros > 0) AS purchases,
+    COUNT(*) FILTER (WHERE event.event_name = 'purchase_completed' AND event.amount_micros > 0
+      AND returned.amount_micros > 0) AS refunded_purchases,
+    COUNT(*) FILTER (WHERE event.event_name = 'purchase_revoked' AND event.amount_micros > 0) AS refunds,
+    COUNT(*) FILTER (WHERE event.event_name = 'purchase_completed' AND event.amount_micros IS NULL) AS unpriced,
+    COUNT(*) FILTER (WHERE event.event_name = 'purchase_completed' AND event.amount_micros IS NULL
+      AND returned.amount_micros > 0) AS refunded_unpriced,
+    COUNT(*) FILTER (WHERE event.event_name = 'purchase_revoked'
+      AND COALESCE(event.amount_micros, 0) = 0) AS revoked_without_refund,
+    trim_scale(SUM(event.amount_micros) FILTER (WHERE event.event_name = 'purchase_completed') * 0.000001)::text AS charged,
+    trim_scale(SUM(event.amount_micros) FILTER (WHERE event.event_name = 'purchase_revoked') * 0.000001)::text AS refunded
+  FROM report_buckets AS buckets
+  JOIN one_time_events AS event ON true
+    ${buildPaymentBucketEventTimeSql()}
+    ${buildEventPlatformsNarrowingSql(buildPaymentProviderPlatformSql("event.provider"), eventPlatforms)}
+  LEFT JOIN one_time_events AS returned ON event.event_name = 'purchase_completed'
+    AND returned.event_name = 'purchase_revoked' AND returned.purchase_id = event.purchase_id
+    AND returned.provider = event.provider
+    AND returned.event_at < (SELECT MAX(selected_to) + 1 FROM report_buckets)::timestamp AT TIME ZONE 'UTC'
+  GROUP BY buckets.bucket_date, event.provider, event.currency
+)`;
+}
+
 export function buildWhoPaidUsStatements(
   dateRange: AnalyticsDateRange,
   period: ReportPeriod,
@@ -106,6 +150,7 @@ export function buildWhoPaidUsStatements(
     ? `NOT (${buildEventPlatformsFilterSql(buildPaymentProviderPlatformSql("bucketed.provider"), eventPlatforms)}) OR `
     : "";
   return [`WITH ${buildPaymentHistoryCtesSql()}, ${buildPaymentCoverageCtesSql()}, ${buildReportBucketsCteSql(period, range)},
+${buildOneTimeTotalsSql(eventPlatforms)},
 providers(provider) AS (VALUES ('apple'), ('google'), ('stripe')),
 bucketed AS (
   SELECT buckets.bucket_date, buckets.selected_from, buckets.selected_to, providers.provider,
@@ -134,7 +179,10 @@ SELECT ${buildReportBucketColumnsSql("covered")}, provider, complete,
   CASE WHEN trial > 0 OR complete THEN trial END AS trial,
   CASE WHEN first > 0 OR (complete AND unclassified = 0) THEN first END AS first,
   CASE WHEN recurring > 0 OR (complete AND unclassified = 0) THEN recurring END AS recurring,
-  unclassified, native_repurchases
+  unclassified, native_repurchases,
+  (SELECT jsonb_agg(to_jsonb(totals) - 'bucket_date' - 'provider' ORDER BY totals.currency)
+    FROM one_time_totals AS totals
+    WHERE totals.bucket_date = covered.bucket_date AND totals.provider = covered.provider) AS one_time
 FROM covered ORDER BY covered.bucket_date, provider`,
 `WITH ${buildPaymentCoverageCtesSql()}
 SELECT provider, source, COALESCE(status, 'missing') AS status,
@@ -193,9 +241,35 @@ function parseCancellations(row: AdminQueryRow): CancellationsBucket | null {
   };
 }
 
-export function getPaymentSeriesTotal(entry: WhoPaidUsBucket, series: PaymentSeries): number | null {
-  const counts = paymentProviders.map((provider) => entry.providers[provider].counts[series]);
+function parseOneTimeAmounts(value: AdminQueryValue | undefined): ReadonlyArray<OneTimeAmounts> {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error(`${reportLabel} requires one-time amounts by currency.`);
+  return value.map((row: AdminQueryValue) => {
+    if (!isObjectValue(row)) throw new Error(`${reportLabel} returned an invalid one-time payment group.`);
+    const currency = parseNullableString(row, "currency");
+    const charged = parseNullableString(row, "charged");
+    const refunded = parseNullableString(row, "refunded");
+    if ((currency !== null && !/^[A-Z]{3}$/u.test(currency))
+      || [charged, refunded].some((amount) => amount !== null && (currency === null || !/^\d+(?:\.\d{1,6})?$/u.test(amount)))) {
+      throw new Error(`${reportLabel} returned an invalid one-time amount or currency.`);
+    }
+    const unpriced = parseRequiredCount(row, "unpriced");
+    const refundedUnpriced = row.refunded_unpriced === undefined ? undefined : parseRequiredCount(row, "refunded_unpriced");
+    if (refundedUnpriced !== undefined && refundedUnpriced > unpriced) {
+      throw new Error(`${reportLabel} returned more refunded unpriced orders than unpriced orders.`);
+    }
+    return {
+      currency, charged, refunded, purchases: parseRequiredCount(row, "purchases"),
+      refundedPurchases: parseRequiredCount(row, "refunded_purchases"), refunds: parseRequiredCount(row, "refunds"),
+      unpriced, refundedUnpriced, revokedWithoutRefund: parseRequiredCount(row, "revoked_without_refund"),
+    };
+  });
+}
+
+export function getPaymentSeriesTotal(entry: WhoPaidUsBucket, series: PaymentEventSeries): number | null {
+  const counts = paymentProviders.map((provider) => entry.providers[provider].counts[series] ?? null);
   const recorded = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+  if (series === "one_time" || series === "refund") return counts.some((count) => count !== null) ? recorded : null;
   return recorded > 0 || counts.every((count) => count !== null) ? recorded : null;
 }
 
@@ -222,12 +296,16 @@ export function parseWhoPaidUsReport(
       throw new Error(`${reportLabel} returned invalid bucket coverage or a duplicate bucket/provider.`);
     }
     bucketsByKey.set(bucket.key, bucket);
+    const oneTime = parseOneTimeAmounts(row.one_time);
     rowsByKey.set(`${bucket.key}:${provider}`, {
       counts: {
         trial: parseActivityCount(row.trial ?? null, reportLabel, "trial"),
         first: parseActivityCount(row.first ?? null, reportLabel, "first"),
         recurring: parseActivityCount(row.recurring ?? null, reportLabel, "recurring"),
+        one_time: oneTime.some((item) => item.charged !== null) ? oneTime.reduce((sum, item) => sum + item.purchases, 0) : null,
+        refund: oneTime.some((item) => item.refunded !== null) ? oneTime.reduce((sum, item) => sum + item.refunds, 0) : null,
       },
+      oneTime,
       complete: row.complete,
       unclassified: parseRequiredCount(row, "unclassified"),
       nativeRepurchases: parseRequiredCount(row, "native_repurchases"),

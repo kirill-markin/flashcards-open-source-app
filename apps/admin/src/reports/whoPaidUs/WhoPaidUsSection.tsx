@@ -14,9 +14,9 @@ import { ReportBucketChart, type ReportComparison } from "../levelOneMetrics/Rep
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { useReportRange, type ReportRangeLoad } from "../levelOneMetrics/useReportRange";
 import { cancellationsTrackedFrom } from "./cancellationsSql";
-import { getPaymentSeriesTotal, loadWhoPaidUsReport, paymentSeries, paymentSeriesLabels, type WhoPaidUsReport } from "./query";
+import { getPaymentSeriesTotal, loadWhoPaidUsReport, paymentEventSeries, paymentSeriesLabels, type WhoPaidUsReport } from "./query";
 
-const chartKeys = [...paymentSeries, "cancellations"] as const;
+const chartKeys = [...paymentEventSeries, "cancellations"] as const;
 const chartKeyLabels = { ...paymentSeriesLabels, cancellations: "Cancellations" } as const;
 
 export type WhoPaidUsSelection = Readonly<{
@@ -41,7 +41,7 @@ export function WhoPaidUsOverviewSection(props: WhoPaidUsSelection & Readonly<{
   const comparison = useReportRange(config, comparisonDateRange, "Who paid us", loadRange, onTerminalAdminError);
 
   return (
-    <SubscriptionEventsSection
+    <PaymentEventsSection
       title="Who paid us"
       period={period}
       eventDeviceTypes={props.eventDeviceTypes}
@@ -53,7 +53,7 @@ export function WhoPaidUsOverviewSection(props: WhoPaidUsSelection & Readonly<{
   );
 }
 
-export function SubscriptionEventsSection(props: Readonly<{
+export function PaymentEventsSection(props: Readonly<{
   title: string;
   period: ReportPeriod;
   eventDeviceTypes: ReadonlyArray<ProductEventDeviceType>;
@@ -67,7 +67,7 @@ export function SubscriptionEventsSection(props: Readonly<{
   const reports = [state, comparison?.load.state].flatMap((load) => load?.status === "ready" ? [load.report] : []);
   const empty = reports.length > 0 && reports.every((report) =>
     report.buckets.every((entry) => entry.cancellations === null
-      && paymentSeries.every((series) => getPaymentSeriesTotal(entry, series) === null)));
+      && paymentEventSeries.every((series) => getPaymentSeriesTotal(entry, series) === null)));
 
   return (
     <section className="dashboard-section" data-testid="who-paid-us-section">
@@ -76,15 +76,15 @@ export function SubscriptionEventsSection(props: Readonly<{
           <h2>{title}</h2>
           <ExplanationTip label={`What ${title} shows`} explanationId="who-paid-us-explanation">
             <ul>
-              <li>Each bar sums production subscription events by their actual UTC time across its selected days. One person can contribute multiple events.</li>
-              <li>Trial starts require native free-trial evidence. First payment is the first successful positive paid period in verified original subscription history; later successful periods are recurring, even when a provider labels the first charge a renewal.</li>
+              <li>Each bar counts production events on their UTC dates. One person can contribute multiple events.</li>
+              <li>Trial starts require provider evidence. The first positive charge in a verified subscription history counts as the first payment, even if the store calls it a renewal. Later paid periods are recurring.</li>
               <li>New Google order roots and new Stripe subscriptions begin new histories. Apple PURCHASE after an earlier paid period stays recurring. Reactivations are not new globally unique customers.</li>
-              <li>Refunds do not erase historical charges. Multiple Stripe invoice payments count once per paid invoice. Sandbox and gifts are excluded, and so are the people every Level 1 chart excludes; payments with no linked account still count, and erasure alone never drops one.</li>
-              <li>Red bars below zero are cancellations: subscriptions whose auto-renewal the person turned off with Apple, Google Play or Stripe, during a trial or a paid period, counted on the UTC day of the provider’s own time for the change and excluding the same people as payments. Renewals a provider stopped after a failed charge are left out; a cancellation later undone still counts. Tracking starts on {cancellationsTrackedFrom} UTC, so a bar wholly before it is unavailable.</li>
-              <li>The Platform filter keeps the payments and cancellations of the selected platforms’ stores: Apple for iOS, Google Play for Android and Stripe for web. A store left out counts 0, and Agent API and Unresolved have no store.</li>
-              <li>The Device filter does not narrow these events, because payments and cancellations carry no device class.</li>
-              <li>The App version filter does not narrow these events, because payments and cancellations carry no app version.</li>
-              <li>Apple notification discovery and Google discoverable orders are partial merchant inventories. Known counts remain visible after an import failure; absent or unclassified history is unavailable. Stripe completed production catalog scans can prove zero only for a bar whose every day lies inside their covered window.</li>
+              <li>One-time purchases count each confirmed positive styles payment once. Restoring access adds no payment. A dash means no amount was observed. Details lists missing prices separately.</li>
+              <li>Pink bars below zero count confirmed one-time refunds on the refund date. The original charge stays on its purchase date. Revoking access alone does not confirm a refund.</li>
+              <li>Red bars count people turning off subscription renewal during a trial or paid period, even if they later turn it back on. Failed charges are excluded. Tracking starts on {cancellationsTrackedFrom} UTC.</li>
+              <li>Multiple Stripe invoice payments count once per paid invoice. Sandbox, gifts and excluded actors are omitted. Unlinked and anonymized payments still count.</li>
+              <li>Platform selects Apple for iOS, Google Play for Android and Stripe for web. Device and app version do not apply.</li>
+              <li>Mobile history is partial. Known counts stay visible after an import failure. Only complete Stripe scans can establish zero subscription events for a full period.</li>
               {state.status === "ready" ? <li>Generated {formatGeneratedAt(state.report.generatedAtUtc)}.</li> : null}
             </ul>
           </ExplanationTip>
@@ -105,7 +105,7 @@ export function SubscriptionEventsSection(props: Readonly<{
         buildComparisonPresentation={buildWhoPaidUsComparisonPresentation}
         title={title}
         period={period}
-        yLabel="Recorded subscription events"
+        yLabel="Recorded events"
         metaLabel={`Events per ${period} · partial history`}
         colorKey={<ChartColorKey ariaLabel={`${title} color key`} keys={chartKeys}
           getColor={(key) => paymentColors[key]} getLabel={(key) => chartKeyLabels[key]} />}

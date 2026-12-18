@@ -1,27 +1,27 @@
+import { entitlementTiers, getEntitlementTierRank, tierIncludesPremiumAi } from "../../../backend/src/billing/tiers";
+import { buildInPredicateSql } from "../../../backend/src/levelOneReports/filterSql";
+import { escapeSqlStringLiteral } from "../sql";
+
 // A person's current access in SQL, by the rules `resolveEntitlement` in
 // apps/backend/src/billing/resolver.ts owns (docs/premium-entitlements.md); change it only to follow
 // that function. It never reads `billing.entitlement_snapshots`, which the reporting role cannot read.
 
-/** The ranks of apps/backend/src/billing/tiers.ts; NULL for a tier outside that catalogue. */
-const tierRankSql = "CASE inputs.tier WHEN 'free' THEN 10 WHEN 'premium' THEN 20 WHEN 'lifetime' THEN 30 END";
+const tierRankSql = `CASE inputs.tier ${entitlementTiers
+  .map((tier) => `WHEN ${escapeSqlStringLiteral(tier)} THEN ${getEntitlementTierRank(tier)}`).join(" ")} END`;
 
-/**
- * Every purchase and grant the backend store loads for a person, with the status it grants now or
- * NULL. Like the store, it leaves out unattached purchases and purchases carrying `invalidated_at` or
- * `account_deleted_at`; sandbox purchases grant like any other. `until` is the end the resolver
- * publishes: `grace_until` for a purchase in grace.
- */
 const accessInputsSql = `SELECT purchases.user_id,
       purchases.purchase_id::text AS candidate_id,
       'purchase' AS source,
       purchases.tier,
       CASE
+        WHEN purchases.tier = 'styles' AND (purchases.kind <> 'one_time' OR purchases.status <> 'active') THEN NULL
         WHEN purchases.status = 'active' AND (purchases.until IS NULL OR purchases.until > now()) THEN 'active'
         WHEN purchases.status = 'in_grace' AND (purchases.grace_until IS NULL OR purchases.grace_until > now()) THEN 'in_grace'
       END AS granting_status,
-      CASE WHEN purchases.status = 'in_grace' THEN purchases.grace_until ELSE purchases.until END AS until,
-      purchases.is_trial,
-      purchases.will_renew,
+      CASE WHEN purchases.tier = 'styles' THEN NULL
+        WHEN purchases.status = 'in_grace' THEN purchases.grace_until ELSE purchases.until END AS until,
+      purchases.tier <> 'styles' AND purchases.is_trial AS is_trial,
+      purchases.tier <> 'styles' AND purchases.will_renew AS will_renew,
       purchases.environment = 'sandbox' AS is_sandbox
     FROM billing.purchases AS purchases
     WHERE purchases.user_id IS NOT NULL
@@ -44,6 +44,7 @@ const accessInputsSql = `SELECT purchases.user_id,
  * below every date on an `in_grace` one; the identifier compares in "C" collation, as a JS string does.
  */
 const winnerOrderSql = [
+  `${buildInPredicateSql("inputs.tier", entitlementTiers.filter(tierIncludesPremiumAi))} DESC`,
   `${tierRankSql} DESC`,
   "inputs.granting_status = 'active' DESC",
   "COALESCE(inputs.until, CASE WHEN inputs.granting_status = 'active' THEN 'infinity'::timestamptz ELSE '-infinity'::timestamptz END) DESC",
@@ -57,10 +58,6 @@ function buildWinnerValueSql(valueSql: string): string {
   return `(array_agg(${valueSql} ORDER BY ${winnerOrderSql}) FILTER (WHERE inputs.granting_status IS NOT NULL))[1]`;
 }
 
-/**
- * One row per `user_id` any loaded purchase or grant names: the winning candidate's values, NULL when
- * none grants now. Read it only through `buildCurrentAccessColumnsSql`.
- */
 export function buildCurrentAccessSql(): string {
   return `SELECT inputs.user_id,
       bool_or(${tierRankSql} IS NULL) AS has_unknown_tier,
@@ -76,7 +73,6 @@ export function buildCurrentAccessSql(): string {
 }
 
 export type CurrentAccessColumnsSql = Readonly<{
-  /** `free`, `premium` or `lifetime`. */
   tier: string;
   /** `none`, `active` or `in_grace`. */
   status: string;
