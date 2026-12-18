@@ -179,10 +179,11 @@ separate from these two opportunities.
   the last display day and launch day. Show before the first action or skip. Never interrupt
   review, a deep link, a notification, a widget, a return from background or another prompt.
 - **Chat result** (`chat_result`) takes priority and can qualify before the two study days.
-  When one successful live in-app AI request creates at least 5 new cards, show the
-  confirmed `createdCardCount` and an action
-  to start review once the cards are available. At most once per person, add a nonblocking
-  Premium hint. Only a tap opens prices. Replayed results, edits and imports do not qualify.
+  Count all new cards saved by one successful live in-app chat request, including imports
+  and generated cards together. Exclude duplicates, edits and demo cards. When the confirmed
+  `createdCardCount` is at least 5 and the cards are available, show the total and an action
+  to start review. Skip replayed results and unknown counts. At most once per person, add a
+  nonblocking Premium hint. Only a tap opens prices.
 
 Both share a **168-hour cooldown** across devices. It starts when a price actually appears
 from any entry point or the chat hint becomes visible. Settings, keeping a preview and a

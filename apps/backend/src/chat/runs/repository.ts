@@ -259,7 +259,7 @@ ${CHAT_RUN_COLUMNS_SQL}
       'runResult', jsonb_build_object(
         'runId', run.run_id,
         'workspaceId', session.workspace_id,
-        'createdCardCount', COALESCE((item.payload->>'pendingCreatedCardCount')::bigint, 0)
+        'createdCardCount', item.payload->'pendingCreatedCardCount'
       )
     )
     FROM updated_run AS run
@@ -267,6 +267,7 @@ ${CHAT_RUN_COLUMNS_SQL}
     WHERE item.item_id = run.assistant_item_id
       AND item.session_id = run.session_id
       AND item.state = 'completed'
+      AND jsonb_typeof(item.payload->'pendingCreatedCardCount') = 'number'
       AND run.status = 'completed'
       AND run.cancel_requested_at IS NULL
   )
