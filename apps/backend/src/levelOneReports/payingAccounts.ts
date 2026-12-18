@@ -61,9 +61,11 @@ function buildApplePayingAccountsSql(): string {
     AND ${buildDurablePayerSql("fact_actor.id")}`;
 }
 
+type BuildChargeExclusionSql = (actorIds: string) => string;
+
 // A purchase-level fact can arrive on Restore. Only an observation already recorded at the
 // time of a later payment makes that payment's first-ever status uncertain.
-function buildNativeAttachmentsCteSql(): string {
+function buildNativeAttachmentsCteSql(excludeActors: BuildChargeExclusionSql): string {
   // Keep excluded attachments in the ownership check so another attachment cannot qualify the order alone.
   return `native_attachments AS (
   SELECT purchase.purchase_id, fact_actor.id AS actor_id, fact_actor.no_transfer,
@@ -81,7 +83,7 @@ function buildNativeAttachmentsCteSql(): string {
             AND (transaction.native_fields->>'price')::numeric > 0
         )) AS positive_purchase,
     fact.user_id IS NOT NULL AND fact.identity_state = 'active'
-${buildExcludedActorSqlLines(`ANY(${paymentFactActorIdsSql})`).join("\n")} AS identified,
+${excludeActors(paymentFactActorIdsSql)} AS identified,
     GREATEST(fact.server_received_at, fact.ingested_at) AS observed_at
   FROM billing.purchases AS purchase
   CROSS JOIN (VALUES ('trial_started'), ('purchase_completed')) AS attachment(event_name)
@@ -127,6 +129,42 @@ function buildGooglePayingAccountsSql(): string {
     AND ${buildDurablePayerSql("fact_actor.id")}`;
 }
 
+// Rank all retained charges before filtering. A renewal or an unclassified charge can rule out a
+// later first payment, but neither establishes one. Native history ownership alone is not proof.
+export function buildIncludedChargesCtesSql(excludeActors: BuildChargeExclusionSql): string {
+  return `${buildNativeAttachmentsCteSql(excludeActors)}, subscription_charges AS (
+  ${buildApplePayingAccountsSql()}
+  UNION ALL
+  ${buildGooglePayingAccountsSql()}
+  UNION ALL
+  SELECT 'stripe', payment.invoice_id, payment.paid_at, lower(subject.user_id),
+    subject.account_deleted_at IS NULL AND payment.invoice_known
+      AND payment.payment_type IN ('charge', 'payment_intent'),
+    NULL::text, ARRAY[lower(subject.user_id)]
+  FROM stripe_positive_invoice_payments AS payment
+  JOIN billing.history_subjects AS subject ON subject.subject_id = payment.subject_id
+  WHERE subject.provider = 'stripe' AND subject.environment = 'production'
+), paid_charges AS (
+  SELECT charge.provider, charge.payment_id, charge.event_at, charge.actor_id, charge.attributed,
+    charge.recorded_id, event.series
+  FROM subscription_charges AS charge
+  LEFT JOIN subscription_events AS event USING (provider, payment_id, event_at)
+  WHERE true
+${excludeActors("charge.actor_ids")}
+  UNION ALL
+  SELECT provider, event_id::text, event_at, user_id, identified, recorded_id, 'one_time'
+  FROM one_time_events WHERE event_name = 'purchase_completed' AND amount_micros > 0
+), included_charges AS (
+  SELECT paid_charges.*,
+    row_number() OVER (PARTITION BY actor_id ORDER BY event_at, provider, payment_id, attributed DESC NULLS LAST) = 1
+      AND NOT EXISTS (SELECT 1 FROM native_attachments AS prior
+        WHERE prior.identified AND prior.positive_purchase
+          AND prior.actor_id IN (paid_charges.actor_id, paid_charges.recorded_id)
+          AND prior.observed_at < paid_charges.event_at) AS first_candidate
+  FROM paid_charges
+)`;
+}
+
 export function buildPayingAccountsSql(
   dateRange: AnalyticsDateRange,
   period: ReportPeriod,
@@ -149,40 +187,8 @@ export function buildPayingAccountsSql(
         AND event.event_at < (counts.selected_to + 1)::timestamp AT TIME ZONE 'UTC'
         ${buildEventPlatformsNarrowingSql(buildPaymentProviderPlatformSql("event.provider"), eventPlatforms)}
     )` : "true";
-  // Rank all retained charges before filtering. A renewal or an unclassified charge can rule out a
-  // later first payment, but neither establishes one. Native history ownership alone is not proof.
   return `WITH ${buildReportBucketsCteSql(period, range)}, ${buildPaymentHistoryCtesSql()}, ${buildPaymentCoverageCtesSql()},
-${buildNativeAttachmentsCteSql()}, subscription_charges AS (
-  ${buildApplePayingAccountsSql()}
-  UNION ALL
-  ${buildGooglePayingAccountsSql()}
-  UNION ALL
-  SELECT 'stripe', payment.invoice_id, payment.paid_at, lower(subject.user_id),
-    subject.account_deleted_at IS NULL AND payment.invoice_known
-      AND payment.payment_type IN ('charge', 'payment_intent'),
-    NULL::text, ARRAY[lower(subject.user_id)]
-  FROM stripe_positive_invoice_payments AS payment
-  JOIN billing.history_subjects AS subject ON subject.subject_id = payment.subject_id
-  WHERE subject.provider = 'stripe' AND subject.environment = 'production'
-), paid_charges AS (
-  SELECT charge.provider, charge.payment_id, charge.event_at, charge.actor_id, charge.attributed,
-    charge.recorded_id, event.series
-  FROM subscription_charges AS charge
-  LEFT JOIN subscription_events AS event USING (provider, payment_id, event_at)
-  WHERE true
-${buildExcludedActorSqlLines("ANY(charge.actor_ids)").join("\n")}
-  UNION ALL
-  SELECT provider, event_id::text, event_at, user_id, identified, recorded_id, 'one_time'
-  FROM one_time_events WHERE event_name = 'purchase_completed' AND amount_micros > 0
-), included_charges AS (
-  SELECT paid_charges.*,
-    row_number() OVER (PARTITION BY actor_id ORDER BY event_at, provider, payment_id, attributed DESC NULLS LAST) = 1
-      AND NOT EXISTS (SELECT 1 FROM native_attachments AS prior
-        WHERE prior.identified AND prior.positive_purchase
-          AND prior.actor_id IN (paid_charges.actor_id, paid_charges.recorded_id)
-          AND prior.observed_at < paid_charges.event_at) AS first_candidate
-  FROM paid_charges
-), counts AS (
+${buildIncludedChargesCtesSql((actorIds) => buildExcludedActorSqlLines(`ANY(${actorIds})`).join("\n"))}, counts AS (
   SELECT buckets.*, COUNT(DISTINCT charge.actor_id) FILTER (WHERE charge.attributed) AS payers,
     COUNT(charge.actor_id) FILTER (WHERE charge.attributed AND charge.first_candidate AND charge.series = 'first') AS first_subscriptions,
     COUNT(charge.actor_id) FILTER (WHERE charge.attributed AND charge.first_candidate AND charge.series = 'one_time') AS first_one_time,

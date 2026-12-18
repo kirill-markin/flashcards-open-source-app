@@ -90,8 +90,6 @@ export const testDistributionInstallationActorIdsSqlLines: ReadonlyArray<string>
   "WHERE test_distribution_replica_installations.is_test_distribution",
 ];
 
-// `entitlement_changed` is the only billing fact that carries `environment`
-// (apps/backend/src/productAnalytics/catalog.ts).
 export const sandboxBillingActorIdsSqlLines: ReadonlyArray<string> = [
   "SELECT DISTINCT sandbox_billing_events.actor_id::text",
   "FROM analytics.product_events_resolved AS sandbox_billing_events",
@@ -101,6 +99,26 @@ export const sandboxBillingActorIdsSqlLines: ReadonlyArray<string> = [
   "  AND sandbox_billing_events.actor_id IS NOT NULL",
 ];
 
+export const excludedActorIdsSqlLines: ReadonlyArray<string> = [
+  ...excludedTestEmailActorIdsSqlLines,
+  "UNION ALL",
+  ...excludedAdminActorIdsSqlLines,
+  "UNION ALL",
+  ...excludedListedActorIdsSqlLines,
+  "UNION ALL",
+  ...automatedActorIdsSqlLines,
+  "UNION ALL",
+  ...automationInstallationActorIdsSqlLines,
+  "UNION ALL",
+  ...testDistributionInstallationActorIdsSqlLines,
+  "UNION ALL",
+  ...sandboxBillingActorIdsSqlLines,
+  "UNION ALL",
+  ...probableAndroidBurstActorIdsSqlLines,
+  "UNION ALL",
+  ...probableScraperFleetActorIdsSqlLines,
+];
+
 export function buildExcludedActorSqlLines(
   actorIdSqlExpression: string,
 ): ReadonlyArray<string> {
@@ -108,23 +126,7 @@ export function buildExcludedActorSqlLines(
     "  AND NOT EXISTS (",
     "    SELECT 1",
     "    FROM (",
-    ...indentSqlLines(excludedTestEmailActorIdsSqlLines, "      "),
-    "      UNION ALL",
-    ...indentSqlLines(excludedAdminActorIdsSqlLines, "      "),
-    "      UNION ALL",
-    ...indentSqlLines(excludedListedActorIdsSqlLines, "      "),
-    "      UNION ALL",
-    ...indentSqlLines(automatedActorIdsSqlLines, "      "),
-    "      UNION ALL",
-    ...indentSqlLines(automationInstallationActorIdsSqlLines, "      "),
-    "      UNION ALL",
-    ...indentSqlLines(testDistributionInstallationActorIdsSqlLines, "      "),
-    "      UNION ALL",
-    ...indentSqlLines(sandboxBillingActorIdsSqlLines, "      "),
-    "      UNION ALL",
-    ...indentSqlLines(probableAndroidBurstActorIdsSqlLines, "      "),
-    "      UNION ALL",
-    ...indentSqlLines(probableScraperFleetActorIdsSqlLines, "      "),
+    ...indentSqlLines(excludedActorIdsSqlLines, "      "),
     "    ) AS excluded_actor_ids(excluded_actor_id)",
     `    WHERE excluded_actor_ids.excluded_actor_id = ${actorIdSqlExpression}`,
     "  )",
