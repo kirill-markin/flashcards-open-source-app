@@ -1,7 +1,9 @@
 package com.flashcardsopensourceapp.data.local.repository.billing
 
 import com.flashcardsopensourceapp.data.local.cloud.remote.billing.CloudGoogleBillingGateway
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePlayProduct
 import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchaseIntent
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchaseMode
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
@@ -88,7 +90,8 @@ class GooglePlayBillingRepository(
     suspend fun verifyPurchase(
         identity: GoogleBillingIdentity,
         purchaseToken: String,
-        intent: GooglePurchaseIntent
+        product: GooglePlayProduct,
+        mode: GooglePurchaseMode
     ): CloudEntitlement? = withContext(Dispatchers.IO) {
         operationCoordinator.runExclusive {
             val session = existingSession() ?: throw GoogleBillingIdentityChangedException()
@@ -99,19 +102,23 @@ class GooglePlayBillingRepository(
                 apiBaseUrl = session.identity.apiBaseUrl,
                 authorizationHeader = session.authorizationHeader,
                 purchaseToken = purchaseToken,
-                intent = intent
+                intent = GooglePurchaseIntent(product, mode)
             )
             syncEntitlement(identity)
         }
     }
 
-    private suspend fun syncEntitlement(identity: GoogleBillingIdentity): CloudEntitlement? {
+    suspend fun syncEntitlement(identity: GoogleBillingIdentity): CloudEntitlement? = withContext(Dispatchers.IO) {
+        operationCoordinator.requireExclusiveOperation("Google Play entitlement sync")
+        if (currentStoredIdentity() != identity) {
+            throw GoogleBillingIdentityChangedException()
+        }
         val previousReceiptRevision = preferencesStore.currentEntitlementReceiptRevision()
         syncRepository.syncNow()
         if (currentStoredIdentity() != identity) {
             throw GoogleBillingIdentityChangedException()
         }
-        return if (preferencesStore.currentEntitlementReceiptRevision() == previousReceiptRevision) {
+        if (preferencesStore.currentEntitlementReceiptRevision() == previousReceiptRevision) {
             null
         } else {
             preferencesStore.observeEntitlement().value
