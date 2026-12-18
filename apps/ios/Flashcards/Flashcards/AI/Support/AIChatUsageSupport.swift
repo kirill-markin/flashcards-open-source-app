@@ -10,6 +10,12 @@ struct AIMonthlyUsage: Decodable, Hashable, Sendable {
     let monthEndsAt: Date
     let remainingMessages: Int?
     let ownKeyMessages: Int
+    fileprivate(set) var premiumAccountKind: AccountKind?
+
+    enum AccountKind: String, Decodable, Sendable {
+        case account
+        case guest
+    }
 
     private enum CodingKeys: String, CodingKey {
         case monthEndsAt
@@ -36,6 +42,25 @@ struct AIMonthlyUsage: Decodable, Hashable, Sendable {
 
 struct AIUsageStatusResponse: Decodable, Sendable {
     let usage: AIMonthlyUsage
+
+    private struct Entitlement: Decodable {
+        let hasPremiumAi: Bool?
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case accountKind
+        case entitlement
+        case usage
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        var usage = try container.decode(AIMonthlyUsage.self, forKey: .usage)
+        if try container.decodeIfPresent(Entitlement.self, forKey: .entitlement)?.hasPremiumAi == true {
+            usage.premiumAccountKind = try container.decodeIfPresent(AIMonthlyUsage.AccountKind.self, forKey: .accountKind)
+        }
+        self.usage = usage
+    }
 }
 
 struct PremiumAIUsageStatusResponse: Decodable, Sendable {

@@ -8,6 +8,7 @@ private let reviewBottomBarTopPadding: CGFloat = 8
 private let reviewBottomBarBottomPadding: CGFloat = 8
 private let reviewBottomBarButtonSpacing: CGFloat = 10
 private let reviewToolbarBadgeSpacing: CGFloat = 4
+private let reviewStylePreviewIdentifier = "review.stylePreview"
 private let reviewAnswerButtonMinHeight: CGFloat = appMinimumTouchTarget
 private let showAnswerButtonMinHeight: CGFloat = 56
 let emptyBackTextPlaceholder: String = String(localized: "No back text", table: reviewCardsStringsTableName)
@@ -136,7 +137,7 @@ struct ReviewView: View {
         false
         #else
         self.horizontalSizeClass == .compact || self.usesCompactCompanionToolbar
-            || self.dynamicTypeSize.isAccessibilitySize
+            || self.dynamicTypeSize.isAccessibilitySize || self.store.activeStylePreview != nil
         #endif
     }
 
@@ -363,7 +364,16 @@ struct ReviewView: View {
             }
         }
         #if targetEnvironment(macCatalyst)
-        .macToolbarContribution(self.macReviewToolbar)
+        .background {
+            let toolbar = self.macReviewToolbar
+            if let preview = self.store.activeStylePreview {
+                StylePreviewCountdown(preview: preview) { seconds in
+                    Color.clear.macToolbarContribution(self.addingPreview(to: toolbar, preview: preview, seconds: seconds))
+                }
+            } else {
+                Color.clear.macToolbarContribution(toolbar)
+            }
+        }
         #endif
         .toolbar {
             #if !targetEnvironment(macCatalyst)
@@ -382,7 +392,23 @@ struct ReviewView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if !self.showsLeaderboardInOptions {
+                if let preview = self.store.activeStylePreview {
+                    StylePreviewCountdown(preview: preview) { seconds in
+                        Button {
+                            self.premiumPresenter.requestStylePreviewKeep(preview, setting: nil, store: self.store)
+                        } label: {
+                            Text(PremiumCopy.previewTime(remainingSeconds: seconds))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                        }
+                        .tint(Color.primary)
+                        .accessibilityIdentifier(reviewStylePreviewIdentifier)
+                        .accessibilityLabel(PremiumCopy.keepStyles)
+                        .accessibilityValue(PremiumCopy.previewRemaining(remainingSeconds: seconds))
+                        .accessibilityAddTraits(.updatesFrequently)
+                    }
+                } else if !self.showsLeaderboardInOptions {
                     reviewLeaderboardButton
                 }
                 reviewProgressBadgeButton
@@ -393,6 +419,18 @@ struct ReviewView: View {
     }
 
     #if targetEnvironment(macCatalyst)
+    private func addingPreview(to toolbar: MacToolbarContribution, preview: StylePreview, seconds: Int) -> MacToolbarContribution {
+        let action = MacToolbarAction(
+            identifier: reviewStylePreviewIdentifier, symbol: "", label: PremiumCopy.keepStyles,
+            title: PremiumCopy.previewTime(remainingSeconds: seconds),
+            value: PremiumCopy.previewRemaining(remainingSeconds: seconds),
+            perform: { _ in self.premiumPresenter.requestStylePreviewKeep(preview, setting: nil, store: self.store) }
+        )
+        var result = toolbar
+        result.trailing.insert(MacToolbarGroup(identifier: reviewStylePreviewIdentifier, actions: [action]), at: 0)
+        return result
+    }
+
     private var macReviewToolbar: MacToolbarContribution {
         let streak = self.store.reviewProgressBadgeState
         let badge = makeReviewProgressBadgePresentation(badgeState: streak)
@@ -647,19 +685,21 @@ struct ReviewView: View {
             usesNativeBadge = false
         }
         let inlineDueLabel = usesNativeBadge ? nil : dueLabel
+        let compactFilter = self.usesCompactCompanionToolbar || (self.store.activeStylePreview != nil
+            && (self.horizontalSizeClass == .compact || self.dynamicTypeSize.isAccessibilitySize))
         let accessibilityValue = [
-            self.usesCompactCompanionToolbar ? self.reviewFilterButtonTitle : nil,
+            compactFilter ? self.reviewFilterButtonTitle : nil,
             dueLabel
         ].compactMap { $0 }.joined(separator: ", ")
 
         return Group {
             Button(action: self.beginReviewFiltering) {
-                if self.usesCompactCompanionToolbar && inlineDueLabel == nil {
+                if compactFilter && inlineDueLabel == nil {
                     Image(systemName: "line.3.horizontal.decrease")
                         .foregroundStyle(Color.primary)
                 } else {
                     HStack(spacing: 4) {
-                        if self.usesCompactCompanionToolbar {
+                        if compactFilter {
                             Image(systemName: "line.3.horizontal.decrease")
                         } else {
                             Text(self.reviewFilterButtonTitle)
@@ -672,7 +712,7 @@ struct ReviewView: View {
                                 .monospacedDigit()
                                 .fixedSize()
                         }
-                        if self.usesCompactCompanionToolbar == false {
+                        if compactFilter == false {
                             Image(systemName: "chevron.down")
                                 .font(.caption.weight(.semibold))
                         }
@@ -685,7 +725,7 @@ struct ReviewView: View {
             .tint(Color.primary)
             .labelStyle(.titleAndIcon)
             .accessibilityIdentifier(UITestIdentifier.reviewFilterMenu)
-            .accessibilityLabel(self.usesCompactCompanionToolbar
+            .accessibilityLabel(compactFilter
                 ? String(localized: "Filters", table: reviewCardsStringsTableName)
                 : self.reviewFilterButtonTitle)
             .accessibilityValue(accessibilityValue)

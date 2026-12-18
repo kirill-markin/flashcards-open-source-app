@@ -11,12 +11,6 @@ private struct AccentColorPreset: Identifiable {
     var id: String { self.color.hex }
 }
 
-private struct PendingAccentColorSelection {
-    let requestId: UUID
-    let identityKey: String?
-    let color: AccountAccentColor
-}
-
 private func accentColorPresets() -> [AccentColorPreset] {
     [
         AccentColorPreset(name: aiSettingsLocalized("settings.accentColor.default", "Default"), color: .defaultColor),
@@ -30,14 +24,11 @@ private func accentColorPresets() -> [AccentColorPreset] {
 
 struct AccentColorSettingsView: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
-    @Environment(PremiumPresenter.self) private var premiumPresenter: PremiumPresenter
     @Environment(\.colorScheme) private var colorScheme: ColorScheme
 
-    @State private var customColor: AccountAccentColor = .defaultColor
-    @State private var hexText: String = AccountAccentColor.defaultColor.hex
+    @State private var incompleteHex: String?
     @State private var guidanceMessage: String = ""
-    @State private var pendingSelection: PendingAccentColorSelection? = nil
-    @State private var isPreparingAccount: Bool = true
+    @State private var isPreparingAccount: Bool = false
     @State private var accountPreparationError: String?
     @State private var accountPreparationAttempt: Int = 0
 
@@ -47,21 +38,9 @@ struct AccentColorSettingsView: View {
 
     var body: some View {
         List {
-            if self.store.canCustomizeStyle == false {
-                Section {
-                    Text(aiSettingsLocalized(
-                        "settings.accentColor.premiumNote",
-                        "Custom accent colors are available with Premium. Your saved color returns when Premium is active."
-                    ))
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier(UITestIdentifier.accentColorPremiumNote)
-                }
-            }
-
             Section {
                 ForEach(accentColorPresets()) { preset in
                     Button {
-                        self.hexText = preset.color.hex
                         self.selectColor(preset.color)
                     } label: {
                         HStack {
@@ -70,15 +49,16 @@ struct AccentColorSettingsView: View {
                                 .frame(width: 24, height: 24)
                             Text(preset.name)
                                 .foregroundStyle(Color.primary)
+                            if preset.color != .defaultColor { PremiumCrown(size: 16) }
                             Spacer()
-                            if self.store.effectiveAccountAccentColor == preset.color {
+                            if self.store.selectedAccountAccentColor == preset.color {
                                 Image(systemName: "checkmark")
                                     .foregroundStyle(.tint)
                             }
                         }
                     }
                     .accessibilityValue(preset.color.hex)
-                    .accessibilityAddTraits(self.store.effectiveAccountAccentColor == preset.color ? [.isSelected] : [])
+                    .accessibilityAddTraits(self.store.selectedAccountAccentColor == preset.color ? [.isSelected] : [])
                     .accessibilityIdentifier(UITestIdentifier.accentColorPresetPrefix + preset.color.hex)
                 }
             }
@@ -89,6 +69,7 @@ struct AccentColorSettingsView: View {
                     HStack {
                         Text(aiSettingsLocalized("settings.accentColor.custom", "Custom color"))
                             .foregroundStyle(Color.primary)
+                        PremiumCrown(size: 16)
                         if self.isCustomSelected {
                             Image(systemName: "checkmark")
                                 .foregroundStyle(.tint)
@@ -98,6 +79,7 @@ struct AccentColorSettingsView: View {
                         }
                     }
                 }
+                .accessibilityValue(self.store.selectedAccountAccentColor.hex)
                 .accessibilityAddTraits(self.isCustomSelected ? [.isSelected] : [])
                 .accessibilityIdentifier(UITestIdentifier.accentColorPicker)
 
@@ -132,22 +114,25 @@ struct AccentColorSettingsView: View {
                     .disabled(self.isPreparingAccount)
                 }
             }
+
+            StylePreviewSection(setting: .accentColor)
         }
         .listStyle(.insetGrouped)
         .nativeNavigationTitle(accentColorSettingsTitle())
         .accessibilityIdentifier(UITestIdentifier.accentColorSettingsScreen)
         .task(id: self.accountPreparationAttempt) {
-            self.resetDraft()
-            self.isPreparingAccount = true
             self.accountPreparationError = nil
-            do {
-                _ = try await self.store.prepareAppleSubscriptionIdentity()
-                self.isPreparingAccount = false
-            } catch {
-                self.isPreparingAccount = false
-                guard Task.isCancelled == false, isRequestCancellationError(error: error) == false else { return }
-                self.accountPreparationError = aiSettingsLocalized("premium.apple.loadFailed", "Could not load the App Store offer. Check your connection and retry.") + "\n" + error.localizedDescription
-                return
+            if !self.store.canPersistAccountPreferences {
+                self.isPreparingAccount = true
+                defer { self.isPreparingAccount = false }
+                do {
+                    _ = try await self.store.prepareAppleSubscriptionIdentity()
+                } catch {
+                    guard !Task.isCancelled, !isRequestCancellationError(error: error) else { return }
+                    self.accountPreparationError = aiSettingsLocalized("settings.sync.failed.generic", "Sync failed")
+                        + "\n" + error.localizedDescription
+                    return
+                }
             }
             do {
                 try await self.store.refreshCloudAccountContextIfActive()
@@ -155,44 +140,22 @@ struct AccentColorSettingsView: View {
                 self.handleFailure(error)
             }
         }
-        .onChange(of: self.store.effectiveAccountAccentColor) { _, color in
-            self.customColor = color
-            if AccountAccentColor(hex: self.hexText) != nil {
-                self.hexText = color.hex
-            }
-        }
         .onChange(of: self.store.accountPreferencesIdentityKey) { _, _ in
-            self.pendingSelection = nil
             self.guidanceMessage = ""
-            self.resetDraft()
-        }
-        .onChange(of: self.premiumPresenter.result) { _, result in
-            guard let pending = self.pendingSelection, let result,
-                  result.requestId == pending.requestId else {
-                return
-            }
-            self.pendingSelection = nil
-            if result.outcome == .accessGranted,
-               pending.identityKey == self.store.accountPreferencesIdentityKey,
-               self.store.canCustomizeStyle {
-                self.selectColor(pending.color)
-            }
-        }
-        .onDisappear {
-            self.pendingSelection = nil
+            self.incompleteHex = nil
         }
     }
 
     private var isCustomSelected: Bool {
-        accentColorPresets().contains { $0.color == self.store.effectiveAccountAccentColor } == false
+        accentColorPresets().contains { $0.color == self.store.selectedAccountAccentColor } == false
     }
 
     private var hexTextBinding: Binding<String> {
         Binding(
-            get: { self.hexText },
+            get: { self.incompleteHex ?? self.store.selectedAccountAccentColor.hex },
             set: { hex in
-                self.hexText = hex
                 guard let color = AccountAccentColor(hex: hex) else {
+                    self.incompleteHex = hex
                     self.guidanceMessage = aiSettingsLocalized(
                         "settings.accentColor.invalidHex",
                         "Enter a color as #RRGGBB, with six hexadecimal digits."
@@ -207,10 +170,11 @@ struct AccentColorSettingsView: View {
     private var customColorBinding: Binding<CGColor> {
         Binding(
             get: {
-                CGColor(
-                    srgbRed: CGFloat((self.customColor.rgb >> 16) & 0xFF) / 255,
-                    green: CGFloat((self.customColor.rgb >> 8) & 0xFF) / 255,
-                    blue: CGFloat(self.customColor.rgb & 0xFF) / 255,
+                let rgb = self.store.selectedAccountAccentColor.rgb
+                return CGColor(
+                    srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255,
+                    green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                    blue: CGFloat(rgb & 0xFF) / 255,
                     alpha: 1
                 )
             },
@@ -224,44 +188,18 @@ struct AccentColorSettingsView: View {
                 let red = UInt32((min(1, max(0, components[0])) * 255).rounded())
                 let green = UInt32((min(1, max(0, components[1])) * 255).rounded())
                 let blue = UInt32((min(1, max(0, components[2])) * 255).rounded())
-                self.customColor = AccountAccentColor(rgb: red << 16 | green << 8 | blue)
-                self.hexText = self.customColor.hex
-                self.selectColor(self.customColor)
+                self.selectColor(AccountAccentColor(rgb: red << 16 | green << 8 | blue))
             }
         )
-    }
-
-    private func resetDraft() {
-        self.customColor = self.store.effectiveAccountAccentColor
-        self.hexText = self.customColor.hex
     }
 
     private func selectColor(_ color: AccountAccentColor) {
         guard self.isUnavailable == false else { return }
         self.guidanceMessage = ""
-        if self.store.canCustomizeStyle == false {
-            // Writing Default here would overwrite the retained premium selection that resubscription restores.
-            guard color != .defaultColor else { return }
-            self.resetDraft()
-            guard self.pendingSelection == nil else { return }
-            let requestId = self.premiumPresenter.present(
-                reason: .premiumFeature(requiredTierRank: premiumTierRank),
-                analyticsEntryPoint: .accentColor,
-                entitlement: self.store.cloudEntitlement,
-                identity: try? self.store.appleSubscriptionIdentity()
-            )
-            self.pendingSelection = PendingAccentColorSelection(
-                requestId: requestId,
-                identityKey: self.store.accountPreferencesIdentityKey,
-                color: color
-            )
-            return
-        }
-        self.customColor = color
+        self.incompleteHex = nil
         do {
             try self.store.selectAccentColor(color)
         } catch {
-            self.resetDraft()
             self.handleFailure(error)
         }
     }

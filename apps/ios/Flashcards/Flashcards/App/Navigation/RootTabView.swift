@@ -108,9 +108,9 @@ struct RootTabView: View {
     }
 
     private var settingsAttentionSummary: SettingsAttentionSummary {
-        makeSettingsAttentionSummary(
-            issues: makeSettingsAttentionIssues(cloudState: store.cloudSettings?.cloudState)
-        )
+        var issues = makeSettingsAttentionIssues(cloudState: store.cloudSettings?.cloudState)
+        if self.store.activeStylePreview != nil { issues.append(.stylePreview) }
+        return makeSettingsAttentionSummary(issues: issues)
     }
 
     private var tagsCount: Int? {
