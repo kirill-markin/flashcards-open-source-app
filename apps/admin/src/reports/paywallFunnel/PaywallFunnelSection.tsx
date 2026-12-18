@@ -12,6 +12,7 @@ import {
   FunnelStepsChart,
   FunnelStepsEmptyChart,
   FunnelStepsLoadingChart,
+  formatPercentage,
   type FunnelStage,
 } from "../funnels/FunnelStepsChart";
 import {
@@ -21,14 +22,14 @@ import {
 } from "../funnels/funnelWarnings";
 import {
   loadPaywallFunnelReport,
+  paywallContentVersion,
   paywallFirstPaymentWindowDays,
   paywallFunnelStartDate,
   type PaywallFunnelCounts,
-  type PaywallFunnelGroup,
   type PaywallFunnelReport,
 } from "./query";
 
-const funnelStepIds = ["paywall-shown", "premium-clicked", "purchase-started", "converted"] as const;
+const funnelStepIds = ["paywall-shown", "premium-clicked", "purchase-started", "converted", "paid"] as const;
 
 type FunnelStepId = (typeof funnelStepIds)[number];
 
@@ -65,41 +66,90 @@ function buildStages(counts: PaywallFunnelCounts): ReadonlyArray<FunnelStage<Fun
   const stages: Readonly<
     Record<FunnelStepId, Readonly<{ label: string; count: number }>>
   > = {
-    "paywall-shown": { label: "Paywall shown", count: counts.paywallShownCount },
-    "premium-clicked": { label: "Premium clicked", count: counts.premiumCount },
+    "paywall-shown": { label: "Paywall opened", count: counts.paywallShownCount },
+    "premium-clicked": { label: "Product chosen", count: counts.productCount },
     "purchase-started": { label: "Checkout requested", count: counts.purchaseStartedCount },
-    converted: { label: "Server trial or first payment", count: counts.convertedCount },
+    converted: { label: "Trial or first payment", count: counts.convertedCount },
+    paid: { label: "Linked first payment", count: counts.paidCount },
   };
 
   return funnelStepIds.map((id) => ({ id, ...stages[id] }));
 }
 
-function sumFunnelGroups(groups: ReadonlyArray<PaywallFunnelGroup>): PaywallFunnelCounts {
-  return groups.reduce<PaywallFunnelCounts>((totals, group) => ({
-    paywallShownCount: totals.paywallShownCount + group.paywallShownCount,
-    premiumCount: totals.premiumCount + group.premiumCount,
-    purchaseStartedCount: totals.purchaseStartedCount + group.purchaseStartedCount,
-    convertedCount: totals.convertedCount + group.convertedCount,
-    trialCount: totals.trialCount + group.trialCount,
-    paidCount: totals.paidCount + group.paidCount,
-    freeCount: totals.freeCount + group.freeCount,
-    dismissedCount: totals.dismissedCount + group.dismissedCount,
-    unknownChoiceCount: totals.unknownChoiceCount + group.unknownChoiceCount,
-    maturingCount: totals.maturingCount + group.maturingCount,
-    firstPaymentPendingCount: totals.firstPaymentPendingCount + group.firstPaymentPendingCount,
-  }), {
-    paywallShownCount: 0,
-    premiumCount: 0,
-    purchaseStartedCount: 0,
-    convertedCount: 0,
-    trialCount: 0,
-    paidCount: 0,
-    freeCount: 0,
-    dismissedCount: 0,
-    unknownChoiceCount: 0,
-    maturingCount: 0,
-    firstPaymentPendingCount: 0,
-  });
+const emptyCounts: PaywallFunnelCounts = {
+  paywallShownCount: 0, productCount: 0, premiumCount: 0, purchaseStartedCount: 0, convertedCount: 0,
+  trialCount: 0, paidCount: 0, freeCount: 0, dismissedCount: 0, unknownChoiceCount: 0,
+  maturingCount: 0, firstPaymentPendingCount: 0,
+};
+
+function fraction(value: number, total: number): string {
+  return total === 0 ? "—" : `${value} / ${total} (${formatPercentage(value, total)})`;
+}
+
+function PaywallBreakdown({ report, label }: Readonly<{ report: PaywallFunnelReport; label: string }>): JSX.Element {
+  const people = report.groups[0] ?? emptyCounts;
+  return (
+    <div className="funnel-detail-card">
+      <h3>{label}</h3>
+      <p><strong>First payers by charge date · {report.coverage === "unavailable" ? "Unavailable" : report.payers}</strong>
+        {report.coverage === "partial" ? " (partial)" : null}
+        {report.payers > 0 ? ` · No linked checkout ${report.unlinked} · Ambiguous source ${report.ambiguous}` : null}</p>
+      {report.missingOwner + report.unclassified + report.unpriced > 0 ? (
+        <p>Store records before country and language filters · No verified buyer {report.missingOwner} · Unclassified charges {report.unclassified} · Styles sales missing a price {report.unpriced}. These groups can overlap.</p>
+      ) : null}
+      {report.unknownAccess > 0 ? <p>Access at entry was uncertain for {report.unknownAccess} people. Those starts are excluded.</p> : null}
+      <div className="chart-scroll">
+        <table className="payment-import-status-table">
+          <caption>Verified first payments within 21 days across all stores. Counts and rates are partial. New users are split by their first confirmed price view before payment.</caption>
+          <thead><tr><th scope="col">Starting point</th><th scope="col">People</th><th scope="col">Paid so far</th>
+            <th scope="col">Still open</th><th scope="col">Paid / elapsed</th><th scope="col">Per 1,000</th>
+            <th scope="col">Within import dates</th><th scope="col">Unresolved charges in window</th>
+            <th scope="col">5+ cards / measured</th><th scope="col">Card count unknown</th><th scope="col">Review ≤ 1h</th>
+            <th scope="col">7-day return (lower bound)</th><th scope="col">No follow-up / elapsed</th></tr></thead>
+          <tbody>
+            {report.cohorts.length === 0 ? <tr><td colSpan={13}>No eligible starts in these dates.</td></tr> : null}
+            {report.cohorts.map((group) => (
+              <tr key={`${group.segment}/${group.version ?? ""}`}>
+                <th scope="row">{group.version === null ? group.segment : `↳ ${group.version}`}</th>
+                <td>{group.people}</td><td>{group.paid ?? "—"}</td><td>{group.people - group.mature}</td>
+                <td>{group.mature > 0 ? `${group.maturePaid ?? "—"} / ${group.mature}` : "—"}</td>
+                <td>{group.maturePaid === null ? "—" : (1000 * group.maturePaid / group.mature).toFixed(1)}</td>
+                <td>{fraction(group.imported, group.mature)}</td><td>{fraction(group.uncertain, group.mature)}</td>
+                <td>{fraction(group.five, group.measured)}</td><td>{group.cardsUnknown}</td>
+                <td>{fraction(group.reviewed, group.reviewClosed)}</td>
+                <td>{group.returnObserved === 0 ? "—" : fraction(group.returned, group.returnClosed)}</td>
+                <td>{fraction(group.returnClosed - group.returnObserved, group.returnClosed)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p><strong>First style choice and preview · {report.previews} people</strong> → Keep {report.kept} → Price shown {report.visible} → Product chosen {report.chosen} → Checkout {report.started} → Linked first payment {report.paid}</p>
+      {report.expired > 0 ? <p>Expired previews · {report.expired} people. They can still choose Keep later.</p> : null}
+      <p><strong>Chat hint · {report.hints} people</strong> → Saw a linked price {fraction(report.opened, report.hints)}</p>
+      {people.paywallShownCount > 0 ? (
+        <p><strong>People who opened a paywall</strong> · Premium {people.premiumCount} · Trial {people.trialCount} · Continue free {people.freeCount} · Closed {people.dismissedCount} · No reported choice {people.unknownChoiceCount}</p>
+      ) : null}
+      {report.sources.length > 0 ? (
+        <div className="chart-scroll">
+          <table className="payment-import-status-table">
+            <caption>Paywall openings by entry point and version. Older openings do not establish price visibility. Actions can overlap.</caption>
+            <thead><tr><th scope="col">Entry point</th><th scope="col">Version</th><th scope="col">Opened</th><th scope="col">Price visible</th>
+              <th scope="col">Premium</th><th scope="col">Styles</th><th scope="col">Checkout</th><th scope="col">Linked first payment</th>
+              <th scope="col">Free</th><th scope="col">Closed</th><th scope="col">No choice reported</th>
+              <th scope="col">Cancelled</th><th scope="col">Failed</th><th scope="col">Pending</th></tr></thead>
+            <tbody>{report.sources.map((row) => (
+              <tr key={`${row.entry}/${row.version}`}><th scope="row">{row.entry.replaceAll("_", " ")}</th><td>{row.version}</td>
+                <td>{row.shown}</td><td>{row.prices ?? "—"}</td><td>{row.premium}</td><td>{row.styles}</td><td>{row.checkout}</td><td>{row.paid}</td>
+                <td>{row.free}</td><td>{row.dismissed}</td><td>{row.noChoice}</td>
+                <td>{row.cancelled}</td><td>{row.failed}</td><td>{row.pending}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : null}
+      <p>Apple and Google cover only known records. Styles sales have no completeness guarantee. Stripe subscription coverage (UTC, end exclusive) · {report.covered ?? "unavailable"}. A dash means the result is unknown or has no denominator.</p>
+    </div>
+  );
 }
 
 function buildFirstPaymentPendingNote(pendingCount: number, entryCount: number): string | null {
@@ -112,7 +162,7 @@ export function PaywallFunnelSection(props: FunnelSectionProps): JSX.Element {
   const { state: loadState, retry } = useFunnelRangeReports(props, loadReport, getErrorMessage);
   const rangeViews = useMemo(
     () => (loadState.status === "ready" ? loadState.ranges : []).map((range) => {
-      const totals = sumFunnelGroups(range.report.groups);
+      const totals = range.report.groups[0] ?? emptyCounts;
       return { ...range, totals, stages: buildStages(totals), hasEntries: totals.paywallShownCount > 0 };
     }),
     [loadState],
@@ -124,7 +174,6 @@ export function PaywallFunnelSection(props: FunnelSectionProps): JSX.Element {
     "first-payment-pending": buildFirstPaymentPendingNote(range.totals.firstPaymentPendingCount, range.totals.paywallShownCount),
     empty: buildFunnelEmptyRangeNote(rangeViews, range),
   })), [rangeViews]);
-  // A, whose figures the explainer shows.
   const primaryRange = rangeViews[0];
   const hasEntries = rangeViews.some((range) => range.hasEntries);
   const isComparing = props.filters.comparisonDateRange !== null;
@@ -162,15 +211,23 @@ export function PaywallFunnelSection(props: FunnelSectionProps): JSX.Element {
         />
       ) : null}
 
+      {rangeViews.map((range) => (
+        <PaywallBreakdown key={range.key} report={range.report}
+          label={range.seriesLabel ?? `${range.dateRange.from} – ${range.dateRange.to}`} />
+      ))}
+
       {primaryRange !== undefined ? (
         <details className="funnel-explainer">
           <summary>How it&rsquo;s counted</summary>
           <div className="funnel-detail-row funnel-explainer-figure"><span>Paywall entries still inside 7-day window</span><strong>{primaryRange.totals.maturingCount.toLocaleString("en-US")}</strong></div>
           <div className="funnel-detail-row funnel-explainer-figure"><span>Paywall entries still inside {paywallFirstPaymentWindowDays}-day first-payment window</span><strong>{primaryRange.totals.firstPaymentPendingCount.toLocaleString("en-US")}</strong></div>
-          <p>Every step counts people: a person adds at most one to each step, and counts at a step only after reaching every step above it.</p>
-          <p>One row is one canonical actor, anchored at their first trusted paywall presentation in the selected UTC dates, counted only from {paywallFunnelStartDate}; guest activity and the account it becomes are one person. Later steps can come from that presentation or a later one of the same person: Premium needs an explicit <code>paywall_choice</code> with <code>outcome=premium</code> and checkout a <code>purchase_started</code> after it on the same presentation, both within seven days of the first presentation. A client from before presentation UUIDs sent no choice, so its <code>purchase_started</code> also counts as the Premium tap.</p>
-          <p>Checkout requested means the client reported <code>purchase_started</code>, not that a provider sheet appeared. The final step is a server <code>trial_started</code> or <code>purchase_completed</code> within fourteen days after that checkout, long enough for the seven-day free trial to reach its first payment. Each billing fact credits the same actor&rsquo;s latest preceding checkout and nobody when that checkout is unlinked, and a server purchase never fills in a missing Premium click or checkout. An open seven-day window, or an open {paywallFirstPaymentWindowDays}-day first-payment window, is not a confirmed drop-off.</p>
-          <p>The platform is the first paywall&rsquo;s, unattributed when it carried none; the country and language keep a person the way they do on General. Test accounts, admins and excluded actors are left out.</p>
+          <p>The chart starts at each person’s first paywall opening in the selected UTC dates. Only <code>{paywallContentVersion}</code> confirms visible prices. Later openings can count within seven days. The preview and hint paths also allow seven days to reach checkout or open prices. The source table credits the actual sheet. A chat hint has its own denominator. Missing analytics leaves the action unknown.</p>
+          <p>Checkout follows the same product choice on the same presentation. Older clients without presentation IDs can show a Premium tap through a unique checkout. A payment needs a presentation ID and exactly one matching checkout for that person, product and store in the preceding 14 days. A trial needs a first charge on the same subscription to count as paid. Only a verified positive production charge can establish a first payer.</p>
+          <p>New and returning users start at their first app launch in the range. First Launch rules check all earlier trusted activity and allow the demo card. First preview and first platform-funded free chat use their own dates and can overlap. People with prior payments, grants or active access at entry are excluded. Guest merges count once. Country and language filter the person. Platform filters the starting event, or the store for payments by date.</p>
+          <p>Per 1,000 uses people with 21 days elapsed. Import dates show how many of those windows fit inside all three stores’ latest scans. Unresolved windows overlap an unpriced sale, an unclassified charge or a charge without a verified buyer. A gap can affect anyone in that window.</p>
+          <p>A person reaches 5+ cards as soon as one free chat request creates at least five cards within 21 days, including imports. Otherwise, any missing result leaves the outcome unknown. People without a free chat are outside both groups. Review counts people who revealed or answered a card within an hour of their first confirmed 5+ result.</p>
+          <p>The 7-day return rate counts people who reopened the app between 24 hours and seven days after entry. Everyone with seven days elapsed stays in the denominator, even when no app open or screen view was reported in that interval. That makes the rate a lower bound.</p>
+          <p>Compare dates before and after the shared release and check for <code>{paywallContentVersion}</code>. Changes cannot isolate one button’s effect. Reconcile revenue and renewals in Who paid us after 30–60 days.</p>
         </details>
       ) : null}
     </section>

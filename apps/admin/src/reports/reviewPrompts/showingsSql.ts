@@ -5,12 +5,11 @@ import {
   buildAppVersionsFilterSql,
   buildConnectionCountriesFilterSql,
   buildEventPlatformsFilterSql,
-  buildExcludedActorSqlLines,
   buildTrustedActorRowsFilterSql,
 } from "../../filters/filterSql";
 import { escapeSqlStringLiteral } from "../../sql";
 import { buildFeedbackActorIdSql, buildFeedbackGuestUpgradeJoinSql, guestUpgradesCteBodySql } from "../feedbackSql";
-import { buildPaywallAttributionCtes } from "../paywallFunnel/attributionQuery";
+import { buildPaywallActorFiltersSql, buildPaywallAttributionCtes } from "../paywallFunnel/attributionQuery";
 import { assertValidDateRange } from "../reportValues";
 import {
   hardReminderAnswerCount,
@@ -81,14 +80,20 @@ function buildActedWindowEndsAtSql(alias: string): string {
  * paywall's, whose trial or first payment the attribution CTEs fetch and credit per presentation.
  */
 export function buildReviewPromptShowingsCtes(filters: AnalyticsFilterState): string {
+  return `${buildPaywallAttributionCtes(filters)}, ${buildPromptRowsCtes(filters)}`;
+}
+
+// The nested showing-number history shares the outer query's unfiltered impressions and billing.
+export function buildPromptRowsCtes(filters: AnalyticsFilterState): string {
   const { from, to } = assertValidDateRange(filters.dateRange, reportLabel);
   const rangeStart = `(${escapeSqlStringLiteral(from)}::date)::timestamp AT TIME ZONE 'UTC'`;
   const rangeEnd = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
   const followUpEnd = `${rangeEnd} + INTERVAL '${reviewPromptGoneWindowDays} days'`;
   const paywallTriggers = buildValueListSql(Object.keys(paywallPromptIdsByReviewTrigger));
+  const paywallPrompts = buildValueListSql(Object.values(paywallPromptIdsByReviewTrigger));
   const promptScreens = buildValueListSql(Object.keys(promptIdsByScreen));
 
-  return `${buildPaywallAttributionCtes(filters)}, prompt_event_rows AS MATERIALIZED (
+  return `prompt_event_rows AS MATERIALIZED (
   SELECT event.event_id, event.actor_id::text AS actor_id, event.event_name, event.occurred_at,
     event.platform, event.app_version, event.trust_level, event.screen,
     event.event_properties ->> 'permission' AS permission,
@@ -121,6 +126,7 @@ export function buildReviewPromptShowingsCtes(filters: AnalyticsFilterState): st
   WHERE paywall.entry_point = 'review'
     AND paywall.review_stage IN (${paywallTriggers})
     AND paywall.shown_at >= ${rangeStart} AND paywall.shown_at < ${rangeEnd}
+    ${buildPaywallActorFiltersSql(filters, "paywall")}
   UNION ALL
   SELECT CASE WHEN prompt_event.event_name = 'store_review_requested' THEN ${buildPromptIdSql("rating-request")}
       ELSE ${buildPromptIdCaseSql("prompt_event.screen", promptIdsByScreen)} END AS prompt_id,
@@ -147,24 +153,32 @@ export function buildReviewPromptShowingsCtes(filters: AnalyticsFilterState): st
     )
     AND ${buildEventPlatformsFilterSql("COALESCE(candidate.platform, 'unattributed')", filters.eventPlatforms)}
     AND ${buildAppVersionsFilterSql("candidate.app_version", filters.appVersions)}
-    AND ${buildConnectionCountriesFilterSql("candidate.actor_id", filters.connectionCountries, filters.dateRange)}
-    AND ${buildAppUiLanguagesFilterSql("candidate.actor_id", filters.appUiLanguages, filters.dateRange)}
-    ${buildExcludedActorSqlLines("candidate.actor_id").join("\n")}
+    AND (candidate.prompt_id IN (${paywallPrompts}) OR (
+      ${buildConnectionCountriesFilterSql("candidate.actor_id", filters.connectionCountries, filters.dateRange)}
+      AND ${buildAppUiLanguagesFilterSql("candidate.actor_id", filters.appUiLanguages, filters.dateRange)}
+    ))
+    AND (candidate.actor_id IN (SELECT actor_id FROM paywall_exclusions)) IS NOT TRUE
 ), activity_rows AS MATERIALIZED (
   SELECT event.event_id, event.actor_id::text AS actor_id, event.event_name, event.occurred_at,
-    event.event_properties ->> 'rating' AS rating
+    event.event_properties ->> 'rating' AS rating, merged.account_id
   FROM analytics.product_events_resolved AS event
+  LEFT JOIN merged_guests AS merged ON merged.guest_id = event.actor_id::text
   WHERE (event.event_name = 'app_opened' OR ${buildStudyAnsweredEventsFilterSql("event.event_name")})
     AND event.actor_id IS NOT NULL
     AND ${buildTrustedActorRowsFilterSql("event.trust_level")}
     AND event.occurred_at >= ${rangeStart}
     AND event.occurred_at < ${followUpEnd}
     AND event.occurred_at <= now()
-    AND event.actor_id::text = ANY (ARRAY(SELECT DISTINCT showing.actor_id FROM showings_base AS showing))
+    AND (event.actor_id::text = ANY (ARRAY(SELECT DISTINCT showing.actor_id FROM showings_base AS showing))
+      OR merged.account_id IN (SELECT actor_id FROM showings_base WHERE prompt_id IN (${paywallPrompts})))
+), return_activity AS (
+  SELECT actor_id, occurred_at, false AS paywall_only FROM activity_rows
+  UNION ALL SELECT account_id, occurred_at, true FROM activity_rows WHERE account_id IS NOT NULL
 ), returned_showings AS (
   SELECT DISTINCT showing.showing_id
   FROM showings_base AS showing
-  JOIN activity_rows AS activity ON activity.actor_id = showing.actor_id
+  JOIN return_activity AS activity ON activity.actor_id = showing.actor_id
+    AND (NOT activity.paywall_only OR showing.prompt_id IN (${paywallPrompts}))
     AND activity.occurred_at > showing.shown_at
     AND activity.occurred_at <= showing.shown_at + INTERVAL '${reviewPromptGoneWindowDays} days'
 ), hard_reminder_answers AS (
@@ -182,7 +196,7 @@ export function buildReviewPromptShowingsCtes(filters: AnalyticsFilterState): st
   SELECT showing.showing_id
   FROM showings_base AS showing
   JOIN billing_outcomes AS billing ON billing.shown_event_id = showing.showing_id
-  WHERE showing.prompt_id IN (${buildValueListSql(Object.values(paywallPromptIdsByReviewTrigger))})
+  WHERE showing.prompt_id IN (${paywallPrompts})
     AND (billing.trial OR billing.paid)
   UNION
   SELECT showing.showing_id
