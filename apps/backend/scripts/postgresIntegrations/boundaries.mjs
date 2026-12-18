@@ -73,12 +73,20 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
+    migrationFileName: "0281_premium_prompt_claim.sql",
+    expectedMigrationCount: 281,
+    testFiles: Object.freeze([
+      "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
+      "src/aiConsent/consent.postgres.integration.ts",
+      "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
+    ]),
+  }),
+  Object.freeze({
     migrationFileName: "0278_review_mode_ownership.sql",
     expectedMigrationCount: 278,
     testFiles: Object.freeze([
       "src/auth/provedAccountUnion.postgres.integration.ts",
       "src/community/accountUnion.postgres.integration.ts",
-      "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
     ]),
   }),
   Object.freeze({
@@ -90,7 +98,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",
       "src/guestAuth/firstCardAdditionOnboarding.postgres.integration.ts",
-      "src/aiConsent/consent.postgres.integration.ts",
       "src/auth/accountRetirement.postgres.integration.ts",
       "src/routes/system/account/accountPreferences.postgres.integration.ts",
       "src/aiUsage/browserGuestTrial/budget.postgres.integration.ts",
@@ -105,7 +112,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/sync/freshBootstrap.postgres.integration.ts",
       "src/cards/onboardingDemo.postgres.integration.ts",
       "src/cards/additionOnboarding.postgres.integration.ts",
-      "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
       "src/catalog/distribution/install/install.postgres.integration.ts",
       "src/productAnalytics/reviewMetricsSql.postgres.integration.ts",
     ]),
