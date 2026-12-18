@@ -6,7 +6,7 @@ import { applyUserDatabaseScopeInExecutor, type DatabaseExecutor } from "../../d
 import { unsafeTransaction } from "../../database/unsafe";
 import { requireStripeOfferAvailable, resolveStripeOffer, type StripeResolvedOffer,
   type RegionalPricingBand } from "../regionalPricing/offers";
-import { StripeBillingError, type StripeCheckoutAttempt, type StripeCheckoutStatus,
+import { StripeBillingError, type StripeCheckoutAttempt, type StripeCheckoutProduct, type StripeCheckoutStatus,
   type StripeCustomerIdentity, type StripeEnvironment } from "./contracts";
 import type { StripeProvider } from "./provider";
 
@@ -18,7 +18,7 @@ type CheckoutRow = Readonly<{
   attempt_id: string; identity_id: string; environment: StripeEnvironment; user_id: string;
   customer_id: string; session_id: string | null; status: StripeCheckoutStatus;
   selected_country: string | null; pricing_band: RegionalPricingBand; price_id: string; checkout_mode: "legacy" | "managed";
-  trial_days: 0 | 7; locale: Stripe.Checkout.SessionCreateParams.Locale;
+  product: StripeCheckoutProduct; trial_days: 0 | 7; locale: Stripe.Checkout.SessionCreateParams.Locale;
   expires_at: Date; created_at: Date; account_deleted_at: Date | null;
 }>;
 
@@ -32,7 +32,7 @@ function toCheckout(row: CheckoutRow): StripeCheckoutAttempt {
   return { attemptId: row.attempt_id, identityId: row.identity_id, environment: row.environment,
     userId: row.user_id, customerId: row.customer_id, sessionId: row.session_id, status: row.status,
     selectedCountry: row.selected_country, pricingBand: row.pricing_band, priceId: row.price_id, checkoutMode: row.checkout_mode,
-    trialDays: row.trial_days, locale: row.locale, expiresAt: row.expires_at, createdAt: row.created_at,
+    product: row.product, trialDays: row.trial_days, locale: row.locale, expiresAt: row.expires_at, createdAt: row.created_at,
     accountDeletedAt: row.account_deleted_at };
 }
 
@@ -151,7 +151,7 @@ export async function recordStripeTrialConsumptionInExecutor(
 
 const checkoutColumns = `attempt.attempt_id, attempt.identity_id, attempt.environment,
   auth.canonical_account_id(attempt.user_id) AS user_id,
-  identity.customer_id, attempt.session_id, attempt.status, attempt.trial_days, attempt.locale,
+  identity.customer_id, attempt.session_id, attempt.status, attempt.product, attempt.trial_days, attempt.locale,
   attempt.expires_at, attempt.created_at, attempt.account_deleted_at,
   attempt.selected_country, attempt.pricing_band, attempt.price_id, attempt.checkout_mode`;
 
@@ -177,23 +177,26 @@ export async function reserveStripeCheckoutAttemptInExecutor(
   const row = identities.rows[0];
   if (row === undefined || row.customer_id === null || row.user_id !== identity.userId
     || row.account_deleted_at !== null || !row.is_primary) return storageConflict();
+  const offer = selectedOffer ?? resolveStripeOffer(identity.environment, null);
+  if (offer.environment !== identity.environment) return storageConflict();
   const pending = await executor.query<{ attempt_id: string }>(`SELECT attempt_id FROM billing.stripe_checkout_attempts
     WHERE identity_id = $1 AND environment = $2 AND status IN ('pending', 'open')
       AND account_deleted_at IS NULL FOR UPDATE`, [identity.identityId, identity.environment]);
   if (pending.rows[0] !== undefined) {
     const attempt = await loadStripeCheckoutAttemptInExecutor(executor, pending.rows[0].attempt_id, identity.environment);
-    return attempt ?? storageConflict();
+    if (attempt === null || attempt.product !== offer.product) return storageConflict();
+    return attempt;
   }
-  const trialDays = await getStripeAccountTrialEligibilityInExecutor(executor, identity.userId, identity.environment) ? 7 : 0;
   const attemptId = randomUUID();
-  const offer = selectedOffer ?? resolveStripeOffer(identity.environment, null);
   requireStripeOfferAvailable(offer);
+  const trialDays = offer.product === "premium"
+    && await getStripeAccountTrialEligibilityInExecutor(executor, identity.userId, identity.environment) ? 7 : 0;
   await executor.query(`INSERT INTO billing.stripe_checkout_attempts
     (attempt_id, identity_id, environment, user_id, trial_days, locale, expires_at,
-      selected_country, pricing_band, price_id, checkout_mode)
-    VALUES ($1, $2, $3, $4, $5, $6, now() + interval '1 hour', $7, $8, $9, $10)`,
+      selected_country, pricing_band, price_id, checkout_mode, product)
+    VALUES ($1, $2, $3, $4, $5, $6, now() + interval '1 hour', $7, $8, $9, $10, $11)`,
   [attemptId, identity.identityId, identity.environment, identity.userId, trialDays, locale,
-    offer.selectedCountry, offer.pricingBand, offer.priceId, offer.checkoutMode]);
+    offer.selectedCountry, offer.pricingBand, offer.priceId, offer.checkoutMode, offer.product]);
   return await loadStripeCheckoutAttemptInExecutor(executor, attemptId, identity.environment) ?? storageConflict();
 }
 

@@ -84,6 +84,10 @@ const stripeRegionalCheckoutMigrationSql = readFileSync(resolve(
   __dirname, "../../../../db/migrations/0234_stripe_regional_checkout.sql",
 ), "utf8");
 
+const stripeStylesCheckoutMigrationSql = readFileSync(resolve(
+  __dirname, "../../../../db/migrations/0280_stripe_styles_checkout.sql",
+), "utf8");
+
 function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {
   const requestContext: RequestContext = {
     userId,
@@ -1018,6 +1022,7 @@ test("private account billing union retains aliases, paid history and every mont
         WHERE original_transaction_id = $1`, [`apple-${sourceIdentityId}`]);
       // Preserve 0206's transfer functions while supplying the current Stripe reader's schema.
       await client.query(stripeRegionalCheckoutMigrationSql);
+      await client.query(stripeStylesCheckoutMigrationSql);
       const attemptBefore = await loadStripeCheckoutAttemptInExecutor(executor, sourceAttemptId, "production");
       const openAttemptBefore = await loadStripeCheckoutAttemptInExecutor(executor, targetAttemptId, "production");
       assert.notEqual(attemptBefore, null);

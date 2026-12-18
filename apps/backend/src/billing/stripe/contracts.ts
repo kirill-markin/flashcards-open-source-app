@@ -37,6 +37,7 @@ export type StripeCustomerIdentity = Readonly<{
   accountDeletedAt: Date | null;
 }>;
 export type StripeCheckoutStatus = "pending" | "open" | "complete" | "expired" | "abandoned";
+export type StripeCheckoutProduct = "premium" | "styles";
 // Server-created, persisted before the first provider call; never populated from a client body.
 export type StripeCheckoutAttempt = Readonly<{
   attemptId: string;
@@ -46,6 +47,7 @@ export type StripeCheckoutAttempt = Readonly<{
   customerId: string;
   sessionId: string | null;
   status: StripeCheckoutStatus;
+  product: StripeCheckoutProduct;
   trialDays: 0 | 7;
   selectedCountry: string | null;
   pricingBand: RegionalPricingBand;

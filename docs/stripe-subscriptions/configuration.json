@@ -1,6 +1,5 @@
 {
   "verifiedAt": "2026-10-03",
-  "status": "runtime_deployed_sandbox_acceptance_in_progress_live_disabled",
   "operatorApiVersion": "2026-09-30.endive",
   "sourceRefs": {
     "english": "../../apps/backend/src/billing/stripe/copy/locales/en.json",
@@ -46,6 +45,37 @@
       "unitAmount": 349,
       "interval": "month",
       "taxBehavior": "inclusive"
+    }
+  },
+  "stylesCatalog": {
+    "verifiedAt": "2026-12-18",
+    "name": "Nibomo Styles",
+    "active": true,
+    "metadata": {
+      "tier": "styles",
+      "product": "styles_lifetime"
+    },
+    "taxCode": "txcd_10103000",
+    "defaultPrice": "full",
+    "prices": {
+      "full": {
+        "active": true,
+        "type": "one_time",
+        "recurring": null,
+        "currency": "usd",
+        "unitAmount": 999,
+        "taxBehavior": "inclusive",
+        "lookupKey": "nibomo_styles_lifetime"
+      },
+      "discounted": {
+        "active": true,
+        "type": "one_time",
+        "recurring": null,
+        "currency": "usd",
+        "unitAmount": 499,
+        "taxBehavior": "inclusive",
+        "lookupKey": "nibomo_styles_lifetime_discounted"
+      }
     }
   },
   "portal": {
@@ -137,7 +167,12 @@
         "eventCount": 30,
         "eventTypesSource": "../../apps/backend/src/billing/stripe/state.ts"
       },
-      "discountedPriceId": "price_1UWZpMCVkVWAch1VvqKgvUc1"
+      "discountedPriceId": "price_1UWZpMCVkVWAch1VvqKgvUc1",
+      "styles": {
+        "productId": "prod_VpmBDMer4aqN1G",
+        "defaultPriceId": "price_1Uo6dFCVkVWAch1V1OhXqKky",
+        "discountedPriceId": "price_1Uo6dGCVkVWAch1VLVYU7EQ1"
+      }
     },
     "live": {
       "accountId": "acct_1KrGW6E3K3xV54Nr",
@@ -208,7 +243,12 @@
         "eventCount": 30,
         "eventTypesSource": "../../apps/backend/src/billing/stripe/state.ts"
       },
-      "discountedPriceId": "price_1UWZpNE3K3xV54NrDlTNJoIl"
+      "discountedPriceId": "price_1UWZpNE3K3xV54NrDlTNJoIl",
+      "styles": {
+        "productId": "prod_VpmB3GtkKWJ4N4",
+        "defaultPriceId": "price_1Uo6dNE3K3xV54NrIBk8gp2o",
+        "discountedPriceId": "price_1Uo6dOE3K3xV54NrNi4tJooE"
+      }
     }
   },
   "communications": {
@@ -245,7 +285,7 @@
   "runtime": {
     "sdkVersion": "23.0.0",
     "webhookApiVersion": "2026-09-30.endive",
-    "liveCheckoutEnabled": false,
+    "liveCheckoutEnabledInput": "STRIPE_CHECKOUT_LIVE_ENABLED",
     "freeAccountMessageCapEnabled": false,
     "secretArnInput": "STRIPE_BILLING_SECRET_ARN",
     "secretConsumer": "http_backend_only",
@@ -257,9 +297,6 @@
     "existingProductsPreserved": true,
     "standardPricesPreserved": true,
     "productTaxCode": "txcd_10105001",
-    "managedActivation": "pending",
-    "taxCoverageEnforcement": "pending",
-    "regionalCheckoutActivation": "blocked",
     "sdkVersion": "23.0.1",
     "apiVersion": "2026-09-30.endive"
   }
