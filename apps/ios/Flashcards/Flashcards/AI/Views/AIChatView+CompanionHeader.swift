@@ -63,7 +63,6 @@ extension AIChatView {
         }
     }
     #else
-    /// The pane's top row, level with its section's toolbar: the controls lead and, like the section, it has no title.
     @ViewBuilder
     var companionHeader: some View {
         if #available(iOS 26.0, *) {
