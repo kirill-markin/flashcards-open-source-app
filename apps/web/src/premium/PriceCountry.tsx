@@ -4,8 +4,12 @@ import { noMatchingCountries } from "../i18n/priceCountry";
 import { pricingCountryCodes } from "./regionalCountry";
 import { useStripeBilling } from "./useStripeBilling";
 
-function searchKey(value: string): string {
-  return value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f\u064b-\u0652\u0670]/gu, "")
+function exactKey(value: string): string {
+  return value.trim().toLowerCase().normalize("NFD");
+}
+
+function foldKey(value: string): string {
+  return value.replace(/[\u0300-\u036f\u064b-\u0652\u0670]/gu, "")
     .replace(/’/gu, "'").replace(/ı/gu, "i");
 }
 
@@ -25,13 +29,16 @@ export function PriceCountry({ disabled, onClose }: Readonly<{ disabled: boolean
     const collator = new Intl.Collator(locale);
     return pricingCountryCodes.map((code) => {
       const name = names.of(code) ?? code;
-      return { code, name, keys: [name, english.of(code) ?? code, code].map(searchKey) };
+      const exactKeys = [name, english.of(code) ?? code, code].map(exactKey);
+      return { code, name, exactKeys, keys: exactKeys.map(foldKey) };
     }).sort((left, right) => collator.compare(left.name, right.name));
   }, [locale]);
   const selected = countries.find(({ code }) => code === regional.country);
-  const key = searchKey(query);
+  const exact = exactKey(query);
+  const key = foldKey(exact);
   const matches = countries.filter(({ keys }) => keys.some((value) => value.includes(key)));
-  const preferred = key === "" ? selected : matches.find(({ keys }) => keys.includes(key));
+  const preferred = key === "" ? selected : matches.find(({ exactKeys }) => exactKeys.includes(exact))
+    ?? matches.find(({ keys }) => keys.includes(key));
   const active = matches.find(({ code }) => code === highlight) ?? preferred ?? matches[0];
 
   useLayoutEffect(() => {
