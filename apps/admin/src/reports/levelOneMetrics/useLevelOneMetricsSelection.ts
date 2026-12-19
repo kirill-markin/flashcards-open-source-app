@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { AdminAppConfig } from "../../config";
-import type {
-  AnalyticsDateRange,
-  AnalyticsFilterState,
-  AppStoreProductPageFilterState,
-  SiteVisitorFilterState,
+import {
+  studyModeOptions,
+  type AnalyticsDateRange,
+  type AnalyticsFilterState,
+  type AppStoreProductPageFilterState,
+  type SiteVisitorFilterState,
+  type StudyModeOption,
 } from "../../filters/analyticsFilters";
 import {
   areStringListsEqual,
@@ -14,6 +16,7 @@ import {
   normalizeEventPlatforms,
   normalizeSiteVisitorFilterState,
 } from "../../filters/analyticsFiltersUrl";
+import type { LevelOneMetricDetail } from "../../routing";
 import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "../firstLaunchFunnel/firstLaunchFunnelAnchor";
 import { parseFunnelAnchorStepId, subscribeToFunnelAnchorChanges } from "../funnels/funnelAnchorUrl";
 import {
@@ -26,9 +29,9 @@ import {
   buildLevelOneMetricsSearch,
   parseLevelOneMetricsSelection,
   parseProvisionalLevelOneMetricsSelection,
+  readStudyModes,
   withStudyMode,
   type LevelOneMetricsSelection,
-  type StudyMode,
 } from "./levelOneMetricsUrl";
 import { loadLevelOneMetricsAvailableRange } from "./query";
 import type { ReportPeriod } from "./reportPeriod";
@@ -43,6 +46,7 @@ type LevelOneMetricsRangeLookup =
 export type LevelOneMetricsSelectionState = Readonly<{
   /** Provisional until the range lookup returns; the charts start on it at once. */
   selection: LevelOneMetricsSelection;
+  studyModes: ReadonlyArray<StudyModeOption>;
   rangeLookup: LevelOneMetricsRangeLookup;
   /** The lookup's default once it returns, the browser-computed one until then. */
   defaultRange: AnalyticsDateRange;
@@ -126,7 +130,7 @@ function validateRequestedRange(
 export function useLevelOneMetricsSelection(
   config: AdminAppConfig,
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean,
-  studyMode?: StudyMode,
+  metric?: LevelOneMetricDetail,
 ): LevelOneMetricsSelectionState {
   const [provisional] = useState<ProvisionalLevelOneMetricsSelection>(buildProvisionalSelection);
   const [selection, setSelection] = useState<LevelOneMetricsSelection>(provisional.selection);
@@ -134,6 +138,9 @@ export function useLevelOneMetricsSelection(
   const [rangeLoadRevision, setRangeLoadRevision] = useState<number>(0);
   const [dateRangeError, setDateRangeError] = useState<string>("");
   const openedSearch = provisional.openedSearch;
+  const [studyModes, setStudyModes] = useState(() => (
+    metric === "who-studied" ? readStudyModes(new URLSearchParams(openedSearch)) : studyModeOptions
+  ));
 
   useEffect(() => {
     let cancelled = false;
@@ -179,7 +186,7 @@ export function useLevelOneMetricsSelection(
   );
 
   useLayoutEffect(() => {
-    const pageSearch = withStudyMode(search, studyMode);
+    const pageSearch = withStudyMode(search, studyModes);
     if (pageSearch === window.location.search) {
       return;
     }
@@ -189,7 +196,7 @@ export function useLevelOneMetricsSelection(
       "",
       `${window.location.pathname}${pageSearch}${window.location.hash}`,
     );
-  }, [search, studyMode]);
+  }, [search, studyModes]);
 
   const availableRange = rangeLookup.status === "ready" ? rangeLookup.availableRange : null;
 
@@ -220,6 +227,7 @@ export function useLevelOneMetricsSelection(
     }
 
     setDateRangeError("");
+    setStudyModes(nextFilters.studyModes);
     const eventPlatforms = normalizeEventPlatforms(nextFilters.eventPlatforms);
     const eventDeviceTypes = normalizeEventDeviceTypes(nextFilters.eventDeviceTypes);
     const appVersions = normalizeAppVersions(nextFilters.appVersions);
@@ -267,6 +275,7 @@ export function useLevelOneMetricsSelection(
 
   return {
     selection,
+    studyModes,
     rangeLookup,
     defaultRange,
     search,

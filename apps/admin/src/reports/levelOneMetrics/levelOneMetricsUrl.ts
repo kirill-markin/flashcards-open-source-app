@@ -1,10 +1,13 @@
 import type { ProductEventDeviceType, ReviewEventPlatform } from "../../adminApi";
 import {
   buildDefaultAnalyticsFilterState,
+  studyModeOptionLabels,
+  studyModeOptions,
   type AnalyticsDateRange,
   type AnalyticsFilterState,
   type AppStoreProductPageFilterState,
   type SiteVisitorFilterState,
+  type StudyModeOption,
 } from "../../filters/analyticsFilters";
 import {
   parseAppStoreProductPageFilterState,
@@ -30,25 +33,30 @@ import { withFunnelAnchorSearchParams } from "../funnels/funnelAnchorUrl";
 import type { ReportPeriod } from "./reportPeriod";
 import { parseReportPeriodSearchParams, reportPeriodParamName } from "./reportPeriodUrl";
 
-export const studyModes = ["all", "review", "practice"] as const;
+export const studyModes = ["all", ...studyModeOptions] as const;
 export type StudyMode = (typeof studyModes)[number];
-export const studyModeLabels: Readonly<Record<StudyMode, string>> = { all: "All", review: "Review", practice: "Practice" };
+export const studyModeLabels: Readonly<Record<StudyMode, string>> = { all: "All", ...studyModeOptionLabels };
 
 const studyModeParamName = "study-mode";
 
-export function parseStudyMode(value: string | undefined): StudyMode {
-  return studyModes.find((mode) => mode === value) ?? "all";
+export function readStudyModes(searchParams: URLSearchParams): ReadonlyArray<StudyModeOption> {
+  const value = readSingleParam(searchParams, studyModeParamName);
+  if (value === "") return [];
+  const selected = studyModeOptions.find((mode) => mode === value);
+  return selected === undefined ? studyModeOptions : [selected];
 }
 
-export function readStudyMode(searchParams: URLSearchParams): StudyMode {
-  return parseStudyMode(readSingleParam(searchParams, studyModeParamName));
+export function getStudyMode(modes: ReadonlyArray<StudyModeOption>): StudyMode | null {
+  if (modes.length === 0) return null;
+  return modes.length === 1 ? modes[0] : "all";
 }
 
 // Only the Details address carries the mode. Links back to Level 1 keep the shared filters.
-export function withStudyMode(search: string, mode: StudyMode | undefined): string {
-  if (mode === undefined || mode === "all") return search;
+export function withStudyMode(search: string, modes: ReadonlyArray<StudyModeOption>): string {
+  const mode = getStudyMode(modes);
+  if (mode === "all") return search;
   const params = new URLSearchParams(search);
-  params.set(studyModeParamName, mode);
+  params.set(studyModeParamName, mode ?? "");
   return `?${params}`;
 }
 
