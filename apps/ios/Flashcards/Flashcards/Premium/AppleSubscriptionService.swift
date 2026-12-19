@@ -235,6 +235,38 @@ private struct AppleStoreTransactions {
     }
 }
 
+// Ask to Buy can be declined without a callback. Keep locks only for this process.
+@MainActor
+@Observable
+final class ApplePurchaseApprovals {
+    static let shared = ApplePurchaseApprovals()
+    private var attempts: [UUID: (ownerKey: String, product: AppleStoreProduct)] = [:]
+
+    func begin(id: UUID, ownerKey: String, product: AppleStoreProduct) {
+        self.attempts[id] = (ownerKey, product)
+    }
+
+    func end(id: UUID) {
+        self.attempts[id] = nil
+    }
+
+    func contains(ownerKey: String) -> Bool {
+        self.attempts.values.contains { $0.ownerKey == ownerKey }
+    }
+
+    func transfer(from guestKey: String, to linkedKey: String) {
+        for (id, attempt) in self.attempts where attempt.ownerKey == guestKey {
+            self.attempts[id]?.ownerKey = linkedKey
+        }
+    }
+
+    func confirm(_ products: Set<AppleStoreProduct>, ownerKey: String) {
+        for (id, attempt) in self.attempts where attempt.ownerKey == ownerKey && products.contains(attempt.product) {
+            self.end(id: id)
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppleSubscriptionService {
@@ -248,6 +280,27 @@ final class AppleSubscriptionService {
     @ObservationIgnored private var reconciliationTask: Task<Void, Never>?
     @ObservationIgnored private var pendingEntitlementRefresh: (id: UUID, identity: AppleSubscriptionIdentity)?
     @ObservationIgnored private var paywallPrefetchIdentity: AppleSubscriptionIdentity?
+
+    private(set) var isCheckoutInProgress = false
+    private let approvals = ApplePurchaseApprovals.shared
+    private var transactionRevision = 0
+    private var activeDeliveries = 0
+    private var emptyRestore: (identity: AppleSubscriptionIdentity, captureIds: Set<UUID>)?
+
+    private var unconfirmedCaptureIds: Set<UUID> {
+        Set(self.store.stylePreviewPurchaseCaptures.filter { !$0.confirmed }.map(\.id))
+    }
+
+    var needsPurchaseRestore: Bool {
+        if let identity = try? self.store.appleBillingIdentity(), self.approvals.contains(ownerKey: identity.stylePreviewOwnerKey) {
+            return true
+        }
+        let ids = self.unconfirmedCaptureIds
+        guard !ids.isEmpty, self.store.cloudEntitlement?.hasStyleAccess != true else { return false }
+        guard let emptyRestore, emptyRestore.identity == (try? self.store.appleBillingIdentity()),
+              self.currentStorePurchases.isEmpty, ids == emptyRestore.captureIds else { return true }
+        return false
+    }
 
     private(set) var confirmationRevision: Int = 0
     private var productConfirmationRevisions: [AppleStoreProduct: Int] = [:]
@@ -375,7 +428,7 @@ final class AppleSubscriptionService {
     func purchasePremium(
         offer: AppleSubscriptionOffer,
         presentation: AnalyticsPaywallPresentation?,
-        beforePurchase: @MainActor (AppleCheckoutOffer) throws -> Void
+        beforePurchase: @MainActor (AppleCheckoutOffer) throws -> StylePreviewPurchaseIntent?
     ) async throws -> AppleSubscriptionPurchaseResult {
         try await self.purchase(
             product: offer.product,
@@ -388,7 +441,7 @@ final class AppleSubscriptionService {
     func purchaseStyles(
         offer: AppleStylesOffer,
         presentation: AnalyticsPaywallPresentation?,
-        beforePurchase: @MainActor (AppleCheckoutOffer) throws -> Void
+        beforePurchase: @MainActor (AppleCheckoutOffer) throws -> StylePreviewPurchaseIntent?
     ) async throws -> AppleSubscriptionPurchaseResult {
         try await self.purchase(
             product: offer.product, selection: .styles,
@@ -400,9 +453,14 @@ final class AppleSubscriptionService {
         product displayedProduct: Product,
         selection: AppleStoreProduct,
         presentation: AnalyticsPaywallPresentation?,
-        beforePurchase: @MainActor (AppleCheckoutOffer) throws -> Void
+        beforePurchase: @MainActor (AppleCheckoutOffer) throws -> StylePreviewPurchaseIntent?
     ) async throws -> AppleSubscriptionPurchaseResult {
         guard selection.matches(displayedProduct) else { throw AppleSubscriptionError.unexpectedPurchaseResult }
+        guard !self.isCheckoutInProgress, !self.needsPurchaseRestore else {
+            throw AppleSubscriptionError.entitlementNotConfirmed
+        }
+        self.isCheckoutInProgress = true
+        defer { self.isCheckoutInProgress = false }
         let identity = try self.store.appleBillingIdentity()
         let token = try await self.store.appleSubscriptionAccountToken(identity: identity, transport: self.transport)
         try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
@@ -424,7 +482,11 @@ final class AppleSubscriptionService {
         }
         let entitlement = try self.store.currentAppleSubscriptionEntitlement(identity: identity)
         try selection.requireAvailablePurchase(entitlement: entitlement)
-        try beforePurchase(offer)
+        guard !self.needsPurchaseRestore else { throw AppleSubscriptionError.entitlementNotConfirmed }
+        let capture = try beforePurchase(offer)
+        // Register before suspension so a guest merge or an early confirmation also covers the open sheet.
+        let attemptId = capture?.id ?? UUID()
+        self.approvals.begin(id: attemptId, ownerKey: identity.stylePreviewOwnerKey, product: selection)
         self.trackForCurrentIdentity(
             .purchaseStarted(offerType: offerType, presentation: presentation, kind: selection.analyticsKind),
             identity: identity
@@ -434,6 +496,8 @@ final class AppleSubscriptionService {
             let result = try await self.requestPurchase(product: product, token: token)
             purchase = try self.storePurchase(result, product: product, token: token)
         } catch {
+            self.approvals.end(id: attemptId)
+            if !(error is ApplePurchaseRefusal) { self.emptyRestore = nil }
             let cause = (error as? ApplePurchaseRefusal)?.cause ?? error
             self.trackForCurrentIdentity(
                 .purchaseFinished(
@@ -451,11 +515,16 @@ final class AppleSubscriptionService {
         )
         switch purchase {
         case .pending:
+            self.emptyRestore = nil
             try self.store.requireAppleSubscriptionIdentity(identity)
             return .pending
         case .cancelled:
+            self.approvals.end(id: attemptId)
             return .cancelled
         case .verified(let purchase):
+            self.approvals.end(id: attemptId)
+            self.invalidateEmptyRestore()
+            if let capture { try self.store.pinVerifiedStylePreviewPurchase(capture) }
             try self.store.requireAppleSubscriptionIdentity(identity)
             try await self.deliver(purchase, identity: identity, intent: .explicit)
             return .attached
@@ -498,8 +567,19 @@ final class AppleSubscriptionService {
         }
     }
 
+    private func invalidateEmptyRestore() {
+        self.transactionRevision += 1
+        self.emptyRestore = nil
+    }
+
     func restorePurchases() async throws -> AppleSubscriptionRestoreResult {
+        guard !self.isCheckoutInProgress else { throw AppleSubscriptionError.entitlementNotConfirmed }
+        self.isCheckoutInProgress = true
+        defer { self.isCheckoutInProgress = false }
+        self.emptyRestore = nil
         let identity = try self.store.appleBillingIdentity()
+        let captureIds = self.unconfirmedCaptureIds
+        let revision = self.activeDeliveries == 0 ? self.transactionRevision : nil
         let restored: AppleStoreTransactions
         do {
             try await AppStore.sync()
@@ -515,6 +595,15 @@ final class AppleSubscriptionService {
         self.trackForCurrentIdentity(.purchaseRestoreFinished(outcome: outcome), identity: identity)
         let delivery = try await self.deliver(restored.purchases, identity: identity, intent: .explicit)
         if let error = restored.verificationError ?? delivery.verificationError { throw error }
+        if restored.purchases.isEmpty, self.currentStorePurchases.isEmpty, self.store.cloudEntitlement?.isKnownFree == true {
+            guard revision == self.transactionRevision, self.activeDeliveries == 0 else {
+                throw AppleSubscriptionError.entitlementNotConfirmed
+            }
+            if !self.approvals.contains(ownerKey: identity.stylePreviewOwnerKey) {
+                try self.store.clearStylePreviewVerificationAfterEmptyRestore(identity: identity)
+                self.emptyRestore = (identity, captureIds)
+            }
+        }
         self.runtimeErrorMessage = nil
         return AppleSubscriptionRestoreResult(
             confirmed: delivery.confirmed,
@@ -540,6 +629,7 @@ final class AppleSubscriptionService {
         for await verification in StoreKit.Transaction.unfinished {
             try self.store.requireAppleSubscriptionIdentity(identity)
             transactions.collect(verification)
+            if !transactions.purchases.isEmpty { self.invalidateEmptyRestore() }
         }
         try self.store.requireAppleSubscriptionIdentity(identity)
         let needsRefresh = trigger == .manual || self.pendingEntitlementRefresh?.identity == identity
@@ -558,6 +648,7 @@ final class AppleSubscriptionService {
             try self.store.requireAppleSubscriptionIdentity(identity)
             do {
                 guard let purchase = try AppleStoreTransaction(verification) else { continue }
+                self.invalidateEmptyRestore()
                 try await self.deliver(purchase, identity: identity, intent: .passive)
             } catch {
                 try self.store.requireAppleSubscriptionIdentity(identity)
@@ -589,6 +680,7 @@ final class AppleSubscriptionService {
         for await verification in StoreKit.Transaction.currentEntitlements {
             try self.store.requireAppleSubscriptionIdentity(identity)
             transactions.collect(verification)
+            if !transactions.purchases.isEmpty { self.invalidateEmptyRestore() }
         }
         try self.store.requireAppleSubscriptionIdentity(identity)
         if transactions.purchases.isEmpty, transactions.verificationError == nil, !self.currentStorePurchases.isEmpty {
@@ -615,6 +707,10 @@ final class AppleSubscriptionService {
         identity: AppleSubscriptionIdentity,
         intent: AppleBillingTransactionIntent
     ) async throws -> (confirmed: Set<AppleStoreProduct>, verificationError: (any Error)?) {
+        if !purchases.isEmpty { self.activeDeliveries += 1 }
+        defer {
+            if !purchases.isEmpty { self.activeDeliveries -= 1 }
+        }
         var accepted: [AppleStoreTransaction] = []
         var deliveryError: (any Error)?
         for purchase in purchases {
@@ -643,6 +739,7 @@ final class AppleSubscriptionService {
             return purchase.product
         })
         if !confirmed.isEmpty {
+            self.approvals.confirm(confirmed, ownerKey: identity.stylePreviewOwnerKey)
             self.confirmationRevision += 1
             for product in confirmed {
                 self.productConfirmationRevisions[product] = self.confirmationRevision

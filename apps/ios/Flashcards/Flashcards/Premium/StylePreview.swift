@@ -30,6 +30,13 @@ struct StylePreview: Codable, Equatable, Identifiable, Sendable {
         return settings
     }
 
+    func hasSameSettings(as other: StylePreview) -> Bool {
+        self.theme == other.theme && self.accentColor == other.accentColor
+            && self.reviewReactionAnimationsEnabled == other.reviewReactionAnimationsEnabled
+            && self.aiChatComposerSuggestionsEnabled == other.aiChatComposerSuggestionsEnabled
+            && self.appIcon == other.appIcon
+    }
+
     func remainingSeconds(at now: Date) -> Int {
         Int(min(Self.duration, max(0, self.expiresAt.timeIntervalSince(now))).rounded(.up))
     }
@@ -65,10 +72,17 @@ struct StylePreviewWriteAttempt: Codable, Equatable, Sendable {
     }
 }
 
+struct StylePreviewPurchaseIntent {
+    let id: UUID
+    let ownerKey: String
+    let isNew: Bool
+}
+
 struct StylePreviewPurchase: Codable, Equatable, Sendable {
     let id: UUID
     var selection: StylePreview
     var confirmed: Bool
+    var directlyVerified: Bool?
     var attempt: StylePreviewWriteAttempt?
 
     func reconciled(with preferences: AccountPreferences) -> (pending: Self?, conflicts: [String]) {
@@ -120,8 +134,13 @@ struct StylePreviewState: Codable, Equatable {
         case active, expired, purchase, mergedPurchases
     }
 
-    // A guest and the linked account can each have an outstanding checkout. An
-    // entitlement alone cannot identify which selection to keep in that case.
+    mutating func clearDirectVerification() {
+        var purchases = self.captures
+        for index in purchases.indices { purchases[index].directlyVerified = nil }
+        self.captures = purchases
+    }
+
+    // After a retry or guest merge, access alone cannot identify which look to keep.
     var captures: [StylePreviewPurchase] {
         get { self.mergedPurchases ?? self.purchase.map { [$0] } ?? [] }
         set {
@@ -133,6 +152,15 @@ struct StylePreviewState: Codable, Equatable {
 
 private func stylePreviewKey(identity: AccountPreferencesIdentity, state: CloudAccountState) -> String {
     "style-preview-v1|\(state.rawValue)|\(identity.storageKey)"
+}
+
+extension AppleSubscriptionIdentity {
+    var stylePreviewOwnerKey: String {
+        let identity = AccountPreferencesIdentity(
+            userId: self.userId, configurationMode: self.configurationMode, apiBaseUrl: self.apiBaseUrl
+        )
+        return stylePreviewKey(identity: identity, state: self.isGuest ? .guest : .linked)
+    }
 }
 
 @MainActor
@@ -221,47 +249,75 @@ extension FlashcardsStore {
         self.stylePreviewState.captures
     }
 
-    func captureStylePreviewForPurchase(_ selection: StylePreview) throws -> UUID {
+    func captureStylePreviewForPurchase(_ selection: StylePreview) throws -> StylePreviewPurchaseIntent {
         self.expireStylePreviewIfNeeded(now: Date())
-        guard self.stylePreviewPurchaseCaptures.allSatisfy(\.confirmed) else {
-            throw LocalStoreError.validation("A style purchase is already awaiting confirmation")
-        }
-        guard self.cloudEntitlement?.isKnownFree == true,
+        let ownerKey = try self.appleBillingIdentity().stylePreviewOwnerKey
+        guard self.stylePreviewStorageKey == ownerKey, self.cloudEntitlement?.isKnownFree == true,
               selection == self.stylePreviewState.active || selection == self.stylePreviewState.expired else {
             throw LocalStoreError.validation("The selected style preview no longer belongs to this account")
         }
+        if let existing = self.stylePreviewPurchaseCaptures.first(where: {
+            !$0.confirmed && $0.selection.hasSameSettings(as: selection)
+        }) {
+            return StylePreviewPurchaseIntent(id: existing.id, ownerKey: ownerKey, isNew: false)
+        }
         let purchase = StylePreviewPurchase(id: UUID(), selection: selection, confirmed: false)
         var next = self.stylePreviewState
-        next.captures = [purchase]
+        next.captures.append(purchase)
         next.pulledAccessKey = nil
         try self.persistStylePreview(next)
         self.stylePreviewSaveId = nil
-        return purchase.id
+        return StylePreviewPurchaseIntent(id: purchase.id, ownerKey: ownerKey, isNew: true)
     }
 
-    func cancelStylePreviewPurchase(id: UUID) throws {
+    func cancelStylePreviewPurchase(_ intent: StylePreviewPurchaseIntent) throws {
+        guard intent.isNew else { return }
+        try self.updateStylePreviewPurchase(intent) { captures in
+            captures.removeAll { $0.id == intent.id }
+        }
+    }
+
+    func clearStylePreviewVerificationAfterEmptyRestore(identity: AppleSubscriptionIdentity) throws {
+        try self.requireAppleSubscriptionIdentity(identity)
+        guard self.stylePreviewPurchaseCaptures.contains(where: { $0.directlyVerified == true }) else { return }
+        guard self.stylePreviewStorageKey == identity.stylePreviewOwnerKey else {
+            throw AppleSubscriptionError.identityChanged
+        }
         var next = self.stylePreviewState
-        next.captures.removeAll { $0.id == id && !$0.confirmed }
-        guard next != self.stylePreviewState else { return }
-        try self.reconcileStylePreviewPurchases(next)
+        next.clearDirectVerification()
+        try self.persistStylePreview(next)
     }
 
-    func cancelStylePreviewPurchase(id: UUID, ownerKey: String) throws {
-        let isLoaded = self.stylePreviewPurchaseCaptures.contains { $0.id == id && !$0.confirmed }
-        if isLoaded || self.stylePreviewStorageKey == ownerKey {
-            try self.cancelStylePreviewPurchase(id: id)
+    func pinVerifiedStylePreviewPurchase(_ intent: StylePreviewPurchaseIntent) throws {
+        try self.updateStylePreviewPurchase(intent) { captures in
+            for index in captures.indices {
+                captures[index].directlyVerified = captures[index].id == intent.id ? true : nil
+            }
+        }
+    }
+
+    private func updateStylePreviewPurchase(
+        _ intent: StylePreviewPurchaseIntent, update: (inout [StylePreviewPurchase]) -> Void
+    ) throws {
+        // A confirmed guest merge can move the capture while the Apple sheet is open.
+        var next = self.stylePreviewState
+        if next.captures.contains(where: { $0.id == intent.id && !$0.confirmed }) {
+            update(&next.captures)
+            try self.reconcileStylePreviewPurchases(next)
             return
         }
-        guard let data = self.userDefaults.data(forKey: ownerKey) else { return }
+        guard self.stylePreviewStorageKey != intent.ownerKey,
+              let data = self.userDefaults.data(forKey: intent.ownerKey) else { return }
         var stored = try self.decoder.decode(StylePreviewState.self, from: data)
-        guard let index = stored.captures.firstIndex(where: { $0.id == id && !$0.confirmed }) else { return }
-        stored.captures.remove(at: index)
-        try self.writeStylePreview(stored, forKey: ownerKey)
+        guard stored.captures.contains(where: { $0.id == intent.id && !$0.confirmed }) else { return }
+        update(&stored.captures)
+        try self.writeStylePreview(stored, forKey: intent.ownerKey)
     }
 
     func selectMergedStylePreviewPurchase(id: UUID) throws {
         var next = self.stylePreviewState
         guard self.cloudEntitlement?.hasStyleAccess == true, next.captures.count > 1,
+              let key = self.stylePreviewStorageKey, next.pulledAccessKey == key,
               let selected = next.captures.first(where: { $0.id == id }) else {
             throw LocalStoreError.validation("The merged style selection is unavailable for this account")
         }
@@ -302,14 +358,19 @@ extension FlashcardsStore {
             throw LocalStoreError.validation("The account changed before the style purchase could be saved")
         }
         var next = state
-        if next.pulledAccessKey == key, self.cloudEntitlement?.hasStyleAccess == true,
-           let purchase = next.purchase, !purchase.confirmed {
+        let hasPulledAccess = next.pulledAccessKey == key && self.cloudEntitlement?.hasStyleAccess == true
+        if hasPulledAccess, next.captures.count > 1 {
+            let verified = next.captures.filter { $0.directlyVerified == true }
+            if verified.count == 1 { next.captures = verified }
+        }
+        if hasPulledAccess, let purchase = next.purchase, !purchase.confirmed {
             if let enabled = purchase.selection.aiChatComposerSuggestionsEnabled {
                 self.storeAIChatComposerSuggestionsEnabled(isEnabled: enabled)
             }
             if let icon = purchase.selection.appIcon {
                 self.storeAppIconSelection(option: icon)
             }
+            next.purchase?.directlyVerified = nil
             next.purchase?.confirmed = true
             if purchase.selection.accountPatch == nil { next.purchase = nil }
         }
@@ -460,10 +521,13 @@ extension FlashcardsStore {
             userId: guestUserId, configurationMode: identity.configurationMode, apiBaseUrl: identity.apiBaseUrl
         )
         let guestKey = stylePreviewKey(identity: guestIdentity, state: .guest)
+        ApplePurchaseApprovals.shared.transfer(from: guestKey, to: stylePreviewKey(identity: identity, state: .linked))
         guard let data = self.userDefaults.data(forKey: guestKey) else { return }
         var merged = try self.decoder.decode(StylePreviewState.self, from: data)
         let linked = self.stylePreviewPurchaseCaptures
-        merged.captures = linked + merged.captures.filter { guest in !linked.contains { $0.id == guest.id } }
+        let incoming = merged.captures.filter { guest in !linked.contains { $0.id == guest.id } }
+        merged.captures = linked + incoming
+        if !linked.isEmpty, !incoming.isEmpty { merged.clearDirectVerification() }
         try self.persistStylePreview(merged)
         self.userDefaults.removeObject(forKey: guestKey)
     }
