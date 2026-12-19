@@ -6,17 +6,16 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywall
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
-import com.flashcardsopensourceapp.data.local.database.review.ReviewLogDao
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlementStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudPaywallClaim
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudPaywallImpression
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudPaywallState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudPaywallTrigger
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.data.local.repository.billing.LocalPaywallRepository
 import com.flashcardsopensourceapp.data.local.repository.billing.PaywallReservation
-import com.flashcardsopensourceapp.data.local.review.prompts.reviewPromptDayOf
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -28,7 +27,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private val offerCooldown = Duration.ofHours(168)
 
@@ -96,13 +94,15 @@ internal class PremiumReviewScheduler(
     }
 
     // Race ordinary startup without holding the splash or waiting for the network on the review screen.
-    fun prepareAppOpen(logs: ReviewLogDao) {
+    fun prepareAppOpen() {
         launchOpen = true
         val zone = ZoneId.systemDefault()
         val offer = premiumPresentation(AnalyticsPaywallEntryPoint.APP_OPEN)
-        reserve(offer, { launchOpen }, { id ->
-            val days = withContext(Dispatchers.IO) { repository.previousStudyDays(logs, zone) }
-            CloudPaywallClaim.AppOpen(id, isStoreReviewInProgress, hasCurrentChatResult, zone.id, days)
+        reserve(offer, { launchOpen }, { state ->
+            CloudPaywallClaim.AppOpen(
+                offer.id, isStoreReviewInProgress, hasCurrentChatResult, zone.id, emptyList(),
+                localAppOpenShownAt = state.appOpenShownAt, localLastShownAt = state.lastShownAt
+            )
         }) { prepared = it }
     }
 
@@ -141,34 +141,23 @@ internal class PremiumReviewScheduler(
 
     fun prepareChatHint(createdCardCount: Int, isCurrent: () -> Boolean, onReady: (ReservedOffer) -> Unit) {
         val offer = premiumPresentation(AnalyticsPaywallEntryPoint.CHAT_RESULT)
-        reserve(offer, isCurrent, { id ->
-            CloudPaywallClaim.ChatResult(id, isStoreReviewInProgress, createdCardCount)
+        reserve(offer, isCurrent, {
+            CloudPaywallClaim.ChatResult(offer.id, isStoreReviewInProgress, createdCardCount)
         }, onReady)
     }
 
     private fun reserve(
         offer: AnalyticsPaywallPresentation,
         isCurrent: () -> Boolean,
-        makeClaim: suspend (String) -> CloudPaywallClaim,
+        makeClaim: (CloudPaywallState) -> CloudPaywallClaim,
         onReady: (ReservedOffer) -> Unit
     ) {
         appScope.launch(Dispatchers.Main.immediate) {
             try {
                 val identity = repository.currentIdentity() ?: return@launch
-                if (!isCurrent() || !canOffer(identity, offer)) return@launch
-                val claim = makeClaim(offer.id)
-                if (claim is CloudPaywallClaim.AppOpen) {
-                    val state = repository.state(identity)
-                    val latest = claim.previousReviewDays.firstOrNull() ?: return@launch
-                    if (state.appOpenShownAt == null) {
-                        if (claim.previousReviewDays.size < 2) return@launch
-                    } else {
-                        val last = requireNotNull(state.lastShownAt)
-                        if (latest <= reviewPromptDayOf(last.toEpochMilli(), ZoneId.of(claim.timeZone))) return@launch
-                    }
-                }
-                if (!isCurrent() || !isConnected() || !canOffer(identity, offer)) return@launch
-                val reservation = repository.claim(identity, claim) ?: return@launch
+                if (!isCurrent() || !isConnected()) return@launch
+                val state = eligibleState(identity, offer) ?: return@launch
+                val reservation = repository.claim(identity, makeClaim(state)) ?: return@launch
                 val candidate = ReservedOffer(offer, identity, reservation)
                 if (isCurrent() && canDisplay(candidate)) onReady(candidate) else release(candidate)
             } catch (error: CancellationException) {
@@ -179,17 +168,18 @@ internal class PremiumReviewScheduler(
         }
     }
 
-    private fun canOffer(identity: String, offer: AnalyticsPaywallPresentation): Boolean {
-        if (presenter.reason != null && presenter.appOpenOffer?.presentation != offer) return false
-        if (offer.entryPoint == AnalyticsPaywallEntryPoint.APP_OPEN && hasCurrentChatResult) return false
+    private fun eligibleState(identity: String, offer: AnalyticsPaywallPresentation): CloudPaywallState? {
+        if (presenter.reason != null && presenter.appOpenOffer?.presentation != offer) return null
+        if (offer.entryPoint == AnalyticsPaywallEntryPoint.APP_OPEN && hasCurrentChatResult) return null
         if (isStoreReviewInProgress || repository.currentIdentity() != identity ||
             preferencesStore.currentServerConfiguration().mode != CloudServiceConfigurationMode.OFFICIAL ||
             preferencesStore.currentAccountDeletionState() != AccountDeletionState.Hidden ||
             preferencesStore.observeEntitlement().value?.isFreeForAutomaticOffer() != true
-        ) return false
+        ) return null
         val state = repository.state(identity)
-        if (offer.entryPoint == AnalyticsPaywallEntryPoint.CHAT_RESULT && state.chatResultShownAt != null) return false
-        return state.lastShownAt?.let { Duration.between(it, Instant.now()) >= offerCooldown } ?: true
+        if (offer.entryPoint == AnalyticsPaywallEntryPoint.CHAT_RESULT && state.chatResultShownAt != null) return null
+        if (state.lastShownAt?.let { Duration.between(it, Instant.now()) < offerCooldown } == true) return null
+        return state
     }
 
     private fun isConnected(): Boolean = when (network.currentNetworkState()) {
@@ -199,7 +189,7 @@ internal class PremiumReviewScheduler(
 
     fun canDisplay(candidate: ReservedOffer): Boolean = try {
         isConnected() && Instant.now() < candidate.reservation.expiresAt &&
-            canOffer(candidate.identity, candidate.presentation)
+            eligibleState(candidate.identity, candidate.presentation) != null
     } catch (error: Exception) {
         reportFailure("paywall_evaluation_failed", error)
         false

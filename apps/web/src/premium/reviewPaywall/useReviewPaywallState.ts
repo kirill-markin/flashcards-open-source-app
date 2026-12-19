@@ -58,11 +58,11 @@ export function useReviewPaywallState(): PaywallStateAccess {
     const identity = { userId, accountId };
     const ownsClaim = (): boolean => !isStripeBillingInvalidated()
       && getCachedSessionAuthKind() === "registered" && getCachedSessionAccountId() === accountId;
-    const eligible = (): boolean => {
+    const eligibleState = (): PaywallState | null => {
       if (syncRef.current !== sync || !ownsClaim() || !navigator.onLine || document.visibilityState !== "visible"
-        || !canShowAutomaticPaywall(readEntitlementSnapshot(userId))) return false;
+        || !canShowAutomaticPaywall(readEntitlementSnapshot(userId))) return null;
       const state = readEffectivePaywallState(idsRef.current);
-      return state !== null && isAutomaticPaywallDue(reason, state, new Date());
+      return state !== null && isAutomaticPaywallDue(reason, state, new Date()) ? state : null;
     };
     const presentation = { presentationId: createBrowserUuidV4(), entryPoint: reason.trigger, contentVersion: paywallContentVersion };
     let pending = false;
@@ -74,14 +74,19 @@ export function useReviewPaywallState(): PaywallStateAccess {
     try {
       if (readEffectivePaywallState(idsRef.current) === null) await sync();
       const hasSystemPrompt = hasPaywallBlockingPrompt();
-      if (hasSystemPrompt || !isCurrent() || !eligible()) return null;
+      if (hasSystemPrompt || !isCurrent()) return null;
+      const state = eligibleState();
+      if (state === null) return null;
+      const input = reason.trigger === "app_open"
+        ? { ...reason, localAppOpenShownAt: state.appOpenShownAt, localLastShownAt: state.lastShownAt }
+        : reason;
       pending = true;
-      const claim = await claimPaywall(identity, { ...reason, presentationId: presentation.presentationId, hasSystemPrompt });
+      const claim = await claimPaywall(identity, { ...input, presentationId: presentation.presentationId, hasSystemPrompt });
       if (!claim.granted) return null;
       const expiresAt = Date.parse(claim.expiresAt);
       const isValid = (): boolean => {
         try {
-          return pending && Date.now() < expiresAt && !isAnalyticsConsentBannerVisible() && eligible();
+          return pending && Date.now() < expiresAt && !isAnalyticsConsentBannerVisible() && eligibleState() !== null;
         } catch (error) {
           reportFailure(error);
           return false;

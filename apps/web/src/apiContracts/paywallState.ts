@@ -4,7 +4,14 @@ import { parseStripeUuid } from "./stripeBilling";
 
 export type ReviewPaywallTrigger = "initial" | "day3" | "weekly";
 export type PaywallClaimReason =
-  | Readonly<{ trigger: "app_open"; previousReviewDays: ReadonlyArray<string>; timeZone: string; hasCurrentChatResult: boolean }>
+  | Readonly<{
+    trigger: "app_open";
+    previousReviewDays: ReadonlyArray<string>;
+    timeZone: string;
+    hasCurrentChatResult: boolean;
+    localAppOpenShownAt?: string | null;
+    localLastShownAt?: string | null;
+  }>
   | Readonly<{ trigger: "chat_result"; createdCardCount: number }>;
 export type PaywallClaimInput = PaywallClaimReason & Readonly<{ presentationId: string; hasSystemPrompt: boolean }>;
 export type PaywallClaim = Readonly<{ granted: false; expiresAt: null }> | Readonly<{ granted: true; expiresAt: string }>;

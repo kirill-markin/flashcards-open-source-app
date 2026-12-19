@@ -28,6 +28,8 @@ internal class CloudPaywallRemoteApi(private val httpClient: CloudJsonHttpClient
                 .put("trigger", CloudPaywallTrigger.APP_OPEN.wireValue)
                 .put("timeZone", claim.timeZone)
                 .put("previousReviewDays", JSONArray(claim.previousReviewDays.map { it.toString() }))
+                .put("localAppOpenShownAt", claim.localAppOpenShownAt?.toString())
+                .put("localLastShownAt", claim.localLastShownAt?.toString())
                 .put("hasCurrentChatResult", claim.hasCurrentChatResult)
             is CloudPaywallClaim.ChatResult -> body
                 .put("trigger", CloudPaywallTrigger.CHAT_RESULT.wireValue)

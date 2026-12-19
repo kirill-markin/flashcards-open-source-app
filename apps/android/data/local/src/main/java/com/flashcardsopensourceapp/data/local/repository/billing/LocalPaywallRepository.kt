@@ -5,8 +5,6 @@ import com.flashcardsopensourceapp.data.local.cloud.PaywallStateStore
 import com.flashcardsopensourceapp.data.local.cloud.paywallIdentity
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteService
-import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
-import com.flashcardsopensourceapp.data.local.database.review.ReviewLogDao
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudPaywallClaim
@@ -19,12 +17,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.Cloud
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGuestSessionCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.buildClientWorkspaceReplicaId
-import com.flashcardsopensourceapp.data.local.review.prompts.reviewPromptDayOf
-import com.flashcardsopensourceapp.data.local.review.prompts.reviewPromptDayStartMillis
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,26 +50,6 @@ class LocalPaywallRepository(
     )
 
     fun state(identity: String): CloudPaywallState = store.state(identity)
-
-    suspend fun previousStudyDays(logs: ReviewLogDao, zone: ZoneId): List<LocalDate> {
-        val settings = preferencesStore.currentCloudSettings()
-        if (settings.linkedUserId.isNullOrBlank() || settings.installationId.isBlank()) return emptyList()
-        val owner = reviewModeOwnerKey(settings, preferencesStore.currentServerConfiguration().apiBaseUrl)
-        // Local ratings use the installation ID until a pull replaces it with the workspace replica.
-        val replicas = logs.reviewWorkspaceIds().map { workspaceId ->
-            buildClientWorkspaceReplicaId(workspaceId, settings.installationId)
-        } + settings.installationId
-        var day = reviewPromptDayOf(System.currentTimeMillis(), zone)
-        return buildList {
-            repeat(2) {
-                val latest = logs.latestPersonalAnswerBefore(
-                    replicas, owner, reviewPromptDayStartMillis(day, zone)
-                ) ?: return@buildList
-                day = reviewPromptDayOf(latest, zone)
-                add(day)
-            }
-        }
-    }
 
     fun recordShown(identity: String, impression: CloudPaywallImpression) {
         check(currentIdentity() == identity) { "Account changed before the paywall became visible." }

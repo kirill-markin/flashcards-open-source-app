@@ -32,7 +32,9 @@ sealed interface CloudPaywallClaim {
         override val hasSystemPrompt: Boolean,
         val hasCurrentChatResult: Boolean,
         val timeZone: String,
-        val previousReviewDays: List<LocalDate>
+        val previousReviewDays: List<LocalDate>,
+        val localAppOpenShownAt: Instant?,
+        val localLastShownAt: Instant?
     ) : CloudPaywallClaim
 
     data class ChatResult(
