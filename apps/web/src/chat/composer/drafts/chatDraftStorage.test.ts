@@ -135,7 +135,7 @@ describe("chatDraftStorage", () => {
 
     storeChatDraftWorkspaceState("workspace-1", drafts);
 
-    const rawValue = window.localStorage.getItem("flashcards-chat-drafts::workspace-1");
+    const rawValue = window.localStorage.getItem("flashcards-chat-drafts::workspace-1::session-1");
     expect(rawValue).not.toBeNull();
     expect(rawValue).not.toContain("diagram.png");
     expect(readChatDraftForSession(loadChatDraftWorkspaceState("workspace-1"), "session-1")).toEqual({
@@ -152,7 +152,7 @@ describe("chatDraftStorage", () => {
 
     storeChatDraftWorkspaceState("workspace-1", drafts);
 
-    expect(window.localStorage.getItem("flashcards-chat-drafts::workspace-1")).toBeNull();
+    expect(window.localStorage.length).toBe(0);
   });
 
   it("persists card attachments and drops binary attachments from mixed drafts", () => {
@@ -164,7 +164,7 @@ describe("chatDraftStorage", () => {
 
     storeChatDraftWorkspaceState("workspace-1", drafts);
 
-    const rawValue = window.localStorage.getItem("flashcards-chat-drafts::workspace-1");
+    const rawValue = window.localStorage.getItem("flashcards-chat-drafts::workspace-1::session-1");
     expect(rawValue).not.toBeNull();
     expect(rawValue).not.toContain("diagram.png");
     expect(readChatDraftForSession(loadChatDraftWorkspaceState("workspace-1"), "session-1")).toEqual({
@@ -259,7 +259,7 @@ describe("chatDraftStorage", () => {
       storedDraft.updatedAt,
     );
 
-    expect(window.localStorage.getItem("flashcards-chat-drafts::workspace-1")).toBeNull();
+    expect(loadChatDraftWorkspaceState("workspace-1")).toEqual({});
   });
 
   it("preserves the workspace drafts when localStorage quota blocks persistence", () => {

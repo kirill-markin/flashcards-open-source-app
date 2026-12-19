@@ -585,7 +585,7 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
 
       if (hasFinalizedGuestConversion && completion?.result !== null && completion?.result !== undefined) {
         carryCatalogChatHandoffThroughGuestConversion(completion.sourceUserId, completion.sourceWorkspaceId,
-          currentSession.userId, completion.result.workspace.workspaceId);
+          currentSession.userId, completion.result.workspace.workspaceId, completion.chatDraftId, t("chatPanel.errors.draftSaveFailed"));
       }
       bindCatalogChatHandoffOwner(currentSession.userId);
       // Publishes the account this browser's credential belongs to. The analytics queue stores the

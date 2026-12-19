@@ -1,7 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, type Dispatch } from "react";
 import type { ChatFileUploadAccount } from "../../../api/endpoints/chatFileUploads";
 import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
-import { usePremiumPresenter } from "../../../premium/PremiumProvider";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   type IndexedDbOpenRecoveryState,
@@ -136,7 +135,6 @@ function isChatSessionIdConflictError(error: unknown): boolean {
 export function useChatSessionActions(
   params: UseChatSessionActionsParams,
 ): ChatSessionActions {
-  const presentPremium = usePremiumPresenter();
   const {
     indexedDbOpenRecoveryState,
     workspaceId,
@@ -495,7 +493,6 @@ export function useChatSessionActions(
 
       const guestAiRefusal = getBrowserGuestAiErrorRefusal(error, "chat");
       if (guestAiRefusal !== null) {
-        refreshAiUsageInBackground();
         return { status: "rejected", accepted: false, sessionId: state.currentSessionId, guestAiRefusal };
       }
       captureChatRunRequestError(error, {
@@ -740,11 +737,10 @@ export function useChatSessionActions(
       }
 
       const guestAiRefusal = getBrowserGuestAiErrorRefusal(error, "chat")
-        ?? (readHeldAiUsage()?.browserGuestCapabilities?.isGuest === true
+        ?? (uploadAccount.auth.kind === "guest"
           && isChatApiError(error) && isAiLimitReachedError({ code: error.code })
           ? { feature: "chat" as const, scope: "guest" as const, resetsAt: null } : null);
       if (guestAiRefusal !== null) {
-        refreshAiUsageInBackground();
         return { status: "rejected", accepted: false, sessionId: resultSessionId, guestAiRefusal };
       }
 
@@ -765,14 +761,8 @@ export function useChatSessionActions(
       }
 
       if (isChatApiError(error) && isAiLimitReachedError({ code: error.code })) {
-        dispatch({
-          type: "error_shown",
-          message: uiMessages.formatAiLimitReached(readHeldAiUsage()),
-        });
-        presentPremium?.({ reason: "ai-limit", entryPoint: "ai_limit", aiUsage: readHeldAiUsage() });
-        // Brings the remaining-messages notice down to zero; the refusal above does not wait for it.
         refreshAiUsageInBackground();
-        return createRejectedSendResult(resultSessionId);
+        return { status: "rejected", accepted: false, sessionId: resultSessionId, aiLimitReached: true };
       }
 
       if (isChatApiError(error) && isOwnOpenAIKeyError(error.code)) {
@@ -1084,6 +1074,7 @@ export function useChatSessionActions(
     setKnownActiveRunId(response.activeRun?.runId ?? null);
     setKnownLiveCursor(response.activeRun?.live.cursor ?? null);
     if (response.activeRun === null) {
+      refreshAiUsageInBackground();
       reconcileTerminalSnapshot(response.sessionId);
     } else if (isDocumentVisibleRef.current) {
       startActiveRunLiveStream(response.sessionId, response.activeRun, null);
@@ -1108,7 +1099,6 @@ export function useChatSessionActions(
     navigation,
     pendingStarts,
     readHeldAiUsage,
-    presentPremium,
     reconcileTerminalSnapshot,
     rememberInitiatingTagBadgeRun,
     recoverFromSessionIdConflict,

@@ -21,10 +21,11 @@ import {
 } from "../../../chat/composer/drafts/chatDraftStorage";
 import { saveVerifiedCheckoutChatTransfer, saveVerifiedGuestChatDraft } from "../../../chat/handoff/catalogChatHandoff";
 import { withChatSessionWarmStartLock } from "../../../chat/sessionController/lifecycle/warmStart";
+import type { TranslationKey } from "../../../i18n";
 import { loadCloudSettings, withSyncCacheOwner, type SyncCacheOwner } from "../../../localDb/sync/cloudSettings";
 import type { CloudSettings, SessionInfo } from "../../../types";
 import { probeBrowserGuestSessionWithRegisteredRecovery } from "./browserGuestProbe";
-import { browserGuestStorageKey, drainBrowserGuestInThisTab, readBrowserGuestState, readPendingGuestConversion, runWithBrowserGuestLock, writeBrowserGuestState, type PendingGuestConversion } from "./browserGuestStorage";
+import { browserGuestStorageKey, drainBrowserGuestInThisTab, readBrowserGuestState, readPendingGuestConversion, runWithBrowserGuestLock, runWithGuestChatDraftCheck, writeBrowserGuestState, type PendingGuestConversion } from "./browserGuestStorage";
 
 function savePending(pending: PendingGuestConversion): void {
   const state = readBrowserGuestState();
@@ -98,12 +99,13 @@ function matchesSignIn(current: PendingGuestConversion | null, expected: Pending
 }
 
 export async function beginGuestSignIn(
-  userId: string, workspaceId: string, drainGuestWorkspace: () => Promise<void>, draftConflictMessage: string,
+  userId: string, workspaceId: string, drainGuestWorkspace: () => Promise<void>, t: (key: TranslationKey) => string,
   selection: GuestChatDraftSelection, checkout?: Readonly<{ token: string; stillHere: () => boolean }>,
 ): Promise<PendingGuestConversion> {
   const requireEntry = (): void => {
     if (checkout?.stillHere() === false) throw new DOMException("Guest Checkout was interrupted.", "AbortError");
   };
+  const draftConflictMessage = t("chatPanel.errors.currentChatDraftConflict");
   const captured = readGuestDrafts(userId, workspaceId);
   if (!hasSettledGuestDraft(captured, selection)) throw new Error(draftConflictMessage);
   const draining: PendingGuestConversion = {
@@ -122,6 +124,22 @@ export async function beginGuestSignIn(
       }
     }
   };
+
+  async function saveSignInProgress(pending: PendingGuestConversion): Promise<void> {
+    const blocker = await withChatSessionWarmStartLock(() => runWithGuestChatDraftCheck(userId, workspaceId, () => {
+      requireEntry();
+      const current = readPendingGuestConversion();
+      if (pending.phase === "draining" ? current !== null : !matchesSignIn(current, draining)) {
+        throw new Error("Guest ownership changed while draining sign-in writes.");
+      }
+      requireSettledDrafts();
+      savePending(pending);
+      if (!matchesSignIn(readPendingGuestConversion(), pending)) throw new Error(t("chatPanel.errors.draftSaveFailed"));
+    }));
+    if (blocker === "dictation") throw new Error(t("chatPanel.finishDictation"));
+    if (blocker !== null) throw new Error(t(blocker === "files" ? "chatPanel.guestAttachmentSignIn" : "chatPanel.errors.draftSaveFailed"));
+  }
+
   const guestSession = await runWithBrowserGuestLock("exclusive", async () => {
     requireEntry();
     const state = readBrowserGuestState();
@@ -139,11 +157,7 @@ export async function beginGuestSignIn(
     if (session?.userId !== userId || session.browserGuestCapabilities?.isGuest !== true || session.selectedWorkspaceId !== workspaceId) {
       throw new Error("Guest preference owner differs from the verified sign-in workspace.");
     }
-    await withChatSessionWarmStartLock(() => {
-      requireEntry();
-      requireSettledDrafts();
-      savePending(draining);
-    });
+    await saveSignInProgress(draining);
     primeGuestSession(userId, probe.guestSession.csrfToken);
     return session;
   });
@@ -158,15 +172,11 @@ export async function beginGuestSignIn(
       try { await flushBeforeIdentityTeardown(); }
       catch { /* The analytics transport reports its own failure; departure must still complete. */ }
     });
-    return await runWithBrowserGuestLock("exclusive", () => withChatSessionWarmStartLock(() => {
-      requireEntry();
-      if (!matchesSignIn(readPendingGuestConversion(), draining)) throw new Error("Guest ownership changed while draining sign-in writes.");
-      // An edit already in flight when draining began must stay with the guest for a retry.
-      requireSettledDrafts();
+    return await runWithBrowserGuestLock("exclusive", async () => {
       const ready: PendingGuestConversion = { ...draining, phase: "awaiting_auth", guestWorkspaceSyncedAndOutboxDrained: true };
-      savePending(ready);
+      await saveSignInProgress(ready);
       return ready;
-    }));
+    });
   } catch (error) {
     await resumeGuestAfterCancelledSignIn(draining);
     throw error;

@@ -8,11 +8,11 @@ import { useChatDraft } from "../composer/drafts/ChatDraftContext";
 import {
   areChatDraftContentsEqual,
   checkoutChatDraftScope,
-  clearStoredChatDraftForSessionIfUnchanged,
   loadChatDraftWorkspaceState,
   readCheckoutChatDraft,
   replaceCheckoutChatDraft,
   retireCheckoutChatDraftSource,
+  sameChatDraftRevision,
 } from "../composer/drafts/chatDraftStorage";
 import { useChatSession } from "../sessionController";
 import { withChatSessionWarmStartLock } from "../sessionController/lifecycle/warmStart";
@@ -118,13 +118,16 @@ export function useCatalogChatHandoff(
         const accepted = expectedCheckout === null ? findCatalogDraft(workspaceId, transfer.draftId) : readCheckoutChatDraft(owner);
         if (accepted === null || accepted.sessionId !== acceptedSessionId || accepted.draft.catalogHandoffId !== transfer.draftId
           || !areChatDraftContentsEqual(accepted.draft, draftToRestore.draft)) return false;
-        if (destinationDraft !== null && expectedCheckout !== null && areChatDraftContentsEqual(destinationDraft.draft, accepted.draft)) {
+        if (destinationDraft !== null && expectedCheckout !== null && sameChatDraftRevision(destinationDraft.draft, accepted.draft)) {
           retireCheckoutChatDraftSource(workspaceId, transfer.draftId, destinationDraft);
         }
         if (sourceDraft !== null && source !== workspaceId && source !== owner
-          && areChatDraftContentsEqual(sourceDraft.draft, accepted.draft)) {
+          && (expectedCheckout === null ? areChatDraftContentsEqual(sourceDraft.draft, accepted.draft)
+            : sameChatDraftRevision({ ...sourceDraft.draft, catalogHandoffId: transfer.draftId }, accepted.draft))) {
           if (transfer.scopedSource === undefined) retireCheckoutChatDraftSource(source, transfer.draftId, sourceDraft);
-          else clearStoredChatDraftForSessionIfUnchanged(source, sourceDraft.sessionId, sourceDraft.draft, sourceDraft.draft.updatedAt);
+          else if (!replaceCheckoutChatDraft(source, sourceDraft, null)) {
+            throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
+          }
         }
         return true;
       };

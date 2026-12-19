@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAppData } from "../../appData";
 import {
@@ -33,6 +33,12 @@ export function useOpenAiImportChat(): OpenAiImportChat {
   const [request, setRequest] = useState<AiImportRequest | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const pendingRequestRef = useRef<AiImportRequest | null>(null);
+  const releasePreparation = useRef<(() => void) | null>(null);
+  function finishPreparation(): void {
+    releasePreparation.current?.();
+    releasePreparation.current = null;
+  }
+  useLayoutEffect(() => finishPreparation, []);
   const draft = draftContext?.draft;
   const hasTransientDraft = draft !== undefined && draft.updatedAt === null
     && (draft.inputText !== "" || draft.pendingAttachments.length > 0);
@@ -47,6 +53,11 @@ export function useOpenAiImportChat(): OpenAiImportChat {
       return;
     }
 
+    releasePreparation.current = draftContext.beginAttachmentPreparation();
+    if (releasePreparation.current === null) {
+      setErrorMessage(t("chatPanel.transientErrors.remoteNotReady"));
+      return;
+    }
     const nextRequest = { workspaceId, draft };
     pendingRequestRef.current = nextRequest;
     setErrorMessage("");
@@ -58,7 +69,7 @@ export function useOpenAiImportChat(): OpenAiImportChat {
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
       if (nextRequest.workspaceId !== workspaceId || !isSessionVerified
-        || draftContext === null || session === null) {
+        || draftContext === null || session === null || session.hasHistoryLoadFailed) {
         setErrorMessage(t("chatPanel.transientErrors.remoteNotReady"));
         return;
       }
@@ -76,6 +87,7 @@ export function useOpenAiImportChat(): OpenAiImportChat {
 
       draftContext.preserveDraftOnSessionSwitch(sourceSessionId);
       const sessionId = await session.clearConversation();
+      if (releasePreparation.current === null) return;
       indexedDbOpenRecoveryState.throwIfFailed();
       if (sessionId === null || sessionId === sourceSessionId) {
         setErrorMessage(t("chatPanel.errors.newChatFailedPrefix"));
@@ -87,6 +99,7 @@ export function useOpenAiImportChat(): OpenAiImportChat {
         return;
       }
 
+      finishPreparation();
       await navigate(buildWorkspaceRoute(nextRequest.workspaceId, chatRoute));
       navigated = true;
     } catch (error) {
@@ -95,6 +108,7 @@ export function useOpenAiImportChat(): OpenAiImportChat {
         setErrorMessage(`${t("chatPanel.errors.newChatFailedPrefix")} ${message}`);
       }
     } finally {
+      finishPreparation();
       if (!navigated) {
         setRequest(null);
       }
@@ -105,17 +119,19 @@ export function useOpenAiImportChat(): OpenAiImportChat {
     && !session.isStopping
     && draftContext?.composerSendPhase === "idle"
     && !(hasTransientDraft && session.currentSessionId !== null);
+  const canWaitForChat = session !== null && !session.hasHistoryLoadFailed && draftContext !== null
+    && !indexedDbOpenRecoveryState.hasFailed();
   useEffect(() => {
     if (request === null || pendingRequestRef.current !== request) {
       return;
     }
-    if (request.workspaceId === workspaceId && isSessionVerified && !canOpenFreshChat) {
+    if (request.workspaceId === workspaceId && isSessionVerified && canWaitForChat && !canOpenFreshChat) {
       return;
     }
 
     pendingRequestRef.current = null;
     void openFreshChat(request);
-  }, [canOpenFreshChat, isSessionVerified, request, workspaceId]);
+  }, [canOpenFreshChat, canWaitForChat, isSessionVerified, request, workspaceId]);
 
   return { isOpening: request !== null, errorMessage, start };
 }
