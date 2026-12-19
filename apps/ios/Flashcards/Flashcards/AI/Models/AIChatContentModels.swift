@@ -659,6 +659,19 @@ private func decodeAIChatContentPart(decoder: Decoder) throws -> AIChatContentPa
     }
 }
 
+struct AIChatCardResult: Hashable, Sendable {
+    let runId: String
+    let workspaceId: String
+    let createdCardCount: Int
+
+    init?(runId: String?, workspaceId: String?, createdCardCount: Int?) {
+        guard let runId, let workspaceId, let createdCardCount, createdCardCount >= 0 else { return nil }
+        self.runId = runId
+        self.workspaceId = workspaceId
+        self.createdCardCount = createdCardCount
+    }
+}
+
 struct AIChatMessage: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let role: AIChatRole
@@ -672,6 +685,8 @@ struct AIChatMessage: Codable, Hashable, Identifiable, Sendable {
     let itemId: String?
     /// Server-clock epoch milliseconds when a terminal assistant message finished; nil while running, for user messages, and for data from older backends.
     let completedAt: Int?
+    // Only the live sender can act on this result. Never restore it from local transcript history.
+    var cardResult: AIChatCardResult?
 
     private enum CodingKeys: String, CodingKey {
         case id = "messageId"

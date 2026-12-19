@@ -180,7 +180,6 @@ extension AIChatStore {
                         self.persistStateSynchronously(state: preSendSnapshot.persistedState)
                     }
                 }
-                self.resetRunToolCallTracking()
                 self.transitionToStartingRun()
                 let tagBadgeContext = self.flashcardsStore.recentTagBadgeContext.flatMap { context in
                     context.scope.workspaceId == session.workspaceId && context.scope.accountId == session.userId
