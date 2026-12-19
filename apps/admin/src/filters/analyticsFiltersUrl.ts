@@ -22,6 +22,7 @@ import {
   parseAcceptedMinimumCount,
   siteDeviceCategories,
   siteSources,
+  studyModeOptions,
   type AnalyticsDateRange,
   type AnalyticsFilterState,
   type AnalyticsMinimumEventCount,
@@ -246,6 +247,7 @@ export function normalizeAnalyticsFilterState(state: AnalyticsFilterState): Anal
     eventPlatforms: normalizeEventPlatforms(state.eventPlatforms),
     eventDeviceTypes: normalizeEventDeviceTypes(state.eventDeviceTypes),
     appVersions: normalizeAppVersions(state.appVersions),
+    studyModes: normalizeEnumList(state.studyModes, studyModeOptions),
     minimumEventCounts: normalizeMinimumEventCounts(state.minimumEventCounts),
     connectionCountries: normalizeOpaqueList(state.connectionCountries),
     appUiLanguages: normalizeOpaqueList(state.appUiLanguages),
@@ -850,6 +852,7 @@ function parseAnalyticsFilterStateOnDateRanges(
     eventPlatforms: parseEventPlatforms(searchParams),
     eventDeviceTypes: parseEventDeviceTypes(searchParams),
     appVersions: parseAppVersions(searchParams),
+    studyModes: defaults.studyModes,
     minimumEventCounts: parseMinimumEventCounts(searchParams, defaults.minimumEventCounts),
     connectionCountries: parseOpaqueList(
       searchParams,

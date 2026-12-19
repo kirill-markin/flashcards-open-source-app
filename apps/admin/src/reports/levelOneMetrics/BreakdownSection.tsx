@@ -15,6 +15,7 @@ import {
   renderGroupedBreakdownChart,
   renderStackedBreakdownChart,
   sumBreakdownBar,
+  type BreakdownChart,
 } from "../../charts/stackedBreakdownChart";
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
@@ -145,6 +146,7 @@ type BreakdownChartSectionProps = Readonly<{
   /** Where the color key's entries link; null for a plain key. */
   keyLink: ChartColorKeyLink<string> | null;
   chartStyle?: "grouped";
+  chartLayout?: "compact";
   showDataTable?: boolean;
   summary?: ReactNode;
   children?: ReactNode;
@@ -206,7 +208,7 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
       ].join("");
     };
     const renderChart = grouped ? renderGroupedBreakdownChart : renderStackedBreakdownChart;
-    renderChart({
+    const chart: BreakdownChart = {
       svgElement: chartRef.current,
       bars: report.buckets.map((entry) => ({
         key: entry.bucket.key,
@@ -222,8 +224,15 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
       getLabel: (key) => `${getTitle(key)}${key === model.inProgressKey ? ", in progress" : ""}. ${describeBucket(key)}`,
       getTooltipHtml: (key) => `<p class="tooltip-title">${escapeHtml(getTitle(key))}${key === model.inProgressKey ? " · in progress" : ""}</p>${buildTooltipMetricsHtml(key)}`,
       tooltipHandlers,
+    };
+    if (props.chartLayout !== "compact") return renderChart(chart);
+    const observer = new ResizeObserver(([entry]) => {
+      tooltipHandlers.hideTooltip();
+      renderChart({ ...chart, compactSize: entry.contentRect });
     });
-  }, [model, props.title, props.countLabel, props.unavailableBarText, props.chartStyle, props.bucketNote, tooltipHandlers]);
+    observer.observe(chart.svgElement);
+    return () => observer.disconnect();
+  }, [model, props.title, props.countLabel, props.unavailableBarText, props.chartStyle, props.chartLayout, props.bucketNote, tooltipHandlers]);
   return (
     <section className="dashboard-section" data-testid={props.testId}>
       <header className="dashboard-section-header level-1-metric-section-header">

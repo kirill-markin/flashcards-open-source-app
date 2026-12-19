@@ -28,6 +28,8 @@ import {
   getAnalyticsFilterFieldLabel,
   siteDeviceCategories,
   siteSources,
+  studyModeOptionLabels,
+  studyModeOptions,
   type AnalyticsDateRange,
   type AnalyticsFilterField,
   type AnalyticsFilterState,
@@ -792,6 +794,38 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
           appVersions,
         }),
       });
+    }
+
+    if (field === "studyModes") {
+      const { studyModes } = props.filters;
+      const isFiltered = studyModes.length !== studyModeOptions.length;
+      return {
+        summary: getEnumSelectionSummary(studyModes, studyModeOptions, studyModeOptionLabels),
+        isFiltered,
+        isWide: false,
+        content: (
+          <>
+            <FilterOptionList
+              options={studyModeOptions.map((mode) => ({
+                value: mode,
+                label: studyModeOptionLabels[mode],
+                swatchColor: filterValueSwatchColor,
+              }))}
+              selectedValues={new Set(studyModes)}
+              onToggle={(mode, isChecked) => props.onFiltersChange({
+                ...props.filters,
+                studyModes: toggleSelectedValue(studyModes, mode, isChecked),
+              })}
+            />
+            {isFiltered ? (
+              <FilterFieldResetButton
+                label="Select both modes"
+                onReset={() => props.onFiltersChange({ ...props.filters, studyModes: defaultFilters.studyModes })}
+              />
+            ) : null}
+          </>
+        ),
+      };
     }
 
     if (field === "connectionCountries") {

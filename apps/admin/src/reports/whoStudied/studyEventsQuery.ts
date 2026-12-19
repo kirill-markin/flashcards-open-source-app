@@ -7,15 +7,14 @@ import { liveSourceBarFreshness, type BreakdownReport } from "../levelOneMetrics
 import { assertIsString, parseActivityCount, parseActivityDate } from "../reportValues";
 import {
   buildPeoplePageSql, buildStudyEventCtesSql, buildStudyEventsSql, selectedSources,
-  type EventKind, type StudyEventColumn, type StudyEventSelection,
+  type StudyEventColumn, type StudyEventSelection,
 } from "./studyEventsSql";
 
 export const eventDimensions = ["person", "platform", "device"] as const;
 export type EventDimension = (typeof eventDimensions)[number];
-export type EventCounts = Readonly<{ total: number; later: number }>;
-type EventValue = EventCounts & Readonly<{ value: string; label: string }>;
+type EventValue = Readonly<{ value: string; label: string; total: number }>;
 type PeoplePage = Readonly<{ people: ReadonlyArray<EventValue>; count: number }>;
-export type SourceHistory = Readonly<{ label: string; kind: EventKind; from: string | null }>;
+export type SourceHistory = Readonly<{ label: string; from: string | null }>;
 type EventBreakdown = Readonly<{
   chart: BreakdownReport;
   totals: ReadonlyArray<EventValue>;
@@ -23,8 +22,7 @@ type EventBreakdown = Readonly<{
 export type StudyEvents = Readonly<{
   charts: Readonly<Record<EventDimension, EventBreakdown>>;
   history: ReadonlyArray<SourceHistory>;
-  totals: EventCounts;
-  laterByBucket: ReadonlyMap<string, number>;
+  total: number | null;
   firstPage: PeoplePage;
   loadPage: (page: number, signal: AbortSignal) => Promise<PeoplePage | null>;
 }>;
@@ -48,13 +46,9 @@ function parsePage(rows: ReadonlyArray<AdminQueryRow>): PeoplePage {
     people: rows.map((row) => {
       const value = assertIsString(row.dimension_value, reportLabel, "dimension_value");
       const label = row.email === null ? `(no email) ${value.slice(0, 8)}` : assertIsString(row.email, reportLabel, "email");
-      return { value, label, total: count(row, "total"), later: count(row, "later") };
+      return { value, label, total: count(row, "total") };
     }),
   };
-}
-
-function sumCounts(entries: ReadonlyArray<EventCounts>): EventCounts {
-  return entries.reduce((sum, item) => ({ total: sum.total + item.total, later: sum.later + item.later }), { total: 0, later: 0 });
 }
 
 export async function loadStudyEvents(
@@ -76,7 +70,6 @@ export async function loadStudyEvents(
   const revision = assertIsString(first.people_revision, reportLabel, "people_revision");
   const firstPage = parsePage(readRows(first.people_page, "people_page"));
   const labels = new Map(firstPage.people.map(({ value, label }) => [value, label]));
-  const laterByBucket = new Map<string, number>();
   const buckets = result.rows.map((row) => {
     const series = readRows(row.series, "series");
     const counts: Record<EventDimension, AdminQueryRow[]> = { person: [], platform: [], device: [] };
@@ -85,43 +78,37 @@ export async function loadStudyEvents(
       if (dimension === undefined) throw new Error(`Unknown study event dimension: ${entry.dimension}.`);
       counts[dimension].push(entry);
     }
-    const key = parseActivityDate(row.bucket_date, reportLabel, "bucket_date");
-    laterByBucket.set(key, counts.person.reduce((sum, entry) => sum + count(entry, "later_count"), 0));
     return { row, counts };
   });
 
   function breakdown(dimension: EventDimension): EventBreakdown {
-    const sums = new Map<string, EventCounts>();
     const rows = buckets.flatMap(({ row, counts }) => {
       if (counts[dimension].length === 0) return [row];
-      return counts[dimension].map((entry) => {
-        const value = assertIsString(entry.series_value, reportLabel, "series_value");
-        const previous = sums.get(value) ?? { total: 0, later: 0 };
-        sums.set(value, {
-          total: previous.total + count(entry, "series_count"),
-          later: previous.later + count(entry, "later_count"),
-        });
-        return { ...row, series_value: value, series_rank: entry.series_rank, series_count: entry.series_count };
-      });
+      return counts[dimension].map((entry) => ({
+        ...row,
+        series_value: assertIsString(entry.series_value, reportLabel, "series_value"),
+        series_rank: entry.series_rank,
+        series_count: entry.series_count,
+      }));
     });
     const parsed = parseBreakdownReport({ ...response, resultSets: [{ ...result, rows }] }, selection.period, reportLabel, liveSourceBarFreshness);
     return {
       chart: dimension === "person" ? { ...parsed, valueLabels: labels } : parsed,
-      totals: parsed.values.map((value) => {
-        const sum = sums.get(value);
-        if (sum === undefined) throw new Error(`Study events is missing totals for ${value}.`);
-        return { ...sum, value, label: dimension === "person" ? labels.get(value) ?? value : value };
-      }),
+      totals: parsed.values.map((value) => ({
+        value,
+        label: dimension === "person" ? labels.get(value) ?? value : value,
+        total: parsed.buckets.reduce((sum, bucket) => sum + (bucket.countsByValue?.get(value) ?? 0), 0),
+      })),
     };
   }
   const person = breakdown("person");
   return {
     charts: { person, platform: breakdown("platform"), device: breakdown("device") },
-    history: selectedSources(column, selection.mode).map(({ label, kind }) => ({
-      label, kind, from: history[label] === null ? null : parseActivityDate(history[label], reportLabel, label),
+    history: selectedSources(column, selection.mode).map(({ label }) => ({
+      label, from: history[label] === null ? null : parseActivityDate(history[label], reportLabel, label),
     })),
-    totals: sumCounts(person.totals),
-    laterByBucket,
+    total: person.chart.buckets.some((bucket) => bucket.countsByValue !== null)
+      ? person.totals.reduce((sum, entry) => sum + entry.total, 0) : null,
     firstPage,
     loadPage: async (page, pageSignal) => {
       const pageCtes = buildStudyEventCtesSql(column, range, selection, cutoff);
