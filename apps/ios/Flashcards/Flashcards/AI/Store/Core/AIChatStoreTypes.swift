@@ -168,9 +168,29 @@ enum AIChatComposerDraftOrigin: String, Codable, Hashable, Sendable {
     case aiImport = "ankiImport"
 }
 
+// Edits retire the refusal but keep a pending upgrade bound to the same draft.
+struct AIChatDraftQuota: Codable, Hashable, Sendable {
+    let id: UUID
+    var wasRefused: Bool
+    var resumesHistory: Bool
+}
+
 struct AIChatComposerDraft: Codable, Hashable, Sendable {
-    var inputText: String
-    var pendingAttachments: [AIChatAttachment]
+    var inputText: String {
+        didSet {
+            if !self.inputText.utf8.elementsEqual(oldValue.utf8) {
+                self.selectionUTF16 = nil
+                self.quota?.wasRefused = false
+            }
+        }
+    }
+    var pendingAttachments: [AIChatAttachment] {
+        didSet {
+            if self.pendingAttachments != oldValue { self.quota?.wasRefused = false }
+        }
+    }
+    var selectionUTF16: NSRange?
+    var quota: AIChatDraftQuota?
     var origin: AIChatComposerDraftOrigin?
     var aiImportRequestId: String?
 
@@ -178,6 +198,8 @@ struct AIChatComposerDraft: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case inputText
         case pendingAttachments
+        case selectionUTF16
+        case quota
         case origin
         case aiImportRequestId = "ankiImportRequestId"
     }
@@ -189,6 +211,8 @@ struct AIChatComposerDraft: Codable, Hashable, Sendable {
 
     mutating func clearOriginIfEmpty() {
         if self.isEmpty {
+            self.selectionUTF16 = nil
+            self.quota = nil
             self.origin = nil
             self.aiImportRequestId = nil
         }

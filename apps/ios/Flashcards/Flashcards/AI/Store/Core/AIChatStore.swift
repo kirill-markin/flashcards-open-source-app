@@ -69,6 +69,34 @@ fileprivate final class AIChatStatePersistCoordinator: @unchecked Sendable {
     }
 }
 
+struct AIChatQuotaSignIn {
+    let requestId: UUID?
+    let identity: AppleSubscriptionIdentity
+    let scope: AIChatSessionScope
+    let draftId: UUID?
+}
+
+extension AIChatComposerDraft {
+    func withSelection(_ selection: TextSelection?) -> AIChatComposerDraft {
+        guard let selection else { return self }
+        var draft = self
+        draft.selectionUTF16 = aiChatComposerNSRange(text: self.inputText, selection: selection)
+        // An index from the previous text can land inside a new grapheme cluster.
+        return draft.restoredSelection == selection ? draft : self
+    }
+
+    var restoredSelection: TextSelection? {
+        guard let selectionUTF16 else { return nil }
+        let count = self.inputText.utf16.count
+        guard selectionUTF16.location >= 0, selectionUTF16.location <= count,
+              selectionUTF16.length >= 0, selectionUTF16.length <= count - selectionUTF16.location,
+              let range = Range(selectionUTF16, in: self.inputText),
+              String.Index(range.lowerBound, within: self.inputText) != nil,
+              String.Index(range.upperBound, within: self.inputText) != nil else { return nil }
+        return TextSelection(range: range)
+    }
+}
+
 struct AIChatRemoteSessionProvisionRequest {
     let sessionId: String
     let task: Task<AIChatNewSessionResponse, Error>
@@ -88,14 +116,21 @@ final class AIChatStore {
     var runLifecycle: AIChatRunLifecycle
     var activeRunSession: AIChatActiveRunSession?
     // Keep the current draft selection when its tab or companion changes hosts.
-    // Selection is transient UI state and is not persisted with the draft.
     var composerSelection: TextSelection? {
         didSet {
             self.recordComposerEditing(operation: .selection, phase: .after, beforeUTF16Count: self.inputText.utf16.count, afterUTF16Count: self.inputText.utf16.count)
+            guard let selection = self.composerSelection, self.quotaSignIn == nil,
+                  self.composerState.draft.quota != nil,
+                  self.surfaceState.activeAccessContext == self.currentAccessContext() else { return }
+            let draft = self.currentComposerDraft().withSelection(selection)
+            guard draft.selectionUTF16 != self.composerState.draft.selectionUTF16 else { return }
+            self.composerState.draft = draft
+            self.schedulePersistCurrentDraftState()
         }
     }
     @ObservationIgnored var appliedCatalogAIDeckRequestID: UUID?
-    var activeAttachmentTransferCount = 0
+    var activeAttachmentTransfers: [UUID: Task<Void, Never>] = [:]
+    var activeAttachmentTransferCount: Int { self.activeAttachmentTransfers.count }
     @ObservationIgnored var resumesAfterAttachmentTransfer = false
     var pendingLiveReconciliationScope: AIChatSessionScope?
     @ObservationIgnored var editorDiagnosticPresentation: NativeEditorPresentation?
@@ -108,6 +143,10 @@ final class AIChatStore {
             var updatedState = self.composerState
             updatedState.draft.inputText = newValue
             updatedState.draft.clearOriginIfEmpty()
+            // UIKit can deliver the selection change before the corresponding text change.
+            if updatedState.draft.quota != nil {
+                updatedState.draft = updatedState.draft.withSelection(self.composerSelection)
+            }
             self.composerState = updatedState
             self.recordComposerEditing(operation: .input, phase: .after, beforeUTF16Count: beforeCount, afterUTF16Count: newValue.utf16.count)
             self.schedulePersistCurrentDraftState()
@@ -163,6 +202,7 @@ final class AIChatStore {
     }
 
     var quotaRefusal: AIChatQuotaRefusal? = nil
+    var quotaSignIn: AIChatQuotaSignIn?
     /// The reader's expanded or collapsed work, tool and reasoning blocks per message, shared by every chat view so a
     /// section switch shows the same transcript; a missing choice follows the block's automatic state.
     var transcriptDisclosures: [String: [String: Bool]] = [:]
@@ -618,12 +658,14 @@ final class AIChatStore {
     func applyComposerDraft(_ draft: AIChatComposerDraft, operation: NativeEditorOperation) {
         let beforeCount = self.inputText.utf16.count
         self.recordComposerEditing(operation: operation, phase: .before, beforeUTF16Count: beforeCount, afterUTF16Count: draft.inputText.utf16.count)
-        if self.inputText != draft.inputText {
-            self.composerSelection = nil
-        }
+        let restoresSelection = draft.selectionUTF16 != nil || self.currentComposerDraft().quota?.id != draft.quota?.id
+            || !self.inputText.utf8.elementsEqual(draft.inputText.utf8)
         var updatedState = self.composerState
         updatedState.draft = draft
         self.composerState = updatedState
+        if restoresSelection {
+            self.composerSelection = draft.restoredSelection
+        }
         self.recordComposerEditing(operation: operation, phase: .after, beforeUTF16Count: beforeCount, afterUTF16Count: draft.inputText.utf16.count)
     }
 

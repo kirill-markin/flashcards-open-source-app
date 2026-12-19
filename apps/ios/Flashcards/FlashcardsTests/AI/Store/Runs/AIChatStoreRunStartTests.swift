@@ -692,15 +692,9 @@ final class AIChatStoreRunStartTests: XCTestCase {
 
         XCTAssertEqual(store.inputText, expectedDraft.inputText)
         XCTAssertEqual(store.pendingAttachments, expectedDraft.pendingAttachments)
-        XCTAssertEqual(store.messages.count, 1)
-        XCTAssertEqual(store.messages[0].role, .assistant)
-        XCTAssertEqual(
-            store.messages[0].content,
-            [.accountUpgradePrompt(
-                message: aiChatGuestLimitReachedMessage(),
-                buttonTitle: aiChatGuestQuotaButtonTitle
-            )]
-        )
+        XCTAssertTrue(store.messages.isEmpty)
+        XCTAssertNotNil(store.quotaRefusal)
+        XCTAssertEqual(store.currentComposerDraft().quota?.wasRefused, true)
         XCTAssertEqual(store.composerPhase, .idle)
         XCTAssertNil(store.activeStreamingMessageId)
         XCTAssertNil(store.activeStreamingItemId)
@@ -712,7 +706,7 @@ final class AIChatStoreRunStartTests: XCTestCase {
         )
         XCTAssertEqual(
             context.historyStore.loadDraft(workspaceId: historyWorkspaceId, sessionId: "session-guest"),
-            expectedDraft
+            store.currentComposerDraft()
         )
         XCTAssertEqual(
             context.historyStore.loadState(workspaceId: historyWorkspaceId).messages,
@@ -720,7 +714,7 @@ final class AIChatStoreRunStartTests: XCTestCase {
         )
     }
 
-    func testHandleSendMessageErrorAppendsGuestQuotaPromptAfterRestoredAssistantReply() async throws {
+    func testHandleSendMessageErrorPreservesAssistantReplyOnGuestQuotaRefusal() async throws {
         let context = AIChatStoreTestSupport.Context.make()
         defer {
             context.tearDown()
@@ -810,19 +804,9 @@ final class AIChatStoreRunStartTests: XCTestCase {
 
         XCTAssertEqual(store.inputText, expectedDraft.inputText)
         XCTAssertEqual(store.pendingAttachments, expectedDraft.pendingAttachments)
-        XCTAssertEqual(store.messages.count, 3)
-        XCTAssertEqual(store.messages[0], restoredUserMessage)
-        XCTAssertEqual(store.messages[1], restoredAssistantMessage)
-        XCTAssertEqual(store.messages[1].content, restoredAssistantMessage.content)
-        XCTAssertEqual(store.messages[2].role, .assistant)
-        XCTAssertEqual(
-            store.messages[2].content,
-            [.accountUpgradePrompt(
-                message: aiChatGuestLimitReachedMessage(),
-                buttonTitle: aiChatGuestQuotaButtonTitle
-            )]
-        )
-        XCTAssertNotEqual(store.messages[2].id, restoredAssistantMessage.id)
+        XCTAssertEqual(store.messages, [restoredUserMessage, restoredAssistantMessage])
+        XCTAssertNotNil(store.quotaRefusal)
+        XCTAssertEqual(store.currentComposerDraft().quota?.wasRefused, true)
         XCTAssertEqual(store.composerPhase, .idle)
         XCTAssertNil(store.activeStreamingMessageId)
         XCTAssertNil(store.activeStreamingItemId)
@@ -834,7 +818,7 @@ final class AIChatStoreRunStartTests: XCTestCase {
         )
         XCTAssertEqual(
             context.historyStore.loadDraft(workspaceId: historyWorkspaceId, sessionId: "session-guest"),
-            expectedDraft
+            store.currentComposerDraft()
         )
         XCTAssertEqual(
             context.historyStore.loadState(workspaceId: historyWorkspaceId).messages,

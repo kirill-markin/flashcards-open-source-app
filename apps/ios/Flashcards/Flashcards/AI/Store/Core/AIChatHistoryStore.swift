@@ -10,6 +10,10 @@ private let aiChatMaxMessages: Int = 200
 private let aiChatHistoryMigrationCleanupVersionKey: String = "ai-chat-history-cleanup-version"
 private let aiChatHistoryMigrationCleanupVersion: Int = 2
 
+func aiChatGuestHistoryWorkspaceId(userId: String, workspaceId: String) -> String {
+    "guest::\(userId)::\(workspaceId)"
+}
+
 func makeAIChatHistoryScopedWorkspaceId(
     workspaceId: String?,
     cloudSettings: CloudSettings?
@@ -27,7 +31,7 @@ func makeAIChatHistoryScopedWorkspaceId(
     case .guest:
         let guestUserId = cloudSettings?.linkedUserId?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedUserId = guestUserId?.isEmpty == false ? guestUserId! : "guest-user"
-        return "guest::\(normalizedUserId)::\(normalizedWorkspaceId)"
+        return aiChatGuestHistoryWorkspaceId(userId: normalizedUserId, workspaceId: normalizedWorkspaceId)
     case .disconnected, .linkingReady, .none:
         return "local::\(normalizedWorkspaceId)"
     }

@@ -176,10 +176,10 @@ extension AIChatView {
             self.chatStore.prepareExplicitRemoteSessionProvisioning(sessionId: makeAIChatSessionId())
         }
         let scope = self.captureAttachmentTransferScope()
-        self.chatStore.activeAttachmentTransferCount += 1
-        Task { @MainActor in
+        let transferId = UUID()
+        self.chatStore.activeAttachmentTransfers[transferId] = Task { @MainActor in
             defer {
-                self.chatStore.activeAttachmentTransferCount -= 1
+                self.chatStore.activeAttachmentTransfers[transferId] = nil
                 if self.chatStore.activeAttachmentTransferCount == 0 && self.chatStore.resumesAfterAttachmentTransfer {
                     self.chatStore.resumesAfterAttachmentTransfer = false
                     self.chatStore.resumeVisibleSessionIfNeeded()

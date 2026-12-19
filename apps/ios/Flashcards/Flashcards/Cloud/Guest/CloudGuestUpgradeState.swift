@@ -71,6 +71,12 @@ enum PendingGuestUpgradeSelection: Codable, Hashable {
     }
 }
 
+struct GuestUpgradeChatDraft: Codable, Hashable, Sendable {
+    let guestWorkspaceId: String
+    let sessionId: String
+    let draftId: UUID
+}
+
 struct PendingGuestUpgradeCommonState: Hashable {
     let schemaVersion: Int
     let apiBaseUrl: String
@@ -78,6 +84,7 @@ struct PendingGuestUpgradeCommonState: Hashable {
     let userId: String
     let email: String?
     let preferences: AccountPreferences
+    var chatDraft: GuestUpgradeChatDraft?
 }
 
 struct PendingGuestUpgradeGuestIdentityState: Hashable {
@@ -86,14 +93,14 @@ struct PendingGuestUpgradeGuestIdentityState: Hashable {
 }
 
 struct PendingGuestUpgradeInFlightState: Hashable {
-    let common: PendingGuestUpgradeCommonState
+    var common: PendingGuestUpgradeCommonState
     let guestIdentity: PendingGuestUpgradeGuestIdentityState
     let selection: PendingGuestUpgradeSelection
     let supportsDroppedEntities: Bool
 }
 
 struct PendingGuestUpgradeCompletedState: Hashable {
-    let common: PendingGuestUpgradeCommonState
+    var common: PendingGuestUpgradeCommonState
     let workspace: CloudWorkspaceSummary
     let guestUserId: String?
 }
@@ -115,6 +122,7 @@ enum PendingGuestUpgradeState: Codable, Hashable {
         case userId
         case email
         case preferences
+        case chatDraft
         case guestUserId
         case guestWorkspaceId
         case selection
@@ -157,7 +165,8 @@ enum PendingGuestUpgradeState: Codable, Hashable {
             userId: try container.decode(String.self, forKey: .userId),
             email: try container.decodeIfPresent(String.self, forKey: .email),
             preferences: try container.decodeIfPresent(LegacyCachedAccountPreferences.self, forKey: .preferences)?.preferences
-                ?? makeDefaultAccountPreferences()
+                ?? makeDefaultAccountPreferences(),
+            chatDraft: try container.decodeIfPresent(GuestUpgradeChatDraft.self, forKey: .chatDraft)
         )
         // Schema versions 2 and 3 only persisted completed checkpoints and did
         // not include a phase field, so missing phase normalizes to completed.
@@ -225,6 +234,7 @@ enum PendingGuestUpgradeState: Codable, Hashable {
         try container.encode(common.userId, forKey: .userId)
         try container.encodeIfPresent(common.email, forKey: .email)
         try container.encode(common.preferences, forKey: .preferences)
+        try container.encodeIfPresent(common.chatDraft, forKey: .chatDraft)
 
         switch self {
         case .inFlight(let state), .selectionRequired(let state):
@@ -325,6 +335,20 @@ func pendingGuestUpgradeInFlightState(
     selection: CloudWorkspaceLinkSelection,
     supportsDroppedEntities: Bool
 ) throws -> PendingGuestUpgradeState {
+    try pendingGuestUpgradeInFlightState(
+        linkContext: linkContext, configuration: configuration, guestSession: guestSession,
+        selection: selection, supportsDroppedEntities: supportsDroppedEntities, chatDraft: nil
+    )
+}
+
+func pendingGuestUpgradeInFlightState(
+    linkContext: CloudWorkspaceLinkContext,
+    configuration: CloudServiceConfiguration,
+    guestSession: StoredGuestCloudSession,
+    selection: CloudWorkspaceLinkSelection,
+    supportsDroppedEntities: Bool,
+    chatDraft: GuestUpgradeChatDraft?
+) throws -> PendingGuestUpgradeState {
     .inFlight(
         PendingGuestUpgradeInFlightState(
             common: PendingGuestUpgradeCommonState(
@@ -333,7 +357,8 @@ func pendingGuestUpgradeInFlightState(
                 configurationMode: configuration.mode,
                 userId: linkContext.userId,
                 email: linkContext.email,
-                preferences: linkContext.preferences
+                preferences: linkContext.preferences,
+                chatDraft: chatDraft
             ),
             guestIdentity: PendingGuestUpgradeGuestIdentityState(
                 userId: guestSession.userId,
