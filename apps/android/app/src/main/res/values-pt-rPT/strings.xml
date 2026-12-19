@@ -190,12 +190,7 @@
     <string name="premium_purchase_account_changed">Mudou de conta Nibomo. Volte à conta original ou restaure a compra nesta conta.</string>
     <string name="premium_purchase_access_missing">Esta conta não tem acesso ao que comprou. Verifique a compra no Google Play ou restaure-a aqui.</string>
     <string name="premium_purchase_access_unknown">Antes de comprar, confirme a que funcionalidades tem acesso. Pode continuar a restaurar compras.</string>
-    <string name="premium_benefit_creator_support">Apoia o criador da aplicação</string>
     <string name="premium_benefit_accent_color">Qualquer cor de destaque</string>
-    <string name="premium_benefit_themes">Temas escuro e claro</string>
-    <string name="premium_benefit_review_animations">Controlo das animações de revisão</string>
-    <string name="premium_benefit_app_icon">Ícone da aplicação personalizável</string>
-    <string name="premium_already_active">O seu plano já inclui as vantagens Premium.</string>
     <string name="premium_offer_loading">A carregar a oferta do Google Play…</string>
     <string name="premium_offer_unavailable">O Premium não está disponível no Google Play para esta conta neste momento. Pode tentar novamente ou restaurar uma compra anterior.</string>
     <string name="premium_offer_terms_unavailable">O Google Play devolveu condições de preço que a aplicação não consegue apresentar. Volte a carregar a oferta antes de subscrever.</string>
@@ -203,15 +198,7 @@
     <string name="premium_retry_offer">Voltar a carregar a oferta</string>
     <string name="premium_retry">Tentar novamente</string>
     <string name="premium_phase_recurring">%1$s/%2$s</string>
-    <string name="premium_phase_free">%1$s grátis</string>
-    <string name="premium_phase_once">%1$s durante %2$s</string>
-    <string name="premium_phase_sequence">%1$s, depois %2$s</string>
-    <string name="premium_start_trial">Iniciar teste gratuito (%1$s)</string>
     <string name="premium_subscribe">Subscrever — %1$s</string>
-    <string name="premium_pricing_sequence_renewal_disclosure">
-        <xliff:g id="pricing_sequence" example="$6.99/1 month">%1$s</xliff:g>. A subscrição renova-se automaticamente. Cancele no Google Play antes da renovação para evitar cobranças.</string>
-    <string name="premium_trial_pricing_sequence_renewal_disclosure">
-        <xliff:g id="pricing_sequence" example="7 days free, then $6.99/1 month">%1$s</xliff:g>. A subscrição renova-se automaticamente. Cancele no Google Play antes do fim do teste para evitar cobranças.</string>
     <string name="premium_terms">Termos de serviço</string>
     <string name="premium_privacy">Política de privacidade</string>
     <string name="premium_restore">Restaurar compras</string>
@@ -221,23 +208,13 @@
     <string name="premium_pending_refresh">Verificar o estado da compra</string>
     <string name="premium_billing_verifying">A verificar a compra e a sincronizar o plano…</string>
     <string name="premium_billing_complete">A compra foi confirmada. O Premium está ativo nesta conta.</string>
-    <string name="premium_nothing_to_restore">Não foi encontrada uma subscrição Premium para esta conta do Google Play.</string>
     <string name="premium_store_unavailable">Não foi possível carregar os dados de pagamento do Google Play. Verifique a ligação e a conta do Google Play e tente novamente.</string>
-    <string name="premium_offer_changed">A oferta mudou. Volte a carregá-la e verifique o preço atual antes de subscrever.</string>
-    <string name="premium_identity_changed">A conta da aplicação mudou. Volte à conta que usou para comprar ou escolha Restaurar compras para associar a subscrição a esta conta.</string>
     <string name="premium_verification_failed">Não foi possível verificar a compra com o Nibomo. Verifique a ligação e tente verificar a compra novamente. Não precisa de a repetir.</string>
-    <string name="premium_entitlement_unknown">É necessário verificar o plano atual antes de subscrever. Pode restaurar compras entretanto.</string>
     <string name="premium_entitlement_refresh_failed">Não foi possível verificar o plano atual. Verifique a ligação e tente novamente.</string>
     <string name="premium_retry_plan">Verificar o plano atual</string>
     <string name="premium_purchase_preparation_failed">Não foi possível preparar a compra. Verifique a conta, a ligação e o espaço de armazenamento disponível e tente novamente. O ecrã de pagamento do Google Play ainda não abriu.</string>
     <string name="premium_storage_failed">Não foi possível guardar os dados de recuperação da compra neste dispositivo. Verifique o espaço disponível e tente novamente ou restaure a compra.</string>
     <string name="premium_purchase_failed">O Google Play não conseguiu concluir o pedido de pagamento. Verifique a conta do Google Play e a ligação e tente novamente. Se já pagou, escolha Restaurar compras.</string>
-    <string name="premium_entitlement_not_granted">A compra foi verificada, mas esta conta não tem acesso Premium ativo. Verifique a subscrição no Google Play ou escolha Restaurar compras para a associar a esta conta.</string>
-    <plurals name="premium_phase_finite">
-        <item quantity="one">%1$s/%2$s durante %3$d pagamento</item>
-        <item quantity="many">%1$s/%2$s durante %3$d pagamentos</item>
-        <item quantity="other">%1$s/%2$s durante %3$d pagamentos</item>
-    </plurals>
     <plurals name="premium_period_days">
         <item quantity="one">%1$d dia</item>
         <item quantity="many">%1$d dias</item>
@@ -248,43 +225,14 @@
         <item quantity="many">%1$d meses</item>
         <item quantity="other">%1$d meses</item>
     </plurals>
-    <plurals name="premium_period_years">
-        <item quantity="one">%1$d ano</item>
-        <item quantity="many">%1$d anos</item>
-        <item quantity="other">%1$d anos</item>
-    </plurals>
     <string name="premium_close">Fechar Premium</string>
-    <string name="premium_ai_limit_title">Limite de mensagens de IA atingido</string>
-    <string name="premium_ai_limit_message">Já usou todas as mensagens de IA deste mês.</string>
-    <string name="premium_ai_renewal">As suas mensagens renovam-se a %1$s.</string>
-    <string name="premium_ai_usage_unavailable">Não foi possível carregar a data de renovação. Pode continuar a usar a sua própria chave da OpenAI.</string>
-    <string name="premium_own_key_help">Adicione a sua própria chave da OpenAI e volte a esta conversa para reenviar a mensagem quando quiser. A chave permite usar a IA sem alterar o plano.</string>
-    <string name="premium_own_key_action">Usar a sua própria chave da OpenAI</string>
     <string name="premium_sign_in">Criar conta ou iniciar sessão</string>
-    <string name="premium_heading">Personalize o Nibomo <xliff:g id="yours" example="yours">%1$s</xliff:g>.</string>
-    <string name="premium_heading_emphasis">ao seu gosto</string>
-    <string name="premium_free_title">Gratuito</string>
-    <string name="premium_welcome">A mesma aplicação e o mesmo acolhimento. A escolha é sua.</string>
-    <string name="premium_free_description">Criado para estudantes sem emprego. Aberto a todos.</string>
-    <string name="premium_free_no_creator_support">Não apoia o criador da aplicação</string>
-    <string name="premium_free_benefits">Revisões essenciais, estudo offline e sincronização</string>
-    <string name="premium_free_limited_ai">Conversa com IA com limite de mensagens</string>
-    <string name="premium_free_default_styles">Apenas estilos predefinidos</string>
-    <string name="premium_free_no_other_premium_features">Sem outras funcionalidades Premium</string>
-    <string name="premium_dont_pay_creator">Não contribua para o criador da aplicação</string>
-    <string name="premium_creator_support">A sua subscrição ajuda o criador do Nibomo, %1$s, a pagar os servidores e a preparar a próxima atualização com café e piza.</string>
     <string name="premium_start_seven_day_trial">Iniciar teste gratuito de 7 dias</string>
     <string name="premium_manage">Gerir subscrição no Google Play</string>
     <string name="premium_allowance_loading">A carregar o limite mensal de IA…</string>
     <string name="premium_allowance_unavailable">Não foi possível carregar o limite mensal de IA. Verifique a ligação e tente novamente.</string>
     <string name="premium_ai_unlimited">Mensagens de IA sem limite mensal</string>
     <string name="premium_preview_purchase_notice">Modo de teste: não foi feita nenhuma compra. O seu plano não mudou.</string>
-    <string name="premium_preview_notice">Só para pré-visualização. Abra o Premium a partir de Subscrição para ver a oferta do Google Play.</string>
-    <plurals name="premium_ai_messages">
-        <item quantity="one">%1$d mensagem de IA por mês</item>
-        <item quantity="many">%1$d mensagens de IA por mês</item>
-        <item quantity="other">%1$d mensagens de IA por mês</item>
-    </plurals>
 
     <string name="card_maintenance_back">Voltar</string>
     <string name="card_maintenance_reset_title">Repor progresso de estudo</string>
