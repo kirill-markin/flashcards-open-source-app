@@ -26,14 +26,14 @@ internal class GooglePlayPendingPurchase(
     val stylePresentationId: String?,
     val candidateLaunchIds: Set<UUID>
 ) {
-    fun afterRejection(rejectedId: UUID, matched: GooglePlayLaunch?): GooglePlayPendingPurchase =
+    fun afterRejection(rejectedId: UUID, matched: GooglePlayLaunch?, sharedCapture: String?): GooglePlayPendingPurchase =
         GooglePlayPendingPurchase(
             token = token,
             identity = identity,
             product = product,
-            mode = if (matched != null) GooglePurchaseMode.EXPLICIT else mode,
+            mode = mode,
             awaitingPayment = awaitingPayment,
-            stylePresentationId = stylePresentationId ?: matched?.stylePresentationId,
+            stylePresentationId = matched?.stylePresentationId ?: sharedCapture,
             candidateLaunchIds = if (matched == null) candidateLaunchIds - rejectedId else emptySet()
         )
 }

@@ -54,6 +54,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -96,7 +98,11 @@ private class GooglePlayInventory(
     val failures: Map<GooglePlayProduct, Exception>
 )
 
-private enum class GooglePlayPurchaseSource { UPDATE, RESTORE, RESUME }
+private sealed interface GooglePlayPurchaseSource {
+    class Update(val launch: GooglePlayLaunch?, val candidates: List<GooglePlayLaunch>) : GooglePlayPurchaseSource
+    data object Restore : GooglePlayPurchaseSource
+    data object Resume : GooglePlayPurchaseSource
+}
 
 class GooglePlaySubscriptionConnector(
     context: Context,
@@ -119,16 +125,16 @@ class GooglePlaySubscriptionConnector(
     // These tokens can identify an update to the live sheet even when a legacy launch prevents binding.
     private val ambiguousSheetTokens = mutableSetOf<String>()
     private val ambiguousUpdateLaunchIds = mutableSetOf<UUID>()
+    private var submittedLaunches = emptyList<GooglePlayLaunch>()
     private var activeLaunch: GooglePlayLaunch? = null
         set(value) {
-            val previous = field?.stylePresentationId
             field = value
             ambiguousSheetTokens.clear()
-            if (previous != value?.stylePresentationId) stylePreview.onPurchaseSheetChanged(value?.stylePresentationId)
         }
     private val openSheet: GooglePlayLaunch?
         get() = activeLaunch?.takeUnless { it.launchId in ambiguousUpdateLaunchIds }
-    private val settledUpdateTokens = mutableMapOf<String, Set<UUID>>()
+    // Only a verified receipt can resolve competing launches later. Other settled tokens just suppress duplicates.
+    private val settledUpdateTokens = mutableMapOf<String, GooglePlayPendingPurchase?>()
     // Lives only in memory: a sheet whose result arrives after process death reports no outcome.
     private var pendingPurchaseReport: GooglePlayPurchaseReport? = null
     // A charge can surface after Play reported a failure and the analytics report was consumed.
@@ -142,7 +148,9 @@ class GooglePlaySubscriptionConnector(
     private var closed = false
     private val billingClient = BillingClient.newBuilder(context.applicationContext)
         .setListener { result, purchases ->
-            val launch = activeLaunch
+            // A checkout ahead of this callback on the mutex may not have reached Play yet.
+            val update = GooglePlayPurchaseSource.Update(activeLaunch, submittedLaunches)
+            val launch = update.launch
             val report = pendingPurchaseReport
             runOperation {
                 if (result.responseCode != BillingResponseCode.OK && launch != activeLaunch) {
@@ -155,7 +163,7 @@ class GooglePlaySubscriptionConnector(
                     }
                     return@runOperation
                 }
-                handleBillingResult(result.responseCode, purchases.orEmpty())
+                handleBillingResult(result.responseCode, purchases.orEmpty(), update)
             }
         }
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
@@ -165,18 +173,21 @@ class GooglePlaySubscriptionConnector(
     init {
         runOperation { loadPending() }
         scope.launch {
-            var receivedInitialIdentity = false
-            repository.observeIdentity().collect { identity ->
+            var previousInstallation: String? = null
+            combine(repository.observeIdentity(), application.appGraph.cloudAccountRepository.observeCloudSettings()) { identity, settings ->
+                identity to settings.installationId
+            }.distinctUntilChanged().collect { (identity, installation) ->
+                val reset = previousInstallation != null && previousInstallation != installation
                 settledUpdateTokens.clear()
                 launchPresentations.clear()
                 receiptPresentations.clear()
-                if (activeLaunch?.account?.identity != identity) {
+                if (reset || activeLaunch?.account?.identity != identity) {
                     ambiguousUpdateLaunchIds.clear()
                     pendingPurchaseReport = null
                     activeLaunch = null
                 }
                 val preparation = purchasePreparationReport
-                if (preparation?.identity != null && preparation.identity != identity) {
+                if (reset || (preparation?.identity != null && preparation.identity != identity)) {
                     purchasePreparationReport = null
                     val state = operationState.value
                     if (state is GooglePlaySubscriptionOperationState.Failed &&
@@ -194,14 +205,14 @@ class GooglePlaySubscriptionConnector(
                     else -> null
                 }
                 pendingProductsState.value = pendingProductsState.value.mapTo(mutableSetOf()) { payment ->
-                    if (payment.identity == identity) payment else payment.copy(retryMode = GooglePurchaseMode.PASSIVE)
+                    if (!reset && payment.identity == identity) payment else payment.copy(retryMode = GooglePurchaseMode.PASSIVE)
                 }
-                if (stateIdentity != null && stateIdentity != identity) {
+                if (reset || (stateIdentity != null && stateIdentity != identity)) {
                     operationState.value = GooglePlaySubscriptionOperationState.Idle
                 }
                 // The initial identity is handled by the process lifecycle's first onResume.
-                if (receivedInitialIdentity && identity != null) resume()
-                receivedInitialIdentity = true
+                if (previousInstallation != null && identity != null) resume()
+                previousInstallation = installation
             }
         }
     }
@@ -448,6 +459,7 @@ class GooglePlaySubscriptionConnector(
         val captureId = preparation.draft?.let { checkNotNull(report.presentation).id }
         val launchId = UUID.randomUUID()
         val launch = GooglePlayLaunch(account, offer.product, captureId, launchId)
+        val stagedState = pending.copy(launches = pending.launches + launch)
         // Multiple attempts can still refer to the same selection after an ambiguous Play callback.
         val newCapture = captureId?.takeUnless(pending::retainsStyleCapture)
         var captured = false
@@ -459,7 +471,7 @@ class GooglePlaySubscriptionConnector(
                     stylePreview.captureForPurchase(checkNotNull(preparation.draft), newCapture)
                     captured = true
                 }
-                savePending(pending.copy(launches = pending.launches + launch))
+                writePending(stagedState)
                 staged = true
             }
             withContext(Dispatchers.Main.immediate) {
@@ -478,6 +490,7 @@ class GooglePlaySubscriptionConnector(
                     screen = report.analyticsSurface,
                     kind = offer.product.analyticsKind
                 ))
+                submittedLaunches = stagedState.launches
                 activeLaunch = launch
                 if (report.presentation != null) launchPresentations[launchId] = report.presentation
                 operationState.value = GooglePlaySubscriptionOperationState.Purchasing(account.identity, offer.product)
@@ -524,8 +537,12 @@ class GooglePlaySubscriptionConnector(
         }
     }
 
-    private suspend fun handleBillingResult(responseCode: Int, purchases: List<Purchase>) {
-        val launch = activeLaunch
+    private suspend fun handleBillingResult(
+        responseCode: Int,
+        purchases: List<Purchase>,
+        update: GooglePlayPurchaseSource.Update
+    ) {
+        val launch = update.launch?.takeIf { it == activeLaunch }
         operationProduct = launch?.product
         operationIdentity = launch?.account?.identity
         if (responseCode != BillingResponseCode.OK) {
@@ -544,7 +561,7 @@ class GooglePlaySubscriptionConnector(
         }
         val updates = purchases.filter { purchase ->
             purchase.nibomoProduct() != null && (purchase.purchaseToken in ambiguousSheetTokens ||
-                settledUpdateTokens[purchase.purchaseToken]?.isEmpty() != true)
+                purchase.purchaseToken !in settledUpdateTokens || settledUpdateTokens[purchase.purchaseToken] != null)
         }.distinctByToken()
         val matching = updates.filter { launch?.matches(it) == true }
         var inventory = GooglePlayInventory(updates, emptyMap())
@@ -569,7 +586,7 @@ class GooglePlaySubscriptionConnector(
         if (inventory.purchases.isEmpty()) return
         try {
             val identity = repository.currentIdentity() ?: throw GoogleBillingIdentityChangedException()
-            processPurchases(identity, inventory, GooglePlayPurchaseSource.UPDATE, restorePresentation = null)
+            processPurchases(identity, inventory, update, restorePresentation = null)
         } catch (error: Exception) {
             if (matching.isNotEmpty()) launch?.launchId?.let(ambiguousUpdateLaunchIds::add)
             throw error
@@ -602,7 +619,7 @@ class GooglePlaySubscriptionConnector(
             },
             analyticsSurface = analyticsSurface
         )
-        processPurchases(identity, inventory, GooglePlayPurchaseSource.RESTORE, presentation)
+        processPurchases(identity, inventory, GooglePlayPurchaseSource.Restore, presentation)
     }
 
     fun resume(): Job = runOperation { recoverPurchases() }
@@ -621,7 +638,7 @@ class GooglePlaySubscriptionConnector(
 
     private suspend fun recoverPurchases() {
         val identity = repository.currentIdentity() ?: return
-        processPurchases(identity, queryPurchases(), GooglePlayPurchaseSource.RESUME, restorePresentation = null)
+        processPurchases(identity, queryPurchases(), GooglePlayPurchaseSource.Resume, restorePresentation = null)
     }
 
     private suspend fun processPurchases(
@@ -635,24 +652,33 @@ class GooglePlaySubscriptionConnector(
         val records = stored.purchases.associateBy { it.token }.toMutableMap()
         val toVerify = mutableMapOf<GooglePlayPendingPurchase, GooglePurchaseMode>()
         val tokens = mutableSetOf<String>()
-        val restoring = source == GooglePlayPurchaseSource.RESTORE
+        val restoring = source == GooglePlayPurchaseSource.Restore
+        val update = source as? GooglePlayPurchaseSource.Update
         val launches = stored.launches.toMutableList()
-        val sheet = openSheet
+        val sheet = openSheet?.takeIf { update == null || update.launch == it }
         val knownCandidates = candidateIdsByToken(stored)
+        // Check the whole delivery before consuming any launch. Two new tokens can compete for the same sheet.
+        val candidatesByToken = inventory.purchases.associate { purchase ->
+            val originalIds = knownCandidates[purchase.purchaseToken]
+            purchase.purchaseToken to stored.launches.filter { launch ->
+                launch.matches(purchase) && (originalIds == null || launch.launchId in originalIds) &&
+                    (update == null || launch in update.candidates)
+            }
+        }
+        val claims = knownCandidates + candidatesByToken.mapValues { (_, candidates) ->
+            candidates.mapNotNullTo(mutableSetOf()) { it.launchId }
+        }
         var failure: GooglePlaySubscriptionOperationState.Failed? = null
 
         for (purchase in inventory.purchases) {
             val product = checkNotNull(purchase.nibomoProduct())
             val token = purchase.purchaseToken
             val previous = records[token]
-            // Only a new token can consider every launch. Replays can only narrow its original candidates.
-            val originalIds = knownCandidates[token]
-            val candidates = launches.filter { launch ->
-                launch.matches(purchase) && (originalIds == null || launch.launchId in originalIds)
-            }
-            val matched = candidates.uncontestedLaunch(token, identity, knownCandidates)
+            val candidates = candidatesByToken.getValue(token)
+            val unique = candidates.uncontestedLaunch(token, claims)
+            val matched = unique?.takeIf { it.account.identity == identity }
             if (matched == null && sheet in candidates) ambiguousSheetTokens.add(token)
-            if (source == GooglePlayPurchaseSource.UPDATE && token in ambiguousSheetTokens &&
+            if (update != null && token in ambiguousSheetTokens &&
                 sheet != null && sheet.matches(purchase)
             ) {
                 // Let the user try again, but keep the sheet identifiable for a definite rejection.
@@ -661,7 +687,7 @@ class GooglePlaySubscriptionConnector(
             // Play may deliver an older payment state after a foreground query observed the charge.
             val alreadyPurchased = previous?.awaitingPayment == false || token in settledUpdateTokens
             if (alreadyPurchased && purchase.purchaseState == Purchase.PurchaseState.PENDING) continue
-            if (source == GooglePlayPurchaseSource.UPDATE && matched == null && alreadyPurchased &&
+            if (update != null && matched == null && alreadyPurchased &&
                 (previous == null || (previous.identity == identity && previous.product == product))
             ) continue
             tokens.add(token)
@@ -677,32 +703,35 @@ class GooglePlaySubscriptionConnector(
                 failure = failureState(GooglePlayBillingException(BillingResponseCode.ERROR), product)
                 continue
             }
-            // A foreground query can beat the listener. It still cannot transfer ownership.
-            val fromSheet = !restoring && matched != null && matched == activeLaunch
+            // A migrated selection can follow Restore without claiming the guest's checkout report.
+            val resolved = matched ?: unique?.takeIf { restoring && it.hasMergedCapture(identity) }
+            val fromSheet = matched != null && matched == activeLaunch && (update == null || matched == update.launch)
             val presentation = if (restoring) restorePresentation else matched?.launchId?.let(launchPresentations::get)
             if (presentation != null) receiptPresentations[token] = presentation
             if (fromSheet) {
-                reportPurchaseFinished(purchaseResult(BillingResponseCode.OK, listOf(purchase)))
+                if (restoring) pendingPurchaseReport = null
+                else reportPurchaseFinished(purchaseResult(BillingResponseCode.OK, listOf(purchase)))
                 activeLaunch = null
             }
-            val explicit = restoring || (source == GooglePlayPurchaseSource.UPDATE && fromSheet)
-            val mode = if (explicit) GooglePurchaseMode.EXPLICIT else GooglePurchaseMode.PASSIVE
+            // A foreground query can beat the listener. It still cannot authorize a transfer.
+            val mode = if (restoring || (update != null && fromSheet)) {
+                GooglePurchaseMode.EXPLICIT
+            } else GooglePurchaseMode.PASSIVE
             val record = GooglePlayPendingPurchase(
                 token = token,
                 identity = identity,
                 product = product,
-                mode = if (explicit || matched != null) GooglePurchaseMode.EXPLICIT else previous?.mode ?: mode,
+                mode = if (mode == GooglePurchaseMode.EXPLICIT) mode else previous?.mode ?: mode,
                 awaitingPayment = purchase.purchaseState == Purchase.PurchaseState.PENDING,
-                stylePresentationId = previous?.stylePresentationId ?: matched?.stylePresentationId,
+                stylePresentationId = previous?.stylePresentationId ?: resolved?.stylePresentationId
+                    ?: candidates.sharedStyleCapture(identity),
                 candidateLaunchIds = when {
-                    matched != null || (previous != null && previous.identity != identity) -> emptySet()
-                    originalIds != null -> originalIds
-                    candidates.size > 1 && candidates.all { it.launchId != null && it.account.identity == identity } ->
-                        candidates.mapTo(mutableSetOf()) { checkNotNull(it.launchId) }
+                    resolved != null || (previous != null && previous.identity != identity) -> emptySet()
+                    candidates.all { it.launchId != null && it.account.identity == identity } -> claims.getValue(token)
                     else -> emptySet()
                 }
             )
-            if (matched != null) launches.remove(matched)
+            if (resolved != null) launches.remove(resolved)
             records[token] = record
             if (!record.awaitingPayment) toVerify[record] = mode
         }
@@ -711,11 +740,11 @@ class GooglePlaySubscriptionConnector(
             if (record.identity != identity || record.token in tokens) continue
             // A missing pending payment is a cancellation only after a successful query of its type.
             if (record.awaitingPayment) {
-                if (source != GooglePlayPurchaseSource.UPDATE && record.product !in inventory.failures) {
+                if (update == null && record.product !in inventory.failures) {
                     records.remove(record.token)
                     record.stylePresentationId?.let(cancelled::add)
                 }
-            } else if (source != GooglePlayPurchaseSource.UPDATE) {
+            } else if (update == null) {
                 // Restore can transfer only the purchases Play actually returned.
                 toVerify[record] = GooglePurchaseMode.PASSIVE
             }
@@ -725,13 +754,13 @@ class GooglePlaySubscriptionConnector(
             if (!next.retainsStyleCapture(id)) cancelStyleCapture(id)
         }
         if (next != stored) savePending(next)
-        if (source == GooglePlayPurchaseSource.UPDATE && tokens.isEmpty() && inventory.failures.isEmpty() &&
+        if (update != null && tokens.isEmpty() && inventory.failures.isEmpty() &&
             openSheet == sheet
         ) return@withCurrentIdentity
         val presenter = application.appGraph.premiumPresenter
         var restoredOffer: AnalyticsPaywallPresentation? = null
         val result = verifyPurchases(toVerify) { offer, access ->
-            if (!restoring) presenter.completeOffer(offer, access)
+            if (!restoring && offer != pendingPurchaseReport?.presentation) presenter.completeOffer(offer, access)
             else if (offer == restorePresentation) restoredOffer = offer
         }
         if (result is GooglePlaySubscriptionOperationState.Failed) failure = result
@@ -740,10 +769,10 @@ class GooglePlaySubscriptionConnector(
         val active = openSheet
         val outcome = when {
             failure?.phase == GooglePlaySubscriptionFailurePhase.ENTITLEMENT -> failure
-            active != null && failure?.product != active.product ->
+            active != null && (active != sheet || failure?.product != active.product) ->
                 GooglePlaySubscriptionOperationState.Purchasing(active.account.identity, active.product)
             failure != null -> failure
-            source == GooglePlayPurchaseSource.UPDATE && inventoryFailure != null -> inventoryFailure
+            update != null && inventoryFailure != null -> inventoryFailure
             awaiting != null -> GooglePlaySubscriptionOperationState.Pending(identity, awaiting.product)
             restoring && inventoryFailure != null -> inventoryFailure
             result is GooglePlaySubscriptionOperationState.Complete -> result
@@ -780,9 +809,7 @@ class GooglePlaySubscriptionConnector(
             } catch (_: GooglePurchaseTerminatedException) {
                 terminated = record
                 try {
-                    val remaining = settlePurchase(record)
-                    val id = record.stylePresentationId
-                    if (id != null && !remaining.retainsStyleCapture(id)) cancelStyleCapture(id)
+                    discardPurchase(record)
                     null
                 } catch (error: GooglePlaySubscriptionStorageException) {
                     failureState(error, record.product)
@@ -821,13 +848,15 @@ class GooglePlaySubscriptionConnector(
         mode: GooglePurchaseMode
     ): GooglePlaySubscriptionOperationState {
         check(!purchase.awaitingPayment) { "A pending Google Play payment cannot be verified." }
-        operationState.value = GooglePlaySubscriptionOperationState.Verifying(purchase.identity, purchase.product)
+        if (openSheet == null) {
+            operationState.value = GooglePlaySubscriptionOperationState.Verifying(purchase.identity, purchase.product)
+        }
         val entitlement = repository.verifyPurchase(purchase.identity, purchase.token, purchase.product, mode)
         val access = entitlement?.let { purchase.product.confirmedAccess(it) }
         if (entitlement == null || access != true) {
             // A local payment or Restore keeps its explicit intent even during passive replay.
             if (access == false && mode == GooglePurchaseMode.PASSIVE && purchase.mode == GooglePurchaseMode.PASSIVE) {
-                settlePurchase(purchase)
+                discardPurchase(purchase)
             }
             return GooglePlaySubscriptionOperationState.Failed(
                 if (access == null) GooglePlaySubscriptionFailure.VERIFICATION_FAILED
@@ -836,16 +865,24 @@ class GooglePlaySubscriptionConnector(
                 GooglePlaySubscriptionFailurePhase.PURCHASE_RECOVERY, purchase.product, purchase.identity
             )
         }
-        settlePurchase(purchase)
+        confirmStyleCapture(purchase)
+        removePendingPurchase(purchase)
+        settledUpdateTokens[purchase.token] = purchase.takeIf { it.candidateLaunchIds.isNotEmpty() }
         return GooglePlaySubscriptionOperationState.Complete(purchase.identity, purchase.product, entitlement)
     }
 
-    private suspend fun settlePurchase(purchase: GooglePlayPendingPurchase): GooglePlayPendingState {
+    private suspend fun removePendingPurchase(purchase: GooglePlayPendingPurchase): GooglePlayPendingState {
         val pending = loadPending()
         val remaining = pending.copy(purchases = pending.purchases.filterNot { !it.awaitingPayment && it.matches(purchase) })
         savePending(remaining)
-        settledUpdateTokens[purchase.token] = purchase.candidateLaunchIds
         return remaining
+    }
+
+    private suspend fun discardPurchase(purchase: GooglePlayPendingPurchase) {
+        val remaining = removePendingPurchase(purchase)
+        settledUpdateTokens[purchase.token] = null
+        val id = purchase.stylePresentationId
+        if (id != null && !remaining.retainsStyleCapture(id)) cancelStyleCapture(id)
     }
 
     private fun reportPurchaseFinished(result: GooglePlayPurchaseResult) {
@@ -869,12 +906,12 @@ class GooglePlaySubscriptionConnector(
     }
 
     private fun candidateIdsByToken(state: GooglePlayPendingState): Map<String, Set<UUID>> =
-        settledUpdateTokens + state.purchases.associate { it.token to it.candidateLaunchIds }
+        settledUpdateTokens.mapValues { it.value?.candidateLaunchIds.orEmpty() } +
+            state.purchases.associate { it.token to it.candidateLaunchIds }
 
     private suspend fun cancelLaunch() {
         val launch = checkNotNull(activeLaunch)
         pendingPurchaseReport = null
-        // Release checkout immediately, but keep the preview guarded until cancellation is saved.
         ambiguousUpdateLaunchIds.add(checkNotNull(launch.launchId))
         removeRejectedLaunch(launch)
         activeLaunch = null
@@ -888,27 +925,56 @@ class GooglePlaySubscriptionConnector(
         if (!launches.remove(launch)) return
         val known = candidateIdsByToken(pending)
         val resolvedLaunches = mutableMapOf<String, UUID>()
-        val purchases = pending.purchases.map { record ->
-            if (rejectedId !in record.candidateLaunchIds) return@map record
+        fun narrow(record: GooglePlayPendingPurchase): GooglePlayPendingPurchase {
+            if (rejectedId !in record.candidateLaunchIds) return record
             val candidates = launches.filter {
                 it.launchId in record.candidateLaunchIds && it.product == record.product && it.account == launch.account
             }
-            val matched = candidates.uncontestedLaunch(record.token, record.identity, known)
+            val matched = candidates.uncontestedLaunch(record.token, known)?.takeIf { it.account.identity == record.identity }
             if (matched != null) {
                 launches.remove(matched)
                 resolvedLaunches[record.token] = checkNotNull(matched.launchId)
             }
-            record.afterRejection(rejectedId, matched)
+            return record.afterRejection(rejectedId, matched, candidates.sharedStyleCapture(record.identity))
+        }
+        val purchases = pending.purchases.map(::narrow)
+        val verified = settledUpdateTokens.values.filterNotNull().filter { rejectedId in it.candidateLaunchIds }
+        val narrowed = verified.map { receipt ->
+            val remaining = narrow(receipt)
+            if (receipt.stylePresentationId == null) confirmStyleCapture(remaining)
+            remaining
         }
         val next = GooglePlayPendingState(launches, purchases)
         val id = launch.stylePresentationId
         if (id != null && !next.retainsStyleCapture(id)) cancelStyleCapture(id)
         savePending(next, resolvedLaunches)
+        for (receipt in narrowed) {
+            settledUpdateTokens[receipt.token] = receipt.takeIf { it.candidateLaunchIds.isNotEmpty() }
+        }
     }
 
-    private suspend fun cancelStyleCapture(id: String) {
+    private suspend fun GooglePlayLaunch.hasMergedCapture(identity: GoogleBillingIdentity): Boolean {
+        val id = stylePresentationId ?: return false
+        if (account.identity.apiBaseUrl != identity.apiBaseUrl) return false
+        return withStyleCapture {
+            stylePreview.hasMergedCapture(identity.apiBaseUrl, account.identity.userId, identity.userId, id)
+        }
+    }
+
+    private suspend fun confirmStyleCapture(purchase: GooglePlayPendingPurchase) {
+        val id = purchase.stylePresentationId ?: return
+        withStyleCapture {
+            stylePreview.confirmPurchase(purchase.identity.apiBaseUrl, purchase.identity.userId, id) {
+                purchase.product.confirmedAccess(it) == true
+            }
+        }
+    }
+
+    private suspend fun cancelStyleCapture(id: String) = withStyleCapture { stylePreview.cancelPurchase(id) }
+
+    private suspend fun <T> withStyleCapture(action: suspend () -> T): T {
         try {
-            stylePreview.cancelPurchase(id)
+            return action()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -1003,8 +1069,11 @@ class GooglePlaySubscriptionConnector(
 
     private suspend fun savePending(state: GooglePlayPendingState) = savePending(state, emptyMap())
 
-    private suspend fun savePending(state: GooglePlayPendingState, resolvedLaunches: Map<String, UUID>) {
+    private suspend fun writePending(state: GooglePlayPendingState) =
         withContext(Dispatchers.IO) { pendingStore.save(state) }
+
+    private suspend fun savePending(state: GooglePlayPendingState, resolvedLaunches: Map<String, UUID>) {
+        writePending(state)
         for ((token, launchId) in resolvedLaunches) {
             launchPresentations[launchId]?.let { receiptPresentations[token] = it }
         }
@@ -1012,6 +1081,8 @@ class GooglePlaySubscriptionConnector(
     }
 
     private fun publishPendingProducts(state: GooglePlayPendingState) {
+        submittedLaunches = state.launches
+        for (purchase in state.purchases) settledUpdateTokens.remove(purchase.token)
         ambiguousUpdateLaunchIds.removeAll { id -> state.launches.none { it.launchId == id } }
         launchPresentations.keys.removeAll { id -> state.launches.none { it.launchId == id } }
         receiptPresentations.keys.removeAll { token -> state.purchases.none { it.token == token } }
@@ -1059,11 +1130,15 @@ private fun GooglePlayLaunch.matches(purchase: Purchase): Boolean =
 
 private fun List<GooglePlayLaunch>.uncontestedLaunch(
     token: String,
-    identity: GoogleBillingIdentity,
     knownCandidates: Map<String, Set<UUID>>
 ): GooglePlayLaunch? = singleOrNull()?.takeIf { launch ->
-    launch.launchId != null && launch.account.identity == identity &&
-        knownCandidates.none { (other, ids) -> other != token && launch.launchId in ids }
+    launch.launchId != null && knownCandidates.none { (other, ids) -> other != token && launch.launchId in ids }
+}
+
+private fun List<GooglePlayLaunch>.sharedStyleCapture(identity: GoogleBillingIdentity): String? {
+    if (size < 2) return null
+    val id = first().stylePresentationId ?: return null
+    return id.takeIf { all { it.launchId != null && it.account.identity == identity && it.stylePresentationId == id } }
 }
 
 private fun GooglePlayPendingPurchase.matches(other: GooglePlayPendingPurchase): Boolean =

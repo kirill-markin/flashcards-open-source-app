@@ -23,6 +23,8 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +96,8 @@ internal data class StylePreviewState(
 
 private data class StylePurchase(
     val presentationId: String,
+    val installationId: String?,
+    val mergedFrom: String?,
     val captureOrder: Long,
     val selection: StyleSelection,
     val suggestionsRevision: Long,
@@ -104,8 +108,11 @@ private data class StylePurchase(
         if (selection == freeStyles) null else copy(selection = selection)
 }
 
-private data class PreviewRecord(val draft: StylePreviewDraft?, val purchases: List<StylePurchase>) {
-    val confirmedPurchase: StylePurchase? get() = purchases.singleOrNull()?.takeIf { it.confirmed }
+private data class PreviewRecord(val draft: StylePreviewDraft?, val purchases: List<StylePurchase>)
+
+// Only the purchase PATCH carries this order into the repository's acknowledgement callback.
+private class PurchaseSave(val captureOrder: Long) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<PurchaseSave>
 }
 
 // Even a repeat of the same RGB value is a distinct queued edit.
@@ -128,7 +135,6 @@ internal class StylePreview(
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val saves = Channel<Unit>(Channel.CONFLATED)
     private var started = false
-    private var sheetPresentationId: String? = null
     private val entitlement = preferences.observeEntitlement()
     private val current = MutableStateFlow(StylePreviewState(currentOwner(), entitlement.value, null, null))
     private val seconds = MutableStateFlow(0)
@@ -145,8 +151,8 @@ internal class StylePreview(
             combine(
                 preferences.observeCloudSettings(), preferences.observeServerConfiguration(), entitlement,
                 ai.suggestionsRevision, icons.appIconRevision
-            ) { _, _, access, suggestions, icon ->
-                Triple(currentOwner() to access, suggestions, icon)
+            ) { settings, _, access, suggestions, icon ->
+                Triple(currentOwner() to settings.installationId, access, suggestions to icon)
             }.distinctUntilChanged().collect { refresh() }
         }
         scope.launch {
@@ -286,17 +292,31 @@ internal class StylePreview(
             "This checkout already has a pending style selection."
         }
         val purchase = StylePurchase(
-            presentationId, storage.nextCaptureOrder(), draft.selection, ai.suggestionsRevision.value,
-            icons.appIconRevision.value, confirmed = false
+            presentationId, preferences.currentCloudSettings().installationId, null, storage.nextCaptureOrder(),
+            draft.selection, ai.suggestionsRevision.value, icons.appIconRevision.value, confirmed = false
         )
         storage.write(owner, record.copy(purchases = record.purchases + purchase))
     }
 
-    fun onPurchaseSheetChanged(presentationId: String?) {
-        scope.launch(io) {
-            val previous = sheetPresentationId
-            sheetPresentationId = presentationId
-            if (previous != null) refreshOnIo()
+    suspend fun hasMergedCapture(
+        apiBaseUrl: String, guestId: String, userId: String, presentationId: String
+    ): Boolean = withContext(io) {
+        val owner = ownerKey(apiBaseUrl, userId)
+        val settings = preferences.currentCloudSettings()
+        if (owner != currentOwner() || settings.cloudState != CloudAccountState.LINKED) return@withContext false
+        storage.retryPendingWrites()
+        val capture = storage.read(owner).purchases.singleOrNull { it.presentationId == presentationId }
+            ?: return@withContext false
+        capture.mergedFrom == ownerKey(apiBaseUrl, guestId) && capture.installationId == settings.installationId
+    }
+
+    suspend fun confirmPurchase(
+        apiBaseUrl: String, userId: String, presentationId: String, hasProductAccess: (CloudEntitlement) -> Boolean
+    ): Unit = operations.runExclusive {
+        withContext(io) {
+            if (ownerKey(apiBaseUrl, userId) == currentOwner() && entitlement.value?.let(hasProductAccess) == true) {
+                reconcile(presentationId)
+            }
         }
     }
 
@@ -331,7 +351,8 @@ internal class StylePreview(
         withContext(io + NonCancellable) {
             val owner = ownerKey(apiBaseUrl, userId)
             val remaining = try {
-                storage.acknowledgePreferences(owner, fields)
+                storage.acknowledgePreferences(owner, fields, coroutineContext[PurchaseSave]?.captureOrder)
+                    .confirmedPurchase(null)?.selection
             } catch (error: Exception) {
                 reportFailure(error)
                 null
@@ -364,7 +385,17 @@ internal class StylePreview(
         current.value = state
     }
 
-    private fun reconcile(): PreviewRecord? {
+    private fun PreviewRecord.confirmedPurchase(presentationId: String?): StylePurchase? {
+        val installationId = preferences.currentCloudSettings().installationId
+        return purchases.lastOrNull {
+            (it.confirmed || it.presentationId == presentationId) &&
+                (it.installationId == null || it.installationId == installationId)
+        }
+    }
+
+    private fun reconcile(): PreviewRecord? = reconcile(confirmedPresentationId = null)
+
+    private fun reconcile(confirmedPresentationId: String?): PreviewRecord? {
         storage.retryPendingWrites()
         val owner = currentOwner()
         val access = entitlement.value
@@ -378,9 +409,9 @@ internal class StylePreview(
             else -> draft
         }
         val purchases = record?.purchases.orEmpty()
-        // A passive grant can arrive while Play still has the newest selection open for cancellation.
-        val canConfirm = paid && purchases.none { it.presentationId == sheetPresentationId }
-        val purchase = purchases.lastOrNull()?.takeIf { canConfirm }?.let {
+        // Entitlement alone cannot identify which checkout paid for a preview.
+        val confirmed = record?.confirmedPurchase(confirmedPresentationId)?.takeIf { paid }
+        val purchase = confirmed?.let {
             // A successful device write, including a manual reset to the old value, supersedes the capture.
             val remaining = it.selection.copy(
                 aiChatComposerSuggestionsEnabled = it.suggestionsRevision != ai.suggestionsRevision.value ||
@@ -391,7 +422,11 @@ internal class StylePreview(
         }
         val saving = purchase?.selection
         publish(StylePreviewState(owner, access, visible?.takeIf { access != null }, saving))
-        val next = record?.copy(draft = visible, purchases = if (canConfirm) listOfNotNull(purchase) else purchases)
+        val next = record?.copy(
+            draft = visible,
+            purchases = if (confirmed == null) purchases else
+                listOfNotNull(purchase) + purchases.filter { it.captureOrder > confirmed.captureOrder }
+        )
         if (owner != null && next != null && next != record) {
             val expired = visible?.takeIf { it != draft }
             if (started && expired != null && expired.selection.appIcon != AppIcon.DEFAULT) onIconExpired()
@@ -406,7 +441,7 @@ internal class StylePreview(
         val owner = currentOwner() ?: return@runExclusive
         if (!hasStyleAccess(entitlement.value)) return@runExclusive
         storage.retryPendingWrites()
-        val purchase = storage.read(owner).confirmedPurchase ?: return@runExclusive
+        val purchase = storage.read(owner).confirmedPurchase(null) ?: return@runExclusive
         val selection = purchase.selection
         if (!selection.aiChatComposerSuggestionsEnabled) {
             saveDeviceChoice { ai.applyPreviewSuggestions(false, purchase.suggestionsRevision) }
@@ -417,7 +452,7 @@ internal class StylePreview(
         if (selection.theme != ThemeChoice.DARK || selection.accentColor != defaultAccentColor ||
             !selection.reviewReactionAnimationsEnabled
         ) {
-            account.updateAccountPreferences(AccountPreferencesUpdate(
+            val update = AccountPreferencesUpdate(
                 accentColor = selection.accentColor.takeUnless { it == defaultAccentColor },
                 theme = AccountTheme.LIGHT.takeIf { selection.theme == ThemeChoice.LIGHT },
                 followSystemAppearance = true.takeIf { selection.theme == ThemeChoice.SYSTEM },
@@ -426,7 +461,8 @@ internal class StylePreview(
                 locale = null,
                 firstReviewOnboardingCompleted = null,
                 firstCardAdditionOnboardingCompleted = null
-            ))
+            )
+            withContext(PurchaseSave(purchase.captureOrder)) { account.updateAccountPreferences(update) }
         }
     }
 
@@ -469,8 +505,9 @@ private class PreviewStorage(directory: File) {
     }
 
     private fun JSONObject.purchase() = StylePurchase(
-        getString("presentationId"), optLong("captureOrder"), selection(), optLong("suggestionsRevision"),
-        optLong("iconRevision"), optBoolean("confirmed")
+        getString("presentationId"), if (isNull("installationId")) null else getString("installationId"),
+        if (isNull("mergedFrom")) null else getString("mergedFrom"),
+        optLong("captureOrder"), selection(), optLong("suggestionsRevision"), optLong("iconRevision"), optBoolean("confirmed")
     )
 
     fun write(owner: String, record: PreviewRecord) {
@@ -493,6 +530,7 @@ private class PreviewStorage(directory: File) {
         val purchases = JSONArray()
         for (purchase in record.purchases) {
             purchases.put(purchase.selection.json().put("presentationId", purchase.presentationId)
+                .put("installationId", purchase.installationId).put("mergedFrom", purchase.mergedFrom)
                 .put("captureOrder", purchase.captureOrder)
                 .put("suggestionsRevision", purchase.suggestionsRevision).put("iconRevision", purchase.iconRevision)
                 .put("confirmed", purchase.confirmed))
@@ -509,13 +547,13 @@ private class PreviewStorage(directory: File) {
         retryPendingWrites()
     }
 
-    fun acknowledgePreferences(owner: String, fields: Set<String>): StyleSelection? {
+    fun acknowledgePreferences(owner: String, fields: Set<String>, captureOrder: Long?): PreviewRecord {
         val edits = pending.section("edits").section(owner)
         // Before the first readable snapshot, recovery must drain before any new checkout can be captured.
-        val through = lastCaptureOrder ?: Long.MAX_VALUE
-        for (field in fields) edits.put(field, through)
+        val through = captureOrder ?: lastCaptureOrder ?: Long.MAX_VALUE
+        for (field in fields) edits.put(field, maxOf(through, edits.optLong(field, -1L)))
         retryPendingWrites()
-        return read(owner).confirmedPurchase?.selection
+        return read(owner)
     }
 
     fun retryPendingWrites() {
@@ -589,7 +627,8 @@ private class PreviewStorage(directory: File) {
                 val account = merges.getString(guest)
                 val source = all.record(guest)
                 val target = all.record(account)
-                val purchases = (target.purchases + source.purchases).sortedBy { it.captureOrder }
+                val migrated = source.purchases.map { it.copy(mergedFrom = guest) }
+                val purchases = (target.purchases + migrated).sortedBy { it.captureOrder }
                 all.putRecord(account, PreviewRecord(source.draft ?: target.draft, purchases))
                 all.remove(guest)
                 changed = true
