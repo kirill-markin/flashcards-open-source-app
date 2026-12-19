@@ -1,4 +1,4 @@
-import { useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from "react";
 import { toAnalyticsReviewAnswerFailureReason, track } from "../../../analytics";
 import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
 import { ALL_CARDS_REVIEW_FILTER, CardSuspendedError, isCardDue, matchesDeckFilterDefinition } from "../../../appData/domain";
@@ -17,6 +17,7 @@ import {
   type IndexedDbOpenRecoveryState,
   useAppErrorDialog,
 } from "../../../appError/AppErrorContext";
+import { ChatReviewContext } from "../../../chat/handoff/ChatReviewHandoff";
 import { useI18n } from "../../../i18n";
 import { loadDecksListSnapshot } from "../../../localDb/cards/decks";
 import { IndexedDbStorageFullError } from "../../../localDb/core/indexedDbStorageFull";
@@ -215,6 +216,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     syncAppliedRemoteChangesVersion,
     userId,
   } = params;
+  const chatReview = useContext(ChatReviewContext);
   const { formatCount, messages, t } = useI18n();
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
   const [canonicalReviewQueue, setCanonicalReviewQueue] = useState<ReadonlyArray<Card>>([]);
@@ -906,6 +908,9 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       requestedReason: reviewDataRebuildRequest.reason,
     });
     const isNewReviewSessionReason = startsNewReviewSession(rebuildReason);
+    const chatRequest = rebuildReason === "initialLoad" ? chatReview?.request : null;
+    const chatCards = chatRequest?.cards;
+    const initialPins = chatCards?.length ? new Set(chatCards.map((card) => card.cardId)) : undefined;
     if (isNewReviewSessionReason) {
       // Even if this load is interrupted, returning to the previous scope needs a fresh session.
       loadedReviewDataContextKeyRef.current = null;
@@ -938,7 +943,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
 
         if (ownerKey === undefined) return;
         let loadGeneration = ++windowReadGenerationRef.current;
-        let pinnedCardIds = isNewReviewSessionReason ? undefined : pinCandidates();
+        let pinnedCardIds = isNewReviewSessionReason ? initialPins : pinCandidates();
         const [
           initialSnapshot,
           tagsSummary,
@@ -985,7 +990,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
           clearCountsRepairTimer();
           pendingRefreshRef.current = null;
           loadGeneration = ++windowReadGenerationRef.current;
-          pinnedCardIds = isNewReviewSessionReason ? undefined : pinCandidates();
+          pinnedCardIds = isNewReviewSessionReason ? initialPins : pinCandidates();
           observedRatingVersion = settledRatingVersionRef.current;
           reviewSnapshot = await waitForRecoveryGuardedReviewPhase(
             loadReviewScreenSnapshot(activeWorkspaceId, requestedReviewFilter, 8, reviewTimelineLimit, pinnedCardIds),
@@ -1010,14 +1015,16 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
           loadedSelectedReviewFilterKey,
         );
         if (!hasNewerWindow) {
-          const isNewReviewSession = isNewReviewSessionReason || isMissingDeckReviewFilterFallback(
+          const missingDeck = isMissingDeckReviewFilterFallback(
             requestedReviewFilter,
-            previousResolvedReviewFilter,
+            chatRequest?.resolvedFilter ?? previousResolvedReviewFilter,
             nextResolvedReviewFilter,
           );
+          const isNewReviewSession = isNewReviewSessionReason || missingDeck;
+          const previousCards = isNewReviewSessionReason ? chatCards ?? [] : displayedWindow();
           const currentPresentedCard = presentedCardRef.current;
           const reviewWindow = reconcileReviewWindow(
-            reviewSnapshot, isNewReviewSession ? [] : displayedWindow(), pendingReviewSnapshotsRef.current,
+            reviewSnapshot, missingDeck ? [] : previousCards, pendingReviewSnapshotsRef.current,
           );
           const { presentedCard: nextPresentedCard, activeQueue: nextActiveReviewQueue, timeline: nextQueueCards } = reviewWindow;
           const nextReviewSessionSignature = buildReviewSessionSignature(
@@ -1068,6 +1075,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
           selectedReviewFilterRef.current = nextResolvedReviewFilter;
           selectedReviewFilterKeyRef.current = loadedSelectedReviewFilterKey;
           reviewDataContextKeyRef.current = loadedReviewDataContextKey;
+          if (chatRequest) chatReview?.promoteFilter(loadedSelectedReviewFilterKey);
           promoteReviewFilter(nextResolvedReviewFilter);
         }
 

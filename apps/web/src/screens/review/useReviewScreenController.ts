@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReviewRating } from "../../../../backend/src/scheduling";
 import { track } from "../../analytics";
 import { createBrowserUuidV4 } from "../../browserUuid";
@@ -19,6 +19,7 @@ import {
   setReviewNextCardVisibleReactionPlayed,
   startReviewNextCardVisibleSpan,
 } from "../../observability/reviewTimingSpans";
+import { ChatReviewContext } from "../../chat/handoff/ChatReviewHandoff";
 import { useAiCardHandoff } from "../../chat/handoff/useAiCardHandoff";
 import { useTransientMessage } from "../../useTransientMessage";
 import { completeCatalogImmediateStudy } from "../catalog/catalogImmediateAttempt";
@@ -39,7 +40,7 @@ import { useReviewCardEditor } from "./components/card/useReviewCardEditor";
 import { practiceDelaySeconds, type PracticeAction } from "./data/practiceSession";
 import { useReviewModeActions, type ReviewMode } from "./data/useReviewModeActions";
 import { useReviewScreenData, type ReviewSubmissionOutcome } from "./data/useReviewScreenData";
-import { resolveReviewFilterTitle } from "./data/reviewScreenDataState";
+import { isMissingDeckReviewFilterFallback, resolveReviewFilterTitle } from "./data/reviewScreenDataState";
 import { useReviewFilterMenu } from "./filters/useReviewFilterMenu";
 import type { GuestSignInAfterReviewPromptProps } from "./guest/GuestSignInAfterReviewPrompt";
 import type { ReviewHardReminderDialogProps } from "./hardReminder/ReviewHardReminderDialog";
@@ -107,6 +108,7 @@ export function useReviewScreenController(
     deleteCardItem,
     setErrorMessage,
   } = appData;
+  const chatReview = useContext(ChatReviewContext);
   const reviewPaywall = useReviewPaywallPresenter();
   const reviewLeaderboardBadge = useReviewLeaderboardBadge();
   const reviewProgressBadge = useReviewProgressBadge();
@@ -644,6 +646,32 @@ export function useReviewScreenController(
       stopSpeech();
     };
   }, [stopSpeech]);
+
+  useLayoutEffect(() => {
+    if (chatReview === null) return;
+    const { request } = chatReview;
+    if (request !== null) {
+      actions.startScheduledReview();
+      if (draftMode !== null) {
+        track({ name: "review_menu_closed", screen: "review", mode: "review" });
+        setDraftMode(null);
+      }
+      if (request.cards.length > 0 && isReviewLoading) return;
+      if (request.cards.length === 0 || review.activeReviewQueue.length === 0) {
+        appData.openReview(ALL_CARDS_REVIEW_FILTER);
+      } else if (request.revealed && !isPractice && request.cards[0].cardId === selectedCard?.cardId
+        && !isMissingDeckReviewFilterFallback(selectedReviewFilter, request.resolvedFilter, resolvedReviewFilter)) {
+        presentation.revealed = true;
+        setAnswerId(presentationId);
+      }
+      chatReview.finish();
+    }
+    chatReview.scheduled.current = review.activeReviewQueue.length === 0 ? null : {
+      resolvedFilter: resolvedReviewFilter,
+      cards: review.activeReviewQueue.slice(0, 2),
+      revealed: !isPractice && isAnswerVisible,
+    };
+  });
 
   const { handleShortcutButtonPointerEnter } = useReviewKeyboardShortcuts({
     activeSideCopyButtonRef,
