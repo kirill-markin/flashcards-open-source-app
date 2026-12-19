@@ -589,6 +589,19 @@ class ReviewViewModel(
         return true
     }
 
+    fun startReviewFromChat(workspaceId: String): Boolean {
+        val scope = activeScope ?: return false
+        if (scope.workspaceId != workspaceId || !reviewRepository.isCurrentReviewScope(scope)) return false
+
+        val previousMode = mode
+        commitReviewMode(AnalyticsReviewMode.REVIEW)
+        if (previousMode != mode) {
+            analytics.track(AnalyticsEvent.ReviewModeChanged(previousMode, mode))
+        }
+        if (draftState.value.presentedCard == null) selectFilter(ReviewFilter.AllCards)
+        return true
+    }
+
     fun showReviewQuestionForHandoff() {
         if (mode == AnalyticsReviewMode.REVIEW) {
             if (scheduledUi.isAnswerVisible) handledPresentationId = null

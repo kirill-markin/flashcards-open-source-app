@@ -6,6 +6,7 @@ import { usePremiumPresenter, useReviewPaywallPresenter } from "../../premium/Pr
 import type { PaywallReservation } from "../../premium/reviewPaywall/useReviewPaywallState";
 import { reviewRoute } from "../../routes";
 import { useWorkspacePath } from "../../useWorkspacePath";
+import { ChatReviewContext } from "../handoff/ChatReviewHandoff";
 import { useChatLayout } from "../layout/ChatLayoutContext";
 import { useChatSession } from "../sessionController";
 import { ChatCardResultContext } from "../sessionController/snapshotSync/useToolRunPostSync";
@@ -110,7 +111,8 @@ function ChatResultHint({ anchor, createdCardCount, consumeHintAttempt, isReques
 export function ChatCardResult({ isRequestingPermission }: Readonly<{ isRequestingPermission: boolean }>): ReactElement | null {
   const context = useContext(ChatCardResultContext);
   const result = context?.result;
-  const { activeWorkspace, session, isSessionVerified, openReview } = useAppData();
+  const review = useContext(ChatReviewContext);
+  const { activeWorkspace, session, isSessionVerified } = useAppData();
   const { currentSessionId, messages, runState, isHistoryLoaded } = useChatSession();
   const { setIsOpen } = useChatLayout();
   const { t, messages: copy, formatPluralMessage } = useI18n();
@@ -120,18 +122,17 @@ export function ChatCardResult({ isRequestingPermission }: Readonly<{ isRequesti
   const navigate = useNavigate();
   const anchor = useRef<HTMLButtonElement>(null);
   const last = messages.at(-1);
-  if (context === null || result == null || !isSessionVerified || session?.userId !== result.userId
+  if (review === null || context === null || result == null || !isSessionVerified || session?.userId !== result.userId
     || (session.canonicalAccountId ?? session.userId) !== result.accountId || activeWorkspace?.workspaceId !== result.workspaceId
     || currentSessionId !== result.sessionId || !isHistoryLoaded || runState !== "idle"
     || last?.role !== "assistant" || last.itemId !== result.assistantItemId || last.isError || last.isStopped) return null;
 
-  function startReview(): void {
+  const startReview = (): void => {
     const path = workspacePath(reviewRoute);
     setIsOpen(false);
-    if (location.pathname === path && document.querySelector(".review-card-surface:not(.review-loading-card-surface)") !== null) return;
-    openReview({ kind: "allCards" });
-    navigate(path);
-  }
+    review.start();
+    if (location.pathname !== path) navigate(path);
+  };
 
   return (
     <section className="chat-msg chat-msg-assistant" data-testid="chat-card-result">

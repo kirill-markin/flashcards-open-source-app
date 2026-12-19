@@ -154,6 +154,10 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
 
   function commitMode(selected: ReviewMode): void {
     if (scope === null || scope !== scopeRef.current) return;
+    applyMode(selected);
+  }
+
+  function applyMode(selected: ReviewMode): void {
     if (selected === "practice") prepareMode(selected);
     else if (runRef.current !== null) {
       endPractice(runRef.current, "mode_changed");
@@ -368,6 +372,7 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
 
   return {
     mode, prepareMode, commitMode, previewPractice, activeQueue, submit, timing, isPromotionPending,
+    startScheduledReview: () => applyMode("review"),
     observeEditedCard, retry, practice, practiceLoadError: scopedView?.loadError ?? review.reviewLoadErrorMessage,
     reviewQueueCards: reviewQueuePreview(review.queueCards, review.activeReviewQueue),
     currentPresentationId: isPractice ? current?.presentationId ?? null : review.activeReviewQueue[0]?.cardId ?? null,

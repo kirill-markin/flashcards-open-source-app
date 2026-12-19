@@ -74,6 +74,7 @@ import com.flashcardsopensourceapp.feature.review.ReviewQueueRoute
 import com.flashcardsopensourceapp.feature.review.ReviewScreenState
 import com.flashcardsopensourceapp.feature.review.ReviewRoute
 import com.flashcardsopensourceapp.feature.review.createReviewViewModelFactory
+import com.flashcardsopensourceapp.feature.review.rememberReviewOptionsMode
 import com.flashcardsopensourceapp.feature.review.reaction.ReviewReactionLottieConfigurationStore
 import com.flashcardsopensourceapp.feature.settings.stylePreviewTime
 import kotlinx.coroutines.flow.StateFlow
@@ -249,6 +250,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
             val accountPreferences by appGraph.cloudAccountRepository.observeAccountPreferences().collectAsStateWithLifecycle(
                 initialValue = com.flashcardsopensourceapp.data.local.model.sync.defaultAccountPreferences().copy(firstReviewOnboardingCompleted = null)
             )
+            val optionsMode = rememberReviewOptionsMode(workspaceId)
             val reviewFilterRequest by appGraph.appHandoffCoordinator.observeReviewFilter().collectAsStateWithLifecycle()
             // Resolved when the prompt appears, so its button text and its action stay one decision.
             val notificationPermissionPromptContinueAction = remember(uiState.isNotificationPermissionPromptVisible) {
@@ -273,12 +275,17 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         appGraph.appHandoffCoordinator.consumeReviewFilter(request.requestId)
                         return@LaunchedEffect
                     }
-                    if (workspaceId != origin.workspaceId) return@LaunchedEffect
+                    if (workspaceId != origin.workspaceId ||
+                        !reviewViewModel.startReviewFromChat(origin.workspaceId)
+                    ) return@LaunchedEffect
+                    if (optionsMode.value != null) {
+                        optionsMode.value = null
+                        appGraph.analytics.track(AnalyticsEvent.ReviewMenuClosed(AnalyticsReviewMode.REVIEW))
+                    }
+                } else if (!reviewViewModel.selectFilterForHandoff(reviewFilter = request.reviewFilter)) {
+                    return@LaunchedEffect
                 }
-                if (reviewViewModel.selectFilterForHandoff(reviewFilter = request.reviewFilter)) {
-                    if (origin != null) reviewViewModel.showReviewQuestionForHandoff()
-                    appGraph.appHandoffCoordinator.consumeReviewFilter(requestId = request.requestId)
-                }
+                appGraph.appHandoffCoordinator.consumeReviewFilter(requestId = request.requestId)
             }
 
             suspend fun handleWidgetTap(requestId: Long) {
@@ -357,6 +364,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         appGraph.premiumPresenter.reason == null && !guestReviewPrompt.isVisible && !feedbackPrompt.isVisible && technicalError == null,
                     observability = appGraph.observability,
                     onSelectFilter = reviewViewModel::selectFilterForWorkspaceIfUnchanged,
+                    optionsModeState = optionsMode,
                     onPrewarmMode = reviewViewModel::prewarmReviewMode,
                     onCommitMode = reviewViewModel::commitReviewMode,
                     onOpenPreview = { mode ->

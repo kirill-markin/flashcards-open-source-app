@@ -35,6 +35,7 @@ import { useWorkspaceChatInstructionsScope } from "./chat/customInstructions/wor
 import { ChatLayoutProvider, useChatLayout } from "./chat/layout/ChatLayoutContext";
 import { ChatSessionControllerProvider, useChatSession } from "./chat/sessionController";
 import type { ReadyChatCards } from "./chat/sessionController/snapshotSync/toolCardAddition";
+import { ChatReviewHandoffProvider } from "./chat/handoff/ChatReviewHandoff";
 import { ChatCardResultContext } from "./chat/sessionController/snapshotSync/useToolRunPostSync";
 import { ChatToggle } from "./chat/layout/ChatToggle";
 import { AnchoredFloatingOverlay, useAnchoredFloatingOutsidePointerDismiss, type AnchoredFloatingOverlayMinimumWidth } from "./floating";
@@ -1147,7 +1148,9 @@ export function AppShell(): ReactElement {
           </div>
         </div>
       ) : null}
-      <RoutedShell reviewDueCount={reviewDueCount} />
+      <ChatReviewHandoffProvider>
+        <RoutedShell reviewDueCount={reviewDueCount} />
+      </ChatReviewHandoffProvider>
     </div>
   );
 }
