@@ -49,6 +49,7 @@ import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import java.text.NumberFormat
 
 private val reviewTopBarFilterLabelMaxWidth = 80.dp
+private val reviewTopBarFilterSpacing = 8.dp
 private val reviewLeaderboardTrophyDarkColor = Color(0xFFFFD60A)
 private val reviewLeaderboardTrophyLightColor = Color(0xFFC98A00)
 
@@ -134,8 +135,13 @@ internal fun ReviewTopBar(
             },
             actions = {
                 if (!separateFilter) {
-                    stylePreviewAction()
-                    filter()
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(reviewTopBarFilterSpacing),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        stylePreviewAction()
+                        filter()
+                    }
                 }
                 if (showLeaderboard) {
                     ReviewLeaderboardAction(
@@ -187,9 +193,10 @@ internal fun ReviewTopBar(
         if (separateFilter) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(reviewTopBarFilterSpacing),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.weight(1f)) { filter() }
+                Box(Modifier.weight(1f, fill = false)) { filter() }
                 stylePreviewAction()
             }
         }

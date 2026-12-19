@@ -4,7 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
@@ -39,7 +41,10 @@ internal fun LazyListScope.stylePreviewItem(
     resetEditor: () -> Unit
 ) {
     val panel = styles.previewPanel ?: return
-    item(key = "style_preview") { panel(field, resetEditor) }
+    item(key = "style_preview") {
+        if (field == null) Spacer(Modifier.height(10.dp))
+        panel(field, resetEditor)
+    }
 }
 
 @Composable
