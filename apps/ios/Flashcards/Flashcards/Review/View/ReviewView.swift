@@ -418,7 +418,7 @@ struct ReviewView: View {
         ))
         let options = MacToolbarAction(
             identifier: UITestIdentifier.reviewOptionsButton, symbol: "ellipsis",
-            label: ReviewOptionsView.title, title: self.reviewScreen.mode.studyTitle,
+            label: ReviewOptionsView.title,
             value: self.reviewScreen.mode.studyTitle,
             perform: { context in
                 self.openReviewOptions()
