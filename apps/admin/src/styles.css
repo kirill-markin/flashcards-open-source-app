@@ -1778,9 +1778,73 @@ h2 {
 
 .level-1-metrics-grid > .journeys-first-launch,
 .level-1-metrics-grid > .journeys-paywall,
-.level-1-metrics-grid > .who-studied-person-events-grid {
+.level-1-metrics-grid > .study-event-grid {
   grid-column: 1 / -1;
   min-width: 0;
+}
+
+.study-event-grid > .dashboard-section {
+  min-width: 0;
+}
+
+.study-event-grid .chart-meta-right,
+.study-event-grid .platform-key,
+.study-event-grid .platform-key-item {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.study-event-summary {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.study-event-summary strong {
+  color: var(--text);
+  font-size: 16px;
+}
+
+.study-event-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.study-event-table {
+  max-height: 20rem;
+  margin-top: 12px;
+}
+
+.study-event-pages .filter-button {
+  flex: none;
+}
+
+.study-event-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+
+.study-event-table thead th:not(:first-child) {
+  text-align: right;
+  white-space: normal;
+}
+
+.study-event-table tbody th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 8rem;
+}
+
+.study-event-link {
+  color: var(--accent-strong);
 }
 
 .level-1-metrics-grid .axis text,

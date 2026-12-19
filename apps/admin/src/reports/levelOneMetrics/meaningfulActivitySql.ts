@@ -17,8 +17,8 @@ function buildAnswerRangeFilterSql(range: AnalyticsDateRange): string {
       AND events.occurred_at < (${escapeSqlStringLiteral(range.to)}::date + 1)::timestamp AT TIME ZONE 'UTC'`;
 }
 
-export function buildRangeAnswersSql(
-  answerRowsFromSql: string,
+export function buildRangeStudyEventsSql(
+  eventRowsFromSql: string,
   period: ReportPeriod,
   range: AnalyticsDateRange,
   eventPlatforms: ReadonlyArray<ReviewEventPlatform>,
@@ -29,32 +29,10 @@ export function buildRangeAnswersSql(
   return `SELECT events.actor_id::text AS actor_id,
       (events.occurred_at AT TIME ZONE 'UTC')::date AS activity_date,
       ${buildReportBucketSql(period, "(events.occurred_at AT TIME ZONE 'UTC')::date")} AS bucket_date,
-      events.occurred_at, events.event_id, events.event_name, events.platform, events.os_name, events.device_type
-    ${answerRowsFromSql}
+      events.occurred_at, events.event_id, events.event_name, events.platform, events.os_name, events.device_type, events.device_model
+    ${eventRowsFromSql}
       ${buildAnswerRangeFilterSql(range)}
       ${buildEventPlatformsNarrowingSql("COALESCE(events.platform, 'unattributed')", eventPlatforms)}${deviceTypesNarrowingLineSql}`;
-}
-
-/**
- * The `meaningful_range_reviews` CTE, composed after `buildMeaningfulActivityCtesSql`: every
- * `review_answered` of the range on `eventPlatforms` and `eventDeviceTypes` that `meaningful_activity`
- * counts, one row per review, so the shared actor exclusions apply.
- */
-export function buildMeaningfulRangeReviewsCteSql(
-  period: ReportPeriod,
-  range: AnalyticsDateRange,
-  eventPlatforms: ReadonlyArray<ReviewEventPlatform>,
-  eventDeviceTypes: ReadonlyArray<ProductEventDeviceType>,
-): string {
-  // Build the bounded review rows before the version join can change their scan plan.
-  return `meaningful_range_reviews AS MATERIALIZED (
-  SELECT range_reviews.actor_id, range_reviews.activity_date, range_reviews.bucket_date,
-    range_reviews.platform, range_reviews.os_name, range_reviews.device_type
-  FROM (
-    ${buildRangeAnswersSql(reviewRowsFromSql, period, range, eventPlatforms, eventDeviceTypes)}
-  ) AS range_reviews
-  JOIN meaningful_activity USING (actor_id, activity_date)
-)`;
 }
 
 const studyRowsByMode: Readonly<Record<StudyMode, string>> = {
@@ -100,7 +78,7 @@ export function buildStudyDetailsCtesSql(
 ), ${buildStudyBucketsSql(mode, period, range)}, meaningful_range_study_answers AS MATERIALIZED (
   SELECT range_answers.*
   FROM (
-    ${buildRangeAnswersSql(studyRowsByMode[mode], period, range, eventPlatforms, eventDeviceTypes)}
+    ${buildRangeStudyEventsSql(studyRowsByMode[mode], period, range, eventPlatforms, eventDeviceTypes)}
   ) AS range_answers
   JOIN meaningful_activity USING (actor_id, activity_date)
 )`;
@@ -129,7 +107,7 @@ export function buildMeaningfulLastReviewsCteSql(
   return `meaningful_last_reviews AS (
   SELECT DISTINCT ON (range_reviews.bucket_date, range_reviews.actor_id) range_reviews.*
   FROM (
-    ${buildRangeAnswersSql(reviewRowsFromSql, period, range, eventPlatforms, eventDeviceTypes)}
+    ${buildRangeStudyEventsSql(reviewRowsFromSql, period, range, eventPlatforms, eventDeviceTypes)}
   ) AS range_reviews
   JOIN meaningful_activity USING (actor_id, activity_date)
   ORDER BY range_reviews.bucket_date, range_reviews.actor_id, range_reviews.occurred_at DESC, range_reviews.event_id DESC

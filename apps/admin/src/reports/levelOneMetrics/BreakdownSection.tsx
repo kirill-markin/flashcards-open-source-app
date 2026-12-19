@@ -26,6 +26,7 @@ import {
   formatReportBucketTick,
   formatReportBucketTitle,
   reportPeriodAxisLabels,
+  type ReportBucket,
   type ReportPeriod,
 } from "./reportPeriod";
 import { useReportRange, type ReportRangeLoad } from "./useReportRange";
@@ -145,6 +146,9 @@ type BreakdownChartSectionProps = Readonly<{
   keyLink: ChartColorKeyLink<string> | null;
   chartStyle?: "grouped";
   showDataTable?: boolean;
+  summary?: ReactNode;
+  children?: ReactNode;
+  bucketNote?: (bucket: ReportBucket) => string;
 }>;
 
 export function BreakdownChartSection(props: BreakdownChartSectionProps & Readonly<{
@@ -184,7 +188,7 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
         ...listBucketCounts(tooltipValues, entry.countsByValue).map((count) => `${model.formatValue(count.value)}: ${formatCount(count.count)}`),
         ...(grouped ? [] : [`total: ${formatCount(sumBreakdownBar(entry.countsByValue))}.`]),
       ].join("; ") || "Nothing counted.";
-      return entry.freshness === "final" ? valueText : `${valueText} ${notFinalBarText}`;
+      return [valueText, props.bucketNote?.(entry.bucket), entry.freshness === "final" ? "" : notFinalBarText].filter(Boolean).join(" ");
     };
     const buildTooltipMetricsHtml = (key: string): string => {
       const entry = getBucket(key);
@@ -193,9 +197,11 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
       const totalHtml = grouped
         ? (counts.length === 0 ? "<p>Nothing counted.</p>" : "")
         : `<div class="tooltip-metric"><span>Total</span><strong>${formatCount(sumBreakdownBar(entry.countsByValue))}</strong></div>`;
+      const note = props.bucketNote?.(entry.bucket);
       return [
         ...counts.map((count) => `<div class="tooltip-metric"><span>${escapeHtml(model.formatValue(count.value))}</span><strong>${formatCount(count.count)}</strong></div>`),
         totalHtml,
+        note ? `<p class="tooltip-hint">${escapeHtml(note)}</p>` : "",
         entry.freshness === "final" ? "" : `<p class="tooltip-hint">${escapeHtml(notFinalBarText)}</p>`,
       ].join("");
     };
@@ -217,7 +223,7 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
       getTooltipHtml: (key) => `<p class="tooltip-title">${escapeHtml(getTitle(key))}${key === model.inProgressKey ? " · in progress" : ""}</p>${buildTooltipMetricsHtml(key)}`,
       tooltipHandlers,
     });
-  }, [model, props.title, props.countLabel, props.unavailableBarText, props.chartStyle, tooltipHandlers]);
+  }, [model, props.title, props.countLabel, props.unavailableBarText, props.chartStyle, props.bucketNote, tooltipHandlers]);
   return (
     <section className="dashboard-section" data-testid={props.testId}>
       <header className="dashboard-section-header level-1-metric-section-header">
@@ -231,6 +237,7 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
           </ExplanationTip>
         </div>
       </header>
+      {props.summary}
       {state.status === "error" ? (
         <div className="report-state report-state-error">
           <strong>{props.title} query failed.</strong><span>{state.message}</span>
@@ -270,6 +277,7 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
           ) : null}
         />
       )}
+      {props.children}
       <ChartTooltip {...tooltipState} />
     </section>
   );
