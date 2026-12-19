@@ -77,8 +77,8 @@ internal fun StyleLabel(title: String, marker: StyleMarker) {
 @Composable
 private fun PremiumCrown(size: Dp) {
     val tint = when (LocalFlashcardsAppearance.current) {
-        FlashcardsAppearance.DARK -> Color(0xFFB79AFF)
-        FlashcardsAppearance.LIGHT -> Color(0xFF6D28D9)
+        FlashcardsAppearance.DARK -> Color(0xFFFFD047)
+        FlashcardsAppearance.LIGHT -> Color(0xFFB47B00)
     }
     val description = stringResource(R.string.settings_premium_available_content_description)
     Canvas(Modifier.size(size).clearAndSetSemantics { contentDescription = description }) {

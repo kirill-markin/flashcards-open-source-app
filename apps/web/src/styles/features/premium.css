@@ -435,7 +435,11 @@
 .premium-crown {
   margin-inline-start: 6px;
   vertical-align: -0.08em;
-  color: var(--style-preview-ink);
+  color: #ffd047;
+}
+
+:root[data-theme="light"] .premium-crown {
+  color: #b47b00;
 }
 
 .style-settings .settings-nav-card,

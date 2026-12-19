@@ -18,7 +18,7 @@ struct PremiumCrown: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: self.size, height: self.size)
-                .foregroundStyle(AccountAccentColor(rgb: self.colorScheme == .dark ? 0xB79AFF : 0x6D28D9).color)
+                .foregroundStyle(AccountAccentColor(rgb: self.colorScheme == .dark ? 0xFFD047 : 0xB47B00).color)
                 .accessibilityLabel(PremiumCopy.crownLabel)
         }
     }
