@@ -15,7 +15,7 @@
     "postinstall": "node scripts/patch-just-bash.mts node_modules"
   },
   "dependencies": {
-    "@apple/app-store-server-library": "3.1.0",
+    "@apple/app-store-server-library": "4.0.0",
     "@aws-sdk/client-cloudwatch-logs": "^3.1191.0",
     "@aws-sdk/client-cognito-identity-provider": "^3.1191.0",
     "@aws-sdk/client-dynamodb": "^3.1191.0",

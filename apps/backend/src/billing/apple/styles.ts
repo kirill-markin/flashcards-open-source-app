@@ -16,12 +16,14 @@ const stylesSchema = z.object({
   productId: z.literal(nativeStylesProductId), type: z.literal(Type.NON_CONSUMABLE),
   environment: z.enum(["Production", "Sandbox"]), appAccountToken: z.uuid().optional(),
   purchaseDate: epochSchema, originalPurchaseDate: epochSchema.optional(), signedDate: epochSchema,
-  transactionReason: z.literal(TransactionReason.PURCHASE), inAppOwnershipType: z.enum(InAppOwnershipType),
+  transactionReason: z.literal(TransactionReason.PURCHASE),
+  inAppOwnershipType: z.enum([InAppOwnershipType.PURCHASED, InAppOwnershipType.FAMILY_SHARED]),
   expiresDate: z.never().optional(), quantity: z.literal(1).optional(),
   price: z.int().nonnegative().max(Math.floor(Number.MAX_SAFE_INTEGER / 1000)).optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   revocationDate: epochSchema.optional(), revocationReason: z.int().optional(),
-  revocationType: z.enum(RevocationType).optional(), revocationPercentage: z.int().min(0).max(fullPercentage).optional(),
+  revocationType: z.enum([RevocationType.REFUND_FULL, RevocationType.REFUND_PRORATED, RevocationType.FAMILY_REVOKE]).optional(),
+  revocationPercentage: z.int().min(0).max(fullPercentage).optional(),
 });
 export type AppleStylesTransaction = z.infer<typeof stylesSchema>;
 export type AppleStylesPurchase = Extract<VerifiedOneTimePurchase, { provider: "apple" }> & (

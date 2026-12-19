@@ -23,9 +23,6 @@ import {
 
 const secretSchema = z.object({ privateKey: z.string().min(1), keyId: z.string().min(1), issuerId: z.uuid() });
 const environmentSchema = z.enum(["Production", "Sandbox"]);
-const transportFailureSchema = z.object({
-  name: z.literal("FetchError"), type: z.enum(["system", "request-timeout", "body-timeout"]),
-});
 const retryableApiErrors: ReadonlySet<number> = new Set([
   APIError.ACCOUNT_NOT_FOUND_RETRYABLE, APIError.APP_NOT_FOUND_RETRYABLE,
   APIError.ORIGINAL_TRANSACTION_ID_NOT_FOUND_RETRYABLE, APIError.GENERAL_INTERNAL_RETRYABLE,
@@ -99,17 +96,17 @@ async function callApple<Result>(operation: string, callback: () => Promise<Resu
     try {
       return await callback();
     } catch (error) {
-      const transportFailure = transportFailureSchema.safeParse(error);
+      const timedOut = error instanceof DOMException && error.name === "TimeoutError";
       const retryable = error instanceof APIException
         ? error.httpStatusCode === 429 || error.httpStatusCode >= 500
           || (error.apiError !== null && retryableApiErrors.has(error.apiError))
         : error instanceof VerificationException
           ? error.status === VerificationStatus.RETRYABLE_VERIFICATION_FAILURE
-          : transportFailure.success || error instanceof TypeError;
+          : timedOut || error instanceof TypeError;
       const diagnostic = error instanceof APIException
         ? `HTTP ${error.httpStatusCode}, Apple code ${error.apiError}`
         : error instanceof VerificationException ? `verification status ${error.status}`
-          : transportFailure.success ? `FetchError (${transportFailure.data.type})` : "transport or SDK failure";
+          : timedOut ? "request timeout" : "transport or SDK failure";
       if (!retryable || attempt >= 3) {
         throw new AppleBillingError("APPLE_PROVIDER_FAILED", retryable, `Apple ${operation} failed: ${diagnostic}.`);
       }
