@@ -10,6 +10,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGuestSessionCoordinator
@@ -70,8 +71,32 @@ class GooglePlayBillingRepository(
         }
     }
 
-    suspend fun prepareRestore(): GoogleBillingIdentity = withContext(Dispatchers.IO) {
-        operationCoordinator.runExclusive { explicitSession().identity }
+    suspend fun prepareRestore(
+        initiator: CloudSettings,
+        apiBaseUrl: String
+    ): GoogleBillingIdentity = withContext(Dispatchers.IO) {
+        operationCoordinator.runExclusive {
+            val before = preferencesStore.currentCloudSettings()
+            val firstGuest = initiator.cloudState == CloudAccountState.DISCONNECTED && initiator.linkedUserId == null &&
+                initiator.installationId.isNotBlank()
+            if (before.installationId != initiator.installationId || before.cloudState != initiator.cloudState ||
+                before.linkedUserId != initiator.linkedUserId || firstGuest && before.activeWorkspaceId != initiator.activeWorkspaceId ||
+                preferencesStore.currentServerConfiguration().apiBaseUrl != apiBaseUrl
+            ) throw GoogleBillingIdentityChangedException()
+
+            val identity = if (firstGuest) {
+                explicitSession().identity
+            } else {
+                existingSession()?.identity ?: throw GoogleBillingIdentityChangedException()
+            }
+            val after = preferencesStore.currentCloudSettings()
+            val expectedState = if (firstGuest) CloudAccountState.GUEST else initiator.cloudState
+            if (after.installationId != initiator.installationId || after.cloudState != expectedState ||
+                identity.apiBaseUrl != apiBaseUrl || currentStoredIdentity() != identity ||
+                !firstGuest && identity.userId != initiator.linkedUserId
+            ) throw GoogleBillingIdentityChangedException()
+            identity
+        }
     }
 
     suspend fun refreshEntitlement(): CloudEntitlement? = withContext(Dispatchers.IO) {

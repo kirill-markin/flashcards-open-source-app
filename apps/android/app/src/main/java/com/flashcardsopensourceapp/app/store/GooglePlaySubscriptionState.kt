@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.app.store
 
 import com.android.billingclient.api.ProductDetails
 import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePlayProduct
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchaseMode
 import com.flashcardsopensourceapp.data.local.repository.billing.GoogleBillingIdentity
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 
@@ -55,6 +56,16 @@ enum class GooglePlaySubscriptionFailurePhase {
     PURCHASE_RECOVERY
 }
 
+internal data class GooglePlayPendingProduct(
+    val purchase: GooglePlayPendingPurchase,
+    val failure: GooglePlaySubscriptionOperationState.Failed?,
+    val retryMode: GooglePurchaseMode
+) {
+    val identity = purchase.identity
+    val product = purchase.product
+    val awaitingPayment = purchase.awaitingPayment
+}
+
 sealed interface GooglePlaySubscriptionOperationState {
     data object Idle : GooglePlaySubscriptionOperationState
     data object Loading : GooglePlaySubscriptionOperationState
@@ -71,7 +82,8 @@ sealed interface GooglePlaySubscriptionOperationState {
         val failure: GooglePlaySubscriptionFailure,
         val responseCode: Int?,
         val phase: GooglePlaySubscriptionFailurePhase,
-        val product: GooglePlayProduct?
+        val product: GooglePlayProduct?,
+        val identity: GoogleBillingIdentity?
     ) : GooglePlaySubscriptionOperationState
 }
 

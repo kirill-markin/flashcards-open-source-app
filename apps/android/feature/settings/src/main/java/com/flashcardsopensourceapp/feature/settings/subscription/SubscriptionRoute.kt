@@ -10,14 +10,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.feature.settings.R
 import com.flashcardsopensourceapp.feature.settings.SettingsScreenScaffold
+import com.flashcardsopensourceapp.feature.settings.createSettingsStringResolver
 import com.flashcardsopensourceapp.feature.settings.settingsScreenCardSpacing
 import com.flashcardsopensourceapp.feature.settings.settingsScreenContentPadding
 
@@ -45,21 +49,7 @@ fun SubscriptionRoute(
                 .fillMaxSize()
                 .testTag(tag = subscriptionScreenTag)
         ) {
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    ListItem(
-                        overlineContent = {
-                            Text(stringResource(R.string.settings_subscription_current_plan_label))
-                        },
-                        content = {
-                            Text(uiState.planName ?: stringResource(R.string.settings_subscription_plan_unknown))
-                        },
-                        supportingContent = {
-                            Text(uiState.statusText)
-                        }
-                    )
-                }
-            }
+            item { SubscriptionStatusCard(uiState) }
 
             if (uiState.canOpenOffer) {
                 item {
@@ -67,7 +57,9 @@ fun SubscriptionRoute(
                         onClick = onPreviewPremium,
                         modifier = Modifier.fillMaxWidth().testTag(tag = subscriptionPremiumPreviewTag)
                     ) {
-                        Text(stringResource(R.string.settings_subscription_open_offer))
+                        Text(stringResource(
+                            if (uiState.ownsStyles) R.string.settings_more_ai_messages else R.string.settings_subscription_open_offer
+                        ))
                     }
                 }
             }
@@ -87,7 +79,7 @@ fun SubscriptionRoute(
 
             item { billingActions() }
 
-            item {
+            if (uiState.supportsBilling) item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -98,7 +90,7 @@ fun SubscriptionRoute(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        Button(
+                        OutlinedButton(
                             onClick = onManageSubscription,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -110,5 +102,21 @@ fun SubscriptionRoute(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun SubscriptionStatusCard(entitlement: CloudEntitlement) {
+    SubscriptionStatusCard(makeSubscriptionUiState(entitlement, createSettingsStringResolver(LocalContext.current)))
+}
+
+@Composable
+private fun SubscriptionStatusCard(uiState: SubscriptionUiState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        ListItem(
+            overlineContent = { Text(stringResource(R.string.settings_subscription_current_plan_label)) },
+            content = { Text(uiState.planName ?: stringResource(R.string.settings_subscription_plan_unknown)) },
+            supportingContent = { Text(uiState.statusText) }
+        )
     }
 }

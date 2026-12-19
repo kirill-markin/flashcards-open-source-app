@@ -128,6 +128,7 @@ internal class StylePreview(
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val saves = Channel<Unit>(Channel.CONFLATED)
     private var started = false
+    private var sheetPresentationId: String? = null
     private val entitlement = preferences.observeEntitlement()
     private val current = MutableStateFlow(StylePreviewState(currentOwner(), entitlement.value, null, null))
     private val seconds = MutableStateFlow(0)
@@ -291,6 +292,14 @@ internal class StylePreview(
         storage.write(owner, record.copy(purchases = record.purchases + purchase))
     }
 
+    fun onPurchaseSheetChanged(presentationId: String?) {
+        scope.launch(io) {
+            val previous = sheetPresentationId
+            sheetPresentationId = presentationId
+            if (previous != null) refreshOnIo()
+        }
+    }
+
     suspend fun cancelPurchase(presentationId: String): Unit = withContext(io) {
         storage.cancelPurchase(presentationId)
     }
@@ -369,7 +378,9 @@ internal class StylePreview(
             else -> draft
         }
         val purchases = record?.purchases.orEmpty()
-        val purchase = purchases.lastOrNull()?.takeIf { paid }?.let {
+        // A passive grant can arrive while Play still has the newest selection open for cancellation.
+        val canConfirm = paid && purchases.none { it.presentationId == sheetPresentationId }
+        val purchase = purchases.lastOrNull()?.takeIf { canConfirm }?.let {
             // A successful device write, including a manual reset to the old value, supersedes the capture.
             val remaining = it.selection.copy(
                 aiChatComposerSuggestionsEnabled = it.suggestionsRevision != ai.suggestionsRevision.value ||
@@ -380,7 +391,7 @@ internal class StylePreview(
         }
         val saving = purchase?.selection
         publish(StylePreviewState(owner, access, visible?.takeIf { access != null }, saving))
-        val next = record?.copy(draft = visible, purchases = if (paid) listOfNotNull(purchase) else purchases)
+        val next = record?.copy(draft = visible, purchases = if (canConfirm) listOfNotNull(purchase) else purchases)
         if (owner != null && next != null && next != record) {
             val expired = visible?.takeIf { it != draft }
             if (started && expired != null && expired.selection.appIcon != AppIcon.DEFAULT) onIconExpired()
