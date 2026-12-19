@@ -1,12 +1,58 @@
 import Foundation
+import Observation
 import UIKit
 import UserNotifications
 
+// Every window shares the one chance to present before the first interaction of a cold launch.
+@MainActor
+@Observable
+final class AppOpenPaywallOpportunity {
+    private(set) var isOpen = true
+    private var attempted = false
+    @ObservationIgnored private weak var presenter: PremiumPresenter?
+
+    func begin(presenter: PremiumPresenter) -> Bool {
+        guard self.isOpen, !self.attempted else { return false }
+        self.attempted = true
+        self.presenter = presenter
+        return true
+    }
+
+    func close() {
+        self.isOpen = false
+    }
+
+    func cancelForExternalNavigation() {
+        self.close()
+        self.presenter?.cancelUnshownAppOpen()
+        self.presenter = nil
+    }
+}
+
 final class ReviewNotificationsAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    let appOpenPaywall = AppOpenPaywallOpportunity()
+    private var connectedFirstScene = false
+
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting session: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        if self.connectedFirstScene || options.notificationResponse != nil || options.shortcutItem != nil
+            || !options.urlContexts.isEmpty || !options.userActivities.isEmpty || options.handoffUserActivityType != nil {
+            self.appOpenPaywall.cancelForExternalNavigation()
+        }
+        self.connectedFirstScene = true
+        return session.configuration
+    }
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        if launchOptions?.isEmpty == false || UserDefaults.standard.data(forKey: pendingAppNotificationTapUserDefaultsKey) != nil {
+            self.appOpenPaywall.close()
+        }
         UNUserNotificationCenter.current().delegate = self
         self.observeAppLifecycleForAnalytics()
         return true
@@ -105,6 +151,7 @@ final class ReviewNotificationsAppDelegate: NSObject, UIApplicationDelegate, UNU
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        Task { @MainActor in self.appOpenPaywall.cancelForExternalNavigation() }
         let userInfo = response.notification.request.content.userInfo
         let decision: AppNotificationOwnershipDecision
         do {

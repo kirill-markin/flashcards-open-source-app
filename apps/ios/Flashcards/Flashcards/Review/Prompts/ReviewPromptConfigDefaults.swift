@@ -37,7 +37,7 @@ struct ReviewPromptConfig: Codable, Equatable, Sendable {
 
 let builtInReviewPromptConfig = ReviewPromptConfig(
     schemaVersion: 1,
-    version: "2026-11-03-1",
+    version: "2026-12-18-1",
     order: [
         "web-mobile-app-promo",
         "guest-sign-in",
@@ -63,13 +63,13 @@ let builtInReviewPromptConfig = ReviewPromptConfig(
             enabled: true, minTotalReviews: nil, minReviewsToday: 5, minReviewDays: 3, cooldownDays: 30
         ),
         "paywall-initial": ReviewPromptSettings(
-            enabled: true, minTotalReviews: nil, minReviewsToday: 2, minReviewDays: 3, cooldownDays: nil
+            enabled: false, minTotalReviews: nil, minReviewsToday: 2, minReviewDays: 3, cooldownDays: nil
         ),
         "paywall-second": ReviewPromptSettings(
-            enabled: true, minTotalReviews: nil, minReviewsToday: 2, minReviewDays: 5, cooldownDays: 2
+            enabled: false, minTotalReviews: nil, minReviewsToday: 2, minReviewDays: 5, cooldownDays: 2
         ),
         "paywall-periodic": ReviewPromptSettings(
-            enabled: true, minTotalReviews: nil, minReviewsToday: 2, minReviewDays: 15, cooldownDays: 7
+            enabled: false, minTotalReviews: nil, minReviewsToday: 2, minReviewDays: 15, cooldownDays: 7
         ),
         "notifications-pre-prompt": ReviewPromptSettings(
             enabled: true, minTotalReviews: 10, minReviewsToday: 3, minReviewDays: nil, cooldownDays: 3

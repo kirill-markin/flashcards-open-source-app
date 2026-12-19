@@ -14,6 +14,7 @@ private let showAnswerButtonMinHeight: CGFloat = 56
 let emptyBackTextPlaceholder: String = String(localized: "No back text", table: reviewCardsStringsTableName)
 
 struct ReviewView: View {
+    let appOpenPaywall: AppOpenPaywallOpportunity
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -215,8 +216,12 @@ struct ReviewView: View {
                 self.reviewScreen.endPresentation()
             }
         }
-        .onChange(of: self.canPresentSavedReviewPrompt, initial: true) { _, isAvailable in
+        .onChange(of: self.canPresentSavedReviewPrompt, initial: true) { wasAvailable, isAvailable in
+            if wasAvailable && !isAvailable { self.appOpenPaywall.close() }
             self.store.isSavedReviewPromptSurfaceAvailable = isAvailable
+        }
+        .onChange(of: self.isTextInputEditing || self.isKeyboardDocked, initial: true) { _, isEditing in
+            if isEditing { self.appOpenPaywall.close() }
         }
         .onChange(of: store.savedReviewPromptOpportunity) { _, opportunity in
             guard let opportunity else { return }
@@ -275,6 +280,7 @@ struct ReviewView: View {
         .onDisappear {
             self.textSelection = nil
             self.isReviewScreenVisible = false
+            self.appOpenPaywall.close()
             self.store.isSavedReviewPromptSurfaceAvailable = false
             self.reviewSpeechController.stopSpeech()
             self.reviewReactionPlayback.disappear(context: self.reviewReactionContext)
@@ -395,6 +401,7 @@ struct ReviewView: View {
                 if let preview = self.store.activeStylePreview {
                     StylePreviewCountdown(preview: preview) { seconds in
                         Button {
+                            self.appOpenPaywall.close()
                             self.premiumPresenter.requestStylePreviewKeep(preview, setting: nil, store: self.store)
                         } label: {
                             Text(PremiumCopy.previewTime(remainingSeconds: seconds))
@@ -424,7 +431,10 @@ struct ReviewView: View {
             identifier: reviewStylePreviewIdentifier, symbol: "", label: PremiumCopy.keepStyles,
             title: PremiumCopy.previewTime(remainingSeconds: seconds),
             value: PremiumCopy.previewRemaining(remainingSeconds: seconds),
-            perform: { _ in self.premiumPresenter.requestStylePreviewKeep(preview, setting: nil, store: self.store) }
+            perform: { _ in
+                self.appOpenPaywall.close()
+                self.premiumPresenter.requestStylePreviewKeep(preview, setting: nil, store: self.store)
+            }
         )
         var result = toolbar
         result.trailing.insert(MacToolbarGroup(identifier: reviewStylePreviewIdentifier, actions: [action]), at: 0)
@@ -809,6 +819,7 @@ struct ReviewView: View {
     }
 
     private func beginReviewFiltering() {
+        self.appOpenPaywall.close()
         self.reviewFilterEditSession.open(in: self.reviewFilterScope)
     }
 
@@ -976,6 +987,7 @@ struct ReviewView: View {
     }
 
     private func openReviewOptions() {
+        self.appOpenPaywall.close()
         guard !self.isReviewOptionsPresented else { return }
         self.reviewSpeechController.stopSpeech()
         self.reviewReactionPlayback.dismissActiveReviewReactions(reason: "interaction", context: self.reviewReactionContext)
@@ -997,6 +1009,7 @@ struct ReviewView: View {
 
     @MainActor
     private func openProgressWithPresentationBreadcrumb(target: ProgressPresentationTarget) {
+        self.appOpenPaywall.close()
         prepareVisibleTabForPresentationWithBreadcrumb(
             store: self.store,
             selectedTab: .progress,
@@ -1273,7 +1286,10 @@ struct ReviewView: View {
     /// Opens the filter as its button does; on Mac through the toolbar item, so the popover anchors there.
     private var keyboardOpenFilter: @MainActor () -> Void {
         #if targetEnvironment(macCatalyst)
-        return { self.macReviewFilterOpenRequest = UUID() }
+        return {
+            self.appOpenPaywall.close()
+            self.macReviewFilterOpenRequest = UUID()
+        }
         #else
         return self.beginReviewFiltering
         #endif
@@ -1567,7 +1583,10 @@ struct ReviewView: View {
         identifier: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            self.appOpenPaywall.close()
+            action()
+        } label: {
             Label(title, systemImage: systemImage)
                 .font(.body)
                 .multilineTextAlignment(.center)
@@ -1644,7 +1663,7 @@ private func reviewTagFilterAlertMessage(request: ReviewTagFilterRequest) -> Str
 
 #Preview {
     NavigationStack {
-        ReviewView()
+        ReviewView(appOpenPaywall: AppOpenPaywallOpportunity())
             .environment(FlashcardsStore())
             .environment(AppNavigationModel())
             .environment(PremiumPresenter())

@@ -52,6 +52,21 @@ struct PremiumPresentationRequest: Identifiable, Equatable {
     }
 }
 
+struct PaywallClaim {
+    let request: PremiumPresentationRequest
+    let trigger: PaywallDisplayTrigger
+    let expiresAt: Date
+
+    func waitForExpiry() async -> Bool {
+        do {
+            try await Task.sleep(for: .seconds(max(0, self.expiresAt.timeIntervalSinceNow)))
+            return !Task.isCancelled
+        } catch {
+            return false
+        }
+    }
+}
+
 enum PremiumPresentationOutcome: Equatable {
     case dismissed
     case continuedFree
@@ -73,6 +88,9 @@ final class PremiumPresenter {
     @ObservationIgnored private var eligibleProducts: Set<AppleStoreProduct> = []
     @ObservationIgnored private var awaitingApple: (product: AppleStoreProduct, revision: Int, service: AppleSubscriptionService)?
     @ObservationIgnored private var restoreProgress: AppleSubscriptionRestoreProgress?
+    @ObservationIgnored private var unshownAppOpen: (claim: PaywallClaim, store: FlashcardsStore, expiry: Task<Void, Never>)? {
+        didSet { oldValue?.expiry.cancel() }
+    }
     @ObservationIgnored private var shownScreen: AnalyticsSurface?
     @ObservationIgnored private var displayedOfferType: AnalyticsPurchaseOfferType?
     @ObservationIgnored private var chatSignIn: (() -> Void)?
@@ -102,6 +120,30 @@ final class PremiumPresenter {
         return request.id
     }
 
+    func presentAppOpen(_ claim: PaywallClaim, store: FlashcardsStore) {
+        guard store.cloudEntitlement?.isKnownFree == true, store.canShowClaimedPaywall(claim, now: Date()) else {
+            store.releasePaywallClaim(claim.request)
+            return
+        }
+        self.present(request: claim.request, entitlement: store.cloudEntitlement)
+        let expiry = Task { @MainActor [weak self] in
+            guard await claim.waitForExpiry(), self?.unshownAppOpen?.claim.request.id == claim.request.id else { return }
+            self?.cancelUnshownAppOpen()
+        }
+        self.unshownAppOpen = (claim, store, expiry)
+    }
+
+    func canShowAppOpenPrice(requestId: UUID, entitlement: CloudEntitlement?, now: Date) -> Bool {
+        guard self.request?.id == requestId else { return false }
+        guard let unshownAppOpen else { return self.shownScreen != nil }
+        return entitlement?.isKnownFree == true && unshownAppOpen.store.canShowClaimedPaywall(unshownAppOpen.claim, now: now)
+    }
+
+    func cancelUnshownAppOpen() {
+        guard self.unshownAppOpen != nil else { return }
+        self.finish(outcome: .superseded)
+    }
+
     @discardableResult
     func presentChatLimit(
         entitlement: CloudEntitlement?, identity: AppleSubscriptionIdentity?, onSignIn: @escaping () -> Void
@@ -119,6 +161,10 @@ final class PremiumPresenter {
     }
 
     func reconcileAccess(entitlement: CloudEntitlement?, identity: AppleSubscriptionIdentity?) {
+        if let unshownAppOpen, entitlement?.isKnownFree != true || unshownAppOpen.claim.request.identity != identity {
+            self.cancelUnshownAppOpen()
+            return
+        }
         guard let request = self.request, request.analyticsEntryPoint != nil, let entitlement,
               let identity, request.identity == identity else { return }
         if entitlement.canPurchasePremium { self.eligibleProducts.insert(.premium) }
@@ -141,12 +187,19 @@ final class PremiumPresenter {
     ) {
         guard let request = self.request, request.id == requestId, let presentation = request.analyticsPresentation,
               let identity = request.identity, identity == (try? store.appleBillingIdentity()) else { return }
+        let now = Date()
+        if request.analyticsEntryPoint == .appOpen,
+           !self.canShowAppOpenPrice(requestId: requestId, entitlement: store.cloudEntitlement, now: now) {
+            self.cancelUnshownAppOpen()
+            return
+        }
         self.displayedOfferType = offerType
         guard self.shownScreen == nil else { return }
+        let claim = self.unshownAppOpen?.claim
+        self.unshownAppOpen = nil
         self.shownScreen = screen
-        let now = Date()
         let timeZone = TimeZone.current
-        store.recordActualPaywallShown(request: request, now: now, timeZone: timeZone)
+        store.recordActualPaywallShown(request: request, claim: claim, now: now, timeZone: timeZone)
         Analytics.track(
             .paywallShown(
                 presentation: presentation,
@@ -215,6 +268,10 @@ final class PremiumPresenter {
         guard let request = self.request else { return }
         if outcome == .dismissed || outcome == .continuedFree {
             self.recordChoice(requestId: request.id, outcome: outcome == .dismissed ? .dismissed : .free)
+        }
+        if let unshownAppOpen {
+            self.unshownAppOpen = nil
+            unshownAppOpen.store.releasePaywallClaim(unshownAppOpen.claim.request)
         }
         self.request = nil
         self.eligibleProducts = []

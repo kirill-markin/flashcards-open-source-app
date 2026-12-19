@@ -85,6 +85,7 @@ extension View {
 
 struct MacNavigationCommands: Commands {
     let navigation: AppNavigationModel
+    let appOpenPaywall: AppOpenPaywallOpportunity
     let isAvailable: Bool
     @FocusedValue(\.macSidebarCommandTarget) private var sidebarTarget: MacSidebarCommandTarget?
 
@@ -176,6 +177,7 @@ struct MacNavigationCommands: Commands {
               }) as? UIWindowScene,
               let root = scene.keyWindow?.rootViewController else { return }
         guard hasCoveringPresentation(root) == false else { return }
+        self.appOpenPaywall.close()
         action()
     }
 }

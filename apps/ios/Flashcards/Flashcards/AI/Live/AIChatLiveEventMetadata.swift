@@ -9,6 +9,7 @@ struct AIChatLiveEventMetadata: Hashable, Sendable {
     let clientRequestId: String?
     let sequenceNumber: Int
     let streamEpoch: String
+    var cardResult: AIChatCardResult?
 }
 
 func aiChatLiveEventLogMetadata(

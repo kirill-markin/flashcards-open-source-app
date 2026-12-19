@@ -12,6 +12,7 @@ extension AIChatStore {
 
         switch event {
         case .accepted(let response):
+            if response.accepted { self.resetRunToolCallTracking() }
             if response.accepted, response.deduplicated != true,
                self.preSendSnapshot(conversationId: conversationId)?.persistedState.chatSessionId == response.sessionId,
                let user = self.currentOptimisticOutgoingTurn()?.userMessage {
@@ -35,6 +36,22 @@ extension AIChatStore {
             } else {
                 self.applyEnvelope(response.envelope)
             }
+            self.recentTagBadgeRun = nil
+            if response.accepted, response.deduplicated != true,
+               let runId = response.acceptedRunId, UUID(uuidString: runId) != nil,
+               response.activeRun == nil || response.activeRun?.runId == runId,
+               let tagBadgeContext, tagBadgeContext == self.flashcardsStore.recentTagBadgeContext {
+                if let identity = try? self.flashcardsStore.appleSubscriptionIdentity() {
+                    self.originalCardRun = AIChatOriginalCardRun(
+                        runId: runId, scope: self.currentSessionScope(), identity: identity
+                    )
+                }
+                if response.activeRun != nil {
+                    self.recentTagBadgeRun = AIChatTagBadgeRun(
+                        runId: runId, sessionId: response.sessionId, context: tagBadgeContext, outputs: [:]
+                    )
+                }
+            }
             if reconciliation != .reloadCanonicalConversation {
                 self.markRunHadToolCallsFromSnapshot(
                     activeRun: response.activeRun,
@@ -45,15 +62,6 @@ extension AIChatStore {
             self.schedulePersistCurrentDraftState()
             self.persistStateSynchronously(state: self.currentPersistedState())
             self.repairStatus = nil
-            self.recentTagBadgeRun = nil
-            if response.accepted, response.deduplicated != true,
-               let runId = response.acceptedRunId, UUID(uuidString: runId) != nil,
-               response.activeRun?.runId == runId,
-               let tagBadgeContext, tagBadgeContext == self.flashcardsStore.recentTagBadgeContext {
-                self.recentTagBadgeRun = AIChatTagBadgeRun(
-                    runId: runId, sessionId: response.sessionId, context: tagBadgeContext, outputs: [:]
-                )
-            }
             if response.activeRun != nil {
                 self.attachActiveLiveStreamIfPossible()
             } else if reconciliation == .reloadCanonicalConversation {

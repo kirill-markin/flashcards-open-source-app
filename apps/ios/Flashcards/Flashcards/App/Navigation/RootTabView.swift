@@ -61,6 +61,7 @@ private struct WidgetSnapshotTaskID: Hashable {
 #endif
 
 struct RootTabView: View {
+    let appOpenPaywall: AppOpenPaywallOpportunity
     @Environment(\.requestReview) private var requestReview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -257,6 +258,40 @@ struct RootTabView: View {
             && store.isGuestSignInAfterReviewPromptPresented == false
     }
 
+    private var blocksAppOpen: Bool {
+        self.navigation.selectedTab != .review || self.navigation.isAIChatVisible
+            || !self.navigation.reviewKeyboardBlockingPresentationIDs.isEmpty
+            || self.store.presentedReviewCard != nil || self.store.savedReviewPromptOpportunity != nil
+            || self.store.hasSystemPromptForPaywall || self.isGuestSignInCloudSignInPresented
+            || self.premiumPresenter.request != nil || self.store.cachedAIChatStore?.currentCardBatch != nil
+    }
+
+    private var isReviewReadyForAppOpen: Bool {
+        guard self.store.isSavedReviewPromptSurfaceAvailable,
+              let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow })
+                .first(where: { isActiveKeyboardWindow($0) }),
+              let root = window.rootViewController, !hasCoveringPresentation(root) else { return false }
+        let responder = keyboardFirstResponderView(in: window)
+        return !(responder is UITextInput || responder is UIKeyInput)
+    }
+
+    private func offerOnFirstLaunchIfReady() async {
+        guard self.scenePhase == .active, self.appOpenPaywall.begin(presenter: self.premiumPresenter) else { return }
+        defer { self.appOpenPaywall.close() }
+        let started = ContinuousClock.now
+        guard !self.blocksAppOpen, let identity = self.subscriptionIdentity,
+              let workspaceId = self.store.workspace?.workspaceId,
+              let claim = await self.store.claimPaywall(.appOpen, identity: identity) else { return }
+        guard !Task.isCancelled, self.appOpenPaywall.isOpen, !self.blocksAppOpen,
+              self.isReviewReadyForAppOpen, UIApplication.shared.applicationState == .active,
+              self.store.workspace?.workspaceId == workspaceId, self.subscriptionIdentity == identity,
+              started.duration(to: .now) < .seconds(1) else {
+            self.store.releasePaywallClaim(claim.request)
+            return
+        }
+        self.premiumPresenter.presentAppOpen(claim, store: self.store)
+    }
+
     private var premiumPresentation: Binding<PremiumPresentationRequest?> {
         Binding(
             get: {
@@ -388,6 +423,7 @@ struct RootTabView: View {
                 sidebarCommandTarget: self.macSidebarCommandTarget,
                 windowPresentation: self.macWindowPresentation,
                 onSidebarVisibilityChange: { isVisible in
+                    self.appOpenPaywall.close()
                     withAnimation(self.reduceMotion ? nil : .default) {
                         self.macSidebarVisibility = isVisible ? .all : .detailOnly
                     }
@@ -400,6 +436,22 @@ struct RootTabView: View {
             self.macSidebarCommandTarget?.isSidebarVisible = visibility != .detailOnly
         }
         #endif
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0).onChanged { _ in self.appOpenPaywall.close() },
+            isEnabled: self.appOpenPaywall.isOpen
+        )
+        .onChange(of: self.appOpenPaywall.isOpen && self.blocksAppOpen, initial: true) { _, blocked in
+            if blocked { self.appOpenPaywall.close() }
+        }
+        .onChange(of: self.scenePhase) { previous, next in
+            if previous == .active || next == .background { self.appOpenPaywall.close() }
+        }
+        .onChange(of: self.scenePhase != .active || self.store.hasSystemPromptForPaywall || self.isGuestSignInCloudSignInPresented) { _, blocked in
+            if blocked { self.premiumPresenter.cancelUnshownAppOpen() }
+        }
+        .task(id: self.scenePhase) {
+            await self.offerOnFirstLaunchIfReady()
+        }
         .onChange(of: self.subscriptionIdentity) { _, _ in
             self.clearPremiumPresentationForIdentityChange()
         }
@@ -454,6 +506,7 @@ struct RootTabView: View {
                 self.navigation.selectedTab
             },
             set: { nextTab in
+                self.appOpenPaywall.close()
                 self.prepareTabForPresentation(nextTab: nextTab, previousTab: self.navigation.selectedTab)
                 self.navigation.selectTab(nextTab)
             }
@@ -1046,7 +1099,7 @@ struct RootTabView: View {
 
     private var reviewTab: some View {
         self.aiCompanionHost(for: .review) {
-            ReviewView()
+            ReviewView(appOpenPaywall: self.appOpenPaywall)
         }
         #if targetEnvironment(macCatalyst)
         .environment(\.macToolbarOwnerTab, .review)
@@ -1359,7 +1412,7 @@ private extension View {
 
 #Preview {
     let store = FlashcardsStore()
-    RootTabView()
+    RootTabView(appOpenPaywall: AppOpenPaywallOpportunity())
         .environment(store)
         .environment(AppleSubscriptionService(store: store, session: .shared))
         .environment(AppNavigationModel())

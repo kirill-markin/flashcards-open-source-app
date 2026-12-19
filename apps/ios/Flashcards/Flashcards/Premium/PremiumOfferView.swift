@@ -55,6 +55,10 @@ struct PremiumOfferView: View {
     private var canShowOffer: Bool {
         if self.isPreview { return self.request.reason == .offerPreview }
         guard self.isOfficial else { return false }
+        if self.request.analyticsEntryPoint == .appOpen,
+           !self.presenter.canShowAppOpenPrice(requestId: self.request.id, entitlement: self.entitlement, now: Date()) {
+            return false
+        }
         guard self.isAILimit else {
             return self.entitlement?.canPurchasePremium == true && self.request.identity == (try? self.store.appleBillingIdentity())
         }
@@ -187,6 +191,9 @@ struct PremiumOfferView: View {
         .task(id: self.loadAttempt) { await self.load() }
         .task(id: self.report?.usage.monthEndsAt) { await self.refreshAtMonthEnd() }
         .onDisappear { self.purchasePreparation?.cancel() }
+        .onChange(of: self.request.analyticsEntryPoint == .appOpen && !self.canShowOffer, initial: true) { _, blocked in
+            if blocked, self.presenter.request?.id == self.request.id { self.presenter.cancelUnshownAppOpen() }
+        }
         .onChange(of: self.entitlement) { self.refreshOffer() }
         .onChange(of: self.isBusy) { _, busy in
             if !busy && self.reloadAfterCheckout {
