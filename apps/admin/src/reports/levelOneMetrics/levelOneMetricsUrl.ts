@@ -30,8 +30,27 @@ import { withFunnelAnchorSearchParams } from "../funnels/funnelAnchorUrl";
 import type { ReportPeriod } from "./reportPeriod";
 import { parseReportPeriodSearchParams, reportPeriodParamName } from "./reportPeriodUrl";
 
-// The Level 1 main and Details pages carry their selection in the same query string, so a shared
-// link or a move between them keeps it.
+export const studyModes = ["all", "review", "practice"] as const;
+export type StudyMode = (typeof studyModes)[number];
+export const studyModeLabels: Readonly<Record<StudyMode, string>> = { all: "All", review: "Review", practice: "Practice" };
+
+const studyModeParamName = "study-mode";
+
+export function parseStudyMode(value: string | undefined): StudyMode {
+  return studyModes.find((mode) => mode === value) ?? "all";
+}
+
+export function readStudyMode(searchParams: URLSearchParams): StudyMode {
+  return parseStudyMode(readSingleParam(searchParams, studyModeParamName));
+}
+
+// Only the Details address carries the mode. Links back to Level 1 keep the shared filters.
+export function withStudyMode(search: string, mode: StudyMode | undefined): string {
+  if (mode === undefined || mode === "all") return search;
+  const params = new URLSearchParams(search);
+  params.set(studyModeParamName, mode);
+  return `?${params}`;
+}
 
 export type LevelOneMetricsSelection = Readonly<{
   dateRange: AnalyticsDateRange;

@@ -26,7 +26,9 @@ import {
   buildLevelOneMetricsSearch,
   parseLevelOneMetricsSelection,
   parseProvisionalLevelOneMetricsSelection,
+  withStudyMode,
   type LevelOneMetricsSelection,
+  type StudyMode,
 } from "./levelOneMetricsUrl";
 import { loadLevelOneMetricsAvailableRange } from "./query";
 import type { ReportPeriod } from "./reportPeriod";
@@ -124,6 +126,7 @@ function validateRequestedRange(
 export function useLevelOneMetricsSelection(
   config: AdminAppConfig,
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean,
+  studyMode?: StudyMode,
 ): LevelOneMetricsSelectionState {
   const [provisional] = useState<ProvisionalLevelOneMetricsSelection>(buildProvisionalSelection);
   const [selection, setSelection] = useState<LevelOneMetricsSelection>(provisional.selection);
@@ -176,16 +179,17 @@ export function useLevelOneMetricsSelection(
   );
 
   useLayoutEffect(() => {
-    if (search === window.location.search) {
+    const pageSearch = withStudyMode(search, studyMode);
+    if (pageSearch === window.location.search) {
       return;
     }
 
     window.history.replaceState(
       null,
       "",
-      `${window.location.pathname}${search}${window.location.hash}`,
+      `${window.location.pathname}${pageSearch}${window.location.hash}`,
     );
-  }, [search]);
+  }, [search, studyMode]);
 
   const availableRange = rangeLookup.status === "ready" ? rangeLookup.availableRange : null;
 
