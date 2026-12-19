@@ -51,11 +51,7 @@ export function buildPaywallExclusionSql(actor: string): string {
     ${buildMergedGuestExclusionSql(actor)}`;
 }
 
-export function buildPaywallAttributionCtes(filters: AnalyticsFilterState): string {
-  const { from, to } = assertValidDateRange(filters.dateRange, "Paywall attribution");
-  const rangeStart = `(${escapeSqlStringLiteral(from)}::date)::timestamp AT TIME ZONE 'UTC'`;
-  const rangeEnd = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
-
+export function buildPaywallEventCtes(filters: AnalyticsFilterState, endExclusive: string): string {
   const countries = filters.connectionCountries.length === 0 ? "" : buildActorMembershipCte(
     "paywall_countries", buildConnectionCountriesActorIdsSqlLines(filters.connectionCountries, filters.dateRange),
   );
@@ -64,11 +60,11 @@ export function buildPaywallAttributionCtes(filters: AnalyticsFilterState): stri
   );
 
   // A committed guest merge can survive a failed best-effort analytics identity link.
-  return `WITH ${buildPaymentHistoryCtesSql()}, paywall_exclusions AS MATERIALIZED (
+  return `paywall_exclusions AS MATERIALIZED (
   SELECT DISTINCT actor_id FROM (
     ${excludedActorIdsSqlLines.join("\n    ")}
   ) AS excluded(actor_id)
-), ${buildIncludedChargesCtesSql(buildChargeExclusionSql)}, merged_guests AS MATERIALIZED (
+), merged_guests AS MATERIALIZED (
   SELECT DISTINCT ON (lower(source_guest_user_id)) lower(source_guest_user_id) AS guest_id,
     lower(target_user_id) AS account_id, excluded.actor_id IS NULL AS included
   FROM auth.guest_upgrade_history AS upgrade
@@ -86,6 +82,8 @@ export function buildPaywallAttributionCtes(filters: AnalyticsFilterState): stri
     event.event_properties ->> 'offer_type' AS offer_type,
     event.event_properties ->> 'provider' AS provider,
     event.event_properties ->> 'to_status' AS to_status,
+    event.event_properties ->> 'tier' AS tier,
+    event.event_properties ->> 'created_card_count' AS created_card_count,
     CASE WHEN event.event_properties ? 'kind' THEN event.event_properties ->> 'kind'
       WHEN event.event_properties ->> 'outcome' = 'premium' THEN 'subscription'
       WHEN event.event_properties ->> 'content_version' IS DISTINCT FROM '${paywallContentVersion}'
@@ -96,8 +94,8 @@ export function buildPaywallAttributionCtes(filters: AnalyticsFilterState): stri
     ${buildPaywallExclusionSql("COALESCE(merged.account_id, event.actor_id::text)")}
     AND event.event_name IN ('paywall_shown', 'paywall_choice', 'purchase_started', 'purchase_finished',
       'trial_started', 'entitlement_changed', 'style_preview_started',
-      'style_preview_keep_requested', 'style_preview_expired', 'paywall_hint_shown')
-    AND event.occurred_at < ${rangeEnd} + INTERVAL '${paywallFirstPaymentWindowDays} days'
+      'style_preview_keep_requested', 'style_preview_expired', 'paywall_hint_shown', 'purchase_restore_finished')
+    AND event.occurred_at < ${endExclusive}
     AND event.occurred_at <= now()
 ), impressions AS MATERIALIZED (
   SELECT DISTINCT ON (actor_id, COALESCE(presentation_id, 'legacy:' || event_id::text))
@@ -108,11 +106,6 @@ export function buildPaywallAttributionCtes(filters: AnalyticsFilterState): stri
   WHERE event_name = 'paywall_shown'
     AND occurred_at >= ${escapeSqlStringLiteral(paywallFunnelStartDate)}::timestamp AT TIME ZONE 'UTC'
   ORDER BY actor_id, COALESCE(presentation_id, 'legacy:' || event_id::text), occurred_at, event_id
-), selected_impressions AS MATERIALIZED (
-  SELECT shown.* FROM impressions AS shown
-  WHERE shown.shown_at >= ${rangeStart} AND shown.shown_at < ${rangeEnd}
-    AND ${buildEventPlatformsFilterSql("COALESCE(shown.platform, 'unattributed')", filters.eventPlatforms)}
-    ${buildPaywallActorFiltersSql(filters, "shown")}
 ), flow_candidates AS (
   SELECT flow.*, shown.event_id AS shown_event_id, shown.shown_at, shown.offer_type AS shown_offer,
     count(*) OVER (PARTITION BY flow.event_id) AS matches
@@ -144,6 +137,21 @@ export function buildPaywallAttributionCtes(filters: AnalyticsFilterState): stri
       OR presentation_id IS NULL AND kind = 'subscription') AS checkout
   FROM ordered_flow AS flow
   WHERE event_name <> 'purchase_finished' OR checkout_at <= occurred_at
+)`;
+}
+
+export function buildPaywallAttributionCtes(filters: AnalyticsFilterState): string {
+  const { from, to } = assertValidDateRange(filters.dateRange, "Paywall attribution");
+  const rangeStart = `(${escapeSqlStringLiteral(from)}::date)::timestamp AT TIME ZONE 'UTC'`;
+  const rangeEnd = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
+
+  const events = buildPaywallEventCtes(filters, `${rangeEnd} + INTERVAL '${paywallFirstPaymentWindowDays} days'`);
+  return `WITH ${buildPaymentHistoryCtesSql()}, ${events}, ${buildIncludedChargesCtesSql(buildChargeExclusionSql)},
+selected_impressions AS MATERIALIZED (
+  SELECT shown.* FROM impressions AS shown
+  WHERE shown.shown_at >= ${rangeStart} AND shown.shown_at < ${rangeEnd}
+    AND ${buildEventPlatformsFilterSql("COALESCE(shown.platform, 'unattributed')", filters.eventPlatforms)}
+    ${buildPaywallActorFiltersSql(filters, "shown")}
 ), first_charges AS MATERIALIZED (
   SELECT charge.*, CASE WHEN series = 'one_time' THEN 'one_time' ELSE 'subscription' END AS kind
   FROM (

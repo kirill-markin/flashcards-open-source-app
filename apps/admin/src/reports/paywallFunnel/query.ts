@@ -61,6 +61,37 @@ function buildPaymentQualityCtes(): string {
 )`;
 }
 
+export function buildFreeChatCtes(endExclusive: string): string {
+  return `free_turns AS MATERIALIZED (
+  SELECT COALESCE(merged.account_id, lower(usage.user_id)) AS actor_id, usage.request_id, usage.workspace_id,
+    min(usage.occurred_at) AS occurred_at
+  FROM ai.usage_events AS usage LEFT JOIN merged_guests AS merged ON merged.guest_id = lower(usage.user_id)
+  WHERE usage.surface = 'chat' AND NOT usage.user_supplied_key AND usage.tier_at_call = 'free'
+    AND usage.occurred_at < ${endExclusive} AND usage.occurred_at <= now()
+  -- Erasure clears request IDs. Keep each such observation in its own time window.
+  GROUP BY 1, usage.request_id, usage.workspace_id, CASE WHEN usage.request_id IS NULL THEN usage.usage_event_id END
+), run_candidates AS (
+  -- A request ID is unique within one session only. Count every matching run before checking its result.
+  SELECT COALESCE(merged.account_id, lower(session.user_id)) AS actor_id, session.workspace_id,
+    run.request_id, run.run_id, run.session_id, run.assistant_item_id, run.client_platform, run.status,
+    run.cancel_requested_at, run.finished_at,
+    count(*) OVER (PARTITION BY COALESCE(merged.account_id, lower(session.user_id)), session.workspace_id, run.request_id) AS matches
+  FROM ai.chat_runs AS run JOIN ai.chat_sessions AS session USING (session_id)
+  LEFT JOIN merged_guests AS merged ON merged.guest_id = lower(session.user_id)
+), free_chats AS MATERIALIZED (
+  SELECT turn.*, run.client_platform AS platform, run.finished_at,
+    CASE WHEN run.status = 'completed' AND item.state = 'completed' AND run.cancel_requested_at IS NULL
+      AND item.payload->'runResult'->>'runId' = run.run_id::text
+      AND item.payload->'runResult'->>'workspaceId' = turn.workspace_id::text
+      AND jsonb_typeof(item.payload->'runResult'->'createdCardCount') = 'number'
+      THEN (item.payload->'runResult'->>'createdCardCount')::bigint END AS cards
+  FROM free_turns AS turn
+  LEFT JOIN run_candidates AS run ON run.actor_id = turn.actor_id AND run.workspace_id = turn.workspace_id
+    AND run.request_id = turn.request_id AND run.matches = 1
+  LEFT JOIN ai.chat_items AS item ON item.item_id = run.assistant_item_id AND item.session_id = run.session_id
+)`;
+}
+
 function buildPersonCtes(filters: AnalyticsFilterState, rangeStart: string, rangeEnd: string): string {
   const platform = (key: string): string => buildEventPlatformsFilterSql(`COALESCE(${key}, 'unattributed')`, filters.eventPlatforms);
   const isReview = "event.event_name IN ('review_card_revealed', 'review_answered')";
@@ -85,34 +116,7 @@ function buildPersonCtes(filters: AnalyticsFilterState, rangeStart: string, rang
     AND event.event_name NOT IN ('card_addition_committed', 'card_addition_recovered')
     AND event.occurred_at < ${rangeEnd} AND event.occurred_at <= now()
   GROUP BY 1
-), free_turns AS MATERIALIZED (
-  SELECT COALESCE(merged.account_id, lower(usage.user_id)) AS actor_id, usage.request_id, usage.workspace_id,
-    min(usage.occurred_at) AS occurred_at
-  FROM ai.usage_events AS usage LEFT JOIN merged_guests AS merged ON merged.guest_id = lower(usage.user_id)
-  WHERE usage.surface = 'chat' AND NOT usage.user_supplied_key AND usage.tier_at_call = 'free'
-    AND usage.occurred_at < ${rangeEnd} + ${paymentWindow} AND usage.occurred_at <= now()
-  -- Erasure clears request IDs. Keep each such observation in its own time window.
-  GROUP BY 1, usage.request_id, usage.workspace_id, CASE WHEN usage.request_id IS NULL THEN usage.usage_event_id END
-), run_candidates AS (
-  -- A request ID is unique within one session only. Count every matching run before checking its result.
-  SELECT COALESCE(merged.account_id, lower(session.user_id)) AS actor_id, session.workspace_id,
-    run.request_id, run.run_id, run.session_id, run.assistant_item_id, run.client_platform, run.status,
-    run.cancel_requested_at, run.finished_at,
-    count(*) OVER (PARTITION BY COALESCE(merged.account_id, lower(session.user_id)), session.workspace_id, run.request_id) AS matches
-  FROM ai.chat_runs AS run JOIN ai.chat_sessions AS session USING (session_id)
-  LEFT JOIN merged_guests AS merged ON merged.guest_id = lower(session.user_id)
-), free_chats AS MATERIALIZED (
-  SELECT turn.*, run.client_platform AS platform, run.finished_at,
-    CASE WHEN run.status = 'completed' AND item.state = 'completed' AND run.cancel_requested_at IS NULL
-      AND item.payload->'runResult'->>'runId' = run.run_id::text
-      AND item.payload->'runResult'->>'workspaceId' = turn.workspace_id::text
-      AND jsonb_typeof(item.payload->'runResult'->'createdCardCount') = 'number'
-      THEN (item.payload->'runResult'->>'createdCardCount')::bigint END AS cards
-  FROM free_turns AS turn
-  LEFT JOIN run_candidates AS run ON run.actor_id = turn.actor_id AND run.workspace_id = turn.workspace_id
-    AND run.request_id = turn.request_id AND run.matches = 1
-  LEFT JOIN ai.chat_items AS item ON item.item_id = run.assistant_item_id AND item.session_id = run.session_id
-), first_chats AS (
+), ${buildFreeChatCtes(`${rangeEnd} + ${paymentWindow}`)}, first_chats AS (
   SELECT DISTINCT ON (actor_id) actor_id, platform, occurred_at FROM free_chats
   ORDER BY actor_id, occurred_at, request_id
 ), anchors AS (
