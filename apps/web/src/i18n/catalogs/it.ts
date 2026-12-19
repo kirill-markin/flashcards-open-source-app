@@ -11,6 +11,8 @@ const itCatalog: TranslationCatalog = {
     reminder: "Accedi con l’email per non perdere queste schede e i progressi dei ripassi.",
     later: "Più avanti",
     warning: "Accedi per mantenere l’accesso su altri dispositivi. Cancellare i dati del sito può far perdere l’accesso ospite.",
+    accountSyncTitle: "Sincronizzazione dell’account",
+    accountSyncDescription: "Stiamo sincronizzando le tue carte e la cronologia dei ripassi tra questo dispositivo e il tuo account.",
     mergeExplanation: "Le carte e la cronologia dei ripassi saranno conservate. Scegli uno spazio di lavoro dell’account o creane uno nuovo.",
     aiSignIn: "Accedi per continuare con Nibomo AI.",
     aiTrialExhausted: "Questo limite di IA per gli ospiti è esaurito. Accedi per continuare.",

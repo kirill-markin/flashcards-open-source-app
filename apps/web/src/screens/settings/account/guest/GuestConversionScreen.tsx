@@ -267,11 +267,18 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
     finally { running.current = false; setAttempt((value) => value + 1); }
   }
 
+  const isSyncing = phase === "loading" || phase === "hydrate";
   const panel = (
-    <section className="panel state-panel" aria-busy={phase === "loading" || phase === "hydrate"}>
-      <h1 className="title">{t("guest.saveProgress")}</h1>
-      <p>{t("guest.mergeExplanation")}</p>
-      {phase === "loading" || phase === "hydrate" ? <p role="status">{t("accentColorSettings.saving")}</p> : null}
+    <section className="panel state-panel guest-conversion-panel" aria-busy={isSyncing}>
+      <h1 className="title">{isSyncing ? t("guest.accountSyncTitle") : t("guest.saveProgress")}</h1>
+      {isSyncing ? <>
+        <p className="subtitle">{t("guest.accountSyncDescription")}</p>
+        <p className="subtitle" role="status">
+          <span className="sign-out-link-spinner" aria-hidden="true" />
+          {t("app.syncing")}
+        </p>
+      </> : null}
+      {phase === "choose" ? <p className="subtitle">{t("guest.mergeExplanation")}</p> : null}
       {phase === "choose" ? <div className="workspace-choice-list" data-testid="guest-destinations">
         {workspaces.map((workspace) => <button type="button" className="workspace-choice-btn" key={workspace.workspaceId}
           data-testid="guest-destination" data-workspace-id={workspace.workspaceId}

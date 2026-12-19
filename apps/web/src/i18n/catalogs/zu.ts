@@ -11,6 +11,8 @@ const zuCatalog: TranslationCatalog = {
     reminder: "Ngena nge-imeyili ukuze la makhadi nenqubekelaphambili yokubukeza kungalahleki.",
     later: "Kamuva",
     warning: "Ngena ngemvume ukuze ugcine ukufinyelela kwamanye amadivayisi. Ukusula idatha yesayithi kungalahlekisa ukufinyelela kwesivakashi.",
+    accountSyncTitle: "Ukuvumelanisa i-akhawunti",
+    accountSyncDescription: "Sivumelanisa amakhadi akho nomlando wakho wokubuyekeza phakathi kwale divayisi ne-akhawunti yakho.",
     mergeExplanation: "Amakhadi akho nomlando wokubuyekeza kuzogcinwa. Khetha indawo yokusebenza ku-akhawunti noma udale entsha.",
     aiSignIn: "Ngena ngemvume ukuze uqhubeke nge-Nibomo AI.",
     aiTrialExhausted: "Isabelo salesi sici se-AI sezivakashi siphelile. Ngena ngemvume ukuze uqhubeke.",

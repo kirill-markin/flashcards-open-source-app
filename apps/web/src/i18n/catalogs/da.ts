@@ -11,6 +11,8 @@ const daCatalog: TranslationCatalog = {
     reminder: "Log ind med e-mail, så disse kort og dine fremskridt ikke går tabt.",
     later: "Senere",
     warning: "Log ind for at bevare adgang på andre enheder. Rydning af webstedsdata kan medføre tab af gæsteadgang.",
+    accountSyncTitle: "Kontosynkronisering",
+    accountSyncDescription: "Vi synkroniserer dine kort og din repetitionshistorik mellem denne enhed og din konto.",
     mergeExplanation: "Dine kort og din repetitionshistorik bevares. Vælg et arbejdsområde på kontoen eller opret et nyt.",
     aiSignIn: "Log ind for at fortsætte med Nibomo AI.",
     aiTrialExhausted: "Denne AI-kvote for gæster er brugt op. Log ind for at fortsætte.",

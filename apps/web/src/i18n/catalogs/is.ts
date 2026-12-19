@@ -11,6 +11,8 @@ const isCatalog: TranslationCatalog = {
     reminder: "Skráðu þig inn með netfangi svo þessi spjöld og framvinda glatist ekki.",
     later: "Síðar",
     warning: "Skráðu þig inn til að halda aðgangi í öðrum tækjum. Hreinsun vefgagna getur valdið því að gestaaðgangur glatist.",
+    accountSyncTitle: "Samstilling reiknings",
+    accountSyncDescription: "Við samstillum spjöldin þín og upprifjunarsöguna milli þessa tækis og reikningsins þíns.",
     mergeExplanation: "Spjöldin þín og upprifjunarsagan varðveitast. Veldu vinnusvæði á reikningnum eða búðu til nýtt.",
     aiSignIn: "Skráðu þig inn til að halda áfram með Nibomo AI.",
     aiTrialExhausted: "Þessi gervigreindarkvóti gesta er búinn. Skráðu þig inn til að halda áfram.",

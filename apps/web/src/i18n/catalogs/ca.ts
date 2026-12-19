@@ -11,6 +11,8 @@ const caCatalog: TranslationCatalog = {
     reminder: "Inicia la sessió amb el correu electrònic per no perdre aquestes targetes i el progrés dels repassos.",
     later: "Més tard",
     warning: "Inicia sessió per conservar l’accés en altres dispositius. Esborrar les dades del lloc pot fer perdre l’accés de convidat.",
+    accountSyncTitle: "Sincronització del compte",
+    accountSyncDescription: "Estem sincronitzant les teves targetes i l’historial de repàs entre aquest dispositiu i el teu compte.",
     mergeExplanation: "Es conservaran les targetes i l’historial de repàs. Tria un espai de treball del compte o crea’n un de nou.",
     aiSignIn: "Inicia la sessió per continuar amb Nibomo AI.",
     aiTrialExhausted: "S'ha esgotat aquest límit d'IA per a convidats. Inicia la sessió per continuar.",

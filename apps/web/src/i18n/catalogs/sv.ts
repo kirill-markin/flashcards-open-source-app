@@ -11,6 +11,8 @@ const svCatalog: TranslationCatalog = {
     reminder: "Logga in med e-post så att korten och dina repetitionsframsteg inte går förlorade.",
     later: "Senare",
     warning: "Logga in för att behålla åtkomst på andra enheter. Om webbplatsdata rensas kan gäståtkomsten gå förlorad.",
+    accountSyncTitle: "Kontosynkronisering",
+    accountSyncDescription: "Vi synkroniserar dina kort och din repetitionshistorik mellan den här enheten och ditt konto.",
     mergeExplanation: "Dina kort och din repetitionshistorik sparas. Välj en arbetsyta i kontot eller skapa en ny.",
     aiSignIn: "Logga in för att fortsätta med Nibomo AI.",
     aiTrialExhausted: "Denna AI-kvot för gäster är slut. Logga in för att fortsätta.",

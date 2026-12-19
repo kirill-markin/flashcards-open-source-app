@@ -11,6 +11,8 @@ const huCatalog: TranslationCatalog = {
     reminder: "Jelentkezz be e-maillel, hogy a kártyáid és a tanulási haladásod ne vesszen el.",
     later: "Később",
     warning: "Jelentkezz be, hogy más eszközökön is megmaradjon a hozzáférésed. A webhelyadatok törlése elveszítheti a vendéghozzáférést.",
+    accountSyncTitle: "Fiók szinkronizálása",
+    accountSyncDescription: "Szinkronizáljuk a kártyáidat és az ismétlési előzményeidet az eszköz és a fiókod között.",
     mergeExplanation: "A kártyáid és az ismétlési előzményeid megmaradnak. Válassz munkaterületet a fiókodban, vagy hozz létre újat.",
     aiSignIn: "Jelentkezz be a Nibomo AI használatának folytatásához.",
     aiTrialExhausted: "Ez a vendégeknek járó AI-keret elfogyott. Jelentkezz be a folytatáshoz.",

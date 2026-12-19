@@ -11,6 +11,8 @@ const hrCatalog: TranslationCatalog = {
     reminder: "Prijavite se e-poštom kako se ove kartice i napredak ponavljanja ne bi izgubili.",
     later: "Kasnije",
     warning: "Prijavite se kako biste zadržali pristup na drugim uređajima. Brisanje podataka web-mjesta može dovesti do gubitka gostujućeg pristupa.",
+    accountSyncTitle: "Sinkronizacija računa",
+    accountSyncDescription: "Sinkroniziramo vaše kartice i povijest ponavljanja između ovog uređaja i vašeg računa.",
     mergeExplanation: "Vaše kartice i povijest ponavljanja bit će sačuvane. Odaberite radni prostor računa ili izradite novi.",
     aiSignIn: "Prijavite se za nastavak uz Nibomo AI.",
     aiTrialExhausted: "Ovo ograničenje AI-ja za goste je dosegnuto. Prijavite se za nastavak.",
