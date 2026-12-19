@@ -86,18 +86,6 @@ function recentReviewDays(workspaceIds: ReadonlyArray<string>, timeZone: string,
   }, limit);
 }
 
-export function reviewDayInTimeZone(date: Date, timeZone: string): string {
-  return formatReviewPromptDay(date, createWallClockFormatter(timeZone));
-}
-
-export async function loadPreviousReviewDays(
-  workspaceIds: ReadonlyArray<string>, timeZone: string, now: Date,
-): Promise<ReadonlyArray<string>> {
-  const today = reviewDayInTimeZone(now, timeZone);
-  const days = await recentReviewDays(workspaceIds, timeZone, 3);
-  return [...days].filter((day) => day < today).sort().slice(-2);
-}
-
 /**
  * `reviewDays` stops at `reviewDayLimit`, the largest `minReviewDays` any active prompt compares
  * against, so it is exact for every such comparison.

@@ -174,8 +174,9 @@ offer. Keep [after-review prompts](../apps/backend/src/reviewPrompts/reviewPromp
 separate from these two opportunities.
 
 - **App open** (`app_open`) can show prices on the first ordinary launch after two distinct previous
-  study days. A study day starts at 04:00 local time and counts if the person answered a
-  card. Repeat only after the cooldown and at least one separate study day strictly between
+  study days. The server counts the learner’s own synced Review and Practice answers across
+  devices and accessible workspaces. One answer qualifies a day, starting at 04:00 in the
+  launch time zone. Repeat only after the cooldown and at least one study day strictly between
   the last display day and launch day. Show before the first action or skip. Never interrupt
   review, a deep link, a notification, a widget, a return from background or another prompt.
 - **Chat result** (`chat_result`) takes priority and can qualify before the two study days.

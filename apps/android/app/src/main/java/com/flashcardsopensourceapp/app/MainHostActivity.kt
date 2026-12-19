@@ -50,9 +50,7 @@ class MainHostActivity : ComponentActivity() {
         hostCreated = true
         handleIntent(intent = intent, application = application)
         if (launcherStart && BuildConfig.BUILD_TYPE != "marketingScreenshot") {
-            application.appGraphOrNull?.let { graph ->
-                graph.reviewPaywallScheduler.prepareAppOpen(graph.database.reviewLogDao())
-            }
+            launchScheduler?.prepareAppOpen()
         }
 
         setContent {

@@ -51,6 +51,7 @@ extension FlashcardsStore {
     func canShowClaimedPaywall(_ claim: PaywallClaim, now: Date) -> Bool {
         guard claim.expiresAt > now, let identity = claim.request.identity else { return false }
         do {
+            if claim.trigger == .appOpen, try self.appleSubscriptionIdentity() != identity { return false }
             return try self.paywallHistoryAllows(claim.trigger, identity: identity, now: now)
         } catch {
             self.capturePaywallStateFailure(error: error, stage: "check_claim_visibility")
@@ -66,20 +67,20 @@ extension FlashcardsStore {
             guard try self.canClaimPaywall(opportunity, identity: identity) else { return nil }
             switch opportunity {
             case .appOpen:
-                let timeZone = TimeZone.current
-                let days = try self.previousReviewDays(now: Date(), timeZone: timeZone)
-                guard !days.isEmpty else { return nil }
                 entryPoint = .appOpen
+                let state = try self.loadPaywallState(identity: identity).state
                 input = PaywallClaimRequest(
                     presentationId: id, trigger: .appOpen, hasSystemPrompt: self.hasSystemPromptForPaywall,
-                    hasCurrentChatResult: self.cachedAIChatStore?.currentCardBatch != nil, previousReviewDays: days,
-                    timeZone: timeZone.identifier, createdCardCount: nil
+                    hasCurrentChatResult: self.cachedAIChatStore?.currentCardBatch != nil, previousReviewDays: [],
+                    localAppOpenShownAt: state.appOpenShownAt, localLastShownAt: state.lastShownAt,
+                    timeZone: TimeZone.current.identifier, createdCardCount: nil
                 )
             case .chatResult(let count):
                 entryPoint = .chatResult
                 input = PaywallClaimRequest(
                     presentationId: id, trigger: .chatResult, hasSystemPrompt: self.hasSystemPromptForPaywall,
-                    hasCurrentChatResult: nil, previousReviewDays: nil, timeZone: nil, createdCardCount: count
+                    hasCurrentChatResult: nil, previousReviewDays: nil,
+                    localAppOpenShownAt: nil, localLastShownAt: nil, timeZone: nil, createdCardCount: count
                 )
             }
         } catch {

@@ -435,18 +435,6 @@ private class FakeReviewLogDao(
         throw UnsupportedOperationException("Unused in strict reminders manager tests.")
     }
 
-    override suspend fun reviewWorkspaceIds(): List<String> {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun latestPersonalAnswerBefore(
-        replicaIds: List<String>,
-        ownerKey: String,
-        beforeMillis: Long
-    ): Long? {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
     override suspend fun loadDistinctReviewTimeBuckets(bucketMillis: Long): List<Long> {
         throw UnsupportedOperationException("Unused in strict reminders manager tests.")
     }

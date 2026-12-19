@@ -17,31 +17,6 @@ extension FlashcardsStore {
         )
     }
 
-    func previousReviewDays(now: Date, timeZone: TimeZone) throws -> [String] {
-        let database = try requireLocalDatabase(database: self.database)
-        let calendar = makeStoreReviewLocalCalendar(timeZone: timeZone)
-        func dayStart(_ date: Date) throws -> Date {
-            try makeStoreReviewCurrentLocalDayRange(
-                now: date, calendar: calendar, dayStartHour: reviewPromptDayStartHour
-            ).start
-        }
-
-        // Two indexed lookups skip today's answers and jump over each complete study day.
-        var before = try dayStart(now)
-        var days: [String] = []
-        while days.count < 2, let value = try database.core.scalarOptionalText(
-            sql: "SELECT MAX(reviewed_at_client) FROM review_events WHERE reviewed_at_client < ?",
-            values: [.text(formatIsoTimestamp(date: before))]
-        ) {
-            guard let date = parseIsoTimestamp(value: value) else {
-                throw LocalStoreError.database("Invalid review event timestamp: \(value)")
-            }
-            before = try dayStart(date)
-            days.append(paywallLocalDate(now: before, timeZone: timeZone))
-        }
-        return days
-    }
-
     func clearReviewPromptStateForTests() {
         self.reviewHardReminderLastShownAt = nil
         self.userDefaults.removeObject(forKey: reviewHardReminderLastShownAtUserDefaultsKey)

@@ -6,6 +6,8 @@ struct PaywallClaimRequest: Encodable {
     let hasSystemPrompt: Bool
     let hasCurrentChatResult: Bool?
     let previousReviewDays: [String]?
+    let localAppOpenShownAt: String?
+    let localLastShownAt: String?
     let timeZone: String?
     let createdCardCount: Int?
 }

@@ -26,7 +26,6 @@ import {
 import { AppErrorDialogProvider } from "./appError/AppErrorContext";
 import { HeaderStoreButtons } from "./appPlatformLinks";
 import { buildLoginUrl, buildLogoutUrl } from "./api";
-import { collectAccessibleWorkspaceIds } from "./appData/progress/state/progressScope";
 import { readPendingGuestConversion } from "./appData/session/guest/browserGuestStorage";
 import { hasChatDraftContent } from "./chat/composer/chatComposerState";
 import { ChatDraftProvider, useChatDraft } from "./chat/composer/drafts/ChatDraftContext";
@@ -43,7 +42,6 @@ import { useAppErrorDialog, useIsAppErrorDialogOpen } from "./appError/AppErrorC
 import { type TranslationKey, useI18n } from "./i18n";
 import { captureAppOperationError } from "./observability/appOperationObservation";
 import { getBrowserTimeZone } from "./progress/progressDates";
-import { loadPreviousReviewDays } from "./screens/review/prompts/reviewPromptCounters";
 import { AppErrorBoundary, wrapRoutesComponent } from "./observability/instrument";
 import { getPublicSiteHomeUrl } from "./publicSiteUrl";
 import {
@@ -1372,7 +1370,7 @@ function observeOrdinaryLaunch(): AbortController | null {
 const ordinaryLaunch = observeOrdinaryLaunch();
 
 function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null {
-  const { activeWorkspace, session, isSessionVerified, sessionLoadState, availableWorkspaces, errorMessage } = useAppData();
+  const { activeWorkspace, session, isSessionVerified, sessionLoadState, errorMessage } = useAppData();
   const { draft, composerSendPhase, isAiImportAutoSendPending, isAiImportRestartRequired } = useChatDraft();
   const chat = useChatSession();
   const { isOpen } = useChatLayout();
@@ -1396,12 +1394,9 @@ function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null
     if (paywall === null || paywall.isBusy() || userId === null || readCatalogChatHandoff() !== null || readPendingGuestConversion() !== null
       || hasStripeRecovery(userId)) return false;
     const timeZone = getBrowserTimeZone();
-    const previousReviewDays = await loadPreviousReviewDays(
-      collectAccessibleWorkspaceIds(workspaceId, availableWorkspaces), timeZone, new Date(),
-    );
     if (!isCurrent()) return false;
     pendingClaim.current = "requesting";
-    const claim = await paywall.reserve({ trigger: "app_open", previousReviewDays, timeZone, hasCurrentChatResult }, isCurrent);
+    const claim = await paywall.reserve({ trigger: "app_open", previousReviewDays: [], timeZone, hasCurrentChatResult }, isCurrent);
     if (claim === null) return false;
     // Keep the first-action listeners until the dialog can actually take focus.
     const tryAttach = (): boolean => {
@@ -1430,7 +1425,7 @@ function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null
     }
     if (!ready || userId === null || workspaceId === null) return;
     void show(isCurrent).catch((error: unknown) => {
-      captureAppOperationError(error, { feature: "review", operation: "review_prompt_activity_load",
+      captureAppOperationError(error, { feature: "settings", operation: "paywall_state_sync",
         userId, workspaceId, installationId: null, entityId: null });
     }).then((presented) => { if (active && !presented) launch.abort(); });
     return () => {
