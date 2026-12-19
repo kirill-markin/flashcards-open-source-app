@@ -258,10 +258,18 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                 }
             }
 
-            LaunchedEffect(reviewFilterRequest?.requestId, uiState) {
+            LaunchedEffect(reviewFilterRequest?.requestId, uiState, workspaceId) {
                 val request = reviewFilterRequest ?: return@LaunchedEffect
-                val didSelectFilter = reviewViewModel.selectFilterForHandoff(reviewFilter = request.reviewFilter)
-                if (didSelectFilter) {
+                val origin = request.studyOrigin
+                if (origin != null) {
+                    if (origin != appGraph.recentTagBadges.currentScope()) {
+                        appGraph.appHandoffCoordinator.consumeReviewFilter(request.requestId)
+                        return@LaunchedEffect
+                    }
+                    if (workspaceId != origin.workspaceId) return@LaunchedEffect
+                }
+                if (reviewViewModel.selectFilterForHandoff(reviewFilter = request.reviewFilter)) {
+                    if (origin != null) reviewViewModel.showReviewQuestionForHandoff()
                     appGraph.appHandoffCoordinator.consumeReviewFilter(requestId = request.requestId)
                 }
             }

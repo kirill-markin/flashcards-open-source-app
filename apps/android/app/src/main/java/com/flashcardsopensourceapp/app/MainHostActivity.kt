@@ -14,7 +14,9 @@ import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.flashcardsopensourceapp.app.notifications.appNotificationTapIntentExtraKeys
 import com.flashcardsopensourceapp.app.notifications.consumeAppNotificationTapRequest
+import com.flashcardsopensourceapp.app.premium.PremiumReviewScheduler
 import com.flashcardsopensourceapp.app.widget.consumeReviewWidgetTapRequest
 import com.flashcardsopensourceapp.core.ui.markHostActivityStarted
 import com.flashcardsopensourceapp.core.ui.markHostActivityStopped
@@ -24,7 +26,13 @@ import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
 private val lightNavigationBarScrim: Int = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
 private val darkNavigationBarScrim: Int = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
 
+// Launcher alias switches and activity recreation can create a second host in the same process.
+private var hostCreated = false
+
 class MainHostActivity : ComponentActivity() {
+    private val launchScheduler: PremiumReviewScheduler?
+        get() = (application as FlashcardsApplication).appGraphOrNull?.reviewPaywallScheduler
+
     // `enableEdgeToEdge` re-runs its first call's setup on configuration changes, so the
     // `detectDarkMode` lambdas must read the current appearance instead of capturing it.
     private var systemBarAppearance: FlashcardsAppearance = FlashcardsAppearance.DARK
@@ -38,7 +46,14 @@ class MainHostActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         applySystemBarAppearance(appearance = FlashcardsAppearance.DARK)
 
+        val launcherStart = !hostCreated && savedInstanceState == null && isTaskRoot && intent?.isLauncherIntent() == true
+        hostCreated = true
         handleIntent(intent = intent, application = application)
+        if (launcherStart && BuildConfig.BUILD_TYPE != "marketingScreenshot") {
+            application.appGraphOrNull?.let { graph ->
+                graph.reviewPaywallScheduler.prepareAppOpen(graph.database.reviewLogDao())
+            }
+        }
 
         setContent {
             // The app graph can be replaced while the activity is stopped, so this state
@@ -122,7 +137,26 @@ class MainHostActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onUserInteraction() {
+        launchScheduler?.skipAppOpen()
+        super.onUserInteraction()
+    }
+
+    override fun onPause() {
+        launchScheduler?.skipAppOpen()
+        super.onPause()
+    }
+
+    private fun Intent.isLauncherIntent(): Boolean =
+        action == Intent.ACTION_MAIN && hasCategory(Intent.CATEGORY_LAUNCHER) && data == null &&
+            (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 && appNotificationTapIntentExtraKeys.none { hasExtra(it) }
+
     override fun onNewIntent(intent: Intent) {
+        if (intent.isLauncherIntent()) {
+            launchScheduler?.skipAppOpen()
+        } else {
+            launchScheduler?.interruptAppOpen()
+        }
         super.onNewIntent(intent)
         setIntent(intent)
         val application = application as FlashcardsApplication

@@ -9,6 +9,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatToolCall
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatToolCallStatus
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
@@ -179,7 +180,9 @@ private data class AiChatLiveRunTerminalWireEvent(
     val message: StrictRemoteString? = null,
     val assistantItemId: StrictRemoteString? = null,
     val isError: StrictRemoteBoolean? = null,
-    val isStopped: StrictRemoteBoolean? = null
+    val isStopped: StrictRemoteBoolean? = null,
+    val workspaceId: JsonElement? = null,
+    val createdCardCount: JsonElement? = null
 )
 
 internal fun decodeAiChatLiveEventPayload(eventType: String?, payload: String): AiChatLiveEvent? {
@@ -359,7 +362,8 @@ internal fun decodeAiChatLiveEventPayloadResult(
                     message = wire.message?.value?.ifBlank { null },
                     assistantItemId = wire.assistantItemId?.value?.ifBlank { null },
                     isError = wire.isError?.value,
-                    isStopped = wire.isStopped?.value
+                    isStopped = wire.isStopped?.value,
+                    runResult = decodeAiChatRunResult(wire.runId.value, wire.workspaceId, wire.createdCardCount)
                 )
             )
         }

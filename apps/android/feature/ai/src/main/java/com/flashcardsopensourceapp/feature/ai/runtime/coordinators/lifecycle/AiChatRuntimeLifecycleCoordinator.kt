@@ -64,6 +64,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
             retryBootstrapIfLoadingWithoutOwner(accessContext = accessContext)
             return
         }
+        context.studyResults.clear()
         context.clearTagBadgeRuns()
         accessContextLoadGeneration += 1L
         val loadGeneration: Long = accessContextLoadGeneration
@@ -222,6 +223,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
 
     fun onScreenHidden() {
         context.screenVisibility.value = false
+        context.studyResults.clear()
         detachLiveStream("AI live stream detached because the screen is no longer visible.")
     }
 

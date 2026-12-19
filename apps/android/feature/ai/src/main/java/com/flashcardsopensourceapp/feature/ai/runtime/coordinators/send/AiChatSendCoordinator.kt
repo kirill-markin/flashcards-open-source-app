@@ -180,6 +180,7 @@ internal class AiChatSendCoordinator(
             )
         )
 
+        val studyRequest = context.studyResults.beginRequest()
         val draftMessageBackup = currentState.draftMessage
         val pendingAttachmentsBackup = currentState.pendingAttachments
         val durableDraftState = AiChatDraftState(
@@ -295,6 +296,7 @@ internal class AiChatSendCoordinator(
                     response = response,
                     targetSessionId = requestSessionId,
                     tagBadgeScope = tagBadgeScope,
+                    studyRequest = studyRequest,
                     rollbackPersistedState = rollbackPersistedState,
                     draftState = durableDraftState
                 )
@@ -490,6 +492,7 @@ internal class AiChatSendCoordinator(
         response: AiChatStartRunResponse,
         targetSessionId: String,
         tagBadgeScope: RecentTagBadgeScope?,
+        studyRequest: Long?,
         rollbackPersistedState: AiChatPersistedState,
         draftState: AiChatDraftState
     ) {
@@ -558,6 +561,7 @@ internal class AiChatSendCoordinator(
             }
         }
         context.rememberAcceptedTagBadgeRun(response = response, scope = tagBadgeScope)
+        context.studyResults.accepted(studyRequest, targetSessionId, tagBadgeScope, response)
         if (response.activeRun != null &&
             context.runtimeStateMutable.value.conversationBootstrapState != AiConversationBootstrapState.UNAVAILABLE
         ) {

@@ -55,10 +55,11 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         private set
     var hasReportedShown: Boolean = false
         private set
-    var reviewTrigger: AnalyticsReviewPaywallTrigger? = null
+    val reviewTrigger: AnalyticsReviewPaywallTrigger? = null
+    val reviewPromptConfigVersion: String? = null
+    var appOpenOffer: ReservedOffer? by mutableStateOf(null)
         private set
-    var reviewPromptConfigVersion: String? = null
-        private set
+    private var releaseUnshown: ((ReservedOffer) -> Unit)? = null
     var presentationIdentity: String? = null
         private set
     private var identity: CloudSettings? = null
@@ -99,17 +100,14 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         reason = PremiumReason.OfferPreview(offer.entryPoint)
     }
 
-    fun showReviewOffer(
-        trigger: AnalyticsReviewPaywallTrigger,
-        accountIdentity: String,
-        reviewPromptConfigVersion: String
-    ) {
-        if (reason != null) return
-        presentationIdentity = accountIdentity
-        reviewTrigger = trigger
-        this.reviewPromptConfigVersion = reviewPromptConfigVersion
-        presentation = premiumPresentation(AnalyticsPaywallEntryPoint.REVIEW)
-        reason = PremiumReason.OfferPreview(AnalyticsPaywallEntryPoint.REVIEW)
+    fun showAppOpen(offer: ReservedOffer, release: (ReservedOffer) -> Unit) {
+        showOffer(offer.presentation)
+        appOpenOffer = offer
+        releaseUnshown = release
+    }
+
+    fun cancelUnshownAppOpen() {
+        if (appOpenOffer != null) dismiss()
     }
 
     fun showAiLimitPreview() {
@@ -169,6 +167,8 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
 
     fun markVisible(presentationId: String) {
         check(presentation?.id == presentationId) { "Paywall presentation changed before visibility recording." }
+        appOpenOffer = null
+        releaseUnshown = null
         hasReportedShown = true
     }
 
@@ -184,8 +184,9 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         hasReportedShown = false
         confirmedAiLimit = false
         presentationIdentity = null
-        reviewTrigger = null
-        reviewPromptConfigVersion = null
+        appOpenOffer?.let { releaseUnshown?.invoke(it) }
+        appOpenOffer = null
+        releaseUnshown = null
         continuation?.invoke(result)
     }
 }

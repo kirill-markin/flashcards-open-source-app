@@ -1,7 +1,6 @@
 package com.flashcardsopensourceapp.app.navigation.review
 
 import com.flashcardsopensourceapp.app.di.AppGraph
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewPaywallTrigger
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptHandler
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptId
 
@@ -23,21 +22,6 @@ internal fun canPresentReviewPrompt(appGraph: AppGraph): Boolean {
 internal fun makeAppReviewPromptHandlers(appGraph: AppGraph): Map<ReviewPromptId, ReviewPromptHandler> {
     val canPresent = { canPresentReviewPrompt(appGraph = appGraph) }
     return mapOf(
-        ReviewPromptId.PAYWALL_INITIAL to makeReviewPaywallHandler(
-            appGraph = appGraph,
-            trigger = AnalyticsReviewPaywallTrigger.INITIAL,
-            canPresent = canPresent
-        ),
-        ReviewPromptId.PAYWALL_SECOND to makeReviewPaywallHandler(
-            appGraph = appGraph,
-            trigger = AnalyticsReviewPaywallTrigger.DAY3,
-            canPresent = canPresent
-        ),
-        ReviewPromptId.PAYWALL_PERIODIC to makeReviewPaywallHandler(
-            appGraph = appGraph,
-            trigger = AnalyticsReviewPaywallTrigger.WEEKLY,
-            canPresent = canPresent
-        ),
         ReviewPromptId.RATING_REQUEST to ReviewPromptHandler(
             loadLastShownAtMillis = { appGraph.storeReviewRequestManager.lastRequestedAtMillis() },
             tryShow = { reviewPromptConfigVersion, _ ->
@@ -75,22 +59,5 @@ internal fun makeAppReviewPromptHandlers(appGraph: AppGraph): Map<ReviewPromptId
                 )
             }
         )
-    )
-}
-
-private fun makeReviewPaywallHandler(
-    appGraph: AppGraph,
-    trigger: AnalyticsReviewPaywallTrigger,
-    canPresent: () -> Boolean
-): ReviewPromptHandler {
-    return ReviewPromptHandler(
-        loadLastShownAtMillis = { appGraph.reviewPaywallScheduler.lastShownAt()?.toEpochMilli() },
-        tryShow = { reviewPromptConfigVersion, _ ->
-            appGraph.reviewPaywallScheduler.tryShowReviewOffer(
-                trigger = trigger,
-                reviewPromptConfigVersion = reviewPromptConfigVersion,
-                canPresent = canPresent
-            )
-        }
     )
 }

@@ -1027,7 +1027,10 @@ internal class AiChatBootstrapCoordinator(
             )
         }
         sourceStateToPreserve?.let(context::persistDraft)
-        if (activeRun == null && shouldPersistPendingToolRunPostSync) {
+        val pendingBeforeBootstrap = context.studyResults.pending
+        context.studyResults.appliedSnapshot()
+        if (pendingBeforeBootstrap == null && context.studyResults.pending != null) context.refreshAiUsage()
+        if (activeRun == null && context.state.value.persistedState.pendingToolRunPostSync) {
             context.triggerToolRunPostSyncIfNeeded(reason = "bootstrap_terminal")
         }
         if (canApplyBootstrap().not()) {

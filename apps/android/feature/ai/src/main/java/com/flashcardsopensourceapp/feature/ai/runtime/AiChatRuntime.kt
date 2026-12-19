@@ -190,6 +190,7 @@ internal class AiChatRuntime(
         get() = context.runtimeStateMutable
 
     val state: StateFlow<AiChatRuntimeState> = context.state
+    val studyResults = context.studyResults
     val aiUsageState: StateFlow<AiUsageStatus?> = context.aiUsageStateMutable.asStateFlow()
 
     suspend fun observeGuestSignInRecovery() {

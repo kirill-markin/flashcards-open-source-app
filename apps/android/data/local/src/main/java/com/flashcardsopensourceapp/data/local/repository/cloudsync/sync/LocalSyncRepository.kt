@@ -33,6 +33,7 @@ import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepos
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncOutcome
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncRequest
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncSource
+import com.flashcardsopensourceapp.data.local.repository.CompletedWorkspaceSync
 import com.flashcardsopensourceapp.data.local.repository.GuestCardChangesPendingException
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
@@ -91,6 +93,7 @@ class LocalSyncRepository(
             lastErrorMessage = ""
         )
     )
+    private val lastWorkspaceSync = MutableStateFlow<CompletedWorkspaceSync?>(null)
     private val autoSyncEventsFlow = MutableSharedFlow<AutoSyncEvent>(
         replay = 0,
         extraBufferCapacity = 32
@@ -226,6 +229,8 @@ class LocalSyncRepository(
             loadTarget = ::resolveSyncTarget
         )
     }
+
+    override fun observeCompletedWorkspaceSyncs(): Flow<CompletedWorkspaceSync> = lastWorkspaceSync.filterNotNull()
 
     override fun observeAutoSyncEvents(): Flow<AutoSyncEvent> {
         return autoSyncEventsFlow
@@ -394,6 +399,7 @@ class LocalSyncRepository(
                 } else {
                     practiceHistorySync
                 }
+                val startedAtNanos = System.nanoTime()
                 runCloudSyncCore(
                     cloudSettings = cloudSettings,
                     workspaceId = syncTarget.workspaceId,
@@ -405,6 +411,13 @@ class LocalSyncRepository(
                     workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.ENABLED,
                     historyPageStore = historyPageStore(syncTarget),
                     practiceHistorySync = historySync
+                )
+                lastWorkspaceSync.value = CompletedWorkspaceSync(
+                    workspaceId = syncTarget.workspaceId,
+                    installationId = syncTarget.installationId,
+                    apiBaseUrl = syncTarget.session.apiBaseUrl,
+                    userId = syncTarget.session.userId,
+                    startedAtNanos = startedAtNanos
                 )
                 if (preferencesStore.currentCloudSettings().cloudState == CloudAccountState.LINKED) {
                     withContext(Dispatchers.IO) {

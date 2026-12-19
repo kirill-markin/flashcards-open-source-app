@@ -85,9 +85,11 @@ internal class AiChatRuntimeContext(
 
     private data class ToolRunPostSyncOrigin(
         val workspaceId: String?,
-        val sessionId: String
+        val sessionId: String,
+        val studyResult: AiChatStudyResult?
     )
 
+    val studyResults = AiChatStudyResults(this)
     private val unavailableSessionsByAccess = mutableMapOf<AiAccessContextRuntimeKey, Set<String>>()
     private data class TagBadgeRun(
         val sessionId: String,
@@ -150,9 +152,12 @@ internal class AiChatRuntimeContext(
             return
         }
         val workspaceId = accessContext?.workspaceId
+        val owner = recentTagBadges?.currentScope()
         activeAiUsageRefreshJob = scope.launch {
             try {
-                aiUsageStateMutable.value = aiChatRepository.loadAiUsage(workspaceId = workspaceId)
+                val usage = aiChatRepository.loadAiUsage(workspaceId = workspaceId)
+                aiUsageStateMutable.value = usage
+                studyResults.receivedUsage(owner, usage)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -420,6 +425,7 @@ internal class AiChatRuntimeContext(
             unlistedRunSessionIds = state.unlistedRunSessionIds - sessionId
         )
         runtimeStateMutable.value = if (isSelected) {
+            studyResults.clear()
             activeStopJob?.cancel()
             activeStopJob = null
             activeOlderMessagesJob?.cancel()
@@ -533,7 +539,7 @@ internal class AiChatRuntimeContext(
             }
 
             isToolRunPostSyncInFlight = true
-            val origin = ToolRunPostSyncOrigin(workspaceId = currentState.workspaceId, sessionId = sessionId)
+            val origin = ToolRunPostSyncOrigin(currentState.workspaceId, sessionId, studyResults.pending)
             val badges = pendingTagBadgeRuns.values.filter {
                 it.scope.workspaceId == origin.workspaceId && it.sessionId == origin.sessionId
             }
@@ -579,7 +585,18 @@ internal class AiChatRuntimeContext(
                     error = error
                 )
             )
+        } finally {
+            // An earlier pull cannot cover a result that arrived while it was running.
+            if (studyResults.pending != null && studyResults.pending !== origin.studyResult) {
+                scope.launch { triggerToolRunPostSyncIfNeeded(reason = "study_result_pending") }
+            }
         }
+    }
+
+    suspend fun finishStudySync(result: AiChatStudyResult) {
+        if (isToolRunPostSyncInFlight || studyResults.pending !== result) return
+        val origin = ToolRunPostSyncOrigin(result.scope.workspaceId, state.value.persistedState.chatSessionId, result)
+        clearPendingToolRunPostSyncAfterSuccessfulAutoSync(origin, "study_result_foreground")
     }
 
     private suspend fun clearPendingToolRunPostSyncAfterSuccessfulAutoSync(
@@ -588,6 +605,7 @@ internal class AiChatRuntimeContext(
     ) {
         toolRunPostSyncMutex.withLock {
             try {
+                if (studyResults.pending != null && studyResults.pending !== origin.studyResult) return@withLock
                 val now = System.currentTimeMillis()
                 if (pendingTagBadgeRuns.values.any { run ->
                     run.sessionId == origin.sessionId && run.scope.workspaceId == origin.workspaceId &&

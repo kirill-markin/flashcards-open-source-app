@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +60,12 @@ import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatMessage
+import com.flashcardsopensourceapp.feature.ai.runtime.AiChatStudyResult
 import com.flashcardsopensourceapp.feature.ai.input.AiComposerSuggestionRow
+
+class AiStudyResultContent(val result: AiChatStudyResult, val content: @Composable () -> Unit)
+
+val LocalAiStudyResult = compositionLocalOf<AiStudyResultContent?> { null }
 
 private val aiEmptyStateMaxWidth = 420.dp
 private val aiCustomInstructionsButtonMaxWidth = 280.dp
@@ -199,6 +205,7 @@ private fun AiConversationStatefulContent(
             }
         } else {
             val lastMessage = messages.last()
+            val study = LocalAiStudyResult.current
             val disclosureOwner = pausedDisclosureMessageId
             if (disclosureOwner != null && messages.none { it.messageId == disclosureOwner }) {
                 LaunchedEffect(disclosureOwner) {
@@ -274,6 +281,9 @@ private fun AiConversationStatefulContent(
                             }
                         }
                     )
+                }
+                if (study != null && !isStreaming && study.result.itemId == lastMessage.itemId) {
+                    item(key = "study_result_${study.result.run.runId}") { study.content() }
                 }
                 if (composerSuggestions.isNotEmpty()) {
                     item(key = "composer_suggestions") {

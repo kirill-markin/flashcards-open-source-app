@@ -68,7 +68,9 @@ internal fun AppNavHost(
     }
 
     LaunchedEffect(reviewFilterRequest?.requestId) {
-        if (reviewFilterRequest == null) {
+        val request = reviewFilterRequest ?: return@LaunchedEffect
+        if (request.studyOrigin != null && request.studyOrigin != appGraph.recentTagBadges.currentScope()) {
+            appGraph.appHandoffCoordinator.consumeReviewFilter(request.requestId)
             return@LaunchedEffect
         }
         navigateToTopLevelDestination(
@@ -80,6 +82,7 @@ internal fun AppNavHost(
 
     LaunchedEffect(appNotificationTapRequest?.requestId) {
         val request = appNotificationTapRequest ?: return@LaunchedEffect
+        appGraph.reviewPaywallScheduler.interruptAppOpen()
         when (request.request.type) {
             AppNotificationTapType.REVIEW_REMINDER -> {
                 navigateToTopLevelDestination(
@@ -104,6 +107,7 @@ internal fun AppNavHost(
             return@LaunchedEffect
         }
 
+        appGraph.reviewPaywallScheduler.interruptAppOpen()
         when (request.request.destination) {
             WidgetTapDestination.REVIEW -> {
                 navigateToTopLevelDestination(

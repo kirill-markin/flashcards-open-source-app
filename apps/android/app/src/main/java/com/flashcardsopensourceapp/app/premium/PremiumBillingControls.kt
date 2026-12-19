@@ -191,7 +191,7 @@ internal fun PremiumStoreOffer(
                     }
                     else -> {
                         OfferPrice(details, tag, onPriceVisible)
-                        val canBuy = preview || (activity != null && owner != null && !requesting &&
+                        val canBuy = preview || (activity != null && owner != null && !requesting && canLaunch() &&
                             (isStyles || usage.status != null) && !operation.blocks(product, owner, pending))
                         val buy = {
                             if (presentation == null) {

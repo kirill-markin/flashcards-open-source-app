@@ -423,7 +423,7 @@ private fun NavGraphBuilder.registerAiChatHistoryDestination(
 
 /** Every AI destination shares the one live-chat ViewModel owned by the AI root entry. */
 @Composable
-private fun sharedAiViewModel(
+internal fun sharedAiViewModel(
     appGraph: AppGraph,
     viewModelStoreOwner: ViewModelStoreOwner
 ): AiViewModel {
