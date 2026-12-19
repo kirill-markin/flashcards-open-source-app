@@ -25,6 +25,7 @@ import {
   refreshChatSessionWarmStartActivity,
   storeChatSessionWarmStartSnapshot,
 } from "./lifecycle/warmStart";
+import { checkoutChatDraftScope, readCheckoutChatDraft } from "../composer/drafts/chatDraftStorage";
 import { readCatalogChatHandoff, readCheckoutChatTransfer } from "../handoff/catalogChatHandoff";
 import { useChatHistory } from "../history/useChatHistory";
 import { useChatAiUsage } from "./aiUsage/useAiUsage";
@@ -55,22 +56,33 @@ export function useChatSessionController(
   } = params;
   const controllerIdRef = useRef<string>(createChatControllerDebugId());
   const controllerId = controllerIdRef.current;
+  const checkoutUserId = isRemoteReady && uploadAccount?.auth.kind === "registered" ? uploadAccount.userId : null;
+  const checkoutScope = checkoutUserId !== null && workspaceId !== null ? checkoutChatDraftScope(checkoutUserId, workspaceId) : null;
+  // Only an existing handoff needs hydration on an account change within the same workspace.
+  // Later arrivals are handled by the open editor under the handoff lock.
+  const checkoutOwner = useMemo(() => {
+    if (checkoutScope === null || checkoutUserId === null || workspaceId === null) return null;
+    return readCheckoutChatDraft(checkoutScope) !== null || readCheckoutChatTransfer(checkoutUserId, workspaceId) !== null
+      ? checkoutScope : null;
+  }, [checkoutScope, checkoutUserId, workspaceId]);
   const initialWarmStartSnapshotRef = useRef<ReturnType<typeof loadChatSessionWarmStartSnapshot>>(null);
   const didLoadInitialWarmStartSnapshotRef = useRef<boolean>(false);
   if (didLoadInitialWarmStartSnapshotRef.current === false) {
     didLoadInitialWarmStartSnapshotRef.current = true;
     initialWarmStartSnapshotRef.current = indexedDbOpenRecoveryState.hasFailed()
       ? null
-      : loadChatSessionWarmStartSnapshot(workspaceId);
+      : loadChatSessionWarmStartSnapshot(workspaceId, readCheckoutChatDraft(checkoutOwner)?.sessionId);
   }
   const initialWarmStartSnapshot = initialWarmStartSnapshotRef.current;
   const catalogHandoff = readCatalogChatHandoff();
+  const shouldRecoverCheckoutChat = checkoutUserId !== null && workspaceId !== null
+    && readCheckoutChatTransfer(checkoutUserId, workspaceId) !== null && readCheckoutChatDraft(checkoutScope) === null;
   const shouldRecoverCurrentCatalogChat = catalogHandoff?.topic != null || catalogHandoff?.transfer?.destinationWorkspaceId != null
-    || (uploadAccount?.auth.kind === "registered" && workspaceId !== null
-      && readCheckoutChatTransfer(uploadAccount.userId, workspaceId) !== null);
+    || shouldRecoverCheckoutChat;
   const initialWarmStartSnapshotIsStale = initialWarmStartSnapshot !== null
     && !shouldRecoverCurrentCatalogChat && !initialWarmStartSnapshot.pendingToolRunPostSync
-    && isChatSessionStale(initialWarmStartSnapshot.latestUserMessageTimestamp, Date.now());
+    && isChatSessionStale(initialWarmStartSnapshot.latestUserMessageTimestamp, Date.now())
+    && readCheckoutChatDraft(checkoutOwner) === null;
   const initialFreshSessionIdRef = useRef<string>(createClientChatSessionId());
   const initialFreshSessionId = initialFreshSessionIdRef.current;
   const bootstrapRef = useRef(createInitialChatSessionControllerBootstrap(
@@ -130,6 +142,8 @@ export function useChatSessionController(
     workspaceId,
     isRemoteReady,
     shouldRecoverCurrentCatalogChat,
+    shouldRecoverCheckoutChat,
+    checkoutOwner,
     uiLocale,
     uiMessages,
     state,
@@ -221,7 +235,7 @@ export function useChatSessionController(
       },
       state.pendingToolRunPostSync,
       snapshotSync.runtimeRefs.serverSessionIdRef.current === sessionId,
-      () => warmStartScopeRef.current === scope
+      () => warmStartScopeRef.current === scope && currentSessionIdRef.current === sessionId
         && !indexedDbOpenRecoveryState.hasFailed()
         && readChatSessionWarmStartGeneration() === warmStartGeneration,
     ).catch((error: unknown) => {
@@ -303,11 +317,11 @@ export function useChatSessionController(
     && state.isHistoryLoaded && snapshotSync.isWorkspaceRunReconciled
     && !state.isStopping && !selectIsAssistantRunActive(state) && !state.pendingToolRunPostSync;
 
-  function startCatalogConversation(prepareDraft: (sessionId: string) => void): string | null {
+  function startCatalogConversation(prepareDraft: (sessionId: string) => void, resumeSessionId?: string): string | null {
     if (!canStartCatalogConversation || snapshotSync.isRunRecoveryPending()
       || snapshotSync.hasPendingToolRunPostSync() || composerSendCountRef.current > 0) return null;
     indexedDbOpenRecoveryState.throwIfFailed();
-    return actions.clearConversation(prepareDraft);
+    return actions.clearConversation(prepareDraft, resumeSessionId);
   }
 
   return {

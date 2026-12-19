@@ -1,7 +1,24 @@
 import { isWorkspaceId } from "../../../../backend/src/workspaces/identity";
-import { getAppConfig } from "../../config";
 import { chatRoute, normalizeRoutePath, splitWorkspaceRoutePath } from "../../routes";
-import { areChatDraftContentsEqual, loadChatDraftWorkspaceState, type StoredChatDraft } from "../composer/drafts/chatDraftStorage";
+import {
+  areChatDraftContentsEqual,
+  checkoutChatDraftScope,
+  guestDraftContentHash,
+  guestSignInDraftPrefix,
+  isMarkedGuestDraftId,
+  loadChatDraftWorkspaceState,
+  matchesStoredDraft,
+  readCheckoutChatDraft,
+  readGuestDraftsForSignIn,
+  readScopedDraftChanges,
+  replaceCheckoutChatDraft,
+  retireCheckoutChatDraftSource,
+  unmarkedGuestDraftId,
+  type CheckoutChatDraft,
+  type GuestChatDraftReference,
+  type GuestChatDraftSelection,
+  type StoredChatDraft,
+} from "../composer/drafts/chatDraftStorage";
 
 const fragmentPrefix = "#catalog-topic=";
 const storageKey = "flashcards-catalog-chat-handoff";
@@ -10,6 +27,8 @@ const checkoutKeyPrefix = `${storageKey}:checkout:`;
 export type CatalogChatDraftTransfer = Readonly<{
   draftId: string;
   sourceWorkspaceId: string;
+  scopedSource?: Readonly<{ userId: string; sessionId: string; updatedAt: number }>;
+  workspaceSource?: Readonly<{ sessionId: string; updatedAt: number; contentHash: number }>;
   destinationWorkspaceId: string | null;
 }>;
 
@@ -21,7 +40,7 @@ export type CatalogChatHandoff = Readonly<{
 }>;
 
 let handoff: CatalogChatHandoff | null = null;
-let guestSignInUserId: string | null = null;
+let guestSignInHold: Readonly<{ userId: string }> | null = null;
 const listeners = new Set<() => void>();
 
 function isBlockedStorage(error: unknown): boolean {
@@ -47,10 +66,11 @@ function writeCatalogChatHandoff(next: CatalogChatHandoff | null): boolean {
   }
 }
 
-function storeCatalogChatHandoff(nextHandoff: CatalogChatHandoff | null): void {
+function storeCatalogChatHandoff(nextHandoff: CatalogChatHandoff | null): boolean {
   handoff = nextHandoff?.topic === null && nextHandoff.transfer === null ? null : nextHandoff;
-  writeCatalogChatHandoff(handoff);
+  const saved = writeCatalogChatHandoff(handoff);
   notifyCatalogChatHandoffChanged();
+  return saved;
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -66,7 +86,7 @@ function loadCatalogChatHandoff(): CatalogChatHandoff | null {
       || (stored.topic !== null && !isNonEmptyString(stored.topic))) return null;
     const transfer = stored.transfer;
     if (transfer !== null && (!isNonEmptyString(stored.userId) || !isNonEmptyString(transfer?.draftId)
-      || !isNonEmptyString(transfer.sourceWorkspaceId)
+      || !isNonEmptyString(transfer.sourceWorkspaceId) || transfer.scopedSource !== undefined || transfer.workspaceSource !== undefined
       || (transfer.destinationWorkspaceId !== null && !isNonEmptyString(transfer.destinationWorkspaceId)))) return null;
     if (stored.topic === null && transfer === null) return null;
     return { userId: stored.userId, topic: stored.topic, transfer, checkout: stored.checkout === true ? true : undefined };
@@ -80,51 +100,143 @@ export function readCatalogChatHandoff(): CatalogChatHandoff | null {
   return handoff;
 }
 
+export function findCatalogDraft(workspaceId: string, draftId: string): Readonly<{ sessionId: string; draft: StoredChatDraft }> | null {
+  for (const [sessionId, draft] of Object.entries(readGuestDraftsForSignIn(workspaceId))) {
+    if (draft.catalogHandoffId === draftId) return { sessionId, draft };
+  }
+  return null;
+}
+
+export function chatTransferSource(transfer: CatalogChatDraftTransfer): string {
+  return transfer.scopedSource === undefined ? transfer.sourceWorkspaceId
+    : checkoutChatDraftScope(transfer.scopedSource.userId, transfer.sourceWorkspaceId);
+}
+
+function matchesWorkspaceRevision(transfer: CatalogChatDraftTransfer, draft: StoredChatDraft): boolean {
+  const { workspaceSource } = transfer;
+  return workspaceSource === undefined
+    || (workspaceSource.updatedAt === draft.updatedAt && workspaceSource.contentHash === guestDraftContentHash(draft));
+}
+
+export function readChatTransferSource(transfer: CatalogChatDraftTransfer): CheckoutChatDraft | null {
+  const source = transfer.scopedSource ?? transfer.workspaceSource;
+  if (source === undefined) return findCatalogDraft(transfer.sourceWorkspaceId, transfer.draftId);
+  const draft = readGuestDraftsForSignIn(chatTransferSource(transfer))[source.sessionId];
+  const marker = transfer.workspaceSource !== undefined && isMarkedGuestDraftId(transfer.draftId) ? transfer.draftId : undefined;
+  return draft?.updatedAt === source.updatedAt && draft.catalogHandoffId === marker
+    && matchesWorkspaceRevision(transfer, draft)
+    ? { sessionId: source.sessionId, draft } : null;
+}
+
 function hasUnambiguousCheckoutDraft(transfer: CatalogChatDraftTransfer): boolean {
-  const { sourceWorkspaceId, destinationWorkspaceId, draftId } = transfer;
-  const matches = (id: string): Array<StoredChatDraft> =>
-    Object.values(loadChatDraftWorkspaceState(id)).filter((draft) => draft.catalogHandoffId === draftId);
+  const { sourceWorkspaceId, destinationWorkspaceId, draftId, workspaceSource } = transfer;
+  if (transfer.scopedSource !== undefined || (workspaceSource !== undefined && !isMarkedGuestDraftId(draftId))) {
+    return readChatTransferSource(transfer) !== null
+      && (destinationWorkspaceId === null || findCatalogDraft(destinationWorkspaceId, draftId) === null);
+  }
+  const matches = (id: string): Array<CheckoutChatDraft> =>
+    Object.entries(readGuestDraftsForSignIn(id)).flatMap(([sessionId, draft]) =>
+      draft.catalogHandoffId === draftId ? [{ sessionId, draft }] : []);
   const source = matches(sourceWorkspaceId);
+  if (workspaceSource !== undefined && (source[0]?.sessionId !== workspaceSource.sessionId
+    || !matchesWorkspaceRevision(transfer, source[0].draft))) return false;
   const destination = destinationWorkspaceId === null || sourceWorkspaceId === destinationWorkspaceId ? [] : matches(destinationWorkspaceId);
   // A tab can close after staging the copy but before clearing the source.
   return source.length + destination.length === 1 || (source.length === 1 && destination.length === 1
-    && areChatDraftContentsEqual(source[0], destination[0]));
+    && matchesWorkspaceRevision(transfer, destination[0].draft) && areChatDraftContentsEqual(source[0].draft, destination[0].draft));
 }
 
-export function persistCheckoutChatTransfer(userId: string, transfer: CatalogChatDraftTransfer): boolean {
-  if (handoff !== null && handoff.userId !== userId) return false;
-  const previous = handoff?.transfer;
-  if (previous != null && (previous.draftId !== transfer.draftId || previous.sourceWorkspaceId !== transfer.sourceWorkspaceId
-    || (previous.destinationWorkspaceId !== null && previous.destinationWorkspaceId !== transfer.destinationWorkspaceId))) return false;
-  const next: CatalogChatHandoff = { userId, topic: handoff?.topic ?? null, transfer, checkout: true };
-  if (!hasUnambiguousCheckoutDraft(transfer) || !writeCatalogChatHandoff(next)) return false;
-  handoff = next;
-  notifyCatalogChatHandoffChanged();
-  return true;
+function checkoutScopeKey(scope: string): string {
+  return storageKey + ":" + scope;
 }
 
-export function hasStoredCheckoutChatTransfer(userId: string, transfer: CatalogChatDraftTransfer): boolean {
-  const stored = loadCatalogChatHandoff();
-  return stored?.checkout === true && stored.userId === userId && stored.transfer?.draftId === transfer.draftId
-    && stored.transfer.sourceWorkspaceId === transfer.sourceWorkspaceId
-    && stored.transfer.destinationWorkspaceId === transfer.destinationWorkspaceId && hasUnambiguousCheckoutDraft(transfer);
+export function checkoutChatTransferKey(userId: string, workspaceId: string): string {
+  return checkoutScopeKey(checkoutChatDraftScope(userId, workspaceId));
 }
 
-function checkoutKey(userId: string, workspaceId: string): string {
-  return checkoutKeyPrefix + JSON.stringify([getAppConfig().apiBaseUrl, userId, workspaceId]);
+function parsePendingTransfer(raw: string | null): Partial<CatalogChatDraftTransfer> | null {
+  if (raw === null) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // The handoff consumer reports malformed claims.
+    return null;
+  }
 }
 
-function checkoutTransferValue({ draftId, sourceWorkspaceId, destinationWorkspaceId }: CatalogChatDraftTransfer): string {
-  return JSON.stringify({ draftId, sourceWorkspaceId, destinationWorkspaceId });
+function readPendingTransfer(scope: string): Partial<CatalogChatDraftTransfer> | null {
+  return parsePendingTransfer(window.localStorage.getItem(checkoutScopeKey(scope)));
 }
 
-// A tab restored from an older version may still hold a second copy of this exact claim.
+export function isCheckoutChatDraftAwaitingClaim(scope: string, draftId: string): boolean {
+  return readPendingTransfer(scope)?.draftId === draftId;
+}
+
+// A new account can keep both guest IDs. Reserve the unassigned slot until the editor accepts it.
+export function reservedGuestEditorId(scope: string): string | undefined {
+  const transfer = readPendingTransfer(scope);
+  const source = transfer?.scopedSource;
+  return source != null && transfer?.sourceWorkspaceId !== undefined
+    && checkoutChatDraftScope(source.userId, transfer.sourceWorkspaceId) === scope ? source.sessionId : undefined;
+}
+
+function checkoutTransferValue({ draftId, sourceWorkspaceId, destinationWorkspaceId, scopedSource, workspaceSource }: CatalogChatDraftTransfer): string {
+  return JSON.stringify({ draftId, sourceWorkspaceId, destinationWorkspaceId, scopedSource, workspaceSource });
+}
+
+function isWorkspaceRevision(source: NonNullable<CatalogChatDraftTransfer["workspaceSource"]>): boolean {
+  return isNonEmptyString(source?.sessionId) && Number.isSafeInteger(source.updatedAt) && source.updatedAt >= 0
+    && Number.isSafeInteger(source.contentHash) && source.contentHash >= 0 && source.contentHash <= 0xffffffff;
+}
+
+// A tab knows the catalog marker, but only the shared claim carries the selected revision.
+function isSharedCatalogTransfer(transfer: CatalogChatDraftTransfer, raw: string | null): boolean {
+  const shared = parsePendingTransfer(raw);
+  return shared?.draftId === transfer.draftId && shared.sourceWorkspaceId === transfer.sourceWorkspaceId
+    && shared.destinationWorkspaceId === transfer.destinationWorkspaceId && shared.scopedSource === undefined
+    && (shared.workspaceSource === undefined || (isMarkedGuestDraftId(transfer.draftId) && isWorkspaceRevision(shared.workspaceSource)));
+}
+
 function reconcileCheckoutTabCopy(key: string, raw: string | null): void {
   const transfer = handoff?.transfer;
   if (handoff?.userId != null && transfer?.destinationWorkspaceId != null
-    && checkoutKey(handoff.userId, transfer.destinationWorkspaceId) === key && checkoutTransferValue(transfer) === raw) {
+    && checkoutChatTransferKey(handoff.userId, transfer.destinationWorkspaceId) === key && isSharedCatalogTransfer(transfer, raw)) {
     consumeCatalogChatDraftTransfer(handoff);
   } else notifyCatalogChatHandoffChanged();
+}
+
+// Publish only the revision selected before the guest was drained. A scoped editor
+// keeps its own slot until verification, even if the initiating tab has closed.
+export function saveVerifiedGuestChatDraft(
+  sourceUserId: string, sourceWorkspaceId: string, reference: GuestChatDraftReference,
+  destinationUserId: string, destinationWorkspaceId: string,
+): void {
+  const { draftId, sessionId, updatedAt } = reference;
+  const guestScope = checkoutChatDraftScope(sourceUserId, sourceWorkspaceId);
+  const scopedSource = reference.storage === "scoped" ? { userId: sourceUserId, sessionId, updatedAt } : undefined;
+  const contentHash = reference.unmarkedContentHash ?? reference.markedContentHash;
+  const workspaceSource = contentHash === undefined ? undefined : { sessionId, updatedAt, contentHash };
+  const transfer = { draftId, sourceWorkspaceId, destinationWorkspaceId, scopedSource, workspaceSource };
+  const source = readChatTransferSource(transfer);
+  const scoped = loadChatDraftWorkspaceState(guestScope);
+  const destinationScope = checkoutChatDraftScope(destinationUserId, destinationWorkspaceId);
+  const settled = readScopedDraftChanges(guestScope).length === 0;
+  if (source === null && settled) {
+    // The previous retirement can have moved the source before the tab closed.
+    const received = readCheckoutChatDraft(destinationScope);
+    if (received?.draft.catalogHandoffId === draftId && received.draft.updatedAt === updatedAt
+      && matchesWorkspaceRevision(transfer, received.draft)
+      && Object.keys(scoped).length === (guestScope === destinationScope ? 1 : 0)) return;
+  }
+  // An in-place upgrade can stop between staging the verified copy and retiring the workspace source.
+  const staged = guestScope === destinationScope && scopedSource === undefined && source !== null
+    && matchesStoredDraft(scoped[sessionId], { ...source.draft, catalogHandoffId: draftId })
+    && readCheckoutChatTransfer(destinationUserId, destinationWorkspaceId) === checkoutTransferValue(transfer);
+  if (!settled || source?.sessionId !== sessionId || source.draft.updatedAt !== updatedAt
+    || Object.keys(scoped).length !== (scopedSource !== undefined || staged ? 1 : 0) || !hasUnambiguousCheckoutDraft(transfer)) {
+    throw new Error("The saved guest chat draft changed before conversion. Its local data was preserved.");
+  }
+  saveVerifiedCheckoutChatTransfer(destinationUserId, transfer);
 }
 
 // Only the completed guest conversion knows both workspaces. Payment and its tab can end before chat opens.
@@ -133,7 +245,7 @@ export function saveVerifiedCheckoutChatTransfer(userId: string, transfer: Catal
   if (destinationWorkspaceId === null || !isWorkspaceId(destinationWorkspaceId) || !isWorkspaceId(sourceWorkspaceId)) {
     throw new Error("Invalid verified chat draft workspace.");
   }
-  const key = checkoutKey(userId, destinationWorkspaceId);
+  const key = checkoutChatTransferKey(userId, destinationWorkspaceId);
   const raw = checkoutTransferValue(transfer);
   const previous = window.localStorage.getItem(key);
   if (previous !== null && previous !== raw) throw new Error("Another guest chat draft is waiting in the destination workspace.");
@@ -141,12 +253,34 @@ export function saveVerifiedCheckoutChatTransfer(userId: string, transfer: Catal
     window.localStorage.setItem(key, raw);
     if (window.localStorage.getItem(key) !== raw) throw new Error("The browser did not retain the verified chat draft transfer.");
   }
+  // Conversion can keep the guest workspace. Its warmed session must no longer expose
+  // this draft through the unverified workspace map, even before Chat mounts.
+  const source = transfer.workspaceSource === undefined ? null : readChatTransferSource(transfer);
+  if (transfer.workspaceSource !== undefined && source === null) {
+    if (previous === null && window.localStorage.getItem(key) === raw) window.localStorage.removeItem(key);
+    throw new Error("The saved guest chat draft changed before conversion. Its local data was preserved.");
+  }
+  const destination = source !== null && sourceWorkspaceId === destinationWorkspaceId
+    ? source : findCatalogDraft(destinationWorkspaceId, transfer.draftId);
+  if (destination !== null) {
+    const scope = checkoutChatDraftScope(userId, destinationWorkspaceId);
+    const draft = { ...destination.draft, catalogHandoffId: transfer.draftId };
+    if (readCheckoutChatDraft(scope) === null && hasUnambiguousCheckoutDraft(transfer)) {
+      replaceCheckoutChatDraft(scope, null, { sessionId: destination.sessionId, draft });
+    }
+    const saved = readCheckoutChatDraft(scope);
+    if (saved?.draft.catalogHandoffId !== transfer.draftId || !areChatDraftContentsEqual(saved.draft, draft)
+      || (source !== null && (saved.sessionId !== destination.sessionId || !matchesWorkspaceRevision(transfer, saved.draft)))) {
+      throw new Error("The browser did not retain the verified chat draft transfer.");
+    }
+    retireCheckoutChatDraftSource(destinationWorkspaceId, transfer.draftId, destination);
+  }
   reconcileCheckoutTabCopy(key, raw);
 }
 
 export function readCheckoutChatTransfer(userId: string, workspaceId: string): string | null {
   try {
-    return window.localStorage.getItem(checkoutKey(userId, workspaceId));
+    return window.localStorage.getItem(checkoutChatTransferKey(userId, workspaceId));
   } catch (error) {
     if (isBlockedStorage(error)) return null;
     throw error;
@@ -156,15 +290,24 @@ export function readCheckoutChatTransfer(userId: string, workspaceId: string): s
 export function acceptCheckoutChatTransfer(
   userId: string, workspaceId: string, expected: string, accept: (transfer: CatalogChatDraftTransfer) => boolean,
 ): void {
-  const key = checkoutKey(userId, workspaceId);
+  const key = checkoutChatTransferKey(userId, workspaceId);
   if (window.localStorage.getItem(key) !== expected) return;
   const transfer: Partial<CatalogChatDraftTransfer> | null = JSON.parse(expected);
   if (transfer?.destinationWorkspaceId !== workspaceId || !isNonEmptyString(transfer.draftId)
-    || typeof transfer.sourceWorkspaceId !== "string" || !isWorkspaceId(transfer.sourceWorkspaceId)) {
+    || typeof transfer.sourceWorkspaceId !== "string" || !isWorkspaceId(transfer.sourceWorkspaceId)
+    || (transfer.scopedSource !== undefined && (!isNonEmptyString(transfer.scopedSource?.userId)
+      || !isNonEmptyString(transfer.scopedSource.sessionId) || !Number.isSafeInteger(transfer.scopedSource.updatedAt)))
+    || (transfer.workspaceSource !== undefined && (transfer.scopedSource !== undefined || !isWorkspaceRevision(transfer.workspaceSource)
+      || (!isMarkedGuestDraftId(transfer.draftId)
+        && transfer.draftId !== unmarkedGuestDraftId(transfer.workspaceSource.sessionId, transfer.workspaceSource.updatedAt))))) {
     throw new Error("The saved chat draft transfer is invalid.");
   }
-  const verified = { draftId: transfer.draftId, sourceWorkspaceId: transfer.sourceWorkspaceId, destinationWorkspaceId: workspaceId };
-  if (!hasUnambiguousCheckoutDraft(verified) || !accept(verified)) return;
+  const verified = { draftId: transfer.draftId, sourceWorkspaceId: transfer.sourceWorkspaceId, destinationWorkspaceId: workspaceId,
+    scopedSource: transfer.scopedSource, workspaceSource: transfer.workspaceSource };
+  const received = readCheckoutChatDraft(checkoutChatDraftScope(userId, workspaceId));
+  if (received === null ? !hasUnambiguousCheckoutDraft(verified)
+    : received.draft.catalogHandoffId !== transfer.draftId || !matchesWorkspaceRevision(verified, received.draft)) return;
+  if (!accept(verified)) return;
   if (window.localStorage.getItem(key) === expected) window.localStorage.removeItem(key);
   notifyCatalogChatHandoffChanged();
 }
@@ -180,19 +323,24 @@ export function bindCatalogChatHandoffOwner(userId: string): void {
 }
 
 export function clearCatalogChatHandoff(): void {
-  guestSignInUserId = null;
+  guestSignInHold = null;
   storeCatalogChatHandoff(null);
 }
 
 export function readCatalogChatGuestSignInUserId(): string | null {
-  return guestSignInUserId;
+  return guestSignInHold?.userId ?? null;
 }
 
-export function holdCatalogChatDuringGuestSignIn(userId: string): boolean {
-  if (guestSignInUserId === userId) return false;
-  guestSignInUserId = userId;
+export function holdCatalogChatDuringGuestSignIn(userId: string): (() => void) | null {
+  if (guestSignInHold?.userId === userId) return null;
+  const hold = { userId };
+  guestSignInHold = hold;
   notifyCatalogChatHandoffChanged();
-  return true;
+  return () => {
+    if (guestSignInHold !== hold) return;
+    guestSignInHold = null;
+    notifyCatalogChatHandoffChanged();
+  };
 }
 
 export function consumeCatalogChatTopic(expected: CatalogChatHandoff): void {
@@ -203,17 +351,6 @@ export function consumeCatalogChatDraftTransfer(expected: CatalogChatHandoff): v
   if (handoff === expected) storeCatalogChatHandoff({ ...expected, transfer: null });
 }
 
-export function cancelCatalogChatDraftTransfer(userId: string, workspaceId: string): void {
-  const wasSignInInProgress = guestSignInUserId === userId;
-  if (wasSignInInProgress) guestSignInUserId = null;
-  if (handoff?.userId === userId && handoff.transfer?.sourceWorkspaceId === workspaceId
-    && handoff.transfer.destinationWorkspaceId === null) {
-    consumeCatalogChatDraftTransfer(handoff);
-  } else if (wasSignInInProgress) {
-    notifyCatalogChatHandoffChanged();
-  }
-}
-
 export function carryCatalogChatHandoffThroughGuestConversion(
   sourceUserId: string,
   sourceWorkspaceId: string,
@@ -221,46 +358,64 @@ export function carryCatalogChatHandoffThroughGuestConversion(
   destinationWorkspaceId: string,
 ): void {
   if (handoff === null || handoff.userId !== sourceUserId) return;
-  if (guestSignInUserId === sourceUserId) guestSignInUserId = null;
   // A Checkout transfer has one shared claim, never a second claim in the sign-in tab.
   const transfer = !handoff.checkout && handoff.transfer?.sourceWorkspaceId === sourceWorkspaceId
     ? { ...handoff.transfer, destinationWorkspaceId } : null;
   storeCatalogChatHandoff({
     topic: handoff.topic,
     userId: destinationUserId,
-    transfer: transfer !== null && readCheckoutChatTransfer(destinationUserId, destinationWorkspaceId) === checkoutTransferValue(transfer)
+    transfer: transfer !== null && isSharedCatalogTransfer(transfer, readCheckoutChatTransfer(destinationUserId, destinationWorkspaceId))
       ? null : transfer,
   });
 }
 
-function findLatestMarkedCatalogDraftId(workspaceId: string): string | null {
+function findIndependentCatalogDraftId(
+  workspaceId: string, selectedDraftId: string | undefined, preferredId: string | undefined,
+): string | null {
   let latestDraft: StoredChatDraft | null = null;
-  for (const draft of Object.values(loadChatDraftWorkspaceState(workspaceId))) {
-    if (draft.catalogHandoffId === undefined) continue;
+  for (const draft of Object.values(readGuestDraftsForSignIn(workspaceId))) {
+    const id = draft.catalogHandoffId;
+    if (id === undefined || id === selectedDraftId || id.startsWith(guestSignInDraftPrefix)) continue;
+    if (id === preferredId) return id;
     if (latestDraft === null || latestDraft.updatedAt < draft.updatedAt) latestDraft = draft;
   }
   return latestDraft?.catalogHandoffId ?? null;
 }
 
-export function prepareCatalogChatGuestSignIn(
-  userId: string,
-  workspaceId: string,
-  markActiveDraftForTransfer: (() => string | null) | undefined,
-): string | undefined {
-  const { origin, pathname, search, hash } = window.location;
-  const route = splitWorkspaceRoutePath(pathname);
-  const canReturnToCatalogChat = hash === "" && normalizeRoutePath(route.appPath) === chatRoute
-    && route.workspaceId === workspaceId.toLowerCase();
-  const topic = handoff?.userId === userId ? handoff.topic : null;
-  const activeDraftId = topic !== null ? markActiveDraftForTransfer?.() : null;
-  const draftId = activeDraftId ?? findLatestMarkedCatalogDraftId(workspaceId);
-  if (draftId === null && topic === null) return undefined;
-  storeCatalogChatHandoff({
+// The selected draft travels with the conversion. Only an independent catalog request stays tab-local.
+export function preserveCatalogChatForSignIn(
+  userId: string, workspaceId: string, selectedDraftId: string | undefined, storageErrorMessage: string,
+): boolean {
+  if (handoff !== null && handoff.userId !== userId) throw new Error(storageErrorMessage);
+  const topic = handoff?.topic ?? null;
+  const prior = handoff?.checkout ? null : handoff?.transfer;
+  if (prior != null && (prior.sourceWorkspaceId !== workspaceId || prior.destinationWorkspaceId !== null)) {
+    throw new Error(storageErrorMessage);
+  }
+  const draftId = findIndependentCatalogDraftId(workspaceId, selectedDraftId, prior?.draftId);
+  if (draftId === null && topic === null && selectedDraftId === undefined) return false;
+  const saved = storeCatalogChatHandoff({
     userId,
     topic,
     transfer: draftId === null ? null : { draftId, sourceWorkspaceId: workspaceId, destinationWorkspaceId: null },
   });
-  return canReturnToCatalogChat ? origin + chatRoute + search : undefined;
+  if (!saved && (draftId !== null || topic !== null || prior != null)) throw new Error(storageErrorMessage);
+  return true;
+}
+
+export function prepareCatalogChatGuestSignIn(
+  userId: string,
+  workspaceId: string,
+  prepareGuestChatDraft: ((userId: string, workspaceId: string) => GuestChatDraftSelection) | undefined,
+  storageErrorMessage: string,
+): GuestChatDraftSelection & Readonly<{ returnUrl?: string }> {
+  const { origin, pathname, search, hash } = window.location;
+  const route = splitWorkspaceRoutePath(pathname);
+  const canReturnToCatalogChat = hash === "" && normalizeRoutePath(route.appPath) === chatRoute
+    && route.workspaceId === workspaceId.toLowerCase();
+  const selection = prepareGuestChatDraft?.(userId, workspaceId) ?? {};
+  if (!preserveCatalogChatForSignIn(userId, workspaceId, selection.chatDraft?.draftId, storageErrorMessage)) return selection;
+  return { ...selection, returnUrl: canReturnToCatalogChat ? origin + chatRoute + search : undefined };
 }
 
 function captureCatalogChatHandoff(): void {
@@ -282,7 +437,7 @@ function captureCatalogChatHandoff(): void {
   handoff = loadCatalogChatHandoff();
   const destination = handoff?.transfer?.destinationWorkspaceId;
   if (handoff?.userId != null && destination != null) {
-    reconcileCheckoutTabCopy(checkoutKey(handoff.userId, destination), readCheckoutChatTransfer(handoff.userId, destination));
+    reconcileCheckoutTabCopy(checkoutChatTransferKey(handoff.userId, destination), readCheckoutChatTransfer(handoff.userId, destination));
   }
 }
 

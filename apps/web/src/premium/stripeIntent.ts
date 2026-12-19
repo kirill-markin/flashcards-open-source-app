@@ -5,7 +5,8 @@ import { analyticsPaywallEntryPoints } from "../analytics/events";
 import { ApiContractError, parseEnum, parseNullableBoolean, parseObject, parseString, type JsonObject } from "../apiContracts/core";
 import { parseStripePrice, parseStripeProduct, parseStripeSessionId, parseStripeStylesPrice, parseStripeUuid,
   type StripePrice, type StripeProduct, type StripeStylesPrice } from "../apiContracts/stripeBilling";
-import { readPendingGuestConversion } from "../appData/session/guest/browserGuestStorage";
+import { readPendingGuestConversion, type PendingGuestConversion } from "../appData/session/guest/browserGuestStorage";
+import { guestSignInDraftPrefix } from "../chat/composer/drafts/chatDraftStorage";
 import { saveVerifiedCheckoutChatTransfer, type CatalogChatDraftTransfer } from "../chat/handoff/catalogChatHandoff";
 import { getAppConfig } from "../config";
 import { resolveSupportedLocale } from "../i18n/locales";
@@ -226,8 +227,11 @@ function parseGuestChatTransfer(value: JsonObject): CatalogChatDraftTransfer | u
     || (value.guestStyleSourceUserId === undefined) !== (destinationWorkspaceId === null)) {
     throw new ApiContractError("localStorage", "stripeIntent.guestChatTransfer", "guest Checkout workspace mapping");
   }
+  const draftId = parseString(transfer.draftId, "localStorage", "guestChatTransfer.draftId");
+  parseStripeUuid(draftId.startsWith(guestSignInDraftPrefix) ? draftId.slice(guestSignInDraftPrefix.length) : draftId,
+    "localStorage", "guestChatTransfer.draftId");
   return {
-    draftId: parseStripeUuid(transfer.draftId, "localStorage", "guestChatTransfer.draftId"),
+    draftId,
     sourceWorkspaceId,
     destinationWorkspaceId,
   };
@@ -369,6 +373,12 @@ export function storeGuestStripeCheckout(intent: StripeIntent): string {
   return token;
 }
 
+function matchesGuestCheckout(conversion: PendingGuestConversion | null, sourceUserId: string, token: string): boolean {
+  // Older saved conversions predate both attempt identifiers.
+  return conversion === null || (conversion.sourceUserId === sourceUserId && conversion.signInId === undefined
+    && (conversion.checkoutToken === undefined || conversion.checkoutToken === token));
+}
+
 export function guestStripeCheckoutReturnUrl(sourceUserId: string): string | null {
   const draft = readStripeIntentRecord(intentKey, (value) => {
     if (value.userId !== sourceUserId || !isGuestDraft(value)) return null;
@@ -378,7 +388,7 @@ export function guestStripeCheckoutReturnUrl(sourceUserId: string): string | nul
     return { checkout, locale: typeof value.locale === "string" ? resolveSupportedLocale(value.locale) : null,
       country: validatedPricingCountry(value.country), product: value.product };
   });
-  if (draft === null) return null;
+  if (draft === null || !matchesGuestCheckout(readPendingGuestConversion(), sourceUserId, draft.checkout)) return null;
   const url = new URL(settingsSubscriptionRoute, window.location.origin);
   url.searchParams.set("premium", "checkout");
   url.searchParams.set("premium_checkout_token", draft.checkout);
@@ -394,14 +404,17 @@ export function bindGuestStripeCheckout(sourceUserId: string, destinationUserId:
   if (intent?.checkoutAfterSignIn != null && intent.guestStyleSourceUserId === undefined) {
     const transfer = intent.guestChatTransfer;
     const conversion = readPendingGuestConversion();
+    if (!matchesGuestCheckout(conversion, sourceUserId, intent.checkoutAfterSignIn)) return false;
     const destinationWorkspaceId = conversion?.result?.workspace.workspaceId;
     if (transfer !== undefined) {
       if (conversion?.phase !== "completed" || conversion.sourceUserId !== sourceUserId
         || conversion.sourceWorkspaceId !== transfer.sourceWorkspaceId || conversion.destinationUserId !== destinationUserId
+        || (conversion.chatDraft !== undefined && (conversion.chatDraft.storage !== "workspace" || conversion.chatDraft.draftId !== transfer.draftId))
         || destinationWorkspaceId === undefined) {
         throw new Error("The chat draft does not match the confirmed guest workspace transfer. Retry sign-in.");
       }
-      saveVerifiedCheckoutChatTransfer(destinationUserId, { ...transfer, destinationWorkspaceId });
+      // Only legacy conversions rely on the payment intent to publish the draft.
+      if (conversion.chatDraft === undefined) saveVerifiedCheckoutChatTransfer(destinationUserId, { ...transfer, destinationWorkspaceId });
     }
     storeStripeIntent({ ...intent, userId: destinationUserId, guestStyleSourceUserId: sourceUserId, guestChatTransfer: undefined });
   }
@@ -418,10 +431,10 @@ export function clearStripeEntryParams(query: URLSearchParams): URLSearchParams 
   return next;
 }
 
-export function cancelGuestStripeCheckout(sourceUserId: string, expectedToken?: string): void {
+export function cancelGuestStripeCheckout(sourceUserId: string, expectedToken: string, canClearEntry?: () => boolean): void {
   const cancelled = readStripeIntentRecord(intentKey, (value) => {
     if (value.userId !== sourceUserId || !isGuestDraft(value) || value.guestStyleSourceUserId !== undefined
-      || (expectedToken !== undefined && value.checkoutAfterSignIn !== expectedToken)
+      || value.checkoutAfterSignIn !== expectedToken
       || (value.guestApiBaseUrl !== getAppConfig().apiBaseUrl && !isLegacyGuestCheckout(value))) return null;
     return { captureId: value.captureId == null ? null : parseStripeUuid(value.captureId, "localStorage", "stripeIntent.captureId") };
   });
@@ -431,7 +444,10 @@ export function cancelGuestStripeCheckout(sourceUserId: string, expectedToken?: 
     void discardStylePreviewPurchase(sourceUserId, cancelled.captureId).catch((error) =>
       console.error("Could not discard the cancelled style purchase", { sourceUserId, error }));
   }
+  if (canClearEntry?.() === false) return;
   const url = new URL(window.location.href);
+  const entryToken = url.searchParams.get("premium_checkout_token");
+  if (entryToken !== null && entryToken !== expectedToken) return;
   url.search = clearStripeEntryParams(url.searchParams).toString();
   window.history.replaceState(window.history.state, "", url);
 }

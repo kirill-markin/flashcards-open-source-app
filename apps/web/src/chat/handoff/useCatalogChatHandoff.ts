@@ -7,31 +7,28 @@ import { hasChatDraftContent } from "../composer/chatComposerState";
 import { useChatDraft } from "../composer/drafts/ChatDraftContext";
 import {
   areChatDraftContentsEqual,
+  checkoutChatDraftScope,
   clearStoredChatDraftForSessionIfUnchanged,
   loadChatDraftWorkspaceState,
-  type StoredChatDraft,
+  readCheckoutChatDraft,
+  replaceCheckoutChatDraft,
+  retireCheckoutChatDraftSource,
 } from "../composer/drafts/chatDraftStorage";
 import { useChatSession } from "../sessionController";
 import { withChatSessionWarmStartLock } from "../sessionController/lifecycle/warmStart";
 import {
   acceptCheckoutChatTransfer,
+  chatTransferSource,
   type CatalogChatDraftTransfer,
   consumeCatalogChatDraftTransfer,
   consumeCatalogChatTopic,
+  findCatalogDraft,
   readCatalogChatGuestSignInUserId,
   readCatalogChatHandoff,
   readCheckoutChatTransfer,
+  readChatTransferSource,
   subscribeToCatalogChatHandoff,
 } from "./catalogChatHandoff";
-
-type StoredCatalogDraft = Readonly<{ sessionId: string; draft: StoredChatDraft }>;
-
-function findCatalogDraft(workspaceId: string, draftId: string): StoredCatalogDraft | null {
-  for (const [sessionId, draft] of Object.entries(loadChatDraftWorkspaceState(workspaceId))) {
-    if (draft.catalogHandoffId === draftId) return { sessionId, draft };
-  }
-  return null;
-}
 
 export function useCatalogChatHandoff(
   canOpen: boolean,
@@ -40,8 +37,8 @@ export function useCatalogChatHandoff(
   const { activeWorkspace, isSessionVerified, session, setErrorMessage } = useAppData();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
   const { t } = useI18n();
-  const { draft, readActiveDraft, stageCatalogDraftForSession, suppressNextSessionDraftCarryover } = useChatDraft();
-  const { currentSessionId, canStartCatalogConversation, startCatalogConversation } = useChatSession();
+  const { draft, waitingCheckoutSessionId, readActiveDraft, stageCatalogDraftForSession, suppressNextSessionDraftCarryover } = useChatDraft();
+  const { currentSessionId, isHistorySessionSelected, archivedSessionIds, canStartCatalogConversation, startCatalogConversation } = useChatSession();
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
   const pending = useSyncExternalStore(subscribeToCatalogChatHandoff, readCatalogChatHandoff);
@@ -52,9 +49,12 @@ export function useCatalogChatHandoff(
 
   const hasTabRequest = pending !== null && pending.userId === session?.userId
     && (pending.topic !== null || pending.transfer?.destinationWorkspaceId === workspaceId);
+  const canRecoverCheckout = isReady && !isHistorySessionSelected && !hasTabRequest && session?.profile?.email != null
+    && session.browserGuestCapabilities?.isGuest !== true && workspaceId !== null;
   const checkout = useSyncExternalStore(subscribeToCatalogChatHandoff, () =>
-    isReady && !hasTabRequest && session?.profile?.email != null && session.browserGuestCapabilities?.isGuest !== true && workspaceId !== null
-      ? readCheckoutChatTransfer(session.userId, workspaceId) : null);
+    canRecoverCheckout ? readCheckoutChatTransfer(session.userId, workspaceId) : null);
+  const waitingSessionId = canRecoverCheckout ? waitingCheckoutSessionId : null;
+  const waitingArchived = waitingSessionId !== null && archivedSessionIds.has(waitingSessionId);
 
   const reportFailure = useEffectEvent((error: unknown): void => {
     if (!markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
@@ -69,51 +69,90 @@ export function useCatalogChatHandoff(
 
     try {
       const activeDraft = readActiveDraft();
-      const hasActiveDraft = hasChatDraftContent(activeDraft.inputText, activeDraft.pendingAttachments);
+      // A catalog draft can already be visible before the editor ref catches up.
+      const hasActiveDraft = hasDraft || hasChatDraftContent(activeDraft.inputText, activeDraft.pendingAttachments);
+      const owner = checkoutChatDraftScope(session.userId, workspaceId);
       const restoreDraft = (transfer: CatalogChatDraftTransfer): boolean => {
         if (transfer.destinationWorkspaceId !== workspaceId || activeDraft.workspaceId !== workspaceId) return false;
-        const sourceDraft = findCatalogDraft(transfer.sourceWorkspaceId, transfer.draftId);
-        const destinationDraft = transfer.sourceWorkspaceId === workspaceId
-          ? sourceDraft
+        const source = chatTransferSource(transfer);
+        const sourceDraft = readChatTransferSource(transfer);
+        const received = expectedCheckout === null ? null : readCheckoutChatDraft(owner);
+        // A marked source can already be hidden by an interrupted retirement.
+        const destinationDraft = source === workspaceId
+          ? sourceDraft ?? (transfer.workspaceSource === undefined ? received : null)
           : findCatalogDraft(workspaceId, transfer.draftId);
-        const draftToRestore = destinationDraft ?? sourceDraft;
+        if (expectedCheckout === null && source !== workspaceId && sourceDraft !== null && destinationDraft !== null
+          && !areChatDraftContentsEqual(sourceDraft.draft, destinationDraft.draft)) {
+          throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
+        }
+        const draftToRestore = received ?? destinationDraft ?? sourceDraft;
         if (draftToRestore === null) return expectedCheckout === null;
 
-        let acceptedSessionId = activeDraft.sessionId;
-        if (activeDraft.catalogHandoffId !== transfer.draftId) {
+        const stage = (sessionId: string): void => {
+          if (expectedCheckout === null) {
+            stageCatalogDraftForSession(sessionId, draftToRestore.draft, destinationDraft);
+          } else if (!replaceCheckoutChatDraft(owner, source === owner ? sourceDraft : null, {
+            sessionId, draft: { ...draftToRestore.draft, catalogHandoffId: transfer.draftId },
+          })) {
+            throw new Error(t("appError.storageUnavailable.title"));
+          }
+        };
+        let acceptedSessionId = received?.sessionId ?? activeDraft.sessionId;
+        if (received === null && activeDraft.catalogHandoffId !== transfer.draftId) {
           if (hasActiveDraft) return false;
           const sessionId = startCatalogConversation((nextSessionId) => {
             const stored = loadChatDraftWorkspaceState(workspaceId);
             if (stored[nextSessionId] !== undefined || (currentSessionId !== null && stored[currentSessionId] !== undefined)) {
               throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
             }
-            stageCatalogDraftForSession(nextSessionId, draftToRestore.draft, destinationDraft);
+            stage(nextSessionId);
             suppressNextSessionDraftCarryover(currentSessionId);
           });
           if (sessionId === null) return false;
           acceptedSessionId = sessionId;
           setFocusSessionId(sessionId);
+        } else if (received === null && expectedCheckout !== null && acceptedSessionId !== null) {
+          stage(acceptedSessionId);
         }
 
-        const accepted = findCatalogDraft(workspaceId, transfer.draftId);
-        if (accepted === null || accepted.sessionId !== acceptedSessionId
+        const accepted = expectedCheckout === null ? findCatalogDraft(workspaceId, transfer.draftId) : readCheckoutChatDraft(owner);
+        if (accepted === null || accepted.sessionId !== acceptedSessionId || accepted.draft.catalogHandoffId !== transfer.draftId
           || !areChatDraftContentsEqual(accepted.draft, draftToRestore.draft)) return false;
-        if (sourceDraft !== null && transfer.sourceWorkspaceId !== workspaceId) {
-          clearStoredChatDraftForSessionIfUnchanged(transfer.sourceWorkspaceId, sourceDraft.sessionId,
-            sourceDraft.draft, sourceDraft.draft.updatedAt);
+        if (destinationDraft !== null && expectedCheckout !== null && areChatDraftContentsEqual(destinationDraft.draft, accepted.draft)) {
+          retireCheckoutChatDraftSource(workspaceId, transfer.draftId, destinationDraft);
+        }
+        if (sourceDraft !== null && source !== workspaceId && source !== owner
+          && areChatDraftContentsEqual(sourceDraft.draft, accepted.draft)) {
+          if (transfer.scopedSource === undefined) retireCheckoutChatDraftSource(source, transfer.draftId, sourceDraft);
+          else clearStoredChatDraftForSessionIfUnchanged(source, sourceDraft.sessionId, sourceDraft.draft, sourceDraft.draft.updatedAt);
         }
         return true;
       };
 
-      if (expectedCheckout !== null) {
-        if (expectedCheckout === checkout) {
-          acceptCheckoutChatTransfer(session.userId, workspaceId, expectedCheckout, restoreDraft);
+      if (expectedCheckout !== null || waitingSessionId !== null) {
+        if (!canRecoverCheckout || expectedCheckout !== checkout) return;
+        if (expectedCheckout !== null) acceptCheckoutChatTransfer(session.userId, workspaceId, expectedCheckout, restoreDraft);
+        if (waitingSessionId === null || hasActiveDraft || currentSessionId === waitingSessionId
+          || (currentSessionId !== null && loadChatDraftWorkspaceState(workspaceId)[currentSessionId] !== undefined)) return;
+        const saved = readCheckoutChatDraft(owner);
+        if (saved?.sessionId !== waitingSessionId) return;
+        if (waitingArchived) {
+          if (currentSessionId !== null && !archivedSessionIds.has(currentSessionId)
+            && replaceCheckoutChatDraft(owner, saved, { ...saved, sessionId: currentSessionId })) {
+            setFocusSessionId(currentSessionId);
+          }
+          return;
         }
+        const resumed = startCatalogConversation(() => suppressNextSessionDraftCarryover(currentSessionId), waitingSessionId);
+        if (resumed !== null) setFocusSessionId(resumed);
         return;
       }
 
       const handoff = readCatalogChatHandoff();
       if (handoff?.userId !== session.userId) return;
+      // A tab-local catalog request must also wait for the main editor when a conversion draft is pending.
+      if (isHistorySessionSelected && (waitingCheckoutSessionId !== null
+        || readCheckoutChatTransfer(session.userId, workspaceId) !== null)) return;
       if (handoff.transfer?.destinationWorkspaceId != null) {
         if (restoreDraft(handoff.transfer)) consumeCatalogChatDraftTransfer(handoff);
         return;
@@ -141,11 +180,15 @@ export function useCatalogChatHandoff(
 
   useEffect(() => {
     if (!isReady) return;
-    if (checkout === null) {
+    if (checkout === null && waitingSessionId === null) {
       if (pending !== null) openCatalogChat(null);
       return;
     }
-    if (!canStartCatalogConversation) return;
+    // A tab may have closed after saving the receiving draft but before retiring
+    // its claim. That cleanup needs the lock, but no server or new conversation.
+    const alreadyReceived = checkout !== null && canRecoverCheckout
+      && readCheckoutChatDraft(checkoutChatDraftScope(session.userId, workspaceId)) !== null;
+    if ((!canStartCatalogConversation && !alreadyReceived) || (checkout === null && hasDraft)) return;
     if (typeof navigator.locks?.request !== "function") {
       reportFailure(new Error("This browser cannot coordinate chat draft recovery between tabs (Web Locks unavailable)."));
       return;
@@ -155,7 +198,8 @@ export function useCatalogChatHandoff(
       if (!cancelled) openCatalogChat(checkout);
     }).catch((error: unknown) => { if (!cancelled) reportFailure(error); });
     return () => { cancelled = true; };
-  }, [canStartCatalogConversation, checkout, currentSessionId, draft.catalogHandoffId, hasDraft, isReady, pending, session?.userId, workspaceId]);
+  }, [canStartCatalogConversation, checkout, waitingSessionId, waitingArchived, currentSessionId, isHistorySessionSelected,
+    draft.catalogHandoffId, hasDraft, isReady, pending, session?.userId, workspaceId]);
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -166,7 +210,7 @@ export function useCatalogChatHandoff(
     setFocusSessionId(null);
   }, [draft.sessionId, focusSessionId, isReady, textareaRef]);
 
-  if (checkout !== null) return hasDraft;
+  if (checkout !== null || waitingSessionId !== null) return hasDraft;
   const destinationWorkspaceId = pending?.transfer?.destinationWorkspaceId;
   return canOpen && isSessionVerified && hasDraft && pending?.userId === session?.userId
     && (destinationWorkspaceId == null || destinationWorkspaceId === workspaceId)

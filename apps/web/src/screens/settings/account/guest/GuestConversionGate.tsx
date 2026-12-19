@@ -3,7 +3,6 @@ import { AppDataProvider, useAppData } from "../../../../appData";
 import { GuestCachedCardsRecovery } from "../../../../appData/session/guest/GuestCachedCardsRecovery";
 import { readPendingGuestConversion, subscribeToBrowserGuestChanges } from "../../../../appData/session/guest/browserGuestStorage";
 import { readGuestBrowserChallenge, subscribeToGuestBrowserChallenge } from "../../../../appData/session/guest/guestBrowserChallenge";
-import { guestStripeCheckoutReturnUrl } from "../../../../premium/stripeIntent";
 import { useI18n } from "../../../../i18n";
 import { GuestBrowserChallengeScreen } from "./GuestBrowserChallengeScreen";
 import { GuestConversionScreen } from "./GuestConversionScreen";
@@ -15,9 +14,7 @@ export function GuestConversionGate(props: Readonly<{ children: ReactNode; retur
   const challenge = useSyncExternalStore(subscribeToGuestBrowserChallenge, readGuestBrowserChallenge);
   if (challenge !== null) return <GuestBrowserChallengeScreen challenge={challenge} />;
   if ((phase !== null && phase !== "draining") || sessionLoadState === "guest_conversion") {
-    const sourceUserId = readPendingGuestConversion()?.sourceUserId;
-    const returnUrl = sourceUserId === undefined ? null : guestStripeCheckoutReturnUrl(sourceUserId);
-    return <GuestConversionScreen returnUrl={returnUrl ?? props.returnUrl} />;
+    return <GuestConversionScreen returnUrl={props.returnUrl} />;
   }
   if (sessionLoadState === "guest_recovery" && cloudSettings?.linkedUserId !== null && cloudSettings?.linkedUserId !== undefined
     && cloudSettings.linkedWorkspaceId !== null) {

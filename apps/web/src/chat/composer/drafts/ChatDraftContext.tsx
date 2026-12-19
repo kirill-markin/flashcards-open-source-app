@@ -1,21 +1,33 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createBrowserUuidV4 } from "../../../browserUuid";
 import { useAppData } from "../../../appData";
+import { hasSavedBrowserGuestOwnership, readBrowserGuestState } from "../../../appData/session/guest/browserGuestStorage";
+import { useI18n } from "../../../i18n";
 import type { PendingAttachment } from "../../attachments/FileAttachment";
 import {
   areChatDraftContentsEqual,
-  buildChatDraftSessionKey,
+  checkoutChatDraftScope,
   clearStoredChatDraftForSessionIfUnchanged,
   createChatDraftContent,
+  guestDraftContentHash,
+  isMarkedGuestDraftId,
   loadChatDraftWorkspaceState,
+  matchesStoredDraft,
+  readGuestDraftsForSignIn,
+  readScopedDraftChanges,
   readStoredChatDraftForSession,
   replaceChatDraftForSession,
   storeChatDraftWorkspaceState,
   subscribeToChatDraftWorkspaceStateChanges,
   toPersistableChatDraftContent,
+  unmarkedGuestDraftId,
   type ChatDraftContent,
+  type CheckoutChatDraft,
+  type GuestChatDraftSelection,
   type StoredChatDraft,
 } from "./chatDraftStorage";
+import { useCheckoutChatDraft } from "./useCheckoutChatDraft";
+import { readCheckoutChatTransfer } from "../../handoff/catalogChatHandoff";
 import { useOptionalChatSession } from "../../sessionController";
 import { hasChatDraftContent } from "../chatComposerState";
 import {
@@ -38,6 +50,7 @@ export type ChatComposerSendPhase = "idle" | "preparingSend" | "startingRun";
 
 type ChatDraftContextValue = Readonly<{
   draft: ChatDraft;
+  waitingCheckoutSessionId: string | null;
   composerSendPhase: ChatComposerSendPhase;
   focusComposerRequestVersion: number;
   isAiImportRestartRequired: boolean;
@@ -47,7 +60,7 @@ type ChatDraftContextValue = Readonly<{
   replacePendingAttachments: (nextPendingAttachments: ReadonlyArray<PendingAttachment>) => boolean;
   moveDraftToSession: (sourceSessionId: string | null, sourceDraftUpdatedAt: number | null, targetSessionId: string, nextDraft: ChatDraftContent) => number | null;
   readActiveDraft: () => ChatDraft;
-  markActiveDraftForCatalogTransfer: () => string | null;
+  prepareGuestChatDraft: (userId: string, workspaceId: string) => GuestChatDraftSelection;
   stageCatalogDraftForSession: (sessionId: string, draft: ChatDraftContent, source: StoredChatDraftTarget | null) => void;
   replaceDraftForSession: (sessionId: string | null, nextDraft: ChatDraftContent) => void;
   stageAiImportDraft: (sessionId: string, draft: ChatDraftContent) => boolean;
@@ -68,11 +81,6 @@ type ChatDraftContextValue = Readonly<{
 
 type Props = Readonly<{
   children: ReactNode;
-}>;
-
-type TransientChatDraft = Readonly<{
-  workspaceId: string | null;
-  draft: ChatDraftContent;
 }>;
 
 type DraftTarget = Readonly<{
@@ -99,23 +107,47 @@ function createEmptyChatDraft(workspaceId: string | null): ChatDraft {
 export function ChatDraftProvider(props: Props): ReactElement {
   const { children } = props;
   const appData = useAppData();
+  const { t } = useI18n();
   const activeWorkspaceId = appData.activeWorkspace?.workspaceId ?? null;
   const accountId = appData.session?.canonicalAccountId ?? appData.session?.userId ?? null;
-  const accountScope = useMemo(() => ({ accountId }), [accountId]);
-  const draftScopeRef = useRef({ accountScope, workspaceId: activeWorkspaceId });
-  useLayoutEffect(() => {
-    draftScopeRef.current = { accountScope, workspaceId: activeWorkspaceId };
-  }, [accountScope, activeWorkspaceId]);
+  const userId = appData.session?.userId ?? null;
+  const ownerScope = userId !== null && activeWorkspaceId !== null ? checkoutChatDraftScope(userId, activeWorkspaceId) : null;
+  const isGuest = appData.session?.browserGuestCapabilities?.isGuest === true || appData.session?.authTransport === "guest";
+  const hadGuestOwner = useMemo(() => isGuest && hasSavedBrowserGuestOwnership(), [isGuest, ownerScope]);
+  const registered = appData.session?.profile?.email != null && !isGuest;
+  const checkoutScope = appData.isSessionVerified && registered ? ownerScope : null;
+  const checkout = useCheckoutChatDraft(ownerScope, activeWorkspaceId, appData.isSessionVerified, registered,
+    canWriteGuestDraft, (reason) => appData.setErrorMessage(t(reason === "ownership"
+      ? "chatPanel.transientErrors.sessionRestoring" : "appError.storageUnavailable.title")));
+  const [pausedCheckoutId, setPausedCheckoutId] = useState<string | null>(null);
+  const accountScope = useMemo(() => ({ accountId, userId }), [accountId, userId]);
   const session = useOptionalChatSession();
   const activeSessionId = session?.currentSessionId ?? null;
   const isHistorySessionSelected = session?.isHistorySessionSelected === true;
+  const guestTarget = useMemo(() => (
+    appData.isSessionVerified && isGuest && ownerScope !== null ? { scope: ownerScope, sessionId: activeSessionId } : null
+  ), [appData.isSessionVerified, isGuest, ownerScope, activeSessionId, isHistorySessionSelected]);
+  const draftScopeRef = useRef({ accountScope, workspaceId: activeWorkspaceId, checkoutScope, guestTarget });
+  useLayoutEffect(() => {
+    draftScopeRef.current = { accountScope, workspaceId: activeWorkspaceId, checkoutScope, guestTarget };
+    return () => {
+      draftScopeRef.current.checkoutScope = null;
+      draftScopeRef.current.guestTarget = null;
+    };
+  }, [accountScope, activeWorkspaceId, checkoutScope, guestTarget]);
   const [draftsBySessionId, setDraftsBySessionId] = useState<Record<string, StoredChatDraft>>(() =>
     loadChatDraftWorkspaceState(activeWorkspaceId));
   const draftsBySessionIdRef = useRef<Readonly<Record<string, StoredChatDraft>>>(draftsBySessionId);
   const importDraft = useSessionBoundImportDraft(accountId, activeWorkspaceId, activeSessionId);
   const isHistoryLoaded = session?.isHistoryLoaded === true;
-  const [transientDraft, setTransientDraft] = useState<TransientChatDraft | null>(null);
-  const activeTransientDraft = isHistorySessionSelected ? null : transientDraft;
+  const firstSessionEditor = useRef<string | null>(null);
+  const transientDraft = checkout.unresolved;
+  const occupied = readStoredChatDraftForSession(draftsBySessionId, activeSessionId) !== null
+    || checkout.current?.sessionId === activeSessionId;
+  const activeTransientDraft = isHistorySessionSelected || importDraft.activeDraft !== null
+    || (occupied && transientDraft?.sessionId !== checkout.editorId) ? null : transientDraft;
+  const isFirstSessionDraft = activeSessionId === null && checkout.current === null
+    && activeTransientDraft?.sessionId === firstSessionEditor.current;
   const [composerSendPhase, setComposerSendPhase] = useState<ChatComposerSendPhase>("idle");
   const [focusComposerRequestVersion, setFocusComposerRequestVersion] = useState<number>(0);
   const previousDraftTargetRef = useRef<DraftTarget>({
@@ -124,13 +156,12 @@ export function ChatDraftProvider(props: Props): ReactElement {
   });
   const suppressedDraftCarryoverRef = useRef<(DraftTarget & { reason: "reset" | "navigate" }) | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const nextDraftsBySessionId = loadChatDraftWorkspaceState(activeWorkspaceId);
     draftsBySessionIdRef.current = nextDraftsBySessionId;
     setDraftsBySessionId(nextDraftsBySessionId);
-    setTransientDraft(null);
     setComposerSendPhase("idle");
-  }, [activeWorkspaceId]);
+  }, [accountScope, activeWorkspaceId]);
 
   useEffect(() => {
     draftsBySessionIdRef.current = draftsBySessionId;
@@ -152,26 +183,6 @@ export function ChatDraftProvider(props: Props): ReactElement {
   }, [activeWorkspaceId]);
 
   useEffect(() => {
-    if (activeWorkspaceId === null || activeSessionId === null || activeTransientDraft === null) {
-      return;
-    }
-
-    if (activeTransientDraft.workspaceId !== activeWorkspaceId) {
-      return;
-    }
-
-    const nextDraftsBySessionId = replaceChatDraftForSession(
-      draftsBySessionIdRef.current,
-      activeSessionId,
-      activeTransientDraft.draft,
-    );
-    draftsBySessionIdRef.current = nextDraftsBySessionId;
-    storeChatDraftWorkspaceState(activeWorkspaceId, nextDraftsBySessionId);
-    setDraftsBySessionId(nextDraftsBySessionId);
-    setTransientDraft(null);
-  }, [activeSessionId, activeWorkspaceId, activeTransientDraft]);
-
-  useEffect(() => {
     const previousDraftTarget = previousDraftTargetRef.current;
 
     if (previousDraftTarget.workspaceId !== activeWorkspaceId) {
@@ -188,7 +199,8 @@ export function ChatDraftProvider(props: Props): ReactElement {
       suppressedDraftCarryoverRef.current = null;
       if (suppression?.workspaceId === previousDraftTarget.workspaceId && suppression.sessionId === previousDraftTarget.sessionId) {
         if (suppression.reason === "reset") importDraft.discardAfterSuppressedCarryover(previousDraftTarget.sessionId);
-      } else if (activeWorkspaceId !== null && activeSessionId !== null) {
+      } else if (appData.isSessionVerified && activeWorkspaceId !== null && activeSessionId !== null
+        && previousDraftTarget.sessionId !== null && activeTransientDraft === null && !isHistorySessionSelected) {
         carryDraftToSession(previousDraftTarget.sessionId, activeSessionId);
       }
 
@@ -203,36 +215,79 @@ export function ChatDraftProvider(props: Props): ReactElement {
     }
   }, [activeSessionId, activeWorkspaceId, isHistoryLoaded, transientDraft]);
 
-  const draft = getActiveDraft(activeWorkspaceId, activeSessionId, draftsBySessionId, activeTransientDraft, importDraft.activeDraft);
+  const draft = getActiveDraft(activeWorkspaceId, activeSessionId, appData.isSessionVerified ? draftsBySessionId : {},
+    activeTransientDraft, importDraft.activeDraft, checkout.current);
+  const editingCheckout = checkout.current !== null && draft.sessionId === checkout.current.sessionId
+    && draft.catalogHandoffId === checkout.current.draft.catalogHandoffId && draft.updatedAt === checkout.current.draft.updatedAt;
 
   function readActiveDraft(): ChatDraft {
-    const activeDraft = getActiveDraft(activeWorkspaceId, activeSessionId, draftsBySessionIdRef.current,
-      activeTransientDraft, importDraft.activeDraft);
+    const activeDraft = getActiveDraft(activeWorkspaceId, activeSessionId, appData.isSessionVerified ? draftsBySessionIdRef.current : {},
+      activeTransientDraft, importDraft.activeDraft, checkout.current);
+    if (!appData.isSessionVerified) return activeDraft;
     const previousTarget = previousDraftTargetRef.current;
     if (hasChatDraftContent(activeDraft.inputText, activeDraft.pendingAttachments)
       || previousTarget.workspaceId !== activeWorkspaceId || previousTarget.sessionId === activeSessionId
       || suppressedDraftCarryoverRef.current?.sessionId === previousTarget.sessionId) return activeDraft;
-    return getActiveDraft(activeWorkspaceId, previousTarget.sessionId, draftsBySessionIdRef.current, transientDraft, null);
+    return getActiveDraft(activeWorkspaceId, previousTarget.sessionId, draftsBySessionIdRef.current, transientDraft, null, checkout.current);
   }
 
-  function markActiveDraftForCatalogTransfer(): string | null {
-    const activeDraft = readActiveDraft();
-    if (activeDraft.sessionId === null || activeDraft.sessionBoundDraftId !== null) return null;
-    const currentDraftsBySessionId = mergeStoredAndInMemoryDrafts(
-      loadChatDraftWorkspaceState(activeWorkspaceId),
-      draftsBySessionIdRef.current,
-    );
-    const storedDraft = readStoredChatDraftForSession(currentDraftsBySessionId, activeDraft.sessionId);
-    if (storedDraft === null || storedDraft.updatedAt !== activeDraft.updatedAt) return null;
-    if (storedDraft.catalogHandoffId !== undefined) return storedDraft.catalogHandoffId;
+  function canWriteGuestDraft(): boolean {
+    if (!isGuest) return true;
+    // Storage events can arrive after an input event in another tab.
+    const state = readBrowserGuestState();
+    // A standalone session can start without an owner record. A retired owner cannot resume writes.
+    if (state === null) return !hadGuestOwner && appData.isSessionVerified;
+    return state.status === "owned" && state.owner.userId === userId && state.owner.workspaceId === activeWorkspaceId
+      && state.owner.pending === null;
+  }
 
-    const catalogHandoffId = createBrowserUuidV4();
-    const nextDraftsBySessionId = {
-      ...currentDraftsBySessionId,
-      [buildChatDraftSessionKey(activeDraft.sessionId)]: { ...storedDraft, catalogHandoffId },
-    };
-    commitCatalogDrafts(nextDraftsBySessionId);
-    return catalogHandoffId;
+  function prepareGuestChatDraft(sourceUserId: string, sourceWorkspaceId: string): GuestChatDraftSelection {
+    const conflict = (): Error => new Error(t("chatPanel.errors.currentChatDraftConflict"));
+    if (sourceUserId !== userId || sourceWorkspaceId !== activeWorkspaceId || guestTarget === null
+      || draftScopeRef.current.guestTarget !== guestTarget || !hasSavedBrowserGuestOwnership() || !canWriteGuestDraft()
+      || readScopedDraftChanges(guestTarget.scope).length !== 0) throw conflict();
+
+    const activeDraft = readActiveDraft();
+    // A storage event can update the editor while sign-in waits for the chat lock.
+    if (activeDraft.sessionId !== draft.sessionId || activeDraft.updatedAt !== draft.updatedAt
+      || activeDraft.catalogHandoffId !== draft.catalogHandoffId || !areChatDraftContentsEqual(activeDraft, draft)) throw conflict();
+    const stored = readGuestDraftsForSignIn(sourceWorkspaceId);
+    const emptyChatSessionId = guestTarget.sessionId ?? undefined;
+    const scoped = Object.entries(readGuestDraftsForSignIn(guestTarget.scope));
+    if (scoped.length > 0 || activeTransientDraft !== null) {
+      if (scoped.length !== 1 || activeDraft.sessionBoundDraftId !== null
+        || readStoredChatDraftForSession(stored, guestTarget.sessionId) !== null
+        || readStoredChatDraftForSession(draftsBySessionIdRef.current, guestTarget.sessionId) !== null) throw conflict();
+      const [[sessionId, saved]] = scoped;
+      const paused = checkout.preparePaused(sessionId, saved);
+      const source = activeTransientDraft?.draft ?? paused;
+      if (source === undefined || saved.catalogHandoffId !== undefined || !matchesStoredDraft(saved, source)) throw conflict();
+      if (activeTransientDraft === null) {
+        if (hasChatDraftContent(activeDraft.inputText, activeDraft.pendingAttachments)) throw conflict();
+      } else if (paused !== undefined || activeTransientDraft.sessionId !== sessionId || activeDraft.sessionId !== guestTarget.sessionId
+        || activeDraft.updatedAt !== source.updatedAt || !areChatDraftContentsEqual(activeDraft, source)) throw conflict();
+      if (source.pendingAttachments.some((item) => item.type === "binary")) throw new Error(t("chatPanel.attachmentsStayHere"));
+      return { emptyChatSessionId, chatDraft: { storage: "scoped", sessionId, updatedAt: saved.updatedAt, draftId: createBrowserUuidV4() } };
+    }
+
+    if (activeDraft.sessionBoundDraftId !== null || !hasChatDraftContent(activeDraft.inputText, activeDraft.pendingAttachments)) {
+      if (readStoredChatDraftForSession(stored, guestTarget.sessionId) !== null) throw conflict();
+      return { emptyChatSessionId };
+    }
+    if (activeDraft.pendingAttachments.some((item) => item.type === "binary")) throw new Error(t("chatPanel.attachmentsStayHere"));
+    const sessionId = activeDraft.sessionId;
+    if (sessionId === null || sessionId !== guestTarget.sessionId) throw conflict();
+    const source = stored[sessionId];
+    if (source === undefined || source.updatedAt !== activeDraft.updatedAt || source.catalogHandoffId !== activeDraft.catalogHandoffId
+      || (source.catalogHandoffId !== undefined && !isMarkedGuestDraftId(source.catalogHandoffId))
+      || !areChatDraftContentsEqual(source, activeDraft)) throw conflict();
+    const hash = guestDraftContentHash(source);
+    return { chatDraft: {
+      storage: "workspace", sessionId, updatedAt: source.updatedAt,
+      ...(source.catalogHandoffId === undefined
+        ? { draftId: unmarkedGuestDraftId(sessionId, source.updatedAt), unmarkedContentHash: hash }
+        : { draftId: source.catalogHandoffId, markedContentHash: hash }),
+    } };
   }
 
   function commitCatalogDrafts(nextDraftsBySessionId: Readonly<Record<string, StoredChatDraft>>): void {
@@ -248,6 +303,7 @@ export function ChatDraftProvider(props: Props): ReactElement {
     nextDraft: ChatDraftContent,
     source: StoredChatDraftTarget | null,
   ): void {
+    if (!canWriteGuestDraft()) throw new Error(t("chatPanel.transientErrors.sessionRestoring"));
     const currentDrafts = mergeStoredAndInMemoryDrafts(
       loadChatDraftWorkspaceState(activeWorkspaceId),
       draftsBySessionIdRef.current,
@@ -264,20 +320,26 @@ export function ChatDraftProvider(props: Props): ReactElement {
     commitCatalogDrafts(nextDrafts);
   }
 
-  function replaceDraftForSession(sessionId: string | null, nextDraft: ChatDraftContent): void {
-    if (sessionId === null) {
-      setTransientDraft(hasChatDraftContent(nextDraft.inputText, nextDraft.pendingAttachments)
-        ? { workspaceId: activeWorkspaceId, draft: nextDraft }
-        : null);
-      return;
+  function replaceDraftForSession(sessionId: string | null, nextDraft: ChatDraftContent): boolean {
+    if (!canWriteGuestDraft()) {
+      appData.setErrorMessage(t("chatPanel.transientErrors.sessionRestoring"));
+      return false;
     }
-
-    if (activeTransientDraft !== null && activeTransientDraft.workspaceId === activeWorkspaceId) {
-      setTransientDraft(null);
+    if (sessionId === null || !appData.isSessionVerified || (activeTransientDraft !== null && sessionId === activeSessionId)) {
+      if (activeTransientDraft === null) {
+        firstSessionEditor.current = appData.isSessionVerified && sessionId === null && checkout.current === null
+          && userId !== null && activeWorkspaceId !== null && readCheckoutChatTransfer(userId, activeWorkspaceId) === null
+          ? checkout.editorId : null;
+      }
+      return checkout.replace(activeTransientDraft, activeTransientDraft?.sessionId ?? checkout.editorId, nextDraft) !== null;
     }
 
     if (importDraft.replaceForSession(sessionId, nextDraft)) {
-      return;
+      return true;
+    }
+
+    if (editingCheckout && checkout.current?.sessionId === sessionId) {
+      return draftScopeRef.current.checkoutScope === checkoutScope && checkout.replace(checkout.current, sessionId, nextDraft) !== null;
     }
 
     const nextDraftsBySessionId = replaceChatDraftForSession(
@@ -288,13 +350,14 @@ export function ChatDraftProvider(props: Props): ReactElement {
     draftsBySessionIdRef.current = nextDraftsBySessionId;
     storeChatDraftWorkspaceState(activeWorkspaceId, nextDraftsBySessionId);
     setDraftsBySessionId(nextDraftsBySessionId);
+    return true;
   }
 
   function carryDraftToSession(
-    sourceSessionId: string | null,
+    sourceSessionId: string,
     targetSessionId: string,
   ): void {
-    if (importDraft.readForSession(sourceSessionId) !== null || importDraft.readForSession(targetSessionId) !== null) {
+    if (!canWriteGuestDraft() || importDraft.readForSession(sourceSessionId) !== null || importDraft.readForSession(targetSessionId) !== null) {
       return;
     }
 
@@ -304,12 +367,14 @@ export function ChatDraftProvider(props: Props): ReactElement {
       return;
     }
 
-    const carriedDraft = readDraftContentForCarryover(
-      currentDraftsBySessionId,
-      sourceSessionId,
-      activeWorkspaceId,
-      transientDraft,
-    );
+    if (checkout.current?.sessionId === sourceSessionId && currentDraftsBySessionId[sourceSessionId] === undefined) {
+      if (loadChatDraftWorkspaceState(activeWorkspaceId)[targetSessionId] === undefined) {
+        checkout.replace(checkout.current, targetSessionId, checkout.current.draft);
+      }
+      return;
+    }
+
+    const carriedDraft = readStoredChatDraftForSession(currentDraftsBySessionId, sourceSessionId);
     if (carriedDraft === null) {
       return;
     }
@@ -319,20 +384,15 @@ export function ChatDraftProvider(props: Props): ReactElement {
       targetSessionId,
       carriedDraft,
     );
-    const nextDraftsBySessionId = sourceSessionId === null
-      ? targetDraftsBySessionId
-      : replaceChatDraftForSession(
-        targetDraftsBySessionId,
-        sourceSessionId,
-        createChatDraftContent("", []),
-      );
+    const nextDraftsBySessionId = replaceChatDraftForSession(
+      targetDraftsBySessionId,
+      sourceSessionId,
+      createChatDraftContent("", []),
+    );
 
     draftsBySessionIdRef.current = nextDraftsBySessionId;
     storeChatDraftWorkspaceState(activeWorkspaceId, nextDraftsBySessionId);
     setDraftsBySessionId(nextDraftsBySessionId);
-    if (sourceSessionId === null) {
-      setTransientDraft(null);
-    }
   }
 
   function moveDraftToSession(
@@ -341,11 +401,26 @@ export function ChatDraftProvider(props: Props): ReactElement {
     targetSessionId: string,
     nextDraft: ChatDraftContent,
   ): number | null {
+    if (!canWriteGuestDraft()) return null;
     const currentDraftsBySessionId = mergeStoredAndInMemoryDrafts(
       loadChatDraftWorkspaceState(activeWorkspaceId),
       draftsBySessionIdRef.current,
     );
     const existingTargetDraft = readStoredChatDraftForSession(currentDraftsBySessionId, targetSessionId);
+    if (activeTransientDraft !== null && (!isFirstSessionDraft || sourceSessionId === null)) {
+      if (existingTargetDraft !== null || sourceDraftUpdatedAt !== activeTransientDraft.draft.updatedAt
+        || !areChatDraftContentsEqual(activeTransientDraft.draft, nextDraft)) return null;
+      if (isFirstSessionDraft) {
+        commitCatalogDrafts({ ...currentDraftsBySessionId, [targetSessionId]: activeTransientDraft.draft });
+        checkout.replace(activeTransientDraft, activeTransientDraft.sessionId, createChatDraftContent("", []));
+      }
+      return sourceDraftUpdatedAt;
+    }
+    if (editingCheckout) {
+      const current = checkout.matching(sourceSessionId, sourceDraftUpdatedAt, nextDraft);
+      if (draftScopeRef.current.checkoutScope !== checkoutScope || current === null || existingTargetDraft !== null) return null;
+      return sourceSessionId === targetSessionId ? sourceDraftUpdatedAt : checkout.replace(current, targetSessionId, nextDraft);
+    }
     if (sourceSessionId === targetSessionId) {
       if (
         existingTargetDraft === null
@@ -382,9 +457,6 @@ export function ChatDraftProvider(props: Props): ReactElement {
       );
     storeChatDraftWorkspaceState(activeWorkspaceId, nextDraftsBySessionId);
     draftsBySessionIdRef.current = nextDraftsBySessionId;
-    if (transientDraft !== null && transientDraft.workspaceId === activeWorkspaceId) {
-      setTransientDraft(null);
-    }
     setDraftsBySessionId(nextDraftsBySessionId);
     return targetDraft?.updatedAt ?? null;
   }
@@ -396,21 +468,20 @@ export function ChatDraftProvider(props: Props): ReactElement {
   ): void {
     const scope = draftScopeRef.current;
     if (scope.accountScope !== accountScope) return;
-
-    if (scope.workspaceId === activeWorkspaceId) {
-      if (sessionId === null) {
-        setTransientDraft((current) => current?.workspaceId === activeWorkspaceId
-          && areChatDraftContentsEqual(current.draft, expectedDraft) ? null : current);
-      } else {
-        const memoryDraft = readStoredChatDraftForSession(draftsBySessionIdRef.current, sessionId);
-        if (memoryDraft !== null && memoryDraft.updatedAt === expectedUpdatedAt
-          && areChatDraftContentsEqual(memoryDraft, expectedDraft)) {
-          const nextDrafts = replaceChatDraftForSession(
-            draftsBySessionIdRef.current, sessionId, createChatDraftContent("", []),
-          );
-          draftsBySessionIdRef.current = nextDrafts;
-          setDraftsBySessionId(nextDrafts);
-        }
+    const scopedDraft = editingCheckout ? checkout.current : activeTransientDraft;
+    if (scopedDraft !== null && (!isFirstSessionDraft || sessionId === null)) {
+      if (sessionId === activeSessionId) checkout.clearSent(scopedDraft, expectedUpdatedAt, expectedDraft);
+      return;
+    }
+    if (scope.workspaceId === activeWorkspaceId && sessionId !== null) {
+      const memoryDraft = readStoredChatDraftForSession(draftsBySessionIdRef.current, sessionId);
+      if (memoryDraft !== null && memoryDraft.updatedAt === expectedUpdatedAt
+        && areChatDraftContentsEqual(memoryDraft, expectedDraft)) {
+        const nextDrafts = replaceChatDraftForSession(
+          draftsBySessionIdRef.current, sessionId, createChatDraftContent("", []),
+        );
+        draftsBySessionIdRef.current = nextDrafts;
+        setDraftsBySessionId(nextDrafts);
       }
     }
 
@@ -418,11 +489,8 @@ export function ChatDraftProvider(props: Props): ReactElement {
   }
 
   function clearDraftForSession(sessionId: string | null): void {
-    if (sessionId === null) {
-      setTransientDraft(null);
-      return;
-    }
-
+    // The New Chat reset runs both before and after the conversation switch.
+    if (sessionId === null || !appData.isSessionVerified || (activeTransientDraft !== null && sessionId !== activeSessionId)) return;
     replaceDraftForSession(sessionId, createChatDraftContent("", []));
   }
 
@@ -445,16 +513,15 @@ export function ChatDraftProvider(props: Props): ReactElement {
     }
 
     const currentInputText = currentSessionBoundDraft?.draft.inputText ?? draft.inputText;
-    replaceDraftForSession(activeSessionId, {
+    return replaceDraftForSession(activeSessionId, {
       inputText: currentInputText,
       pendingAttachments: nextPendingAttachments,
       catalogHandoffId: draft.catalogHandoffId,
     });
-    return true;
   }
 
   function clearDraft(): void {
-    clearDraftForSession(activeSessionId);
+    replaceDraftForSession(activeSessionId, createChatDraftContent("", []));
   }
 
   function replaceComposerSendPhase(nextSendPhase: ChatComposerSendPhase): void {
@@ -466,6 +533,8 @@ export function ChatDraftProvider(props: Props): ReactElement {
   }
 
   function suppressNextSessionDraftCarryover(sourceSessionId: string | null): void {
+    if (editingCheckout && sourceSessionId === draft.sessionId) setPausedCheckoutId(draft.catalogHandoffId ?? null);
+    if (activeTransientDraft !== null && sourceSessionId === activeSessionId) checkout.pause(activeTransientDraft);
     suppressedDraftCarryoverRef.current = {
       workspaceId: activeWorkspaceId,
       sessionId: sourceSessionId,
@@ -486,6 +555,8 @@ export function ChatDraftProvider(props: Props): ReactElement {
     <ChatDraftContext.Provider
       value={{
         draft,
+        waitingCheckoutSessionId: checkout.current !== null && !editingCheckout
+          && checkout.current.draft.catalogHandoffId !== pausedCheckoutId ? checkout.current.sessionId : null,
         composerSendPhase,
         focusComposerRequestVersion,
         isAiImportRestartRequired: importDraft.isRestartRequired,
@@ -495,7 +566,7 @@ export function ChatDraftProvider(props: Props): ReactElement {
         replacePendingAttachments,
         moveDraftToSession,
         readActiveDraft,
-        markActiveDraftForCatalogTransfer,
+        prepareGuestChatDraft,
         stageCatalogDraftForSession,
         replaceDraftForSession,
         stageAiImportDraft: importDraft.stage,
@@ -543,26 +614,28 @@ function getActiveDraft(
   workspaceId: string | null,
   sessionId: string | null,
   draftsBySessionId: Readonly<Record<string, StoredChatDraft>>,
-  transientDraft: TransientChatDraft | null,
+  transientDraft: CheckoutChatDraft | null,
   sessionBoundDraft: SessionBoundDraft | null,
+  checkoutDraft: CheckoutChatDraft | null,
 ): ChatDraft {
   if (workspaceId === null) {
     return createEmptyChatDraft(null);
   }
 
-  if (sessionBoundDraft === null && transientDraft !== null && transientDraft.workspaceId === workspaceId) {
+  if (sessionBoundDraft === null && transientDraft !== null) {
     return {
       workspaceId,
       sessionId,
       inputText: transientDraft.draft.inputText,
       pendingAttachments: transientDraft.draft.pendingAttachments,
       catalogHandoffId: transientDraft.draft.catalogHandoffId,
-      updatedAt: null,
+      updatedAt: transientDraft.draft.updatedAt,
       sessionBoundDraftId: null,
     };
   }
 
-  const resolvedDraft = sessionBoundDraft?.draft ?? readStoredChatDraftForSession(draftsBySessionId, sessionId);
+  const resolvedDraft = sessionBoundDraft?.draft ?? readStoredChatDraftForSession(draftsBySessionId, sessionId)
+    ?? (checkoutDraft?.sessionId === sessionId ? checkoutDraft.draft : null);
   if (resolvedDraft !== null) {
     return {
       workspaceId,
@@ -576,34 +649,6 @@ function getActiveDraft(
   }
 
   return createEmptyChatDraft(workspaceId);
-}
-
-function readDraftContentForCarryover(
-  draftsBySessionId: Readonly<Record<string, StoredChatDraft>>,
-  sourceSessionId: string | null,
-  workspaceId: string | null,
-  transientDraft: TransientChatDraft | null,
-): ChatDraftContent | null {
-  const carriedDraft = sourceSessionId === null
-    ? readTransientDraftContentForCarryover(workspaceId, transientDraft)
-    : readStoredChatDraftForSession(draftsBySessionId, sourceSessionId);
-
-  if (carriedDraft === null || !hasChatDraftContent(carriedDraft.inputText, carriedDraft.pendingAttachments)) {
-    return null;
-  }
-
-  return carriedDraft;
-}
-
-function readTransientDraftContentForCarryover(
-  workspaceId: string | null,
-  transientDraft: TransientChatDraft | null,
-): ChatDraftContent | null {
-  if (transientDraft === null || transientDraft.workspaceId !== workspaceId) {
-    return null;
-  }
-
-  return transientDraft.draft;
 }
 
 export function useChatDraft(): ChatDraftContextValue {

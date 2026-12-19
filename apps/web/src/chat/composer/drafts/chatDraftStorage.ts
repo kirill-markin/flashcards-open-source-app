@@ -1,3 +1,5 @@
+import { createBrowserUuidV4 } from "../../../browserUuid";
+import { getAppConfig } from "../../../config";
 import type { CardPendingAttachment, PendingAttachment } from "../../attachments/FileAttachment";
 import type { LegacyEffortLevel } from "../../../types";
 import { appendLegacyEffortTag } from "../../../legacyEffort";
@@ -24,6 +26,7 @@ type ChatDraftWorkspaceStateChangedDetail = Readonly<{
 }>;
 
 const CHAT_DRAFT_STORAGE_KEY_PREFIX = "flashcards-chat-drafts::";
+const CHECKOUT_SOURCE_PREFIX = `${CHAT_DRAFT_STORAGE_KEY_PREFIX}checkout-source:`;
 const CHAT_DRAFT_STORAGE_CHANGED_EVENT = "flashcards-chat-draft-storage-changed";
 const CHAT_DRAFT_STORAGE_VERSION = 1;
 let chatDraftUpdateSequence = Date.now();
@@ -185,6 +188,9 @@ function parseWorkspaceIdFromStorageKey(storageKey: string | null): string | nul
     return null;
   }
 
+  if (storageKey.startsWith(CHECKOUT_SOURCE_PREFIX)) {
+    return normalizeWorkspaceId(storageKey.slice(CHECKOUT_SOURCE_PREFIX.length).split(":", 1)[0]);
+  }
   return normalizeWorkspaceId(storageKey.slice(CHAT_DRAFT_STORAGE_KEY_PREFIX.length));
 }
 
@@ -195,6 +201,26 @@ function normalizeWorkspaceId(workspaceId: string | null): string | null {
 
   const trimmedWorkspaceId = workspaceId.trim();
   return trimmedWorkspaceId === "" ? null : trimmedWorkspaceId;
+}
+
+// An interrupted catalog transfer can leave the same ID in both workspaces.
+function checkoutSourceKey(workspaceId: string, draftId: string): string {
+  return `${CHECKOUT_SOURCE_PREFIX}${workspaceId}:${draftId}`;
+}
+
+function movedSourceRevision(workspaceId: string, sessionId: string, draft: StoredChatDraft): string {
+  return JSON.stringify([workspaceId, sessionId, draft.updatedAt, draft.catalogHandoffId, guestDraftContentHash(draft)]);
+}
+
+// An old tab can still hold the guest map when conversion keeps its workspace.
+function omitMovedCheckoutSources(storage: Storage, workspaceId: string, drafts: Record<string, StoredChatDraft>): void {
+  for (const [sessionId, draft] of Object.entries(drafts)) {
+    const id = draft.catalogHandoffId ?? unmarkedGuestDraftId(sessionId, draft.updatedAt);
+    const moved = storage.getItem(checkoutSourceKey(workspaceId, id)) ?? storage.getItem(CHECKOUT_SOURCE_PREFIX + id);
+    if (moved === workspaceId || (moved !== null && moved === movedSourceRevision(workspaceId, sessionId, draft))) {
+      delete drafts[sessionId];
+    }
+  }
 }
 
 function isDraftEmpty(draft: ChatDraftContent): boolean {
@@ -236,8 +262,8 @@ function isQuotaExceededError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "QuotaExceededError";
 }
 
-function createNextDraftUpdatedAt(): number {
-  const nextUpdatedAt = Math.max(Date.now(), chatDraftUpdateSequence + 1);
+function createNextDraftUpdatedAt(previous?: number): number {
+  const nextUpdatedAt = Math.max(Date.now(), chatDraftUpdateSequence + 1, (previous ?? 0) + 1);
   chatDraftUpdateSequence = nextUpdatedAt;
   return nextUpdatedAt;
 }
@@ -299,7 +325,7 @@ function parseChatDraftWorkspaceStateChangedDetail(value: unknown): ChatDraftWor
   };
 }
 
-function notifyChatDraftWorkspaceStateChanged(workspaceId: string | null): void {
+export function notifyChatDraftWorkspaceStateChanged(workspaceId: string | null): void {
   const windowValue = getBrowserWindow();
   if (windowValue === null) {
     return;
@@ -315,57 +341,46 @@ function notifyChatDraftWorkspaceStateChanged(workspaceId: string | null): void 
   ));
 }
 
+function parseWorkspaceDraftSnapshot(raw: string | null): Readonly<{
+  state: StoredChatDraftWorkspaceState;
+  needsCleanup: boolean;
+}> | null {
+  if (raw === null) return { state: { version: CHAT_DRAFT_STORAGE_VERSION, draftsBySessionId: {} }, needsCleanup: false };
+  let value: unknown;
+  try {
+    value = JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+  const state = parseStoredChatDraftWorkspaceState(value);
+  return state === null ? null : { state, needsCleanup: hasPersistedBinaryPendingAttachment(value) };
+}
+
 function loadWorkspaceDraftState(workspaceId: string | null): StoredChatDraftWorkspaceState {
   const normalizedWorkspaceId = normalizeWorkspaceId(workspaceId);
-  if (normalizedWorkspaceId === null) {
-    return {
-      version: CHAT_DRAFT_STORAGE_VERSION,
-      draftsBySessionId: {},
-    };
+  const storage = normalizedWorkspaceId === null ? null : getBrowserStorage();
+  if (normalizedWorkspaceId === null || storage === null) {
+    return { version: CHAT_DRAFT_STORAGE_VERSION, draftsBySessionId: {} };
   }
 
-  const storage = getBrowserStorage();
-  if (storage === null) {
-    return {
-      version: CHAT_DRAFT_STORAGE_VERSION,
-      draftsBySessionId: {},
-    };
+  const key = resolveWorkspaceStorageKey(normalizedWorkspaceId);
+  const snapshot = parseWorkspaceDraftSnapshot(storage.getItem(key));
+  if (snapshot === null) {
+    storage.removeItem(key);
+    return { version: CHAT_DRAFT_STORAGE_VERSION, draftsBySessionId: {} };
   }
+  if (snapshot.needsCleanup) storeWorkspaceDraftState(normalizedWorkspaceId, snapshot.state);
+  return snapshot.state;
+}
 
-  const storageKey = resolveWorkspaceStorageKey(normalizedWorkspaceId);
-  const rawValue = storage.getItem(storageKey);
-  if (rawValue === null) {
-    return {
-      version: CHAT_DRAFT_STORAGE_VERSION,
-      draftsBySessionId: {},
-    };
-  }
-
-  let parsedValue: unknown;
-  try {
-    parsedValue = JSON.parse(rawValue) as unknown;
-  } catch {
-    storage.removeItem(storageKey);
-    return {
-      version: CHAT_DRAFT_STORAGE_VERSION,
-      draftsBySessionId: {},
-    };
-  }
-
-  const parsedState = parseStoredChatDraftWorkspaceState(parsedValue);
-  if (parsedState === null) {
-    storage.removeItem(storageKey);
-    return {
-      version: CHAT_DRAFT_STORAGE_VERSION,
-      draftsBySessionId: {},
-    };
-  }
-
-  if (hasPersistedBinaryPendingAttachment(parsedValue)) {
-    storeWorkspaceDraftState(normalizedWorkspaceId, parsedState);
-  }
-
-  return parsedState;
+// Sign-in cannot clean up a legacy map while another guest tab can still edit it.
+export function readGuestDraftsForSignIn(workspaceId: string): Readonly<Record<string, StoredChatDraft>> {
+  const storage = window.localStorage;
+  const snapshot = parseWorkspaceDraftSnapshot(storage.getItem(resolveWorkspaceStorageKey(workspaceId)));
+  if (snapshot === null) throw new Error("The saved chat draft revision is invalid.");
+  const { draftsBySessionId } = snapshot.state;
+  omitMovedCheckoutSources(storage, workspaceId, draftsBySessionId);
+  return draftsBySessionId;
 }
 
 function storeWorkspaceDraftState(
@@ -384,6 +399,7 @@ function storeWorkspaceDraftState(
 
   const storageKey = resolveWorkspaceStorageKey(normalizedWorkspaceId);
   const nextDraftsBySessionId = toPersistableDraftsBySessionId(state.draftsBySessionId);
+  omitMovedCheckoutSources(storage, normalizedWorkspaceId, nextDraftsBySessionId);
 
   if (Object.keys(nextDraftsBySessionId).length === 0) {
     storage.removeItem(storageKey);
@@ -432,7 +448,10 @@ export function createChatDraftContent(
 }
 
 export function loadChatDraftWorkspaceState(workspaceId: string | null): Readonly<Record<string, StoredChatDraft>> {
-  return loadWorkspaceDraftState(workspaceId).draftsBySessionId;
+  const { draftsBySessionId } = loadWorkspaceDraftState(workspaceId);
+  const storage = getBrowserStorage();
+  if (storage !== null && workspaceId !== null) omitMovedCheckoutSources(storage, workspaceId, draftsBySessionId);
+  return draftsBySessionId;
 }
 
 export function storeChatDraftWorkspaceState(
@@ -443,6 +462,166 @@ export function storeChatDraftWorkspaceState(
     version: CHAT_DRAFT_STORAGE_VERSION,
     draftsBySessionId: { ...draftsBySessionId },
   });
+}
+
+export type CheckoutChatDraft = Readonly<{ sessionId: string; draft: StoredChatDraft }>;
+
+export type GuestChatDraftReference = Readonly<{
+  storage: "workspace" | "scoped";
+  sessionId: string;
+  updatedAt: number;
+  draftId: string;
+  unmarkedContentHash?: number;
+  markedContentHash?: number;
+}>;
+
+export type GuestChatDraftSelection = Readonly<{
+  chatDraft?: GuestChatDraftReference;
+  emptyChatSessionId?: string;
+}>;
+
+export const guestSignInDraftPrefix = "guest-sign-in:";
+
+export function isMarkedGuestDraftId(draftId: string): boolean {
+  const marker = draftId.startsWith(guestSignInDraftPrefix) ? draftId.slice(guestSignInDraftPrefix.length) : draftId;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(marker);
+}
+
+// A stale tab can write the same workspace map again. Identify the retired revision
+// without writing a marker into the guest's draft or treating it as a catalog request.
+export function unmarkedGuestDraftId(sessionId: string, updatedAt: number): string {
+  return `${guestSignInDraftPrefix}${sessionId}:${updatedAt}`;
+}
+
+// Two tabs can produce the same millisecond revision. Compare a local checksum
+// at the synchronous redirect guard without storing the message in the conversion.
+export function guestDraftContentHash(draft: StoredChatDraft): number {
+  const cards = draft.pendingAttachments.filter(isPersistablePendingAttachment)
+    .map((card) => [card.attachmentId, card.cardId, card.frontText, card.backText, card.tags]);
+  const content = JSON.stringify([draft.inputText, cards]);
+  let hash = 2166136261;
+  for (let index = 0; index < content.length; index += 1) hash = Math.imul(hash ^ content.charCodeAt(index), 16777619);
+  return hash >>> 0;
+}
+
+// Checkout and unresolved edits stay outside the workspace map, which an older tab can replace.
+export function checkoutChatDraftScope(userId: string, workspaceId: string): string {
+  return "checkout:" + JSON.stringify([getAppConfig().apiBaseUrl, userId, workspaceId]);
+}
+
+export function readCheckoutChatDraft(scope: string | null): CheckoutChatDraft | null {
+  if (scope === null) return null;
+  const entries = Object.entries(loadChatDraftWorkspaceState(scope)).filter(([, draft]) => draft.catalogHandoffId !== undefined);
+  if (entries.length === 0) return null;
+  const [[sessionId, draft]] = entries;
+  if (entries.length !== 1 || !sessionId.trim() || !draft.catalogHandoffId) {
+    throw new Error("The saved Checkout chat draft is invalid.");
+  }
+  return { sessionId, draft };
+}
+
+export function matchesStoredDraft(saved: StoredChatDraft | undefined, expected: StoredChatDraft): boolean {
+  return saved !== undefined && saved.updatedAt === expected.updatedAt && saved.catalogHandoffId === expected.catalogHandoffId
+    && areChatDraftContentsEqual(saved, toPersistableChatDraftContent(expected));
+}
+
+// Callers hold the same lock as Checkout acceptance, including when retiring an accepted send.
+export function replaceCheckoutChatDraft(
+  scope: string, expected: CheckoutChatDraft | null, next: CheckoutChatDraft | null,
+): boolean {
+  const drafts = { ...loadChatDraftWorkspaceState(scope) };
+  if (expected !== null) {
+    if (!matchesStoredDraft(drafts[expected.sessionId], expected.draft)) return false;
+    delete drafts[expected.sessionId];
+  }
+  if (next !== null) {
+    // An in-place guest upgrade may assign a marker to the same revision, never replace one.
+    if (expected !== null && next.draft.catalogHandoffId !== expected.draft.catalogHandoffId
+      && (expected.draft.catalogHandoffId !== undefined || next.draft.updatedAt !== expected.draft.updatedAt
+        || !areChatDraftContentsEqual(next.draft, expected.draft))) {
+      throw new Error("The receiving chat draft identity changed.");
+    }
+    if (drafts[next.sessionId] !== undefined || (next.draft.catalogHandoffId !== undefined
+      && Object.values(drafts).some((draft) => draft.catalogHandoffId !== undefined))) return false;
+    drafts[next.sessionId] = next.draft;
+  }
+  if (!storeChatDraftWorkspaceState(scope, drafts)) throw new Error("Could not save the chat draft in this browser.");
+  notifyChatDraftWorkspaceStateChanged(scope);
+  return true;
+}
+
+type ScopedDraftChange = Readonly<{
+  expected: CheckoutChatDraft | null;
+  next: CheckoutChatDraft | null;
+  recoveryId: string;
+  revision: number;
+}>;
+
+function changePrefix(scope: string): string {
+  return resolveWorkspaceStorageKey(scope) + ":change:";
+}
+
+export function isPendingScopedDraftChange(scope: string, changed: string | null): boolean {
+  if (changed === null) return false;
+  const key = resolveWorkspaceStorageKey(changed);
+  return key.startsWith(changePrefix(scope)) && window.localStorage.getItem(key) !== null;
+}
+
+function persistableTarget(target: CheckoutChatDraft | null): CheckoutChatDraft | null {
+  if (target === null) return null;
+  const content = toPersistableChatDraftContent(target.draft);
+  return isDraftEmpty(content) ? null : { sessionId: target.sessionId, draft: { ...content, updatedAt: target.draft.updatedAt } };
+}
+
+// Each edit gets its own key. Closing the tab before Web Locks schedules the writer cannot lose it.
+export function stageScopedDraftChange(scope: string, change: ScopedDraftChange): string | null {
+  const expected = persistableTarget(change.expected);
+  const next = persistableTarget(change.next);
+  if (expected === null && next === null) return null;
+  const key = changePrefix(scope) + createBrowserUuidV4();
+  window.localStorage.setItem(key, JSON.stringify({ ...change, expected, next }));
+  return key;
+}
+
+function parseScopedDraftTarget(value: unknown): CheckoutChatDraft | null {
+  if (value === null) return null;
+  if (isRecord(value) && typeof value.sessionId === "string" && value.sessionId.trim()
+    && isRecord(value.draft) && typeof value.draft.updatedAt === "number" && Number.isFinite(value.draft.updatedAt)) {
+    const content = parseChatDraftContent(value.draft);
+    if (content !== null && !isDraftEmpty(content)) {
+      return { sessionId: value.sessionId, draft: { ...content, updatedAt: value.draft.updatedAt } };
+    }
+  }
+  throw new Error("The saved chat draft revision is invalid.");
+}
+
+export function readScopedDraftChanges(scope: string): ReadonlyArray<ScopedDraftChange & { key: string }> {
+  const prefix = changePrefix(scope);
+  const changes: Array<ScopedDraftChange & { key: string }> = [];
+  const storage = window.localStorage;
+  for (let index = 0; index < storage.length; index += 1) {
+    const key = storage.key(index);
+    if (key === null || !key.startsWith(prefix)) continue;
+    const raw = storage.getItem(key);
+    if (raw === null) continue;
+    const value: unknown = JSON.parse(raw);
+    if (!isRecord(value) || typeof value.recoveryId !== "string" || !value.recoveryId.trim()
+      || typeof value.revision !== "number" || !Number.isFinite(value.revision)) {
+      throw new Error("The saved chat draft edit is invalid.");
+    }
+    changes.push({ key, recoveryId: value.recoveryId, revision: value.revision,
+      expected: parseScopedDraftTarget(value.expected), next: parseScopedDraftTarget(value.next) });
+  }
+  return changes.sort((left, right) => left.revision - right.revision);
+}
+
+// Ordinary writers do not take the handoff lock. Retire only the copied revision,
+// even after the receiver clears it. The next workspace save omits it.
+export function retireCheckoutChatDraftSource(workspaceId: string, draftId: string, source: CheckoutChatDraft): void {
+  const { sessionId, draft } = source;
+  if (!matchesStoredDraft(readGuestDraftsForSignIn(workspaceId)[sessionId], draft)) return;
+  window.localStorage.setItem(checkoutSourceKey(workspaceId, draftId), movedSourceRevision(workspaceId, sessionId, draft));
+  notifyChatDraftWorkspaceStateChanged(workspaceId);
 }
 
 export function clearStoredChatDraftForSessionIfUnchanged(
@@ -461,6 +640,7 @@ export function clearStoredChatDraftForSessionIfUnchanged(
   if (
     currentDraft === null
     || currentDraft.updatedAt !== expectedUpdatedAt
+    || (expectedDraft.catalogHandoffId !== undefined && currentDraft.catalogHandoffId !== expectedDraft.catalogHandoffId)
     || areChatDraftContentsEqual(currentDraft, persistableExpectedDraft) === false
   ) {
     return;
@@ -537,12 +717,12 @@ export function replaceChatDraftForSession(
   return nextDraftsBySessionId;
 }
 
-export function createUpdatedChatDraft(draft: ChatDraftContent): StoredChatDraft {
+export function createUpdatedChatDraft(draft: ChatDraftContent, previous?: number): StoredChatDraft {
   return {
     inputText: draft.inputText,
     pendingAttachments: draft.pendingAttachments,
     ...readCatalogHandoffId(draft.catalogHandoffId),
-    updatedAt: createNextDraftUpdatedAt(),
+    updatedAt: createNextDraftUpdatedAt(previous),
   };
 }
 
