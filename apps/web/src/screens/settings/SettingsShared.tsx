@@ -10,6 +10,7 @@ type SettingsShellProps = Readonly<{
   activeTab: SettingsTab;
   children: ReactNode;
   panelClassName?: string;
+  headerAction?: ReactElement;
   backLink?: SettingsBackLinkProps;
 }>;
 
@@ -100,6 +101,7 @@ export function SettingsShell(props: SettingsShellProps): ReactElement {
           <div>
             <h1 className="title">{title}</h1>
           </div>
+          {props.headerAction}
           {backLink === undefined ? null : <SettingsBackLink {...backLink} />}
         </div>
 
