@@ -1,4 +1,4 @@
-import { useId, type ReactElement } from "react";
+import { useId, type ReactElement, type Ref } from "react";
 import { useAppData } from "../../appData";
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
@@ -104,10 +104,10 @@ function usePreviewTime(): string {
   return `${formatNumber(Math.floor(remaining / 60))}:${formatNumber(remaining % 60, { minimumIntegerDigits: 2 })}`;
 }
 
-function PreviewCountdown(): ReactElement {
+export function PreviewTimerLabel(): ReactElement {
   const { t } = useI18n();
   const time = usePreviewTime();
-  return <strong role="timer" aria-live="off" data-testid="style-preview-timer">{t("stylePreview.timer", { time })}</strong>;
+  return <>{t("stylePreview.timer", { time })}</>;
 }
 
 function PreviewSelection({ changes }: Pick<StylePreview, "changes">): ReactElement {
@@ -126,7 +126,10 @@ function PreviewSelection({ changes }: Pick<StylePreview, "changes">): ReactElem
   );
 }
 
-export function StylePreviewPanel({ setting }: Readonly<{ setting: StyleSetting | null }>): ReactElement | null {
+export function StylePreviewPanel({ setting, keepButtonRef }: Readonly<{
+  setting: StyleSetting | null;
+  keepButtonRef?: Ref<HTMLButtonElement>;
+}>): ReactElement | null {
   const { active, expired, reset } = useStylePreviewEditor();
   const { isSessionVerified } = useAppData();
   const { t } = useI18n();
@@ -138,13 +141,13 @@ export function StylePreviewPanel({ setting }: Readonly<{ setting: StyleSetting 
     <section className="content-card style-preview-panel" data-testid="style-preview-panel">
       {active === null ? <strong>{t("stylePreview.ended")}</strong> : (
         <>
-          <PreviewCountdown />
+          <strong role="timer" aria-live="off" data-testid="style-preview-timer"><PreviewTimerLabel /></strong>
           <p className="subtitle">{t("stylePreview.resetHint")}</p>
         </>
       )}
       <PreviewSelection changes={preview.changes} />
       <div className="style-preview-actions">
-        <button type="button" className="primary-btn" data-testid="style-preview-keep" aria-haspopup="dialog"
+        <button ref={keepButtonRef} type="button" className="primary-btn" data-testid="style-preview-keep" aria-haspopup="dialog"
           disabled={!isSessionVerified} onClick={() => openOffer(keepStyles(entryPoint))}>
           {t(active === null ? "stylePreview.keepLast" : "stylePreview.keep")}
         </button>
