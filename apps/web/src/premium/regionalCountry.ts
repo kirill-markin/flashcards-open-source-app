@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import countries from "../../../backend/src/billing/regionalPricing/countries.json";
 import taxCoverage from "../../../backend/src/billing/regionalPricing/taxCoverage.json";
 import { loadPublicRegionalOffer } from "../api/endpoints/stripeBilling";
+import { BrowserGuestSessionInvalidatedError } from "../api/transport/transport";
 import type { PublicRegionalOffer } from "../apiContracts/stripeBilling";
 
 export const pricingCountryCodes: ReadonlyArray<string> = [...countries.fullPriceCountries, ...countries.discountedCountries]
@@ -73,12 +74,18 @@ export function useRegionalCountry(): RegionalCountry {
         countryRef.current = next.selectedCountry;
         setCountry(next.selectedCountry);
       }
+      setLoading(false);
     }).catch((caught: unknown) => {
-      if (!controller.signal.aborted && countryRef.current === requestedCountry) {
-        setQuote(null);
-        setError(caught);
+      if (controller.signal.aborted || countryRef.current !== requestedCountry) return;
+      // Guest creation invalidates the transport while this public country lookup stays mounted.
+      if (caught instanceof BrowserGuestSessionInvalidatedError) {
+        setRevision((value) => value + 1);
+        return;
       }
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      setQuote(null);
+      setError(caught);
+      setLoading(false);
+    });
     return (): void => controller.abort();
   }, [country, revision]);
   function select(value: string): void {

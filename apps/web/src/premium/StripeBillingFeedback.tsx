@@ -1,6 +1,7 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { useSearchParams } from "react-router";
 import { ApiError } from "../api";
+import { BrowserGuestSessionInvalidatedError } from "../api/transport/transport";
 import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
 import { buildPresentationMessages } from "../appError/AppErrorContext";
@@ -353,6 +354,7 @@ function CheckoutActions(props: FeedbackProps): ReactElement | null {
 
 export function StripeBillingFeedback(props: FeedbackProps): ReactElement {
   const { t } = useI18n();
+  const guest = useAppData().session?.profile.email === null;
   const billing = useStripeBilling();
   const paywall = useReviewPaywallPresenter();
   const feedback = useRef<HTMLDivElement>(null);
@@ -373,23 +375,26 @@ export function StripeBillingFeedback(props: FeedbackProps): ReactElement {
         }
       });
   const error = billing.error ?? billing.regional.error;
-  const presentation = error === null ? null : buildAppErrorPresentation(error, buildPresentationMessages(t));
+  const restoring = guest && error instanceof BrowserGuestSessionInvalidatedError;
+  const presentation = guest || error === null ? null : buildAppErrorPresentation(error, buildPresentationMessages(t));
   const accountChanged = billing.error instanceof ApiError && ["STRIPE_IDENTITY_MISMATCH", "STRIPE_ACCOUNT_RETIRED", "SESSION_ACCOUNT_CHANGED"].includes(billing.error.code ?? "");
   return <div ref={feedback} className="premium-feedback" data-testid="stripe-feedback" data-unverified-price={accountChanged || undefined}>
-    {billing.status === "idle" || (props.product !== undefined && billing.status === "loading" && billing.offerPending) ? null
+    {billing.status === "idle" || (guest && billing.status === "opening") || (props.product !== undefined && billing.status === "loading" && billing.offerPending) ? null
       : <p className="subtitle" role="status" data-testid="stripe-status">
       {billing.status === "loading" ? t("common.loading") : t(`stripe.checkout.${billing.status}`)}
     </p>}
-    {presentation === null ? null : <>
+    {restoring ? <p role="status">{t("app.sessionRestoringActionLocked")}</p> : error === null ? null : (
       <p className="error-banner" role="alert" data-testid="stripe-error">
         {error instanceof Error && (error.message === t("chatPanel.attachmentsStayHere") || error.message === t("chatPanel.errors.currentChatDraftConflict"))
           ? error.message : t(accountChanged ? "stripe.subscription.accountChanged" : "stripe.subscription.unknown")}
       </p>
+    )}
+    {presentation === null ? null : (
       <details className="app-error-dialog-details" data-testid="stripe-error-details">
         <summary>{t("appError.technicalError.detailsToggle")}</summary>
         <pre>{presentation.technicalDetails}</pre>
       </details>
-    </>}
+    )}
     <CheckoutActions {...props} />
   </div>;
 }

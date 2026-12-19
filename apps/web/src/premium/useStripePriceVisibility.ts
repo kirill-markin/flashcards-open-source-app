@@ -36,7 +36,8 @@ export function useStripePriceVisibility(
   const { isSessionVerified } = useAppData();
   const billing = useStripeBilling();
   const ready = isSessionVerified && !billing.accountChanged && !billing.busy && !billing.offerPending
-    && billing.status !== "loading" && !billing.regional.loading;
+    && billing.status !== "loading"
+    && (!billing.regional.loading || billing.regional.country !== null);
   useLayoutEffect(() => {
     const root = ref.current;
     if (root === null || !ready || report === undefined) return;
