@@ -36,7 +36,7 @@ import {
   parseFunnelAnchorStepId,
   withFunnelAnchorSearchParams,
 } from "./reports/funnels/funnelAnchorUrl";
-import { funnelSections } from "./reports/funnels/funnelSections";
+import { funnelAnchors } from "./reports/funnels/funnelSections";
 import {
   parseReportPeriodSearchParams,
   withReportPeriodSearchParams,
@@ -231,11 +231,11 @@ function buildAreaSearchParams(
     || route.kind === "retentionDetails"
     || (route.kind === "analyticsArea" && route.area === "journeys")
   ) {
-    const anchoredSearchParams = funnelSections.reduce(
-      (nextSearchParams, funnel) => withFunnelAnchorSearchParams(
+    const anchoredSearchParams = funnelAnchors.reduce(
+      (nextSearchParams, anchor) => withFunnelAnchorSearchParams(
         nextSearchParams,
-        funnel.anchor,
-        parseFunnelAnchorStepId(currentSearchParams, funnel.anchor),
+        anchor,
+        parseFunnelAnchorStepId(currentSearchParams, anchor),
       ),
       filterSearchParams,
     );

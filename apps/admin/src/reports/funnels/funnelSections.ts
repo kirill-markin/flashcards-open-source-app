@@ -11,10 +11,7 @@ import {
 } from "../catalogInstallFunnel/CatalogInstallFunnelSection";
 import { FirstLaunchFunnelSection } from "../firstLaunchFunnel/FirstLaunchFunnelSection";
 import { firstLaunchFunnelAnchor } from "../firstLaunchFunnel/firstLaunchFunnelAnchor";
-import {
-  PaywallFunnelSection,
-  paywallFunnelAnchor,
-} from "../paywallFunnel/PaywallFunnelSection";
+import { paymentPathCharts } from "../paywallFunnel/paymentPathCharts";
 import {
   SignInFunnelSection,
   signInFunnelAnchor,
@@ -49,18 +46,10 @@ export const otherFunnelSections: ReadonlyArray<FunnelSectionDefinition> = [
   { anchor: catalogInstallFunnelAnchor, Section: CatalogInstallFunnelSection },
   { anchor: blogPlatformChoiceFunnelAnchor, Section: BlogPlatformChoiceFunnelSection },
   { anchor: signInFunnelAnchor, Section: SignInFunnelSection },
-  { anchor: paywallFunnelAnchor, Section: PaywallFunnelSection },
 ];
 
-/**
- * A FUNNEL EXISTS FOR ONE MAIN USER FLOW, and each of its steps is written as the designed path rather
- * than as a union of every way that step could be reached. Where a flow genuinely splits, it becomes
- * its own funnel with its own first step.
- *
- * Each funnel also counts entries only from a fixed start date in its query, so no selection shows a
- * partial first day, and a funnel with a seven-day window warns while some entries are still inside it.
- */
-export const funnelSections: ReadonlyArray<FunnelSectionDefinition> = [
-  firstLaunchFunnelSection,
-  ...otherFunnelSections,
+export const funnelAnchors: ReadonlyArray<FunnelAnchor<string>> = [
+  firstLaunchFunnelSection.anchor,
+  ...otherFunnelSections.map((section) => section.anchor),
+  ...paymentPathCharts.map((chart) => chart.anchor),
 ];
