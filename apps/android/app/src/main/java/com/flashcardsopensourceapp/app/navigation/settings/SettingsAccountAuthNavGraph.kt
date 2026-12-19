@@ -1,14 +1,23 @@
 package com.flashcardsopensourceapp.app.navigation.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -18,12 +27,14 @@ import androidx.navigation.navigation
 import com.flashcardsopensourceapp.app.R
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.CloudSignInEntryContainer
+import com.flashcardsopensourceapp.app.navigation.AiDestination
 import com.flashcardsopensourceapp.app.navigation.LibraryDestination
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryCardsDestination
 import com.flashcardsopensourceapp.app.navigation.navigateToTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
+import com.flashcardsopensourceapp.feature.ai.AiViewModel
 import com.flashcardsopensourceapp.feature.settings.cloud.CloudPostAuthRoute
 import com.flashcardsopensourceapp.feature.settings.cloud.CloudSignInCodeRoute
 import com.flashcardsopensourceapp.feature.settings.cloud.createCloudSignInViewModelFactory
@@ -34,6 +45,49 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val socialPostAuthAttemptKey = "socialPostAuthAttemptId"
+private const val aiDraftAttemptKey = "aiDraftAttemptId"
+
+private class AiSignInDraftOwner(
+    private val state: SavedStateHandle,
+    private val appGraph: AppGraph
+) : ViewModel() {
+    override fun onCleared() {
+        state.get<String>(aiDraftAttemptKey)?.let(appGraph::abandonAiGuestDraft)
+    }
+}
+
+@Composable
+internal fun BindAiSignInDraftOwner(navController: NavHostController, appGraph: AppGraph) {
+    DisposableEffect(navController, appGraph) {
+        // A saved stack can be restored and popped before any of its screens compose.
+        val listener = NavController.OnDestinationChangedListener { controller, destination, _ ->
+            if (destination.parent?.route == SettingsAccountAuthGraph.route && controller.currentDestination === destination) {
+                val graph = controller.getBackStackEntry(SettingsAccountAuthGraph.route)
+                val factory = viewModelFactory {
+                    initializer { AiSignInDraftOwner(graph.savedStateHandle, appGraph) }
+                }
+                ViewModelProvider(graph, factory)[AiSignInDraftOwner::class.java]
+            }
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
+}
+
+internal fun NavHostController.navigateToAiSignIn(chat: AiViewModel) {
+    val origin = currentBackStackEntry ?: return
+    if (origin.destination.route != AiDestination.route) return
+    fun open(attemptId: String?): Boolean {
+        if (currentBackStackEntry !== origin || origin.lifecycle.currentState != Lifecycle.State.RESUMED) return false
+        navigate(SettingsAccountSignInEmailDestination.createRoute(origin = AnalyticsSurface.AI))
+        if (currentDestination?.route != SettingsAccountSignInEmailDestination.routePattern) return false
+        if (attemptId != null) {
+            getBackStackEntry(SettingsAccountAuthGraph.route).savedStateHandle[aiDraftAttemptKey] = attemptId
+        }
+        return true
+    }
+    chat.prepareGuestSignIn(scope = origin.lifecycleScope, onReady = ::open)
+}
 
 internal fun NavHostController.navigateToSocialPostAuth(attemptId: String) {
     navigate(route = SettingsAccountPostAuthDestination.route)
@@ -204,6 +258,9 @@ internal fun NavGraphBuilder.registerSettingsAccountAuthNavGraph(
                 signInViewModel.restoreAcceptedPostAuth(socialAttemptId)
             }
             val uiState by signInViewModel.postAuthUiState.collectAsStateWithLifecycle()
+            val aiEntry = if (signInOriginSurface(authGraphBackStackEntry) == AnalyticsSurface.AI) {
+                rememberRouteBackStackEntry(navController, backStackEntry, AiDestination.route)
+            } else null
             // The failure action logs out, and the log out waits for the analytics queue to drain
             // before it clears the credential, so the button reports that wait rather than looking
             // dead. The flag is read from the ViewModel and not remembered here: a configuration
@@ -222,13 +279,16 @@ internal fun NavGraphBuilder.registerSettingsAccountAuthNavGraph(
                 }
             }
 
-            if (uiState.completionToken != null) {
-                LaunchedEffect(uiState.completionToken) {
+            val completionToken = uiState.completionToken
+            if (completionToken != null) {
+                LaunchedEffect(completionToken) {
                     signInViewModel.acknowledgePostAuthCompletion()
                     runAuthNavigationOnMainThread {
                         // The IME can reopen while Android detaches the sign-in text field.
                         keyboardController?.hide()
-                        navigateToSettingsAccountStatus(navController = navController)
+                        if (aiEntry == null || !navController.popBackStack(AiDestination.route, inclusive = false)) {
+                            navigateToSettingsAccountStatus(navController = navController)
+                        }
                     }
                 }
             }

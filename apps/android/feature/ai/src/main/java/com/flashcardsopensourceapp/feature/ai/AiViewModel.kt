@@ -8,11 +8,17 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
+import com.flashcardsopensourceapp.data.local.ai.store.AiGuestDraftTransfers
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatDraftState
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.ai.hasActiveOwnOpenAiKey
+import com.flashcardsopensourceapp.data.local.model.ai.isEmpty
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.makeOfficialCloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
@@ -33,11 +39,19 @@ import com.flashcardsopensourceapp.feature.ai.runtime.makeInitialAiUiState
 import com.flashcardsopensourceapp.feature.ai.runtime.mapToAiUiState
 import com.flashcardsopensourceapp.feature.ai.strings.AiTextProvider
 import com.flashcardsopensourceapp.feature.ai.strings.aiTextProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -46,6 +60,7 @@ import kotlinx.coroutines.launch
 
 class AiViewModel(
     private val aiChatRepository: AiChatRepository,
+    private val guestDrafts: AiGuestDraftTransfers,
     private val syncRepository: SyncRepository,
     private val autoSyncEventRepository: AutoSyncEventRepository,
     recentTagBadges: RecentTagBadgeStore,
@@ -55,7 +70,7 @@ class AiViewModel(
     versionCode: Int,
     observability: AppObservability,
     analytics: Analytics,
-    textProvider: AiTextProvider,
+    private val textProvider: AiTextProvider,
     currentUiLocaleTag: () -> String?
 ) : ViewModel() {
     private val workspaceState = workspaceRepository.observeWorkspace().stateIn(
@@ -142,6 +157,12 @@ class AiViewModel(
 
     fun clearStudyResult() = chatRuntime.studyResults.clear()
 
+    val aiUsageState = chatRuntime.aiUsageState
+    private val limitRefusalMutable = MutableStateFlow<AiAlertState.AiLimitReached?>(null)
+    val limitRefusal = limitRefusalMutable.asStateFlow()
+    private var refusedDraft: ScopedAiDraft? = null
+    private var guestSignInPreparation: Job? = null
+
     val uiState: StateFlow<AiUiState> = combine(
         metadataState,
         cloudSettingsState,
@@ -204,8 +225,92 @@ class AiViewModel(
             }
         }
         viewModelScope.launch {
+            chatRuntime.observeGuestDraftTransfers(guestDrafts)
+        }
+        viewModelScope.launch {
             accessContextFlow.collect { accessContext ->
+                guestSignInPreparation?.cancel()
+                clearLimitRefusal()
                 chatRuntime.updateAccessContext(accessContext = accessContext)
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                cloudAccountRepository.observeEntitlement(),
+                aiChatRepository.observeOwnOpenAiKeySettings().map(::hasActiveOwnOpenAiKey),
+                serverConfigurationState
+            ) { entitlement, ownKey, server -> Triple(entitlement, ownKey, server) }
+                .distinctUntilChanged().drop(1).collect { (_, ownKey, _) ->
+                    if (ownKey) clearLimitRefusal()
+                    chatRuntime.refreshAiUsage()
+                }
+        }
+        viewModelScope.launch {
+            aiUsageState.collectLatest { usage ->
+                if (usage == null) return@collectLatest
+                if (usage.remainingMessages != 0L) clearLimitRefusal()
+                val untilReset = usage.monthEndsAtMillis - System.currentTimeMillis()
+                if (untilReset > 0 && (usage.remainingMessages == 0L || usage.remainingMessages == 1L)) {
+                    delay(untilReset)
+                    clearLimitRefusal()
+                    chatRuntime.refreshAiUsage()
+                }
+            }
+        }
+    }
+
+    private fun clearLimitRefusal() {
+        refusedDraft = null
+        limitRefusalMutable.value = null
+    }
+
+    private fun currentDraft(): ScopedAiDraft? {
+        val state = chatRuntime.state.value
+        val settings = cloudSettingsState.value
+        val owner = settings.aiTarget(serverConfigurationState.value) ?: return null
+        val key = state.loadedAccessKey ?: return null
+        if (key.workspaceId != owner.workspaceId || key.cloudState != owner.cloudState ||
+            key.linkedUserId != owner.linkedUserId || state.persistedState.chatSessionId.isBlank()
+        ) return null
+        val draft = AiChatDraftState(state.draftMessage, state.pendingAttachments, state.importRequest)
+        if (draft.isEmpty()) return null
+        return ScopedAiDraft(owner, state.persistedState.chatSessionId, draft)
+    }
+
+    fun consumeLimitRefusal(alert: AiAlertState.AiLimitReached): Boolean {
+        if (chatRuntime.state.value.activeAlert != alert) return false
+        val draft = currentDraft()
+        val repeated = draft != null && draft == refusedDraft
+        refusedDraft = draft
+        limitRefusalMutable.value = alert
+        chatRuntime.dismissAlert()
+        return !repeated
+    }
+
+    fun prepareGuestSignIn(scope: CoroutineScope, onReady: (String?) -> Boolean) {
+        guestSignInPreparation?.cancel()
+        val owner = cloudSettingsState.value.aiTarget(serverConfigurationState.value)
+        val sessionId = chatRuntime.state.value.persistedState.chatSessionId
+        if (owner == null || owner.cloudState != CloudAccountState.GUEST ||
+            !guestDrafts.isCurrent(owner) || sessionId.isBlank()
+        ) {
+            chatRuntime.showErrorMessage(textProvider.draftRecoveryFailed)
+            return
+        }
+        guestSignInPreparation = scope.launch {
+            try {
+                chatRuntime.prepareGuestDraft(guestDrafts, owner, sessionId, onReady)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                AiChatDiagnosticsLogger.error(
+                    event = "ai_chat_draft_recovery_failed",
+                    fields = listOf("sessionId" to sessionId),
+                    throwable = error
+                )
+                if (guestDrafts.isCurrent(owner) && chatRuntime.state.value.persistedState.chatSessionId == sessionId) {
+                    chatRuntime.showErrorMessage(textProvider.draftRecoveryFailed)
+                }
             }
         }
     }
@@ -244,6 +349,7 @@ class AiViewModel(
     fun importPendingAttachment(
         stageAttachment: suspend () -> com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
     ) {
+        guestSignInPreparation?.cancel()
         chatRuntime.importPendingAttachment(stageAttachment = stageAttachment)
     }
 
@@ -358,12 +464,26 @@ class AiViewModel(
     }
 
     fun onScreenHidden() {
+        guestSignInPreparation?.cancel()
         chatRuntime.onScreenHidden()
     }
 
     fun warmUpLinkedSessionIfNeeded() {
         chatRuntime.warmUpLinkedSessionIfNeeded(resumeDiagnostics = null)
     }
+}
+
+private data class ScopedAiDraft(val owner: AiImportTarget, val sessionId: String, val draft: AiChatDraftState)
+
+private fun CloudSettings.aiTarget(configuration: CloudServiceConfiguration): AiImportTarget? {
+    if (cloudState == CloudAccountState.LINKED && linkedUserId == null) return null
+    return AiImportTarget(
+        workspaceId = activeWorkspaceId ?: return null,
+        cloudState = cloudState,
+        linkedUserId = linkedUserId,
+        installationId = installationId,
+        configuration = configuration
+    )
 }
 
 private data class AiChatPreferenceState(
@@ -380,6 +500,7 @@ private data class AiChatRuntimeSnapshot(
 
 fun createAiViewModelFactory(
     aiChatRepository: AiChatRepository,
+    guestDrafts: AiGuestDraftTransfers,
     syncRepository: SyncRepository,
     autoSyncEventRepository: AutoSyncEventRepository,
     recentTagBadges: RecentTagBadgeStore,
@@ -395,6 +516,7 @@ fun createAiViewModelFactory(
             val application = this.requireApplication()
             AiViewModel(
                 aiChatRepository = aiChatRepository,
+                guestDrafts = guestDrafts,
                 syncRepository = syncRepository,
                 autoSyncEventRepository = autoSyncEventRepository,
                 recentTagBadges = recentTagBadges,

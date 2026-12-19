@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.ai
 
+import androidx.compose.ui.text.TextRange
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatMessage
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
@@ -22,6 +23,21 @@ fun emptyAiBootstrapErrorPresentation(): AiBootstrapErrorPresentation {
     )
 }
 
+class AiComposerSelection {
+    private var sessionId: String? = null
+    private var text: String = ""
+    private var range: TextRange? = null
+
+    internal fun save(sessionId: String?, text: String, range: TextRange) {
+        this.sessionId = sessionId
+        this.text = text
+        this.range = range
+    }
+
+    internal fun forDraft(sessionId: String?, text: String): TextRange? =
+        range?.takeIf { this.sessionId == sessionId && this.text == text }
+}
+
 data class AiUiState(
     val currentWorkspaceName: String,
     val conversationScrollStateKey: String,
@@ -34,6 +50,7 @@ data class AiUiState(
     val pendingAttachments: List<AiChatAttachment>,
     val isImportingAttachment: Boolean,
     val draftMessage: String,
+    val composerSelection: AiComposerSelection,
     val pendingComposerFocusRequestVersion: Long?,
     val composerSuggestions: List<AiChatComposerSuggestion>,
     val chatConfig: AiChatServerConfig,

@@ -175,7 +175,9 @@ internal class AiChatBootstrapCoordinator(
         forceReloadState: Boolean,
         resumeDiagnostics: AiChatResumeDiagnostics?
     ) {
-        if (context.activeFreshSessionJob != null || context.activeStopJob != null) {
+        if (context.runtimeStateMutable.value.isRecoveringDraft ||
+            context.activeFreshSessionJob != null || context.activeStopJob != null
+        ) {
             return
         }
         val accessContext = context.activeAccessContext ?: return
@@ -614,10 +616,9 @@ internal class AiChatBootstrapCoordinator(
                 val failureSessionId = failedProvisionalSessionId
                     ?: currentSessionId
                     ?: persistedState.chatSessionId
-                val draftStateToPreserve = freshSessionDraftToPreserveOnBootstrapFailure(
-                    forceReloadState = forceReloadState,
+                val draftStateToPreserve = draftToPreserveOnBootstrapFailure(
                     preBootstrapState = preBootstrapState,
-                    workspaceId = workspaceId,
+                    accessKey = accessContext.runtimeKey(),
                     failureSessionId = failureSessionId
                 )
                 context.runtimeStateMutable.update { state ->
@@ -1017,6 +1018,11 @@ internal class AiChatBootstrapCoordinator(
         }
         if (didApplyBootstrap.not() || canApplyBootstrap().not()) {
             return false
+        }
+        if (activeRun == null) {
+            context.refreshPendingRunUsage()
+        } else {
+            context.invalidateRunUsage()
         }
         if (draftMove != null && didMoveDraft) {
             // Before the post-run sync can suspend: the moved draft is written first, the shown chat's copy last.

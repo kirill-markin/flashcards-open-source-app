@@ -84,18 +84,19 @@ import androidx.navigation.compose.rememberNavController
 import com.flashcardsopensourceapp.app.analytics.analyticsSurfaceForRoute
 import com.flashcardsopensourceapp.app.analytics.analyticsSyncFailureReason
 import com.flashcardsopensourceapp.app.premium.PremiumPresentationHost
+import com.flashcardsopensourceapp.app.premium.PremiumReason
 import com.flashcardsopensourceapp.app.premium.ReservedOffer
 import com.flashcardsopensourceapp.app.premium.isFreeForAutomaticOffer
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.di.AppStartupState
 import com.flashcardsopensourceapp.app.navigation.AiDestination
-import com.flashcardsopensourceapp.app.navigation.ai.sharedAiViewModel
 import com.flashcardsopensourceapp.app.navigation.AppNavHost
 import com.flashcardsopensourceapp.app.navigation.AppNotificationTapHandoffRequest
 import com.flashcardsopensourceapp.app.navigation.ReviewWidgetTapHandoffRequest
 import com.flashcardsopensourceapp.app.navigation.LibraryDestination
 import com.flashcardsopensourceapp.app.navigation.ReviewDestination
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
+import com.flashcardsopensourceapp.app.navigation.ai.sharedAiViewModel
 import com.flashcardsopensourceapp.app.navigation.currentVisibleAppScreen
 import com.flashcardsopensourceapp.app.navigation.currentTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.isWithinRoutePrefix
@@ -105,6 +106,8 @@ import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionOperationStat
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountMethodsDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountPostAuthDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
+import com.flashcardsopensourceapp.app.navigation.settings.BindAiSignInDraftOwner
+import com.flashcardsopensourceapp.app.navigation.settings.navigateToAiSignIn
 import com.flashcardsopensourceapp.app.navigation.settings.settingsStyles
 import com.flashcardsopensourceapp.app.navigation.topLevelDestinations
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptContext
@@ -368,6 +371,7 @@ fun FlashcardsApp(
         }
 
         val navController = rememberNavController()
+        BindAiSignInDraftOwner(navController, appGraph)
         LaunchedEffect(appleReturn) {
             if (appleReturn.isLoginReturn &&
                 navController.currentDestination?.route?.startsWith(SettingsAccountSignInEmailDestination.routePrefix) != true) {
@@ -955,15 +959,22 @@ fun FlashcardsApp(
                         appGraph.cloudAccountRepository.retryPendingAccountDeletion()
                     }
                 )
+                val signInChat = currentBackStackEntry?.takeIf {
+                    it.destination.route == AiDestination.route && premiumPresenter.reason is PremiumReason.AiLimit
+                }?.let { sharedAiViewModel(appGraph, it) }
                 PremiumPresentationHost(
                     presenter = premiumPresenter,
                     appGraph = appGraph,
                     cloudSettings = cloudSettings,
                     analyticsSurface = analyticsSurfaceForRoute(route = currentRoute),
                     onOpenSignIn = {
-                        navController.navigate(
-                            route = SettingsAccountSignInEmailDestination.createRoute(origin = AnalyticsSurface.AI)
-                        )
+                        if (signInChat == null) {
+                            appGraph.appMessageBus.showMessage(
+                                applicationContext.getString(com.flashcardsopensourceapp.feature.ai.R.string.ai_draft_recovery_failed)
+                            )
+                        } else {
+                            navController.navigateToAiSignIn(signInChat)
+                        }
                     }
                 )
                 if (isGuestSignInAfterReviewPromptShown) {
