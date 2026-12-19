@@ -257,7 +257,7 @@ function readPurchase(key: string): ReturnType<typeof decodePurchase> | null {
   return raw === null ? null : decodePurchase(raw);
 }
 
-function sameSelection(a: StylePreview, b: StylePreview): boolean {
+export function sameSelection(a: StylePreview, b: StylePreview): boolean {
   return a.previewId === b.previewId
     && (Object.keys(defaults) as Array<StyleSetting>).every((key) => a.changes[key] === b.changes[key]);
 }

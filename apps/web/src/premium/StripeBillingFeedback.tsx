@@ -1,6 +1,7 @@
-import { useEffect, useImperativeHandle, useRef, type ReactElement } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactElement } from "react";
 import { useSearchParams } from "react-router";
 import { ApiError } from "../api";
+import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
 import { buildPresentationMessages } from "../appError/AppErrorContext";
 import { buildAppErrorPresentation } from "../appError/appErrorPresentation";
@@ -9,12 +10,15 @@ import { useChatDraft } from "../chat/composer/drafts/ChatDraftContext";
 import { areChatDraftContentsEqual, loadChatDraftWorkspaceState, readStoredChatDraftForSession } from "../chat/composer/drafts/chatDraftStorage";
 import { persistCheckoutChatTransfer } from "../chat/handoff/catalogChatHandoff";
 import { useI18n } from "../i18n";
+import { GuestSignIn } from "../screens/settings/account/guest/GuestSignIn";
 import { useEntitlementSnapshot } from "./entitlementStore";
 import { usePremiumPresenter } from "./PremiumProvider";
-import { readPricingCountry } from "./regionalCountry";
-import { clearStripeEntryParams, type StripeIntent } from "./stripeIntent";
-import { readFrozenStylePreview } from "./stylePreview";
-import { alreadyHasAccess, useStripeBilling } from "./useStripeBilling";
+import { isCheckoutCountryCovered, readPricingCountry } from "./regionalCountry";
+import { clearStripeEntryParams, isSamePremiumContinuation, sameStripePrice, type StripeIntent } from "./stripeIntent";
+import { readFrozenStylePreview, sameSelection, type StylePreview } from "./stylePreview";
+import { canOfferPremium } from "./styleSettings";
+import { formatStripePrice, StripeAmount, StripePriceTerms } from "./StripeSubscriptions";
+import { alreadyHasAccess, useStripeBilling, type StripeBilling } from "./useStripeBilling";
 
 // Billing wraps the chat controller. Read the current composer from inside its draft provider.
 export function StripeGuestDraft(): null {
@@ -51,7 +55,7 @@ export function StripeCheckoutEntry(props: Readonly<{ children: ReactElement }>)
       handled.current = null;
       return;
     }
-    if (session === null || !isSessionVerified || entitlement === null || present === null) return;
+    if (billing.accountChanged || session === null || !isSessionVerified || entitlement === null || present === null) return;
     const linkedCountry = readPricingCountry(query);
     const ownsProduct = alreadyHasAccess(entitlement, styles ? "styles" : "premium");
     const entry = JSON.stringify([session.userId, query.toString(), ownsProduct]);
@@ -81,7 +85,7 @@ export function StripeCheckoutEntry(props: Readonly<{ children: ReactElement }>)
     }
   }, [afterSignIn, billing, entitlement, isSessionVerified, present, query, session, setQuery, styles]);
 
-  if (!afterSignIn && !styles) return props.children;
+  if (billing.accountChanged || (!afterSignIn && !styles)) return props.children;
   return <>
     <StripeBillingFeedback />
     {billing.error !== null || entitlement === null ? <button type="button" className="ghost-btn"
@@ -91,84 +95,270 @@ export function StripeCheckoutEntry(props: Readonly<{ children: ReactElement }>)
   </>;
 }
 
-export function StripeBillingFeedback(): ReactElement {
-  const { t, formatNumber, locale } = useI18n();
-  const { session, isSessionVerified } = useAppData();
+export function OfferSignIn(props: Readonly<{ label: string; returnPath: string; onDismiss: () => void }>): ReactElement {
+  const { prepareGuestDraft } = useStripeBilling();
+  const { t } = useI18n();
+  return <GuestSignIn label={props.label} testId="premium-guest-sign-in"
+    returnUrl={window.location.origin + props.returnPath} onPressed={props.onDismiss}
+    prepareChatTransfer={(userId, workspaceId) => {
+      if (prepareGuestDraft.current === null) throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
+      return prepareGuestDraft.current(userId, workspaceId);
+    }} />;
+}
+
+export function selectedStyleChanges(preview: StylePreview | null, continuation: StripeIntent["continuation"]): StylePreview["changes"] | null {
+  if (continuation === null) return preview?.changes ?? null;
+  return { ...preview?.changes, ...("theme" in continuation ? { theme: continuation.theme } : { accent_color: continuation.accentColor }) };
+}
+
+export function StyleSelection({ preview, continuation }: Pick<CheckoutOption, "preview" | "continuation">): ReactElement {
+  const { t } = useI18n();
+  const changes = selectedStyleChanges(preview, continuation);
+  if (changes === null) return <p>{t("paywall.noStyleChanges")}</p>;
+  return <ul className="style-preview-selection">
+    {changes.theme === undefined ? null : <li>{t("themeSettings.title")} · {t(`themeSettings.${changes.theme}`)}</li>}
+    {changes.accent_color === undefined ? null : <li>{t("accentColorSettings.title")} · <bdi dir="ltr">{changes.accent_color}</bdi></li>}
+    {changes.review_animations === undefined ? null : <li>{t("reviewAnimationsSettings.title")} · {t(changes.review_animations ? "common.on" : "common.off")}</li>}
+    {changes.ai_chat_suggestions === undefined ? null : <li>{t("aiChatSuggestionsSettings.title")} · {t(changes.ai_chat_suggestions ? "common.on" : "common.off")}</li>}
+  </ul>;
+}
+
+export function currentStripePrice(billing: StripeBilling, product: StripeProduct): StripeIntent["price"] {
+  const { offer, regional: { country } } = billing;
+  if (offer === null || country === null || (offer.selectedOffer !== null && offer.selectedOffer.selectedCountry !== country)) return null;
+  if (product === "styles") return offer.styles?.price ?? null;
+  return !offer.premiumPriceUnavailable && offer.selectedOffer !== null && sameStripePrice(offer.basePrice, offer.selectedOffer.basePrice)
+    ? offer.basePrice : null;
+}
+
+function replacementPrice(billing: StripeBilling, product: StripeProduct): StripeIntent["price"] {
+  const { offer, regional: { country, quote, loading } } = billing;
+  if (offer === null || country === null) return null;
+  if (offer.environment === "sandbox" ? !isCheckoutCountryCovered(country)
+    : loading || quote?.state !== "offer" || quote.selectedCountry !== country
+      || !(product === "styles" ? quote.offer.styles?.salesAvailable : quote.offer.salesAvailable)) return null;
+  if (product === "premium" ? offer.trialEligible === null || (!offer.checkoutAvailable && offer.checkoutUnavailableReason !== "checkout_pending")
+    : !offer.styles?.salesAvailable && offer.styles?.salesUnavailableReason !== "checkout_pending") return null;
+  return currentStripePrice(billing, product);
+}
+
+type FeedbackProps = Readonly<{
+  product?: StripeProduct;
+  allowPurchase?: boolean;
+  allowStyles?: boolean;
+  renderStyleExample?: (changes: StylePreview["changes"]) => ReactElement;
+  restoredIntent?: StripeIntent | null;
+  onDismiss?: () => void;
+}>;
+
+type CheckoutOption = Readonly<{
+  testId: "stripe-resume-checkout" | "stripe-requote-checkout" | "stripe-confirm-recovery" | "stripe-retry-checkout" | "stripe-current-checkout";
+  product: StripeProduct;
+  action: "resume" | "requote" | "buy" | "retry" | "purchase";
+  price: NonNullable<StripeIntent["price"]>;
+  country: string | null;
+  trialEligible: boolean | null;
+  intent: StripeIntent | null;
+  preview: StylePreview | null;
+  continuation: StripeIntent["continuation"];
+  run: () => Promise<void>;
+  cancel?: () => void;
+}>;
+
+function matchesLook(look: NonNullable<StripeBilling["selection"]>["currentLook"] | undefined, option: CheckoutOption): boolean {
+  return look != null && isSamePremiumContinuation(look.continuation, option.continuation)
+    && (look.preview === null ? option.preview === null : option.preview !== null && sameSelection(look.preview, option.preview));
+}
+
+function CountryLabel({ country }: Readonly<{ country: string | null }>): ReactElement | null {
+  const { t, locale } = useI18n();
+  if (country === null) return null;
+  return <p>{t("stripe.offer.pricesFor", { country: new Intl.DisplayNames([locale], { type: "region" }).of(country) ?? country })}</p>;
+}
+
+function CheckoutChoices({ options, renderStyleExample }: Readonly<{
+  options: ReadonlyArray<CheckoutOption>;
+  renderStyleExample: FeedbackProps["renderStyleExample"];
+}>): ReactElement | null {
+  const { t, formatNumber } = useI18n();
+  const { busy, selection } = useStripeBilling();
+  const [picked, setPicked] = useState<string | null>(null);
+  const name = useId();
+  const look = selection?.currentLook;
+  const differentLook = look != null && options.some((item) => !matchesLook(look, item));
+  const compare = options.length > 1 || differentLook;
+  const keyFor = (item: CheckoutOption): string => JSON.stringify([item.testId, item.action, item.product, item.country, item.price, item.trialEligible,
+    item.intent?.intentId, item.intent?.captureId, item.preview?.previewId, item.preview?.changes, item.continuation]);
+  const chosen = compare ? options.find((item) => keyFor(item) === picked) : options[0];
+  if (options.length === 0) return null;
+  const amount = chosen === undefined ? null : formatStripePrice(chosen.price, formatNumber);
+  const changes = chosen === undefined ? null : selectedStyleChanges(chosen.preview, chosen.continuation);
+
+  return <section className="premium-plan" data-testid="stripe-recover-purchase">
+    {compare ? <fieldset className="premium-choices" disabled={busy}>
+      <legend>{t("paywall.chooseCheckout")}</legend>
+      {options.map((option, index) => {
+        const key = keyFor(option);
+        const price = formatStripePrice(option.price, formatNumber);
+        const description = name + index;
+        const currentLook = matchesLook(look, option);
+        return <div key={key} className="premium-choice">
+          <label>
+            <input type="radio" name={name} checked={chosen === option} onChange={() => setPicked(key)}
+              aria-describedby={description} data-testid={currentLook ? "stripe-current-look" : "stripe-previous-look"} />
+            {!differentLook && option.action === "requote" ? t("stripe.checkout.requote")
+              : currentLook ? t("stylePreview.keep") : t("paywall.previousCheckout")}
+          </label>
+          <div id={description}>
+            <p>{t(option.product === "styles" ? "paywall.lifetimeStyles" : "stripe.offer.title")} · <StripeAmount product={option.product} price={price}>
+              {option.product === "styles" ? price : t("stripe.offer.price", { price })}
+            </StripeAmount></p>
+            <CountryLabel country={option.country} />
+            {differentLook && option.action === "requote" ? <p>{t("stripe.checkout.requote")}</p> : null}
+            <StyleSelection {...option} />
+          </div>
+        </div>;
+      })}
+    </fieldset> : null}
+    {chosen === undefined || amount === null ? null : <>
+      {changes === null ? null : renderStyleExample?.(changes)}
+      {!compare && chosen.action !== "resume" ? <CountryLabel country={chosen.country} /> : null}
+      {!compare && (chosen.testId === "stripe-confirm-recovery" || chosen.testId === "stripe-retry-checkout")
+        ? <StyleSelection {...chosen} /> : null}
+      <StripePriceTerms product={chosen.product} price={amount} trialEligible={chosen.trialEligible} />
+      <button type="button" className="premium-plan-button premium-paid-button" data-testid={chosen.testId} disabled={busy}
+        onClick={() => {
+          if (busy) return;
+          if (selection === null || chosen.action === "purchase") void chosen.run();
+          else void selection.confirm(chosen.product, chosen.trialEligible, chosen.run);
+        }}>
+        {chosen.action === "requote" ? t("stripe.checkout.requote") : chosen.action === "retry" ? t("common.retry")
+          : chosen.testId === "stripe-resume-checkout" ? t("common.continue") : chosen.trialEligible ? t("paywall.startTrial")
+            : <span><StripeAmount product={chosen.product} price={amount} trialEligible={chosen.trialEligible}>
+              {t(chosen.product === "styles" ? "paywall.buyStyles" : "paywall.subscribe", { price: amount })}
+            </StripeAmount></span>}
+      </button>
+      {chosen.cancel === undefined ? null : <button type="button" className="ghost-btn" data-testid="stripe-cancel-recovery"
+        disabled={busy} onClick={chosen.cancel}>{t("common.cancel")}</button>}
+    </>}
+  </section>;
+}
+
+function CheckoutActions(props: FeedbackProps): ReactElement | null {
   const billing = useStripeBilling();
-  const selection = billing.selection;
-  const styles = billing.offer?.styles;
-  function formatPrice(price: NonNullable<StripeIntent["price"]>): string {
-    const total = formatNumber(price.unitAmount / 100, { style: "currency", currency: price.currency.toUpperCase(), currencyDisplay: "code" });
-    return `\u2068${total}\u2069`;
+  const { session, isSessionVerified } = useAppData();
+  const { t, formatNumber } = useI18n();
+  const access = useEntitlementSnapshot(session?.userId ?? null);
+  const { details, replacement, retryCheckout, selection, reservation } = billing;
+  if (props.allowPurchase === false || access === null || !canOfferPremium(access) || !isSessionVerified || session?.profile.email == null) return null;
+  const allowed = (product: StripeProduct): boolean => (props.product === undefined || props.product === product)
+    && (product !== "styles" || props.allowStyles !== false) && !alreadyHasAccess(access, product);
+  const pending = details === null ? [] : [...details.pendingCheckouts, ...details.pendingStylesCheckouts, ...details.unpricedPendingCheckouts];
+  if (pending.length > 1 || (pending.length === 1 && reservation === null)) return <section className="premium-plan" role="status">
+    <p>{t("paywall.reconcileCheckouts")}</p>
+    <a className="ghost-btn" href="https://nibomo.com/support/" target="_blank" rel="noreferrer">{t("support.actions.openSupport")}</a>
+  </section>;
+
+  const options: Array<CheckoutOption> = [];
+  const look = selection?.currentLook;
+  function addChoice(option: CheckoutOption, useCurrentLook: () => Promise<void>): void {
+    const sameAction = (item: CheckoutOption): boolean => item.action === option.action && item.product === option.product;
+    if (!options.some((item) => sameAction(item) && matchesLook(option, item))) options.push(option);
+    if (look == null || options.some((item) => sameAction(item) && matchesLook(look, item))) return;
+    options.push({ ...option, intent: null, preview: look.preview, continuation: look.continuation, run: useCurrentLook, cancel: undefined });
   }
-  const price = styles?.price == null ? null : formatPrice(styles.price);
-  const quote = billing.regional.quote;
-  const hasPrice = billing.regional.country !== null && (billing.offer?.basePrice != null
-    || (quote?.state === "offer" && quote.offer.basePrice !== null) || (selection?.product === "styles" && price !== null));
-  useEffect(() => {
-    if (selection === null || !hasPrice) return;
-    selection.setPriceVisible(true);
-    return () => selection.setPriceVisible(false);
-  }, [hasPrice, selection]);
+
+  for (const recovery of billing.recoveries) {
+    const { intent, action, preview, country, price, trialEligible } = recovery;
+    if (!allowed(intent.product)) continue;
+    const restored = intent.intentId !== null && props.restoredIntent?.intentId === intent.intentId;
+    options.push({ testId: "stripe-confirm-recovery", action: action.type, product: intent.product, country, price, trialEligible,
+      intent, preview, continuation: intent.continuation, run: () => billing.confirmRecovery(recovery),
+      cancel: () => restored && props.onDismiss ? props.onDismiss() : void billing.dismissCheckout(intent) });
+  }
+
+  if (pending.length === 0) {
+    if (options.length === 0 && retryCheckout !== null && allowed(retryCheckout.product) && retryCheckout.intent.price !== null) {
+      const { intent, product, preview, run } = retryCheckout;
+      options.push({ testId: "stripe-retry-checkout", action: "retry", product, price: retryCheckout.intent.price,
+        country: intent.country, trialEligible: intent.trialEligible, preview, intent, continuation: intent.continuation, run });
+    }
+    const product = props.product;
+    if (options.length > 0 && selection !== null && look != null && product !== undefined && allowed(product)
+      && !options.some((item) => matchesLook(look, item))) {
+      const price = currentStripePrice(billing, product);
+      const available = product === "styles" ? billing.offer?.styles?.salesAvailable === true
+        : billing.offer?.checkoutAvailable === true && billing.offer.trialEligible !== null;
+      const trialEligible = product === "premium" ? billing.offer?.trialEligible ?? null : null;
+      if (available && price !== null) options.push({ testId: "stripe-current-checkout", action: "purchase", product, price,
+        country: billing.regional.country, trialEligible, intent: null, preview: look.preview, continuation: look.continuation,
+        run: () => selection.choose(product, trialEligible) });
+    }
+    return <CheckoutChoices options={options} renderStyleExample={props.renderStyleExample} />;
+  }
+
+  const [attempt] = pending;
+  if (details === null || reservation === null) return null;
+  const { attemptId } = attempt;
+  const product = "offer" in attempt ? attempt.offer.product : attempt.product;
+  const changed = replacement?.attemptId === attemptId && replacement.pendingProduct === product ? replacement : null;
+  const original = "offer" in attempt ? attempt.offer : changed?.offer ?? null;
+  const nextProduct = props.product ?? changed?.product ?? product;
+  const next = allowed(nextProduct) ? replacementPrice(billing, nextProduct) : null;
+  const expired = Date.parse(attempt.expiresAt) <= Date.now();
+  const canResume = !expired && allowed(product) && "offer" in attempt;
+  const checkTrial = canResume && product === "premium" && reservation.trialEligible === null;
+  const saved = { intent: reservation.intent, preview: reservation.preview, continuation: reservation.intent?.continuation ?? null };
+  if (canResume && !checkTrial && "offer" in attempt) {
+    addChoice({ ...saved, action: "resume", testId: "stripe-resume-checkout", product, price: attempt.offer.basePrice,
+        country: attempt.offer.selectedCountry, trialEligible: reservation.trialEligible, run: () => billing.resumeCheckout(attempt, "reserved") },
+    () => billing.resumeCheckout(attempt, look ?? undefined));
+  }
+  if (!expired && next !== null && (!("offer" in attempt) || original === null || product !== nextProduct
+    || original.selectedCountry !== billing.regional.country || !sameStripePrice(original.basePrice, next)
+    || (product === "premium" && original.priceId !== details.selectedOffer?.priceId))) {
+    addChoice({ ...saved, action: "requote", testId: "stripe-requote-checkout", product: nextProduct, price: next,
+      country: billing.regional.country, trialEligible: nextProduct === "premium" ? details.trialEligible : null,
+      run: () => billing.requote(attemptId, nextProduct, "reserved") }, () => billing.requote(attemptId, nextProduct, look ?? undefined));
+  }
+  const price = original === null ? null : formatStripePrice(original.basePrice, formatNumber);
+  return <div className="premium-subscriptions" data-testid="stripe-pending-checkout">
+    <section className="premium-plan" data-testid="stripe-pending-offer">
+      {price === null ? <p>{t(product === "styles" ? "paywall.lifetimeStyles" : "stripe.offer.title")} · {t("common.unavailable")}</p>
+        : <p><StripeAmount product={product} price={price}>
+          {t(product === "styles" ? "stripe.checkout.originalStyles" : "stripe.checkout.originalOffer", { price })}
+        </StripeAmount></p>}
+      <CountryLabel country={original?.selectedCountry ?? null} />
+      {reservation.intent !== null ? <StyleSelection {...saved} /> : null}
+      {checkTrial && "offer" in attempt ? <button type="button" className="ghost-btn" disabled={billing.busy}
+        data-testid="stripe-check-terms" onClick={() => void billing.checkTrial(attempt)}>{t("paywall.checkTerms")}</button> : null}
+      {options.length === 0 && !checkTrial ? <p role="status">{t("stripe.checkout.delayed")}</p> : null}
+    </section>
+    <CheckoutChoices key={attemptId} options={options} renderStyleExample={props.renderStyleExample} />
+  </div>;
+}
+
+export function StripeBillingFeedback(props: FeedbackProps): ReactElement {
+  const { t } = useI18n();
+  const billing = useStripeBilling();
   const error = billing.error ?? billing.regional.error;
   const presentation = error === null ? null : buildAppErrorPresentation(error, buildPresentationMessages(t));
   const accountChanged = billing.error instanceof ApiError && ["STRIPE_IDENTITY_MISMATCH", "STRIPE_ACCOUNT_RETIRED", "SESSION_ACCOUNT_CHANGED"].includes(billing.error.code ?? "");
-  return <div aria-live="polite" aria-busy={billing.busy} data-testid="stripe-feedback">
-    {selection?.product === "styles" && billing.regional.country !== null ? <>
-      {price !== null ? <>
-        <p>{t("stripe.offer.stylesDisclosure")}</p>
-        {session?.profile.email === null ? <p>{t("stripe.offer.guestExplanation")}</p> : null}
-        <button type="button" className="primary-btn" data-testid="stripe-buy-styles"
-          disabled={billing.busy || !isSessionVerified || !styles?.salesAvailable}
-          onClick={() => void selection.choose("styles")}>{t("paywall.buyStyles", { price })}</button>
-      </> : billing.offerPending ? null : <p>{t("common.unavailable")}</p>}
-    </> : null}
-    {billing.recoveries.map((recovery) => {
-      const { intent, action, preview, country, price, trialEligible } = recovery;
-      const amount = { price: formatPrice(price) };
-      const styles = intent.product === "styles";
-      const changes = preview?.changes;
-      const attemptId = action.type === "resume" ? action.attempt.attemptId : action.type === "requote" ? action.attemptId : "";
-      const original = action.type === "resume" ? action.attempt.offer
-        : action.type === "requote" && billing.details !== null
-          ? [...billing.details.pendingCheckouts, ...billing.details.pendingStylesCheckouts].find((item) => item.attemptId === attemptId)?.offer
-          : undefined;
-      return <div key={`${intent.intentId}:${action.type}:${attemptId}`} data-testid="stripe-recover-purchase">
-        {original === undefined ? null : <p>{t(original.product === "styles" ? "stripe.checkout.originalStyles" : "stripe.checkout.originalOffer",
-          { price: formatPrice(original.basePrice) })}</p>}
-        {action.type === "requote" ? <p>{t("stripe.checkout.requote")}</p> : null}
-        {country === null ? null : <p>{t("stripe.offer.pricesFor", { country: new Intl.DisplayNames([locale], { type: "region" }).of(country) ?? country })}</p>}
-        {styles ? <p>{t("stripe.offer.stylesDisclosure")}</p> : <>
-          <p>{t(trialEligible ? "stripe.offer.trialDisclosure" : "stripe.offer.chargeToday", amount)}</p>
-          <p>{t("stripe.offer.renewalDisclosure")}</p>
-        </>}
-        {changes === undefined ? null : <ul>
-          {changes.theme === undefined ? null : <li>{t("themeSettings.title")} · {t(`themeSettings.${changes.theme}`)}</li>}
-          {changes.accent_color === undefined ? null : <li>{t("accentColorSettings.title")} · <bdi>{changes.accent_color}</bdi></li>}
-          {changes.review_animations === undefined ? null : <li>{t("reviewAnimationsSettings.title")} · {t("common.off")}</li>}
-          {changes.ai_chat_suggestions === undefined ? null : <li>{t("aiChatSuggestionsSettings.title")} · {t("common.off")}</li>}
-        </ul>}
-        <button type="button" className="primary-btn" data-testid="stripe-confirm-recovery"
-          disabled={billing.busy || !isSessionVerified} onClick={() => void billing.confirmRecovery(recovery)}>
-          {t(styles ? "paywall.buyStyles" : trialEligible ? "paywall.startTrial" : "paywall.subscribe", amount)}
-        </button>
-        <button type="button" className="ghost-btn" data-testid="stripe-cancel-recovery"
-          disabled={billing.busy || !isSessionVerified} onClick={() => void billing.dismissCheckout(intent)}>{t("common.cancel")}</button>
-      </div>;
-    })}
-    {billing.status === "idle" ? null : <p className="subtitle" role="status" data-testid="stripe-status">
+  return <div className="premium-feedback" data-testid="stripe-feedback">
+    {billing.status === "idle" || (props.product !== undefined && billing.status === "loading" && billing.offerPending) ? null
+      : <p className="subtitle" role="status" data-testid="stripe-status">
       {billing.status === "loading" ? t("common.loading") : t(`stripe.checkout.${billing.status}`)}
     </p>}
     {presentation === null ? null : <>
       <p className="error-banner" role="alert" data-testid="stripe-error">
-        {t(accountChanged ? "stripe.subscription.accountChanged" : "stripe.subscription.unknown")}
+        {error instanceof Error && (error.message === t("chatPanel.attachmentsStayHere") || error.message === t("chatPanel.errors.currentChatDraftConflict"))
+          ? error.message : t(accountChanged ? "stripe.subscription.accountChanged" : "stripe.subscription.unknown")}
       </p>
-      {billing.retryCheckout === null ? null : <button type="button" className="primary-btn" data-testid="stripe-retry-checkout"
-        disabled={billing.busy || !isSessionVerified} onClick={() => void billing.retryCheckout?.run()}>{t("common.retry")}</button>}
       <details className="app-error-dialog-details" data-testid="stripe-error-details">
         <summary>{t("appError.technicalError.detailsToggle")}</summary>
         <pre>{presentation.technicalDetails}</pre>
       </details>
     </>}
+    <CheckoutActions {...props} />
   </div>;
 }

@@ -3,6 +3,7 @@ import { deliverFirstReviewOnboarding } from "../firstReviewOnboardingWrite";
 import { completeBrowserGuestUpgrade, forgetBrowserGuestSession, prepareBrowserGuestUpgrade, probeBrowserGuestSession } from "../../../api/endpoints/guestAuth";
 import { getOptionalSession, primeGuestSession, resumeVerifiedBrowserSession } from "../../../api/transport/transport";
 import { ApiError } from "../../../api/transport/errors";
+import { ApiContractError } from "../../../apiContracts/core";
 import type { BrowserGuestProbe, BrowserGuestUpgradeResult, GuestUpgradeSelection } from "../../../apiContracts/guestAuth";
 import {
   closeDatabaseAfterWrite, getAllFromStore, getFromStore, runReadwrite, type CloudSettingsRecord, type DatabaseStores,
@@ -14,7 +15,8 @@ import { markProgressCacheDirtyInTransaction } from "../../../localDb/progress/p
 import type { CardTagRecord } from "../../../localDb/cards/tags";
 import type { MediaTransferQueueRecord } from "../../../localDb/mediaTransfers/types";
 import { hasHydratedHotState, hasHydratedReviewHistory } from "../../../localDb/cards/workspace";
-import { cancelCatalogChatDraftTransfer } from "../../../chat/handoff/catalogChatHandoff";
+import { cancelCatalogChatDraftTransfer, hasStoredCheckoutChatTransfer, saveVerifiedCheckoutChatTransfer,
+  type CatalogChatDraftTransfer } from "../../../chat/handoff/catalogChatHandoff";
 import { loadCloudSettings, withSyncCacheOwner, type SyncCacheOwner } from "../../../localDb/sync/cloudSettings";
 import type { CloudSettings, SessionInfo } from "../../../types";
 import { probeBrowserGuestSessionWithRegisteredRecovery } from "./browserGuestProbe";
@@ -28,7 +30,8 @@ function savePending(pending: PendingGuestConversion): void {
   writeBrowserGuestState({ ...state, owner: { ...state.owner, pending } });
 }
 
-export async function beginGuestSignIn(userId: string, workspaceId: string, drainGuestWorkspace: () => Promise<void>): Promise<PendingGuestConversion> {
+export async function beginGuestSignIn(userId: string, workspaceId: string, drainGuestWorkspace: () => Promise<void>,
+  chatTransfer?: CatalogChatDraftTransfer): Promise<PendingGuestConversion> {
   const guestSession = await runWithBrowserGuestLock("exclusive", async () => {
     const state = readBrowserGuestState();
     if (state?.status !== "owned" || state.owner.userId !== userId || state.owner.workspaceId !== workspaceId || state.owner.pending !== null) {
@@ -43,7 +46,11 @@ export async function beginGuestSignIn(userId: string, workspaceId: string, drai
     if (session?.userId !== userId || session.browserGuestCapabilities?.isGuest !== true || session.selectedWorkspaceId !== workspaceId) {
       throw new Error("Guest preference owner differs from the verified sign-in workspace.");
     }
-    savePending({ phase: "draining", sourceUserId: userId, sourceWorkspaceId: workspaceId,
+    if (chatTransfer !== undefined && (chatTransfer.sourceWorkspaceId !== workspaceId || chatTransfer.destinationWorkspaceId !== null
+      || !hasStoredCheckoutChatTransfer(userId, chatTransfer))) {
+      throw new ApiContractError("browser guest storage", "chatDraftId", "the selected guest draft in the original workspace");
+    }
+    savePending({ phase: "draining", sourceUserId: userId, sourceWorkspaceId: workspaceId, chatDraftId: chatTransfer?.draftId,
       guestWorkspaceSyncedAndOutboxDrained: false, destinationUserId: null, selection: null, selectionRequired: false, result: null });
     primeGuestSession(userId, probe.guestSession.csrfToken);
     return session;
@@ -254,6 +261,11 @@ export async function retireGuestCredential(destinationUserId: string): Promise<
     const session = await getOptionalSession();
     if (session?.authTransport !== "session" || session.browserGuestCapabilities !== null
       || session.userId !== pending.destinationUserId) throw new Error("The signed-in account changed before credential retirement.");
+    // Another tab can finish sign-in without the original tab's session storage.
+    if (pending.chatDraftId !== undefined) {
+      saveVerifiedCheckoutChatTransfer(destinationUserId, { draftId: pending.chatDraftId,
+        sourceWorkspaceId: pending.sourceWorkspaceId, destinationWorkspaceId: pending.result.workspace.workspaceId });
+    }
     await forgetBrowserGuestSession(probe.guestSession.csrfToken ?? probe.registeredSession.csrfToken);
     window.localStorage.removeItem(browserGuestStorageKey);
     window.dispatchEvent(new Event(browserGuestStorageKey));

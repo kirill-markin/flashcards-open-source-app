@@ -1,24 +1,75 @@
 import type { ReactElement } from "react";
 import { track } from "../analytics";
+import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
 import { useI18n } from "../i18n";
 import type { EntitlementSnapshot } from "../types/entitlement";
-import { hasPremiumAccess } from "./PremiumProvider";
+import type { StripeIntent } from "./stripeIntent";
 import { useStripeBilling } from "./useStripeBilling";
 
+export function formatStripePrice(price: NonNullable<StripeIntent["price"]>, formatNumber: ReturnType<typeof useI18n>["formatNumber"]): string {
+  const total = formatNumber(price.unitAmount / 100, { style: "currency", currency: price.currency.toUpperCase(), currencyDisplay: "code" });
+  return `\u2068${total}\u2069`;
+}
+
+export function StripeAmount({ price, children, product, trialEligible }: Readonly<{
+  price: string; children: string; product: StripeProduct; trialEligible?: boolean | null;
+}>): ReactElement {
+  const offset = children.indexOf(price);
+  if (offset < 0) throw new Error("The localized Stripe price is missing its amount.");
+  return <>{children.slice(0, offset)}<span data-paywall-price={product}
+    data-paywall-trial={product === "premium" ? trialEligible ?? undefined : undefined}>{price}</span>{children.slice(offset + price.length)}</>;
+}
+
+export function StripePriceTerms({ product, price, trialEligible }: Readonly<{
+  product: StripeProduct;
+  price: string;
+  trialEligible: boolean | null;
+}>): ReactElement {
+  const { t } = useI18n();
+  const styles = product === "styles";
+  return <>
+    <div className="premium-price" data-testid="premium-price">
+      <strong>{t(styles ? "paywall.lifetimeStyles" : "stripe.offer.title")}</strong>
+      <strong><StripeAmount product={product} price={price} trialEligible={trialEligible}>
+        {styles ? price : t("stripe.offer.price", { price })}
+      </StripeAmount></strong>
+    </div>
+    <div className="premium-disclosures">
+      {styles ? <>
+        <p><StripeAmount product={product} price={price}>{t("stripe.offer.chargeToday", { price })}</StripeAmount></p>
+        <p>{t("stripe.offer.stylesDisclosure")}</p>
+      </> : <>
+        {trialEligible === null ? null : <p><StripeAmount product={product} price={price} trialEligible={trialEligible}>
+          {t(trialEligible ? "stripe.offer.trialDisclosure" : "stripe.offer.chargeToday", { price })}
+        </StripeAmount></p>}
+        <p>{t("stripe.offer.renewalDisclosure")}</p>
+      </>}
+      <p>{t("stripe.offer.taxDisclosure")} {t("paywall.checkoutPrice")}</p>
+    </div>
+  </>;
+}
+
+export function StripeLegal(): ReactElement {
+  const { t } = useI18n();
+  return <nav className="premium-legal">
+    <a href="https://nibomo.com/terms/" target="_blank" rel="noreferrer" data-testid="premium-terms">{t("stripe.legal.terms")}</a>
+    <a href="https://nibomo.com/privacy/" target="_blank" rel="noreferrer" data-testid="premium-privacy">{t("stripe.legal.privacy")}</a>
+  </nav>;
+}
+
 export function StripeSubscriptions(props: Readonly<{ entitlement: EntitlementSnapshot | null }>): ReactElement {
-  const { t, formatDate, formatNumber, locale } = useI18n();
+  const { t, formatDate, formatNumber } = useI18n();
   const billing = useStripeBilling();
   const { isSessionVerified } = useAppData();
   const details = billing.details;
-  const countryNames = new Intl.DisplayNames([locale], { type: "region" });
   const hasSubscription = details?.customers.some((customer) => customer.subscriptions.some((subscription) => !subscription.invalidated
     && (subscription.status === "active" || subscription.status === "in_grace"))) === true;
   return <section className="premium-subscriptions" data-testid="stripe-subscriptions">
     {props.entitlement?.tier === "lifetime" && hasSubscription ? <p className="subtitle">
       {t("stripe.subscription.lifetimeWithSubscription")}
     </p> : null}
-    {details?.customers.map((customer) => <article className="content-card content-card-section" key={customer.identityId}
+    {details?.customers.filter((customer) => customer.subscriptions.length > 0).map((customer) => <article className="content-card content-card-section" key={customer.identityId}
       data-testid="stripe-customer" data-identity-id={customer.identityId}>
       <h3 className="panel-subtitle">{t("stripe.subscription.stripeLabel")}</h3>
       {customer.subscriptions.map((subscription) => <div key={subscription.subscriptionId} data-testid="stripe-subscription">
@@ -30,7 +81,10 @@ export function StripeSubscriptions(props: Readonly<{ entitlement: EntitlementSn
         {["past_due", "unpaid", "incomplete", "paused"].includes(subscription.providerStatus) ? <p className="subtitle">
           {t("stripe.subscription.paymentProblem")}
         </p> : null}
-        {subscription.isTrial && subscription.trialEnd !== null ? <p className="subtitle">
+        {!subscription.invalidated && (subscription.status === "active" || subscription.status === "in_grace") ? (
+          <p>{t("stripe.offer.price", { price: formatStripePrice(subscription.basePrice, formatNumber) })}</p>
+        ) : null}
+        {!subscription.invalidated && subscription.status === "active" && subscription.isTrial && subscription.trialEnd !== null ? <p className="subtitle">
           {t("stripe.subscription.trialEnd", { date: formatDate(subscription.trialEnd, { dateStyle: "long" }) })}
         </p> : null}
         {!subscription.invalidated && subscription.status === "active" ? <p className="subtitle">
@@ -42,24 +96,6 @@ export function StripeSubscriptions(props: Readonly<{ entitlement: EntitlementSn
       <button type="button" className="ghost-btn" data-testid="stripe-manage" disabled={billing.busy || !isSessionVerified || !customer.managementAvailable}
         onClick={() => void billing.manage(customer.identityId)}>{t("stripe.subscription.manage")}</button>
     </article>)}
-    {details !== null && details.pendingCheckouts.length > 0 ? <div className="content-card content-card-section" data-testid="stripe-pending-checkout">
-      <p className="subtitle">{t("stripe.checkout.delayed")}</p>
-      {details.pendingCheckouts.map((attempt) => <div key={attempt.attemptId} data-testid="stripe-pending-offer">
-        <p>{t("stripe.checkout.originalOffer", { price: formatNumber(attempt.offer.basePrice.unitAmount / 100,
-          { style: "currency", currency: attempt.offer.basePrice.currency.toUpperCase(), currencyDisplay: "code" }) })}</p>
-        {attempt.offer.selectedCountry === null ? null : <p>{t("stripe.offer.pricesFor", {
-          country: countryNames.of(attempt.offer.selectedCountry) ?? attempt.offer.selectedCountry })}</p>}
-        {props.entitlement !== null && !hasPremiumAccess(props.entitlement, 20) ? <>
-          <button type="button" className="ghost-btn" disabled={billing.busy || !isSessionVerified}
-            data-testid="stripe-resume-checkout" onClick={() => void billing.resumeCheckout(attempt)}>{t("common.continue")}</button>
-          {billing.regional.country !== null && attempt.offer.selectedCountry !== billing.regional.country ? (
-            <button type="button" className="ghost-btn" disabled={billing.busy || !isSessionVerified
-                || billing.offer?.selectedOffer?.selectedCountry !== billing.regional.country} data-testid="stripe-requote-checkout"
-              onClick={() => void billing.requote(attempt.attemptId)}>{t("stripe.checkout.requote")}</button>
-          ) : null}
-        </> : null}
-      </div>)}
-    </div> : null}
     <nav className="premium-legal" aria-label={t("stripe.subscription.manage")} data-testid="subscription-mobile-management">
       <a href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noreferrer"
         onClick={() => track({ name: "subscription_management_opened", destination: "app_store" })}>App Store</a>

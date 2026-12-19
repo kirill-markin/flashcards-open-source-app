@@ -38,9 +38,10 @@ const stylesCheckoutOfferSchema = offerDetailsSchema.extend({
   product: z.literal("styles"), checkoutMode: z.literal("managed"), basePrice: stripeStylesPriceSchema,
 });
 const reservedOfferSchema = z.discriminatedUnion("product", [premiumCheckoutOfferSchema, stylesCheckoutOfferSchema]);
+const trialDaysSchema = z.union([z.literal(0), z.literal(7)]);
 const checkoutResultSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("checkout"), attemptId: z.uuid(), sessionId: sessionIdSchema,
-    url: hostedUrlSchema, expiresAt: dateSchema, trialDays: z.union([z.literal(0), z.literal(7)]),
+    url: hostedUrlSchema, expiresAt: dateSchema, trialDays: trialDaysSchema,
     offer: reservedOfferSchema, requoteRequired: z.boolean() }),
   z.object({ outcome: z.literal("requote"), attemptId: z.uuid(), pendingProduct: productSchema,
     offer: reservedOfferSchema.nullable(), requoteRequired: z.literal(true) }),
@@ -74,7 +75,7 @@ const billingDetailsSchema = billingOfferSchema.extend({
       providerStatus: z.string().min(1), isTrial: z.boolean(), willRenew: z.boolean(), until: dateSchema,
       trialEnd: dateSchema.nullable(), cancelAt: dateSchema.nullable(), invalidated: z.boolean(), basePrice: offerPriceSchema,
     })) })),
-  pendingCheckouts: z.array(pendingCheckoutSchema),
+  pendingCheckouts: z.array(pendingCheckoutSchema.extend({ trialDays: trialDaysSchema.optional() })),
   pendingStylesCheckouts: z.array(pendingCheckoutSchema.extend({ offer: stylesCheckoutOfferSchema })),
   unpricedPendingCheckouts: z.array(pendingCheckoutSchema.omit({ offer: true }).extend({ product: productSchema })),
 });

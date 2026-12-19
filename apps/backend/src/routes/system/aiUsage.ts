@@ -15,6 +15,7 @@ import { resolveAccountKindForTransport } from "../../billing/snapshot";
 import { freeEntitlementTier } from "../../billing/tiers";
 import type { AppEnv } from "../../server/app";
 import type { loadRequestContextFromRequest } from "../../server/requestContext";
+import { HttpError } from "../../shared/errors";
 import { assertAiUsageHumanTransport } from "./support";
 
 type AiUsageRouteOptions = Readonly<{
@@ -46,6 +47,10 @@ export function registerAiUsageRoute(
     );
 
     assertAiUsageHumanTransport(requestContext.transport);
+    const expectedAccountId = context.req.query("expectedAccountId");
+    if (expectedAccountId !== undefined && expectedAccountId !== requestContext.userId) {
+      throw new HttpError(409, "The signed-in account changed. Reload the page.", "ACCOUNT_SCOPE_CHANGED");
+    }
 
     const accountKind = resolveAccountKindForTransport(requestContext.transport);
     const status = await options.loadAiUsageStatusFn(
@@ -66,6 +71,7 @@ export function registerAiUsageRoute(
         readStandaloneGuestChatBudgetInExecutor(executor, guestSessionId, limits)),
     };
     return context.json({
+      ...(expectedAccountId === undefined ? {} : { canonicalAccountId: requestContext.userId }),
       browserGuestAiTrial,
       ...status,
       ...(hostedNativeGuest ? { canContinueWithFreeAccount: canContinueWithFreeAccount(status) } : {}),
