@@ -226,9 +226,15 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
       tooltipHandlers,
     };
     if (props.chartLayout !== "compact") return renderChart(chart);
+    // Each observer redraws the same buckets and notes in a fixed order.
+    let hitTargets: ReadonlyArray<SVGRectElement> = [];
     const observer = new ResizeObserver(([entry]) => {
+      const activeElement = chart.svgElement.ownerDocument.activeElement;
+      const focusedIndex = hitTargets.findIndex((target) => target === activeElement);
       tooltipHandlers.hideTooltip();
       renderChart({ ...chart, compactSize: entry.contentRect });
+      hitTargets = Array.from(chart.svgElement.querySelectorAll<SVGRectElement>(".activity-chart-hit, .chart-note-hit"));
+      if (focusedIndex >= 0) hitTargets[focusedIndex]?.focus({ preventScroll: true });
     });
     observer.observe(chart.svgElement);
     return () => observer.disconnect();
