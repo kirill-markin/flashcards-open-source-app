@@ -43,7 +43,8 @@ final class ReviewNotificationsAppDelegate: NSObject, UIApplicationDelegate, UNU
             self.appOpenPaywall.cancelForExternalNavigation()
         }
         self.connectedFirstScene = true
-        return session.configuration
+        // Reusing the session's configuration can make SwiftUI's scene delegate forward to itself.
+        return UISceneConfiguration(name: nil, sessionRole: session.role)
     }
 
     func application(
