@@ -12,6 +12,7 @@ import type { GuestUpgradeSelection } from "../../../../apiContracts/guestAuth";
 import { subscribeToChatDraftWorkspaceStateChanges } from "../../../../chat/composer/drafts/chatDraftStorage";
 import { withChatSessionWarmStartLock } from "../../../../chat/sessionController/lifecycle/warmStart";
 import { bindGuestStripeCheckout, cancelGuestStripeCheckout, guestStripeCheckoutReturnUrl, withStripeCheckoutLock } from "../../../../premium/stripeIntent";
+import { StandaloneMessagePage } from "../../../../components/StandaloneMessagePage";
 import { useI18n } from "../../../../i18n";
 import { captureAppOperationError } from "../../../../observability/appOperationObservation";
 import type { WorkspaceSummary } from "../../../../types";
@@ -265,7 +266,8 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
     catch (failure) { setError(describeFailure(failure)); setPhase("error"); }
     finally { running.current = false; setAttempt((value) => value + 1); }
   }
-  return <main className="page-state" data-testid="guest-conversion">
+
+  const panel = (
     <section className="panel state-panel" aria-busy={phase === "loading" || phase === "hydrate"}>
       <h1 className="title">{t("guest.saveProgress")}</h1>
       <p>{t("guest.mergeExplanation")}</p>
@@ -300,5 +302,9 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
       {phase === "error" ? <button type="button" className="primary-btn" data-testid="guest-conversion-retry"
         onClick={() => void resume()}>{t("common.retry")}</button> : null}
     </section>
-  </main>;
+  );
+
+  return phase === "choose"
+    ? <main className="page-state" data-testid="guest-conversion">{panel}</main>
+    : <StandaloneMessagePage locale={locale} className="page-state" data-testid="guest-conversion">{panel}</StandaloneMessagePage>;
 }

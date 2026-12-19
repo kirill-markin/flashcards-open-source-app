@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { buildLoginUrl } from "../../../../api";
 import { submitGuestBrowserChallengeToken, type GuestBrowserChallenge } from "../../../../appData/session/guest/guestBrowserChallenge";
+import { StandaloneMessagePage } from "../../../../components/StandaloneMessagePage";
 import { useI18n } from "../../../../i18n";
 import { guestSessionTurnstileAction, loadTurnstile } from "./turnstile";
 
@@ -57,7 +58,7 @@ export function GuestBrowserChallengeScreen(props: Readonly<{ challenge: GuestBr
     : widgetState.status === "loading" ? t("guest.browserCheck.loading") : null;
   const canRetry = isAwaitingToken && (widgetState.status === "load_failed" || widgetState.status === "check_failed");
 
-  return <main className="page-state" data-testid="guest-browser-check">
+  return <StandaloneMessagePage locale={locale} className="page-state" data-testid="guest-browser-check">
     <section className="panel panel-center state-panel" aria-busy={statusMessage !== null}>
       <h1 className="title">{t("guest.browserCheck.title")}</h1>
       <p className="subtitle">{t("guest.browserCheck.description")}</p>
@@ -73,5 +74,5 @@ export function GuestBrowserChallengeScreen(props: Readonly<{ challenge: GuestBr
         <a className="ghost-btn" data-testid="guest-browser-check-sign-in" href={buildLoginUrl(window.location.href, locale)}>{t("guest.signIn")}</a>
       </div>
     </section>
-  </main>;
+  </StandaloneMessagePage>;
 }

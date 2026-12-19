@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
+import { StandaloneMessagePage } from "../../../components/StandaloneMessagePage";
 import { useI18n } from "../../../i18n";
 import { MathText } from "../../../components/MathText";
 import { loadAllActiveCardsForSql } from "../../../localDb/cards/cards";
@@ -16,7 +17,7 @@ type Props = Readonly<{
 
 export function GuestCachedCardsRecovery(props: Props): ReactElement {
   const { userId, workspaceId, errorMessage, retry } = props;
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [cards, setCards] = useState<ReadonlyArray<Card>>([]);
   const [readError, setReadError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -48,7 +49,7 @@ export function GuestCachedCardsRecovery(props: Props): ReactElement {
   }, [userId, workspaceId, t]);
 
   return (
-    <main className="page-state" data-testid="guest-cache-recovery">
+    <StandaloneMessagePage locale={locale} className="page-state" data-testid="guest-cache-recovery">
       <section className="panel state-panel">
         <h1 className="title">{t("cardsScreen.title")}</h1>
         <p>{t("guest.recovery")}</p>
@@ -65,6 +66,6 @@ export function GuestCachedCardsRecovery(props: Props): ReactElement {
           </article>
         ))}
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }

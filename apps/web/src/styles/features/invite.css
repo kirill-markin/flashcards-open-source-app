@@ -22,6 +22,12 @@
   );
 }
 
+.standalone-message-page > .invite-page {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: calc(24px + var(--analytics-consent-withdrawal-height, 0px));
+}
+
 .invite-panel {
   width: min(100%, 560px);
   display: grid;

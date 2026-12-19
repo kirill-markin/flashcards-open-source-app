@@ -27,6 +27,7 @@ import { GuestSignIn } from "../settings/account/guest/GuestSignIn";
 import { invalidateServerProgress } from "../../appData/progress/invalidation/progressInvalidation";
 import { clearPersistedProgressLeaderboard } from "../../appData/progress/storage/progressStorage";
 import { getAppConfig } from "../../config";
+import { StandaloneMessagePage } from "../../components/StandaloneMessagePage";
 import { useI18n } from "../../i18n";
 import { progressLeaderboardRoute } from "../../routes";
 import type {
@@ -139,22 +140,22 @@ type FriendInviteReadyPanelProps = Readonly<{
 
 // Dev previews for these production panels are documented in docs/web-invite-previews.md.
 export function FriendInviteLoadingPanel(): ReactElement {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   return (
-    <main className="invite-page">
+    <StandaloneMessagePage locale={locale} className="invite-page">
       <section className="content-card invite-panel">
         <p className="subtitle" data-testid="friend-invite-loading">{t("friendInvite.loading")}</p>
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }
 
 export function FriendInviteInactivePanel({ errorMessage, onRetry }: FriendInviteRetryPanelProps): ReactElement {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   return (
-    <main className="invite-page">
+    <StandaloneMessagePage locale={locale} className="invite-page">
       <section className="content-card invite-panel" data-testid="friend-invite-inactive">
         <h1 className="title">{t("friendInvite.inactiveTitle")}</h1>
         <p className="subtitle">{t("friendInvite.inactiveBody")}</p>
@@ -163,15 +164,15 @@ export function FriendInviteInactivePanel({ errorMessage, onRetry }: FriendInvit
           {t("common.retry")}
         </button>
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }
 
 export function FriendInviteErrorPanel({ errorMessage, onRetry }: FriendInviteRetryPanelProps): ReactElement {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   return (
-    <main className="invite-page">
+    <StandaloneMessagePage locale={locale} className="invite-page">
       <section className="content-card invite-panel" data-testid="friend-invite-error">
         <h1 className="title">{t("friendInvite.errorTitle")}</h1>
         <p className="subtitle">{t("friendInvite.errorBody")}</p>
@@ -180,15 +181,15 @@ export function FriendInviteErrorPanel({ errorMessage, onRetry }: FriendInviteRe
           {t("common.retry")}
         </button>
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }
 
 export function FriendInviteSignedOutPanel(props: FriendInviteSignedOutPanelProps): ReactElement {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   return (
-    <main className="invite-page">
+    <StandaloneMessagePage locale={locale} className="invite-page">
       <section className="content-card invite-panel" data-testid="friend-invite-signed-out">
         <h1 className="title">{t("friendInvite.signInTitle")}</h1>
         <p className="subtitle">{t("friendInvite.signInBody")}</p>
@@ -196,16 +197,16 @@ export function FriendInviteSignedOutPanel(props: FriendInviteSignedOutPanelProp
           {t("friendInvite.signInButton")}
         </a>}
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }
 
 export function FriendInviteSuccessPanel({ acceptedResponse }: FriendInviteSuccessPanelProps): ReactElement {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const isAlreadyFriends = acceptedResponse?.status === "already_friends";
 
   return (
-    <main className="invite-page">
+    <StandaloneMessagePage locale={locale} className="invite-page">
       <section className="content-card invite-panel" data-testid="friend-invite-success">
         <h1 className="title">
           {isAlreadyFriends ? t("friendInvite.alreadyFriendsTitle") : t("friendInvite.successTitle")}
@@ -218,7 +219,7 @@ export function FriendInviteSuccessPanel({ acceptedResponse }: FriendInviteSucce
         <InviteSuccessLinks />
         <InviteMobileLinksNotice />
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }
 
