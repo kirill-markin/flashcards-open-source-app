@@ -39,6 +39,7 @@ import { ChatCardResultContext } from "./chat/sessionController/snapshotSync/use
 import { ChatToggle } from "./chat/layout/ChatToggle";
 import { AnchoredFloatingOverlay, useAnchoredFloatingOutsidePointerDismiss, type AnchoredFloatingOverlayMinimumWidth } from "./floating";
 import { useAppErrorDialog, useIsAppErrorDialogOpen } from "./appError/AppErrorContext";
+import { StandaloneMessagePage } from "./components/StandaloneMessagePage";
 import { type TranslationKey, useI18n } from "./i18n";
 import { captureAppOperationError } from "./observability/appOperationObservation";
 import { getBrowserTimeZone } from "./progress/progressDates";
@@ -306,16 +307,31 @@ const CatalogImportScreen = lazy(async () => import("./screens/catalog/CatalogIm
   default: module.CatalogImportScreen,
 })));
 
-function RouteContentFallback(props: Readonly<{ messageKey: TranslationKey }>): ReactElement {
-  const { messageKey } = props;
+function LoadingPanel({ messageKey }: Readonly<{ messageKey: TranslationKey }>): ReactElement {
   const { t } = useI18n();
 
   return (
+    <section className="panel panel-center state-panel">
+      <p className="subtitle">{t(messageKey)}</p>
+    </section>
+  );
+}
+
+function RouteContentFallback(props: Readonly<{ messageKey: TranslationKey }>): ReactElement {
+  return (
     <main className="container">
-      <section className="panel panel-center state-panel">
-        <p className="subtitle">{t(messageKey)}</p>
-      </section>
+      <LoadingPanel messageKey={props.messageKey} />
     </main>
+  );
+}
+
+function StandaloneLoadingPage(props: Readonly<{ messageKey: TranslationKey }>): ReactElement {
+  const { locale } = useI18n();
+
+  return (
+    <StandaloneMessagePage locale={locale} className="page-state">
+      <LoadingPanel messageKey={props.messageKey} />
+    </StandaloneMessagePage>
   );
 }
 
@@ -411,17 +427,16 @@ function isBrowserStorageAvailable(): boolean {
 }
 
 function StorageUnavailablePanel(): ReactElement {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   return (
-    <main className="page-state" data-testid="storage-unavailable">
+    <StandaloneMessagePage locale={locale} className="page-state" data-testid="storage-unavailable">
       <section className="panel panel-center state-panel">
-        <h1 className="title">{t("app.title")}</h1>
-        <h2 className="panel-subtitle">{t("appError.storageUnavailable.title")}</h2>
+        <h1 className="panel-subtitle">{t("appError.storageUnavailable.title")}</h1>
         <p className="error-banner">{t("appError.storageUnavailable.message")}</p>
         <p className="subtitle">{t("appError.storageUnavailable.guidance")}</p>
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }
 
@@ -431,14 +446,14 @@ function BrowserStorageGate(props: Readonly<{ children: ReactElement }>): ReactE
 }
 
 function AppCrashFallback(): ReactElement {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   function reloadPage(): void {
     window.location.reload();
   }
 
   return (
-    <main className="page-state">
+    <StandaloneMessagePage locale={locale} className="page-state">
       <section className="panel panel-center state-panel" role="alert" aria-live="assertive">
         <h1 className="title">{t("app.crashTitle")}</h1>
         <p className="subtitle">{t("app.crashMessage")}</p>
@@ -446,7 +461,7 @@ function AppCrashFallback(): ReactElement {
           {t("app.crashReload")}
         </button>
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }
 
@@ -889,26 +904,19 @@ export function AppShell(): ReactElement {
   }, [rootGateReport]);
 
   if (sessionLoadState === "loading" || sessionLoadState === "redirecting") {
-    return (
-      <main className="page-state">
-        <section className="panel panel-center state-panel">
-          <p className="subtitle">{sessionLoadState === "redirecting" ? t("loading.redirectingToLogin") : t("loading.generic")}</p>
-        </section>
-      </main>
-    );
+    return <StandaloneLoadingPage messageKey={sessionLoadState === "redirecting" ? "loading.redirectingToLogin" : "loading.generic"} />;
   }
 
   if (sessionLoadState === "error" || sessionLoadState === "guest_recovery") {
     return (
-      <main className="page-state">
+      <StandaloneMessagePage locale={locale} className="page-state">
         <section className="panel panel-center state-panel">
-          <h1 className="title">{t("app.title")}</h1>
           <p className="error-banner">{visibleSessionErrorMessage}</p>
           <button className="primary-btn" type="button" onClick={() => void initialize()}>
             {t("common.retry")}
           </button>
         </section>
-      </main>
+      </StandaloneMessagePage>
     );
   }
 
@@ -918,15 +926,14 @@ export function AppShell(): ReactElement {
 
   if (sessionLoadState === "deleted") {
     return (
-      <main className="page-state">
+      <StandaloneMessagePage locale={locale} className="page-state">
         <section className="panel panel-center state-panel">
-          <h1 className="title">{t("app.title")}</h1>
-          <p className="subtitle">{sessionErrorMessage}</p>
+          <h1 className="title">{sessionErrorMessage}</h1>
           <a className="primary-btn" href={buildLoginUrl(window.location.origin, locale)}>
             {t("app.signInAgain")}
           </a>
         </section>
-      </main>
+      </StandaloneMessagePage>
     );
   }
 
@@ -969,17 +976,16 @@ export function AppShell(): ReactElement {
   // navigation would leave this panel standing.
   if (isEntryWorkspaceUnreachable) {
     return (
-      <main className="page-state">
+      <StandaloneMessagePage locale={locale} className="page-state">
         <section className="panel panel-center state-panel">
-          <h1 className="title">{t("app.title")}</h1>
-          <p className="subtitle">{t("app.workspaceUnavailable")}</p>
+          <h1 className="title">{t("app.workspaceUnavailable")}</h1>
           {activeWorkspaceId === null ? null : (
             <a className="primary-btn" href={buildWorkspaceRoute(activeWorkspaceId, reviewRoute)}>
               {t("navigation.review")}
             </a>
           )}
         </section>
-      </main>
+      </StandaloneMessagePage>
     );
   }
 
@@ -1485,6 +1491,10 @@ function AuthenticatedApp(): ReactElement {
   );
 }
 
+function renderStandaloneRoute(element: ReactElement, messageKey: TranslationKey): ReactElement {
+  return <Suspense fallback={<StandaloneLoadingPage messageKey={messageKey} />}>{element}</Suspense>;
+}
+
 function AppContent(): ReactElement {
   return (
     <BrowserStorageGate>
@@ -1501,16 +1511,16 @@ function AppContent(): ReactElement {
             <SentryRoutes>
               <Route
                 path={friendInvitePreviewIndexRoute}
-                element={renderDeferredRoute(<FriendInvitePreviewScreen />, "friendInvite.loading")}
+                element={renderStandaloneRoute(<FriendInvitePreviewScreen />, "friendInvite.loading")}
               />
               <Route
                 path={friendInvitePreviewRoutePattern}
-                element={renderDeferredRoute(<FriendInvitePreviewScreen />, "friendInvite.loading")}
+                element={renderStandaloneRoute(<FriendInvitePreviewScreen />, "friendInvite.loading")}
               />
               <Route path={friendInviteRoutePattern} element={<FriendInviteScreen />} />
               <Route
                 path={catalogImportRoutePattern}
-                element={renderDeferredRoute(<CatalogImportScreen />, "catalogImport.loading")}
+                element={renderStandaloneRoute(<CatalogImportScreen />, "catalogImport.loading")}
               />
               <Route path={shareRoute} element={<ShareAppScreen />} />
               <Route path="/*" element={<AuthenticatedApp />} />

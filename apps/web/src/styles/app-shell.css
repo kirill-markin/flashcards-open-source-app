@@ -417,6 +417,30 @@
   overscroll-behavior: contain;
 }
 
+.standalone-message-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+
+.standalone-message-page > .topbar-brand {
+  flex: none;
+  margin: 16px auto 0 24px;
+}
+
+.standalone-message-page > .topbar-brand:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+.standalone-message-page > .page-state {
+  overflow-y: auto;
+  padding-top: 28px;
+  padding-bottom: calc(40px + var(--analytics-consent-withdrawal-height, 0px));
+}
+
 .page-state {
   width: min(100%, var(--content-width));
   margin: 0 auto;

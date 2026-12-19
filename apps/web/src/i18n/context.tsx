@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { StandaloneMessagePage } from "../components/StandaloneMessagePage";
 import {
   getLoadedTranslationCatalog,
   isTranslationCatalogLoaded,
@@ -146,9 +147,9 @@ export function I18nProvider(props: Props): ReactElement {
   // would be in the wrong language.
   if (renderedTranslation === null) {
     return (
-      <main className="page-state" aria-busy="true">
+      <StandaloneMessagePage locale={targetLocale} className="page-state" aria-busy={true}>
         <span className="page-state-spinner" />
-      </main>
+      </StandaloneMessagePage>
     );
   }
 

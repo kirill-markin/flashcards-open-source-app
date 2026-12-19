@@ -12,6 +12,7 @@ import {
 } from "../api";
 import { flushBeforeIdentityTeardown as flushAnalyticsBeforeIdentityTeardown, track } from "../analytics";
 import { clearAnalyticsVisitorCookie, resetAnalyticsSession } from "../analytics/identity";
+import { StandaloneMessagePage } from "../components/StandaloneMessagePage";
 import { useI18n } from "../i18n";
 import { captureApiContractError } from "../observability/apiContractObservation";
 import { captureAppOperationError } from "../observability/appOperationObservation";
@@ -36,7 +37,7 @@ type AccountDeletionRecoveryGateProps = Readonly<{
 
 export function AccountDeletionRecoveryGate(props: AccountDeletionRecoveryGateProps): ReactElement {
   const { children } = props;
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const {
     sessionLoadState,
     isSessionVerified,
@@ -270,7 +271,7 @@ export function AccountDeletionRecoveryGate(props: AccountDeletionRecoveryGatePr
 
   if (isAccountDeletionPendingState) {
     return (
-      <main className="page-state">
+      <StandaloneMessagePage locale={locale} className="page-state">
         <section className="panel panel-center state-panel">
           <h1 className="title">{t("app.deleteAccountTitle")}</h1>
           <p className="subtitle" role="status" data-testid="delete-account-progress">
@@ -288,7 +289,7 @@ export function AccountDeletionRecoveryGate(props: AccountDeletionRecoveryGatePr
             {isAccountDeletionSubmitting ? t("app.deleting") : t("app.deleteAccountRetry")}
           </button>
         </section>
-      </main>
+      </StandaloneMessagePage>
     );
   }
 

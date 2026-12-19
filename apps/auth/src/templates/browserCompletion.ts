@@ -33,6 +33,13 @@ export const browserCompletionConsumerScript = `
   }
 `;
 
+function publicSiteHomeUrl(locale: LoginPageLocale): string {
+  if (locale === "en") return "https://nibomo.com/";
+  const siteLocale = locale === "es-ES" || locale === "es-MX" || locale === "pt-BR" || locale === "zh-Hans"
+    ? locale.split("-")[0] : locale.toLowerCase();
+  return `https://nibomo.com/${siteLocale}/`;
+}
+
 export function renderBrowserDocument(
   locale: LoginPageLocale, nonce: string, title: string, body: string, script: string,
 ): string {
@@ -42,9 +49,11 @@ export function renderBrowserDocument(
     <style nonce="${nonce}">
       :root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
       * { box-sizing: border-box; }
-      body { margin: 0; background: #000; color: #f6f6f8; line-height: 1.6; }
-      main { display: grid; place-items: center; min-height: 100vh; padding: 24px 16px; }
-      article { width: 100%; max-width: 420px; padding: 30px; border-radius: 24px; background: #1c1c1e; }
+      body { display: grid; grid-template-rows: auto 1fr; min-height: 100vh; min-height: 100dvh;
+        margin: 0; background: #000; color: #f6f6f8; line-height: 1.6; }
+      .brand { justify-self: left; margin: 16px 16px 0; font-size: 30px; font-weight: 700; line-height: 1.08; text-decoration: none; }
+      main { display: grid; place-items: center; min-width: 0; padding: 24px 16px; }
+      article { width: 100%; min-width: 0; max-width: 420px; overflow-wrap: anywhere; padding: 30px; border-radius: 24px; background: #1c1c1e; }
       h1 { line-height: 1.1; font-size: 2rem; margin: 0 0 24px; }
       p { margin: 0 0 16px; }
       label { display: block; margin-bottom: 6px; }
@@ -58,7 +67,9 @@ export function renderBrowserDocument(
       .error { color: #ff858b; overflow-wrap: anywhere; }
       ${browserHintControlsStyles}
       [hidden] { display: none !important; }
-    </style></head><body><main><article>${body}</article></main>
+    </style></head><body>
+    <a class="brand" href="${publicSiteHomeUrl(locale)}" rel="noreferrer" target="_blank">Nibomo</a>
+    <main><article>${body}</article></main>
     <script nonce="${nonce}">${script}</script></body></html>`;
 }
 

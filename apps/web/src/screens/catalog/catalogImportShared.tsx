@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { ApiError } from "../../api";
+import { StandaloneMessagePage } from "../../components/StandaloneMessagePage";
 import { useI18n } from "../../i18n";
 
 export type CatalogImportContext = Readonly<{
@@ -56,8 +57,9 @@ export function CatalogImportStatePanel(props: Readonly<{
   onRetry: (() => void) | null;
 }>): ReactElement {
   const { testId, title, message, guidance, retryLabel, onRetry } = props;
+  const { locale } = useI18n();
   return (
-    <main className="invite-page">
+    <StandaloneMessagePage locale={locale} className="invite-page">
       <section className="content-card invite-panel" data-testid={testId}>
         <h1 className="title">{title}</h1>
         <p className="subtitle">{message}</p>
@@ -68,6 +70,6 @@ export function CatalogImportStatePanel(props: Readonly<{
           </button>
         )}
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }

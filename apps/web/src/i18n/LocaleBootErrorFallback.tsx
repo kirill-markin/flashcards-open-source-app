@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type ReactElement } from "react";
+import { StandaloneMessagePage } from "../components/StandaloneMessagePage";
 import { enCatalog } from "./catalogs/en";
 import { getLocaleDirection } from "./locales";
 import { persistLocalePreference } from "./runtime";
@@ -38,7 +39,7 @@ export function LocaleBootErrorFallback(): ReactElement {
   }
 
   return (
-    <main className="page-state">
+    <StandaloneMessagePage locale={defaultLocale} className="page-state">
       <section className="panel panel-center state-panel" role="alert" aria-live="assertive">
         <h1 className="title">{enCatalog.app.crashTitle}</h1>
         <p className="subtitle">{enCatalog.app.crashMessage}</p>
@@ -51,6 +52,6 @@ export function LocaleBootErrorFallback(): ReactElement {
           </button>
         )}
       </section>
-    </main>
+    </StandaloneMessagePage>
   );
 }

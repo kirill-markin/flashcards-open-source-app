@@ -28,6 +28,17 @@
   min-height: calc(100vh - 42px);
 }
 
+.dev-preview-frame:has(.standalone-message-page) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.dev-preview-screen > .standalone-message-page {
+  height: 100%;
+}
+
 .dev-preview-page {
   min-height: 100vh;
   display: grid;
