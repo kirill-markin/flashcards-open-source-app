@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.model.ai
 
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import java.util.UUID
@@ -106,8 +107,22 @@ data class AiUsageStatus(
     /** Null when no monthly AI cap is enforced, never a limit of zero. */
     val remainingMessages: Long?,
     val ownKeyMessages: Int,
-    val premiumAiMonthlyMessages: Int?
-)
+    val premiumAiMonthlyMessages: Int?,
+    val usedMessages: Long?,
+    val entitlement: CloudEntitlement?,
+    val canContinueWithFreeAccount: Boolean?
+) {
+    constructor(monthEndsAtMillis: Long, remainingMessages: Long?, ownKeyMessages: Int, premiumAiMonthlyMessages: Int?) :
+        this(monthEndsAtMillis, remainingMessages, ownKeyMessages, premiumAiMonthlyMessages, null)
+
+    constructor(
+        monthEndsAtMillis: Long,
+        remainingMessages: Long?,
+        ownKeyMessages: Int,
+        premiumAiMonthlyMessages: Int?,
+        usedMessages: Long?
+    ) : this(monthEndsAtMillis, remainingMessages, ownKeyMessages, premiumAiMonthlyMessages, usedMessages, null, null)
+}
 
 val aiChatSupportedFileExtensions: Set<String> = setOf(
     "pdf",
