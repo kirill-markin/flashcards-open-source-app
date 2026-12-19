@@ -1609,6 +1609,9 @@ const fiCatalog: TranslationCatalog = {
     },
     startReview: "Aloita kertaus",
     attachmentsStayHere: "Liitteet säilyvät tässä välilehdessä. Palaa tänne lähettääksesi ne.",
+    guestAttachmentSignIn: "Tiedostoja ja kuvia ei voi siirtää tilillesi. Tallenna kullakin välilehdellä kopio jokaisesta tiedostosta ennen kuin poistat sen keskusteluluonnoksista. Kirjaudu sisään ja liitä tallennetut kopiot.",
+    otherDraftFiles: "Muiden keskustelujen luonnoksissa olevat tiedostot",
+    finishDictation: "Lopeta sanelu ennen kuin jatkat.",
     actions: {
       addAttachment: "Lisää liite",
       history: "Historia",
@@ -1620,6 +1623,7 @@ const fiCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Yksi viesti jäljellä",
+      noneAvailable: "Tekoälyviestejä ei ole juuri nyt saatavilla.",
       countLabels: {
         aiMessage: {
           one: "tekoälyviesti",
@@ -1678,6 +1682,7 @@ const fiCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Olet käyttänyt tämän kuun maksuttomat tekoälyviestit. Voit jatkaa luomalla tilin tai lisäämällä oman OpenAI-avaimesi Asetuksissa.",
       contextLengthExceeded: "Keskustelu on kasvanut tekoälylle liian pitkäksi. Aloita uusi keskustelu jatkaaksesi.",
       currentChatDraftConflict: "Nykyisessä keskustelussa on jo luonnos. Viestisi jää tähän. Kopioi se ennen keskustelun avaamista uudelleen.",
+      draftSaveFailed: "Viestiluonnosta ei voitu tallentaa. Pidä tämä välilehti auki ja tarkista selaimen tallennustila.",
       emptyBackendResponse: "Taustapalvelu palautti tyhjän virhevastauksen.",
       genericFailure: "Tekoälykeskustelu epäonnistui.",
       liveStreamEndedBeforeCompletion: "Tekoälyn reaaliaikainen virta päättyi ennen suorituksen valmistumista.",

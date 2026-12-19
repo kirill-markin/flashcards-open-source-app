@@ -1609,6 +1609,9 @@ const koCatalog: TranslationCatalog = {
     },
     startReview: "복습 시작",
     attachmentsStayHere: "첨부 파일은 이 탭에 남아 있습니다. 파일을 보내려면 이 탭으로 돌아오세요.",
+    guestAttachmentSignIn: "파일과 사진은 계정으로 옮길 수 없습니다. 각 탭의 채팅 초안에서 파일을 제거하기 전에 각 파일의 사본을 저장하세요. 로그인한 후 저장한 사본을 첨부하세요.",
+    otherDraftFiles: "다른 채팅 초안의 파일",
+    finishDictation: "계속하려면 받아쓰기를 마치세요.",
     actions: {
       addAttachment: "첨부 추가",
       history: "기록",
@@ -1620,6 +1623,7 @@ const koCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "메시지를 한 번 더 보낼 수 있습니다",
+      noneAvailable: "현재 사용할 수 있는 AI 메시지가 없습니다.",
       countLabels: {
         aiMessage: {
           one: "개의 AI 메시지",
@@ -1678,6 +1682,7 @@ const koCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "이번 달 무료 AI 메시지를 모두 사용했습니다. 계속하려면 계정을 만들거나 설정에서 내 OpenAI 키를 추가하세요.",
       contextLengthExceeded: "대화가 너무 길어져 AI가 더 이상 이어갈 수 없습니다. 계속하려면 새 채팅을 시작하세요.",
       currentChatDraftConflict: "현재 채팅에 이미 초안이 있습니다. 메시지는 여기에 남아 있습니다. 채팅을 다시 열기 전에 복사하세요.",
+      draftSaveFailed: "채팅 초안을 저장하지 못했습니다. 이 탭을 열어 둔 채 브라우저 저장 공간을 확인해 주세요.",
       emptyBackendResponse: "백엔드가 빈 오류 응답을 반환했습니다.",
       genericFailure: "AI 채팅에 실패했습니다.",
       liveStreamEndedBeforeCompletion: "실행이 끝나기 전에 AI 라이브 스트림이 종료되었습니다.",

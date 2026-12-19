@@ -1609,6 +1609,9 @@ const daCatalog: TranslationCatalog = {
     },
     startReview: "Start repetition",
     attachmentsStayHere: "Dine vedhæftede filer bliver i denne fane. Vend tilbage hertil for at sende dem.",
+    guestAttachmentSignIn: "Filer og billeder kan ikke overføres til din konto. Gem en kopi af hver fil på hver fane, før du fjerner den fra dine chatkladder. Log ind, og vedhæft de gemte kopier.",
+    otherDraftFiles: "Filer i kladder fra andre chats",
+    finishDictation: "Afslut dikteringen, før du fortsætter.",
     actions: {
       addAttachment: "Tilføj vedhæftning",
       history: "Historik",
@@ -1620,6 +1623,7 @@ const daCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Én besked tilbage",
+      noneAvailable: "Der er ingen tilgængelige AI-beskeder lige nu.",
       countLabels: {
         aiMessage: {
           one: "AI-besked",
@@ -1678,6 +1682,7 @@ const daCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Du har brugt denne måneds gratis AI-beskeder. Opret en konto, eller tilføj din egen OpenAI-nøgle i Indstillinger for at fortsætte.",
       contextLengthExceeded: "Samtalen er blevet for lang til, at AI'en kan fortsætte. Start en ny chat for at komme videre.",
       currentChatDraftConflict: "Den aktuelle chat har allerede en kladde. Din besked bliver i denne chat. Gennemgå den anden kladde, før du flytter beskeden.",
+      draftSaveFailed: "Chatkladden kunne ikke gemmes. Lad denne fane stå åben, og tjek browserens lagerplads.",
       emptyBackendResponse: "Backend returnerede et tomt fejlsvar.",
       genericFailure: "AI-chatten mislykkedes.",
       liveStreamEndedBeforeCompletion: "AI-livestrømmen sluttede, før kørslen var færdig.",

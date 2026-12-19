@@ -4,9 +4,14 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  flex-shrink: 0;
   min-height: 0;
+  max-block-size: 70%;
+  overflow-y: auto;
   background: var(--bg);
+}
+
+.chat-input-area > * {
+  flex-shrink: 0;
 }
 
 .chat-input-area-loading {
@@ -387,6 +392,17 @@
   white-space: nowrap;
 }
 
+.chat-input-area > .chat-attachment-preview,
+.chat-other-draft-files {
+  max-block-size: 25dvh;
+  overflow: auto;
+}
+
+.chat-other-draft-files summary {
+  cursor: pointer;
+}
+
+.chat-attachment-save,
 .chat-attachment-remove {
   background: none;
   border: none;
@@ -394,6 +410,11 @@
   font-size: 14px;
   cursor: pointer;
   color: var(--text-secondary);
+}
+
+.chat-attachment-save {
+  color: var(--text);
+  text-decoration: underline;
 }
 
 .chat-attachment-remove:hover {

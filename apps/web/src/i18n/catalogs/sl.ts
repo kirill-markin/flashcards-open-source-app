@@ -1629,6 +1629,9 @@ const slCatalog: TranslationCatalog = {
     },
     startReview: "Začni ponavljanje",
     attachmentsStayHere: "Priloge bodo ostale na tem zavihku. Če jih želite poslati, se vrnite sem.",
+    guestAttachmentSignIn: "Datotek in fotografij ni mogoče prenesti v vaš račun. Na vsakem zavihku shranite kopijo vsake datoteke, preden jo odstranite iz osnutkov sporočil v klepetih. Prijavite se in priložite shranjene kopije.",
+    otherDraftFiles: "Datoteke v osnutkih drugih klepetov",
+    finishDictation: "Pred nadaljevanjem končajte narekovanje.",
     actions: {
       addAttachment: "Dodaj prilogo",
       history: "Zgodovina",
@@ -1640,6 +1643,7 @@ const slCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Ostalo je eno sporočilo",
+      noneAvailable: "Trenutno ni na voljo nobenega sporočila za klepet z UI.",
       countLabels: {
         aiMessage: {
           one: "sporočilo UI",
@@ -1700,6 +1704,7 @@ const slCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Porabili ste brezplačna sporočila UI za ta mesec. Če želite nadaljevati, ustvarite račun ali v nastavitvah dodajte lasten ključ OpenAI.",
       contextLengthExceeded: "Ta pogovor je za UI postal predolg. Če želite nadaljevati, začnite nov klepet.",
       currentChatDraftConflict: "Trenutni klepet že ima osnutek. Vaše sporočilo ostane tukaj. Kopirajte ga, preden ponovno odprete klepet.",
+      draftSaveFailed: "Osnutka sporočila ni bilo mogoče shraniti. Pustite ta zavihek odprt in preverite prostor za shranjevanje v brskalniku.",
       emptyBackendResponse: "Zaledje je vrnilo prazen odgovor o napaki.",
       genericFailure: "Klepet z UI ni uspel.",
       liveStreamEndedBeforeCompletion: "Tok UI v živo se je končal, preden se je izvajanje zaključilo.",

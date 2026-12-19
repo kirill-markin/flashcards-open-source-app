@@ -1609,6 +1609,9 @@ const frCatalog: TranslationCatalog = {
     },
     startReview: "Commencer la révision",
     attachmentsStayHere: "Vos pièces jointes resteront dans cet onglet. Revenez ici pour les envoyer.",
+    guestAttachmentSignIn: "Les fichiers et les photos ne peuvent pas être transférés vers votre compte. Dans chaque onglet, enregistrez une copie de chaque fichier avant de le retirer de vos brouillons de discussion. Connectez-vous, puis joignez les copies enregistrées.",
+    otherDraftFiles: "Fichiers des brouillons d’autres discussions",
+    finishDictation: "Terminez la dictée avant de continuer.",
     actions: {
       addAttachment: "Ajouter une pièce jointe",
       history: "Historique",
@@ -1620,6 +1623,7 @@ const frCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Il vous reste un message",
+      noneAvailable: "Aucun message IA n’est disponible pour le moment.",
       countLabels: {
         aiMessage: {
           one: "message IA",
@@ -1678,6 +1682,7 @@ const frCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Vous avez utilisé les messages IA gratuits de ce mois. Pour continuer, créez un compte ou ajoutez votre propre clé OpenAI dans les Paramètres.",
       contextLengthExceeded: "Cette conversation est devenue trop longue pour que l'IA puisse continuer. Pour poursuivre, commencez un nouveau chat.",
       currentChatDraftConflict: "La discussion actuelle contient déjà un brouillon. Votre message reste ici. Copiez-le avant de rouvrir la discussion.",
+      draftSaveFailed: "Impossible d’enregistrer le brouillon de votre message. Gardez cet onglet ouvert et vérifiez l’espace de stockage de votre navigateur.",
       emptyBackendResponse: "Le backend a renvoyé une réponse d'erreur vide.",
       genericFailure: "Le chat IA a échoué.",
       liveStreamEndedBeforeCompletion: "Le flux IA en direct s'est terminé avant la fin de l'exécution.",

@@ -1609,6 +1609,9 @@ const hiCatalog: TranslationCatalog = {
     },
     startReview: "रिव्यू शुरू करें",
     attachmentsStayHere: "आपकी अटैच की गई फ़ाइलें इसी टैब में रहेंगी। उन्हें भेजने के लिए यहाँ वापस आएँ।",
+    guestAttachmentSignIn: "फ़ाइलें और फ़ोटो आपके खाते में ट्रांसफ़र नहीं की जा सकतीं। हर टैब में चैट के ड्राफ़्ट से किसी भी फ़ाइल को हटाने से पहले उसकी एक कॉपी सेव करें। साइन इन करके सेव की गई कॉपियाँ फिर से अटैच करें।",
+    otherDraftFiles: "दूसरी चैट के ड्राफ़्ट में मौजूद फ़ाइलें",
+    finishDictation: "आगे बढ़ने से पहले बोलकर लिखना पूरा करें।",
     actions: {
       addAttachment: "अटैचमेंट जोड़ें",
       history: "इतिहास",
@@ -1620,6 +1623,7 @@ const hiCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "एक संदेश बाकी है",
+      noneAvailable: "फ़िलहाल कोई AI मैसेज उपलब्ध नहीं है।",
       countLabels: {
         aiMessage: {
           one: "AI संदेश",
@@ -1678,6 +1682,7 @@ const hiCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "आपने इस महीने के मुफ़्त AI संदेश इस्तेमाल कर लिए हैं। जारी रखने के लिए खाता बनाएँ या सेटिंग्स में अपनी OpenAI कुंजी जोड़ें।",
       contextLengthExceeded: "यह बातचीत इतनी लंबी हो गई है कि AI इसे आगे नहीं बढ़ा सकता। जारी रखने के लिए नई चैट शुरू करें।",
       currentChatDraftConflict: "मौजूदा चैट में पहले से एक ड्राफ़्ट है। आपका संदेश यहीं रहेगा। चैट फिर से खोलने से पहले इसे कॉपी करें।",
+      draftSaveFailed: "चैट का ड्राफ़्ट सेव नहीं हो सका। यह टैब खुला रखें और ब्राउज़र का स्टोरेज जाँचें।",
       emptyBackendResponse: "बैकएंड ने खाली त्रुटि प्रतिक्रिया लौटाई।",
       genericFailure: "AI चैट विफल रही।",
       liveStreamEndedBeforeCompletion: "AI लाइव स्ट्रीम रन पूरा होने से पहले समाप्त हो गई।",

@@ -1609,6 +1609,9 @@ const isCatalog: TranslationCatalog = {
     },
     startReview: "Hefja upprifjun",
     attachmentsStayHere: "Viðhengin verða áfram á þessum flipa. Komdu aftur hingað til að senda þau.",
+    guestAttachmentSignIn: "Ekki er hægt að flytja skrár og myndir yfir á reikninginn þinn. Vistaðu afrit af hverri skrá á hverjum flipa áður en þú fjarlægir hana úr drögum að spjallskilaboðum. Skráðu þig inn og hengdu vistuðu afritin við.",
+    otherDraftFiles: "Skrár í drögum að skilaboðum í öðrum spjöllum",
+    finishDictation: "Ljúktu við að lesa inn textann áður en þú heldur áfram.",
     actions: {
       addAttachment: "Bæta við viðhengi",
       history: "Saga",
@@ -1620,6 +1623,7 @@ const isCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Ein skilaboð eftir",
+      noneAvailable: "Engin gervigreindarskilaboð eru í boði eins og er.",
       countLabels: {
         aiMessage: {
           one: "gervigreindarskilaboð",
@@ -1678,6 +1682,7 @@ const isCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Þú hefur notað ókeypis gervigreindarskilaboð þessa mánaðar. Stofnaðu aðgang eða bættu við þínum eigin OpenAI-lykli í Stillingum til að halda áfram.",
       contextLengthExceeded: "Þetta spjall er orðið of langt fyrir gervigreindina. Byrjaðu nýtt spjall til að halda áfram.",
       currentChatDraftConflict: "Núverandi spjall er þegar með drög. Skilaboðin þín verða áfram hér. Afritaðu þau áður en þú opnar spjallið aftur.",
+      draftSaveFailed: "Ekki tókst að vista drög að spjallskilaboðum. Hafðu þennan flipa opinn og athugaðu geymslupláss vafrans.",
       emptyBackendResponse: "Bakendinn skilaði tómu villusvari.",
       genericFailure: "Gervigreindarspjall mistókst.",
       liveStreamEndedBeforeCompletion: "Beinstreymi gervigreindar lauk áður en keyrslunni lauk.",

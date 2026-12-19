@@ -1609,6 +1609,9 @@ const arCatalog: TranslationCatalog = {
     },
     startReview: "بدء المراجعة",
     attachmentsStayHere: "ستبقى المرفقات في علامة التبويب هذه. عُد إلى هنا لإرسالها.",
+    guestAttachmentSignIn: "لا يمكن نقل الملفات والصور إلى حسابك. في كل علامة تبويب، احفظ نسخة من كل ملف قبل إزالته من مسودات المحادثات. سجّل الدخول ثم أرفق النسخ المحفوظة.",
+    otherDraftFiles: "ملفات في مسودات محادثات أخرى",
+    finishDictation: "أنهِ الإملاء قبل المتابعة.",
     actions: {
       addAttachment: "إضافة مرفق",
       history: "السجل",
@@ -1620,6 +1623,7 @@ const arCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "تبقّت لك رسالة واحدة",
+      noneAvailable: "لا تتوفر رسائل ذكاء اصطناعي حاليًا.",
       countLabels: {
         aiMessage: {
           one: "رسالة ذكاء اصطناعي",
@@ -1678,6 +1682,7 @@ const arCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "لقد استخدمت رسائل الذكاء الاصطناعي المجانية لهذا الشهر. للمتابعة، أنشئ حسابًا أو أضف مفتاح OpenAI الخاص بك في الإعدادات.",
       contextLengthExceeded: "أصبحت هذه الدردشة أطول من أن يتابعها الذكاء الاصطناعي. ابدأ دردشة جديدة للمتابعة.",
       currentChatDraftConflict: "تحتوي الدردشة الحالية على مسودة بالفعل. تبقى رسالتك في هذه الدردشة. راجع المسودة الأخرى قبل نقل هذه الرسالة.",
+      draftSaveFailed: "تعذّر حفظ مسودة المحادثة. أبقِ علامة التبويب هذه مفتوحة وتحقّق من مساحة التخزين في المتصفح.",
       emptyBackendResponse: "أعاد الخادم الخلفي استجابة خطأ فارغة.",
       genericFailure: "فشلت دردشة الذكاء الاصطناعي.",
       liveStreamEndedBeforeCompletion: "انتهى البث المباشر للذكاء الاصطناعي قبل اكتمال التشغيل.",

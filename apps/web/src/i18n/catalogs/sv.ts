@@ -1609,6 +1609,9 @@ const svCatalog: TranslationCatalog = {
     },
     startReview: "Börja repetera",
     attachmentsStayHere: "Bilagorna finns kvar på den här fliken. Gå tillbaka hit för att skicka dem.",
+    guestAttachmentSignIn: "Filer och foton kan inte överföras till ditt konto. Spara en kopia av varje fil på varje flik innan du tar bort den från dina chattutkast. Logga in och bifoga de sparade kopiorna.",
+    otherDraftFiles: "Filer i utkast från andra chattar",
+    finishDictation: "Avsluta dikteringen innan du fortsätter.",
     actions: {
       addAttachment: "Lägg till bilaga",
       history: "Historik",
@@ -1620,6 +1623,7 @@ const svCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Ett meddelande kvar",
+      noneAvailable: "Det finns inga tillgängliga AI-meddelanden just nu.",
       countLabels: {
         aiMessage: {
           one: "AI-meddelande",
@@ -1678,6 +1682,7 @@ const svCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Du har använt den här månadens kostnadsfria AI-meddelanden. Skapa ett konto eller lägg till din egen OpenAI-nyckel i Inställningar för att fortsätta.",
       contextLengthExceeded: "Konversationen har blivit för lång för att AI:n ska kunna fortsätta. Starta en ny chatt för att gå vidare.",
       currentChatDraftConflict: "Den aktuella chatten har redan ett utkast. Ditt meddelande stannar här. Kopiera det innan du öppnar chatten igen.",
+      draftSaveFailed: "Det gick inte att spara chattutkastet. Håll den här fliken öppen och kontrollera webbläsarens lagringsutrymme.",
       emptyBackendResponse: "Backend returnerade ett tomt felsvar.",
       genericFailure: "AI-chatten misslyckades.",
       liveStreamEndedBeforeCompletion: "AI-strömmen avslutades innan körningen var klar.",

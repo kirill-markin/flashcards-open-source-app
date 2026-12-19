@@ -1609,6 +1609,9 @@ const itCatalog: TranslationCatalog = {
     },
     startReview: "Inizia il ripasso",
     attachmentsStayHere: "Gli allegati resteranno in questa scheda. Torna qui per inviarli.",
+    guestAttachmentSignIn: "I file e le foto non possono essere trasferiti al tuo account. In ogni scheda, salva una copia di ciascun file prima di rimuoverlo dalle bozze delle chat. Accedi e allega le copie salvate.",
+    otherDraftFiles: "File nelle bozze di altre chat",
+    finishDictation: "Termina la dettatura prima di continuare.",
     actions: {
       addAttachment: "Aggiungi un allegato",
       history: "Cronologia",
@@ -1620,6 +1623,7 @@ const itCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Ti resta un messaggio",
+      noneAvailable: "Al momento non sono disponibili messaggi IA.",
       countLabels: {
         aiMessage: {
           one: "messaggio AI",
@@ -1678,6 +1682,7 @@ const itCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Hai usato i messaggi AI gratuiti di questo mese. Per continuare, crea un account o aggiungi la tua chiave OpenAI nelle Impostazioni.",
       contextLengthExceeded: "Questa conversazione è diventata troppo lunga perché l'AI possa continuare. Per proseguire, avvia una nuova chat.",
       currentChatDraftConflict: "La chat attuale contiene già una bozza. Il messaggio resta in questa chat. Controlla l’altra bozza prima di spostare questo messaggio.",
+      draftSaveFailed: "Impossibile salvare la bozza della chat. Tieni aperta questa scheda e controlla lo spazio di archiviazione del browser.",
       emptyBackendResponse: "Il backend ha restituito una risposta di errore vuota.",
       genericFailure: "Chat AI non riuscita.",
       liveStreamEndedBeforeCompletion: "Lo stream live dell’AI si è interrotto prima della fine dell’esecuzione.",

@@ -1609,6 +1609,9 @@ export const zhHansCatalog = {
     },
     startReview: "开始复习",
     attachmentsStayHere: "附件会保留在此标签页中。请回到这里发送附件。",
+    guestAttachmentSignIn: "文件和照片无法转移到你的账号。请在每个标签页中先保存每个文件的副本，再从聊天草稿中移除文件。登录后，重新添加保存的副本。",
+    otherDraftFiles: "其他聊天草稿中的文件",
+    finishDictation: "请先结束语音输入，再继续。",
     actions: {
       addAttachment: "添加附件",
       history: "历史记录",
@@ -1620,6 +1623,7 @@ export const zhHansCatalog = {
     },
     aiUsage: {
       oneLeft: "还可发送一条消息",
+      noneAvailable: "目前没有可用的 AI 消息。",
       countLabels: {
         aiMessage: {
           one: "条 AI 消息",
@@ -1678,6 +1682,7 @@ export const zhHansCatalog = {
       aiLimitReachedGuest: "你已用完本月的免费 AI 消息。如需继续，请创建账户，或在设置中添加你自己的 OpenAI 密钥。",
       contextLengthExceeded: "此对话已过长，AI 无法继续。如需继续，请开始新的聊天。",
       currentChatDraftConflict: "当前聊天已有草稿。你的消息会保留在此聊天中。移动此消息前，请先查看另一份草稿。",
+      draftSaveFailed: "无法保存聊天草稿。请保持此标签页打开，并检查浏览器的存储空间。",
       emptyBackendResponse: "后端返回了空的错误响应。",
       genericFailure: "AI 聊天失败。",
       liveStreamEndedBeforeCompletion: "AI 实时流在运行完成前结束。",

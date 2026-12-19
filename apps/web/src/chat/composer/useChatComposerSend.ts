@@ -53,6 +53,7 @@ type UseChatComposerSendParams = Readonly<{
   requestComposerFocusRestore: () => void;
   runSync: () => Promise<void>;
   sendChatMessage: (params: SendChatMessageParams) => Promise<SendChatMessageResult>;
+  onSendResult: (result: SendChatMessageResult, updatedAt: number | null) => void;
   sendPhase: ChatComposerSendPhase;
   sessionRestoringMessage: string;
   setAppErrorMessage: (message: string) => void;
@@ -98,6 +99,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
     requestComposerFocusRestore,
     runSync,
     sendChatMessage,
+    onSendResult,
     sendPhase,
     sessionRestoringMessage,
     setAppErrorMessage,
@@ -432,6 +434,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
         return;
       }
 
+      onSendResult(result, resultDraftUpdatedAt);
       if (result.accepted) {
         finalizeAcceptedSend();
       } else if (isDraftSessionBound) {

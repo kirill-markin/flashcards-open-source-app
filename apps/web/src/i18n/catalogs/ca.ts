@@ -1609,6 +1609,9 @@ const caCatalog: TranslationCatalog = {
     },
     startReview: "Comença el repàs",
     attachmentsStayHere: "Els fitxers adjunts es quedaran en aquesta pestanya. Torna aquí per enviar-los.",
+    guestAttachmentSignIn: "Els fitxers i les fotos no es poden transferir al compte. A cada pestanya, desa una còpia de cada fitxer abans de treure’l dels esborranys dels xats. Inicia la sessió i adjunta les còpies desades.",
+    otherDraftFiles: "Fitxers als esborranys d’altres xats",
+    finishDictation: "Acaba el dictat abans de continuar.",
     actions: {
       addAttachment: "Afegeix un fitxer adjunt",
       history: "Historial",
@@ -1620,6 +1623,7 @@ const caCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Et queda un missatge",
+      noneAvailable: "Ara mateix no hi ha missatges d’IA disponibles.",
       countLabels: {
         aiMessage: {
           one: "missatge d'IA",
@@ -1678,6 +1682,7 @@ const caCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Has fet servir els missatges d'IA gratuïts d'aquest mes. Per continuar, crea un compte o afegeix la teva pròpia clau d'OpenAI a Configuració.",
       contextLengthExceeded: "Aquesta conversa s'ha fet massa llarga perquè la IA pugui continuar. Per seguir, comença un xat nou.",
       currentChatDraftConflict: "El xat actual ja té un esborrany. El teu missatge es queda en aquest xat. Revisa l’altre esborrany abans de moure aquest missatge.",
+      draftSaveFailed: "No s’ha pogut desar l’esborrany del xat. Deixa aquesta pestanya oberta i comprova l’emmagatzematge del navegador.",
       emptyBackendResponse: "El backend ha retornat una resposta d'error buida.",
       genericFailure: "El xat d'IA ha fallat.",
       liveStreamEndedBeforeCompletion: "La reproducció en directe d'IA s'ha acabat abans que finalitzés l'execució.",

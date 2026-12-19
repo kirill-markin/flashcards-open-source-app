@@ -5,7 +5,6 @@ import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
 import { buildPresentationMessages } from "../appError/AppErrorContext";
 import { buildAppErrorPresentation } from "../appError/appErrorPresentation";
-import { hasChatDraftContent } from "../chat/composer/chatComposerState";
 import { useChatDraft } from "../chat/composer/drafts/ChatDraftContext";
 import { useI18n } from "../i18n";
 import { GuestSignIn } from "../screens/settings/account/guest/GuestSignIn";
@@ -21,16 +20,17 @@ import { alreadyHasAccess, useStripeBilling, type StripeBilling } from "./useStr
 // Billing wraps the chat controller. Read the current composer from inside its draft provider.
 export function StripeGuestDraft(): null {
   const { t } = useI18n();
-  const { prepareGuestDraft } = useStripeBilling();
-  const { readActiveDraft, prepareGuestChatDraft } = useChatDraft();
-  useImperativeHandle(prepareGuestDraft, () => (userId, workspaceId) => {
-    const draft = readActiveDraft();
-    const selection = prepareGuestChatDraft(userId, workspaceId);
-    if (selection.chatDraft === undefined && hasChatDraftContent(draft.inputText, draft.pendingAttachments)) {
-      throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
-    }
-    return selection;
+  const { session, setErrorMessage } = useAppData();
+  const { prepareGuestDraft, canLeaveChat } = useStripeBilling();
+  const { prepareGuestChatDraft, getDraftNavigationBlocker } = useChatDraft();
+  useImperativeHandle(canLeaveChat, () => () => {
+    const blocker = getDraftNavigationBlocker();
+    if (blocker === null) return true;
+    const fileMessage = session?.browserGuestCapabilities?.isGuest === true ? "chatPanel.guestAttachmentSignIn" : "chatPanel.attachmentsStayHere";
+    setErrorMessage(t(blocker === "files" ? fileMessage : blocker === "dictation" ? "chatPanel.finishDictation" : "chatPanel.errors.draftSaveFailed"));
+    return false;
   });
+  useImperativeHandle(prepareGuestDraft, () => prepareGuestChatDraft);
   return null;
 }
 
@@ -90,13 +90,19 @@ export function StripeCheckoutEntry(props: Readonly<{ children: ReactElement }>)
 }
 
 export function OfferSignIn(props: Readonly<{ label: string; returnPath: string; onDismiss: () => void }>): ReactElement {
-  const { prepareGuestDraft } = useStripeBilling();
+  const { prepareGuestDraft, canLeaveChat } = useStripeBilling();
   const { t } = useI18n();
   return <GuestSignIn label={props.label} testId="premium-guest-sign-in"
     returnUrl={window.location.origin + props.returnPath} onPressed={props.onDismiss}
-    prepareChatTransfer={(userId, workspaceId) => {
-      if (prepareGuestDraft.current === null) throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
-      return prepareGuestDraft.current(userId, workspaceId);
+    chatTransfer={{
+      canLeaveChat: () => {
+        if (canLeaveChat.current === null) throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
+        return canLeaveChat.current();
+      },
+      prepare: (userId, workspaceId) => {
+        if (prepareGuestDraft.current === null) throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
+        return prepareGuestDraft.current(userId, workspaceId);
+      },
     }} />;
 }
 

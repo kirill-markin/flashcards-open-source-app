@@ -1609,6 +1609,9 @@ const huCatalog: TranslationCatalog = {
     },
     startReview: "Ismétlés indítása",
     attachmentsStayHere: "A mellékletek ezen a lapon maradnak. A küldéshez térj vissza ide.",
+    guestAttachmentSignIn: "A fájlokat és fotókat nem lehet átvinni a fiókodba. Minden lapon ments másolatot minden fájlról, mielőtt eltávolítod a csevegések piszkozataiból. Jelentkezz be, majd csatold a mentett másolatokat.",
+    otherDraftFiles: "Más csevegések piszkozataiban lévő fájlok",
+    finishDictation: "A folytatás előtt fejezd be a diktálást.",
     actions: {
       addAttachment: "Melléklet hozzáadása",
       history: "Előzmények",
@@ -1620,6 +1623,7 @@ const huCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Még egy üzeneted maradt",
+      noneAvailable: "Jelenleg nincs elérhető MI-üzenet.",
       countLabels: {
         aiMessage: {
           one: "AI-üzenet",
@@ -1678,6 +1682,7 @@ const huCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Elhasználtad az e havi ingyenes AI-üzeneteket. A folytatáshoz hozz létre fiókot, vagy add hozzá a saját OpenAI-kulcsodat a Beállításokban.",
       contextLengthExceeded: "Ez a csevegés túl hosszúra nőtt ahhoz, hogy az AI folytatni tudja. A folytatáshoz indíts új csevegést.",
       currentChatDraftConflict: "A jelenlegi csevegésben már van piszkozat. Az üzenete itt marad. Másolja ki a csevegés újbóli megnyitása előtt.",
+      draftSaveFailed: "Nem sikerült menteni az üzenet piszkozatát. Hagyd nyitva ezt a lapot, és ellenőrizd a böngésző tárhelyét.",
       emptyBackendResponse: "A backend üres hibaválaszt adott.",
       genericFailure: "Az AI-csevegés nem sikerült.",
       liveStreamEndedBeforeCompletion: "Az AI élő adatfolyama a futás befejezése előtt véget ért.",

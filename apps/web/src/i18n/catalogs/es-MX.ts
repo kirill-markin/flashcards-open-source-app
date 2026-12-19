@@ -1609,6 +1609,9 @@ const esMxCatalog: TranslationCatalog = {
     },
     startReview: "Iniciar el repaso",
     attachmentsStayHere: "Los archivos adjuntos se quedarán en esta pestaña. Regresa aquí para enviarlos.",
+    guestAttachmentSignIn: "Los archivos y las fotos no se pueden transferir a tu cuenta. En cada pestaña, guarda una copia de cada archivo antes de quitarlo de tus borradores de chat. Inicia sesión y adjunta las copias guardadas.",
+    otherDraftFiles: "Archivos en borradores de otros chats",
+    finishDictation: "Termina el dictado antes de continuar.",
     actions: {
       addAttachment: "Agregar adjunto",
       history: "Historial",
@@ -1620,6 +1623,7 @@ const esMxCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Te queda un mensaje",
+      noneAvailable: "Por el momento no hay mensajes de IA disponibles.",
       countLabels: {
         aiMessage: {
           one: "mensaje de IA",
@@ -1678,6 +1682,7 @@ const esMxCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Usaste los mensajes de IA gratuitos de este mes. Para continuar, crea una cuenta o agrega tu propia clave de OpenAI en Configuración.",
       contextLengthExceeded: "Esta conversación ya es demasiado larga para que la IA pueda continuar. Para seguir, inicia un chat nuevo.",
       currentChatDraftConflict: "El chat actual ya tiene un borrador. Tu mensaje permanece en este chat. Revisa el otro borrador antes de mover este mensaje.",
+      draftSaveFailed: "No se pudo guardar el borrador del chat. Deja esta pestaña abierta y revisa el almacenamiento del navegador.",
       emptyBackendResponse: "El backend devolvió una respuesta de error vacía.",
       genericFailure: "El chat con IA falló.",
       liveStreamEndedBeforeCompletion: "La transmisión en vivo con IA terminó antes de que finalizara la ejecución.",

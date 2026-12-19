@@ -1617,6 +1617,9 @@ const msCatalog: TranslationCatalog = {
     },
     startReview: "Mula ulang kaji",
     attachmentsStayHere: "Lampiran anda akan kekal dalam tab ini. Kembali ke sini untuk menghantarnya.",
+    guestAttachmentSignIn: "Fail dan foto tidak boleh dipindahkan ke akaun anda. Pada setiap tab, simpan salinan setiap fail sebelum mengalih keluarnya daripada draf sembang. Log masuk, kemudian lampirkan salinan yang disimpan.",
+    otherDraftFiles: "Fail dalam draf sembang lain",
+    finishDictation: "Selesaikan imlak sebelum meneruskan.",
     actions: {
       addAttachment: "Tambah lampiran",
       history: "Sejarah",
@@ -1628,6 +1631,7 @@ const msCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Tinggal satu mesej",
+      noneAvailable: "Tiada mesej AI yang tersedia buat masa ini.",
       countLabels: {
         aiMessage: {
           one: "mesej AI",
@@ -1686,6 +1690,7 @@ const msCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Anda telah menggunakan semua mesej AI percuma bulan ini. Untuk meneruskan, cipta akaun atau tambah kunci OpenAI sendiri dalam Tetapan.",
       contextLengthExceeded: "Perbualan ini terlalu panjang untuk diteruskan oleh AI. Mulakan sembang baharu untuk meneruskan.",
       currentChatDraftConflict: "Sembang semasa sudah mempunyai draf. Mesej anda kekal di sini. Salinnya sebelum membuka semula sembang.",
+      draftSaveFailed: "Draf sembang tidak dapat disimpan. Biarkan tab ini terbuka dan semak storan pelayar anda.",
       emptyBackendResponse: "Pelayan bahagian belakang memberikan respons ralat kosong.",
       genericFailure: "Sembang AI gagal.",
       liveStreamEndedBeforeCompletion: "Strim langsung AI tamat sebelum pemprosesan selesai.",

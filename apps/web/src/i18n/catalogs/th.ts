@@ -1609,6 +1609,9 @@ const thCatalog: TranslationCatalog = {
     },
     startReview: "เริ่มทบทวน",
     attachmentsStayHere: "ไฟล์แนบจะยังอยู่ในแท็บนี้ กลับมาที่นี่เพื่อส่งไฟล์",
+    guestAttachmentSignIn: "ไม่สามารถโอนไฟล์และรูปภาพไปยังบัญชีของคุณได้ ในแต่ละแท็บ ให้บันทึกสำเนาของทุกไฟล์ก่อนนำออกจากข้อความร่างในแชต แล้วเข้าสู่ระบบและแนบสำเนาที่บันทึกไว้",
+    otherDraftFiles: "ไฟล์ในข้อความร่างของแชตอื่น",
+    finishDictation: "ป้อนข้อความด้วยเสียงให้เสร็จก่อนดำเนินการต่อ",
     actions: {
       addAttachment: "เพิ่มไฟล์แนบ",
       history: "ประวัติ",
@@ -1620,6 +1623,7 @@ const thCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "เหลืออีกหนึ่งข้อความ",
+      noneAvailable: "ขณะนี้ไม่มีข้อความ AI ที่ใช้ได้",
       countLabels: {
         aiMessage: {
           one: "ข้อความ AI",
@@ -1678,6 +1682,7 @@ const thCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "คุณใช้ข้อความ AI ฟรีของเดือนนี้หมดแล้ว หากต้องการใช้งานต่อ ให้สร้างบัญชีหรือเพิ่มคีย์ OpenAI ของคุณเองในการตั้งค่า",
       contextLengthExceeded: "บทสนทนานี้ยาวเกินกว่าที่ AI จะดำเนินต่อได้ โปรดเริ่มแชทใหม่เพื่อใช้งานต่อ",
       currentChatDraftConflict: "แชตปัจจุบันมีข้อความร่างอยู่แล้ว ข้อความของคุณจะยังอยู่ที่นี่ คัดลอกก่อนเปิดแชตใหม่อีกครั้ง",
+      draftSaveFailed: "บันทึกข้อความร่างในแชตไม่ได้ โปรดเปิดแท็บนี้ไว้และตรวจสอบพื้นที่เก็บข้อมูลของเบราว์เซอร์",
       emptyBackendResponse: "แบ็กเอนด์ส่งข้อความแสดงข้อผิดพลาดที่ว่างเปล่ากลับมา",
       genericFailure: "แชท AI ล้มเหลว",
       liveStreamEndedBeforeCompletion: "สตรีมสดของ AI จบก่อนที่การตอบจะเสร็จ",

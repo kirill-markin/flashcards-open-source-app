@@ -1619,6 +1619,9 @@ const roCatalog: TranslationCatalog = {
     },
     startReview: "Începe recapitularea",
     attachmentsStayHere: "Fișierele atașate rămân în această filă. Revino aici pentru a le trimite.",
+    guestAttachmentSignIn: "Fișierele și fotografiile nu pot fi transferate în contul tău. În fiecare filă, salvează o copie a fiecărui fișier înainte de a-l elimina din ciornele mesajelor din chat. Conectează-te și atașează copiile salvate.",
+    otherDraftFiles: "Fișiere din ciornele altor conversații",
+    finishDictation: "Încheie dictarea înainte de a continua.",
     actions: {
       addAttachment: "Adaugă un atașament",
       history: "Istoric",
@@ -1630,6 +1633,7 @@ const roCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Mai ai un mesaj",
+      noneAvailable: "Momentan nu sunt disponibile mesaje AI.",
       countLabels: {
         aiMessage: {
           one: "mesaj AI",
@@ -1689,6 +1693,7 @@ const roCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Ai folosit mesajele AI gratuite din luna aceasta. Pentru a continua, creează un cont sau adaugă propria cheie OpenAI în Setări.",
       contextLengthExceeded: "Conversația a devenit prea lungă pentru a fi continuată de AI. Ca să mergi mai departe, începe un chat nou.",
       currentChatDraftConflict: "Conversația curentă are deja o ciornă. Mesajul tău rămâne în această conversație. Verifică cealaltă ciornă înainte de a muta acest mesaj.",
+      draftSaveFailed: "Nu s-a putut salva ciorna mesajului. Lasă această filă deschisă și verifică spațiul de stocare al browserului.",
       emptyBackendResponse: "Backendul a returnat un răspuns de eroare gol.",
       genericFailure: "Chatul AI a eșuat.",
       liveStreamEndedBeforeCompletion: "Fluxul AI în timp real s-a încheiat înainte de finalizarea execuției.",

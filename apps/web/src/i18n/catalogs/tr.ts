@@ -1609,6 +1609,9 @@ const trCatalog: TranslationCatalog = {
     },
     startReview: "Tekrara başla",
     attachmentsStayHere: "Ekleriniz bu sekmede kalacak. Göndermek için buraya dönün.",
+    guestAttachmentSignIn: "Dosyalar ve fotoğraflar hesabınıza aktarılamaz. Her sekmede, dosyaları sohbet taslaklarınızdan kaldırmadan önce her birinin bir kopyasını kaydedin. Oturum açıp kaydettiğiniz kopyaları ekleyin.",
+    otherDraftFiles: "Diğer sohbetlerin taslaklarındaki dosyalar",
+    finishDictation: "Devam etmeden önce sesle yazmayı bitirin.",
     actions: {
       addAttachment: "Ek ekle",
       history: "Geçmiş",
@@ -1620,6 +1623,7 @@ const trCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Bir mesajınız kaldı",
+      noneAvailable: "Şu anda kullanılabilir yapay zekâ mesajı yok.",
       countLabels: {
         aiMessage: {
           one: "AI mesajı",
@@ -1678,6 +1682,7 @@ const trCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Bu ayın ücretsiz AI mesajlarını kullandınız. Devam etmek için bir hesap oluşturun veya Ayarlar'dan kendi OpenAI anahtarınızı ekleyin.",
       contextLengthExceeded: "Bu sohbet AI'ın devam edebileceğinden daha uzun hâle geldi. Devam etmek için yeni bir sohbet başlatın.",
       currentChatDraftConflict: "Geçerli sohbette zaten bir taslak var. Mesajınız bu sohbette kalır. Bu mesajı taşımadan önce diğer taslağı inceleyin.",
+      draftSaveFailed: "Sohbet taslağınız kaydedilemedi. Bu sekmeyi açık tutun ve tarayıcınızın depolama alanını kontrol edin.",
       emptyBackendResponse: "Sunucu boş bir hata yanıtı döndürdü.",
       genericFailure: "AI sohbeti başarısız oldu.",
       liveStreamEndedBeforeCompletion: "AI canlı akışı, işlem bitmeden sona erdi.",

@@ -1609,6 +1609,9 @@ const deCatalog: TranslationCatalog = {
     },
     startReview: "Wiederholung starten",
     attachmentsStayHere: "Deine Anhänge bleiben in diesem Tab. Komm zum Senden hierher zurück.",
+    guestAttachmentSignIn: "Dateien und Fotos lassen sich nicht in dein Konto übertragen. Speichere in jedem Tab eine Kopie jeder Datei, bevor du sie aus deinen Chatentwürfen entfernst. Melde dich an und hänge die gespeicherten Kopien an.",
+    otherDraftFiles: "Dateien in Entwürfen anderer Chats",
+    finishDictation: "Beende das Diktieren, bevor du fortfährst.",
     actions: {
       addAttachment: "Anhang hinzufügen",
       history: "Verlauf",
@@ -1620,6 +1623,7 @@ const deCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Noch eine Nachricht übrig",
+      noneAvailable: "Zurzeit sind keine KI-Nachrichten verfügbar.",
       countLabels: {
         aiMessage: {
           one: "AI-Nachricht",
@@ -1678,6 +1682,7 @@ const deCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Du hast die kostenlosen AI-Nachrichten für diesen Monat aufgebraucht. Erstelle ein Konto oder füge in den Einstellungen deinen eigenen OpenAI-Schlüssel hinzu, um weiterzumachen.",
       contextLengthExceeded: "Dieser Chat ist für die AI zu lang geworden. Starte einen neuen Chat, um weiterzumachen.",
       currentChatDraftConflict: "Der aktuelle Chat hat bereits einen Entwurf. Deine Nachricht bleibt hier. Kopiere sie, bevor du den Chat erneut öffnest.",
+      draftSaveFailed: "Dein Chatentwurf konnte nicht gespeichert werden. Lass diesen Tab geöffnet und prüfe den Browserspeicher.",
       emptyBackendResponse: "Das Backend hat eine leere Fehlerantwort zurückgegeben.",
       genericFailure: "AI-Chat ist fehlgeschlagen.",
       liveStreamEndedBeforeCompletion: "Der AI-Livestream endete, bevor der Lauf abgeschlossen war.",

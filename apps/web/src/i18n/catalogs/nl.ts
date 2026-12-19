@@ -1609,6 +1609,9 @@ const nlCatalog: TranslationCatalog = {
     },
     startReview: "Begin met herhalen",
     attachmentsStayHere: "Je bijlagen blijven in dit tabblad. Kom hier terug om ze te versturen.",
+    guestAttachmentSignIn: "Bestanden en foto’s kunnen niet worden overgezet naar je account. Sla op elk tabblad een kopie van elk bestand op voordat je het uit je conceptberichten in de chat verwijdert. Log in en voeg de opgeslagen kopieën toe.",
+    otherDraftFiles: "Bestanden in conceptberichten van andere chats",
+    finishDictation: "Rond het dicteren af voordat je verdergaat.",
     actions: {
       addAttachment: "Bijlage toevoegen",
       history: "Geschiedenis",
@@ -1620,6 +1623,7 @@ const nlCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Nog één bericht over",
+      noneAvailable: "Er zijn op dit moment geen AI-berichten beschikbaar.",
       countLabels: {
         aiMessage: {
           one: "AI-bericht",
@@ -1678,6 +1682,7 @@ const nlCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Je hebt de gratis AI-berichten van deze maand gebruikt. Maak een account aan of voeg in Instellingen je eigen OpenAI-sleutel toe om door te gaan.",
       contextLengthExceeded: "Dit gesprek is te lang geworden voor de AI. Begin een nieuwe chat om door te gaan.",
       currentChatDraftConflict: "De huidige chat heeft al een concept. Je bericht blijft hier. Kopieer het voordat je de chat opnieuw opent.",
+      draftSaveFailed: "Je conceptbericht kon niet worden opgeslagen. Houd dit tabblad open en controleer de opslagruimte van je browser.",
       emptyBackendResponse: "De backend gaf een lege foutmelding terug.",
       genericFailure: "De AI-chat is mislukt.",
       liveStreamEndedBeforeCompletion: "De live-stream van de AI stopte voordat de run klaar was.",

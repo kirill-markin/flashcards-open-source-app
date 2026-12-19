@@ -1609,6 +1609,9 @@ const swCatalog: TranslationCatalog = {
     },
     startReview: "Anza marudio",
     attachmentsStayHere: "Viambatisho vitabaki kwenye kichupo hiki. Rudi hapa ili uvitume.",
+    guestAttachmentSignIn: "Faili na picha haziwezi kuhamishiwa kwenye akaunti yako. Katika kila kichupo, hifadhi nakala ya kila faili kabla ya kuiondoa kwenye rasimu za gumzo. Ingia, kisha uambatishe nakala ulizohifadhi.",
+    otherDraftFiles: "Faili katika rasimu za gumzo nyingine",
+    finishDictation: "Maliza kuandika kwa kutamka kabla ya kuendelea.",
     actions: {
       addAttachment: "Ongeza kiambatisho",
       history: "Historia",
@@ -1620,6 +1623,7 @@ const swCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Umebakiwa na ujumbe mmoja",
+      noneAvailable: "Hakuna ujumbe wa AI unaopatikana kwa sasa.",
       countLabels: {
         aiMessage: {
           one: "ujumbe wa AI",
@@ -1678,6 +1682,7 @@ const swCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Umetumia jumbe za bure za AI za mwezi huu. Ili kuendelea, fungua akaunti au ongeza ufunguo wako mwenyewe wa OpenAI kwenye Mipangilio.",
       contextLengthExceeded: "Gumzo hili limekuwa refu mno kwa AI kuendelea. Anzisha gumzo jipya ili kuendelea.",
       currentChatDraftConflict: "Gumzo la sasa tayari lina rasimu. Ujumbe wako unabaki katika gumzo hili. Kagua rasimu nyingine kabla ya kuhamisha ujumbe huu.",
+      draftSaveFailed: "Imeshindikana kuhifadhi rasimu ya gumzo. Acha kichupo hiki wazi na uangalie nafasi ya kuhifadhi katika kivinjari chako.",
       emptyBackendResponse: "Seva imerudisha jibu tupu la hitilafu.",
       genericFailure: "Gumzo la AI limeshindwa.",
       liveStreamEndedBeforeCompletion: "Mtiririko wa moja kwa moja wa AI umeisha kabla ya kukamilika.",

@@ -64,6 +64,7 @@ type UseChatAttachmentsParams = Readonly<{
   attachmentLimitMessages: ChatAttachmentLimitMessages;
   attachmentUnsupportedMessage: string;
   canAttachDraftFiles: boolean;
+  beginAttachmentPreparation: () => (() => void) | null;
   sessionId: string | null;
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   onTechnicalError: (error: unknown) => void;
@@ -153,6 +154,7 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
     attachmentLimitMessages,
     attachmentUnsupportedMessage,
     canAttachDraftFiles,
+    beginAttachmentPreparation,
     sessionId,
     indexedDbOpenRecoveryState,
     onTechnicalError,
@@ -219,6 +221,20 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
   }
 
   async function ingestFiles(
+    files: ReadonlyArray<File>,
+    attachSource: AnalyticsMediaSource | null,
+  ): Promise<void> {
+    if (!canCompleteAttachment() || files.length === 0) return;
+    const finish = beginAttachmentPreparation();
+    if (finish === null) return;
+    try {
+      await prepareFiles(files, attachSource);
+    } finally {
+      finish();
+    }
+  }
+
+  async function prepareFiles(
     files: ReadonlyArray<File>,
     attachSource: AnalyticsMediaSource | null,
   ): Promise<void> {

@@ -1609,6 +1609,9 @@ const viCatalog: TranslationCatalog = {
     },
     startReview: "Bắt đầu ôn tập",
     attachmentsStayHere: "Tệp đính kèm sẽ ở lại thẻ trình duyệt này. Hãy quay lại đây để gửi tệp.",
+    guestAttachmentSignIn: "Không thể chuyển tệp và ảnh sang tài khoản của bạn. Trong mỗi thẻ, hãy lưu một bản sao của từng tệp trước khi gỡ tệp khỏi bản nháp trò chuyện. Đăng nhập rồi đính kèm các bản sao đã lưu.",
+    otherDraftFiles: "Tệp trong bản nháp của các cuộc trò chuyện khác",
+    finishDictation: "Hãy nhập xong bằng giọng nói trước khi tiếp tục.",
     actions: {
       addAttachment: "Thêm tệp đính kèm",
       history: "Lịch sử",
@@ -1620,6 +1623,7 @@ const viCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Bạn còn một tin nhắn",
+      noneAvailable: "Hiện không có tin nhắn AI nào khả dụng.",
       countLabels: {
         aiMessage: {
           one: "tin nhắn AI",
@@ -1678,6 +1682,7 @@ const viCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Bạn đã dùng hết tin nhắn AI miễn phí của tháng này. Để tiếp tục, hãy tạo tài khoản hoặc thêm khóa OpenAI của riêng bạn trong Cài đặt.",
       contextLengthExceeded: "Cuộc trò chuyện này đã quá dài để AI tiếp tục. Hãy bắt đầu cuộc trò chuyện mới để tiếp tục.",
       currentChatDraftConflict: "Cuộc trò chuyện hiện tại đã có bản nháp. Tin nhắn của bạn vẫn ở đây. Hãy sao chép trước khi mở lại cuộc trò chuyện.",
+      draftSaveFailed: "Không thể lưu tin nhắn nháp. Hãy giữ thẻ này mở và kiểm tra bộ nhớ của trình duyệt.",
       emptyBackendResponse: "Máy chủ trả về phản hồi lỗi rỗng.",
       genericFailure: "Trò chuyện AI thất bại.",
       liveStreamEndedBeforeCompletion: "Luồng trực tiếp của AI kết thúc trước khi phản hồi hoàn tất.",

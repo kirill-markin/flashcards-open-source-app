@@ -1609,6 +1609,9 @@ const urCatalog: TranslationCatalog = {
     },
     startReview: "دہرائی شروع کریں",
     attachmentsStayHere: "آپ کی منسلک فائلیں اسی ٹیب میں رہیں گی۔ انہیں بھیجنے کے لیے یہیں واپس آئیں۔",
+    guestAttachmentSignIn: "فائلیں اور تصاویر آپ کے اکاؤنٹ میں منتقل نہیں ہو سکتیں۔ ہر ٹیب میں چیٹ کے مسودوں سے کوئی بھی فائل ہٹانے سے پہلے اس کی ایک کاپی محفوظ کریں۔ سائن ان کریں اور محفوظ کردہ کاپیاں دوبارہ منسلک کریں۔",
+    otherDraftFiles: "دوسری چیٹس کے مسودوں میں موجود فائلیں",
+    finishDictation: "آگے بڑھنے سے پہلے بول کر لکھنا مکمل کریں۔",
     actions: {
       addAttachment: "منسلکہ شامل کریں",
       history: "تاریخچہ",
@@ -1620,6 +1623,7 @@ const urCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "ایک پیغام باقی ہے",
+      noneAvailable: "فی الحال کوئی AI پیغام دستیاب نہیں ہے۔",
       countLabels: {
         aiMessage: {
           one: "AI پیغام",
@@ -1678,6 +1682,7 @@ const urCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "آپ اس ماہ کے مفت AI پیغامات استعمال کر چکے ہیں۔ جاری رکھنے کے لیے اکاؤنٹ بنائیں یا ترتیبات میں اپنی OpenAI کلید شامل کریں۔",
       contextLengthExceeded: "یہ گفتگو اتنی طویل ہو گئی ہے کہ AI اسے جاری نہیں رکھ سکتا۔ جاری رکھنے کے لیے نئی چیٹ شروع کریں۔",
       currentChatDraftConflict: "موجودہ چیٹ میں پہلے سے ایک مسودہ ہے۔ آپ کا پیغام اسی چیٹ میں رہے گا۔ اس پیغام کو منتقل کرنے سے پہلے دوسرے مسودے کا جائزہ لیں۔",
+      draftSaveFailed: "چیٹ کا مسودہ محفوظ نہیں ہو سکا۔ یہ ٹیب کھلا رکھیں اور براؤزر کی اسٹوریج چیک کریں۔",
       emptyBackendResponse: "بیک اینڈ نے خالی خرابی کا جواب دیا۔",
       genericFailure: "AI چیٹ ناکام رہی۔",
       liveStreamEndedBeforeCompletion: "AI کی لائیو اسٹریم رن مکمل ہونے سے پہلے ختم ہو گئی۔",

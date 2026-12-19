@@ -1609,6 +1609,9 @@ const idCatalog: TranslationCatalog = {
     },
     startReview: "Mulai meninjau",
     attachmentsStayHere: "Lampiran Anda tetap ada di tab ini. Kembali ke sini untuk mengirimnya.",
+    guestAttachmentSignIn: "File dan foto tidak dapat dipindahkan ke akun Anda. Di setiap tab, simpan salinan tiap file sebelum menghapusnya dari draf percakapan. Masuk, lalu lampirkan salinan yang disimpan.",
+    otherDraftFiles: "File di draf percakapan lain",
+    finishDictation: "Selesaikan dikte sebelum melanjutkan.",
     actions: {
       addAttachment: "Tambah lampiran",
       history: "Riwayat",
@@ -1620,6 +1623,7 @@ const idCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Tersisa satu pesan",
+      noneAvailable: "Saat ini tidak ada pesan AI yang tersedia.",
       countLabels: {
         aiMessage: {
           one: "pesan AI",
@@ -1678,6 +1682,7 @@ const idCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Anda sudah menggunakan pesan AI gratis bulan ini. Untuk melanjutkan, buat akun atau tambahkan kunci OpenAI Anda sendiri di Pengaturan.",
       contextLengthExceeded: "Obrolan ini sudah terlalu panjang untuk dilanjutkan AI. Mulai obrolan baru untuk melanjutkan.",
       currentChatDraftConflict: "Chat saat ini sudah memiliki draf. Pesan Anda tetap di sini. Salin sebelum membuka kembali chat.",
+      draftSaveFailed: "Draf percakapan tidak dapat disimpan. Biarkan tab ini terbuka dan periksa penyimpanan browser Anda.",
       emptyBackendResponse: "Backend mengembalikan respons kesalahan yang kosong.",
       genericFailure: "Obrolan AI gagal.",
       liveStreamEndedBeforeCompletion: "Aliran langsung AI berakhir sebelum proses selesai.",

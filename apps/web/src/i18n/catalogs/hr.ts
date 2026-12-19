@@ -1619,6 +1619,9 @@ const hrCatalog: TranslationCatalog = {
     },
     startReview: "Započni ponavljanje",
     attachmentsStayHere: "Privitci će ostati na ovoj kartici preglednika. Vratite se ovamo da biste ih poslali.",
+    guestAttachmentSignIn: "Datoteke i fotografije ne mogu se prenijeti na vaš račun. Na svakoj kartici spremite kopiju svake datoteke prije nego što je uklonite iz skica poruka u razgovorima. Prijavite se i priložite spremljene kopije.",
+    otherDraftFiles: "Datoteke u skicama poruka iz drugih razgovora",
+    finishDictation: "Završite diktiranje prije nastavka.",
     actions: {
       addAttachment: "Dodaj privitak",
       history: "Povijest",
@@ -1630,6 +1633,7 @@ const hrCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Preostala je jedna poruka",
+      noneAvailable: "Trenutačno nema dostupnih poruka za razgovor s umjetnom inteligencijom.",
       countLabels: {
         aiMessage: {
           one: "AI poruka",
@@ -1689,6 +1693,7 @@ const hrCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Iskoristili ste besplatne AI poruke za ovaj mjesec. Za nastavak stvorite račun ili dodajte vlastiti OpenAI ključ u Postavkama.",
       contextLengthExceeded: "Ovaj je razgovor postao predug da bi ga AI nastavio. Za nastavak započnite novi razgovor.",
       currentChatDraftConflict: "Trenutačni razgovor već ima skicu. Vaša poruka ostaje ovdje. Kopirajte je prije ponovnog otvaranja razgovora.",
+      draftSaveFailed: "Skica poruke nije spremljena. Ostavite ovu karticu otvorenu i provjerite prostor za pohranu u pregledniku.",
       emptyBackendResponse: "Pozadinski sustav vratio je prazan odgovor o pogrešci.",
       genericFailure: "AI razgovor nije uspio.",
       liveStreamEndedBeforeCompletion: "AI prijenos uživo završio je prije dovršetka izvođenja.",

@@ -41,6 +41,7 @@ export type CatalogChatHandoff = Readonly<{
 
 let handoff: CatalogChatHandoff | null = null;
 let guestSignInHold: Readonly<{ userId: string }> | null = null;
+let chatSignInDestination: Readonly<{ userId: string; workspaceId: string }> | null = null;
 const listeners = new Set<() => void>();
 
 function isBlockedStorage(error: unknown): boolean {
@@ -55,7 +56,7 @@ function writeCatalogChatHandoff(next: CatalogChatHandoff | null): boolean {
   try {
     if (next === null) {
       window.sessionStorage.removeItem(storageKey);
-      return true;
+      return window.sessionStorage.getItem(storageKey) === null;
     }
     const raw = JSON.stringify(next);
     window.sessionStorage.setItem(storageKey, raw);
@@ -66,11 +67,12 @@ function writeCatalogChatHandoff(next: CatalogChatHandoff | null): boolean {
   }
 }
 
-function storeCatalogChatHandoff(nextHandoff: CatalogChatHandoff | null): boolean {
-  handoff = nextHandoff?.topic === null && nextHandoff.transfer === null ? null : nextHandoff;
-  const saved = writeCatalogChatHandoff(handoff);
+function storeCatalogChatHandoff(nextHandoff: CatalogChatHandoff | null, storageError?: string): void {
+  const next = nextHandoff?.topic === null && nextHandoff.transfer === null ? null : nextHandoff;
+  // Initial capture can stay in memory. An auth handoff must be durable before its owner changes.
+  if (!writeCatalogChatHandoff(next) && storageError !== undefined) throw new Error(storageError);
+  handoff = next;
   notifyCatalogChatHandoffChanged();
-  return saved;
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -318,13 +320,21 @@ export function subscribeToCatalogChatHandoff(listener: () => void): () => void 
 }
 
 export function bindCatalogChatHandoffOwner(userId: string): void {
+  if (chatSignInDestination?.userId !== userId) chatSignInDestination = null;
   if (handoff === null || handoff.userId === userId) return;
   storeCatalogChatHandoff(handoff.userId === null ? { ...handoff, userId } : null);
 }
 
 export function clearCatalogChatHandoff(): void {
   guestSignInHold = null;
+  chatSignInDestination = null;
   storeCatalogChatHandoff(null);
+}
+
+export function takeChatSignInBalance(userId: string, workspaceId: string): boolean {
+  if (chatSignInDestination?.userId !== userId || chatSignInDestination.workspaceId !== workspaceId) return false;
+  chatSignInDestination = null;
+  return true;
 }
 
 export function readCatalogChatGuestSignInUserId(): string | null {
@@ -356,17 +366,20 @@ export function carryCatalogChatHandoffThroughGuestConversion(
   sourceWorkspaceId: string,
   destinationUserId: string,
   destinationWorkspaceId: string,
+  chatDraftId: string | undefined,
+  storageError: string,
 ): void {
-  if (handoff === null || handoff.userId !== sourceUserId) return;
-  // A Checkout transfer has one shared claim, never a second claim in the sign-in tab.
-  const transfer = !handoff.checkout && handoff.transfer?.sourceWorkspaceId === sourceWorkspaceId
-    ? { ...handoff.transfer, destinationWorkspaceId } : null;
-  storeCatalogChatHandoff({
-    topic: handoff.topic,
-    userId: destinationUserId,
-    transfer: transfer !== null && isSharedCatalogTransfer(transfer, readCheckoutChatTransfer(destinationUserId, destinationWorkspaceId))
-      ? null : transfer,
-  });
+  if (handoff?.userId === sourceUserId) {
+    // A Checkout transfer has one shared claim, never a second claim in the sign-in tab.
+    const transfer = !handoff.checkout && handoff.transfer?.sourceWorkspaceId === sourceWorkspaceId && handoff.transfer.draftId !== chatDraftId
+      ? { ...handoff.transfer, destinationWorkspaceId } : null;
+    const independent = transfer !== null && !isSharedCatalogTransfer(transfer, readCheckoutChatTransfer(destinationUserId, destinationWorkspaceId))
+      ? transfer : null;
+    storeCatalogChatHandoff({ topic: handoff.topic, userId: destinationUserId, transfer: independent }, storageError);
+  }
+  if (normalizeRoutePath(splitWorkspaceRoutePath(window.location.pathname).appPath) === chatRoute) {
+    chatSignInDestination = { userId: destinationUserId, workspaceId: destinationWorkspaceId };
+  }
 }
 
 function findIndependentCatalogDraftId(
@@ -394,12 +407,10 @@ export function preserveCatalogChatForSignIn(
   }
   const draftId = findIndependentCatalogDraftId(workspaceId, selectedDraftId, prior?.draftId);
   if (draftId === null && topic === null && selectedDraftId === undefined) return false;
-  const saved = storeCatalogChatHandoff({
-    userId,
-    topic,
-    transfer: draftId === null ? null : { draftId, sourceWorkspaceId: workspaceId, destinationWorkspaceId: null },
-  });
-  if (!saved && (draftId !== null || topic !== null || prior != null)) throw new Error(storageErrorMessage);
+  const transfer = draftId === null ? null : { draftId, sourceWorkspaceId: workspaceId, destinationWorkspaceId: null };
+  if (transfer !== null && !hasUnambiguousCheckoutDraft(transfer)) throw new Error(storageErrorMessage);
+  const next = transfer === null && topic === null ? null : { userId, topic, transfer };
+  storeCatalogChatHandoff(next, next !== null || prior != null ? storageErrorMessage : undefined);
   return true;
 }
 
@@ -413,6 +424,7 @@ export function prepareCatalogChatGuestSignIn(
   const route = splitWorkspaceRoutePath(pathname);
   const canReturnToCatalogChat = hash === "" && normalizeRoutePath(route.appPath) === chatRoute
     && route.workspaceId === workspaceId.toLowerCase();
+  if (handoff?.checkout) throw new Error(storageErrorMessage);
   const selection = prepareGuestChatDraft?.(userId, workspaceId) ?? {};
   if (!preserveCatalogChatForSignIn(userId, workspaceId, selection.chatDraft?.draftId, storageErrorMessage)) return selection;
   return { ...selection, returnUrl: canReturnToCatalogChat ? origin + chatRoute + search : undefined };

@@ -1617,6 +1617,9 @@ const ptPtCatalog: TranslationCatalog = {
     },
     startReview: "Iniciar a revisão",
     attachmentsStayHere: "Os anexos ficam neste separador. Volte aqui para os enviar.",
+    guestAttachmentSignIn: "Não é possível transferir ficheiros e fotografias para a sua conta. Em cada separador, guarde uma cópia de cada ficheiro antes de o remover dos rascunhos das conversas. Inicie sessão e anexe as cópias guardadas.",
+    otherDraftFiles: "Ficheiros nos rascunhos de outras conversas",
+    finishDictation: "Termine o ditado antes de continuar.",
     actions: {
       addAttachment: "Adicionar anexo",
       history: "Histórico",
@@ -1628,6 +1631,7 @@ const ptPtCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Resta uma mensagem",
+      noneAvailable: "De momento, não há mensagens de IA disponíveis.",
       countLabels: {
         aiMessage: {
           one: "mensagem de IA",
@@ -1686,6 +1690,7 @@ const ptPtCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Atingiu o limite de mensagens gratuitas de IA deste mês. Para continuar, crie uma conta ou adicione a sua própria chave da OpenAI nas Definições.",
       contextLengthExceeded: "A conversa ficou demasiado longa para a IA continuar. Inicie um novo chat para prosseguir.",
       currentChatDraftConflict: "O chat atual já tem um rascunho. A sua mensagem fica aqui. Copie-a antes de voltar a abrir o chat.",
+      draftSaveFailed: "Não foi possível guardar o rascunho da conversa. Mantenha este separador aberto e verifique o armazenamento do navegador.",
       emptyBackendResponse: "O servidor devolveu uma resposta de erro vazia.",
       genericFailure: "O chat com IA falhou.",
       liveStreamEndedBeforeCompletion: "A transmissão da resposta da IA terminou antes de a execução estar concluída.",

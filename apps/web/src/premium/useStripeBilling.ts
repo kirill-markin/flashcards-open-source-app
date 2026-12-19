@@ -12,10 +12,10 @@ import { parseStripeProduct, parseStripeSessionId, parseStripeUuid, type StripeC
 import { useAppData } from "../appData";
 import { beginGuestSignIn, isReadyForGuestAuth, resumeGuestAfterCancelledSignIn } from "../appData/session/guest/browserGuestConversion";
 import { readPendingGuestConversion } from "../appData/session/guest/browserGuestStorage";
-import type { GuestChatDraftSelection } from "../chat/composer/drafts/chatDraftStorage";
+import { isChatDraftStorageError, type GuestChatDraftSelection } from "../chat/composer/drafts/chatDraftStorage";
 import { holdCatalogChatDuringGuestSignIn, preserveCatalogChatForSignIn } from "../chat/handoff/catalogChatHandoff";
 import { withChatSessionWarmStartLock } from "../chat/sessionController/lifecycle/warmStart";
-import { translateMessage, useI18n } from "../i18n";
+import { useI18n } from "../i18n";
 import { createBrowserUuidV4 } from "../browserUuid";
 import { normalizeRoutePath, settingsSubscriptionRoute, splitWorkspaceRoutePath } from "../routes";
 import { beginAccountPreferenceWrite, finishAccountPreferenceWrite, isCurrentAccountPreferenceWrite, queueAccentColorWrite } from "../appData/session/accentColorWrite";
@@ -236,6 +236,7 @@ export type StripeBilling = Readonly<{
     confirm: (product: StripeProduct, trialEligible: boolean | null, run: () => Promise<void>) => Promise<void>;
   }> | null;
   prepareGuestDraft: RefObject<((userId: string, workspaceId: string) => GuestChatDraftSelection) | null>;
+  canLeaveChat: RefObject<(() => boolean) | null>;
   replacement: CheckoutReplacement | null;
   reservation: ReservedSelection | null;
   checkTrial: (attempt: StripePendingCheckout) => Promise<void>;
@@ -263,15 +264,16 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
   updateRestoredIntent: (previous: StripeIntent, next: StripeIntent) => void,
   regional: RegionalCountry, preview: StylePreview | null, restored: StripeIntent | null, activePresentation: PaywallPresentation | null): StripeBilling {
   const { session, activeWorkspace, isSessionVerified, runSync, drainGuestWorkspace, setAccountPreferences, setErrorMessage } = useAppData();
-  const { locale, localePreference } = useI18n();
+  const { locale, localePreference, t } = useI18n();
   const prepareGuestDraft = useRef<StripeBilling["prepareGuestDraft"]["current"]>(null);
+  const canLeaveChat = useRef<StripeBilling["canLeaveChat"]["current"]>(null);
   const country = regional.country;
   const regionalQuote = regional.loading ? null : regional.quote;
   const countryRef = useRef(country);
   countryRef.current = country;
   const restoredCountryRef = useRef(false);
-  const guestSignInRef = useRef({ activeWorkspace, drainGuestWorkspace, locale, setErrorMessage });
-  guestSignInRef.current = { activeWorkspace, drainGuestWorkspace, locale, setErrorMessage };
+  const guestSignInRef = useRef({ activeWorkspace, drainGuestWorkspace, locale, setErrorMessage, t });
+  guestSignInRef.current = { activeWorkspace, drainGuestWorkspace, locale, setErrorMessage, t };
   const userId = session?.userId ?? null;
   const csrfToken = session?.csrfToken ?? null;
   const sessionRef = useRef(session);
@@ -577,6 +579,12 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
   const captureLook = useCallback((identity: BillingIdentity, look: CheckoutLook): Promise<string | null> =>
     prepareLookCapture(identity, look)(), [prepareLookCapture]);
 
+  const canNavigateToStripe = useCallback((): boolean => {
+    if (canLeaveChat.current?.()) return true;
+    setStatus("interrupted");
+    return false;
+  }, []);
+
   const openCheckout = useCallback(async (identity: BillingIdentity, intent: StripeIntent, action: CheckoutAction,
     stillOnEntry: () => boolean): Promise<void> => {
     const stopOpening = (): boolean => {
@@ -585,7 +593,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
       interruptCheckout();
       return true;
     };
-    if (stopOpening()) return;
+    if (stopOpening() || !canNavigateToStripe()) return;
     const { product, presentation } = intent;
     if (intent.attemptId === null || action.type === "resume") {
       const frozen = intent.captureId === null ? null : readFrozenStylePreview(identity.userId, intent.captureId);
@@ -752,23 +760,28 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
     if (stopOpening() || !isCurrentStripeIntent(reserved)) return;
     setReplacement(null);
     setRetry(null);
+    if (!canNavigateToStripe()) return;
     window.location.assign(result.url);
-  }, [country, finishConfirmed, isCurrent, offer?.environment, prepareLookCapture, refreshOwned, regional.retry, updateDraft]);
+  }, [canNavigateToStripe, country, finishConfirmed, isCurrent, offer?.environment, prepareLookCapture, refreshOwned, regional.retry, updateDraft]);
 
-  const signIn = useCallback(async (identity: BillingIdentity, intent: StripeIntent, stillHere: () => boolean): Promise<void> => {
+  const signIn = useCallback(async (
+    identity: BillingIdentity, intent: StripeIntent, stillHere: () => boolean, newCaptureId: string | null,
+  ): Promise<void> => {
     const guest = guestSignInRef.current;
     const workspaceId = guest.activeWorkspace?.workspaceId;
     const prepare = prepareGuestDraft.current;
     const canSignIn = sessionRef.current?.browserGuestCapabilities?.isGuest === true && workspaceId !== undefined
       && readPendingGuestConversion() === null && prepare !== null;
-    const release = canSignIn ? holdCatalogChatDuringGuestSignIn(identity.userId) : null;
+    const blocked = !canNavigateToStripe();
+    const release = canSignIn && !blocked ? holdCatalogChatDuringGuestSignIn(identity.userId) : null;
     if (!canSignIn || release === null) {
-      if (intent.captureId !== null) await discardStylePreviewPurchase(identity.userId, intent.captureId);
+      if (newCaptureId !== null) await discardStylePreviewPurchase(identity.userId, newCaptureId);
+      if (blocked) return;
       throw new Error("Checkout requires a verified guest workspace without a pending sign-in.");
     }
     let token: string | null = null;
     try {
-      const conflict = translateMessage(guest.locale, "chatPanel.errors.currentChatDraftConflict", undefined);
+      const conflict = guest.t("chatPanel.errors.currentChatDraftConflict");
       const { selection, guestChatTransfer } = await withChatSessionWarmStartLock(() => {
         if (!stillHere() || !isCurrent(identity) || prepareGuestDraft.current === null) {
           throw new DOMException("Guest Checkout was interrupted.", "AbortError");
@@ -777,7 +790,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
         const { chatDraft } = selection;
         const guestChatTransfer = chatDraft?.storage === "workspace" && chatDraft.unmarkedContentHash === undefined
           ? { draftId: chatDraft.draftId, sourceWorkspaceId: workspaceId, destinationWorkspaceId: null } : undefined;
-        preserveCatalogChatForSignIn(identity.userId, workspaceId, chatDraft?.draftId, conflict);
+        preserveCatalogChatForSignIn(identity.userId, workspaceId, chatDraft?.draftId, guest.t("chatPanel.errors.draftSaveFailed"));
         return { selection, guestChatTransfer };
       });
       token = storeGuestStripeCheckout({ ...intent, guestChatTransfer });
@@ -786,7 +799,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
       const saved = { ...intent, checkoutAfterSignIn: token, guestChatTransfer };
       const ownsCheckout = (): boolean => !isStripeBillingInvalidated() && identity.billingGeneration === readStripeBillingGeneration()
         && isCurrentStripeIntent(saved);
-      const ready = await beginGuestSignIn(identity.userId, workspaceId, guest.drainGuestWorkspace, conflict, selection,
+      const ready = await beginGuestSignIn(identity.userId, workspaceId, guest.drainGuestWorkspace, guest.t, selection,
         { token, stillHere: () => stillHere() && ownsCheckout() });
       if (!stillHere()) {
         await resumeGuestAfterCancelledSignIn(ready);
@@ -799,18 +812,20 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
       }
       window.location.assign(loginUrl);
     } catch (caught) {
-      if (stillHere()) guest.setErrorMessage(caught instanceof Error ? caught.message : String(caught));
+      release();
+      if (stillHere()) guest.setErrorMessage(isChatDraftStorageError(caught) ? guest.t("chatPanel.errors.draftSaveFailed")
+        : caught instanceof Error ? caught.message : String(caught));
       const pending = readPendingGuestConversion();
       // Another tab can win the guest lock after this tab has acquired its local chat hold.
       if (token === null || pending?.checkoutToken !== token) {
         if (token !== null) cancelGuestStripeCheckout(identity.userId, token, () => pending === null && stillHere());
-        else if (intent.captureId !== null) await discardStylePreviewPurchase(identity.userId, intent.captureId);
+        else if (newCaptureId !== null) await discardStylePreviewPurchase(identity.userId, newCaptureId);
       }
       throw caught;
     } finally {
       release();
     }
-  }, [isCurrent]);
+  }, [canNavigateToStripe, isCurrent]);
 
   const clearSignIn = useCallback((intent: StripeIntent): string | null => {
     const cleaned = new URL(window.location.href);
@@ -910,6 +925,10 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
         return;
       }
       if (intent.stage === "apply") throw new Error("Refresh this account's access before saving the selected styles.");
+      if (!canNavigateToStripe()) {
+        confirm(intent);
+        return;
+      }
       const action = { type: "buy" } as const;
       if (intent.stage === "confirm" || !sameOffer(intent, details, country, action, null)) {
         const pending = { ...intent, intentId: intent.intentId ?? createBrowserUuidV4(), stage: "confirm" as const };
@@ -923,7 +942,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
       const checkoutLocale = localePreference === "auto" ? intent.locale ?? locale : localePreference;
       const draft = saveDraft({ ...intent, locale: checkoutLocale }, intent, entry);
       await openCheckout(identity, draft, action, entry.stillHere);
-    }), [country, details, finishConfirmed, isCurrent, locale, localePreference, openCheckout, runCheckout, saveDraft]);
+    }), [canNavigateToStripe, country, details, finishConfirmed, isCurrent, locale, localePreference, openCheckout, runCheckout, saveDraft]);
 
   const chooseOffer = useCallback((action: Exclude<CheckoutAction, { type: "resume" }>, product: StripeProduct,
     continuation: PremiumContinuation | null, presentation: PaywallPresentation | null, staged: StripeIntent | null, choice?: PendingChoice): Promise<void> =>
@@ -950,14 +969,15 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
         await refreshOwned(identity);
         return;
       }
+      if (!canNavigateToStripe()) return;
       const look = choice === "reserved" ? undefined : choice;
       const source = staged ?? original;
       const captureId = staged !== null ? staged.captureId
         : look !== undefined ? await captureLook(identity, look)
           : original?.captureId != null ? await cloneStylePreviewPurchase(identity.userId, original.captureId, identity.signal)
             : action.type === "buy" && preview !== null ? await freezeStylePreview(identity.userId, preview) : null;
-      if (!isCurrent(identity) || !entry.stillHere()) {
-        if (isCurrent(identity)) setStatus("idle");
+      if (!isCurrent(identity) || !entry.stillHere() || (isRegistered && !canNavigateToStripe())) {
+        if (isCurrent(identity) && !entry.stillHere()) setStatus("idle");
         if (captureId !== null && staged === null) await discardStylePreviewPurchase(identity.userId, captureId);
         return;
       }
@@ -968,9 +988,9 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
         continuation: look === undefined ? source?.continuation ?? continuation : look.continuation,
         replacementFor: action.type === "requote" ? action.attemptId : undefined,
         attemptId: null, sessionId: null, expiresAt: null, reportedReturn: null };
-      if (!isRegistered) return signIn(identity, intent, entry.stillHere);
+      if (!isRegistered) return signIn(identity, intent, entry.stillHere, staged === null ? captureId : null);
       await openCheckout(identity, saveDraft(intent, staged, entry), action, entry.stillHere);
-    }), [captureLook, country, details, isCurrent, isRegistered, locale, localePreference, offer, openCheckout, preview, refreshOwned, regionalQuote, reservation, runCheckout, saveDraft, signIn]);
+    }), [canNavigateToStripe, captureLook, country, details, isCurrent, isRegistered, locale, localePreference, offer, openCheckout, preview, refreshOwned, regionalQuote, reservation, runCheckout, saveDraft, signIn]);
 
   const purchase = useCallback((continuation: PremiumContinuation | null, presentation: PaywallPresentation | null, product?: StripeProduct) =>
     chooseOffer({ type: "buy" }, product ?? "premium", continuation, presentation, restored), [chooseOffer, restored]);
@@ -1020,14 +1040,15 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
         await refreshOwned(identity);
         return;
       }
+      if (!canNavigateToStripe()) return;
       const look = choice === "reserved" ? undefined : choice;
       const source = previous ?? staged;
       const trialEligible = product === "styles" ? null : reservation.trialEligible;
       if (product === "premium" && trialEligible === null) throw new Error("Check the reserved trial terms before resuming Checkout.");
       const newDraft = look !== undefined && previous === undefined;
       const captureId = newDraft ? await captureLook(identity, look) : source?.captureId ?? null;
-      if (!isCurrent(identity) || !entry.stillHere()) {
-        if (isCurrent(identity)) setStatus("idle");
+      if (!isCurrent(identity) || !entry.stillHere() || !canNavigateToStripe()) {
+        if (isCurrent(identity) && !entry.stillHere()) setStatus("idle");
         if (newDraft && captureId !== null) await discardStylePreviewPurchase(identity.userId, captureId);
         return;
       }
@@ -1043,7 +1064,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
       const saved = saveDraft(intent, source, entry);
       setQuote({ country, offer: details, details, reserved: readReservedSelection(identity.userId, details) });
       await openCheckout(identity, saved, { type: "resume", attempt, newLook: newDraft ? undefined : look }, entry.stillHere);
-    }), [activePresentation, captureLook, country, details, isCurrent, isRegistered, locale, localePreference, openCheckout, refreshOwned, reservation, runCheckout, saveDraft]);
+    }), [activePresentation, canNavigateToStripe, captureLook, country, details, isCurrent, isRegistered, locale, localePreference, openCheckout, refreshOwned, reservation, runCheckout, saveDraft]);
 
   const resumeCheckout = useCallback((attempt: StripePendingCheckout, choice?: PendingChoice) => resume(attempt, null, choice), [resume]);
 
@@ -1075,11 +1096,12 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
   }
 
   const manage = useCallback((identityId: string): Promise<void> => runOperation("loading", async (identity) => {
+    if (!canNavigateToStripe()) return;
     const result = await createStripePortal(identity, identityId);
-    if (!isCurrent(identity)) return;
+    if (!isCurrent(identity) || !canNavigateToStripe()) return;
     track({ name: "subscription_management_opened", destination: "stripe_portal" });
     window.location.assign(result.url);
-  }), [isCurrent, runOperation]);
+  }), [canNavigateToStripe, isCurrent, runOperation]);
 
   useEffect(() => {
     activeRef.current = true;
@@ -1147,6 +1169,6 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
     && (country === null || !allowsRegionalSale(offer, regionalQuote, country, "premium")) ? { ...offer, selectedOffer: null } : offer;
   return { offer: selectableOffer, details, error, accountChanged, beginAccountCheck, offerPending, status, busy, regional,
     selection: null, replacement, requote, reservation, checkTrial,
-    prepareGuestDraft, recoveries, confirmRecovery, dismissCheckout, retryCheckout, resumeCheckout,
+    prepareGuestDraft, canLeaveChat, recoveries, confirmRecovery, dismissCheckout, retryCheckout, resumeCheckout,
     refresh, resumePremiumContinuation, continueAfterSignIn, purchase, manage };
 }

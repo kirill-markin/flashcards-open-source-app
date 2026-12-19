@@ -1619,6 +1619,9 @@ const plCatalog: TranslationCatalog = {
     },
     startReview: "Rozpocznij powtórkę",
     attachmentsStayHere: "Załączniki pozostaną na tej karcie przeglądarki. Wróć tutaj, aby je wysłać.",
+    guestAttachmentSignIn: "Plików i zdjęć nie można przenieść na Twoje konto. Na każdej karcie zapisz kopię każdego pliku, zanim usuniesz go z wersji roboczych wiadomości na czacie. Zaloguj się i załącz zapisane kopie.",
+    otherDraftFiles: "Pliki w wersjach roboczych wiadomości z innych czatów",
+    finishDictation: "Zakończ dyktowanie, aby kontynuować.",
     actions: {
       addAttachment: "Dodaj załącznik",
       history: "Historia",
@@ -1630,6 +1633,7 @@ const plCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Została jedna wiadomość",
+      noneAvailable: "Obecnie nie ma dostępnych wiadomości AI.",
       countLabels: {
         aiMessage: {
           one: "wiadomość AI",
@@ -1689,6 +1693,7 @@ const plCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Wykorzystano darmowe wiadomości AI na ten miesiąc. Aby kontynuować, załóż konto lub dodaj własny klucz OpenAI w Ustawieniach.",
       contextLengthExceeded: "Ta rozmowa stała się za długa dla AI. Aby kontynuować, rozpocznij nowy czat.",
       currentChatDraftConflict: "Bieżący czat ma już szkic. Twoja wiadomość pozostaje tutaj. Skopiuj ją przed ponownym otwarciem czatu.",
+      draftSaveFailed: "Nie udało się zapisać wersji roboczej wiadomości. Zostaw tę kartę otwartą i sprawdź pamięć przeglądarki.",
       emptyBackendResponse: "Backend zwrócił pustą odpowiedź błędu.",
       genericFailure: "Czat AI nie powiódł się.",
       liveStreamEndedBeforeCompletion: "Strumień AI zakończył się przed końcem odpowiedzi.",

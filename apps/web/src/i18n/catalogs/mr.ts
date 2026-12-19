@@ -1609,6 +1609,9 @@ const mrCatalog: TranslationCatalog = {
     },
     startReview: "उजळणी सुरू करा",
     attachmentsStayHere: "जोडलेल्या फाइल याच टॅबमध्ये राहतील. त्या पाठवण्यासाठी इथे परत या.",
+    guestAttachmentSignIn: "फाइल आणि फोटो तुमच्या खात्यात हस्तांतरित करता येत नाहीत. प्रत्येक टॅबमध्ये चॅटच्या मसुद्यातून फाइल काढण्यापूर्वी तिची एक प्रत सेव्ह करा. साइन इन करा आणि सेव्ह केलेल्या प्रती पुन्हा जोडा.",
+    otherDraftFiles: "इतर चॅटच्या मसुद्यांमधील फाइल",
+    finishDictation: "पुढे जाण्यापूर्वी बोलून लिहिणे पूर्ण करा.",
     actions: {
       addAttachment: "फाइल जोडा",
       history: "इतिहास",
@@ -1620,6 +1623,7 @@ const mrCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "एक संदेश शिल्लक आहे",
+      noneAvailable: "सध्या कोणतेही AI संदेश उपलब्ध नाहीत.",
       countLabels: {
         aiMessage: {
           one: "AI संदेश",
@@ -1678,6 +1682,7 @@ const mrCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "तुम्ही या महिन्याचे विनामूल्य AI संदेश वापरले आहेत. पुढे सुरू ठेवण्यासाठी खाते तयार करा किंवा सेटिंग्जमध्ये तुमची स्वतःची OpenAI की जोडा.",
       contextLengthExceeded: "हे संभाषण इतके लांब झाले आहे की AI ते पुढे चालू ठेवू शकत नाही. पुढे सुरू ठेवण्यासाठी नवीन चॅट सुरू करा.",
       currentChatDraftConflict: "सध्याच्या चॅटमध्ये आधीच मसुदा आहे. तुमचा संदेश इथेच राहील. चॅट पुन्हा उघडण्यापूर्वी तो कॉपी करा.",
+      draftSaveFailed: "चॅटचा मसुदा सेव्ह करता आला नाही. हा टॅब उघडा ठेवा आणि ब्राउझरचे स्टोरेज तपासा.",
       emptyBackendResponse: "बॅकएंडने रिकामा त्रुटी प्रतिसाद दिला.",
       genericFailure: "AI चॅट अयशस्वी झाले.",
       liveStreamEndedBeforeCompletion: "प्रक्रिया पूर्ण होण्यापूर्वी AI चा थेट प्रवाह संपला.",

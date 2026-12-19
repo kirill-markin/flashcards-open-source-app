@@ -154,6 +154,55 @@ export function requireBrowserGuestSyncReady(userId: string): void {
   }
 }
 
+const guestDraftBlockers = ["dictation", "files", "unsaved"] as const;
+export type GuestChatDraftBlocker = typeof guestDraftBlockers[number];
+
+function guestDraftLock(userId: string, workspaceId: string, blocker: GuestChatDraftBlocker): string {
+  return browserGuestLockName + ":draft:" + JSON.stringify([userId, workspaceId, blocker]);
+}
+
+// Conversion replaces the composer in every tab, including tabs that did not start sign-in.
+// A shared lock lasts exactly as long as the tab needs its in-memory draft.
+export function holdGuestChatDraftInTab(
+  userId: string, workspaceId: string, blocker: GuestChatDraftBlocker, onHeld: (() => void) | undefined,
+): () => void {
+  let release = (): void => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  void navigator.locks.request(guestDraftLock(userId, workspaceId, blocker), { mode: "shared" }, () => {
+    onHeld?.();
+    return held;
+  });
+  return release;
+}
+
+export function startGuestChatDictation(
+  userId: string, workspaceId: string, start: () => Promise<void>,
+): Promise<boolean> {
+  return navigator.locks.request(guestDraftLock(userId, workspaceId, "dictation"), { mode: "shared", ifAvailable: true }, async (lock) => {
+    const state = readBrowserGuestState();
+    if (lock === null || state?.status !== "owned" || state.owner.userId !== userId
+      || state.owner.workspaceId !== workspaceId || state.owner.pending !== null) return false;
+    await start();
+    return true;
+  });
+}
+
+// Keep each successful probe until publication. A microphone click must not start recording between probes.
+export function runWithGuestChatDraftCheck(
+  userId: string, workspaceId: string, publish: () => void,
+): Promise<GuestChatDraftBlocker | null> {
+  async function check(index: number): Promise<GuestChatDraftBlocker | null> {
+    const reason = guestDraftBlockers[index];
+    if (reason === undefined) {
+      publish();
+      return null;
+    }
+    return navigator.locks.request(guestDraftLock(userId, workspaceId, reason),
+      { ifAvailable: true }, (lock) => lock === null ? reason : check(index + 1));
+  }
+  return check(0);
+}
+
 export async function runWithBrowserGuestLock<T>(mode: LockMode, action: () => Promise<T>): Promise<T> {
   if (typeof navigator.locks?.request !== "function") {
     throw new Error("This browser cannot coordinate guest ownership between tabs (Web Locks unavailable).");

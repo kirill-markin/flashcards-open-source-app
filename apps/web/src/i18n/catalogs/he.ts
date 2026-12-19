@@ -1609,6 +1609,9 @@ const heCatalog: TranslationCatalog = {
     },
     startReview: "התחלת חזרה",
     attachmentsStayHere: "הקבצים המצורפים יישארו בכרטיסייה הזו. יש לחזור לכאן כדי לשלוח אותם.",
+    guestAttachmentSignIn: "אי אפשר להעביר קבצים ותמונות לחשבון שלך. בכל כרטיסייה יש לשמור עותק של כל קובץ לפני הסרתו מטיוטות הצ׳אט. לאחר הכניסה לחשבון יש לצרף את העותקים השמורים.",
+    otherDraftFiles: "קבצים בטיוטות של צ׳אטים אחרים",
+    finishDictation: "יש לסיים את ההכתבה לפני שממשיכים.",
     actions: {
       addAttachment: "הוספת קובץ מצורף",
       history: "היסטוריה",
@@ -1620,6 +1623,7 @@ const heCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "נותרה הודעה אחת",
+      noneAvailable: "אין כרגע הודעות זמינות בצ׳אט עם הבינה המלאכותית.",
       countLabels: {
         aiMessage: {
           one: "הודעת AI",
@@ -1678,6 +1682,7 @@ const heCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "השתמשת בכל הודעות ה-AI החינמיות של החודש. כדי להמשיך, יש ליצור חשבון או להוסיף מפתח OpenAI משלך בהגדרות.",
       contextLengthExceeded: "השיחה הזו ארוכה מדי כדי שה-AI ימשיך. כדי להמשיך, יש לפתוח צ'אט חדש.",
       currentChatDraftConflict: "בצ׳אט הנוכחי כבר יש טיוטה. ההודעה שלך נשארת כאן. יש להעתיק אותה לפני פתיחת הצ׳אט מחדש.",
+      draftSaveFailed: "לא ניתן לשמור את טיוטת הצ׳אט. יש להשאיר את הכרטיסייה פתוחה ולבדוק את שטח האחסון בדפדפן.",
       emptyBackendResponse: "השרת החזיר תשובת שגיאה ריקה.",
       genericFailure: "צ'אט AI נכשל.",
       liveStreamEndedBeforeCompletion: "השידור החי של ה-AI הסתיים לפני שהריצה הושלמה.",

@@ -1609,6 +1609,9 @@ const etCatalog: TranslationCatalog = {
     },
     startReview: "Alusta kordamist",
     attachmentsStayHere: "Manused jäävad sellele vahelehele. Saatmiseks tule siia tagasi.",
+    guestAttachmentSignIn: "Faile ja fotosid ei saa sinu kontole üle kanda. Salvesta igal vahelehel igast failist koopia, enne kui eemaldad selle vestluste mustanditest. Logi sisse ja lisa salvestatud koopiad.",
+    otherDraftFiles: "Failid teiste vestluste mustandites",
+    finishDictation: "Enne jätkamist lõpeta dikteerimine.",
     actions: {
       addAttachment: "Lisa manus",
       history: "Ajalugu",
@@ -1620,6 +1623,7 @@ const etCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Üks sõnum on jäänud",
+      noneAvailable: "Praegu pole ühtegi tehisintellekti sõnumit saadaval.",
       countLabels: {
         aiMessage: {
           one: "tehisintellekti sõnum",
@@ -1678,6 +1682,7 @@ const etCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Oled selle kuu tasuta tehisintellekti sõnumid ära kasutanud. Jätkamiseks loo konto või lisa seadetes oma OpenAI võti.",
       contextLengthExceeded: "See vestlus on tehisintellekti jaoks liiga pikaks läinud. Jätkamiseks alusta uut vestlust.",
       currentChatDraftConflict: "Praeguses vestluses on juba mustand. Teie sõnum jääb siia. Kopeerige see enne vestluse uuesti avamist.",
+      draftSaveFailed: "Vestluse mustandit ei saanud salvestada. Jäta see vaheleht avatuks ja kontrolli brauseri salvestusruumi.",
       emptyBackendResponse: "Server tagastas tühja veavastuse.",
       genericFailure: "Tehisintellekti vestlus ebaõnnestus.",
       liveStreamEndedBeforeCompletion: "Tehisintellekti otsevoog lõppes enne töö valmimist.",

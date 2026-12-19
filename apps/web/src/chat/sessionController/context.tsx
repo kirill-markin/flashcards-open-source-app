@@ -16,7 +16,6 @@ import {
 } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
 import {
-  formatAiLimitReachedMessageForHeldUsage,
   formatStandaloneGuestChatRefusal,
   localizeStandaloneGuestChatRefusal,
 } from "../shared/chatAiLimitPolicy";
@@ -31,7 +30,11 @@ type Props = Readonly<{
   children: ReactNode;
 }>;
 
-const ChatSessionControllerContext = createContext<ChatSessionController | null>(null);
+type ChatSessionContextValue = ChatSessionController & Readonly<{
+  presentAiLimitOnce: (updatedAt: number | null, present: () => boolean) => void;
+}>;
+
+const ChatSessionControllerContext = createContext<ChatSessionContextValue | null>(null);
 const chatTagBadgeCardPageSize = 32;
 
 function scheduleTagBadges(
@@ -108,7 +111,7 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
   const { children } = props;
   const appData = useAppData();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
-  const { locale, t, formatDate, formatNumber } = useI18n();
+  const { locale, t, formatNumber } = useI18n();
   const activeWorkspaceId = appData.activeWorkspace?.workspaceId ?? null;
   const accountId = appData.sessionVerificationState === "verified"
     ? appData.session?.canonicalAccountId ?? appData.session?.userId ?? null
@@ -182,7 +185,6 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
       activeRunInProgress: t("chatPanel.errors.activeRunInProgress"),
       currentChatRecovered: t("chatPanel.currentChatRecovered"),
       currentChatDraftConflict: t("chatPanel.errors.currentChatDraftConflict"),
-      formatAiLimitReached: (aiUsage) => formatAiLimitReachedMessageForHeldUsage({ aiUsage, t, formatDate }),
       attachmentLimits: formatChatAttachmentLimitMessages({ t, formatNumber }),
       attachmentUnsupported: t("chatPanel.alerts.attachmentUnsupported"),
       standaloneGuestUnavailable: (canSignIn) =>
@@ -210,14 +212,38 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
     },
   });
 
+  const presentedDrafts = useRef(new Map<string, number | null>());
+  function presentAiLimitOnce(updatedAt: number | null, present: () => boolean): void {
+    if (accountId === null || activeWorkspaceId === null) return;
+    const key = "flashcards-chat-limit::" + JSON.stringify([userId, accountId, activeWorkspaceId, controller.currentSessionId]);
+    if (presentedDrafts.current.get(key) === updatedAt) return;
+    const revision = updatedAt === null || controller.currentSessionId === null ? null : String(updatedAt);
+    if (revision !== null) {
+      try {
+        if (window.sessionStorage.getItem(key) === revision) return;
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "SecurityError")) throw error;
+      }
+    }
+    if (!present()) return;
+    presentedDrafts.current.set(key, updatedAt);
+    if (revision !== null) {
+      try {
+        window.sessionStorage.setItem(key, revision);
+      } catch (error) {
+        if (!(error instanceof DOMException && (error.name === "SecurityError" || error.name === "QuotaExceededError"))) throw error;
+      }
+    }
+  }
+
   return (
-    <ChatSessionControllerContext.Provider value={controller}>
+    <ChatSessionControllerContext.Provider value={{ ...controller, presentAiLimitOnce }}>
       {children}
     </ChatSessionControllerContext.Provider>
   );
 }
 
-export function useChatSession(): ChatSessionController {
+export function useChatSession(): ChatSessionContextValue {
   const context = useContext(ChatSessionControllerContext);
   if (context === null) {
     throw new Error("useChatSession must be used within ChatSessionControllerProvider");

@@ -1,33 +1,32 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { Link, useLocation } from "react-router";
 import { GuestSignIn } from "../../screens/settings/account/guest/GuestSignIn";
 import { useAppData } from "../../appData";
+import { startGuestChatDictation } from "../../appData/session/guest/browserGuestStorage";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
 } from "../../appError/AppErrorContext";
 import { useEntitlementSnapshot } from "../../premium/entitlementStore";
-import { hasPremiumAccess, usePremiumPresenter } from "../../premium/PremiumProvider";
+import { usePremiumPresenter } from "../../premium/PremiumProvider";
+import { canOfferPremium } from "../../premium/styleSettings";
+import { getPublicSiteMcpUrl } from "../../publicSiteUrl";
 import { useI18n } from "../../i18n";
 import type { BrowserGuestAiRefusal } from "../../types";
 import type { WebAppOperation } from "../../observability/webObservability";
 import { useChatDraft } from "../composer/drafts/ChatDraftContext";
 import { useChatLayout } from "../layout/ChatLayoutContext";
-import {
-  FileAttachment,
-  isBinaryPendingAttachment,
-} from "../attachments/FileAttachment";
-import { formatCardAttachmentLabel } from "../attachments/chatCardParts";
-import { CardPreviewSegments } from "../../components/CardPreviewText";
+import { FileAttachment } from "../attachments/FileAttachment";
+import { ChatDraftFile } from "../attachments/ChatDraftFile";
 import { MathText } from "../../components/MathText";
 import { formatChatAttachmentLimitMessages } from "../shared/chatSizePolicy";
 import {
   formatAiLimitReachedMessageForHeldUsage,
   formatBrowserGuestAiRefusal,
   getBrowserGuestAiAdmissionRefusal,
+  getChatMessageBalance,
   readGuestImageRefusal,
   reconcileBrowserGuestAiRefusal,
-  isHeldAiUsageCurrent,
 } from "../shared/chatAiLimitPolicy";
 import { isOwnOpenAIKeyActive, useIsOwnOpenAIKeyActive } from "../preferences/ownOpenAIKeyStorage";
 import {
@@ -48,17 +47,33 @@ import { useChatComposerKeyboard } from "../composer/useChatComposerKeyboard";
 import { useChatComposerSend } from "../composer/useChatComposerSend";
 import { useChatDictationCapture } from "../composer/dictation/useChatDictationCapture";
 import { useChatSidebarResize } from "../layout/useChatSidebarResize";
+import { takeChatSignInBalance } from "../handoff/catalogChatHandoff";
 import { useCatalogChatHandoff } from "../handoff/useCatalogChatHandoff";
+import { useChatOfferTab } from "./useChatOfferTab";
 import {
   useWorkspaceChatInstructions,
   useWorkspaceChatInstructionsScope,
 } from "../customInstructions/workspaceChatInstructionsStore";
-import { settingsChatInstructionsRoute, splitWorkspaceRoutePath } from "../../routes";
+import { chatRoute, settingsChatInstructionsRoute, settingsOwnOpenAIKeyRoute, splitWorkspaceRoutePath } from "../../routes";
 import { useWorkspacePath } from "../../useWorkspacePath";
 import { ChatCardResult } from "./ChatCardResult";
 
 type Props = Readonly<{
   mode: "sidebar" | "fullscreen";
+}>;
+
+type SendSelection = Readonly<{
+  sessionId: string | null;
+  start: number;
+  end: number;
+  direction: HTMLTextAreaElement["selectionDirection"];
+  scrollTop: number;
+}>;
+type RefusedSend = Readonly<{
+  sessionId: string | null;
+  updatedAt: number | null;
+  selection: SendSelection | null;
+  monthly: boolean;
 }>;
 
 export function ChatPanel(props: Props): ReactElement {
@@ -67,11 +82,16 @@ export function ChatPanel(props: Props): ReactElement {
   const entitlement = useEntitlementSnapshot(appData.session?.userId ?? null);
   const presentPremium = usePremiumPresenter();
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError, showTechnicalError } = useAppErrorDialog();
-  const { t, formatCount, formatDate, formatNumber, messages: translationMessages } = useI18n();
+  const { locale, t, formatCount, formatDate, formatNumber, messages: translationMessages } = useI18n();
   const { aiChatComposerSuggestionsEnabled } = useAIChatPreferences();
   const hasOwnOpenAIKey = useIsOwnOpenAIKeyActive();
   const {
     draft,
+    guestSignInPending,
+    setDictationHold,
+    otherDraftFiles,
+    getDraftNavigationBlocker,
+    beginAttachmentPreparation,
     focusComposerRequestVersion,
     replaceInputText,
     updateInputText,
@@ -111,6 +131,7 @@ export function ChatPanel(props: Props): ReactElement {
     aiUsage,
     aiUsageLoadStatus,
     refreshAiUsage,
+    presentAiLimitOnce,
     dismissErrorDialog,
     ensureRemoteSession,
     runComposerSend,
@@ -131,13 +152,34 @@ export function ChatPanel(props: Props): ReactElement {
 
   useEffect(() => {
     refreshAiUsage();
-  }, [refreshAiUsage]);
+    const refreshVisible = (): void => {
+      if (document.visibilityState === "visible") refreshAiUsage();
+    };
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => document.removeEventListener("visibilitychange", refreshVisible);
+  }, [refreshAiUsage, hasOwnOpenAIKey, entitlement?.hasPremiumAi, entitlement?.limits.aiMonthlyMessages]);
+
+  useEffect(() => {
+    if (aiUsage === null || aiUsageLoadStatus !== "ready") return;
+    const reset = aiUsage.browserGuestAiTrial?.sharedResetsAt ?? aiUsage.usage.monthEndsAt;
+    const delay = Date.parse(reset) - Date.now();
+    if (delay > 0) {
+      const timer = window.setTimeout(refreshAiUsage, Math.min(delay, 2 ** 31 - 1));
+      return () => window.clearTimeout(timer);
+    }
+  }, [aiUsage, aiUsageLoadStatus, refreshAiUsage]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const messagesContentRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const sendingRef = useRef<SendSelection | null>(null);
+  const [refusedSend, setRefusedSend] = useState<RefusedSend | null>(null);
+  const [awaitingLimitRefresh, setAwaitingLimitRefresh] = useState(false);
+  const [signInBalanceOwner, setSignInBalanceOwner] = useState<Readonly<{ userId: string; workspaceId: string }> | null>(null);
+  const restoredSelection = useRef<RefusedSend | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [showOtherDraftFiles, setShowOtherDraftFiles] = useState(false);
   const [guestAiRefusal, setGuestAiRefusal] = useState<BrowserGuestAiRefusal | null>(null);
   const lastImageRefusalRef = useRef<string | null>(null);
   const hasReviewedInitialImageHistoryRef = useRef(false);
@@ -159,6 +201,7 @@ export function ChatPanel(props: Props): ReactElement {
 
   useEffect(() => {
     setGuestAiRefusal(null);
+    setRefusedSend((previous) => previous?.sessionId === currentSessionId ? previous : null);
     lastImageRefusalRef.current = null;
     hasReviewedInitialImageHistoryRef.current = false;
     wasAssistantRunActiveRef.current = false;
@@ -243,7 +286,7 @@ export function ChatPanel(props: Props): ReactElement {
   const {
     clearTrackedDraftSelection,
     dictationState,
-    discardDictation,
+    discardDictation: discardCapture,
     handleMicrophoneClick,
     requestComposerFocusRestore,
     updateTrackedDraftSelection,
@@ -296,12 +339,21 @@ export function ChatPanel(props: Props): ReactElement {
     replacePendingAttachments,
     requestComposerFocusRestore,
     runSync: appData.runSync,
-    sendChatMessage: async (params) => {
-      const result = await sendChatMessage(params);
-      if (!result.accepted && result.guestAiRefusal !== undefined && params.isDraftTargetCurrent()) {
-        showGuestAiRefusal(result.guestAiRefusal);
+    sendChatMessage,
+    onSendResult: (result, updatedAt) => {
+      if (result.accepted) {
+        setSignInBalanceOwner(null);
+        setRefusedSend(null);
+      } else if (result.aiLimitReached || result.guestAiRefusal !== undefined) {
+        if (result.guestAiRefusal !== undefined) showGuestAiRefusal(result.guestAiRefusal);
+        setAwaitingLimitRefresh(result.aiLimitReached === true);
+        setRefusedSend({
+          sessionId: result.sessionId,
+          updatedAt,
+          selection: sendingRef.current,
+          monthly: result.aiLimitReached === true,
+        });
       }
-      return result;
     },
     sendPhase,
     sessionRestoringMessage: t("chatPanel.transientErrors.sessionRestoring"),
@@ -312,21 +364,35 @@ export function ChatPanel(props: Props): ReactElement {
   });
   const rootClassName = mode === "sidebar" ? "chat-sidebar" : "chat-sidebar-fullscreen";
   const isDictationVisible = dictationState !== "idle";
-  const isChatActionLocked = appData.isSessionVerified === false || indexedDbOpenRecoveryState.hasFailed();
+  const isSessionUnavailable = !appData.isSessionVerified || indexedDbOpenRecoveryState.hasFailed();
+  const isChatActionLocked = guestSignInPending || isSessionUnavailable;
   const isAiActionLocked = isChatActionLocked || isGuestUsageUnavailable || isCurrentSessionArchiving;
   const isAiImportAutoSendActive = mode === "fullscreen" && isAiImportAutoSendPending;
   const aiImportRestartMessage = isAiImportRestartRequired ? t("workspaceImport.ai.chatChanged") : null;
   const visibleErrorDialogMessage = errorDialogMessage ?? aiImportRestartMessage;
 
   async function runPendingMessageSend(requiredSessionId: string | null): Promise<void> {
-    if (isAiActionLocked || !isHistoryLoaded || isStopping) return;
+    if (!canSendPendingMessage || sendingRef.current?.sessionId === currentSessionId) return;
     const refusal = isOwnOpenAIKeyActive() ? null : getBrowserGuestAiAdmissionRefusal(aiUsage, guestCapabilities, "chat");
     if (refusal !== null) {
       showGuestAiRefusal(refusal);
       return;
     }
     setGuestAiRefusal(null);
-    await runComposerSend(() => sendPreparedMessage(requiredSessionId));
+    const textarea = textareaRef.current;
+    const selection = {
+      sessionId: currentSessionId,
+      start: textarea?.selectionStart ?? 0,
+      end: textarea?.selectionEnd ?? 0,
+      direction: textarea?.selectionDirection ?? "none",
+      scrollTop: textarea?.scrollTop ?? 0,
+    };
+    sendingRef.current = selection;
+    try {
+      await runComposerSend(() => sendPreparedMessage(requiredSessionId));
+    } finally {
+      if (sendingRef.current === selection) sendingRef.current = null;
+    }
   }
 
   async function sendPendingMessage(): Promise<void> {
@@ -335,9 +401,46 @@ export function ChatPanel(props: Props): ReactElement {
     }
   }
 
+  const guestDictationStartup = useRef<(() => void) | undefined>(undefined);
+
+  function cancelDictationStartup(): void {
+    guestDictationStartup.current?.();
+    guestDictationStartup.current = undefined;
+  }
+
+  function discardDictation(): void {
+    cancelDictationStartup();
+    discardCapture();
+  }
+
+  async function startGuestMicrophone(userId: string, workspaceId: string): Promise<void> {
+    if (guestDictationStartup.current !== undefined) return;
+    let release = (): void => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    guestDictationStartup.current = release;
+    try {
+      const started = await startGuestChatDictation(userId, workspaceId, async () => {
+        if (guestDictationStartup.current !== release) return;
+        // A permission prompt can outlive the panel or finish before the recording hold is acquired.
+        await Promise.race([released, handleMicrophoneClick(true).then((active) => active ? released : undefined)]);
+      });
+      if (!started && guestDictationStartup.current === release) appData.setErrorMessage(t("chatPanel.transientErrors.sessionRestoring"));
+    } catch (error) {
+      showChatTechnicalError(error, "chat_dictation_start");
+    } finally {
+      if (guestDictationStartup.current === release) guestDictationStartup.current = undefined;
+    }
+  }
+
+  useLayoutEffect(() => cancelDictationStartup, [accountId, activeWorkspaceId, isBrowserGuest, isSessionUnavailable]);
+  useLayoutEffect(() => {
+    if (!isDictationVisible) return;
+    setDictationHold({ onHeld: guestDictationStartup.current });
+    return () => setDictationHold(null);
+  }, [isDictationVisible, setDictationHold]);
   useEffect(() => {
-    if (isChatActionLocked && dictationState !== "idle") discardDictation();
-  }, [isChatActionLocked, dictationState, discardDictation]);
+    if (isSessionUnavailable && dictationState !== "idle") discardDictation();
+  }, [isSessionUnavailable, dictationState, discardDictation]);
   const areAttachmentsEnabled = chatConfig.features.attachmentsEnabled;
   const isDictationEnabled = chatConfig.features.dictationEnabled;
   const isChatConversationReadyForAttachments = isHistoryLoaded && currentSessionId !== null;
@@ -345,7 +448,7 @@ export function ChatPanel(props: Props): ReactElement {
     canAttachDraftFiles,
     canStartDictation,
     isDictationButtonDisabled,
-    isDraftInputBlocked,
+    isDraftInputBlocked: composerInputBlocked,
   } = getChatComposerCapabilities({
     areAttachmentsEnabled,
     dictationState,
@@ -355,6 +458,7 @@ export function ChatPanel(props: Props): ReactElement {
     isStopping,
     sendPhase,
   });
+  const isDraftInputBlocked = composerInputBlocked || guestSignInPending;
   const isCatalogDraftWaiting = useCatalogChatHandoff(
     mode === "fullscreen" && location.hash === "" && !isHistoryPanelVisible && !isDraftInputBlocked
       && splitWorkspaceRoutePath(location.pathname).workspaceId === activeWorkspaceId?.toLowerCase(),
@@ -375,6 +479,7 @@ export function ChatPanel(props: Props): ReactElement {
     attachmentLimitMessages,
     attachmentUnsupportedMessage,
     canAttachDraftFiles: canDropDraftFiles,
+    beginAttachmentPreparation,
     sessionId: currentSessionId,
     indexedDbOpenRecoveryState,
     onTechnicalError: (error) => {
@@ -473,19 +578,75 @@ export function ChatPanel(props: Props): ReactElement {
       ))}
     </div>
   ) : null;
-  const standaloneGuestChatBudget = aiUsage?.standaloneGuestChatBudget;
-  const isStandaloneDailyBalance = standaloneGuestChatBudget != null
-    && standaloneGuestChatBudget.sharedDailyRemainingMessages < standaloneGuestChatBudget.monthlyRemainingMessages;
-  const remainingAiMessages = isBrowserGuest
-    ? standaloneGuestChatBudget != null
-      && Date.parse(isStandaloneDailyBalance ? standaloneGuestChatBudget.dayEndsAt : standaloneGuestChatBudget.monthEndsAt) > Date.now()
-        ? standaloneGuestChatBudget.remainingMessages : null
-    : aiUsage !== null && isHeldAiUsageCurrent(aiUsage) ? aiUsage.usage.remainingMessages : null;
-  const remainingAiMessagesNotice = remainingAiMessages !== null
-    && remainingAiMessages <= 3
-    && hasOwnOpenAIKey === false
-    ? remainingAiMessages
-    : null;
+  const balance = hasOwnOpenAIKey || aiUsageLoadStatus !== "ready" ? null : getChatMessageBalance(aiUsage);
+  const isRefusedDraft = refusedSend !== null && refusedSend.sessionId === currentSessionId
+    && refusedSend.updatedAt === draft.updatedAt;
+  const accountZero = balance?.scope === "account" && balance.remaining === 0;
+  const monthlyAllowance = canOfferPremium(entitlement) || entitlement?.hasPremiumAi === true;
+  const isMonthlyLimit = !hasOwnOpenAIKey && !isBrowserGuest && ((accountZero && monthlyAllowance)
+    || ((accountZero || (balance === null && awaitingLimitRefresh)) && isRefusedDraft && refusedSend.monthly));
+  const isOneLeft = balance?.remaining === 1 && (balance.scope === "account"
+    || (balance.scope === "browser-trial" && visibleGuestAiRefusal?.feature !== "chat"));
+  const userId = appData.session?.userId;
+  const showSignInBalance = mode === "fullscreen" && appData.isSessionVerified && signInBalanceOwner !== null
+    && signInBalanceOwner.userId === userId && signInBalanceOwner.workspaceId === activeWorkspaceId;
+  useEffect(() => {
+    if (mode === "fullscreen" && appData.isSessionVerified && userId !== undefined && activeWorkspaceId !== null
+      && balance?.scope === "account" && balance.remaining !== null && takeChatSignInBalance(userId, activeWorkspaceId)) {
+      setSignInBalanceOwner({ userId, workspaceId: activeWorkspaceId });
+    }
+  }, [mode, appData.isSessionVerified, userId, activeWorkspaceId, balance?.scope, balance?.remaining]);
+  const showRemaining = balance?.remaining != null && (balance.scope === "account"
+    ? accountZero || showSignInBalance || draft.catalogHandoffId !== undefined || isCatalogDraftWaiting || isRefusedDraft
+    : balance.scope !== "browser-trial" && balance.remaining <= 3);
+  const canShowPremium = !isBrowserGuest && presentPremium !== null && canOfferPremium(entitlement);
+  const navigationBlocker = isMonthlyLimit || (isOneLeft && canShowPremium) || visibleGuestAiRefusal?.feature === "chat"
+    ? getDraftNavigationBlocker() : null;
+
+  useEffect(() => {
+    if (awaitingLimitRefresh && aiUsageLoadStatus === "ready" && getChatMessageBalance(aiUsage) !== null) {
+      setAwaitingLimitRefresh(false);
+    }
+  }, [aiUsageLoadStatus, aiUsage, awaitingLimitRefresh]);
+
+  function openChatOffer(entryPoint: "ai_limit" | "ai_low_balance"): boolean {
+    if (presentPremium === null || getDraftNavigationBlocker() !== null) return false;
+    const held = getChatMessageBalance(aiUsage);
+    const result = entryPoint === "ai_limit" && isMonthlyLimit
+      ? presentPremium({ reason: "ai-limit", entryPoint,
+        aiUsage: held?.scope === "account" && held.remaining === 0 ? aiUsage : null })
+      : presentPremium({ reason: "offer", entryPoint });
+    if (result === "unavailable") appData.setErrorMessage(t("stripe.subscription.accountChanged"));
+    return result === "presented";
+  }
+
+  const offerEntry = isMonthlyLimit ? "ai_limit" : "ai_low_balance";
+  const offerTab = useChatOfferTab({
+    accountId, workspaceId: activeWorkspaceId, entry: canShowPremium && navigationBlocker !== null ? offerEntry : null,
+    canReceive: mode === "fullscreen" && !isChatActionLocked && !hasOwnOpenAIKey && canShowPremium
+      && (aiUsageLoadStatus === "ready" || aiUsageLoadStatus === "error") && navigationBlocker === null,
+    present: openChatOffer,
+  });
+
+  const restoreRefusal = useEffectEvent((refusal: RefusedSend): void => {
+    if (!isRefusedDraft || isChatActionLocked || isHistoryPanelVisible) return;
+    const textarea = textareaRef.current;
+    const selection = refusal.selection;
+    if (textarea !== null && selection !== null) {
+      textarea.focus({ preventScroll: true });
+      textarea.setSelectionRange(selection.start, selection.end, selection.direction);
+      textarea.scrollTop = selection.scrollTop;
+      updateTrackedDraftSelection(textarea);
+    }
+    restoredSelection.current = refusal;
+    if (isMonthlyLimit && refusal.monthly && navigationBlocker === null) {
+      presentAiLimitOnce(refusal.updatedAt, () => openChatOffer("ai_limit"));
+    }
+  });
+  useLayoutEffect(() => {
+    if (sendPhase === "idle" && refusedSend !== null && restoredSelection.current !== refusedSend) restoreRefusal(refusedSend);
+  }, [refusedSend, sendPhase, isRefusedDraft, isChatActionLocked, isHistoryPanelVisible]);
+
   const microphoneAriaLabel = dictationState === "recording" ? t("chatPanel.dictation.stop") : t("chatPanel.dictation.start");
   const dictationStatusLabel = dictationState === "requesting_permission"
     ? t("chatPanel.dictation.waitingForPermission")
@@ -504,7 +665,6 @@ export function ChatPanel(props: Props): ReactElement {
       resetComposerForSessionChange();
       clearDraftForSession(null);
       discardDictation();
-      clearSessionBoundDraftIfUnchanged(currentSessionId, draft.updatedAt);
       dismissAiImportRestart();
       const nextSessionId = await clearConversation();
       indexedDbOpenRecoveryState.throwIfFailed();
@@ -743,7 +903,7 @@ export function ChatPanel(props: Props): ReactElement {
           })}
           <ChatCardResult isRequestingPermission={dictationState === "requesting_permission"} />
           {isNewChatEmpty ? null : composerSuggestionsRow}
-          {isBrowserGuest && visibleGuestAiRefusal !== null ? (
+          {isBrowserGuest && visibleGuestAiRefusal !== null && visibleGuestAiRefusal.feature !== "chat" ? (
             <section className="chat-guest-sign-in" role="status" data-testid="guest-ai-sign-in" data-feature={visibleGuestAiRefusal.feature} data-scope={visibleGuestAiRefusal.scope}>
               <p>{formatBrowserGuestAiRefusal(visibleGuestAiRefusal, t)}</p>
               <GuestSignIn label={t("guest.signIn")} testId="guest-ai-sign-in-button" />
@@ -788,40 +948,77 @@ export function ChatPanel(props: Props): ReactElement {
           </p>
         ) : null}
 
-        {remainingAiMessagesNotice !== null ? (
-          <p className="chat-ai-usage-notice" data-testid="chat-ai-usage-remaining">
-            {t(isStandaloneDailyBalance ? "chatPanel.aiUsage.remainingSharedToday" : "chatPanel.aiUsage.remaining", {
-              count: formatCount(remainingAiMessagesNotice, translationMessages.chatPanel.aiUsage.countLabels.aiMessage),
-            })}
-            {!isBrowserGuest && entitlement !== null && !hasPremiumAccess(entitlement, 20) && presentPremium !== null ? <>{" "}
-              <button type="button" className="ghost-btn" data-testid="chat-ai-low-balance-premium"
-                onClick={() => presentPremium({ reason: "offer", entryPoint: "ai_low_balance" })}>{t("premium.offer")}</button>
-            </> : null}
+        {isBrowserGuest && !hasOwnOpenAIKey && visibleGuestAiRefusal?.feature === "chat" ? (
+          <section className="chat-ai-usage-notice" role="status" data-testid="guest-ai-sign-in"
+            data-feature="chat" data-scope={visibleGuestAiRefusal.scope}>
+            <p>{formatBrowserGuestAiRefusal(visibleGuestAiRefusal, t)}</p>
+            {navigationBlocker === "files" ? <p>{t("chatPanel.guestAttachmentSignIn")}</p> : (
+              <GuestSignIn label={t("paywall.signInAndContinue")} testId="guest-ai-sign-in-button"
+                returnUrl={window.location.origin + chatRoute} />
+            )}
+          </section>
+        ) : null}
+
+        {!isBrowserGuest && !hasOwnOpenAIKey && aiUsageLoadStatus === "error" ? (
+          <p className="chat-ai-usage-notice" role="status" data-testid="chat-ai-usage-error">
+            {t("chatPanel.errors.refreshFailedPrefix")}{" "}
+            <button type="button" className="ghost-btn" disabled={isChatActionLocked}
+              data-testid="chat-ai-usage-retry" onClick={refreshAiUsage}>{t("common.retry")}</button>
           </p>
+        ) : null}
+
+        {isMonthlyLimit || isOneLeft || showRemaining ? (
+          <div className="chat-ai-usage-notice" role="status" data-testid="chat-ai-usage-remaining">
+            {isMonthlyLimit ? formatAiLimitReachedMessageForHeldUsage({ aiUsage: balance === null ? null : aiUsage, t, formatDate })
+              : accountZero ? t("chatPanel.aiUsage.noneAvailable")
+              : isOneLeft ? t("chatPanel.aiUsage.oneLeft")
+              : showRemaining ? t(balance.scope === "standalone-day" ? "chatPanel.aiUsage.remainingSharedToday" : "chatPanel.aiUsage.remaining", {
+                count: formatCount(balance.remaining, translationMessages.chatPanel.aiUsage.countLabels.aiMessage),
+              }) : null}
+            {navigationBlocker !== null && !isBrowserGuest ? <>{" "}
+              {t(navigationBlocker === "files" ? "chatPanel.attachmentsStayHere"
+                : navigationBlocker === "dictation" ? "chatPanel.finishDictation" : "chatPanel.errors.draftSaveFailed")}
+            </> : null}
+            {canShowPremium && (isMonthlyLimit || isOneLeft) ? <>{" "}
+              {navigationBlocker !== null && offerTab !== null ? (
+                <Link className="ghost-btn" {...offerTab} onAuxClick={offerTab.onClick}
+                  target="_blank" rel="noopener noreferrer" data-testid="chat-ai-premium-new-tab">{t("premium.offer")}</Link>
+              ) : (
+                <button type="button" className="ghost-btn" disabled={isChatActionLocked || isSendButtonBusy}
+                  data-testid={isMonthlyLimit ? "chat-ai-limit-premium" : "chat-ai-low-balance-premium"}
+                  onClick={() => openChatOffer(offerEntry)}>
+                  {t("premium.offer")}
+                </button>
+              )}
+            </> : null}
+            {isMonthlyLimit ? <>{" "}
+              <Link className="ghost-btn" to={workspacePath(settingsOwnOpenAIKeyRoute)} target="_blank"
+                rel="noopener noreferrer" data-testid="chat-ai-limit-own-key">{t("stripe.ownKey.action")}</Link>{" "}
+              <a className="ghost-btn" href={getPublicSiteMcpUrl(locale).split("?")[0]} target="_blank"
+                rel="noopener noreferrer" data-testid="chat-ai-limit-mcp">{t("paywall.externalAi")}</a>
+            </> : null}
+          </div>
+        ) : null}
+
+        {otherDraftFiles.length > 0 ? (
+          <details className="chat-ai-usage-notice chat-other-draft-files" data-testid="chat-other-draft-files"
+            onToggle={(event) => setShowOtherDraftFiles(event.currentTarget.open)}>
+            <summary>{t("chatPanel.otherDraftFiles")} · {formatNumber(otherDraftFiles.length)}</summary>
+            {showOtherDraftFiles ? (
+              <div className="chat-attachment-preview">
+                {otherDraftFiles.map(({ attachment, isCurrent, remove }, index) => (
+                  <ChatDraftFile key={index} attachment={attachment} isCurrent={isCurrent} disabled={isDraftInputBlocked} onRemove={remove} />
+                ))}
+              </div>
+            ) : null}
+          </details>
         ) : null}
 
         {pendingAttachments.length > 0 ? (
           <div className="chat-attachment-preview">
             {pendingAttachments.map((attachment, index) => (
-              <span
-                key={isBinaryPendingAttachment(attachment)
-                  ? `${attachment.fileName}-${index}`
-                  : `${attachment.attachmentId}-${index}`}
-                className={`chat-attachment-chip${isBinaryPendingAttachment(attachment) ? "" : " chat-attachment-chip-card"}`}
-              >
-                {isBinaryPendingAttachment(attachment)
-                  ? attachment.fileName
-                  : <span className="chat-attachment-card-label">{t("chatPanel.pendingAttachmentCardPrefix")}{" · "}<CardPreviewSegments segments={formatCardAttachmentLabel(attachment, t("common.image"))} /></span>}
-                <button
-                  type="button"
-                  className="chat-attachment-remove"
-                  onClick={() => removeAttachment(index)}
-                  disabled={isDraftInputBlocked}
-                  aria-label={t("chatPanel.actions.removeAttachment")}
-                >
-                  &times;
-                </button>
-              </span>
+              <ChatDraftFile key={`${attachment.type === "binary" ? attachment.fileName : attachment.attachmentId}-${index}`}
+                attachment={attachment} disabled={isDraftInputBlocked} onRemove={() => removeAttachment(index)} />
             ))}
           </div>
         ) : null}
@@ -886,7 +1083,10 @@ export function ChatPanel(props: Props): ReactElement {
                   if (refusal !== null) showGuestAiRefusal(refusal);
                   else {
                     if (dictationState === "idle") setGuestAiRefusal(null);
-                    void handleMicrophoneClick(canStartDictation);
+                    if (canStartDictation && isBrowserGuest && userId !== undefined && activeWorkspaceId !== null
+                      && typeof navigator.locks?.request === "function") {
+                      void startGuestMicrophone(userId, activeWorkspaceId);
+                    } else void handleMicrophoneClick(canStartDictation);
                   }
                 }
               }}

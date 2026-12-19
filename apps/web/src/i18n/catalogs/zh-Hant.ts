@@ -1617,6 +1617,9 @@ export const zhHantCatalog = {
     },
     startReview: "開始複習",
     attachmentsStayHere: "附件會保留在這個分頁。請回到這裡傳送附件。",
+    guestAttachmentSignIn: "檔案和照片無法轉移到你的帳號。請在每個分頁中先儲存每個檔案的副本，再從聊天草稿中移除檔案。登入後，重新附加已儲存的副本。",
+    otherDraftFiles: "其他聊天草稿中的檔案",
+    finishDictation: "請先結束語音輸入，再繼續。",
     actions: {
       addAttachment: "新增附件",
       history: "聊天紀錄",
@@ -1628,6 +1631,7 @@ export const zhHantCatalog = {
     },
     aiUsage: {
       oneLeft: "還能傳送一則訊息",
+      noneAvailable: "目前沒有可用的 AI 訊息。",
       countLabels: {
         aiMessage: {
           one: "則 AI 訊息",
@@ -1686,6 +1690,7 @@ export const zhHantCatalog = {
       aiLimitReachedGuest: "你已用完本月的免費 AI 訊息額度。請建立帳號，或在設定中新增自己的 OpenAI 金鑰以繼續使用。",
       contextLengthExceeded: "這段對話太長，AI 無法繼續回覆。請開始新的聊天。",
       currentChatDraftConflict: "目前的聊天已有一份草稿。你的訊息會留在這裡，請先複製，再重新開啟聊天。",
+      draftSaveFailed: "無法儲存聊天草稿。請保持此分頁開啟，並檢查瀏覽器的儲存空間。",
       emptyBackendResponse: "伺服器傳回的錯誤回應沒有內容。",
       genericFailure: "AI 聊天失敗。",
       liveStreamEndedBeforeCompletion: "AI 的串流在回覆完成前就已結束。",

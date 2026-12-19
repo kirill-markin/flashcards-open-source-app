@@ -1609,6 +1609,9 @@ export const jaCatalog = {
     },
     startReview: "復習を始める",
     attachmentsStayHere: "添付ファイルはこのタブに残ります。送信するにはこのタブに戻ってください。",
+    guestAttachmentSignIn: "ファイルや写真はアカウントに引き継げません。各タブで、チャットの下書きからファイルを削除する前に、必ずコピーを保存してください。ログイン後、保存したコピーを添付してください。",
+    otherDraftFiles: "他のチャットの下書きにあるファイル",
+    finishDictation: "音声入力を終了してから続けてください。",
     actions: {
       addAttachment: "添付を追加",
       history: "履歴",
@@ -1620,6 +1623,7 @@ export const jaCatalog = {
     },
     aiUsage: {
       oneLeft: "あと 1 件送信できます",
+      noneAvailable: "現在、AI メッセージは利用できません。",
       countLabels: {
         aiMessage: {
           one: "件の AI メッセージ",
@@ -1678,6 +1682,7 @@ export const jaCatalog = {
       aiLimitReachedGuest: "今月の無料 AI メッセージを使い切りました。続けるには、アカウントを作成するか、設定で自分の OpenAI キーを追加してください。",
       contextLengthExceeded: "この会話は長くなりすぎたため、AI が続行できません。続けるには、新しいチャットを開始してください。",
       currentChatDraftConflict: "現在のチャットにはすでに下書きがあります。メッセージはここに残ります。チャットを開き直す前にコピーしてください。",
+      draftSaveFailed: "チャットの下書きを保存できませんでした。このタブを開いたまま、ブラウザーのストレージを確認してください。",
       emptyBackendResponse: "バックエンドが空のエラーレスポンスを返しました。",
       genericFailure: "AI チャットに失敗しました。",
       liveStreamEndedBeforeCompletion: "AI のライブストリームが実行完了前に終了しました。",

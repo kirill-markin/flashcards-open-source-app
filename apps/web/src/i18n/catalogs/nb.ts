@@ -1609,6 +1609,9 @@ const nbCatalog: TranslationCatalog = {
     },
     startReview: "Start repetisjon",
     attachmentsStayHere: "Vedleggene blir værende i denne fanen. Gå tilbake hit for å sende dem.",
+    guestAttachmentSignIn: "Filer og bilder kan ikke overføres til kontoen din. Lagre en kopi av hver fil i hver fane før du fjerner den fra chatutkastene. Logg inn og legg ved de lagrede kopiene.",
+    otherDraftFiles: "Filer i utkast fra andre chatter",
+    finishDictation: "Avslutt dikteringen før du fortsetter.",
     actions: {
       addAttachment: "Legg til vedlegg",
       history: "Historikk",
@@ -1620,6 +1623,7 @@ const nbCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Én melding igjen",
+      noneAvailable: "Ingen KI-meldinger er tilgjengelige akkurat nå.",
       countLabels: {
         aiMessage: {
           one: "AI-melding",
@@ -1678,6 +1682,7 @@ const nbCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Du har brukt denne månedens gratis AI-meldinger. Opprett en konto eller legg til din egen OpenAI-nøkkel i Innstillinger for å fortsette.",
       contextLengthExceeded: "Samtalen har blitt for lang til at AI-en kan fortsette. Start en ny chat for å komme videre.",
       currentChatDraftConflict: "Den gjeldende chatten har allerede et utkast. Meldingen din blir i denne chatten. Se gjennom det andre utkastet før du flytter meldingen.",
+      draftSaveFailed: "Kunne ikke lagre chatutkastet. Hold denne fanen åpen og sjekk lagringsplassen i nettleseren.",
       emptyBackendResponse: "Serveren returnerte et tomt feilsvar.",
       genericFailure: "AI-chatten mislyktes.",
       liveStreamEndedBeforeCompletion: "AI-strømmen ble avsluttet før kjøringen var ferdig.",

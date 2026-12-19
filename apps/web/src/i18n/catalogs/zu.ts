@@ -1609,6 +1609,9 @@ const zuCatalog: TranslationCatalog = {
     },
     startReview: "Qala ukubuyekeza",
     attachmentsStayHere: "Amafayela anamathiselwe azohlala kule thebhu. Buyela lapha ukuze uwathumele.",
+    guestAttachmentSignIn: "Amafayela nezithombe azikwazi ukudluliselwa ku-akhawunti yakho. Kuthebhu ngayinye, londoloza ikhophi yefayela ngalinye ngaphambi kokulikhipha emilayezweni yengxoxo engakathunyelwa. Ngena ngemvume bese unamathisela amakhophi owalondolozile.",
+    otherDraftFiles: "Amafayela emilayezweni engakathunyelwa yezinye izingxoxo",
+    finishDictation: "Qeda ukuthayipha ngezwi ngaphambi kokuqhubeka.",
     actions: {
       addAttachment: "Engeza okunamathiselwe",
       history: "Umlando",
@@ -1620,6 +1623,7 @@ const zuCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Kusele umyalezo owodwa",
+      noneAvailable: "Ayikho imilayezo ye-AI etholakalayo okwamanje.",
       countLabels: {
         aiMessage: {
           one: "umlayezo we-AI",
@@ -1678,6 +1682,7 @@ const zuCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Usuyisebenzisile imilayezo ye-AI yamahhala yale nyanga. Ukuze uqhubeke, dala i-akhawunti noma wengeze ukhiye wakho we-OpenAI kuzilungiselelo.",
       contextLengthExceeded: "Le ngxoxo isinde kakhulu ukuthi i-AI iqhubeke. Qala ingxoxo entsha ukuze uqhubeke.",
       currentChatDraftConflict: "Ingxoxo yamanje isivele inombhalo osalungiswa. Umlayezo wakho uhlala kule ngxoxo. Hlola omunye umbhalo osalungiswa ngaphambi kokuhambisa lo mlayezo.",
+      draftSaveFailed: "Umlayezo wengxoxo ongakaqedwa awugcinwanga. Gcina le thebhu ivuliwe bese uhlola indawo yokugcina idatha yesiphequluli sakho.",
       emptyBackendResponse: "Iseva ibuyise impendulo yephutha engenalutho.",
       genericFailure: "Ingxoxo ye-AI yehlulekile.",
       liveStreamEndedBeforeCompletion: "Ukusakaza bukhoma kwe-AI kuphele ngaphambi kokuthi umsebenzi uqede.",

@@ -1609,6 +1609,9 @@ const lvCatalog: TranslationCatalog = {
     },
     startReview: "Sākt atkārtošanu",
     attachmentsStayHere: "Pielikumi paliks šajā cilnē. Atgriezieties šeit, lai tos nosūtītu.",
+    guestAttachmentSignIn: "Failus un fotoattēlus nevar pārsūtīt uz jūsu kontu. Katrā cilnē saglabājiet katra faila kopiju, pirms noņemat to no tērzēšanas melnrakstiem. Pierakstieties un pievienojiet saglabātās kopijas.",
+    otherDraftFiles: "Faili citu sarunu melnrakstos",
+    finishDictation: "Pirms turpināt, pabeidziet diktēšanu.",
     actions: {
       addAttachment: "Pievienot pielikumu",
       history: "Vēsture",
@@ -1620,6 +1623,7 @@ const lvCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Atlikusi viena ziņa",
+      noneAvailable: "Pašlaik nav pieejams neviens MI ziņojums.",
       countLabels: {
         aiMessage: {
           one: "MI ziņa",
@@ -1678,6 +1682,7 @@ const lvCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Šī mēneša bezmaksas MI ziņas ir izlietotas. Lai turpinātu, izveidojiet kontu vai iestatījumos pievienojiet savu OpenAI atslēgu.",
       contextLengthExceeded: "Šī saruna ir kļuvusi pārāk gara, lai MI varētu turpināt. Lai turpinātu, sāciet jaunu sarunu.",
       currentChatDraftConflict: "Pašreizējā sarunā jau ir melnraksts. Jūsu ziņojums paliek šeit. Nokopējiet to pirms sarunas atkārtotas atvēršanas.",
+      draftSaveFailed: "Neizdevās saglabāt tērzēšanas melnrakstu. Atstājiet šo cilni atvērtu un pārbaudiet pārlūkprogrammas krātuvi.",
       emptyBackendResponse: "Serveris atgrieza tukšu kļūdas atbildi.",
       genericFailure: "MI saruna neizdevās.",
       liveStreamEndedBeforeCompletion: "MI tiešraides straume beidzās pirms izpildes pabeigšanas.",

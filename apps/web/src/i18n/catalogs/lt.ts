@@ -1619,6 +1619,9 @@ const ltCatalog: TranslationCatalog = {
     },
     startReview: "Pradėti kartoti",
     attachmentsStayHere: "Priedai liks šiame skirtuke. Grįžkite čia, kad juos išsiųstumėte.",
+    guestAttachmentSignIn: "Failų ir nuotraukų į paskyrą perkelti negalima. Kiekviename skirtuke išsaugokite kiekvieno failo kopiją prieš pašalindami jį iš pokalbių juodraščių. Prisijunkite ir pridėkite išsaugotas kopijas.",
+    otherDraftFiles: "Kitų pokalbių juodraščiuose esantys failai",
+    finishDictation: "Prieš tęsdami baikite diktuoti.",
     actions: {
       addAttachment: "Pridėti priedą",
       history: "Istorija",
@@ -1630,6 +1633,7 @@ const ltCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Liko viena žinutė",
+      noneAvailable: "Šiuo metu nėra galimų DI žinučių.",
       countLabels: {
         aiMessage: {
           one: "DI žinutė",
@@ -1689,6 +1693,7 @@ const ltCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Išnaudojote šio mėnesio nemokamas DI žinutes. Norėdami tęsti, susikurkite paskyrą arba nustatymuose pridėkite savo OpenAI raktą.",
       contextLengthExceeded: "Šis pokalbis tapo per ilgas, kad DI galėtų jį tęsti. Norėdami tęsti, pradėkite naują pokalbį.",
       currentChatDraftConflict: "Dabartiniame pokalbyje jau yra juodraštis. Jūsų žinutė lieka čia. Nukopijuokite ją prieš vėl atidarydami pokalbį.",
+      draftSaveFailed: "Nepavyko išsaugoti pokalbio juodraščio. Palikite šį skirtuką atidarytą ir patikrinkite naršyklės saugyklą.",
       emptyBackendResponse: "Serveris grąžino tuščią klaidos atsakymą.",
       genericFailure: "DI pokalbis nepavyko.",
       liveStreamEndedBeforeCompletion: "DI tiesioginis srautas baigėsi anksčiau, nei buvo užbaigtas vykdymas.",

@@ -1608,6 +1608,9 @@ const enCatalog = {
     },
     startReview: "Start reviewing",
     attachmentsStayHere: "Your attachments will stay in this tab. Come back here to send them.",
+    guestAttachmentSignIn: "Files and photos can’t move to your account. In each tab, save a copy of every file before removing it from your chat drafts. Sign in, then attach the saved copies.",
+    otherDraftFiles: "Files in other chat drafts",
+    finishDictation: "Finish dictation before continuing.",
     actions: {
       addAttachment: "Add attachment",
       history: "History",
@@ -1619,6 +1622,7 @@ const enCatalog = {
     },
     aiUsage: {
       oneLeft: "One message left",
+      noneAvailable: "No AI messages are available right now.",
       countLabels: {
         aiMessage: {
           one: "AI message",
@@ -1677,6 +1681,7 @@ const enCatalog = {
       aiLimitReachedGuest: "You've used this month's free AI messages. Create an account or add your own OpenAI key in Settings to keep going.",
       contextLengthExceeded: "This conversation has grown too long for the AI to continue. Please start a new chat to keep going.",
       currentChatDraftConflict: "The current chat already has a draft. Your message stays here. Copy it before reopening chat.",
+      draftSaveFailed: "Couldn’t save your chat draft. Keep this tab open and check your browser’s storage.",
       emptyBackendResponse: "The backend returned an empty error response.",
       genericFailure: "AI chat failed.",
       liveStreamEndedBeforeCompletion: "AI live stream ended before the run finished.",

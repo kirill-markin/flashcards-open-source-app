@@ -1619,6 +1619,9 @@ const skCatalog: TranslationCatalog = {
     },
     startReview: "Začať opakovanie",
     attachmentsStayHere: "Prílohy zostanú na tejto karte prehliadača. Keď ich budete chcieť odoslať, vráťte sa sem.",
+    guestAttachmentSignIn: "Súbory a fotky sa nedajú preniesť do vášho účtu. Na každej karte si uložte kópiu každého súboru, kým ho odstránite z rozpísaných správ v chatoch. Prihláste sa a priložte uložené kópie.",
+    otherDraftFiles: "Súbory v rozpísaných správach v iných chatoch",
+    finishDictation: "Pred pokračovaním dokončite diktovanie.",
     actions: {
       addAttachment: "Pridať prílohu",
       history: "História",
@@ -1630,6 +1633,7 @@ const skCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "Zostáva jedna správa",
+      noneAvailable: "Momentálne nie sú k dispozícii žiadne správy s AI.",
       countLabels: {
         aiMessage: {
           one: "správa AI",
@@ -1689,6 +1693,7 @@ const skCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "Využili ste bezplatné správy AI na tento mesiac. Ak chcete pokračovať, vytvorte si účet alebo si v Nastaveniach pridajte vlastný kľúč OpenAI.",
       contextLengthExceeded: "Táto konverzácia je už pre AI príliš dlhá. Ak chcete pokračovať, začnite nový chat.",
       currentChatDraftConflict: "Aktuálny chat už má koncept. Vaša správa zostáva v tomto chate. Pred presunutím správy skontrolujte druhý koncept.",
+      draftSaveFailed: "Rozpísanú správu sa nepodarilo uložiť. Nechajte túto kartu otvorenú a skontrolujte úložisko prehliadača.",
       emptyBackendResponse: "Server vrátil prázdnu chybovú odpoveď.",
       genericFailure: "AI chat zlyhal.",
       liveStreamEndedBeforeCompletion: "Živý prenos AI sa skončil skôr, ako sa spracovanie dokončilo.",

@@ -15,7 +15,6 @@ export type ChatSessionControllerUiMessages = Readonly<{
   activeRunInProgress: string;
   currentChatRecovered: string;
   currentChatDraftConflict: string;
-  formatAiLimitReached: (aiUsage: AiUsageStatus | null) => string;
   attachmentLimits: ChatAttachmentLimitMessages;
   attachmentUnsupported: string;
   standaloneGuestUnavailable: (canSignIn: boolean) => string;
@@ -62,7 +61,13 @@ export type SendChatMessageParams = Readonly<{
 
 export type SendChatMessageResult =
   | Readonly<{ status: "accepted"; accepted: true; sessionId: string }>
-  | Readonly<{ status: "rejected" | "stale"; accepted: false; sessionId: string | null; guestAiRefusal?: BrowserGuestAiRefusal }>;
+  | Readonly<{
+    status: "rejected" | "stale";
+    accepted: false;
+    sessionId: string | null;
+    guestAiRefusal?: BrowserGuestAiRefusal;
+    aiLimitReached?: true;
+  }>;
 
 export type ChatSessionController = Readonly<{
   messages: ReadonlyArray<StoredMessage>;

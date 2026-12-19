@@ -1609,6 +1609,9 @@ const paCatalog: TranslationCatalog = {
     },
     startReview: "ਦੁਹਰਾਈ ਸ਼ੁਰੂ ਕਰੋ",
     attachmentsStayHere: "ਨੱਥੀ ਕੀਤੀਆਂ ਫ਼ਾਈਲਾਂ ਇਸੇ ਟੈਬ ਵਿੱਚ ਰਹਿਣਗੀਆਂ। ਇਨ੍ਹਾਂ ਨੂੰ ਭੇਜਣ ਲਈ ਇੱਥੇ ਵਾਪਸ ਆਓ।",
+    guestAttachmentSignIn: "ਫ਼ਾਈਲਾਂ ਅਤੇ ਫ਼ੋਟੋਆਂ ਤੁਹਾਡੇ ਖਾਤੇ ਵਿੱਚ ਟ੍ਰਾਂਸਫ਼ਰ ਨਹੀਂ ਕੀਤੀਆਂ ਜਾ ਸਕਦੀਆਂ। ਹਰ ਟੈਬ ਵਿੱਚ ਚੈਟ ਦੇ ਡਰਾਫ਼ਟਾਂ ਵਿੱਚੋਂ ਕੋਈ ਵੀ ਫ਼ਾਈਲ ਹਟਾਉਣ ਤੋਂ ਪਹਿਲਾਂ ਉਸ ਦੀ ਇੱਕ ਕਾਪੀ ਸੇਵ ਕਰੋ। ਸਾਈਨ ਇਨ ਕਰੋ ਅਤੇ ਸੇਵ ਕੀਤੀਆਂ ਕਾਪੀਆਂ ਦੁਬਾਰਾ ਨੱਥੀ ਕਰੋ।",
+    otherDraftFiles: "ਹੋਰ ਚੈਟਾਂ ਦੇ ਡਰਾਫ਼ਟਾਂ ਵਿੱਚ ਮੌਜੂਦ ਫ਼ਾਈਲਾਂ",
+    finishDictation: "ਅੱਗੇ ਵਧਣ ਤੋਂ ਪਹਿਲਾਂ ਬੋਲ ਕੇ ਲਿਖਣਾ ਪੂਰਾ ਕਰੋ।",
     actions: {
       addAttachment: "ਅਟੈਚਮੈਂਟ ਸ਼ਾਮਲ ਕਰੋ",
       history: "ਇਤਿਹਾਸ",
@@ -1620,6 +1623,7 @@ const paCatalog: TranslationCatalog = {
     },
     aiUsage: {
       oneLeft: "ਇੱਕ ਸੁਨੇਹਾ ਬਾਕੀ ਹੈ",
+      noneAvailable: "ਇਸ ਵੇਲੇ ਕੋਈ ਵੀ AI ਸੁਨੇਹਾ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।",
       countLabels: {
         aiMessage: {
           one: "AI ਸੁਨੇਹਾ",
@@ -1678,6 +1682,7 @@ const paCatalog: TranslationCatalog = {
       aiLimitReachedGuest: "ਤੁਸੀਂ ਇਸ ਮਹੀਨੇ ਦੇ ਮੁਫ਼ਤ AI ਸੁਨੇਹੇ ਵਰਤ ਲਏ ਹਨ. ਜਾਰੀ ਰੱਖਣ ਲਈ ਖਾਤਾ ਬਣਾਓ ਜਾਂ ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਆਪਣੀ OpenAI ਕੁੰਜੀ ਜੋੜੋ.",
       contextLengthExceeded: "ਇਹ ਗੱਲਬਾਤ ਇੰਨੀ ਲੰਬੀ ਹੋ ਗਈ ਹੈ ਕਿ AI ਇਸਨੂੰ ਅੱਗੇ ਨਹੀਂ ਵਧਾ ਸਕਦਾ. ਜਾਰੀ ਰੱਖਣ ਲਈ ਨਵੀਂ ਚੈਟ ਸ਼ੁਰੂ ਕਰੋ.",
       currentChatDraftConflict: "ਮੌਜੂਦਾ ਚੈਟ ਵਿੱਚ ਪਹਿਲਾਂ ਹੀ ਇੱਕ ਡਰਾਫਟ ਹੈ। ਤੁਹਾਡਾ ਸੁਨੇਹਾ ਇਸੇ ਚੈਟ ਵਿੱਚ ਰਹੇਗਾ। ਇਸ ਸੁਨੇਹੇ ਨੂੰ ਲਿਜਾਣ ਤੋਂ ਪਹਿਲਾਂ ਦੂਜਾ ਡਰਾਫਟ ਵੇਖੋ।",
+      draftSaveFailed: "ਚੈਟ ਦਾ ਡਰਾਫ਼ਟ ਸੇਵ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਇਹ ਟੈਬ ਖੁੱਲ੍ਹੀ ਰੱਖੋ ਅਤੇ ਬ੍ਰਾਊਜ਼ਰ ਦੀ ਸਟੋਰੇਜ ਦੀ ਜਾਂਚ ਕਰੋ।",
       emptyBackendResponse: "ਬੈਕਐਂਡ ਨੇ ਖਾਲੀ ਗਲਤੀ ਜਵਾਬ ਦਿੱਤਾ.",
       genericFailure: "AI ਚੈਟ ਅਸਫਲ ਰਹੀ.",
       liveStreamEndedBeforeCompletion: "AI ਲਾਈਵ ਸਟ੍ਰੀਮ ਰਨ ਪੂਰਾ ਹੋਣ ਤੋਂ ਪਹਿਲਾਂ ਖ਼ਤਮ ਹੋ ਗਈ.",
