@@ -22,6 +22,7 @@ import {
   toAnalyticsFilterSearchParams,
 } from "./filters/analyticsFiltersUrl";
 import { loadAnalyticsFilterOptions, type AnalyticsFilterOptions } from "./filters/optionsQuery";
+import { MessagePage } from "./navigation/MessagePage";
 import { NotFoundPage } from "./navigation/NotFoundPage";
 import {
   parseAiUsageControls,
@@ -291,25 +292,21 @@ function redirectToLogin(config: AdminAppConfig): void {
 
 function LoadingState(): JSX.Element {
   return (
-    <main className="shell centered-shell">
-      <section className="state-panel">
-        <p className="eyebrow">Admin</p>
-        <h1>Loading dashboard</h1>
-        <p className="state-copy">Checking the current admin session.</p>
-      </section>
-    </main>
+    <MessagePage>
+      <p className="eyebrow">Admin</p>
+      <h1>Loading dashboard</h1>
+      <p className="state-copy">Checking the current admin session.</p>
+    </MessagePage>
   );
 }
 
 function DeniedState(): JSX.Element {
   return (
-    <main className="shell centered-shell">
-      <section className="state-panel">
-        <p className="eyebrow">Admin Access Required</p>
-        <h1>У вас нет доступа администратора.</h1>
-        <p className="state-copy">Запросите доступ администратора, пожалуйста.</p>
-      </section>
-    </main>
+    <MessagePage>
+      <p className="eyebrow">Admin Access Required</p>
+      <h1>У вас нет доступа администратора.</h1>
+      <p className="state-copy">Запросите доступ администратора, пожалуйста.</p>
+    </MessagePage>
   );
 }
 
@@ -318,13 +315,11 @@ function ErrorState(props: Readonly<{ message: string }>): JSX.Element {
   const title = isUnsupportedHostError ? "Unsupported admin hostname" : "Dashboard failed to load";
 
   return (
-    <main className="shell centered-shell">
-      <section className="state-panel">
-        <p className="eyebrow">Admin Error</p>
-        <h1>{title}</h1>
-        <p className="state-copy">{props.message}</p>
-      </section>
-    </main>
+    <MessagePage>
+      <p className="eyebrow">Admin Error</p>
+      <h1>{title}</h1>
+      <p className="state-copy">{props.message}</p>
+    </MessagePage>
   );
 }
 
