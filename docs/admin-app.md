@@ -123,7 +123,8 @@ Run it locally with `make local-admin` on `http://localhost:3001` before merge; 
 - Pick one connection country and one app interface language: the user-filtered General charts and the Audience denominator narrow, and both filters survive a reload.
 - A filter that empties a chart removes no user or deck from the options and changes nobody's colour.
 - Copy the URL after a few filter clicks and open it in a new tab: the same selection and numbers reopen.
-- On the analytics areas, emails appear only in the user filter popup, tooltips and the `Who studied` Review and Practice events by person keys, which name a person by account email or `(no email)` and the start of their id. A ⌘/Ctrl-click or middle click on a `Study vs AI` dot, a user option's `Open` link or a named key entry opens the user page in a new tab, and a plain click opens it in the same tab. The keys open it on the Activity tab.
+- In analytics, check that emails appear only in the user filter popup, tooltips and, on `Who studied` Details, the chart keys, expandable `Data table` column headers and paged tables for `Show answer + Later by person` and `Saved ratings by person`. Each person is labelled with their account email or, if missing, `(no email)` followed by the first eight characters of their ID.
+- Named key entries and person links in the paged tables open the user's `Activity` tab. The `Other` key entry and expandable table headers are plain text. A `Study vs AI` dot or a user option's `Open` link opens `Profile`. For each link, check that a plain click opens the user page in the same browser tab and a ⌘/Ctrl-click or middle click opens it in a new tab.
 
 ### Journeys ([`FunnelsArea.tsx`](../apps/admin/src/reports/funnels/FunnelsArea.tsx))
 
