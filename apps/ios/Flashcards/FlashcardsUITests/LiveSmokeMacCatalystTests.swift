@@ -239,7 +239,7 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
         try self.assertScreenVisible(screen: .ai, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
         try self.tapButton(identifier: "ai.historyButton", timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
         try self.tapButton(identifier: "mac.navigation.back", timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
-        self.waitForMacToolbarTitleAbsent(identifier: "mac.toolbar.title.ai")
+        self.waitForMacToolbarTitle(identifier: "mac.toolbar.title.ai", title: LiveSmokeScreen.ai.title)
 
         try self.tapTabBarItem(identifier: LiveSmokeSelectedTab.review.itemIdentifier, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
         try self.assertScreenVisible(screen: .review, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
@@ -250,7 +250,7 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
         let editDecks = self.app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Edit decks")).firstMatch
         XCTAssertTrue(editDecks.waitForExistence(timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds))
         editDecks.click()
-        self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryDecksItem)
+        self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryDecksItem, title: "Decks")
         self.attachMacWindowScreenshot(name: "mac-edit-decks-opened")
 
         try self.tapTabBarItem(identifier: LiveSmokeSelectedTab.review.itemIdentifier, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
@@ -271,7 +271,7 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
             try self.tapTabBarItem(selectedTab: .review, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.assertScreenVisible(screen: .review, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             self.app.typeKey("4", modifierFlags: .command)
-            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryCardsItem)
+            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryCardsItem, title: "Cards")
         }
         try self.step("open Decks after Library showed another section") {
             try self.tapTabBarItem(selectedTab: .cards, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
@@ -282,17 +282,17 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
         try self.step("switch Library sections and return from a deck") {
             try self.tapTabBarItem(selectedTab: .cards, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.assertScreenVisible(screen: .cards, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
-            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryCardsItem)
+            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryCardsItem, title: "Cards")
             try self.tapTabBarItem(identifier: LiveSmokeIdentifier.rootTabLibraryTagsItem, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
-            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryTagsItem)
+            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryTagsItem, title: "Tags")
             try self.tapTabBarItem(identifier: LiveSmokeIdentifier.rootTabLibraryDecksItem, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
-            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryDecksItem)
+            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryDecksItem, title: "Decks")
             try self.assertElementExists(identifier: LiveSmokeIdentifier.decksAllCardsRow, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             self.element(identifier: LiveSmokeIdentifier.decksAllCardsRow).click()
             try self.assertElementExists(identifier: LiveSmokeIdentifier.deckDetailScreen, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.tapButton(identifier: "mac.navigation.back", timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.assertElementDoesNotExist(identifier: LiveSmokeIdentifier.deckDetailScreen, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
-            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryDecksItem)
+            self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryDecksItem, title: "Decks")
             try self.assertElementExists(identifier: LiveSmokeIdentifier.decksScreen, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
         }
     }
@@ -304,19 +304,18 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
         let editDecks = self.app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Edit decks")).firstMatch
         XCTAssertTrue(editDecks.waitForExistence(timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds))
         editDecks.click()
-        self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryDecksItem)
+        self.waitForMacLibrarySection(identifier: LiveSmokeIdentifier.rootTabLibraryDecksItem, title: "Decks")
         self.attachMacWindowScreenshot(name: "mac-edit-decks-opened")
     }
 
-    /// A Library section opens as a root page: its sidebar row is selected, with no Back or title.
     @MainActor
-    private func waitForMacLibrarySection(identifier: String) {
+    private func waitForMacLibrarySection(identifier: String, title: String) {
         let row = self.app.cells.containing(.staticText, identifier: identifier).firstMatch
         let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isSelected == true"), object: row)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds), .completed,
             "Expected the selected Library sidebar row \(identifier).")
         XCTAssertFalse(self.buttons(identifier: "mac.navigation.back").firstMatch.exists, "A Library section is a root page without Back.")
-        XCTAssertFalse(self.app.staticTexts["mac.toolbar.title.library"].exists, "The selected sidebar row names a root page.")
+        self.waitForMacToolbarTitle(identifier: "mac.toolbar.title.library", title: title)
     }
 
     /// Undo the launcher's one Fill before the app terminates, whatever the test's outcome.
@@ -404,6 +403,7 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
         sidebarButton.click()
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !sidebar.isHittable }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
+        self.waitForMacToolbarTitle(identifier: "mac.toolbar.title.progress", title: LiveSmokeScreen.progress.title)
         self.attachMacScreenshot(name: "mac-native-sidebar-hidden")
         sidebarButton.click()
         let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in sidebar.isHittable }, object: nil)
@@ -540,6 +540,7 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
         // Native tiling commands work even when the previous run left a tiled window.
         try self.applyMacWindowLayout("Fill")
         try self.tapTabBarItem(identifier: LiveSmokeSelectedTab.review.itemIdentifier, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
+        self.waitForMacToolbarTitle(identifier: "review.companionTitle", title: LiveSmokeScreen.review.title)
         try self.checkMacToolbar(name: "review", identifiers: ["ai.companion.toggle", "review.filter.menu", "review.leaderboardShortcut", "review.progressBadge"])
         try self.tapButton(identifier: LiveSmokeIdentifier.reviewFilterMenu, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
         try self.assertElementExists(identifier: LiveSmokeIdentifier.reviewFilterScrollSurface, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
@@ -562,6 +563,7 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
         }
         let draft = "Toolbar sizing review draft"
         try self.typeTextSafely(draft, intoElementWithIdentifier: LiveSmokeIdentifier.aiComposerTextField, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
+        self.waitForMacToolbarTitle(identifier: "review.companionTitle", title: LiveSmokeScreen.review.title)
         try self.checkMacToolbar(name: "review-companion-ready", identifiers: ["ai.companion.toggle", "ai.historyButton", "ai.newChatButton", "review.filter.menu", "review.leaderboardShortcut", "review.progressBadge"])
         for (tab, identifiers) in [
             (LiveSmokeSelectedTab.progress, ["ai.companion.toggle", "ai.historyButton", "ai.newChatButton"]),
@@ -571,6 +573,8 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
         ] {
             try self.tapTabBarItem(identifier: tab.itemIdentifier, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.assertScreenVisible(screen: tab.screen, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
+            let titleTab = tab == .cards ? LiveSmokeSelectedTab.library : tab
+            self.waitForMacToolbarTitle(identifier: "mac.toolbar.title.\(titleTab.rawValue)", title: tab.screen.title)
             try self.checkMacToolbar(name: String(describing: tab), identifiers: identifiers)
             if tab == .progress {
                 for identifier in ["progress.leaderboard.infoButton", "progress.streakLeaderboard.infoButton", "progress.freezeInfoButton"] {
@@ -595,7 +599,7 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
                 self.buttons(identifier: "mac.navigation.back").firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
                 try self.assertScreenVisible(screen: .settings, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
                 XCTAssertFalse(self.buttons(identifier: "mac.navigation.back").firstMatch.exists)
-                self.waitForMacToolbarTitleAbsent(identifier: "mac.toolbar.title.settings")
+                self.waitForMacToolbarTitle(identifier: "mac.toolbar.title.settings", title: LiveSmokeScreen.settings.title)
             }
             if tab == .ai {
                 try self.tapButton(identifier: "ai.historyButton", timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
@@ -603,7 +607,7 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
                 XCTAssertEqual(self.app.staticTexts["mac.toolbar.title.ai"].label, "Chat history")
                 try self.tapButton(identifier: "mac.navigation.back", timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
                 try self.waitForAiComposerValue(draft, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
-                self.waitForMacToolbarTitleAbsent(identifier: "mac.toolbar.title.ai")
+                self.waitForMacToolbarTitle(identifier: "mac.toolbar.title.ai", title: LiveSmokeScreen.ai.title)
             }
         }
         try self.tapTabBarItem(identifier: LiveSmokeSelectedTab.review.itemIdentifier, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
@@ -630,13 +634,13 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
     }
 
     @MainActor
-    private func waitForMacToolbarTitleAbsent(identifier: String) {
+    private func waitForMacToolbarTitle(identifier: String, title: String) {
         // The retained composer can appear before the native pop animation finishes.
         let titleChanged = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
+            predicate: NSPredicate(format: "exists == true AND label == %@", title),
             object: self.app.staticTexts[identifier]
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [titleChanged], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [titleChanged], timeout: 5), .completed, "Expected \(identifier) to show \(title).")
     }
 
     @MainActor
@@ -683,11 +687,6 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
     private func checkMacToolbar(name: String, identifiers: [String]) throws {
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         self.attachMacScreenshot(name: "mac-toolbar-" + name)
-        if !["settings-color", "ai-history"].contains(name) {
-            for identifier in ["review.companionTitle", "mac.toolbar.title.progress", "mac.toolbar.title.library", "mac.toolbar.title.settings", "mac.toolbar.title.ai"] {
-                XCTAssertFalse(self.app.staticTexts[identifier].exists, "The selected sidebar row identifies root pages; no duplicate toolbar title.")
-            }
-        }
         var frames: [CGRect] = []
         for identifier in identifiers {
             let button = try self.macToolbarButton(identifier: identifier)
