@@ -531,9 +531,7 @@ struct PremiumOfferView: View {
                         current = PremiumOfferPrice(styles: styles)
                     }
                     guard current == price else { throw PremiumTermsChanged(offer: offer, price: current) }
-                    if let selection {
-                        capture = try self.store.captureStylePreviewForPurchase(selection)
-                    }
+                    capture = try self.store.captureStylePreviewForPurchase(selection)
                     self.presenter.awaitAppleConfirmation(requestId: self.request.id, product: product, service: self.subscriptions)
                     self.awaitingConfirmation = true
                     self.purchasePreparation = nil

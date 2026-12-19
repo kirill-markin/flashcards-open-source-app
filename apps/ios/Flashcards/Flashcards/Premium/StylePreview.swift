@@ -80,12 +80,14 @@ struct StylePreviewPurchaseIntent {
 
 struct StylePreviewPurchase: Codable, Equatable, Sendable {
     let id: UUID
-    var selection: StylePreview
+    // A retry can explicitly keep the current look while an earlier checkout awaits approval.
+    var selection: StylePreview?
     var confirmed: Bool
     var directlyVerified: Bool?
     var attempt: StylePreviewWriteAttempt?
 
     func reconciled(with preferences: AccountPreferences) -> (pending: Self?, conflicts: [String]) {
+        guard var selection = self.selection else { return (nil, []) }
         let current = StylePreviewWriteAttempt(preferences)
         var conflicts: [String] = []
         func remaining<Value: Equatable>(
@@ -99,14 +101,16 @@ struct StylePreviewPurchase: Codable, Equatable, Sendable {
             return nil
         }
 
-        var pending = self
-        pending.selection.theme = remaining(self.selection.theme, \.theme, "theme")
-        pending.selection.accentColor = remaining(self.selection.accentColor, \.accentColor, "accentColor")
-        pending.selection.reviewReactionAnimationsEnabled = remaining(
-            self.selection.reviewReactionAnimationsEnabled, \.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled"
+        selection.theme = remaining(selection.theme, \.theme, "theme")
+        selection.accentColor = remaining(selection.accentColor, \.accentColor, "accentColor")
+        selection.reviewReactionAnimationsEnabled = remaining(
+            selection.reviewReactionAnimationsEnabled, \.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled"
         )
+        guard selection.accountPatch != nil else { return (nil, conflicts) }
+        var pending = self
+        pending.selection = selection
         pending.attempt = current
-        return (pending.selection.accountPatch == nil ? nil : pending, conflicts)
+        return (pending, conflicts)
     }
 }
 
@@ -249,15 +253,21 @@ extension FlashcardsStore {
         self.stylePreviewState.captures
     }
 
-    func captureStylePreviewForPurchase(_ selection: StylePreview) throws -> StylePreviewPurchaseIntent {
+    func captureStylePreviewForPurchase(_ selection: StylePreview?) throws -> StylePreviewPurchaseIntent? {
+        if selection == nil {
+            guard self.cloudEntitlement?.isKnownFree == true,
+                  self.stylePreviewPurchaseCaptures.contains(where: { !$0.confirmed }) else { return nil }
+        }
         self.expireStylePreviewIfNeeded(now: Date())
         let ownerKey = try self.appleBillingIdentity().stylePreviewOwnerKey
         guard self.stylePreviewStorageKey == ownerKey, self.cloudEntitlement?.isKnownFree == true,
               selection == self.stylePreviewState.active || selection == self.stylePreviewState.expired else {
             throw LocalStoreError.validation("The selected style preview no longer belongs to this account")
         }
-        if let existing = self.stylePreviewPurchaseCaptures.first(where: {
-            !$0.confirmed && $0.selection.hasSameSettings(as: selection)
+        if let existing = self.stylePreviewPurchaseCaptures.first(where: { purchase in
+            guard !purchase.confirmed else { return false }
+            guard let selection else { return purchase.selection == nil }
+            return purchase.selection?.hasSameSettings(as: selection) == true
         }) {
             return StylePreviewPurchaseIntent(id: existing.id, ownerKey: ownerKey, isNew: false)
         }
@@ -327,11 +337,11 @@ extension FlashcardsStore {
 
     func acknowledgePaidStyleEdit<Value>(_ field: WritableKeyPath<StylePreview, Value?>) throws {
         var next = self.stylePreviewState
-        guard next.captures.contains(where: { $0.selection[keyPath: field] != nil }) else { return }
+        guard next.captures.contains(where: { $0.selection?[keyPath: field] != nil }) else { return }
         next.captures = next.captures.compactMap { purchase in
             var remaining = purchase
-            remaining.selection[keyPath: field] = nil
-            return remaining.confirmed && remaining.selection.accountPatch == nil ? nil : remaining
+            remaining.selection?[keyPath: field] = nil
+            return remaining.confirmed && remaining.selection?.accountPatch == nil ? nil : remaining
         }
         try self.reconcileStylePreviewPurchases(next)
     }
@@ -361,18 +371,22 @@ extension FlashcardsStore {
         let hasPulledAccess = next.pulledAccessKey == key && self.cloudEntitlement?.hasStyleAccess == true
         if hasPulledAccess, next.captures.count > 1 {
             let verified = next.captures.filter { $0.directlyVerified == true }
-            if verified.count == 1 { next.captures = verified }
+            if verified.count == 1 {
+                next.captures = verified
+            } else if next.captures.allSatisfy({ $0.selection?.changedSettings.isEmpty ?? true }) {
+                next.captures = []
+            }
         }
         if hasPulledAccess, let purchase = next.purchase, !purchase.confirmed {
-            if let enabled = purchase.selection.aiChatComposerSuggestionsEnabled {
+            if let enabled = purchase.selection?.aiChatComposerSuggestionsEnabled {
                 self.storeAIChatComposerSuggestionsEnabled(isEnabled: enabled)
             }
-            if let icon = purchase.selection.appIcon {
+            if let icon = purchase.selection?.appIcon {
                 self.storeAppIconSelection(option: icon)
             }
             next.purchase?.directlyVerified = nil
             next.purchase?.confirmed = true
-            if purchase.selection.accountPatch == nil { next.purchase = nil }
+            if purchase.selection?.accountPatch == nil { next.purchase = nil }
         }
         if next.captures.count <= 1 { next.pulledAccessKey = nil }
         try self.persistStylePreview(next)
@@ -466,7 +480,7 @@ extension FlashcardsStore {
                 "Could not verify the purchased styles. Kept the account values for \(result.conflicts.joined(separator: ", ")). Review them in Settings."
             ))
         }
-        return result.pending?.selection.accountPatch
+        return result.pending?.selection?.accountPatch
     }
 
     private func persistStylePreview(_ next: StylePreviewState) throws {

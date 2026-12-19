@@ -203,7 +203,11 @@ struct MergedStyleChoices: View {
                 } else if let key = self.store.stylePreviewStorageKey, self.store.stylePreviewState.pulledAccessKey == key {
                     ForEach(self.store.stylePreviewPurchaseCaptures, id: \.id) { purchase in
                         VStack(alignment: .leading, spacing: 12) {
-                            PremiumStyleChoices(selection: purchase.selection)
+                            if let selection = purchase.selection {
+                                PremiumStyleChoices(selection: selection)
+                            } else {
+                                Text(String(localized: "Current", table: reviewCardsStringsTableName))
+                            }
                             Button(PremiumCopy.keepPrevious) {
                                 do {
                                     try self.store.selectMergedStylePreviewPurchase(id: purchase.id)
