@@ -1,17 +1,17 @@
 import type { ProductEventDeviceType, ReviewEventPlatform } from "../../adminApi";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
+import type { StudyMode } from "../levelOneMetrics/levelOneMetricsUrl";
 import {
   buildMeaningfulActivityCtesSql,
   buildMeaningfulRangeReviewsCteSql,
-  buildMeaningfulRangeStudyAnswersCteSql,
-  buildStudyActivityCtesSql,
+  buildStudyDetailsCtesSql,
 } from "../levelOneMetrics/meaningfulActivitySql";
 import { buildReportBucketsCteSql, type ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { buildLastAppOpenVersionPeopleCtesSql } from "../whoOpenedTheApp/appOpenActivitySql";
 
 function buildMeasuredAnswersCtesBuilder(
-  buildActivityCtesSql: () => string,
-  buildRangeAnswersCteSql: typeof buildMeaningfulRangeStudyAnswersCteSql,
+  buildSourceSql: typeof buildMeaningfulRangeReviewsCteSql,
+  coverageCte: string,
   rangeAnswersCteName: string,
 ) {
   return function buildMeasuredAnswersCtesSql(
@@ -26,10 +26,10 @@ function buildMeasuredAnswersCtesBuilder(
       ? `, ${buildLastAppOpenVersionPeopleCtesSql(period, range, eventPlatforms, eventDeviceTypes, appVersions)}`
       : "";
     const appVersionPeopleJoinSql = isVersionNarrowed ? "\n  JOIN app_version_people USING (bucket_date, actor_id)" : "";
-    return `${buildActivityCtesSql()}, ${buildReportBucketsCteSql(period, range)}, ${buildRangeAnswersCteSql(period, range, eventPlatforms, eventDeviceTypes)}${appVersionPeopleCtesSql}, measured_buckets AS (
+    return `${buildSourceSql(period, range, eventPlatforms, eventDeviceTypes)}${appVersionPeopleCtesSql}, measured_buckets AS (
   SELECT buckets.bucket_date
   FROM report_buckets AS buckets
-  CROSS JOIN activity_coverage AS coverage
+  CROSS JOIN ${coverageCte} AS coverage
   WHERE buckets.selected_from >= coverage.history_from
 ), measured_answers AS (
   SELECT answer.*
@@ -39,14 +39,17 @@ function buildMeasuredAnswersCtesBuilder(
   };
 }
 
-export const buildMeasuredStudyAnswersCtesSql = buildMeasuredAnswersCtesBuilder(
-  buildStudyActivityCtesSql,
-  buildMeaningfulRangeStudyAnswersCteSql,
-  "meaningful_range_study_answers",
-);
+export function measuredStudyAnswersForMode(mode: StudyMode) {
+  return buildMeasuredAnswersCtesBuilder(
+    buildStudyDetailsCtesSql.bind(null, mode),
+    "study_coverage",
+    "meaningful_range_study_answers",
+  );
+}
 
 export const buildMeasuredReviewAnswersCtesSql = buildMeasuredAnswersCtesBuilder(
-  buildMeaningfulActivityCtesSql,
-  buildMeaningfulRangeReviewsCteSql,
+  (period, range, eventPlatforms, eventDeviceTypes) =>
+    `${buildMeaningfulActivityCtesSql()}, ${buildReportBucketsCteSql(period, range)}, ${buildMeaningfulRangeReviewsCteSql(period, range, eventPlatforms, eventDeviceTypes)}`,
+  "activity_coverage",
   "meaningful_range_reviews",
 );

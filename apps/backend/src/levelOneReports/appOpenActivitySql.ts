@@ -84,6 +84,8 @@ export function buildAppOpenLastOpensCteSql(
     ${buildAppOpenRangeRowsFromSql(range, eventPlatforms, eventDeviceTypes, appVersions)}
   ) AS range_opens
   JOIN app_open_activity USING (actor_id, activity_date)
+  JOIN report_buckets AS buckets ON buckets.bucket_date = range_opens.bucket_date
+    AND range_opens.activity_date BETWEEN buckets.selected_from AND buckets.selected_to
   ORDER BY range_opens.bucket_date, range_opens.actor_id, range_opens.occurred_at DESC, range_opens.event_id DESC
 )`;
 }

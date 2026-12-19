@@ -5,6 +5,7 @@ import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import { getUserPath } from "../../routing";
 import { BreakdownChartSection, BreakdownSection } from "../levelOneMetrics/BreakdownSection";
 import type { BreakdownReport, BreakdownReportLoader } from "../levelOneMetrics/breakdownReport";
+import type { StudyMode } from "../levelOneMetrics/levelOneMetricsUrl";
 import { showPlatform } from "../levelOneMetrics/PeopleBreakdownSections";
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { useReportRange, type ReportRangeLoadState } from "../levelOneMetrics/useReportRange";
@@ -32,6 +33,7 @@ const studyEventRules = <>
 </>;
 
 export function WhoStudiedReviewEventSections(props: Readonly<{
+  mode: StudyMode;
   config: AdminAppConfig;
   dateRange: AnalyticsDateRange;
   period: ReportPeriod;

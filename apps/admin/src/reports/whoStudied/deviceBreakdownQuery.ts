@@ -4,13 +4,14 @@ import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import { loadBreakdownReport } from "../levelOneMetrics/breakdownQuery";
 import { liveSourceBarFreshness, type BreakdownReport } from "../levelOneMetrics/breakdownReport";
 import { buildDeviceBreakdownSql, buildEventDeviceSql } from "../levelOneMetrics/deviceBreakdownQuery";
+import type { StudyMode } from "../levelOneMetrics/levelOneMetricsUrl";
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { assertValidDateRange } from "../reportValues";
-import { buildMeasuredReviewAnswersCtesSql, buildMeasuredStudyAnswersCtesSql } from "./measuredStudyAnswersSql";
+import { buildMeasuredReviewAnswersCtesSql, measuredStudyAnswersForMode } from "./measuredStudyAnswersSql";
 
 function buildStudyDeviceBreakdownLoader(
   valueCountSql: string,
-  buildMeasuredCtesSql: typeof buildMeasuredStudyAnswersCtesSql,
+  buildMeasuredCtesSql: typeof buildMeasuredReviewAnswersCtesSql,
   reportLabel: string,
 ) {
   return function load(
@@ -43,5 +44,8 @@ function buildStudyDeviceBreakdownLoader(
   };
 }
 
-export const loadWhoStudiedByDeviceReport = buildStudyDeviceBreakdownLoader("COUNT(DISTINCT actor_id)", buildMeasuredStudyAnswersCtesSql, "Who studied by device report");
+export function buildWhoStudiedByDeviceLoader(mode: StudyMode) {
+  return buildStudyDeviceBreakdownLoader("COUNT(DISTINCT actor_id)", measuredStudyAnswersForMode(mode), "Who studied by device report");
+}
+
 export const loadReviewEventsByDeviceReport = buildStudyDeviceBreakdownLoader("COUNT(*)", buildMeasuredReviewAnswersCtesSql, "Review events by device report");

@@ -17,12 +17,13 @@ import {
   type AppStoreProductPageFilterOptions,
   type SiteVisitorFilterOptions,
 } from "../../filters/optionsQuery";
-import type { LevelOneMetricsSelection } from "./levelOneMetricsUrl";
+import { parseStudyMode, studyModeLabels, studyModes, type LevelOneMetricsSelection, type StudyMode } from "./levelOneMetricsUrl";
 import { parseReportPeriod, reportPeriodLabels, type ReportPeriod } from "./reportPeriod";
 import { useFilterOptionsLookup, type FilterOptionsLookup } from "./useFilterOptionsLookup";
 import type { LevelOneMetricsSelectionState } from "./useLevelOneMetricsSelection";
 
 const levelOneMetricsGroupByFieldId = "level-1-metrics-group-by";
+const studyModeFieldId = "who-studied-mode";
 
 const noOptions: ReadonlyArray<never> = [];
 const noUserColorScale = getUserColorScale([]);
@@ -129,6 +130,7 @@ export function LevelOneMetricsFrame(
   props: Readonly<{
     selectionState: LevelOneMetricsSelectionState;
     filterBar: LevelOneMetricsFilterBar;
+    studyModeFilter?: Readonly<{ mode: StudyMode; setMode: (mode: StudyMode) => void }>;
     /**
      * What the page's Group by offers. A selected period it does not offer shows, and reaches
      * `renderCharts`, as the first one, and stays in the URL so the other Level 1 pages keep it.
@@ -141,6 +143,7 @@ export function LevelOneMetricsFrame(
   const selectionState = props.selectionState;
   const selection = selectionState.selection;
   const groupByPeriods = props.groupByPeriods;
+  const studyModeFilter = props.studyModeFilter;
   const shownPeriod = groupByPeriods === null || groupByPeriods.includes(selection.period) ? selection.period : groupByPeriods[0];
   const shownSelection = useMemo(
     () => (shownPeriod === selection.period ? selection : { ...selection, period: shownPeriod }),
@@ -227,6 +230,20 @@ export function LevelOneMetricsFrame(
             ))}
           </select>
         </div>
+        {studyModeFilter === undefined ? null : (
+          <div className="funnel-group-by">
+            <label htmlFor={studyModeFieldId}>Mode</label>
+            <select
+              id={studyModeFieldId}
+              className="funnel-group-by-select"
+              data-testid={studyModeFieldId}
+              value={studyModeFilter.mode}
+              onChange={(event) => studyModeFilter.setMode(parseStudyMode(event.target.value))}
+            >
+              {studyModes.map((mode) => <option key={mode} value={mode}>{studyModeLabels[mode]}</option>)}
+            </select>
+          </div>
+        )}
       </div>}
 
       {props.renderCharts(shownSelection, selectionState.search)}

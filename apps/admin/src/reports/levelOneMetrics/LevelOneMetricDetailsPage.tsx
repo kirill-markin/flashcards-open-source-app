@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 import type { AdminAppConfig } from "../../config";
 import { getAnalyticsFilterFieldExplanation } from "../../filters/analyticsFilters";
 import { getAnalyticsAreaPath, type LevelOneMetricDetail } from "../../routing";
@@ -19,7 +19,7 @@ import {
   useLevelOneMetricsFilterBar,
   type LevelOneMetricsFilterBar,
 } from "./LevelOneMetricsFrame";
-import { buildLevelOneFirstLaunchFilters, type LevelOneMetricsSelection } from "./levelOneMetricsUrl";
+import { buildLevelOneFirstLaunchFilters, readStudyMode, type LevelOneMetricsSelection, type StudyMode } from "./levelOneMetricsUrl";
 import { reportPeriods } from "./reportPeriod";
 import { useLevelOneMetricsSelection } from "./useLevelOneMetricsSelection";
 
@@ -53,6 +53,7 @@ type LevelOneMetricDetailsPageProps<Metric extends LevelOneMetricDetail> = Reado
 function renderMetricSections(
   props: LevelOneMetricDetailsPageProps<ChartedLevelOneMetricDetail>,
   selection: LevelOneMetricsSelection,
+  mode: StudyMode,
 ): JSX.Element {
   switch (props.metric) {
     case "first-launch":
@@ -92,6 +93,7 @@ function renderMetricSections(
       return (
         <>
           <WhoStudiedThresholdSections
+            mode={mode}
             config={props.config}
             dateRange={selection.dateRange}
             period={selection.period}
@@ -101,6 +103,7 @@ function renderMetricSections(
             onTerminalAdminError={props.onTerminalAdminError}
           />
           <WhoStudiedBreakdownSections
+            mode={mode}
             config={props.config}
             dateRange={selection.dateRange}
             period={selection.period}
@@ -110,6 +113,7 @@ function renderMetricSections(
             onTerminalAdminError={props.onTerminalAdminError}
           />
           <WhoStudiedReviewEventSections
+            mode={mode}
             config={props.config}
             dateRange={selection.dateRange}
             period={selection.period}
@@ -139,7 +143,10 @@ function renderMetricSections(
 function ChartedLevelOneMetricDetailsPage(
   props: LevelOneMetricDetailsPageProps<ChartedLevelOneMetricDetail>,
 ): JSX.Element {
-  const selectionState = useLevelOneMetricsSelection(props.config, props.onTerminalAdminError);
+  const [mode, setMode] = useState(() => readStudyMode(new URLSearchParams(window.location.search)));
+  const selectionState = useLevelOneMetricsSelection(
+    props.config, props.onTerminalAdminError, props.metric === "who-studied" ? mode : undefined,
+  );
   const filterBar = useLevelOneMetricsFilterBar(
     props.config,
     selectionState.selection.dateRange,
@@ -162,12 +169,13 @@ function ChartedLevelOneMetricDetailsPage(
       <LevelOneMetricsFrame
         selectionState={selectionState}
         filterBar={props.metric === "first-launch" ? firstLaunchFilterBar : filterBar}
+        studyModeFilter={props.metric === "who-studied" ? { mode, setMode } : undefined}
         groupByPeriods={props.metric === "first-launch" ? null : reportPeriods}
         onNavigate={props.onNavigate}
         renderCharts={(selection) => (
           props.metric === "first-launch"
-            ? renderMetricSections(props, selection)
-            : <div className="level-1-metrics-grid">{renderMetricSections(props, selection)}</div>
+            ? renderMetricSections(props, selection, mode)
+            : <div className="level-1-metrics-grid">{renderMetricSections(props, selection, mode)}</div>
         )}
       />
     </>
