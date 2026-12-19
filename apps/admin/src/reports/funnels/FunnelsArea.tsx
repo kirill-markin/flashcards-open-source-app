@@ -3,6 +3,8 @@ import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
 import type { FunnelDetail } from "../../routing";
 import { FirstLaunchFunnelDetailsPage } from "../firstLaunchFunnel/FirstLaunchFunnelDetailsPage";
+import { PaywallFunnelDetailsPage } from "../paywallFunnel/PaywallFunnelDetailsPage";
+import { PaywallFunnelSection } from "../paywallFunnel/PaywallFunnelSection";
 import type { RetentionCurveCohortFilters } from "../retentionCurve/query";
 import { StudiedRetentionCurveSection } from "../retentionCurve/RetentionCurveSections";
 import { RetentionDetailsPage } from "../retentionCurve/RetentionDetailsPage";
@@ -20,6 +22,7 @@ export type JourneysPage =
 
 const funnelDetailsPages: Readonly<Record<FunnelDetail, (props: FunnelReportProps) => JSX.Element>> = {
   "first-launch": FirstLaunchFunnelDetailsPage,
+  paywall: PaywallFunnelDetailsPage,
 };
 
 /**
@@ -93,6 +96,7 @@ export function FunnelsArea(
           {otherFunnelSections.map((funnel) => (
             <funnel.Section key={funnel.anchor.funnelId} {...funnelSectionProps} />
           ))}
+          <PaywallFunnelSection {...funnelSectionProps} />
         </div>
       );
     }

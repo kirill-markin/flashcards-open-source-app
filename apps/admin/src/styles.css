@@ -2071,6 +2071,31 @@ h2 {
   color: var(--muted);
 }
 
+.payment-paths {
+  row-gap: 24px;
+  margin-top: 24px;
+}
+
+.payment-paths > section {
+  min-width: 0;
+}
+
+.payment-paths h2 {
+  font-size: 20px;
+}
+
+.payment-paths .dashboard-section-header {
+  margin-bottom: 12px;
+}
+
+.payment-paths .funnel-chart-column {
+  margin-top: 12px;
+}
+
+.journeys-paywall .report-state-error {
+  overflow-wrap: anywhere;
+}
+
 .journeys-paywall h4 {
   margin: 20px 0 4px;
   font-size: 14px;
