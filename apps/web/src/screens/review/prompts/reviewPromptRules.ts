@@ -4,17 +4,16 @@ import type {
   ReviewPromptSettings,
 } from "../../../../../backend/src/reviewPrompts/reviewPromptConfig";
 
-// The prompts this client has; the walk skips the other ids in the config order.
-const webReviewPromptIds = [
+const postReviewPromptIds = [
   "hard-reminder",
-  "paywall-initial",
-  "paywall-second",
-  "paywall-periodic",
   "web-mobile-app-promo",
   "guest-sign-in",
   "automatic-feedback",
 ] as const satisfies ReadonlyArray<ReviewPromptId>;
 
+export type PostReviewPromptId = (typeof postReviewPromptIds)[number];
+// The old ids remain available to the settings previews only.
+const webReviewPromptIds = [...postReviewPromptIds, "paywall-initial", "paywall-second", "paywall-periodic"] as const;
 export type WebReviewPromptId = (typeof webReviewPromptIds)[number];
 
 export type ReviewPromptCounters = Readonly<{
@@ -33,9 +32,13 @@ export function listWebReviewPromptOrder(config: ReviewPromptConfig): ReadonlyAr
   return config.order.filter(isWebReviewPromptId);
 }
 
+export function listPostReviewPromptOrder(config: ReviewPromptConfig): ReadonlyArray<PostReviewPromptId> {
+  return config.order.filter((id): id is PostReviewPromptId => (postReviewPromptIds as ReadonlyArray<ReviewPromptId>).includes(id));
+}
+
 // The largest `minReviewDays` an enabled web prompt compares against.
 export function getReviewPromptDayLimit(config: ReviewPromptConfig): number {
-  return listWebReviewPromptOrder(config).reduce((limit, promptId) => {
+  return listPostReviewPromptOrder(config).reduce((limit, promptId) => {
     const settings = config.prompts[promptId];
     return settings.enabled && settings.minReviewDays !== undefined ? Math.max(limit, settings.minReviewDays) : limit;
   }, 0);

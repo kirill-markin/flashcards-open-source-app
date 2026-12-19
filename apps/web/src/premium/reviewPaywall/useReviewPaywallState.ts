@@ -1,19 +1,40 @@
 import { useCallback, useEffect, useRef } from "react";
-import { loadPaywallState, recordPaywallShown } from "../../api/endpoints/paywallState";
-import type { PaywallShownInput, PaywallState } from "../../apiContracts/paywallState";
+import { isAnalyticsConsentBannerVisible } from "../../analytics/consent";
+import { claimPaywall, loadPaywallState, recordPaywallShown, releasePaywallClaim } from "../../api/endpoints/paywallState";
+import { ApiError } from "../../api/transport/errors";
+import { bindSessionIdentitySignal, getCachedSessionAccountId, getCachedSessionAuthKind } from "../../api/transport/transport";
+import { createBrowserUuidV4 } from "../../browserUuid";
+import type { PaywallClaimReason, PaywallShownInput, PaywallState } from "../../apiContracts/paywallState";
 import { useAppData } from "../../appData";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
-import { isStripeBillingInvalidated, subscribeToStripeBillingInvalidation } from "../stripeIntent";
+import { readEntitlementSnapshot } from "../entitlementStore";
+import { isStripeBillingInvalidated, paywallContentVersion, subscribeToStripeBillingInvalidation, type PaywallPresentation } from "../stripeIntent";
+import { canShowAutomaticPaywall, isAutomaticPaywallDue } from "./schedule";
 import { acknowledgePaywallShown, readEffectivePaywallState, readPendingPaywallShown, storeFetchedPaywallState, storePaywallShown } from "./storage";
 
-type PaywallStateAccess = Readonly<{
-  readState: () => PaywallState | null;
+export function hasPaywallBlockingPrompt(): boolean {
+  return isAnalyticsConsentBannerVisible() || document.querySelector('dialog[open], [aria-modal="true"]') !== null;
+}
+
+export type PaywallReservation = Readonly<{
+  presentation: PaywallPresentation;
+  expiresAt: number;
+  isValid: () => boolean;
+  confirm: () => void;
+  release: () => void;
+}>;
+
+export type PaywallStateAccess = Readonly<{
+  reserve: (reason: PaywallClaimReason, isCurrent: () => boolean) => Promise<PaywallReservation | null>;
   recordVisible: (input: PaywallShownInput) => void;
 }>;
 
 export function useReviewPaywallState(): PaywallStateAccess {
   const { session, isSessionVerified } = useAppData();
   const userId = session?.userId ?? null;
+  const accountId = session?.canonicalAccountId ?? userId;
+  const isRegistered = isSessionVerified && session !== null && session.profile.email !== null
+    && session.browserGuestCapabilities?.isGuest !== true;
   const linkedIds = isSessionVerified && session?.canonicalAccountId !== undefined
     && session.linkedAccountIds?.includes(session.canonicalAccountId) === true
     && session.linkedAccountIds.includes(session.userId) ? session.linkedAccountIds : [];
@@ -31,9 +52,52 @@ export function useReviewPaywallState(): PaywallStateAccess {
     });
   }, [userId]);
 
-  const readState = useCallback((): PaywallState | null => {
-    return userId === null || isStripeBillingInvalidated() ? null : readEffectivePaywallState(idsRef.current);
-  }, [userId]);
+  const reserve = useCallback(async (reason: PaywallClaimReason, isCurrent: () => boolean): Promise<PaywallReservation | null> => {
+    const sync = syncRef.current;
+    if (!isRegistered || userId === null || accountId === null || sync === null || !navigator.onLine || !isCurrent()) return null;
+    const identity = { userId, accountId };
+    const ownsClaim = (): boolean => !isStripeBillingInvalidated()
+      && getCachedSessionAuthKind() === "registered" && getCachedSessionAccountId() === accountId;
+    const eligible = (): boolean => {
+      if (syncRef.current !== sync || !ownsClaim() || !navigator.onLine || document.visibilityState !== "visible"
+        || !canShowAutomaticPaywall(readEntitlementSnapshot(userId))) return false;
+      const state = readEffectivePaywallState(idsRef.current);
+      return state !== null && isAutomaticPaywallDue(reason, state, new Date());
+    };
+    const presentation = { presentationId: createBrowserUuidV4(), entryPoint: reason.trigger, contentVersion: paywallContentVersion };
+    let pending = false;
+    const release = (): void => {
+      if (!pending) return;
+      pending = false;
+      if (ownsClaim()) void releasePaywallClaim(identity, presentation.presentationId).catch(reportFailure);
+    };
+    try {
+      if (readEffectivePaywallState(idsRef.current) === null) await sync();
+      const hasSystemPrompt = hasPaywallBlockingPrompt();
+      if (hasSystemPrompt || !isCurrent() || !eligible()) return null;
+      pending = true;
+      const claim = await claimPaywall(identity, { ...reason, presentationId: presentation.presentationId, hasSystemPrompt });
+      if (!claim.granted) return null;
+      const expiresAt = Date.parse(claim.expiresAt);
+      const isValid = (): boolean => {
+        try {
+          return pending && Date.now() < expiresAt && !isAnalyticsConsentBannerVisible() && eligible();
+        } catch (error) {
+          reportFailure(error);
+          return false;
+        }
+      };
+      if (!isCurrent() || !isValid()) {
+        release();
+        return null;
+      }
+      return { presentation, expiresAt, isValid, release, confirm: () => { pending = false; } };
+    } catch (error) {
+      release();
+      reportFailure(error);
+      return null;
+    }
+  }, [accountId, isRegistered, reportFailure, userId]);
 
   const recordVisible = useCallback((input: PaywallShownInput): void => {
     if (userId === null || isStripeBillingInvalidated()) return;
@@ -46,12 +110,13 @@ export function useReviewPaywallState(): PaywallStateAccess {
   }, [reportFailure, userId]);
 
   useEffect(() => {
-    if (!isSessionVerified || userId === null) return;
+    if (!isSessionVerified || userId === null || accountId === null) return;
     const controller = new AbortController();
+    const { signal, dispose } = bindSessionIdentitySignal(controller.signal);
     const userIds = idsRef.current;
-    const identity = { userId, signal: controller.signal };
+    const identity = { userId, accountId, signal };
     let inFlight: Promise<void> | null = null;
-    const isCurrent = (): boolean => !controller.signal.aborted && !isStripeBillingInvalidated();
+    const isCurrent = (): boolean => !signal.aborted && !isStripeBillingInvalidated() && getCachedSessionAccountId() === accountId;
 
     async function runSync(): Promise<void> {
       let hasLoadedState = false;
@@ -61,11 +126,18 @@ export function useReviewPaywallState(): PaywallStateAccess {
           if (hasLoadedState) return;
           const state = await loadPaywallState(identity);
           if (!isCurrent()) return;
-          await storeFetchedPaywallState(identity.userId, state, controller.signal);
+          await storeFetchedPaywallState(identity.userId, state, signal);
         } else {
-          const state = await recordPaywallShown(identity, input);
+          let state: PaywallState | null;
+          try {
+            state = await recordPaywallShown(identity, input);
+          } catch (error) {
+            if (!(error instanceof ApiError && error.statusCode === 409 && error.code === "PAYWALL_CLAIM_INVALID")) throw error;
+            state = null;
+          }
           if (!isCurrent()) return;
-          await acknowledgePaywallShown(userIds, input, state, controller.signal);
+          await acknowledgePaywallShown(userIds, input, state, signal);
+          if (state === null) continue;
         }
         hasLoadedState = true;
       }
@@ -93,13 +165,14 @@ export function useReviewPaywallState(): PaywallStateAccess {
     document.addEventListener("visibilitychange", onVisibilityChange);
     return (): void => {
       controller.abort();
+      dispose();
       unsubscribe();
       if (syncRef.current === sync) syncRef.current = null;
       window.removeEventListener("online", onReconnect);
       window.removeEventListener("focus", onReconnect);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [identityKey, isSessionVerified, reportFailure, session?.csrfToken, userId]);
+  }, [accountId, identityKey, isSessionVerified, reportFailure, session?.csrfToken, userId]);
 
-  return { readState, recordVisible };
+  return { reserve, recordVisible };
 }

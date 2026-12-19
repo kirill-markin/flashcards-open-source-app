@@ -4,6 +4,7 @@ import type {
   ChatFileUploadResponse,
   ChatFileUploadTarget,
   ChatLiveStream,
+  ChatRunResult,
   ChatSessionArchiveResponse,
   ChatSessionHistoryMessage,
   ChatSessionHistorySummary,
@@ -228,6 +229,13 @@ function parseContentPart(value: unknown, endpoint: string, path: string): Conte
   };
 }
 
+export function readChatRunResult(value: JsonObject): ChatRunResult | undefined {
+  const { runId, workspaceId, createdCardCount } = value;
+  if (typeof runId !== "string" || runId === "" || typeof workspaceId !== "string" || workspaceId === ""
+    || typeof createdCardCount !== "number" || !Number.isSafeInteger(createdCardCount) || createdCardCount < 0) return undefined;
+  return { runId, workspaceId, createdCardCount };
+}
+
 function parseChatSessionHistoryMessage(
   value: unknown,
   endpoint: string,
@@ -235,6 +243,7 @@ function parseChatSessionHistoryMessage(
 ): ChatSessionHistoryMessage {
   const objectValue = parseObject(value, endpoint, path);
   return {
+    runResult: readChatRunResult(objectValue),
     role: parseRequiredField(objectValue, "role", endpoint, path, parseChatRole),
     content: parseRequiredField(objectValue, "content", endpoint, path, parseContentPartArray),
     timestamp: parseRequiredField(objectValue, "timestamp", endpoint, path, parseNumber),

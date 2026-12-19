@@ -42,13 +42,7 @@ import {
   storeFeedbackSubmittedAt,
   storeFetchedFeedbackState,
 } from "../../localDb/feedback/feedback";
-import { readEntitlementSnapshot } from "../../premium/entitlementStore";
 import { useReviewPaywallPresenter } from "../../premium/PremiumProvider";
-import {
-  dueReviewPaywall,
-  isKnownFreeEntitlement,
-  type ReviewPaywallPromptId,
-} from "../../premium/reviewPaywall/schedule";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
 import type { FeedbackPromptEventRequest, FeedbackSubmissionRequest } from "../../types";
 import type { GuestSignInAfterReviewPromptProps } from "./guest/GuestSignInAfterReviewPrompt";
@@ -70,10 +64,10 @@ import {
   getReviewPromptDayLimit,
   hasReviewPromptCounterConditions,
   isReviewPromptCooldownElapsed,
-  listWebReviewPromptOrder,
+  listPostReviewPromptOrder,
   passesReviewPromptCounterConditions,
   type ReviewPromptCounters,
-  type WebReviewPromptId,
+  type PostReviewPromptId,
 } from "./prompts/reviewPromptRules";
 
 type PostReviewPromptUiState = Readonly<{
@@ -286,7 +280,7 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
 
   function captureReviewPromptOperationError(
     error: unknown,
-    operation: "paywall_state_sync" | "review_prompt_activity_load" | "review_prompt_state_load" | "review_prompt_state_save",
+    operation: "review_prompt_activity_load" | "review_prompt_state_load" | "review_prompt_state_save",
     entityId: string | null,
   ): void {
     captureAppOperationError(error, {
@@ -496,32 +490,6 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
     }
   }
 
-  function maybeOpenReviewPaywall(
-    promptId: ReviewPaywallPromptId,
-    settings: ReviewPromptSettings,
-  ): ReviewPromptDecision {
-    if (isGuest || reviewPaywall === null || !isKnownFreeEntitlement(readEntitlementSnapshot(userId))) {
-      return { kind: "skipped" };
-    }
-
-    try {
-      const state = reviewPaywall.readState();
-      if (state === null) {
-        return { kind: "skipped" };
-      }
-      const trigger = dueReviewPaywall(promptId, settings, state, Date.now());
-      if (trigger === null) {
-        return { kind: "skipped" };
-      }
-      // A due offer owns this saved review even if its presenter just became unavailable.
-      reviewPaywall.present(trigger);
-      return { kind: "opened" };
-    } catch (error) {
-      captureReviewPromptOperationError(error, "paywall_state_sync", promptId);
-      return { kind: "cancelled" };
-    }
-  }
-
   function maybeOpenHardReminder(
     settings: ReviewPromptSettings,
     recentReviewRatings: ReadonlyArray<ReviewRating>,
@@ -578,7 +546,7 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
   }
 
   async function openReviewPrompt(
-    promptId: WebReviewPromptId,
+    promptId: PostReviewPromptId,
     settings: ReviewPromptSettings,
     promptContext: PostReviewPromptContext,
     recentReviewRatings: ReadonlyArray<ReviewRating>,
@@ -586,10 +554,6 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
     switch (promptId) {
       case "hard-reminder":
         return maybeOpenHardReminder(settings, recentReviewRatings);
-      case "paywall-initial":
-      case "paywall-second":
-      case "paywall-periodic":
-        return maybeOpenReviewPaywall(promptId, settings);
       case "web-mobile-app-promo":
         return maybeOpenMobileAppPromotion(settings, promptContext);
       case "guest-sign-in":
@@ -632,7 +596,7 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
     postReviewCheckInFlightRef.current = true;
     try {
       let counters: ReviewPromptCounters | null = null;
-      for (const promptId of listWebReviewPromptOrder(reviewPromptConfig)) {
+      for (const promptId of listPostReviewPromptOrder(reviewPromptConfig)) {
         const settings = reviewPromptConfig.prompts[promptId];
         if (settings.enabled === false) continue;
         if (hasReviewPromptCounterConditions(settings)) {

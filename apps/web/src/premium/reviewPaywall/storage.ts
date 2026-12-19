@@ -1,10 +1,14 @@
 import { ApiContractError } from "../../apiContracts/core";
 import { parsePaywallShownInput, parsePaywallState, type PaywallShownInput, type PaywallState } from "../../apiContracts/paywallState";
-import { applyPaywallShown, mergePaywallState } from "./state";
+import { applyPaywallShown, emptyPaywallState, mergePaywallState } from "./state";
 
-// v2: cached states from before `periodicShownAt` fail the current contract, so they are not read.
 const storageKeyPrefix = "flashcards-paywall-state-v2:";
 const pendingKeyPrefix = "flashcards-paywall-pending:";
+
+// A hint and the price it opens share a presentation, but both need acknowledgement.
+function pendingId(input: PaywallShownInput): string {
+  return input.reviewTrigger === "chat_result" ? `${input.presentationId}:hint` : input.presentationId;
+}
 
 function decode(raw: string): unknown {
   try { return JSON.parse(raw) as unknown; } catch {
@@ -30,7 +34,7 @@ export function readPendingPaywallShown(userIds: ReadonlyArray<string>): Readonl
     const raw = window.localStorage.getItem(key);
     return raw === null ? [] : [parsePaywallShownInput(decode(raw), "localStorage", "paywallShown")];
   });
-  return [...new Map(pending.map((input) => [input.presentationId, input])).values()];
+  return [...new Map(pending.map((input) => [pendingId(input), input])).values()];
 }
 
 export function readEffectivePaywallState(userIds: ReadonlyArray<string>): PaywallState | null {
@@ -42,7 +46,7 @@ export function readEffectivePaywallState(userIds: ReadonlyArray<string>): Paywa
 }
 
 export function storePaywallShown(userId: string, input: PaywallShownInput): void {
-  window.localStorage.setItem(`${pendingKeyPrefix}${userId}:${input.presentationId}`, JSON.stringify(input));
+  window.localStorage.setItem(`${pendingKeyPrefix}${userId}:${pendingId(input)}`, JSON.stringify(input));
 }
 
 export async function storeFetchedPaywallState(userId: string, state: PaywallState, signal: AbortSignal): Promise<void> {
@@ -50,12 +54,18 @@ export async function storeFetchedPaywallState(userId: string, state: PaywallSta
 }
 
 export async function acknowledgePaywallShown(
-  userIds: ReadonlyArray<string>, input: PaywallShownInput, state: PaywallState, signal: AbortSignal,
+  userIds: ReadonlyArray<string>, input: PaywallShownInput, state: PaywallState | null, signal: AbortSignal,
 ): Promise<void> {
   await navigator.locks.request(storageKeyPrefix, { signal }, () => {
+    // An expired claim cannot be retried, but the display still counts on this device.
+    const visibleState = state ?? applyPaywallShown(emptyPaywallState, input);
     for (const userId of userIds) {
-      write(userId, state);
-      window.localStorage.removeItem(`${pendingKeyPrefix}${userId}:${input.presentationId}`);
+      write(userId, visibleState);
+      const key = `${pendingKeyPrefix}${userId}:${pendingId(input)}`;
+      const raw = window.localStorage.getItem(key);
+      if (raw !== null && parsePaywallShownInput(decode(raw), "localStorage", "paywallShown").shownAt === input.shownAt) {
+        window.localStorage.removeItem(key);
+      }
     }
   });
 }
