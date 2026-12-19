@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import { reviewPromptConfig } from "../../../backend/src/reviewPrompts/reviewPromptConfig";
 import { track, type AnalyticsPaywallEntryPoint } from "../analytics";
 import { isAnalyticsConsentBannerVisible, subscribeToAnalyticsConsent } from "../analytics/consent";
+import { getCachedSessionAccountId, getCachedSessionAuthKind } from "../api/transport/transport";
 import { useAppData } from "../appData";
 import type { ReviewPaywallTrigger } from "../apiContracts/paywallState";
 import type { StripeProduct } from "../apiContracts/stripeBilling";
@@ -47,6 +48,7 @@ type ReviewPaywallPresenter = Readonly<{
   isBusy: () => boolean;
   hasConsentPrompt: boolean;
   presentAppOpen: (claim: AppOpenClaim) => boolean;
+  recordRecoveryPrice: (entryPoint: "subscription_settings" | "guest_return", price: DisplayedStripePrice) => boolean;
   confirmHint: (claim: PaywallReservation, createdCardCount: number) => boolean;
 }>;
 const ReviewPaywallContext = createContext<ReviewPaywallPresenter | null>(null);
@@ -196,11 +198,27 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     return false;
   }
 
+  function recordRecoveryPrice(entryPoint: "subscription_settings" | "guest_return", price: DisplayedStripePrice): boolean {
+    if (pendingRef.current !== null || document.visibilityState !== "visible" || !isSessionVerified || session?.profile.email == null
+      || billing.accountChanged || billingGeneration !== readStripeBillingGeneration() || isStripeBillingInvalidated()
+      || getCachedSessionAuthKind() !== "registered" || getCachedSessionAccountId() !== (session.canonicalAccountId ?? session.userId)
+      || !canOfferPremium(entitlement)) return false;
+    const presentationId = createBrowserUuidV4();
+    const now = new Date();
+    const { today: localDate, timeZone } = buildProgressDateContext(now);
+    paywallState.recordVisible({ presentationId, shownAt: now.toISOString(), localDate, timeZone, reviewTrigger: null });
+    if (canCollectPaywallAnalytics()) {
+      track({ name: "paywall_shown", presentationId, entryPoint, contentVersion: paywallContentVersion,
+        localDate, timeZone, accountKind: "registered", ...offerMetadata(price) });
+    }
+    return true;
+  }
+
   function reportVisible(): void {
     const pending = pendingRef.current;
     if (pending === null || mountedRef.current !== pending || pricedRef.current?.presentation !== pending || shownRef.current === pending
       || document.visibilityState !== "visible"
-      || pending.userId !== currentUserIdRef.current || !canOfferPremium(entitlement)
+      || !isSessionVerified || billing.accountChanged || pending.userId !== currentUserIdRef.current || !canOfferPremium(entitlement)
       || (billing.regional.country === null && billing.reservation === null)
       || pending.billingGeneration !== readStripeBillingGeneration() || isStripeBillingInvalidated()) return;
     if (pending.request.reason !== "feature" && pending.request.isTestPreview === true) return;
@@ -334,7 +352,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
           appOpenStatus,
           premiumAiMonthlyMessages: automaticAccess && !billing.busy && billing.offer?.premiumAiMonthlyMessages != null
             && billing.offer.premiumAiMonthlyMessages > 0 ? billing.offer.premiumAiMonthlyMessages : null,
-          hasConsentPrompt, presentAppOpen, confirmHint,
+          hasConsentPrompt, presentAppOpen, confirmHint, recordRecoveryPrice,
         }}>
           {props.children}
         </ReviewPaywallContext.Provider>
@@ -352,7 +370,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
               product: presentation.request.product ?? "premium",
               setPriceVisible: (visible, price) => {
                 if (pendingRef.current !== presentation) return;
-                pricedRef.current = visible ? { presentation, price } : null;
+                pricedRef.current = visible && price !== undefined && allowsProduct(price.product) ? { presentation, price } : null;
                 if (visible) reportVisible();
               },
               currentLook: request?.preview == null && continuation === null ? null : { preview: request?.preview ?? null, continuation },

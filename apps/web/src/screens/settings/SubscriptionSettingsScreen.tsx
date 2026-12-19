@@ -90,7 +90,7 @@ export function SubscriptionSettingsScreen(): ReactElement {
           </button>
         ) : null}
         {canUseBilling ? <StripeSubscriptions entitlement={entitlement} /> : null}
-        <StripeBillingFeedback allowPurchase={showOffer} allowStyles={entitlement?.ownsStyles !== true && entitlement?.tier !== "styles"} />
+        <StripeBillingFeedback recoveryEntryPoint="subscription_settings" allowPurchase={showOffer} allowStyles={entitlement?.ownsStyles !== true && entitlement?.tier !== "styles"} />
         <p className="subtitle">{t("stripe.checkout.restoreAccess")}</p>
         <button type="button" className="ghost-btn" data-testid="subscription-refresh" disabled={billing.busy || !isSessionVerified}
           onClick={() => { refreshUsage(); billing.regional.retry(); void billing.refresh(); }}>{t("stripe.subscription.refresh")}</button>

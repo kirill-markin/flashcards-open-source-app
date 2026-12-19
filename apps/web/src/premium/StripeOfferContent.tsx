@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { Link } from "react-router";
 import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
@@ -14,6 +14,7 @@ import { formatStripePrice, StripeAmount, StripeLegal, StripePriceTerms } from "
 import type { StylePreview } from "./stylePreview";
 import type { StripeIntent } from "./stripeIntent";
 import { hasPendingCheckout, useStripeBilling, type StripeBilling } from "./useStripeBilling";
+import { useStripePriceVisibility } from "./useStripePriceVisibility";
 
 type StripeOfferContentProps = Readonly<{
   request: PremiumRequest;
@@ -90,6 +91,8 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
   const continuation = request.reason === "ai-limit" ? null : request.continuation ?? null;
   const hasStyleSelection = request.preview != null || continuation !== null;
   const pending = hasPendingCheckout(details ?? offer);
+  const pendingStyles = ai && details !== null && (details.pendingStylesCheckouts.length > 0
+    || details.unpricedPendingCheckouts.some((attempt) => attempt.product === "styles"));
   const retry = billing.retryCheckout?.product === product;
   const recovering = !preview && (retry || billing.recoveries.some(({ intent }) => intent.product === product)
     || (details !== null && details.pendingCheckouts.length + details.pendingStylesCheckouts.length + details.unpricedPendingCheckouts.length > 0));
@@ -108,52 +111,7 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
     }
   }, [preview, pending, guest, isSessionVerified, billing.busy, details, billing.error, billing.refresh]);
 
-  // A quote can arrive below the fold. Observe the actual amounts, including those in action labels.
-  useLayoutEffect(() => {
-    const root = content.current;
-    if (selection === null || root === null || countryOpen) return;
-    const visible = new Set<Element>();
-    let active = true;
-    const observer = new IntersectionObserver((entries) => {
-      if (!active) return;
-      for (const entry of entries) {
-        if (root.contains(entry.target) && entry.isIntersecting && entry.intersectionRatio >= 1) visible.add(entry.target);
-        else visible.delete(entry.target);
-      }
-      const amounts = [...visible];
-      const selected = amounts.filter((node) => node.getAttribute("data-paywall-price") === product);
-      const amount = selected.find((node) => node.hasAttribute("data-paywall-trial")) ?? selected[0] ?? amounts[0];
-      if (amount === undefined || document.visibilityState !== "visible" || root.closest("dialog[open]") === null) {
-        selection.setPriceVisible(false);
-        return;
-      }
-      const displayedProduct = amount.getAttribute("data-paywall-price") === "styles" ? "styles" : "premium";
-      const trial = amount.getAttribute("data-paywall-trial");
-      selection.setPriceVisible(true, {
-        product: displayedProduct,
-        trialEligible: product === "premium" && displayedProduct === product && (trial === "true" || trial === "false")
-          ? trial === "true" : null,
-      });
-    }, { threshold: 1 });
-    function observe(): void {
-      observer.disconnect();
-      visible.clear();
-      selection?.setPriceVisible(false);
-      if (document.visibilityState === "visible") root?.querySelectorAll("[data-paywall-price]").forEach((node) => observer.observe(node));
-    }
-    const updates = new MutationObserver(observe);
-    updates.observe(root, { subtree: true, childList: true, characterData: true,
-      attributeFilter: ["data-paywall-price", "data-paywall-trial"] });
-    observe();
-    document.addEventListener("visibilitychange", observe);
-    return () => {
-      active = false;
-      updates.disconnect();
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", observe);
-      selection.setPriceVisible(false);
-    };
-  }, [selection, product, recovering, countryOpen]);
+  useStripePriceVisibility(content, product, ai, countryOpen ? undefined : selection?.setPriceVisible);
 
   function chooseProduct(): void {
     if (purchasePending.current || !canPurchase) return;
@@ -181,9 +139,10 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
       {limit == null ? null : <li>{formatPluralMessage(limit, messages.paywall.premiumMessages)}</li>}
       {onSwitch === undefined ? null : <li>{t("paywall.stylesIncluded")}</li>}
     </ul> : null}
-    {!preview ? <StripeBillingFeedback product={product} allowStyles={onSwitch !== undefined}
+    {!preview ? <StripeBillingFeedback product={product} allowPurchase={!pendingStyles} allowStyles={onSwitch !== undefined}
       renderStyleExample={!ai && hasStyleSelection ? (changes) => <ExampleCard changes={changes} /> : undefined}
       restoredIntent={restoring} onDismiss={onDismiss} /> : null}
+    {!preview && pendingStyles && billing.status !== "delayed" ? <p role="status">{t("stripe.checkout.delayed")}</p> : null}
     {recovering ? null : <section className="premium-plan" aria-live="polite">
       {price === null ? <strong>{t(styles ? "paywall.lifetimeStyles" : "stripe.offer.title")}</strong> : (
         <StripePriceTerms product={product} price={price} trialEligible={trialEligible} />
