@@ -220,9 +220,24 @@ type CheckoutReplacement = Readonly<{
   intentId: string | null; attemptId: string; pendingProduct: StripeProduct; product: StripeProduct; offer: StripeReservedOffer | null;
   trialDays: 0 | 7 | null; sessionId: string | null;
 }>;
+type VerifiedPrices = Readonly<{ offer: "all" | StripeProduct | null; reservation: boolean }>;
+const allPricesVerified: VerifiedPrices = { offer: "all", reservation: true };
+const noPricesVerified: VerifiedPrices = { offer: null, reservation: false };
+type StripeQuote = Readonly<{
+  country: string | null; offer: StripeOffer; details: StripeDetails | null; reserved?: ReservedSelection | null;
+  verifiedPrices: VerifiedPrices;
+}>;
+
+// Refreshing catalog prices does not invalidate an independently frozen Checkout.
+function invalidateOffer(saved: StripeQuote | null): StripeQuote | null {
+  return saved === null || saved.verifiedPrices.offer === null ? saved
+    : { ...saved, verifiedPrices: { ...saved.verifiedPrices, offer: null } };
+}
+
 export type DisplayedStripePrice = Readonly<{ product: StripeProduct; trialEligible: boolean | null }>;
 export type StripeBilling = Readonly<{
   offer: StripeOffer | null; details: StripeDetails | null; error: unknown;
+  verifiedPrices: VerifiedPrices;
   accountChanged: boolean;
   beginAccountCheck: (owner: BillingOwner) => BillingAccountCheck;
   // True only while an offer load for the current country is running or about to start.
@@ -282,9 +297,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
   const accountChanged = accountMismatch !== null && matchesBillingOwner(accountMismatch, session);
   const canLoad = isSessionVerified && session !== null && !accountChanged;
   const isRegistered = session !== null && session.profile.email !== null;
-  const [quote, setQuote] = useState<Readonly<{
-    country: string | null; offer: StripeOffer; details: StripeDetails | null; reserved?: ReservedSelection | null;
-  }> | null>(null);
+  const [quote, setQuote] = useState<StripeQuote | null>(null);
   // The styles price remains country-specific even when the monthly price lookup failed.
   const offer = quote?.country === country ? quote.offer : null;
   const details = quote?.country === country ? quote.details : null;
@@ -450,7 +463,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
   const loadOwnedDetails = useCallback(async (identity: BillingIdentity): Promise<StripeDetails | null> => {
     const next = await loadStripeSubscriptions(identity, country);
     if (!isCurrent(identity)) return null;
-    setQuote({ country, offer: next, details: next, reserved: readReservedSelection(identity.userId, next) });
+    setQuote({ country, verifiedPrices: allPricesVerified, offer: next, details: next, reserved: readReservedSelection(identity.userId, next) });
     setReplacement((saved) => {
       if (saved === null || pendingProduct(next, saved.attemptId) !== saved.pendingProduct) return null;
       if (saved.trialDays === null) return saved;
@@ -462,6 +475,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
   }, [country, isCurrent]);
 
   const refreshOwned = useCallback(async (identity: BillingIdentity): Promise<void> => {
+    setQuote(invalidateOffer);
     const stillHere = rememberCheckoutLocation(window.location.href);
     const query = new URLSearchParams(window.location.search);
     const onSubscription = window.location.pathname.endsWith(settingsSubscriptionRoute);
@@ -497,6 +511,9 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
         if (result === null) continue;
         if (result.attemptId !== attemptId || result.sessionId !== sessionId || result.product !== product) {
           throw new Error("Checkout return identity mismatch.");
+        }
+        if (result.status !== "open") {
+          setQuote((saved) => saved?.reserved?.attemptId === result.attemptId ? { ...saved, verifiedPrices: noPricesVerified } : saved);
         }
         results.push({ result, intent });
       }
@@ -553,8 +570,9 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
     if (sessionRef.current?.profile.email != null) {
       await refreshOwned(identity);
     } else {
+      setQuote(invalidateOffer);
       const next = await loadStripeOffer(identity, country);
-      if (isCurrent(identity)) { setQuote({ country, offer: next, details: null }); setStatus("idle"); }
+      if (isCurrent(identity)) { setQuote({ country, verifiedPrices: allPricesVerified, offer: next, details: null }); setStatus("idle"); }
     }
   }), [country, isCurrent, refreshOwned, runOperation]);
 
@@ -594,6 +612,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
       return true;
     };
     if (stopOpening() || !canNavigateToStripe()) return;
+    setQuote(invalidateOffer);
     const { product, presentation } = intent;
     if (intent.attemptId === null || action.type === "resume") {
       const frozen = intent.captureId === null ? null : readFrozenStylePreview(identity.userId, intent.captureId);
@@ -621,6 +640,11 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
       action.type === "requote" && offer?.environment === "production" ? loadPublicRegionalOffer(country, identity.signal) : null,
     ]);
     if (stopOpening()) return;
+    setQuote((saved) => {
+      if (saved?.details == null) return saved;
+      const [frozen] = pricedAttempts(saved.details);
+      return { ...saved, verifiedPrices: { offer: null, reservation: frozen !== undefined && hasExactReservation(current, frozen) } };
+    });
     if (!isCurrentStripeIntent(intent)) throw new Error("The purchase changed before opening Checkout.");
     if (action.type === "resume") {
       const { attempt } = action;
@@ -636,6 +660,12 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
         && !allowsRegionalSale(current, region, country, product)) regional.retry();
       await refreshOwned(identity);
       return;
+    }
+    if (action.type !== "resume") {
+      // Requoting can expire the old Checkout even if creating its replacement fails.
+      setQuote((saved) => saved === null ? null : {
+        ...saved, verifiedPrices: { offer: product, reservation: action.type !== "requote" && saved.verifiedPrices.reservation },
+      });
     }
     // A guest return URL can disappear during the POST. Validate the frozen selection while it still owns the page.
     const newLook = action.type === "resume" ? action.newLook : undefined;
@@ -665,6 +695,13 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
       throw caught;
     }
     if (!isCurrent(identity)) return;
+    setQuote((saved) => {
+      if (saved === null) return null;
+      const frozen = saved.details === null ? undefined : pricedAttempts(saved.details)[0];
+      const retained = result.outcome === "requote" && result.offer !== null && frozen !== undefined
+        && frozen.attemptId === result.attemptId && sameReservation(frozen.offer, result.offer);
+      return { ...saved, verifiedPrices: { offer: null, reservation: retained && saved.verifiedPrices.reservation } };
+    });
     if (!isCurrentStripeIntent(intent)) throw new Error("The purchase choice changed. Refresh the current offer.");
     // A successful POST can commit while the user leaves. Save its exact reservation before stopping.
     if (result.outcome === "requote") {
@@ -1009,6 +1046,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
 
   const checkTrial = useCallback((attempt: StripePendingCheckout) => runOperation("confirming", async (identity) => {
     if (!isRegistered || attempt.offer.product !== "premium") return;
+    setQuote(invalidateOffer);
     const current = await loadOwnedDetails(identity);
     if (current === null) return;
     setDrafts(readRecoveryDrafts(identity.userId, current, country));
@@ -1062,7 +1100,8 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
         sessionId: attempt.sessionId, expiresAt: attempt.expiresAt,
         pendingAttemptId: attempt.sessionId === null && previous === undefined ? attempt.attemptId : undefined };
       const saved = saveDraft(intent, source, entry);
-      setQuote({ country, offer: details, details, reserved: readReservedSelection(identity.userId, details) });
+      const reserved = readReservedSelection(identity.userId, details);
+      setQuote((quote) => quote === null ? null : { ...quote, reserved });
       await openCheckout(identity, saved, { type: "resume", attempt, newLook: newDraft ? undefined : look }, entry.stillHere);
     }), [activePresentation, canNavigateToStripe, captureLook, country, details, isCurrent, isRegistered, locale, localePreference, openCheckout, refreshOwned, reservation, runCheckout, saveDraft]);
 
@@ -1124,6 +1163,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
     const unsubscribeInvalidation = subscribeToStripeBillingInvalidation(resetBilling);
     if (accountChanged) resetBilling();
     if (canLoad) {
+      setQuote(invalidateOffer);
       void runOperation("loading", async (identity) => {
         const saved = readStripeIntent(identity.userId);
         if (!restoredCountryRef.current) {
@@ -1138,7 +1178,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
           await refreshOwned(identity);
         } else {
           const next = await loadStripeOffer(identity, country);
-          if (isCurrent(identity)) { setQuote({ country, offer: next, details: null }); setStatus("idle"); }
+          if (isCurrent(identity)) { setQuote({ country, verifiedPrices: allPricesVerified, offer: next, details: null }); setStatus("idle"); }
         }
       });
     }
@@ -1168,6 +1208,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
   const selectableOffer = offer?.checkoutUnavailableReason === "checkout_pending"
     && (country === null || !allowsRegionalSale(offer, regionalQuote, country, "premium")) ? { ...offer, selectedOffer: null } : offer;
   return { offer: selectableOffer, details, error, accountChanged, beginAccountCheck, offerPending, status, busy, regional,
+    verifiedPrices: quote?.country === country ? quote.verifiedPrices : noPricesVerified,
     selection: null, replacement, requote, reservation, checkTrial,
     prepareGuestDraft, canLeaveChat, recoveries, confirmRecovery, dismissCheckout, retryCheckout, resumeCheckout,
     refresh, resumePremiumContinuation, continueAfterSignIn, purchase, manage };

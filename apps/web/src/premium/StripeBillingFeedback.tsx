@@ -1,4 +1,4 @@
-import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactElement } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { useSearchParams } from "react-router";
 import { ApiError } from "../api";
 import type { StripeProduct } from "../apiContracts/stripeBilling";
@@ -9,13 +9,14 @@ import { useChatDraft } from "../chat/composer/drafts/ChatDraftContext";
 import { useI18n } from "../i18n";
 import { GuestSignIn } from "../screens/settings/account/guest/GuestSignIn";
 import { useEntitlementSnapshot } from "./entitlementStore";
-import { usePremiumPresenter } from "./PremiumProvider";
+import { usePremiumPresenter, useReviewPaywallPresenter } from "./PremiumProvider";
 import { isCheckoutCountryCovered, readPricingCountry } from "./regionalCountry";
 import { clearStripeEntryParams, isSamePremiumContinuation, sameStripePrice, type StripeIntent } from "./stripeIntent";
 import { readFrozenStylePreview, sameSelection, type StylePreview } from "./stylePreview";
 import { canOfferPremium } from "./styleSettings";
 import { formatStripePrice, StripeAmount, StripePriceTerms } from "./StripeSubscriptions";
 import { alreadyHasAccess, useStripeBilling, type StripeBilling } from "./useStripeBilling";
+import { useStripePriceVisibility } from "./useStripePriceVisibility";
 
 // Billing wraps the chat controller. Read the current composer from inside its draft provider.
 export function StripeGuestDraft(): null {
@@ -81,7 +82,7 @@ export function StripeCheckoutEntry(props: Readonly<{ children: ReactElement }>)
 
   if (billing.accountChanged || (!afterSignIn && !styles)) return props.children;
   return <>
-    <StripeBillingFeedback />
+    <StripeBillingFeedback recoveryEntryPoint={afterSignIn ? "guest_return" : "subscription_settings"} />
     {billing.error !== null || entitlement === null ? <button type="button" className="ghost-btn"
       data-testid="stripe-sign-in-refresh" disabled={billing.busy || !isSessionVerified} onClick={() => void billing.refresh()}>
       {t("stripe.subscription.refresh")}
@@ -143,6 +144,7 @@ function replacementPrice(billing: StripeBilling, product: StripeProduct): Strip
 }
 
 type FeedbackProps = Readonly<{
+  recoveryEntryPoint?: "subscription_settings" | "guest_return";
   product?: StripeProduct;
   allowPurchase?: boolean;
   allowStyles?: boolean;
@@ -181,7 +183,8 @@ function CheckoutChoices({ options, renderStyleExample }: Readonly<{
   renderStyleExample: FeedbackProps["renderStyleExample"];
 }>): ReactElement | null {
   const { t, formatNumber } = useI18n();
-  const { busy, selection } = useStripeBilling();
+  const billing = useStripeBilling();
+  const { busy, selection } = billing;
   const [picked, setPicked] = useState<string | null>(null);
   const name = useId();
   const look = selection?.currentLook;
@@ -194,7 +197,16 @@ function CheckoutChoices({ options, renderStyleExample }: Readonly<{
   const amount = chosen === undefined ? null : formatStripePrice(chosen.price, formatNumber);
   const changes = chosen === undefined ? null : selectedStyleChanges(chosen.preview, chosen.continuation);
 
-  return <section className="premium-plan" data-testid="stripe-recover-purchase">
+  function staleRetry(option: CheckoutOption): boolean {
+    if (option.action !== "retry") return false;
+    const available = option.product === "styles" ? billing.offer?.styles?.salesAvailable === true
+      : billing.offer?.checkoutAvailable === true && option.trialEligible !== null && option.trialEligible === billing.offer.trialEligible;
+    return !available || option.country !== billing.regional.country
+      || !sameStripePrice(option.price, currentStripePrice(billing, option.product));
+  }
+
+  return <section className="premium-plan" data-testid="stripe-recover-purchase"
+    data-price-source={chosen?.action} data-unverified-price={(chosen !== undefined && staleRetry(chosen)) || undefined}>
     {compare ? <fieldset className="premium-choices" disabled={busy}>
       <legend>{t("paywall.chooseCheckout")}</legend>
       {options.map((option, index) => {
@@ -209,7 +221,7 @@ function CheckoutChoices({ options, renderStyleExample }: Readonly<{
             {!differentLook && option.action === "requote" ? t("stripe.checkout.requote")
               : currentLook ? t("stylePreview.keep") : t("paywall.previousCheckout")}
           </label>
-          <div id={description}>
+          <div id={description} data-price-source={option.action} data-unverified-price={staleRetry(option) || undefined}>
             <p>{t(option.product === "styles" ? "paywall.lifetimeStyles" : "stripe.offer.title")} · <StripeAmount product={option.product} price={price}>
               {option.product === "styles" ? price : t("stripe.offer.price", { price })}
             </StripeAmount></p>
@@ -322,8 +334,9 @@ function CheckoutActions(props: FeedbackProps): ReactElement | null {
       run: () => billing.requote(attemptId, nextProduct, "reserved") }, () => billing.requote(attemptId, nextProduct, look ?? undefined));
   }
   const price = original === null ? null : formatStripePrice(original.basePrice, formatNumber);
-  return <div className="premium-subscriptions" data-testid="stripe-pending-checkout">
-    <section className="premium-plan" data-testid="stripe-pending-offer">
+  return <div className="premium-subscriptions" data-testid="stripe-pending-checkout" data-checkout-expires={attempt.expiresAt}>
+    <section className="premium-plan" data-testid="stripe-pending-offer" data-price-source="resume"
+      data-unverified-price={!("offer" in attempt) || (product === "premium" && reservation.trialEligible === null) || undefined}>
       {price === null ? <p>{t(product === "styles" ? "paywall.lifetimeStyles" : "stripe.offer.title")} · {t("common.unavailable")}</p>
         : <p><StripeAmount product={product} price={price}>
           {t(product === "styles" ? "stripe.checkout.originalStyles" : "stripe.checkout.originalOffer", { price })}
@@ -341,10 +354,28 @@ function CheckoutActions(props: FeedbackProps): ReactElement | null {
 export function StripeBillingFeedback(props: FeedbackProps): ReactElement {
   const { t } = useI18n();
   const billing = useStripeBilling();
+  const paywall = useReviewPaywallPresenter();
+  const feedback = useRef<HTMLDivElement>(null);
+  const shown = useRef<ReadonlyArray<string>>([]);
+  const entryPoint = props.recoveryEntryPoint;
+  const recoveries = billing.reservation !== null ? [billing.reservation.attemptId]
+    : billing.recoveries.length > 0 ? billing.recoveries.map(({ intent }) => intent.intentId).filter((id) => id !== null)
+      : billing.retryCheckout?.intent.intentId == null ? [] : [billing.retryCheckout.intent.intentId];
+  useLayoutEffect(() => {
+    if (recoveries.some((id) => shown.current.includes(id))) shown.current = recoveries;
+    else if (recoveries.length > 0) shown.current = [];
+  }, [recoveries]);
+  useStripePriceVisibility(feedback, undefined, false,
+    entryPoint === undefined || recoveries.length === 0 || paywall === null || paywall.isPresented || props.allowPurchase === false
+      ? undefined : (visible, price) => {
+        if (visible && price !== undefined && shown.current.length === 0 && paywall.recordRecoveryPrice(entryPoint, price)) {
+          shown.current = recoveries;
+        }
+      });
   const error = billing.error ?? billing.regional.error;
   const presentation = error === null ? null : buildAppErrorPresentation(error, buildPresentationMessages(t));
   const accountChanged = billing.error instanceof ApiError && ["STRIPE_IDENTITY_MISMATCH", "STRIPE_ACCOUNT_RETIRED", "SESSION_ACCOUNT_CHANGED"].includes(billing.error.code ?? "");
-  return <div className="premium-feedback" data-testid="stripe-feedback">
+  return <div ref={feedback} className="premium-feedback" data-testid="stripe-feedback" data-unverified-price={accountChanged || undefined}>
     {billing.status === "idle" || (props.product !== undefined && billing.status === "loading" && billing.offerPending) ? null
       : <p className="subtitle" role="status" data-testid="stripe-status">
       {billing.status === "loading" ? t("common.loading") : t(`stripe.checkout.${billing.status}`)}
