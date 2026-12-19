@@ -91,7 +91,7 @@ export type ChatSessionController = Readonly<{
   sendMessage: (params: SendChatMessageParams) => Promise<SendChatMessageResult>;
   stopMessage: () => Promise<void>;
   canStartCatalogConversation: boolean;
-  startCatalogConversation: (prepareDraft: (sessionId: string) => void) => string | null;
+  startCatalogConversation: (prepareDraft: (sessionId: string) => void, resumeSessionId?: string) => string | null;
   clearConversation: () => Promise<string | null>;
   openHistorySession: (sessionId: string) => void;
   retryOpenConversation: (sessionId: string) => Promise<void>;

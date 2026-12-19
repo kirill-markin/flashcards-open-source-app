@@ -21,6 +21,7 @@ import {
   loadChatSessionWarmStartSnapshot,
   type WarmStartChatSessionSnapshot,
 } from "./warmStart";
+import { loadChatDraftWorkspaceState, readCheckoutChatDraft } from "../../composer/drafts/chatDraftStorage";
 import type { ChatHistoryState } from "../../history/useChatHistory";
 import type { ChatSessionControllerUiMessages } from "../support/types";
 
@@ -29,6 +30,8 @@ type UseChatSessionHydrationLifecycleParams = Readonly<{
   workspaceId: string | null;
   isRemoteReady: boolean;
   shouldRecoverCurrentCatalogChat: boolean;
+  shouldRecoverCheckoutChat: boolean;
+  checkoutOwner: string | null;
   uiLocale: Locale;
   uiMessages: ChatSessionControllerUiMessages;
   state: ChatSessionControllerState;
@@ -52,6 +55,8 @@ export function useChatSessionHydrationLifecycle(
     workspaceId,
     isRemoteReady,
     shouldRecoverCurrentCatalogChat,
+    shouldRecoverCheckoutChat,
+    checkoutOwner,
     uiLocale,
     uiMessages,
     state,
@@ -85,14 +90,14 @@ export function useChatSessionHydrationLifecycle(
   const hydratedUiLocaleRef = useRef<Locale | null>(workspaceId === null ? null : uiLocale);
   const shouldBootstrapFreshLocalSessionRef = useRef<boolean>(initialShouldBootstrapFreshLocalSession);
 
-  const applyWarmStartSnapshot = useCallback((nextWorkspaceId: string): boolean => {
-    const warmStartSnapshot = loadChatSessionWarmStartSnapshot(nextWorkspaceId);
+  const applyWarmStartSnapshot = useCallback((nextWorkspaceId: string, checkoutSessionId: string | null): boolean => {
+    const warmStartSnapshot = loadChatSessionWarmStartSnapshot(nextWorkspaceId, checkoutSessionId);
     if (warmStartSnapshot === null
-      || (isRemoteReady && !shouldRecoverCurrentCatalogChat && !warmStartSnapshot.pendingToolRunPostSync)) {
+      || (isRemoteReady && checkoutSessionId === null && !shouldRecoverCurrentCatalogChat && !warmStartSnapshot.pendingToolRunPostSync)) {
       return false;
     }
 
-    if (!shouldRecoverCurrentCatalogChat && !warmStartSnapshot.pendingToolRunPostSync
+    if (checkoutSessionId === null && !shouldRecoverCurrentCatalogChat && !warmStartSnapshot.pendingToolRunPostSync
       && isChatSessionStale(warmStartSnapshot.latestUserMessageTimestamp, Date.now())) {
       const nextSessionId = createClientChatSessionId();
       detachLiveStream(null, null);
@@ -137,7 +142,16 @@ export function useChatSessionHydrationLifecycle(
       return;
     }
 
-    const isWorkspaceTransition = hydratedWorkspaceIdRef.current !== workspaceId;
+    // Verification can follow a stale bootstrap. Keep anything typed into that fresh editor.
+    const checkoutSessionId = readCheckoutChatDraft(checkoutOwner)?.sessionId ?? null;
+    const currentSessionId = runtimeRefs.currentSessionIdRef.current;
+    const resumeCheckout = isRemoteReady && (shouldRecoverCheckoutChat || checkoutSessionId !== null)
+      && (shouldBootstrapFreshLocalSessionRef.current || currentSessionId === null
+        || (checkoutSessionId !== null && currentSessionId !== checkoutSessionId && hydratedUiLocaleRef.current === uiLocale
+          && !state.pendingToolRunPostSync && runtimeRefs.runStateRef.current === "idle" && runtimeRefs.composerSendCountRef.current === 0));
+    const keepFreshDraft = resumeCheckout && currentSessionId !== null && loadChatDraftWorkspaceState(workspaceId)[currentSessionId] !== undefined;
+    if (resumeCheckout) shouldBootstrapFreshLocalSessionRef.current = false;
+    const isWorkspaceTransition = hydratedWorkspaceIdRef.current !== workspaceId || (resumeCheckout && !keepFreshDraft);
     const isLocaleTransition = isWorkspaceTransition === false
       && workspaceId !== null
       && hydratedUiLocaleRef.current !== uiLocale;
@@ -210,7 +224,7 @@ export function useChatSessionHydrationLifecycle(
       return;
     }
 
-    if (isWorkspaceTransition && !applyWarmStartSnapshot(workspaceId)) {
+    if (isWorkspaceTransition && !applyWarmStartSnapshot(workspaceId, checkoutSessionId)) {
       detachLiveStream(null, null);
       replaceMessages([]);
       resetSnapshotTracking(null);
@@ -234,7 +248,7 @@ export function useChatSessionHydrationLifecycle(
     void (async (): Promise<void> => {
       try {
         let snapshot;
-        const shouldRecoverLatestCatalogSession = shouldRecoverCurrentCatalogChat
+        const shouldRecoverLatestCatalogSession = shouldRecoverCurrentCatalogChat && !keepFreshDraft
           && runtimeRefs.runStateRef.current !== "running"
           && runtimeRefs.composerSendCountRef.current === 0;
         if (shouldRecoverLatestCatalogSession) {
@@ -291,7 +305,7 @@ export function useChatSessionHydrationLifecycle(
     return () => {
       isDisposedRef.current = true;
     };
-  }, [isRemoteReady, uiLocale, workspaceId]);
+  }, [checkoutOwner, isRemoteReady, uiLocale, workspaceId]);
 
   useEffect(() => {
     if (indexedDbOpenRecoveryState.hasFailed() || state.isHistoryLoaded) {

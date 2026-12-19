@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
 import { ApiError, buildLoginUrl, listWorkspaces } from "../../../../api";
 import { toAnalyticsAuthGuestUpgradeFailureOutcome, track } from "../../../../analytics";
 import { useAppData } from "../../../../appData";
 import { bindAcceptedSignIn, consumeAcceptedSignIn, readStoredAcceptedSignIn, recordGuestUpgradeCompleted,
   withdrawGuestUpgradeCompleted, type AcceptedSignInAnswer } from "../../../../appData/session/acceptedSignIn";
-import { applyFinalizedGuestConversion, completePendingGuestConversion, probePendingGuestConversion,
+import { applyFinalizedGuestConversion, completePendingGuestConversion, isReadyForGuestAuth, probePendingGuestConversion, readAuthAttempt,
   reconcileGuestConversionDrops, resumeGuestAfterCancelledSignIn, resumePendingGuestConversion, retireGuestCredential, verifyRetiredGuestConversion } from "../../../../appData/session/guest/browserGuestConversion";
-import { readPendingGuestConversion, runWithBrowserGuestLock, subscribeToBrowserGuestChanges } from "../../../../appData/session/guest/browserGuestStorage";
+import { readPendingGuestConversion, runWithBrowserGuestLock, subscribeToBrowserGuestChanges, type PendingGuestConversion } from "../../../../appData/session/guest/browserGuestStorage";
 import { captureGuestDemoCards, type GuestDemoCapture } from "../../../../appData/session/guest/demoCardCleanup";
 import type { GuestUpgradeSelection } from "../../../../apiContracts/guestAuth";
-import { bindGuestStripeCheckout, cancelGuestStripeCheckout } from "../../../../premium/stripeIntent";
+import { subscribeToChatDraftWorkspaceStateChanges } from "../../../../chat/composer/drafts/chatDraftStorage";
+import { withChatSessionWarmStartLock } from "../../../../chat/sessionController/lifecycle/warmStart";
+import { bindGuestStripeCheckout, cancelGuestStripeCheckout, guestStripeCheckoutReturnUrl, withStripeCheckoutLock } from "../../../../premium/stripeIntent";
 import { useI18n } from "../../../../i18n";
 import { captureAppOperationError } from "../../../../observability/appOperationObservation";
 import type { WorkspaceSummary } from "../../../../types";
@@ -17,6 +19,10 @@ import type { WorkspaceSummary } from "../../../../types";
 function describeFailure(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return error instanceof ApiError ? `${message} (${error.code ?? error.statusCode}; ${error.requestId ?? ""})` : message;
+}
+
+function canContinueAuth(pending: PendingGuestConversion | null): boolean {
+  return pending !== null && pending.phase !== "draining" && pending.guestWorkspaceSyncedAndOutboxDrained;
 }
 
 export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): ReactElement {
@@ -33,8 +39,20 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
   const [attempt, setAttempt] = useState(0);
   const [sharedVersion, setSharedVersion] = useState(0);
   const observedSharedVersion = useRef(0);
-  const initial = useRef(readPendingGuestConversion());
-  const fresh = useRef(initial.current?.phase === "awaiting_auth");
+  const [probedAttempt, setProbedAttempt] = useState(readPendingGuestConversion);
+  const authAttempt = phase === "auth" ? readAuthAttempt(probedAttempt) : null;
+  const returnUrl = authAttempt === null ? null : guestStripeCheckoutReturnUrl(authAttempt.sourceUserId);
+  const authError = useSyncExternalStore(subscribeToChatDraftWorkspaceStateChanges, () => {
+    if (authAttempt?.phase !== "awaiting_auth") return "";
+    try {
+      return isReadyForGuestAuth(authAttempt, t("chatPanel.errors.currentChatDraftConflict"))
+        ? "" : t("chatPanel.transientErrors.sessionRestoring");
+    } catch (failure) {
+      return describeFailure(failure);
+    }
+  });
+  const visibleError = authError || error;
+  const fresh = useRef(probedAttempt?.phase === "awaiting_auth");
   const demo = useRef<GuestDemoCapture | null>(null);
   const destination = useRef<string | null>(null);
   const warning = useRef("");
@@ -91,6 +109,7 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
         await latest.current.initialize();
         bootstrapSettled.current = true;
       }
+      const probing = readPendingGuestConversion();
       const { probe, pending } = await probePendingGuestConversion();
       if (pending === null) {
         fresh.current = false; demo.current = null;
@@ -99,7 +118,11 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
         await latest.current.initialize();
         return;
       }
-      if (!probe.registeredSession.present) { setPhase("auth"); return; }
+      if (!probe.registeredSession.present) {
+        setProbedAttempt(probing);
+        setPhase("auth");
+        return;
+      }
       if (pending.phase === "completed") {
         fresh.current = false;
         bindVerifiedDestination(pending.destinationUserId);
@@ -132,7 +155,7 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
   // and reported by the session lifecycle once the account session is accepted.
   useEffect(() => {
     if (signInAnswer.current !== null) return;
-    const savedDestinationUserId = initial.current?.destinationUserId ?? null;
+    const savedDestinationUserId = probedAttempt?.destinationUserId ?? null;
     signInAnswer.current = (async (): Promise<AcceptedSignInAnswer | null> => {
       // Bound under a destination verified earlier, so the bridge context stays for its own reader.
       const stored = readStoredAcceptedSignIn();
@@ -146,8 +169,10 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
     if (sharedVersion === observedSharedVersion.current || running.current || phase === "hydrate") return;
     observedSharedVersion.current = sharedVersion;
     const pending = readPendingGuestConversion();
-    if (pending === null || pending.phase === "completed") void resume();
-  }, [sharedVersion, attempt, phase]);
+    // Another tab can replace an attempt without this tab seeing the intervening cancellation.
+    if (pending === null || pending.phase === "completed"
+      || (pending.phase === "awaiting_auth" && readAuthAttempt(probedAttempt) === null)) void resume();
+  }, [sharedVersion, attempt, phase, probedAttempt]);
 
   useEffect(() => {
     const pending = readPendingGuestConversion();
@@ -174,7 +199,7 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
         }
         await latest.current.refreshLocalData();
         if (warning.current !== "") latest.current.setErrorMessage(warning.current);
-        if (!bindGuestStripeCheckout(pending.sourceUserId, destinationUserId)) {
+        if (!await withChatSessionWarmStartLock(() => bindGuestStripeCheckout(pending.sourceUserId, destinationUserId))) {
           latest.current.setErrorMessage("The saved Premium choice changed in this browser. Open the Premium offer again to continue purchasing.");
         }
         // Recorded first: account readiness, which reports it, waits only for this retirement.
@@ -204,14 +229,38 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
     catch (failure) { demo.current = null; fresh.current = false; reportUpgradeFailure(failure); setError(describeFailure(failure)); setPhase("error"); }
     finally { running.current = false; setAttempt((value) => value + 1); }
   }
+
+  function checkAuthLink(event: MouseEvent<HTMLAnchorElement>): void {
+    // A user action can precede the storage event from another tab.
+    try {
+      const pending = readAuthAttempt(authAttempt);
+      if (!running.current && canContinueAuth(pending)
+        && (pending?.phase !== "awaiting_auth" || isReadyForGuestAuth(pending, t("chatPanel.errors.currentChatDraftConflict")))) return;
+      setSharedVersion((value) => value + 1);
+    } catch (failure) {
+      setError(describeFailure(failure));
+    }
+    event.preventDefault();
+  }
+
   async function cancel(): Promise<void> {
-    if (running.current) return;
+    const pending = authAttempt;
+    if (running.current || pending === null) return;
     running.current = true;
     try {
-      const sourceUserId = readPendingGuestConversion()?.sourceUserId;
-      await resumeGuestAfterCancelledSignIn();
-      if (sourceUserId !== undefined) cancelGuestStripeCheckout(sourceUserId);
-      await latest.current.initialize();
+      const { sourceUserId, checkoutToken } = pending;
+      const href = window.location.href;
+      const key = window.history.state?.key;
+      const cancelled = checkoutToken === undefined
+        ? await resumeGuestAfterCancelledSignIn(pending)
+        : await withStripeCheckoutLock(sourceUserId, new AbortController().signal, async () => {
+          if (!await resumeGuestAfterCancelledSignIn(pending)) return false;
+          cancelGuestStripeCheckout(sourceUserId, checkoutToken, () =>
+            window.location.href === href && window.history.state?.key === key);
+          return true;
+        });
+      if (cancelled) await latest.current.initialize();
+      else setSharedVersion((value) => value + 1);
     }
     catch (failure) { setError(describeFailure(failure)); setPhase("error"); }
     finally { running.current = false; setAttempt((value) => value + 1); }
@@ -242,11 +291,12 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
           {t("accountMenu.newWorkspace")}</button>}
       </div> : null}
       {phase === "auth" ? <div className="screen-actions">
-        {readPendingGuestConversion()?.guestWorkspaceSyncedAndOutboxDrained === true ? <a className="primary-btn"
-          data-testid="guest-continue-auth" href={buildLoginUrl(props.returnUrl, locale)}>{t("guest.signIn")}</a> : null}
-        <button className="ghost-btn" type="button" data-testid="guest-cancel-auth" onClick={() => void cancel()}>{t("common.cancel")}</button>
+        {authError === "" && canContinueAuth(authAttempt) ? <a className="primary-btn" data-testid="guest-continue-auth"
+          href={buildLoginUrl(returnUrl ?? props.returnUrl, locale)} onClick={checkAuthLink} onAuxClick={checkAuthLink}>{t("guest.signIn")}</a> : null}
+        <button className="ghost-btn" type="button" data-testid="guest-cancel-auth" disabled={authAttempt === null}
+          onClick={() => void cancel()}>{t("common.cancel")}</button>
       </div> : null}
-      {error === "" ? null : <p role="alert" className="error-banner" data-testid="guest-conversion-error">{error}</p>}
+      {visibleError === "" ? null : <p role="alert" className="error-banner" data-testid="guest-conversion-error">{visibleError}</p>}
       {phase === "error" ? <button type="button" className="primary-btn" data-testid="guest-conversion-retry"
         onClick={() => void resume()}>{t("common.retry")}</button> : null}
     </section>

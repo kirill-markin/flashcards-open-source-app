@@ -7,8 +7,6 @@ import { buildPresentationMessages } from "../appError/AppErrorContext";
 import { buildAppErrorPresentation } from "../appError/appErrorPresentation";
 import { hasChatDraftContent } from "../chat/composer/chatComposerState";
 import { useChatDraft } from "../chat/composer/drafts/ChatDraftContext";
-import { areChatDraftContentsEqual, loadChatDraftWorkspaceState, readStoredChatDraftForSession } from "../chat/composer/drafts/chatDraftStorage";
-import { persistCheckoutChatTransfer } from "../chat/handoff/catalogChatHandoff";
 import { useI18n } from "../i18n";
 import { GuestSignIn } from "../screens/settings/account/guest/GuestSignIn";
 import { useEntitlementSnapshot } from "./entitlementStore";
@@ -24,18 +22,14 @@ import { alreadyHasAccess, useStripeBilling, type StripeBilling } from "./useStr
 export function StripeGuestDraft(): null {
   const { t } = useI18n();
   const { prepareGuestDraft } = useStripeBilling();
-  const { readActiveDraft, markActiveDraftForCatalogTransfer } = useChatDraft();
+  const { readActiveDraft, prepareGuestChatDraft } = useChatDraft();
   useImperativeHandle(prepareGuestDraft, () => (userId, workspaceId) => {
     const draft = readActiveDraft();
-    if (!hasChatDraftContent(draft.inputText, draft.pendingAttachments)) return undefined;
-    if (draft.pendingAttachments.some((item) => item.type === "binary")) throw new Error(t("chatPanel.attachmentsStayHere"));
-    const draftId = draft.workspaceId === workspaceId ? markActiveDraftForCatalogTransfer() : null;
-    const stored = readStoredChatDraftForSession(loadChatDraftWorkspaceState(workspaceId), draft.sessionId);
-    if (draftId === null || stored?.catalogHandoffId !== draftId || stored.updatedAt !== draft.updatedAt
-      || !areChatDraftContentsEqual(stored, draft)) throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
-    const transfer = { draftId, sourceWorkspaceId: workspaceId, destinationWorkspaceId: null };
-    if (!persistCheckoutChatTransfer(userId, transfer)) throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
-    return transfer;
+    const selection = prepareGuestChatDraft(userId, workspaceId);
+    if (selection.chatDraft === undefined && hasChatDraftContent(draft.inputText, draft.pendingAttachments)) {
+      throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
+    }
+    return selection;
   });
   return null;
 }

@@ -1,13 +1,16 @@
 import { createBrowserUuidV4 } from "../../../browserUuid";
 import type { BrowserGuestUpgradeResult, GuestUpgradeSelection } from "../../../apiContracts/guestAuth";
 import { parseBrowserGuestUpgradeResult } from "../../../apiContracts/guestAuth";
-import { ApiContractError, parseBoolean, parseEnum, parseNullableString, parseObject, parseString } from "../../../apiContracts/core";
+import { ApiContractError, parseBoolean, parseEnum, parseNonNegativeInteger, parseNullableString, parseObject, parseString } from "../../../apiContracts/core";
+import { isMarkedGuestDraftId, unmarkedGuestDraftId, type GuestChatDraftReference, type GuestChatDraftSelection } from "../../../chat/composer/drafts/chatDraftStorage";
 
 export const browserGuestStorageKey = "flashcards-browser-guest-owner";
 export const browserGuestLockName = "flashcards-browser-guest-lifecycle";
 const browserGuestOwnershipGenerationKey = "flashcards-browser-guest-ownership-generation";
-export type PendingGuestConversion = Readonly<{
+export type PendingGuestConversion = GuestChatDraftSelection & Readonly<{
   phase: "draining" | "awaiting_auth" | "prepared" | "completing" | "completed";
+  signInId?: string;
+  checkoutToken?: string;
   sourceUserId: string;
   sourceWorkspaceId: string;
   chatDraftId?: string;
@@ -26,6 +29,27 @@ export type BrowserGuestOwner = Readonly<{
 }>;
 export type BrowserGuestStoredState = Readonly<{ status: "creating"; attemptId?: string }> | Readonly<{ status: "owned"; owner: BrowserGuestOwner }>;
 let drainingInThisTab = false;
+
+function parseGuestChatDraftReference(value: unknown): GuestChatDraftReference {
+  const endpoint = "browser guest storage";
+  const draft = parseObject(value, endpoint, "chatDraft");
+  const sessionId = parseString(draft.sessionId, endpoint, "chatDraft.sessionId");
+  const draftId = parseString(draft.draftId, endpoint, "chatDraft.draftId");
+  if (!sessionId.trim() || !draftId.trim()) throw new ApiContractError(endpoint, "chatDraft", "non-empty session and draft IDs");
+  const storage = parseEnum(draft.storage, endpoint, "chatDraft.storage", ["workspace", "scoped"] as const);
+  const updatedAt = parseNonNegativeInteger(draft.updatedAt, endpoint, "chatDraft.updatedAt");
+  const reference = { storage, sessionId, draftId, updatedAt };
+  if (draft.unmarkedContentHash === undefined && draft.markedContentHash === undefined) return reference;
+  const marked = draft.markedContentHash !== undefined;
+  const field = marked ? "markedContentHash" : "unmarkedContentHash";
+  const hash = parseNonNegativeInteger(draft[field], endpoint, "chatDraft." + field);
+  if (storage !== "workspace" || hash > 0xffffffff || (marked
+    ? draft.unmarkedContentHash !== undefined || !isMarkedGuestDraftId(draftId)
+    : draftId !== unmarkedGuestDraftId(sessionId, updatedAt))) {
+    throw new ApiContractError(endpoint, "chatDraft", "workspace draft revision");
+  }
+  return { ...reference, [field]: hash };
+}
 
 export function readBrowserGuestState(): BrowserGuestStoredState | null {
   const raw = window.localStorage.getItem(browserGuestStorageKey);
@@ -55,6 +79,12 @@ export function readBrowserGuestState(): BrowserGuestStoredState | null {
     }
     pending = {
       phase: parseEnum(saved.phase, "browser guest storage", "phase", ["draining", "awaiting_auth", "prepared", "completing", "completed"] as const),
+      ...(saved.signInId === undefined ? {} : { signInId: parseString(saved.signInId, "browser guest storage", "signInId") }),
+      ...(saved.checkoutToken === undefined ? {} : { checkoutToken: parseString(saved.checkoutToken, "browser guest storage", "checkoutToken") }),
+      ...(saved.chatDraft === undefined ? {} : { chatDraft: parseGuestChatDraftReference(saved.chatDraft) }),
+      ...(saved.emptyChatSessionId === undefined ? {} : {
+        emptyChatSessionId: parseString(saved.emptyChatSessionId, "browser guest storage", "emptyChatSessionId"),
+      }),
       sourceUserId: parseString(saved.sourceUserId, "browser guest storage", "sourceUserId"),
       sourceWorkspaceId: parseString(saved.sourceWorkspaceId, "browser guest storage", "sourceWorkspaceId"),
       ...(saved.chatDraftId === undefined ? {} : { chatDraftId: parseString(saved.chatDraftId, "browser guest storage", "chatDraftId") }),

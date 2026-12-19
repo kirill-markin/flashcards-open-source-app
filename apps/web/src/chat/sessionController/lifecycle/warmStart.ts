@@ -1,5 +1,7 @@
 import { parseChatSessionSnapshotResponse } from "../../../apiContracts/chat";
 import type { ChatConfig, ChatSessionSnapshot } from "../../../types";
+import { loadChatDraftWorkspaceState } from "../../composer/drafts/chatDraftStorage";
+import { loadStoredChatConfig } from "../support/config";
 import { getLatestLocalUserMessage } from "./freshness";
 
 const CHAT_SESSION_WARM_START_STORAGE_KEY = "flashcards-chat-session-snapshot";
@@ -155,6 +157,7 @@ function loadHistoryActivity(storage: Storage, workspaceId: string, sessionId: s
 
 export function loadChatSessionWarmStartSnapshot(
   workspaceId: string | null,
+  checkoutSessionId: string | null = null,
 ): WarmStartChatSessionSnapshot | null {
   if (workspaceId === null) {
     return null;
@@ -168,8 +171,22 @@ export function loadChatSessionWarmStartSnapshot(
   const persistedSnapshot = parsePersistedChatSessionWarmStartSnapshot(
     browserStorage.getItem(CHAT_SESSION_WARM_START_STORAGE_KEY),
   );
-  if (persistedSnapshot === null || persistedSnapshot.workspaceId !== workspaceId) {
-    return null;
+  if (persistedSnapshot === null || persistedSnapshot.workspaceId !== workspaceId
+    || (checkoutSessionId !== null && checkoutSessionId !== persistedSnapshot.snapshot.sessionId
+      && !persistedSnapshot.pendingToolRunPostSync
+      && loadChatDraftWorkspaceState(workspaceId)[persistedSnapshot.snapshot.sessionId] === undefined)) {
+    // The verified draft may have been saved before /chat/new or the first transcript.
+    return checkoutSessionId === null ? null : {
+      workspaceId,
+      sessionId: checkoutSessionId,
+      updatedAt: 0,
+      mainContentInvalidationVersion: 0,
+      chatConfig: loadStoredChatConfig(),
+      messages: [],
+      latestUserMessageTimestamp: null,
+      pendingToolRunPostSync: false,
+      isSessionOnServer: false,
+    };
   }
 
   return toWarmStartChatSessionSnapshot(
