@@ -1,5 +1,12 @@
 import Foundation
 
+struct GuestUpgradeDraftBindingRequired: Error {}
+
+enum GuestUpgradeChatRequest: Hashable {
+    case bootstrap
+    case usage
+}
+
 @MainActor
 extension FlashcardsStore {
     var isGuestUpgradeBlockingLocalOutboxMutations: Bool {
@@ -57,22 +64,36 @@ extension FlashcardsStore {
                 userId: linkContext.userId,
                 apiBaseUrl: linkContext.apiBaseUrl
             )
-            if let pendingState = try self.loadPendingGuestUpgradeState() {
+            let pendingState = try self.loadPendingGuestUpgradeState()
+            if let pendingState {
                 guard pendingState.common.userId == linkContext.userId,
+                      pendingState.common.apiBaseUrl == linkContext.apiBaseUrl,
                       pendingState.common.apiBaseUrl == configuration.apiBaseUrl,
                       pendingState.common.configurationMode == configuration.mode else {
                     throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
                 }
+                switch pendingState {
+                case .inFlight(var state):
+                    if let chat = self.cachedAIChatStore, chat.quotaSignIn?.draftId != nil {
+                        let guest = try self.loadPendingGuestUpgradeGuestSession(state: state, detectedAt: trigger.now)
+                        state.common.chatDraft = try chat.quotaDraftForGuestUpgrade(
+                            guestUserId: guest.userId, guestWorkspaceId: guest.workspaceId,
+                            apiBaseUrl: guest.apiBaseUrl, configurationMode: guest.configurationMode
+                        )
+                        try self.savePendingGuestUpgradeState(state: .inFlight(state))
+                    }
+                case .completed(let state):
+                    _ = try self.bindCompletedGuestUpgradeDraftForSignIn(state)
+                case .selectionRequired(let rejectedState):
+                    guard linkContext.demoOnlyDestinationWorkspaceId == nil,
+                          guestUpgradeMode == .mergeRequired else {
+                        throw LocalStoreError.validation("Guest content changed. Prepare the account upgrade again and choose where to transfer it.")
+                    }
+                    _ = try self.loadPendingGuestUpgradeGuestSession(state: rejectedState, detectedAt: trigger.now)
+                }
                 if pendingState.requiresCompletion {
                     try self.saveSignInCredentials(credentials: linkContext.credentials)
                     return try await self.performPendingGuestUpgradeResume(trigger: trigger)
-                }
-                guard linkContext.demoOnlyDestinationWorkspaceId == nil,
-                      guestUpgradeMode == .mergeRequired else {
-                    throw LocalStoreError.validation("Guest content changed. Prepare the account upgrade again and choose where to transfer it.")
-                }
-                if case .selectionRequired(let rejectedState) = pendingState {
-                    _ = try self.loadPendingGuestUpgradeGuestSession(state: rejectedState, detectedAt: trigger.now)
                 }
             }
             guard let guestSession = try self.loadUsableGuestSessionForCurrentConfiguration() else {
@@ -80,6 +101,10 @@ extension FlashcardsStore {
                 try self.throwIfCloudCredentialRecoveryRequired()
                 throw LocalStoreError.uninitialized("Guest AI session is unavailable")
             }
+            let chatDraft = try self.cachedAIChatStore?.quotaDraftForGuestUpgrade(
+                guestUserId: guestSession.userId, guestWorkspaceId: guestSession.workspaceId,
+                apiBaseUrl: guestSession.apiBaseUrl, configurationMode: guestSession.configurationMode
+            ) ?? pendingState?.common.chatDraft
             await self.blockGuestUpgradeLocalOutboxMutationsBeforeDrain()
             do {
                 // The wait above is a bare `withCheckedContinuation` with no cancellation handler,
@@ -105,7 +130,8 @@ extension FlashcardsStore {
                     configuration: configuration,
                     guestSession: guestSession,
                     selection: selection,
-                    supportsDroppedEntities: guestUpgradeMode == .mergeRequired
+                    supportsDroppedEntities: guestUpgradeMode == .mergeRequired,
+                    chatDraft: chatDraft
                 )
                 try self.savePendingGuestUpgradeState(state: inFlightState)
 
@@ -143,21 +169,46 @@ extension FlashcardsStore {
     }
 
     func resumePendingGuestUpgradeIfNeeded(trigger: CloudSyncTrigger) async throws -> Bool {
-        guard try self.loadPendingGuestUpgradeState()?.requiresCompletion == true else {
+        guard let state = try self.loadPendingGuestUpgradeState(), state.requiresCompletion else {
             return false
         }
 
-        _ = try await self.cloudRuntime.runWorkspaceCompletion { [weak self] in
-            guard let self else {
-                throw LocalStoreError.uninitialized("Flashcards store is unavailable")
+        do {
+            if let active = self.cloudRuntime.state.activeWorkspaceCompletionTask {
+                _ = try await active.task.value
+            } else {
+                guard !self.requiresGuestUpgradeDraftBinding(state.common.chatDraft) else { throw CancellationError() }
+                _ = try await self.cloudRuntime.runWorkspaceCompletion { [weak self] in
+                    guard let self else {
+                        throw LocalStoreError.uninitialized("Flashcards store is unavailable")
+                    }
+                    return try await self.performPendingGuestUpgradeResume(trigger: trigger)
+                }
             }
-
-            return try await self.performPendingGuestUpgradeResume(trigger: trigger)
+        } catch is GuestUpgradeDraftBindingRequired {
+            throw CancellationError()
         }
         return true
     }
 
+    private func requiresGuestUpgradeDraftBinding(_ reference: GuestUpgradeChatDraft?) -> Bool {
+        guard self.cloudSettings?.cloudState == .guest, let signIn = self.cachedAIChatStore?.quotaSignIn,
+              let draftId = signIn.draftId else { return false }
+        return reference?.draftId != draftId || reference?.sessionId != signIn.scope.sessionId
+    }
+
+    // Reload and lazy chat creation can run before the recovered account's first sync finishes.
+    func deferChatRequestDuringGuestUpgrade(_ request: GuestUpgradeChatRequest) -> Bool {
+        guard let recovery = self.cloudCredentialRecoveryState,
+              let pending = try? self.loadPendingGuestUpgradeState(),
+              pending.common.apiBaseUrl == recovery.apiBaseUrl,
+              pending.common.configurationMode == recovery.configurationMode else { return false }
+        self.deferredGuestUpgradeChatRequests.insert(request)
+        return true
+    }
+
     func clearPendingGuestUpgradeStateAndUnblockMutations() {
+        self.deferredGuestUpgradeChatRequests.removeAll()
         self.withMutation(keyPath: \.isGuestUpgradeBlockingLocalOutboxMutations) {
             clearPendingGuestUpgradeState(userDefaults: self.userDefaults)
         }
@@ -298,6 +349,21 @@ extension FlashcardsStore {
         return try self.matchingInFlightPendingGuestUpgradeState(apiBaseUrl: apiBaseUrl) != nil
     }
 
+    private func bindCompletedGuestUpgradeDraftForSignIn(
+        _ state: PendingGuestUpgradeCompletedState
+    ) throws -> PendingGuestUpgradeCompletedState {
+        guard self.cloudSettings?.cloudState == .guest, let chat = self.cachedAIChatStore,
+              chat.quotaSignIn?.draftId != nil else { return state }
+        var updated = state
+        updated.common.chatDraft = try chat.quotaDraftForGuestUpgrade(
+            guestUserId: state.guestUserId,
+            guestWorkspaceId: state.common.chatDraft?.guestWorkspaceId ?? self.workspace?.workspaceId,
+            apiBaseUrl: state.common.apiBaseUrl, configurationMode: state.common.configurationMode
+        )
+        try self.savePendingGuestUpgradeState(state: .completed(updated))
+        return updated
+    }
+
     /// Call it only from a workspace completion body that reaches it with nothing suspended since
     /// the task head. The credential write below has no cancellation read of its own and relies on
     /// the head check in `CloudSessionRuntime.runWorkspaceCompletion`; a caller that arrives here
@@ -313,9 +379,10 @@ extension FlashcardsStore {
             return nil
         }
 
+        let updated = try self.bindCompletedGuestUpgradeDraftForSignIn(completedState)
         try self.saveSignInCredentials(credentials: linkContext.credentials)
         try await self.finalizePendingGuestUpgradeCompletion(
-            state: completedState,
+            state: updated,
             trigger: trigger
         )
         return completedState.workspace
@@ -556,7 +623,7 @@ extension FlashcardsStore {
         try Task.checkCancellation()
         try await self.finishCompletedGuestCloudLink(
             linkedSession: linkedSession,
-            workspace: state.workspace,
+            state: state,
             trigger: trigger
         )
         try Task.checkCancellation()
@@ -567,8 +634,14 @@ extension FlashcardsStore {
         // the marker, so no credential here can be analytics-only. Re-check this site, and the same
         // call in `completeGuestLocalRecoveryCloudLink`, if that clear point ever moves.
         try self.clearGuestSessionIfNeeded()
+        let deferred = self.isCloudCredentialRecoveryRequired ? self.deferredGuestUpgradeChatRequests : []
         self.clearPendingGuestUpgradeStateAndUnblockMutations()
         self.clearCloudCredentialRecoveryState()
+        if state.common.chatDraft != nil || !deferred.isEmpty,
+           let activeSession = self.cloudRuntime.activeCloudSession(),
+           cloudLinkedSessionsMatchStableContext(activeSession, linkedSession) {
+            self.cachedAIChatStore?.refreshChatAfterGuestUpgrade(state, deferred: deferred)
+        }
         self.globalErrorMessage = ""
         self.retryAIConsentSync()
         self.triggerFirstReviewOnboardingPush()
@@ -588,6 +661,14 @@ extension FlashcardsStore {
         if try self.loadPendingGuestUpgradeState()?.requiresCompletion != true {
             self.reviewSubmissionOutboxMutationGate.unblockReviewSubmissions()
         }
+    }
+
+    private func drainGuestChatAttachments() async throws {
+        while let transfer = self.cachedAIChatStore?.activeAttachmentTransfers.values.first {
+            try Task.checkCancellation()
+            await transfer.value
+        }
+        try Task.checkCancellation()
     }
 
     private func completePendingGuestUpgradeIfNeeded(
@@ -654,6 +735,12 @@ extension FlashcardsStore {
             // leave a pending-upgrade record naming the abandoned account behind a reset that has
             // already cleared it, so the write re-reads cancellation rather than trusting the await.
             try Task.checkCancellation()
+            self.isDrainingGuestChatAttachments = true
+            defer { self.isDrainingGuestChatAttachments = false }
+            try await self.drainGuestChatAttachments()
+            guard try self.loadPendingGuestUpgradeState() == state else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
             try self.aiConsent.transferAcknowledgedGuest(
                 guest: AIConsentActor(session: CloudLinkedSession(
                     userId: guestSession.userId, workspaceId: guestSession.workspaceId, email: nil,
@@ -721,8 +808,9 @@ extension FlashcardsStore {
                 "In-flight pending guest upgrade credential mismatch: pendingApiBaseUrl=\(state.common.apiBaseUrl) credentialApiBaseUrl=\(guestSession.apiBaseUrl) pendingMode=\(state.common.configurationMode.rawValue) credentialMode=\(guestSession.configurationMode.rawValue)"
             )
         }
-        guard guestSession.userId == state.guestIdentity.userId
-            && guestSession.workspaceId == state.guestIdentity.workspaceId else {
+        guard guestSession.userId == state.guestIdentity.userId,
+              guestSession.workspaceId == state.guestIdentity.workspaceId,
+              state.common.chatDraft == nil || state.common.chatDraft?.guestWorkspaceId == guestSession.workspaceId else {
             throw LocalStoreError.database(
                 "In-flight pending guest upgrade guest identity mismatch: pendingGuestUserId=\(state.guestIdentity.userId) credentialGuestUserId=\(guestSession.userId) pendingGuestWorkspaceId=\(state.guestIdentity.workspaceId) credentialGuestWorkspaceId=\(guestSession.workspaceId). Restore the original guest session for this pending upgrade before retrying recovery."
             )
@@ -793,7 +881,7 @@ extension FlashcardsStore {
 
     private func finishCompletedGuestCloudLink(
         linkedSession: CloudLinkedSession,
-        workspace: CloudWorkspaceSummary,
+        state: PendingGuestUpgradeCompletedState,
         trigger: CloudSyncTrigger
     ) async throws {
         try await self.cloudRuntime.runCloudLinkTransition { [weak self] in
@@ -803,7 +891,7 @@ extension FlashcardsStore {
 
             try await self.performCompletedGuestCloudLink(
                 linkedSession: linkedSession,
-                workspace: workspace,
+                state: state,
                 trigger: trigger
             )
         }
@@ -812,9 +900,26 @@ extension FlashcardsStore {
 
     private func performCompletedGuestCloudLink(
         linkedSession: CloudLinkedSession,
-        workspace: CloudWorkspaceSummary,
+        state: PendingGuestUpgradeCompletedState,
         trigger: CloudSyncTrigger
     ) async throws {
+        let workspace = state.workspace
+        if let reference = state.common.chatDraft {
+            self.isDrainingGuestChatAttachments = true
+            defer { self.isDrainingGuestChatAttachments = false }
+            try await self.drainGuestChatAttachments()
+            let isSource = self.cloudSettings?.cloudState == .guest
+                && self.cloudSettings?.linkedUserId == state.guestUserId && self.workspace?.workspaceId == reference.guestWorkspaceId
+            let isLinkedOwner = self.cloudSettings?.cloudState == .linked
+                && self.cloudSettings?.linkedUserId == linkedSession.userId
+            guard isSource || isLinkedOwner, try self.loadPendingGuestUpgradeState() == .completed(state) else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
+        }
+        // Only the verified sign-in can change the binding. The completed checkpoint survives this handoff.
+        if self.requiresGuestUpgradeDraftBinding(state.common.chatDraft) {
+            throw GuestUpgradeDraftBindingRequired()
+        }
         let context = try requireLocalMutationContext(database: self.database, workspace: self.workspace)
 
         self.cloudRuntime.cancelForWorkspaceSwitch()
@@ -832,10 +937,7 @@ extension FlashcardsStore {
                 migrationKind: migrationKind,
                 remoteWorkspaceIsEmpty: nil
             )
-            // Nothing suspends between the head of the link transition task and this migration, so
-            // the head check in `CloudSessionRuntime.runCloudLinkTransition` is the only cancellation
-            // read it gets. Anything awaited above it needs its own read, or an erase lands here and
-            // this deletes the workspace it just created.
+            try Task.checkCancellation()
             try context.database.switchGuestUpgradeToLinkedWorkspaceFromRemote(
                 localWorkspaceId: context.workspaceId,
                 linkedSession: linkedSession,
@@ -846,6 +948,9 @@ extension FlashcardsStore {
             self.cloudRuntime.setActiveCloudSession(linkedSession: linkedSession)
             try self.reload()
             didCompleteLocalLink = true
+            if state.common.chatDraft != nil {
+                try self.aiChatStore.restoreQuotaDraftAfterGuestUpgrade(state)
+            }
             logCloudFlowPhase(
                 phase: .linkLocalWorkspace,
                 outcome: "success",

@@ -444,7 +444,16 @@ final class CloudSessionRuntime {
         operation: @escaping @MainActor () async throws -> CloudWorkspaceSummary
     ) async throws -> CloudWorkspaceSummary {
         if let activeWorkspaceCompletionTask = self.state.activeWorkspaceCompletionTask {
-            return try await activeWorkspaceCompletionTask.task.value
+            let generation = self.syncGeneration
+            do {
+                return try await activeWorkspaceCompletionTask.task.value
+            } catch is GuestUpgradeDraftBindingRequired {
+                // Recovery stopped before migration. Only one waiting sign-in may take over its checkpoint.
+                try self.checkSyncGeneration(generation)
+                if let current = self.state.activeWorkspaceCompletionTask, current.id != activeWorkspaceCompletionTask.id {
+                    return try await current.task.value
+                }
+            }
         }
 
         let workspaceCompletion = CloudWorkspaceCompletionState(

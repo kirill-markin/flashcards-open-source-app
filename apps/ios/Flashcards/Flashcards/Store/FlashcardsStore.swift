@@ -122,7 +122,11 @@ final class FlashcardsStore {
     var progressErrorMessage: String
     var isProgressRefreshing: Bool
     var communityPublicProfile: CommunityPublicProfile?
-    var cloudEntitlement: CloudEntitlement?
+    var cloudEntitlement: CloudEntitlement? {
+        didSet {
+            if oldValue != self.cloudEntitlement { self.invalidateAIUsageForEntitlementChange() }
+        }
+    }
     var stylePreviewState = StylePreviewState()
     @ObservationIgnored var stylePreviewStorageKey: String?
     @ObservationIgnored var stylePreviewExpiryTask: Task<Void, Never>?
@@ -150,6 +154,7 @@ final class FlashcardsStore {
     var isOwnOpenAIKeyActive: Bool
     /// The last `GET /me/ai-usage` read; see `FlashcardsStore+AIUsage`.
     var aiUsageSnapshot: AIUsageSnapshot?
+    @ObservationIgnored var aiUsageRefreshGeneration = 0
     var reviewNotificationsSettings: ReviewNotificationsSettings
     var strictRemindersSettings: StrictRemindersSettings
     var reviewReminderAttentionState: ReviewReminderAttentionState?
@@ -238,6 +243,7 @@ final class FlashcardsStore {
     @ObservationIgnored var accountPreferencesUpdateTask: Task<Void, Never>?
     @ObservationIgnored var isAccountDeletionRunning: Bool
     var isGuestUpgradeLocalOutboxMutationBlocked: Bool
+    var isDrainingGuestChatAttachments = false
     @ObservationIgnored var activeSpreadsheetImportTask: Task<Int, Error>?
     /// Whether the `signed_out` row for the sign-out currently being attempted has already been
     /// written, so a retry after a teardown that threw cannot write a second permanent row. Released
@@ -266,6 +272,7 @@ final class FlashcardsStore {
     /// indefinitely, across that whole cohort.
     @ObservationIgnored var reportedProductAnalyticsPushFailureStages: Set<String>
     @ObservationIgnored var cachedAIChatStore: AIChatStore?
+    @ObservationIgnored var deferredGuestUpgradeChatRequests: Set<GuestUpgradeChatRequest> = []
     @ObservationIgnored var cachedAIConsentStore: AIConsentStore?
     @ObservationIgnored var aiConsentRegistrationTask: Task<Void, Never>?
     @ObservationIgnored var currentVisibleTab: AppTab
