@@ -26,6 +26,7 @@ import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
 } from "../../appError/AppErrorContext";
+import { StandaloneMessagePage } from "../../components/StandaloneMessagePage";
 import { useI18n } from "../../i18n";
 import { loadCardsByIds } from "../../localDb/cards/cards";
 import { buildClientWorkspaceReplicaId } from "../../media/mediaCrypto";
@@ -185,7 +186,7 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
   const resolvedInstallContextLoader = installContextLoader ?? localInstallContextLoader;
   const installContextState = resolvedInstallContextLoader.state;
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
-  const { messages, t, formatCount } = useI18n();
+  const { locale, messages, t, formatCount } = useI18n();
   const isWorkspaceChoiceAvailable = installContextState.status === "ready"
     && installContextState.context.workspaces.length > 1;
   const [step, setStep] = useState<CatalogImportStep>("confirm");
@@ -926,6 +927,20 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
     );
   }
 
+  const workspaceError = workspaceErrorMessage === "" ? null : (
+    <section className="content-card invite-panel" data-testid="catalog-import-workspace-error">
+      <p className="error-banner" role="alert">{workspaceErrorMessage}</p>
+    </section>
+  );
+  if (importedCopy !== null) {
+    return (
+      <StandaloneMessagePage locale={locale} className="invite-page" data-testid="catalog-import-authenticated">
+        {workspaceError}
+        <CatalogImportSyncStatus state={syncState} onRetry={() => void runPostInstallSync(importedCopy)} />
+      </StandaloneMessagePage>
+    );
+  }
+
   const isFirstConfirmation = step === "confirm";
   const isDestinationChoice = isFirstConfirmation && isWorkspaceChoiceAvailable;
   const existingCopy = isDestinationChoice ? null : previousInstall;
@@ -935,7 +950,7 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
 
   return (
     <main className="invite-page" data-testid="catalog-import-authenticated">
-      {importedCopy === null ? <CatalogImportBackNav
+      <CatalogImportBackNav
         isDisabled={isBusy || areImportOptionsLocked}
         onBack={() => {
           pendingImportRef.current = null;
@@ -944,13 +959,9 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
           else if (step === "destination") setStep(isWorkspaceChoiceAvailable ? "workspace" : "confirm");
           else navigate(workspaceId === null ? "/" : buildWorkspaceRoute(workspaceId, reviewRoute));
         }}
-      /> : null}
-      {workspaceErrorMessage === "" ? null : (
-        <section className="content-card invite-panel" data-testid="catalog-import-workspace-error">
-          <p className="error-banner" role="alert">{workspaceErrorMessage}</p>
-        </section>
-      )}
-      {importedCopy === null && step === "workspace" ? (
+      />
+      {workspaceError}
+      {step === "workspace" ? (
         <>
           <CatalogImportWorkspaceChooser
             workspaces={installContextState.context.workspaces}
@@ -961,7 +972,7 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
           {errorMessage === "" ? null : <p className="error-banner" role="alert" data-testid="workspace-import-error">{errorMessage}</p>}
         </>
       ) : null}
-      {importedCopy === null && step !== "workspace" ? (
+      {step !== "workspace" ? (
         <CatalogImportConfirmPanel
           description={t("catalogImport.installDescription")}
           confirmActionLabel={existingCopy === null
@@ -1007,9 +1018,6 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
           )}
         </CatalogImportConfirmPanel>
       ) : null}
-      {importedCopy === null ? null : (
-        <CatalogImportSyncStatus state={syncState} onRetry={() => void runPostInstallSync(importedCopy)} />
-      )}
     </main>
   );
 }

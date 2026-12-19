@@ -54,8 +54,20 @@ svg {
 
 .centered-shell {
   display: grid;
+  grid-template-rows: 1fr auto 1fr;
   place-items: center;
+  gap: 20px;
   min-height: 100vh;
+  overflow-wrap: anywhere;
+}
+
+.state-brand {
+  place-self: start left;
+  color: var(--text);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.08;
+  text-decoration: none;
 }
 
 .hero {
