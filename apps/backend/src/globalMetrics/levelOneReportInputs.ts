@@ -13,7 +13,7 @@ import {
   firstLaunchFunnelStartDate,
   parseFirstLaunchFunnelReport,
 } from "../levelOneReports/firstLaunch";
-import { reviewActivitySource } from "../levelOneReports/meaningfulActivitySql";
+import { studyActivitySource } from "../levelOneReports/meaningfulActivitySql";
 import { buildPayingAccountsSql, parsePayingAccountsBuckets, type PayingAccountsBucket } from "../levelOneReports/payingAccounts";
 import {
   defaultSiteVisitorFilterState,
@@ -285,7 +285,7 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
   const launchIsProvisional = launch !== undefined && launch.maturingCount > 0;
   if (firstLaunch.groups.length > 1) throw new Error("Level 1 dashboard received grouped First launch counts.");
 
-  const whoStudied = await loadPeople(reviewActivitySource, "Who studied report");
+  const whoStudied = await loadPeople(studyActivitySource, "Who studied report");
   const whoOpenedTheApp = await loadPeople(appOpenActivitySource, "Who opened the app report");
   const storeDelivery = parseStoreDelivery(await runStatements([buildStoreDeliverySql()]));
   const visitors = parseWhoSawUsReport(

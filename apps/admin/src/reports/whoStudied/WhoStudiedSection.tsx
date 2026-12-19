@@ -42,7 +42,7 @@ export function WhoStudiedSection(props: Readonly<{
       explanationId="who-studied-explanation"
       source={studyActivitySource}
       explanation={<>
-        <li>Unique people who saved at least one answer in Review or Practice, with any rating, in each UTC day, week or month.</li>
+        <li>Each bar counts people who saved any rating in Review or Practice during that UTC day, week or month. Neither Later nor Show answer alone counts.</li>
         <li>Each person counts once per bar across both modes, however many answers, days or devices. Guests merged into one account count as one person.</li>
         {whoStudiedReportExplanation}
       </>}
