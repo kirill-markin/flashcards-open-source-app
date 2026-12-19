@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import countries from "../../../backend/src/billing/regionalPricing/countries.json";
+import taxCoverage from "../../../backend/src/billing/regionalPricing/taxCoverage.json";
 import { loadPublicRegionalOffer } from "../api/endpoints/stripeBilling";
 import type { PublicRegionalOffer } from "../apiContracts/stripeBilling";
 
@@ -12,9 +13,17 @@ export function validatedPricingCountry(value: unknown): string | null {
   return typeof value === "string" && pricingCountryCodes.includes(value) ? value : null;
 }
 
+export function isCheckoutCountryCovered(country: string): boolean {
+  return validatedPricingCountry(country) !== null && taxCoverage.codes.includes(country);
+}
+
+export function readPricingCountry(query: URLSearchParams): string | null {
+  const values = query.getAll("pricing_country");
+  return values.length === 1 ? validatedPricingCountry(values[0]) : null;
+}
+
 function readInitialCountry(): string | null {
-  const values = new URLSearchParams(window.location.search).getAll("pricing_country");
-  const query = values.length === 1 ? validatedPricingCountry(values[0]) : null;
+  const query = readPricingCountry(new URLSearchParams(window.location.search));
   if (query !== null) return query;
   try {
     const cookie = document.cookie.split("; ").find((entry) => entry.startsWith(`${preferenceName}=`));
@@ -43,6 +52,10 @@ export function useRegionalCountry(): RegionalCountry {
   useEffect(() => {
     const query = new URLSearchParams(location.search);
     if (!query.has("pricing_country")) return;
+    const linkedCountry = readPricingCountry(query);
+    if (linkedCountry !== null && linkedCountry !== countryRef.current) restore(linkedCountry);
+    // Keep an explicit country until the signed-in quote has been compared with the guest's choice.
+    if (query.get("premium") === "checkout") return;
     query.delete("pricing_country");
     void navigate({ pathname: location.pathname, search: query.toString(), hash: location.hash }, { replace: true });
   }, [location, navigate]);
@@ -61,7 +74,10 @@ export function useRegionalCountry(): RegionalCountry {
         setCountry(next.selectedCountry);
       }
     }).catch((caught: unknown) => {
-      if (!controller.signal.aborted && countryRef.current === requestedCountry) setError(caught);
+      if (!controller.signal.aborted && countryRef.current === requestedCountry) {
+        setQuote(null);
+        setError(caught);
+      }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return (): void => controller.abort();
   }, [country, revision]);
