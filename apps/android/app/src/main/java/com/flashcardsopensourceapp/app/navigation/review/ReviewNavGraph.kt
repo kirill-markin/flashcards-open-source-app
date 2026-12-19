@@ -9,7 +9,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -86,8 +89,12 @@ private fun ReviewStylePreviewButton(appGraph: AppGraph) {
     val label = stringResource(ReviewR.string.review_style_preview_time_left, time)
     FilledTonalButton(
         onClick = keep,
+        shape = CircleShape,
         contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier = Modifier.testTag("review_style_preview_keep").semantics { contentDescription = label }
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = FilterChipDefaults.Height)
+            .testTag("review_style_preview_keep")
+            .semantics { contentDescription = label }
     ) {
         Text(time, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
     }
