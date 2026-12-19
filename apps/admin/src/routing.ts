@@ -31,7 +31,7 @@ export const levelOneMetricDetails = ["first-launch", "who-saw-us", "who-opened-
 export type LevelOneMetricDetail = (typeof levelOneMetricDetails)[number];
 
 /** The funnels that have a Details page, by their `FunnelAnchor.funnelId`, which is also the slug of its path. */
-export const funnelDetails = ["first-launch"] as const;
+export const funnelDetails = ["first-launch", "paywall"] as const;
 
 export type FunnelDetail = (typeof funnelDetails)[number];
 
