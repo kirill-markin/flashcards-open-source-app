@@ -1,6 +1,6 @@
 import { recentTagDurationMs } from "../../../localDb/cards/tags/recentTagBadges";
 import type { ChatFileUploadAccount } from "../../../api/endpoints/chatFileUploads";
-import type { ToolCallContentPart } from "../../../types";
+import type { ChatRunResult, ToolCallContentPart } from "../../../types";
 
 type SqlToolResult = Readonly<{
   ok?: boolean;
@@ -20,13 +20,32 @@ export function toolConfirmedCardAddition(tool: ToolCallContentPart): boolean {
   }
 }
 
+export type ReadyChatCards = ChatRunResult & Readonly<{
+  userId: string;
+  accountId: string;
+  sessionId: string;
+  assistantItemId: string;
+}>;
+
 export type ChatTagBadgeRun = Readonly<{
+  readyCards?: ReadyChatCards;
   account: ChatFileUploadAccount;
   workspaceId: string;
   sessionId: string;
   runId: string;
   outputs: Map<string, Readonly<{ json: string; confirmedAtMs: number }>>;
 }>;
+
+export function completedChatRun(
+  run: ChatTagBadgeRun, result: ChatRunResult | undefined, assistantItemId: string | null,
+): ChatTagBadgeRun | null {
+  if (result !== undefined && result.runId === run.runId && result.workspaceId === run.workspaceId
+    && result.createdCardCount >= 5 && assistantItemId !== null && assistantItemId !== "") {
+    return { ...run, readyCards: { ...result, assistantItemId, sessionId: run.sessionId,
+      userId: run.account.userId, accountId: run.account.accountId } };
+  }
+  return run.outputs.size === 0 ? null : run;
+}
 
 export function hasUnexpiredChatTagBadgeOutputs(run: ChatTagBadgeRun): boolean {
   const now = Date.now();

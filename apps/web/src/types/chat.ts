@@ -66,7 +66,14 @@ export type AiUsageStatus = Readonly<{
   }>;
 }>;
 
+export type ChatRunResult = Readonly<{
+  runId: string;
+  workspaceId: string;
+  createdCardCount: number;
+}>;
+
 export type ChatSessionHistoryMessage = Readonly<{
+  runResult?: ChatRunResult;
   role: "user" | "assistant";
   content: ReadonlyArray<ContentPart>;
   timestamp: number;

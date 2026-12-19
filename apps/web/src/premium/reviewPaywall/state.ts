@@ -2,6 +2,7 @@ import type { PaywallShownInput, PaywallState } from "../../apiContracts/paywall
 
 export const emptyPaywallState: PaywallState = {
   introShownAt: null, introLocalDate: null, introTimeZone: null, followUpShownAt: null, lastShownAt: null, periodicShownAt: null,
+  chatResultShownAt: null, appOpenShownAt: null,
 };
 
 function earlier(left: string | null, right: string | null): string | null {
@@ -30,6 +31,8 @@ export function mergePaywallState(left: PaywallState, right: PaywallState): Payw
     followUpShownAt: earlier(left.followUpShownAt, right.followUpShownAt),
     lastShownAt: later(left.lastShownAt, right.lastShownAt),
     periodicShownAt: later(left.periodicShownAt, right.periodicShownAt),
+    chatResultShownAt: later(left.chatResultShownAt, right.chatResultShownAt),
+    appOpenShownAt: later(left.appOpenShownAt, right.appOpenShownAt),
   };
 }
 
@@ -41,5 +44,7 @@ export function applyPaywallShown(state: PaywallState, input: PaywallShownInput)
     followUpShownAt: input.reviewTrigger === "day3" ? input.shownAt : null,
     lastShownAt: input.shownAt,
     periodicShownAt: input.reviewTrigger === "weekly" ? input.shownAt : null,
+    chatResultShownAt: input.reviewTrigger === "chat_result" ? input.shownAt : null,
+    appOpenShownAt: input.reviewTrigger === "app_open" ? input.shownAt : null,
   });
 }

@@ -1,12 +1,14 @@
 import {
   parseChatComposerSuggestionArray,
   parseContentPartArray,
+  readChatRunResult,
 } from "../../apiContracts/chat";
 import { ApiContractError } from "../../apiContracts/core";
 import { getWebLiveClientId, webAppVersion } from "../../clientIdentity";
 import type {
   ChatComposerSuggestion,
   ChatLiveStream,
+  ChatRunResult,
   ContentPart,
 } from "../../types";
 
@@ -75,6 +77,7 @@ export type ChatLiveEvent =
   }>)
   | (ChatLiveEventMetadata<string | null> & Readonly<{
     type: "run_terminal";
+    runResult?: ChatRunResult;
     outcome: ChatRunTerminalOutcome;
     message?: string;
     assistantItemId?: string;
@@ -528,6 +531,7 @@ export function parseChatLiveEvent(
       ...metadata,
       type,
       outcome,
+      runResult: readChatRunResult(objectValue),
       ...(readStringField(objectValue, "message") === null ? {} : { message: readStringField(objectValue, "message") as string }),
       ...(readStringField(objectValue, "assistantItemId") === null ? {} : { assistantItemId: readStringField(objectValue, "assistantItemId") as string }),
       ...(readBooleanField(objectValue, "isError") === null ? {} : { isError: readBooleanField(objectValue, "isError") as boolean }),

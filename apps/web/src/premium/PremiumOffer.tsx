@@ -14,6 +14,7 @@ type PremiumOfferProps = Readonly<{
   request: PremiumRequest;
   entitlement: EntitlementSnapshot | null;
   presentation: PaywallPresentation | null;
+  beforeOpen: () => boolean;
   onVisible: () => void;
   onDismiss: () => void;
   onContinueFree: () => void;
@@ -39,7 +40,7 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (dialog === null) {
+    if (dialog === null || !props.beforeOpen()) {
       return;
     }
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;

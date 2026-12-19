@@ -55,6 +55,7 @@ import {
 } from "../customInstructions/workspaceChatInstructionsStore";
 import { settingsChatInstructionsRoute, splitWorkspaceRoutePath } from "../../routes";
 import { useWorkspacePath } from "../../useWorkspacePath";
+import { ChatCardResult } from "./ChatCardResult";
 
 type Props = Readonly<{
   mode: "sidebar" | "fullscreen";
@@ -740,6 +741,7 @@ export function ChatPanel(props: Props): ReactElement {
               </div>
             );
           })}
+          <ChatCardResult isRequestingPermission={dictationState === "requesting_permission"} />
           {isNewChatEmpty ? null : composerSuggestionsRow}
           {isBrowserGuest && visibleGuestAiRefusal !== null ? (
             <section className="chat-guest-sign-in" role="status" data-testid="guest-ai-sign-in" data-feature={visibleGuestAiRefusal.feature} data-scope={visibleGuestAiRefusal.scope}>
