@@ -28,7 +28,9 @@ import { GuestSignIn } from "../../../../screens/settings/account/guest/GuestSig
 import type { BinaryPendingAttachment } from "../../../attachments/FileAttachment";
 import { useChatDraft } from "../../../composer/drafts/ChatDraftContext";
 import {
-  createUpdatedChatDraft, loadChatDraftWorkspaceState, readGuestDraftsForSignIn, retireCheckoutChatDraftSource,
+  clearStoredChatDraftForSessionIfUnchanged, createUpdatedChatDraft, loadChatDraftWorkspaceState,
+  loadStoredChatDraftForSession, readGuestDraftsForSignIn,
+  retireCheckoutChatDraftSource,
   storeChatDraftWorkspaceState, unmarkedGuestDraftId, type StoredChatDraft,
 } from "../../../composer/drafts/chatDraftStorage";
 import {
@@ -106,20 +108,38 @@ function blockRetirement(sessionId: string): () => void {
     }
     set(name, value);
   });
-  return () => writes.mockRestore();
+  const remove = window.localStorage.removeItem.bind(window.localStorage);
+  const removals = vi.spyOn(window.localStorage, "removeItem").mockImplementation((name) => {
+    if (!name.startsWith("flashcards-chat-drafts::workspace-1::" + sessionId + "::")) remove(name);
+  });
+  return () => { writes.mockRestore(); removals.mockRestore(); };
 }
 
 function changeDestinationAtSave(destination: StoredChatDraft | undefined): void {
-  const key = "flashcards-chat-drafts::workspace-1::destination";
-  const get = window.localStorage.getItem.bind(window.localStorage);
-  // Only an existing key is read while taking the initial workspace snapshot.
-  let readsUntilSave = get(key) === null ? 1 : 2;
-  const reads = vi.spyOn(window.localStorage, "getItem").mockImplementation((name) => {
-    if (name === key && --readsUntilSave === 0) {
-      reads.mockRestore();
-      expect(storeChatDraftWorkspaceState(owner.workspaceId, { destination })).toBe(true);
+  const prefix = "flashcards-chat-drafts::workspace-1::destination::";
+  const storage = window.localStorage;
+  const compete = () => expect(storeChatDraftWorkspaceState(owner.workspaceId, { destination })).toBe(true);
+  if (loadChatDraftWorkspaceState(owner.workspaceId).destination === undefined) {
+    const set = storage.setItem.bind(storage);
+    const writes = vi.spyOn(storage, "setItem").mockImplementation((name, value) => {
+      if (name.startsWith(prefix)) {
+        writes.mockRestore();
+        compete();
+      }
+      set(name, value);
+    });
+    return;
+  }
+  // An interrupted move reuses its copy. Replace it just after the editor reads it for the retry.
+  const get = storage.getItem.bind(storage);
+  let reads = 0;
+  const lookup = vi.spyOn(storage, "getItem").mockImplementation((name) => {
+    const value = get(name);
+    if (name.startsWith(prefix) && ++reads === 2) {
+      lookup.mockRestore();
+      compete();
     }
-    return get(name);
+    return value;
   });
 }
 
@@ -384,7 +404,7 @@ describe("chat sign-in and draft storage", () => {
     await act(async () => remove.click());
     expect([...writes.mock.calls, ...removals.mock.calls].filter(([key]) => key.startsWith("flashcards-chat-drafts::"))).toEqual([]);
     writes.mockImplementation((key, raw) => {
-      if (key === "flashcards-chat-drafts::workspace-1::" + sessionId) {
+      if (key.startsWith("flashcards-chat-drafts::workspace-1::" + sessionId + "::")) {
         storeChatDraftWorkspaceState(owner.workspaceId, { other: createUpdatedChatDraft({ inputText: "other", pendingAttachments: [] }) });
       }
       set(key, raw);
@@ -435,7 +455,7 @@ describe("chat sign-in and draft storage", () => {
     await renderChatPanel();
     const sessionId = createNewChatSessionMock.mock.calls[0][0];
     const key = "flashcards-chat-drafts::workspace-1";
-    const draft = createUpdatedChatDraft({ inputText: "legacy", pendingAttachments: [] });
+    const draft = { inputText: "legacy", pendingAttachments: [], updatedAt: Date.now() };
     const draftsBySessionId = drafts === "only" ? { [sessionId]: draft } : { [sessionId]: draft, other: draft };
     window.localStorage.setItem(key, JSON.stringify({ version: 1, draftsBySessionId }));
     await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key })); });
@@ -444,42 +464,37 @@ describe("chat sign-in and draft storage", () => {
     else await click("chat-send-button");
     await flushAsync();
     expect(startChatRunMock).toHaveBeenCalledTimes(action === "send" ? 1 : 0);
-    if (drafts === "only") {
-      expect(queryChatComposerInput(getContainer())?.value).toBe("");
-      expect(loadChatDraftWorkspaceState(owner.workspaceId)).toEqual({});
-      expect(window.localStorage.getItem(key)).toBeNull();
-      expect(vi.mocked(window.localStorage.setItem).mock.calls.some(([name]) => name.startsWith(key))).toBe(false);
-    } else {
-      expect(useAppDataMock().setErrorMessage).toHaveBeenCalledWith(translateMessage("en", "chatPanel.errors.draftSaveFailed", undefined));
-      expect(queryChatComposerInput(getContainer())?.value).toBe("legacy");
-      expect(loadChatDraftWorkspaceState(owner.workspaceId)).toEqual(draftsBySessionId);
-    }
+    expect(useAppDataMock().setErrorMessage).toHaveBeenCalledWith(translateMessage("en", "chatPanel.errors.draftSaveFailed", undefined));
+    expect(queryChatComposerInput(getContainer())?.value).toBe("legacy");
+    expect(loadChatDraftWorkspaceState(owner.workspaceId)).toEqual(draftsBySessionId);
   });
 
   it.each([
-    ["session", "send"], ["session", "clear"], ["legacy", "send"], ["shared legacy", "send"],
-  ])("preserves a same-time peer replacement during %s cleanup on %s", async (source, action) => {
+    ["session", "send"], ["session", "clear"], ["legacy", "send"], ["shared legacy", "send"], ["old session", "clear"],
+  ])("preserves a peer replacement during %s cleanup on %s", async (source, action) => {
     await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
     const sessionId = createNewChatSessionMock.mock.calls[0][0];
     const key = "flashcards-chat-drafts::workspace-1";
-    const original = createUpdatedChatDraft({ inputText: "accepted text", pendingAttachments: [] });
-    const peer = { ...original, inputText: "other tab" };
-    const other = createUpdatedChatDraft({ inputText: "unrelated", pendingAttachments: [] });
+    const original = { inputText: "accepted text", pendingAttachments: [], updatedAt: Date.now() };
+    const peer: StoredChatDraft = source === "session" ? { ...original, revisionId: crypto.randomUUID() }
+      : { ...original, inputText: "other tab", updatedAt: source === "old session" ? original.updatedAt + 1 : original.updatedAt };
+    const other = { ...original, inputText: "unrelated" };
+    const sessionKey = key + "::" + sessionId;
     if (source === "session") expect(storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: original })).toBe(true);
+    else if (source === "old session") window.localStorage.setItem(sessionKey, JSON.stringify({ ...original, revisionId: crypto.randomUUID() }));
     else window.localStorage.setItem(key, JSON.stringify({ version: 1,
       draftsBySessionId: source === "legacy" ? { [sessionId]: original } : { [sessionId]: original, other } }));
     await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key })); });
     const set = window.localStorage.setItem.bind(window.localStorage);
     const remove = window.localStorage.removeItem.bind(window.localStorage);
-    const sessionKey = key + "::" + sessionId;
-    const previous = JSON.parse(window.localStorage.getItem(sessionKey) ?? "{}");
-    const replace = () => set(sessionKey, JSON.stringify({ ...previous, ...peer }));
     vi.spyOn(window.localStorage, "removeItem").mockImplementation((name) => {
-      if (name === key) replace();
+      if (name.startsWith(sessionKey + "::")) set(sessionKey + "::" + peer.revisionId, JSON.stringify(peer));
       remove(name);
     });
     vi.spyOn(window.localStorage, "setItem").mockImplementation((name, value) => {
-      if (name.startsWith("flashcards-chat-drafts::retired:")) replace();
+      if (name.startsWith("flashcards-chat-drafts::retired:")) {
+        set(key, JSON.stringify({ version: 1, draftsBySessionId: { [sessionId]: peer, other } }));
+      }
       set(name, value);
     });
     if (action === "send") await click("chat-send-button");
@@ -487,17 +502,118 @@ describe("chat sign-in and draft storage", () => {
     await flushAsync();
     expect(startChatRunMock).toHaveBeenCalledTimes(action === "send" ? 1 : 0);
     expect(composer.draft.inputText).toBe(peer.inputText);
-    const expected = source === "shared legacy" ? { [sessionId]: peer, other } : { [sessionId]: peer };
+    const expected = source === "session" ? { [sessionId]: peer } : { [sessionId]: peer, other };
     expect(loadChatDraftWorkspaceState(owner.workspaceId)).toEqual(expected);
     expect(readGuestDraftsForSignIn(owner.workspaceId)).toEqual(expected);
+    expect(loadStoredChatDraftForSession(owner.workspaceId, sessionId)).toEqual(peer);
     expect(composer.getDraftNavigationBlocker()).toBeNull();
+  });
+
+  it("saves and clears independent drafts beside a malformed legacy map without relaxing sign-in", async () => {
+    const key = "flashcards-chat-drafts::workspace-1";
+    window.localStorage.setItem(key, "{");
+    await renderChatPanel();
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const input = queryChatComposerInput(getContainer())!;
+    await act(async () => setTextareaValue(input, "draft"));
+    await act(async () => setTextareaValue(input, "edited"));
+    expect(readStoredDraftInputText(owner.workspaceId, sessionId)).toBe("edited");
+    expect(() => readGuestDraftsForSignIn(owner.workspaceId)).toThrow("invalid");
+    await act(async () => setTextareaValue(input, ""));
+    expect(readStoredDraftInputText(owner.workspaceId, sessionId)).toBeNull();
+    expect(window.localStorage.getItem(key)).toBe("{");
+  });
+
+  it("reconciles interrupted edits without displacing another conversation", async () => {
+    await renderChatPanel();
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const input = queryChatComposerInput(getContainer())!;
+    const storage = window.localStorage;
+    await act(async () => setTextareaValue(input, "first"));
+    const first = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const prefix = "flashcards-chat-drafts::workspace-1::" + sessionId + "::";
+    const key = prefix + first.revisionId;
+    const raw = storage.getItem(key)!;
+    storage.setItem("flashcards-chat-drafts::workspace-1", JSON.stringify({ version: 1, draftsBySessionId: { other: first } }));
+    await act(async () => setTextareaValue(input, "second"));
+    expect(loadChatDraftWorkspaceState(owner.workspaceId).other).toEqual(first);
+    // Recreate the durable state after publication but before predecessor cleanup.
+    storage.setItem(key, raw);
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+    expect(input.value).toBe("second");
+    await click("chat-send-button");
+    await flushAsync();
+    expect(storage.getItem(key)).toBeNull();
+    expect(readStoredDraftInputText(owner.workspaceId, sessionId)).toBeNull();
+
+    await act(async () => setTextareaValue(input, "predecessor"));
+    const previous = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const previousKey = prefix + previous.revisionId;
+    const peer = { ...previous, inputText: "interrupted peer", updatedAt: previous.updatedAt + 10000, revisionId: crypto.randomUUID() };
+    const remove = storage.removeItem.bind(storage);
+    const interruption = vi.spyOn(storage, "removeItem").mockImplementation((name) => {
+      if (name === previousKey) throw new DOMException("Interrupted", "SecurityError");
+      remove(name);
+    });
+    const set = storage.setItem.bind(storage);
+    const writes = vi.spyOn(storage, "setItem").mockImplementation((name, value) => {
+      if (name.startsWith(prefix)) {
+        writes.mockRestore();
+        expect(() => storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: peer })).toThrow("Interrupted");
+        interruption.mockRestore();
+      }
+      set(name, value);
+    });
+    await act(async () => setTextareaValue(input, "local edit"));
+    expect(loadStoredChatDraftForSession(owner.workspaceId, sessionId, previous)).toEqual(peer);
+    expect(input.value).toBe("local edit");
+    expect(loadChatDraftWorkspaceState(owner.workspaceId)[sessionId]).toEqual(peer);
+    expect(unloadPrevented()).toBe(true);
+  });
+
+  it.each(["original", "recovered", "second recovery", "second recovery with peer"])("retires only the submitted revision (%s)", async (session) => {
+    const recoverAgain = session.startsWith("second recovery");
+    if (recoverAgain) {
+      await renderRefusedImport();
+      await click("chat-attachment-remove");
+    } else {
+      await renderChatPanel();
+      await act(async () => setTextareaValue(queryChatComposerInput(getContainer())!, "same text"));
+    }
+    const accept = startChatRunMock.getMockImplementation()!;
+    const gate = Promise.withResolvers<void>();
+    if (session !== "original") startChatRunMock.mockRejectedValueOnce(createChatSessionIdConflictError());
+    startChatRunMock.mockImplementationOnce(async (...args) => {
+      await gate.promise;
+      if (recoverAgain) throw new ApiErrorMock(409, "Chat changed", "CHAT_SESSION_NOT_CURRENT");
+      return accept(...args);
+    });
+    await click("chat-send-button");
+    await flushAsync();
+    const sessionId = createNewChatSessionMock.mock.calls.at(-1)![0];
+    const copy = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const peer = session === "second recovery" ? null : { ...copy, revisionId: crypto.randomUUID() };
+    if (peer !== null) {
+      expect(storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: peer })).toBe(true);
+      await act(async () => { window.dispatchEvent(new StorageEvent("storage", {
+        key: "flashcards-chat-drafts::workspace-1::" + sessionId,
+      })); });
+    }
+    if (recoverAgain) {
+      getCurrentChatSnapshotMock.mockResolvedValueOnce(createChatSnapshot({ sessionId: "destination", conversationScopeId: "destination" }));
+    }
+    await act(async () => gate.resolve());
+    await flushAsync();
+    if (recoverAgain) expect(readStoredDraftInputText(owner.workspaceId, "destination")).toBe(copy.inputText);
+    expect(loadStoredChatDraftForSession(owner.workspaceId, sessionId)).toEqual(peer);
+    expect(queryChatComposerInput(getContainer())?.value).toBe(copy.inputText);
   });
 
   it("retains the saved card when the browser silently ignores its deletion", async () => {
     await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
     const card = { type: "card" as const, attachmentId: "attachment", cardId: "card", frontText: "Q", backText: "A", tags: [] };
     await act(async () => { expect(composer.replacePendingAttachments([card])).toBe(true); });
-    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => undefined);
+    vi.spyOn(window.localStorage, "removeItem").mockImplementation(() => undefined);
     await act(async () => { expect(composer.replacePendingAttachments([])).toBe(false); });
     expect(composer.draft.pendingAttachments).toEqual([card]);
     expect(useAppDataMock().setErrorMessage).toHaveBeenCalledWith(translateMessage("en", "chatPanel.errors.draftSaveFailed", undefined));
@@ -507,7 +623,7 @@ describe("chat sign-in and draft storage", () => {
     await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
     const sessionId = createNewChatSessionMock.mock.calls[0][0];
     const source = createUpdatedChatDraft({ inputText: "same message", pendingAttachments: [] });
-    const destination = { ...source, updatedAt: source.updatedAt + 1 };
+    const destination = { ...source, updatedAt: source.updatedAt + 1, revisionId: crypto.randomUUID() };
     expect(storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: source })).toBe(true);
     await act(async () => { window.dispatchEvent(new StorageEvent("storage", {
       key: "flashcards-chat-drafts::workspace-1::" + sessionId,
@@ -519,6 +635,372 @@ describe("chat sign-in and draft storage", () => {
     const stored = loadChatDraftWorkspaceState(owner.workspaceId);
     expect(stored[sessionId]).toEqual(source);
     expect(stored.destination).toEqual(destination);
+  });
+
+  it.each([
+    "first move", "retry", "first move release", "retry release", "parallel publication", "parallel publication at release", "source edit",
+  ])("preserves competing edits and files at source removal (%s)", async (attempt) => {
+    await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
+    await act(async () => composer.replaceInputText("source"));
+    await selectAttachmentFiles([new File(["local"], "attached.txt")]);
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const source = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const files = composer.draft.pendingAttachments;
+    const move = () => composer.moveDraftToSession(sessionId, source.updatedAt, "destination", composer.draft);
+    if (attempt.startsWith("retry")) {
+      const allow = blockRetirement(sessionId);
+      await act(async () => { expect(move()).toBeNull(); });
+      allow();
+    }
+    const destination = createUpdatedChatDraft({ inputText: "peer", pendingAttachments: [] });
+    const set = window.localStorage.setItem.bind(window.localStorage);
+    const prefix = attempt.endsWith("release") ? "flashcards-chat-drafts::release:" : "flashcards-chat-drafts::moving:";
+    const writes = vi.spyOn(window.localStorage, "setItem").mockImplementation((key, raw) => {
+      if (key.startsWith(prefix)) {
+        writes.mockRestore();
+        if (attempt.startsWith("parallel publication")) {
+          set("flashcards-chat-drafts::workspace-1::destination::" + destination.revisionId, JSON.stringify(destination));
+        } else {
+          const target = attempt === "source edit" ? sessionId : "destination";
+          expect(storeChatDraftWorkspaceState(owner.workspaceId, { [target]: destination })).toBe(true);
+        }
+      }
+      set(key, raw);
+    });
+    if (attempt === "source edit") {
+      await act(async () => { expect(move()).not.toBeNull(); });
+      expect(loadChatDraftWorkspaceState(owner.workspaceId)).toMatchObject({
+        [sessionId]: destination, destination: { inputText: source.inputText },
+      });
+      expect(composer.otherDraftFiles[0].attachment).toBe(files[0]);
+      return;
+    }
+    await act(async () => { expect(move()).toBeNull(); });
+    expect(loadChatDraftWorkspaceState(owner.workspaceId)).toEqual({ [sessionId]: source, destination });
+    expect(composer.draft.pendingAttachments).toBe(files);
+    await act(async () => composer.clearDraft());
+    expect(loadChatDraftWorkspaceState(owner.workspaceId)).toEqual({ destination });
+  });
+
+  it.each(["late reservation", "blocked release", "contested clear"])("keeps both drafts on rollback with a %s", async (race) => {
+    await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
+    await act(async () => composer.replaceInputText("source"));
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const source = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const destination = createUpdatedChatDraft({ inputText: "peer", pendingAttachments: [] });
+    const storage = window.localStorage;
+    const set = storage.setItem.bind(storage);
+    const remove = storage.removeItem.bind(storage);
+    const rollback = vi.fn((release: string, operation: string) => {
+      const copy = readGuestDraftsForSignIn(owner.workspaceId).destination;
+      expect(loadStoredChatDraftForSession(owner.workspaceId, sessionId)).toBeNull();
+      set("flashcards-chat-drafts::workspace-1::destination::" + destination.revisionId, JSON.stringify(destination));
+      if (race === "contested clear") {
+        expect(clearStoredChatDraftForSessionIfUnchanged(owner.workspaceId, "destination", copy, copy.updatedAt))
+          .toEqual({ status: "failed" });
+      }
+      vi.spyOn(storage, "removeItem").mockImplementation((key) => {
+        if (key === release && race === "blocked release") return;
+        remove(key);
+        if (key === release && race === "late reservation") remove(operation + ":pending");
+      });
+    });
+    vi.spyOn(storage, "setItem").mockImplementation((key, value) => {
+      set(key, value);
+      if (key.startsWith("flashcards-chat-drafts::release:")) rollback(key, value);
+    });
+    await act(async () => {
+      expect(composer.moveDraftToSession(sessionId, source.updatedAt, "destination", source)).toBeNull();
+    });
+    expect(rollback).toHaveBeenCalledOnce();
+    expect(readGuestDraftsForSignIn(owner.workspaceId)).toEqual({ [sessionId]: source, destination });
+    expect(loadStoredChatDraftForSession(owner.workspaceId, sessionId)).toEqual(source);
+  });
+
+  it.each([
+    "edit", "clear", "send", "edit at cleanup", "legacy edit", "edit with blocked cleanup",
+    "overlapping sends", "overlapping sends with blocked cleanup", "send at rollback", "send after index shift",
+  ])("keeps a visible move committed on destination %s", async (action) => {
+    await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const storage = window.localStorage;
+    const workspace = "flashcards-chat-drafts::workspace-1";
+    if (action === "send after index shift") storage.setItem("unrelated", "1");
+    if (action === "legacy edit") {
+      const draft = { inputText: "source", pendingAttachments: [], updatedAt: Date.now() };
+      storage.setItem(workspace, JSON.stringify({ version: 1, draftsBySessionId: { [sessionId]: draft } }));
+      await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: workspace })); });
+    } else await act(async () => composer.replaceInputText("source"));
+    const source = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const destination = action.includes("edit") ? createUpdatedChatDraft({ inputText: "later edit", pendingAttachments: [] }) : undefined;
+    const change = vi.fn(() => {
+      const visible = readGuestDraftsForSignIn(owner.workspaceId);
+      expect(visible[sessionId]).toBeUndefined();
+      expect(loadStoredChatDraftForSession(owner.workspaceId, sessionId)).toBeNull();
+      const copy = visible.destination;
+      expect(copy.inputText).toBe(source.inputText);
+      expect(loadStoredChatDraftForSession(owner.workspaceId, "destination")).toEqual(copy);
+      const allow = destination === undefined ? blockDraftWrites() : undefined;
+      const send = () => expect(clearStoredChatDraftForSessionIfUnchanged(owner.workspaceId, "destination", copy, copy.updatedAt))
+        .toEqual({ status: "ok", remaining: null });
+      if (action.startsWith("overlapping")) {
+        const get = storage.getItem.bind(storage);
+        const secondSend = vi.fn(send);
+        const reads = vi.spyOn(storage, "getItem").mockImplementation((key) => {
+          const value = get(key);
+          if (key.endsWith(":pending") && value !== null) {
+            reads.mockRestore();
+            secondSend();
+          }
+          return value;
+        });
+        send();
+        expect(secondSend).toHaveBeenCalledOnce();
+      } else if (action === "send after index shift") {
+        const key = storage.key.bind(storage);
+        const scan = vi.spyOn(storage, "key").mockImplementation((index) => {
+          const value = key(index);
+          if (/^flashcards-chat-drafts::moving:workspace-1:[^:]+$/u.test(key(index + 1) ?? "")) {
+            scan.mockRestore();
+            storage.removeItem("unrelated");
+          }
+          return value;
+        });
+        send();
+        expect(storage.getItem("unrelated")).toBeNull();
+      } else if (action.startsWith("send")) {
+        send();
+      } else {
+        expect(storeChatDraftWorkspaceState(owner.workspaceId, { destination }, { destination: copy })).toBe(true);
+      }
+      allow?.();
+    });
+    const blocked = action.endsWith("blocked cleanup") || action === "send at rollback";
+    const sourceKey = workspace + "::" + sessionId + "::" + source.revisionId;
+    if (blocked || action === "edit at cleanup") {
+      const remove = storage.removeItem.bind(storage);
+      vi.spyOn(storage, "removeItem").mockImplementation((key) => {
+        if (key === sourceKey && blocked) return;
+        if ((action === "edit at cleanup" && key === sourceKey)
+          || (action === "send at rollback" && key.startsWith("flashcards-chat-drafts::release:"))) change();
+        remove(key);
+      });
+    }
+    if (action !== "edit at cleanup" && action !== "send at rollback") {
+      const set = storage.setItem.bind(storage);
+      const prefix = action === "legacy edit" ? "flashcards-chat-drafts::retired:" : "flashcards-chat-drafts::release:";
+      const writes = vi.spyOn(storage, "setItem").mockImplementation((key, raw) => {
+        set(key, raw);
+        if (!key.startsWith(prefix)) return;
+        writes.mockRestore();
+        change();
+      });
+    }
+    await act(async () => {
+      const moved = composer.moveDraftToSession(sessionId, source.updatedAt, "destination", source);
+      if (blocked) expect(moved).toBeNull();
+      else expect(moved).not.toBeNull();
+    });
+    expect(change).toHaveBeenCalledOnce();
+    expect(loadChatDraftWorkspaceState(owner.workspaceId)).toEqual(destination === undefined ? {} : { destination });
+    expect(storage.getItem(sourceKey) !== null).toBe(blocked);
+  });
+
+  it.each(["map", "session with peer", "quota"])("acknowledges a legacy send independently of move rollback (%s)", async (mode) => {
+    await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const storage = window.localStorage;
+    const workspace = "flashcards-chat-drafts::workspace-1";
+    const source = { inputText: "sent", pendingAttachments: [], updatedAt: Date.now() };
+    const peer = createUpdatedChatDraft({ inputText: "peer", pendingAttachments: [] });
+    if (mode === "session with peer") storage.setItem(workspace + "::" + sessionId, JSON.stringify(source));
+    else storage.setItem(workspace, JSON.stringify({ version: 1, draftsBySessionId: { [sessionId]: source } }));
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: workspace })); });
+    const set = storage.setItem.bind(storage);
+    const accept = vi.fn(() => {
+      expect(loadStoredChatDraftForSession(owner.workspaceId, sessionId)).toBeNull();
+      if (mode === "session with peer") expect(storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: peer })).toBe(true);
+      const allow = mode === "quota" ? blockDraftWrites() : undefined;
+      const result = clearStoredChatDraftForSessionIfUnchanged(owner.workspaceId, sessionId, source, source.updatedAt);
+      allow?.();
+      expect(result).toEqual(mode === "quota" ? { status: "failed" } : { status: "ok", remaining: mode === "map" ? null : peer });
+      set(workspace + "::destination::" + peer.revisionId, JSON.stringify(peer));
+    });
+    const writes = vi.spyOn(storage, "setItem").mockImplementation((key, raw) => {
+      set(key, raw);
+      if (key.startsWith("flashcards-chat-drafts::retired:")) {
+        writes.mockRestore();
+        accept();
+      }
+    });
+    await act(async () => {
+      expect(composer.moveDraftToSession(sessionId, source.updatedAt, "destination", composer.draft)).toBeNull();
+    });
+    expect(accept).toHaveBeenCalledOnce();
+    const remaining = mode === "map" ? {} : { [sessionId]: mode === "quota" ? source : peer };
+    expect(readGuestDraftsForSignIn(owner.workspaceId)).toEqual({ ...remaining, destination: peer });
+  });
+
+  it.each(["release", "operation"])("reconciles an interrupted move on the %s event alone", async (event) => {
+    await renderChatPanel();
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const input = queryChatComposerInput(getContainer())!;
+    await act(async () => setTextareaValue(input, "source"));
+    const source = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const storage = window.localStorage;
+    const key = "flashcards-chat-drafts::workspace-1::" + sessionId + "::" + source.revisionId;
+    const release = "flashcards-chat-drafts::release:" + key;
+    const operation = "flashcards-chat-drafts::moving:workspace-1:" + crypto.randomUUID();
+    storage.setItem(operation, JSON.stringify({ source: key, destinations: [] }));
+    storage.setItem(release, operation);
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+    expect(input.value).toBe("");
+    const changed = event === "release" ? release : operation;
+    storage.removeItem(changed);
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: changed })); });
+    expect(input.value).toBe("source");
+  });
+
+  it("restores the source on the permission event alone while the release and operation remain", async () => {
+    await renderChatPanel();
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const input = queryChatComposerInput(getContainer())!;
+    await act(async () => setTextareaValue(input, "source"));
+    const source = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const storage = window.localStorage;
+    const id = crypto.randomUUID();
+    const operation = "flashcards-chat-drafts::moving:workspace-1:" + id;
+    const permission = operation + ":permission";
+    const sourceKey = "flashcards-chat-drafts::release:flashcards-chat-drafts::workspace-1::" + sessionId + "::" + source.revisionId;
+    const release = sourceKey + ":" + id;
+    storage.setItem(operation + ":pending", "1");
+    storage.setItem(operation + ":unconfirmed", "1");
+    storage.setItem(permission, "1");
+    storage.setItem(operation, JSON.stringify({ source: sourceKey, destinations: [] }));
+    storage.setItem(release, operation);
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: release })); });
+    expect(input.value).toBe("");
+    storage.removeItem(permission);
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: permission })); });
+    expect(input.value).toBe("source");
+    expect(storage.getItem(release)).toBe(operation);
+    expect(storage.getItem(operation)).not.toBeNull();
+  });
+
+  it.each([
+    "clear", "send", "send during release", "send beside legacy", "send beside replacement", "send after rollback",
+  ])("keeps a retired recovery copy gone at quota (%s)", async (action) => {
+    await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
+    await act(async () => composer.replaceInputText("source"));
+    const card = { type: "card" as const, attachmentId: "attachment", cardId: "card", frontText: "Q", backText: "A", tags: [] };
+    await act(async () => { expect(composer.replacePendingAttachments([card])).toBe(true); });
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const source = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const storage = window.localStorage;
+    const prefix = "flashcards-chat-drafts::workspace-1::" + sessionId + "::";
+    const original = prefix + source.revisionId;
+    const backup = prefix + "move:" + source.revisionId;
+    const destination = createUpdatedChatDraft({ inputText: "destination", pendingAttachments: [] });
+    expect(storeChatDraftWorkspaceState(owner.workspaceId, { destination })).toBe(true);
+    storage.setItem(backup, JSON.stringify({ ...source, moveDestinations: [
+      "flashcards-chat-drafts::workspace-1::destination::" + destination.revisionId,
+    ] }));
+    storage.removeItem(original);
+    const set = storage.setItem.bind(storage);
+    const remove = storage.removeItem.bind(storage);
+    const peer = action === "send beside legacy" ? { inputText: "legacy", pendingAttachments: [], updatedAt: source.updatedAt - 1 }
+      : action === "send beside replacement" || action === "send after rollback" ? createUpdatedChatDraft({ inputText: "peer source", pendingAttachments: [] }) : null;
+    const competing = createUpdatedChatDraft({ inputText: "competing destination", pendingAttachments: [] });
+    const retire = vi.fn(() => {
+      if (action === "clear") {
+        expect(storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: undefined }, { [sessionId]: source })).toBe(true);
+      } else {
+        expect(clearStoredChatDraftForSessionIfUnchanged(owner.workspaceId, sessionId, source, source.updatedAt))
+          .toEqual({ status: "ok", remaining: peer });
+      }
+    });
+    const removals = vi.spyOn(storage, "removeItem").mockImplementation((key) => {
+      if (key.startsWith("flashcards-chat-drafts::moving:")) {
+        removals.mockRestore();
+        const allow = action === "send after rollback" ? blockDraftWrites() : undefined;
+        retire();
+        allow?.();
+      }
+      remove(key);
+    });
+    const writes = vi.spyOn(storage, "setItem").mockImplementation((key, value) => {
+      if (!key.startsWith("flashcards-chat-drafts::release:")) return set(key, value);
+      writes.mockRestore();
+      if (action === "send during release" || peer !== null) {
+        set(key, value);
+        if (peer !== null) {
+          if (action === "send beside legacy") {
+            set("flashcards-chat-drafts::workspace-1", JSON.stringify({ version: 1,
+              draftsBySessionId: { [sessionId]: peer } }));
+          } else {
+            expect(storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: peer }, { [sessionId]: null })).toBe(true);
+          }
+          set("flashcards-chat-drafts::workspace-1::destination::" + competing.revisionId, JSON.stringify(competing));
+        }
+        if (action === "send after rollback") return;
+        removals.mockRestore();
+        const allow = blockDraftWrites();
+        retire();
+        allow();
+        expect(storage.getItem(backup)).toBeNull();
+        return;
+      }
+      const allow = blockDraftWrites();
+      expect(storeChatDraftWorkspaceState(owner.workspaceId, {
+        destination: createUpdatedChatDraft({ inputText: "peer", pendingAttachments: [] }),
+      })).toBe(false);
+      allow();
+      set(key, value);
+    });
+    await act(async () => {
+      expect(storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: undefined, destination },
+        { [sessionId]: source, destination })).toBe(action === "send during release");
+    });
+    expect(retire).toHaveBeenCalledOnce();
+    expect(storage.getItem(original)).toBeNull();
+    expect(storage.getItem(backup)).toBeNull();
+    expect(readGuestDraftsForSignIn(owner.workspaceId)).toEqual(peer === null ? { destination } : { [sessionId]: peer, destination: competing });
+  });
+
+  it("retains a pending edit and card when move verification removes the predecessor during publication", async () => {
+    await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
+    const sessionId = createNewChatSessionMock.mock.calls[0][0];
+    const input = queryChatComposerInput(getContainer())!;
+    await act(async () => setTextareaValue(input, "destination"));
+    const card = { type: "card" as const, attachmentId: "attachment", cardId: "card", frontText: "Q", backText: "A", tags: [] };
+    await act(async () => { expect(composer.replacePendingAttachments([card])).toBe(true); });
+    const previous = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
+    const source = createUpdatedChatDraft(previous);
+    expect(storeChatDraftWorkspaceState(owner.workspaceId, { source })).toBe(true);
+    const prefix = "flashcards-chat-drafts::workspace-1::" + sessionId + "::";
+    const storage = window.localStorage;
+    const set = storage.setItem.bind(storage);
+    const writes = vi.spyOn(storage, "setItem").mockImplementation((key, raw) => {
+      if (!key.startsWith(prefix)) return set(key, raw);
+      writes.mockRestore();
+      const retry = vi.spyOn(storage, "setItem").mockImplementation((name, value) => {
+        set(name, value);
+        if (!name.startsWith("flashcards-chat-drafts::moving:")) return;
+        retry.mockRestore();
+        set(key, raw);
+        expect(loadStoredChatDraftForSession(owner.workspaceId, sessionId)?.inputText).toBe("pending edit");
+      });
+      expect(storeChatDraftWorkspaceState(owner.workspaceId, { source: undefined, [sessionId]: previous },
+        { source, [sessionId]: previous })).toBe(false);
+      expect(storage.getItem(prefix + previous.revisionId)).toBeNull();
+    });
+    await act(async () => setTextareaValue(input, "pending edit"));
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: prefix + previous.revisionId })); });
+    expect(loadChatDraftWorkspaceState(owner.workspaceId)).toEqual({ source });
+    expect(input.value).toBe("pending edit");
+    expect(composer.draft.pendingAttachments).toEqual([card]);
+    expect(composer.getDraftNavigationBlocker()).toBe("unsaved");
+    expect(unloadPrevented()).toBe(true);
   });
 
   it("does not retry a send against a new session if the draft move fails", async () => {
@@ -542,6 +1024,7 @@ describe("chat sign-in and draft storage", () => {
     ["before", "unchanged", "add"], ["before", "unchanged", "remove one"], ["before", "retyped", "remove last"],
     ["before", "changed", "add"], ["before", "cleared", "add"],
     ["during", "changed", "add"], ["during", "retyped", "remove last"], ["during", "cleared", "remove one"],
+    ["at retirement", "changed", "keep"],
   ])("checks the destination %s retry after a partial move (%s, %s file)", async (timing, revision, edit) => {
     await renderChatPanelShell(<MemoryRouter><Probe /><ChatPanel mode="fullscreen" /></MemoryRouter>, false);
     const sessionId = createNewChatSessionMock.mock.calls[0][0];
@@ -564,8 +1047,8 @@ describe("chat sign-in and draft storage", () => {
     expect(composer.draft.pendingAttachments[0]).toBe(draft.pendingAttachments[0]);
     const copy = loadChatDraftWorkspaceState(owner.workspaceId).destination;
     expect(copy).toMatchObject({ inputText: "legacy", pendingAttachments: [] });
-    const destination = revision === "retyped" ? { ...copy, updatedAt: copy.updatedAt + 1 }
-      : revision === "changed" ? { ...copy, inputText: "another tab" }
+    const destination = revision === "retyped" ? { ...copy, revisionId: crypto.randomUUID() }
+      : revision === "changed" ? { ...copy, inputText: "another tab", revisionId: crypto.randomUUID() }
       : revision === "cleared" ? undefined : copy;
     if (timing === "before" && revision !== "unchanged") {
       expect(storeChatDraftWorkspaceState(owner.workspaceId, { destination })).toBe(true);
@@ -576,6 +1059,16 @@ describe("chat sign-in and draft storage", () => {
     expect(files).toHaveLength(edit === "remove last" ? 0 : edit === "add" ? 2 : 1);
     expect(composer.draft.updatedAt).toBe(draft.updatedAt);
     if (timing === "during") changeDestinationAtSave(destination);
+    if (timing === "at retirement") {
+      const set = window.localStorage.setItem.bind(window.localStorage);
+      const writes = vi.spyOn(window.localStorage, "setItem").mockImplementation((name, value) => {
+        if (name.startsWith("flashcards-chat-drafts::retired:")) {
+          writes.mockRestore();
+          expect(storeChatDraftWorkspaceState(owner.workspaceId, { destination })).toBe(true);
+        }
+        set(name, value);
+      });
+    }
     await act(async () => { expect(move()).toBe(revision === "unchanged" ? copy.updatedAt : null); });
     const stored = loadChatDraftWorkspaceState(owner.workspaceId);
     expect(stored.destination).toEqual(destination);
@@ -688,7 +1181,7 @@ describe("chat sign-in and draft storage", () => {
     await act(async () => setTextareaValue(input, "Unsaved prompt"));
     allowWrites();
     expect(composer.getDraftNavigationBlocker()).toBe("unsaved");
-    const peer = { ...saved, updatedAt: saved.updatedAt + 1 };
+    const peer = { ...saved, updatedAt: saved.updatedAt + 1, revisionId: crypto.randomUUID() };
     if (event === "peer") expect(storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: peer })).toBe(true);
     await act(async () => {
       if (event === "hold") holdCatalogChatDuringGuestSignIn(owner.userId)!();
@@ -710,7 +1203,7 @@ describe("chat sign-in and draft storage", () => {
     const sessionId = await renderRetypedImport();
     const saved = loadChatDraftWorkspaceState(owner.workspaceId)[sessionId];
     await click("chat-new-button");
-    const peer = { ...saved, inputText: "Peer edit" };
+    const peer = { ...saved, inputText: "Peer edit", revisionId: crypto.randomUUID() };
     if (operation === "move") await act(async () => composer.replaceInputText("Move this"));
     const transferring = operation === "retired source" || operation === "checkout";
     if (!transferring) expect(storeChatDraftWorkspaceState(owner.workspaceId, { [sessionId]: peer })).toBe(true);
@@ -839,7 +1332,7 @@ describe("chat sign-in and draft storage", () => {
     });
     expect(composer.draft.pendingAttachments[0]).toBe(file);
     expect(loadChatDraftWorkspaceState(owner.workspaceId)).toEqual({
-      [sessionId]: { inputText: sent.inputText, pendingAttachments: [], updatedAt: sent.updatedAt, parkedImportText: true },
+      [sessionId]: { inputText: sent.inputText, pendingAttachments: [], updatedAt: sent.updatedAt, revisionId: expect.any(String), parkedImportText: true },
     });
   });
 

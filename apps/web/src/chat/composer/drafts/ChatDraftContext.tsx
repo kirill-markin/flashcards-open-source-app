@@ -81,7 +81,10 @@ type ChatDraftContextValue = Readonly<{
   replaceInputText: (nextInputText: string) => void;
   updateInputText: (updateDraftText: (currentInputText: string) => string) => void;
   replacePendingAttachments: (nextPendingAttachments: ReadonlyArray<PendingAttachment>) => boolean;
-  moveDraftToSession: (sourceSessionId: string | null, sourceDraftUpdatedAt: number | null, targetSessionId: string, nextDraft: ChatDraftContent) => number | null;
+  moveDraftToSession: (
+    sourceSessionId: string | null, sourceDraftUpdatedAt: number | null, targetSessionId: string, nextDraft: ChatDraftContent,
+    onMoved?: (target: StoredChatDraft) => void, expectedSource?: StoredChatDraft,
+  ) => number | null;
   readActiveDraft: () => ChatDraft;
   requireGuestDraftReady: () => void;
   prepareGuestChatDraft: (userId: string, workspaceId: string) => GuestChatDraftSelection;
@@ -102,7 +105,7 @@ type ChatDraftContextValue = Readonly<{
   suppressNextSessionDraftCarryover: (sourceSessionId: string | null) => void;
   preserveDraftOnSessionSwitch: (sourceSessionId: string | null) => void;
   clearSentDraftIfUnchanged: (
-    sessionId: string | null, expectedDraft: ChatDraftContent, expectedUpdatedAt: number | null,
+    sessionId: string | null, expectedDraft: ChatDraftContent, expectedUpdatedAt: number | null, moved?: StoredChatDraft,
   ) => void;
   clearDraft: () => void;
   clearDraftForSession: (sessionId: string | null) => void;
@@ -399,7 +402,8 @@ export function ChatDraftProvider(props: Props): ReactElement {
         if (after !== undefined && (releasing || before?.parkedImportText || retyping)) {
           memory[id] = { ...after, parkedImportText: true };
         }
-        const current = loadStoredChatDraftForSession(activeWorkspaceId, id);
+        const expected = releasing ? null : lastSavedRevision(before);
+        const current = loadStoredChatDraftForSession(activeWorkspaceId, id, moveTarget === undefined ? expected : undefined);
         if (moveTarget?.sessionId === id) {
           const { expected } = moveTarget;
           const matches = expected === null ? current === null : current !== null && sameChatDraftRevision(current, expected);
@@ -424,7 +428,6 @@ export function ChatDraftProvider(props: Props): ReactElement {
             && content.inputText.trim() === releasedImport.originalContent.inputText;
           localImportPrompts.current.set(memory[id], original ? "original" : "edited");
         }
-        const expected = releasing ? null : lastSavedRevision(before);
         const ownsCurrent = current !== null && expected !== null && sameChatDraftRevision(current, expected);
         const changedElsewhere = current === null ? expected !== null : !ownsCurrent;
         if (content !== null && changedElsewhere) {
@@ -445,6 +448,10 @@ export function ChatDraftProvider(props: Props): ReactElement {
         }
         changes[id] = memory[id];
         revisions[id] = current;
+      }
+      if (moveTarget !== undefined && moveTarget.expected !== null) {
+        changes[moveTarget.sessionId] = moveTarget.expected;
+        revisions[moveTarget.sessionId] = moveTarget.expected;
       }
       if (Object.keys(changes).length === 0 || storeChatDraftWorkspaceState(activeWorkspaceId, changes, revisions)) {
         for (const id of Object.keys(changes)) {
@@ -521,13 +528,14 @@ export function ChatDraftProvider(props: Props): ReactElement {
 
   function commitCatalogDraft(sessionId: string, draft: StoredChatDraft, source: StoredChatDraftTarget | null): void {
     try {
-      const target = { [buildChatDraftSessionKey(sessionId)]: draft };
-      if (!storeChatDraftWorkspaceState(activeWorkspaceId, target, { [sessionId]: null }) || !arePersistableChatDraftsSaved(activeWorkspaceId, target)) {
-        throw new Error(t("chatPanel.errors.draftSaveFailed"));
-      }
+      const changes: Record<string, StoredChatDraft | undefined> = { [buildChatDraftSessionKey(sessionId)]: draft };
+      const expected: Record<string, StoredChatDraft | null> = { [sessionId]: null };
       if (source !== null) {
-        const result = clearStoredChatDraftForSessionIfUnchanged(activeWorkspaceId, source.sessionId, source.draft, source.draft.updatedAt);
-        if (result.status === "failed") throw new Error(t("chatPanel.errors.draftSaveFailed"));
+        changes[source.sessionId] = undefined;
+        expected[source.sessionId] = source.draft;
+      }
+      if (!storeChatDraftWorkspaceState(activeWorkspaceId, changes, expected)) {
+        throw new Error(t("chatPanel.errors.draftSaveFailed"));
       }
       const stored = loadChatDraftWorkspaceState(activeWorkspaceId);
       if (source !== null && stored[source.sessionId] !== undefined) throw new Error(t("chatPanel.errors.currentChatDraftConflict"));
@@ -644,7 +652,9 @@ export function ChatDraftProvider(props: Props): ReactElement {
     }
 
     const carriedDraft = currentDraftsBySessionId[sourceSessionId];
-    if (carriedDraft !== undefined) moveDraftToSession(sourceSessionId, carriedDraft.updatedAt, targetSessionId, carriedDraft);
+    if (carriedDraft !== undefined) {
+      moveDraftToSession(sourceSessionId, carriedDraft.updatedAt, targetSessionId, carriedDraft, undefined, carriedDraft);
+    }
   }
 
   function moveDraftToSession(
@@ -652,6 +662,7 @@ export function ChatDraftProvider(props: Props): ReactElement {
     sourceDraftUpdatedAt: number | null,
     targetSessionId: string,
     nextDraft: ChatDraftContent,
+    onMoved?: (target: StoredChatDraft) => void, expectedSource?: StoredChatDraft,
   ): number | null {
     if (isGuestSignInHeld() || !canWriteGuestDraft()) return null;
     const storedDrafts = loadChatDraftWorkspaceState(activeWorkspaceId);
@@ -670,6 +681,7 @@ export function ChatDraftProvider(props: Props): ReactElement {
         if (!result.saved) return null;
         setWorkspaceDrafts(result.drafts);
         if (replaceScopedDraft(activeTransientDraft, activeTransientDraft.sessionId, createChatDraftContent("", [])) === null) return null;
+        onMoved?.(result.drafts[targetSessionId]);
       }
       return sourceDraftUpdatedAt;
     }
@@ -679,7 +691,9 @@ export function ChatDraftProvider(props: Props): ReactElement {
       return sourceSessionId === targetSessionId ? sourceDraftUpdatedAt : checkout.replace(current, targetSessionId, nextDraft);
     }
     const sourceDraft = sourceSessionId === null ? undefined : currentDraftsBySessionId[buildChatDraftSessionKey(sourceSessionId)];
-    const matchesSourceRevision = sourceDraft !== undefined
+    const submitted = expectedSource ?? (sourceSessionId === null ? undefined : draftsBySessionId[sourceSessionId]);
+    const matchesSourceRevision = sourceDraft !== undefined && submitted !== undefined
+      && submitted.revisionId === sourceDraft.revisionId
       && sourceDraft.updatedAt === sourceDraftUpdatedAt
       && areChatDraftContentsEqual(toPersistableChatDraftContent(sourceDraft), toPersistableChatDraftContent(nextDraft));
     const matchesSourceAndFiles = matchesSourceRevision && areChatDraftContentsEqual(sourceDraft, nextDraft);
@@ -728,6 +742,7 @@ export function ChatDraftProvider(props: Props): ReactElement {
     const prompt = movingImport ? localImportPrompts.current.get(sourceDraft) : undefined;
     if (target !== undefined && prompt !== undefined) localImportPrompts.current.set(target, prompt);
     setWorkspaceDrafts(result.drafts);
+    if (target !== undefined) onMoved?.(target);
     return target?.updatedAt ?? null;
   }
 
@@ -735,6 +750,7 @@ export function ChatDraftProvider(props: Props): ReactElement {
     sessionId: string | null,
     expectedDraft: ChatDraftContent,
     expectedUpdatedAt: number | null,
+    moved?: StoredChatDraft,
   ): void {
     const scope = draftScopeRef.current;
     if (scope.accountScope !== accountScope) return;
@@ -750,20 +766,23 @@ export function ChatDraftProvider(props: Props): ReactElement {
     }
     if (sessionId === null) return;
 
+    // The send callback closes over the submitted render. The live editor may
+    // already contain a different revision with exactly the same timestamp and text.
+    const submitted = moved ?? draftsBySessionId[sessionId];
+    if (submitted === undefined || submitted.updatedAt !== expectedUpdatedAt
+      || !areChatDraftContentsEqual(submitted, expectedDraft)) return;
     const sameWorkspace = scope.workspaceId === activeWorkspaceId;
     const memory = (sameWorkspace ? draftsBySessionIdRef.current : draftsBySessionId)[sessionId];
-    const matches = memory !== undefined && memory.updatedAt === expectedUpdatedAt;
-    if (matches && !areChatDraftContentsEqual(memory, expectedDraft)) return;
-
-    const saved = matches ? lastSavedRevision(memory) : null;
+    if (memory !== undefined && memory.updatedAt === expectedUpdatedAt && !sameChatDraftRevision(memory, submitted)) return;
+    const saved = lastSavedRevision(submitted);
     const result = clearStoredChatDraftForSessionIfUnchanged(
-      activeWorkspaceId, sessionId, saved ?? expectedDraft, matches ? saved?.updatedAt ?? null : expectedUpdatedAt,
+      activeWorkspaceId, sessionId, saved ?? expectedDraft, saved?.updatedAt ?? null,
     );
     if (result.status === "failed") {
       appData.setErrorMessage(t("chatPanel.errors.draftSaveFailed"));
       return;
     }
-    if (!matches || !sameWorkspace) return;
+    if (!sameWorkspace || memory === undefined || !sameChatDraftRevision(memory, submitted)) return;
 
     const nextDrafts = { ...draftsBySessionIdRef.current };
     if (result.remaining === null) delete nextDrafts[sessionId];
