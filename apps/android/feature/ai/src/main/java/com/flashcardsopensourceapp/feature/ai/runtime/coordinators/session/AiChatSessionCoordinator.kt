@@ -436,6 +436,7 @@ internal class AiChatSessionCoordinator(
     }
 
     private fun cancelPreviousConversationJobs(reason: String) {
+        context.studyResults.clear()
         context.activeStopJob?.cancel()
         context.activeStopJob = null
         context.activeOlderMessagesJob?.cancel()

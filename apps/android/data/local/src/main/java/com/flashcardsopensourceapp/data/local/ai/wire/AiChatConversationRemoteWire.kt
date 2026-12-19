@@ -14,6 +14,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatFileUpload
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveStreamEnvelope
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatMessage
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatRole
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatRunResult
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatServerConfig
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatSessionSnapshot
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatStartRunResponse
@@ -26,6 +27,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 @Serializable
 private enum class AiChatRoleWire {
@@ -124,7 +126,10 @@ private data class AiChatConversationMessageWire(
     val isStopped: StrictRemoteBoolean,
     val cursor: StrictRemoteString? = null,
     val itemId: StrictRemoteString? = null,
-    val completedAt: StrictRemoteLong? = null
+    val completedAt: StrictRemoteLong? = null,
+    val runId: JsonElement? = null,
+    val workspaceId: JsonElement? = null,
+    val createdCardCount: JsonElement? = null
 )
 
 @Serializable
@@ -278,6 +283,17 @@ private fun AiChatLiveStreamEnvelopeWire.asDomain(): AiChatLiveStreamEnvelope {
     )
 }
 
+internal fun decodeAiChatRunResult(
+    runId: String?,
+    workspaceId: JsonElement?,
+    createdCardCount: JsonElement?
+): AiChatRunResult? {
+    if (runId.isNullOrBlank()) return null
+    val workspace = (workspaceId as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() } ?: return null
+    val count = (createdCardCount as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: return null
+    return if (count < 0) null else AiChatRunResult(runId, workspace.content, count)
+}
+
 private fun AiChatConversationMessageWire.asDomain(sessionId: String, index: Int): AiChatMessage {
     val cursor = this.cursor?.value?.ifBlank { null }
     val messageId = cursor?.let { "$sessionId-$index-$it" } ?: "snapshot-$index"
@@ -300,7 +316,10 @@ private fun AiChatConversationMessageWire.asDomain(sessionId: String, index: Int
         isStopped = this.isStopped.value,
         cursor = cursor,
         itemId = resolvedItemId,
-        completedAtMillis = this.completedAt?.value
+        completedAtMillis = this.completedAt?.value,
+        runResult = decodeAiChatRunResult(
+            (runId as? JsonPrimitive)?.takeIf { it.isString }?.content, workspaceId, createdCardCount
+        )
     )
 }
 

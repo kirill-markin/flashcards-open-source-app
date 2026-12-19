@@ -63,6 +63,23 @@ interface ReviewLogDao {
     )
     suspend fun hasReviewLogsBefore(workspaceId: String, beforeMillis: Long): Boolean
 
+    @Query("SELECT workspaceId FROM workspaces")
+    suspend fun reviewWorkspaceIds(): List<String>
+
+    // Shared scheduled history has no reviewer IDs. Practice history has a private owner.
+    @Query(
+        """
+        SELECT MAX(answeredAt) FROM (
+            SELECT MAX(reviewedAtMillis) AS answeredAt FROM review_logs
+            WHERE replicaId IN (:replicaIds) AND reviewedAtMillis < :beforeMillis
+            UNION ALL
+            SELECT MAX(answeredAtMillis) AS answeredAt FROM practice_answers
+            WHERE ownerKey = :ownerKey AND answeredAtMillis < :beforeMillis
+        )
+        """
+    )
+    suspend fun latestPersonalAnswerBefore(replicaIds: List<String>, ownerKey: String, beforeMillis: Long): Long?
+
     @Query("SELECT DISTINCT reviewedAtMillis / :bucketMillis FROM review_logs")
     suspend fun loadDistinctReviewTimeBuckets(bucketMillis: Long): List<Long>
 

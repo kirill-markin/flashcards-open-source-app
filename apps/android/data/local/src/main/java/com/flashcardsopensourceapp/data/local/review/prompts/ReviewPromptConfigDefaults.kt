@@ -37,7 +37,7 @@ data class ReviewPromptConfig(
 
 val reviewPromptConfigDefaults: ReviewPromptConfig = ReviewPromptConfig(
     schemaVersion = 1,
-    version = "2026-11-03-1",
+    version = "2026-12-18-1",
     order = listOf(
         ReviewPromptId.WEB_MOBILE_APP_PROMO,
         ReviewPromptId.GUEST_SIGN_IN,
@@ -79,21 +79,21 @@ val reviewPromptConfigDefaults: ReviewPromptConfig = ReviewPromptConfig(
             cooldownDays = 30
         ),
         ReviewPromptId.PAYWALL_INITIAL to ReviewPromptSettings(
-            enabled = true,
+            enabled = false,
             minTotalReviews = null,
             minReviewsToday = 2,
             minReviewDays = 3,
             cooldownDays = null
         ),
         ReviewPromptId.PAYWALL_SECOND to ReviewPromptSettings(
-            enabled = true,
+            enabled = false,
             minTotalReviews = null,
             minReviewsToday = 2,
             minReviewDays = 5,
             cooldownDays = 2
         ),
         ReviewPromptId.PAYWALL_PERIODIC to ReviewPromptSettings(
-            enabled = true,
+            enabled = false,
             minTotalReviews = null,
             minReviewsToday = 2,
             minReviewDays = 15,

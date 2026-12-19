@@ -22,6 +22,7 @@ import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.WorkspaceRepository
 import com.flashcardsopensourceapp.feature.ai.runtime.AiChatRuntime
+import com.flashcardsopensourceapp.feature.ai.runtime.AiChatStudyResult
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiAccessContext
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
@@ -133,6 +134,14 @@ class AiViewModel(
         analytics = analytics
     )
 
+    val studyResult = chatRuntime.studyResults.current
+
+    fun studyUsage(result: AiChatStudyResult) = chatRuntime.studyResults.usageFor(result)
+
+    fun isCurrentStudyResult(result: AiChatStudyResult): Boolean = chatRuntime.studyResults.isCurrent(result)
+
+    fun clearStudyResult() = chatRuntime.studyResults.clear()
+
     val uiState: StateFlow<AiUiState> = combine(
         metadataState,
         cloudSettingsState,
@@ -184,6 +193,15 @@ class AiViewModel(
     init {
         viewModelScope.launch {
             chatRuntime.observeGuestSignInRecovery()
+        }
+        viewModelScope.launch {
+            combine(cloudSettingsState, serverConfigurationState) { _, _ -> recentTagBadges.currentScope() }
+                .distinctUntilChanged().collect { owner -> chatRuntime.studyResults.ownerChanged(owner) }
+        }
+        viewModelScope.launch {
+            syncRepository.observeCompletedWorkspaceSyncs().collect { sync ->
+                chatRuntime.studyResults.synced(sync)
+            }
         }
         viewModelScope.launch {
             accessContextFlow.collect { accessContext ->

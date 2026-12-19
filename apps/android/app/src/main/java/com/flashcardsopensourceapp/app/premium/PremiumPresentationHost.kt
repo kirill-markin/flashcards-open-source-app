@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -144,19 +145,43 @@ internal fun PremiumPresentationHost(
             else -> listOf(GooglePlayProduct.PREMIUM, GooglePlayProduct.STYLES)
         }
 
+        val scheduler = appGraph.reviewPaywallScheduler
+        val pending = presenter.appOpenOffer
+        if (pending != null) {
+            LaunchedEffect(pending) {
+                pending.awaitExpiry()
+                if (presenter.appOpenOffer === pending) presenter.dismiss()
+            }
+            if (!scheduler.canDisplay(pending) || currentAccess?.isFreeForAutomaticOffer() == false ||
+                operation is Operation.Purchasing || operation is Operation.Verifying || operation is Operation.Pending
+            ) {
+                LaunchedEffect(pending) {
+                    if (presenter.appOpenOffer === pending) presenter.dismiss()
+                }
+                return@key
+            }
+        }
+
         fun reportShown(offerType: AnalyticsPurchaseOfferType?) {
             if (presentation == null || !presenter.isCurrent(presentation) || presenter.hasReportedShown ||
-                !sheetState.isVisible || lifecycle != Lifecycle.State.RESUMED || isEditingOwnKey
+                !sheetState.isVisible || dismissing || lifecycle != Lifecycle.State.RESUMED || isEditingOwnKey
             ) return
             val now = Instant.now()
             val zone = ZoneId.systemDefault()
             try {
-                appGraph.reviewPaywallScheduler.recordShown(presentation, now, zone)
+                if (!scheduler.recordShown(presentation, now, zone)) {
+                    if (presenter.presentation == presentation) presenter.cancelUnshownAppOpen()
+                    return
+                }
             } catch (error: Exception) {
                 AiChatDiagnosticsLogger.warn(
                     event = "paywall_impression_persist_failed",
                     fields = listOf("errorType" to error::class.java.name)
                 )
+                if (pending != null) {
+                    presenter.cancelUnshownAppOpen()
+                    return
+                }
             }
             presenter.markVisible(presentation.id)
             shownOfferType = offerType
@@ -294,6 +319,7 @@ internal fun PremiumPresentationHost(
                         Text(stringResource(R.string.premium_purchase_preparation_failed), color = MaterialTheme.colorScheme.error)
                     }
                     if (products.isNotEmpty()) {
+                        val priceWindow = LocalWindowInfo.current
                         PremiumStoreOffer(
                             appGraph = appGraph,
                             presentation = presentation,
@@ -302,8 +328,13 @@ internal fun PremiumPresentationHost(
                             primary = if (signInHelps) null else products.first(),
                             draft = draft,
                             usage = usage,
-                            canLaunch = { !dismissing && !isEditingOwnKey && sheetState.targetValue != SheetValue.Hidden },
-                            onPriceVisible = if (sheetState.isVisible && lifecycle == Lifecycle.State.RESUMED) ::reportShown else null,
+                            canLaunch = {
+                                presenter.appOpenOffer == null && !dismissing && !isEditingOwnKey &&
+                                    sheetState.targetValue != SheetValue.Hidden
+                            },
+                            onPriceVisible = if (sheetState.isVisible && lifecycle == Lifecycle.State.RESUMED &&
+                                priceWindow.isWindowFocused
+                            ) ::reportShown else null,
                             onChoice = ::reportChoice
                         )
                     }

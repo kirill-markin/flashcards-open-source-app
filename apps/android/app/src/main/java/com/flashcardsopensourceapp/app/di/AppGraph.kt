@@ -750,6 +750,7 @@ class AppGraph(
     internal val reviewPaywallScheduler = PremiumReviewScheduler(
         repository = paywallRepository,
         preferencesStore = cloudPreferencesStore,
+        network = analyticsNetworkMonitor,
         presenter = premiumPresenter,
         appScope = appScope
     )

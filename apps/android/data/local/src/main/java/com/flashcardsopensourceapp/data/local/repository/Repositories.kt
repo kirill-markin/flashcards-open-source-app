@@ -111,6 +111,7 @@ import com.flashcardsopensourceapp.data.local.repository.review.ReviewActionScop
 import com.flashcardsopensourceapp.data.local.repository.review.ReviewOwner
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncRequest
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import java.io.File
@@ -252,8 +253,17 @@ interface ReviewRepository {
     )
 }
 
+data class CompletedWorkspaceSync(
+    val workspaceId: String,
+    val installationId: String,
+    val apiBaseUrl: String,
+    val userId: String,
+    val startedAtNanos: Long
+)
+
 interface SyncRepository {
     fun observeSyncStatus(): Flow<SyncStatusSnapshot>
+    fun observeCompletedWorkspaceSyncs(): Flow<CompletedWorkspaceSync> = emptyFlow()
     suspend fun scheduleSync()
     suspend fun syncNow()
     suspend fun syncForPostAuth() = syncNow()

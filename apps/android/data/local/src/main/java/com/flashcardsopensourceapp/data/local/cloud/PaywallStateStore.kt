@@ -38,7 +38,7 @@ class PaywallStateStore(context: Context) {
             preferences.getString("apiBaseUrl", null) == apiBaseUrl
         ) {
             val combined = mergeCloudPaywallState(loadState(previousKey), loadState(nextKey))
-            val pending = (loadPending(previousKey) + loadPending(nextKey)).distinctBy { it.presentationId }
+            val pending = (loadPending(previousKey) + loadPending(nextKey)).distinctBy { it.key }
             save(nextKey, combined, pending)
             check(preferences.edit().remove("state:$previousKey").remove("pending:$previousKey").commit()) {
                 "Could not remove upgraded guest paywall state."
@@ -57,7 +57,7 @@ class PaywallStateStore(context: Context) {
     @Synchronized
     fun record(identity: String, impression: CloudPaywallImpression) {
         val pending = loadPending(identity)
-        if (pending.any { it.presentationId == impression.presentationId }) return
+        if (pending.any { it.key == impression.key }) return
         save(identity, applyCloudPaywallImpression(loadState(identity), impression), pending + impression)
     }
 
@@ -65,8 +65,8 @@ class PaywallStateStore(context: Context) {
     fun pending(identity: String): List<CloudPaywallImpression> = loadPending(identity)
 
     @Synchronized
-    fun merge(identity: String, server: CloudPaywallState, acknowledgedId: String?) {
-        val pending = loadPending(identity).filter { it.presentationId != acknowledgedId }
+    fun merge(identity: String, server: CloudPaywallState, acknowledged: CloudPaywallImpression?) {
+        val pending = loadPending(identity).filter { it.key != acknowledged?.key }
         val merged = pending.fold(mergeCloudPaywallState(loadState(identity), server), ::applyCloudPaywallImpression)
         save(identity, merged, pending)
     }
@@ -84,9 +84,10 @@ class PaywallStateStore(context: Context) {
 
     private fun loadState(identity: String): CloudPaywallState = preferences.getString("state:$identity", null)
         ?.let { stored ->
-            // State saved by app versions before periodicShownAt lacks the key; the server starts them at null too.
             val json = JSONObject(stored)
-            if (!json.has("periodicShownAt")) json.put("periodicShownAt", JSONObject.NULL)
+            for (key in listOf("periodicShownAt", "chatResultShownAt", "appOpenShownAt")) {
+                if (!json.has(key)) json.put(key, JSONObject.NULL)
+            }
             parseCloudPaywallState(json)
         } ?: emptyCloudPaywallState
 
