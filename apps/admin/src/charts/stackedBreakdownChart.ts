@@ -44,7 +44,8 @@ export function sumBreakdownBar(countsByValue: ReadonlyMap<string, number>): num
   return d3.sum(countsByValue.values());
 }
 
-type BreakdownChart = Readonly<{
+export type BreakdownChart = Readonly<{
+  compactSize?: Pick<DOMRectReadOnly, "width" | "height">;
   svgElement: SVGSVGElement;
   bars: ReadonlyArray<StackedBreakdownBar>;
   values: ReadonlyArray<string>;
@@ -74,10 +75,21 @@ function renderBreakdownChart(
   peak: number,
 ): void {
   const keys = params.bars.map((bar) => bar.key);
-  const y = d3.scaleLinear().domain([0, Math.max(1, peak)]).nice()
-    .range([stackedChartHeight - chartMargin.top - chartMargin.bottom, 0]);
-  const frame = renderMeaningfulActivityFrame(params.svgElement, keys, y, y.ticks(6).filter(Number.isInteger),
-    params.yLabel, params.xLabel, d3.format(",d"), params.formatTick);
+  const y = d3.scaleLinear().domain([0, Math.max(1, peak)]).nice();
+  const formatCount = d3.format(",d");
+  const compact = params.compactSize === undefined ? undefined : {
+    width: params.compactSize.width,
+    height: params.compactSize.height,
+    margin: {
+      top: chartMargin.top, right: 14, bottom: 72,
+      // Allow for the rotated first date and roughly 8px per digit beside the y-axis title.
+      left: Math.max(64, 36 + 8 * formatCount(y.domain()[1]).length),
+    },
+  };
+  const margin = compact?.margin ?? chartMargin;
+  y.range([(compact?.height ?? stackedChartHeight) - margin.top - margin.bottom, 0]);
+  const frame = renderMeaningfulActivityFrame(params.svgElement, keys, y, y.ticks(compact ? 4 : 6).filter(Number.isInteger),
+    params.yLabel, params.xLabel, formatCount, params.formatTick, compact);
   const bucketWidth = frame.x.bandwidth();
   frame.group.selectAll(".bar-segment").data(segments).join("rect")
     .attr("class", "bar-segment").classed("bar-segment-not-final", (segment) => segment.notFinal)
@@ -86,7 +98,7 @@ function renderBreakdownChart(
     .attr("width", (segment) => segment.width * bucketWidth)
     .attr("y", (segment) => y(segment.high)).attr("height", (segment) => y(segment.low) - y(segment.high)).attr("rx", 2);
   renderMeaningfulActivityHitTargets(frame, keys, params.getLabel, params.getTooltipHtml, params.tooltipHandlers);
-  renderChartNotes(frame.group, frame.x, frame.innerHeight, params.notes, params.tooltipHandlers);
+  renderChartNotes(frame.group, frame.x, frame.innerHeight, params.notes, params.tooltipHandlers, compact ? "tag" : undefined);
 }
 
 /** Bars stacked in `values` order from the bottom; an unavailable bar draws nothing. */

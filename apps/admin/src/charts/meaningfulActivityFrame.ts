@@ -11,25 +11,35 @@ export function renderMeaningfulActivityFrame(
   xLabel: string,
   formatValue: (value: number) => string,
   formatTick: (date: string) => string,
+  compact?: Readonly<{
+    width: number;
+    height: number;
+    margin: Readonly<{ top: number; right: number; bottom: number; left: number }>;
+  }>,
 ): Readonly<{
   group: d3.Selection<SVGGElement, unknown, null, undefined>;
   x: d3.ScaleBand<string>;
   innerHeight: number;
 }> {
-  const innerWidth = chartWidth - chartMargin.left - chartMargin.right;
-  const innerHeight = stackedChartHeight - chartMargin.top - chartMargin.bottom;
+  const { width, height, margin } = compact ?? { width: chartWidth, height: stackedChartHeight, margin: chartMargin };
+  const innerWidth = width - margin.left - margin.right;
+  const innerHeight = height - margin.top - margin.bottom;
   const x = d3.scaleBand<string>().domain(dates).range([0, innerWidth]).padding(0.12);
+  const tickStride = Math.ceil(52 / x.step());
+  const tickDates = compact
+    ? dates.filter((_date, index) => index % tickStride === 0)
+    : createTickDates(dates);
   const svg = d3.select(svgElement);
   svg.selectAll("*").remove();
-  svg.attr("viewBox", `0 0 ${chartWidth} ${stackedChartHeight}`);
-  const group = svg.append("g").attr("transform", `translate(${chartMargin.left},${chartMargin.top})`);
+  svg.attr("viewBox", `0 0 ${width} ${height}`);
+  const group = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
   group.append("g").attr("class", "grid")
     .call(d3.axisLeft(y).tickValues(yTickValues).tickSize(-innerWidth).tickFormat(() => ""))
     .call((grid) => grid.select(".domain").remove());
   group.append("g").attr("class", "axis")
     .call(d3.axisLeft(y).tickValues(yTickValues).tickFormat((value) => formatValue(Number(value))));
   group.append("g").attr("class", "axis").attr("transform", `translate(0,${innerHeight})`)
-    .call(d3.axisBottom(x).tickValues(createTickDates(dates)).tickFormat(formatTick))
+    .call(d3.axisBottom(x).tickValues(tickDates).tickFormat(formatTick))
     .call((axis) => axis.selectAll<SVGTextElement, string>("text")
       .attr("transform", "rotate(-32)").style("text-anchor", "end").attr("dy", "0.3em")
       .each(function(key) {
@@ -40,9 +50,9 @@ export function renderMeaningfulActivityFrame(
         }
       }));
   group.append("text").attr("class", "axis-label").attr("transform", "rotate(-90)")
-    .attr("x", -innerHeight / 2).attr("y", -48).attr("text-anchor", "middle").text(yLabel);
+    .attr("x", -innerHeight / 2).attr("y", 20 - margin.left).attr("text-anchor", "middle").text(yLabel);
   group.append("text").attr("class", "axis-label").attr("x", innerWidth / 2)
-    .attr("y", innerHeight + 74).attr("text-anchor", "middle").text(xLabel);
+    .attr("y", innerHeight + margin.bottom - 14).attr("text-anchor", "middle").text(xLabel);
   return { group, x, innerHeight };
 }
 

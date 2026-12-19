@@ -1795,6 +1795,10 @@ h2 {
   min-width: 0;
 }
 
+.study-event-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .study-event-grid > .dashboard-section {
   min-width: 0;
 }
@@ -1803,6 +1807,27 @@ h2 {
 .study-event-grid .platform-key,
 .study-event-grid .platform-key-item {
   max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.study-event-grid .chart-area {
+  width: 100%;
+  height: 256px;
+}
+
+.study-event-grid .chart-area svg {
+  height: 100%;
+}
+
+.study-event-grid .tooltip {
+  max-width: min(320px, calc(100vw - 36px));
+  overflow-wrap: anywhere;
+}
+
+.study-event-grid .activity-chart-table th:not(:first-child) {
+  min-width: 8rem;
+  max-width: 14rem;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -1829,8 +1854,11 @@ h2 {
   font-size: 13px;
 }
 
+.study-event-grid .funnel-group-table-shell {
+  max-height: 16rem;
+}
+
 .study-event-table {
-  max-height: 20rem;
   margin-top: 12px;
 }
 
@@ -1838,7 +1866,7 @@ h2 {
   flex: none;
 }
 
-.study-event-table thead th {
+.study-event-grid .funnel-group-table thead th {
   position: sticky;
   top: 0;
   background: var(--panel);
@@ -1862,6 +1890,11 @@ h2 {
 .level-1-metrics-grid .axis text,
 .level-1-metrics-grid .axis-label {
   font-size: 16px;
+}
+
+.study-event-grid .axis text,
+.study-event-grid .axis-label {
+  font-size: 13px;
 }
 
 .level-1-metrics-grid .chart-meta {
