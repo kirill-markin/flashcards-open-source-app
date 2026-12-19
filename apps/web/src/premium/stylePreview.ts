@@ -321,6 +321,27 @@ export async function freezeStylePreview(userId: string, preview: StylePreview):
   });
 }
 
+export async function cloneStylePreviewPurchase(userId: string, captureId: string, signal: AbortSignal): Promise<string> {
+  const source = purchaseKey(userId, captureId);
+  return navigator.locks.request(source, { signal }, async () => {
+    const purchase = readPurchase(source);
+    if (purchase === null) throw new Error("The original style selection is unavailable. Reopen the current preview.");
+    // Keep the original revisions. A later manual preference write still supersedes this purchase.
+    const revisions = window.localStorage.getItem(source + ":cloud");
+    if (revisions !== null) pendingCloudFields(userId, source, cloudFields(purchase.preview));
+    const id = createBrowserUuidV4();
+    const target = purchaseKey(userId, id);
+    try {
+      if (revisions !== null) persistSelection(target + ":cloud", revisions);
+      persistSelection(target, JSON.stringify(purchase));
+    } catch (error) {
+      window.localStorage.removeItem(target + ":cloud");
+      throw error;
+    }
+    return id;
+  });
+}
+
 export async function discardStylePreviewPurchase(userId: string, captureId: string): Promise<void> {
   const key = purchaseKey(userId, captureId);
   await navigator.locks.request(key, async () => {

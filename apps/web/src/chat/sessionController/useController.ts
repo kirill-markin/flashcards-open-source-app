@@ -25,7 +25,7 @@ import {
   refreshChatSessionWarmStartActivity,
   storeChatSessionWarmStartSnapshot,
 } from "./lifecycle/warmStart";
-import { readCatalogChatHandoff } from "../handoff/catalogChatHandoff";
+import { readCatalogChatHandoff, readCheckoutChatTransfer } from "../handoff/catalogChatHandoff";
 import { useChatHistory } from "../history/useChatHistory";
 import { useChatAiUsage } from "./aiUsage/useAiUsage";
 import { useChatSessionActions } from "./actions/useActions";
@@ -65,7 +65,9 @@ export function useChatSessionController(
   }
   const initialWarmStartSnapshot = initialWarmStartSnapshotRef.current;
   const catalogHandoff = readCatalogChatHandoff();
-  const shouldRecoverCurrentCatalogChat = catalogHandoff?.topic != null || catalogHandoff?.transfer?.destinationWorkspaceId != null;
+  const shouldRecoverCurrentCatalogChat = catalogHandoff?.topic != null || catalogHandoff?.transfer?.destinationWorkspaceId != null
+    || (uploadAccount?.auth.kind === "registered" && workspaceId !== null
+      && readCheckoutChatTransfer(uploadAccount.userId, workspaceId) !== null);
   const initialWarmStartSnapshotIsStale = initialWarmStartSnapshot !== null
     && !shouldRecoverCurrentCatalogChat && !initialWarmStartSnapshot.pendingToolRunPostSync
     && isChatSessionStale(initialWarmStartSnapshot.latestUserMessageTimestamp, Date.now());

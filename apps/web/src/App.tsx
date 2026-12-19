@@ -3,6 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes as RouterRoutes, useLoc
 import { AccountAccentTheme } from "./premium/accentColor";
 import { AccountThemeAttribute } from "./premium/theme";
 import { PremiumProvider } from "./premium/PremiumProvider";
+import { StripeCheckoutEntry, StripeGuestDraft } from "./premium/StripeBillingFeedback";
 import { AccountMenu } from "./AccountMenu";
 import { AccountDeletionRecoveryGate } from "./accountDeletionRecovery";
 import {
@@ -1261,7 +1262,8 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
           <Route path={`${workspaceRoutePattern}${settingsReviewAnimationsRoute}`} element={renderDeferredRoute(<ReviewAnimationsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsAIChatSuggestionsRoute}`} element={renderDeferredRoute(<AIChatSuggestionsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsChatInstructionsRoute}`} element={renderDeferredRoute(chatInstructionsScreen, "loading.settings")} />
-          <Route path={`${workspaceRoutePattern}${settingsSubscriptionRoute}`} element={renderDeferredRoute(isGuest ? <AccountStatusScreen /> : <SubscriptionSettingsScreen />, "loading.settings")} />
+          <Route path={`${workspaceRoutePattern}${settingsSubscriptionRoute}`} element={renderDeferredRoute(
+            <StripeCheckoutEntry>{isGuest ? <AccountStatusScreen /> : <SubscriptionSettingsScreen />}</StripeCheckoutEntry>, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsOwnOpenAIKeyRoute}`} element={renderDeferredRoute(<OwnOpenAIKeySettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsAnalyticsRoute}`} element={renderDeferredRoute(<AnalyticsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsSchedulerRoute}`} element={renderDeferredRoute(<WorkspaceSchedulerScreen />, "loading.schedulerSettings")} />
@@ -1348,6 +1350,7 @@ function AuthenticatedApp(): ReactElement {
             <ChatLayoutProvider>
               <ChatSessionControllerProvider>
                 <ChatDraftProvider>
+                  <StripeGuestDraft />
                   <AccountDeletionRecoveryGate>
                     <WorkspacePackageImportProvider>
                       <AppShell />
