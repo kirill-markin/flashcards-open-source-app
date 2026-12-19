@@ -12,10 +12,15 @@ export type ChatDraftContent = Readonly<{
 
 export type StoredChatDraft = ChatDraftContent & Readonly<{
   updatedAt: number;
+  revisionId?: string;
   parkedImportText?: true;
 }>;
 
-type SessionRecord = Readonly<{ draft: StoredChatDraft; revisionId: string | null }>;
+type SessionRecord = Readonly<{
+  draft: StoredChatDraft;
+  revisionKey: string | null;
+  supersedes?: string | StoredChatDraft;
+}>;
 
 type StoredChatDraftWorkspaceState = Readonly<{
   version: 1;
@@ -29,6 +34,8 @@ type ChatDraftWorkspaceStateChangedDetail = Readonly<{
 }>;
 
 const CHAT_DRAFT_STORAGE_KEY_PREFIX = "flashcards-chat-drafts::";
+const MOVE_PREFIX = CHAT_DRAFT_STORAGE_KEY_PREFIX + "moving:";
+const RELEASE_PREFIX = CHAT_DRAFT_STORAGE_KEY_PREFIX + "release:";
 const RETIRED_DRAFT_PREFIX = `${CHAT_DRAFT_STORAGE_KEY_PREFIX}retired:`;
 const CHECKOUT_SCOPE_PREFIX = "checkout:";
 const CHECKOUT_SOURCE_PREFIX = `${CHAT_DRAFT_STORAGE_KEY_PREFIX}checkout-source:`;
@@ -132,21 +139,6 @@ function readCatalogHandoffId(value: unknown): Pick<ChatDraftContent, "catalogHa
   return typeof value === "string" && value !== "" ? { catalogHandoffId: value } : {};
 }
 
-function hasPersistedBinaryPendingAttachment(value: unknown): boolean {
-  if (isRecord(value) === false || isRecord(value.draftsBySessionId) === false) {
-    return false;
-  }
-
-  return Object.values(value.draftsBySessionId).some((draftValue) => {
-    if (isRecord(draftValue) === false || Array.isArray(draftValue.pendingAttachments) === false) {
-      return false;
-    }
-
-    return draftValue.pendingAttachments.some((attachmentValue) =>
-      isRecord(attachmentValue) && attachmentValue.type === "binary");
-  });
-}
-
 function parseStoredChatDraft(value: unknown): StoredChatDraft | null {
   if (!isRecord(value) || typeof value.updatedAt !== "number" || !Number.isFinite(value.updatedAt)) return null;
   const draft = parseChatDraftContent(value);
@@ -154,6 +146,7 @@ function parseStoredChatDraft(value: unknown): StoredChatDraft | null {
   return {
     ...draft,
     updatedAt: value.updatedAt,
+    ...(typeof value.revisionId === "string" && value.revisionId !== "" ? { revisionId: value.revisionId } : {}),
     ...(value.parkedImportText === true ? { parkedImportText: true } : {}),
   };
 }
@@ -177,11 +170,12 @@ function parseWorkspaceIdFromStorageKey(storageKey: string | null): string | nul
     return null;
   }
 
-  if (storageKey.startsWith(RETIRED_DRAFT_PREFIX)) {
-    return normalizeWorkspaceId(storageKey.slice(RETIRED_DRAFT_PREFIX.length).split(":", 1)[0]);
+  const releasePrefix = RELEASE_PREFIX + CHAT_DRAFT_STORAGE_KEY_PREFIX;
+  if (storageKey.startsWith(releasePrefix)) {
+    return normalizeWorkspaceId(storageKey.slice(releasePrefix.length).split("::", 1)[0]);
   }
-  if (storageKey.startsWith(CHECKOUT_SOURCE_PREFIX)) {
-    return normalizeWorkspaceId(storageKey.slice(CHECKOUT_SOURCE_PREFIX.length).split(":", 1)[0]);
+  for (const prefix of [MOVE_PREFIX, RETIRED_DRAFT_PREFIX, CHECKOUT_SOURCE_PREFIX]) {
+    if (storageKey.startsWith(prefix)) return normalizeWorkspaceId(storageKey.slice(prefix.length).split(":", 1)[0]);
   }
   const id = storageKey.slice(CHAT_DRAFT_STORAGE_KEY_PREFIX.length);
   return normalizeWorkspaceId(id.startsWith(CHECKOUT_SCOPE_PREFIX) ? id : id.split("::", 1)[0]);
@@ -202,7 +196,9 @@ function checkoutSourceKey(workspaceId: string, draftId: string): string {
 }
 
 function movedSourceRevision(workspaceId: string, sessionId: string, draft: StoredChatDraft): string {
-  return JSON.stringify([workspaceId, sessionId, draft.updatedAt, draft.catalogHandoffId, guestDraftContentHash(draft)]);
+  const source = [workspaceId, sessionId, draft.updatedAt, draft.catalogHandoffId, guestDraftContentHash(draft)];
+  if (draft.revisionId !== undefined) source.push(draft.revisionId);
+  return JSON.stringify(source);
 }
 
 // An old tab can still hold the guest map when conversion keeps its workspace.
@@ -214,22 +210,22 @@ export function isMovedCheckoutSource(
   return moved === workspaceId || (moved !== null && moved === movedSourceRevision(workspaceId, sessionId, draft));
 }
 
-// A synchronous writer can replace the session key at any point during cleanup.
-// New writes have a unique ID. Older records need the full revision to disambiguate equal timestamps.
-function retirementKey(workspaceId: string, sessionId: string, { draft, revisionId }: SessionRecord): string {
+// Neither the legacy workspace map nor the mutable session slot can be removed
+// conditionally. An old tab may replace either one between a read and a delete.
+function retirementKey(workspaceId: string, sessionId: string, draft: StoredChatDraft): string {
   return RETIRED_DRAFT_PREFIX + workspaceId + ":" + JSON.stringify([
-    sessionId, draft.updatedAt, draft.catalogHandoffId, draft.parkedImportText, revisionId ?? guestDraftContentHash(draft),
+    sessionId, draft.updatedAt, draft.catalogHandoffId, draft.parkedImportText, draft.revisionId ?? guestDraftContentHash(draft),
   ]);
 }
 
-function retirementValue({ draft, revisionId }: SessionRecord): string {
-  return revisionId === null ? JSON.stringify(persistableDraft(draft)) : String(guestDraftContentHash(draft));
+function retirementValue(draft: StoredChatDraft): string {
+  return draft.revisionId === undefined ? JSON.stringify(persistableDraft(draft)) : String(guestDraftContentHash(draft));
 }
 
-function isRetiredDraft(storage: Storage, workspaceId: string, sessionId: string, record: SessionRecord): boolean {
-  const marker = storage.getItem(retirementKey(workspaceId, sessionId, record));
-  return (marker !== null && marker === retirementValue(record))
-    || isMovedCheckoutSource(workspaceId, sessionId, record.draft, storage);
+function isRetiredDraft(storage: Storage, workspaceId: string, sessionId: string, draft: StoredChatDraft): boolean {
+  const marker = storage.getItem(retirementKey(workspaceId, sessionId, draft));
+  return (marker !== null && marker === retirementValue(draft))
+    || isMovedCheckoutSource(workspaceId, sessionId, draft, storage);
 }
 
 function isDraftEmpty(draft: ChatDraftContent): boolean {
@@ -252,7 +248,7 @@ export function persistableDraft(draft: StoredChatDraft | undefined): StoredChat
   if (draft === undefined) return null;
   const content = toPersistableChatDraftContent(draft);
   if (isDraftEmpty(content)) return null;
-  return { ...content, updatedAt: draft.updatedAt, parkedImportText: draft.parkedImportText };
+  return { ...content, updatedAt: draft.updatedAt, revisionId: draft.revisionId, parkedImportText: draft.parkedImportText };
 }
 
 function isQuotaExceededError(error: unknown): boolean {
@@ -312,7 +308,8 @@ export function areChatDraftContentsEqual(
 }
 
 export function sameChatDraftRevision(left: StoredChatDraft, right: StoredChatDraft): boolean {
-  return left.updatedAt === right.updatedAt && left.catalogHandoffId === right.catalogHandoffId
+  return left.revisionId === right.revisionId && left.updatedAt === right.updatedAt
+    && left.catalogHandoffId === right.catalogHandoffId
     && left.parkedImportText === right.parkedImportText && areChatDraftContentsEqual(left, right);
 }
 
@@ -325,7 +322,7 @@ export function arePersistableChatDraftsSaved(
       const draft = persistableDraft(entry);
       if (draft === null) return true;
       const saved = loadStoredChatDraftForSession(workspaceId, sessionId);
-      return saved !== null && sameChatDraftRevision(saved, draft);
+      return saved != null && sameChatDraftRevision(saved, draft);
     });
   } catch (error) {
     if (isChatDraftStorageError(error)) return false;
@@ -364,60 +361,40 @@ export function notifyChatDraftWorkspaceStateChanged(workspaceId: string | null)
   ));
 }
 
-function parseWorkspaceDraftSnapshot(raw: string | null): Readonly<{
-  state: StoredChatDraftWorkspaceState;
-  needsCleanup: boolean;
-}> | null {
-  if (raw === null) return { state: { version: CHAT_DRAFT_STORAGE_VERSION, draftsBySessionId: {} }, needsCleanup: false };
-  let value: unknown;
+function parseWorkspaceDraftSnapshot(raw: string | null): Record<string, StoredChatDraft> | null {
+  if (raw === null) return {};
   try {
-    value = JSON.parse(raw) as unknown;
-  } catch {
-    return null;
-  }
-  const state = parseStoredChatDraftWorkspaceState(value);
-  return state === null ? null : { state, needsCleanup: hasPersistedBinaryPendingAttachment(value) };
-}
-
-function readWorkspaceDrafts(storage: Storage, workspaceId: string): Record<string, StoredChatDraft> {
-  const snapshot = parseWorkspaceDraftSnapshot(storage.getItem(resolveWorkspaceStorageKey(workspaceId)));
-  if (snapshot === null) throw new Error("The saved chat draft revision is invalid.");
-  return snapshot.state.draftsBySessionId;
-}
-
-function readSessionRecord(raw: string, strict = false): SessionRecord | null {
-  if (raw === "null") return null;
-  try {
-    const value: unknown = JSON.parse(raw);
-    const draft = parseStoredChatDraft(value);
-    if (draft === null && strict) throw new Error("The saved chat draft revision is invalid.");
-    const revisionId = isRecord(value) && typeof value.revisionId === "string" ? value.revisionId : null;
-    return draft === null ? null : { draft, revisionId };
+    return parseStoredChatDraftWorkspaceState(JSON.parse(raw))?.draftsBySessionId ?? null;
   } catch (error) {
-    if (!strict && error instanceof SyntaxError) return null;
+    if (error instanceof SyntaxError) return null;
     throw error;
   }
 }
 
-function loadLegacyWorkspaceDrafts(storage: Storage, storageKey: string): Record<string, StoredChatDraft> {
-  const raw = storage.getItem(storageKey);
-  const snapshot = parseWorkspaceDraftSnapshot(raw);
-  if (snapshot === null) {
-    if (storage.getItem(storageKey) === raw) storage.removeItem(storageKey);
-    return {};
-  }
-  const { state } = snapshot;
-  if (snapshot.needsCleanup && storage.getItem(storageKey) === raw) {
-    if (Object.keys(state.draftsBySessionId).length === 0) storage.removeItem(storageKey);
-    else {
-      try {
-        storage.setItem(storageKey, JSON.stringify(state));
-      } catch (error) {
-        if (!isQuotaExceededError(error)) throw error;
-      }
+function readWorkspaceDrafts(storage: Storage, workspaceId: string): Record<string, StoredChatDraft> {
+  const drafts = parseWorkspaceDraftSnapshot(storage.getItem(resolveWorkspaceStorageKey(workspaceId)));
+  if (drafts === null) throw new Error("The saved chat draft revision is invalid.");
+  return drafts;
+}
+
+function readSessionRecord(raw: string, revisionKey: string | null, strict: boolean): SessionRecord | null {
+  if (raw === "null") return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    const draft = parseStoredChatDraft(value);
+    if (draft === null || !isRecord(value)) {
+      if (strict) throw new Error("The saved chat draft revision is invalid.");
+      return null;
     }
+    const previous = revisionKey === null ? undefined : value.supersedes;
+    const supersedes = typeof previous === "string" && previous !== "" && !previous.includes("::")
+      ? previous : parseStoredChatDraft(previous) ?? undefined;
+    if (strict && previous !== undefined && supersedes === undefined) throw new Error("The saved chat draft revision is invalid.");
+    return { draft, revisionKey, supersedes };
+  } catch (error) {
+    if (!strict && error instanceof SyntaxError) return null;
+    throw error;
   }
-  return state.draftsBySessionId;
 }
 
 export function buildChatDraftSessionKey(sessionId: string | null): string {
@@ -449,7 +426,8 @@ export function loadChatDraftWorkspaceState(workspaceId: string | null): Readonl
   const storage = getBrowserStorage();
   if (storage === null) return {};
   if (id.startsWith(CHECKOUT_SCOPE_PREFIX)) return readWorkspaceDrafts(storage, id);
-  return readSessionDrafts(storage, id, loadLegacyWorkspaceDrafts(storage, resolveWorkspaceStorageKey(id)));
+  const legacy = parseWorkspaceDraftSnapshot(storage.getItem(resolveWorkspaceStorageKey(id))) ?? {};
+  return readSessionDrafts(storage, id, legacy, false);
 }
 
 // A sign-in snapshot must never rewrite the legacy map or prune a competing edit.
@@ -459,44 +437,406 @@ export function readGuestDraftsForSignIn(workspaceId: string): Readonly<Record<s
   return workspaceId.startsWith(CHECKOUT_SCOPE_PREFIX) ? drafts : readSessionDrafts(storage, workspaceId, drafts, true);
 }
 
-function readSessionDrafts(
-  storage: Storage, workspaceId: string, drafts: Record<string, StoredChatDraft>, strict = false,
-): Readonly<Record<string, StoredChatDraft>> {
-  for (const [sessionId, draft] of Object.entries(drafts)) {
-    if (isRetiredDraft(storage, workspaceId, sessionId, { draft, revisionId: null })) delete drafts[sessionId];
+function revisionStorageKey(workspaceId: string, sessionId: string, revisionId: string): string {
+  return resolveWorkspaceStorageKey(workspaceId) + "::" + sessionId + "::" + revisionId;
+}
+
+// Interrupted moves can leave the revision under its recovery key.
+function moveCopyKey(key: string): string {
+  const offset = key.lastIndexOf("::") + 2;
+  const suffix = key.slice(offset);
+  return key.slice(0, offset) + (suffix.startsWith("move:") ? suffix.slice(5) : "move:" + suffix);
+}
+
+function readSessionRecords(
+  storage: Storage, workspaceId: string, legacy: Record<string, StoredChatDraft>, strict: boolean,
+  onlySessionId?: string, excludeKey?: string, snapshot?: ReadonlyArray<string>,
+): Map<string, SessionRecord> {
+  const records = new Map<string, SessionRecord>();
+  const keys = snapshot ?? readDraftKeys(storage);
+  const moves = readMoves(storage, workspaceId, keys);
+  for (const [sessionId, draft] of Object.entries(legacy)) {
+    if (onlySessionId !== undefined && sessionId !== onlySessionId) continue;
+    if (!isRetiredDraft(storage, workspaceId, sessionId, draft)
+      && !isLegacyReleased(storage, moves, workspaceId, sessionId, draft)) records.set(sessionId, { draft, revisionKey: null });
   }
   const prefix = resolveWorkspaceStorageKey(workspaceId) + "::";
-  for (let index = 0; index < storage.length; index += 1) {
-    const key = storage.key(index);
-    if (!key?.startsWith(prefix)) continue;
-    const sessionId = key.slice(prefix.length);
+  for (const key of keys) {
+    if (!key.startsWith(prefix) || key === excludeKey) continue;
+    const suffix = key.slice(prefix.length);
+    const separator = suffix.lastIndexOf("::");
+    const sessionId = separator < 0 ? suffix : suffix.slice(0, separator);
+    if (onlySessionId !== undefined && sessionId !== onlySessionId) continue;
     const raw = storage.getItem(key);
     if (raw === null) continue;
-    const record = readSessionRecord(raw, strict);
-    if (record === null || isRetiredDraft(storage, workspaceId, sessionId, record)) delete drafts[sessionId];
-    else drafts[sessionId] = record.draft;
+    const revisionKey = separator < 0 ? null : key;
+    const record = readSessionRecord(raw, revisionKey, strict);
+    if (record === null) continue;
+    const { draft } = record;
+    if (revisionKey !== null && draft.revisionId !== suffix.slice(separator + 2).replace(/^move:/u, "")) {
+      if (strict) throw new Error("The saved chat draft revision is invalid.");
+      continue;
+    }
+    const previous = records.get(sessionId);
+    if (previous !== undefined && !preferRecord(record, previous)) continue;
+    if (revisionKey === null) {
+      if (isLegacyReleased(storage, moves, workspaceId, sessionId, draft)) continue;
+      if (isRetiredDraft(storage, workspaceId, sessionId, draft)
+        || (draft.revisionId !== undefined && isMovedCheckoutSource(workspaceId, sessionId, { ...draft, revisionId: undefined }, storage))) {
+        if (previous?.revisionKey === null && previous.draft.updatedAt < draft.updatedAt) records.delete(sessionId);
+        continue;
+      }
+    } else if (isReleased(storage, moves, revisionKey) || isMovedCheckoutSource(workspaceId, sessionId, draft, storage)) continue;
+    records.set(sessionId, record);
   }
-  return drafts;
+  return records;
 }
 
-function readCurrentRecord(storage: Storage, workspaceId: string, sessionId: string): SessionRecord | null {
-  const raw = storage.getItem(resolveWorkspaceStorageKey(workspaceId) + "::" + sessionId);
-  const record = raw === null ? { draft: readWorkspaceDrafts(storage, workspaceId)[sessionId], revisionId: null }
-    : readSessionRecord(raw);
-  return record?.draft === undefined || isRetiredDraft(storage, workspaceId, sessionId, record) ? null : record;
+function supersedesRecord(current: SessionRecord, other: SessionRecord): boolean {
+  const previous = current.supersedes;
+  if (previous === undefined) return false;
+  return typeof previous === "string" ? other.revisionKey !== null && previous === other.draft.revisionId
+    : other.revisionKey === null && sameChatDraftRevision(previous, other.draft);
 }
 
-export function loadStoredChatDraftForSession(workspaceId: string | null, sessionId: string): StoredChatDraft | null {
+function preferRecord(candidate: SessionRecord, current: SessionRecord): boolean {
+  if (supersedesRecord(candidate, current)) return true;
+  if (supersedesRecord(current, candidate)) return false;
+  if (candidate.draft.updatedAt !== current.draft.updatedAt) return candidate.draft.updatedAt > current.draft.updatedAt;
+  if (current.revisionKey === null) return true;
+  if (candidate.revisionKey === null) return false;
+  if (candidate.draft.revisionId === current.draft.revisionId) return !candidate.revisionKey.includes("::move:");
+  return candidate.revisionKey > current.revisionKey;
+}
+
+function readSessionDrafts(
+  storage: Storage, workspaceId: string, legacy: Record<string, StoredChatDraft>, strict: boolean,
+): Readonly<Record<string, StoredChatDraft>> {
+  const records = readSessionRecords(storage, workspaceId, legacy, strict);
+  return Object.fromEntries(Array.from(records, ([sessionId, record]) => [sessionId, record.draft]));
+}
+
+function readCurrentRecord(
+  storage: Storage, workspaceId: string, sessionId: string, excludeKey?: string, keys?: ReadonlyArray<string>,
+): SessionRecord | null {
+  const workspaceKey = resolveWorkspaceStorageKey(workspaceId);
+  function read(raw: string | null, snapshot?: ReadonlyArray<string>): SessionRecord | null {
+    const legacy = parseWorkspaceDraftSnapshot(raw) ?? {};
+    return readSessionRecords(storage, workspaceId, legacy, false, sessionId, excludeKey, snapshot).get(sessionId) ?? null;
+  }
+  const snapshot = storage.getItem(workspaceKey);
+  const record = read(snapshot, keys);
+  // Enumeration is not a snapshot. A peer can replace the legacy map or
+  // remove the selected key and shift its replacement past the cursor.
+  const removed = record?.revisionKey != null && storage.getItem(record.revisionKey) === null;
+  const latest = storage.getItem(workspaceKey);
+  return removed || latest !== snapshot ? read(latest) : record;
+}
+
+// A send can finish while another revision is visible, even as a move rolls back.
+function readExpectedSource(
+  storage: Storage, workspaceId: string, sessionId: string, expected: StoredChatDraft | null | undefined,
+): SessionRecord | null {
+  if (expected == null) return readCurrentRecord(storage, workspaceId, sessionId);
+  if (expected.revisionId !== undefined && !expected.revisionId.includes("::")) {
+    const original = revisionStorageKey(workspaceId, sessionId, expected.revisionId);
+    for (const key of [original, moveCopyKey(original)]) {
+      const raw = storage.getItem(key);
+      if (raw === null) continue;
+      const record = readSessionRecord(raw, key, false);
+      if (record !== null && sameChatDraftRevision(record.draft, expected)
+        && !isMovedCheckoutSource(workspaceId, sessionId, expected, storage)) return record;
+    }
+  }
+  // A move's temporary release cannot acknowledge an independent send.
+  const workspace = resolveWorkspaceStorageKey(workspaceId);
+  const legacy = parseWorkspaceDraftSnapshot(storage.getItem(workspace))?.[sessionId];
+  const slot = storage.getItem(workspace + "::" + sessionId);
+  const matchesSlot = slot !== null && matchesRevision(readSessionRecord(slot, null, false), expected)
+    && (expected.revisionId === undefined || !isMovedCheckoutSource(workspaceId, sessionId, { ...expected, revisionId: undefined }, storage));
+  if ((matchesStoredDraft(legacy, expected) || matchesSlot) && !isRetiredDraft(storage, workspaceId, sessionId, expected)) {
+    return { draft: expected, revisionKey: null };
+  }
+  return readCurrentRecord(storage, workspaceId, sessionId);
+}
+
+export function loadStoredChatDraftForSession(
+  workspaceId: string | null, sessionId: string, expected?: StoredChatDraft | null,
+): StoredChatDraft | null {
   const id = normalizeWorkspaceId(workspaceId);
   if (id === null) return null;
   const storage = getBrowserStorage();
   if (storage === null) return null;
   const sessionKey = buildChatDraftSessionKey(sessionId);
   if (id.startsWith(CHECKOUT_SCOPE_PREFIX)) return readWorkspaceDrafts(storage, id)[sessionKey] ?? null;
-  return readCurrentRecord(storage, id, sessionKey)?.draft ?? null;
+  const current = readCurrentRecord(storage, id, sessionKey);
+  if (expected == null || matchesRevision(current, expected)) return current?.draft ?? null;
+  const moves = readMoves(storage, id);
+  const released = expected.revisionId !== undefined
+    && (current === null || isReleased(storage, moves, revisionStorageKey(id, sessionKey, expected.revisionId)));
+  if (released || isLegacyReleased(storage, moves, id, sessionKey, expected)) {
+    return readExpectedSource(storage, id, sessionKey, expected)?.draft ?? null;
+  }
+  return current?.draft ?? null;
 }
 
-// Only the named sessions change. Write a move's destination before removing its source.
+function removeVerified(storage: Storage, key: string): boolean {
+  storage.removeItem(key);
+  return storage.getItem(key) === null;
+}
+
+function retireLegacyDraft(storage: Storage, workspaceId: string, sessionId: string, draft: StoredChatDraft): boolean {
+  const key = retirementKey(workspaceId, sessionId, draft);
+  const marker = retirementValue(draft);
+  if (storage.getItem(key) !== marker) storage.setItem(key, marker);
+  return storage.getItem(key) === marker;
+}
+
+function releaseKey(key: string): string {
+  return RELEASE_PREFIX + (key.includes("::move:") ? moveCopyKey(key) : key);
+}
+
+type DraftMove = Readonly<{
+  operation: string;
+  source: string;
+  legacyMarker?: string;
+  destinations: ReadonlyArray<string>;
+}>;
+
+function readStorageKeys(storage: Storage): string[] {
+  const keys: string[] = [];
+  const length = storage.length;
+  for (let index = 0; index < length; index += 1) {
+    const key = storage.key(index);
+    if (key !== null) keys.push(key);
+  }
+  return keys;
+}
+
+// A removal can shift a move or a competing revision behind the cursor.
+function stableStorageKeys(storage: Storage): string[] | null {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const keys = readStorageKeys(storage);
+    if (keys.every((key, index) => storage.key(index) === key) && storage.length === keys.length) return keys;
+  }
+  return null;
+}
+
+function readDraftKeys(storage: Storage): string[] {
+  // Under sustained churn, ask the browser for the key list in one operation
+  // rather than combining indices from different versions of the storage area.
+  return stableStorageKeys(storage) ?? Object.getOwnPropertyNames(storage);
+}
+
+function readMoves(storage: Storage, workspaceId: string, keys?: ReadonlyArray<string>): DraftMove[] {
+  const prefix = MOVE_PREFIX + workspaceId + ":";
+  const moves: DraftMove[] = [];
+  for (const operation of keys ?? readDraftKeys(storage)) {
+    if (!operation.startsWith(prefix) || operation.slice(prefix.length).includes(":")) continue;
+    const raw = storage.getItem(operation);
+    if (raw === null) continue;
+    const move: unknown = JSON.parse(raw);
+    if (!isRecord(move) || typeof move.source !== "string" || !Array.isArray(move.destinations)
+      || !move.destinations.every((key) => typeof key === "string")) continue;
+    const legacyMarker = typeof move.legacyMarker === "string" ? move.legacyMarker : undefined;
+    moves.push({ operation, source: move.source, legacyMarker, destinations: move.destinations });
+  }
+  return moves;
+}
+
+function moveReleaseKey(source: string, operation: string): string {
+  return source + ":" + operation.slice(operation.lastIndexOf(":") + 1);
+}
+
+function isAcknowledged(storage: Storage, operation: string): boolean {
+  return storage.getItem(operation + ":pending") === null && storage.getItem(operation + ":unconfirmed") === null
+    && storage.getItem(operation) !== null;
+}
+
+function hasRelease(storage: Storage, move: DraftMove): boolean {
+  return (storage.getItem(moveReleaseKey(move.source, move.operation)) === move.operation
+    && storage.getItem(move.operation + ":permission") !== null) || isAcknowledged(storage, move.operation);
+}
+
+function isLegacyReleased(
+  storage: Storage, moves: ReadonlyArray<DraftMove>, workspaceId: string, sessionId: string, draft: StoredChatDraft,
+): boolean {
+  return moves.some((move) => move.source === retirementKey(workspaceId, sessionId, draft)
+    && move.legacyMarker === retirementValue(draft) && hasRelease(storage, move));
+}
+
+function isReleased(storage: Storage, moves: ReadonlyArray<DraftMove>, key: string): boolean {
+  const source = releaseKey(key);
+  const operation = storage.getItem(source);
+  return (operation !== null && operation.startsWith(MOVE_PREFIX) && storage.getItem(operation) !== null)
+    || moves.some((move) => move.source === source && hasRelease(storage, move));
+}
+
+function hasUncontestedDestination(storage: Storage, workspaceId: string, key: string): boolean {
+  const prefix = resolveWorkspaceStorageKey(workspaceId) + "::";
+  if (!key.startsWith(prefix)) return false;
+  const separator = key.lastIndexOf("::");
+  if (separator <= prefix.length) return false;
+  const sessionId = key.slice(prefix.length, separator);
+  const keys = stableStorageKeys(storage);
+  return keys !== null && readCurrentRecord(storage, workspaceId, sessionId, key, keys) === null
+    && storage.getItem(key) !== null && !isReleased(storage, readMoves(storage, workspaceId, keys), key);
+}
+
+function prepareDestinationChange(storage: Storage, workspaceId: string, destination: SessionRecord): boolean {
+  if (destination.revisionKey === null) return true;
+  const keys = stableStorageKeys(storage);
+  if (keys === null) return false;
+  for (const move of readMoves(storage, workspaceId, keys)) {
+    if (!move.destinations.includes(destination.revisionKey)) continue;
+    const { operation } = move;
+    const release = moveReleaseKey(move.source, operation);
+    const permission = operation + ":permission";
+    if (isAcknowledged(storage, operation)) continue;
+    if (storage.getItem(release) !== operation || storage.getItem(permission) === null) {
+      if (!removeVerified(storage, permission)) return false;
+      continue;
+    }
+    if (!move.destinations.every((key) => hasUncontestedDestination(storage, workspaceId, key))) {
+      if (!isAcknowledged(storage, operation)) return false;
+      continue;
+    }
+    // Reserve before rechecking the release. Rollback cannot discard a
+    // reserved decision, and a late reservation alone never commits it.
+    if (!removeVerified(storage, operation + ":pending")
+      || storage.getItem(release) !== operation || storage.getItem(permission) === null
+      || !removeVerified(storage, operation + ":unconfirmed")) return false;
+  }
+  return true;
+}
+
+function removeRevision(storage: Storage, key: string): boolean {
+  const copy = moveCopyKey(key);
+  return (storage.getItem(copy) === null || removeVerified(storage, copy))
+    && (storage.getItem(key) === null || removeVerified(storage, key));
+}
+
+// Finish an interrupted publication before deleting or replacing its successor.
+// Each write settles the preceding edge first, so the chain stays bounded.
+function finishPublication(storage: Storage, workspaceId: string, sessionId: string, record: SessionRecord): boolean {
+  const previous = record.supersedes;
+  if (previous === undefined) return true;
+  return typeof previous === "string" ? removeRevision(storage, revisionStorageKey(workspaceId, sessionId, previous))
+    : retireLegacyDraft(storage, workspaceId, sessionId, previous);
+}
+
+function prepareSessionChange(storage: Storage, workspaceId: string, sessionId: string, record: SessionRecord): boolean {
+  return prepareDestinationChange(storage, workspaceId, record) && finishPublication(storage, workspaceId, sessionId, record);
+}
+
+function retireSessionRecord(storage: Storage, workspaceId: string, sessionId: string, record: SessionRecord): boolean {
+  if (!prepareSessionChange(storage, workspaceId, sessionId, record)) return false;
+  return record.revisionKey === null ? retireLegacyDraft(storage, workspaceId, sessionId, record.draft)
+    : removeRevision(storage, record.revisionKey);
+}
+
+function matchesRevision(current: SessionRecord | null, expected: StoredChatDraft | null): boolean {
+  return expected === null ? current === null : current !== null && sameChatDraftRevision(current.draft, expected);
+}
+
+function publishSessionDraft(
+  storage: Storage, workspaceId: string, sessionId: string, content: StoredChatDraft, previous: SessionRecord | null,
+): StoredChatDraft | null {
+  if (previous !== null && !prepareSessionChange(storage, workspaceId, sessionId, previous)) return null;
+  const revisionId = content.revisionId === undefined || content.revisionId === previous?.draft.revisionId
+    || content.revisionId === previous?.supersedes ? createBrowserUuidV4() : content.revisionId;
+  const draft = { ...content, revisionId };
+  const key = revisionStorageKey(workspaceId, sessionId, revisionId);
+  if (storage.getItem(key) !== null || storage.getItem(moveCopyKey(key)) !== null) return null;
+  const supersedes = previous?.revisionKey === null ? previous.draft : previous?.draft.revisionId;
+  const raw = JSON.stringify({ ...draft, supersedes });
+  storage.setItem(key, raw);
+  if (storage.getItem(key) !== raw) return null;
+  const competing = readCurrentRecord(storage, workspaceId, sessionId, key);
+  try {
+    if (matchesRevision(competing, previous?.draft ?? null)
+      && finishPublication(storage, workspaceId, sessionId, { draft, revisionKey: key, supersedes })) return draft;
+  } catch (error) {
+    if (!isQuotaExceededError(error)) throw error;
+  }
+  storage.removeItem(key);
+  return null;
+}
+
+function confirmMoveDestinations(
+  storage: Storage, workspaceId: string, published: Record<string, StoredChatDraft>, operation?: string,
+): boolean {
+  return Object.entries(published).every(([sessionId, draft]) => {
+    if (draft.revisionId === undefined) return false;
+    const key = revisionStorageKey(workspaceId, sessionId, draft.revisionId);
+    const keys = stableStorageKeys(storage);
+    if (keys === null || isReleased(storage, readMoves(storage, workspaceId, keys), key)
+      || isMovedCheckoutSource(workspaceId, sessionId, draft, storage)) return false;
+    const competing = readCurrentRecord(storage, workspaceId, sessionId, key, keys);
+    const raw = storage.getItem(key);
+    if (raw === null || !matchesRevision(readSessionRecord(raw, key, false), draft)) return false;
+    if (competing === null || (operation !== undefined && isAcknowledged(storage, operation))) return true;
+    // A concurrent first write may sort behind our copy. Leave the peer visible.
+    if (competing.revisionKey !== moveCopyKey(key)) {
+      storage.removeItem(key);
+    }
+    return false;
+  });
+}
+
+function retireMovedSource(
+  storage: Storage, workspaceId: string, sessionId: string, source: SessionRecord, published: Record<string, StoredChatDraft>,
+): boolean {
+  if (!prepareSessionChange(storage, workspaceId, sessionId, source)
+    || !confirmMoveDestinations(storage, workspaceId, published)) return false;
+  const key = source.revisionKey;
+  if (key !== null && (source.draft.revisionId === undefined || storage.getItem(key) === null)) return false;
+  const moveDestinations: string[] = [];
+  for (const [id, draft] of Object.entries(published)) {
+    if (draft.revisionId === undefined) return false;
+    moveDestinations.push(revisionStorageKey(workspaceId, id, draft.revisionId));
+  }
+  const operation = MOVE_PREFIX + workspaceId + ":" + createBrowserUuidV4();
+  const pending = operation + ":pending";
+  const unconfirmed = operation + ":unconfirmed";
+  const permission = operation + ":permission";
+  const sourceKey = key === null ? retirementKey(workspaceId, sessionId, source.draft) : releaseKey(key);
+  const release = moveReleaseKey(sourceKey, operation);
+  const raw = JSON.stringify({
+    source: sourceKey, destinations: moveDestinations,
+    legacyMarker: key === null ? retirementValue(source.draft) : undefined,
+  });
+  let retired = false;
+  try {
+    // Preallocate both steps so a destination clear still works at quota.
+    storage.setItem(pending, "1");
+    storage.setItem(unconfirmed, "1");
+    storage.setItem(permission, "1");
+    if (storage.getItem(unconfirmed) !== "1" || storage.getItem(pending) !== "1" || storage.getItem(permission) !== "1") return false;
+    storage.setItem(operation, raw);
+    if (storage.getItem(operation) !== raw || !confirmMoveDestinations(storage, workspaceId, published)) return false;
+    storage.setItem(release, operation);
+    if (storage.getItem(release) !== operation) return false;
+    // A publisher that began before registration could have missed the veto.
+    const confirmed = confirmMoveDestinations(storage, workspaceId, published, operation);
+    if ((!confirmed || storage.getItem(permission) === null) && !isAcknowledged(storage, operation)) return false;
+    retired = key === null ? retireLegacyDraft(storage, workspaceId, sessionId, source.draft) : removeRevision(storage, key);
+    return retired;
+  } finally {
+    try {
+      storage.removeItem(release);
+    } finally {
+      storage.removeItem(permission);
+      const reserved = !retired && storage.getItem(pending) === null && storage.getItem(operation) !== null;
+      if (!reserved && removeVerified(storage, operation)) {
+        storage.removeItem(pending);
+        storage.removeItem(unconfirmed);
+      }
+    }
+  }
+}
+
+// Publish the destination first. A failed source retirement leaves the verified copy available for retry.
 export function storeChatDraftWorkspaceState(
   workspaceId: string | null,
   changes: Readonly<Record<string, StoredChatDraft | undefined>>,
@@ -506,58 +846,38 @@ export function storeChatDraftWorkspaceState(
   if (id === null || id.startsWith(CHECKOUT_SCOPE_PREFIX)) return false;
   const storage = getBrowserStorage();
   if (storage === null) return false;
-  const workspaceKey = resolveWorkspaceStorageKey(id);
-  const prefix = workspaceKey + "::";
-  const legacyRaw = storage.getItem(workspaceKey);
-  const snapshot = parseWorkspaceDraftSnapshot(legacyRaw);
-  if (snapshot === null) return false;
-  const legacy = snapshot.state.draftsBySessionId;
-  function unchanged(sessionId: string): boolean {
-    const before = expected?.[sessionId];
-    if (before === undefined) return true;
-    const current = loadStoredChatDraftForSession(id, sessionId);
-    return before === null ? current === null : current !== null && sameChatDraftRevision(before, current);
-  }
-  const removals = new Set<string>();
+  const published: Record<string, StoredChatDraft> = {};
+  const removals: string[] = [];
   try {
-    for (const [sessionId, draft] of Object.entries(changes)) {
+    for (const [session, draft] of Object.entries(changes)) {
+      const sessionId = buildChatDraftSessionKey(session);
       const content = persistableDraft(draft);
       if (content === null) {
-        removals.add(buildChatDraftSessionKey(sessionId));
+        removals.push(sessionId);
         continue;
       }
-      const key = prefix + buildChatDraftSessionKey(sessionId);
-      const raw = JSON.stringify({ ...content, revisionId: createBrowserUuidV4() });
-      const previous = expected?.[sessionId] === null ? storage.getItem(key) : null;
-      if (!unchanged(sessionId)) return false;
-      storage.setItem(key, raw);
-      if (storage.getItem(key) !== raw) return false;
-      // Only the marker for the overwritten revision can be reclaimed safely.
-      const replaced = previous === null ? null : readSessionRecord(previous);
-      if (replaced?.revisionId != null) storage.removeItem(retirementKey(id, sessionId, replaced));
-    }
-    const legacyIds = Object.keys(legacy);
-    for (const sessionId of removals) {
-      const current = readCurrentRecord(storage, id, sessionId);
       const before = expected?.[sessionId];
+      const previous = readCurrentRecord(storage, id, sessionId);
+      if (before !== undefined && !matchesRevision(previous, before)) return false;
+      const saved = before != null && sameChatDraftRevision(before, content) ? before
+        : publishSessionDraft(storage, id, sessionId, content, previous);
+      if (saved === null) return false;
+      published[sessionId] = saved;
+    }
+    const moving = Object.keys(published).length > 0;
+    for (const sessionId of removals) {
+      const before = expected?.[sessionId];
+      const current = readExpectedSource(storage, id, sessionId, moving ? undefined : before);
+      if (before !== undefined && !matchesRevision(current, before)) return false;
       if (current === null) {
-        if (before != null) return false;
+        if (moving && !confirmMoveDestinations(storage, id, published)) return false;
         continue;
       }
-      if (before === null || (before !== undefined && !sameChatDraftRevision(before, current.draft))) return false;
-      // Ordinary writers never target the legacy map, so its sole entry can be removed even at quota.
-      if (legacyIds.length === 1 && legacy[sessionId] !== undefined && storage.getItem(prefix + sessionId) === null
-        && sameChatDraftRevision(legacy[sessionId], current.draft) && storage.getItem(workspaceKey) === legacyRaw) {
-        storage.removeItem(workspaceKey);
-        if (storage.getItem(workspaceKey) !== null) return false;
-      } else {
-        const key = retirementKey(id, sessionId, current);
-        const marker = retirementValue(current);
-        storage.setItem(key, marker);
-        if (storage.getItem(key) !== marker) return false;
-      }
+      if (moving) {
+        if (!retireMovedSource(storage, id, sessionId, current, published)) return false;
+      } else if (!retireSessionRecord(storage, id, sessionId, current)) return false;
     }
-    return true;
+    return removals.length > 0 || arePersistableChatDraftsSaved(id, published);
   } catch (error) {
     if (!isQuotaExceededError(error)) throw error;
     return false;
@@ -726,11 +1046,20 @@ export function readScopedDraftChanges(scope: string): ReadonlyArray<ScopedDraft
 // even after the receiver clears it or another tab saves the workspace again.
 export function retireCheckoutChatDraftSource(workspaceId: string, draftId: string, source: CheckoutChatDraft): void {
   const { sessionId, draft } = source;
-  if (!matchesStoredDraft(readGuestDraftsForSignIn(workspaceId)[sessionId], draft)) return;
+  const storage = window.localStorage;
+  const legacy = readWorkspaceDrafts(storage, workspaceId);
+  const current = readSessionRecords(storage, workspaceId, legacy, true).get(sessionId);
+  if (current === undefined || !matchesStoredDraft(current.draft, draft)) return;
   const key = checkoutSourceKey(workspaceId, draftId);
   const revision = movedSourceRevision(workspaceId, sessionId, draft);
-  window.localStorage.setItem(key, revision);
-  if (window.localStorage.getItem(key) !== revision) throw new Error("Could not retire the copied chat draft in this browser.");
+  if (!prepareSessionChange(storage, workspaceId, sessionId, current)) {
+    throw new Error("Could not retire the copied chat draft in this browser.");
+  }
+  storage.setItem(key, revision);
+  if (storage.getItem(key) !== revision
+    || (current.revisionKey !== null && !removeRevision(storage, current.revisionKey))) {
+    throw new Error("Could not retire the copied chat draft in this browser.");
+  }
   notifyChatDraftWorkspaceStateChanged(workspaceId);
 }
 
@@ -742,12 +1071,22 @@ export function clearStoredChatDraftForSessionIfUnchanged(
 ): Readonly<{ status: "failed" }> | Readonly<{ status: "ok"; remaining: StoredChatDraft | null }> {
   if (sessionId === null) return { status: "ok", remaining: null };
   try {
-    const current = loadStoredChatDraftForSession(workspaceId, sessionId);
     const expected = expectedUpdatedAt === null ? null : persistableDraft({ ...expectedDraft, updatedAt: expectedUpdatedAt });
-    if (current === null || expected === null || !sameChatDraftRevision(current, expected)) {
-      return { status: "ok", remaining: current };
+    const id = normalizeWorkspaceId(workspaceId);
+    if (id === null) return { status: "ok", remaining: null };
+    const storage = getBrowserStorage();
+    if (storage === null) return { status: "ok", remaining: null };
+    const sessionKey = buildChatDraftSessionKey(sessionId);
+    if (id.startsWith(CHECKOUT_SCOPE_PREFIX)) {
+      const remaining = readWorkspaceDrafts(storage, id)[sessionKey] ?? null;
+      return expected !== null && remaining !== null && sameChatDraftRevision(remaining, expected)
+        ? { status: "failed" } : { status: "ok", remaining };
     }
-    if (!storeChatDraftWorkspaceState(workspaceId, { [sessionId]: undefined }, { [sessionId]: current })) return { status: "failed" };
+    const current = readExpectedSource(storage, id, sessionKey, expected);
+    if (current === null || expected === null || !sameChatDraftRevision(current.draft, expected)) {
+      return { status: "ok", remaining: current?.draft ?? null };
+    }
+    if (!retireSessionRecord(storage, id, sessionKey, current)) return { status: "failed" };
     notifyChatDraftWorkspaceStateChanged(workspaceId);
     return { status: "ok", remaining: loadStoredChatDraftForSession(workspaceId, sessionId) };
   } catch (error) {
@@ -811,7 +1150,13 @@ export function replaceChatDraftForSession(
     return nextDraftsBySessionId;
   }
 
-  nextDraftsBySessionId[sessionKey] = createUpdatedChatDraft(draft, draftsBySessionId[sessionKey]?.updatedAt);
+  const previous = draftsBySessionId[sessionKey];
+  // A file-only edit keeps the identity of the persisted text and cards.
+  const fileOnly = previous !== undefined && previous.catalogHandoffId === draft.catalogHandoffId
+    && areChatDraftContentsEqual(toPersistableChatDraftContent(previous), toPersistableChatDraftContent(draft));
+  nextDraftsBySessionId[sessionKey] = fileOnly
+    ? { ...previous, pendingAttachments: draft.pendingAttachments }
+    : createUpdatedChatDraft(draft, previous?.updatedAt);
   return nextDraftsBySessionId;
 }
 
@@ -821,6 +1166,7 @@ export function createUpdatedChatDraft(draft: ChatDraftContent, previous?: numbe
     pendingAttachments: draft.pendingAttachments,
     ...readCatalogHandoffId(draft.catalogHandoffId),
     updatedAt: createNextDraftUpdatedAt(previous),
+    revisionId: createBrowserUuidV4(),
   };
 }
 
@@ -848,16 +1194,5 @@ export function readStoredChatDraftForSession(
     return null;
   }
 
-  const draft = draftsBySessionId[buildChatDraftSessionKey(sessionId)];
-  if (draft === undefined) {
-    return null;
-  }
-
-  return {
-    inputText: draft.inputText,
-    pendingAttachments: draft.pendingAttachments,
-    ...readCatalogHandoffId(draft.catalogHandoffId),
-    updatedAt: draft.updatedAt,
-    ...(draft.parkedImportText === true ? { parkedImportText: true } : {}),
-  };
+  return draftsBySessionId[buildChatDraftSessionKey(sessionId)] ?? null;
 }
