@@ -11,6 +11,8 @@ const trCatalog: TranslationCatalog = {
     reminder: "Bu kartların ve tekrar ilerlemenizin kaybolmaması için e-posta ile giriş yapın.",
     later: "Daha sonra",
     warning: "Diğer cihazlarda erişimi korumak için giriş yapın. Site verilerini temizlemek misafir erişimini kaybettirebilir.",
+    accountSyncTitle: "Hesap senkronizasyonu",
+    accountSyncDescription: "Kartlarınızı ve tekrar geçmişinizi bu cihaz ile hesabınız arasında senkronize ediyoruz.",
     mergeExplanation: "Kartlarınız ve tekrar geçmişiniz korunacak. Hesabınızdan bir çalışma alanı seçin veya yeni bir tane oluşturun.",
     aiSignIn: "Nibomo AI ile devam etmek için giriş yapın.",
     aiTrialExhausted: "Bu misafir yapay zekâ kotası doldu. Devam etmek için giriş yapın.",

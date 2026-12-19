@@ -11,6 +11,8 @@ const esEsCatalog: TranslationCatalog = {
     reminder: "Inicia sesión con tu correo para que estas tarjetas y tu progreso de repaso no se pierdan.",
     later: "Más tarde",
     warning: "Inicia sesión para mantener el acceso en otros dispositivos. Borrar los datos del sitio puede hacerte perder el acceso de invitado.",
+    accountSyncTitle: "Sincronización de la cuenta",
+    accountSyncDescription: "Estamos sincronizando tus tarjetas y tu historial de repaso entre este dispositivo y tu cuenta.",
     mergeExplanation: "Tus tarjetas y tu historial de repaso se conservarán. Elige un espacio de trabajo de tu cuenta o crea uno nuevo.",
     aiSignIn: "Inicia sesión para continuar con Nibomo AI.",
     aiTrialExhausted: "Se ha agotado este límite de IA para invitados. Inicia sesión para continuar.",

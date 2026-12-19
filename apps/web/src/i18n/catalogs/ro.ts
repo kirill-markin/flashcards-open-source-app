@@ -11,6 +11,8 @@ const roCatalog: TranslationCatalog = {
     reminder: "Autentifică-te prin e-mail pentru a nu pierde aceste fișe și progresul recapitulărilor.",
     later: "Mai târziu",
     warning: "Autentifică-te pentru a păstra accesul pe alte dispozitive. Ștergerea datelor site-ului poate duce la pierderea accesului de oaspete.",
+    accountSyncTitle: "Sincronizarea contului",
+    accountSyncDescription: "Sincronizăm cardurile și istoricul recapitulărilor între acest dispozitiv și contul tău.",
     mergeExplanation: "Cardurile și istoricul recapitulărilor vor fi păstrate. Alege un spațiu de lucru din cont sau creează unul nou.",
     aiSignIn: "Conectează-te pentru a continua cu Nibomo AI.",
     aiTrialExhausted: "Această limită AI pentru oaspeți a fost epuizată. Conectează-te pentru a continua.",

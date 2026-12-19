@@ -11,6 +11,8 @@ const swCatalog: TranslationCatalog = {
     reminder: "Ingia kwa barua pepe ili kadi hizi na maendeleo ya marudio yasipotee.",
     later: "Baadaye",
     warning: "Ingia ili kudumisha ufikiaji kwenye vifaa vingine. Kufuta data ya tovuti kunaweza kupoteza ufikiaji wa mgeni.",
+    accountSyncTitle: "Usawazishaji wa akaunti",
+    accountSyncDescription: "Tunasawazisha kadi zako na historia ya marudio kati ya kifaa hiki na akaunti yako.",
     mergeExplanation: "Kadi zako na historia ya marudio zitahifadhiwa. Chagua nafasi ya kazi katika akaunti au unda mpya.",
     aiSignIn: "Ingia ili kuendelea na Nibomo AI.",
     aiTrialExhausted: "Kiwango hiki cha AI kwa wageni kimeisha. Ingia ili kuendelea.",

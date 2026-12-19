@@ -11,6 +11,8 @@ const frCatalog: TranslationCatalog = {
     reminder: "Connectez-vous avec votre e-mail pour ne pas perdre ces cartes ni votre progression de révision.",
     later: "Plus tard",
     warning: "Connectez-vous pour garder l’accès sur d’autres appareils. Effacer les données du site peut faire perdre l’accès invité.",
+    accountSyncTitle: "Synchronisation du compte",
+    accountSyncDescription: "Nous synchronisons vos cartes et votre historique de révision entre cet appareil et votre compte.",
     mergeExplanation: "Vos cartes et votre historique de révision seront conservés. Choisissez un espace de travail du compte ou créez-en un.",
     aiSignIn: "Connectez-vous pour continuer avec Nibomo AI.",
     aiTrialExhausted: "Ce quota d'IA pour les invités est épuisé. Connectez-vous pour continuer.",

@@ -11,6 +11,8 @@ const slCatalog: TranslationCatalog = {
     reminder: "Prijavite se z e-pošto, da se te kartice in napredek pri ponavljanju ne izgubijo.",
     later: "Pozneje",
     warning: "Prijavite se, da ohranite dostop na drugih napravah. Brisanje podatkov spletnega mesta lahko povzroči izgubo gostujočega dostopa.",
+    accountSyncTitle: "Sinhronizacija računa",
+    accountSyncDescription: "Sinhroniziramo vaše kartice in zgodovino ponavljanja med to napravo in vašim računom.",
     mergeExplanation: "Vaše kartice in zgodovina ponavljanja bodo ohranjene. Izberite delovni prostor računa ali ustvarite novega.",
     aiSignIn: "Prijavite se za nadaljevanje z Nibomo AI.",
     aiTrialExhausted: "Ta omejitev umetne inteligence za goste je dosežena. Prijavite se za nadaljevanje.",

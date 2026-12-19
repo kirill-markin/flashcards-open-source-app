@@ -11,6 +11,8 @@ const fiCatalog: TranslationCatalog = {
     reminder: "Kirjaudu sähköpostilla, jotta nämä kortit ja kertausedistyminen eivät katoa.",
     later: "Myöhemmin",
     warning: "Kirjaudu sisään, jotta pääset tietoihin muillakin laitteilla. Sivustotietojen poistaminen voi viedä vieraskäyttöoikeuden.",
+    accountSyncTitle: "Tilin synkronointi",
+    accountSyncDescription: "Synkronoimme korttisi ja kertaushistoriasi tämän laitteen ja tilisi välillä.",
     mergeExplanation: "Korttisi ja kertaushistoriasi säilyvät. Valitse tilin työtila tai luo uusi.",
     aiSignIn: "Kirjaudu sisään jatkaaksesi Nibomo AI:n käyttöä.",
     aiTrialExhausted: "Tämä vieraan tekoälykiintiö on käytetty. Jatka kirjautumalla sisään.",

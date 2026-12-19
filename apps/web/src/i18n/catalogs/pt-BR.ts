@@ -11,6 +11,8 @@ const ptBrCatalog: TranslationCatalog = {
     reminder: "Entre com e-mail para não perder estes cartões nem o seu progresso de revisão.",
     later: "Depois",
     warning: "Entre para manter o acesso em outros dispositivos. Limpar os dados do site pode causar a perda do acesso de visitante.",
+    accountSyncTitle: "Sincronização da conta",
+    accountSyncDescription: "Estamos sincronizando seus cartões e seu histórico de revisão entre este dispositivo e sua conta.",
     mergeExplanation: "Seus cartões e histórico de revisão serão mantidos. Escolha um espaço de trabalho na conta ou crie um novo.",
     aiSignIn: "Entre para continuar com o Nibomo AI.",
     aiTrialExhausted: "Esta cota de IA para visitantes acabou. Entre para continuar.",

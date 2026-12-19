@@ -11,6 +11,8 @@ const msCatalog: TranslationCatalog = {
     reminder: "Log masuk dengan e-mel supaya kad dan kemajuan ulang kaji anda tidak hilang.",
     later: "Kemudian",
     warning: "Log masuk untuk mengekalkan akses pada peranti lain. Mengosongkan data laman boleh menyebabkan anda kehilangan akses tetamu.",
+    accountSyncTitle: "Penyegerakan akaun",
+    accountSyncDescription: "Kami sedang menyegerakkan kad dan sejarah ulang kaji anda antara peranti ini dengan akaun anda.",
     mergeExplanation: "Kad dan sejarah ulang kaji anda akan disimpan. Pilih ruang kerja dalam akaun anda atau cipta ruang kerja baharu.",
     aiSignIn: "Log masuk untuk terus menggunakan AI Nibomo.",
     aiTrialExhausted: "Kuota AI tetamu untuk ciri ini telah habis. Log masuk untuk meneruskan.",

@@ -11,6 +11,8 @@ const koCatalog: TranslationCatalog = {
     reminder: "카드와 복습 진행 상황을 잃지 않도록 이메일로 로그인하세요.",
     later: "이후",
     warning: "다른 기기에서도 계속 이용하려면 로그인하세요. 사이트 데이터를 지우면 게스트 접근 권한을 잃을 수 있습니다.",
+    accountSyncTitle: "계정 동기화",
+    accountSyncDescription: "이 기기와 계정 간에 카드와 복습 기록을 동기화하고 있습니다.",
     mergeExplanation: "카드와 복습 기록은 유지됩니다. 계정의 작업 공간을 선택하거나 새로 만드세요.",
     aiSignIn: "Nibomo AI를 계속 사용하려면 로그인하세요.",
     aiTrialExhausted: "이 게스트 AI 이용 한도를 모두 사용했어요. 계속하려면 로그인하세요.",

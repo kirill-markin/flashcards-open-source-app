@@ -11,6 +11,8 @@ const csCatalog: TranslationCatalog = {
     reminder: "Přihlaste se e-mailem, aby se tyto kartičky a pokrok v opakování neztratily.",
     later: "Později",
     warning: "Přihlaste se, abyste si zachovali přístup na jiných zařízeních. Smazáním dat webu můžete ztratit přístup hosta.",
+    accountSyncTitle: "Synchronizace účtu",
+    accountSyncDescription: "Synchronizujeme vaše kartičky a historii opakování mezi tímto zařízením a vaším účtem.",
     mergeExplanation: "Vaše kartičky a historie opakování se zachovají. Vyberte pracovní prostor účtu nebo vytvořte nový.",
     aiSignIn: "Přihlaste se a pokračujte s Nibomo AI.",
     aiTrialExhausted: "Tento limit AI pro hosty je vyčerpán. Pokračujte přihlášením.",
