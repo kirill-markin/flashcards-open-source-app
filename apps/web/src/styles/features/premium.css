@@ -329,7 +329,6 @@
   text-align: center;
 }
 
-.premium-country,
 .premium-utilities,
 .premium-legal,
 .premium-key-context {
@@ -340,26 +339,11 @@
   gap: 0 16px;
 }
 
-.premium-country {
-  gap: 6px 12px;
-  margin-block-end: 6px;
-}
-
-.premium-country .settings-input {
-  width: auto;
-  max-width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  padding-block: 4px;
-  font: inherit;
-  color: var(--text);
-  background: var(--panel);
-}
-
 .premium-dialog .premium-utilities :is(.ghost-btn, .primary-btn),
 .premium-legal a {
   display: inline-flex;
   align-items: center;
+  width: auto;
   min-height: 44px;
   padding: 4px 0;
   border: 0;
@@ -397,6 +381,46 @@
     padding: 12px;
     border-radius: 18px;
   }
+}
+
+.premium-dialog.premium-country-dialog {
+  --review-filter-menu-inner-radius: var(--radius-md);
+  width: min(26rem, calc(100% - 24px));
+  height: min(34rem, calc(100dvh - 24px));
+  grid-template-rows: auto auto minmax(0, 1fr);
+  overflow: hidden;
+  padding: clamp(12px, 3vw, 18px);
+  text-align: start;
+}
+
+.premium-country-dialog h3 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.premium-country-dialog p {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.premium-country-dialog :is([role="listbox"], [role="status"]) {
+  grid-area: 3 / 1;
+}
+
+.premium-country-dialog [role="status"] {
+  place-self: center;
+}
+
+.premium-country-dialog .review-filter-menu-entry {
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  padding-inline: 10px;
+  font-size: 1rem;
+}
+
+.premium-country-dialog bdi[dir="ltr"] {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .settings-panel,

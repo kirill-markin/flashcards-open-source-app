@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { Link } from "react-router";
 import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
@@ -8,7 +8,7 @@ import { defaultAccentColor, defaultAppTheme } from "../types/account";
 import { useWorkspacePath } from "../useWorkspacePath";
 import { displayedAccentColor } from "./accentColor";
 import type { PremiumRequest } from "./PremiumProvider";
-import { pricingCountryCodes } from "./regionalCountry";
+import { PriceCountry } from "./PriceCountry";
 import { currentStripePrice, OfferSignIn, selectedStyleChanges, StripeBillingFeedback, StyleSelection } from "./StripeBillingFeedback";
 import { formatStripePrice, StripeAmount, StripeLegal, StripePriceTerms } from "./StripeSubscriptions";
 import type { StylePreview } from "./stylePreview";
@@ -57,25 +57,6 @@ function ExampleCard({ changes }: Readonly<{ changes: StylePreview["changes"] | 
   </div>;
 }
 
-function PriceCountry(): ReactElement {
-  const { t, locale } = useI18n();
-  const { regional, busy, status } = useStripeBilling();
-  const countries = useMemo(() => {
-    const names = new Intl.DisplayNames([locale], { type: "region" });
-    const collator = new Intl.Collator(locale);
-    return pricingCountryCodes.map((code) => ({ code, name: names.of(code) ?? code }))
-      .sort((left, right) => collator.compare(left.name, right.name));
-  }, [locale]);
-  return <label className="premium-country" data-testid="premium-country">
-    <span>{t(regional.country === null ? "stripe.offer.chooseCountry" : "stripe.offer.changeCountry")}</span>
-    <select className="settings-input" data-testid="premium-country-select" value={regional.country ?? ""}
-      disabled={busy && status !== "loading"} onChange={(event) => regional.select(event.target.value)}>
-      <option value="" disabled>{t("stripe.offer.chooseCountry")}</option>
-      {countries.map((entry) => <option key={entry.code} value={entry.code}>{entry.name}</option>)}
-    </select>
-  </label>;
-}
-
 export function isStripeOfferLoading({ offerPending, regional }: StripeBilling): boolean {
   return offerPending || (regional.country === null && regional.loading);
 }
@@ -97,6 +78,8 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
   const { offer, details, selection, regional } = billing;
   const content = useRef<HTMLElement | null>(null);
   const purchasePending = useRef(false);
+  const [countryOpen, setCountryOpen] = useState(false);
+  const countryDisabled = billing.busy && billing.status !== "loading";
   const [previewMessage, setPreviewMessage] = useState(false);
   const preview = request.reason !== "feature" && request.isTestPreview === true;
   const guest = session?.profile.email === null;
@@ -128,7 +111,7 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
   // A quote can arrive below the fold. Observe the actual amounts, including those in action labels.
   useLayoutEffect(() => {
     const root = content.current;
-    if (selection === null || root === null) return;
+    if (selection === null || root === null || countryOpen) return;
     const visible = new Set<Element>();
     let active = true;
     const observer = new IntersectionObserver((entries) => {
@@ -170,7 +153,7 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
       document.removeEventListener("visibilitychange", observe);
       selection.setPriceVisible(false);
     };
-  }, [selection, product, recovering]);
+  }, [selection, product, recovering, countryOpen]);
 
   function chooseProduct(): void {
     if (purchasePending.current || !canPurchase) return;
@@ -231,9 +214,13 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
       </button>
     ) : null}
     <footer className="premium-footer">
-      <PriceCountry />
       <p>{t("stripe.checkout.restoreAccess")}</p>
       <div className="premium-utilities" inert={billing.busy && billing.status === "opening"}>
+        <button type="button" className="ghost-btn" data-testid="premium-country" aria-haspopup="dialog"
+          disabled={countryDisabled} onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            setCountryOpen(true);
+          }}>{t(regional.country === null ? "stripe.offer.chooseCountry" : "stripe.offer.changeCountry")}</button>
         <button type="button" className="ghost-btn" data-testid="premium-refresh" disabled={preview || !isSessionVerified}
           aria-disabled={billing.busy} aria-busy={billing.busy} onClick={refresh}>{t(billing.error !== null || regional.error !== null || price === null ? "common.retry" : "stripe.subscription.refresh")}</button>
         {preview || activeWorkspace === null || (guest && billing.busy) ? null : guest ? (
@@ -243,5 +230,6 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
       </div>
       <StripeLegal />
     </footer>
+    {countryOpen ? <PriceCountry disabled={countryDisabled} onClose={() => setCountryOpen(false)} /> : null}
   </section>;
 }
