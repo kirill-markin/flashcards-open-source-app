@@ -51,7 +51,7 @@ struct AppleSubscriptionControls: View {
             Button(aiSettingsLocalized("premium.apple.restore", "Restore purchases")) {
                 self.restore()
             }
-            .disabled(self.isRestoreDisabled)
+            .disabled(self.isRestoreDisabled || self.subscriptions.isCheckoutInProgress)
             .accessibilityIdentifier(UITestIdentifier.subscriptionSettingsRestoreButton)
 
             Button(aiSettingsLocalized("settings.subscription.manage", "Manage subscription")) {

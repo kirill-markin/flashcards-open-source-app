@@ -251,6 +251,8 @@ final class PremiumPresenter {
             }
         case .finished(let confirmed):
             self.confirmAccess(products: confirmed, entitlement: entitlement, identity: identity)
+            // A transaction update may have confirmed the checkout while Restore was waiting.
+            self.confirmAppleAccess(entitlement: entitlement, identity: identity)
         }
     }
 

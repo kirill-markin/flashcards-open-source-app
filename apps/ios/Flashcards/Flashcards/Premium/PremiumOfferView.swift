@@ -85,8 +85,8 @@ struct PremiumOfferView: View {
         case .styles: return self.offers?.styles.map(PremiumOfferPrice.init(styles:))
         }
     }
-    private var pendingCapture: Bool {
-        self.store.stylePreviewPurchaseCaptures.contains { !$0.confirmed }
+    private var checkoutBlocked: Bool {
+        self.isBusy || self.subscriptions.isCheckoutInProgress || self.subscriptions.needsPurchaseRestore || self.awaitingConfirmation
     }
     private var title: String {
         if self.isAILimit { return PremiumCopy.resumeChat }
@@ -138,7 +138,7 @@ struct PremiumOfferView: View {
                     }
                     if let message {
                         Text(message).accessibilityIdentifier(UITestIdentifier.premiumPurchaseMessage)
-                    } else if self.pendingCapture && self.canShowOffer && !self.isPurchasing {
+                    } else if self.subscriptions.needsPurchaseRestore && self.canShowOffer && !self.isPurchasing {
                         Text(AppleSubscriptionError.entitlementNotConfirmed.localizedDescription)
                     }
                     self.problems
@@ -363,7 +363,7 @@ struct PremiumOfferView: View {
             }
             .nativeProminentActionButtonStyle()
             .controlSize(.large)
-            .disabled(self.isBusy || self.pendingCapture || self.awaitingConfirmation || (price.product == .premium && self.allowance == nil))
+            .disabled(self.checkoutBlocked || (price.product == .premium && self.allowance == nil))
             .accessibilityIdentifier(UITestIdentifier.premiumPurchaseButton)
         }
         if self.offersStyles {
@@ -490,8 +490,8 @@ struct PremiumOfferView: View {
     }
 
     private func purchase(price: PremiumOfferPrice) {
-        guard self.presenter.request?.id == self.request.id, self.canShowOffer, !self.isBusy, !self.pendingCapture,
-              !self.awaitingConfirmation, price == self.price, price.product == .styles || self.allowance != nil,
+        guard self.presenter.request?.id == self.request.id, self.canShowOffer, !self.checkoutBlocked,
+              price == self.price, price.product == .styles || self.allowance != nil,
               let offers, let identity = self.request.identity else { return }
         if self.isPreview {
             self.purchaseNotice = aiSettingsLocalized("premium.offer.previewPurchaseMessage", "This is a test preview. No purchase will be made.")
@@ -507,7 +507,7 @@ struct PremiumOfferView: View {
         self.errorMessage = nil
         self.purchaseError = nil
         self.purchasePreparation = Task { @MainActor in
-            var capture: (id: UUID, ownerKey: String)?
+            var capture: StylePreviewPurchaseIntent?
             defer {
                 self.purchasePreparation = nil
                 self.isPurchasing = false
@@ -516,10 +516,10 @@ struct PremiumOfferView: View {
             do {
                 guard self.presenter.request?.id == self.request.id, self.canShowOffer, price == self.price else { return }
                 try self.store.requireAppleSubscriptionIdentity(identity)
-                let beforePurchase: @MainActor (AppleCheckoutOffer) throws -> Void = { offer in
+                let beforePurchase: @MainActor (AppleCheckoutOffer) throws -> StylePreviewPurchaseIntent? = { offer in
                     try self.store.requireAppleSubscriptionIdentity(identity)
                     guard self.presenter.request?.id == self.request.id else { throw CancellationError() }
-                    guard self.canShowOffer, price == self.price, !self.pendingCapture,
+                    guard self.canShowOffer, price == self.price,
                           selection != nil || self.store.activeStylePreview == nil else {
                         throw AppleSubscriptionError.entitlementNotConfirmed
                     }
@@ -532,12 +532,12 @@ struct PremiumOfferView: View {
                     }
                     guard current == price else { throw PremiumTermsChanged(offer: offer, price: current) }
                     if let selection {
-                        guard let ownerKey = self.store.stylePreviewStorageKey else { throw AppleSubscriptionError.accountUnavailable }
-                        capture = (try self.store.captureStylePreviewForPurchase(selection), ownerKey)
+                        capture = try self.store.captureStylePreviewForPurchase(selection)
                     }
                     self.presenter.awaitAppleConfirmation(requestId: self.request.id, product: product, service: self.subscriptions)
                     self.awaitingConfirmation = true
                     self.purchasePreparation = nil
+                    return capture
                 }
                 let result: AppleSubscriptionPurchaseResult
                 switch product {
@@ -603,12 +603,12 @@ struct PremiumOfferView: View {
         }
     }
 
-    private func releasePurchase(capture: (id: UUID, ownerKey: String)?) throws {
+    private func releasePurchase(capture: StylePreviewPurchaseIntent?) throws {
         self.presenter.cancelAppleConfirmation(requestId: self.request.id)
         self.awaitingConfirmation = false
         guard let capture else { return }
         do {
-            try self.store.cancelStylePreviewPurchase(id: capture.id, ownerKey: capture.ownerKey)
+            try self.store.cancelStylePreviewPurchase(capture)
         } catch {
             self.store.captureAccountPreferencesSilentFailure(error: error, action: "style_preview", stage: "cancel_purchase")
             throw error
@@ -620,5 +620,12 @@ struct PremiumOfferView: View {
             requestId: self.request.id, progress: progress,
             entitlement: self.entitlement, identity: try? self.store.appleBillingIdentity()
         )
+        if case .finished(let confirmed) = progress, confirmed.isEmpty, self.subscriptions.currentStorePurchases.isEmpty,
+           self.request.identity == (try? self.store.appleBillingIdentity()), !self.subscriptions.needsPurchaseRestore {
+            self.presenter.cancelAppleConfirmation(requestId: self.request.id)
+            self.awaitingConfirmation = false
+            self.message = nil
+            self.deliveryError = nil
+        }
     }
 }
