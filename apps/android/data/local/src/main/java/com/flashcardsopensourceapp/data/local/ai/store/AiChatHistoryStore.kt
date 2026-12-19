@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportPersistenceException
+import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatImportRequest
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
@@ -24,10 +25,13 @@ import com.flashcardsopensourceapp.data.local.model.ai.defaultAiChatServerConfig
 import com.flashcardsopensourceapp.data.local.model.ai.makeDefaultAiChatDraftState
 import com.flashcardsopensourceapp.data.local.model.ai.makeDefaultAiChatPersistedState
 import com.flashcardsopensourceapp.data.local.model.ai.isEmpty
+import com.flashcardsopensourceapp.data.local.repository.media.sha256Hex
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
@@ -40,6 +44,7 @@ private const val aiChatHistoryPreferencesName: String = "flashcards-ai-chat-his
 private const val aiChatDefaultHistoryKey: String = "ai-chat-history"
 private const val aiChatWorkspaceHistoryPrefix: String = "ai-chat-history::"
 private const val aiChatDefaultDraftKey: String = "ai-chat-draft"
+private const val guestDraftTransferKey = "ai-chat-guest-draft-transfer"
 private const val aiChatWorkspaceDraftPrefix: String = "ai-chat-draft::"
 // Drafts saved by released builds store the pending import under this name.
 private const val aiChatDraftImportRequestKey: String = "ankiImportRequest"
@@ -266,6 +271,141 @@ class AiChatHistoryStore(
                 editor.putString(storageKey, encodeDraftState(draftState = state).toString())
             }
             editor.commit()
+        }
+    }
+
+    internal fun observeGuestDraftTransfer(): Flow<AiGuestDraftTransfer?> = callbackFlow<Unit> {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == guestDraftTransferKey) trySend(Unit)
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        trySend(Unit)
+        awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.map {
+        withContext(Dispatchers.IO) { synchronized(preferences) { guestDraftTransfer() } }
+    }
+
+    private fun guestDraftTransfer(): AiGuestDraftTransfer? =
+        preferences.getString(guestDraftTransferKey, null)?.let { Json.decodeFromString<AiGuestDraftTransfer>(it) }
+
+    private fun draftDigest(rawDraft: String): String {
+        // Provisioning can finish while authentication is open without changing what the person wrote.
+        val content = JSONObject(rawDraft)
+        content.remove("requiresRemoteSessionProvisioning")
+        return sha256Hex(content.toString().toByteArray())
+    }
+
+    internal suspend fun prepareGuestDraftTransfer(
+        settings: CloudSettings,
+        source: AiImportTarget,
+        sessionId: String,
+        draft: AiChatDraftState,
+        selection: Pair<Int, Int>?,
+        attemptId: String
+    ) = withContext(Dispatchers.IO) {
+        val request = draft.importRequest
+        require(sessionId.isNotBlank() && !draft.isEmpty() &&
+            (request == null || request.target == source && request.sessionId == sessionId))
+        val key = draftStorageKey(makeAiChatHistoryScopedWorkspaceId(source.workspaceId, settings), sessionId)
+        val rawDraft = encodeDraftState(draft).toString()
+        synchronized(preferences) {
+            val pending = guestDraftTransfer()
+            check((pending == null || pending.target == null && pending.source == source && pending.sourceSessionId == sessionId) &&
+                importRequestId(preferences.getString(key, null)) == request?.clientRequestId
+            ) { "A different AI draft is already pending." }
+            val transfer = AiGuestDraftTransfer(
+                source = source,
+                sourceSessionId = sessionId,
+                draftDigest = draftDigest(rawDraft),
+                selection = selection,
+                freshSessionId = attemptId,
+                target = null
+            )
+            commitDraftChanges(mapOf(
+                key to rawDraft,
+                guestDraftTransferKey to Json.encodeToString(transfer)
+            ))
+        }
+    }
+
+    internal suspend fun abandonGuestDraftTransfer(attemptId: String) = withContext(Dispatchers.IO) {
+        synchronized(preferences) {
+            val transfer = guestDraftTransfer() ?: return@synchronized
+            if (transfer.target == null && transfer.freshSessionId == attemptId) {
+                commitDraftChanges(mapOf(guestDraftTransferKey to null))
+            }
+        }
+    }
+
+    internal suspend fun bindGuestDraftTransfer(source: AiImportTarget, target: AiImportTarget) = withContext(Dispatchers.IO) {
+        synchronized(preferences) {
+            val transfer = guestDraftTransfer() ?: return@synchronized
+            if (transfer.source != source || transfer.target != null) return@synchronized
+            commitDraftChanges(mapOf(guestDraftTransferKey to Json.encodeToString(transfer.copy(target = target))))
+        }
+    }
+
+    internal suspend fun moveGuestDraft(
+        transfer: AiGuestDraftTransfer,
+        settings: CloudSettings,
+        sessionId: String,
+        accept: (AiChatDraftState) -> AiChatPersistedState?
+    ): Boolean {
+        val source = transfer.source
+        val target = requireNotNull(transfer.target)
+        val guestSettings = settings.copy(cloudState = source.cloudState, linkedUserId = source.linkedUserId)
+        val guestScope = makeAiChatHistoryScopedWorkspaceId(source.workspaceId, guestSettings)
+        val sourceKey = draftStorageKey(guestScope, transfer.sourceSessionId)
+        val linkedScope = makeAiChatHistoryScopedWorkspaceId(target.workspaceId, settings)
+        val targetKey = draftStorageKey(linkedScope, sessionId)
+        fun checkedSourceDraft(): String? {
+            if (guestDraftTransfer() != transfer) return null
+            val rawDraft = checkNotNull(preferences.getString(sourceKey, null)) {
+                "Missing guest draft for chat ${transfer.sourceSessionId}."
+            }
+            check(draftDigest(rawDraft) == transfer.draftDigest && !preferences.contains(targetKey)) {
+                "The guest draft changed or the linked chat already has a draft."
+            }
+            return rawDraft
+        }
+        val draft = withContext(Dispatchers.IO) {
+            synchronized(preferences) { checkedSourceDraft()?.let(::decodeDraftState) }
+        } ?: return false
+        val linkedDraft = draft.copy(
+            importRequest = draft.importRequest?.copy(
+                target = target,
+                sessionId = sessionId,
+                clientRequestId = UUID.randomUUID().toString()
+            )
+        )
+        val destination = accept(linkedDraft) ?: return false
+        check(destination.chatSessionId == sessionId) { "The linked chat changed during draft recovery." }
+        val savedDraft = linkedDraft.copy(requiresRemoteSessionProvisioning = destination.remoteSessionProvisioningStatus)
+        // Once the runtime has reserved the draft, it needs a definitive commit or rollback.
+        withContext(NonCancellable) {
+            withContext(Dispatchers.IO) {
+                synchronized(preferences) {
+                    checkNotNull(checkedSourceDraft()) { "The guest draft transfer was superseded." }
+                    commitDraftChanges(mapOf(
+                        sourceKey to null,
+                        targetKey to encodeDraftState(savedDraft).toString(),
+                        storageKey(linkedScope) to encodeStoredState(destination),
+                        guestDraftTransferKey to null
+                    ))
+                }
+            }
+        }
+        return true
+    }
+
+    private fun commitDraftChanges(changes: Map<String, String?>) {
+        val previous = changes.keys.associateWith { key -> preferences.getString(key, null) }
+        val editor = preferences.edit()
+        changes.forEach { (key, value) -> editor.putString(key, value) }
+        if (!editor.commit()) {
+            // A failed commit still changed the in-memory preferences.
+            preferences.edit { previous.forEach { (key, value) -> putString(key, value) } }
+            throw IOException("Could not save the AI draft transfer.")
         }
     }
 

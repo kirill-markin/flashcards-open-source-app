@@ -8,6 +8,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatSessionUnavailableRemoteError
+import com.flashcardsopensourceapp.data.local.ai.store.AiGuestDraftTransfers
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
@@ -59,8 +60,8 @@ import com.flashcardsopensourceapp.feature.settings.access.AccessCapability
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -190,7 +191,12 @@ internal class AiChatRuntime(
         get() = context.runtimeStateMutable
 
     val state: StateFlow<AiChatRuntimeState> = context.state
+    val studyResults = context.studyResults
     val aiUsageState: StateFlow<AiUsageStatus?> = context.aiUsageStateMutable.asStateFlow()
+
+    fun refreshAiUsage() {
+        context.refreshAiUsage()
+    }
 
     suspend fun observeGuestSignInRecovery() {
         lifecycleCoordinator.observeGuestSignInRecovery()
@@ -200,8 +206,7 @@ internal class AiChatRuntime(
         val previousAccessContext = context.activeAccessContext
         lifecycleCoordinator.updateAccessContext(accessContext = accessContext)
         if (previousAccessContext?.runtimeKey()?.matchesCurrentAccess(current = accessContext.runtimeKey()) != true) {
-            context.aiUsageStateMutable.value = null
-            context.refreshAiUsage()
+            refreshAiUsage()
         }
     }
 
@@ -285,8 +290,8 @@ internal class AiChatRuntime(
             )
         }
 
-        var importJob: Job? = null
-        importJob = context.scope.launch(start = CoroutineStart.LAZY) {
+        lateinit var importJob: Deferred<Boolean>
+        importJob = context.scope.async(start = CoroutineStart.LAZY) {
             var unlandedAttachment: AiChatAttachment? = null
             try {
                 val attachment = withContext(Dispatchers.IO) {
@@ -296,18 +301,20 @@ internal class AiChatRuntime(
                 }
                 if (landImportedAttachment(attachment = attachment)) {
                     unlandedAttachment = null
+                    true
                 } else {
                     showAlert(
                         alert = context.textProvider.generalError(
                             message = context.textProvider.selectedAttachmentCouldNotBeAdded
                         )
                     )
+                    false
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (context.activeAttachmentImportJob !== importJob) {
-                    return@launch
+                    return@async false
                 }
                 val selection = error as? AiChatDocumentSelectionException
                 if (selection != null) {
@@ -326,6 +333,7 @@ internal class AiChatRuntime(
                         textProvider = context.textProvider
                     )
                 )
+                false
             } finally {
                 deleteAiChatAttachmentStagedFiles(attachments = listOfNotNull(unlandedAttachment))
                 if (context.activeAttachmentImportJob === importJob) {
@@ -542,6 +550,16 @@ internal class AiChatRuntime(
         persistCurrentDraft()
         return true
     }
+
+    suspend fun prepareGuestDraft(
+        transfers: AiGuestDraftTransfers,
+        owner: AiImportTarget,
+        sessionId: String,
+        accept: (String?) -> Boolean
+    ) = context.prepareGuestDraft(transfers, owner, sessionId, accept)
+
+    suspend fun observeGuestDraftTransfers(transfers: AiGuestDraftTransfers) =
+        sessionCoordinator.observeGuestDraftTransfers(transfers)
 
     fun handoffImportToChat(aiImport: AiImport, workspace: AiImportTarget?): Boolean {
         if (workspace == null) {

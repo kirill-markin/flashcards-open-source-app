@@ -5,14 +5,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewPaywallTrigger
+import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
 import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
+import com.flashcardsopensourceapp.data.local.model.cloud.hasStyleAccess
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewPaywallTrigger
 import java.util.UUID
+
+internal const val premiumOfferContentVersion = "premium-styles-v1"
+
+internal fun premiumPresentation(entryPoint: AnalyticsPaywallEntryPoint): AnalyticsPaywallPresentation =
+    AnalyticsPaywallPresentation(UUID.randomUUID().toString(), entryPoint, premiumOfferContentVersion)
 
 internal sealed interface PremiumReason {
     val paywallEntryPoint: AnalyticsPaywallEntryPoint?
@@ -30,6 +37,10 @@ internal sealed interface PremiumReason {
     }
 }
 
+internal val PremiumReason.isAiOnly: Boolean
+    get() = this == PremiumReason.AiLimitPreview || paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LIMIT ||
+        paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LOW_BALANCE
+
 internal enum class PremiumResult {
     ACCESS_GRANTED,
     DISMISSED
@@ -44,14 +55,16 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         private set
     var hasReportedShown: Boolean = false
         private set
-    var reviewTrigger: AnalyticsReviewPaywallTrigger? = null
+    val reviewTrigger: AnalyticsReviewPaywallTrigger? = null
+    val reviewPromptConfigVersion: String? = null
+    var appOpenOffer: ReservedOffer? by mutableStateOf(null)
         private set
-    var reviewPromptConfigVersion: String? = null
-        private set
+    private var releaseUnshown: ((ReservedOffer) -> Unit)? = null
     var presentationIdentity: String? = null
         private set
     private var identity: CloudSettings? = null
     private var onFeatureResult: ((PremiumResult) -> Unit)? = null
+    private var confirmedAiLimit = false
 
     fun updateIdentity(settings: CloudSettings) {
         val previous = identity
@@ -71,24 +84,30 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
     }
 
     fun showOfferPreview(paywallEntryPoint: AnalyticsPaywallEntryPoint?) {
-        dismiss()
-        presentationIdentity = accountIdentityProvider()
-        presentation = paywallEntryPoint?.let { AnalyticsPaywallPresentation(UUID.randomUUID().toString(), it) }
-        reason = paywallEntryPoint?.let { PremiumReason.OfferPreview(paywallEntryPoint = it) }
-            ?: PremiumReason.TestOfferPreview
+        if (paywallEntryPoint == null) {
+            dismiss()
+            reason = PremiumReason.TestOfferPreview
+        } else {
+            showOffer(premiumPresentation(paywallEntryPoint))
+        }
     }
 
-    fun showReviewOffer(
-        trigger: AnalyticsReviewPaywallTrigger,
-        accountIdentity: String,
-        reviewPromptConfigVersion: String
-    ) {
-        if (reason != null) return
-        presentationIdentity = accountIdentity
-        reviewTrigger = trigger
-        this.reviewPromptConfigVersion = reviewPromptConfigVersion
-        presentation = AnalyticsPaywallPresentation(UUID.randomUUID().toString(), AnalyticsPaywallEntryPoint.REVIEW)
-        reason = PremiumReason.OfferPreview(AnalyticsPaywallEntryPoint.REVIEW)
+    fun showOffer(offer: AnalyticsPaywallPresentation) {
+        require(offer.contentVersion == premiumOfferContentVersion) { "Unexpected Premium offer version." }
+        dismiss()
+        presentationIdentity = accountIdentityProvider()
+        presentation = offer
+        reason = PremiumReason.OfferPreview(offer.entryPoint)
+    }
+
+    fun showAppOpen(offer: ReservedOffer, release: (ReservedOffer) -> Unit) {
+        showOffer(offer.presentation)
+        appOpenOffer = offer
+        releaseUnshown = release
+    }
+
+    fun cancelUnshownAppOpen() {
+        if (appOpenOffer != null) dismiss()
     }
 
     fun showAiLimitPreview() {
@@ -99,7 +118,7 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
     fun showAiLimit(refusal: AiAlertState.AiLimitReached) {
         dismiss()
         presentationIdentity = accountIdentityProvider()
-        presentation = AnalyticsPaywallPresentation(UUID.randomUUID().toString(), AnalyticsPaywallEntryPoint.AI_LIMIT)
+        presentation = premiumPresentation(AnalyticsPaywallEntryPoint.AI_LIMIT)
         reason = PremiumReason.AiLimit(refusal = refusal)
     }
 
@@ -112,29 +131,44 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         }
         onFeatureResult = onResult
         presentationIdentity = accountIdentityProvider()
-        presentation = AnalyticsPaywallPresentation(UUID.randomUUID().toString(), paywallEntryPoint)
+        presentation = premiumPresentation(paywallEntryPoint)
         reason = PremiumReason.Feature(paywallEntryPoint = paywallEntryPoint)
     }
 
     fun updateEntitlement(value: CloudEntitlement?) {
-        val previouslyHadAccess = hasPremiumAccess(entitlement = entitlement)
-        val previouslyKnownFree = entitlement != null && !previouslyHadAccess
-        if (value != null) {
-            entitlement = value
+        if (value == null) return
+        val before = entitlement
+        entitlement = value
+        val gainedAi = before?.hasPremiumAi == false && value.hasPremiumAi == true && hasPremiumAccess(value)
+        val returnToAction = when (val current = reason) {
+            is PremiumReason.Feature -> hasStyleAccess(value)
+            is PremiumReason.OfferPreview -> current.isAiOnly && gainedAi
+            is PremiumReason.AiLimit, PremiumReason.TestOfferPreview, PremiumReason.AiLimitPreview, null -> false
         }
-        val shouldReturnToAction = when (reason) {
-            is PremiumReason.Feature -> true
-            is PremiumReason.OfferPreview -> !previouslyHadAccess
-            is PremiumReason.AiLimit -> previouslyKnownFree
-            PremiumReason.TestOfferPreview, PremiumReason.AiLimitPreview, null -> false
-        }
-        if (hasPremiumAccess(entitlement = entitlement) && shouldReturnToAction) {
-            finish(result = PremiumResult.ACCESS_GRANTED)
-        }
+        if (returnToAction) finish(result = PremiumResult.ACCESS_GRANTED)
     }
+
+    fun completeOffer(value: AnalyticsPaywallPresentation, access: CloudEntitlement) {
+        val current = reason as? PremiumReason.OfferPreview ?: return
+        if (current.isAiOnly || !isCurrent(value)) return
+        entitlement = access
+        finish(PremiumResult.ACCESS_GRANTED)
+    }
+
+    fun updateAiLimitUsage(value: AnalyticsPaywallPresentation, usage: AiUsageStatus) {
+        if (reason !is PremiumReason.AiLimit || !isCurrent(value)) return
+        // A corrected Premium flag alone cannot tell us whether another message will be accepted.
+        if (usage.remainingMessages == 0L) confirmedAiLimit = true
+        else if (confirmedAiLimit) finish(PremiumResult.ACCESS_GRANTED)
+    }
+
+    fun isCurrent(value: AnalyticsPaywallPresentation): Boolean =
+        presentation == value && presentationIdentity != null && presentationIdentity == accountIdentityProvider()
 
     fun markVisible(presentationId: String) {
         check(presentation?.id == presentationId) { "Paywall presentation changed before visibility recording." }
+        appOpenOffer = null
+        releaseUnshown = null
         hasReportedShown = true
     }
 
@@ -148,9 +182,11 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         reason = null
         presentation = null
         hasReportedShown = false
+        confirmedAiLimit = false
         presentationIdentity = null
-        reviewTrigger = null
-        reviewPromptConfigVersion = null
+        appOpenOffer?.let { releaseUnshown?.invoke(it) }
+        appOpenOffer = null
+        releaseUnshown = null
         continuation?.invoke(result)
     }
 }

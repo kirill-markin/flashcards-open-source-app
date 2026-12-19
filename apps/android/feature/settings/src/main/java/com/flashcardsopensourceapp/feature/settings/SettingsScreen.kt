@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
 import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import com.flashcardsopensourceapp.feature.settings.subscription.SubscriptionUiState
@@ -146,6 +148,7 @@ fun SettingsRoute(
     onOpenDeleteAccount: () -> Unit,
     onOpenTest: () -> Unit
 ) {
+    val styles = LocalSettingsStyles.current
     val accountStyleRowCount = if (uiState.canManageAccountPreferences) 3 else 0
     val styleGroupSize = accountStyleRowCount + 2
     val firstCardOnboardingRowCount = if (uiState.firstCardAdditionOnboardingCompleted != null) 1 else 0
@@ -164,9 +167,37 @@ fun SettingsRoute(
                 .testTag(tag = settingsRootScreenTag)
         ) {
             item {
+                val title = stringResource(R.string.settings_premium_title)
+                val summary = when {
+                    styles.isFree -> stringResource(R.string.settings_premium_summary)
+                    styles.stylesOnly -> listOf(
+                        stringResource(R.string.settings_styles_purchased),
+                        stringResource(R.string.settings_more_ai_messages)
+                    ).joinToString("\n")
+                    else -> listOfNotNull(
+                        subscriptionUiState.planName?.takeUnless { it == title },
+                        subscriptionUiState.statusText
+                    ).joinToString("\n")
+                }
+                SettingsRootRow(
+                    title = title,
+                    summary = summary,
+                    attentionCount = null,
+                    icon = R.drawable.ms_workspace_premium,
+                    index = 0,
+                    groupSize = 1,
+                    testTag = settingsSubscriptionRowTag,
+                    isEnabled = true,
+                    role = Role.Button,
+                    marker = if (styles.isFree) StyleMarker.PREMIUM else StyleMarker.NONE,
+                    onClick = onOpenSubscription
+                )
+            }
+
+            item {
                 SettingsRootSectionTitle(
                     title = stringResource(R.string.settings_section_feedback),
-                    topPadding = 0.dp,
+                    topPadding = 18.dp,
                     testTag = settingsFeedbackSectionTag
                 )
             }
@@ -216,6 +247,7 @@ fun SettingsRoute(
                     testTag = settingsInviteFriendButtonTag,
                     isEnabled = uiState.friendInviteAvailability != SettingsFriendInviteAvailability.LOADING,
                     role = Role.Button,
+                    marker = StyleMarker.NONE,
                     onClick = onOpenFriendInvite
                 )
             }
@@ -248,7 +280,7 @@ fun SettingsRoute(
                     attentionCount = uiState.accountStatusAttentionCount,
                     icon = R.drawable.ms_account_circle,
                     index = 0,
-                    groupSize = 3,
+                    groupSize = 2,
                     testTag = settingsAccountStatusRowTag,
                     onClick = onOpenAccountStatus
                 )
@@ -261,22 +293,9 @@ fun SettingsRoute(
                     attentionCount = null,
                     icon = R.drawable.ms_workspaces,
                     index = 1,
-                    groupSize = 3,
+                    groupSize = 2,
                     testTag = settingsCurrentWorkspaceRowTag,
                     onClick = onOpenCurrentWorkspace
-                )
-            }
-
-            item {
-                SettingsRootRow(
-                    title = stringResource(R.string.settings_subscription_title),
-                    summary = subscriptionUiState.planName,
-                    attentionCount = null,
-                    icon = R.drawable.ms_workspace_premium,
-                    index = 2,
-                    groupSize = 3,
-                    testTag = settingsSubscriptionRowTag,
-                    onClick = onOpenSubscription
                 )
             }
 
@@ -298,6 +317,9 @@ fun SettingsRoute(
                         index = 0,
                         groupSize = styleGroupSize,
                         testTag = settingsThemeRowTag,
+                        isEnabled = true,
+                        role = Role.Button,
+                        marker = styles.marker(AnalyticsStyleEntryPoint.THEME),
                         onClick = onOpenTheme
                     )
                 }
@@ -311,6 +333,9 @@ fun SettingsRoute(
                         index = 1,
                         groupSize = styleGroupSize,
                         testTag = settingsAccentColorRowTag,
+                        isEnabled = true,
+                        role = Role.Button,
+                        marker = styles.marker(AnalyticsStyleEntryPoint.ACCENT_COLOR),
                         onClick = onOpenAccentColor
                     )
                 }
@@ -328,6 +353,9 @@ fun SettingsRoute(
                         index = 2,
                         groupSize = styleGroupSize,
                         testTag = settingsReviewAnimationsRowTag,
+                        isEnabled = true,
+                        role = Role.Button,
+                        marker = styles.marker(AnalyticsStyleEntryPoint.REVIEW_ANIMATIONS),
                         onClick = onOpenReviewAnimations
                     )
                 }
@@ -346,6 +374,9 @@ fun SettingsRoute(
                     index = accountStyleRowCount,
                     groupSize = styleGroupSize,
                     testTag = settingsAiChatSuggestionsRowTag,
+                    isEnabled = true,
+                    role = Role.Button,
+                    marker = styles.marker(AnalyticsStyleEntryPoint.AI_CHAT_SUGGESTIONS),
                     onClick = onOpenAiChatSuggestions
                 )
             }
@@ -359,9 +390,14 @@ fun SettingsRoute(
                     index = accountStyleRowCount + 1,
                     groupSize = styleGroupSize,
                     testTag = settingsAppIconRowTag,
+                    isEnabled = true,
+                    role = Role.Button,
+                    marker = styles.marker(AnalyticsStyleEntryPoint.APP_ICON),
                     onClick = onOpenAppIcon
                 )
             }
+
+            stylePreviewItem(styles, field = null)
 
             item {
                 SettingsRootSectionTitle(
@@ -726,6 +762,7 @@ private fun SettingsRootRow(
         testTag = testTag,
         isEnabled = true,
         role = null,
+        marker = StyleMarker.NONE,
         onClick = onClick
     )
 }
@@ -742,6 +779,7 @@ private fun SettingsRootRow(
     testTag: String,
     isEnabled: Boolean,
     role: Role?,
+    marker: StyleMarker,
     onClick: () -> Unit
 ) {
     val supportingContent: (@Composable () -> Unit)? = summary?.let { rowSummary ->
@@ -782,7 +820,9 @@ private fun SettingsRootRow(
         supportingContent = supportingContent,
         trailingContent = trailingContent
     ) {
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
+        ProvideTextStyle(MaterialTheme.typography.titleMedium) {
+            StyleLabel(title, marker)
+        }
     }
 }
 

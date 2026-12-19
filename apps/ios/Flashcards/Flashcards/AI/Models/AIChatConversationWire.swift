@@ -85,6 +85,7 @@ struct AIChatConversationMessageWire: Decodable, Hashable, Sendable {
     let cursor: String?
     let itemId: String?
     let completedAt: Int?
+    let cardResult: AIChatCardResult?
 
     private enum CodingKeys: String, CodingKey {
         case role
@@ -97,6 +98,7 @@ struct AIChatConversationMessageWire: Decodable, Hashable, Sendable {
         case cursor
         case itemId
         case completedAt
+        case runId, workspaceId, createdCardCount
     }
 
     init(from decoder: Decoder) throws {
@@ -124,6 +126,11 @@ struct AIChatConversationMessageWire: Decodable, Hashable, Sendable {
         self.cursor = try container.decodeIfPresent(String.self, forKey: .cursor)
         self.itemId = try container.decodeIfPresent(String.self, forKey: .itemId)
         self.completedAt = try container.decodeIfPresent(Int.self, forKey: .completedAt)
+        self.cardResult = AIChatCardResult(
+            runId: try container.decodeIfPresent(String.self, forKey: .runId),
+            workspaceId: try container.decodeIfPresent(String.self, forKey: .workspaceId),
+            createdCardCount: try container.decodeIfPresent(Int.self, forKey: .createdCardCount)
+        )
     }
 }
 
@@ -229,7 +236,7 @@ func mapConversationMessage(
     message: AIChatConversationMessageWire
 ) -> AIChatMessage {
     let stableCursor = message.cursor ?? "snapshot-\(index)"
-    let mappedMessage = AIChatMessage(
+    var mappedMessage = AIChatMessage(
         id: "\(sessionId)-\(index)-\(stableCursor)",
         role: message.role,
         content: message.content,
@@ -241,6 +248,7 @@ func mapConversationMessage(
         itemId: message.itemId,
         completedAt: message.completedAt
     )
+    mappedMessage.cardResult = message.cardResult
     logAIChatUnknownContentParts(
         content: mappedMessage.content,
         sessionId: sessionId,

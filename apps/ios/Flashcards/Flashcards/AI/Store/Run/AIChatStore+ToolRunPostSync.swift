@@ -5,6 +5,20 @@ struct AIChatToolRunPostSyncWork: Hashable, Sendable {
     let identity: AIChatToolRunPostSyncIdentity?
 }
 
+struct AIChatOriginalCardRun: Equatable {
+    let runId: String
+    let scope: AIChatSessionScope
+    let identity: AppleSubscriptionIdentity
+}
+
+struct AIChatCardBatch: Equatable {
+    let result: AIChatCardResult
+    let work: AIChatToolRunPostSyncWork
+    let identity: AppleSubscriptionIdentity
+    var isReady = false
+    var attemptedHint = false
+}
+
 struct AIChatTagBadgeRun: Sendable {
     let runId: String
     let sessionId: String
@@ -42,10 +56,45 @@ private struct AIChatTagBadgeInsertResult: Decodable {
 }
 
 extension AIChatStore {
+    private var lastTurnMessage: AIChatMessage? {
+        // A guest quota refusal appends a local sign-in prompt after restoring the last accepted turn.
+        self.messages.last { message in
+            if message.role == .assistant, message.itemId == nil, message.content.count == 1,
+               case .accountUpgradePrompt = message.content[0] { return false }
+            return true
+        }
+    }
+
+    var currentCardBatch: AIChatCardBatch? {
+        guard let batch = self.cardBatch, batch.isReady, self.activeRunId == nil,
+              batch.work.scope == self.currentSessionScope(),
+              batch.identity == (try? self.flashcardsStore.appleSubscriptionIdentity()),
+              batch.result.workspaceId == self.flashcardsStore.workspace?.workspaceId,
+              let message = self.lastTurnMessage, message.role == .assistant, !message.isError, !message.isStopped,
+              let itemId = message.itemId, batch.work.identity == .assistantItem(itemId) else { return nil }
+        return batch
+    }
+
+    func prepareCardBatch(result: AIChatCardResult?, itemId: String?) {
+        guard let result, let itemId, let run = self.originalCardRun, run.runId == result.runId,
+              self.activeRunId == nil || self.activeRunId == result.runId, run.scope == self.currentSessionScope(),
+              run.identity == (try? self.flashcardsStore.appleSubscriptionIdentity()),
+              result.workspaceId == self.flashcardsStore.workspace?.workspaceId,
+              let message = self.messages.last, message.role == .assistant, message.itemId == itemId,
+              !message.isError, !message.isStopped else { return }
+        self.originalCardRun = nil
+        guard result.createdCardCount > 0 else { return }
+        // Imports can confirm writes without rendering a tool call in the transcript.
+        let work = AIChatToolRunPostSyncWork(scope: run.scope, identity: .assistantItem(itemId))
+        self.markRunHadToolCalls(identity: work.identity)
+        guard result.createdCardCount >= 5 else { return }
+        self.cardBatch = AIChatCardBatch(result: result, work: work, identity: run.identity)
+    }
+
     func resetRunToolCallTracking() {
-        self.runHadToolCalls = false
-        self.pendingToolRunPostSync = false
-        self.pendingToolRunPostSyncIdentity = nil
+        self.originalCardRun = nil
+        self.cardBatch = nil
+        self.completeToolRunPostSyncAfterSuccess()
     }
 
     func markRunHadToolCalls() {
@@ -83,6 +132,9 @@ extension AIChatStore {
                 ?? .assistantMessage(id: assistant.id, timestamp: assistant.timestamp)
             self.markRunHadToolCalls(identity: identity)
         }
+        if activeRun == nil, let assistant = messages.last {
+            self.prepareCardBatch(result: assistant.cardResult, itemId: assistant.itemId)
+        }
     }
 
     func hasPendingToolRunPostSync() -> Bool {
@@ -111,7 +163,9 @@ extension AIChatStore {
     }
 
     func completeToolRunPostSyncAfterSuccess() {
-        self.resetRunToolCallTracking()
+        self.runHadToolCalls = false
+        self.pendingToolRunPostSync = false
+        self.pendingToolRunPostSyncIdentity = nil
     }
 
     private func completeToolRunPostSyncAfterSuccess(work: AIChatToolRunPostSyncWork) async {
@@ -217,6 +271,10 @@ extension AIChatStore {
                 try self.flashcardsStore.cloudRuntime.checkSyncGeneration(syncGeneration)
                 try self.flashcardsStore.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: linkedSession)
                 self.startApplyingLinkedSyncResult(syncResult: syncResult)
+                if self.cardBatch?.work == work, self.cardBatch?.identity.userId == linkedSession.userId,
+                   self.cardBatch?.result.workspaceId == linkedSession.workspaceId {
+                    self.cardBatch?.isReady = true
+                }
                 for (badgeWork, run) in pendingBadges where self.pendingTagBadgeRuns[badgeWork]?.runId == run.runId {
                     self.pendingTagBadgeRuns[badgeWork] = nil
                     if run.context == self.flashcardsStore.recentTagBadgeContext {

@@ -17,8 +17,6 @@ extension FlashcardsStore {
         )
     }
 
-    /// Clears every local after-review prompt showing; the server-synced paywall history and the cached
-    /// remote config stay.
     func clearReviewPromptStateForTests() {
         self.reviewHardReminderLastShownAt = nil
         self.userDefaults.removeObject(forKey: reviewHardReminderLastShownAtUserDefaultsKey)

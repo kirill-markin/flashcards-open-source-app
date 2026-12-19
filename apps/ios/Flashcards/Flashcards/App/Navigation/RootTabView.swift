@@ -3,6 +3,14 @@ import StoreKit
 import SwiftUI
 import UIKit
 
+struct ChatQuotaSignInAction: Sendable {
+    let start: @MainActor @Sendable (AppleSubscriptionIdentity, AIChatSessionScope) -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var requestChatQuotaSignIn: ChatQuotaSignInAction?
+}
+
 private struct StoreReviewRequestTaskID: Hashable {
     let isSceneActive: Bool
     let isPresentationBlocked: Bool
@@ -61,6 +69,7 @@ private struct WidgetSnapshotTaskID: Hashable {
 #endif
 
 struct RootTabView: View {
+    let appOpenPaywall: AppOpenPaywallOpportunity
     @Environment(\.requestReview) private var requestReview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -74,6 +83,9 @@ struct RootTabView: View {
     @Environment(AppleSubscriptionService.self) private var appleSubscriptions: AppleSubscriptionService
     @State private var premiumPresenter: PremiumPresenter = PremiumPresenter()
     @State private var isGuestSignInCloudSignInPresented: Bool = false
+    @State private var chatQuotaPresentationId: UUID?
+    @State private var quotaSignInRequestId: UUID?
+    @State private var isQuotaSignInPresented = false
     @State private var loadedTagsCount: (workspaceId: String, count: Int)?
     #if targetEnvironment(macCatalyst)
     @State private var macSidebarVisibility: NavigationSplitViewVisibility = .all
@@ -84,6 +96,7 @@ struct RootTabView: View {
 
     private var isGuestSignInAfterReviewPromptBlockedByModal: Bool {
         self.isGuestSignInCloudSignInPresented
+            || self.isQuotaSignInPresented
             || self.premiumPresenter.request != nil
             || store.feedbackPresentation != nil
             || store.activeCloudSignInSheetCount > 0
@@ -108,9 +121,9 @@ struct RootTabView: View {
     }
 
     private var settingsAttentionSummary: SettingsAttentionSummary {
-        makeSettingsAttentionSummary(
-            issues: makeSettingsAttentionIssues(cloudState: store.cloudSettings?.cloudState)
-        )
+        var issues = makeSettingsAttentionIssues(cloudState: store.cloudSettings?.cloudState)
+        if self.store.activeStylePreview != nil { issues.append(.stylePreview) }
+        return makeSettingsAttentionSummary(issues: issues)
     }
 
     private var tagsCount: Int? {
@@ -254,7 +267,48 @@ struct RootTabView: View {
             && store.presentedTechnicalError == nil
             && store.activeCloudSignInSheetCount == 0
             && self.isGuestSignInCloudSignInPresented == false
+            && !self.isQuotaSignInPresented
             && store.isGuestSignInAfterReviewPromptPresented == false
+    }
+
+    private var hasPromptBlockingAppOpen: Bool {
+        self.store.hasSystemPromptForPaywall || self.isGuestSignInCloudSignInPresented
+            || self.isQuotaSignInPresented || self.chatQuotaPresentationId != nil
+            || self.store.cachedAIChatStore?.quotaSignIn != nil || self.store.cachedAIChatStore?.quotaRefusal != nil
+    }
+
+    private var blocksAppOpen: Bool {
+        self.navigation.selectedTab != .review || self.navigation.isAIChatVisible
+            || !self.navigation.reviewKeyboardBlockingPresentationIDs.isEmpty
+            || self.store.presentedReviewCard != nil || self.store.savedReviewPromptOpportunity != nil
+            || self.hasPromptBlockingAppOpen || self.premiumPresenter.request != nil
+            || self.store.cachedAIChatStore?.currentCardBatch != nil
+    }
+
+    private var isReviewReadyForAppOpen: Bool {
+        guard self.store.isSavedReviewPromptSurfaceAvailable,
+              let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow })
+                .first(where: { isActiveKeyboardWindow($0) }),
+              let root = window.rootViewController, !hasCoveringPresentation(root) else { return false }
+        let responder = keyboardFirstResponderView(in: window)
+        return !(responder is UITextInput || responder is UIKeyInput)
+    }
+
+    private func offerOnFirstLaunchIfReady() async {
+        guard self.scenePhase == .active, self.appOpenPaywall.begin(presenter: self.premiumPresenter) else { return }
+        defer { self.appOpenPaywall.close() }
+        let started = ContinuousClock.now
+        guard !self.blocksAppOpen, let identity = self.subscriptionIdentity,
+              let workspaceId = self.store.workspace?.workspaceId,
+              let claim = await self.store.claimPaywall(.appOpen, identity: identity) else { return }
+        guard !Task.isCancelled, self.appOpenPaywall.isOpen, !self.blocksAppOpen,
+              self.isReviewReadyForAppOpen, UIApplication.shared.applicationState == .active,
+              self.store.workspace?.workspaceId == workspaceId, self.subscriptionIdentity == identity,
+              started.duration(to: .now) < .seconds(1) else {
+            self.store.releasePaywallClaim(claim.request)
+            return
+        }
+        self.premiumPresenter.presentAppOpen(claim, store: self.store)
     }
 
     private var premiumPresentation: Binding<PremiumPresentationRequest?> {
@@ -378,6 +432,10 @@ struct RootTabView: View {
                     }
             } else {
                 self.tabRoot
+                    .onDisappear {
+                        self.isQuotaSignInPresented = false
+                        self.finishOwnedQuotaSignIn()
+                    }
             }
         }
         #if targetEnvironment(macCatalyst)
@@ -388,6 +446,7 @@ struct RootTabView: View {
                 sidebarCommandTarget: self.macSidebarCommandTarget,
                 windowPresentation: self.macWindowPresentation,
                 onSidebarVisibilityChange: { isVisible in
+                    self.appOpenPaywall.close()
                     withAnimation(self.reduceMotion ? nil : .default) {
                         self.macSidebarVisibility = isVisible ? .all : .detailOnly
                     }
@@ -400,6 +459,25 @@ struct RootTabView: View {
             self.macSidebarCommandTarget?.isSidebarVisible = visibility != .detailOnly
         }
         #endif
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0).onChanged { _ in self.appOpenPaywall.close() },
+            isEnabled: self.appOpenPaywall.isOpen
+        )
+        .onChange(of: self.appOpenPaywall.isOpen && self.blocksAppOpen, initial: true) { _, blocked in
+            if blocked { self.appOpenPaywall.close() }
+        }
+        .onChange(of: self.scenePhase) { previous, next in
+            if previous == .active || next == .background { self.appOpenPaywall.close() }
+        }
+        .onChange(of: self.scenePhase != .active || self.hasPromptBlockingAppOpen) { _, blocked in
+            if blocked { self.premiumPresenter.cancelUnshownAppOpen() }
+        }
+        .task(id: self.scenePhase) {
+            await self.offerOnFirstLaunchIfReady()
+        }
+        .onChange(of: self.isQuotaSignInPresented) { _, presented in
+            if !presented { self.finishOwnedQuotaSignIn() }
+        }
         .onChange(of: self.subscriptionIdentity) { _, _ in
             self.clearPremiumPresentationForIdentityChange()
         }
@@ -431,6 +509,7 @@ struct RootTabView: View {
     private var tabRoot: some View {
         self.tabRootAlerts
             .environment(self.premiumPresenter)
+            .environment(\.requestChatQuotaSignIn, ChatQuotaSignInAction(start: self.requestChatQuotaSignIn))
             #if !targetEnvironment(macCatalyst)
             .environment(self.companionComposerHost)
             .background {
@@ -454,6 +533,7 @@ struct RootTabView: View {
                 self.navigation.selectedTab
             },
             set: { nextTab in
+                self.appOpenPaywall.close()
                 self.prepareTabForPresentation(nextTab: nextTab, previousTab: self.navigation.selectedTab)
                 self.navigation.selectTab(nextTab)
             }
@@ -973,13 +1053,55 @@ struct RootTabView: View {
             isPresented: self.$isGuestSignInCloudSignInPresented,
             presentationContext: .standard(originSurface: .review)
         )
-        .sheet(item: self.premiumPresentation) { request in
+        .cloudSignInSheet(
+            isPresented: self.$isQuotaSignInPresented,
+            presentationContext: .standard(originSurface: .ai)
+        )
+        .sheet(item: self.premiumPresentation, onDismiss: self.finishChatQuotaPresentation) { request in
             self.premiumOffer(request: request)
         }
         .sheet(item: self.feedbackPresentation) { presentation in
             FeedbackSheet(presentation: presentation)
                 .environment(store)
         }
+    }
+
+    private func requestChatQuotaSignIn(identity: AppleSubscriptionIdentity, scope: AIChatSessionScope) {
+        let chat = self.store.aiChatStore
+        guard identity.isGuest, identity == self.subscriptionIdentity, scope == chat.currentSessionScope(),
+              chat.quotaSignIn == nil, chat.composerPhase == .idle, chat.activeAttachmentTransferCount == 0,
+              self.store.activeCloudSignInSheetCount == 0, self.premiumPresenter.request == nil else { return }
+        let requestId = self.chatQuotaPresentationId ?? UUID()
+        self.quotaSignInRequestId = requestId
+        chat.beginQuotaSignIn(requestId: requestId, identity: identity)
+        if self.chatQuotaPresentationId == nil { self.isQuotaSignInPresented = true }
+    }
+
+    private func finishOwnedQuotaSignIn() {
+        guard let id = self.quotaSignInRequestId else { return }
+        self.quotaSignInRequestId = nil
+        let chat = self.store.aiChatStore
+        guard chat.quotaSignIn?.requestId == id else { return }
+        chat.finishQuotaSignIn()
+        guard !self.store.deferChatRequestDuringGuestUpgrade(.usage),
+              !self.store.isCloudCredentialRecoveryRequired else { return }
+        chat.refreshAIUsage()
+    }
+
+    private func finishChatQuotaPresentation() {
+        guard let id = self.chatQuotaPresentationId, self.premiumPresenter.result?.requestId == id else { return }
+        self.chatQuotaPresentationId = nil
+        let chat = self.store.aiChatStore
+        guard let signIn = chat.quotaSignIn, signIn.requestId == id else {
+            chat.refreshAIUsage()
+            return
+        }
+        guard signIn.identity == self.subscriptionIdentity, signIn.scope == chat.currentSessionScope(),
+              chat.activeAttachmentTransferCount == 0, self.store.activeCloudSignInSheetCount == 0 else {
+            self.finishOwnedQuotaSignIn()
+            return
+        }
+        self.isQuotaSignInPresented = true
     }
 
     private func premiumOffer(request: PremiumPresentationRequest) -> some View {
@@ -995,6 +1117,7 @@ struct RootTabView: View {
         )
         return content
             .onAppear {
+                self.chatQuotaPresentationId = request.isAIEntry && request.analyticsEntryPoint != nil ? request.id : nil
                 self.recordPremiumPresentation(
                     request: request, phase: .appeared, isSubscriptionServiceExplicitlyInjected: true
                 )
@@ -1051,7 +1174,7 @@ struct RootTabView: View {
 
     private var reviewTab: some View {
         self.aiCompanionHost(for: .review) {
-            ReviewView()
+            ReviewView(appOpenPaywall: self.appOpenPaywall)
         }
         #if targetEnvironment(macCatalyst)
         .environment(\.macToolbarOwnerTab, .review)
@@ -1364,7 +1487,7 @@ private extension View {
 
 #Preview {
     let store = FlashcardsStore()
-    RootTabView()
+    RootTabView(appOpenPaywall: AppOpenPaywallOpportunity())
         .environment(store)
         .environment(AppleSubscriptionService(store: store, session: .shared))
         .environment(AppNavigationModel())

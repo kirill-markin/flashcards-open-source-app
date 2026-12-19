@@ -1,4 +1,5 @@
 import { flushBeforeIdentityTeardown } from "../../../analytics";
+import { createBrowserUuidV4 } from "../../../browserUuid";
 import { deliverFirstReviewOnboarding } from "../firstReviewOnboardingWrite";
 import { completeBrowserGuestUpgrade, forgetBrowserGuestSession, prepareBrowserGuestUpgrade, probeBrowserGuestSession } from "../../../api/endpoints/guestAuth";
 import { getOptionalSession, primeGuestSession, resumeVerifiedBrowserSession } from "../../../api/transport/transport";
@@ -14,11 +15,17 @@ import { markProgressCacheDirtyInTransaction } from "../../../localDb/progress/p
 import type { CardTagRecord } from "../../../localDb/cards/tags";
 import type { MediaTransferQueueRecord } from "../../../localDb/mediaTransfers/types";
 import { hasHydratedHotState, hasHydratedReviewHistory } from "../../../localDb/cards/workspace";
-import { cancelCatalogChatDraftTransfer } from "../../../chat/handoff/catalogChatHandoff";
+import {
+  checkoutChatDraftScope, guestDraftContentHash, matchesStoredDraft, readGuestDraftsForSignIn, readScopedDraftChanges,
+  type GuestChatDraftSelection, type StoredChatDraft,
+} from "../../../chat/composer/drafts/chatDraftStorage";
+import { saveVerifiedCheckoutChatTransfer, saveVerifiedGuestChatDraft } from "../../../chat/handoff/catalogChatHandoff";
+import { withChatSessionWarmStartLock } from "../../../chat/sessionController/lifecycle/warmStart";
+import type { TranslationKey } from "../../../i18n";
 import { loadCloudSettings, withSyncCacheOwner, type SyncCacheOwner } from "../../../localDb/sync/cloudSettings";
 import type { CloudSettings, SessionInfo } from "../../../types";
 import { probeBrowserGuestSessionWithRegisteredRecovery } from "./browserGuestProbe";
-import { browserGuestStorageKey, drainBrowserGuestInThisTab, readBrowserGuestState, readPendingGuestConversion, runWithBrowserGuestLock, writeBrowserGuestState, type PendingGuestConversion } from "./browserGuestStorage";
+import { browserGuestStorageKey, drainBrowserGuestInThisTab, readBrowserGuestState, readPendingGuestConversion, runWithBrowserGuestLock, runWithGuestChatDraftCheck, writeBrowserGuestState, type PendingGuestConversion } from "./browserGuestStorage";
 
 function savePending(pending: PendingGuestConversion): void {
   const state = readBrowserGuestState();
@@ -28,50 +35,158 @@ function savePending(pending: PendingGuestConversion): void {
   writeBrowserGuestState({ ...state, owner: { ...state.owner, pending } });
 }
 
-export async function beginGuestSignIn(userId: string, workspaceId: string, drainGuestWorkspace: () => Promise<void>): Promise<PendingGuestConversion> {
+function isSameGuestSignInAttempt(current: PendingGuestConversion, expected: PendingGuestConversion): boolean {
+  return current.sourceUserId === expected.sourceUserId && current.sourceWorkspaceId === expected.sourceWorkspaceId
+    && current.signInId === expected.signInId && current.checkoutToken === expected.checkoutToken
+    && current.chatDraftId === expected.chatDraftId && current.emptyChatSessionId === expected.emptyChatSessionId
+    && current.chatDraft?.unmarkedContentHash === expected.chatDraft?.unmarkedContentHash
+    && current.chatDraft?.markedContentHash === expected.chatDraft?.markedContentHash
+    && current.chatDraft?.draftId === expected.chatDraft?.draftId && current.chatDraft?.storage === expected.chatDraft?.storage
+    && current.chatDraft?.sessionId === expected.chatDraft?.sessionId && current.chatDraft?.updatedAt === expected.chatDraft?.updatedAt;
+}
+
+export function readAuthAttempt(expected: PendingGuestConversion | null): PendingGuestConversion | null {
+  const state = readBrowserGuestState();
+  if (state?.status !== "owned" || expected === null || state.owner.userId !== expected.sourceUserId
+    || state.owner.workspaceId !== expected.sourceWorkspaceId) return null;
+  const pending = state.owner.pending;
+  if (pending === null || !isSameGuestSignInAttempt(pending, expected)) return null;
+  if (pending.phase === expected.phase) return pending;
+  // Legacy attempts have no identity that can authorize a transition in a different tab.
+  return expected.phase === "draining" && pending.phase === "awaiting_auth"
+    && (pending.signInId !== undefined || pending.checkoutToken !== undefined) ? pending : null;
+}
+
+type GuestDrafts = Readonly<{
+  workspace: Readonly<Record<string, StoredChatDraft>>;
+  scoped: Readonly<Record<string, StoredChatDraft>>;
+  hasPendingEdits: boolean;
+}>;
+
+function readGuestDrafts(userId: string, workspaceId: string): GuestDrafts {
+  const scope = checkoutChatDraftScope(userId, workspaceId);
+  return {
+    workspace: readGuestDraftsForSignIn(workspaceId),
+    scoped: readGuestDraftsForSignIn(scope),
+    hasPendingEdits: readScopedDraftChanges(scope).length !== 0,
+  };
+}
+
+function hasSettledGuestDraft(drafts: GuestDrafts, selection: GuestChatDraftSelection): boolean {
+  const { chatDraft, emptyChatSessionId } = selection;
+  if (drafts.hasPendingEdits || Object.keys(drafts.scoped).length !== (chatDraft?.storage === "scoped" ? 1 : 0)) return false;
+  if (emptyChatSessionId !== undefined && drafts.workspace[emptyChatSessionId] !== undefined) return false;
+  if (chatDraft === undefined) return true;
+  const selected = drafts[chatDraft.storage][chatDraft.sessionId];
+  const marker = chatDraft.storage === "workspace" && chatDraft.unmarkedContentHash === undefined ? chatDraft.draftId : undefined;
+  const hash = chatDraft.unmarkedContentHash ?? chatDraft.markedContentHash;
+  return selected?.updatedAt === chatDraft.updatedAt && selected.catalogHandoffId === marker
+    && (hash === undefined || guestDraftContentHash(selected) === hash)
+    && (marker === undefined || Object.values(drafts.workspace).filter((draft) => draft.catalogHandoffId === marker).length === 1);
+}
+
+export function isReadyForGuestAuth(expected: PendingGuestConversion, draftConflictMessage: string): boolean {
+  const current = readAuthAttempt(expected);
+  if (current?.phase !== "awaiting_auth" || !current.guestWorkspaceSyncedAndOutboxDrained) return false;
+  if (!hasSettledGuestDraft(readGuestDrafts(current.sourceUserId, current.sourceWorkspaceId), current)) {
+    throw new Error(draftConflictMessage);
+  }
+  return true;
+}
+
+function matchesSignIn(current: PendingGuestConversion | null, expected: PendingGuestConversion): boolean {
+  return current?.phase === expected.phase && isSameGuestSignInAttempt(current, expected);
+}
+
+export async function beginGuestSignIn(
+  userId: string, workspaceId: string, drainGuestWorkspace: () => Promise<void>, t: (key: TranslationKey) => string,
+  selection: GuestChatDraftSelection, checkout?: Readonly<{ token: string; stillHere: () => boolean }>,
+): Promise<PendingGuestConversion> {
+  const requireEntry = (): void => {
+    if (checkout?.stillHere() === false) throw new DOMException("Guest Checkout was interrupted.", "AbortError");
+  };
+  const draftConflictMessage = t("chatPanel.errors.currentChatDraftConflict");
+  const captured = readGuestDrafts(userId, workspaceId);
+  if (!hasSettledGuestDraft(captured, selection)) throw new Error(draftConflictMessage);
+  const draining: PendingGuestConversion = {
+    phase: "draining", sourceUserId: userId, sourceWorkspaceId: workspaceId,
+    chatDraft: selection.chatDraft, emptyChatSessionId: selection.emptyChatSessionId,
+    ...(checkout === undefined ? { signInId: createBrowserUuidV4() } : { checkoutToken: checkout.token }),
+    guestWorkspaceSyncedAndOutboxDrained: false, destinationUserId: null, selection: null, selectionRequired: false, result: null,
+  };
+  const requireSettledDrafts = (): void => {
+    const current = readGuestDrafts(userId, workspaceId);
+    if (!hasSettledGuestDraft(current, selection)) throw new Error(draftConflictMessage);
+    for (const storage of ["workspace", "scoped"] as const) {
+      if (Object.keys(current[storage]).length !== Object.keys(captured[storage]).length
+        || Object.entries(captured[storage]).some(([id, draft]) => !matchesStoredDraft(current[storage][id], draft))) {
+        throw new Error(draftConflictMessage);
+      }
+    }
+  };
+
+  async function saveSignInProgress(pending: PendingGuestConversion): Promise<void> {
+    const blocker = await withChatSessionWarmStartLock(() => runWithGuestChatDraftCheck(userId, workspaceId, () => {
+      requireEntry();
+      const current = readPendingGuestConversion();
+      if (pending.phase === "draining" ? current !== null : !matchesSignIn(current, draining)) {
+        throw new Error("Guest ownership changed while draining sign-in writes.");
+      }
+      requireSettledDrafts();
+      savePending(pending);
+      if (!matchesSignIn(readPendingGuestConversion(), pending)) throw new Error(t("chatPanel.errors.draftSaveFailed"));
+    }));
+    if (blocker === "dictation") throw new Error(t("chatPanel.finishDictation"));
+    if (blocker !== null) throw new Error(t(blocker === "files" ? "chatPanel.guestAttachmentSignIn" : "chatPanel.errors.draftSaveFailed"));
+  }
+
   const guestSession = await runWithBrowserGuestLock("exclusive", async () => {
+    requireEntry();
     const state = readBrowserGuestState();
     if (state?.status !== "owned" || state.owner.userId !== userId || state.owner.workspaceId !== workspaceId || state.owner.pending !== null) {
       throw new Error("The active guest does not own this workspace or already has a pending sign-in.");
     }
     const probe = await probeBrowserGuestSession();
+    requireEntry();
     if (probe.registeredSession.present || probe.guestSession.status !== "active" || probe.guestSession.userId !== userId
       || probe.guestSession.workspaceId !== workspaceId || !probe.guestSession.cookieRoundTripVerified || probe.guestSession.csrfToken === null) {
       throw new Error("Guest sign-in must start under the original active guest cookie.");
     }
     const session = await getOptionalSession();
+    requireEntry();
     if (session?.userId !== userId || session.browserGuestCapabilities?.isGuest !== true || session.selectedWorkspaceId !== workspaceId) {
       throw new Error("Guest preference owner differs from the verified sign-in workspace.");
     }
-    savePending({ phase: "draining", sourceUserId: userId, sourceWorkspaceId: workspaceId,
-      guestWorkspaceSyncedAndOutboxDrained: false, destinationUserId: null, selection: null, selectionRequired: false, result: null });
+    await saveSignInProgress(draining);
     primeGuestSession(userId, probe.guestSession.csrfToken);
     return session;
   });
   try {
     await drainBrowserGuestInThisTab(async () => {
+      requireEntry();
       await drainGuestWorkspace();
+      requireEntry();
       await deliverFirstReviewOnboarding(guestSession, new AbortController().signal);
+      requireEntry();
       // Sign-in merges and revokes this guest, so its queued events only ship now: the next phase pauses the guest transport.
       try { await flushBeforeIdentityTeardown(); }
       catch { /* The analytics transport reports its own failure; departure must still complete. */ }
     });
+    return await runWithBrowserGuestLock("exclusive", async () => {
+      const ready: PendingGuestConversion = { ...draining, phase: "awaiting_auth", guestWorkspaceSyncedAndOutboxDrained: true };
+      await saveSignInProgress(ready);
+      return ready;
+    });
   } catch (error) {
-    await resumeGuestAfterCancelledSignIn();
+    await resumeGuestAfterCancelledSignIn(draining);
     throw error;
   }
-  return runWithBrowserGuestLock("exclusive", async () => {
-    const pending = requirePending();
-    if (pending.phase !== "draining" || pending.sourceUserId !== userId) throw new Error("Guest ownership changed while draining sign-in writes.");
-    const ready: PendingGuestConversion = { ...pending, phase: "awaiting_auth", guestWorkspaceSyncedAndOutboxDrained: true };
-    savePending(ready);
-    return ready;
-  });
 }
 
-export async function resumeGuestAfterCancelledSignIn(): Promise<void> {
+export async function resumeGuestAfterCancelledSignIn(expected: PendingGuestConversion): Promise<boolean> {
   return runWithBrowserGuestLock("exclusive", async () => {
-    const pending = requirePending();
+    const pending = readPendingGuestConversion();
+    if (pending === null || !matchesSignIn(pending, expected)) return false;
     const probe = await probeBrowserGuestSession();
     const guest = probe.guestSession;
     if (probe.registeredSession.present || guest.status !== "active" || guest.userId !== pending.sourceUserId
@@ -79,9 +194,10 @@ export async function resumeGuestAfterCancelledSignIn(): Promise<void> {
       throw new Error("Cannot restore guest writes after binding or completion; continue the saved conversion instead.");
     }
     const state = readBrowserGuestState();
-    if (state?.status !== "owned") throw new Error("The saved guest owner is unavailable.");
+    if (state?.status !== "owned" || state.owner.userId !== pending.sourceUserId || state.owner.workspaceId !== pending.sourceWorkspaceId
+      || !matchesSignIn(state.owner.pending, pending)) throw new Error("The saved guest owner is unavailable.");
     writeBrowserGuestState({ ...state, owner: { ...state.owner, pending: null } });
-    cancelCatalogChatDraftTransfer(pending.sourceUserId, pending.sourceWorkspaceId);
+    return true;
   });
 }
 
@@ -254,6 +370,25 @@ export async function retireGuestCredential(destinationUserId: string): Promise<
     const session = await getOptionalSession();
     if (session?.authTransport !== "session" || session.browserGuestCapabilities !== null
       || session.userId !== pending.destinationUserId) throw new Error("The signed-in account changed before credential retirement.");
+    const { chatDraft, chatDraftId, sourceUserId, sourceWorkspaceId, result } = pending;
+    if (chatDraft !== undefined || chatDraftId !== undefined) {
+      await withChatSessionWarmStartLock(() => {
+        const confirmed = readAuthAttempt(pending);
+        if (confirmed?.destinationUserId !== destinationUserId || !confirmed.guestWorkspaceSyncedAndOutboxDrained
+          || confirmed.result?.workspace.workspaceId !== result.workspace.workspaceId) {
+          throw new Error("The confirmed guest chat destination changed before credential retirement.");
+        }
+        if (chatDraft !== undefined) {
+          saveVerifiedGuestChatDraft(sourceUserId, sourceWorkspaceId, chatDraft, destinationUserId, result.workspace.workspaceId);
+        } else if (chatDraftId !== undefined) {
+          // Older offer sign-ins saved only the catalog marker.
+          saveVerifiedCheckoutChatTransfer(destinationUserId, { draftId: chatDraftId,
+            sourceWorkspaceId, destinationWorkspaceId: result.workspace.workspaceId });
+        }
+        // A retry after a lost retirement response must not recreate an already accepted claim.
+        savePending({ ...confirmed, chatDraft: undefined, chatDraftId: undefined });
+      });
+    }
     await forgetBrowserGuestSession(probe.guestSession.csrfToken ?? probe.registeredSession.csrfToken);
     window.localStorage.removeItem(browserGuestStorageKey);
     window.dispatchEvent(new Event(browserGuestStorageKey));

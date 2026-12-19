@@ -1,14 +1,40 @@
 import { z } from "zod";
 import type { ProductAnalyticsCancellationSurveyReason } from "../../productAnalytics/catalog";
+import type { GoogleOrderHistory } from "../history/google";
+import { GoogleHistoryResponseInvalidError, readGoogleOrder } from "../history/googleClient";
+import { nativeStylesProductId } from "../oneTime/store";
 import { loadGoogleAuthClient } from "./config";
 import {
   GoogleBillingError, GoogleResponseInvalidError, googleBasePlanId, googlePackageName, googleProductId, googleTrialOfferId,
-  type GoogleOfferPhase, type GooglePurchaseState,
+  GoogleExpiredSubscriptionLookup, googleStylesOptionId, type GoogleOfferPhase, type GooglePurchaseState, type GoogleStylesState,
 } from "./contracts";
 
 const timestampSchema = z.iso.datetime({ offset: true }).refine((value) => Number.isFinite(Date.parse(value)));
 const tokenSchema = z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/);
 const accountIdentifiersSchema = z.object({ obfuscatedExternalAccountId: z.string().min(1).max(64).optional() });
+const acknowledgementSchema = z.enum(["ACKNOWLEDGEMENT_STATE_PENDING", "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED"]);
+const stylesSchema = accountIdentifiersSchema.extend({
+  kind: z.literal("androidpublisher#productPurchaseV2").optional(),
+  packageName: z.literal(googlePackageName).optional(),
+  purchaseStateContext: z.object({ purchaseState: z.enum(["PURCHASED", "PENDING", "CANCELLED"]) }),
+  testPurchaseContext: z.object({ fopType: z.literal("TEST").optional() }).optional(),
+  acknowledgementState: acknowledgementSchema.optional(),
+  orderId: z.string().min(1).max(256).regex(/^[\x21-\x7e]+$/).optional(),
+  purchaseCompletionTime: timestampSchema.refine((value) =>
+    Date.parse(value) > 0 && Date.parse(value) <= Date.now() + 300_000).optional(),
+  productLineItem: z.array(z.object({
+    productId: z.literal(nativeStylesProductId),
+    productOfferDetails: z.object({
+      purchaseOptionId: z.literal(googleStylesOptionId),
+      quantity: z.literal(1),
+      refundableQuantity: z.int().min(0).max(1).optional(),
+      consumptionState: z.literal("CONSUMPTION_STATE_YET_TO_BE_CONSUMED").optional(),
+      offerId: z.never().optional(),
+      rentOfferDetails: z.never().optional(),
+      preorderOfferDetails: z.never().optional(),
+    }),
+  })).length(1),
+});
 const phaseSchema = z.object({
   freeTrial: z.object({}).optional(),
   basePrice: z.object({}).optional(),
@@ -29,7 +55,7 @@ const subscriptionSchema = z.object({
     "SUBSCRIPTION_STATE_IN_GRACE_PERIOD", "SUBSCRIPTION_STATE_ON_HOLD", "SUBSCRIPTION_STATE_CANCELED",
     "SUBSCRIPTION_STATE_EXPIRED", "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED",
   ]),
-  acknowledgementState: z.enum(["ACKNOWLEDGEMENT_STATE_PENDING", "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED"]),
+  acknowledgementState: acknowledgementSchema,
   startTime: timestampSchema.optional(),
   canceledStateContext: z.object({
     // `cancelSurveyResult.reasonUserInput` is free text and deliberately not read.
@@ -69,6 +95,14 @@ const cancelSurveyReasons: ReadonlyMap<string, ProductAnalyticsCancellationSurve
 const providerFailureSchema = z.object({
   response: z.object({ status: z.number().int().min(100).max(599) }).optional(),
 });
+const expiredSubscriptionLookupSchema = z.object({
+  response: z.object({
+    status: z.literal(410),
+    data: z.object({ error: z.object({ errors: z.array(z.object({
+      reason: z.enum(["subscriptionExpired", "subscriptionNoLongerAvailable"]),
+    })).min(1) }) }),
+  }),
+});
 const transportFailureSchema = z.object({
   code: z.enum([
     "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN", "ENOTFOUND", "UND_ERR_SOCKET", "TimeoutError", "AbortError",
@@ -91,7 +125,13 @@ async function callGoogle<Result>(operation: string, callback: () => Promise<Res
     return await callback();
   } catch (error) {
     if (error instanceof GoogleBillingError) throw error;
+    if (error instanceof GoogleHistoryResponseInvalidError) {
+      throw new GoogleResponseInvalidError(error.invalidFields, "Google Styles order validation failed.");
+    }
     // SDK errors carry credentials, purchase URLs and provider payloads; never retain their cause.
+    if (operation === "subscriptionsv2.get" && expiredSubscriptionLookupSchema.safeParse(error).success) {
+      throw new GoogleExpiredSubscriptionLookup();
+    }
     const failure = providerFailureSchema.safeParse(error);
     const transportFailure = transportFailureSchema.safeParse(error);
     const fetchFailure = fetchFailureSchema.safeParse(error);
@@ -173,6 +213,88 @@ function purchaseState(purchaseToken: string, subscription: GoogleSubscription, 
 const purchasesUrl = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${googlePackageName}/purchases`;
 
 export class GoogleProvider {
+  async currentStylesState(purchaseToken: string): Promise<GoogleStylesState> {
+    const token = requirePurchaseToken(purchaseToken);
+    const response = await callGoogle("productsv2.getproductpurchasev2", async () =>
+      (await loadGoogleAuthClient()).request<unknown>({
+        url: `${purchasesUrl}/productsv2/tokens/${encodeURIComponent(token)}`, method: "GET",
+      }));
+    const result = stylesSchema.safeParse(response.data);
+    if (!result.success) {
+      throw new GoogleResponseInvalidError(result.error.issues.map((issue) => issue.path.join(".")),
+        "Expected a single Google Play Lifetime Styles Buy purchase.");
+    }
+    const value = result.data;
+    const providerStatus = value.purchaseStateContext.purchaseState;
+    if (providerStatus === "PURCHASED" && (value.orderId === undefined
+      || value.purchaseCompletionTime === undefined || value.acknowledgementState === undefined)) {
+      throw new GoogleBillingError("GOOGLE_RESPONSE_INVALID", false, null,
+        "Google Styles purchase requires an order, completion time and acknowledgement state.");
+    }
+    return {
+      purchaseToken: token, providerStatus, environment: value.testPurchaseContext === undefined ? "production" : "sandbox",
+      orderId: value.orderId ?? null, obfuscatedExternalAccountId: value.obfuscatedExternalAccountId ?? null,
+      purchasedAt: value.purchaseCompletionTime === undefined ? null : new Date(value.purchaseCompletionTime),
+      acknowledgementState: value.acknowledgementState === undefined ? null
+        : value.acknowledgementState === "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED" ? "acknowledged" : "pending",
+      refundableQuantity: value.productLineItem[0].productOfferDetails.refundableQuantity ?? null,
+    };
+  }
+
+  async stylesOrder(purchaseToken: string, orderId: string): Promise<GoogleOrderHistory> {
+    // The HTTP backend uses the billing identity. Only the history importer has the reports role.
+    const receipt = await callGoogle("orders.get", async () => {
+      const client = await loadGoogleAuthClient();
+      return readGoogleOrder(orderId, async (url) => (await client.request<unknown>({ url, method: "GET" })).data);
+    });
+    const item = receipt.order.lineItems[0];
+    const details = item.oneTimePurchaseDetails;
+    if (receipt.purchaseToken !== purchaseToken || receipt.order.lineItems.length !== 1
+      || item.productId !== nativeStylesProductId || item.subscriptionDetails !== undefined || details === undefined
+      || details.offerId !== undefined || (details.quantity !== undefined && details.quantity !== 1)
+      || (details.purchaseOptionId !== undefined && details.purchaseOptionId !== googleStylesOptionId)) {
+      throw new GoogleBillingError("GOOGLE_ORDER_MISMATCH", false, null,
+        "Google order does not match the Lifetime Styles purchase token, product or Buy option.");
+    }
+    return receipt.order;
+  }
+
+  async acknowledgeStyles(state: GoogleStylesState): Promise<GoogleStylesState> {
+    const token = requirePurchaseToken(state.purchaseToken);
+    if (state.providerStatus !== "PURCHASED" || state.acknowledgementState !== "pending"
+      || state.orderId === null || state.refundableQuantity === 0) {
+      throw new GoogleBillingError("GOOGLE_PURCHASE_INCOMPLETE", false, null,
+        "Google Styles acknowledgement requires a completed, unacknowledged purchase.");
+    }
+    let failure: GoogleBillingError | null = null;
+    try {
+      await callGoogle("products.acknowledge", async () => (await loadGoogleAuthClient()).request({
+        url: `${purchasesUrl}/products/${nativeStylesProductId}/tokens/${encodeURIComponent(token)}:acknowledge`,
+        method: "POST", data: {},
+      }));
+    } catch (error) {
+      if (!(error instanceof GoogleBillingError) || error.code !== "GOOGLE_PROVIDER_FAILED") throw error;
+      // Play may have committed the acknowledgement before the response was lost.
+      failure = error;
+    }
+    const after = await this.currentStylesState(token);
+    const canceledWithoutOrder = after.providerStatus === "CANCELLED" && after.orderId === null;
+    if (after.purchaseToken !== token || after.environment !== state.environment
+      || (!canceledWithoutOrder && after.orderId !== state.orderId)
+      || (after.purchasedAt !== null && after.purchasedAt.getTime() !== state.purchasedAt?.getTime())
+      || (after.obfuscatedExternalAccountId !== null && state.obfuscatedExternalAccountId !== null
+        && after.obfuscatedExternalAccountId !== state.obfuscatedExternalAccountId)) {
+      throw new GoogleBillingError("GOOGLE_STYLES_IDENTITY_CHANGED", true, null,
+        "Google Styles acknowledgement readback does not match the verified purchase.");
+    }
+    if (after.providerStatus === "CANCELLED") return after;
+    if (after.providerStatus !== "PURCHASED" || after.refundableQuantity === 0 || after.acknowledgementState !== "acknowledged") {
+      throw failure ?? new GoogleBillingError("GOOGLE_ACKNOWLEDGEMENT_UNCONFIRMED", true, null,
+        "Google Styles acknowledgement could not be confirmed. Retry verification.");
+    }
+    return after;
+  }
+
   async currentState(purchaseToken: string): Promise<GooglePurchaseState> {
     const token = requirePurchaseToken(purchaseToken);
     const response = await callGoogle("subscriptionsv2.get", async () => (await loadGoogleAuthClient()).request<unknown>({

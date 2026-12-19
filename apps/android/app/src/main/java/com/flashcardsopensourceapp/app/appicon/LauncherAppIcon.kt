@@ -117,6 +117,15 @@ private fun applyLauncherAliasUpdatesIfAppLeft(
                 },
                 PackageManager.DONT_KILL_APP
             )
+            if (update.isEnabled) {
+                check(context.packageManager.getComponentEnabledSetting(update.component) ==
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                    "Android did not enable ${update.component.className}. Leaving the existing launcher entry enabled."
+                }
+            }
+        }
+        check(pendingLauncherAliasUpdates(context, appIcon).isEmpty()) {
+            "Android retained an unexpected launcher alias after switching to ${appIcon.storageValue}."
         }
     } catch (error: RuntimeException) {
         logLauncherAppIconSyncFailed(appIcon = appIcon, error = error)
@@ -156,7 +165,7 @@ private fun logLauncherAppIconSyncDeferred(appIcon: AppIcon, reason: String) {
 }
 
 private fun logLauncherAppIconSyncFailed(appIcon: AppIcon, error: RuntimeException) {
-    Log.w(
+    Log.e(
         launcherAppIconLogTag,
         "event=launcher_app_icon_sync_failed appIcon=${appIcon.storageValue} " +
             renderSanitizedThrowableLogFields(error = error)

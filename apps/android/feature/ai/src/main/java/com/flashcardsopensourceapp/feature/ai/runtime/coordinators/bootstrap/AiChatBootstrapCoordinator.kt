@@ -175,7 +175,9 @@ internal class AiChatBootstrapCoordinator(
         forceReloadState: Boolean,
         resumeDiagnostics: AiChatResumeDiagnostics?
     ) {
-        if (context.activeFreshSessionJob != null || context.activeStopJob != null) {
+        if (context.runtimeStateMutable.value.isRecoveringDraft ||
+            context.activeFreshSessionJob != null || context.activeStopJob != null
+        ) {
             return
         }
         val accessContext = context.activeAccessContext ?: return
@@ -614,10 +616,9 @@ internal class AiChatBootstrapCoordinator(
                 val failureSessionId = failedProvisionalSessionId
                     ?: currentSessionId
                     ?: persistedState.chatSessionId
-                val draftStateToPreserve = freshSessionDraftToPreserveOnBootstrapFailure(
-                    forceReloadState = forceReloadState,
+                val draftStateToPreserve = draftToPreserveOnBootstrapFailure(
                     preBootstrapState = preBootstrapState,
-                    workspaceId = workspaceId,
+                    accessKey = accessContext.runtimeKey(),
                     failureSessionId = failureSessionId
                 )
                 context.runtimeStateMutable.update { state ->
@@ -1018,6 +1019,11 @@ internal class AiChatBootstrapCoordinator(
         if (didApplyBootstrap.not() || canApplyBootstrap().not()) {
             return false
         }
+        if (activeRun == null) {
+            context.refreshPendingRunUsage()
+        } else {
+            context.invalidateRunUsage()
+        }
         if (draftMove != null && didMoveDraft) {
             // Before the post-run sync can suspend: the moved draft is written first, the shown chat's copy last.
             context.persistCurrentState()
@@ -1027,7 +1033,10 @@ internal class AiChatBootstrapCoordinator(
             )
         }
         sourceStateToPreserve?.let(context::persistDraft)
-        if (activeRun == null && shouldPersistPendingToolRunPostSync) {
+        val pendingBeforeBootstrap = context.studyResults.pending
+        context.studyResults.appliedSnapshot()
+        if (pendingBeforeBootstrap == null && context.studyResults.pending != null) context.refreshAiUsage()
+        if (activeRun == null && context.state.value.persistedState.pendingToolRunPostSync) {
             context.triggerToolRunPostSyncIfNeeded(reason = "bootstrap_terminal")
         }
         if (canApplyBootstrap().not()) {

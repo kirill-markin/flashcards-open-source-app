@@ -1,7 +1,8 @@
-# Regional subscription pricing
+# Regional pricing for Premium and styles
 
-This is the approved pricing policy. Live web purchases remain disabled until the
-[Managed activation gates](stripe-subscriptions.md#regional-offers-and-managed-activation-gate) pass.
+Use the same country groups for the monthly Premium subscription and the permanent
+one-time styles purchase. The [offer table](premium-offer.md#price-and-products) sets
+the USD targets for both. Sales availability is checked separately for each product.
 
 ## Country lists
 
@@ -20,18 +21,19 @@ Provider codes must be mapped explicitly; an unknown code must not silently rece
 A pricing band does not establish provider availability, sanctions eligibility or tax coverage.
 Some entries have no independent storefront or cannot be sold to through a particular provider.
 
-## Offer and providers
+## Products and providers
 
-- Keep the [base Premium offer](premium-offer.md#price-and-products): one monthly product per
-  provider, the same Premium entitlement, a USD 6.99 standard anchor and a seven-day trial.
-- Aim for half the comparable full price in discounted markets. Provider currency conversion,
-  allowed price points, rounding and tax presentation may produce different local amounts.
-  Confirm exact prices from provider previews before saving them.
-- Keep native Apple and Google billing; their storefronts determine the regional price shown.
-- Use Stripe Managed Payments for new web subscriptions once eligibility, configuration and
-  launch conditions are confirmed. Existing Stripe subscriptions remain on their legacy setup.
-  Stripe's [tax coverage](https://docs.stripe.com/payments/managed-payments/tax-compliance)
-  is a separate launch condition; the country lists do not promise worldwide tax handling.
+- Keep existing subscription products and prices. On Apple and Google, use `styles_lifetime`
+  for a separate, non-consumable purchase. For discounted storefronts choose the allowed
+  price point nearest half the comparable local full price for that product. Verify
+  provider previews and show the storefront's formatted price, including local rounding
+  and tax treatment.
+- For new web purchases use [Stripe Managed Payments](stripe-subscriptions.md#regional-offers-and-managed-activation-gate)
+  and the [regional resolver](../apps/backend/src/billing/regionalPricing/offers.ts).
+  Each band has a recurring Premium price and a separate one-time styles price.
+  Keep existing subscriptions on their purchased terms. Check
+  [tax coverage](../apps/backend/src/billing/regionalPricing/taxCoverage.json) independently
+  of the pricing band.
 
 ## EU web offers
 
@@ -52,9 +54,13 @@ lookup. Without it, a known IP country suggests the offer; language does not sel
 The [public schema and projection](../apps/backend/src/billing/regionalPricing/publicOffer.ts)
 publish the canonical `supportedCountryCodes`, `selectedCountry` and `countrySource`:
 
-- `state: "offer"` has source `explicit` or `ip`, the verified production monthly price,
-  band, inclusive tax presentation, generic trial terms and independent sales availability.
-  The live purchase gate can leave a valid display quote unavailable for purchase.
+- `state: "offer"` has source `explicit` or `ip` and one country band. Existing
+  `offer.basePrice`, trial terms and sale availability describe monthly Premium.
+  Optional `offer.styles` contains its own `price` (`currency`, `unitAmount`, `taxBehavior`),
+  `salesAvailable` and `salesUnavailableReason`. Show the verified tax-inclusive total
+  once, without an interval or trial. If this field is absent, omit the styles offer.
+  Never substitute a monthly or hardcoded price. A valid quote can still be unavailable
+  for purchase.
 - `state: "needs_country"` has null country, source and offer. `unknown_country` means no
   supported country was detected; `detection_unavailable` means missing transport context or
   a failed lookup. Both keep the code list so the person can select manually.
@@ -63,10 +69,12 @@ publish the canonical `supportedCountryCodes`, `selectedCountry` and `countrySou
 
 Every answer, including errors and preflight, is `no-store`. Credential-free GET/OPTIONS
 CORS covers only configured site/app and local development origins. The route creates no
-identity, customer or trial history and exposes no personal trial eligibility. Trial copy
-must say “for eligible new subscribers”; authenticated billing rechecks eligibility.
+identity, customer or trial history and exposes no personal trial eligibility. Public
+Premium trial copy must say “for eligible new subscribers”. Authenticated billing rechecks
+eligibility.
 
 IP is a suggestion and selection is a commercial preference. Neither proves billing
-jurisdiction or provider/tax eligibility. The authenticated Checkout reservation freezes
-the offer; the public quote grants no purchase authorization. Web preference/sign-in UI
-and the marketing price block consume this contract in their separate deliveries.
+jurisdiction or provider/tax eligibility. The public quote grants no purchase authorization.
+Authenticated Checkout selects styles with `product=styles`. Omitting the product keeps
+the monthly path. The reservation freezes product, country, band and price. A change
+requires explicit confirmation of the replacement offer.

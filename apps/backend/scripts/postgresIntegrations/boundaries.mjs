@@ -69,16 +69,26 @@ export const createdRolesByMigration = new Map([
   ["0024_auth_runtime_roles.sql", Object.freeze(["backend_app", "auth_app"])],
   ["0044_reporting_readonly_role.sql", Object.freeze(["reporting_readonly"])],
 ]);
-// Runtime consumers use the schema their common account scope requires. SQL-only historical
-// migration contracts retain their original cutoffs.
+// Guest and signed-in account deletion both query the buyer columns even when no purchase exists.
+// SQL-only migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
+  Object.freeze({
+    migrationFileName: "0283_one_time_purchase_evidence.sql",
+    expectedMigrationCount: 283,
+    testFiles: Object.freeze([
+      "src/productAnalytics/cardAdditionRecovery.postgres.integration.ts",
+      "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
+      "src/aiConsent/consent.postgres.integration.ts",
+      "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
+      "src/auth/provedAccountUnion.postgres.integration.ts",
+      "src/auth/appleLifecycle.postgres.integration.ts",
+    ]),
+  }),
   Object.freeze({
     migrationFileName: "0278_review_mode_ownership.sql",
     expectedMigrationCount: 278,
     testFiles: Object.freeze([
-      "src/auth/provedAccountUnion.postgres.integration.ts",
       "src/community/accountUnion.postgres.integration.ts",
-      "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
     ]),
   }),
   Object.freeze({
@@ -90,11 +100,9 @@ export const boundaryDefinitions = Object.freeze([
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",
       "src/guestAuth/firstCardAdditionOnboarding.postgres.integration.ts",
-      "src/aiConsent/consent.postgres.integration.ts",
       "src/auth/accountRetirement.postgres.integration.ts",
       "src/routes/system/account/accountPreferences.postgres.integration.ts",
       "src/aiUsage/browserGuestTrial/budget.postgres.integration.ts",
-      "src/auth/appleLifecycle.postgres.integration.ts",
       "src/auth/surrogateUserId.postgres.integration.ts",
       "src/workspaces/starterVisibility.postgres.integration.ts",
       "src/workspaces/cardMaintenance.postgres.integration.ts",
@@ -105,7 +113,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/sync/freshBootstrap.postgres.integration.ts",
       "src/cards/onboardingDemo.postgres.integration.ts",
       "src/cards/additionOnboarding.postgres.integration.ts",
-      "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
       "src/catalog/distribution/install/install.postgres.integration.ts",
       "src/productAnalytics/reviewMetricsSql.postgres.integration.ts",
     ]),
@@ -151,7 +158,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/mediaAssets/blobLifecycle/cleanup/sharedProvenance.postgres.integration.ts",
       "src/cards/managedMedia/managedImageSnapshotMerge.postgres.integration.ts",
       "src/cards/managedMedia/generatedImageAppend.postgres.integration.ts",
-      "src/productAnalytics/cardAdditionRecovery.postgres.integration.ts",
       "src/catalog/authoring/lockOrder.postgres.integration.ts",
       "src/catalog/authoring/versions/publishedVersionAlignment.postgres.integration.ts",
       "src/catalog/distribution/public/public.postgres.integration.ts",

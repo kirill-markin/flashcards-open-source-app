@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="startup_error_message">Nibomo n’a pas pu terminer le démarrage. Réessayez ou affichez les détails techniques si le soutien vous les demande.</string>
     <string name="technical_error_dialog_default_message">Une erreur technique est survenue. Vous pouvez continuer à utiliser Nibomo. Le soutien pourrait vous demander les détails ci-dessous.</string>
     <string name="guest_sign_in_after_review_prompt_body">Connectez-vous par courriel pour conserver ces cartes et votre progression dans les révisions.</string>
@@ -6,4 +6,24 @@
     <string name="demo_card_back_2">Proposez un sujet dans le clavardage avec l’IA intégrée. L’IA créera un ensemble de cartes pour vous.</string>
     <string name="premium_own_key_help">Ajoutez votre propre clé OpenAI, puis revenez à ce clavardage pour renvoyer votre message quand vous serez prêt. Votre clé donne accès à l’IA sans changer votre forfait.</string>
     <string name="premium_free_limited_ai">Nombre limité de messages dans le clavardage avec l’IA</string>
+    <string name="premium_notes_heading">Créez plus de cartes à partir de vos notes</string>
+    <string name="premium_next_lecture_heading">Transformez votre prochain cours en cartes mémoire</string>
+    <string name="premium_chat_heading">Reprenez là où vous en étiez</string>
+    <string name="premium_styles_lifetime_title">Accès à vie aux styles</string>
+    <string name="premium_styles_only">Les styles seulement, à vie</string>
+    <string name="premium_buy_styles_lifetime">Acheter les styles à vie pour <xliff:g id="price">%1$s</xliff:g></string>
+    <string name="premium_styles_one_time">Un seul paiement. Votre limite de messages d’IA reste la même.</string>
+    <string name="premium_styles_included">Tous les styles sont inclus tant que votre abonnement Premium est actif.</string>
+    <string name="premium_continue_free">Continuer gratuitement</string>
+    <string name="premium_charge_today">Vous paierez <xliff:g id="price_today">%1$s</xliff:g> aujourd’hui.</string>
+    <string name="premium_monthly_renewal">Renouvellement automatique le <xliff:g id="renewal_date">%2$s</xliff:g> à <xliff:g id="monthly_price">%1$s</xliff:g> par mois. Annulez l’abonnement dans Google Play avant le renouvellement pour éviter le prochain paiement.</string>
+    <string name="premium_trial_renewal">Essai gratuit de <xliff:g id="trial_duration">%3$s</xliff:g>, puis <xliff:g id="monthly_price">%1$s</xliff:g> par mois à compter du <xliff:g id="first_charge_date">%2$s</xliff:g>. L’abonnement se renouvelle automatiquement. Pour éviter les frais, annulez-le dans Google Play avant la fin de l’essai.</string>
+    <string name="premium_styles_unavailable">L’accès à vie aux styles n’est pas offert sur Google Play pour le moment. Réessayez ou restaurez un achat.</string>
+    <string name="premium_styles_pending">Le paiement est en attente dans Google Play. Vos styles seront disponibles une fois l’achat vérifié.</string>
+    <string name="premium_styles_active">Achat vérifié. Vous avez maintenant accès à tous les styles à vie.</string>
+    <string name="premium_no_purchases_to_restore">Aucun achat trouvé pour ce compte Google Play.</string>
+    <string name="premium_purchase_offer_changed">L’offre a changé. Rechargez-la pour vérifier le prix avant d’acheter.</string>
+    <string name="premium_purchase_account_changed">Vous avez changé de compte Nibomo. Revenez au compte d’origine ou restaurez votre achat dans ce compte.</string>
+    <string name="premium_purchase_access_missing">Ce compte ne vous donne pas accès à votre achat. Vérifiez l’achat dans Google Play ou restaurez-le ici.</string>
+    <string name="premium_purchase_access_unknown">Vérifiez vos droits d’accès avant d’acheter. Vous pouvez quand même restaurer vos achats.</string>
 </resources>

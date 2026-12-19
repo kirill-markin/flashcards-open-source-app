@@ -259,17 +259,23 @@ export type AnalyticsStore = "app_store" | "google_play";
 /** The device a web app header store link names; one App Store link serves all three Apple devices. */
 export type AnalyticsStoreDevice = "iphone" | "ipad" | "mac" | "android";
 
-export type AnalyticsPaywallEntryPoint =
-  | "subscription_settings"
-  | "ai_limit"
-  | "accent_color"
-  | "theme"
-  | "review_animations"
-  | "ai_chat_suggestions"
-  | "app_icon"
-  | "guest_return"
-  | "review"
-  | "ai_low_balance";
+const analyticsStyleEntryPoints = [
+  "accent_color", "theme", "review_animations", "ai_chat_suggestions", "app_icon",
+] as const;
+export type AnalyticsStyleEntryPoint = (typeof analyticsStyleEntryPoints)[number];
+
+export const analyticsPaywallEntryPoints = [
+  "subscription_settings", "ai_limit", "app_open", "chat_result",
+  ...analyticsStyleEntryPoints, "guest_return", "review", "ai_low_balance",
+] as const;
+export type AnalyticsPaywallEntryPoint = (typeof analyticsPaywallEntryPoints)[number];
+
+type AnalyticsPurchaseContext = Readonly<{
+  presentationId?: string;
+  entryPoint?: AnalyticsPaywallEntryPoint;
+  contentVersion?: string;
+  kind?: "subscription" | "one_time";
+}>;
 
 export type AnalyticsPurchaseOfferType = "free_trial" | "standard";
 
@@ -570,6 +576,23 @@ export type AnalyticsEvent =
     device?: AnalyticsStoreDevice;
   }>
   | Readonly<{
+    name: "style_preview_started";
+    previewId: string;
+    entryPoint: AnalyticsStyleEntryPoint;
+  }>
+  | Readonly<{
+    name: "style_preview_keep_requested";
+    previewId: string;
+    presentationId: string;
+  }>
+  | Readonly<{ name: "style_preview_expired"; previewId: string }>
+  | Readonly<{
+    name: "paywall_hint_shown";
+    presentationId: string;
+    contentVersion: string;
+    createdCardCount: number;
+  }>
+  | Readonly<{
     name: "paywall_shown";
     entryPoint: AnalyticsPaywallEntryPoint;
     presentationId?: string;
@@ -585,28 +608,23 @@ export type AnalyticsEvent =
     name: "paywall_choice";
     presentationId: string;
     entryPoint: AnalyticsPaywallEntryPoint;
-    outcome: "free" | "premium" | "dismissed";
+    contentVersion?: string;
+    outcome: "free" | "premium" | "styles" | "dismissed";
     offerType?: AnalyticsPurchaseOfferType;
   }>
-  | Readonly<{
-    name: "purchase_started";
-    offerType?: AnalyticsPurchaseOfferType;
-    presentationId?: string;
-    entryPoint?: AnalyticsPaywallEntryPoint;
-  }>
-  | Readonly<{
+  | (AnalyticsPurchaseContext & Readonly<{ name: "purchase_started" }> & (
+    | Readonly<{ kind?: "subscription"; offerType?: AnalyticsPurchaseOfferType }>
+    | Readonly<{ kind: "one_time"; offerType?: "standard" }>
+  ))
+  | (AnalyticsPurchaseContext & Readonly<{
     name: "purchase_finished";
     outcome: Exclude<AnalyticsPurchaseOutcome, "failed">;
-    presentationId?: string;
-    entryPoint?: AnalyticsPaywallEntryPoint;
-  }>
-  | Readonly<{
+  }>)
+  | (AnalyticsPurchaseContext & Readonly<{
     name: "purchase_finished";
     outcome: "failed";
     errorCode: AnalyticsPurchaseErrorCode;
-    presentationId?: string;
-    entryPoint?: AnalyticsPaywallEntryPoint;
-  }>
+  }>)
   | Readonly<{
     name: "subscription_management_opened";
     destination: AnalyticsSubscriptionManagementDestination;
@@ -826,6 +844,15 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
     case "store_qr_shown":
       return { store: event.store, placement: event.placement, url: event.url,
         ...(event.device === undefined ? {} : { device: event.device }) };
+    case "style_preview_started":
+      return { preview_id: event.previewId, entry_point: event.entryPoint };
+    case "style_preview_keep_requested":
+      return { preview_id: event.previewId, presentation_id: event.presentationId };
+    case "style_preview_expired":
+      return { preview_id: event.previewId };
+    case "paywall_hint_shown":
+      return { entry_point: "chat_result", presentation_id: event.presentationId,
+        content_version: event.contentVersion, created_card_count: event.createdCardCount };
     case "paywall_shown":
       return {
         entry_point: event.entryPoint,
@@ -841,17 +868,24 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
           : { review_prompt_config_version: event.reviewPromptConfigVersion }),
       };
     case "paywall_choice":
-      return { presentation_id: event.presentationId, entry_point: event.entryPoint, outcome: event.outcome,
-        ...(event.offerType === undefined ? {} : { offer_type: event.offerType }) };
+      return {
+        presentation_id: event.presentationId, entry_point: event.entryPoint, outcome: event.outcome,
+        ...(event.contentVersion === undefined ? {} : { content_version: event.contentVersion }),
+        ...(event.outcome === "styles" ? { kind: "one_time" } : {}),
+        ...(event.outcome === "premium" ? { kind: "subscription" } : {}),
+        ...(event.offerType === undefined || event.outcome === "styles" ? {} : { offer_type: event.offerType }),
+      };
     case "purchase_started":
-      return { ...(event.offerType === undefined ? {} : { offer_type: event.offerType }),
-        ...(event.presentationId === undefined ? {} : { presentation_id: event.presentationId }),
-        ...(event.entryPoint === undefined ? {} : { entry_point: event.entryPoint }) };
     case "purchase_finished":
-      return { outcome: event.outcome,
-        ...(event.outcome === "failed" ? { error_code: event.errorCode } : {}),
+      return {
         ...(event.presentationId === undefined ? {} : { presentation_id: event.presentationId }),
-        ...(event.entryPoint === undefined ? {} : { entry_point: event.entryPoint }) };
+        ...(event.entryPoint === undefined ? {} : { entry_point: event.entryPoint }),
+        ...(event.contentVersion === undefined ? {} : { content_version: event.contentVersion }),
+        ...(event.kind === undefined ? {} : { kind: event.kind }),
+        ...(event.name === "purchase_started" && event.offerType !== undefined ? { offer_type: event.offerType } : {}),
+        ...(event.name === "purchase_finished" ? { outcome: event.outcome } : {}),
+        ...(event.name === "purchase_finished" && event.outcome === "failed" ? { error_code: event.errorCode } : {}),
+      };
     case "subscription_management_opened":
       return { destination: event.destination };
     case "analytics_events_dropped":

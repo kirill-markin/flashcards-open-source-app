@@ -1,5 +1,5 @@
 import type { ChatComposerSuggestion } from "../composerSuggestions";
-import type { StoredMessage } from "../history";
+import type { ChatRunResult, StoredMessage } from "../history";
 import type { StoredOpenAIReplayItem } from "../openai/replayItems";
 import type { ContentPart } from "../types";
 import type { ChatTerminalErrorCode } from "../terminalErrors";
@@ -68,6 +68,7 @@ export type CompleteChatRunParams = Readonly<{
 
 export type PersistedChatMessageItem = Readonly<{
   itemId: string;
+  runResult?: ChatRunResult;
   sessionId: string;
   itemOrder: number;
   role: "user" | "assistant";

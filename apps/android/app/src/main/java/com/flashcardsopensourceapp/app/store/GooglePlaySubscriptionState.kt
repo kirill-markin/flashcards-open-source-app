@@ -1,10 +1,12 @@
 package com.flashcardsopensourceapp.app.store
 
 import com.android.billingclient.api.ProductDetails
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePlayProduct
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchaseMode
 import com.flashcardsopensourceapp.data.local.repository.billing.GoogleBillingIdentity
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 
-internal const val googlePlayPremiumProductId: String = "premium"
+internal val googlePlayPremiumProductId: String = GooglePlayProduct.PREMIUM.productId
 internal const val googlePlayPremiumBasePlanId: String = "monthly"
 internal const val googlePlayPremiumTrialOfferId: String = "free-trial-7d"
 
@@ -17,12 +19,18 @@ data class GooglePlaySubscriptionPricingPhase(
     val recurrenceMode: Int
 )
 
-class GooglePlaySubscriptionOffer internal constructor(
+sealed class GooglePlayOffer(
     internal val productDetails: ProductDetails,
     internal val offerToken: String,
+    val product: GooglePlayProduct
+)
+
+class GooglePlaySubscriptionOffer internal constructor(
+    productDetails: ProductDetails,
+    offerToken: String,
     val offerId: String?,
     val pricingPhases: List<GooglePlaySubscriptionPricingPhase>
-)
+) : GooglePlayOffer(productDetails, offerToken, GooglePlayProduct.PREMIUM)
 
 sealed interface GooglePlaySubscriptionOfferState {
     data object NotLoaded : GooglePlaySubscriptionOfferState
@@ -48,18 +56,34 @@ enum class GooglePlaySubscriptionFailurePhase {
     PURCHASE_RECOVERY
 }
 
+internal data class GooglePlayPendingProduct(
+    val purchase: GooglePlayPendingPurchase,
+    val failure: GooglePlaySubscriptionOperationState.Failed?,
+    val retryMode: GooglePurchaseMode
+) {
+    val identity = purchase.identity
+    val product = purchase.product
+    val awaitingPayment = purchase.awaitingPayment
+}
+
 sealed interface GooglePlaySubscriptionOperationState {
     data object Idle : GooglePlaySubscriptionOperationState
     data object Loading : GooglePlaySubscriptionOperationState
-    data class Purchasing(val identity: GoogleBillingIdentity) : GooglePlaySubscriptionOperationState
-    data class Pending(val identity: GoogleBillingIdentity) : GooglePlaySubscriptionOperationState
-    data class Verifying(val identity: GoogleBillingIdentity) : GooglePlaySubscriptionOperationState
-    data class Complete(val identity: GoogleBillingIdentity, val entitlement: CloudEntitlement) : GooglePlaySubscriptionOperationState
+    data class Purchasing(val identity: GoogleBillingIdentity, val product: GooglePlayProduct) : GooglePlaySubscriptionOperationState
+    data class Pending(val identity: GoogleBillingIdentity, val product: GooglePlayProduct) : GooglePlaySubscriptionOperationState
+    data class Verifying(val identity: GoogleBillingIdentity, val product: GooglePlayProduct) : GooglePlaySubscriptionOperationState
+    data class Complete(
+        val identity: GoogleBillingIdentity,
+        val product: GooglePlayProduct,
+        val entitlement: CloudEntitlement
+    ) : GooglePlaySubscriptionOperationState
     data object NothingToRestore : GooglePlaySubscriptionOperationState
     data class Failed(
         val failure: GooglePlaySubscriptionFailure,
         val responseCode: Int?,
-        val phase: GooglePlaySubscriptionFailurePhase
+        val phase: GooglePlaySubscriptionFailurePhase,
+        val product: GooglePlayProduct?,
+        val identity: GoogleBillingIdentity?
     ) : GooglePlaySubscriptionOperationState
 }
 

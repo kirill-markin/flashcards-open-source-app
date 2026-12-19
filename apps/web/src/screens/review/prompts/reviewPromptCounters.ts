@@ -69,6 +69,23 @@ function resolveReviewPromptDayStart(reviewPromptDay: string, formatter: Intl.Da
   return new Date(instantMillis).toISOString();
 }
 
+function recentReviewDays(workspaceIds: ReadonlyArray<string>, timeZone: string, limit: number): Promise<ReadonlySet<string>> {
+  const formatters = new Map<string, Intl.DateTimeFormat>();
+  const getFormatter = (timeZone: string): Intl.DateTimeFormat => {
+    let formatter = formatters.get(timeZone);
+    if (formatter === undefined) {
+      formatter = createWallClockFormatter(timeZone);
+      formatters.set(timeZone, formatter);
+    }
+    return formatter;
+  };
+  return loadLocalRecentReviewDays(workspaceIds, (event) => {
+    const reviewedAt = new Date(event.reviewedAtClient);
+    if (!Number.isFinite(reviewedAt.getTime())) throw new Error(`Invalid reviewedAtClient timestamp: ${event.reviewedAtClient}`);
+    return formatReviewPromptDay(reviewedAt, getFormatter(event.reviewedTimeZone ?? timeZone));
+  }, limit);
+}
+
 /**
  * `reviewDays` stops at `reviewDayLimit`, the largest `minReviewDays` any active prompt compares
  * against, so it is exact for every such comparison.
@@ -79,16 +96,7 @@ export async function loadReviewPromptCounters(
   reviewDayLimit: number,
 ): Promise<ReviewPromptCounters> {
   const dateContext = buildProgressDateContext(now);
-  const formatters = new Map<string, Intl.DateTimeFormat>();
-  const getFormatter = (timeZone: string): Intl.DateTimeFormat => {
-    let formatter = formatters.get(timeZone);
-    if (formatter === undefined) {
-      formatter = createWallClockFormatter(timeZone);
-      formatters.set(timeZone, formatter);
-    }
-    return formatter;
-  };
-  const browserFormatter = getFormatter(dateContext.timeZone);
+  const browserFormatter = createWallClockFormatter(dateContext.timeZone);
   const today = formatReviewPromptDay(now, browserFormatter);
 
   const [dailyReviews, reviewsToday, reviewDays] = await Promise.all([
@@ -102,17 +110,7 @@ export async function loadReviewPromptCounters(
       resolveReviewPromptDayStart(today, browserFormatter),
       resolveReviewPromptDayStart(shiftLocalDate(today, 1), browserFormatter),
     ),
-    loadLocalRecentReviewDays(
-      workspaceIds,
-      (reviewEvent): string => {
-        const reviewedAt = new Date(reviewEvent.reviewedAtClient);
-        if (Number.isNaN(reviewedAt.getTime())) {
-          throw new Error(`Invalid reviewedAtClient timestamp: ${reviewEvent.reviewedAtClient}`);
-        }
-        return formatReviewPromptDay(reviewedAt, getFormatter(reviewEvent.reviewedTimeZone ?? dateContext.timeZone));
-      },
-      reviewDayLimit,
-    ),
+    recentReviewDays(workspaceIds, dateContext.timeZone, reviewDayLimit),
   ]);
 
   return {

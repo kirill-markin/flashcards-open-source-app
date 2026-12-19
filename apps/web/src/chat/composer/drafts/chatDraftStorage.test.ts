@@ -135,7 +135,7 @@ describe("chatDraftStorage", () => {
 
     storeChatDraftWorkspaceState("workspace-1", drafts);
 
-    const rawValue = window.localStorage.getItem("flashcards-chat-drafts::workspace-1");
+    const rawValue = window.localStorage.getItem("flashcards-chat-drafts::workspace-1::session-1::" + drafts["session-1"].revisionId);
     expect(rawValue).not.toBeNull();
     expect(rawValue).not.toContain("diagram.png");
     expect(readChatDraftForSession(loadChatDraftWorkspaceState("workspace-1"), "session-1")).toEqual({
@@ -152,7 +152,7 @@ describe("chatDraftStorage", () => {
 
     storeChatDraftWorkspaceState("workspace-1", drafts);
 
-    expect(window.localStorage.getItem("flashcards-chat-drafts::workspace-1")).toBeNull();
+    expect(window.localStorage.length).toBe(0);
   });
 
   it("persists card attachments and drops binary attachments from mixed drafts", () => {
@@ -164,7 +164,7 @@ describe("chatDraftStorage", () => {
 
     storeChatDraftWorkspaceState("workspace-1", drafts);
 
-    const rawValue = window.localStorage.getItem("flashcards-chat-drafts::workspace-1");
+    const rawValue = window.localStorage.getItem("flashcards-chat-drafts::workspace-1::session-1::" + drafts["session-1"].revisionId);
     expect(rawValue).not.toBeNull();
     expect(rawValue).not.toContain("diagram.png");
     expect(readChatDraftForSession(loadChatDraftWorkspaceState("workspace-1"), "session-1")).toEqual({
@@ -189,13 +189,12 @@ describe("chatDraftStorage", () => {
       },
     }));
 
+    const raw = window.localStorage.getItem("flashcards-chat-drafts::workspace-1");
     expect(readChatDraftForSession(loadChatDraftWorkspaceState("workspace-1"), "session-1")).toEqual({
       inputText: "legacy draft",
       pendingAttachments: [cardAttachment],
     });
-    const cleanedRawValue = window.localStorage.getItem("flashcards-chat-drafts::workspace-1");
-    expect(cleanedRawValue).not.toBeNull();
-    expect(cleanedRawValue).not.toContain("diagram.png");
+    expect(window.localStorage.getItem("flashcards-chat-drafts::workspace-1")).toBe(raw);
   });
 
   it("ignores legacy stored drafts that only contain binary attachments", () => {
@@ -210,28 +209,15 @@ describe("chatDraftStorage", () => {
       },
     }));
 
+    const raw = window.localStorage.getItem("flashcards-chat-drafts::workspace-1");
     const loadedDrafts = loadChatDraftWorkspaceState("workspace-1");
     expect(readChatDraftForSession(loadedDrafts, "session-1")).toBeNull();
     expect(readStoredChatDraftForSession(loadedDrafts, "session-1")).toBeNull();
-    expect(window.localStorage.getItem("flashcards-chat-drafts::workspace-1")).toBeNull();
+    expect(window.localStorage.getItem("flashcards-chat-drafts::workspace-1")).toBe(raw);
   });
 
-  it("rethrows non-quota cleanup errors when loading legacy binary attachments", () => {
-    const cardAttachment = createCardAttachment();
-    window.localStorage.setItem("flashcards-chat-drafts::workspace-1", JSON.stringify({
-      version: 1,
-      draftsBySessionId: {
-        "session-1": {
-          inputText: "legacy draft",
-          pendingAttachments: [
-            createBinaryAttachment(),
-            cardAttachment,
-          ],
-          updatedAt: 1000,
-        },
-      },
-    }));
-    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+  it("reports denied access when loading drafts", () => {
+    vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
       throw new DOMException("Storage is unavailable.", "SecurityError");
     });
 
@@ -253,13 +239,14 @@ describe("chatDraftStorage", () => {
       "workspace-1",
       "session-1",
       {
-        inputText: "accepted draft",
+        ...storedDraft,
         pendingAttachments: [createBinaryAttachment()],
       },
       storedDraft.updatedAt,
     );
 
-    expect(window.localStorage.getItem("flashcards-chat-drafts::workspace-1")).toBeNull();
+    expect(loadChatDraftWorkspaceState("workspace-1")).toEqual({});
+    expect(window.localStorage.length).toBe(0);
   });
 
   it("preserves the workspace drafts when localStorage quota blocks persistence", () => {

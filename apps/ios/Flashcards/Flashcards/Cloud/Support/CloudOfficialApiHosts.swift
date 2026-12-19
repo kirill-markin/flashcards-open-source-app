@@ -144,7 +144,8 @@ func canonicalizedPendingGuestUpgradeState(
         configurationMode: state.common.configurationMode,
         userId: state.common.userId,
         email: state.common.email,
-        preferences: state.common.preferences
+        preferences: state.common.preferences,
+        chatDraft: state.common.chatDraft
     )
 
     switch state {
@@ -160,7 +161,8 @@ func canonicalizedPendingGuestUpgradeState(
         return .completed(
             PendingGuestUpgradeCompletedState(
                 common: canonicalCommon,
-                workspace: completedState.workspace
+                workspace: completedState.workspace,
+                guestUserId: completedState.guestUserId
             )
         )
     }

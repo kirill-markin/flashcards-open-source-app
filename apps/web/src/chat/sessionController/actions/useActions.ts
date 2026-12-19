@@ -1,7 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, type Dispatch } from "react";
 import type { ChatFileUploadAccount } from "../../../api/endpoints/chatFileUploads";
 import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
-import { usePremiumPresenter } from "../../../premium/PremiumProvider";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   type IndexedDbOpenRecoveryState,
@@ -22,7 +21,8 @@ import type {
   StartChatRunResponse,
 } from "../../../types";
 import { getLatestLocalUserMessage } from "../lifecycle/freshness";
-import { loadChatSessionWarmStartSnapshot, refreshChatSessionWarmStartActivity } from "../lifecycle/warmStart";
+import { loadChatSessionWarmStartSnapshot, refreshChatSessionWarmStartActivity, withChatSessionWarmStartLock } from "../lifecycle/warmStart";
+import { checkoutChatDraftScope, readCheckoutChatDraft, replaceCheckoutChatDraft } from "../../composer/drafts/chatDraftStorage";
 import { captureChatRunRequestError } from "../support/apiObservation";
 import { loadStoredChatConfig, storeChatConfig } from "../support/config";
 import {
@@ -111,7 +111,7 @@ type UseChatSessionActionsParams = Readonly<{
 type ChatSessionActions = Readonly<{
   sendMessage: (params: SendChatMessageParams) => Promise<SendChatMessageResult>;
   stopMessage: () => Promise<void>;
-  clearConversation: (prepareDraft: ((sessionId: string) => void) | null) => string | null;
+  clearConversation: (prepareDraft: ((sessionId: string) => void) | null, resumeSessionId?: string) => string | null;
   openHistorySession: (sessionId: string) => void;
   retryOpenConversation: (sessionId: string) => Promise<void>;
   getDefaultConversationSessionId: () => string | null;
@@ -135,7 +135,6 @@ function isChatSessionIdConflictError(error: unknown): boolean {
 export function useChatSessionActions(
   params: UseChatSessionActionsParams,
 ): ChatSessionActions {
-  const presentPremium = usePremiumPresenter();
   const {
     indexedDbOpenRecoveryState,
     workspaceId,
@@ -494,7 +493,6 @@ export function useChatSessionActions(
 
       const guestAiRefusal = getBrowserGuestAiErrorRefusal(error, "chat");
       if (guestAiRefusal !== null) {
-        refreshAiUsageInBackground();
         return { status: "rejected", accepted: false, sessionId: state.currentSessionId, guestAiRefusal };
       }
       captureChatRunRequestError(error, {
@@ -739,11 +737,10 @@ export function useChatSessionActions(
       }
 
       const guestAiRefusal = getBrowserGuestAiErrorRefusal(error, "chat")
-        ?? (readHeldAiUsage()?.browserGuestCapabilities?.isGuest === true
+        ?? (uploadAccount.auth.kind === "guest"
           && isChatApiError(error) && isAiLimitReachedError({ code: error.code })
           ? { feature: "chat" as const, scope: "guest" as const, resetsAt: null } : null);
       if (guestAiRefusal !== null) {
-        refreshAiUsageInBackground();
         return { status: "rejected", accepted: false, sessionId: resultSessionId, guestAiRefusal };
       }
 
@@ -764,14 +761,8 @@ export function useChatSessionActions(
       }
 
       if (isChatApiError(error) && isAiLimitReachedError({ code: error.code })) {
-        dispatch({
-          type: "error_shown",
-          message: uiMessages.formatAiLimitReached(readHeldAiUsage()),
-        });
-        presentPremium?.({ reason: "ai-limit", entryPoint: "ai_limit", aiUsage: readHeldAiUsage() });
-        // Brings the remaining-messages notice down to zero; the refusal above does not wait for it.
         refreshAiUsageInBackground();
-        return createRejectedSendResult(resultSessionId);
+        return { status: "rejected", accepted: false, sessionId: resultSessionId, aiLimitReached: true };
       }
 
       if (isChatApiError(error) && isOwnOpenAIKeyError(error.code)) {
@@ -1044,7 +1035,8 @@ export function useChatSessionActions(
 
     if (response.deduplicated !== true && response.acceptedRunId !== undefined
       && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(response.acceptedRunId)
-      && response.activeRun?.runId === response.acceptedRunId && uploadAccount !== null) {
+      && (response.activeRun?.runId === response.acceptedRunId || (response.activeRun === null
+        && response.conversation.messages.at(-1)?.runResult?.runId === response.acceptedRunId)) && uploadAccount !== null) {
       rememberInitiatingTagBadgeRun({
         account: uploadAccount,
         workspaceId,
@@ -1082,6 +1074,7 @@ export function useChatSessionActions(
     setKnownActiveRunId(response.activeRun?.runId ?? null);
     setKnownLiveCursor(response.activeRun?.live.cursor ?? null);
     if (response.activeRun === null) {
+      refreshAiUsageInBackground();
       reconcileTerminalSnapshot(response.sessionId);
     } else if (isDocumentVisibleRef.current) {
       startActiveRunLiveStream(response.sessionId, response.activeRun, null);
@@ -1106,7 +1099,6 @@ export function useChatSessionActions(
     navigation,
     pendingStarts,
     readHeldAiUsage,
-    presentPremium,
     reconcileTerminalSnapshot,
     rememberInitiatingTagBadgeRun,
     recoverFromSessionIdConflict,
@@ -1285,8 +1277,9 @@ export function useChatSessionActions(
     ensureFreshSession(sessionId, requestSequenceRef.current, "refresh");
   }, [dispatch, ensureFreshSession, indexedDbOpenRecoveryState, isRemoteReady, loadOpenedConversation, navigation, resetConversation, restoreToolRunPostSync, runtimeRefs, workspaceId]);
 
-  const clearConversation = useCallback((prepareDraft: ((sessionId: string) => void) | null): string | null => {
-    if (indexedDbOpenRecoveryState.hasFailed()) {
+  const clearConversation = useCallback((prepareDraft: ((sessionId: string) => void) | null, resumeSessionId?: string): string | null => {
+    if (indexedDbOpenRecoveryState.hasFailed() || (resumeSessionId !== undefined
+      && (navigation.archivedSessionIds.has(resumeSessionId) || navigation.archivingSessions.has(resumeSessionId)))) {
       return null;
     }
 
@@ -1297,10 +1290,15 @@ export function useChatSessionActions(
       return null;
     }
 
-    const nextSessionId = createClientChatSessionId();
+    const nextSessionId = resumeSessionId ?? createClientChatSessionId();
     const chatConfig = loadStoredChatConfig();
     prepareDraft?.(nextSessionId);
     resetConversation(nextSessionId, null);
+    if (resumeSessionId !== undefined) {
+      dispatch({ type: "conversation_open_requested", sessionId: resumeSessionId });
+      void loadOpenedConversation(resumeSessionId, null);
+      return resumeSessionId;
+    }
     dispatch({
       type: "fresh_session_requested",
       sessionId: nextSessionId,
@@ -1312,6 +1310,7 @@ export function useChatSessionActions(
     dispatch,
     ensureFreshSession,
     indexedDbOpenRecoveryState,
+    loadOpenedConversation,
     navigation,
     resetConversation,
     workspaceId,
@@ -1332,6 +1331,20 @@ export function useChatSessionActions(
         if (!isChatApiError(error) || error.statusCode !== 404) throw error;
       }
 
+      // The archive can finish after the sidebar or the original workspace has closed.
+      const replacementSessionId = uploadAuthKind === "registered" && uploadUserId !== undefined
+        ? await withChatSessionWarmStartLock(() => {
+          const scope = checkoutChatDraftScope(uploadUserId, workspaceId);
+          const saved = readCheckoutChatDraft(scope);
+          if (saved?.sessionId !== sessionId) return undefined;
+          const nextSessionId = createClientChatSessionId();
+          if (typeof navigator.locks?.request !== "function"
+            || !replaceCheckoutChatDraft(scope, saved, { ...saved, sessionId: nextSessionId })) {
+            throw new Error(uiMessages.currentChatDraftConflict);
+          }
+          return nextSessionId;
+        }) : undefined;
+
       if (activeVisitRef.current?.navigation !== navigation || indexedDbOpenRecoveryState.hasFailed()) return false;
       navigation.archivedSessionIds.add(sessionId);
       if (navigation.defaultConversation?.sessionId === sessionId) {
@@ -1343,14 +1356,15 @@ export function useChatSessionActions(
       if (navigation.defaultConversation !== null) {
         returnToDefaultConversation();
       } else {
-        clearConversation(null);
+        clearConversation(null, replacementSessionId);
       }
       return true;
     } finally {
       navigation.archivingSessions.delete(sessionId);
       if (activeVisitRef.current?.navigation === navigation) updateNavigation();
     }
-  }, [accountId, clearConversation, indexedDbOpenRecoveryState, isRemoteReady, navigation, returnToDefaultConversation, runtimeRefs, workspaceId]);
+  }, [accountId, clearConversation, indexedDbOpenRecoveryState, isRemoteReady, navigation, returnToDefaultConversation, runtimeRefs,
+    uiMessages.currentChatDraftConflict, uploadAuthKind, uploadUserId, workspaceId]);
 
   return {
     sendMessage,

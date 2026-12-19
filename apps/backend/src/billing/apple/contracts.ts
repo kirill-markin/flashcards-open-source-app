@@ -3,6 +3,7 @@ import type {
 } from "../../productAnalytics/catalog";
 import type { PurchasePrice } from "../../productAnalytics/serverFacts/billingFacts";
 import type { AppleTransactionHistory } from "../history/apple";
+import type { nativeStylesProductId } from "../oneTime/store";
 import type { PurchaseStatus } from "../resolver";
 
 export const appleAppId = 6760538964;
@@ -10,11 +11,21 @@ export const appleBundleId = "com.flashcards-open-source-app.app";
 export const appleProductId = "premium_monthly";
 export type AppleEnvironment = "production" | "sandbox";
 export type AppleSigningSecret = Readonly<{ privateKey: string; keyId: string; issuerId: string }>;
+export type ApplePresenter = Readonly<{ userId: string; guestSessionId: string | null }>;
 export type ApplePurchaseIdentity = Readonly<{
   originalTransactionId: string;
   appAccountToken: string | null;
   environment: AppleEnvironment;
 }>;
+export type AppleStylesIdentity = ApplePurchaseIdentity & Readonly<{
+  productId: typeof nativeStylesProductId;
+  transactionId: string;
+  signedDate: number;
+  ownership: "PURCHASED" | "FAMILY_SHARED";
+}>;
+export type AppleTransactionIdentity =
+  | (ApplePurchaseIdentity & Readonly<{ productId: typeof appleProductId }>)
+  | AppleStylesIdentity;
 export type ApplePurchaseState = ApplePurchaseIdentity & Readonly<{
   transactionId: string;
   productId: typeof appleProductId;
@@ -42,7 +53,7 @@ export type AppleNotification = Readonly<{
   eventType: string;
   occurredAt: Date;
   environment: AppleEnvironment;
-  identity: ApplePurchaseIdentity | null;
+  identity: AppleTransactionIdentity | null;
   signedPayload: string;
   historyTransaction?: AppleTransactionHistory;
 }>;

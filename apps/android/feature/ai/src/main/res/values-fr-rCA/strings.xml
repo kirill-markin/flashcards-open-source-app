@@ -36,4 +36,22 @@
     <string name="ai_standalone_guest_chat_monthly_limit">Vous avez épuisé vos messages IA du mois pour les invités. Réessayez le premier du mois prochain (UTC).</string>
     <string name="ai_standalone_guest_chat_shared_daily_limit">Les invités ont épuisé le quota partagé de messages IA pour aujourd’hui. Réessayez après minuit UTC.</string>
     <string name="ai_standalone_guest_chat_text_only">Le serveur finance uniquement le clavardage en texte simple pour les invités. Retirez les pièces jointes ou commencez une nouvelle conversation en texte simple.</string>
+    <plurals name="ai_cards_ready">
+        <item quantity="one">%1$d carte prête</item>
+        <item quantity="many">%1$d cartes prêtes</item>
+        <item quantity="other">%1$d cartes prêtes</item>
+    </plurals>
+    <string name="ai_start_review">Commencer la révision</string>
+    <plurals name="ai_premium_monthly_messages">
+        <item quantity="one">Jusqu’à %1$d message d’IA par mois avec Premium</item>
+        <item quantity="many">Jusqu’à %1$d messages d’IA par mois avec Premium</item>
+        <item quantity="other">Jusqu’à %1$d messages d’IA par mois avec Premium</item>
+    </plurals>
+    <string name="ai_one_message_left">Il reste un message</string>
+    <string name="ai_no_messages_left">Vous avez utilisé tous vos messages d’IA du mois.</string>
+    <string name="ai_messages_reset">Votre limite de messages d’IA sera réinitialisée le %1$s.</string>
+    <string name="ai_sign_in_and_continue">Se connecter et continuer</string>
+    <string name="ai_use_own_openai_key">Utiliser ma propre clé OpenAI</string>
+    <string name="ai_external_ai_mcp">Utiliser un autre assistant d’IA via MCP</string>
+    <string name="ai_back_to_draft">Retour au brouillon</string>
 </resources>

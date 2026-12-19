@@ -34,6 +34,9 @@ export function createStripeCatalog(copy: StripeCopy): StripeCatalog {
       accentBenefit: formatStripeMessage(copy["offer.accentBenefit"]),
       price: formatStripeMessage(copy["offer.price"]),
       trial: formatStripeMessage(copy["offer.trial"]),
+      trialCharge: formatStripeMessage(copy["offer.trialCharge"]),
+      chargeToday: formatStripeMessage(copy["offer.chargeToday"]),
+      stylesDisclosure: formatStripeMessage(copy["offer.stylesDisclosure"]),
       renewalDisclosure: formatStripeMessage(copy["offer.renewalDisclosure"]),
       guestExplanation: formatStripeMessage(copy["offer.guestExplanation"]),
       addEmail: formatStripeMessage(copy["offer.addEmail"]),
@@ -62,6 +65,8 @@ export function createStripeCatalog(copy: StripeCopy): StripeCatalog {
     checkout: {
       opening: formatStripeMessage(copy["checkout.opening"]),
       originalOffer: formatStripeMessage(copy["checkout.originalOffer"]),
+      originalStyles: formatStripeMessage(copy["checkout.originalStyles"]),
+      restoreAccess: formatStripeMessage(copy["checkout.restoreAccess"]),
       requote: formatStripeMessage(copy["checkout.requote"]),
       confirming: formatStripeMessage(copy["checkout.confirming"]),
       confirmed: formatStripeMessage(copy["checkout.confirmed"]),

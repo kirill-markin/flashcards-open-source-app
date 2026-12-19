@@ -4,6 +4,7 @@
     <string name="review_mode_title">Modo de estudo</string>
     <string name="review_mode_review_description">A sua avaliação determina quando volta a rever cada cartão.</string>
     <string name="review_mode_practice_description">Repita os cartões selecionados sem alterar o calendário de revisões. Se estiverem todos em espera, um pode voltar mais cedo.</string>
+    <string name="review_style_preview_time_left">Pré-visualização do estilo · %1$s até ao fim</string>
     <string name="review_options_title">Opções de estudo</string>
     <string name="review_options_open_content_description">Abrir opções de estudo</string>
     <string name="review_options_close_content_description">Fechar opções de estudo</string>

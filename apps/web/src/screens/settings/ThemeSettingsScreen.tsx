@@ -8,12 +8,11 @@ import {
 } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
-import { usePremiumPresenter } from "../../premium/PremiumProvider";
-import { createPremiumContinuationGuard } from "../../premium/styleSettings";
 import { useAccountTheme } from "../../premium/theme";
 import { appThemeSelections, readThemePreferences, themeSelectionPreferences, themeSelectionUpdate } from "../../premium/themeSelection";
-import type { AppThemeSelection } from "../../types/account";
+import { defaultAppTheme, type AppThemeSelection } from "../../types/account";
 import { SettingsGroup, SettingsShell } from "./SettingsShared";
+import { StyleIndicator, StylePreviewPanel, useStylePreviewEditor } from "./StylePreviewControls";
 
 export function ThemeSettingsScreen(): ReactElement {
   const {
@@ -28,18 +27,12 @@ export function ThemeSettingsScreen(): ReactElement {
   const { t } = useI18n();
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const presentPremium = usePremiumPresenter();
+  const { isKnownFree, change } = useStylePreviewEditor();
   const { effectiveSelection, canCustomize } = useAccountTheme();
-  const mountedRef = useRef(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const isChoiceDisabled = isSubmitting || isSessionVerified === false || session === null;
   const technicalErrorMessage = t("appError.technicalError.message");
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return (): void => { mountedRef.current = false; };
-  }, []);
 
   useEffect(() => {
     if (session === null || isSessionVerified === false) {
@@ -187,35 +180,11 @@ export function ThemeSettingsScreen(): ReactElement {
       void persistTheme(nextSelection);
       return;
     }
-    // Writing Dark here would overwrite the retained premium selection that resubscription restores.
-    if (nextSelection === "dark") {
-      return;
-    }
-    const initiatingSession = sessionRef.current;
-    if (initiatingSession === null) return;
-    const isCurrentContinuation = createPremiumContinuationGuard(initiatingSession, () => sessionRef.current);
-    presentPremium?.({
-      reason: "feature",
-      entryPoint: "theme",
-      requiredRank: 20,
-      continuation: { theme: nextSelection, requiredRank: 20 },
-      onResult: (result): void => {
-        if (result !== "granted" || !mountedRef.current || !isCurrentContinuation()) return;
-        void persistTheme(nextSelection);
-      },
-    });
+    void change("theme", nextSelection);
   }
 
   return (
     <SettingsShell title={t("themeSettings.title")} subtitle={t("themeSettings.subtitle")} activeTab="general">
-      {!canCustomize ? (
-        <SettingsGroup>
-          <p className="subtitle" data-testid="theme-premium-note">{t("themeSettings.premiumNote")}</p>
-          <button className="primary-btn" type="button" data-testid="theme-premium-open" onClick={() => presentPremium?.({ reason: "offer", entryPoint: "theme" })}>
-            {t("premium.offer")}
-          </button>
-        </SettingsGroup>
-      ) : null}
       <SettingsGroup>
         <fieldset className="accent-presets" disabled={isChoiceDisabled}>
           <legend>{t("themeSettings.title")}</legend>
@@ -228,13 +197,17 @@ export function ThemeSettingsScreen(): ReactElement {
                 onChange={() => chooseTheme(selection)}
                 data-testid={`theme-option-${selection}`}
               />
-              <span>{t(`themeSettings.${selection}`)}</span>
+              <span>
+                {t(`themeSettings.${selection}`)}
+                {isKnownFree && selection !== defaultAppTheme ? <StyleIndicator changed={effectiveSelection === selection} /> : null}
+              </span>
             </label>
           ))}
         </fieldset>
         {errorMessage !== "" ? <p className="error-banner" role="alert">{errorMessage}</p> : null}
         {isSessionVerified === false ? <p className="subtitle">{t("loading.restoringSession")}</p> : null}
       </SettingsGroup>
+      <StylePreviewPanel setting="theme" />
     </SettingsShell>
   );
 }

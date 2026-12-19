@@ -1,3 +1,7 @@
+import { ApiContractError, parseObject } from "../apiContracts/core";
+import { parseStripeProduct, parseStripeSessionId, parseStripeUuid, type StripeProduct } from "../apiContracts/stripeBilling";
+import { getAppConfig } from "../config";
+import { settingsSubscriptionRoute } from "../routes";
 import { getLoadedTranslationCatalog, type TranslationKey, type TranslationMessages } from "./catalog";
 import {
   getDefaultLocale,
@@ -50,8 +54,84 @@ export type ResolvedLocaleState = Readonly<{
 }>;
 
 export const LOCALE_PREFERENCE_STORAGE_KEY = "flashcards-web-locale-preference";
-const websiteEntryLocale = typeof window === "undefined" ? null
-  : resolveSupportedLocale(new URLSearchParams(window.location.search).get("locale") ?? "");
+
+const checkoutLocaleKey = "flashcards-checkout-locale";
+
+export function rememberCheckoutLocale(storageKey: string, userId: string, intentId: string): void {
+  try {
+    window.sessionStorage.setItem(checkoutLocaleKey, JSON.stringify({ storageKey, userId, intentId }));
+  } catch (error) {
+    console.error("Could not remember the checkout language in this tab", { error });
+  }
+}
+
+// The locale provider boots before the account. A clean URL needs this tab's reference.
+// A provider return can open in another tab, but identifies one exact saved reservation.
+function readCheckoutLocale(query: URLSearchParams): Locale | null {
+  if (query.has("offer") || query.has("premium") || query.has("portal") || query.has("premium_checkout_token")) return null;
+  try {
+    const returning = query.has("checkout") || query.has("checkout_attempt_id") || query.has("checkout_session_id") || query.has("product");
+    if (!returning) {
+      const raw = window.sessionStorage.getItem(checkoutLocaleKey);
+      if (raw === null) return null;
+      const reference = parseObject(JSON.parse(raw), "sessionStorage", "checkoutLocale");
+      if (typeof reference.storageKey !== "string" || typeof reference.userId !== "string") return null;
+      const saved = readCheckoutRecord(reference.storageKey);
+      return saved !== null && saved.userId === reference.userId && saved.intentId === reference.intentId ? saved.locale : null;
+    }
+    const outcome = query.get("checkout");
+    if (query.getAll("checkout").length !== 1 || (outcome !== "success" && outcome !== "cancelled")
+      || query.getAll("checkout_attempt_id").length !== 1 || query.getAll("product").length > 1
+      || query.getAll("checkout_session_id").length !== (outcome === "success" ? 1 : 0)) return null;
+    const attemptId = parseStripeUuid(query.get("checkout_attempt_id"), "Checkout return", "attemptId");
+    const keys = Object.keys(window.localStorage).filter((key) => key.endsWith(`:${attemptId}`));
+    const [key] = keys;
+    if (keys.length !== 1 || key === undefined) return null;
+    const saved = readCheckoutRecord(key);
+    if (saved === null || saved.attemptId !== attemptId || saved.sessionId === null || (query.get("product") ?? "premium") !== saved.product
+      || (outcome === "success" && query.get("checkout_session_id") !== saved.sessionId)) return null;
+    return saved.locale;
+  } catch (error) {
+    if (error instanceof ApiContractError || error instanceof SyntaxError || error instanceof DOMException) return null;
+    throw error;
+  }
+}
+
+function readCheckoutRecord(key: string): Readonly<{
+  userId: string; intentId: string; product: StripeProduct; locale: Locale | null; attemptId: string | null; sessionId: string | null;
+}> | null {
+  const raw = readStoredValue(key);
+  if (raw === null) return null;
+  const saved = parseObject(JSON.parse(raw), "localStorage", "stripeIntent");
+  if (saved.guestApiBaseUrl !== getAppConfig().apiBaseUrl || saved.checkoutAfterSignIn != null
+    || typeof saved.userId !== "string" || saved.userId === "" || typeof saved.locale !== "string") return null;
+  const intentId = parseStripeUuid(saved.intentId, "localStorage", "stripeIntent.intentId");
+  const attemptId = saved.attemptId === null ? null : parseStripeUuid(saved.attemptId, "localStorage", "stripeIntent.attemptId");
+  const scope = JSON.stringify([saved.guestApiBaseUrl, saved.userId]);
+  if (!key.endsWith(`:${scope}:${attemptId ?? `draft:${intentId}`}`)) return null;
+  return {
+    userId: saved.userId, locale: resolveSupportedLocale(saved.locale), intentId, attemptId,
+    product: saved.product === undefined ? "premium" : parseStripeProduct(saved.product, "localStorage", "stripeIntent.product"),
+    sessionId: saved.sessionId === null ? null : parseStripeSessionId(saved.sessionId, "localStorage", "stripeIntent.sessionId"),
+  };
+}
+
+function readWebsiteEntry(): Readonly<{ locale: Locale; checkout: boolean }> | null {
+  if (typeof window === "undefined") return null;
+  const query = new URLSearchParams(window.location.search);
+  const subscription = window.location.pathname.endsWith(settingsSubscriptionRoute);
+  const recoveryLocale = subscription ? readCheckoutLocale(query) : null;
+  if (recoveryLocale !== null) return { locale: recoveryLocale, checkout: true };
+  const locale = query.getAll("locale").length === 1 ? resolveSupportedLocale(query.get("locale") ?? "") : null;
+  if (locale === null) return null;
+  const styles = query.getAll("offer").length === 1 && query.get("offer") === "styles";
+  const returning = query.getAll("premium").length === 1 && query.get("premium") === "checkout"
+    && query.getAll("premium_checkout_token").length === 1 && Boolean(query.get("premium_checkout_token"));
+  const checkout = subscription && (styles || returning);
+  return { locale, checkout };
+}
+
+const websiteEntry = readWebsiteEntry();
 
 function buildBrowserLanguageCandidates(snapshot: BrowserLanguageSnapshot): ReadonlyArray<BrowserLanguageCandidate> {
   const candidates: Array<BrowserLanguageCandidate> = [];
@@ -292,7 +372,7 @@ export function resolveLocaleState(localePreference: LocalePreference): Resolved
   }
 
   const hasRegisteredSessionHint = typeof document !== "undefined" && document.cookie.split(";").some((cookie) => cookie.trim() === "logged_in=1");
-  const entryLocale = hasRegisteredSessionHint ? null : websiteEntryLocale;
+  const entryLocale = hasRegisteredSessionHint && !websiteEntry?.checkout ? null : websiteEntry?.locale ?? null;
   if (entryLocale !== null) return { locale: entryLocale, direction: getLocaleDirection(entryLocale), localePreference, matchedBrowserLanguageTag: null, source: "entry" };
   const browserLocale = resolveBrowserLocale();
 

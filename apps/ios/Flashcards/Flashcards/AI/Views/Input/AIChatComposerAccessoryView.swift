@@ -198,26 +198,8 @@ extension AIChatView {
                     }
                 }
 
-                if let remainingMessagesNotice = self.remainingMessagesNotice {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(remainingMessagesNotice)
-                        if let entitlement = self.flashcardsStore.cloudEntitlement,
-                           hasPremiumAccess(entitlement: entitlement) == false {
-                            Button(aiSettingsLocalized("premium.offer.view", "View Premium")) {
-                                self.premiumPresenter.present(
-                                    reason: .premiumFeature(requiredTierRank: premiumTierRank),
-                                    analyticsEntryPoint: .aiLowBalance,
-                                    entitlement: entitlement,
-                                    identity: try? self.flashcardsStore.appleSubscriptionIdentity()
-                                )
-                            }
-                            .accessibilityIdentifier(UITestIdentifier.aiLowBalancePremiumButton)
-                        }
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .aiChatComposerNoticeBackground()
-                    .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
+                if let notice = self.remainingMessagesNotice {
+                    self.messageAllowanceNotice(notice)
                 }
 
                 if self.chatStore.dictationState != .idle {
@@ -628,14 +610,85 @@ extension AIChatView {
     }
 
     /// Hidden while the person's own key is active, because messages on that key have no monthly limit.
-    var remainingMessagesNotice: String? {
-        guard self.flashcardsStore.isOwnOpenAIKeyActive == false,
-              let usage = self.flashcardsStore.currentAIMonthlyUsage,
-              usage.monthEndsAt > Date() else {
-            return nil
-        }
+    var remainingMessagesNotice: AIChatUsageNotice? {
+        guard !self.flashcardsStore.isOwnOpenAIKeyActive, self.chatStore.composerPhase == .idle else { return nil }
+        return aiChatRemainingMessagesNotice(
+            usage: self.flashcardsStore.currentAIMonthlyUsage,
+            hasRefusedDraft: self.chatStore.currentComposerDraft().quota?.wasRefused == true
+        )
+    }
 
-        return aiChatRemainingMessagesNotice(usage: usage)
+    private func messageAllowanceNotice(_ notice: AIChatUsageNotice) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch notice {
+            case .oneLeft:
+                Text(PremiumCopy.oneMessageLeft)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
+                if let entitlement = self.flashcardsStore.cloudEntitlement, entitlement.canPurchasePremium,
+                   self.flashcardsStore.currentAIMonthlyUsage?.premiumAccountKind == nil,
+                   let identity = try? self.flashcardsStore.appleBillingIdentity() {
+                    Button {
+                        self.premiumPresenter.present(
+                            reason: .premiumFeature(requiredTierRank: premiumTierRank),
+                            analyticsEntryPoint: .aiLowBalance,
+                            entitlement: entitlement,
+                            identity: identity
+                        )
+                    } label: {
+                        Text(aiSettingsLocalized("premium.offer.view", "View Premium"))
+                            .frame(minHeight: appMinimumTouchTarget)
+                    }
+                    .accessibilityIdentifier(UITestIdentifier.aiLowBalancePremiumButton)
+                }
+            case .unavailable(let reason):
+                switch reason {
+                case .guest(let canSignIn):
+                    Text(aiChatStandaloneGuestUnavailableMessage)
+                        .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
+                    if canSignIn, let signIn = self.requestChatQuotaSignIn,
+                       let identity = try? self.flashcardsStore.appleSubscriptionIdentity(),
+                       identity.configurationMode == .custom, identity.isGuest {
+                        Button(PremiumCopy.signIn) {
+                            signIn.start(identity, self.chatStore.currentSessionScope())
+                        }
+                        .frame(minHeight: appMinimumTouchTarget)
+                        .disabled(self.chatStore.activeAttachmentTransferCount > 0 || self.chatStore.quotaSignIn != nil)
+                        .accessibilityIdentifier("ai.limitSignInButton")
+                    }
+                case .server:
+                    Text(aiChatCustomUnavailableMessage)
+                        .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
+                }
+            case .exhausted, .refusal:
+                if case .exhausted(let reset) = notice {
+                    Text(premiumAILimitTitle())
+                        .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
+                    Text(PremiumCopy.resetDate(reset))
+                        .foregroundStyle(.secondary)
+                }
+                Button(action: self.presentChatLimit) {
+                    Text(PremiumCopy.resumeChat)
+                        .frame(minHeight: appMinimumTouchTarget)
+                }
+                .disabled(self.chatStore.activeAttachmentTransferCount > 0 || self.chatStore.quotaSignIn != nil)
+                .accessibilityIdentifier("ai.limitOptionsButton")
+            }
+        }
+        .font(.footnote)
+        .aiChatComposerNoticeBackground()
+        .task(id: self.flashcardsStore.currentAIMonthlyUsage?.monthEndsAt) {
+            guard let end = self.flashcardsStore.currentAIMonthlyUsage?.monthEndsAt, end > .now else { return }
+            do {
+                while end > .now {
+                    try await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+                }
+            } catch { return }
+            guard !Task.isCancelled, self.isPresentationActive,
+                  self.flashcardsStore.currentAIMonthlyUsage?.monthEndsAt == end else { return }
+            self.flashcardsStore.invalidateAIUsage()
+            self.refreshAIUsage()
+        }
     }
 
     private func composerAttachmentAccessibilityValue(_ attachment: AIChatAttachment) -> String {

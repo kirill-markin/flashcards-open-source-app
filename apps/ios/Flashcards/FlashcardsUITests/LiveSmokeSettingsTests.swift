@@ -4,24 +4,16 @@ import XCTest
 final class LiveSmokeSettingsTests: LiveSmokeTestCase {
     @MainActor
     func testLiveSmokeGuestPremiumSheetCanReopen() throws {
-        try self.step("prepare guest subscription settings") {
+        try self.step("open guest settings") {
             try self.launchApplication(launchScenario: .guestEmptyWorkspace, selectedTab: .settings)
-            try self.openSettingsRootRow(identifier: LiveSmokeIdentifier.settingsSubscriptionRow)
-            try self.assertElementEnabled(
-                identifier: LiveSmokeIdentifier.subscriptionSettingsPremiumButton,
-                timeout: LiveSmokeConfiguration.longUiTimeoutSeconds
-            )
         }
 
         for presentationNumber in 1...2 {
             try self.step("open and dismiss the premium sheet \(presentationNumber)") {
-                try self.tapButton(
-                    identifier: LiveSmokeIdentifier.subscriptionSettingsPremiumButton,
-                    timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds
-                )
+                try self.openSettingsRootRow(identifier: LiveSmokeIdentifier.settingsSubscriptionRow)
                 try self.assertElementExists(
                     identifier: LiveSmokeIdentifier.premiumOfferSheet,
-                    timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds
+                    timeout: LiveSmokeConfiguration.longUiTimeoutSeconds
                 )
                 try self.tapButtonScrollingIntoView(
                     identifier: LiveSmokeIdentifier.premiumContinueFreeButton,

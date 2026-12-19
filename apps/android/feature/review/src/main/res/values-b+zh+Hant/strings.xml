@@ -4,6 +4,7 @@
     <string name="review_mode_title">學習模式</string>
     <string name="review_mode_review_description">你給的評分會決定每張卡片下次複習的時間。</string>
     <string name="review_mode_practice_description">反覆練習所選的卡片，不會改變複習排程。如果所有卡片都還在等待，其中一張可能會提早出現。</string>
+    <string name="review_style_preview_time_left">樣式預覽 · 剩餘 %1$s</string>
     <string name="review_options_title">學習選項</string>
     <string name="review_options_open_content_description">開啟學習選項</string>
     <string name="review_options_close_content_description">關閉學習選項</string>

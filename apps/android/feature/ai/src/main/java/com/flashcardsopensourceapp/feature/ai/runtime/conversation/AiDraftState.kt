@@ -13,6 +13,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatRepairAttemptStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.ai.makeDefaultAiChatPersistedState
 import com.flashcardsopensourceapp.feature.ai.AiBootstrapErrorPresentation
+import com.flashcardsopensourceapp.feature.ai.AiComposerSelection
 import com.flashcardsopensourceapp.feature.ai.emptyAiBootstrapErrorPresentation
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import java.util.UUID
@@ -105,6 +106,7 @@ internal data class AiDraftState(
     val runHadToolCalls: Boolean,
     val isLiveAttached: Boolean,
     val draftMessage: String,
+    val composerSelection: AiComposerSelection,
     val pendingAttachments: List<AiChatAttachment>,
     val importRequest: AiChatImportRequest?,
     /** A picked attachment is being copied into the app cache or waits for the draft; the send waits for it. */
@@ -127,7 +129,7 @@ internal typealias AiChatRuntimeState = AiDraftState
  * Text editing intentionally stays available during dictation so the IME and cursor remain active.
  */
 internal fun canEditAiDraftText(state: AiChatRuntimeState): Boolean {
-    if (state.conversationBootstrapState != AiConversationBootstrapState.READY) {
+    if (state.isRecoveringDraft || state.conversationBootstrapState != AiConversationBootstrapState.READY) {
         return false
     }
     if (
@@ -166,7 +168,7 @@ internal fun canOpenFreshAiCatalogDeckDraft(state: AiChatRuntimeState): Boolean 
 }
 
 internal fun canReplaceAiDraft(state: AiChatRuntimeState): Boolean {
-    return state.composerPhase == AiComposerPhase.IDLE &&
+    return !state.isRecoveringDraft && state.composerPhase == AiComposerPhase.IDLE &&
         state.activeRun == null &&
         state.persistedState.pendingToolRunPostSync.not() &&
         state.dictationState == AiChatDictationState.IDLE &&
@@ -187,7 +189,7 @@ internal fun canApplyAiComposerSuggestion(state: AiChatRuntimeState): Boolean {
         state.conversationBootstrapState == AiConversationBootstrapState.LOADING ||
             state.conversationBootstrapState == AiConversationBootstrapState.RESETTING
         ) && state.serverComposerSuggestions.isNotEmpty()
-    if (isConversationReady.not() && isWarmConversationLoading.not()) {
+    if (state.isRecoveringDraft || (isConversationReady.not() && isWarmConversationLoading.not())) {
         return false
     }
     if (state.composerPhase != AiComposerPhase.IDLE) {
@@ -231,6 +233,7 @@ internal fun makeDefaultAiDraftState(): AiDraftState {
         isImportingAttachment = false,
         pendingComposerFocusRequestVersion = null,
         serverComposerSuggestions = emptyList(),
+        composerSelection = AiComposerSelection(),
         composerPhase = AiComposerPhase.IDLE,
         dictationState = AiChatDictationState.IDLE,
         conversationBootstrapState = AiConversationBootstrapState.LOADING,
@@ -271,6 +274,7 @@ internal fun makeAiDraftState(
         isImportingAttachment = false,
         pendingComposerFocusRequestVersion = null,
         serverComposerSuggestions = normalizedPersistedState.composerSuggestions,
+        composerSelection = AiComposerSelection(),
         composerPhase = AiComposerPhase.IDLE,
         dictationState = AiChatDictationState.IDLE,
         conversationBootstrapState = AiConversationBootstrapState.READY,

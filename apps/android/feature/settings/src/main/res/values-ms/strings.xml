@@ -92,6 +92,24 @@
     <string name="settings_product_analytics_update_failed">Disimpan pada peranti ini. Belum disimpan pada akaun anda. Aplikasi akan terus mencuba.</string>
     <string name="settings_product_analytics_update_refused">Disimpan pada peranti ini. Salinan pada akaun anda tidak dapat disimpan dan aplikasi tidak akan cuba lagi secara automatik.</string>
     <string name="settings_product_analytics_update_undeliverable">Disimpan pada peranti ini. Tiada salinan akaun untuk dikemas kini. Jika anda log masuk, tetapan juga akan disimpan pada akaun anda.</string>
+    <string name="settings_premium_title">Premium</string>
+    <string name="settings_premium_summary">Lebih banyak mesej AI dan semua gaya</string>
+    <string name="settings_styles_purchased">Gaya sudah dibeli</string>
+    <string name="settings_more_ai_messages">Dapatkan lebih banyak mesej AI</string>
+    <string name="settings_premium_available_content_description">Tersedia dengan Premium</string>
+    <string name="settings_style_preview_changed_content_description">Tetapan diubah dalam pratonton ini</string>
+    <string name="settings_style_preview_timer">Pratonton · %1$s</string>
+    <string name="settings_style_preview_reset_hint">Jika anda tidak menyimpan perubahan, gaya lalai akan digunakan semula apabila pratonton tamat.</string>
+    <string name="settings_style_preview_keep">Kekalkan gaya saya</string>
+    <string name="settings_style_preview_reset">Kembali ke gaya lalai</string>
+    <string name="settings_style_preview_ended">Gaya lalai digunakan semula</string>
+    <string name="settings_style_preview_keep_last">Kekalkan gaya ini</string>
+    <plurals name="settings_ai_messages_used">
+        <item quantity="other">%1$d mesej AI digunakan bulan ini</item>
+    </plurals>
+    <plurals name="settings_ai_messages_left">
+        <item quantity="other">Baki %1$d mesej AI</item>
+    </plurals>
     <string name="settings_subscription_title">Langganan</string>
     <string name="settings_subscription_current_plan_label">Pelan semasa</string>
     <string name="settings_subscription_plan_unknown">Belum diketahui</string>

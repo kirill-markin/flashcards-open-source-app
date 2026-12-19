@@ -45,6 +45,8 @@ private struct AIChatLiveEventMetadataWire: Decodable {
     let cursor: String?
     let sequenceNumber: Int
     let streamEpoch: String
+    let workspaceId: String?
+    let createdCardCount: Int?
 }
 
 private struct AIChatLiveAssistantDeltaWirePayload: Decodable {
@@ -406,6 +408,9 @@ private func mapAIChatLiveEventMetadata(
         requestId: requestId,
         clientRequestId: clientRequestId,
         sequenceNumber: metadata.sequenceNumber,
-        streamEpoch: metadata.streamEpoch
+        streamEpoch: metadata.streamEpoch,
+        cardResult: AIChatCardResult(
+            runId: metadata.runId, workspaceId: metadata.workspaceId, createdCardCount: metadata.createdCardCount
+        )
     )
 }

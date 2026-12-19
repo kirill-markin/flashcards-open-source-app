@@ -6,6 +6,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.LocalGuestWorkspaceMigration
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeScope
 import com.flashcardsopensourceapp.feature.ai.AiEntryPrefill
 import com.flashcardsopensourceapp.feature.ai.AiImport
 import com.flashcardsopensourceapp.feature.ai.AiImportOrigin
@@ -82,7 +83,8 @@ data class CardEditorRequest(
 
 data class ReviewFilterRequest(
     val requestId: Long,
-    val reviewFilter: ReviewFilter
+    val reviewFilter: ReviewFilter,
+    val studyOrigin: RecentTagBadgeScope?
 )
 
 enum class ProgressNavigationTarget {
@@ -259,7 +261,16 @@ class AppHandoffCoordinator {
     fun requestReviewFilter(reviewFilter: ReviewFilter) {
         reviewFilterState.value = ReviewFilterRequest(
             requestId = nextRequestId.incrementAndGet(),
-            reviewFilter = reviewFilter
+            reviewFilter = reviewFilter,
+            studyOrigin = null
+        )
+    }
+
+    fun requestStudyReview(origin: RecentTagBadgeScope) {
+        reviewFilterState.value = ReviewFilterRequest(
+            requestId = nextRequestId.incrementAndGet(),
+            reviewFilter = ReviewFilter.AllCards,
+            studyOrigin = origin
         )
     }
 

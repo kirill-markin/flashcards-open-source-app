@@ -154,6 +154,7 @@ internal class AiChatLiveStreamCoordinator(
     }
 
     fun finalizeStoppedConversation() {
+        context.studyResults.clear()
         if (!context.runtimeStateMutable.value.isLiveAttached) {
             context.activeLiveJob?.cancel()
             context.activeLiveJob = null
@@ -559,6 +560,11 @@ internal class AiChatLiveStreamCoordinator(
                             errorMessage = ""
                         )
                     }
+                    context.studyResults.completed(
+                        event.runResult?.takeUnless { event.isError == true || event.isStopped == true },
+                        event.assistantItemId,
+                        event.metadata.conversationScopeId
+                    )
                     context.refreshAiUsage()
                     context.triggerTerminalToolRunPostSyncIfNeeded(
                         reason = "run_terminal_completed", sessionId = event.metadata.sessionId, runId = event.metadata.runId
@@ -575,6 +581,7 @@ internal class AiChatLiveStreamCoordinator(
                 }
 
                 AiChatRunTerminalOutcome.ERROR -> {
+                    context.studyResults.clear()
                     context.runtimeStateMutable.update { state ->
                         val latestError = latestAssistantError(messages = state.persistedState.messages)
                         state.copy(

@@ -1,8 +1,20 @@
 import { formatDateAsLocalDate } from "../progress/progressDates";
-import { ApiContractError, parseEnum, parseObject, parseRequiredField, parseString } from "./core";
+import { ApiContractError, parseBoolean, parseEnum, parseObject, parseOptionalField, parseRequiredField, parseString } from "./core";
 import { parseStripeUuid } from "./stripeBilling";
 
 export type ReviewPaywallTrigger = "initial" | "day3" | "weekly";
+export type PaywallClaimReason =
+  | Readonly<{
+    trigger: "app_open";
+    previousReviewDays: ReadonlyArray<string>;
+    timeZone: string;
+    hasCurrentChatResult: boolean;
+    localAppOpenShownAt?: string | null;
+    localLastShownAt?: string | null;
+  }>
+  | Readonly<{ trigger: "chat_result"; createdCardCount: number }>;
+export type PaywallClaimInput = PaywallClaimReason & Readonly<{ presentationId: string; hasSystemPrompt: boolean }>;
+export type PaywallClaim = Readonly<{ granted: false; expiresAt: null }> | Readonly<{ granted: true; expiresAt: string }>;
 export type PaywallState = Readonly<{
   introShownAt: string | null;
   introLocalDate: string | null;
@@ -10,13 +22,15 @@ export type PaywallState = Readonly<{
   followUpShownAt: string | null;
   lastShownAt: string | null;
   periodicShownAt: string | null;
+  chatResultShownAt: string | null;
+  appOpenShownAt: string | null;
 }>;
 export type PaywallShownInput = Readonly<{
   presentationId: string;
   shownAt: string;
   localDate: string;
   timeZone: string;
-  reviewTrigger: ReviewPaywallTrigger | null;
+  reviewTrigger: ReviewPaywallTrigger | PaywallClaimReason["trigger"] | null;
 }>;
 
 function parseInstant(value: unknown, endpoint: string, path: string): string {
@@ -50,6 +64,15 @@ function assertLocalDate(instant: string, localDate: string, timeZone: string, e
   }
 }
 
+export function parsePaywallClaim(value: unknown, endpoint: string): PaywallClaim {
+  const object = parseObject(value, endpoint, "");
+  const granted = parseRequiredField(object, "granted", endpoint, "", parseBoolean);
+  const expiresAt = parseRequiredField(object, "expiresAt", endpoint, "", parseNullableInstant);
+  if (granted && expiresAt !== null) return { granted, expiresAt };
+  if (!granted && expiresAt === null) return { granted, expiresAt };
+  throw new ApiContractError(endpoint, "expiresAt", "an expiry only for a granted claim");
+}
+
 export function parsePaywallState(value: unknown, endpoint: string, path: string): PaywallState {
   const object = parseObject(value, endpoint, path);
   const state: PaywallState = {
@@ -59,6 +82,8 @@ export function parsePaywallState(value: unknown, endpoint: string, path: string
     followUpShownAt: parseRequiredField(object, "followUpShownAt", endpoint, path, parseNullableInstant),
     lastShownAt: parseRequiredField(object, "lastShownAt", endpoint, path, parseNullableInstant),
     periodicShownAt: parseRequiredField(object, "periodicShownAt", endpoint, path, parseNullableInstant),
+    chatResultShownAt: parseOptionalField(object, "chatResultShownAt", endpoint, path, parseNullableInstant) ?? null,
+    appOpenShownAt: parseOptionalField(object, "appOpenShownAt", endpoint, path, parseNullableInstant) ?? null,
   };
   if (state.introShownAt === null) {
     if (state.introLocalDate !== null || state.introTimeZone !== null) {
@@ -81,7 +106,9 @@ export function parsePaywallShownInput(value: unknown, endpoint: string, path: s
     localDate: parseRequiredField(object, "localDate", endpoint, path, parseString),
     timeZone: parseRequiredField(object, "timeZone", endpoint, path, parseString),
     reviewTrigger: parseRequiredField(object, "reviewTrigger", endpoint, path,
-      (field, source, fieldPath) => field === null ? null : parseEnum<ReviewPaywallTrigger>(field, source, fieldPath, ["initial", "day3", "weekly"])),
+      (field, source, fieldPath) => field === null ? null : parseEnum<NonNullable<PaywallShownInput["reviewTrigger"]>>(
+        field, source, fieldPath, ["initial", "day3", "weekly", "app_open", "chat_result"],
+      )),
   };
   assertLocalDate(input.shownAt, input.localDate, input.timeZone, endpoint);
   return input;

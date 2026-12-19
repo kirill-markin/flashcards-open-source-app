@@ -1152,6 +1152,92 @@
   color: var(--accent);
 }
 
+.accent-preview-summary {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .accent-preview-settings {
+    gap: 8px;
+  }
+
+  .accent-preview-settings .screen-head {
+    row-gap: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .accent-preview-settings .screen-body > .subtitle:first-child {
+    display: none;
+  }
+
+  /* Size the same header row for both states so a preview never moves the picker. */
+  .accent-preview-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    flex-basis: 100%;
+  }
+
+  .accent-preview-summary > * {
+    grid-area: 1 / 1;
+  }
+
+  .accent-preview-summary[data-preview="true"] .subtitle,
+  .accent-preview-summary[data-preview="false"] button:not(:focus) {
+    visibility: hidden;
+  }
+
+  .accent-preview-summary .ghost-btn {
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    min-block-size: var(--screen-head-control-height);
+    padding: 4px 12px;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--style-preview-ink);
+    border-color: currentColor;
+  }
+
+  .accent-preview-summary :focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: -3px;
+  }
+
+  .accent-preview-settings .accent-custom {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline-end: 34px;
+    overflow-wrap: anywhere;
+  }
+
+  .accent-preview-settings .accent-custom-picker > span {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 22px;
+    align-items: center;
+  }
+
+  .accent-preview-settings .accent-custom-selected {
+    order: 1;
+  }
+}
+
+@media (max-width: 768px) and (max-height: 32rem) {
+  .accent-preview-settings {
+    gap: 4px;
+    padding-block: 0;
+    overflow-y: auto;
+  }
+
+  .accent-preview-summary {
+    flex: 1 1 18rem;
+  }
+
+  /* Keep room for a focused choice even when the wrapped header needs to scroll. */
+  .accent-preview-settings .screen-body {
+    min-block-size: 56px;
+    overscroll-behavior-y: auto;
+  }
+}
+
 .account-method-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 12px;
   min-height: 44px; padding: 12px 20px; border: 1px solid var(--text-secondary); border-radius: 999px;

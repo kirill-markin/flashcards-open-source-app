@@ -10,8 +10,15 @@ import type {
   ToolCallContentPart,
 } from "./types";
 
+export type ChatRunResult = Readonly<{
+  runId: string;
+  workspaceId: string;
+  createdCardCount: number;
+}>;
+
 export type StoredMessage = Readonly<{
   role: "user" | "assistant";
+  runResult?: ChatRunResult;
   content: ReadonlyArray<ContentPart>;
   timestamp: number;
   isError: boolean;

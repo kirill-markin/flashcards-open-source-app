@@ -40,11 +40,11 @@ import com.flashcardsopensourceapp.feature.ai.runtime.aiChatBootstrapPageLimit
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPhase
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversationBootstrapState
-import com.flashcardsopensourceapp.feature.ai.runtime.conversation.appendAssistantAccountUpgradePrompt
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAiChatSessionId
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAssistantStatusMessage
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeUserContent
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeUserMessage
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.setPendingToolRunPostSync
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.snapshotRunHasToolCalls
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.withRecentMessages
@@ -180,6 +180,10 @@ internal class AiChatSendCoordinator(
             )
         )
 
+        val studyRequest = context.studyResults.beginRequest()
+        // A zero balance is advisory. Let the server decide, but keep the editor in place while it checks.
+        val keepComposer = context.aiUsageStateMutable.value?.remainingMessages == 0L &&
+            !context.aiChatRepository.isOwnOpenAiKeyActive()
         val draftMessageBackup = currentState.draftMessage
         val pendingAttachmentsBackup = currentState.pendingAttachments
         val durableDraftState = AiChatDraftState(
@@ -189,8 +193,8 @@ internal class AiChatSendCoordinator(
         )
         context.runtimeStateMutable.update { state ->
             state.copy(
-                draftMessage = if (importRequest == null) "" else draftMessageBackup,
-                pendingAttachments = if (importRequest == null) emptyList() else pendingAttachmentsBackup,
+                draftMessage = if (keepComposer || importRequest != null) draftMessageBackup else "",
+                pendingAttachments = if (keepComposer || importRequest != null) pendingAttachmentsBackup else emptyList(),
                 composerPhase = AiComposerPhase.PREPARING_SEND,
                 dictationState = AiChatDictationState.IDLE,
                 repairStatus = null,
@@ -205,7 +209,7 @@ internal class AiChatSendCoordinator(
         var sendJob: Job? = null
         sendJob = context.scope.launch {
             var didAcceptRun = false
-            var didAppendOptimisticMessages = false
+            var didRequestRun = false
             var requestSessionId = currentState.persistedState.chatSessionId
             var rollbackPersistedState = initialPersistedState
             try {
@@ -264,7 +268,7 @@ internal class AiChatSendCoordinator(
                 )
                 context.runtimeStateMutable.update { state ->
                     state.copy(
-                        persistedState = setPendingToolRunPostSync(
+                        persistedState = if (keepComposer) rollbackPersistedState else setPendingToolRunPostSync(
                             state = nextPersistedState,
                             pendingToolRunPostSync = false
                         ),
@@ -275,7 +279,8 @@ internal class AiChatSendCoordinator(
                 if (importRequest == null) {
                     context.persistCurrentStatePreservingDraft(draftState = durableDraftState)
                 }
-                didAppendOptimisticMessages = true
+                didRequestRun = true
+                if (!keepComposer) context.invalidateRunUsage()
 
                 val tagBadgeScope = context.recentTagBadges?.currentScope()?.takeIf { it.workspaceId == workspaceId }
                 val response = context.aiChatRepository.startRun(
@@ -288,6 +293,7 @@ internal class AiChatSendCoordinator(
                     allowNonCurrentSession = currentState.isHistorySelection
                 )
                 didAcceptRun = true
+                if (keepComposer) context.invalidateRunUsage()
                 if (importRequest == null) {
                     deleteAiChatAttachmentStagedFiles(attachments = pendingAttachmentsBackup)
                 }
@@ -295,12 +301,13 @@ internal class AiChatSendCoordinator(
                     response = response,
                     targetSessionId = requestSessionId,
                     tagBadgeScope = tagBadgeScope,
+                    studyRequest = studyRequest,
                     rollbackPersistedState = rollbackPersistedState,
                     draftState = durableDraftState
                 )
             } catch (error: CancellationException) {
                 if (
-                    importRequest != null && didAcceptRun.not() && didAppendOptimisticMessages &&
+                    importRequest != null && didAcceptRun.not() && didRequestRun &&
                     context.isImportOriginCurrent(request = importRequest)
                 ) {
                     context.runtimeStateMutable.update { state -> state.copy(persistedState = rollbackPersistedState) }
@@ -309,7 +316,7 @@ internal class AiChatSendCoordinator(
             } catch (_: AiImportTargetChangedException) {
                 if (importRequest != null && context.isImportOriginCurrent(request = importRequest)) {
                     restorePreAcceptFailureState(
-                        didAppendOptimisticMessages = didAppendOptimisticMessages,
+                        didRequestRun = didRequestRun,
                         rollbackPersistedState = rollbackPersistedState,
                         draftMessage = draftMessageBackup,
                         pendingAttachments = pendingAttachmentsBackup
@@ -327,7 +334,7 @@ internal class AiChatSendCoordinator(
                     error = error,
                     targetSessionId = requestSessionId,
                     didAcceptRun = didAcceptRun,
-                    didAppendOptimisticMessages = didAppendOptimisticMessages,
+                    didRequestRun = didRequestRun,
                     rollbackPersistedState = rollbackPersistedState,
                     draftState = durableDraftState
                 )
@@ -354,6 +361,12 @@ internal class AiChatSendCoordinator(
                     context.persistCurrentState()
                 }
                 context.activeSendJob = null
+                val state = context.runtimeStateMutable.value
+                if (didRequestRun && state.activeRun == null &&
+                    state.conversationBootstrapState == AiConversationBootstrapState.READY
+                ) {
+                    context.refreshPendingRunUsage()
+                }
             }
         }
         context.activeSendJob = sendJob
@@ -403,10 +416,12 @@ internal class AiChatSendCoordinator(
                     context.activeStopJob = null
                     if (response.stopped.not()) {
                         liveStreamCoordinator.reconcileConversationAfterStopNoop()
+                        context.refreshAiUsage()
                         return@launch
                     }
                     if (!response.stillRunning) {
                         liveStreamCoordinator.finalizeStoppedConversation()
+                        context.refreshAiUsage()
                         if (runId != null) {
                             context.triggerTerminalToolRunPostSyncIfNeeded(
                                 reason = "stop_response_terminal", sessionId = sessionId, runId = runId
@@ -464,7 +479,9 @@ internal class AiChatSendCoordinator(
     }
 
     private fun canSendMessage(state: AiChatRuntimeState): Boolean {
-        if (hasConsent().not()) {
+        if (!hasConsent() || state.loadedAccessKey != context.activeAccessContext?.runtimeKey() ||
+            state.activeAlert is AiAlertState.AiLimitReached
+        ) {
             return false
         }
         if (state.conversationBootstrapState != AiConversationBootstrapState.READY) {
@@ -490,6 +507,7 @@ internal class AiChatSendCoordinator(
         response: AiChatStartRunResponse,
         targetSessionId: String,
         tagBadgeScope: RecentTagBadgeScope?,
+        studyRequest: Long?,
         rollbackPersistedState: AiChatPersistedState,
         draftState: AiChatDraftState
     ) {
@@ -558,6 +576,7 @@ internal class AiChatSendCoordinator(
             }
         }
         context.rememberAcceptedTagBadgeRun(response = response, scope = tagBadgeScope)
+        context.studyResults.accepted(studyRequest, targetSessionId, tagBadgeScope, response)
         if (response.activeRun != null &&
             context.runtimeStateMutable.value.conversationBootstrapState != AiConversationBootstrapState.UNAVAILABLE
         ) {
@@ -578,7 +597,7 @@ internal class AiChatSendCoordinator(
         error: Exception,
         targetSessionId: String,
         didAcceptRun: Boolean,
-        didAppendOptimisticMessages: Boolean,
+        didRequestRun: Boolean,
         rollbackPersistedState: AiChatPersistedState,
         draftState: AiChatDraftState
     ) {
@@ -614,7 +633,7 @@ internal class AiChatSendCoordinator(
         ) {
             switchToCurrentChatAfterNotCurrentRefusal(
                 staleSessionId = targetSessionId,
-                didAppendOptimisticMessages = didAppendOptimisticMessages,
+                didRequestRun = didRequestRun,
                 rollbackPersistedState = rollbackPersistedState,
                 draftMessage = draftState.draftMessage,
                 pendingAttachments = draftState.pendingAttachments
@@ -623,7 +642,7 @@ internal class AiChatSendCoordinator(
         }
         if (didAcceptRun.not() || importRequest != null) {
             restorePreAcceptFailureState(
-                didAppendOptimisticMessages = didAppendOptimisticMessages,
+                didRequestRun = didRequestRun,
                 rollbackPersistedState = rollbackPersistedState,
                 draftMessage = draftState.draftMessage,
                 pendingAttachments = draftState.pendingAttachments
@@ -647,32 +666,18 @@ internal class AiChatSendCoordinator(
             }
             return
         }
-        if (remoteError?.let(::isAiLimitReachedRemoteError) == true) {
+        if (!didAcceptRun && didRequestRun && remoteError?.let(::isAiLimitReachedRemoteError) == true) {
             val message = context.textProvider.aiLimitReachedAccountMessageWithoutDate
-            val alert = context.textProvider.generalError(message = message)
             context.refreshAiUsage()
             context.runtimeStateMutable.update { state ->
                 state.copy(
-                    persistedState = if (currentCloudState() == CloudAccountState.GUEST) {
-                        appendAssistantAccountUpgradePrompt(
-                            state = state.persistedState,
-                            message = message,
-                            buttonTitle = context.textProvider.guestQuotaButtonTitle,
-                            timestampMillis = System.currentTimeMillis()
-                        )
-                    } else {
-                        state.persistedState
-                    },
-                    activeRun = null,
-                    isLiveAttached = false,
-                    composerPhase = AiComposerPhase.IDLE,
                     activeAlert = AiAlertState.AiLimitReached(
                         requestId = UUID.randomUUID().toString(),
                         code = requireNotNull(remoteError.code),
-                        title = alert.title,
+                        title = context.textProvider.errorTitle,
                         message = message
                     ),
-                    errorMessage = message
+                    errorMessage = ""
                 )
             }
             return
@@ -803,7 +808,7 @@ internal class AiChatSendCoordinator(
 
     private suspend fun switchToCurrentChatAfterNotCurrentRefusal(
         staleSessionId: String,
-        didAppendOptimisticMessages: Boolean,
+        didRequestRun: Boolean,
         rollbackPersistedState: AiChatPersistedState,
         draftMessage: String,
         pendingAttachments: List<AiChatAttachment>
@@ -811,7 +816,7 @@ internal class AiChatSendCoordinator(
         // The composer stays busy so neither a resend nor a warm-up bootstrap races the switch.
         context.runtimeStateMutable.update { state ->
             state.copy(
-                persistedState = if (didAppendOptimisticMessages) {
+                persistedState = if (didRequestRun) {
                     rollbackPersistedState
                 } else {
                     state.persistedState
@@ -898,7 +903,7 @@ internal class AiChatSendCoordinator(
                 error = error,
                 targetSessionId = staleSessionId,
                 didAcceptRun = false,
-                didAppendOptimisticMessages = false,
+                didRequestRun = false,
                 rollbackPersistedState = rollbackPersistedState,
                 draftState = AiChatDraftState(
                     draftMessage = draftMessage,
@@ -909,14 +914,14 @@ internal class AiChatSendCoordinator(
     }
 
     private fun restorePreAcceptFailureState(
-        didAppendOptimisticMessages: Boolean,
+        didRequestRun: Boolean,
         rollbackPersistedState: AiChatPersistedState,
         draftMessage: String,
         pendingAttachments: List<AiChatAttachment>
     ) {
         context.runtimeStateMutable.update { state ->
             state.copy(
-                persistedState = if (didAppendOptimisticMessages) {
+                persistedState = if (didRequestRun) {
                     rollbackPersistedState
                 } else {
                     state.persistedState

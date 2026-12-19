@@ -20,7 +20,6 @@ export type StoredStripePurchase = Readonly<{
   invalidated_at: Date | null;
   account_deleted_at: Date | null;
 }>;
-// Every column persistStripePurchaseInExecutor writes, to decide whether its upsert would change the row.
 export type ComparableStripePurchase = StoredStripePurchase & Readonly<{
   environment: StripeEnvironment;
   provider_purchase_id: string;
@@ -70,7 +69,7 @@ export async function lockStripePurchasesInExecutor(
   for (const id of [...new Set(subscriptionIds)].sort()) {
     await executor.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`stripe:${environment}:${id}`]);
   }
-  await executor.query(`SELECT purchase_id FROM billing.purchases WHERE provider = 'stripe'
+  await executor.query(`SELECT purchase_id FROM billing.purchases WHERE provider = 'stripe' AND kind = 'subscription'
     AND environment = $1 AND provider_purchase_id = ANY($2::text[])
     ORDER BY provider_purchase_id FOR UPDATE`, [environment, subscriptionIds]);
 }
@@ -79,7 +78,8 @@ export async function readStripePurchaseInExecutor(
   executor: DatabaseExecutor, environment: StripeEnvironment, subscriptionId: string,
 ): Promise<StoredStripePurchase | null> {
   const result = await executor.query<StoredStripePurchase>(`SELECT ${purchaseColumns}
-    FROM billing.purchases WHERE provider = 'stripe' AND environment = $1 AND provider_purchase_id = $2`,
+    FROM billing.purchases WHERE provider = 'stripe' AND kind = 'subscription'
+      AND environment = $1 AND provider_purchase_id = $2`,
   [environment, subscriptionId]);
   return result.rows[0] ?? null;
 }
@@ -89,8 +89,36 @@ export async function listStripePurchasesOfUsersInExecutor(
 ): Promise<ReadonlyArray<ComparableStripePurchase>> {
   const result = await executor.query<ComparableStripePurchase>(`SELECT ${purchaseColumns},
     environment, provider_purchase_id, is_trial, until, grace_until FROM billing.purchases
-    WHERE provider = 'stripe' AND user_id = ANY($1::text[])`, [userIds]);
+    WHERE provider = 'stripe' AND kind = 'subscription' AND user_id = ANY($1::text[])`, [userIds]);
   return result.rows;
+}
+
+export async function hasOwnedStripeStylesPaymentInExecutor(
+  executor: DatabaseExecutor, identity: StripeCustomerIdentity, paymentIntentId: string,
+): Promise<boolean> {
+  const result = await executor.query(`SELECT 1 FROM billing.purchases
+    WHERE provider = 'stripe' AND environment = $1 AND provider_purchase_id = $2 AND user_id = $3
+      AND kind = 'one_time' AND tier = 'styles' AND invalidated_at IS NULL AND account_deleted_at IS NULL`,
+  [identity.environment, paymentIntentId, identity.userId]);
+  return result.rowCount === 1;
+}
+
+export async function listActiveStripeStylesPaymentsInExecutor(
+  executor: DatabaseExecutor, identity: StripeCustomerIdentity,
+): Promise<ReadonlyMap<string, Readonly<Record<string, string | null>>>> {
+  const result = await executor.query<{
+    provider_purchase_id: string; refunds: Readonly<Record<string, string | null>>;
+  }>(`SELECT purchase.provider_purchase_id,
+      COALESCE(jsonb_object_agg(refund.refund_id, refund.status)
+        FILTER (WHERE refund.refund_id IS NOT NULL), '{}'::jsonb) AS refunds
+    FROM billing.purchases AS purchase
+    LEFT JOIN billing.stripe_refunds AS refund ON refund.environment = purchase.environment
+      AND refund.payment_intent_id = purchase.provider_purchase_id
+    WHERE purchase.provider = 'stripe' AND purchase.environment = $1 AND purchase.user_id = $2
+      AND purchase.kind = 'one_time' AND purchase.tier = 'styles' AND purchase.status = 'active'
+      AND purchase.invalidated_at IS NULL AND purchase.account_deleted_at IS NULL
+    GROUP BY purchase.provider_purchase_id`, [identity.environment, identity.userId]);
+  return new Map(result.rows.map((row) => [row.provider_purchase_id, row.refunds]));
 }
 
 export async function listEverPurchasedAtInExecutor(
@@ -118,7 +146,7 @@ export async function persistStripePurchaseInExecutor(
       status = EXCLUDED.status, is_trial = EXCLUDED.is_trial, will_renew = EXCLUDED.will_renew,
       until = EXCLUDED.until, grace_until = EXCLUDED.grace_until,
       provider_status_raw = EXCLUDED.provider_status_raw, updated_at = now()
-    WHERE billing.purchases.user_id = EXCLUDED.user_id
+    WHERE billing.purchases.kind = 'subscription' AND billing.purchases.user_id = EXCLUDED.user_id
       AND billing.purchases.account_deleted_at IS NULL AND billing.purchases.invalidated_at IS NULL
     RETURNING ${purchaseColumns}`,
   [state.subscriptionId, state.environment, identity.userId, state.status, state.isTrial,
@@ -140,23 +168,43 @@ export async function persistStripePurchaseInExecutor(
 
 export async function retainStripeEventInExecutor(
   executor: DatabaseExecutor, identity: StripeCustomerIdentity, event: Stripe.Event,
-  rawBody: Buffer, subscriptionId: string | null,
+  rawBody: Buffer, providerPurchaseId: string | null,
 ): Promise<StoredStripeEvent> {
-  if (identity.accountDeletedAt !== null) return storageConflict();
-  await executor.query(`INSERT INTO billing.provider_events
+  const erased = identity.accountDeletedAt !== null;
+  if (erased && !providerPurchaseId?.startsWith("pi_")) return storageConflict();
+  await executor.query(`INSERT INTO billing.provider_events AS stored
     (provider, event_id, event_type, occurred_at, payload_raw, payload, user_id, provider_purchase_id, environment)
     VALUES ('stripe', $1, $2, $3, $4, $5::jsonb, $6, $7, $8)
-    ON CONFLICT (provider, event_id) DO NOTHING`,
-  [event.id, event.type, new Date(event.created * 1000), rawBody.toString("utf8"),
-    JSON.stringify(event), identity.userId, subscriptionId, identity.environment]);
+    ON CONFLICT (provider, event_id) DO UPDATE SET provider_purchase_id = EXCLUDED.provider_purchase_id
+    WHERE stored.provider_purchase_id IS NULL AND EXCLUDED.provider_purchase_id IS NOT NULL
+      AND stored.environment = EXCLUDED.environment AND stored.event_type = EXCLUDED.event_type
+      AND stored.occurred_at = EXCLUDED.occurred_at
+      AND stored.payload #>> '{data,object,id}' = EXCLUDED.payload #>> '{data,object,id}'`,
+  [event.id, event.type, new Date(event.created * 1000), erased ? "" : rawBody.toString("utf8"),
+    erased ? null : JSON.stringify(event), identity.userId, providerPurchaseId, identity.environment]);
   const result = await executor.query<StoredStripeEvent>(`SELECT event_id, environment,
     provider_purchase_id, received_at, processed_at FROM billing.provider_events
-    WHERE provider = 'stripe' AND event_id = $1`, [event.id]);
+    WHERE provider = 'stripe' AND event_id = $1 AND event_type = $2 AND occurred_at = $3
+      AND ($4::text IS NULL OR (user_id = $4 AND payload IS NULL AND payload_raw = ''))`,
+  [event.id, event.type, new Date(event.created * 1000), erased ? identity.userId : null]);
   const row = result.rows[0];
-  if (row === undefined || row.environment !== identity.environment || row.provider_purchase_id !== subscriptionId) {
+  if (row === undefined || row.environment !== identity.environment || row.provider_purchase_id !== providerPurchaseId) {
     return storageConflict();
   }
   return row;
+}
+
+export async function recordStripeEventPaymentInExecutor(
+  executor: DatabaseExecutor, environment: StripeEnvironment, eventId: string,
+  binding: Readonly<{ attemptId: string; sessionId: string; paymentIntentId: string; chargeId: string }>,
+): Promise<void> {
+  // Keep the signed bytes intact and never repopulate an erased event.
+  const result = await executor.query(`UPDATE billing.provider_events
+    SET payload = jsonb_set(payload, '{verifiedPayment}', $4::jsonb)
+    WHERE provider = 'stripe' AND environment = $1 AND event_id = $2 AND provider_purchase_id = $3
+      AND payload IS NOT NULL AND (payload->'verifiedPayment' IS NULL OR payload->'verifiedPayment' = $4::jsonb)`,
+  [environment, eventId, binding.paymentIntentId, JSON.stringify(binding)]);
+  if (result.rowCount !== 1) storageConflict();
 }
 
 export async function lockStripeEventInExecutor(

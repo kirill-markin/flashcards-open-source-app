@@ -26,6 +26,7 @@ const {
   hideChatPanel,
   renderChatPanel,
   renderChatPanelStrictMode,
+  selectAttachmentFiles,
   sendMessage,
   unmountChatPanel,
 } = setupChatPanelTest();
@@ -98,7 +99,7 @@ describe("ChatPanel send preflight lifecycle", () => {
     await flushAsync();
   });
 
-  it("keeps a newer same-session draft when an older accepted send finishes", async () => {
+  it.each(["text", "file"])("keeps a newer same-session draft when an older %s send is accepted", async (content) => {
     let resolveStartRun: (() => void) | null = null;
     startChatRunMock.mockImplementation((requestBody) => new Promise((resolve) => {
       resolveStartRun = () => resolve({
@@ -118,6 +119,7 @@ describe("ChatPanel send preflight lifecycle", () => {
     const sessionId = createNewChatSessionMock.mock.calls[0]?.[0];
     expect(typeof sessionId).toBe("string");
 
+    if (content === "file") await selectAttachmentFiles([new File(["abc"], "attached.txt")]);
     await sendMessage("old draft");
     await flushAsync();
     await flushAsync();
@@ -141,6 +143,8 @@ describe("ChatPanel send preflight lifecycle", () => {
 
     expect(readStoredDraftInputText("workspace-1", sessionId as string)).toBe("new draft");
     expect(queryChatComposerInput(getContainer())?.value).toBe("new draft");
+    expect(getContainer().querySelector('[data-testid="chat-attachment-remove"]')).toBeNull();
+    expect(startChatRunMock).toHaveBeenCalledTimes(1);
   });
 
   it("keeps starting a new chat enabled while turn acceptance is still in flight", async () => {

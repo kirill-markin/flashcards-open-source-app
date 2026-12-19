@@ -1,4 +1,5 @@
 import type { BrowserGuestCapabilities } from "./account";
+import type { EntitlementSnapshot } from "./entitlement";
 import type { Locale } from "../i18n/types";
 
 export type ChatTranscriptionSource = "ios" | "web";
@@ -55,18 +56,28 @@ export type StandaloneGuestChatBudget = Readonly<{
 
 export type AiUsageStatus = Readonly<{
   accountKind: AiUsageAccountKind;
+  entitlement?: EntitlementSnapshot;
+  premiumAiMonthlyMessages?: number | null;
   browserGuestAiTrial: BrowserGuestAiTrialStatus | null;
   standaloneGuestChatBudget?: StandaloneGuestChatBudget | null;
   standaloneGuestChatCanSignIn?: boolean;
   browserGuestCapabilities?: BrowserGuestCapabilities | null;
   usage: Readonly<{
     monthEndsAt: string;
+    usedMessages?: number;
     remainingMessages: number | null;
     ownKeyMessages: number;
   }>;
 }>;
 
+export type ChatRunResult = Readonly<{
+  runId: string;
+  workspaceId: string;
+  createdCardCount: number;
+}>;
+
 export type ChatSessionHistoryMessage = Readonly<{
+  runResult?: ChatRunResult;
   role: "user" | "assistant";
   content: ReadonlyArray<ContentPart>;
   timestamp: number;

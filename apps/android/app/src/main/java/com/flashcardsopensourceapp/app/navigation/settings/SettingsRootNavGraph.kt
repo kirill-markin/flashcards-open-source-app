@@ -7,18 +7,24 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -30,7 +36,8 @@ import com.flashcardsopensourceapp.app.analytics.trackFriendInvitationDialogShow
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.navigation.ai.AiChatCustomInstructionsDestination
 import com.flashcardsopensourceapp.app.premium.PremiumPresenter
-import com.flashcardsopensourceapp.app.premium.PremiumResult
+import com.flashcardsopensourceapp.app.premium.StylePreviewState
+import com.flashcardsopensourceapp.app.premium.StyleSelection
 import com.flashcardsopensourceapp.app.navigation.AppPackageInfo
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
@@ -39,20 +46,28 @@ import com.flashcardsopensourceapp.app.store.googlePlaySubscriptionManagementUrl
 import com.flashcardsopensourceapp.app.premium.PremiumBillingActions
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSubscriptionManagementDestination
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.core.ui.AppTechnicalError
-import com.flashcardsopensourceapp.data.local.appicon.AppIcon
-import com.flashcardsopensourceapp.data.local.appicon.effectiveAppIcon
-import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
+import com.flashcardsopensourceapp.core.ui.bidiWrap
+import com.flashcardsopensourceapp.core.ui.currentResourceLocale
+import com.flashcardsopensourceapp.core.ui.makeAppTechnicalError
+import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
+import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
+import com.flashcardsopensourceapp.data.local.model.cloud.hasStyleAccess
 import com.flashcardsopensourceapp.feature.friendinvite.FriendInvitationDialog
 import com.flashcardsopensourceapp.feature.friendinvite.FriendInvitationShareEffect
 import com.flashcardsopensourceapp.feature.friendinvite.FriendInvitationViewModel
 import com.flashcardsopensourceapp.feature.friendinvite.createFriendInvitationViewModelFactory
 import com.flashcardsopensourceapp.feature.review.reaction.TestAnimationsRoute
+import com.flashcardsopensourceapp.feature.settings.LocalSettingsStyles
+import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.feature.settings.SettingsFriendInviteAvailability
 import com.flashcardsopensourceapp.feature.settings.SettingsRoute
 import com.flashcardsopensourceapp.feature.settings.SettingsSchedulingSection
+import com.flashcardsopensourceapp.feature.settings.SettingsStylePreviewPanel
+import com.flashcardsopensourceapp.feature.settings.SettingsStyleUiState
 import com.flashcardsopensourceapp.feature.settings.SettingsViewModel
 import com.flashcardsopensourceapp.feature.settings.TestReviewPromptPreview
 import com.flashcardsopensourceapp.feature.settings.TestSettingsRoute
@@ -61,6 +76,7 @@ import com.flashcardsopensourceapp.feature.settings.ai.OwnOpenAiKeyRoute
 import com.flashcardsopensourceapp.feature.settings.ai.OwnOpenAiKeyViewModel
 import com.flashcardsopensourceapp.feature.settings.ai.createOwnOpenAiKeyViewModelFactory
 import com.flashcardsopensourceapp.feature.settings.appicon.AppIconRoute
+import com.flashcardsopensourceapp.feature.settings.appicon.appIconLabel
 import com.flashcardsopensourceapp.feature.settings.createSettingsViewModelFactory
 import com.flashcardsopensourceapp.feature.settings.device.DeviceDiagnosticsRoute
 import com.flashcardsopensourceapp.feature.settings.device.createDeviceDiagnosticsViewModelFactory
@@ -83,11 +99,15 @@ import com.flashcardsopensourceapp.feature.settings.shareFlashcardsApp
 import com.flashcardsopensourceapp.feature.settings.subscription.SubscriptionRoute
 import com.flashcardsopensourceapp.feature.settings.subscription.SubscriptionViewModel
 import com.flashcardsopensourceapp.feature.settings.subscription.createSubscriptionViewModelFactory
+import com.flashcardsopensourceapp.feature.settings.theme.themeChoiceLabel
 import com.flashcardsopensourceapp.feature.settings.workspace.current.CurrentWorkspaceRoute
 import com.flashcardsopensourceapp.feature.settings.workspace.current.createCurrentWorkspaceViewModelFactory
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.xmlpull.v1.XmlPullParser
 
@@ -118,6 +138,13 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
         )
         val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
         val subscriptionUiState by subscriptionViewModel.uiState.collectAsStateWithLifecycle()
+        val style = appGraph.stylePreview.state.collectAsStateWithLifecycle().value
+        val styles = LocalSettingsStyles.current
+        val balance = if (style.owner != null && hasPremiumAccess(style.entitlement)) {
+            key(style.owner, style.entitlement) { premiumMessageBalance(appGraph) }
+        } else {
+            null
+        }
         val friendInvitationUiState by friendInvitationViewModel.uiState.collectAsStateWithLifecycle()
         var isFriendInvitationDialogVisible by rememberSaveable { mutableStateOf(false) }
         val shareUrl: String = stringResource(
@@ -143,10 +170,20 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
         )
 
         SettingsRoute(
-            uiState = uiState,
-            subscriptionUiState = subscriptionUiState,
+            uiState = uiState.copy(
+                theme = style.theme ?: uiState.theme,
+                reviewReactionAnimationsEnabled = style.reviewReactionAnimationsEnabled ?: uiState.reviewReactionAnimationsEnabled,
+                aiChatComposerSuggestionsEnabled = style.aiChatComposerSuggestionsEnabled ?: uiState.aiChatComposerSuggestionsEnabled
+            ),
+            subscriptionUiState = if (balance == null) subscriptionUiState else {
+                subscriptionUiState.copy(statusText = subscriptionUiState.statusText + "\n" + balance)
+            },
             onOpenSubscription = {
-                navController.navigate(route = SettingsSubscriptionDestination.route)
+                if (styles.isFree || styles.stylesOnly) {
+                    premiumPresenter.showOfferPreview(AnalyticsPaywallEntryPoint.SUBSCRIPTION_SETTINGS)
+                } else {
+                    navController.navigate(route = SettingsSubscriptionDestination.route)
+                }
             },
             onOpenFriendInvite = {
                 when (uiState.friendInviteAvailability) {
@@ -339,21 +376,15 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             settingsViewModel.refreshAccountContextAsync()
         }
 
-        DisposableEffect(premiumPresenter) {
-            onDispose { premiumPresenter.dismiss() }
-        }
-
+        val style = appGraph.stylePreview.state.collectAsStateWithLifecycle().value
         ReviewAnimationsRoute(
-            reviewReactionAnimationsEnabled = uiState.reviewReactionAnimationsEnabled,
+            reviewReactionAnimationsEnabled = style.reviewReactionAnimationsEnabled ?: uiState.reviewReactionAnimationsEnabled,
             canManageAccountPreferences = uiState.canManageAccountPreferences,
-            isPremiumRequired = canUseLocalPremiumFeatures(entitlement = premiumPresenter.entitlement).not(),
             onUpdateReviewReactionAnimationsEnabled = { isEnabled ->
-                premiumPresenter.requestFeature(
-                    paywallEntryPoint = AnalyticsPaywallEntryPoint.REVIEW_ANIMATIONS
-                ) { result ->
-                    if (result == PremiumResult.ACCESS_GRANTED) {
-                        settingsViewModel.updateReviewReactionAnimationsEnabled(isEnabled = isEnabled)
-                    }
+                if (style.isFree) {
+                    appGraph.stylePreview.selectReviewAnimations(style.owner, isEnabled)
+                } else {
+                    settingsViewModel.updateReviewReactionAnimationsEnabled(isEnabled = isEnabled)
                 }
             },
             onBack = {
@@ -370,20 +401,14 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
         val settingsViewModel = settingsRootViewModel(appGraph, settingsRootBackStackEntry)
         val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
-        DisposableEffect(premiumPresenter) {
-            onDispose { premiumPresenter.dismiss() }
-        }
-
+        val style = appGraph.stylePreview.state.collectAsStateWithLifecycle().value
         AiChatSuggestionsRoute(
-            aiChatComposerSuggestionsEnabled = uiState.aiChatComposerSuggestionsEnabled,
-            isPremiumRequired = canUseLocalPremiumFeatures(entitlement = premiumPresenter.entitlement).not(),
+            aiChatComposerSuggestionsEnabled = style.aiChatComposerSuggestionsEnabled ?: uiState.aiChatComposerSuggestionsEnabled,
             onUpdateAiChatComposerSuggestionsEnabled = { isEnabled ->
-                premiumPresenter.requestFeature(
-                    paywallEntryPoint = AnalyticsPaywallEntryPoint.AI_CHAT_SUGGESTIONS
-                ) { result ->
-                    if (result == PremiumResult.ACCESS_GRANTED) {
-                        settingsViewModel.updateAiChatComposerSuggestionsEnabled(isEnabled = isEnabled)
-                    }
+                if (style.isFree) {
+                    appGraph.stylePreview.selectAiChatSuggestions(style.owner, isEnabled)
+                } else {
+                    settingsViewModel.updateAiChatComposerSuggestionsEnabled(isEnabled = isEnabled)
                 }
             },
             onBack = {
@@ -394,30 +419,15 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
 
     composable(route = SettingsAppIconDestination.route) {
         val storedAppIcon by appGraph.appIconPreferencesStore.observeAppIcon().collectAsStateWithLifecycle()
-        val canCustomizeStyle: Boolean = canUseLocalPremiumFeatures(entitlement = premiumPresenter.entitlement)
-
-        DisposableEffect(premiumPresenter) {
-            onDispose { premiumPresenter.dismiss() }
-        }
+        val style = appGraph.stylePreview.state.collectAsStateWithLifecycle().value
 
         AppIconRoute(
-            selectedAppIcon = effectiveAppIcon(storedAppIcon = storedAppIcon, canCustomizeStyle = canCustomizeStyle),
-            isPremiumRequired = canCustomizeStyle.not(),
+            selectedAppIcon = style.appIcon ?: storedAppIcon,
             onSelectAppIcon = { appIcon ->
-                if (appIcon == AppIcon.DEFAULT) {
-                    premiumPresenter.dismiss()
-                    // Default is already displayed without Premium; writing it would drop the retained choice.
-                    if (canUseLocalPremiumFeatures(entitlement = premiumPresenter.entitlement)) {
-                        appGraph.appIconPreferencesStore.updateAppIcon(appIcon = appIcon)
-                    }
+                if (style.isFree) {
+                    appGraph.stylePreview.selectAppIcon(style.owner, appIcon)
                 } else {
-                    premiumPresenter.requestFeature(
-                        paywallEntryPoint = AnalyticsPaywallEntryPoint.APP_ICON
-                    ) { result ->
-                        if (result == PremiumResult.ACCESS_GRANTED) {
-                            appGraph.appIconPreferencesStore.updateAppIcon(appIcon = appIcon)
-                        }
-                    }
+                    appGraph.saveAppIcon(appIcon)
                 }
             },
             onBack = {
@@ -769,6 +779,138 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
                 navController.popBackStack()
             }
         )
+    }
+}
+
+@Composable
+private fun premiumMessageBalance(appGraph: AppGraph): String {
+    val resources = LocalResources.current
+    val destination = LocalLifecycleOwner.current
+    val loading = stringResource(R.string.premium_allowance_loading)
+    var balance by remember { mutableStateOf(loading) }
+    var expiredMonth by remember { mutableLongStateOf(0L) }
+    LifecycleResumeEffect(appGraph, resources, expiredMonth) {
+        val request = destination.lifecycleScope.launch {
+            try {
+                val workspaceId = appGraph.cloudAccountRepository.observeCloudSettings().first().activeWorkspaceId
+                val usage = appGraph.premiumAiUsage.loadUsage(workspaceId)
+                ensureActive()
+                val untilReset = usage.monthEndsAtMillis - System.currentTimeMillis()
+                check(untilReset > 0) { "AI usage belongs to an expired month." }
+                val remaining = usage.remainingMessages
+                balance = if (remaining == null) {
+                    resources.getString(R.string.premium_ai_unlimited)
+                } else {
+                    resources.getQuantityString(SettingsR.plurals.settings_ai_messages_left, remaining.toInt(), remaining)
+                }
+                delay(untilReset)
+                balance = loading
+                expiredMonth = usage.monthEndsAtMillis
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                ensureActive()
+                AiChatDiagnosticsLogger.warn(
+                    event = "settings_premium_usage_failed",
+                    fields = listOf("errorType" to error::class.java.name)
+                )
+                balance = resources.getString(R.string.premium_allowance_unavailable)
+            }
+        }
+        onPauseOrDispose {
+            request.cancel()
+            balance = loading
+        }
+    }
+    return balance
+}
+
+internal fun settingsStyles(appGraph: AppGraph, style: StylePreviewState): SettingsStyleUiState {
+    val entitlement = style.entitlement
+    val panel: (@Composable (AnalyticsStyleEntryPoint?, () -> Unit) -> Unit)? = if (style.isFree && style.draft != null) {
+        { field, resetEditor ->
+            SettingsStylePreviewPanel(
+                remainingSeconds = appGraph.stylePreview.remainingSeconds.takeIf { style.active != null },
+                lastSelection = style.expired?.let { lastStyleSelection(it.selection) }.orEmpty(),
+                onKeep = stylePreviewKeepAction(appGraph, style.owner, field, AnalyticsSurface.SETTINGS),
+                onReset = {
+                    resetEditor()
+                    appGraph.stylePreview.reset(style.owner)
+                }
+            )
+        }
+    } else {
+        null
+    }
+    return SettingsStyleUiState(
+        isFree = style.isFree,
+        stylesOnly = entitlement?.ownsStyles == true && hasStyleAccess(entitlement) && !hasPremiumAccess(entitlement),
+        changed = style.changed,
+        previewPanel = panel
+    )
+}
+
+@Composable
+private fun lastStyleSelection(selection: StyleSelection): List<Pair<String, String>> {
+    val resources = LocalResources.current
+    fun toggle(enabled: Boolean) = resources.getString(
+        if (enabled) SettingsR.string.settings_common_on else SettingsR.string.settings_common_off
+    )
+    return selection.changed.map { field ->
+        when (field) {
+            AnalyticsStyleEntryPoint.THEME -> resources.getString(SettingsR.string.settings_theme_title) to
+                resources.getString(themeChoiceLabel(selection.theme))
+            AnalyticsStyleEntryPoint.ACCENT_COLOR -> resources.getString(SettingsR.string.settings_accent_title) to
+                bidiWrap(selection.accentColor, currentResourceLocale(resources))
+            AnalyticsStyleEntryPoint.REVIEW_ANIMATIONS -> resources.getString(SettingsR.string.settings_review_animations_title) to
+                toggle(selection.reviewReactionAnimationsEnabled)
+            AnalyticsStyleEntryPoint.AI_CHAT_SUGGESTIONS -> resources.getString(SettingsR.string.settings_ai_chat_suggestions_title) to
+                toggle(selection.aiChatComposerSuggestionsEnabled)
+            AnalyticsStyleEntryPoint.APP_ICON -> resources.getString(SettingsR.string.settings_app_icon_title) to
+                resources.getString(appIconLabel(selection.appIcon))
+        }
+    }
+}
+
+@Composable
+internal fun stylePreviewKeepAction(
+    appGraph: AppGraph,
+    owner: String?,
+    field: AnalyticsStyleEntryPoint?,
+    screen: AnalyticsSurface
+): () -> Unit {
+    val destination = LocalLifecycleOwner.current
+    val resources = LocalResources.current
+    return {
+        // The timer can disappear while the final slider writes drain.
+        destination.lifecycleScope.launch {
+            val draft = try {
+                appGraph.stylePreview.draftForKeep(owner)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                appGraph.appMessageBus.showTechnicalError(
+                    error = makeAppTechnicalError(
+                        title = resources.getString(SettingsR.string.settings_style_preview_keep),
+                        message = resources.getString(R.string.premium_purchase_preparation_failed),
+                        throwable = error
+                    ),
+                    throwable = error
+                )
+                return@launch
+            } ?: return@launch
+            val presenter = appGraph.premiumPresenter
+            val current = appGraph.stylePreview.state.value
+            if (destination.lifecycle.currentState != Lifecycle.State.RESUMED || presenter.reason != null ||
+                current.owner != owner || current.draft?.previewId != draft.previewId
+            ) return@launch
+            val changes = draft.selection.changed
+            val reason = field?.takeIf { it in changes } ?: changes.first()
+            val entry = AnalyticsPaywallEntryPoint.entries.single { it.wireValue == reason.wireValue }
+            presenter.requestFeature(entry) { }
+            val presentation = presenter.presentation ?: return@launch
+            appGraph.analytics.track(AnalyticsEvent.StylePreviewKeepRequested(draft.previewId, presentation.id, screen))
+        }
     }
 }
 

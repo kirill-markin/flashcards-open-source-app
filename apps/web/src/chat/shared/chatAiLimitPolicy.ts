@@ -81,6 +81,30 @@ export function isHeldAiUsageCurrent(aiUsage: AiUsageStatus): boolean {
   return Date.parse(aiUsage.usage.monthEndsAt) > Date.now();
 }
 
+type ChatMessageBalance = Readonly<{
+  scope: "account" | "browser-trial" | "standalone-month" | "standalone-day";
+  remaining: number | null;
+}>;
+
+export function getChatMessageBalance(aiUsage: AiUsageStatus | null): ChatMessageBalance | null {
+  if (aiUsage === null) return null;
+  if (aiUsage.accountKind === "account") {
+    return isHeldAiUsageCurrent(aiUsage) ? { scope: "account", remaining: aiUsage.usage.remainingMessages } : null;
+  }
+  const budget = aiUsage.standaloneGuestChatBudget;
+  if (budget !== undefined) {
+    if (budget === null) return null;
+    const shared = budget.sharedDailyRemainingMessages < budget.monthlyRemainingMessages;
+    return Date.parse(shared ? budget.dayEndsAt : budget.monthEndsAt) > Date.now()
+      ? { scope: shared ? "standalone-day" : "standalone-month", remaining: budget.remainingMessages }
+      : null;
+  }
+  const trial = aiUsage.browserGuestAiTrial;
+  if (!trial?.enabled || aiUsage.browserGuestCapabilities?.platformFundedAi === false
+    || (!trial.chat.sharedAvailable && Date.parse(trial.sharedResetsAt) > Date.now())) return null;
+  return { scope: "browser-trial", remaining: trial.chat.lifetimeRemaining };
+}
+
 export function formatAiLimitReachedMessageForHeldUsage(params: Readonly<{
   aiUsage: AiUsageStatus | null;
   t: (key: TranslationKey, values?: TranslationValues) => string;

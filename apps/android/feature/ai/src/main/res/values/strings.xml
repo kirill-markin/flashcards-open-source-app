@@ -118,6 +118,22 @@
     <string name="ai_chat_failed">AI chat failed.</string>
     <string name="ai_live_stream_ended_before_completion">AI live stream ended before message completion.</string>
     <string name="ai_consent_required_message">Review AI data use and accept it on this device before using AI features.</string>
+    <plurals name="ai_cards_ready">
+        <item quantity="one">%1$d card ready</item>
+        <item quantity="other">%1$d cards ready</item>
+    </plurals>
+    <string name="ai_start_review">Start reviewing</string>
+    <plurals name="ai_premium_monthly_messages">
+        <item quantity="one">Up to %1$d AI message a month with Premium</item>
+        <item quantity="other">Up to %1$d AI messages a month with Premium</item>
+    </plurals>
+    <string name="ai_one_message_left">One message left</string>
+    <string name="ai_no_messages_left">You’ve used all your AI messages for this month.</string>
+    <string name="ai_messages_reset">Your AI message limit resets on %1$s.</string>
+    <string name="ai_sign_in_and_continue">Sign in and continue</string>
+    <string name="ai_use_own_openai_key">Use my own OpenAI key</string>
+    <string name="ai_external_ai_mcp">Use another AI assistant via MCP</string>
+    <string name="ai_back_to_draft">Back to draft</string>
     <string name="ai_limit_reached_guest_message">You\'ve used this month\'s free AI messages. Create an account or add your own OpenAI key in Settings to keep going.</string>
     <string name="ai_guest_quota_button_title">Create account or Log in</string>
     <string name="ai_limit_reached_account_message">You\'ve used this month\'s AI messages. They renew on %1$s. You can add your own OpenAI key in Settings to keep going.</string>

@@ -208,7 +208,7 @@ const productAnalyticsWidgetKinds = [
 // row would be refused at the writer's catalog assertion and dropped as a warning. The producers
 // therefore assign the billing types to these, so the omission is a compile error in the backend
 // instead of a silently missing series.
-const productAnalyticsEntitlementTiers = ["free", "premium", "lifetime"] as const;
+const productAnalyticsEntitlementTiers = ["free", "styles", "premium", "lifetime"] as const;
 
 // The resolved status, which is not a purchase status: `expired` and `revoked` describe one purchase
 // and a purchase that grants nothing can never be the effective entitlement, so `none` is how holding
@@ -234,14 +234,20 @@ const productAnalyticsStoreProductIdPattern = /^[A-Za-z0-9._-]{1,128}$/u;
 const productAnalyticsCurrencyPattern = /^[A-Z]{3}$/u;
 const productAnalyticsPurchaseErrorCodePattern = /^(storekit|play|stripe|app|nserror):[A-Za-z0-9_.-]{1,96}$/u;
 
-const productAnalyticsPaywallEntryPoints = [
-  "subscription_settings",
-  "ai_limit",
+const productAnalyticsStyleEntryPoints = [
   "theme",
   "accent_color",
   "review_animations",
   "ai_chat_suggestions",
   "app_icon",
+] as const;
+
+const productAnalyticsPaywallEntryPoints = [
+  "subscription_settings",
+  "ai_limit",
+  "app_open",
+  "chat_result",
+  ...productAnalyticsStyleEntryPoints,
   "guest_return",
   "review",
   "ai_low_balance",
@@ -676,6 +682,22 @@ const productAnalyticsBrowserSignalProperties = {
 export const productAnalyticsBrowserRawSignalPropertyNames = Object.keys(
   productAnalyticsBrowserRawSignalProperties,
 ) as ReadonlyArray<keyof typeof productAnalyticsBrowserRawSignalProperties>;
+
+const presentationIdProperty = { kind: "string", pattern: productAnalyticsUuidPattern } as const;
+const contentVersionProperty = { kind: "string", pattern: productAnalyticsPaywallContentVersionPattern } as const;
+const purchaseContextProperties = {
+  presentation_id: { ...presentationIdProperty, optional: true },
+  entry_point: { kind: "enum", values: productAnalyticsPaywallEntryPoints, optional: true },
+  review_trigger: { kind: "enum", values: productAnalyticsPaywallReviewTriggers, optional: true },
+  content_version: { ...contentVersionProperty, optional: true },
+  kind: { kind: "enum", values: productAnalyticsPurchaseKinds, optional: true },
+} as const;
+
+function isOneTimePurchase({ tier, provider, product_id, environment, purchase_id }: ProductAnalyticsEventProperties): boolean {
+  return tier === "styles" && environment === "production" && typeof purchase_id === "string"
+    && typeof product_id === "string"
+    && (provider === "stripe" ? /^prod_[A-Za-z0-9]+$/u.test(product_id) : product_id === "styles_lifetime");
+}
 
 const reviewModeProperty = { kind: "enum", values: ["review", "practice"] } as const;
 const practiceTimingFields = ["practice_again", "practice_hard", "practice_good", "practice_easy", "practice_later"] as const;
@@ -1783,27 +1805,8 @@ export const productAnalyticsEventCatalog = {
     requiresScreen: false,
     properties: {},
   },
-  // The billing transitions that change what a person may do or what they paid, and nothing else the
-  // billing layer observes: a payment retry after the first failure and a provider redelivery are
-  // deliberately not facts here (docs/premium-entitlements.md, "Analytics facts written by the
-  // billing layer"). Conversion, churn, revenue and cohorts are queries over these eight at analysis
-  // time, so no entry below is shaped to feed one report.
-  //
-  // All eight are server-only because each is a change in what we sold or granted. They are also
-  // exempt from the user-facing product-analytics off switch, for the reason stated beside the code
-  // that writes them (apps/backend/src/productAnalytics/serverFacts/billingFacts.ts) rather than only
-  // in the document.
-  //
-  // `provider` is optional on `entitlement_changed` alone, because an entitlement can rest on an
-  // operator grant, which has no provider at all, and an absent value is what says so. On the other
-  // seven it is required: each of them is a provider's own transition, and a producer that cannot name
-  // the provider has not read the purchase it is reporting.
-  //
-  // `environment` exists on `entitlement_changed` alone and is present exactly when `provider` is: a
-  // sandbox purchase grants real access, so its entitlement change is recorded, while the other seven
-  // are never written for a sandbox purchase at all. Both describe the purchase that grants after the
-  // change, so the default `sandbox` exclusion applies only to those rows. A change away from a
-  // purchase carries neither, and this event alone cannot recover its origin.
+  // Sandbox grants access, so it can produce entitlement_changed. Provider payment and
+  // revocation facts are production only, independent of client analytics consent.
   //
   // `entitlement_changed` is the one entry whose timing is not the fact's own. The refresh that
   // discovers the change runs on that person's next authenticated sync pull and right after the
@@ -1854,9 +1857,34 @@ export const productAnalyticsEventCatalog = {
       kind: { kind: "enum", values: productAnalyticsPurchaseKinds },
       period: { kind: "enum", values: productAnalyticsSubscriptionPeriods, optional: true },
       product_id: { kind: "string", pattern: productAnalyticsStoreProductIdPattern },
+      purchase_id: { kind: "string", pattern: productAnalyticsUuidPattern, optional: true },
+      environment: { kind: "enum", values: ["production"], optional: true },
       price_amount_micros: { kind: "nonNegativeInteger", optional: true },
       price_currency: { kind: "string", pattern: productAnalyticsCurrencyPattern, optional: true },
     },
+    validateEvent: (_, properties) => {
+      if (properties.purchase_id === undefined && properties.environment === undefined) return true;
+      return properties.kind === "one_time" && isOneTimePurchase(properties) && properties.period === undefined
+        && (properties.price_amount_micros === undefined) === (properties.price_currency === undefined);
+    },
+  },
+  // A withdrawal of the one-time entitlement does not by itself establish a refund amount.
+  purchase_revoked: {
+    serverOnly: true,
+    requiresScreen: false,
+    properties: {
+      tier: { kind: "enum", values: productAnalyticsEntitlementTiers },
+      provider: { kind: "enum", values: productAnalyticsBillingProviders },
+      kind: { kind: "enum", values: ["one_time"] },
+      product_id: { kind: "string", pattern: productAnalyticsStoreProductIdPattern },
+      purchase_id: { kind: "string", pattern: productAnalyticsUuidPattern },
+      environment: { kind: "enum", values: ["production"] },
+      reason: { kind: "enum", values: productAnalyticsSubscriptionRevokedReasons },
+      refund_amount_micros: { kind: "nonNegativeInteger", optional: true },
+      refund_currency: { kind: "string", pattern: productAnalyticsCurrencyPattern, optional: true },
+    },
+    validateEvent: (_, properties) => isOneTimePurchase(properties)
+      && (properties.refund_amount_micros === undefined) === (properties.refund_currency === undefined),
   },
   // The provider charging a held subscription again on schedule: one row per paid period after the
   // first, so revenue over a person's lifetime is `purchase_completed` plus these. The first charge
@@ -1933,6 +1961,39 @@ export const productAnalyticsEventCatalog = {
   // evidence that anything was sold or granted. The surface beneath the paywall is stamped
   // ambiently, as on `card_create_started`.
   //
+  // One preview spans all style changes until expiry. Each explicit Keep can open a new offer.
+  style_preview_started: {
+    serverOnly: false,
+    requiresScreen: false,
+    properties: {
+      preview_id: { kind: "string", pattern: productAnalyticsUuidPattern },
+      entry_point: { kind: "enum", values: productAnalyticsStyleEntryPoints },
+    },
+  },
+  style_preview_keep_requested: {
+    serverOnly: false,
+    requiresScreen: false,
+    properties: {
+      preview_id: { kind: "string", pattern: productAnalyticsUuidPattern },
+      presentation_id: presentationIdProperty,
+    },
+  },
+  style_preview_expired: {
+    serverOnly: false,
+    requiresScreen: false,
+    properties: { preview_id: { kind: "string", pattern: productAnalyticsUuidPattern } },
+  },
+  // The chat hint is visible independently of opening the price sheet.
+  paywall_hint_shown: {
+    serverOnly: false,
+    requiresScreen: false,
+    properties: {
+      presentation_id: presentationIdProperty,
+      entry_point: { kind: "enum", values: ["chat_result"] },
+      content_version: contentVersionProperty,
+      created_card_count: { kind: "nonNegativeInteger" },
+    },
+  },
   // One UUID per actual visible presentation, retained with its original entry point across
   // guest sign-in and provider redirects. guest_return names the web offer reopened after sign-in.
   paywall_shown: {
@@ -1940,11 +2001,11 @@ export const productAnalyticsEventCatalog = {
     requiresScreen: false,
     properties: {
       entry_point: { kind: "enum", values: productAnalyticsPaywallEntryPoints },
-      presentation_id: { kind: "string", pattern: productAnalyticsUuidPattern, optional: true },
+      presentation_id: { ...presentationIdProperty, optional: true },
       review_trigger: { kind: "enum", values: productAnalyticsPaywallReviewTriggers, optional: true },
       local_date: { kind: "localDate", optional: true },
       time_zone: { kind: "timeZone", optional: true },
-      content_version: { kind: "string", pattern: productAnalyticsPaywallContentVersionPattern, optional: true },
+      content_version: { ...contentVersionProperty, optional: true },
       account_kind: { kind: "enum", values: ["guest", "registered"], optional: true },
       offer_type: { kind: "enum", values: ["free_trial", "standard"], optional: true },
       review_prompt_config_version: { kind: "string", pattern: productAnalyticsReviewPromptConfigVersionPattern, optional: true },
@@ -1956,11 +2017,16 @@ export const productAnalyticsEventCatalog = {
     serverOnly: false,
     requiresScreen: false,
     properties: {
-      presentation_id: { kind: "string", pattern: productAnalyticsUuidPattern },
+      ...purchaseContextProperties,
+      presentation_id: presentationIdProperty,
       entry_point: { kind: "enum", values: productAnalyticsPaywallEntryPoints },
-      review_trigger: { kind: "enum", values: productAnalyticsPaywallReviewTriggers, optional: true },
-      outcome: { kind: "enum", values: ["free", "premium", "dismissed"] },
+      outcome: { kind: "enum", values: ["free", "premium", "styles", "dismissed"] },
       offer_type: { kind: "enum", values: ["free_trial", "standard"], optional: true },
+    },
+    validateEvent: (_, { outcome, kind, offer_type }) => {
+      if (outcome === "styles") return kind === "one_time" && offer_type !== "free_trial";
+      if (outcome === "premium") return kind === undefined || kind === "subscription";
+      return kind === undefined;
     },
   },
   // Checkout launch was requested after client prerequisites, before the provider launch result.
@@ -1971,10 +2037,9 @@ export const productAnalyticsEventCatalog = {
     requiresScreen: false,
     properties: {
       offer_type: { kind: "enum", values: ["free_trial", "standard"], optional: true },
-      presentation_id: { kind: "string", pattern: productAnalyticsUuidPattern, optional: true },
-      entry_point: { kind: "enum", values: productAnalyticsPaywallEntryPoints, optional: true },
-      review_trigger: { kind: "enum", values: productAnalyticsPaywallReviewTriggers, optional: true },
+      ...purchaseContextProperties,
     },
+    validateEvent: (_, { kind, offer_type }) => kind !== "one_time" || offer_type !== "free_trial",
   },
   // What the store or checkout reported back to the client. `completed` is the client's view only;
   // `trial_started` and `purchase_completed` above remain the truth about a sale.
@@ -1983,9 +2048,7 @@ export const productAnalyticsEventCatalog = {
     requiresScreen: false,
     properties: {
       outcome: { kind: "enum", values: ["completed", "cancelled", "failed", "pending"] },
-      presentation_id: { kind: "string", pattern: productAnalyticsUuidPattern, optional: true },
-      entry_point: { kind: "enum", values: productAnalyticsPaywallEntryPoints, optional: true },
-      review_trigger: { kind: "enum", values: productAnalyticsPaywallReviewTriggers, optional: true },
+      ...purchaseContextProperties,
       // Sent only with `failed`: `<source>:<code>`, the provider's own code verbatim after the prefix.
       // `storekit` a StoreKit error, `play` a Play Billing response code constant name, `stripe` a
       // Stripe error code, `app` our own client or API error code, `nserror` an unrecognized Apple

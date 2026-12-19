@@ -5,7 +5,7 @@ private let appIconSelectionUserDefaultsKey: String = "app-icon-selection"
 
 /// Home Screen icons. A new icon is one more case, its `.icon` document listed in
 /// `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`, and a preview image set.
-enum AppIconOption: String, CaseIterable, Identifiable, Sendable {
+enum AppIconOption: String, CaseIterable, Codable, Identifiable, Sendable {
     case `default` = "default"
     case light = "light"
 
@@ -50,47 +50,51 @@ func loadAppIconSelection(userDefaults: UserDefaults) -> AppIconOption {
     return AppIconOption(rawValue: rawValue) ?? .default
 }
 
-private func persistAppIconSelection(userDefaults: UserDefaults, option: AppIconOption) -> Void {
-    userDefaults.set(option.rawValue, forKey: appIconSelectionUserDefaultsKey)
-}
-
 extension FlashcardsStore {
     var effectiveAppIcon: AppIconOption {
-        self.canCustomizeStyle ? self.appIconSelection : .default
+        self.activeStylePreview?.appIcon ?? (self.canCustomizeStyle ? self.appIconSelection : .default)
     }
 
     func updateAppIconSelection(option: AppIconOption) throws -> Void {
-        guard option == .default || self.canCustomizeStyle else {
-            throw LocalStoreError.validation("Changing the app icon requires Premium")
+        guard self.canCustomizeStyle else {
+            guard UIApplication.shared.supportsAlternateIcons else { return }
+            try self.editStylePreview { $0.appIcon = option == .default ? nil : option }
+            self.applyEffectiveAppIcon()
+            return
         }
+        try self.acknowledgePaidStyleEdit(\.appIcon)
+        self.storeAppIconSelection(option: option)
+    }
+
+    func storeAppIconSelection(option: AppIconOption) -> Void {
         self.appIconSelection = option
-        persistAppIconSelection(userDefaults: self.userDefaults, option: option)
+        self.userDefaults.set(option.rawValue, forKey: appIconSelectionUserDefaultsKey)
         self.applyEffectiveAppIcon()
     }
 
-    /**
-     Makes the Home Screen icon match `effectiveAppIcon`. Every call iOS accepts shows its own confirmation alert, so
-     this calls it only while the app is active, the current icon differs, and no change is already in flight; a
-     skipped or failed change is applied on the next call, such as the next time the scene becomes active.
-     */
+    // iOS presents a system alert even when the change only restores the default.
     func applyEffectiveAppIcon() -> Void {
-        let target = self.effectiveAppIcon
-        guard UIApplication.shared.supportsAlternateIcons,
-              UIApplication.shared.applicationState == .active,
-              self.isAppIconChangeInFlight == false,
-              UIApplication.shared.alternateIconName != target.alternateIconName else {
-            return
-        }
-
+        guard !self.isAppIconChangeInFlight else { return }
         self.isAppIconChangeInFlight = true
         Task { @MainActor in
+            let app = UIApplication.shared
+            let target = self.effectiveAppIcon
+            defer {
+                self.isAppIconChangeInFlight = false
+                if target != self.effectiveAppIcon { self.applyEffectiveAppIcon() }
+            }
+            guard app.supportsAlternateIcons, app.applicationState == .active,
+                  app.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
+                  self.currentVisibleTab != .review,
+                  app.alternateIconName != target.alternateIconName else { return }
             do {
-                try await UIApplication.shared.setAlternateIconName(target.alternateIconName)
-                self.isAppIconChangeInFlight = false
-                // The selection or entitlement may have moved while the alert was up.
-                self.applyEffectiveAppIcon()
+                try await app.setAlternateIconName(target.alternateIconName)
+                guard app.alternateIconName == target.alternateIconName else {
+                    throw LocalStoreError.validation(
+                        "The system kept \(app.alternateIconName ?? "the default icon") after requesting \(target.rawValue)"
+                    )
+                }
             } catch {
-                self.isAppIconChangeInFlight = false
                 FlashcardsObservability.captureSilentFailure(
                     error: error,
                     scope: IOSObservationScope(

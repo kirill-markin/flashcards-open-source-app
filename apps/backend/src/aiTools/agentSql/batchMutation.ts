@@ -9,11 +9,13 @@ import {
   type CardStatus,
   type UpdateCardInput,
 } from "../../cards";
+import { countNonDemoCardCreations } from "../../cards/mutations";
 import { appendLegacyEffortTag } from "../../cards/shared";
 import {
   lockActiveChatRunClaimNowaitWithExecutor,
   readActiveChatRunClaimWithoutRowLocksWithExecutor,
 } from "../../chat/runs/claimFence";
+import { addChatRunCardCreationsWithExecutor } from "../../chat/store/repository";
 import {
   createDeckInExecutor,
   deleteDeckInExecutor,
@@ -288,7 +290,7 @@ export async function executeSqlMutationBatch(
       await readActiveChatRunClaimWithoutRowLocksWithExecutor(executor, chatWrite.claim, scope);
     }
     const payloads: Array<AgentSqlMutationStatementPayload> = [];
-    let addedCard = false;
+    let createdCardCount = 0;
     let affectedCountTotal = 0;
 
     for (const [index, statement] of statements.entries()) {
@@ -317,7 +319,7 @@ export async function executeSqlMutationBatch(
               ...cardsById,
             ]);
           }
-          addedCard ||= createdCards.some((card) => card.metadata.onboardingDemo === undefined);
+          createdCardCount += countNonDemoCardCreations(createdCards);
           affectedCountTotal += createdCards.length;
           payloads.push({
             statementType: "insert",
@@ -476,8 +478,11 @@ export async function executeSqlMutationBatch(
       }
     }
 
-    if (addedCard) {
+    if (createdCardCount > 0) {
       await completeServerCardAdditionOnboardingInExecutor(executor);
+      if (chatWrite !== undefined) {
+        await addChatRunCardCreationsWithExecutor(executor, chatWrite.claim, scope.workspaceId, createdCardCount);
+      }
     }
     return {
       data: {

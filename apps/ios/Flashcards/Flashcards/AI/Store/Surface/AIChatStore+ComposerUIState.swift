@@ -9,6 +9,7 @@ extension AIChatStore {
             && self.isAIImportDraftBlocked == false
             && self.isLiveReconciliationPending == false
             && self.activeAttachmentTransferCount == 0
+            && self.quotaSignIn == nil
             && (self.trimmedInputText().isEmpty == false || self.pendingAttachments.isEmpty == false)
     }
 
@@ -26,7 +27,7 @@ extension AIChatStore {
 
     /// Text editing intentionally stays available during dictation so the keyboard and cursor remain active.
     var canEditDraftText: Bool {
-        guard self.isChatInteractive,
+        guard self.isChatInteractive, self.quotaSignIn == nil,
               self.currentComposerDraft().aiImportRequestId == nil else {
             return false
         }
@@ -37,7 +38,7 @@ extension AIChatStore {
     }
 
     var canModifyDraftAttachments: Bool {
-        self.canEditDraft && self.hasExternalProviderConsent
+        self.canEditDraft && self.hasExternalProviderConsent && !self.flashcardsStore.isDrainingGuestChatAttachments
     }
 
     var canAttachToDraft: Bool {

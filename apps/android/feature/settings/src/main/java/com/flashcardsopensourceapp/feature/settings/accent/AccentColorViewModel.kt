@@ -76,7 +76,7 @@ class AccentColorViewModel(
         )
     )
 
-    fun selectColor(color: String, identityKey: String) {
+    fun selectColor(color: String, identityKey: String, purchaseColor: String?) {
         val settings = preferencesStore.currentCloudSettings()
         if (identityKey != accountPreferencesIdentityKey(settings = settings) ||
             (settings.cloudState != CloudAccountState.GUEST && settings.cloudState != CloudAccountState.LINKED)
@@ -85,7 +85,9 @@ class AccentColorViewModel(
         }
         require(Regex("^#[0-9A-F]{6}$").matches(color)) { "Accent color must be uppercase #RRGGBB." }
         saveError.value = null
-        if (pendingColor.value == null && color == preferencesStore.currentAccountPreferences().accentColor) {
+        if (pendingColor.value == null && (purchaseColor == null || color == purchaseColor) &&
+            color == preferencesStore.currentAccountPreferences().accentColor
+        ) {
             return
         }
         pendingColor.value = PendingAccentColor(color = color, identityKey = identityKey)

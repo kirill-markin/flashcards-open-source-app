@@ -236,6 +236,16 @@ extension AIChatView {
                     }
                 }
 
+                if self.isPresentationActive, self.frozenTranscriptMessages == nil,
+                   let batch = self.chatStore.currentCardBatch {
+                    AIChatCardBatchRow(batch: batch, dismissKeyboard: self.dismissComposerFocus)
+                        .id(batch.result.runId)
+                        .macToolbarScrollSurface("chat")
+                        .listRowInsets(rowInsets)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+
                 if followUpSuggestions.isEmpty == false {
                     self.composerSuggestionRow(
                         suggestions: followUpSuggestions,
@@ -276,6 +286,127 @@ extension AIChatView {
         .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
         .modifier(AIChatTranscriptTopEdgeEffect())
+    }
+}
+
+private struct AIChatCardBatchRow: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(FlashcardsStore.self) private var store
+    @Environment(AppNavigationModel.self) private var navigation
+    @Environment(ReviewScreenModel.self) private var reviewScreen
+    @Environment(PremiumPresenter.self) private var presenter
+    let batch: AIChatCardBatch
+    let dismissKeyboard: () -> Void
+
+    @State private var visible = false
+    @State private var hint: (claim: PaywallClaim, limit: Int)?
+    @State private var confirmed = false
+
+    private func canShowHint(at now: Date) -> Bool {
+        guard self.visible && self.scenePhase == .active && self.navigation.isLiveAIChatVisible
+            && self.navigation.reviewKeyboardBlockingPresentationIDs.isEmpty
+            && self.presenter.request == nil && !self.store.hasSystemPromptForPaywall
+            && self.store.aiChatStore.activeAlert == nil && self.batch.identity.configurationMode == .official
+            && self.store.cloudEntitlement?.isKnownFree == true
+            && self.store.aiChatStore.currentCardBatch?.result == self.batch.result else { return false }
+        guard let hint, !self.confirmed else { return true }
+        return self.store.canShowClaimedPaywall(hint.claim, now: now)
+    }
+
+    var body: some View {
+        let canShowHint = self.canShowHint(at: Date())
+        VStack(alignment: .leading, spacing: 8) {
+            Text(PremiumCopy.cardsReady(count: self.batch.result.createdCardCount))
+                .font(.headline)
+                .accessibilityIdentifier("ai.result.cardsReady")
+            Button(PremiumCopy.startReview) {
+                guard self.store.aiChatStore.currentCardBatch?.result == self.batch.result else { return }
+                self.dismissKeyboard()
+                self.navigation.isAICompanionPresented = false
+                self.reviewScreen.commitMode(.review, in: self.store)
+                if self.store.presentedReviewCard == nil {
+                    // Re-selecting All Cards also loads the synced queue if its background refresh deferred.
+                    self.store.selectReviewFilter(reviewFilter: .allCards)
+                }
+                self.navigation.selectTab(.review)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("ai.result.startReview")
+
+            if let hint, canShowHint {
+                Button {
+                    guard self.confirmHint(hint.claim) else { return }
+                    self.hint = nil
+                    self.presenter.present(request: hint.claim.request, entitlement: self.store.cloudEntitlement)
+                } label: {
+                    Text(PremiumCopy.messageHint(hint.limit))
+                        .font(.subheadline)
+                        .multilineTextAlignment(.leading)
+                        .frame(minHeight: appMinimumTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("ai.result.premiumHint")
+                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                    if visible { _ = self.confirmHint(hint.claim) }
+                }
+            }
+        }
+        .onScrollVisibilityChange(threshold: 0.1) { self.visible = $0 }
+        .task(id: self.confirmed ? nil : self.hint?.claim.request.id) {
+            guard !self.confirmed, let claim = self.hint?.claim, await claim.waitForExpiry(),
+                  !self.confirmed, self.hint?.claim.request.id == claim.request.id else { return }
+            self.discardHint()
+        }
+        .task(id: canShowHint) {
+            if self.canShowHint(at: Date()) {
+                await self.prepareHint()
+            } else {
+                self.discardHint()
+            }
+        }
+        .onDisappear {
+            self.visible = false
+            self.discardHint()
+        }
+    }
+
+    private func prepareHint() async {
+        guard self.store.aiChatStore.cardBatch?.attemptedHint == false else { return }
+        self.store.aiChatStore.cardBatch?.attemptedHint = true
+        do {
+            let opportunity = AutomaticPaywallOpportunity.chatResult(createdCardCount: self.batch.result.createdCardCount)
+            guard try self.store.canClaimPaywall(opportunity, identity: self.batch.identity) else { return }
+            let allowance = try await self.store.loadPremiumAIAllowance(identity: self.batch.identity)
+            guard !Task.isCancelled, self.canShowHint(at: Date()), let limit = allowance.premiumAiMonthlyMessages, limit > 0,
+                  let claim = await self.store.claimPaywall(opportunity, identity: self.batch.identity) else { return }
+            let now = Date()
+            guard !Task.isCancelled, self.canShowHint(at: now), self.store.canShowClaimedPaywall(claim, now: now) else {
+                self.store.releasePaywallClaim(claim.request)
+                return
+            }
+            self.hint = (claim, limit)
+        } catch {
+            self.store.capturePaywallStateFailure(error: error, stage: "chat_hint_allowance")
+        }
+    }
+
+    private func confirmHint(_ claim: PaywallClaim) -> Bool {
+        guard self.hint?.claim.request.id == claim.request.id else { return false }
+        let now = Date()
+        guard self.canShowHint(at: now) else {
+            self.discardHint()
+            return false
+        }
+        if self.confirmed { return true }
+        self.confirmed = true
+        self.store.recordChatHintShown(claim: claim, createdCardCount: self.batch.result.createdCardCount, now: now)
+        return true
+    }
+
+    private func discardHint() {
+        if let hint, !self.confirmed { self.store.releasePaywallClaim(hint.claim.request) }
+        self.hint = nil
     }
 }
 

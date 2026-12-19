@@ -16,6 +16,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +89,11 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
 val LocalReviewRecentTagBadges = staticCompositionLocalOf<RecentTagBadgeStore?> { null }
+val LocalReviewStylePreviewAction = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
+@Composable
+fun rememberReviewOptionsMode(workspaceId: String?): MutableState<AnalyticsReviewMode?> =
+    rememberSaveable(workspaceId) { mutableStateOf<AnalyticsReviewMode?>(null) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +113,7 @@ fun ReviewRoute(
     isOnboardingSurfaceAvailable: Boolean,
     observability: AppObservability,
     onSelectFilter: (String, ReviewFilter, ReviewFilter) -> Unit,
+    optionsModeState: MutableState<AnalyticsReviewMode?>,
     onPrewarmMode: (AnalyticsReviewMode) -> Unit,
     onCommitMode: (AnalyticsReviewMode) -> Unit,
     onOpenPreview: (AnalyticsReviewMode) -> Unit,
@@ -144,14 +151,14 @@ fun ReviewRoute(
 ) {
     val uiState = screen.uiState
     val presentationId = screen.presentationId
-    var optionsMode by rememberSaveable(workspaceId) { mutableStateOf<AnalyticsReviewMode?>(null) }
+    var optionsMode by optionsModeState
     val optionsFocusRequester = remember { FocusRequester() }
     val selection = optionsMode?.takeIf { widgetRequestId == null }
     LaunchedEffect(selection, widgetRequestId) {
         if (widgetRequestId != null) {
             optionsMode = null
             onWidgetRequest(widgetRequestId)
-        } else if (selection != null) {
+        } else if (selection != null && optionsMode == selection) {
             onPrewarmMode(selection)
         }
     }
@@ -585,6 +592,7 @@ fun ReviewRoute(
     Scaffold(
         topBar = {
             ReviewTopBar(
+                stylePreviewAction = LocalReviewStylePreviewAction.current,
                 isLoading = isLoading,
                 remainingCount = if (
                     workspaceId != null && uiState.sessionWorkspaceId == workspaceId &&

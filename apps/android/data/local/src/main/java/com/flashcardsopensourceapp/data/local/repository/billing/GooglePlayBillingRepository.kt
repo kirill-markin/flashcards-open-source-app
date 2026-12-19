@@ -1,13 +1,16 @@
 package com.flashcardsopensourceapp.data.local.repository.billing
 
 import com.flashcardsopensourceapp.data.local.cloud.remote.billing.CloudGoogleBillingGateway
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePlayProduct
 import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchaseIntent
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchaseMode
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGuestSessionCoordinator
@@ -68,8 +71,32 @@ class GooglePlayBillingRepository(
         }
     }
 
-    suspend fun prepareRestore(): GoogleBillingIdentity = withContext(Dispatchers.IO) {
-        operationCoordinator.runExclusive { explicitSession().identity }
+    suspend fun prepareRestore(
+        initiator: CloudSettings,
+        apiBaseUrl: String
+    ): GoogleBillingIdentity = withContext(Dispatchers.IO) {
+        operationCoordinator.runExclusive {
+            val before = preferencesStore.currentCloudSettings()
+            val firstGuest = initiator.cloudState == CloudAccountState.DISCONNECTED && initiator.linkedUserId == null &&
+                initiator.installationId.isNotBlank()
+            if (before.installationId != initiator.installationId || before.cloudState != initiator.cloudState ||
+                before.linkedUserId != initiator.linkedUserId || firstGuest && before.activeWorkspaceId != initiator.activeWorkspaceId ||
+                preferencesStore.currentServerConfiguration().apiBaseUrl != apiBaseUrl
+            ) throw GoogleBillingIdentityChangedException()
+
+            val identity = if (firstGuest) {
+                explicitSession().identity
+            } else {
+                existingSession()?.identity ?: throw GoogleBillingIdentityChangedException()
+            }
+            val after = preferencesStore.currentCloudSettings()
+            val expectedState = if (firstGuest) CloudAccountState.GUEST else initiator.cloudState
+            if (after.installationId != initiator.installationId || after.cloudState != expectedState ||
+                identity.apiBaseUrl != apiBaseUrl || currentStoredIdentity() != identity ||
+                !firstGuest && identity.userId != initiator.linkedUserId
+            ) throw GoogleBillingIdentityChangedException()
+            identity
+        }
     }
 
     suspend fun refreshEntitlement(): CloudEntitlement? = withContext(Dispatchers.IO) {
@@ -88,7 +115,8 @@ class GooglePlayBillingRepository(
     suspend fun verifyPurchase(
         identity: GoogleBillingIdentity,
         purchaseToken: String,
-        intent: GooglePurchaseIntent
+        product: GooglePlayProduct,
+        mode: GooglePurchaseMode
     ): CloudEntitlement? = withContext(Dispatchers.IO) {
         operationCoordinator.runExclusive {
             val session = existingSession() ?: throw GoogleBillingIdentityChangedException()
@@ -99,19 +127,23 @@ class GooglePlayBillingRepository(
                 apiBaseUrl = session.identity.apiBaseUrl,
                 authorizationHeader = session.authorizationHeader,
                 purchaseToken = purchaseToken,
-                intent = intent
+                intent = GooglePurchaseIntent(product, mode)
             )
             syncEntitlement(identity)
         }
     }
 
-    private suspend fun syncEntitlement(identity: GoogleBillingIdentity): CloudEntitlement? {
+    suspend fun syncEntitlement(identity: GoogleBillingIdentity): CloudEntitlement? = withContext(Dispatchers.IO) {
+        operationCoordinator.requireExclusiveOperation("Google Play entitlement sync")
+        if (currentStoredIdentity() != identity) {
+            throw GoogleBillingIdentityChangedException()
+        }
         val previousReceiptRevision = preferencesStore.currentEntitlementReceiptRevision()
         syncRepository.syncNow()
         if (currentStoredIdentity() != identity) {
             throw GoogleBillingIdentityChangedException()
         }
-        return if (preferencesStore.currentEntitlementReceiptRevision() == previousReceiptRevision) {
+        if (preferencesStore.currentEntitlementReceiptRevision() == previousReceiptRevision) {
             null
         } else {
             preferencesStore.observeEntitlement().value

@@ -92,6 +92,28 @@
     <string name="settings_product_analytics_update_failed">Guardado neste dispositivo. Ainda não foi guardado na sua conta. A aplicação continua a tentar.</string>
     <string name="settings_product_analytics_update_refused">Guardado neste dispositivo. Não foi possível guardar a cópia na sua conta e a aplicação não voltará a tentar automaticamente.</string>
     <string name="settings_product_analytics_update_undeliverable">Guardado neste dispositivo. Pode iniciar sessão para também guardar esta definição na sua conta.</string>
+    <string name="settings_premium_title">Premium</string>
+    <string name="settings_premium_summary">Mais mensagens de IA e todos os estilos</string>
+    <string name="settings_styles_purchased">Estilos comprados</string>
+    <string name="settings_more_ai_messages">Obter mais mensagens de IA</string>
+    <string name="settings_premium_available_content_description">Disponível com o Premium</string>
+    <string name="settings_style_preview_changed_content_description">Definição alterada nesta pré-visualização</string>
+    <string name="settings_style_preview_timer">Pré-visualização · %1$s</string>
+    <string name="settings_style_preview_reset_hint">Se não guardar as alterações, o estilo predefinido volta no fim da pré-visualização.</string>
+    <string name="settings_style_preview_keep">Manter o meu estilo</string>
+    <string name="settings_style_preview_reset">Repor o estilo predefinido</string>
+    <string name="settings_style_preview_ended">Estilo predefinido reposto</string>
+    <string name="settings_style_preview_keep_last">Manter este estilo</string>
+    <plurals name="settings_ai_messages_used">
+        <item quantity="one">%1$d mensagem de IA utilizada este mês</item>
+        <item quantity="many">%1$d mensagens de IA utilizadas este mês</item>
+        <item quantity="other">%1$d mensagens de IA utilizadas este mês</item>
+    </plurals>
+    <plurals name="settings_ai_messages_left">
+        <item quantity="one">Resta %1$d mensagem de IA</item>
+        <item quantity="many">Restam %1$d mensagens de IA</item>
+        <item quantity="other">Restam %1$d mensagens de IA</item>
+    </plurals>
     <string name="settings_subscription_title">Subscrição</string>
     <string name="settings_subscription_current_plan_label">Plano atual</string>
     <string name="settings_subscription_plan_unknown">Ainda desconhecido</string>

@@ -15,7 +15,6 @@ export type ChatSessionControllerUiMessages = Readonly<{
   activeRunInProgress: string;
   currentChatRecovered: string;
   currentChatDraftConflict: string;
-  formatAiLimitReached: (aiUsage: AiUsageStatus | null) => string;
   attachmentLimits: ChatAttachmentLimitMessages;
   attachmentUnsupported: string;
   standaloneGuestUnavailable: (canSignIn: boolean) => string;
@@ -62,7 +61,13 @@ export type SendChatMessageParams = Readonly<{
 
 export type SendChatMessageResult =
   | Readonly<{ status: "accepted"; accepted: true; sessionId: string }>
-  | Readonly<{ status: "rejected" | "stale"; accepted: false; sessionId: string | null; guestAiRefusal?: BrowserGuestAiRefusal }>;
+  | Readonly<{
+    status: "rejected" | "stale";
+    accepted: false;
+    sessionId: string | null;
+    guestAiRefusal?: BrowserGuestAiRefusal;
+    aiLimitReached?: true;
+  }>;
 
 export type ChatSessionController = Readonly<{
   messages: ReadonlyArray<StoredMessage>;
@@ -91,7 +96,7 @@ export type ChatSessionController = Readonly<{
   sendMessage: (params: SendChatMessageParams) => Promise<SendChatMessageResult>;
   stopMessage: () => Promise<void>;
   canStartCatalogConversation: boolean;
-  startCatalogConversation: (prepareDraft: (sessionId: string) => void) => string | null;
+  startCatalogConversation: (prepareDraft: (sessionId: string) => void, resumeSessionId?: string) => string | null;
   clearConversation: () => Promise<string | null>;
   openHistorySession: (sessionId: string) => void;
   retryOpenConversation: (sessionId: string) => Promise<void>;

@@ -10,6 +10,7 @@ type SettingsShellProps = Readonly<{
   activeTab: SettingsTab;
   children: ReactNode;
   panelClassName?: string;
+  headerAction?: ReactElement;
   backLink?: SettingsBackLinkProps;
 }>;
 
@@ -24,7 +25,7 @@ type SettingsNavigationState = Readonly<{
 }>;
 
 type SettingsNavigationCardProps = Readonly<{
-  title: string;
+  title: string | ReactElement;
   description: string | null;
   value: string | null;
   to: string;
@@ -34,7 +35,7 @@ type SettingsNavigationCardProps = Readonly<{
 }>;
 
 type SettingsActionCardProps = Readonly<{
-  title: string;
+  title: string | ReactElement;
   description: string | null;
   value: string | null;
   ariaLabel?: string;
@@ -100,6 +101,7 @@ export function SettingsShell(props: SettingsShellProps): ReactElement {
           <div>
             <h1 className="title">{title}</h1>
           </div>
+          {props.headerAction}
           {backLink === undefined ? null : <SettingsBackLink {...backLink} />}
         </div>
 

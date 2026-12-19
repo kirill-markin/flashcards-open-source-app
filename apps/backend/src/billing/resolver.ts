@@ -1,6 +1,7 @@
 import {
   freeEntitlementTier,
   getEntitlementTierRank,
+  tierIncludesPremiumAi,
   type EntitlementTier,
 } from "./tiers";
 import {
@@ -19,6 +20,7 @@ export type PurchaseStatus = "active" | "in_grace" | "expired" | "revoked";
 /** Constrained in the schema like the status above (db/migrations/0151_billing_schema.sql). */
 export type PurchaseProvider = "apple" | "google" | "stripe";
 export type PurchaseEnvironment = "production" | "sandbox";
+export type PurchaseKind = "subscription" | "one_time";
 
 /**
  * The status of a resolved entitlement, which is not a copy of a purchase status: only a purchase or
@@ -47,6 +49,7 @@ export type EntitlementPurchaseInput = Readonly<{
   purchaseId: string;
   provider: PurchaseProvider;
   environment: PurchaseEnvironment;
+  kind: PurchaseKind;
   tier: EntitlementTier;
   status: PurchaseStatus;
   isTrial: boolean;
@@ -73,6 +76,8 @@ export type WinningPurchase = Readonly<{
 
 export type ResolvedEntitlement = Readonly<{
   tier: EntitlementTier;
+  ownsStyles: boolean;
+  hasPremiumAi: boolean;
   status: EntitlementStatus;
   until: Date | null;
   isTrial: boolean;
@@ -111,6 +116,11 @@ function toPurchaseCandidate(
     return null;
   }
 
+  const isStyles = purchase.tier === "styles";
+  if (isStyles && (purchase.kind !== "one_time" || purchase.status !== "active")) {
+    return null;
+  }
+
   if (purchase.status === "in_grace") {
     if (purchase.graceUntil !== null && purchase.graceUntil.getTime() <= now.getTime()) {
       return null;
@@ -136,9 +146,9 @@ function toPurchaseCandidate(
     candidateId: purchase.purchaseId,
     tier: purchase.tier,
     status: "active",
-    until: purchase.until,
-    isTrial: purchase.isTrial,
-    willRenew: purchase.willRenew,
+    until: isStyles ? null : purchase.until,
+    isTrial: !isStyles && purchase.isTrial,
+    willRenew: !isStyles && purchase.willRenew,
     source: "purchase",
     winningPurchase: { provider: purchase.provider, environment: purchase.environment },
   };
@@ -194,13 +204,6 @@ function getAccessDurationOrder(candidate: GrantingCandidate): number {
 }
 
 /**
- * Highest rank wins. There is deliberately no uniqueness rule of one active purchase per person, so
- * the remaining comparisons exist to make the winner deterministic when two candidates tie on rank:
- * the one whose access is not already in grace, then the one that lasts longer, then the one that
- * will renew, then the one that is not a trial, then a purchase over a grant, and finally the lower
- * identifier. Every step after the rank picks the reading most favourable to the person, so that two
- * candidates of the same tier can never leave them worse off than either one alone.
- *
  * The status is compared before the duration because the published status is what a client shows the
  * person. Someone holding an `active` subscription with a real paid-through date and an `in_grace` row
  * of the same tier would otherwise be told they have a payment problem while they are paid up, since a
@@ -265,7 +268,9 @@ export function resolveEntitlement(
     }),
   ];
 
-  const winner = candidates.reduce<GrantingCandidate | null>(
+  // A permanent style purchase shares Premium's rank and would otherwise hide even a renewing trial.
+  const premiumCandidates = candidates.filter((candidate) => tierIncludesPremiumAi(candidate.tier));
+  const winner = (premiumCandidates.length > 0 ? premiumCandidates : candidates).reduce<GrantingCandidate | null>(
     (best, candidate) => (best === null || isBetterCandidate(candidate, best) ? candidate : best),
     null,
   );
@@ -273,6 +278,8 @@ export function resolveEntitlement(
   if (winner === null) {
     return {
       tier: freeEntitlementTier,
+      ownsStyles: false,
+      hasPremiumAi: false,
       status: "none",
       until: null,
       isTrial: false,
@@ -285,6 +292,8 @@ export function resolveEntitlement(
 
   return {
     tier: winner.tier,
+    ownsStyles: candidates.some((candidate) => candidate.tier === "styles" && candidate.source === "purchase"),
+    hasPremiumAi: premiumCandidates.length > 0,
     status: winner.status,
     until: winner.until,
     isTrial: winner.isTrial,

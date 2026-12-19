@@ -675,6 +675,7 @@ extension FlashcardsStore {
         self.cloudNativeSignIn.resetPendingSignIn()
         try self.cloudNativeSignIn.forgetRememberedHint()
         try self.aiConsent.eraseDeletedAccountReceipts(userId: self.cloudSettings?.linkedUserId)
+        self.eraseStylePreviewForCurrentIdentity()
         self.userDefaults.removeObject(forKey: accountDeletionPendingUserDefaultsKey)
         try self.resetLocalStateForCloudIdentityChange()
     }

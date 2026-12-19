@@ -1,162 +1,168 @@
 import StoreKit
 import SwiftUI
-import UIKit
 
 private enum PremiumNavigationDestination: Hashable {
     case ownOpenAIKey
 }
 
+private struct PremiumTermsChanged: Error {
+    let offer: AppleCheckoutOffer
+    let price: PremiumOfferPrice
+}
+
 struct PremiumOfferView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(PremiumPresenter.self) private var presenter: PremiumPresenter
     @Environment(AppleSubscriptionService.self) private var subscriptions: AppleSubscriptionService
+    @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
+    @Environment(\.scenePhase) private var scenePhase
 
     let request: PremiumPresentationRequest
-    @State private var offer: AppleSubscriptionOffer?
-    @State private var priceText: String = ""
-    @State private var trialText: String?
-    @State private var purchaseTitle: String = ""
-    @State private var isLoading: Bool = true
-    @State private var isPurchasing: Bool = false
+    @State private var selection: StylePreview?
+    @State private var selectedProduct: AppleStoreProduct?
+    @State private var offers: AppleStoreOffers?
+    @State private var premiumPrice: PremiumOfferPrice?
+    @State private var allowance: PremiumAIUsageStatusResponse?
+    @State private var report: PremiumUsageReport?
+    @State private var isLoading = true
+    @State private var isBusy = false
+    @State private var isPurchasing = false
+    @State private var purchasePreparation: Task<Void, Never>?
+    @State private var awaitingConfirmation = false
+    @State private var deliveryError: String?
+    @State private var purchaseError: String?
+    @State private var visiblePrice: PremiumOfferPrice?
     @State private var message: String?
     @State private var errorMessage: String?
-    @State private var loadAttempt: Int = 0
-    @State private var isPreviewPurchaseAlertPresented: Bool = false
+    @State private var allowanceError: String?
+    @State private var loadAttempt = 0
+    @State private var reloadAfterCheckout = false
+    @State private var purchaseNotice: String?
 
     private var isPreview: Bool { self.request.analyticsEntryPoint == nil }
-    private var isTestOfferPreview: Bool { self.isPreview && self.request.reason == .offerPreview }
     private var isAILimit: Bool { self.request.reason == .aiLimit }
-    private var hasAccess: Bool { hasPremiumAccess(entitlement: self.store.cloudEntitlement) }
-    private var canPurchase: Bool {
-        if self.isTestOfferPreview { return true }
-        guard let identity = self.request.identity,
-              identity == (try? self.store.appleSubscriptionIdentity()),
-              self.store.cloudEntitlement != nil else { return false }
-        return self.hasAccess == false && self.isPreview == false
+    private var entitlement: CloudEntitlement? { self.store.cloudEntitlement }
+    private var isOfficial: Bool { self.request.identity?.configurationMode == .official }
+    private var currentReport: PremiumUsageReport? {
+        guard let report, report.usage.monthEndsAt > Date(),
+              let identity = self.request.identity, identity == (try? self.store.appleSubscriptionIdentity()) else { return nil }
+        return report
     }
-    private var displayedOfferType: AnalyticsPurchaseOfferType? {
-        guard self.showsOffer, self.isTestOfferPreview == false, self.hasAccess == false, let offer = self.offer else { return nil }
-        return offer.includesFreeTrial ? .freeTrial : .standard
+    private var navigationTitle: String {
+        guard self.isAILimit else { return premiumOfferTitle() }
+        return self.currentReport?.usage.remainingMessages == 0 ? premiumAILimitTitle() : aiSettingsLocalized("ai.title", "AI")
     }
-    private var showsOffer: Bool {
-        self.isAILimit == false || (self.store.cloudEntitlement != nil && self.hasAccess == false)
+    private var canShowOffer: Bool {
+        if self.isPreview { return self.request.reason == .offerPreview }
+        guard self.isOfficial else { return false }
+        if self.request.analyticsEntryPoint == .appOpen,
+           !self.presenter.canShowAppOpenPrice(requestId: self.request.id, entitlement: self.entitlement, now: Date()) {
+            return false
+        }
+        guard self.isAILimit else {
+            return self.entitlement?.canPurchasePremium == true && self.request.identity == (try? self.store.appleBillingIdentity())
+        }
+        guard let report = self.currentReport, report.entitlement.canPurchasePremium,
+              report.usage.remainingMessages == 0 else { return false }
+        return report.allowance.premiumAiMonthlyMessages.map { report.usedMessages < $0 } ?? true
     }
-    private var showsPurchaseButton: Bool {
-        self.showsOffer && (self.isTestOfferPreview || self.hasAccess == false)
+    private var offersStyles: Bool {
+        !self.request.isAIEntry && (self.isPreview || self.entitlement?.isKnownFree == true)
     }
-    private var premiumAIAllowance: PremiumAIUsageStatusResponse? {
-        self.request.identity.flatMap { identity in self.subscriptions.premiumAIAllowance(identity: identity) }
+    private var leadsWithSignIn: Bool {
+        guard self.isAILimit, !self.isPreview, self.request.identity?.isGuest == true,
+              let report = self.currentReport else { return false }
+        if !self.isOfficial { return report.standaloneGuestChatCanSignIn == true }
+        return report.usage.remainingMessages == 0 && report.canContinueWithFreeAccount == true && self.selectedProduct == nil
     }
-    private var isPurchaseButtonDisabled: Bool {
-        self.canPurchase == false || self.premiumAIAllowance == nil
+    private var product: AppleStoreProduct {
+        guard self.offersStyles else { return .premium }
+        return self.selectedProduct ?? (self.request.keepsStyles ? .styles : .premium)
+    }
+    private var price: PremiumOfferPrice? {
+        switch self.product {
+        case .premium: return self.premiumPrice
+        case .styles: return self.offers?.styles.map(PremiumOfferPrice.init(styles:))
+        }
+    }
+    private var checkoutBlocked: Bool {
+        self.isBusy || self.subscriptions.isCheckoutInProgress || self.subscriptions.needsPurchaseRestore || self.awaitingConfirmation
+    }
+    private var title: String {
+        if self.isAILimit { return PremiumCopy.resumeChat }
+        if self.request.keepsStyles { return PremiumCopy.keepStyles }
+        if self.product == .styles { return PremiumCopy.stylesTitle }
+        if self.entitlement?.ownsStyles == true { return PremiumCopy.moreAI }
+        return self.request.analyticsEntryPoint == .chatResult ? PremiumCopy.lectureTitle : PremiumCopy.notesTitle
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                if self.isAILimit {
-                    Section {
-                        Text(premiumAILimitTitle()).font(.headline)
-                        Text(self.limitMessage)
-                            .accessibilityIdentifier(UITestIdentifier.premiumLimitMessage)
-                    }
-                    Section {
-                        NavigationLink(value: PremiumNavigationDestination.ownOpenAIKey) {
-                            Label(aiSettingsLocalized("settings.ownOpenAIKey.title", "Your OpenAI key"), systemImage: "key")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if self.isAILimit || self.isPreview || self.entitlement?.hasPremiumAi != true {
+                        Button(self.isAILimit ? PremiumCopy.backToDraft : PremiumCopy.continueFree) {
+                            self.close(self.isAILimit ? .dismissed : .continuedFree)
                         }
-                        .disabled(self.isPreview)
-                        .accessibilityIdentifier(UITestIdentifier.premiumOwnKeyButton)
+                        .frame(minHeight: appMinimumTouchTarget)
+                        .accessibilityIdentifier(UITestIdentifier.premiumContinueFreeButton)
                     }
-                }
 
-                if self.showsOffer {
-                    Section {
-                        Text(self.offerHeading)
+                    if self.isAILimit || self.canShowOffer {
+                        Text(self.title)
                             .font(.largeTitle.bold())
-                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
-                            .onAppear {
-                                // Child and parent onAppear order is unspecified, so paywall_shown reads the cached offer itself.
-                                self.showCachedOffer()
-                                self.presenter.updateDisplayedOffer(requestId: self.request.id, offerType: self.displayedOfferType)
-                                self.presenter.recordShown(
-                                    requestId: self.request.id,
-                                    screen: self.store.currentVisibleAnalyticsSurface,
-                                    store: self.store
-                                )
-                            }
                     }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-
-                    Section {
-                        self.premiumPlan
+                    if self.isAILimit {
+                        self.limitDetails
+                    } else if self.canShowOffer {
+                        PremiumCardExample(selection: self.selection)
+                        if let selection {
+                            Text(PremiumCopy.styleSelection).font(.headline)
+                            PremiumStyleChoices(selection: selection)
+                        }
+                        if !self.isPreview, self.entitlement?.ownsStyles == true {
+                            Label(PremiumCopy.stylesPurchased, systemImage: "checkmark.circle")
+                        }
+                    } else if let entitlement {
+                        PremiumAccountStatus(entitlement: entitlement)
                     }
-                    .listRowBackground(Color.orange.opacity(0.10))
-                    .listRowSeparator(.hidden)
+                    if !self.isAILimit { MergedStyleChoices() }
 
-                    Section {
-                        self.freePlan
+                    if self.canShowOffer, !self.leadsWithSignIn {
+                        self.purchaseSection
                     }
-                    .listRowSeparator(.hidden)
-                }
-
-                if self.isLoading, self.showsPurchaseButton == false {
-                    Section {
+                    if self.isLoading, self.price == nil || (self.product == .premium && self.allowance == nil) {
                         ProgressView(aiSettingsLocalized("common.loading", "Loading..."))
+                            .accessibilityIdentifier(UITestIdentifier.premiumPurchaseLoadingButton)
                     }
-                }
-
-                if let message {
-                    Section {
+                    if let message {
                         Text(message).accessibilityIdentifier(UITestIdentifier.premiumPurchaseMessage)
+                    } else if self.subscriptions.needsPurchaseRestore && self.canShowOffer && !self.isPurchasing {
+                        Text(AppleSubscriptionError.entitlementNotConfirmed.localizedDescription)
+                    }
+                    self.problems
+                    if self.isAILimit { self.alternatives }
+                    if self.isOfficial {
+                        Divider()
+                        AppleSubscriptionControls(
+                            summaryEndDate: self.entitlement?.until,
+                            isRestoreDisabled: self.isPreview,
+                            onRestore: self.didRestore,
+                            isBusy: self.$isBusy
+                        )
+                        .disabled(self.isPreview)
+                        self.legalLinks
                     }
                 }
-                if let errorMessage = self.errorMessage ?? self.subscriptions.runtimeErrorMessage {
-                    Section {
-                        Text(errorMessage).foregroundStyle(.red)
-                            .accessibilityIdentifier(UITestIdentifier.premiumPurchaseError)
-                        Button(aiSettingsLocalized("common.retry", "Retry")) {
-                            self.loadAttempt += 1
-                        }
-                        .disabled(self.isPurchasing || self.isLoading)
-                        .accessibilityIdentifier(UITestIdentifier.premiumRetryButton)
-                    }
-                }
-
-                AppleSubscriptionControls(summaryEndDate: nil, isRestoreDisabled: false, onRestore: {
-                    guard self.presenter.request?.id == self.request.id,
-                          self.subscriptions.currentPurchases.isEmpty == false else { return }
-                    self.presenter.awaitAppleConfirmation(requestId: self.request.id, identity: self.request.identity)
-                    self.presenter.confirmAppleAccess(entitlement: self.store.cloudEntitlement, identity: try? self.store.appleSubscriptionIdentity())
-                })
-                .disabled(self.isPurchasing || self.isPreview)
-
-                Section {
-                    HStack(alignment: .top, spacing: 16) {
-                        if let privacyURL = URL(string: flashcardsPrivacyPolicyUrl) {
-                            Link(aiSettingsLocalized("common.privacyPolicy", "Privacy Policy"), destination: privacyURL)
-                                .accessibilityIdentifier(UITestIdentifier.premiumPrivacyLink)
-                        }
-                        if let eulaURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") {
-                            Link(aiSettingsLocalized("common.termsOfService", "Terms of Service"), destination: eulaURL)
-                                .accessibilityIdentifier(UITestIdentifier.premiumEULALink)
-                        }
-                    }
-                    .font(.footnote)
-                    .buttonStyle(.borderless)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                .listRowBackground(Color.clear)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 600, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity)
             }
-            .listStyle(.insetGrouped)
-            .listSectionSpacing(.compact)
-            .contentMargins(.top, 8, for: .scrollContent)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
             .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle(self.isAILimit ? premiumAILimitTitle() : "Nibomo")
+            .navigationTitle(self.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier(UITestIdentifier.premiumOfferSheet)
             .navigationDestination(for: PremiumNavigationDestination.self) { destination in
@@ -166,380 +172,458 @@ struct PremiumOfferView: View {
                         .toolbar { self.closeToolbar }
                 }
             }
-            .toolbar {
-                if self.showsOffer == false {
-                    self.closeToolbar
-                }
-            }
+            .toolbar { self.closeToolbar }
         }
+        .tint(Color.primary)
         .macModalSheetNavigation()
-        .onAppear {
-            // onAppear completes before the first frame, so a prefetched offer draws the button immediately.
-            self.showCachedOffer()
-        }
-        .onChange(of: self.displayedOfferType, initial: true) { _, offerType in
-            self.presenter.updateDisplayedOffer(requestId: self.request.id, offerType: offerType)
-        }
-        .alert(aiSettingsLocalized("settings.test.title", "Test"), isPresented: self.$isPreviewPurchaseAlertPresented) {
+        .alert(
+            self.isPreview ? aiSettingsLocalized("settings.test.title", "Test") : premiumOfferTitle(),
+            isPresented: Binding(
+                get: { self.purchaseNotice != nil },
+                set: { if !$0 { self.purchaseNotice = nil } }
+            ),
+            presenting: self.purchaseNotice
+        ) { _ in
             Button(aiSettingsLocalized("common.ok", "OK"), role: .cancel) {}
-        } message: {
-            Text(aiSettingsLocalized("premium.offer.previewPurchaseMessage", "This is a test preview. No purchase will be made."))
+        } message: { notice in
+            Text(notice)
         }
-        .task(id: self.loadAttempt) {
-            self.isLoading = true
-            self.errorMessage = nil
-            defer { self.isLoading = false }
-            let subscriptions = self.subscriptions
+        .task(id: self.loadAttempt) { await self.load() }
+        .task(id: self.report?.usage.monthEndsAt) { await self.refreshAtMonthEnd() }
+        .onDisappear { self.purchasePreparation?.cancel() }
+        .onChange(of: self.request.analyticsEntryPoint == .appOpen && !self.canShowOffer, initial: true) { _, blocked in
+            if blocked, self.presenter.request?.id == self.request.id { self.presenter.cancelUnshownAppOpen() }
+        }
+        .onChange(of: self.entitlement) { self.refreshOffer() }
+        .onChange(of: self.isBusy) { _, busy in
+            if !busy && self.reloadAfterCheckout {
+                self.reloadAfterCheckout = false
+                self.loadAttempt += 1
+            }
+        }
+        .onChange(of: self.scenePhase) { old, phase in
+            if self.isAILimit {
+                if phase == .active { self.refreshOffer() }
+            } else if old == .background {
+                self.refreshOffer()
+            } else if phase == .active, let visiblePrice {
+                self.showPrice(visiblePrice)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            self.refreshOffer()
+        }
+    }
+
+    private func refreshAtMonthEnd() async {
+        guard let deadline = self.report?.usage.monthEndsAt else { return }
+        let delay = deadline.timeIntervalSinceNow
+        if delay > 0 {
             do {
-                guard self.presenter.request?.id == self.request.id else { return }
-                if self.isPreview {
-                    if self.isTestOfferPreview {
-                        guard let identity = self.request.identity else { throw AppleSubscriptionError.accountUnavailable }
-                        async let allowance = subscriptions.loadPremiumAIAllowance(identity: identity)
-                        try await self.loadStoreOffer()
-                        _ = try await allowance
-                    } else {
-                        try await self.loadStoreOffer()
-                    }
-                    return
-                }
-                guard let identity = self.request.identity else { throw AppleSubscriptionError.accountUnavailable }
-                try self.store.requireAppleSubscriptionIdentity(identity)
-                if self.loadAttempt > 0 {
-                    try await self.subscriptions.reconcileCurrentEntitlements()
-                } else if self.store.cloudEntitlement == nil {
-                    try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
-                }
-                try self.store.requireAppleSubscriptionIdentity(identity)
-                guard self.presenter.request?.id == self.request.id else { return }
-                guard self.showsOffer else { return }
-                async let allowance = subscriptions.loadPremiumAIAllowance(identity: identity)
-                try await self.loadStoreOffer()
-                _ = try await allowance
-                try self.store.requireAppleSubscriptionIdentity(identity)
-            } catch is CancellationError {
-                return
+                try await Task.sleep(for: .seconds(delay))
             } catch {
-                guard Task.isCancelled == false, self.presenter.request?.id == self.request.id else { return }
-                self.errorMessage = offerLoadFailedMessage(error: error)
+                return
             }
         }
-        .onChange(of: self.showsOffer) { _, showsOffer in
-            if showsOffer, self.isLoading == false { self.loadAttempt += 1 }
-        }
+        guard !Task.isCancelled, self.report?.usage.monthEndsAt == deadline,
+              self.presenter.request?.id == self.request.id else { return }
+        self.report = nil
+        self.refreshOffer()
     }
 
-    private var offerHeading: AttributedString {
-        var heading = AttributedString(localized: String.LocalizationValue(stringLiteral: aiSettingsLocalized(
-            "premium.offer.heading", "Make Nibomo **yours**."
-        )))
-        for run in heading.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
-            heading[run.range].foregroundColor = .orange
-        }
-        return heading
-    }
-
-    private var creatorSupport: AttributedString {
-        var support = AttributedString(localized: String.LocalizationValue(stringLiteral: aiSettingsLocalized(
-            "premium.offer.creatorSupport",
-            "Your subscription helps Nibomo’s creator, [Kirill Markin](https://kirill-markin.com/), pay for servers and fuel the next update with coffee and pizza."
-        )))
-        for run in support.runs where run.link?.absoluteString == "https://kirill-markin.com/" {
-            support[run.range].foregroundColor = .primary
-            support[run.range].underlineStyle = .single
-        }
-        return support
-    }
-
-    private var freePlan: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(aiSettingsLocalized("premium.offer.free", "Free"))
-                .font(.title3.bold())
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text(aiSettingsLocalized("premium.offer.freeDescription", "Created for students without a job. Open to everyone."))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 6) {
-                self.missingBenefit(aiSettingsLocalized("premium.offer.noCreatorSupport", "Doesn’t support the app’s creator"))
-                self.missingBenefit(aiSettingsLocalized("premium.offer.limitedAI", "Limited AI chat"))
-                self.missingBenefit(aiSettingsLocalized("premium.offer.defaultStylesOnly", "Default styles only"))
-                self.missingBenefit(aiSettingsLocalized("premium.offer.noOtherPremiumFeatures", "No other premium features"))
-                Label(aiSettingsLocalized("premium.offer.freeBenefits", "Core reviews, offline learning & sync"), systemImage: "checkmark")
-            }
-            .font(.subheadline)
-            Button {
-                guard self.presenter.request?.id == self.request.id else { return }
-                self.presenter.recordChoice(requestId: self.request.id, outcome: .free)
-                self.presenter.finish(outcome: .continuedFree)
-            } label: {
-                HStack {
-                    Text(aiSettingsLocalized("premium.offer.dontPayCreator", "Don’t pay the app’s creator"))
-                        .frame(maxWidth: .infinity)
-                    Image(systemName: "arrow.forward").accessibilityHidden(true)
-                }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .accessibilityIdentifier(UITestIdentifier.premiumContinueFreeButton)
-        }
-        .padding(.vertical, 4)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func missingBenefit(_ title: String) -> some View {
-        Label {
-            Text(title)
-        } icon: {
-            Image(systemName: "xmark").foregroundStyle(.red)
-        }
-    }
-
-    private var premiumPlan: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if self.dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 4) {
-                    self.premiumTitle
-                    self.recurringPrice
-                }
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    self.premiumTitle
-                    Spacer(minLength: 0)
-                    self.recurringPrice
-                        .multilineTextAlignment(.trailing)
-                }
-            }
-
-            Text(self.creatorSupport)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Label(aiSettingsLocalized("premium.offer.supportsCreator", "Supports the app’s creator"), systemImage: "checkmark")
-                Label(aiSettingsLocalized("premium.offer.accentColor", "Any accent color"), systemImage: "checkmark")
-                Label(aiSettingsLocalized("premium.offer.themes", "Dark and light themes"), systemImage: "checkmark")
-                Label(aiSettingsLocalized("premium.offer.reviewAnimations", "Review animations control"), systemImage: "checkmark")
-                Label(aiSettingsLocalized("premium.offer.appIcon", "Custom app icon"), systemImage: "checkmark")
-                if let allowance = self.premiumAIAllowance {
-                    Label(
-                        allowance.premiumAiMonthlyMessages.map { count in
-                            aiSettingsLocalizedFormat("premium.offer.monthlyAI", "%@ AI chat messages per month", count.formatted())
-                        } ?? aiSettingsLocalized("premium.offer.unlimitedAI", "AI messages with no monthly cap"),
-                        systemImage: "checkmark"
-                    )
-                }
-            }
-            .font(.subheadline)
-
-            if self.isTestOfferPreview == false, self.hasAccess, let entitlement = self.store.cloudEntitlement {
-                LabeledContent(aiSettingsLocalized("settings.subscription.plan", "Plan")) {
-                    Text(entitlement.tierDisplayName)
-                }
-            }
-            if self.isTestOfferPreview || self.hasAccess == false {
-                if self.offer != nil {
-                    Button {
-                        self.purchase()
-                    } label: {
-                        HStack {
-                            Text(self.purchaseTitle)
-                                .frame(maxWidth: .infinity)
-                            if self.isPurchasing {
-                                ProgressView()
-                                    .tint(.white)
-                            } else if self.isLoading, self.isPurchaseButtonDisabled {
-                                ProgressView()
-                                    .tint(.secondary)
-                            } else {
-                                Image(systemName: "arrow.forward").accessibilityHidden(true)
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    // Not disabled while purchasing: the dimmed disabled fill hides the spinner, and purchase() ignores repeat taps.
-                    .disabled(self.isPurchaseButtonDisabled)
-                    .accessibilityIdentifier(UITestIdentifier.premiumPurchaseButton)
-                } else if self.isLoading {
-                    Button {} label: {
-                        HStack {
-                            Text(aiSettingsLocalized("common.loading", "Loading..."))
-                                .frame(maxWidth: .infinity)
-                            // Secondary, not white: a white spinner vanishes on the dimmed disabled fill.
-                            ProgressView()
-                                .tint(.secondary)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(true)
-                    .accessibilityIdentifier(UITestIdentifier.premiumPurchaseLoadingButton)
-                }
-            }
-            if self.offer != nil {
-                VStack(spacing: 4) {
-                    if self.canPurchase, let trialText {
-                        Text("\(trialText) \(self.priceText)")
-                    }
-                    Text(aiSettingsLocalized("premium.apple.renewal", "Auto-renews. Manage or cancel in App Store subscriptions."))
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(.vertical, 4)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var premiumTitle: some View {
-        HStack(spacing: 6) {
-            Text(premiumOfferTitle())
-            Image(systemName: "sparkles")
-                .foregroundStyle(.orange)
-                .accessibilityHidden(true)
-        }
-        .font(.title3.bold())
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder
-    private var recurringPrice: some View {
-        if self.offer != nil {
-            Text(self.priceText)
-                .font(.subheadline.bold())
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier(UITestIdentifier.premiumPrice)
+    private func refreshOffer() {
+        if self.isBusy {
+            self.reloadAfterCheckout = true
+        } else {
+            self.loadAttempt += 1
         }
     }
 
     @ToolbarContentBuilder
     private var closeToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                guard self.presenter.request?.id == self.request.id else { return }
-                self.presenter.finish(outcome: .dismissed)
-            } label: {
+        ToolbarItem(placement: .cancellationAction) {
+            Button { self.close(.dismissed) } label: {
                 Label(aiSettingsLocalized("common.close", "Close"), systemImage: "xmark")
                     .labelStyle(.iconOnly)
-                    #if !targetEnvironment(macCatalyst)
-                    .frame(minWidth: 44, minHeight: 44)
-                    #endif
-                    .contentShape(Rectangle())
             }
+            .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier(UITestIdentifier.premiumCloseButton)
         }
     }
 
-    private var limitMessage: String {
-        let usage = self.store.currentAIMonthlyUsage.flatMap { usage in
-            usage.monthEndsAt > Date() ? usage : nil
-        }
-        return aiChatAccountLimitReachedMessage(usage: usage)
-    }
-
-    @MainActor
-    private func loadStoreOffer() async throws {
-        let offer = try await self.subscriptions.loadOffer()
+    private func close(_ outcome: PremiumPresentationOutcome) {
         guard self.presenter.request?.id == self.request.id else { return }
-        try self.showStoreOffer(offer)
+        self.purchasePreparation?.cancel()
+        self.presenter.finish(outcome: outcome)
     }
 
-    private func showCachedOffer() {
-        guard self.offer == nil, let offer = self.subscriptions.offer else { return }
-        do {
-            try self.showStoreOffer(offer)
-        } catch {
-            self.errorMessage = offerLoadFailedMessage(error: error)
+    @ViewBuilder
+    private var limitDetails: some View {
+        if let report = self.currentReport {
+            LabeledContent(PremiumCopy.messagesUsed, value: report.usedMessages.formatted())
+                .accessibilityIdentifier(UITestIdentifier.premiumLimitMessage)
+            PremiumMessageUsage(usage: report.usage)
+        } else if !self.isLoading {
+            LabeledContent(PremiumCopy.messagesUsed, value: aiSettingsLocalized("common.unavailable", "Unavailable"))
+                .accessibilityIdentifier(UITestIdentifier.premiumLimitMessage)
         }
-    }
-
-    private func showStoreOffer(_ offer: AppleSubscriptionOffer) throws {
-        guard let subscription = offer.product.subscription else { throw AppleSubscriptionError.productUnavailable }
-        let period = try appleSubscriptionPeriodText(period: subscription.subscriptionPeriod, count: 1)
-        var trial: String? = nil
-        var title = aiSettingsLocalizedFormat("premium.offer.subscribeWithPrice", "Subscribe — %@", offer.displayPrice)
-        if offer.includesFreeTrial, let intro = subscription.introductoryOffer {
-            let duration = try appleSubscriptionPeriodText(period: intro.period, count: intro.periodCount)
-            trial = aiSettingsLocalizedFormat("premium.apple.trial", "%@ free, then", duration)
-            title = isSevenDayPeriod(period: intro.period, count: intro.periodCount)
-                ? aiSettingsLocalized("premium.offer.startSevenDayTrial", "Start 7-day free trial")
-                : aiSettingsLocalizedFormat("premium.offer.startTrial", "Start free trial: %@", duration)
-        }
-        self.offer = offer
-        self.priceText = "\(offer.displayPrice) / \(period)"
-        self.trialText = trial
-        self.purchaseTitle = title
-    }
-
-    private func purchase() {
-        guard self.isPurchasing == false, self.canPurchase,
-              self.premiumAIAllowance != nil, let offer = self.offer,
-              self.presenter.request?.id == self.request.id else { return }
-        if self.isTestOfferPreview {
-            self.isPreviewPurchaseAlertPresented = true
-            return
-        }
-        self.presenter.recordChoice(requestId: self.request.id, outcome: .premium)
-        self.isPurchasing = true
-        self.message = nil
-        self.errorMessage = nil
-        self.presenter.awaitAppleConfirmation(requestId: self.request.id, identity: self.request.identity)
-        Task { @MainActor in
-            defer { self.isPurchasing = false }
-            do {
-                guard let identity = self.request.identity else { throw AppleSubscriptionError.accountUnavailable }
-                try self.store.requireAppleSubscriptionIdentity(identity)
-                let result = try await self.subscriptions.purchasePremium(offer: offer, presentation: self.request.analyticsPresentation)
-                try self.store.requireAppleSubscriptionIdentity(identity)
-                guard self.presenter.request?.id == self.request.id else { return }
-                switch result {
-                case .attached:
-                    self.presenter.confirmAppleAccess(entitlement: self.store.cloudEntitlement, identity: identity)
-                    self.message = aiSettingsLocalized("premium.apple.pending", "Waiting for Apple or account confirmation. Restore purchases to retry.")
-                case .pending:
-                    self.message = aiSettingsLocalized("premium.apple.pending", "Waiting for Apple or account confirmation. Restore purchases to retry.")
-                case .cancelled:
-                    self.presenter.cancelAppleConfirmation(requestId: self.request.id)
-                    self.message = aiSettingsLocalized("premium.apple.cancelled", "Purchase cancelled. You have not been charged.")
+        if self.leadsWithSignIn {
+            Button {
+                self.presenter.signIn(requestId: self.request.id) {
+                    self.navigation.openSettings(destination: .accountStatus)
                 }
-            } catch {
-                guard self.presenter.request?.id == self.request.id else { return }
-                self.errorMessage = aiSettingsLocalized("premium.apple.failed", "Purchase could not be confirmed. Restore purchases to retry without buying again.") + "\n" + error.localizedDescription
+            } label: {
+                Text(PremiumCopy.signIn)
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(maxWidth: .infinity)
+            }
+            .nativeProminentActionButtonStyle()
+            .controlSize(.large)
+            .accessibilityIdentifier("premium.signIn")
+            if self.canShowOffer {
+                Button(aiSettingsLocalized("premium.offer.view", "View Premium")) { self.selectedProduct = .premium }
             }
         }
     }
-}
 
-private func offerLoadFailedMessage(error: Error) -> String {
-    aiSettingsLocalized("premium.apple.loadFailed", "Could not load the App Store offer. Check your connection and retry.") + "\n" + error.localizedDescription
-}
+    private var alternatives: some View {
+        Group {
+            NavigationLink(value: PremiumNavigationDestination.ownOpenAIKey) {
+                Label(PremiumCopy.ownKey, systemImage: "key")
+            }
+            .disabled(self.isPreview)
+            .accessibilityIdentifier(UITestIdentifier.premiumOwnKeyButton)
+            if let url = URL(string: "https://nibomo.com/docs/mcp-connector/") {
+                Link(PremiumCopy.externalAI, destination: url)
+                    .accessibilityIdentifier("premium.mcp")
+            }
+        }
+    }
 
-private func isSevenDayPeriod(period: Product.SubscriptionPeriod, count: Int) -> Bool {
-    switch period.unit {
-    case .day: return period.value * count == 7
-    case .week: return period.value * count == 1
-    default: return false
+    private var legalLinks: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let privacyURL = URL(string: flashcardsPrivacyPolicyUrl) {
+                Link(aiSettingsLocalized("common.privacyPolicy", "Privacy Policy"), destination: privacyURL)
+                    .accessibilityIdentifier(UITestIdentifier.premiumPrivacyLink)
+            }
+            if let eulaURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") {
+                Link(aiSettingsLocalized("common.termsOfService", "Terms of Service"), destination: eulaURL)
+                    .accessibilityIdentifier(UITestIdentifier.premiumEULALink)
+            }
+        }
+        .font(.footnote)
     }
-}
 
-private func appleSubscriptionPeriodText(period: Product.SubscriptionPeriod, count: Int) throws -> String {
-    var components = DateComponents()
-    switch period.unit {
-    case .day: components.day = period.value * count
-    case .week: components.weekOfMonth = period.value * count
-    case .month: components.month = period.value * count
-    case .year: components.year = period.value * count
-    @unknown default: throw AppleSubscriptionError.productUnavailable
+    @ViewBuilder
+    private var purchaseSection: some View {
+        if self.product == .premium {
+            if let allowance {
+                Label(
+                    allowance.premiumAiMonthlyMessages.map(PremiumCopy.messageLimit)
+                        ?? aiSettingsLocalized("premium.offer.unlimitedAI", "AI messages with no monthly cap"),
+                    systemImage: "message"
+                )
+            }
+            if self.offersStyles {
+                Label(PremiumCopy.stylesIncluded, systemImage: "paintpalette")
+            }
+        } else {
+            Label(PremiumCopy.allStyles, systemImage: "paintpalette")
+            if self.selection == nil {
+                Text(styleSettingNames()).font(.subheadline)
+            }
+        }
+
+        if let price {
+            Text(price.price)
+                .font(.title2.bold())
+                .accessibilityIdentifier(UITestIdentifier.premiumPrice)
+                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                    if visible {
+                        self.visiblePrice = price
+                        self.showPrice(price)
+                    } else if self.visiblePrice == price {
+                        self.visiblePrice = nil
+                    }
+                }
+                .id(price.product)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(price.terms)
+                if self.product == .premium {
+                    Text(aiSettingsLocalized("premium.apple.renewal", "Auto-renews. Manage or cancel in App Store subscriptions."))
+                }
+            }
+            .font(.subheadline)
+            Button { self.purchase(price: price) } label: {
+                HStack {
+                    Text(price.action).frame(maxWidth: .infinity)
+                    if self.isPurchasing { ProgressView().tint(Color(uiColor: .systemBackground)) }
+                }
+                .foregroundStyle(Color(uiColor: .systemBackground))
+            }
+            .nativeProminentActionButtonStyle()
+            .controlSize(.large)
+            .disabled(self.checkoutBlocked || (price.product == .premium && self.allowance == nil))
+            .accessibilityIdentifier(UITestIdentifier.premiumPurchaseButton)
+        }
+        if self.offersStyles {
+            if self.product == .premium, self.offers?.styles != nil {
+                Button(PremiumCopy.stylesOnly) { self.selectedProduct = .styles }
+                    .disabled(self.isBusy)
+                    .accessibilityIdentifier("premium.showStyles")
+            } else if self.product == .styles, self.premiumPrice != nil {
+                Button(PremiumCopy.stylesIncluded) { self.selectedProduct = .premium }
+                    .disabled(self.isBusy)
+                    .accessibilityIdentifier("premium.showSubscription")
+            }
+        }
     }
-    let formatter = DateComponentsFormatter()
-    formatter.unitsStyle = .full
-    guard let text = formatter.string(from: components) else {
-        throw AppleSubscriptionError.productUnavailable
+
+    private func showPrice(_ price: PremiumOfferPrice) {
+        guard self.scenePhase == .active, self.canShowOffer, price == self.price, !self.leadsWithSignIn else { return }
+        self.presenter.recordShown(
+            requestId: self.request.id, offerType: price.offerType,
+            screen: self.store.currentVisibleAnalyticsSurface, store: self.store
+        )
     }
-    return text
+
+    @ViewBuilder
+    private var problems: some View {
+        let missingPremium = self.canShowOffer && self.offers != nil && self.offers?.premium == nil
+        let missingStyles = self.canShowOffer && self.offersStyles && self.offers != nil && self.offers?.styles == nil
+        let error = self.deliveryError ?? self.purchaseError ?? self.errorMessage ?? self.subscriptions.runtimeErrorMessage
+        if let error {
+            Text(error).foregroundStyle(.red)
+                .accessibilityIdentifier(UITestIdentifier.premiumPurchaseError)
+        }
+        if let allowanceError { Text(allowanceError).foregroundStyle(.red) }
+        if missingPremium { Text(PremiumCopy.subscriptionUnavailable) }
+        if missingStyles { Text(PremiumCopy.stylesUnavailable) }
+        let missingUsage = self.isAILimit && !self.isLoading && self.currentReport == nil
+        if error != nil || self.allowanceError != nil || missingPremium || missingStyles || missingUsage {
+            Button(aiSettingsLocalized("common.retry", "Retry")) {
+                self.purchaseError = nil
+                self.loadAttempt += 1
+            }
+            .disabled(self.isBusy || self.isLoading)
+            .accessibilityIdentifier(UITestIdentifier.premiumRetryButton)
+        }
+    }
+
+    private func load() async {
+        guard self.presenter.request?.id == self.request.id else { return }
+        self.isLoading = true
+        self.errorMessage = nil
+        self.allowanceError = nil
+        self.offers = nil
+        self.visiblePrice = nil
+        self.premiumPrice = nil
+        self.allowance = nil
+        self.report = nil
+        defer { if !Task.isCancelled { self.isLoading = false } }
+        do {
+            guard let identity = self.request.identity else { throw AppleSubscriptionError.accountUnavailable }
+            try self.store.requireAppleSubscriptionIdentity(identity)
+            if !self.isPreview {
+                if self.loadAttempt > 0 && self.isOfficial && (self.deliveryError != nil || self.subscriptions.runtimeErrorMessage != nil) {
+                    do {
+                        try await self.subscriptions.reconcileCurrentEntitlements()
+                        try self.store.requireAppleSubscriptionIdentity(identity)
+                        self.deliveryError = nil
+                        if self.awaitingConfirmation {
+                            self.message = AppleSubscriptionError.entitlementNotConfirmed.localizedDescription
+                        }
+                    } catch {
+                        try self.store.requireAppleSubscriptionIdentity(identity)
+                        self.deliveryError = error.localizedDescription
+                    }
+                }
+                if !self.isAILimit, self.entitlement?.hasPremiumAi == nil || self.entitlement?.ownsStyles == nil {
+                    try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
+                }
+                try self.store.requireAppleSubscriptionIdentity(identity)
+                if self.offersStyles {
+                    self.store.refreshStylePreview()
+                    self.selection = self.store.activeStylePreview ?? (self.request.keepsStyles ? self.store.expiredStylePreview : nil)
+                } else {
+                    self.selection = nil
+                }
+            }
+            if self.isAILimit {
+                let report = try await PremiumUsageReport.load(store: self.store, identity: identity)
+                try self.store.requireAppleSubscriptionIdentity(identity)
+                guard self.presenter.request?.id == self.request.id, report.usage.monthEndsAt > Date() else { return }
+                self.report = report
+                self.allowance = report.allowance
+                if self.canShowOffer {
+                    self.presenter.reconcileAccess(entitlement: report.entitlement, identity: identity)
+                }
+            }
+            guard self.presenter.request?.id == self.request.id else { return }
+            if !self.canShowOffer {
+                if !self.isAILimit { self.store.aiChatStore.refreshAIUsage() }
+                return
+            }
+            async let allowanceLoad: Void = self.loadAllowanceIfNeeded(identity: identity)
+            let offers = try await self.subscriptions.loadOffers()
+            try self.store.requireAppleSubscriptionIdentity(identity)
+            self.offers = offers
+            if let premium = offers.premium {
+                self.premiumPrice = try PremiumOfferPrice(premium: premium, now: Date())
+            }
+            await allowanceLoad
+        } catch {
+            guard !Task.isCancelled, self.presenter.request?.id == self.request.id else { return }
+            self.errorMessage = aiSettingsLocalized("premium.apple.loadFailed", "Could not load the App Store offer. Check your connection and retry.") + "\n" + error.localizedDescription
+        }
+    }
+
+    private func loadAllowanceIfNeeded(identity: AppleSubscriptionIdentity) async {
+        guard !self.isAILimit else { return }
+        do {
+            let allowance = try await self.subscriptions.loadPremiumAIAllowance(identity: identity)
+            try self.store.requireAppleSubscriptionIdentity(identity)
+            self.allowance = allowance
+        } catch {
+            if !Task.isCancelled { self.allowanceError = error.localizedDescription }
+        }
+    }
+
+    private func purchase(price: PremiumOfferPrice) {
+        guard self.presenter.request?.id == self.request.id, self.canShowOffer, !self.checkoutBlocked,
+              price == self.price, price.product == .styles || self.allowance != nil,
+              let offers, let identity = self.request.identity else { return }
+        if self.isPreview {
+            self.purchaseNotice = aiSettingsLocalized("premium.offer.previewPurchaseMessage", "This is a test preview. No purchase will be made.")
+            return
+        }
+        let product = price.product
+        let selection = self.selection ?? self.store.activeStylePreview
+        self.showPrice(price)
+        self.presenter.recordChoice(requestId: self.request.id, outcome: product == .styles ? .styles : .premium)
+        self.isBusy = true
+        self.isPurchasing = true
+        self.message = nil
+        self.errorMessage = nil
+        self.purchaseError = nil
+        self.purchasePreparation = Task { @MainActor in
+            var capture: StylePreviewPurchaseIntent?
+            defer {
+                self.purchasePreparation = nil
+                self.isPurchasing = false
+                self.isBusy = false
+            }
+            do {
+                guard self.presenter.request?.id == self.request.id, self.canShowOffer, price == self.price else { return }
+                try self.store.requireAppleSubscriptionIdentity(identity)
+                let beforePurchase: @MainActor (AppleCheckoutOffer) throws -> StylePreviewPurchaseIntent? = { offer in
+                    try self.store.requireAppleSubscriptionIdentity(identity)
+                    guard self.presenter.request?.id == self.request.id else { throw CancellationError() }
+                    guard self.canShowOffer, price == self.price,
+                          selection != nil || self.store.activeStylePreview == nil else {
+                        throw AppleSubscriptionError.entitlementNotConfirmed
+                    }
+                    let current: PremiumOfferPrice
+                    switch offer {
+                    case .premium(let premium):
+                        current = try PremiumOfferPrice(premium: premium, now: Date())
+                    case .styles(let styles):
+                        current = PremiumOfferPrice(styles: styles)
+                    }
+                    guard current == price else { throw PremiumTermsChanged(offer: offer, price: current) }
+                    capture = try self.store.captureStylePreviewForPurchase(selection)
+                    self.presenter.awaitAppleConfirmation(requestId: self.request.id, product: product, service: self.subscriptions)
+                    self.awaitingConfirmation = true
+                    self.purchasePreparation = nil
+                    return capture
+                }
+                let result: AppleSubscriptionPurchaseResult
+                switch product {
+                case .premium:
+                    guard let offer = offers.premium else { throw AppleSubscriptionError.productUnavailable }
+                    result = try await self.subscriptions.purchasePremium(
+                        offer: offer, presentation: self.request.analyticsPresentation, beforePurchase: beforePurchase
+                    )
+                case .styles:
+                    guard let offer = offers.styles else { throw AppleSubscriptionError.productUnavailable }
+                    result = try await self.subscriptions.purchaseStyles(
+                        offer: offer, presentation: self.request.analyticsPresentation, beforePurchase: beforePurchase
+                    )
+                }
+                switch result {
+                case .attached, .pending:
+                    try self.store.requireAppleSubscriptionIdentity(identity)
+                    if self.presenter.request?.id == self.request.id {
+                        self.presenter.confirmAppleAccess(entitlement: self.entitlement, identity: identity)
+                        self.message = AppleSubscriptionError.entitlementNotConfirmed.localizedDescription
+                    }
+                case .cancelled:
+                    try self.releasePurchase(capture: capture)
+                    guard self.presenter.request?.id == self.request.id, identity == (try? self.store.appleBillingIdentity()) else { return }
+                    self.message = aiSettingsLocalized("premium.apple.cancelled", "Purchase cancelled. You have not been charged.")
+                }
+            } catch let change as PremiumTermsChanged {
+                switch change.offer {
+                case .premium(let premium):
+                    self.offers = AppleStoreOffers(premium: premium, styles: offers.styles)
+                    self.premiumPrice = change.price
+                case .styles(let styles):
+                    self.offers = AppleStoreOffers(premium: offers.premium, styles: styles)
+                }
+                self.purchaseNotice = change.price.price + "\n" + change.price.terms
+            } catch AppleSubscriptionError.productUnavailable where !self.awaitingConfirmation {
+                guard !Task.isCancelled, self.presenter.request?.id == self.request.id,
+                      identity == (try? self.store.appleBillingIdentity()) else { return }
+                switch product {
+                case .premium:
+                    self.offers = AppleStoreOffers(premium: nil, styles: offers.styles)
+                    self.premiumPrice = nil
+                case .styles:
+                    self.offers = AppleStoreOffers(premium: offers.premium, styles: nil)
+                }
+            } catch let refusal as ApplePurchaseRefusal {
+                var detail = refusal.localizedDescription
+                do {
+                    try self.releasePurchase(capture: capture)
+                } catch {
+                    detail += "\n" + error.localizedDescription
+                }
+                guard self.presenter.request?.id == self.request.id, identity == (try? self.store.appleBillingIdentity()) else { return }
+                self.purchaseError = detail
+            } catch {
+                guard !Task.isCancelled, self.presenter.request?.id == self.request.id else { return }
+                if self.awaitingConfirmation {
+                    self.deliveryError = aiSettingsLocalized("premium.apple.failed", "Purchase could not be confirmed. Restore purchases to retry without buying again.") + "\n" + error.localizedDescription
+                } else {
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func releasePurchase(capture: StylePreviewPurchaseIntent?) throws {
+        self.presenter.cancelAppleConfirmation(requestId: self.request.id)
+        self.awaitingConfirmation = false
+        guard let capture else { return }
+        do {
+            try self.store.cancelStylePreviewPurchase(capture)
+        } catch {
+            self.store.captureAccountPreferencesSilentFailure(error: error, action: "style_preview", stage: "cancel_purchase")
+            throw error
+        }
+    }
+
+    private func didRestore(_ progress: AppleSubscriptionRestoreProgress) {
+        self.presenter.updateRestore(
+            requestId: self.request.id, progress: progress,
+            entitlement: self.entitlement, identity: try? self.store.appleBillingIdentity()
+        )
+        if case .finished(let confirmed) = progress, confirmed.isEmpty, self.subscriptions.currentStorePurchases.isEmpty,
+           self.request.identity == (try? self.store.appleBillingIdentity()), !self.subscriptions.needsPurchaseRestore {
+            self.presenter.cancelAppleConfirmation(requestId: self.request.id)
+            self.awaitingConfirmation = false
+            self.message = nil
+            self.deliveryError = nil
+        }
+    }
 }

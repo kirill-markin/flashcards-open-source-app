@@ -92,6 +92,24 @@
     <string name="settings_product_analytics_update_failed">已儲存在此裝置，尚未同步至帳號。應用程式會繼續嘗試。</string>
     <string name="settings_product_analytics_update_refused">已儲存在此裝置，但無法儲存至帳號。應用程式不會自動重試。</string>
     <string name="settings_product_analytics_update_undeliverable">已儲存在此裝置。目前沒有可更新的帳號資料，登入後也會儲存至帳號。</string>
+    <string name="settings_premium_title">Premium</string>
+    <string name="settings_premium_summary">提高 AI 訊息額度，使用所有樣式</string>
+    <string name="settings_styles_purchased">已購買樣式</string>
+    <string name="settings_more_ai_messages">增加 AI 訊息額度</string>
+    <string name="settings_premium_available_content_description">Premium 方案提供此功能</string>
+    <string name="settings_style_preview_changed_content_description">已在這次預覽中變更此設定</string>
+    <string name="settings_style_preview_timer">預覽 · %1$s</string>
+    <string name="settings_style_preview_reset_hint">如果不保留變更，預覽結束時就會恢復預設樣式。</string>
+    <string name="settings_style_preview_keep">保留我的樣式</string>
+    <string name="settings_style_preview_reset">恢復預設樣式</string>
+    <string name="settings_style_preview_ended">已恢復預設樣式</string>
+    <string name="settings_style_preview_keep_last">保留這個樣式</string>
+    <plurals name="settings_ai_messages_used">
+        <item quantity="other">本月已使用 %1$d 則 AI 訊息</item>
+    </plurals>
+    <plurals name="settings_ai_messages_left">
+        <item quantity="other">還可傳送 %1$d 則 AI 訊息</item>
+    </plurals>
     <string name="settings_subscription_title">訂閱</string>
     <string name="settings_subscription_current_plan_label">目前方案</string>
     <string name="settings_subscription_plan_unknown">尚未確認</string>

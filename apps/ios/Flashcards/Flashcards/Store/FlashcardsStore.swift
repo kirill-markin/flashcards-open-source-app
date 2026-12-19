@@ -122,8 +122,15 @@ final class FlashcardsStore {
     var progressErrorMessage: String
     var isProgressRefreshing: Bool
     var communityPublicProfile: CommunityPublicProfile?
-    /// The last entitlement a sync pull reported for the current identity; see `FlashcardsStore+Entitlement`.
-    var cloudEntitlement: CloudEntitlement?
+    var cloudEntitlement: CloudEntitlement? {
+        didSet {
+            if oldValue != self.cloudEntitlement { self.invalidateAIUsageForEntitlementChange() }
+        }
+    }
+    var stylePreviewState = StylePreviewState()
+    @ObservationIgnored var stylePreviewStorageKey: String?
+    @ObservationIgnored var stylePreviewExpiryTask: Task<Void, Never>?
+    @ObservationIgnored var stylePreviewSaveId: UUID?
     var globalErrorMessage: String
     var syncStatus: SyncStatus
     var lastSuccessfulCloudSyncAt: String?
@@ -139,7 +146,6 @@ final class FlashcardsStore {
     var queuedTransientBanners: [TransientBanner]
     var isTestModeEnabled: Bool
     var aiChatComposerSuggestionsEnabled: Bool
-    /// The stored Home Screen icon choice for this device; see `FlashcardsStore+AppIcon`.
     var appIconSelection: AppIconOption
     @ObservationIgnored var isAppIconChangeInFlight: Bool
     /// The "Use my own OpenAI key" switch; the key itself is read from the Keychain only when needed.
@@ -148,6 +154,7 @@ final class FlashcardsStore {
     var isOwnOpenAIKeyActive: Bool
     /// The last `GET /me/ai-usage` read; see `FlashcardsStore+AIUsage`.
     var aiUsageSnapshot: AIUsageSnapshot?
+    @ObservationIgnored var aiUsageRefreshGeneration = 0
     var reviewNotificationsSettings: ReviewNotificationsSettings
     var strictRemindersSettings: StrictRemindersSettings
     var reviewReminderAttentionState: ReviewReminderAttentionState?
@@ -236,6 +243,7 @@ final class FlashcardsStore {
     @ObservationIgnored var accountPreferencesUpdateTask: Task<Void, Never>?
     @ObservationIgnored var isAccountDeletionRunning: Bool
     var isGuestUpgradeLocalOutboxMutationBlocked: Bool
+    var isDrainingGuestChatAttachments = false
     @ObservationIgnored var activeSpreadsheetImportTask: Task<Int, Error>?
     /// Whether the `signed_out` row for the sign-out currently being attempted has already been
     /// written, so a retry after a teardown that threw cannot write a second permanent row. Released
@@ -264,6 +272,7 @@ final class FlashcardsStore {
     /// indefinitely, across that whole cohort.
     @ObservationIgnored var reportedProductAnalyticsPushFailureStages: Set<String>
     @ObservationIgnored var cachedAIChatStore: AIChatStore?
+    @ObservationIgnored var deferredGuestUpgradeChatRequests: Set<GuestUpgradeChatRequest> = []
     @ObservationIgnored var cachedAIConsentStore: AIConsentStore?
     @ObservationIgnored var aiConsentRegistrationTask: Task<Void, Never>?
     @ObservationIgnored var currentVisibleTab: AppTab
@@ -343,6 +352,7 @@ final class FlashcardsStore {
     }
 
     func shutdownForTests() {
+        self.stylePreviewExpiryTask?.cancel()
         self.visibleProgressRefreshTasks.values.forEach { $0.cancel() }
         self.visibleProgressRefreshTasks.removeAll()
         self.deferredProgressRefreshTask?.cancel()

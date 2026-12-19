@@ -92,7 +92,8 @@ export function useSessionBoundImportDraft(
 
     const hasImportAttachments = content.pendingAttachments.some((attachment) =>
       currentDraft.originalContent.pendingAttachments.includes(attachment));
-    if (hasImportAttachments || content.inputText.trim() === currentDraft.originalContent.inputText) {
+    if (hasImportAttachments || (currentDraft.originalContent.pendingAttachments.length === 0
+      && content.inputText.trim() === currentDraft.originalContent.inputText)) {
       storeDraft({ ...currentDraft, draft: createUpdatedChatDraft(content) });
       return true;
     }
@@ -158,18 +159,13 @@ export function useSessionBoundImportDraft(
 
   function requireRestart(draft: SessionBoundDraft): void {
     scope.isRestartRequired = true;
-    removeDraft(draft.sessionId);
+    pauseForNavigation(draft.sessionId);
   }
 
   function dismissRestart(): void {
     if (!scope.isRestartRequired) return;
     scope.isRestartRequired = false;
     update();
-  }
-
-  function discardAfterSuppressedCarryover(sourceSessionId: string | null): void {
-    if (sourceSessionId !== null && scope.unparkedSessionId === sourceSessionId) removeDraft(sourceSessionId);
-    dismissRestart();
   }
 
   function pauseForNavigation(sessionId: string | null): void {
@@ -187,6 +183,8 @@ export function useSessionBoundImportDraft(
 
   return {
     activeDraft,
+    get hasDrafts() { return scope.draftsBySessionId.size > 0; },
+    otherDrafts: [...scope.draftsBySessionId.values()].filter((item) => item !== activeDraft),
     isAutoSendPending: activeDraft !== null && activeDraft.autoSendDraftUpdatedAt !== null,
     isRestartRequired: scope.isRestartRequired,
     stage,
@@ -196,7 +194,6 @@ export function useSessionBoundImportDraft(
     getRequestIdForSend,
     clearIfUnchanged,
     dismissRestart,
-    discardAfterSuppressedCarryover,
     pauseForNavigation,
     requireRestartIfSessionChanged,
   };

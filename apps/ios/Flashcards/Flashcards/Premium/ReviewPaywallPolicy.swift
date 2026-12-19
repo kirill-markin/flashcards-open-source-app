@@ -1,10 +1,23 @@
 import Foundation
 
-// Wire names: day3 is paywall-second and weekly is paywall-periodic; see apps/backend/src/paywallState.ts.
 enum ReviewPaywallTrigger: String, Codable, Sendable {
     case initial
     case day3
     case weekly
+}
+
+// Storage can still contain legacy confirmations. The analytics review trigger stays legacy-only.
+enum PaywallDisplayTrigger: String, Codable, Sendable {
+    case initial
+    case day3
+    case weekly
+    case appOpen = "app_open"
+    case chatResult = "chat_result"
+}
+
+enum AutomaticPaywallOpportunity {
+    case appOpen
+    case chatResult(createdCardCount: Int)
 }
 
 struct PaywallState: Codable, Equatable {
@@ -13,10 +26,14 @@ struct PaywallState: Codable, Equatable {
     let introTimeZone: String?
     let followUpShownAt: String?
     let periodicShownAt: String?
+    let lastShownAt: String?
+    let appOpenShownAt: String?
+    let chatResultShownAt: String?
 
     static let empty = PaywallState(
         introShownAt: nil, introLocalDate: nil, introTimeZone: nil,
-        followUpShownAt: nil, periodicShownAt: nil
+        followUpShownAt: nil, periodicShownAt: nil,
+        lastShownAt: nil, appOpenShownAt: nil, chatResultShownAt: nil
     )
 
     func merging(_ other: PaywallState) -> PaywallState {
@@ -27,7 +44,10 @@ struct PaywallState: Codable, Equatable {
             introLocalDate: introState.introLocalDate,
             introTimeZone: introState.introTimeZone,
             followUpShownAt: earlierPaywallTimestamp(self.followUpShownAt, other.followUpShownAt),
-            periodicShownAt: laterPaywallTimestamp(self.periodicShownAt, other.periodicShownAt)
+            periodicShownAt: laterPaywallTimestamp(self.periodicShownAt, other.periodicShownAt),
+            lastShownAt: laterPaywallTimestamp(self.lastShownAt, other.lastShownAt),
+            appOpenShownAt: laterPaywallTimestamp(self.appOpenShownAt, other.appOpenShownAt),
+            chatResultShownAt: laterPaywallTimestamp(self.chatResultShownAt, other.chatResultShownAt)
         )
     }
 
@@ -37,12 +57,25 @@ struct PaywallState: Codable, Equatable {
             introLocalDate: impression.reviewTrigger == .initial ? impression.localDate : nil,
             introTimeZone: impression.reviewTrigger == .initial ? impression.timeZone : nil,
             followUpShownAt: impression.reviewTrigger == .day3 ? impression.shownAt : nil,
-            periodicShownAt: impression.reviewTrigger == .weekly ? impression.shownAt : nil
+            periodicShownAt: impression.reviewTrigger == .weekly ? impression.shownAt : nil,
+            lastShownAt: impression.shownAt,
+            appOpenShownAt: impression.reviewTrigger == .appOpen ? impression.shownAt : nil,
+            chatResultShownAt: impression.reviewTrigger == .chatResult ? impression.shownAt : nil
         ))
     }
 
+    func allowsAutomaticOffer(now: Date) -> Bool {
+        guard let lastShownAt else { return true }
+        guard let shown = parseIsoTimestamp(value: lastShownAt) else { return false }
+        return now.timeIntervalSince(shown) >= 168 * 60 * 60
+    }
+
     func validated() throws -> PaywallState {
-        for timestamp in [self.introShownAt, self.followUpShownAt, self.periodicShownAt].compactMap({ $0 }) {
+        let timestamps = [
+            self.introShownAt, self.followUpShownAt, self.periodicShownAt,
+            self.lastShownAt, self.appOpenShownAt, self.chatResultShownAt
+        ]
+        for timestamp in timestamps.compactMap({ $0 }) {
             guard parseIsoTimestamp(value: timestamp) != nil else {
                 throw LocalStoreError.validation("Invalid paywall-state timestamp: \(timestamp)")
             }
@@ -65,7 +98,7 @@ struct PaywallShownRequest: Codable, Equatable {
     let shownAt: String
     let localDate: String
     let timeZone: String
-    let reviewTrigger: ReviewPaywallTrigger?
+    let reviewTrigger: PaywallDisplayTrigger?
 
     enum CodingKeys: String, CodingKey {
         case presentationId, shownAt, localDate, timeZone, reviewTrigger
@@ -97,30 +130,6 @@ func paywallLocalDate(now: Date, timeZone: TimeZone) -> String {
     return formatter.string(from: now)
 }
 
-/// `state` must belong to a free account. Every review paywall's cooldown counts from the latest
-/// after-review showing of any of the three; paywalls opened anywhere else do not count.
-func reviewPaywallTriggerIsDue(
-    trigger: ReviewPaywallTrigger,
-    state: PaywallState,
-    settings: ReviewPromptSettings,
-    counters: ReviewPromptCounters,
-    now: Date
-) -> Bool {
-    let lastShownAt = [state.introShownAt, state.followUpShownAt, state.periodicShownAt]
-        .compactMap { shownAt in shownAt.flatMap { parseIsoTimestamp(value: $0) } }
-        .max()
-    switch trigger {
-    case .initial:
-        return state.introShownAt == nil
-            && reviewPromptConfigAllows(settings: settings, counters: counters, lastShownAt: lastShownAt, now: now)
-    case .day3:
-        return state.followUpShownAt == nil
-            && reviewPromptConfigAllows(settings: settings, counters: counters, lastShownAt: lastShownAt, now: now)
-    case .weekly:
-        return reviewPromptConfigAllows(settings: settings, counters: counters, lastShownAt: lastShownAt, now: now)
-    }
-}
-
 private func earlierPaywallTimestamp(_ first: String?, _ second: String?) -> String? {
     guard let first else { return second }
     guard let second else { return first }
@@ -139,10 +148,10 @@ private func laterPaywallTimestamp(_ first: String?, _ second: String?) -> Strin
     return firstDate >= secondDate ? first : second
 }
 
-
 extension PaywallState {
     enum CodingKeys: String, CodingKey {
         case introShownAt, introLocalDate, introTimeZone, followUpShownAt, periodicShownAt
+        case lastShownAt, appOpenShownAt, chatResultShownAt
     }
 
     init(from decoder: Decoder) throws {
@@ -151,8 +160,10 @@ extension PaywallState {
         self.introLocalDate = try container.decode(String?.self, forKey: .introLocalDate)
         self.introTimeZone = try container.decode(String?.self, forKey: .introTimeZone)
         self.followUpShownAt = try container.decode(String?.self, forKey: .followUpShownAt)
-        // Absent only from states cached before the server sent it; the next server merge fills it.
         self.periodicShownAt = try container.decodeIfPresent(String.self, forKey: .periodicShownAt)
+        self.lastShownAt = try container.decodeIfPresent(String.self, forKey: .lastShownAt)
+        self.appOpenShownAt = try container.decodeIfPresent(String.self, forKey: .appOpenShownAt)
+        self.chatResultShownAt = try container.decodeIfPresent(String.self, forKey: .chatResultShownAt)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -162,5 +173,8 @@ extension PaywallState {
         try container.encode(self.introTimeZone, forKey: .introTimeZone)
         try container.encode(self.followUpShownAt, forKey: .followUpShownAt)
         try container.encode(self.periodicShownAt, forKey: .periodicShownAt)
+        try container.encode(self.lastShownAt, forKey: .lastShownAt)
+        try container.encode(self.appOpenShownAt, forKey: .appOpenShownAt)
+        try container.encode(self.chatResultShownAt, forKey: .chatResultShownAt)
     }
 }

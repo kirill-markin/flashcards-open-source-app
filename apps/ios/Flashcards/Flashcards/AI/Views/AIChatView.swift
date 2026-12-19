@@ -12,6 +12,7 @@ struct AIChatView: View {
     #endif
     @Environment(FlashcardsStore.self) var flashcardsStore: FlashcardsStore
     @Environment(PremiumPresenter.self) var premiumPresenter: PremiumPresenter
+    @Environment(\.requestChatQuotaSignIn) var requestChatQuotaSignIn
     @Environment(AppNavigationModel.self) var navigation: AppNavigationModel
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.tabBarPlacement) var tabBarPlacement
@@ -131,8 +132,21 @@ struct AIChatView: View {
             )
     }
 
-    var bodyLifecycleModifiers: some View {
+    private var chatQuotaPresentation: some View {
         self.bodyBaseModifiers
+            .onChange(of: self.chatStore.quotaRefusal, initial: true) { _, refusal in
+                self.handleQuotaRefusal(refusal)
+            }
+            .onChange(of: self.flashcardsStore.isOwnOpenAIKeyActive) { _, _ in
+                if self.isPresentationActive { self.refreshAIUsage() }
+            }
+            .onChange(of: self.flashcardsStore.cloudEntitlement) { _, _ in
+                if self.isPresentationActive { self.refreshAIUsage() }
+            }
+    }
+
+    var bodyLifecycleModifiers: some View {
+        self.chatQuotaPresentation
             .onAppear(perform: self.handleViewAppear)
             .onDisappear {
                 #if targetEnvironment(macCatalyst)
@@ -148,9 +162,6 @@ struct AIChatView: View {
                 #endif
                 self.recordComposerPresentation(operation: .focus, isVisible: self.isPresentationActive)
                 self.recordComposerFocusOwner(isFocused: isFocused)
-            }
-            .onChange(of: self.chatStore.quotaRefusal, initial: true) { _, refusal in
-                self.handleQuotaRefusal(refusal)
             }
             .onChange(of: self.navigation.aiChatPresentationRequest) { _, request in
                 self.handlePresentationRequestChange(request: request)
@@ -1025,13 +1036,13 @@ struct AIChatView: View {
         guard self.ensureExternalAIConsent() else {
             return
         }
-        self.dismissComposerFocus()
+        self.resignComposerFocus()
         self.chatStore.sendMessage()
     }
 
     /// Hardware Return keeps the composer focused for the next message, as on web and in Messages.
     func sendComposerMessageFromReturnKey() {
-        guard self.ensureExternalAIConsent() else {
+        guard self.premiumPresenter.request == nil, self.chatStore.quotaSignIn == nil, self.ensureExternalAIConsent() else {
             return
         }
         self.chatStore.sendMessage()
@@ -1040,6 +1051,11 @@ struct AIChatView: View {
     }
 
     func dismissComposerFocus() {
+        self.composerSelection = nil
+        self.resignComposerFocus()
+    }
+
+    private func resignComposerFocus() {
         #if targetEnvironment(macCatalyst)
         self.macCatalogComposerFocusRequest = nil
         self.restoresMacComposerFocus = false
@@ -1051,7 +1067,6 @@ struct AIChatView: View {
         }
         self.isComposerFocused = false
         self.chatStore.editorDiagnosticPresentation = self.composerDiagnosticPresentation
-        self.composerSelection = nil
         AIChatComposerUITextView.resignDeliberately {
             UIApplication.shared.sendAction(
                 #selector(UIResponder.resignFirstResponder),
@@ -1243,6 +1258,7 @@ struct AIChatView: View {
         }
 
         self.syncChatSurface(refreshConsent: true)
+        self.handleQuotaRefusal(self.chatStore.quotaRefusal)
         #if targetEnvironment(macCatalyst)
         self.restoreMacComposerFocusIfReady()
         #endif
@@ -1265,6 +1281,7 @@ struct AIChatView: View {
 
     func handleSurfaceInputsChange() {
         self.syncChatSurface(refreshConsent: false)
+        if self.isPresentationActive { self.refreshAIUsage() }
         self.handleAIChatPresentationRequest(
             request: self.presentationRequestCoordinator.deferredPresentationRequest,
             source: .surfaceInputsChanged
@@ -1293,7 +1310,11 @@ struct AIChatView: View {
         self.takeComposerFocusFromPreviousChat()
 
         self.handleQuotaRefusal(self.chatStore.quotaRefusal)
-        self.syncChatSurface(refreshConsent: self.chatStore.claimViewAppearRefresh(now: Date()))
+        let refreshes = self.chatStore.claimViewAppearRefresh(now: Date())
+        self.syncChatSurface(refreshConsent: refreshes)
+        if refreshes || self.flashcardsStore.currentAIMonthlyUsage == nil {
+            self.refreshAIUsage()
+        }
         self.handleAIChatPresentationRequest(
             request: self.presentationRequestCoordinator.deferredPresentationRequest,
             source: .selectedAITab
@@ -1301,13 +1322,28 @@ struct AIChatView: View {
     }
 
     private func handleQuotaRefusal(_ refusal: AIChatQuotaRefusal?) {
-        guard self.isPresentationActive,
+        guard self.isPresentationActive, self.scenePhase == .active,
               let refusal,
               self.chatStore.quotaRefusal?.id == refusal.id else { return }
         self.chatStore.quotaRefusal = nil
         guard refusal.userId == self.flashcardsStore.cloudSettings?.linkedUserId,
-              refusal.cloudState == self.flashcardsStore.cloudSettings?.cloudState else { return }
-        self.premiumPresenter.present(reason: .aiLimit, analyticsEntryPoint: .aiLimit, entitlement: self.flashcardsStore.cloudEntitlement, identity: try? self.flashcardsStore.appleSubscriptionIdentity())
+              refusal.cloudState == self.flashcardsStore.cloudSettings?.cloudState,
+              let quota = self.chatStore.currentComposerDraft().quota, quota.wasRefused, quota.id == refusal.id else { return }
+        self.presentChatLimit()
+    }
+
+    func presentChatLimit() {
+        guard self.isPresentationActive, self.premiumPresenter.request == nil,
+              self.chatStore.quotaSignIn == nil, self.chatStore.activeAttachmentTransferCount == 0,
+              self.flashcardsStore.activeCloudSignInSheetCount == 0 else { return }
+        let scope = self.chatStore.currentSessionScope()
+        let identity = try? self.flashcardsStore.appleSubscriptionIdentity()
+        let signIn = self.requestChatQuotaSignIn
+        self.premiumPresenter.presentChatLimit(
+            entitlement: self.flashcardsStore.cloudEntitlement, identity: identity
+        ) {
+            if let identity { signIn?.start(identity, scope) }
+        }
     }
 
     func handleDictationStateViewChange(nextState: AIChatDictationState) {

@@ -64,9 +64,12 @@ internal class AiChatRuntimeLifecycleCoordinator(
             retryBootstrapIfLoadingWithoutOwner(accessContext = accessContext)
             return
         }
+        context.studyResults.clear()
         context.clearTagBadgeRuns()
         accessContextLoadGeneration += 1L
         val loadGeneration: Long = accessContextLoadGeneration
+        // Switching back before a previous load finishes must not make its old composer eligible.
+        context.runtimeStateMutable.update { it.copy(loadedAccessKey = null) }
         cancelActiveDictation("AI dictation cancelled because access context changed.")
         context.activeStopJob?.cancel()
         context.activeStopJob = null
@@ -222,6 +225,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
 
     fun onScreenHidden() {
         context.screenVisibility.value = false
+        context.studyResults.clear()
         detachLiveStream("AI live stream detached because the screen is no longer visible.")
     }
 
@@ -231,7 +235,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
         val currentState = context.runtimeStateMutable.value
         val accessContext = context.activeAccessContext ?: return
         val activeWorkspaceId = accessContext.workspaceId ?: return
-        if (currentState.workspaceId != activeWorkspaceId) {
+        if (currentState.isRecoveringDraft || currentState.workspaceId != activeWorkspaceId) {
             return
         }
         // Returning from the permission dialog must not bootstrap away the active dictation.

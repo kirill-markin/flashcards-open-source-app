@@ -2,15 +2,33 @@ import Foundation
 
 @MainActor
 extension FlashcardsStore {
-    /// The usage last read for the identity that is current now, if any.
     var currentAIMonthlyUsage: AIMonthlyUsage? {
         guard let snapshot = self.aiUsageSnapshot,
-              let userId = self.cloudSettings?.linkedUserId,
-              snapshot.userId == userId else {
+              snapshot.identity == (try? self.appleSubscriptionIdentity()) else {
             return nil
         }
 
         return snapshot.usage
+    }
+
+    func recordAIUsageRefusal() {
+        self.aiUsageRefreshGeneration += 1
+        if self.currentAIMonthlyUsage?.remainingMessages != 0 {
+            self.aiUsageSnapshot = nil
+        }
+    }
+
+    func invalidateAIUsageForEntitlementChange() {
+        self.aiUsageRefreshGeneration += 1
+        if let paid = self.cloudEntitlement?.hasPremiumAi, let usage = self.currentAIMonthlyUsage,
+           paid != (usage.premiumAccountKind != nil) {
+            self.aiUsageSnapshot = nil
+        }
+    }
+
+    func invalidateAIUsage() {
+        self.aiUsageRefreshGeneration += 1
+        self.aiUsageSnapshot = nil
     }
 
     /**
@@ -20,27 +38,37 @@ extension FlashcardsStore {
      count only informs and never gates AI.
      */
     func refreshAIUsage() async {
+        guard !self.deferChatRequestDuringGuestUpgrade(.usage) else { return }
+        self.aiUsageRefreshGeneration += 1
+        let generation = self.aiUsageRefreshGeneration
         do {
+            guard let settings = self.cloudSettings, settings.cloudState == .guest || settings.cloudState == .linked else {
+                return
+            }
+            let identity = try self.appleSubscriptionIdentity()
             let session: CloudLinkedSession
-            switch self.cloudSettings?.cloudState {
-            case .linked:
-                try self.throwIfCloudCredentialRecoveryRequired()
-                session = try await self.prepareAuthenticatedCloudSessionForAI()
-            case .guest:
+            if identity.isGuest {
                 guard let guestSession = self.cloudRuntime.activeCloudSession() else {
                     return
                 }
                 session = guestSession
-            case .disconnected, .linkingReady, nil:
-                return
+            } else {
+                try self.throwIfCloudCredentialRecoveryRequired()
+                session = try await self.prepareAuthenticatedCloudSessionForAI()
             }
-
+            guard generation == self.aiUsageRefreshGeneration,
+                  !self.deferChatRequestDuringGuestUpgrade(.usage),
+                  session.userId == identity.userId, session.authorization.isGuest == identity.isGuest,
+                  session.apiBaseUrl == identity.apiBaseUrl, session.configurationMode == identity.configurationMode else { return }
             let usage = try await loadAIMonthlyUsage(
                 urlSession: URLSession.shared,
                 session: session
             )
-            self.aiUsageSnapshot = AIUsageSnapshot(userId: session.userId, usage: usage)
+            guard generation == self.aiUsageRefreshGeneration else { return }
+            try self.requireAppleSubscriptionIdentity(identity)
+            self.aiUsageSnapshot = AIUsageSnapshot(identity: identity, usage: usage)
         } catch {
+            guard generation == self.aiUsageRefreshGeneration else { return }
             if isRequestCancellationError(error: error) || isSilentlyIgnorableNetworkTransportFailure(error: error) {
                 return
             }

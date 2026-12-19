@@ -5,6 +5,7 @@ import type {
   EntitlementGrantInput,
   EntitlementPurchaseInput,
   PurchaseEnvironment,
+  PurchaseKind,
   PurchaseProvider,
   PurchaseStatus,
   ResolvedEntitlement,
@@ -24,6 +25,7 @@ type PurchaseJson = Readonly<{
   purchase_id: string;
   provider: string;
   environment: string;
+  kind: string;
   tier: string;
   status: string;
   is_trial: boolean;
@@ -83,6 +85,14 @@ function requireEntitlementTier(value: string, rowDescription: string): Entitlem
   }
 
   return value;
+}
+
+function requirePurchaseKind(value: string, purchaseId: string): PurchaseKind {
+  if (value === "subscription" || value === "one_time") {
+    return value;
+  }
+
+  throw new Error(`Billing purchase ${purchaseId} has an unknown kind: ${value}`);
 }
 
 function requirePurchaseStatus(value: string, purchaseId: string): PurchaseStatus {
@@ -147,6 +157,7 @@ const entitlementResolutionInputsQuery = [
   "'purchase_id', purchases.purchase_id::text,",
   "'provider', purchases.provider,",
   "'environment', purchases.environment,",
+  "'kind', purchases.kind,",
   "'tier', purchases.tier,",
   "'status', purchases.status,",
   "'is_trial', purchases.is_trial,",
@@ -197,6 +208,7 @@ function toEntitlementResolutionInputs(
       purchaseId: purchase.purchase_id,
       provider: requirePurchaseProvider(purchase.provider, purchase.purchase_id),
       environment: requirePurchaseEnvironment(purchase.environment, purchase.purchase_id),
+      kind: requirePurchaseKind(purchase.kind, purchase.purchase_id),
       tier: requireEntitlementTier(purchase.tier, `purchase ${purchase.purchase_id}`),
       status: requirePurchaseStatus(purchase.status, purchase.purchase_id),
       isTrial: purchase.is_trial,

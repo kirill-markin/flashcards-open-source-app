@@ -47,7 +47,7 @@ extension AIChatStore {
 
     func sendMessage() {
         guard self.isChatInteractive, self.isLiveReconciliationPending == false,
-              self.activeAttachmentTransferCount == 0 else {
+              self.activeAttachmentTransferCount == 0, self.quotaSignIn == nil else {
             return
         }
         if self.isComposerBusy || self.dictationState != .idle || self.isAIImportDraftBlocked {
@@ -105,7 +105,7 @@ extension AIChatStore {
             self.showGeneralError(error: error)
             return
         }
-        var preparedDraft = self.currentComposerDraft()
+        var preparedDraft = self.currentComposerDraft().withSelection(self.composerSelection)
         let isAIImportRetry = preparedDraft.aiImportRequestId != nil
         let historySelection = self.selectedHistorySession
         let initialHistoryWorkspaceId = self.historyWorkspaceId()
@@ -180,7 +180,6 @@ extension AIChatStore {
                         self.persistStateSynchronously(state: preSendSnapshot.persistedState)
                     }
                 }
-                self.resetRunToolCallTracking()
                 self.transitionToStartingRun()
                 let tagBadgeContext = self.flashcardsStore.recentTagBadgeContext.flatMap { context in
                     context.scope.workspaceId == session.workspaceId && context.scope.accountId == session.userId
@@ -376,11 +375,15 @@ extension AIChatStore {
         preSendSnapshot: AIChatPreSendSnapshot,
         draft: AIChatComposerDraft
     ) {
-        let isAiLimitReached = didAcceptRun == false && isAiLimitReachedError(error: error)
-        // Signing in is the fix only while this install has no account; a signed-in caller must not be
-        // told to create one, so only the unlinked states keep the upgrade prompt.
-        let shouldShowGuestQuotaUpgradePrompt = isAiLimitReached && self.usesGuestAIRestrictions
-        let didProvisionAIImportSession = draft.origin == .aiImport && self.requiresRemoteSessionProvisioning == false
+        let isAiLimitReached = !didAcceptRun && isAIChatMonthlyLimitError(error)
+        let shouldPresentLimit = isAiLimitReached && draft.quota?.wasRefused != true
+        var draft = draft
+        if shouldPresentLimit {
+            draft.quota = AIChatDraftQuota(
+                id: draft.quota?.id ?? UUID(), wasRefused: true, resumesHistory: draft.quota?.resumesHistory == true
+            )
+        }
+        let didProvisionSession = (draft.origin == .aiImport || isAiLimitReached) && !self.requiresRemoteSessionProvisioning
         self.repairStatus = nil
         self.transitionToIdle()
         self.activeStreamingMessageId = nil
@@ -388,7 +391,7 @@ extension AIChatStore {
 
         if didAcceptRun == false && didAppendOptimisticMessages {
             self.restorePreSendState(preSendSnapshot)
-            if didProvisionAIImportSession {
+            if didProvisionSession {
                 self.requiresRemoteSessionProvisioning = false
             }
             self.suppressDraftRestore = false
@@ -403,14 +406,6 @@ extension AIChatStore {
                 sessionId: self.chatSessionId.isEmpty ? nil : self.chatSessionId,
                 draft: draft
             )
-            if shouldShowGuestQuotaUpgradePrompt {
-                self.appendAssistantAccountUpgradePrompt(
-                    message: hasPremiumAccess(entitlement: self.flashcardsStore.cloudEntitlement)
-                        ? aiChatAccountLimitReachedMessage(usage: nil)
-                        : aiChatGuestLimitReachedMessage(),
-                    buttonTitle: aiChatGuestQuotaButtonTitle
-                )
-            }
             self.schedulePersistCurrentState()
         }
 
@@ -418,7 +413,9 @@ extension AIChatStore {
             let staleSessionId = self.chatSessionId
             if draft.origin == .aiImport {
                 // The server checks for the original request before refusing a stale session.
-                self.moveAIImportToFreshDraft(staleSessionId: staleSessionId, draft: draft)
+                var freshDraft = draft
+                freshDraft.aiImportRequestId = nil
+                self.moveToFreshDraft(staleSessionId: staleSessionId, draft: freshDraft)
             } else {
                 self.switchToCurrentChatAfterSessionNotCurrent(staleSessionId: staleSessionId, draft: draft)
             }
@@ -426,8 +423,11 @@ extension AIChatStore {
         }
 
         if isAiLimitReached {
+            self.flashcardsStore.recordAIUsageRefusal()
+            self.refreshAIUsage()
+            guard shouldPresentLimit, let quota = draft.quota else { return }
             self.quotaRefusal = AIChatQuotaRefusal(
-                id: UUID(),
+                id: quota.id,
                 userId: self.flashcardsStore.cloudSettings?.linkedUserId,
                 cloudState: self.flashcardsStore.cloudSettings?.cloudState
             )
@@ -486,13 +486,16 @@ extension AIChatStore {
         self.showGeneralError(error: error)
     }
 
-    /// A concurrent New on another device must not move the import into an existing chat's draft.
-    private func moveAIImportToFreshDraft(staleSessionId: String, draft: AIChatComposerDraft) {
-        var freshDraft = draft
-        freshDraft.aiImportRequestId = nil
-        self.startFreshLocalDraftSession(draft: freshDraft)
+    func moveToFreshDraft(staleSessionId: String, draft: AIChatComposerDraft) {
+        self.startFreshLocalDraftSession(draft: draft)
+        let workspaceId = self.historyWorkspaceId()
+        guard self.historyStore.loadDraft(workspaceId: workspaceId, sessionId: self.chatSessionId) == draft,
+              self.historyStore.loadState(workspaceId: workspaceId).chatSessionId == self.chatSessionId else {
+            self.showGeneralError(error: CocoaError(.fileWriteUnknown))
+            return
+        }
         self.persistDraftStateImmediately(
-            workspaceId: self.historyWorkspaceId(),
+            workspaceId: workspaceId,
             sessionId: staleSessionId,
             draft: AIChatComposerDraft(inputText: "", pendingAttachments: [])
         )

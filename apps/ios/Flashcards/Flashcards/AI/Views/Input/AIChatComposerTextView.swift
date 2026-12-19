@@ -353,7 +353,7 @@ private func aiChatPasteboardHoldsAttachment(pasteboard: UIPasteboard) -> Bool {
 }
 
 /// Selection indices may belong to a previous text value; those are not applied.
-private func aiChatComposerNSRange(text: String, selection: TextSelection?) -> NSRange? {
+func aiChatComposerNSRange(text: String, selection: TextSelection?) -> NSRange? {
     guard case .selection(let range) = selection?.indices,
           range.lowerBound >= text.startIndex,
           range.upperBound <= text.endIndex,

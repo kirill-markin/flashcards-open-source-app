@@ -1,4 +1,5 @@
 import type { AuthTransport } from "../auth";
+import type { DatabaseExecutor } from "../database";
 import { unsafeTransaction } from "../database/unsafe";
 import { isStandaloneDeployment } from "../deployment/standalone";
 import {
@@ -19,7 +20,7 @@ import {
   lockEntitlementSnapshotInExecutor,
   matchesResolvedEntitlement,
   upsertEntitlementSnapshotInExecutor,
-  type EntitlementSnapshotWriteOutcome,
+  type EntitlementResolutionInputs,
   type ReplacedEntitlementSnapshotState,
 } from "./store";
 import {
@@ -35,15 +36,14 @@ import {
  * person's rows won is a support question, not something a client should read. Current AI consumption
  * is not published either, so this object does not change after every AI call.
  *
- * The rank travels with the id because gating is defined as a rank comparison and a client must never
- * hold a tier table of its own (docs/premium-entitlements.md, "Tiers"). Without it, every client would
- * have to map ids to ranks itself, and a tier shipped after a client's release would fail closed there
- * instead of rendering its display name and gating correctly.
+ * The winning tier alone cannot tell a subscriber whether they will keep styles after expiry.
  */
 export type EntitlementWire = Readonly<{
   tier: EntitlementTier;
   tierRank: number;
   tierDisplayName: string;
+  ownsStyles: boolean;
+  hasPremiumAi: boolean;
   status: EntitlementStatus;
   until: string | null;
   isTrial: boolean;
@@ -56,6 +56,8 @@ export function toEntitlementWire(resolved: ResolvedEntitlement): EntitlementWir
     tier: resolved.tier,
     tierRank: getEntitlementTierRank(resolved.tier),
     tierDisplayName: getEntitlementTierDisplayName(resolved.tier),
+    ownsStyles: resolved.ownsStyles,
+    hasPremiumAi: resolved.hasPremiumAi,
     status: resolved.status,
     until: resolved.until === null ? null : resolved.until.toISOString(),
     isTrial: resolved.isTrial,
@@ -85,12 +87,14 @@ export function resolveAccountKindForSignedInAuth(initiatingAuthIsSignedIn: bool
 }
 
 /**
- * A standalone self-host has no billing: every account holds the highest tier for good, and the
- * purchases, grants and cached snapshot are never read.
+ * Standalone grants the highest tier for local features without reading billing data.
+ * The server operator controls AI funding separately.
  */
 function resolveStandaloneEntitlement(accountKind: AccountKind): ResolvedEntitlement {
   return {
     tier: highestEntitlementTier,
+    ownsStyles: false,
+    hasPremiumAi: false,
     status: "active",
     until: null,
     isTrial: false,
@@ -161,9 +165,8 @@ function readReplacedEntitlementState(
  * resolution carrying an older clock than the stored row stores nothing, and a fact from it would
  * describe a state that never became current.
  *
- * A move of the paid-through date alone is a renewal rather than a change in access, and is handled
- * below. The stored row differs whenever `until`, `is_trial`, `will_renew` or `source` moved too,
- * which is what keeps the cache correct, and none of those changes what the person may do.
+ * A move of the paid-through date alone is a renewal. Only tier and status describe the
+ * access transition this fact reports.
  */
 async function reportEntitlementChange(
   userId: string,
@@ -203,10 +206,6 @@ async function reportEntitlementChange(
     return;
   }
 
-  if (previous.tier === resolved.tier && previous.status === resolved.status) {
-    return;
-  }
-
   await recordEntitlementChangedAnalytics({
     userId,
     fromTier: previous.tier,
@@ -220,16 +219,42 @@ async function reportEntitlementChange(
   });
 }
 
-/**
- * What one writing refresh did: the access it replaced, the resolution it derived behind the lock, and
- * whether that resolution became the stored one. All three come out of the transaction together
- * because only there are they consistent with each other.
- */
 type EntitlementRefresh = Readonly<{
-  replaced: ReplacedEntitlementSnapshotState | null;
   resolved: ResolvedEntitlement;
-  outcome: EntitlementSnapshotWriteOutcome;
+  publishChange: (() => Promise<void>) | null;
 }>;
+
+function resolveCachedEntitlement(
+  inputs: EntitlementResolutionInputs, accountKind: AccountKind, now: Date,
+): ResolvedEntitlement | null {
+  const resolved = resolveEntitlement(inputs.purchases, inputs.grants, accountKind, now);
+  return inputs.cached !== null && matchesResolvedEntitlement(inputs.cached, resolved) ? resolved : null;
+}
+
+async function writeEntitlementSnapshotInExecutor(
+  executor: DatabaseExecutor, userId: string, accountKind: AccountKind, now: Date,
+): Promise<EntitlementRefresh> {
+  const replaced = await lockEntitlementSnapshotInExecutor(executor, userId);
+  const inputs = await loadEntitlementResolutionInputsInExecutor(executor, userId);
+  const resolved = resolveEntitlement(inputs.purchases, inputs.grants, accountKind, now);
+  const outcome = await upsertEntitlementSnapshotInExecutor(executor, userId, resolved, now);
+  // Analytics commits independently. Publish only after the snapshot transaction commits.
+  const publishChange = replaced !== null && outcome === "stored"
+    && (replaced.tier !== resolved.tier || replaced.status !== resolved.status)
+    ? () => reportEntitlementChange(userId, replaced, resolved, now)
+    : null;
+  return { resolved, publishChange };
+}
+
+export async function refreshEntitlementSnapshotInExecutor(
+  executor: DatabaseExecutor, userId: string, accountKind: AccountKind, now: Date,
+): Promise<(() => Promise<void>) | null> {
+  if (isStandaloneDeployment()) return null;
+  const inputs = await loadEntitlementResolutionInputsInExecutor(executor, userId);
+  if (resolveCachedEntitlement(inputs, accountKind, now) !== null) return null;
+  const refresh = await writeEntitlementSnapshotInExecutor(executor, userId, accountKind, now);
+  return refresh.publishChange;
+}
 
 /**
  * The same resolution without the cache refresh: the inputs read, the pure resolver, and the wire
@@ -295,56 +320,12 @@ export async function resolveEntitlementSnapshotForUser(
   }
 
   const inputs = await loadEntitlementResolutionInputs(userId);
-  const resolved = resolveEntitlement(
-    inputs.purchases,
-    inputs.grants,
-    accountKind,
-    now,
-  );
-  const cached = inputs.cached;
-  if (cached === null || !matchesResolvedEntitlement(cached, resolved)) {
-    // The entitlement looks changed for this person, which is the only branch that writes, and the one
-    // place the entitlement change fact is reported from. The other five facts the billing layer
-    // writes - a trial start, a paid purchase, a revoke, and auto-renew disabled and re-enabled -
-    // belong to the writer that records a provider's purchase transition
-    // (../productAnalytics/serverFacts/billingFacts.ts).
-    //
-    // "Looks changed" is all the comparison above can say, and it is only used to decide whether to
-    // open the transaction: being wrong costs one transaction that stores nothing. Everything that is
-    // stored or reported is derived again below, behind the lock.
-    const refresh = await unsafeTransaction(async (executor): Promise<EntitlementRefresh> => {
-      const replaced = await lockEntitlementSnapshotInExecutor(executor, userId);
-      const lockedInputs = await loadEntitlementResolutionInputsInExecutor(executor, userId);
-      const lockedResolution = resolveEntitlement(
-        lockedInputs.purchases,
-        lockedInputs.grants,
-        accountKind,
-        now,
-      );
-      const outcome = await upsertEntitlementSnapshotInExecutor(
-        executor,
-        userId,
-        lockedResolution,
-        now,
-      );
-      return { replaced, resolved: lockedResolution, outcome };
-    });
+  const cached = resolveCachedEntitlement(inputs, accountKind, now);
+  if (cached !== null) return toEntitlementWire(cached);
 
-    const replaced = refresh.replaced;
-    if (replaced !== null && refresh.outcome === "stored") {
-      // Emitted after the transaction rather than inside it: the analytics writer holds its own
-      // connection and commits at once, so a fact emitted inside would survive a rollback of the very
-      // row it reports. Awaited, because this runs in a Lambda that stops executing once the response
-      // is returned, and it cannot fail the pull: the shared emitter reports a refused write as a
-      // warning and returns.
-      await reportEntitlementChange(userId, replaced, refresh.resolved, now);
-    }
-
-    // The resolution behind the lock is the newer of the two, whether or not it won the write, so it is
-    // the one published. A `superseded` outcome means another resolution's clock was ahead of this
-    // request's start, not that this answer was derived from staler rows.
-    return toEntitlementWire(refresh.resolved);
-  }
-
-  return toEntitlementWire(resolved);
+  const refresh = await unsafeTransaction((executor) =>
+    writeEntitlementSnapshotInExecutor(executor, userId, accountKind, now));
+  await refresh.publishChange?.();
+  // Even a superseded write read newer inputs than the initial comparison.
+  return toEntitlementWire(refresh.resolved);
 }

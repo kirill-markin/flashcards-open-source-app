@@ -3,31 +3,36 @@ import { dispatchStripeLifecycleEmails } from "./email";
 import { z } from "zod";
 import type { DatabaseExecutor } from "../../database";
 import { unsafeTransaction } from "../../database/unsafe";
+import { publishOneTimeTransition } from "../oneTime/facts";
+import type { OneTimeCommittedTransition } from "../oneTime/store";
 import {
-  StripeBillingError, type StripeCustomerIdentity, type StripeEnvironment, type StripeLifecycleResult,
+  StripeBillingError, type StripeCheckoutAttempt, type StripeCustomerIdentity, type StripeEnvironment, type StripeLifecycleResult,
   type StripePurchaseState,
 } from "./contracts";
-import { loadStripeProvider, type StripeProvider } from "./provider";
+import { loadStripeProvider, objectId, type StripeChargeAttribution, type StripeProvider } from "./provider";
 import {
-  loadStripeCheckoutAttemptInExecutor, recordStripeCheckoutSessionInExecutor,
+  findStripeEventAttemptInExecutor, listStripeCheckoutAttemptsInExecutor, lockRetiredStripePaymentIdentityInExecutor,
+  recordStripeCheckoutSessionInExecutor, requireStripeCheckoutBinding,
 } from "./identityStore";
 import {
   normalizeStripePurchase, stripeEventReference, stripeTimestamp, type StripeEventReference,
 } from "./state";
 import {
-  failStripeEventInExecutor, finishStripeEventInExecutor, lockStripeEventInExecutor,
-  lockStripeIdentityForLifecycleInExecutor, lockStripePurchasesInExecutor,
+  failStripeEventInExecutor, finishStripeEventInExecutor, hasOwnedStripeStylesPaymentInExecutor,
+  lockStripeEventInExecutor, lockStripeIdentityForLifecycleInExecutor, lockStripePurchasesInExecutor,
   persistStripePurchaseInExecutor, readStripePurchaseInExecutor, retainStripeEventInExecutor,
 } from "./store";
 import { publishStripeTransitions, type StripeCommittedTransition } from "./facts";
+import { reconcileStripeStylesInExecutor, verifyStripeStylesCheckoutNotice } from "./styles";
 
 type StripeEventTarget = Readonly<{
   subscriptionIds: ReadonlyArray<string>;
-  checkout: Stripe.Checkout.Session | null;
+  checkout: Readonly<{ session: Stripe.Checkout.Session; attempt: StripeCheckoutAttempt }> | null;
 }>;
 
-function objectId(value: string | Readonly<{ id: string }> | null): string | null {
-  return typeof value === "string" ? value : value?.id ?? null;
+function targetPurchaseId(target: StripeEventTarget): string | null {
+  return target.checkout?.session.mode === "payment"
+    ? objectId(target.checkout.session.payment_intent) : target.subscriptionIds[0] ?? null;
 }
 
 function requireCustomerId(identity: StripeCustomerIdentity): string {
@@ -38,22 +43,56 @@ function requireCustomerId(identity: StripeCustomerIdentity): string {
   return identity.customerId;
 }
 
+async function lockStripeEventIdentity(
+  executor: DatabaseExecutor, environment: StripeEnvironment, customerId: string, charge: StripeChargeAttribution | null,
+): Promise<StripeCustomerIdentity | null> {
+  const locked = await lockStripeIdentityForLifecycleInExecutor(executor, environment, customerId);
+  if (locked !== null) return locked.identity;
+  if (charge?.paymentIntentId == null) return null;
+  return lockRetiredStripePaymentIdentityInExecutor(executor, environment, customerId, charge.paymentIntentId);
+}
+
 async function resolveStripeEventTarget(
-  executor: DatabaseExecutor, provider: StripeProvider,
-  identity: StripeCustomerIdentity, reference: StripeEventReference,
+  executor: DatabaseExecutor, provider: StripeProvider, identity: StripeCustomerIdentity,
+  event: Stripe.Event, reference: StripeEventReference, charge: StripeChargeAttribution | null,
 ): Promise<StripeEventTarget | null> {
-  const customerId = requireCustomerId(identity);
-  try {
-    if (reference.kind === "checkout") {
-      const checkout = await provider.retrieveCheckout(reference.objectId, customerId);
-      if (checkout.client_reference_id === null || !z.uuid().safeParse(checkout.client_reference_id).success) return null;
-      const attempt = await loadStripeCheckoutAttemptInExecutor(executor, checkout.client_reference_id, provider.environment);
-      if (attempt === null || attempt.identityId !== identity.identityId || attempt.userId !== identity.userId
-        || attempt.accountDeletedAt !== null || (attempt.sessionId !== null && attempt.sessionId !== checkout.id)) return null;
+  const customerId = identity.customerId;
+  if (customerId === null) return null;
+  const session = reference.kind === "checkout" ? await provider.retrieveCheckoutSession(reference.objectId)
+    : charge?.paymentIntentId == null ? null : await provider.findPaymentCheckout(charge.paymentIntentId);
+  // Discovery may see unrelated products. Once any identifier names a reservation, every binding must agree.
+  if (session !== null || charge !== null) {
+    const ids = [session?.client_reference_id, session?.metadata?.nibomo_checkout_attempt_id, charge?.attemptId]
+      .filter((id): id is string => z.uuid().safeParse(id).success);
+    const attempt = session === null && ids.length === 0 ? null
+      : await findStripeEventAttemptInExecutor(executor, provider.environment, session?.id ?? null, ids);
+    if (attempt !== null && (attempt.identityId !== identity.identityId || attempt.userId !== identity.userId
+      || attempt.accountDeletedAt?.getTime() !== identity.accountDeletedAt?.getTime()
+      || (charge?.attemptId != null && charge.attemptId !== attempt.attemptId))) {
+      throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
+        "Stripe payment and Checkout reservation ownership do not match.");
+    }
+    if (session !== null && attempt !== null) {
+      const checkout = await provider.validateCheckout(session, customerId, attempt.priceId);
+      requireStripeCheckoutBinding(attempt, checkout);
+      if (attempt.product === "styles") verifyStripeStylesCheckoutNotice(event, checkout);
+      if (charge !== null && (charge.paymentIntentId === null || charge.paymentIntentId !== objectId(checkout.payment_intent))) {
+        throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
+          "The adjustment does not match the Styles Checkout payment.");
+      }
       const subscriptionId = objectId(checkout.subscription);
       if (subscriptionId !== null) await provider.retrieveSubscription(subscriptionId, customerId);
-      return { checkout, subscriptionIds: subscriptionId === null ? [] : [subscriptionId] };
+      return { checkout: { session: checkout, attempt }, subscriptionIds: subscriptionId === null ? [] : [subscriptionId] };
     }
+    if (identity.accountDeletedAt !== null || attempt?.product === "styles"
+      || (charge?.paymentIntentId != null
+        && await hasOwnedStripeStylesPaymentInExecutor(executor, identity, charge.paymentIntentId))) {
+      throw new StripeBillingError("STRIPE_RESPONSE_INVALID", true,
+        "The Styles charge has no matching Checkout yet. Retry the delivery.");
+    }
+    if (session !== null) return null;
+  }
+  try {
     if (reference.kind === "invoice") {
       const invoice = await provider.retrieveInvoice(reference.objectId, customerId);
       const subscriptionId = objectId(invoice.parent?.subscription_details?.subscription ?? null);
@@ -79,14 +118,16 @@ async function resolveStripeEventTarget(
 }
 
 async function recordCheckoutTarget(
-  executor: DatabaseExecutor, provider: StripeProvider, target: StripeEventTarget,
-): Promise<void> {
-  if (target.checkout === null || target.checkout.client_reference_id === null) return;
-  const attempt = await loadStripeCheckoutAttemptInExecutor(
-    executor, target.checkout.client_reference_id, provider.environment);
-  if (attempt === null) throw new StripeBillingError("STRIPE_STORAGE_CONFLICT", true,
-    "Stripe Checkout reservation disappeared during lifecycle reconciliation.");
-  await recordStripeCheckoutSessionInExecutor(executor, attempt, target.checkout);
+  executor: DatabaseExecutor, provider: StripeProvider, target: StripeEventTarget, event: Stripe.Event,
+): Promise<OneTimeCommittedTransition | null> {
+  if (target.checkout === null) return null;
+  const { session, attempt } = target.checkout;
+  if (attempt.accountDeletedAt === null) await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
+  if (attempt.product !== "styles" || event.type === "checkout.session.expired") return null;
+  if (session.status !== "complete") throw new StripeBillingError("STRIPE_RESPONSE_INVALID", true,
+    "Stripe has not confirmed the completed Styles Checkout for this delivery. Retry reconciliation.");
+  const result = await reconcileStripeStylesInExecutor(executor, provider, attempt, session, event);
+  return result.transition;
 }
 
 export async function retrieveStableStripePurchaseState(
@@ -121,7 +162,6 @@ export async function reconcileStripeSubscriptionsInExecutor(
   await lockStripePurchasesInExecutor(executor, provider.environment, subscriptionIds);
   const transitions: Array<StripeCommittedTransition> = [];
   for (const subscriptionId of [...new Set(subscriptionIds)].sort()) {
-    // No event payload status, invoice id or event.created participates in the access decision.
     const state = await retrieveStableStripePurchaseState(provider, customerId, subscriptionId);
     const previous = await readStripePurchaseInExecutor(executor, provider.environment, subscriptionId);
     const purchase = await persistStripePurchaseInExecutor(executor, identity, state);
@@ -130,17 +170,45 @@ export async function reconcileStripeSubscriptionsInExecutor(
   return transitions;
 }
 
+export async function reconcileStripeCheckoutsInExecutor(
+  executor: DatabaseExecutor, provider: StripeProvider, identity: StripeCustomerIdentity,
+  attempts: ReadonlyArray<StripeCheckoutAttempt>, sessions: ReadonlyArray<Stripe.Checkout.Session>,
+): Promise<Readonly<{ stylesTransitions: ReadonlyArray<OneTimeCommittedTransition>; released: ReadonlySet<string> }>> {
+  const stylesTransitions: Array<OneTimeCommittedTransition> = [];
+  const released = new Set<string>();
+  for (const session of sessions) {
+    const attempt = attempts.find((candidate) => candidate.attemptId === session.client_reference_id);
+    if (attempt === undefined || attempt.userId !== identity.userId || attempt.identityId !== identity.identityId) {
+      throw new StripeBillingError("STRIPE_RECOVERY_REQUIRED", false,
+        "A Nibomo Checkout has no owned reservation. Contact support before starting another purchase.");
+    }
+    await recordStripeCheckoutSessionInExecutor(executor, attempt, session);
+    if (attempt.product !== "styles" || session.status !== "complete") continue;
+    const payment = await reconcileStripeStylesInExecutor(executor, provider, attempt, session, null);
+    if (payment.transition !== null) stylesTransitions.push(payment.transition);
+    if (payment.status === "revoked" || payment.status === "failed") released.add(session.id);
+  }
+  return { stylesTransitions, released };
+}
+
 export async function reconcileStripeCustomer(
   provider: StripeProvider, customerId: string,
 ): Promise<ReadonlyArray<StripeCommittedTransition>> {
-  const transitions = await unsafeTransaction(async (executor) => {
+  const { transitions, stylesTransitions } = await unsafeTransaction(async (executor) => {
     const locked = await lockStripeIdentityForLifecycleInExecutor(executor, provider.environment, customerId);
     if (locked === null) throw new StripeBillingError("STRIPE_ACCOUNT_RETIRED", false,
       "Stripe customer is unowned or retired. Reconcile the account identity before refreshing.");
+    const attempts = await listStripeCheckoutAttemptsInExecutor(executor, locked.identity);
+    const sessions = attempts.some((attempt) => attempt.product === "styles")
+      ? (await provider.listCheckouts(customerId)).filter((session) => session.mode === "payment") : [];
+    const { stylesTransitions } = await reconcileStripeCheckoutsInExecutor(
+      executor, provider, locked.identity, attempts, sessions);
     const subscriptions = await provider.listSubscriptions(customerId);
-    return reconcileStripeSubscriptionsInExecutor(executor, provider, locked.identity,
+    const transitions = await reconcileStripeSubscriptionsInExecutor(executor, provider, locked.identity,
       subscriptions.map((subscription) => subscription.id), new Date());
+    return { transitions, stylesTransitions };
   });
+  for (const transition of stylesTransitions) await publishOneTimeTransition(transition);
   await publishStripeTransitions(transitions);
   return transitions;
 }
@@ -153,37 +221,42 @@ export async function handleStripeWebhook(
   stripeTimestamp(event.created);
   const reference = stripeEventReference(event);
   if (reference === null) return { outcome: "ignored", subscriptionIds: [] };
-  const customerId = reference.kind === "charge"
-    ? await provider.retrieveChargeCustomerId(reference.objectId) : reference.customerId;
+  const charge = reference.kind === "charge" ? await provider.retrieveChargeAttribution(reference.objectId) : null;
+  const customerId = charge?.customerId ?? reference.customerId;
   if (customerId === null) return { outcome: "ignored", subscriptionIds: [] };
   const receipt = await unsafeTransaction(async (executor) => {
-    const locked = await lockStripeIdentityForLifecycleInExecutor(executor, environment, customerId);
-    if (locked === null) return null;
-    const target = await resolveStripeEventTarget(executor, provider, locked.identity, reference);
+    const identity = await lockStripeEventIdentity(executor, environment, customerId, charge);
+    if (identity === null) return null;
+    const target = await resolveStripeEventTarget(executor, provider, identity, event, reference, charge);
     if (target === null) return null;
-    const stored = await retainStripeEventInExecutor(executor, locked.identity, event, rawBody,
-      target.subscriptionIds[0] ?? null);
-    return { stored, target };
+    return retainStripeEventInExecutor(executor, identity, event, rawBody, targetPurchaseId(target));
   });
   if (receipt === null) return { outcome: "ignored", subscriptionIds: [] };
   try {
-    const transitions = await unsafeTransaction(async (executor) => {
-      const locked = await lockStripeIdentityForLifecycleInExecutor(executor, environment, customerId);
-      if (locked === null) {
+    const { transitions, styles } = await unsafeTransaction(async (executor) => {
+      const identity = await lockStripeEventIdentity(executor, environment, customerId, charge);
+      if (identity === null) {
+        if (charge?.paymentIntentId != null && receipt.provider_purchase_id === charge.paymentIntentId) {
+          throw new StripeBillingError("STRIPE_STORAGE_CONFLICT", true,
+            "The retained Styles payment could not be verified after deletion. Retry the delivery.");
+        }
         await finishStripeEventInExecutor(executor, event.id, environment);
-        return [];
+        return { transitions: [], styles: null };
       }
       await lockStripeEventInExecutor(executor, event.id, environment);
       // Repeat Checkout retrieval after the durable receipt; it may have completed in the meantime.
-      const target = await resolveStripeEventTarget(executor, provider, locked.identity, reference);
-      if (target === null) throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
+      const target = await resolveStripeEventTarget(executor, provider, identity, event, reference, charge);
+      if (target === null || targetPurchaseId(target) !== receipt.provider_purchase_id) throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
         "Stripe lifecycle target no longer matches the retained delivery.");
-      await recordCheckoutTarget(executor, provider, target);
-      const result = await reconcileStripeSubscriptionsInExecutor(executor, provider, locked.identity,
-        target.subscriptionIds, receipt.stored.received_at);
+      const styles = await recordCheckoutTarget(executor, provider, target, event);
+      const transitions = target.subscriptionIds.length === 0 ? [] : await reconcileStripeSubscriptionsInExecutor(
+        executor, provider, identity, target.subscriptionIds, receipt.received_at);
       await finishStripeEventInExecutor(executor, event.id, environment);
-      return result;
+      return { transitions, styles };
     });
+    if (styles !== null) await publishOneTimeTransition(styles);
+    const outcome = receipt.processed_at === null ? "processed" : "duplicate";
+    if (transitions.length === 0) return { outcome, subscriptionIds: [] };
     await publishStripeTransitions(transitions);
     try {
       await dispatchStripeLifecycleEmails(provider, customerId, event.type, reference,
@@ -194,8 +267,7 @@ export async function handleStripeWebhook(
         WHERE provider = 'stripe' AND event_id = $1 AND environment = $2`, [event.id, environment, errorCode]));
       throw error;
     }
-    return { outcome: receipt.stored.processed_at === null ? "processed" : "duplicate",
-      subscriptionIds: transitions.map((transition) => transition.state.subscriptionId) };
+    return { outcome, subscriptionIds: transitions.map((transition) => transition.state.subscriptionId) };
   } catch (error) {
     const errorCode = error instanceof StripeBillingError ? error.code : "STRIPE_LIFECYCLE_FAILED";
     console.warn(JSON.stringify({ event: "stripe_lifecycle_failed", environment, errorCode }));

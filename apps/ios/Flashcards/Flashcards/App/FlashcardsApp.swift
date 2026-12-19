@@ -302,13 +302,16 @@ struct FlashcardsApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ReviewKeyCommandOwner { RootTabView() }
+            ReviewKeyCommandOwner {
+                RootTabView(appOpenPaywall: self.reviewNotificationsAppDelegate.appOpenPaywall)
+            }
                 #if targetEnvironment(macCatalyst)
                 .macSidebarCommandOwner()
                 #endif
                 .modifier(DisplayedAccountAccent(store: store))
                 .preferredColorScheme(store.effectiveAccountThemeSelection.colorScheme)
                 .onOpenURL { url in
+                    self.reviewNotificationsAppDelegate.appOpenPaywall.cancelForExternalNavigation()
                     if let widgetDeepLink = parseWidgetDeepLinkURL(url: url) {
                         self.openWidgetDeepLink(widgetDeepLink)
                         return
@@ -325,6 +328,9 @@ struct FlashcardsApp: App {
                 .onChange(of: self.navigation.libraryPath) {
                     self.libraryPageDidChange()
                 }
+                .onChange(of: self.navigation.selectedTab) { previous, _ in
+                    if previous == .review { self.store.applyEffectiveAppIcon() }
+                }
                 #if targetEnvironment(macCatalyst)
                 .onChange(of: self.navigation.librarySection) {
                     self.libraryPageDidChange()
@@ -338,6 +344,7 @@ struct FlashcardsApp: App {
                 .onAppear {
                     // A scene can also be connected while the app stays in the background.
                     guard UIApplication.shared.applicationState != .background else {
+                        self.reviewNotificationsAppDelegate.appOpenPaywall.close()
                         return
                     }
                     self.presentFirstSceneIfNeeded()
@@ -349,6 +356,7 @@ struct FlashcardsApp: App {
                     if nextPhase == .active {
                         self.presentFirstSceneIfNeeded()
                         self.refreshLowPowerModeState()
+                        self.store.refreshStylePreview()
                         self.store.applyEffectiveAppIcon()
                     }
                     logAppLifecycleBreadcrumb(
@@ -423,6 +431,7 @@ struct FlashcardsApp: App {
                     self.refreshLowPowerModeState()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    self.store.refreshStylePreview()
                     self.handleProgressContextSystemChange()
                 }
                 .onReceive(
@@ -474,6 +483,7 @@ struct FlashcardsApp: App {
             #if targetEnvironment(macCatalyst)
             MacNavigationCommands(
                 navigation: self.navigation,
+                appOpenPaywall: self.reviewNotificationsAppDelegate.appOpenPaywall,
                 isAvailable: self.isStartupReadyForBackgroundWork && self.isCloudCredentialRecoveryGateActive == false
             )
             #endif
@@ -871,6 +881,7 @@ struct FlashcardsApp: App {
             guard let loadedEnvelope = try AppNotificationTapCoordinator.takePendingEnvelope(userDefaults: .standard) else {
                 return
             }
+            self.reviewNotificationsAppDelegate.appOpenPaywall.cancelForExternalNavigation()
             envelope = loadedEnvelope
         } catch {
             let droppedMetadata = makeAppNotificationTapLogMetadata(

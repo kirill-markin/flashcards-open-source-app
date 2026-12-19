@@ -1,6 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 import {
-  APIError, APIException, AppStoreServerAPIClient, Environment, SignedDataVerifier,
+  APIError, APIException, AppStoreServerAPIClient, Environment, NotificationTypeV2, SignedDataVerifier,
   VerificationException, VerificationStatus, GetTransactionHistoryVersion, Order, Type, OfferDiscountType, ExpirationIntent, InAppOwnershipType,
   type JWSTransactionDecodedPayload, type JWSRenewalInfoDecodedPayload,
 } from "@apple/app-store-server-library";
@@ -8,19 +8,21 @@ import { z } from "zod";
 import {
   appleTransactionHistorySchema, appleRenewalHistorySchema, type AppleTransactionHistory,
 } from "../history/apple";
-import { parseHistoryFields } from "../history/store";
+import { epochSchema, parseHistoryFields } from "../history/store";
+import { nativeStylesProductId } from "../oneTime/store";
 import { appleRootCertificates } from "./certificates";
 import {
   AppleBillingError, appleAppId, appleBundleId, appleProductId,
   type AppleEnvironment, type AppleNotification, type ApplePurchaseIdentity,
-  type ApplePurchaseState, type AppleSigningSecret,
+  type ApplePresenter, type ApplePurchaseState, type AppleSigningSecret, type AppleStylesIdentity,
+  type AppleTransactionIdentity,
 } from "./contracts";
+import {
+  parseStylesTransaction, stylesNotificationTypes, verifiedStylesPurchase, type AppleStylesPurchase, type AppleStylesTransaction,
+} from "./styles";
 
 const secretSchema = z.object({ privateKey: z.string().min(1), keyId: z.string().min(1), issuerId: z.uuid() });
 const environmentSchema = z.enum(["Production", "Sandbox"]);
-const transportFailureSchema = z.object({
-  name: z.literal("FetchError"), type: z.enum(["system", "request-timeout", "body-timeout"]),
-});
 const retryableApiErrors: ReadonlySet<number> = new Set([
   APIError.ACCOUNT_NOT_FOUND_RETRYABLE, APIError.APP_NOT_FOUND_RETRYABLE,
   APIError.ORIGINAL_TRANSACTION_ID_NOT_FOUND_RETRYABLE, APIError.GENERAL_INTERNAL_RETRYABLE,
@@ -41,6 +43,17 @@ const renewalSchema = z.object({
   environment: environmentSchema, autoRenewStatus: z.union([z.literal(0), z.literal(1)]),
   signedDate: z.number().int().nonnegative(), expirationIntent: z.number().int().optional(),
 });
+
+function transactionIdentity(
+  transaction: AppleTransaction | AppleStylesTransaction, environment: AppleEnvironment,
+): AppleTransactionIdentity {
+  const identity = { environment, originalTransactionId: transaction.originalTransactionId,
+    appAccountToken: transaction.appAccountToken ?? null };
+  return transaction.productId === nativeStylesProductId
+    ? { ...identity, productId: transaction.productId, transactionId: transaction.transactionId,
+      signedDate: transaction.signedDate, ownership: transaction.inAppOwnershipType }
+    : { ...identity, productId: transaction.productId };
+}
 
 export function parseAppleSigningSecret(json: string): AppleSigningSecret {
   try {
@@ -83,17 +96,17 @@ async function callApple<Result>(operation: string, callback: () => Promise<Resu
     try {
       return await callback();
     } catch (error) {
-      const transportFailure = transportFailureSchema.safeParse(error);
+      const timedOut = error instanceof DOMException && error.name === "TimeoutError";
       const retryable = error instanceof APIException
         ? error.httpStatusCode === 429 || error.httpStatusCode >= 500
           || (error.apiError !== null && retryableApiErrors.has(error.apiError))
         : error instanceof VerificationException
           ? error.status === VerificationStatus.RETRYABLE_VERIFICATION_FAILURE
-          : transportFailure.success || error instanceof TypeError;
+          : timedOut || error instanceof TypeError;
       const diagnostic = error instanceof APIException
         ? `HTTP ${error.httpStatusCode}, Apple code ${error.apiError}`
         : error instanceof VerificationException ? `verification status ${error.status}`
-          : transportFailure.success ? `FetchError (${transportFailure.data.type})` : "transport or SDK failure";
+          : timedOut ? "request timeout" : "transport or SDK failure";
       if (!retryable || attempt >= 3) {
         throw new AppleBillingError("APPLE_PROVIDER_FAILED", retryable, `Apple ${operation} failed: ${diagnostic}.`);
       }
@@ -119,14 +132,47 @@ export class AppleProvider {
     this.verifiers = { production: createVerifier(Environment.PRODUCTION), sandbox: createVerifier(Environment.SANDBOX) };
   }
 
-  private async transaction(signed: string, environment: AppleEnvironment): Promise<AppleTransaction> {
+  private async verifiedProduct(
+    signed: string, environment: AppleEnvironment,
+  ): Promise<AppleTransaction | (JWSTransactionDecodedPayload & { productId: typeof nativeStylesProductId })> {
     const decoded = await callApple("verify transaction", () => this.verifiers[environment].verifyAndDecodeTransaction(signed));
+    // The verifier binds the app and environment. Subscription history needs only the signed product and type for styles.
+    if (decoded.productId === nativeStylesProductId && decoded.type === Type.NON_CONSUMABLE) {
+      return { ...decoded, productId: decoded.productId };
+    }
     const transaction = transactionSchema.safeParse(decoded);
     if (!transaction.success) {
-      throw new AppleBillingError("APPLE_TRANSACTION_INVALID", false, "Apple transaction must be a complete premium_monthly subscription.");
+      throw new AppleBillingError("APPLE_TRANSACTION_INVALID", false, "Apple transaction does not match a supported product and type.");
     }
-    // A spread optional field widens back to the SDK's string, so the narrowed reason is set explicitly.
     return { ...decoded, ...transaction.data, transactionReason: transaction.data.transactionReason };
+  }
+
+  private async transaction(signed: string, environment: AppleEnvironment): Promise<AppleTransaction | AppleStylesTransaction> {
+    const verified = await this.verifiedProduct(signed, environment);
+    return verified.productId === nativeStylesProductId ? parseStylesTransaction(verified, environment) : verified;
+  }
+
+  private async stylesTransaction(identity: AppleStylesIdentity, transactionId: string): Promise<AppleStylesTransaction> {
+    const response = await callApple("getTransactionInfo", () =>
+      this.clients[identity.environment].getTransactionInfo(transactionId));
+    const transaction = await this.transaction(requireValue(response.signedTransactionInfo, "signedTransactionInfo"), identity.environment);
+    if (transaction.productId !== nativeStylesProductId || transaction.transactionId !== transactionId
+      || transaction.originalTransactionId !== identity.originalTransactionId) {
+      throw new AppleBillingError("APPLE_IDENTITY_MISMATCH", false, "Apple transaction info identifies another styles purchase.");
+    }
+    if (transactionId === identity.transactionId && transaction.signedDate < identity.signedDate) {
+      throw new AppleBillingError("APPLE_TRANSACTION_STALE", true, "Apple transaction info predates the signed styles transaction. Retry.");
+    }
+    return transaction;
+  }
+
+  async currentStylesPurchase(
+    identity: AppleStylesIdentity, presenter: ApplePresenter | null, notification: AppleNotification | null,
+  ): Promise<AppleStylesPurchase | null> {
+    const current = await this.stylesTransaction(identity, identity.transactionId);
+    const original = identity.transactionId === identity.originalTransactionId ? current
+      : await this.stylesTransaction(identity, identity.originalTransactionId);
+    return verifiedStylesPurchase(identity, current, original, presenter, notification);
   }
 
   private async renewal(signed: string, identity: ApplePurchaseIdentity): Promise<JWSRenewalInfoDecodedPayload & z.infer<typeof renewalSchema>> {
@@ -138,39 +184,44 @@ export class AppleProvider {
     return { ...decoded, ...renewal.data };
   }
 
-  async verifyTransaction(signed: string): Promise<ApplePurchaseIdentity> {
+  async verifyTransaction(signed: string): Promise<AppleTransactionIdentity> {
     const environment = selectEnvironment(signed);
-    const decoded = await this.transaction(signed, environment);
-    return { environment, originalTransactionId: requireValue(decoded.originalTransactionId, "originalTransactionId"),
-      appAccountToken: decoded.appAccountToken ?? null };
+    return transactionIdentity(await this.transaction(signed, environment), environment);
   }
 
   async verifyNotification(signedPayload: string): Promise<AppleNotification> {
     const environment = selectEnvironment(signedPayload);
     const decoded = await callApple("verify notification", () => this.verifiers[environment].verifyAndDecodeNotification(signedPayload));
     const eventId = requireValue(decoded.notificationUUID, "notificationUUID");
-    if (!z.uuid().safeParse(eventId).success || decoded.version !== "2.0") {
-      throw new AppleBillingError("APPLE_NOTIFICATION_INVALID", false, "Apple notification must have a UUID and version 2.0.");
-    }
-    const signedTransaction = decoded.data?.signedTransactionInfo;
-    const transaction = signedTransaction === undefined ? null : await this.transaction(signedTransaction, environment);
-    const identity = transaction === null ? null : {
-      environment, originalTransactionId: requireValue(transaction.originalTransactionId, "originalTransactionId"),
-      appAccountToken: transaction.appAccountToken ?? null,
-    };
-    let renewalInfo: z.infer<typeof appleRenewalHistorySchema> | undefined;
-    if (decoded.data?.signedRenewalInfo !== undefined) {
-      if (identity === null) throw new AppleBillingError("APPLE_NOTIFICATION_INVALID", false, "Apple renewal has no transaction identity.");
-      renewalInfo = parseHistoryFields(appleRenewalHistorySchema, await this.renewal(decoded.data.signedRenewalInfo, identity));
+    const signedDate = epochSchema.safeParse(decoded.signedDate);
+    if (!z.uuid().safeParse(eventId).success || decoded.version !== "2.0" || !signedDate.success) {
+      throw new AppleBillingError("APPLE_NOTIFICATION_INVALID", false, "Apple notification must have a UUID, signing time and version 2.0.");
     }
     const eventType = requireValue(decoded.notificationType, "notificationType");
-    if (identity === null && eventType !== "TEST") {
-      throw new AppleBillingError("APPLE_NOTIFICATION_UNSUPPORTED", false, "Apple notification has no subscription transaction.");
+    const event = { eventId, eventType, environment, signedPayload, occurredAt: new Date(signedDate.data) };
+    const signedTransaction = decoded.data?.signedTransactionInfo;
+    if (signedTransaction === undefined && eventType === NotificationTypeV2.TEST && decoded.data?.signedRenewalInfo === undefined) {
+      return { ...event, identity: null };
     }
-    return { eventId, eventType, environment, identity, signedPayload,
-      historyTransaction: transaction === null ? undefined
-        : parseHistoryFields(appleTransactionHistorySchema, { ...transaction, renewalInfo }),
-      occurredAt: new Date(requireValue(decoded.signedDate, "signedDate")) };
+    if (signedTransaction === undefined || eventType === NotificationTypeV2.TEST) {
+      throw new AppleBillingError("APPLE_NOTIFICATION_UNSUPPORTED", false, "Apple notification does not match its transaction.");
+    }
+    const transaction = await this.transaction(signedTransaction, environment);
+    const identity = transactionIdentity(transaction, environment);
+    if (transaction.productId === nativeStylesProductId) {
+      if (!stylesNotificationTypes.has(eventType) || decoded.data?.signedRenewalInfo !== undefined) {
+        throw new AppleBillingError("APPLE_NOTIFICATION_INVALID", false, "Apple notification does not match a one-time styles purchase.");
+      }
+      return { ...event, identity };
+    }
+    if (eventType === NotificationTypeV2.ONE_TIME_CHARGE) {
+      throw new AppleBillingError("APPLE_NOTIFICATION_INVALID", false, "A one-time charge cannot identify an Apple subscription.");
+    }
+    let renewalInfo: z.infer<typeof appleRenewalHistorySchema> | undefined;
+    if (decoded.data?.signedRenewalInfo !== undefined) {
+      renewalInfo = parseHistoryFields(appleRenewalHistorySchema, await this.renewal(decoded.data.signedRenewalInfo, identity));
+    }
+    return { ...event, identity, historyTransaction: parseHistoryFields(appleTransactionHistorySchema, { ...transaction, renewalInfo }) };
   }
 
   async transactionHistoryPage(
@@ -192,7 +243,8 @@ export class AppleProvider {
     }
     const transactions: Array<AppleTransactionHistory> = [];
     for (const signed of requireValue(response.signedTransactions, "signedTransactions")) {
-      transactions.push(parseHistoryFields(appleTransactionHistorySchema, await this.transaction(signed, environment)));
+      const transaction = await this.verifiedProduct(signed, environment);
+      if (transaction.productId === appleProductId) transactions.push(parseHistoryFields(appleTransactionHistorySchema, transaction));
     }
     return { transactions, revision: nextRevision, hasMore };
   }
@@ -216,7 +268,8 @@ export class AppleProvider {
         throw new AppleBillingError("APPLE_NOTIFICATION_INVALID", false, "Apple history notification has invalid identity or signing time.");
       }
       if (decoded.data?.signedTransactionInfo !== undefined) {
-        const transaction = await this.transaction(decoded.data.signedTransactionInfo, environment);
+        const transaction = await this.verifiedProduct(decoded.data.signedTransactionInfo, environment);
+        if (transaction.productId === nativeStylesProductId) continue;
         const renewalInfo = decoded.data.signedRenewalInfo === undefined ? undefined
           : parseHistoryFields(appleRenewalHistorySchema, await this.renewal(decoded.data.signedRenewalInfo, {
             environment, originalTransactionId: transaction.originalTransactionId, appAccountToken: null,
@@ -242,11 +295,11 @@ export class AppleProvider {
       throw new AppleBillingError("APPLE_STATUS_MISSING", true, "Apple history did not return exactly one current status.");
     }
     const transaction = await this.transaction(requireValue(items[0].signedTransactionInfo, "signedTransactionInfo"), environment);
+    if (transaction.productId !== appleProductId || transaction.originalTransactionId !== originalTransactionId) {
+      throw new AppleBillingError("APPLE_IDENTITY_MISMATCH", false, "Apple history status identifies another subscription.");
+    }
     const renewalInfo = parseHistoryFields(appleRenewalHistorySchema, await this.renewal(
       requireValue(items[0].signedRenewalInfo, "signedRenewalInfo"), { environment, originalTransactionId, appAccountToken: null }));
-    if (transaction.originalTransactionId !== originalTransactionId) {
-      throw new AppleBillingError("APPLE_IDENTITY_MISMATCH", false, "Apple history status identifies another original transaction.");
-    }
     return parseHistoryFields(appleTransactionHistorySchema, { ...transaction, renewalInfo });
   }
 
@@ -262,10 +315,10 @@ export class AppleProvider {
     if (candidates.length !== 1) throw new AppleBillingError("APPLE_STATUS_MISSING", true, "Apple did not return exactly one current subscription status.");
     const item = candidates[0];
     const transaction = await this.transaction(requireValue(item.signedTransactionInfo, "signedTransactionInfo"), identity.environment);
-    const renewal = await this.renewal(requireValue(item.signedRenewalInfo, "signedRenewalInfo"), identity);
-    if (transaction.originalTransactionId !== identity.originalTransactionId) {
-      throw new AppleBillingError("APPLE_IDENTITY_MISMATCH", false, "Apple status transaction identifies another purchase.");
+    if (transaction.productId !== appleProductId || transaction.originalTransactionId !== identity.originalTransactionId) {
+      throw new AppleBillingError("APPLE_IDENTITY_MISMATCH", false, "Apple status transaction identifies another subscription.");
     }
+    const renewal = await this.renewal(requireValue(item.signedRenewalInfo, "signedRenewalInfo"), identity);
     // Billing retry (3) has ended access although Apple may still recover the charge; billing grace (4) has not.
     const statuses = { 1: "active", 2: "expired", 3: "expired", 4: "in_grace", 5: "revoked" } as const;
     const status = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).safeParse(item.status);

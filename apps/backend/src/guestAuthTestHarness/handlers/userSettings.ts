@@ -8,7 +8,8 @@ import {
 import { createQueryResult } from "../queryResult";
 
 const paywallStateColumns = "paywall_intro_shown_at, paywall_intro_local_date::TEXT, "
-  + "paywall_intro_time_zone, paywall_follow_up_shown_at, paywall_last_shown_at, paywall_periodic_shown_at";
+  + "paywall_intro_time_zone, paywall_follow_up_shown_at, paywall_last_shown_at, paywall_periodic_shown_at, "
+  + "paywall_chat_result_shown_at, paywall_app_open_shown_at";
 
 function createPaywallStateRow<Row extends pg.QueryResultRow>(settings: UserSettingsState): Row {
   return {
@@ -18,11 +19,18 @@ function createPaywallStateRow<Row extends pg.QueryResultRow>(settings: UserSett
     paywall_follow_up_shown_at: settings.paywall_follow_up_shown_at,
     paywall_last_shown_at: settings.paywall_last_shown_at,
     paywall_periodic_shown_at: settings.paywall_periodic_shown_at,
+    paywall_chat_result_shown_at: settings.paywall_chat_result_shown_at,
+    paywall_app_open_shown_at: settings.paywall_app_open_shown_at,
   } as unknown as Row;
 }
 
 function toNullableString(param: GuestUpgradeExecutorParam): string | null {
   return param === null ? null : param instanceof Date ? param.toISOString() : String(param);
+}
+
+function laterPaywallInstant(current: string | null, incoming: string | null): string | null {
+  if (current === null) return incoming;
+  return incoming !== null && Date.parse(incoming) > Date.parse(current) ? incoming : current;
 }
 
 function paywallIntroOrderKey(shownAt: string, localDate: string | null, timeZone: string | null): string {
@@ -62,6 +70,8 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
     const followUpShownAt = toNullableString(params[4]);
     const lastShownAt = toNullableString(params[5]);
     const periodicShownAt = toNullableString(params[6]);
+    const chatResultShownAt = toNullableString(params[7]);
+    const appOpenShownAt = toNullableString(params[8]);
     const incomingIntroWins = introShownAt !== null && (
       current.paywall_intro_shown_at === null
       || paywallIntroOrderKey(introShownAt, introLocalDate, introTimeZone)
@@ -80,14 +90,10 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
         current.paywall_follow_up_shown_at === null
         || Date.parse(followUpShownAt) < Date.parse(current.paywall_follow_up_shown_at)
       ) ? followUpShownAt : current.paywall_follow_up_shown_at,
-      paywall_last_shown_at: lastShownAt !== null && (
-        current.paywall_last_shown_at === null
-        || Date.parse(lastShownAt) > Date.parse(current.paywall_last_shown_at)
-      ) ? lastShownAt : current.paywall_last_shown_at,
-      paywall_periodic_shown_at: periodicShownAt !== null && (
-        current.paywall_periodic_shown_at === null
-        || Date.parse(periodicShownAt) > Date.parse(current.paywall_periodic_shown_at)
-      ) ? periodicShownAt : current.paywall_periodic_shown_at,
+      paywall_last_shown_at: laterPaywallInstant(current.paywall_last_shown_at, lastShownAt),
+      paywall_periodic_shown_at: laterPaywallInstant(current.paywall_periodic_shown_at, periodicShownAt),
+      paywall_chat_result_shown_at: laterPaywallInstant(current.paywall_chat_result_shown_at, chatResultShownAt),
+      paywall_app_open_shown_at: laterPaywallInstant(current.paywall_app_open_shown_at, appOpenShownAt),
     };
     state.userSettings.set(userId, updated);
     return createQueryResult<Row>([createPaywallStateRow<Row>(updated)]);

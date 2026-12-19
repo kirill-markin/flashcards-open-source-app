@@ -18,15 +18,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
 import com.flashcardsopensourceapp.data.local.appicon.AppIcon
+import com.flashcardsopensourceapp.feature.settings.LocalSettingsStyles
 import com.flashcardsopensourceapp.feature.settings.R
 import com.flashcardsopensourceapp.feature.settings.SettingsScreenScaffold
+import com.flashcardsopensourceapp.feature.settings.StyleLabel
+import com.flashcardsopensourceapp.feature.settings.optionMarker
 import com.flashcardsopensourceapp.feature.settings.settingsAppIconScreenTag
 import com.flashcardsopensourceapp.feature.settings.settingsScreenCardSpacing
 import com.flashcardsopensourceapp.feature.settings.settingsScreenContentPadding
+import com.flashcardsopensourceapp.feature.settings.stylePreviewItem
 
 @StringRes
-private fun appIconLabel(appIcon: AppIcon): Int {
+fun appIconLabel(appIcon: AppIcon): Int {
     return when (appIcon) {
         AppIcon.DEFAULT -> R.string.settings_app_icon_default
         AppIcon.LIGHT -> R.string.settings_app_icon_light
@@ -36,10 +41,11 @@ private fun appIconLabel(appIcon: AppIcon): Int {
 @Composable
 fun AppIconRoute(
     selectedAppIcon: AppIcon,
-    isPremiumRequired: Boolean,
     onSelectAppIcon: (AppIcon) -> Unit,
     onBack: () -> Unit
 ) {
+    val styles = LocalSettingsStyles.current
+    val field = AnalyticsStyleEntryPoint.APP_ICON
     SettingsScreenScaffold(
         title = stringResource(R.string.settings_app_icon_title),
         onBack = onBack,
@@ -53,14 +59,6 @@ fun AppIconRoute(
                 .selectableGroup()
                 .testTag(tag = settingsAppIconScreenTag)
         ) {
-            if (isPremiumRequired) {
-                item {
-                    Text(
-                        text = stringResource(R.string.settings_app_icon_premium_note),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
             items(items = AppIcon.entries, key = { appIcon -> appIcon.storageValue }) { appIcon ->
                 val selected: Boolean = selectedAppIcon == appIcon
                 Card(
@@ -74,7 +72,12 @@ fun AppIconRoute(
                         )
                 ) {
                     ListItem(
-                        content = { Text(stringResource(appIconLabel(appIcon = appIcon))) },
+                        content = {
+                            StyleLabel(
+                                title = stringResource(appIconLabel(appIcon)),
+                                marker = styles.optionMarker(field, isDefault = appIcon == AppIcon.DEFAULT, selected = selected)
+                            )
+                        },
                         trailingContent = {
                             RadioButton(selected = selected, onClick = null)
                         }
@@ -88,6 +91,7 @@ fun AppIconRoute(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            stylePreviewItem(styles, field)
         }
     }
 }

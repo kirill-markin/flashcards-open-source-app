@@ -4,6 +4,7 @@
     <string name="review_mode_title">Mod belajar</string>
     <string name="review_mode_review_description">Penilaian anda menentukan bila setiap kad akan muncul untuk ulang kaji.</string>
     <string name="review_mode_practice_description">Ulangi kad yang dipilih tanpa mengubah jadual ulang kaji. Jika semua kad masih menunggu, satu kad boleh muncul lebih awal.</string>
+    <string name="review_style_preview_time_left">Pratonton gaya · Baki masa %1$s</string>
     <string name="review_options_title">Pilihan belajar</string>
     <string name="review_options_open_content_description">Buka pilihan belajar</string>
     <string name="review_options_close_content_description">Tutup pilihan belajar</string>

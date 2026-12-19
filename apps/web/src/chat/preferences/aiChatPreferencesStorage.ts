@@ -17,25 +17,40 @@ function getBrowserStorage(): Storage {
   return storageValue;
 }
 
-export function readStoredAIChatComposerSuggestionsEnabled(): boolean {
+function readSuggestions(): Readonly<{ enabled: boolean; revision: string | null }> {
   const storage = getBrowserStorage();
   const storedValue = storage.getItem(AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY);
-  if (storedValue === null) {
-    return true;
+  if (storedValue === null || storedValue === "true" || storedValue === "false") {
+    return { enabled: storedValue !== "false", revision: storedValue };
   }
 
-  if (storedValue === "true") {
-    return true;
+  try {
+    const stored: unknown = JSON.parse(storedValue);
+    if (typeof stored === "object" && stored !== null && "enabled" in stored && typeof stored.enabled === "boolean"
+      && "revision" in stored && typeof stored.revision === "string") {
+      return { enabled: stored.enabled, revision: stored.revision };
+    }
+    throw new Error("Expected a boolean and a revision for the saved chat suggestions preference.");
+  } catch (error) {
+    console.error("Invalid chat suggestions preference", { error });
+    storage.removeItem(AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY);
+    return { enabled: true, revision: null };
   }
-
-  if (storedValue === "false") {
-    return false;
-  }
-
-  storage.removeItem(AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY);
-  return true;
 }
 
-export function persistAIChatComposerSuggestionsEnabled(nextValue: boolean): void {
-  getBrowserStorage().setItem(AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY, String(nextValue));
+export function readStoredAIChatComposerSuggestionsEnabled(): boolean {
+  return readSuggestions().enabled;
+}
+
+export function readAIChatComposerSuggestionsRevision(): string | null {
+  return readSuggestions().revision;
+}
+
+export function persistAIChatComposerSuggestionsEnabled(enabled: boolean, revision: string): void {
+  const storage = getBrowserStorage();
+  const value = JSON.stringify({ enabled, revision });
+  storage.setItem(AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY, value);
+  if (storage.getItem(AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY) !== value) {
+    throw new Error("The browser did not retain the chat suggestions preference.");
+  }
 }

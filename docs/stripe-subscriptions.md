@@ -1,8 +1,8 @@
-# Stripe subscriptions
+# Stripe subscriptions and one-time purchases
 
 The backend implements owned Checkout, Portal, reconciliation, account deletion
 cancellation, signed webhook receivers, product email dispatch and the web purchase
-UI. Live Checkout remains disabled. The [observed Sandbox acceptance](#observed-sandbox-acceptance)
+UI. The [observed Sandbox acceptance](#observed-sandbox-acceptance)
 records actual hosted purchase and email evidence separately from remaining gates.
 
 [Premium offer](premium-offer.md) owns price, benefits and limits;
@@ -19,13 +19,19 @@ store setup it cannot hold:
 | Setting | Selected value |
 | --- | --- |
 | Business | SAMO DANNI EOOD; isolated sandbox `Nibomo Subscriptions` |
-| Product statement descriptor | `NIBOMO PREMIUM` read back; verify actual payment statement presentation before launch |
+| Subscription statement descriptor | `NIBOMO PREMIUM` read back. Verify actual payment statement presentation before launch |
 
-The trial belongs to a Checkout Session, not a second product or zero-price
-catalog entry, and collects a payment method for automatic renewal. Customer
+The Premium trial belongs to a subscription Checkout Session and collects a payment method for automatic renewal. Customer
 mapping and trial eligibility must be server-owned and survive repeat checkout
 attempts: do not mint a new Stripe customer on each attempt. Pass a trial only when that customer is eligible; otherwise show the
 non-trial purchase copy. A mobile trial history does not consume this trial.
+
+Nibomo Styles has its own Product and two one-time Prices in each environment. Its tax
+classification covers hosted software for personal use. Premium's AI classification and
+the account-wide tax settings are independent. The operator verified both catalogs on
+2026-12-18. End-to-end acceptance still requires a [Managed Checkout](https://docs.stripe.com/payments/managed-payments/set-up)
+in Sandbox for each band with `mode=payment`, quantity one, no subscription or trial, and
+verified fulfillment.
 
 The live account's historical default API version is preserved for its other
 integrations; this integration always sends its pinned version. Catalog and endpoint readiness do not establish a Live purchase or email delivery.
@@ -33,23 +39,21 @@ integrations; this integration always sends its pinned version. Catalog and endp
 ## Regional offers and Managed activation gate
 
 The [regional resolver](../apps/backend/src/billing/regionalPricing/offers.ts) owns
-country-to-band-to-Price selection over the canonical country lists and known catalog,
-with Managed Payments as its target sale mode. Existing attempts retain their frozen
-mode and Price; existing subscriptions are never converted. Migration `0234` must deploy
-before the country-aware backend and dependent web/public-offer consumers. Its additive
-defaults preserve old backend inserts during deployment.
+country-to-band-to-Price selection for both products. New reservations use Managed Payments,
+including when country is omitted. Deploy [migration 0281](../db/migrations/0281_stripe_styles_checkout.sql)
+before the backend reads or writes the product. Existing attempts and inserts without a
+product retain monthly Premium, including legacy retries. Existing subscriptions keep their Prices.
 
-All new reservations use the resolved Managed offer, including when country is omitted.
-Existing attempts keep their frozen legacy or Managed selection. Keep
-`STRIPE_CHECKOUT_LIVE_ENABLED=false` until real Managed acceptance, the dependent web
-selector and public marketing offer are deployed, and the separate CI-only activation below.
+Check the deployed regional offer for current availability per country. The US monthly offer
+returned `salesAvailable=true` on 2026-12-18. A catalog readback alone cannot establish
+whether a new purchase is available.
 
 Offer and subscription queries accept optional `country=XX`; Checkout accepts optional
 `{ "country": "XX" }`, with `{}` still valid. Codes are normalized to uppercase and unknown
 codes fail explicitly. `basePrice` remains available to old clients. `selectedOffer` identifies
 the requested new sale; pending Checkout `offer` identifies its frozen original selection
 and provider amount, and each subscription's `basePrice` describes its actual purchased Price.
-Country, band, Price and mode commit with locale, trial and expiry before the first Session POST.
+Product, country, band, Price and mode commit with locale, trial and expiry before the first Session POST.
 Retries retain that attempt and its idempotency key. An omitted country resumes an
 existing attempt unchanged.
 
@@ -68,8 +72,8 @@ new sales unavailable. The selector is a commercial preference, not evidence of 
 jurisdiction, card origin or sanctions eligibility. Customers across the EU may choose any
 supported EU offer; no residence/card-country matching is enforced.
 
-Production Managed Payments is configured Ready to use, with Nibomo's explicit AI product tax
-code and inclusive Prices. Shared Consulting tax defaults remain separate. Radar Plus is
+Production Managed Payments is configured Ready to use, with product-specific tax codes
+and inclusive Prices. Shared Consulting tax defaults remain separate. Radar Plus is
 approved and the Nibomo-scoped rules are enabled at 100%: production
 `ssr_1UWa7JE3K3xV54NrXpF9XY20`, sandbox `ssr_1UWaH0CVkVWAch1VcPotdcoB`.
 They block when `::customer:nibomo_tax_coverage_required:: = 'true'` and
@@ -323,7 +327,7 @@ distinguishes those observations from application work:
 
 | Area | Observed preparation state | Required before activation |
 | --- | --- | --- |
-| Tax | Tax active in both environments; explicit inclusive prices and product code `txcd_10105001`. Sandbox defaults use Stripe/inclusive/the same code | Exercise implemented session automatic tax and customer-location collection |
+| Tax | Tax active in both environments. Sandbox defaults use Stripe, inclusive pricing and the Premium tax code | Exercise implemented session automatic tax and customer-location collection |
 | Registrations | Existing live BG standard and Union OSS registrations read back; their configuration and head office copied into the isolated sandbox only. Live global Tax settings preserved | Verify applicable collection in real sandbox flows; these test copies create no new real-world registration |
 | Receipts | Shared live successful-payment and refund emails off; Nibomo dispatch uses the existing private Resend sender | Verify real localized payment/refund delivery and customer presentment amounts using the procedure above |
 | Trial reminders | Shared live trial reminder off; Nibomo handles `customer.subscription.trial_will_end` | Verify future-trial guards, the verified monthly price and sender delivery |
@@ -332,7 +336,7 @@ distinguishes those observations from application work:
 | Billing defaults | Live Classic and sandbox Flexible Dashboard billing modes; live upcoming-invoice event 7 days before and shared Checkout one-subscription limit off | Exercise explicit flexible mode and owned trial/session orchestration |
 | Legal | Stripe/Resend terms and privacy wording deployed; English, Russian and Arabic public pages returned 200, including Arabic RTL | Recheck public links during final activation |
 
-The product code is an **inference** from server-hosted AI chat being the primary
+The Premium product code is an **inference** from server-hosted AI chat being the primary
 paid benefit, using Stripe's
 [tax category](https://docs.stripe.com/tax/tax-codes) label “Artificial Intelligence
 as a Service (AIaaS) - Cloud Based - Personal Use”. It is the observed product
@@ -397,7 +401,7 @@ a test clock through a test-only account/database binding.
 
 ### CI-only Live activation
 
-Live activation remains a separate final gate, after essential real acceptance,
+For deployments with Live Checkout disabled, enable it only after essential real acceptance,
 legal/email/security checks and the reviewed metadata patch have merged. A GitHub
 variable readback alone does not deploy a runtime flag.
 

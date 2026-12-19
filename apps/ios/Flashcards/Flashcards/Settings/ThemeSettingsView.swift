@@ -4,20 +4,12 @@ func themeSettingsTitle() -> String {
     aiSettingsLocalized("settings.theme.title", "Theme")
 }
 
-private struct PendingThemeSelection {
-    let requestId: UUID
-    let identityKey: String?
-    let theme: AccountThemeSelection
-}
-
 struct ThemeSettingsView: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
-    @Environment(PremiumPresenter.self) private var premiumPresenter: PremiumPresenter
 
     @State private var pendingTheme: AccountThemeSelection? = nil
-    @State private var pendingSelection: PendingThemeSelection? = nil
     @State private var guidanceMessage: String = ""
-    @State private var isPreparingAccount: Bool = true
+    @State private var isPreparingAccount: Bool = false
     @State private var accountPreparationError: String?
     @State private var accountPreparationAttempt: Int = 0
 
@@ -27,17 +19,6 @@ struct ThemeSettingsView: View {
 
     var body: some View {
         List {
-            if self.store.canCustomizeStyle == false {
-                Section {
-                    Text(aiSettingsLocalized(
-                        "settings.theme.premiumNote",
-                        "Light and Automatic are available with Premium. Your saved theme returns when Premium is active."
-                    ))
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier(UITestIdentifier.themePremiumNote)
-                }
-            }
-
             Section {
                 if self.guidanceMessage.isEmpty == false {
                     Text(self.guidanceMessage)
@@ -51,6 +32,7 @@ struct ThemeSettingsView: View {
                         HStack {
                             Text(theme.title)
                                 .foregroundStyle(Color.primary)
+                            if theme != .defaultSelection { PremiumCrown(size: 16) }
                             Spacer()
                             if self.pendingTheme == theme {
                                 ProgressView()
@@ -80,68 +62,33 @@ struct ThemeSettingsView: View {
                     .disabled(self.isPreparingAccount)
                 }
             }
+
+            StylePreviewSection(setting: .theme)
         }
         .listStyle(.insetGrouped)
         .accessibilityIdentifier(UITestIdentifier.themeSettingsScreen)
         .nativeNavigationTitle(themeSettingsTitle())
         .task(id: self.accountPreparationAttempt) {
-            self.isPreparingAccount = true
             self.accountPreparationError = nil
-            do {
-                _ = try await self.store.prepareAppleSubscriptionIdentity()
-                self.isPreparingAccount = false
-            } catch {
-                self.isPreparingAccount = false
-                guard Task.isCancelled == false, isRequestCancellationError(error: error) == false else { return }
-                self.accountPreparationError = aiSettingsLocalized("premium.apple.loadFailed", "Could not load the App Store offer. Check your connection and retry.") + "\n" + error.localizedDescription
-                return
+            if !self.store.canPersistAccountPreferences {
+                self.isPreparingAccount = true
+                defer { self.isPreparingAccount = false }
+                do {
+                    _ = try await self.store.prepareAppleSubscriptionIdentity()
+                } catch {
+                    guard !Task.isCancelled, !isRequestCancellationError(error: error) else { return }
+                    self.accountPreparationError = aiSettingsLocalized("settings.sync.failed.generic", "Sync failed")
+                        + "\n" + error.localizedDescription
+                    return
+                }
             }
             await self.refreshCloudAccountContext()
-        }
-        .onChange(of: self.store.accountPreferencesIdentityKey) { _, _ in
-            self.pendingSelection = nil
-        }
-        .onChange(of: self.premiumPresenter.result) { _, result in
-            guard let pending = self.pendingSelection, let result,
-                  result.requestId == pending.requestId else {
-                return
-            }
-            self.pendingSelection = nil
-            if result.outcome == .accessGranted,
-               pending.identityKey == self.store.accountPreferencesIdentityKey,
-               self.store.canCustomizeStyle {
-                self.selectTheme(theme: pending.theme)
-            }
-        }
-        .onDisappear {
-            self.pendingSelection = nil
         }
     }
 
     private func selectTheme(theme: AccountThemeSelection) {
         guard self.isUnavailable == false else { return }
-        if self.store.canCustomizeStyle == false {
-            // Writing Dark here would overwrite the retained premium selection that resubscription restores.
-            guard theme != .defaultSelection else { return }
-            guard self.pendingSelection == nil else { return }
-            let requestId = self.premiumPresenter.present(
-                reason: .premiumFeature(requiredTierRank: premiumTierRank),
-                analyticsEntryPoint: .theme,
-                entitlement: self.store.cloudEntitlement,
-                identity: try? self.store.appleSubscriptionIdentity()
-            )
-            self.pendingSelection = PendingThemeSelection(
-                requestId: requestId,
-                identityKey: self.store.accountPreferencesIdentityKey,
-                theme: theme
-            )
-            return
-        }
         guard theme != self.store.effectiveAccountThemeSelection else { return }
-        self.updateTheme(theme: theme)
-    }
-
-    private func updateTheme(theme: AccountThemeSelection) {
         guard self.pendingTheme == nil else {
             return
         }

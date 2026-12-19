@@ -29,8 +29,11 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +44,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.ui.graphics.Color
@@ -53,6 +57,8 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldValue
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
+import androidx.compose.ui.layout.onVisibilityChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -78,22 +84,31 @@ import androidx.navigation.compose.rememberNavController
 import com.flashcardsopensourceapp.app.analytics.analyticsSurfaceForRoute
 import com.flashcardsopensourceapp.app.analytics.analyticsSyncFailureReason
 import com.flashcardsopensourceapp.app.premium.PremiumPresentationHost
+import com.flashcardsopensourceapp.app.premium.PremiumReason
+import com.flashcardsopensourceapp.app.premium.ReservedOffer
+import com.flashcardsopensourceapp.app.premium.isFreeForAutomaticOffer
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.di.AppStartupState
+import com.flashcardsopensourceapp.app.navigation.AiDestination
 import com.flashcardsopensourceapp.app.navigation.AppNavHost
 import com.flashcardsopensourceapp.app.navigation.AppNotificationTapHandoffRequest
 import com.flashcardsopensourceapp.app.navigation.ReviewWidgetTapHandoffRequest
 import com.flashcardsopensourceapp.app.navigation.LibraryDestination
 import com.flashcardsopensourceapp.app.navigation.ReviewDestination
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
+import com.flashcardsopensourceapp.app.navigation.ai.sharedAiViewModel
 import com.flashcardsopensourceapp.app.navigation.currentVisibleAppScreen
 import com.flashcardsopensourceapp.app.navigation.currentTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.isWithinRoutePrefix
 import com.flashcardsopensourceapp.app.navigation.navigateToTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.reviewDueBadgeTag
+import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionOperationState as PlayOperation
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountMethodsDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountPostAuthDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
+import com.flashcardsopensourceapp.app.navigation.settings.BindAiSignInDraftOwner
+import com.flashcardsopensourceapp.app.navigation.settings.navigateToAiSignIn
+import com.flashcardsopensourceapp.app.navigation.settings.settingsStyles
 import com.flashcardsopensourceapp.app.navigation.topLevelDestinations
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptContext
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptDialog
@@ -105,9 +120,11 @@ import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackTrigger
-import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
-import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
-import com.flashcardsopensourceapp.data.local.model.sync.defaultAccentColor
+import com.flashcardsopensourceapp.feature.ai.AiViewModel
+import com.flashcardsopensourceapp.feature.ai.runtime.AiChatStudyResult
+import com.flashcardsopensourceapp.feature.ai.ui.AiStudyResultContent
+import com.flashcardsopensourceapp.feature.ai.R as AiR
+import com.flashcardsopensourceapp.feature.ai.ui.LocalAiStudyResult
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.feature.settings.accent.AccentColorViewModel
 import com.flashcardsopensourceapp.feature.settings.theme.ThemeChoice
@@ -118,6 +135,7 @@ import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsR
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersReconcileTrigger
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncSource
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.core.ui.AppTechnicalError
 import com.flashcardsopensourceapp.core.ui.VisibleAppScreen
@@ -129,8 +147,10 @@ import com.flashcardsopensourceapp.core.ui.theme.FlashcardsTheme
 import com.flashcardsopensourceapp.core.ui.theme.displayedAccentColor
 import com.flashcardsopensourceapp.core.observability.AndroidReviewReactionSource
 import com.flashcardsopensourceapp.feature.review.reaction.rememberReviewReactionLottieConfigurationStore
+import com.flashcardsopensourceapp.feature.settings.LocalSettingsStyles
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.feature.settings.SettingsAttentionBadge
+import com.flashcardsopensourceapp.feature.settings.SettingsAttentionIssue
 import com.flashcardsopensourceapp.feature.settings.SettingsAttentionSummary
 import com.flashcardsopensourceapp.feature.settings.makeSettingsAttentionIssues
 import com.flashcardsopensourceapp.feature.settings.makeSettingsAttentionSummary
@@ -180,23 +200,19 @@ fun FlashcardsApp(
             factory = appGraph.themeViewModelFactory
         )
         val themeState by themeViewModel.uiState.collectAsStateWithLifecycle()
-        val entitlement by appGraph.cloudAccountRepository.observeEntitlement()
-            .collectAsStateWithLifecycle(initialValue = null)
-        val canCustomizeStyle: Boolean = canUseLocalPremiumFeatures(entitlement = entitlement)
-        val effectiveAccentColor = if (canCustomizeStyle) {
-            accentColorState.selectedColor
-        } else {
-            defaultAccentColor
-        }
+        val style by appGraph.stylePreview.state.collectAsStateWithLifecycle()
+        val pendingAccentEdit by appGraph.stylePreview.pendingAccentEdit.collectAsStateWithLifecycle()
+        val entitlement = style.entitlement
+        val effectiveAccentColor = pendingAccentEdit?.takeIf { style.isFree && it.owner == style.owner }?.color
+            ?: style.accentColor?.takeUnless { accentColorState.isSaving && !style.isFree }
+            ?: accentColorState.selectedColor
+        val effectiveTheme = style.theme?.takeUnless { themeState.isSaving && !style.isFree }
+            ?: themeState.selectedTheme
         val isSystemDark: Boolean = isSystemInDarkTheme()
-        val effectiveAppearance: FlashcardsAppearance = if (canCustomizeStyle) {
-            when (themeState.selectedTheme) {
-                ThemeChoice.DARK -> FlashcardsAppearance.DARK
-                ThemeChoice.LIGHT -> FlashcardsAppearance.LIGHT
-                ThemeChoice.SYSTEM -> if (isSystemDark) FlashcardsAppearance.DARK else FlashcardsAppearance.LIGHT
-            }
-        } else {
-            FlashcardsAppearance.DARK
+        val effectiveAppearance = when (effectiveTheme) {
+            ThemeChoice.DARK -> FlashcardsAppearance.DARK
+            ThemeChoice.LIGHT -> FlashcardsAppearance.LIGHT
+            ThemeChoice.SYSTEM -> if (isSystemDark) FlashcardsAppearance.DARK else FlashcardsAppearance.LIGHT
         }
         LaunchedEffect(effectiveAppearance) {
             applySystemBarAppearance(effectiveAppearance)
@@ -240,6 +256,7 @@ fun FlashcardsApp(
             }
 
             is AppStartupState.Failed -> {
+                SideEffect { appGraph.reviewPaywallScheduler.skipAppOpen() }
                 Box(modifier = Modifier.fillMaxSize()) {
                     StartupErrorScreen(
                         technicalDetails = currentStartupState.technicalDetails,
@@ -266,7 +283,7 @@ fun FlashcardsApp(
         val snackbarHostState = remember { SnackbarHostState() }
         val isPowerSaveMode: Boolean = rememberIsPowerSaveMode()
         val effectiveReviewReactionAnimationsEnabled: Boolean =
-            (canCustomizeStyle.not() || accountPreferences?.reviewReactionAnimationsEnabled == true) &&
+            (style.reviewReactionAnimationsEnabled ?: (accountPreferences?.reviewReactionAnimationsEnabled == true)) &&
                 isPowerSaveMode.not()
         val reviewReactionLottieConfigurationStore = rememberReviewReactionLottieConfigurationStore(
             loadLottieCompositions = effectiveReviewReactionAnimationsEnabled,
@@ -306,6 +323,7 @@ fun FlashcardsApp(
         }
         val activeRecoveryState = cloudCredentialRecoveryState ?: retainedRecoveryState
         if (activeRecoveryState != null) {
+            SideEffect { appGraph.reviewPaywallScheduler.skipAppOpen() }
             LaunchedEffect(activeRecoveryState) {
                 appGraph.visibleAppScreenController.updateVisibleAppScreen(
                     screen = VisibleAppScreen.OTHER
@@ -353,6 +371,7 @@ fun FlashcardsApp(
         }
 
         val navController = rememberNavController()
+        BindAiSignInDraftOwner(navController, appGraph)
         LaunchedEffect(appleReturn) {
             if (appleReturn.isLoginReturn &&
                 navController.currentDestination?.route?.startsWith(SettingsAccountSignInEmailDestination.routePrefix) != true) {
@@ -384,17 +403,7 @@ fun FlashcardsApp(
             navigationSuiteType = navigationSuiteType,
             isImeVisible = isImeVisible
         )
-        val cloudSettings by appGraph.cloudAccountRepository.observeCloudSettings().collectAsStateWithLifecycle(
-            initialValue = CloudSettings(
-                installationId = "",
-                cloudState = CloudAccountState.DISCONNECTED,
-                linkedUserId = null,
-                linkedWorkspaceId = null,
-                linkedEmail = null,
-                activeWorkspaceId = null,
-                updatedAtMillis = 0L
-            )
-        )
+        val cloudSettings by appGraph.premiumAiUsage.settings.collectAsStateWithLifecycle()
         LaunchedEffect(appleReturn, cloudSettings.cloudState) {
             val managementReturn = appleReturn is AppleSignInReturnState.ManagementAccepted ||
                 appleReturn == AppleSignInReturnState.ManagementRejected ||
@@ -476,8 +485,12 @@ fun FlashcardsApp(
             accountDeletionState = accountDeletionState
         )
         val settingsAttentionSummary: SettingsAttentionSummary = makeSettingsAttentionSummary(
-            issues = makeSettingsAttentionIssues(cloudState = cloudSettings.cloudState)
+            issues = buildList {
+                addAll(makeSettingsAttentionIssues(cloudState = cloudSettings.cloudState))
+                if (style.active != null) add(SettingsAttentionIssue.STYLE_PREVIEW)
+            }
         )
+        val settingsStyle = remember(appGraph, style) { settingsStyles(appGraph, style) }
         // Collection restarts on every return to the foreground, so a resume re-reads the count.
         val reviewDueBadgeCountFlow = remember(appGraph) {
             appGraph.reviewRepository.observeWorkspaceReviewDueCount()
@@ -526,8 +539,26 @@ fun FlashcardsApp(
                 !guestSignInAfterReviewPromptUiState.isVisible &&
                 !feedbackPromptUiState.isVisible
         }
+        LaunchedEffect(currentRoute) {
+            if (currentRoute == null) return@LaunchedEffect
+            if (currentRoute != ReviewDestination.route) {
+                appGraph.reviewPaywallScheduler.interruptAppOpen()
+                return@LaunchedEffect
+            }
+            val play = appGraph.googlePlaySubscriptionConnector.operation.value
+            if (appNotificationTapRequest != null || reviewWidgetTapState.value != null ||
+                appleReturn != AppleSignInReturnState.Idle || pendingPostAuthSyncId != null ||
+                play is PlayOperation.Purchasing || play is PlayOperation.Verifying || play is PlayOperation.Pending ||
+                accountPreferences?.firstReviewOnboardingCompleted == false
+            ) appGraph.reviewPaywallScheduler.skipAppOpen()
+            else appGraph.reviewPaywallScheduler.finishAppOpen()
+        }
         DisposableEffect(appGraph.reviewPaywallScheduler) {
-            onDispose { appGraph.reviewPaywallScheduler.isAppAvailable = false }
+            onDispose {
+                appGraph.reviewPaywallScheduler.skipAppOpen()
+                appGraph.reviewPaywallScheduler.isAppAvailable = false
+                appGraph.reviewPaywallScheduler.hasCurrentChatResult = false
+            }
         }
 
         LaunchedEffect(currentVisibleAppScreen) {
@@ -655,6 +686,7 @@ fun FlashcardsApp(
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> {
                         isAppResumed = true
+                        appGraph.stylePreview.refresh()
                         if (currentCanRefreshCloudAccountContext) {
                             appGraph.refreshAccountContextInBackground(source = "app_foreground")
                             appGraph.saveAppLocaleInBackground(source = "app_foreground")
@@ -865,18 +897,42 @@ fun FlashcardsApp(
             }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                AppNavHost(
-                    appGraph = appGraph,
-                    navController = navController,
-                    reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
-                    reviewReactionAnimationsEnabled = effectiveReviewReactionAnimationsEnabled,
-                    isPowerSaveMode = isPowerSaveMode,
-                    appNotificationTapRequest = appNotificationTapRequest,
-                    consumeAppNotificationTap = consumeAppNotificationTap,
-                    reviewWidgetTapState = reviewWidgetTapState,
-                    consumeReviewWidgetTap = consumeReviewWidgetTap,
-                    premiumPresenter = premiumPresenter
-                )
+                val studyResult = currentBackStackEntry?.takeIf { currentRoute == AiDestination.route }?.let { entry ->
+                    val chat = sharedAiViewModel(appGraph, entry)
+                    DisposableEffect(chat) {
+                        onDispose { chat.clearStudyResult() }
+                    }
+                    val current by chat.studyResult.collectAsStateWithLifecycle()
+                    current?.takeIf(chat::isCurrentStudyResult)?.let { result ->
+                        // A confirmed hint stays tappable if the lazy list recycles its row.
+                        val confirmedHint = remember(result) { mutableStateOf<AnalyticsPaywallPresentation?>(null) }
+                        AiStudyResultContent(result) {
+                            ChatStudyResult(
+                                appGraph = appGraph,
+                                chat = chat,
+                                result = result,
+                                confirmedHint = confirmedHint,
+                                canOffer = style.isFree && isAppResumed && !guestSignInAfterReviewPromptContext.isAppModalActive &&
+                                    !guestSignInAfterReviewPromptUiState.isVisible && !appGraph.reviewPaywallScheduler.isStoreReviewInProgress
+                            )
+                        }
+                    }
+                }
+                SideEffect { appGraph.reviewPaywallScheduler.hasCurrentChatResult = studyResult != null }
+                CompositionLocalProvider(LocalSettingsStyles provides settingsStyle, LocalAiStudyResult provides studyResult) {
+                    AppNavHost(
+                        appGraph = appGraph,
+                        navController = navController,
+                        reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
+                        reviewReactionAnimationsEnabled = effectiveReviewReactionAnimationsEnabled,
+                        isPowerSaveMode = isPowerSaveMode,
+                        appNotificationTapRequest = appNotificationTapRequest,
+                        consumeAppNotificationTap = consumeAppNotificationTap,
+                        reviewWidgetTapState = reviewWidgetTapState,
+                        consumeReviewWidgetTap = consumeReviewWidgetTap,
+                        premiumPresenter = premiumPresenter
+                    )
+                }
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
@@ -903,15 +959,22 @@ fun FlashcardsApp(
                         appGraph.cloudAccountRepository.retryPendingAccountDeletion()
                     }
                 )
+                val signInChat = currentBackStackEntry?.takeIf {
+                    it.destination.route == AiDestination.route && premiumPresenter.reason is PremiumReason.AiLimit
+                }?.let { sharedAiViewModel(appGraph, it) }
                 PremiumPresentationHost(
                     presenter = premiumPresenter,
                     appGraph = appGraph,
                     cloudSettings = cloudSettings,
                     analyticsSurface = analyticsSurfaceForRoute(route = currentRoute),
                     onOpenSignIn = {
-                        navController.navigate(
-                            route = SettingsAccountSignInEmailDestination.createRoute(origin = AnalyticsSurface.AI)
-                        )
+                        if (signInChat == null) {
+                            appGraph.appMessageBus.showMessage(
+                                applicationContext.getString(com.flashcardsopensourceapp.feature.ai.R.string.ai_draft_recovery_failed)
+                            )
+                        } else {
+                            navController.navigateToAiSignIn(signInChat)
+                        }
                     }
                 )
                 if (isGuestSignInAfterReviewPromptShown) {
@@ -953,6 +1016,101 @@ fun FlashcardsApp(
         }
     }
 }
+}
+
+@Composable
+private fun ChatStudyResult(
+    appGraph: AppGraph,
+    chat: AiViewModel,
+    result: AiChatStudyResult,
+    confirmedHint: MutableState<AnalyticsPaywallPresentation?>,
+    canOffer: Boolean
+) {
+    val scheduler = appGraph.reviewPaywallScheduler
+    val count = result.run.createdCardCount
+    fun isCurrent(): Boolean = chat.isCurrentStudyResult(result)
+
+    var inView by remember(result) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.onVisibilityChanged(minFractionVisible = 0.1f) { inView = it },
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(pluralStringResource(AiR.plurals.ai_cards_ready, count, count), modifier = Modifier.testTag("ai_cards_ready"))
+        Button(
+            onClick = {
+                if (isCurrent()) {
+                    chat.clearStudyResult()
+                    appGraph.appHandoffCoordinator.requestStudyReview(result.scope)
+                }
+            },
+            modifier = Modifier.testTag("ai_start_review")
+        ) {
+            Text(stringResource(AiR.string.ai_start_review))
+        }
+
+        val window = LocalWindowInfo.current
+        if (!canOffer || !inView || !window.isWindowFocused || BuildConfig.BUILD_TYPE == "marketingScreenshot") return@Column
+        val usageFlow = remember(chat, result) { chat.studyUsage(result) }
+        val liveUsage by usageFlow.collectAsStateWithLifecycle(initialValue = null)
+        val usage = liveUsage?.takeIf { it.monthEndsAtMillis > System.currentTimeMillis() }
+            ?: appGraph.premiumAiUsage.cachedUsage(result.scope.workspaceId) ?: return@Column
+        val limit = usage.premiumAiMonthlyMessages ?: return@Column
+        if (limit <= 0 || usage.entitlement?.isFreeForAutomaticOffer() == false) return@Column
+        var hint by remember(result) { mutableStateOf<ReservedOffer?>(null) }
+        fun discardHint() {
+            val candidate = hint ?: return
+            hint = null
+            scheduler.release(candidate)
+        }
+        if (confirmedHint.value == null) {
+            DisposableEffect(result) {
+                var active = true
+                scheduler.prepareChatHint(count, { active && inView && window.isWindowFocused && isCurrent() }) { hint = it }
+                onDispose {
+                    active = false
+                    discardHint()
+                }
+            }
+            val candidate = hint ?: return@Column
+            LaunchedEffect(candidate) {
+                candidate.awaitExpiry()
+                if (hint === candidate) discardHint()
+            }
+        }
+        val offer = confirmedHint.value ?: hint?.presentation ?: return@Column
+        var visible by remember(offer) { mutableStateOf(false) }
+        fun confirmHint(): Boolean {
+            if (!isCurrent() || !window.isWindowFocused || !inView) return false
+            if (confirmedHint.value == offer) return true
+            val candidate = hint ?: return false
+            if (candidate.presentation != offer) return false
+            if (!scheduler.recordHintShown(candidate)) {
+                discardHint()
+                return false
+            }
+            hint = null
+            confirmedHint.value = offer
+            appGraph.analytics.track(AnalyticsEvent.PaywallHintShown(offer.id, offer.contentVersion, count, AnalyticsSurface.AI))
+            return true
+        }
+        LaunchedEffect(visible, offer) {
+            if (visible) {
+                withFrameNanos { }
+                if (visible) confirmHint()
+            }
+        }
+        TextButton(
+            onClick = {
+                if (appGraph.premiumPresenter.reason == null && confirmHint()) {
+                    appGraph.premiumPresenter.showOffer(offer)
+                    confirmedHint.value = null
+                }
+            },
+            modifier = Modifier.testTag("ai_premium_hint").onVisibilityChanged(minFractionVisible = 0.9f) { visible = it }
+        ) {
+            Text(pluralStringResource(AiR.plurals.ai_premium_monthly_messages, limit, limit))
+        }
+    }
 }
 
 @Composable

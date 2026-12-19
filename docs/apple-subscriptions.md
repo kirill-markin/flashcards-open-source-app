@@ -14,6 +14,11 @@ Regional changes to an existing subscription follow the
 [native-store pricing runbook](regional-subscription-pricing-stores.md), including
 baseline capture, subscriber effects and readback.
 
+For `styles_lifetime`, use the [one-time purchase procedure](#one-time-styles-purchase).
+It has its own prices, localizations and review materials. In builds with both products,
+use Settings → Premium for the Subscription entry points below. Changing a color starts
+a preview. Choosing to keep it opens the one-time offer with a separate Premium option.
+
 ## Backend sources
 
 [Routes](../apps/backend/src/routes/appleBilling.ts) (including the transaction `intent` contract),
@@ -320,6 +325,76 @@ preparation gap; this checklist is not evidence that those gaps have been closed
    before Submit for Review. Metadata preparation stops before Add for Review,
    Submit for Review, or publication; `READY_TO_SUBMIT` is not approval or evidence of
    a production purchase.
+
+## One-time styles purchase
+
+The release owner prepares [one non-consumable](apple-styles-product.md) for iPhone,
+iPad and Mac Catalyst. Leave `premium_monthly`, its group, prices and trial untouched.
+Never run the subscription writer for this product.
+
+### Identify or create the product
+
+1. Verify the Paid Apps Agreement, banking and tax readiness and match the configured app
+   and bundle to the [product configuration](apple-styles-product.md#product-configuration).
+   Use the [shared client](../scripts/ios/app-store-connect-client.mts) for v1 reads.
+   It rejects v2 paths. Use a v2-capable App Store Connect API client for those requests.
+2. Paginate `GET /v1/apps/{appId}/inAppPurchasesV2`, `GET /v1/apps/{appId}/subscriptionGroups`
+   and each group's `GET /v1/subscriptionGroups/{groupId}/subscriptions`. Match `productId`
+   across both catalogs. Stop on a subscription collision, a duplicate, a different type,
+   Family Sharing or an agreement issue. Reuse an exact match by its Apple resource ID.
+   Only configure an unsubmitted draft.
+3. Only when absent, [create the purchase](https://developer.apple.com/documentation/appstoreconnectapi/post-v2-inapppurchases)
+   with `POST /v2/inAppPurchases`. Set `data.type` to `inAppPurchases`, link
+   `relationships.app.data` to the verified `apps` resource and use the table's
+   `name`, `productId` and `inAppPurchaseType`. Leave Family Sharing off. Retain the
+   returned `data.id` for `GET /v2/inAppPurchases/{id}` and all related writes.
+   After an uncertain write, read back before retrying. Never recreate the product.
+4. Compare the purchase's saved localizations with the
+   [Store inputs](apple-styles-product.md#app-store-connect-texts). Check unsaved locales,
+   including Odia (`or-IN`), in the in-app purchase language picker. Create missing rows
+   via `POST /v1/inAppPurchaseLocalizations` with that purchase, `locale`, `name` and
+   `description`. Reconcile unsupported locales or differing rows before proceeding.
+
+### Prices and availability
+
+1. Map Apple's current territories explicitly to the two-letter codes in
+   [countries.json](../apps/backend/src/billing/regionalPricing/countries.json).
+   Check availability separately. Record unsupported markets and stop on unknown codes
+   or conflicting bands. Read any existing schedule before preparing changes.
+2. Use the USA USD 9.99 **in-app purchase** price point and Apple's
+   [equalized customer prices](https://developer.apple.com/help/app-store-connect/manage-in-app-purchases/set-a-price-for-an-in-app-purchase/)
+   as the full local baseline. Keep automatic prices for `fullPriceCountries`. For
+   `discountedCountries`, choose the allowed local point nearest half that baseline.
+   Never halve an existing override. For example, a USD 9.99 equivalent gives a target
+   of USD 4.995 and a deviation of −0.005 at USD 4.99.
+3. Before saving, record each storefront, policy code and band, currency, baseline,
+   target, selected amount and point ID, signed deviation, automatic or manual pricing,
+   and the reason for each exception. Stop on missing points or conflicting prices.
+   Set the supported territories via `POST /v1/inAppPurchaseAvailabilities` and the
+   base price and manual overrides via `POST /v1/inAppPurchasePriceSchedules`.
+   Reuse matching settings. Manual overrides need their own price checks when Apple
+   changes equalizations.
+4. Read the purchase and all pages of its localizations, available territories and
+   automatic and manual prices again. Compare identity, type, Family Sharing, exact
+   texts, country set, amounts, currencies, price points and effective dates against
+   the preview. Resolve any discrepancy before treating the catalog as ready.
+
+### First non-consumable review
+
+Use the [automation marker](ios-ci-cd.md#automation-marker) before each Apple test.
+On the new build, follow the [review note](apple-styles-product.md#canonical-english-app-review-notes)
+with a free account that has no lifetime gift, active trial, subscription or styles purchase.
+Verify both entry points and Restore. Check the labels against the build. Capture the
+actual offer **after choosing to keep the changed color**, with the preview, localized
+StoreKit price and one-time purchase button visible. Exclude account details and Apple's
+payment dialog. Attach this [review screenshot](https://developer.apple.com/help/app-store-connect/reference/in-app-purchases-and-subscriptions/in-app-purchase-information)
+to the purchase and save the exact note as `reviewNote`. Keep working account access
+in the private App Review sign-in fields.
+
+Read back the note, completed screenshot and `READY_TO_SUBMIT` (Ready to Submit) state.
+Apple's [first purchase of this type](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/)
+requires the product and a new app version with the supporting build in the same submission.
+Stop preparation here. The [release runbook](release/README.md) governs submission and publication.
 
 ## Apple references
 

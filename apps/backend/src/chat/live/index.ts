@@ -11,6 +11,7 @@ import {
   type ChatLiveEventPayload,
 } from "../contract";
 import type { ChatComposerSuggestion } from "../composerSuggestions";
+import type { ChatRunResult } from "../history";
 import { getErrorLogContext } from "../../server/logging";
 import {
   addBackendBreadcrumb,
@@ -249,6 +250,7 @@ function buildAssistantMessageDonePayload(
   message: PersistedChatMessageItem,
 ): AssistantMessageDonePayload {
   return {
+    ...message.runResult,
     type: "assistant_message_done",
     cursor: String(message.itemOrder),
     itemId: message.itemId,
@@ -327,10 +329,12 @@ function mapRunOutcome(run: ChatRunSnapshot): "completed" | "stopped" | "error" 
 function buildRunTerminalPayload(
   run: ChatRunSnapshot,
   lastDeliveredCursor: number,
+  runResult: ChatRunResult | undefined,
 ): RunTerminalPayload {
   const outcome = mapRunOutcome(run);
 
   return {
+    ...(outcome === "completed" ? runResult : undefined),
     type: "run_terminal",
     cursor: cursorOrNull(lastDeliveredCursor),
     outcome,
@@ -580,7 +584,6 @@ export async function runLiveStreamWithDependencies(
   let lastObservedCursor = params.afterCursor ?? 0;
   let lastDeliveredCursor = params.afterCursor ?? 0;
   let previousAssistantContent: ReadonlyArray<ContentPart> = [];
-  let hasEmittedComposerSuggestions = false;
   let terminationReason = "completed";
   let terminalEventEmitted = false;
   let capturedSentryEvent = false;
@@ -826,28 +829,28 @@ export async function runLiveStreamWithDependencies(
           break;
         }
 
-        if (!hasEmittedComposerSuggestions) {
-          const sessionSnapshot = await dependencies.getRecoveredChatSessionSnapshot(
-            params.userId,
-            params.workspaceId,
-            params.sessionId,
-          );
-          const composerSuggestions = Array.isArray(sessionSnapshot.composerSuggestions)
-            ? sessionSnapshot.composerSuggestions
-            : [];
-          if (composerSuggestions.length > 0) {
-            if (emitPayload(buildComposerSuggestionsUpdatedPayload(
-              composerSuggestions,
-              lastDeliveredCursor,
-            )) === false) {
-              terminationReason = "client_disconnect";
-              break;
-            }
-            hasEmittedComposerSuggestions = true;
-          }
+        const sessionSnapshot = await dependencies.getRecoveredChatSessionSnapshot(
+          params.userId,
+          params.workspaceId,
+          params.sessionId,
+        );
+        const composerSuggestions = Array.isArray(sessionSnapshot.composerSuggestions)
+          ? sessionSnapshot.composerSuggestions
+          : [];
+        if (composerSuggestions.length > 0 && !emitPayload(buildComposerSuggestionsUpdatedPayload(
+          composerSuggestions,
+          lastDeliveredCursor,
+        ))) {
+          terminationReason = "client_disconnect";
+          break;
         }
 
-        emitTerminal(buildRunTerminalPayload(run, lastDeliveredCursor));
+        // A reconnect past the final message cursor still receives this run's result.
+        const runResult = sessionSnapshot.messages.find((message) =>
+          message.itemId === run.assistantItemId && message.runResult?.runId === run.runId
+          && message.runResult.workspaceId === params.workspaceId,
+        )?.runResult;
+        emitTerminal(buildRunTerminalPayload(run, lastDeliveredCursor, runResult));
         terminationReason = "run_complete";
         break;
       }

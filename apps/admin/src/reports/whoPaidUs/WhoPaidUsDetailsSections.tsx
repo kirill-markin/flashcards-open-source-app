@@ -1,6 +1,7 @@
 import { useCallback, useMemo, type JSX } from "react";
+import { ChartColorKey } from "../../charts/ChartLegends";
 import { formatGeneratedAt } from "../../charts/formatting";
-import { buildPayingAccountsChartRange } from "../../charts/whoPaidUsChart";
+import { buildPayingAccountsChartRange, payerColors, payerLabels, payerSeries } from "../../charts/whoPaidUsChart";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import { BreakdownChartSection } from "../levelOneMetrics/BreakdownSection";
@@ -9,9 +10,10 @@ import type { BreakdownReport } from "../levelOneMetrics/breakdownReport";
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { useReportRange, type ReportRangeLoad, type ReportRangeLoadState } from "../levelOneMetrics/useReportRange";
 import { PaymentImportStatusSection } from "./PaymentImportStatusSection";
-import { SubscriptionEventsSection, type WhoPaidUsSelection } from "./WhoPaidUsSection";
+import { PaymentEventsSection, type WhoPaidUsSelection } from "./WhoPaidUsSection";
+import { oneTimeSalesPossibleFrom } from "./paymentHistorySql";
 import { buildWhoPaidUsProviderBreakdownReport, formatPaymentProvider } from "./providerBreakdown";
-import { loadPayingAccountsReport, loadWhoPaidUsReport, type PayingAccountsReport } from "./query";
+import { loadPayingAccountsReport, loadWhoPaidUsReport, type PayingAccountsReport, type WhoPaidUsReport } from "./query";
 
 export function WhoPaidUsDetailsSections(props: WhoPaidUsSelection): JSX.Element {
   const { config, dateRange, period, eventPlatforms, onTerminalAdminError } = props;
@@ -21,7 +23,7 @@ export function WhoPaidUsDetailsSections(props: WhoPaidUsSelection): JSX.Element
   const loadPayerRange = useCallback((range: AnalyticsDateRange, signal: AbortSignal) =>
     loadPayingAccountsReport(config, range, period, eventPlatforms, signal),
   [config, period, eventPlatforms]);
-  const events = useReportRange(config, dateRange, "Subscription events", loadEventRange, onTerminalAdminError);
+  const events = useReportRange(config, dateRange, "Payment events", loadEventRange, onTerminalAdminError);
   const payingAccounts = useReportRange(config, dateRange, "Paying accounts", loadPayerRange, onTerminalAdminError);
   const { state, retry } = events;
   const providerState = useMemo<ReportRangeLoadState<BreakdownReport>>(() => state.status === "ready"
@@ -30,8 +32,8 @@ export function WhoPaidUsDetailsSections(props: WhoPaidUsSelection): JSX.Element
 
   return (
     <>
-      <SubscriptionEventsSection
-        title="Subscription events"
+      <PaymentEventsSection
+        title="Payment events"
         period={period}
         eventDeviceTypes={props.eventDeviceTypes}
         appVersions={props.appVersions}
@@ -45,14 +47,14 @@ export function WhoPaidUsDetailsSections(props: WhoPaidUsSelection): JSX.Element
         testId="who-paid-us-by-provider-section"
         explanationId="who-paid-us-by-provider-explanation"
         explanation={<>
-          <li>Trial starts, first payments and recurring payments by provider. Each bar adds up to the Subscription events chart’s positive counts for the same day, week or month.</li>
-          <li>These are events, not unique people, revenue or active paying customers.</li>
-          <li>The Platform filter keeps only the providers of the selected platforms: Apple for iOS, Google for Android and Stripe for web.</li>
+          <li>Each bar adds up to the trial starts, first and recurring subscription payments and one-time purchases above zero in the Payment events chart.</li>
+          <li>One person can contribute several events. Refunds and cancellations appear separately in Payment events.</li>
+          <li>Platform selects Apple for iOS, Google for Android and Stripe for web.</li>
           <li>The Device filter does not narrow these events, because payments carry no device class.</li>
-          <li>Apple and Google merchant history is partial. A bar is unavailable when all three corresponding Subscription events counts are unavailable. A verified zero requires excluding both mobile stores and either excluding Web or having complete Stripe scans for every day in the bar.</li>
+          <li>Apple and Google history is partial. A bar is unavailable when no positive series has an observed count.</li>
         </>}
         countLabel="Events"
-        unavailableBarText="Unavailable: no classified trial start, first payment or recurring payment is recorded."
+        unavailableBarText="No trial starts or classified purchases were observed."
         noAvailableBarText="No classified events are available in this range."
         load={{ state: providerState, retry }}
         formatValue={formatPaymentProvider}
@@ -61,8 +63,42 @@ export function WhoPaidUsDetailsSections(props: WhoPaidUsSelection): JSX.Element
         keyLink={null}
       />
       <PayingAccountsSection period={period} load={payingAccounts} />
+      {state.status === "ready" ? <OneTimeAmountsSection report={state.report} /> : null}
       <PaymentImportStatusSection load={events} />
     </>
+  );
+}
+
+function OneTimeAmountsSection({ report }: Readonly<{ report: WhoPaidUsReport }>): JSX.Element {
+  const rows = report.buckets.flatMap(({ bucket, providers }) => report.providers.flatMap((provider) =>
+    (providers[provider].oneTime ?? []).map((amounts) => ({ bucket, provider, amounts }))));
+  return (
+    <section className="dashboard-section" data-testid="one-time-amounts-section">
+      <header className="dashboard-section-header"><h2>One-time purchases and refunds</h2></header>
+      {rows.length === 0 ? <p className="report-state">No one-time purchase or revocation records for these dates and stores.</p> :
+        <div className="chart-scroll"><table className="payment-import-status-table">
+          <caption>
+            Charges and confirmed refunds use their own UTC dates and original currencies. The two “Later refunded” columns
+            show outcomes through the selected end date for paid and missing-price orders separately. A dash means data is unavailable.
+            Check provider statements for net proceeds after fees.
+          </caption>
+          <thead><tr>
+            <th scope="col">UTC dates</th><th scope="col">Store</th><th scope="col">Currency</th>
+            <th scope="col">Purchases</th><th scope="col">Charged</th><th scope="col">Later refunded</th>
+            <th scope="col">Refunds</th><th scope="col">Refunded</th>
+            <th scope="col">Missing price</th><th scope="col">Later refunded (price missing)</th>
+            <th scope="col">Revoked without confirmed refund</th>
+          </tr></thead>
+          <tbody>{rows.map(({ bucket, provider, amounts }) =>
+            <tr key={`${bucket.key}:${provider}:${amounts.currency}`}>
+              <th scope="row">{bucket.from === bucket.to ? bucket.from : `${bucket.from} – ${bucket.to}`}</th>
+              <td>{formatPaymentProvider(provider)}</td><td>{amounts.currency ?? "Unknown"}</td>
+              <td>{amounts.purchases}</td><td>{amounts.charged ?? "—"}</td><td>{amounts.refundedPurchases}</td>
+              <td>{amounts.refunds}</td><td>{amounts.refunded ?? "—"}</td>
+              <td>{amounts.unpriced}</td><td>{amounts.refundedUnpriced ?? "—"}</td><td>{amounts.revokedWithoutRefund}</td>
+            </tr>)}</tbody>
+        </table></div>}
+    </section>
   );
 }
 
@@ -82,7 +118,10 @@ function PayingAccountsSection(props: Readonly<{
           <ExplanationTip label="What Paying accounts shows" explanationId="paying-accounts-explanation">
             <ul>
               <li>Each bar counts an account once across the selected stores if it made a verified positive payment during the bar’s UTC dates.</li>
-              <li>Apple and Google Play counts cover only charges with enough evidence to identify the payer. A partial count is a lower bound. If coverage is incomplete and no payers can be verified, the count is unavailable.</li>
+              <li>First observed payments are split by purchase type. Each account can have only one first payment across all stores and dates, including those outside the filters. Other payers paid before or have uncertain history.</li>
+              <li>Only verified one-time payments and classified first subscription payments qualify as first. Earlier unclassified charges and renewals rule out a later first payment. Gaps in history can hide earlier payments.</li>
+              <li>Only charges with enough evidence to identify the payer count. A partial payer count is a lower bound. If coverage is incomplete and no payers can be verified, the count is unavailable.</li>
+              <li>One-time sales have partial coverage from {oneTimeSalesPossibleFrom} UTC. A complete Stripe subscription scan covers subscriptions only.</li>
               <li>The Platform filter chooses Apple for iOS, Google Play for Android and Stripe for web. Payments carry no device class or app version.</li>
               {state.status === "ready" ? <li>Generated {formatGeneratedAt(state.report.generatedAtUtc)}.</li> : null}
             </ul>
@@ -98,7 +137,8 @@ function PayingAccountsSection(props: Readonly<{
         period={period}
         yLabel="Paying accounts"
         metaLabel={`Paying accounts per ${period}`}
-        colorKey={null}
+        colorKey={<ChartColorKey ariaLabel="Paying accounts color key" keys={payerSeries}
+          getColor={(key) => payerColors[key]} getLabel={(key) => payerLabels[key]} />}
         showZeroLine={true}
         sharedPeak={null}
         emptyNote={empty ? "No verified payer counts are available for the selected dates." : null}

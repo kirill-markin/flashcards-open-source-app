@@ -3,7 +3,7 @@ import { z } from "zod";
 import { unsafeQuery, unsafeTransaction } from "../../database/unsafe";
 import { addBackendBreadcrumb, type BackendObservationScope } from "../../observability/sentry";
 import type { PlayImportSummary } from "../../storeAnalytics/playImport";
-import { googlePackageName } from "../google/contracts";
+import { googlePackageName, googleProductId } from "../google/contracts";
 import {
   GoogleHistoryApiError, GoogleHistoryClient, GoogleHistoryResponseInvalidError, type VerifiedGoogleSubscription,
 } from "./googleClient";
@@ -16,6 +16,7 @@ import { historyScopeHash, type HistoryEnvironment } from "./store";
 const maximumInventorySize = 10_000;
 const inventoryKey = `nibomo:${googlePackageName}:discoverable-orders-v1`;
 const subscriptionInventoryKey = `nibomo:${googlePackageName}:retained-token-snapshots-v1`;
+const subscriptionEventSql = "(event_type LIKE 'subscription:%' OR event_type = 'voided:subscription')";
 const orderPattern = /^GPA\.\d{4}-\d{4}-\d{4}-\d{5}(?:\.\.(\d+))?$/;
 const orderTaskSchema = z.object({ orderId: z.string().regex(orderPattern),
   purchaseToken: z.string().nullable(), salesEvidence: z.boolean(), verifiedEnvironment: z.boolean() });
@@ -100,11 +101,11 @@ function expandInventory(tasks: ReadonlyArray<OrderTask>): ReadonlyArray<OrderTa
 async function readInventory(environment: HistoryEnvironment): Promise<ReadonlyArray<InventoryRow>> {
   const result = await unsafeQuery<InventoryRow>(`WITH inventory AS (
     SELECT environment, provider_purchase_id AS purchase_token, google_latest_order_id AS order_id,
-      false AS sales_evidence FROM billing.purchases WHERE provider = 'google' AND environment = $3
+      false AS sales_evidence FROM billing.purchases WHERE provider = 'google' AND environment = $3 AND kind = 'subscription'
     UNION SELECT environment, provider_purchase_id, google_last_paid_order_id, false
-      FROM billing.purchases WHERE provider = 'google' AND environment = $3
+      FROM billing.purchases WHERE provider = 'google' AND environment = $3 AND kind = 'subscription'
     UNION SELECT environment, provider_purchase_id, payload->>'revokedOrderId', false
-      FROM billing.provider_events WHERE provider = 'google' AND environment = $3
+      FROM billing.provider_events WHERE provider = 'google' AND environment = $3 AND ${subscriptionEventSql}
     UNION SELECT environment, NULL, order_id, false FROM billing.google_orders WHERE environment = $3
     UNION SELECT 'production', NULL, columns->>'Order Number', true
       FROM store_analytics.play_other_report_rows
@@ -274,9 +275,13 @@ async function collectOrders(
     if (task.purchaseToken !== null && task.purchaseToken !== read.purchaseToken) {
       throw new GoogleHistoryApiError("GOOGLE_HISTORY_TOKEN_CONFLICT", null, "order token linkage validation");
     }
-    const subscription = cache.has(read.purchaseToken) ? cache.get(read.purchaseToken) ?? null
-      : await readSubscriptionForOrder(client, read.purchaseToken);
-    cache.set(read.purchaseToken, subscription);
+    // Sales exports also discover one-time orders, whose tokens cannot be read as subscriptions.
+    const isSubscription = read.order.lineItems.every((item) => item.oneTimePurchaseDetails === undefined
+      && (item.subscriptionDetails !== undefined || item.productId === googleProductId));
+    if (isSubscription && !cache.has(read.purchaseToken)) {
+      cache.set(read.purchaseToken, await readSubscriptionForOrder(client, read.purchaseToken));
+    }
+    const subscription = isSubscription ? cache.get(read.purchaseToken) ?? null : null;
     if (subscription !== null && environmentOf(subscription) !== attempt.input.environment) {
       throw new GoogleHistoryApiError("GOOGLE_HISTORY_ENVIRONMENT_CONFLICT", null, "order environment validation");
     }
@@ -326,7 +331,7 @@ export async function discoverGoogleBillingTokens(
     addBackendBreadcrumb({ action: "google_history_retry", scope, details: retry }));
   const unknown = await unsafeQuery<Readonly<{ purchase_token: string }>>(`SELECT DISTINCT provider_purchase_id AS purchase_token
     FROM billing.provider_events WHERE provider = 'google' AND environment IS NULL
-      AND provider_purchase_id IS NOT NULL LIMIT $1`, [maximumInventorySize + 1]);
+      AND ${subscriptionEventSql} AND provider_purchase_id IS NOT NULL LIMIT $1`, [maximumInventorySize + 1]);
   requireInventoryBound(unknown.rows.length);
   const failures: Array<GoogleHistoryApiError> = [];
   let tokensClassified = 0;
@@ -339,7 +344,7 @@ export async function discoverGoogleBillingTokens(
         await persistGoogleSubscriptionObservationInExecutor(executor, row.purchase_token, read.observationId,
           read.subscription, { environment, observedAt: read.observedAt });
         await executor.query(`UPDATE billing.provider_events SET environment = $1
-          WHERE provider = 'google' AND provider_purchase_id = $2 AND environment IS NULL`,
+          WHERE provider = 'google' AND provider_purchase_id = $2 AND environment IS NULL AND ${subscriptionEventSql}`,
         [environment, row.purchase_token]);
       });
       tokensClassified += 1;

@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.ai.store.AiGuestDraftTransfers
 import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionAccount
 import com.flashcardsopensourceapp.data.local.cloud.recordCardAdditionGuideRefresh
 import java.time.Instant
@@ -110,9 +111,16 @@ class SyncLocalStore(
     private val preferencesStore: CloudPreferencesStore,
     reviewPreferencesStore: ReviewPreferencesStore,
     localProgressCacheStore: LocalProgressCacheStore,
-    timeProvider: TimeProvider
+    timeProvider: TimeProvider,
+    private val guestDrafts: AiGuestDraftTransfers? = null
 ) {
     private val reviewHistoryChangePublisher = ReviewHistoryChangePublisher()
+    private var onGuestMerged: (suspend (apiBaseUrl: String, guestId: String, userId: String) -> Unit)? = null
+
+    fun bindGuestMerge(handler: suspend (apiBaseUrl: String, guestId: String, userId: String) -> Unit) {
+        onGuestMerged = handler
+    }
+
     private val outboxLocalStore = SyncOutboxLocalStore(
         database = database,
         preferencesStore = preferencesStore,
@@ -741,6 +749,11 @@ class SyncLocalStore(
                 database.syncStateDao().deleteReviewModeScope(retired, targetId)
             }
             result
+        }
+        // The verified upgrade checkpoint remains replayable until this binding is durable.
+        guestDrafts?.bind(pending)
+        if (guest.userId != userId) {
+            onGuestMerged?.invoke(configuration.apiBaseUrl, guest.userId, userId)
         }
         if (migration != null) {
             workspaceIdentityLocalStore.publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty = false)

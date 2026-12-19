@@ -10,7 +10,7 @@ import {
   getCurrentChatSnapshot,
   getCurrentChatSnapshotWithResumeDiagnostics,
 } from "../../../api";
-import type { ChatActiveRun, ChatSessionHistoryMessage, ContentPart } from "../../../types";
+import type { ChatActiveRun, ChatRunResult, ChatSessionHistoryMessage, ContentPart } from "../../../types";
 import { captureChatSnapshotError } from "../support/apiObservation";
 import { storeChatConfig } from "../support/config";
 import {
@@ -33,7 +33,7 @@ import type { ChatSessionSnapshot } from "../state/snapshot";
 import type { ChatSessionControllerUiMessages } from "../support/types";
 import { useChatLiveSession } from "./useLiveSession";
 import { useToolRunPostSync } from "./useToolRunPostSync";
-import type { ChatTagBadgeRun } from "./toolCardAddition";
+import { completedChatRun, type ChatTagBadgeRun } from "./toolCardAddition";
 import type { ChatHistoryState } from "../../history/useChatHistory";
 import type { ChatLiveEvent } from "../../streaming/liveStream";
 import { formatChatRunFailureMessage } from "../../shared/chatOwnOpenAIKeyErrorPolicy";
@@ -205,13 +205,15 @@ export function useChatSessionSnapshotSync(
   const rememberInitiatingTagBadgeRun = useCallback((run: ChatTagBadgeRun): void => {
     recentTagBadgeRun.current = run;
   }, []);
-  const takeInitiatingTagBadgeRun = useCallback((sessionId: string, terminalRunId?: string): ChatTagBadgeRun | null => {
+  const takeInitiatingTagBadgeRun = useCallback((
+    sessionId: string, terminalRunId: string | null, result: ChatRunResult | undefined, assistantItemId: string | null,
+  ): ChatTagBadgeRun | null => {
     const run = recentTagBadgeRun.current;
-    if (run === null || run.sessionId !== sessionId || run.workspaceId !== workspaceId
-      || (terminalRunId !== undefined && run.runId !== terminalRunId)) return null;
+    if (run === null || run.sessionId !== sessionId || run.workspaceId !== workspaceId || run.account.accountId !== accountId
+      || (terminalRunId !== null && run.runId !== terminalRunId)) return null;
     recentTagBadgeRun.current = null;
-    return run.outputs.size === 0 ? null : run;
-  }, [workspaceId]);
+    return completedChatRun(run, result, assistantItemId);
+  }, [accountId, workspaceId]);
   const messagesRef = useRef<ChatHistoryState["messages"]>(messages);
   const chatConfigRef = useRef<ChatSessionControllerState["chatConfig"]>(state.chatConfig);
   const lastSnapshotUpdatedAtRef = useRef<number | null>(initialLastSnapshotUpdatedAt);
@@ -244,6 +246,7 @@ export function useChatSessionSnapshotSync(
   } = useToolRunPostSync({
     indexedDbOpenRecoveryState,
     pendingToolRunPostSync: state.pendingToolRunPostSync,
+    sessionId: state.currentSessionId,
     workspaceId,
     accountId,
     dispatch,
@@ -460,7 +463,8 @@ export function useChatSessionSnapshotSync(
       return;
     }
 
-    const tagBadgeRun = takeInitiatingTagBadgeRun(event.sessionId, event.runId);
+    const tagBadgeRun = takeInitiatingTagBadgeRun(event.sessionId, event.runId,
+      event.outcome === "completed" && !event.isStopped && !event.isError ? event.runResult : undefined, event.assistantItemId ?? null);
     if (event.outcome === "completed" || event.outcome === "stopped") {
       triggerToolRunPostSyncIfNeeded(tagBadgeRun);
       dispatch({ type: "run_completed" });
@@ -785,8 +789,10 @@ export function useChatSessionSnapshotSync(
       && areMessagesEqual(messagesRef.current, snapshot.conversation.messages) === false;
     const shouldUpdateChatConfig = areChatConfigsEqual(chatConfigRef.current, snapshot.chatConfig) === false;
     const didRunBecomeTerminal = runStateRef.current === "running" && nextRunState === "idle";
+    const last = snapshot.conversation.messages.at(-1);
     const tagBadgeRun = nextRunState === "idle"
-      ? takeInitiatingTagBadgeRun(snapshot.sessionId)
+      ? takeInitiatingTagBadgeRun(snapshot.sessionId, null,
+        last?.role === "assistant" && !last.isError && !last.isStopped ? last.runResult : undefined, last?.itemId ?? null)
       : null;
     const didDetachedRunBecomeTerminal = nextRunState === "idle" && detachedRunSessionsRef.current.delete(snapshot.sessionId);
     const snapshotBelongsToCurrentRun = snapshot.activeRun !== null

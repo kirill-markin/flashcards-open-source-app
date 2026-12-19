@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.model.ai
 
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import java.util.UUID
@@ -106,8 +107,22 @@ data class AiUsageStatus(
     /** Null when no monthly AI cap is enforced, never a limit of zero. */
     val remainingMessages: Long?,
     val ownKeyMessages: Int,
-    val premiumAiMonthlyMessages: Int?
-)
+    val premiumAiMonthlyMessages: Int?,
+    val usedMessages: Long?,
+    val entitlement: CloudEntitlement?,
+    val canContinueWithFreeAccount: Boolean?
+) {
+    constructor(monthEndsAtMillis: Long, remainingMessages: Long?, ownKeyMessages: Int, premiumAiMonthlyMessages: Int?) :
+        this(monthEndsAtMillis, remainingMessages, ownKeyMessages, premiumAiMonthlyMessages, null)
+
+    constructor(
+        monthEndsAtMillis: Long,
+        remainingMessages: Long?,
+        ownKeyMessages: Int,
+        premiumAiMonthlyMessages: Int?,
+        usedMessages: Long?
+    ) : this(monthEndsAtMillis, remainingMessages, ownKeyMessages, premiumAiMonthlyMessages, usedMessages, null, null)
+}
 
 val aiChatSupportedFileExtensions: Set<String> = setOf(
     "pdf",
@@ -346,6 +361,12 @@ sealed interface AiChatContentPart {
     ) : AiChatContentPart
 }
 
+data class AiChatRunResult(
+    val runId: String,
+    val workspaceId: String,
+    val createdCardCount: Int
+)
+
 data class AiChatMessage(
     val messageId: String,
     val role: AiChatRole,
@@ -358,7 +379,8 @@ data class AiChatMessage(
     val cursor: String?,
     val itemId: String?,
     /** Server-clock time the assistant item reached a terminal state; null while running, for user messages, and when the server did not send it. */
-    val completedAtMillis: Long?
+    val completedAtMillis: Long?,
+    val runResult: AiChatRunResult? = null
 )
 
 data class AiChatPersistedState(
@@ -647,7 +669,8 @@ sealed interface AiChatLiveEvent {
         val message: String?,
         val assistantItemId: String?,
         val isError: Boolean?,
-        val isStopped: Boolean?
+        val isStopped: Boolean?,
+        val runResult: AiChatRunResult? = null
     ) : AiChatLiveEvent
 }
 

@@ -61,8 +61,12 @@ class AiChatRuntimeGuestQuotaPromptTest {
     }
 
     @Test
-    fun guestQuotaSendFailureRestoresDraftAndAttachmentsWhileShowingUpgradePrompt() = runTest {
+    fun guestQuotaSendFailureRestoresDraftAndAttachmentsForTheLimitSheet() = runTest {
         val repository = FakeAiChatRepository()
+        repository.aiUsageStatus = repository.aiUsageStatus.copy(
+            monthEndsAtMillis = System.currentTimeMillis() + 60_000L,
+            remainingMessages = 0L
+        )
         repository.persistedStates[defaultTestWorkspaceId] = makeDefaultAiChatPersistedState().copy(
             chatSessionId = "session-1"
         )
@@ -95,18 +99,17 @@ class AiChatRuntimeGuestQuotaPromptTest {
         runtime.addPendingAttachment(attachment = attachment)
         runtime.sendMessage()
 
-        assertEquals("", runtime.state.value.draftMessage)
-        assertTrue(runtime.state.value.pendingAttachments.isEmpty())
+        assertEquals("keep this", runtime.state.value.draftMessage)
+        assertEquals(listOf(attachment), runtime.state.value.pendingAttachments)
         assertEquals(AiComposerPhase.PREPARING_SEND, runtime.state.value.composerPhase)
 
         advanceUntilIdle()
 
         assertEquals("keep this", runtime.state.value.draftMessage)
         assertEquals(listOf(attachment), runtime.state.value.pendingAttachments)
-        assertEquals(1, runtime.state.value.persistedState.messages.size)
-        assertTrue(
-            runtime.state.value.persistedState.messages.single().content.single() is AiChatContentPart.AccountUpgradePrompt
-        )
+        assertTrue(runtime.state.value.persistedState.messages.isEmpty())
+        val refusal = runtime.state.value.activeAlert as AiAlertState.AiLimitReached
+        assertEquals("GUEST_AI_LIMIT_REACHED", refusal.code)
         assertEquals(AiComposerPhase.IDLE, runtime.state.value.composerPhase)
         assertEquals(
             "keep this",
@@ -119,7 +122,7 @@ class AiChatRuntimeGuestQuotaPromptTest {
     }
 
     @Test
-    fun guestQuotaSendFailureAppendsUpgradePromptAfterRealAssistantReply() = runTest {
+    fun guestQuotaSendFailureKeepsTheOriginalConversation() = runTest {
         val repository = FakeAiChatRepository()
         val nowMillis = System.currentTimeMillis()
         val restoredMessages = listOf(
@@ -158,15 +161,12 @@ class AiChatRuntimeGuestQuotaPromptTest {
         runtime.sendMessage()
         advanceUntilIdle()
 
-        val messages = runtime.state.value.persistedState.messages
-        assertEquals(3, messages.size)
-        assertEquals(restoredMessages[0], messages[0])
-        assertEquals(restoredMessages[1], messages[1])
-        assertTrue(messages[2].content.single() is AiChatContentPart.AccountUpgradePrompt)
+        assertEquals(restoredMessages, runtime.state.value.persistedState.messages)
+        assertTrue(runtime.state.value.activeAlert is AiAlertState.AiLimitReached)
     }
 
     @Test
-    fun guestQuotaSendFailureReplacesOptimisticAssistantPlaceholderWithUpgradePrompt() = runTest {
+    fun guestQuotaSendFailureLeavesThePreviousAssistantPlaceholderUntouched() = runTest {
         val repository = FakeAiChatRepository()
         val nowMillis = System.currentTimeMillis()
         val restoredMessages = listOf(
@@ -202,11 +202,8 @@ class AiChatRuntimeGuestQuotaPromptTest {
         runtime.sendMessage()
         advanceUntilIdle()
 
-        val messages = runtime.state.value.persistedState.messages
-        assertEquals(2, messages.size)
-        assertEquals(restoredMessages[0], messages[0])
-        assertEquals(restoredMessages[1].messageId, messages[1].messageId)
-        assertTrue(messages[1].content.single() is AiChatContentPart.AccountUpgradePrompt)
+        assertEquals(restoredMessages, runtime.state.value.persistedState.messages)
+        assertTrue(runtime.state.value.activeAlert is AiAlertState.AiLimitReached)
     }
 
     private fun makeBootstrapResponseWithMessages(

@@ -8,9 +8,9 @@ import {
 } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
-import { usePremiumPresenter } from "../../premium/PremiumProvider";
-import { createPremiumContinuationGuard, useCanCustomizeStyle, useEffectiveReviewReactionAnimationsEnabled } from "../../premium/styleSettings";
+import { useCanCustomizeStyle, useEffectiveReviewReactionAnimationsEnabled } from "../../premium/styleSettings";
 import { SettingsGroup, SettingsShell } from "./SettingsShared";
+import { StylePreviewPanel, StyleToggleCard, useStylePreviewEditor } from "./StylePreviewControls";
 
 export function ReviewAnimationsSettingsScreen(): ReactElement {
   const {
@@ -25,19 +25,13 @@ export function ReviewAnimationsSettingsScreen(): ReactElement {
   const { t } = useI18n();
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const presentPremium = usePremiumPresenter();
+  const { isKnownFree, change } = useStylePreviewEditor();
   const canCustomize = useCanCustomizeStyle();
   const reviewReactionAnimationsEnabled = useEffectiveReviewReactionAnimationsEnabled();
-  const mountedRef = useRef(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const isToggleDisabled = isSubmitting || isSessionVerified === false || session === null;
   const technicalErrorMessage = t("appError.technicalError.message");
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return (): void => { mountedRef.current = false; };
-  }, []);
 
   useEffect(() => {
     if (session === null || isSessionVerified === false) {
@@ -185,19 +179,7 @@ export function ReviewAnimationsSettingsScreen(): ReactElement {
       void persistReviewAnimationsPreference(nextEnabled);
       return;
     }
-    const initiatingSession = sessionRef.current;
-    if (initiatingSession === null) return;
-    const isCurrentContinuation = createPremiumContinuationGuard(initiatingSession, () => sessionRef.current);
-    presentPremium?.({
-      reason: "feature",
-      entryPoint: "review_animations",
-      requiredRank: 20,
-      continuation: null,
-      onResult: (result): void => {
-        if (result !== "granted" || !mountedRef.current || !isCurrentContinuation()) return;
-        void persistReviewAnimationsPreference(nextEnabled);
-      },
-    });
+    void change("review_animations", nextEnabled);
   }
 
   return (
@@ -206,42 +188,20 @@ export function ReviewAnimationsSettingsScreen(): ReactElement {
       subtitle={t("reviewAnimationsSettings.subtitle")}
       activeTab="general"
     >
-      {!canCustomize ? (
-        <SettingsGroup>
-          <p className="subtitle" data-testid="review-animations-premium-note">{t("reviewAnimationsSettings.premiumNote")}</p>
-          <button className="primary-btn" type="button" data-testid="review-animations-premium-open" onClick={() => presentPremium?.({ reason: "offer", entryPoint: "review_animations" })}>
-            {t("premium.offer")}
-          </button>
-        </SettingsGroup>
-      ) : null}
-      <SettingsGroup>
-        <article className="content-card settings-toggle-card" data-testid="review-animations-settings-card">
-          <div className="settings-nav-card-copy">
-            <strong className="panel-subtitle">{t("reviewAnimationsSettings.toggleTitle")}</strong>
-            <p className="subtitle">{t("reviewAnimationsSettings.toggleDescription")}</p>
-          </div>
-          <button
-            className="settings-toggle-control"
-            type="button"
-            role="switch"
-            aria-label={t("reviewAnimationsSettings.toggleTitle")}
-            aria-checked={reviewReactionAnimationsEnabled}
-            disabled={isToggleDisabled}
-            data-state={reviewReactionAnimationsEnabled ? "on" : "off"}
-            data-testid="review-animations-toggle"
-            onClick={() => chooseEnabled(!reviewReactionAnimationsEnabled)}
-          >
-            <span className="settings-toggle-track" aria-hidden="true">
-              <span className="settings-toggle-thumb" />
-            </span>
-            <span className="settings-toggle-value">
-              {reviewReactionAnimationsEnabled ? t("common.on") : t("common.off")}
-            </span>
-          </button>
-        </article>
+      <SettingsGroup testId="review-animations-settings-card">
+        <StyleToggleCard
+          title={t("reviewAnimationsSettings.toggleTitle")}
+          description={t("reviewAnimationsSettings.toggleDescription")}
+          testId="review-animations"
+          enabled={reviewReactionAnimationsEnabled}
+          disabled={isToggleDisabled}
+          isKnownFree={isKnownFree}
+          onChange={chooseEnabled}
+        />
         {errorMessage !== "" ? <p className="error-banner" role="alert">{errorMessage}</p> : null}
         {isSessionVerified === false ? <p className="subtitle">{t("loading.restoringSession")}</p> : null}
       </SettingsGroup>
+      <StylePreviewPanel setting="review_animations" />
     </SettingsShell>
   );
 }

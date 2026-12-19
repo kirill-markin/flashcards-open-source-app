@@ -5,7 +5,7 @@ import { deleteLocalIdentity } from "./localIdentityVerifier";
 import { anonymizeAiUsageForDeletedPersonInExecutor } from "../aiUsage/identity";
 import { anonymizeBillingForDeletedPersonInExecutor } from "../billing/identity";
 import { cancelStripeBeforeAccountDeletionInExecutor } from "../billing/stripe/deletion";
-import { publishStripeTransitions } from "../billing/stripe/facts";
+import { publishCheckoutTransitions } from "../billing/stripe/checkout";
 import {
   applyUserDatabaseScopeInExecutor,
   type DatabaseExecutor,
@@ -328,13 +328,12 @@ export async function deleteAccountForAuthenticatedUser(
 
     await stageAccountIdentityDeletionInExecutor(executor, authoritativeUserId, input);
     await deleteRealAccountDataInExecutor(executor, authoritativeUserId);
-    return [];
+    // One-time publication re-reads the erased buyer and evidence after commit.
+    return transitions.filter((transition) => !("state" in transition));
   });
 
-  if (isDemoAccount) {
-    if (stripeTransitions.length > 0) await publishStripeTransitions(stripeTransitions);
-    return;
-  }
+  await publishCheckoutTransitions(stripeTransitions);
+  if (isDemoAccount) return;
 
   await finishAccountIdentityDeletion(input.authSubjectUserId, dependencies);
 }

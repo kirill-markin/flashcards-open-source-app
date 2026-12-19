@@ -118,6 +118,20 @@
     <string name="ai_chat_failed">Sembang AI gagal.</string>
     <string name="ai_live_stream_ended_before_completion">Penstriman langsung AI terhenti sebelum mesej selesai.</string>
     <string name="ai_consent_required_message">Semak cara AI menggunakan data dan berikan persetujuan pada peranti ini sebelum menggunakan ciri AI.</string>
+    <plurals name="ai_cards_ready">
+        <item quantity="other">%1$d kad sudah tersedia</item>
+    </plurals>
+    <string name="ai_start_review">Mulakan ulang kaji</string>
+    <plurals name="ai_premium_monthly_messages">
+        <item quantity="other">Sehingga %1$d mesej AI sebulan dengan Premium</item>
+    </plurals>
+    <string name="ai_one_message_left">Tinggal satu mesej</string>
+    <string name="ai_no_messages_left">Anda telah menggunakan semua mesej AI untuk bulan ini.</string>
+    <string name="ai_messages_reset">Had mesej AI anda akan ditetapkan semula pada %1$s.</string>
+    <string name="ai_sign_in_and_continue">Log masuk dan teruskan</string>
+    <string name="ai_use_own_openai_key">Gunakan kunci OpenAI saya sendiri</string>
+    <string name="ai_external_ai_mcp">Gunakan pembantu AI lain melalui MCP</string>
+    <string name="ai_back_to_draft">Kembali ke draf</string>
     <string name="ai_limit_reached_guest_message">Anda telah menggunakan semua mesej AI percuma bulan ini. Buat akaun atau tambah kunci OpenAI sendiri dalam Tetapan untuk meneruskan.</string>
     <string name="ai_guest_quota_button_title">Buat akaun atau log masuk</string>
     <string name="ai_limit_reached_account_message">Anda telah menggunakan semua mesej AI bulan ini. Kuota anda diperbaharui pada %1$s. Tambah kunci OpenAI sendiri dalam Tetapan untuk meneruskan.</string>

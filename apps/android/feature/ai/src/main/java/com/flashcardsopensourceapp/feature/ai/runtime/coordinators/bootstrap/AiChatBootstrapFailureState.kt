@@ -3,6 +3,8 @@ package com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap
 import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDraftState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatPersistedState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiAccessContextRuntimeKey
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.resolveAiChatSessionIdForWorkspace
 
@@ -35,24 +37,18 @@ internal fun shouldPreserveConversationStateOnBootstrapFailure(
     return preBootstrapSessionId != null && preBootstrapSessionId == targetSessionId
 }
 
-internal fun freshSessionDraftToPreserveOnBootstrapFailure(
-    forceReloadState: Boolean,
+internal fun draftToPreserveOnBootstrapFailure(
     preBootstrapState: AiChatRuntimeState,
-    workspaceId: String,
+    accessKey: AiAccessContextRuntimeKey,
     failureSessionId: String
 ): AiChatDraftState? {
-    if (forceReloadState.not()) {
-        return null
-    }
-    if (preBootstrapState.workspaceId != workspaceId) {
-        return null
-    }
-    if (preBootstrapState.persistedState.requiresRemoteSessionProvisioning.not()) {
-        return null
-    }
-    if (preBootstrapState.persistedState.messages.isNotEmpty()) {
-        return null
-    }
+    val workspaceId = accessKey.workspaceId ?: return null
+    if (preBootstrapState.workspaceId != workspaceId) return null
+    val freshSession = preBootstrapState.persistedState.requiresRemoteSessionProvisioning &&
+        preBootstrapState.persistedState.messages.isEmpty()
+    val loadedGuest = accessKey.cloudState == CloudAccountState.GUEST &&
+        !accessKey.linkedUserId.isNullOrBlank() && preBootstrapState.loadedAccessKey == accessKey
+    if (!freshSession && !loadedGuest) return null
     val preBootstrapSessionId = resolveAiChatSessionIdForWorkspace(
         workspaceId = workspaceId,
         sessionId = preBootstrapState.persistedState.chatSessionId

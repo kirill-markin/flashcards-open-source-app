@@ -356,6 +356,9 @@ extension AIChatStore {
                 itemId: itemId,
                 completedAt: completedAt
             )
+            if let result = metadata.cardResult {
+                self.messages[messageIndex].cardResult = result
+            }
             self.schedulePersistCurrentState()
             logAIChatStoreEvent(
                 action: "ai_live_terminal_event_applied",
@@ -417,6 +420,11 @@ extension AIChatStore {
             var shouldPersistCurrentState = true
             switch outcome {
             case .completed:
+                if isError != true, isStopped != true {
+                    self.prepareCardBatch(
+                        result: metadata.cardResult ?? self.messages.last?.cardResult, itemId: terminalAssistantItemId
+                    )
+                }
                 if self.shouldPreserveOptimisticPlaceholderDuringBootstrapRepair() {
                     self.clearActiveRunTrackingPreservingOptimisticTurn(resetComposer: true)
                     shouldPersistCurrentState = false

@@ -60,18 +60,8 @@ extension ReviewView {
                 rating: opportunity.rating, settings: settings, counters: counters,
                 configVersion: configVersion, now: now
             )
-        case .paywallInitial:
-            return self.presentReviewPaywallIfDue(
-                trigger: .initial, settings: settings, counters: counters, configVersion: configVersion, now: now
-            )
-        case .paywallSecond:
-            return self.presentReviewPaywallIfDue(
-                trigger: .day3, settings: settings, counters: counters, configVersion: configVersion, now: now
-            )
-        case .paywallPeriodic:
-            return self.presentReviewPaywallIfDue(
-                trigger: .weekly, settings: settings, counters: counters, configVersion: configVersion, now: now
-            )
+        case .paywallInitial, .paywallSecond, .paywallPeriodic:
+            return false
         case .notificationsPrePrompt:
             guard let permissionStatus = await self.store.reviewNotificationPrePromptPermissionStatusIfDue(
                 settings: settings, counters: counters, now: now
@@ -93,33 +83,6 @@ extension ReviewView {
                 settings: settings, counters: counters, now: now,
                 canPresent: { self.isSavedReviewPromptOpportunityCurrent(opportunity) }
             )
-        }
-    }
-
-    private func presentReviewPaywallIfDue(
-        trigger: ReviewPaywallTrigger,
-        settings: ReviewPromptSettings,
-        counters: ReviewPromptCounters,
-        configVersion: String,
-        now: Date
-    ) -> Bool {
-        do {
-            guard try self.store.isReviewPaywallDue(
-                trigger: trigger, settings: settings, counters: counters, now: now
-            ) else { return false }
-            self.premiumPresenter.present(
-                reason: .review(trigger, reviewPromptConfigVersion: configVersion), analyticsEntryPoint: .review,
-                entitlement: self.store.cloudEntitlement,
-                identity: try self.store.appleSubscriptionIdentity()
-            )
-            self.store.isPremiumPresentationActive = self.premiumPresenter.request != nil
-            return true
-        } catch AppleSubscriptionError.accountUnavailable {
-            // A local-only installation has no known account entitlement yet.
-            return false
-        } catch {
-            self.store.capturePaywallStateFailure(error: error, stage: "review_eligibility")
-            return true
         }
     }
 

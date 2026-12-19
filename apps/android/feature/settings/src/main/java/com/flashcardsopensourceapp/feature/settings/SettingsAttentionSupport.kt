@@ -3,7 +3,8 @@ package com.flashcardsopensourceapp.feature.settings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 
 enum class SettingsAttentionIssue {
-    ACCOUNT_NOT_LINKED
+    ACCOUNT_NOT_LINKED,
+    STYLE_PREVIEW
 }
 
 data class SettingsAttentionSummary(

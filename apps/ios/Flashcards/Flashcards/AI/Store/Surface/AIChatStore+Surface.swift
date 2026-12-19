@@ -316,6 +316,8 @@ extension AIChatStore {
             )
         }
 
+        if activity.isVisible && self.flashcardsStore.deferChatRequestDuringGuestUpgrade(.bootstrap) { return }
+
         if didVisibilityChange {
             self.setChatVisibility(isVisible: activity.isVisible)
         }
@@ -392,6 +394,7 @@ extension AIChatStore {
         }
 
         if self.surfaceState.activeAccessContext != nextAccessContext {
+            self.quotaRefusal = nil
             let context = self.flashcardsStore.recentTagBadgeContext
             if self.recentTagBadgeRun?.context != context {
                 self.recentTagBadgeRun = nil
@@ -426,11 +429,15 @@ extension AIChatStore {
         self.detachedToolRunPostSync.removeAll()
         self.restorePersistedState(persistedState)
 
-        guard self.hasExternalProviderConsent else {
+        guard self.hasExternalProviderConsent, !self.flashcardsStore.deferChatRequestDuringGuestUpgrade(.bootstrap) else {
             self.bootstrapPhase = .ready
             return
         }
 
+        self.startSessionForAccessContext(nextAccessContext, persistedState: persistedState)
+    }
+
+    private func startSessionForAccessContext(_ context: AIChatAccessContext, persistedState: AIChatPersistedState) {
         if self.shouldAutoStartFreshLocalSession(persistedState: persistedState) {
             self.startFreshLocalSession(
                 inputText: "",
@@ -439,13 +446,142 @@ extension AIChatStore {
             return
         }
 
-        if nextAccessContext.cloudState == .linked {
+        if context.cloudState == .linked {
             self.startLinkedBootstrap(forceReloadState: false, resumeAttemptDiagnostics: nil)
             return
         }
 
         self.bootstrapPhase = .ready
         self.startPassiveSnapshotRefreshIfPossible()
+    }
+
+    func beginQuotaSignIn(requestId: UUID?, identity: AppleSubscriptionIdentity) {
+        var draft = self.currentComposerDraft().withSelection(self.composerSelection)
+        if !draft.isEmpty {
+            if self.chatSessionId.isEmpty {
+                self.prepareExplicitRemoteSessionProvisioning(sessionId: makeAIChatSessionId())
+            }
+            if draft.quota == nil {
+                draft.quota = AIChatDraftQuota(id: UUID(), wasRefused: false, resumesHistory: false)
+            }
+            self.composerState.draft = draft
+            self.schedulePersistCurrentDraftState()
+        }
+        self.quotaSignIn = AIChatQuotaSignIn(
+            requestId: requestId, identity: identity, scope: self.currentSessionScope(), draftId: draft.quota?.id
+        )
+    }
+
+    func finishQuotaSignIn() {
+        defer { self.quotaSignIn = nil }
+        guard let signIn = self.quotaSignIn, let id = signIn.draftId,
+              signIn.identity == (try? self.flashcardsStore.appleSubscriptionIdentity()),
+              signIn.scope == self.currentSessionScope(), self.currentComposerDraft().quota?.id == id else { return }
+        self.composerSelection = self.currentComposerDraft().restoredSelection
+    }
+
+    func quotaDraftForGuestUpgrade(
+        guestUserId: String?, guestWorkspaceId: String?, apiBaseUrl: String, configurationMode: CloudServiceConfigurationMode
+    ) throws -> GuestUpgradeChatDraft? {
+        guard let signIn = self.quotaSignIn, let id = signIn.draftId else { return nil }
+        var draft = self.currentComposerDraft()
+        guard signIn.identity.isGuest, signIn.identity == (try self.flashcardsStore.appleSubscriptionIdentity()),
+              signIn.identity.userId == guestUserId, signIn.identity.apiBaseUrl == apiBaseUrl,
+              signIn.identity.configurationMode == configurationMode, let guestWorkspaceId, !guestWorkspaceId.isEmpty,
+              guestWorkspaceId == self.flashcardsStore.workspace?.workspaceId,
+              signIn.scope == self.currentSessionScope(), !signIn.scope.sessionId.isEmpty,
+              draft.quota?.id == id, !draft.isEmpty, self.composerPhase == .idle,
+              self.activeAttachmentTransferCount == 0 else {
+            throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+        }
+        draft.quota?.resumesHistory = !self.requiresRemoteSessionProvisioning
+        self.composerState.draft = draft
+        self.persistDraftStateImmediately(workspaceId: signIn.scope.workspaceId, sessionId: signIn.scope.sessionId, draft: draft)
+        guard self.historyStore.loadDraft(workspaceId: signIn.scope.workspaceId, sessionId: signIn.scope.sessionId) == draft else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return GuestUpgradeChatDraft(guestWorkspaceId: guestWorkspaceId, sessionId: self.chatSessionId, draftId: id)
+    }
+
+    private func isGuestUpgradeDestination(_ link: PendingGuestUpgradeCompletedState, identity: AppleSubscriptionIdentity) -> Bool {
+        !identity.isGuest && identity.userId == link.common.userId
+            && identity.apiBaseUrl == link.common.apiBaseUrl && identity.configurationMode == link.common.configurationMode
+            && self.flashcardsStore.workspace?.workspaceId == link.workspace.workspaceId
+            && self.flashcardsStore.cloudSettings?.activeWorkspaceId == link.workspace.workspaceId
+    }
+
+    func restoreQuotaDraftAfterGuestUpgrade(_ link: PendingGuestUpgradeCompletedState) throws {
+        guard let reference = link.common.chatDraft else { return }
+        let identity = try self.flashcardsStore.appleSubscriptionIdentity()
+        let workspaceId = link.workspace.workspaceId
+        guard self.isGuestUpgradeDestination(link, identity: identity),
+              let guestId = link.guestUserId, !guestId.isEmpty, !reference.guestWorkspaceId.isEmpty,
+              !reference.sessionId.isEmpty else {
+            throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+        }
+        let source = aiChatGuestHistoryWorkspaceId(userId: guestId, workspaceId: reference.guestWorkspaceId)
+        var draft = self.historyStore.loadDraft(workspaceId: source, sessionId: reference.sessionId)
+        // A replay after the first linked sync failed must leave an already moved or edited draft alone.
+        guard draft.quota?.id == reference.draftId, !draft.isEmpty else { return }
+
+        let destination = self.historyWorkspaceId()
+        let sameConversation = guestId == identity.userId && reference.guestWorkspaceId == workspaceId
+            && draft.quota?.resumesHistory == true
+        let existing = self.historyStore.loadDraft(workspaceId: destination, sessionId: reference.sessionId)
+        let reopen = sameConversation && (existing.isEmpty || existing == draft)
+        let sessionId = reopen ? reference.sessionId : reference.draftId.uuidString.lowercased()
+        draft.quota?.resumesHistory = reopen
+        let saved = self.historyStore.loadDraft(workspaceId: destination, sessionId: sessionId)
+        guard saved.isEmpty || saved == draft else { throw CocoaError(.fileWriteFileExists) }
+
+        self.openHistorySession(sessionId: sessionId, selection: nil, draft: draft)
+        self.requiresRemoteSessionProvisioning = !reopen
+        self.persistDraftRestoreSuppressionSynchronously(workspaceId: destination, sessionId: sessionId, isSuppressed: false)
+        self.historyStore.setDraftHistoryProvisioning(
+            workspaceId: destination, sessionId: sessionId, requiresProvisioning: !reopen
+        )
+        // History selection normally preserves the default. Make this draft the linked default first.
+        self.persistStateSynchronously(state: self.currentPersistedState())
+        guard self.historyStore.loadDraft(workspaceId: destination, sessionId: sessionId) == draft,
+              self.historyStore.loadState(workspaceId: destination).chatSessionId == sessionId else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        self.persistDraftStateImmediately(
+            workspaceId: source, sessionId: reference.sessionId, draft: AIChatComposerDraft(inputText: "", pendingAttachments: [])
+        )
+        self.bootstrapPhase = .ready
+        if reopen {
+            self.selectedHistorySession = AIChatHistorySelection(workspaceId: workspaceId, sessionId: sessionId)
+        }
+    }
+
+    func refreshChatAfterGuestUpgrade(_ link: PendingGuestUpgradeCompletedState, deferred: Set<GuestUpgradeChatRequest>) {
+        let context = self.currentAccessContext()
+        guard !self.flashcardsStore.isCloudCredentialRecoveryRequired,
+              let identity = try? self.flashcardsStore.appleSubscriptionIdentity(),
+              self.isGuestUpgradeDestination(link, identity: identity),
+              self.surfaceState.activeAccessContext == context else { return }
+
+        guard let reference = link.common.chatDraft else {
+            if deferred.contains(.bootstrap), self.hasExternalProviderConsent, self.composerPhase == .idle,
+               self.activeBootstrapTask == nil, self.activeNewSessionTask == nil {
+                self.startSessionForAccessContext(context, persistedState: self.currentPersistedState())
+            }
+            if deferred.contains(.usage) { self.refreshAIUsage() }
+            return
+        }
+        guard let quota = self.currentComposerDraft().quota, quota.id == reference.draftId,
+              self.chatSessionId == (quota.resumesHistory ? reference.sessionId : reference.draftId.uuidString.lowercased()) else {
+            return
+        }
+        if quota.resumesHistory, self.hasExternalProviderConsent, !self.requiresRemoteSessionProvisioning,
+           self.activeBootstrapTask == nil, self.composerPhase == .idle,
+           self.selectedHistorySession == AIChatHistorySelection(
+               workspaceId: link.workspace.workspaceId, sessionId: reference.sessionId
+           ) {
+            self.startLinkedBootstrap(forceReloadState: false, resumeAttemptDiagnostics: nil)
+        }
+        self.refreshAIUsage()
     }
 
     func shouldPreserveActiveGuestSendDuringAccessContextChange(
@@ -487,6 +623,10 @@ extension AIChatStore {
             ? AIChatComposerDraft(inputText: "", pendingAttachments: [])
             : persistedDraft
         self.applyComposerDraft(restoredDraft, operation: .restore)
+        if restoredDraft.quota?.resumesHistory == true, self.flashcardsStore.cloudSettings?.cloudState == .linked,
+           let workspaceId = self.flashcardsStore.workspace?.workspaceId {
+            self.selectedHistorySession = AIChatHistorySelection(workspaceId: workspaceId, sessionId: resolvedSessionId)
+        }
         self.applyComposerSuggestions(persistedState.composerSuggestions)
         self.suppressDraftRestore = false
         if shouldSuppressDraftRestore {
@@ -909,7 +1049,7 @@ extension AIChatStore {
             }
 
             do {
-                let session = try await self.flashcardsStore.cloudSessionForAI()
+                let session = try await self.sessionForChatBootstrap()
                 let provisionedSessionId = try await self.ensureRemoteSessionIfNeeded(session: session)
                 guard self.isCurrentNewSessionProvisioningRequest(
                     sequence: requestSequence,
@@ -979,7 +1119,7 @@ extension AIChatStore {
                     throw CancellationError()
                 }
 
-                let session = try await self.flashcardsStore.cloudSessionForAI()
+                let session = try await self.sessionForChatBootstrap()
                 guard self.isCurrentPassiveSnapshotRefreshRequest(
                     sequence: requestSequence,
                     accessContext: refreshAccessContext

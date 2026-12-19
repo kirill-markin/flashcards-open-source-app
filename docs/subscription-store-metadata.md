@@ -51,22 +51,20 @@ are maintained there. The configuration below is not evidence of an active catal
 ## Canonical English App Review notes
 
 Copy only the text inside this block into the subscription's App Review notes
-(maximum 4000 characters). Keep this as the single source; the
+(1992 of 4000 characters, including line breaks). Keep this as the single source; the
 [Apple preparation procedure](apple-subscriptions.md#prepare-app-review-materials)
 owns upload and readback. These notes describe the offer, not completed testing.
 
 ```text
-Premium (premium_monthly) is a monthly auto-renewable subscription. It includes 1000 in-app AI chat messages per calendar month (UTC), using our platform's AI service, and custom styles: accent color, review animations, and AI chat suggestions. Sync remains free for everyone and is not a subscription benefit.
+Premium (premium_monthly) is a monthly auto-renewable subscription for iPhone, iPad and Mac. It includes up to 1,000 in-app AI chat messages per calendar month (UTC) and all custom styles while active. Review and sync are free.
 
-To open the purchase offer, launch the app as a guest or sign in, then open Settings > Subscription and select the Premium offer. It is also available from Settings > Style when a free user changes a style setting, for example by selecting a premium color in Settings > Style > Accent color. The same purchase offer appears when a free user reaches the in-app AI chat allowance. No Nibomo account sign-in is required to purchase as a guest.
+Start as a new guest or use a free account. Open Settings > Premium to see the local monthly App Store price. Guests can purchase without signing in to Nibomo. If Apple confirms eligibility for the seven-day trial, the offer shows its duration, the first charge date and the monthly amount. Otherwise it shows the amount due today. Select the trial or subscription button to open Apple's confirmation. Premium renews monthly unless canceled. The offer links to the Privacy Policy and Apple's Standard EULA.
 
-The offer displays the App Store's localized monthly price for the current storefront. The base U.S. price is USD 6.99; regional prices come from Apple. A seven-day free trial is offered only when Apple reports that the customer's store account is eligible. After the eligible trial, the subscription renews monthly at the displayed price unless canceled. Customers who are ineligible see the monthly offer without a trial promise. The offer includes renewal terms, Privacy Policy, and Apple's Standard EULA.
+In Settings, under Style, open Accent color and choose Blue. This starts a five-minute preview. Select Keep my styles to see the separate one-time price. Choose the option explaining that Premium includes all styles to see the subscription instead. The one-time purchase adds no AI messages. People who already own styles can subscribe for more AI messages without buying styles again.
 
-Restore purchases is available from the offer and Settings > Subscription, including for guests. Manage subscription opens Apple's subscription management. Deleting a Nibomo account does not cancel an Apple subscription.
+At the chat limit, guests see "Sign in and continue" alongside "View Premium" only if signing in can give them more free messages. Other eligible users see the subscription offer directly. The limit screen also offers an OpenAI key, instructions for using external AI via MCP and a return to the draft. It never offers the one-time purchase. Active subscribers, trial users and holders of a lifetime Premium gift see their status in Settings instead of another offer, even if they have used all their messages.
 
-Some early users already have a lifetime Premium gift. These gifts are not sold as an in-app product. Gift holders retain Premium access without purchasing this subscription. A guest's gift follows the guest when an email is linked; a gift cannot be restored through Apple if the guest identity is lost.
-
-Users may supply their own OpenAI API key as an alternative for AI use. This bypasses the platform-key chat allowance for those requests, but grants no Premium entitlement or custom styles. The AI allowance sheet exposes this alternative; ordinary subscription and custom style offers do not present it as an alternative purchase path.
+Use the same Apple Account and select Settings > Premium > Restore purchases to recover purchases. Manage subscription opens Apple's subscription management. Deleting a Nibomo account does not cancel an Apple subscription. Early lifetime Premium gifts are free and cannot be restored through Apple. A guest's gift follows the guest when an email is linked.
 ```
 
 ## Texts

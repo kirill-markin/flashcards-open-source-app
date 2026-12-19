@@ -1,40 +1,55 @@
 import { createBrowserUuidV4 } from "../browserUuid";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { reviewPromptConfig } from "../../../backend/src/reviewPrompts/reviewPromptConfig";
 import { track, type AnalyticsPaywallEntryPoint } from "../analytics";
+import { isAnalyticsConsentBannerVisible, subscribeToAnalyticsConsent } from "../analytics/consent";
+import { getCachedSessionAccountId, getCachedSessionAuthKind } from "../api/transport/transport";
 import { useAppData } from "../appData";
-import type { PaywallState, ReviewPaywallTrigger } from "../apiContracts/paywallState";
+import type { ReviewPaywallTrigger } from "../apiContracts/paywallState";
+import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { buildProgressDateContext } from "../progress/progressDates";
-import { isKnownFreeEntitlement } from "./reviewPaywall/schedule";
-import { useReviewPaywallState } from "./reviewPaywall/useReviewPaywallState";
+import { canShowAutomaticPaywall, isKnownFreeEntitlement } from "./reviewPaywall/schedule";
+import { useReviewPaywallState, type PaywallReservation, type PaywallStateAccess } from "./reviewPaywall/useReviewPaywallState";
 import type { AiUsageStatus } from "../types";
 import type { EntitlementSnapshot } from "../types/entitlement";
-import { readEntitlementSnapshot, useEntitlementSnapshot } from "./entitlementStore";
+import { useEntitlementSnapshot } from "./entitlementStore";
 import { useRegionalCountry, type RegionalCountry } from "./regionalCountry";
 import { PremiumOffer } from "./PremiumOffer";
-import { StripeBillingContext, useAccountStripeBilling } from "./useStripeBilling";
-import { canCollectPaywallAnalytics, isSamePremiumContinuation, isStripeBillingInvalidated, readStripeBillingGeneration, subscribeToStripeBillingInvalidation, type PaywallPresentation, type PremiumContinuation } from "./stripeIntent";
+import { isStripeOfferLoading, stripeOfferPrices } from "./StripeOfferContent";
+import { canOfferPremium, useStylePreview } from "./styleSettings";
+import { changedStyleSettings, type StylePreview } from "./stylePreview";
+import { hasPendingCheckout, StripeBillingContext, useAccountStripeBilling, type DisplayedStripePrice } from "./useStripeBilling";
+import { canCollectPaywallAnalytics, isSamePremiumContinuation, isStripeBillingInvalidated, paywallContentVersion,
+  readStripeBillingGeneration, subscribeToStripeBillingInvalidation, type PaywallPresentation, type PremiumContinuation, type StripeIntent } from "./stripeIntent";
 
-export type PremiumRequest =
-  | Readonly<{ reason: "offer"; isTestPreview?: true; entryPoint: AnalyticsPaywallEntryPoint | null; presentation?: PaywallPresentation | null; reviewTrigger?: ReviewPaywallTrigger; continuation?: PremiumContinuation | null }>
+type AppOpenClaim = PaywallReservation & Readonly<{ tryAttach: () => boolean }>;
+
+export type PremiumRequest = Readonly<{ product?: StripeProduct; preview?: StylePreview | null }> & (
+  | Readonly<{ reason: "offer"; isTestPreview?: true; entryPoint: AnalyticsPaywallEntryPoint | null; presentation?: PaywallPresentation | null;
+    reviewTrigger?: ReviewPaywallTrigger; continuation?: PremiumContinuation | null; restoredIntent?: StripeIntent | null;
+    appOpenClaim?: AppOpenClaim; onPriceVisible?: (presentationId: string) => void }>
   | Readonly<{ reason: "ai-limit"; isTestPreview?: true; entryPoint: AnalyticsPaywallEntryPoint | null; aiUsage: AiUsageStatus | null }>
   | Readonly<{
     reason: "feature";
     entryPoint: AnalyticsPaywallEntryPoint;
     requiredRank: number;
-    /** Null when the pending change does not survive a Stripe Checkout redirect. */
     continuation: PremiumContinuation | null;
     onResult: (result: "granted" | "dismissed") => void;
-  }>;
+  }>);
 
 type Presentation = Readonly<{ userId: string; billingGeneration: number; request: PremiumRequest; analytics: PaywallPresentation | null; functionalPresentationId: string; revision: number }>;
 type PremiumPresenter = (request: PremiumRequest) => "granted" | "presented" | "unavailable";
 const PremiumContext = createContext<PremiumPresenter | null>(null);
 type ReviewPaywallPresenter = Readonly<{
-  readState: () => PaywallState | null;
+  reserve: PaywallStateAccess["reserve"];
+  appOpenStatus: "loading" | "ready" | "unavailable";
+  premiumAiMonthlyMessages: number | null;
   isPresented: boolean;
   isBusy: () => boolean;
-  present: (trigger: ReviewPaywallTrigger) => boolean;
+  hasConsentPrompt: boolean;
+  presentAppOpen: (claim: AppOpenClaim) => boolean;
+  recordRecoveryPrice: (entryPoint: "subscription_settings" | "guest_return", price: DisplayedStripePrice) => boolean;
+  confirmHint: (claim: PaywallReservation, createdCardCount: number) => boolean;
 }>;
 const ReviewPaywallContext = createContext<ReviewPaywallPresenter | null>(null);
 
@@ -56,14 +71,23 @@ export function PremiumProvider(props: Readonly<{ children: ReactNode }>): React
   return <PremiumSession key={userId} regional={regional} {...props} />;
 }
 
+function offerMetadata(price: DisplayedStripePrice | undefined): Readonly<{ offerType?: "free_trial" | "standard" }> {
+  if (price?.product !== "premium" || price.trialEligible == null) return {};
+  return { offerType: price.trialEligible ? "free_trial" : "standard" };
+}
+
 function PremiumSession(props: Readonly<{ children: ReactNode; regional: RegionalCountry }>): ReactElement {
-  const { session } = useAppData();
+  const { session, isSessionVerified } = useAppData();
   const userId = session?.userId ?? null;
   const billingGeneration = readStripeBillingGeneration();
   const entitlement = useEntitlementSnapshot(userId);
+  const { active, expired } = useStylePreview();
   const [presentation, setPresentation] = useState<Presentation | null>(null);
   const pendingRef = useRef<Presentation | null>(null);
   const shownRef = useRef<Presentation | null>(null);
+  const confirmedHintRef = useRef<PaywallPresentation | null>(null);
+  const mountedRef = useRef<Presentation | null>(null);
+  const pricedRef = useRef<Readonly<{ presentation: Presentation; price: DisplayedStripePrice | undefined }> | null>(null);
   const revisionRef = useRef(0);
   const currentUserIdRef = useRef(userId);
   currentUserIdRef.current = userId;
@@ -76,22 +100,63 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     pendingRef.current = null;
     setPresentation(null);
   }, []);
-  const billing = useAccountStripeBilling(consumePendingOfferContinuation, props.regional);
-  const displayedOfferType = billing.offer?.checkoutAvailable === true && billing.offer.basePrice !== null
-    && entitlement !== null && !hasPremiumAccess(entitlement, 20)
-    ? session?.profile.email === null || billing.offer.trialEligible === true ? "free_trial" : "standard" : undefined;
+  const updateRestoredIntent = useCallback((previous: StripeIntent, next: StripeIntent): void => {
+    const current = pendingRef.current;
+    if (previous.intentId === null || current?.request.reason !== "offer" || current.userId !== previous.userId
+      || current.request.restoredIntent?.intentId !== previous.intentId) return;
+    const updated = { ...current, request: { ...current.request, product: next.product, restoredIntent: next } };
+    // This is the same visible offer, even when its draft moved out of the sign-in slot.
+    if (shownRef.current === current) shownRef.current = updated;
+    if (mountedRef.current === current) mountedRef.current = updated;
+    if (pricedRef.current?.presentation === current) pricedRef.current = { ...pricedRef.current, presentation: updated };
+    pendingRef.current = updated;
+    setPresentation(updated);
+  }, []);
+  const request = presentation?.request;
+  const billing = useAccountStripeBilling(consumePendingOfferContinuation, updateRestoredIntent, props.regional, request?.preview ?? null,
+    request?.reason === "offer" ? request.restoredIntent ?? null : null, presentation?.analytics ?? null);
   const paywallState = useReviewPaywallState();
+  const hasConsentPrompt = useSyncExternalStore(subscribeToAnalyticsConsent, isAnalyticsConsentBannerVisible);
+  const automaticAccess = isSessionVerified && !billing.accountChanged && session !== null && session.profile.email !== null
+    && session.browserGuestCapabilities?.isGuest !== true && canShowAutomaticPaywall(entitlement);
+  const prices = stripeOfferPrices(billing, "account");
+  const appOpenStatus = isStripeOfferLoading(billing) || billing.busy ? "loading"
+    : automaticAccess && billing.error === null && !hasPendingCheckout(billing.details ?? billing.offer)
+      && (prices.premium !== null || prices.styles !== null) ? "ready" : "unavailable";
+  const appOpenClaimStatus = useCallback((claim: AppOpenClaim): ReviewPaywallPresenter["appOpenStatus"] =>
+    claim.isValid() ? appOpenStatus : "unavailable", [appOpenStatus]);
+  const appOpenClaim = request?.reason === "offer" ? request.appOpenClaim : undefined;
   const billingBusyRef = useRef(billing.busy);
   billingBusyRef.current = billing.busy;
 
   const dismiss = useCallback((): void => {
     const pending = pendingRef.current;
+    if (pending?.request.reason === "offer") pending.request.appOpenClaim?.release();
     pendingRef.current = null;
     setPresentation(null);
     if (pending?.userId === currentUserIdRef.current && pending.billingGeneration === readStripeBillingGeneration() && pending?.request.reason === "feature") {
       pending.request.onResult("dismissed");
     }
   }, []);
+
+  useEffect(() => {
+    if (appOpenClaim === undefined) return;
+    const skipUnpriced = (): void => {
+      const current = pendingRef.current;
+      if (current?.request.reason === "offer" && current.request.appOpenClaim === appOpenClaim && shownRef.current !== current) {
+        dismiss();
+      }
+    };
+    const expiry = window.setTimeout(skipUnpriced, Math.max(0, appOpenClaim.expiresAt - Date.now()));
+    window.addEventListener("pagehide", skipUnpriced);
+    document.addEventListener("visibilitychange", skipUnpriced);
+    return () => {
+      window.clearTimeout(expiry);
+      window.removeEventListener("pagehide", skipUnpriced);
+      document.removeEventListener("visibilitychange", skipUnpriced);
+      appOpenClaim.release();
+    };
+  }, [appOpenClaim, dismiss]);
 
   const present = useCallback((request: PremiumRequest): "granted" | "presented" | "unavailable" => {
     if (isStripeBillingInvalidated() || billingGeneration !== readStripeBillingGeneration() || userId === null || userId !== currentUserIdRef.current) {
@@ -103,57 +168,134 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
       return "granted";
     }
     const isPreview = request.reason !== "feature" && request.isTestPreview === true;
-    const functionalPresentationId = createBrowserUuidV4();
+    const selection = active ?? expired;
+    const keep = request.reason === "feature" && request.requiredRank === 20 && request.continuation === null
+      && selection !== null && changedStyleSettings(selection).some((field) => field === request.entryPoint);
+    const product = request.reason === "ai-limit" ? "premium" : keep ? "styles" : request.product ?? "premium";
+    const preview = keep ? selection : request.preview
+      ?? (request.reason === "ai-limit" || (request.reason === "offer" && request.restoredIntent == null) ? active : null);
+    const supplied = request.reason === "offer" ? request.presentation : null;
+    const functionalPresentationId = supplied?.presentationId ?? createBrowserUuidV4();
     const analytics = isPreview || request.entryPoint === null || !canCollectPaywallAnalytics() ? null
-      : request.reason === "offer" && request.presentation !== null && request.presentation !== undefined ? request.presentation
-      : { presentationId: functionalPresentationId, entryPoint: request.entryPoint };
+      : supplied ?? { presentationId: functionalPresentationId, entryPoint: request.entryPoint, contentVersion: paywallContentVersion };
+    if (keep && analytics !== null) {
+      track({ name: "style_preview_keep_requested", previewId: selection.previewId, presentationId: analytics.presentationId });
+    }
     revisionRef.current += 1;
-    const next = { userId, billingGeneration, request, analytics, functionalPresentationId, revision: revisionRef.current };
+    const next = { userId, billingGeneration, request: { ...request, product, preview }, analytics, functionalPresentationId, revision: revisionRef.current };
     shownRef.current = null;
     pendingRef.current = next;
     setPresentation(next);
-    return request.reason === "offer" && !isPreview && hasPremiumAccess(entitlement, 20) ? "granted" : "presented";
-  }, [billingGeneration, dismiss, entitlement, userId]);
+    return request.reason === "offer" && !isPreview && hasPremiumAccess(entitlement, 20)
+      && (product === "styles" || !canOfferPremium(entitlement)) ? "granted" : "presented";
+  }, [active, billingGeneration, dismiss, entitlement, expired, userId]);
+
+  function beforeOpen(): boolean {
+    if (appOpenClaim === undefined) return true;
+    if (pendingRef.current !== presentation) return false;
+    if (mountedRef.current === presentation || (appOpenClaim.tryAttach() && appOpenClaimStatus(appOpenClaim) === "ready")) return true;
+    dismiss();
+    return false;
+  }
+
+  function recordRecoveryPrice(entryPoint: "subscription_settings" | "guest_return", price: DisplayedStripePrice): boolean {
+    if (pendingRef.current !== null || document.visibilityState !== "visible" || !isSessionVerified || session?.profile.email == null
+      || billing.accountChanged || billingGeneration !== readStripeBillingGeneration() || isStripeBillingInvalidated()
+      || getCachedSessionAuthKind() !== "registered" || getCachedSessionAccountId() !== (session.canonicalAccountId ?? session.userId)
+      || !canOfferPremium(entitlement)) return false;
+    const presentationId = createBrowserUuidV4();
+    const now = new Date();
+    const { today: localDate, timeZone } = buildProgressDateContext(now);
+    paywallState.recordVisible({ presentationId, shownAt: now.toISOString(), localDate, timeZone, reviewTrigger: null });
+    if (canCollectPaywallAnalytics()) {
+      track({ name: "paywall_shown", presentationId, entryPoint, contentVersion: paywallContentVersion,
+        localDate, timeZone, accountKind: "registered", ...offerMetadata(price) });
+    }
+    return true;
+  }
 
   function reportVisible(): void {
     const pending = pendingRef.current;
-    if (pending === null || shownRef.current === pending || pending.userId !== currentUserIdRef.current
+    if (pending === null || mountedRef.current !== pending || pricedRef.current?.presentation !== pending || shownRef.current === pending
+      || document.visibilityState !== "visible"
+      || !isSessionVerified || billing.accountChanged || pending.userId !== currentUserIdRef.current || !canOfferPremium(entitlement)
+      || (billing.regional.country === null && billing.reservation === null)
       || pending.billingGeneration !== readStripeBillingGeneration() || isStripeBillingInvalidated()) return;
-    shownRef.current = pending;
     if (pending.request.reason !== "feature" && pending.request.isTestPreview === true) return;
+    const claim = pending.request.reason === "offer" ? pending.request.appOpenClaim : undefined;
+    if (claim !== undefined) {
+      const status = appOpenClaimStatus(claim);
+      if (status !== "ready") {
+        // An attached dialog can refresh before its first price scrolls into view.
+        pricedRef.current = null;
+        if (status === "unavailable") dismiss();
+        return;
+      }
+    }
+    shownRef.current = pending;
     const now = new Date();
     const { today: localDate, timeZone } = buildProgressDateContext(now);
     const reviewTrigger = pending.request.reason === "offer" ? pending.request.reviewTrigger ?? null : null;
     if (pending.request.entryPoint !== null) {
+      if (pending.request.reason === "offer") pending.request.onPriceVisible?.(pending.functionalPresentationId);
       paywallState.recordVisible({ presentationId: pending.functionalPresentationId, shownAt: now.toISOString(),
-        localDate, timeZone, reviewTrigger });
+        localDate, timeZone, reviewTrigger: claim === undefined ? reviewTrigger : "app_open" });
+    }
+    if (pending.request.reason === "offer" && pending.request.presentation != null && claim === undefined) {
+      // A return can carry the same entry point as the original hint or launch.
+      if (pending.request.restoredIntent != null || pending.request.presentation !== confirmedHintRef.current) return;
+      confirmedHintRef.current = null;
     }
     if (pending.analytics === null || !canCollectPaywallAnalytics()) return;
-    // Email linking resumes the analytics exposure, but is another actual functional appearance.
-    if (pending.request.reason === "offer" && pending.request.presentation !== null && pending.request.presentation !== undefined) return;
     track({ name: "paywall_shown", ...pending.analytics, localDate, timeZone,
-      ...(reviewTrigger === null ? {} : { reviewTrigger, reviewPromptConfigVersion: reviewPromptConfig.version }), contentVersion: "union-v1",
+      ...(reviewTrigger === null ? {} : { reviewTrigger, reviewPromptConfigVersion: reviewPromptConfig.version }),
       accountKind: session?.profile.email === null ? "guest" : "registered",
-      ...(displayedOfferType === undefined ? {} : { offerType: displayedOfferType }) });
+      ...offerMetadata(pricedRef.current.price) });
   }
 
+  useEffect(() => {
+    if (presentation === null || shownRef.current === presentation) return;
+    reportVisible();
+    document.addEventListener("visibilitychange", reportVisible);
+    return () => document.removeEventListener("visibilitychange", reportVisible);
+  }, [presentation, entitlement, billing.offer, billing.regional.quote, billing.regional.country, appOpenClaimStatus]);
+
   const isReviewPaywallBusy = useCallback((): boolean => pendingRef.current !== null || billingBusyRef.current
-    || isStripeBillingInvalidated() || document.querySelector("dialog[open]") !== null, []);
+    || isStripeBillingInvalidated() || document.querySelector('dialog[open], [aria-modal="true"]') !== null, []);
 
-  const presentReviewPaywall = useCallback((reviewTrigger: ReviewPaywallTrigger): boolean => {
-    if (isReviewPaywallBusy() || !isKnownFreeEntitlement(readEntitlementSnapshot(userId))) return false;
-    return present({ reason: "offer", entryPoint: "review", reviewTrigger }) === "presented";
-  }, [isReviewPaywallBusy, present, userId]);
+  const presentAppOpen = useCallback((claim: AppOpenClaim): boolean => {
+    if (isReviewPaywallBusy() || appOpenClaimStatus(claim) !== "ready" || claim.presentation.entryPoint !== "app_open") return false;
+    return present({ reason: "offer", entryPoint: "app_open", presentation: claim.presentation,
+      appOpenClaim: claim, onPriceVisible: claim.confirm }) === "presented";
+  }, [appOpenClaimStatus, isReviewPaywallBusy, present]);
 
-  function reportChoice(outcome: "free" | "premium" | "dismissed"): void {
+  const confirmHint = useCallback((claim: PaywallReservation, createdCardCount: number): boolean => {
+    if (isReviewPaywallBusy() || !claim.isValid() || claim.presentation.entryPoint !== "chat_result") return false;
+    const { presentationId, contentVersion } = claim.presentation;
+    claim.confirm();
+    confirmedHintRef.current = claim.presentation;
+    const now = new Date();
+    const { today: localDate, timeZone } = buildProgressDateContext(now);
+    paywallState.recordVisible({ presentationId, shownAt: now.toISOString(), localDate, timeZone, reviewTrigger: "chat_result" });
+    if (canCollectPaywallAnalytics()) track({ name: "paywall_hint_shown", presentationId, contentVersion, createdCardCount });
+    return true;
+  }, [isReviewPaywallBusy, paywallState.recordVisible]);
+
+  function reportChoice(outcome: "free" | StripeProduct | "dismissed", trialEligible?: boolean | null): void {
     const pending = pendingRef.current;
     if (pending?.analytics !== null && pending?.analytics !== undefined && shownRef.current === pending
       && pending.userId === currentUserIdRef.current && pending.billingGeneration === readStripeBillingGeneration()
       && canCollectPaywallAnalytics()) {
-      track({ name: "paywall_choice", ...pending.analytics, outcome,
-        ...(displayedOfferType === undefined ? {} : { offerType: displayedOfferType }) });
+      const price = outcome === "styles" || outcome === "premium" ? { product: outcome, trialEligible: trialEligible ?? null }
+        : pricedRef.current?.presentation === pending ? pricedRef.current.price : undefined;
+      track({ name: "paywall_choice", ...pending.analytics, outcome, ...offerMetadata(price) });
     }
-    if (outcome !== "premium") dismiss();
+    if (outcome === "dismissed" || outcome === "free") {
+      if (pending?.request.reason === "offer" && pending.request.restoredIntent != null) {
+        void billing.dismissCheckout(pending.request.restoredIntent);
+      }
+      dismiss();
+    }
   }
 
   useEffect(() => subscribeToStripeBillingInvalidation(() => {
@@ -168,15 +310,19 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
       setPresentation(null);
       return;
     }
-    if (pending?.request.reason === "offer" && pending.request.isTestPreview !== true && pending.request.reviewTrigger !== undefined && !isKnownFreeEntitlement(entitlement)) {
-      pendingRef.current = null;
-      setPresentation(null);
-      return;
+    if (pending?.request.reason === "offer" && pending.request.isTestPreview !== true) {
+      const claim = pending.request.appOpenClaim;
+      if ((pending.request.reviewTrigger !== undefined && !isKnownFreeEntitlement(entitlement))
+        || (claim !== undefined && (!automaticAccess || (shownRef.current !== pending && appOpenClaimStatus(claim) === "unavailable")))) {
+        dismiss();
+        return;
+      }
     }
-    if (pending?.request.reason === "offer" && pending.request.isTestPreview !== true && hasPremiumAccess(entitlement, 20)) {
+    if (pending?.request.reason === "offer" && pending.request.isTestPreview !== true && hasPremiumAccess(entitlement, 20)
+      && (pending.request.product === "styles" || !canOfferPremium(entitlement))) {
       pendingRef.current = null;
       setPresentation(null);
-      if (pending.request.continuation !== null && pending.request.continuation !== undefined) {
+      if (pending.request.restoredIntent == null && pending.request.continuation != null) {
         billing.resumePremiumContinuation(pending.request.continuation);
       }
       return;
@@ -187,20 +333,55 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
       setPresentation(null);
       pending.request.onResult("granted");
     }
-  }, [billing.resumePremiumContinuation, entitlement, presentation, userId]);
+  }, [appOpenClaimStatus, automaticAccess, billing.resumePremiumContinuation, dismiss, entitlement, hasConsentPrompt, presentation, session?.canonicalAccountId, userId]);
 
+  const testPreview = request?.reason !== "feature" && request?.isTestPreview === true;
+  const allowsProduct = (product: StripeProduct): boolean => !testPreview && (product === "premium"
+    || (request?.reason !== "ai-limit" && request?.entryPoint !== "ai_limit" && request?.entryPoint !== "ai_low_balance"));
+  const continuation = request?.reason === "ai-limit" ? null : request?.continuation ?? null;
+  async function confirmChoice(product: StripeProduct, trialEligible: boolean | null, run: () => Promise<void>): Promise<void> {
+    if (presentation === null || pendingRef.current !== presentation || billing.busy || !allowsProduct(product)) return;
+    reportChoice(product, trialEligible);
+    await run();
+  }
   return (
     <StripeBillingContext.Provider value={billing}>
       <PremiumContext.Provider value={present}>
-        <ReviewPaywallContext.Provider value={{ readState: paywallState.readState, isPresented: presentation !== null, isBusy: isReviewPaywallBusy, present: presentReviewPaywall }}>
+        <ReviewPaywallContext.Provider value={{
+          reserve: paywallState.reserve, isPresented: presentation !== null, isBusy: isReviewPaywallBusy,
+          appOpenStatus,
+          premiumAiMonthlyMessages: automaticAccess && !billing.busy && billing.offer?.premiumAiMonthlyMessages != null
+            && billing.offer.premiumAiMonthlyMessages > 0 ? billing.offer.premiumAiMonthlyMessages : null,
+          hasConsentPrompt, presentAppOpen, confirmHint, recordRecoveryPrice,
+        }}>
           {props.children}
         </ReviewPaywallContext.Provider>
-        {presentation !== null && presentation.userId === userId
-          && (presentation.request.reason !== "offer" || presentation.request.isTestPreview === true || (!hasPremiumAccess(entitlement, 20)
+        {presentation !== null && presentation.userId === userId && (appOpenClaim === undefined || automaticAccess)
+          && (presentation.request.reason !== "offer" || presentation.request.isTestPreview === true || ((!hasPremiumAccess(entitlement, 20)
+            || (presentation.request.product === "premium" && canOfferPremium(entitlement)))
             && (presentation.request.reviewTrigger === undefined || isKnownFreeEntitlement(entitlement)))) ? (
-          <PremiumOffer key={presentation.revision} request={presentation.request} entitlement={entitlement}
-            presentation={presentation.analytics} onVisible={reportVisible} onDismiss={() => reportChoice("dismissed")}
-            onContinueFree={() => reportChoice("free")} onChoosePremium={() => reportChoice("premium")} />
+          <StripeBillingContext.Provider value={{ ...billing,
+            purchase: async (continuation, analytics, product = "premium") => {
+              if (allowsProduct(product)) await billing.purchase(continuation, analytics, product);
+            },
+            recoveries: billing.recoveries.filter(({ intent }) => allowsProduct(intent.product)),
+            retryCheckout: billing.retryCheckout !== null && allowsProduct(billing.retryCheckout.product) ? billing.retryCheckout : null,
+            selection: testPreview ? null : {
+              product: presentation.request.product ?? "premium",
+              setPriceVisible: (visible, price) => {
+                if (pendingRef.current !== presentation) return;
+                pricedRef.current = visible && price !== undefined && allowsProduct(price.product) ? { presentation, price } : null;
+                if (visible) reportVisible();
+              },
+              currentLook: request?.preview == null && continuation === null ? null : { preview: request?.preview ?? null, continuation },
+              confirm: confirmChoice,
+              choose: (product, trialEligible) => confirmChoice(product, trialEligible ?? null,
+                () => billing.purchase(continuation, presentation.analytics, product)),
+            } }}>
+            <PremiumOffer key={presentation.revision} request={presentation.request} entitlement={entitlement}
+              presentation={presentation.analytics} beforeOpen={beforeOpen} onVisible={() => { mountedRef.current = presentation; reportVisible(); }}
+              onDismiss={() => reportChoice("dismissed")} onContinueFree={() => reportChoice("free")} />
+          </StripeBillingContext.Provider>
         ) : null}
       </PremiumContext.Provider>
     </StripeBillingContext.Provider>

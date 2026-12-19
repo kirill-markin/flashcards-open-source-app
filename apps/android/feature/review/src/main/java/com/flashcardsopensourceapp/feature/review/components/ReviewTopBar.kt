@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.feature.review
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,12 +49,14 @@ import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import java.text.NumberFormat
 
 private val reviewTopBarFilterLabelMaxWidth = 80.dp
+private val reviewTopBarFilterSpacing = 8.dp
 private val reviewLeaderboardTrophyDarkColor = Color(0xFFFFD60A)
 private val reviewLeaderboardTrophyLightColor = Color(0xFFC98A00)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReviewTopBar(
+    stylePreviewAction: @Composable () -> Unit,
     isLoading: Boolean,
     remainingCount: Int,
     mode: AnalyticsReviewMode,
@@ -131,7 +134,15 @@ internal fun ReviewTopBar(
                 )
             },
             actions = {
-                if (!separateFilter) filter()
+                if (!separateFilter) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(reviewTopBarFilterSpacing),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        stylePreviewAction()
+                        filter()
+                    }
+                }
                 if (showLeaderboard) {
                     ReviewLeaderboardAction(
                         reviewLeaderboardBadge = reviewLeaderboardBadge,
@@ -180,7 +191,14 @@ internal fun ReviewTopBar(
             }
         )
         if (separateFilter) {
-            Row(modifier = Modifier.padding(horizontal = 16.dp)) { filter() }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(reviewTopBarFilterSpacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.weight(1f, fill = false)) { filter() }
+                stylePreviewAction()
+            }
         }
     }
 }

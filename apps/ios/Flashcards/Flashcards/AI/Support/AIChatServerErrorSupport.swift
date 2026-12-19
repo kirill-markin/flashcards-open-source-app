@@ -44,10 +44,7 @@ func aiChatAvailabilityMessage(
                 "AI is temporarily unavailable on the official server. Try again later."
             )
         case .custom:
-            return aiSettingsLocalized(
-                "ai.availability.chat.custom",
-                "AI is unavailable on this server. Contact the server operator."
-            )
+            return aiChatCustomUnavailableMessage
         }
     case .dictation:
         guard aiChatDictationAvailabilityErrorCodes.contains(code) else {
@@ -78,14 +75,20 @@ func isAIChatAvailabilityErrorCode(code: String, surface: AIChatErrorSurface) ->
     }
 }
 
+let aiChatCustomUnavailableMessage = aiSettingsLocalized(
+    "ai.availability.chat.custom",
+    "AI is unavailable on this server. Contact the server operator."
+)
+let aiChatStandaloneGuestUnavailableMessage = aiSettingsLocalized(
+    "ai.error.standaloneGuestChat.unavailable",
+    "This server does not fund AI chat for this guest session. Ask the server operator about guest access."
+)
+
 func aiChatStandaloneGuestRefusalMessage(errorDetails: CloudApiErrorDetails) -> String? {
     let message: String
     switch errorDetails.code {
     case "AI_STANDALONE_GUEST_CHAT_UNAVAILABLE":
-        message = aiSettingsLocalized(
-            "ai.error.standaloneGuestChat.unavailable",
-            "This server does not fund AI chat for this guest session. Ask the server operator about guest access."
-        )
+        message = aiChatStandaloneGuestUnavailableMessage
     case "AI_STANDALONE_GUEST_CHAT_MONTHLY_LIMIT_REACHED":
         message = aiChatLimitReachedMessage()
     case "AI_STANDALONE_GUEST_CHAT_DAILY_LIMIT_REACHED":

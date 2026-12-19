@@ -23,11 +23,13 @@ const freeEntitlement: EntitlementWire = {
   tier: "free",
   tierRank: 10,
   tierDisplayName: "Free",
+  ownsStyles: false,
+  hasPremiumAi: false,
   status: "none",
   until: null,
   isTrial: false,
   willRenew: false,
-  limits: { aiMonthlyMessages: 50, aiMonthlyWeightedTokens: null },
+  limits: { aiMonthlyMessages: 7, aiMonthlyWeightedTokens: null },
 };
 
 function createEntitlementResolver(

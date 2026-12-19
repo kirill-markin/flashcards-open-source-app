@@ -9,9 +9,9 @@ import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -45,8 +45,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -58,6 +61,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -80,6 +84,7 @@ import com.flashcardsopensourceapp.feature.ai.aiComposerSuggestionRowTag
 import com.flashcardsopensourceapp.feature.ai.input.dictationStatusLabel
 import com.flashcardsopensourceapp.feature.ai.strings.aiTextProvider
 import com.flashcardsopensourceapp.feature.ai.ui.RepairStatusCard
+import kotlinx.coroutines.flow.first
 
 private val aiComposerActionSize = 40.dp
 private val aiComposerPrimaryActionSize = 36.dp
@@ -107,10 +112,34 @@ internal fun AiComposer(
     val context = LocalContext.current
     val textProvider = remember(context) { aiTextProvider(context = context) }
     val focusRequester = remember { FocusRequester() }
-    val draftTextState = rememberAiComposerDraftTextState(
-        draftMessage = uiState.draftMessage,
-        onDraftMessageChange = onDraftMessageChange
-    )
+    val draftTextState = key(uiState.conversationScrollStateKey) {
+        rememberAiComposerDraftTextState(
+            draftMessage = uiState.draftMessage,
+            onDraftMessageChange = onDraftMessageChange
+        )
+    }
+    val savedSelection = rememberSaveable(uiState.conversationScrollStateKey) { intArrayOf(0, 0, -1, 0, 0) }
+    val currentDraft by rememberUpdatedState(uiState.draftMessage)
+    LaunchedEffect(uiState.composerSelection, uiState.conversationScrollStateKey, uiState.canEditDraftText) {
+        if (!uiState.canEditDraftText) return@LaunchedEffect
+        snapshotFlow { draftTextState.text.toString() == currentDraft }.first { it }
+        val restored = uiState.composerSelection.forDraft(uiState.chatSessionId, currentDraft)
+            ?: savedSelection.takeIf {
+                it[2] == currentDraft.length && it[3] == currentDraft.hashCode() &&
+                    it[4] == uiState.conversationScrollStateKey.hashCode()
+            }?.let { TextRange(it[0], it[1]) }
+        if (restored != null) {
+            draftTextState.edit { selection = restored }
+        }
+        snapshotFlow { draftTextState.text.toString() to draftTextState.selection }.collect { (text, range) ->
+            uiState.composerSelection.save(uiState.chatSessionId, text, range)
+            savedSelection[0] = range.start
+            savedSelection[1] = range.end
+            savedSelection[2] = text.length
+            savedSelection[3] = text.hashCode()
+            savedSelection[4] = uiState.conversationScrollStateKey.hashCode()
+        }
+    }
     val primaryActionLabel = stringResource(
         id = if (uiState.canStopStreaming) {
             R.string.ai_stop
@@ -374,21 +403,15 @@ internal fun AiComposer(
 
             uiState.remainingAiMessagesNotice?.let { remainingMessages ->
                 Text(
-                    text = pluralStringResource(
-                        id = R.plurals.ai_remaining_messages_notice,
-                        count = remainingMessages,
-                        remainingMessages
-                    ),
+                    text = when {
+                        remainingMessages == 1 -> stringResource(R.string.ai_one_message_left)
+                        uiState.isLinked -> stringResource(R.string.ai_no_messages_left)
+                        else -> pluralStringResource(R.plurals.ai_remaining_messages_notice, remainingMessages, remainingMessages)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag(tag = aiComposerRemainingMessagesNoticeTag)
                 )
-                if (onViewPremium != null) {
-                    TextButton(
-                        onClick = onViewPremium,
-                        modifier = Modifier.testTag("ai_composer_view_premium")
-                    ) { Text(stringResource(R.string.ai_view_premium)) }
-                }
             }
 
             Row(
@@ -396,7 +419,18 @@ internal fun AiComposer(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Spacer(modifier = Modifier.weight(1f))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (onViewPremium != null) {
+                        TextButton(
+                            onClick = onViewPremium,
+                            modifier = Modifier.testTag("ai_composer_view_premium")
+                        ) {
+                            val label = if (uiState.remainingAiMessagesNotice == 1) R.string.ai_view_premium
+                            else R.string.ai_history_more_actions_content_description
+                            Text(stringResource(id = label))
+                        }
+                    }
+                }
 
                 IconButton(
                     onClick = onOpenAttachmentMenu,

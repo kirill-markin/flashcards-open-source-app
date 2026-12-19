@@ -52,6 +52,7 @@ import com.flashcardsopensourceapp.feature.review.ReviewEmptyState
 import com.flashcardsopensourceapp.feature.review.ReviewLeaderboardBadgeState
 import com.flashcardsopensourceapp.feature.review.ReviewProgressBadgeState
 import com.flashcardsopensourceapp.feature.review.ReviewRoute
+import com.flashcardsopensourceapp.feature.review.rememberReviewOptionsMode
 import com.flashcardsopensourceapp.feature.review.ReviewScreenState
 import com.flashcardsopensourceapp.feature.review.ReviewUiState
 import com.flashcardsopensourceapp.feature.review.reviewFilterAllCardsOptionTag
@@ -151,6 +152,7 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     isCurrentWidgetRevealRequest = { false },
                     onWidgetAnswerPositioned = {},
                     workspaceId = "review-route-test-workspace",
+                    optionsModeState = rememberReviewOptionsMode("review-route-test-workspace"),
                     reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
                     reviewReactionAnimationsEnabled = true,
                     firstReviewOnboardingCompleted = true,
@@ -534,6 +536,7 @@ private fun ReviewRouteTestContent(
             isOnboardingSurfaceAvailable = true,
             observability = remember { NoopAppObservability() },
             onSelectFilter = onSelectFilter,
+            optionsModeState = rememberReviewOptionsMode(workspaceId),
             onPrewarmMode = {},
             onCommitMode = {},
             onOpenPreview = {},

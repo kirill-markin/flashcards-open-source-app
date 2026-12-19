@@ -77,7 +77,7 @@ class ThemeViewModel(
         )
     )
 
-    fun selectTheme(theme: ThemeChoice, identityKey: String) {
+    fun selectTheme(theme: ThemeChoice, identityKey: String, purchaseTheme: ThemeChoice?) {
         val settings = preferencesStore.currentCloudSettings()
         if (identityKey != accountPreferencesIdentityKey(settings = settings) ||
             (settings.cloudState != CloudAccountState.GUEST && settings.cloudState != CloudAccountState.LINKED)
@@ -85,7 +85,9 @@ class ThemeViewModel(
             return
         }
         saveError.value = null
-        if (pendingTheme.value == null && theme == savedThemeChoice(preferences = preferencesStore.currentAccountPreferences())) {
+        if (pendingTheme.value == null && (purchaseTheme == null || theme == purchaseTheme) &&
+            theme == savedThemeChoice(preferences = preferencesStore.currentAccountPreferences())
+        ) {
             return
         }
         pendingTheme.value = PendingTheme(theme = theme, identityKey = identityKey)

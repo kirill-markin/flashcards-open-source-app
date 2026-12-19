@@ -118,6 +118,20 @@
     <string name="ai_chat_failed">AI 對話失敗。</string>
     <string name="ai_live_stream_ended_before_completion">AI 串流在訊息完成前就已中斷。</string>
     <string name="ai_consent_required_message">使用 AI 功能前，請先在此裝置閱讀資料使用說明並同意。</string>
+    <plurals name="ai_cards_ready">
+        <item quantity="other">%1$d 張卡片已準備好</item>
+    </plurals>
+    <string name="ai_start_review">開始複習</string>
+    <plurals name="ai_premium_monthly_messages">
+        <item quantity="other">使用 Premium 每月最多可傳送 %1$d 則 AI 訊息</item>
+    </plurals>
+    <string name="ai_one_message_left">還可傳送一則訊息</string>
+    <string name="ai_no_messages_left">你已用完本月的 AI 訊息額度。</string>
+    <string name="ai_messages_reset">AI 訊息額度將於 %1$s 重設。</string>
+    <string name="ai_sign_in_and_continue">登入並繼續</string>
+    <string name="ai_use_own_openai_key">使用自己的 OpenAI 金鑰</string>
+    <string name="ai_external_ai_mcp">透過 MCP 使用其他 AI 助理</string>
+    <string name="ai_back_to_draft">返回草稿</string>
     <string name="ai_limit_reached_guest_message">你已用完本月的免費 AI 訊息額度。你可以建立帳號，或在設定中新增自己的 OpenAI 金鑰以繼續使用。</string>
     <string name="ai_guest_quota_button_title">建立帳號或登入</string>
     <string name="ai_limit_reached_account_message">你已用完本月的 AI 訊息額度。額度將於 %1$s 重設。你也可以在設定中新增自己的 OpenAI 金鑰以繼續使用。</string>

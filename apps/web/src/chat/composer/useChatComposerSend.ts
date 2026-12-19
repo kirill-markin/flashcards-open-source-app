@@ -10,6 +10,7 @@ import type { ChatComposerSendPhase } from "./drafts/ChatDraftContext";
 import {
   createChatDraftContent,
   type ChatDraftContent,
+  type StoredChatDraft,
 } from "./drafts/chatDraftStorage";
 import {
   findPendingAttachmentLimitViolation,
@@ -31,7 +32,7 @@ type UseChatComposerSendParams = Readonly<{
   attachmentLimitMessages: ChatAttachmentLimitMessages;
   clearDraftForSession: (sessionId: string | null) => void;
   clearSentDraftIfUnchanged: (
-    sessionId: string | null, expectedDraft: ChatDraftContent, expectedUpdatedAt: number | null,
+    sessionId: string | null, expectedDraft: ChatDraftContent, expectedUpdatedAt: number | null, moved?: StoredChatDraft,
   ) => void;
   clearSessionBoundDraftIfUnchanged: (sessionId: string | null, expectedUpdatedAt: number | null) => void;
   clearTrackedDraftSelection: () => void;
@@ -46,13 +47,17 @@ type UseChatComposerSendParams = Readonly<{
   isSessionVerified: boolean;
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   pendingSyncMessage: string;
-  moveDraftToSession: (sourceSessionId: string | null, sourceDraftUpdatedAt: number | null, targetSessionId: string, nextDraft: ChatDraftContent) => number | null;
+  moveDraftToSession: (
+    sourceSessionId: string | null, sourceDraftUpdatedAt: number | null, targetSessionId: string, nextDraft: ChatDraftContent,
+    onMoved?: (target: StoredChatDraft) => void, expectedSource?: StoredChatDraft,
+  ) => number | null;
   onCapturedTechnicalError: (error: unknown) => void;
   onTechnicalError: (error: unknown) => boolean;
   replacePendingAttachments: (nextPendingAttachments: ReadonlyArray<PendingAttachment>) => boolean;
   requestComposerFocusRestore: () => void;
   runSync: () => Promise<void>;
   sendChatMessage: (params: SendChatMessageParams) => Promise<SendChatMessageResult>;
+  onSendResult: (result: SendChatMessageResult, updatedAt: number | null) => void;
   sendPhase: ChatComposerSendPhase;
   sessionRestoringMessage: string;
   setAppErrorMessage: (message: string) => void;
@@ -98,6 +103,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
     requestComposerFocusRestore,
     runSync,
     sendChatMessage,
+    onSendResult,
     sendPhase,
     sessionRestoringMessage,
     setAppErrorMessage,
@@ -187,6 +193,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
     currentDraftSessionId: string | null,
     currentDraftUpdatedAt: number | null,
     resultSessionId: string | null,
+    movedDraft: StoredChatDraft | undefined,
   ): void {
     const restoredDraftUpdatedAt = resultSessionId === null
       ? null
@@ -195,29 +202,12 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
         currentDraftUpdatedAt,
         resultSessionId,
         createChatDraftContent(inputText, nextAttachments),
+        undefined,
+        movedDraft,
       );
     restoreComposerAfterPendingSend(restoredDraftUpdatedAt === null
       ? draftPendingAttachmentsRef.current
       : nextAttachments);
-  }
-
-  function movePendingSendDraftToSession(
-    inputText: string,
-    nextAttachments: ReadonlyArray<PendingAttachment>,
-    sourceSessionId: string | null,
-    sourceDraftUpdatedAt: number | null,
-    resultSessionId: string,
-  ): number | null {
-    if (resultSessionId === sourceSessionId) {
-      return sourceDraftUpdatedAt;
-    }
-
-    return moveDraftToSession(
-      sourceSessionId,
-      sourceDraftUpdatedAt,
-      resultSessionId,
-      createChatDraftContent(inputText, nextAttachments),
-    );
   }
 
   function finalizeAcceptedSend(): void {
@@ -233,10 +223,11 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
     acceptedDraft: ChatDraftContent,
     sourceDraftUpdatedAt: number | null,
     resultDraftUpdatedAt: number | null,
+    moved: StoredChatDraft | undefined,
   ): void {
     clearSentDraftIfUnchanged(sourceSessionId, acceptedDraft, sourceDraftUpdatedAt);
-    if (resultSessionId !== null && resultSessionId !== sourceSessionId) {
-      clearSentDraftIfUnchanged(resultSessionId, acceptedDraft, resultDraftUpdatedAt);
+    if (moved !== undefined && resultSessionId !== null && resultSessionId !== sourceSessionId) {
+      clearSentDraftIfUnchanged(resultSessionId, acceptedDraft, resultDraftUpdatedAt, moved);
     }
   }
 
@@ -368,6 +359,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
 
       let pendingDraftSessionId: string | null = sourceSessionId;
       let resultDraftUpdatedAt: number | null = sourceDraftUpdatedAt;
+      let movedDraft: StoredChatDraft | undefined;
       const handleSessionDraftTargetReady = (targetSessionId: string): number | null => {
         if (
           indexedDbOpenRecoveryState.hasFailed()
@@ -379,12 +371,13 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
           return resultDraftUpdatedAt;
         }
 
-        const movedDraftUpdatedAt = movePendingSendDraftToSession(
-          nextText,
-          nextAttachments,
+        const movedDraftUpdatedAt = moveDraftToSession(
           pendingDraftSessionId,
           resultDraftUpdatedAt,
           targetSessionId,
+          createChatDraftContent(nextText, nextAttachments),
+          (target) => { movedDraft = target; },
+          movedDraft,
         );
         if (movedDraftUpdatedAt === null) {
           return null;
@@ -418,6 +411,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
           result.sessionId !== null && result.sessionId !== sourceSessionId
             ? resultDraftUpdatedAt
             : sourceDraftUpdatedAt,
+          movedDraft,
         );
       }
       if (isSendLifecycleRequestCurrent(requestSequence) === false) {
@@ -432,6 +426,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
         return;
       }
 
+      onSendResult(result, resultDraftUpdatedAt);
       if (result.accepted) {
         finalizeAcceptedSend();
       } else if (isDraftSessionBound) {
@@ -443,6 +438,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
           pendingDraftSessionId,
           resultDraftUpdatedAt,
           result.sessionId,
+          movedDraft,
         );
       }
     } catch (error) {

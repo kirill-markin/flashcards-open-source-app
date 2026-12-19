@@ -777,6 +777,8 @@ struct CloudEntitlement: Codable, Hashable, Sendable {
     let tier: String
     let tierRank: Int
     let tierDisplayName: String
+    let ownsStyles: Bool?
+    let hasPremiumAi: Bool?
     let status: CloudEntitlementStatus
     /// Read after `status`, because a nil means something different under each status
     /// (docs/premium-entitlements.md, "What a client receives").
@@ -788,6 +790,8 @@ struct CloudEntitlement: Codable, Hashable, Sendable {
         case tier
         case tierRank
         case tierDisplayName
+        case ownsStyles
+        case hasPremiumAi
         case status
         case until
         case isTrial
@@ -799,6 +803,8 @@ struct CloudEntitlement: Codable, Hashable, Sendable {
         self.tier = try container.decode(String.self, forKey: .tier)
         self.tierRank = try container.decode(Int.self, forKey: .tierRank)
         self.tierDisplayName = try container.decode(String.self, forKey: .tierDisplayName)
+        self.ownsStyles = try container.decodeIfPresent(Bool.self, forKey: .ownsStyles)
+        self.hasPremiumAi = try container.decodeIfPresent(Bool.self, forKey: .hasPremiumAi)
         self.status = try container.decode(CloudEntitlementStatus.self, forKey: .status)
         if let rawUntil = try container.decode(String?.self, forKey: .until) {
             guard let until = parseStrictIsoTimestamp(value: rawUntil) else {
@@ -821,6 +827,8 @@ struct CloudEntitlement: Codable, Hashable, Sendable {
         try container.encode(self.tier, forKey: .tier)
         try container.encode(self.tierRank, forKey: .tierRank)
         try container.encode(self.tierDisplayName, forKey: .tierDisplayName)
+        try container.encodeIfPresent(self.ownsStyles, forKey: .ownsStyles)
+        try container.encodeIfPresent(self.hasPremiumAi, forKey: .hasPremiumAi)
         try container.encode(self.status, forKey: .status)
         try container.encode(self.until.map { until in formatIsoTimestamp(date: until) }, forKey: .until)
         try container.encode(self.isTrial, forKey: .isTrial)

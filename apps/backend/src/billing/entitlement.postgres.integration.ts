@@ -5,14 +5,12 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { Hono } from "hono";
 import type pg from "pg";
+import { loadAiUsageStatus } from "../aiUsage/status";
 import type { DatabaseExecutor, SqlValue } from "../database";
 import { createSyncRoutes } from "../routes/sync";
 import type { AppEnv } from "../server/app";
 import type { RequestContext } from "../server/requestContext";
-import {
-  withPostgresIntegrationFixture,
-  type PostgresIntegrationFixture,
-} from "../testSupport/postgresIntegration";
+import { withPostgresIntegrationFixture } from "../testSupport/postgresIntegration";
 import { createWebGuestEverPurchasedGuardSql } from "../guestAuth/reaper";
 import {
   anonymizeBillingForDeletedPersonInExecutor,
@@ -82,6 +80,14 @@ const entitlementSnapshotStateQuery = [
 
 const stripeRegionalCheckoutMigrationSql = readFileSync(resolve(
   __dirname, "../../../../db/migrations/0234_stripe_regional_checkout.sql",
+), "utf8");
+
+const stripeStylesCheckoutMigrationSql = readFileSync(resolve(
+  __dirname, "../../../../db/migrations/0281_stripe_styles_checkout.sql",
+), "utf8");
+
+const oneTimePurchaseEvidenceMigrationSql = readFileSync(resolve(
+  __dirname, "../../../../db/migrations/0283_one_time_purchase_evidence.sql",
 ), "utf8");
 
 function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {
@@ -175,11 +181,13 @@ test("a person without purchases or grants resolves to the free tier and is cach
         tier: "free",
         tierRank: 10,
         tierDisplayName: "Free",
+        ownsStyles: false,
+        hasPremiumAi: false,
         status: "none",
         until: null,
         isTrial: false,
         willRenew: false,
-        limits: { aiMonthlyMessages: 50, aiMonthlyWeightedTokens: null },
+        limits: { aiMonthlyMessages: 7, aiMonthlyWeightedTokens: null },
       });
 
       const cachedAfterFirst = await fixture.ownerPool.query<EntitlementSnapshotStateRow>(
@@ -218,7 +226,7 @@ test("a person without purchases or grants resolves to the free tier and is cach
   });
 });
 
-test("the sync pull response publishes the highest-ranked entitlement that currently grants", async () => {
+test("sync preserves purchased styles independently of a lifetime grant and a subscription", async () => {
   await withPostgresIntegrationFixture(async (fixture) => {
     try {
       const purchase = await fixture.ownerPool.query<PurchaseUntilRow>(
@@ -254,6 +262,8 @@ test("the sync pull response publishes the highest-ranked entitlement that curre
         tier: "lifetime",
         tierRank: 30,
         tierDisplayName: "Lifetime",
+        ownsStyles: false,
+        hasPremiumAi: true,
         status: "active",
         until: null,
         isTrial: false,
@@ -272,16 +282,19 @@ test("the sync pull response publishes the highest-ranked entitlement that curre
         "UPDATE billing.grants SET revoked_at = now() WHERE user_id = $1",
         [fixture.userId],
       );
-      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), {
+      const premium: EntitlementWire = {
         tier: "premium",
         tierRank: 20,
         tierDisplayName: "Premium",
+        ownsStyles: false,
+        hasPremiumAi: true,
         status: "active",
         until: purchaseUntil.toISOString(),
         isTrial: false,
         willRenew: true,
         limits: { aiMonthlyMessages: 1000, aiMonthlyWeightedTokens: null },
-      });
+      };
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), premium);
       const cachedAfterRevoke = await fixture.ownerPool.query<EntitlementSnapshotStateRow>(
         entitlementSnapshotStateQuery,
         [fixture.userId],
@@ -290,21 +303,67 @@ test("the sync pull response publishes the highest-ranked entitlement that curre
       assert.equal(cachedAfterRevoke.rows[0]?.source, "purchase");
       assert.equal(cachedAfterRevoke.rows[0]?.will_renew, true);
 
-      // The paid-through date passing is enough on its own: no worker rewrites the purchase row, and
-      // the stored status stays 'active'.
       await fixture.ownerPool.query(
-        "UPDATE billing.purchases SET until = now() - interval '1 day' WHERE user_id = $1",
+        `INSERT INTO billing.purchases (provider, provider_purchase_id, kind, user_id, tier, status, environment)
+         VALUES ('stripe', $1, 'one_time', $2, 'styles', 'active', 'production')`,
+        [randomUUID(), fixture.userId],
+      );
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), {
+        ...premium, ownsStyles: true,
+      });
+
+      await fixture.ownerPool.query(
+        "UPDATE billing.purchases SET until = now() - interval '1 day' WHERE user_id = $1 AND kind = 'subscription'",
+        [fixture.userId],
+      );
+      const styles = await pullEntitlement(app, fixture.workspaceId, installationId);
+      assert.deepEqual(styles, {
+        tier: "styles",
+        tierRank: 20,
+        tierDisplayName: "Styles",
+        ownsStyles: true,
+        hasPremiumAi: false,
+        status: "active",
+        until: null,
+        isTrial: false,
+        willRenew: false,
+        limits: { aiMonthlyMessages: 7, aiMonthlyWeightedTokens: null },
+      });
+      assert.deepEqual((await loadAiUsageStatus(fixture.userId, "account", new Date())).entitlement, styles);
+      assert.deepEqual((await loadAiUsageStatus(fixture.userId, "guest", new Date())).entitlement, {
+        ...styles, limits: { aiMonthlyMessages: 3, aiMonthlyWeightedTokens: null },
+      });
+
+      await fixture.ownerPool.query(
+        `UPDATE billing.purchases SET status = 'in_grace', grace_until = $2, will_renew = FALSE
+         WHERE user_id = $1 AND kind = 'subscription'`,
+        [fixture.userId, purchaseUntil],
+      );
+      const grace = { ...premium, status: "in_grace", willRenew: false };
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), {
+        ...grace, ownsStyles: true,
+      });
+      await fixture.ownerPool.query(
+        "UPDATE billing.purchases SET status = 'revoked' WHERE user_id = $1 AND kind = 'one_time'",
+        [fixture.userId],
+      );
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), grace);
+
+      await fixture.ownerPool.query(
+        "UPDATE billing.purchases SET grace_until = now() - interval '1 minute' WHERE user_id = $1 AND kind = 'subscription'",
         [fixture.userId],
       );
       assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), {
         tier: "free",
         tierRank: 10,
         tierDisplayName: "Free",
+        ownsStyles: false,
+        hasPremiumAi: false,
         status: "none",
         until: null,
         isTrial: false,
         willRenew: false,
-        limits: { aiMonthlyMessages: 50, aiMonthlyWeightedTokens: null },
+        limits: { aiMonthlyMessages: 7, aiMonthlyWeightedTokens: null },
       });
       const cachedAfterExpiry = await fixture.ownerPool.query<EntitlementSnapshotStateRow>(
         entitlementSnapshotStateQuery,
@@ -503,10 +562,10 @@ type SnapshotUserIdRow = Readonly<{ user_id: string }>;
  * statements actually left behind.
  */
 async function withRolledBackBillingTransaction(
-  fixture: PostgresIntegrationFixture,
+  pool: pg.Pool,
   work: (executor: DatabaseExecutor) => Promise<void>,
 ): Promise<void> {
-  const client = await fixture.runtimePool.connect();
+  const client = await pool.connect();
   try {
     await client.query("BEGIN");
     await work({
@@ -579,7 +638,7 @@ test("a guest upgrade moves the paid history and merges the billing state withou
     const movingStripeCustomerId = `cus_${randomUUID()}`;
     const guestAppleToken = randomUUID();
     const targetAppleToken = randomUUID();
-    await withRolledBackBillingTransaction(fixture, async (executor) => {
+    await withRolledBackBillingTransaction(fixture.runtimePool, async (executor) => {
       await insertPurchase(executor, guestUserId, null, `transfer-${randomUUID()}`);
       await executor.query(
         [
@@ -686,7 +745,10 @@ test("account deletion anonymises the billing history without deleting a row", a
     const ownPurchaseId = `erasure-own-${randomUUID()}`;
     const transferredPurchaseId = `erasure-transferred-${randomUUID()}`;
     const accountStripeCustomerId = `cus_${randomUUID()}`;
-    await withRolledBackBillingTransaction(fixture, async (executor) => {
+    // Keep the 0206 baseline for the union tests that apply their own checkout migrations.
+    await withRolledBackBillingTransaction(fixture.ownerPool, async (executor) => {
+      await executor.query(oneTimePurchaseEvidenceMigrationSql, []);
+      await executor.query("SET LOCAL ROLE backend_app", []);
       await insertPurchase(executor, fixture.userId, null, ownPurchaseId);
       // Bought by this person and since transferred away, so it is somebody else's live access now.
       await insertPurchase(executor, otherPersonUserId, fixture.userId, transferredPurchaseId);
@@ -1018,6 +1080,7 @@ test("private account billing union retains aliases, paid history and every mont
         WHERE original_transaction_id = $1`, [`apple-${sourceIdentityId}`]);
       // Preserve 0206's transfer functions while supplying the current Stripe reader's schema.
       await client.query(stripeRegionalCheckoutMigrationSql);
+      await client.query(stripeStylesCheckoutMigrationSql);
       const attemptBefore = await loadStripeCheckoutAttemptInExecutor(executor, sourceAttemptId, "production");
       const openAttemptBefore = await loadStripeCheckoutAttemptInExecutor(executor, targetAttemptId, "production");
       assert.notEqual(attemptBefore, null);

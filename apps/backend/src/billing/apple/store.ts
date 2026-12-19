@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { applyUserDatabaseScopeInExecutor, type DatabaseExecutor } from "../../database";
+import type { PurchasePrice } from "../../productAnalytics/serverFacts/billingFacts";
 import type { AccountKind } from "../limits";
 import { resolveBillingOwnerInExecutor } from "../identity";
+import { lockOneTimeOwnersInExecutor } from "../oneTime/store";
 import type { PurchaseStatus } from "../resolver";
-import { AppleBillingError, type ApplePurchaseIdentity, type ApplePurchaseState, type AppleNotification } from "./contracts";
+import {
+  AppleBillingError, type ApplePurchaseIdentity, type ApplePurchaseState, type AppleNotification, type AppleStylesIdentity,
+} from "./contracts";
 
 export type StoredApplePurchase = Readonly<{
   purchase_id: string;
@@ -110,6 +114,102 @@ export async function recordNotification(
   return event.processed_at !== null;
 }
 
+async function readStylesTokenOwner(executor: DatabaseExecutor, token: string | null): Promise<string | null> {
+  if (token === null) return null;
+  const result = await executor.query<{ user_id: string }>(`
+    SELECT billing.canonical_owner_id(user_id) AS user_id FROM billing.user_billing_state
+    WHERE apple_app_account_token = $1::uuid AND account_deleted_at IS NULL`, [token]);
+  return result.rows[0]?.user_id ?? null;
+}
+
+export async function recordStylesNotification(
+  executor: DatabaseExecutor, notification: AppleNotification, identity: AppleStylesIdentity,
+): Promise<void> {
+  // Serialize with Restore and fence erasure before locking the purchase, then the event.
+  await executor.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+    [`apple:${identity.environment}:${identity.originalTransactionId}`]);
+  const observed = await executor.query<{ purchase_id: string; user_id: string | null }>(`
+    SELECT purchase_id, user_id FROM billing.purchases
+    WHERE provider = 'apple' AND environment = $1 AND provider_purchase_id = $2 AND kind = 'one_time' AND tier = 'styles'`,
+  [identity.environment, identity.originalTransactionId]);
+  const purchase = observed.rows[0];
+  const holder = purchase?.user_id ?? null;
+  const candidate = holder ?? await readStylesTokenOwner(executor, identity.appAccountToken);
+  let userId = candidate;
+  if (candidate !== null) {
+    const [owner] = await lockOneTimeOwnersInExecutor(executor, [candidate]);
+    if (owner !== candidate) {
+      throw new AppleBillingError("APPLE_OWNER_CHANGED", true, "Styles ownership changed during notification receipt. Retry.");
+    }
+    if (holder === null && await lockAppleAccount(executor, candidate) === null) userId = null;
+  }
+  if (holder === null && await readStylesTokenOwner(executor, identity.appAccountToken) !== candidate) {
+    throw new AppleBillingError("APPLE_OWNER_CHANGED", true, "Apple account token changed during notification receipt. Retry.");
+  }
+  if (purchase !== undefined) {
+    const locked = await executor.query(`SELECT 1 FROM billing.purchases
+      WHERE purchase_id = $1 AND user_id IS NOT DISTINCT FROM $2 FOR SHARE`, [purchase.purchase_id, holder]);
+    if (locked.rowCount !== 1) {
+      throw new AppleBillingError("APPLE_OWNER_CHANGED", true, "Styles ownership changed during notification receipt. Retry.");
+    }
+  }
+  const metadata = JSON.stringify({ productId: identity.productId, transactionId: identity.transactionId,
+    originalTransactionId: identity.originalTransactionId, signedDate: identity.signedDate });
+  // An unmatched lookup ID would enter subscription discovery. Erasure can leave only the signed
+  // notification identity and a pseudonym before a purchase exists, so never refill the payload.
+  const result = await executor.query(`INSERT INTO billing.provider_events AS stored
+    (provider, event_id, event_type, occurred_at, environment, payload_raw, payload, provider_purchase_id, user_id)
+    VALUES ('apple', $1, $2, $3, $4, '', $5::jsonb, $6, $7)
+    ON CONFLICT (provider, event_id) DO UPDATE SET
+      user_id = COALESCE(stored.user_id, EXCLUDED.user_id),
+      provider_purchase_id = COALESCE(stored.provider_purchase_id, EXCLUDED.provider_purchase_id)
+    WHERE stored.event_type = EXCLUDED.event_type AND stored.occurred_at = EXCLUDED.occurred_at
+      AND stored.environment = EXCLUDED.environment
+      AND (stored.provider_purchase_id IS NULL OR stored.provider_purchase_id = EXCLUDED.provider_purchase_id)
+      AND (stored.payload = EXCLUDED.payload OR (stored.payload IS NULL AND stored.payload_raw = ''
+        AND (stored.provider_purchase_id IS NOT NULL OR stored.user_id IS NOT NULL)))`,
+  [notification.eventId, notification.eventType, notification.occurredAt, notification.environment, metadata,
+    purchase === undefined ? null : identity.originalTransactionId, userId]);
+  if (result.rowCount !== 1) {
+    throw new AppleBillingError("APPLE_EVENT_IDENTITY_MISMATCH", false, "Apple notification UUID identifies another styles event.");
+  }
+}
+
+// Recheck under the shared purchase lock. Erasure locks events after purchases.
+export async function stylesNotificationProcessed(executor: DatabaseExecutor, eventId: string): Promise<boolean> {
+  const result = await executor.query(`SELECT 1 FROM billing.provider_events
+    WHERE provider = 'apple' AND event_id = $1 AND processed_at IS NOT NULL`, [eventId]);
+  return result.rowCount === 1;
+}
+
+export async function readStylesCharge(
+  executor: DatabaseExecutor, identity: AppleStylesIdentity,
+): Promise<PurchasePrice | null> {
+  const result = await executor.query<{ price: PurchasePrice | null }>(`
+    SELECT one_time_evidence -> 'price' AS price FROM billing.purchases
+    WHERE provider = 'apple' AND environment = $1 AND provider_purchase_id = $2
+      AND kind = 'one_time' AND tier = 'styles' AND invalidated_at IS NULL
+      AND one_time_evidence ->> 'productId' = $3`,
+  [identity.environment, identity.originalTransactionId, identity.productId]);
+  return result.rows[0]?.price ?? null;
+}
+
+export async function readStylesPurchase(
+  executor: DatabaseExecutor, identity: AppleStylesIdentity,
+): Promise<Readonly<{ revoked_at: Date | null }> | null> {
+  // The financial evidence retains the first refund, even across a reversal and a later refund.
+  const result = await executor.query<{ revoked_at: Date | null }>(`
+    SELECT GREATEST((one_time_evidence #>> '{revocation,occurredAt}')::timestamptz, (
+      SELECT max(occurred_at) FROM billing.provider_events
+      WHERE provider = 'apple' AND environment = $1 AND provider_purchase_id = $2
+        AND event_type IN ('REFUND', 'REVOKE') AND processed_at IS NOT NULL
+    )) AS revoked_at FROM billing.purchases
+    WHERE provider = 'apple' AND environment = $1 AND provider_purchase_id = $2
+      AND kind = 'one_time' AND tier = 'styles' AND invalidated_at IS NULL`,
+  [identity.environment, identity.originalTransactionId]);
+  return result.rows[0] ?? null;
+}
+
 export async function persistPurchase(
   executor: DatabaseExecutor, state: ApplePurchaseState, presentingUserId: string | null,
   previous: StoredApplePurchase | null, accounts: ReadonlyArray<AppleAccount>,
@@ -128,9 +228,13 @@ export async function persistPurchase(
       provider_status_raw = EXCLUDED.provider_status_raw,
       account_deleted_at = CASE WHEN $10::text IS NOT NULL THEN NULL ELSE billing.purchases.account_deleted_at END,
       updated_at = now()
+    WHERE billing.purchases.kind = 'subscription'
     RETURNING purchase_id, user_id, status, is_trial, will_renew, until, provider_status_raw, account_deleted_at`,
   [state.originalTransactionId, state.environment, userId, state.status, state.isTrial, state.willRenew,
     state.until, state.graceUntil, state.providerStatus, presentingUserId]);
+  if (result.rowCount !== 1) {
+    throw new AppleBillingError("APPLE_IDENTITY_MISMATCH", false, "Apple subscription ID already identifies a one-time purchase.");
+  }
   if (userId !== null && accounts.some((account) => account.userId === userId)) {
     await executor.query(`INSERT INTO billing.user_billing_state
       (user_id, trial_consumed_at, trial_provider, ever_purchased_at)
@@ -148,5 +252,5 @@ export async function persistPurchase(
 
 export async function finishNotification(executor: DatabaseExecutor, eventId: string): Promise<void> {
   await executor.query(`UPDATE billing.provider_events SET processed_at = now(), processing_error = NULL
-    WHERE provider = 'apple' AND event_id = $1`, [eventId]);
+    WHERE provider = 'apple' AND event_id = $1 AND processed_at IS NULL`, [eventId]);
 }

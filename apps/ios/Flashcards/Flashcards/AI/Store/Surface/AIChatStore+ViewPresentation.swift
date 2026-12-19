@@ -63,6 +63,7 @@ extension AIChatStore {
     /// Every mounted chat view asks after a run; one request runs at a time, and a request made during it runs once
     /// more afterwards so the balance includes the run that just ended.
     func refreshAIUsage() {
+        guard !self.flashcardsStore.deferChatRequestDuringGuestUpgrade(.usage) else { return }
         guard self.activeAIUsageRefreshTask == nil else {
             self.refreshesAIUsageAgain = true
             return

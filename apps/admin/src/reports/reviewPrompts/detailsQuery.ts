@@ -36,7 +36,7 @@ import {
   type ReviewPromptStepCoverageSubject,
   type ReviewPromptId,
 } from "./reviewPromptDefinitions";
-import { buildReviewPromptShowingsCtes } from "./showingsSql";
+import { buildPromptRowsCtes, buildReviewPromptShowingsCtes, paywallPromptIdsByReviewTrigger } from "./showingsSql";
 
 const reportLabel = "Review prompt details";
 
@@ -278,7 +278,7 @@ function buildGroupSourceSql(
     });
     return {
       cte: `, showing_history AS MATERIALIZED (
-  ${buildReviewPromptShowingsCtes(historyFilters)}
+  WITH ${buildPromptRowsCtes(historyFilters)}
   SELECT history.showing_id,
     row_number() OVER (PARTITION BY history.actor_id ORDER BY history.shown_at, history.showing_id) AS showing_number
   FROM showings AS history
@@ -288,27 +288,25 @@ function buildGroupSourceSql(
     };
   }
 
-  if (dimension?.id === connectionCountryGroupByDimensionId) {
+  if (dimension?.id === connectionCountryGroupByDimensionId || dimension?.id === appUiLanguageGroupByDimensionId) {
+    const paywall = Object.values(paywallPromptIdsByReviewTrigger).some((id) => id === promptId);
+    const actorIds = paywall ? `${promptActorIdsSql}
+      UNION ALL SELECT guest.guest_id::uuid FROM merged_guests AS guest
+      JOIN prompt_actors AS actor ON actor.actor_id::text = guest.account_id
+      WHERE pg_catalog.pg_input_is_valid(guest.guest_id, 'uuid')` : promptActorIdsSql;
+    const country = dimension.id === connectionCountryGroupByDimensionId;
+    const name = country ? "actor_country" : "actor_language";
+    const field = country ? "country" : "ui_locale";
+    const placement = country
+      ? buildActorConnectionCountrySql(filters.dateRange, actorIds)
+      : buildActorAppUiLanguageSql(filters.dateRange, actorIds);
+    const rows = paywall ? `SELECT COALESCE(merged.account_id, placed.actor_id::text) AS actor_id, min(placed.${field}) AS ${field}
+  FROM (${placement}) AS placed
+  LEFT JOIN merged_guests AS merged ON merged.guest_id = placed.actor_id::text
+  GROUP BY 1` : `SELECT placed.actor_id::text AS actor_id, placed.${field} FROM (${placement}) AS placed`;
     return {
-      cte: `, actor_country AS MATERIALIZED (
-  SELECT placed.actor_id::text AS actor_id, placed.country
-  FROM (
-${buildActorConnectionCountrySql(filters.dateRange, promptActorIdsSql)}
-  ) AS placed
-)`,
-      join: "LEFT JOIN actor_country ON actor_country.actor_id = showing.actor_id",
-    };
-  }
-
-  if (dimension?.id === appUiLanguageGroupByDimensionId) {
-    return {
-      cte: `, actor_language AS MATERIALIZED (
-  SELECT placed.actor_id::text AS actor_id, placed.ui_locale
-  FROM (
-${buildActorAppUiLanguageSql(filters.dateRange, promptActorIdsSql)}
-  ) AS placed
-)`,
-      join: "LEFT JOIN actor_language ON actor_language.actor_id = showing.actor_id",
+      cte: `, ${name} AS MATERIALIZED (${rows})`,
+      join: `LEFT JOIN ${name} ON ${name}.actor_id = showing.actor_id`,
     };
   }
 

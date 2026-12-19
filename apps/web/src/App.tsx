@@ -1,8 +1,11 @@
-import { Activity, Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
+import { Activity, Suspense, lazy, useCallback, useContext, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes as RouterRoutes, useLocation, useNavigate } from "react-router";
 import { AccountAccentTheme } from "./premium/accentColor";
 import { AccountThemeAttribute } from "./premium/theme";
-import { PremiumProvider } from "./premium/PremiumProvider";
+import { PremiumProvider, useReviewPaywallPresenter } from "./premium/PremiumProvider";
+import { hasPaywallBlockingPrompt, type PaywallReservation } from "./premium/reviewPaywall/useReviewPaywallState";
+import { hasStripeRecovery } from "./premium/stripeIntent";
+import { StripeCheckoutEntry, StripeGuestDraft } from "./premium/StripeBillingFeedback";
 import { AccountMenu } from "./AccountMenu";
 import { AccountDeletionRecoveryGate } from "./accountDeletionRecovery";
 import {
@@ -23,14 +26,22 @@ import {
 import { AppErrorDialogProvider } from "./appError/AppErrorContext";
 import { HeaderStoreButtons } from "./appPlatformLinks";
 import { buildLoginUrl, buildLogoutUrl } from "./api";
-import { ChatDraftProvider } from "./chat/composer/drafts/ChatDraftContext";
+import { readPendingGuestConversion } from "./appData/session/guest/browserGuestStorage";
+import { hasChatDraftContent } from "./chat/composer/chatComposerState";
+import { ChatDraftProvider, useChatDraft } from "./chat/composer/drafts/ChatDraftContext";
+import { readCatalogChatHandoff } from "./chat/handoff/catalogChatHandoff";
 import { useWorkspaceChatInstructionsScope } from "./chat/customInstructions/workspaceChatInstructionsStore";
 import { ChatLayoutProvider, useChatLayout } from "./chat/layout/ChatLayoutContext";
-import { ChatSessionControllerProvider } from "./chat/sessionController";
+import { ChatSessionControllerProvider, useChatSession } from "./chat/sessionController";
+import type { ReadyChatCards } from "./chat/sessionController/snapshotSync/toolCardAddition";
+import { ChatReviewHandoffProvider } from "./chat/handoff/ChatReviewHandoff";
+import { ChatCardResultContext } from "./chat/sessionController/snapshotSync/useToolRunPostSync";
 import { ChatToggle } from "./chat/layout/ChatToggle";
 import { AnchoredFloatingOverlay, useAnchoredFloatingOutsidePointerDismiss, type AnchoredFloatingOverlayMinimumWidth } from "./floating";
 import { useAppErrorDialog, useIsAppErrorDialogOpen } from "./appError/AppErrorContext";
 import { type TranslationKey, useI18n } from "./i18n";
+import { captureAppOperationError } from "./observability/appOperationObservation";
+import { getBrowserTimeZone } from "./progress/progressDates";
 import { AppErrorBoundary, wrapRoutesComponent } from "./observability/instrument";
 import { getPublicSiteHomeUrl } from "./publicSiteUrl";
 import {
@@ -120,7 +131,7 @@ import { ShareAppScreen } from "./screens/share/ShareAppScreen";
 
 import { GuestConversionGate } from "./screens/settings/account/guest/GuestConversionGate";
 import { GuestSignIn } from "./screens/settings/account/guest/GuestSignIn";
-import { GuestAccountAttentionBadge } from "./screens/settings/account/guest/GuestAccountAttentionBadge";
+import { SettingsAttentionBadge } from "./screens/settings/account/guest/GuestAccountAttentionBadge";
 
 const SentryRoutes = wrapRoutesComponent(RouterRoutes);
 
@@ -1038,7 +1049,7 @@ export function AppShell(): ReactElement {
                     {({ isActive }) => (
                       <>
                         {t(item.labelKey)}
-                        {item.route === settingsHubRoute ? <GuestAccountAttentionBadge /> : null}
+                        {item.route === settingsHubRoute ? <SettingsAttentionBadge /> : null}
                         {item.route === reviewRoute && !isActive ? <ReviewDueBadge dueCount={reviewDueCount} /> : null}
                       </>
                     )}
@@ -1104,7 +1115,7 @@ export function AppShell(): ReactElement {
                 {({ isActive }) => (
                   <>
                     {t(item.labelKey)}
-                    {item.route === settingsHubRoute ? <GuestAccountAttentionBadge /> : null}
+                    {item.route === settingsHubRoute ? <SettingsAttentionBadge /> : null}
                     {item.route === reviewRoute && !isActive ? <ReviewDueBadge dueCount={reviewDueCount} /> : null}
                   </>
                 )}
@@ -1135,7 +1146,9 @@ export function AppShell(): ReactElement {
           </div>
         </div>
       ) : null}
-      <RoutedShell reviewDueCount={reviewDueCount} />
+      <ChatReviewHandoffProvider>
+        <RoutedShell reviewDueCount={reviewDueCount} />
+      </ChatReviewHandoffProvider>
     </div>
   );
 }
@@ -1261,7 +1274,8 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
           <Route path={`${workspaceRoutePattern}${settingsReviewAnimationsRoute}`} element={renderDeferredRoute(<ReviewAnimationsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsAIChatSuggestionsRoute}`} element={renderDeferredRoute(<AIChatSuggestionsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsChatInstructionsRoute}`} element={renderDeferredRoute(chatInstructionsScreen, "loading.settings")} />
-          <Route path={`${workspaceRoutePattern}${settingsSubscriptionRoute}`} element={renderDeferredRoute(isGuest ? <AccountStatusScreen /> : <SubscriptionSettingsScreen />, "loading.settings")} />
+          <Route path={`${workspaceRoutePattern}${settingsSubscriptionRoute}`} element={renderDeferredRoute(
+            <StripeCheckoutEntry>{isGuest ? <AccountStatusScreen /> : <SubscriptionSettingsScreen />}</StripeCheckoutEntry>, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsOwnOpenAIKeyRoute}`} element={renderDeferredRoute(<OwnOpenAIKeySettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsAnalyticsRoute}`} element={renderDeferredRoute(<AnalyticsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsSchedulerRoute}`} element={renderDeferredRoute(<WorkspaceSchedulerScreen />, "loading.schedulerSettings")} />
@@ -1337,6 +1351,112 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
   );
 }
 
+// Capture the original navigation before the router replaces / with the selected workspace.
+function observeOrdinaryLaunch(): AbortController | null {
+  const navigation = window.performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+  if (navigation?.type !== "navigate" || navigation.redirectCount > 0 || document.referrer !== ""
+    || window.location.href !== window.location.origin + "/" || document.visibilityState !== "visible" || !navigator.onLine) return null;
+  const launch = new AbortController();
+  const cancel = (): void => launch.abort();
+  const options = { capture: true, signal: launch.signal };
+  for (const event of ["pointerdown", "keydown", "click", "touchstart", "wheel", "input", "drop", "popstate", "hashchange", "pagehide", "offline"]) {
+    window.addEventListener(event, cancel, options);
+  }
+  window.addEventListener("blur", cancel, { signal: launch.signal });
+  document.addEventListener("visibilitychange", cancel, options);
+  return launch;
+}
+
+const ordinaryLaunch = observeOrdinaryLaunch();
+
+function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null {
+  const { activeWorkspace, session, isSessionVerified, sessionLoadState, errorMessage } = useAppData();
+  const { draft, composerSendPhase, isAiImportAutoSendPending, isAiImportRestartRequired } = useChatDraft();
+  const chat = useChatSession();
+  const { isOpen } = useChatLayout();
+  const hasCurrentChatResult = useContext(ChatCardResultContext)?.result != null;
+  const paywall = useReviewPaywallPresenter();
+  const pendingClaim = useRef<"requesting" | PaywallReservation | null>(null);
+  const location = useLocation();
+  const workspaceId = activeWorkspace?.workspaceId ?? null;
+  const userId = session?.userId ?? null;
+  const accountId = session?.canonicalAccountId ?? userId;
+  const home = workspaceId === null ? null : buildWorkspaceRoute(workspaceId, reviewRoute);
+  const blocked = (sessionLoadState !== "loading" && sessionLoadState !== "ready") || errorMessage !== ""
+    || location.search !== "" || location.hash !== "" || (location.pathname !== "/" && location.pathname !== home)
+    || (isSessionVerified && paywall?.appOpenStatus === "unavailable")
+    || isOpen || hasCurrentChatResult || chat.runState !== "idle" || chat.isHistorySessionSelected || chat.isCurrentSessionStartPending
+    || chat.hasHistoryLoadFailed || chat.errorDialogMessage !== null || isAiImportAutoSendPending || isAiImportRestartRequired || composerSendPhase !== "idle"
+    || hasChatDraftContent(draft.inputText, draft.pendingAttachments) || paywall?.hasConsentPrompt === true;
+  const ready = sessionLoadState === "ready" && isSessionVerified && location.pathname === home
+    && chat.isHistoryLoaded && paywall?.appOpenStatus === "ready";
+  const show = useEffectEvent(async (isCurrent: () => boolean): Promise<boolean> => {
+    if (paywall === null || paywall.isBusy() || userId === null || readCatalogChatHandoff() !== null || readPendingGuestConversion() !== null
+      || hasStripeRecovery(userId)) return false;
+    const timeZone = getBrowserTimeZone();
+    if (!isCurrent()) return false;
+    pendingClaim.current = "requesting";
+    const claim = await paywall.reserve({ trigger: "app_open", previousReviewDays: [], timeZone, hasCurrentChatResult }, isCurrent);
+    if (claim === null) return false;
+    // Keep the first-action listeners until the dialog can actually take focus.
+    const tryAttach = (): boolean => {
+      pendingClaim.current = null;
+      const current = isCurrent();
+      launch.abort();
+      return current;
+    };
+    if (isCurrent() && paywall.presentAppOpen({ ...claim, tryAttach })) {
+      pendingClaim.current = claim;
+      return true;
+    }
+    claim.release();
+    return false;
+  });
+
+  useEffect(() => {
+    if (launch.signal.aborted) return;
+    let active = true;
+    const isCurrent = (): boolean => active && !launch.signal.aborted && document.visibilityState === "visible"
+      && document.hasFocus() && navigator.onLine && !hasPaywallBlockingPrompt()
+      && document.querySelector(".review-card-surface:not(.review-loading-card-surface)") === null;
+    if (blocked || !isCurrent()) {
+      launch.abort();
+      return;
+    }
+    if (!ready || userId === null || workspaceId === null) return;
+    void show(isCurrent).catch((error: unknown) => {
+      captureAppOperationError(error, { feature: "settings", operation: "paywall_state_sync",
+        userId, workspaceId, installationId: null, entityId: null });
+    }).then((presented) => { if (active && !presented) launch.abort(); });
+    return () => {
+      active = false;
+      // The dialog takes ownership on attachment. A cancelled request still consumes this launch.
+      const pending = pendingClaim.current;
+      if (pending === null) return;
+      launch.abort();
+      if (pending !== "requesting") pending.release();
+      pendingClaim.current = null;
+    };
+  }, [launch, blocked, ready, accountId, userId, workspaceId]);
+  return null;
+}
+
+function ChatSessions({ children }: Readonly<{ children: ReactElement }>): ReactElement {
+  const [result, setResult] = useState<ReadyChatCards | null>(null);
+  const attemptedHints = useRef(new Set<string>());
+  const runId = result?.runId;
+  const consumeHintAttempt = useCallback((): boolean => {
+    if (runId === undefined || attemptedHints.current.has(runId)) return false;
+    attemptedHints.current.add(runId);
+    return true;
+  }, [runId]);
+  return (
+    <ChatCardResultContext.Provider value={{ result, setResult, consumeHintAttempt }}>
+      <ChatSessionControllerProvider>{children}</ChatSessionControllerProvider>
+    </ChatCardResultContext.Provider>
+  );
+}
+
 function AuthenticatedApp(): ReactElement {
   return (
     <AppDataProvider>
@@ -1346,15 +1466,17 @@ function AuthenticatedApp(): ReactElement {
           <AccountAccentTheme />
           <AIChatPreferencesProvider>
             <ChatLayoutProvider>
-              <ChatSessionControllerProvider>
+              <ChatSessions>
                 <ChatDraftProvider>
+                  <StripeGuestDraft />
                   <AccountDeletionRecoveryGate>
                     <WorkspacePackageImportProvider>
                       <AppShell />
+                      {ordinaryLaunch === null ? null : <AppOpenPaywall launch={ordinaryLaunch} />}
                     </WorkspacePackageImportProvider>
                   </AccountDeletionRecoveryGate>
                 </ChatDraftProvider>
-              </ChatSessionControllerProvider>
+              </ChatSessions>
             </ChatLayoutProvider>
           </AIChatPreferencesProvider>
         </PremiumProvider>

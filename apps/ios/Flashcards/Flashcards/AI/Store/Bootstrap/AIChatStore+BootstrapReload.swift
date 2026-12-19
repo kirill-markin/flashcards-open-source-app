@@ -68,11 +68,11 @@ extension AIChatStore {
                             "sessionId": bootstrapResult.response.sessionId,
                         ]
                     )
-                    self.showCurrentChatMovingDraft(
+                    guard try self.showCurrentChatMovingDraft(
                         staleSessionId: self.chatSessionId,
                         draft: self.currentComposerDraft(),
                         response: bootstrapResult.response
-                    )
+                    ) else { return }
                 } else {
                     self.applyBootstrap(bootstrapResult.response)
                 }
@@ -198,11 +198,11 @@ extension AIChatStore {
                     requestedSessionId: response.sessionId
                 )
 
-                self.showCurrentChatMovingDraft(
+                guard try self.showCurrentChatMovingDraft(
                     staleSessionId: staleSessionId,
                     draft: draft,
                     response: response
-                )
+                ) else { return }
                 self.bootstrapPhase = .ready
                 self.lastBootstrapFailureWasRetryable = false
                 self.attachBootstrapLiveIfNeeded(
@@ -232,32 +232,42 @@ extension AIChatStore {
         staleSessionId: String,
         draft: AIChatComposerDraft,
         response: AIChatBootstrapResponse
-    ) {
+    ) throws -> Bool {
         let workspaceId = self.historyWorkspaceId()
-        self.persistDraftStateImmediately(
-            workspaceId: workspaceId,
-            sessionId: staleSessionId.isEmpty ? nil : staleSessionId,
-            draft: AIChatComposerDraft(inputText: "", pendingAttachments: [])
-        )
+        let existing = self.historyStore.loadDraft(workspaceId: workspaceId, sessionId: response.sessionId)
+        if response.sessionId != staleSessionId, !draft.isEmpty, !existing.isEmpty {
+            self.historyStore.setDraftHistoryProvisioning(
+                workspaceId: workspaceId, sessionId: response.sessionId, requiresProvisioning: false
+            )
+            self.moveToFreshDraft(staleSessionId: staleSessionId, draft: draft)
+            return false
+        }
+
+        let restored = draft.isEmpty ? existing : draft
+        self.persistDraftStateImmediately(workspaceId: workspaceId, sessionId: response.sessionId, draft: restored)
+        guard self.historyStore.loadDraft(workspaceId: workspaceId, sessionId: response.sessionId) == restored else {
+            throw CocoaError(.fileWriteUnknown)
+        }
         self.chatSessionId = response.sessionId
         self.conversationScopeId = response.conversationScopeId
         self.applyBootstrap(response)
-        self.applyComposerDraft(
-            inputText: draft.inputText,
-            pendingAttachments: draft.pendingAttachments,
-            operation: .restore
-        )
+        self.applyComposerDraft(restored, operation: .restore)
         self.persistDraftRestoreSuppressionSynchronously(
             workspaceId: workspaceId,
             sessionId: response.sessionId,
             isSuppressed: false
         )
-        self.persistDraftStateImmediately(
-            workspaceId: workspaceId,
-            sessionId: response.sessionId,
-            draft: draft
-        )
         self.persistStateSynchronously(state: self.currentPersistedState())
+        if staleSessionId != response.sessionId, !draft.isEmpty {
+            guard self.historyStore.loadState(workspaceId: workspaceId).chatSessionId == response.sessionId else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            self.persistDraftStateImmediately(
+                workspaceId: workspaceId, sessionId: staleSessionId,
+                draft: AIChatComposerDraft(inputText: "", pendingAttachments: [])
+            )
+        }
+        return true
     }
 
     /// The server's current chat is its newest unarchived one, so asking for it can return an older chat than the
@@ -288,6 +298,16 @@ extension AIChatStore {
             && draft.isEmpty == false
     }
 
+    // Recovery can begin after activation, while a task is queued or waiting to retry.
+    func sessionForChatBootstrap() async throws -> CloudLinkedSession {
+        try Task.checkCancellation()
+        guard !self.flashcardsStore.deferChatRequestDuringGuestUpgrade(.bootstrap) else {
+            self.bootstrapPhase = .ready
+            throw CancellationError()
+        }
+        return try await self.flashcardsStore.cloudSessionForAI()
+    }
+
     private func loadBootstrapWithBoundedRetry(
         forceReloadState: Bool,
         resumeAttemptDiagnostics: AIChatResumeAttemptDiagnostics?
@@ -296,7 +316,7 @@ extension AIChatStore {
         var attemptNumber = 0
         while true {
             do {
-                let session = try await self.flashcardsStore.cloudSessionForAI()
+                let session = try await self.sessionForChatBootstrap()
                 try Task.checkCancellation()
                 let requestedSessionId: String?
                 if loadsCurrentChat {

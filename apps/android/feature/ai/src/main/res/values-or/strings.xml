@@ -118,6 +118,22 @@
     <string name="ai_chat_failed">AI ଚାଟ୍ ବିଫଳ ହେଲା।</string>
     <string name="ai_live_stream_ended_before_completion">ମେସେଜ୍ ପୂରା ହେବା ଆଗରୁ AI ଷ୍ଟ୍ରିମ୍ ବନ୍ଦ ହୋଇଗଲା।</string>
     <string name="ai_consent_required_message">AI ସୁବିଧା ବ୍ୟବହାର ଆଗରୁ AI କିପରି ଡାଟା ବ୍ୟବହାର କରେ ତାହା ପଢ଼ନ୍ତୁ ଓ ଏହି ଡିଭାଇସ୍‌ରେ ସମ୍ମତି ଦିଅନ୍ତୁ।</string>
+    <plurals name="ai_cards_ready">
+        <item quantity="one">%1$dଟି କାର୍ଡ ପ୍ରସ୍ତୁତ</item>
+        <item quantity="other">%1$dଟି କାର୍ଡ ପ୍ରସ୍ତୁତ</item>
+    </plurals>
+    <string name="ai_start_review">ପୁନରାବୃତ୍ତି ଆରମ୍ଭ କରନ୍ତୁ</string>
+    <plurals name="ai_premium_monthly_messages">
+        <item quantity="one">ପ୍ରିମିୟମ୍‌ରେ ମାସକୁ ସର୍ବାଧିକ %1$dଟି AI ମେସେଜ୍</item>
+        <item quantity="other">ପ୍ରିମିୟମ୍‌ରେ ମାସକୁ ସର୍ବାଧିକ %1$dଟି AI ମେସେଜ୍</item>
+    </plurals>
+    <string name="ai_one_message_left">ଆଉ ଗୋଟିଏ ମେସେଜ୍ ବାକି</string>
+    <string name="ai_no_messages_left">ଏହି ମାସର ସବୁ AI ମେସେଜ୍ ସରିଗଲା।</string>
+    <string name="ai_messages_reset">%1$sରେ ପୁଣି ପୂରା ମାସର AI ମେସେଜ୍ କୋଟା ମିଳିବ।</string>
+    <string name="ai_sign_in_and_continue">ସାଇନ୍ ଇନ୍ କରି ଜାରି ରଖନ୍ତୁ</string>
+    <string name="ai_use_own_openai_key">ନିଜର OpenAI କି ବ୍ୟବହାର କରନ୍ତୁ</string>
+    <string name="ai_external_ai_mcp">MCP ମାଧ୍ୟମରେ ଅନ୍ୟ AI ସହାୟକ ବ୍ୟବହାର କରନ୍ତୁ</string>
+    <string name="ai_back_to_draft">ଡ୍ରାଫ୍ଟକୁ ଫେରନ୍ତୁ</string>
     <string name="ai_limit_reached_guest_message">ଏହି ମାସର ସବୁ ମାଗଣା AI ମେସେଜ୍ ସରିଗଲା। ଜାରି ରଖିବାକୁ ଆକାଉଣ୍ଟ ଖୋଲନ୍ତୁ କିମ୍ବା ସେଟିଂସ୍‌ରେ ନିଜର OpenAI କି ଯୋଡ଼ନ୍ତୁ।</string>
     <string name="ai_guest_quota_button_title">ଆକାଉଣ୍ଟ ଖୋଲନ୍ତୁ କିମ୍ବା ଲଗ୍ ଇନ୍ କରନ୍ତୁ</string>
     <string name="ai_limit_reached_account_message">ଏହି ମାସର ସବୁ AI ମେସେଜ୍ ସରିଗଲା। %1$sରେ ପୁଣି ପୂରା ମାସିକ AI ମେସେଜ୍ କୋଟା ମିଳିବ। ଜାରି ରଖିବାକୁ ସେଟିଂସ୍‌ରେ ନିଜର OpenAI କି ଯୋଡ଼ିପାରିବେ।</string>

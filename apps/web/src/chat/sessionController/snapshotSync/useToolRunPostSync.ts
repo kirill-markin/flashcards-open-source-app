@@ -1,11 +1,18 @@
-import { useCallback, useRef, type Dispatch } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, type Dispatch } from "react";
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
 import type { ChatActiveRun, ChatSessionHistoryMessage, ContentPart, ToolCallContentPart } from "../../../types";
 import { areContentPartsEqual, areMessagesEqual } from "../support/helpers";
 import type { ChatSessionControllerAction } from "../state/state";
-import { hasUnexpiredChatTagBadgeOutputs, toolConfirmedCardAddition, type ChatTagBadgeRun } from "./toolCardAddition";
+import { hasUnexpiredChatTagBadgeOutputs, toolConfirmedCardAddition, type ChatTagBadgeRun, type ReadyChatCards } from "./toolCardAddition";
+
+export const ChatCardResultContext = createContext<Readonly<{
+  result: ReadyChatCards | null;
+  setResult: (result: ReadyChatCards | null) => void;
+  consumeHintAttempt: () => boolean;
+}> | null>(null);
 
 type UseToolRunPostSyncParams = Readonly<{
+  sessionId: string | null;
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   pendingToolRunPostSync: boolean;
   workspaceId: string | null;
@@ -218,6 +225,10 @@ export function useToolRunPostSync(
     onToolRunPostSyncRequested,
     onPossibleCardAddition,
   } = params;
+  const setResult = useContext(ChatCardResultContext)?.setResult;
+  useLayoutEffect(() => {
+    setResult?.(null);
+  }, [accountId, workspaceId, params.sessionId, setResult]);
   const pendingToolRunPostSyncRef = useRef<boolean>(pendingToolRunPostSync);
   const activeToolRunPostSyncPromiseRef = useRef<Promise<void> | null>(null);
 
@@ -226,6 +237,7 @@ export function useToolRunPostSync(
   if (scope.current.workspaceId !== workspaceId || scope.current.accountId !== accountId) {
     scope.current = { workspaceId, accountId };
     pendingBadgeRuns.current.clear();
+    activeToolRunPostSyncPromiseRef.current = null;
   }
   pendingToolRunPostSyncRef.current = pendingToolRunPostSync;
   const observedAdditions = useRef(new Set<string>());
@@ -239,37 +251,48 @@ export function useToolRunPostSync(
     onPossibleCardAddition();
   }, [onPossibleCardAddition]);
 
+  const markPendingToolRunPostSync = useCallback((): void => {
+    if (indexedDbOpenRecoveryState.hasFailed() || pendingToolRunPostSyncRef.current) {
+      return;
+    }
+
+    pendingToolRunPostSyncRef.current = true;
+    dispatch({ type: "tool_run_post_sync_marked" });
+  }, [dispatch, indexedDbOpenRecoveryState]);
+
   const requestToolRunPostSyncIfNeeded = useCallback((tagBadgeRun: ChatTagBadgeRun | null): Promise<void> => {
-    if (indexedDbOpenRecoveryState.hasFailed() || pendingToolRunPostSyncRef.current === false) {
+    if (indexedDbOpenRecoveryState.hasFailed() || !pendingToolRunPostSyncRef.current) {
       return Promise.resolve();
     }
 
     if (tagBadgeRun !== null) pendingBadgeRuns.current.set(tagBadgeRun.runId, tagBadgeRun);
     for (const [runId, run] of pendingBadgeRuns.current) {
-      if (!hasUnexpiredChatTagBadgeOutputs(run)) pendingBadgeRuns.current.delete(runId);
+      if (run.readyCards === undefined && !hasUnexpiredChatTagBadgeOutputs(run)) pendingBadgeRuns.current.delete(runId);
     }
-    const badgeRuns = [...pendingBadgeRuns.current.values()];
     const activePostSyncRequest = activeToolRunPostSyncPromiseRef.current;
     if (activePostSyncRequest !== null) {
       return activePostSyncRequest;
     }
 
-    // Web intentionally follows the same AI sync contract as iOS and Android:
-    // one explicit sync after a terminal tool-backed run, with no extra
-    // invalidation-driven chat refresh on top of it.
     let postSyncRequestPromise: Promise<void> | null = null;
     postSyncRequestPromise = (async (): Promise<void> => {
       try {
-        indexedDbOpenRecoveryState.throwIfFailed();
-        await onToolRunPostSyncRequested(badgeRuns);
-        for (const run of badgeRuns) {
-          if (pendingBadgeRuns.current.get(run.runId) === run) pendingBadgeRuns.current.delete(run.runId);
-        }
-        indexedDbOpenRecoveryState.throwIfFailed();
-        if (activeToolRunPostSyncPromiseRef.current === postSyncRequestPromise && pendingBadgeRuns.current.size === 0) {
-          pendingToolRunPostSyncRef.current = false;
-          dispatch({ type: "tool_run_post_sync_consumed" });
-        }
+        // A second completed turn can arrive while the first pull is still running.
+        do {
+          const runs = [...pendingBadgeRuns.current.values()];
+          indexedDbOpenRecoveryState.throwIfFailed();
+          await onToolRunPostSyncRequested(runs.filter(hasUnexpiredChatTagBadgeOutputs));
+          indexedDbOpenRecoveryState.throwIfFailed();
+          if (activeToolRunPostSyncPromiseRef.current !== postSyncRequestPromise) return;
+          for (const run of runs) {
+            if (pendingBadgeRuns.current.get(run.runId) !== run) continue;
+            pendingBadgeRuns.current.delete(run.runId);
+            if (run.readyCards !== undefined && run.account.accountId === scope.current.accountId
+              && run.workspaceId === scope.current.workspaceId) setResult?.(run.readyCards);
+          }
+        } while (pendingBadgeRuns.current.size > 0);
+        pendingToolRunPostSyncRef.current = false;
+        dispatch({ type: "tool_run_post_sync_consumed" });
       } finally {
         if (activeToolRunPostSyncPromiseRef.current === postSyncRequestPromise) {
           activeToolRunPostSyncPromiseRef.current = null;
@@ -279,25 +302,18 @@ export function useToolRunPostSync(
 
     activeToolRunPostSyncPromiseRef.current = postSyncRequestPromise;
     return postSyncRequestPromise;
-  }, [dispatch, indexedDbOpenRecoveryState, onToolRunPostSyncRequested]);
+  }, [dispatch, indexedDbOpenRecoveryState, onToolRunPostSyncRequested, setResult]);
 
   const triggerToolRunPostSyncIfNeeded = useCallback((tagBadgeRun: ChatTagBadgeRun | null): void => {
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return;
     }
+    // A confirmed import can arrive in a terminal snapshot without any visible tool output.
+    if (tagBadgeRun?.readyCards !== undefined) markPendingToolRunPostSync();
     void requestToolRunPostSyncIfNeeded(tagBadgeRun).catch(() => undefined);
-  }, [indexedDbOpenRecoveryState, requestToolRunPostSyncIfNeeded]);
+  }, [indexedDbOpenRecoveryState, markPendingToolRunPostSync, requestToolRunPostSyncIfNeeded]);
 
   const hasPendingToolRunPostSync = useCallback((): boolean => pendingToolRunPostSyncRef.current, []);
-
-  const markPendingToolRunPostSync = useCallback((): void => {
-    if (indexedDbOpenRecoveryState.hasFailed() || pendingToolRunPostSyncRef.current) {
-      return;
-    }
-
-    pendingToolRunPostSyncRef.current = true;
-    dispatch({ type: "tool_run_post_sync_marked" });
-  }, [dispatch, indexedDbOpenRecoveryState]);
 
   const markRunHadToolCallsFromSnapshot = useCallback((
     activeRun: ChatActiveRun | null,
@@ -329,7 +345,11 @@ export function useToolRunPostSync(
   const restoreToolRunPostSync = useCallback((pending: boolean): void => {
     pendingToolRunPostSyncRef.current = pending;
     activeToolRunPostSyncPromiseRef.current = null;
-  }, []);
+    for (const [runId, run] of pendingBadgeRuns.current) {
+      if (run.readyCards !== undefined) pendingBadgeRuns.current.set(runId, { ...run, readyCards: undefined });
+    }
+    setResult?.(null);
+  }, [setResult]);
 
   return {
     hasPendingToolRunPostSync,

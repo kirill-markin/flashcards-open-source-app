@@ -60,7 +60,7 @@ export type ChatDictationCapture = Readonly<{
   clearTrackedDraftSelection: () => void;
   dictationState: ChatDictationState;
   discardDictation: () => void;
-  handleMicrophoneClick: (canStartDictation: boolean) => Promise<void>;
+  handleMicrophoneClick: (canStartDictation: boolean) => Promise<boolean>;
   requestComposerFocusRestore: () => void;
   updateTrackedDraftSelection: (textarea: HTMLTextAreaElement) => void;
 }>;
@@ -486,7 +486,7 @@ export function useChatDictationCapture(params: UseChatDictationCaptureParams): 
       // rather than ending a dictation.
       track({ name: "dictation_failed", reason: toAnalyticsDictationFailureReason(error) });
       const permissionState = await queryBrowserPermissionState("microphone");
-      if (indexedDbOpenRecoveryState.hasFailed()) {
+      if (captureSequenceRef.current !== captureSequence || indexedDbOpenRecoveryState.hasFailed()) {
         return;
       }
       if (isMountedRef.current) {
@@ -667,24 +667,15 @@ export function useChatDictationCapture(params: UseChatDictationCaptureParams): 
     }
   }
 
-  async function handleMicrophoneClick(canStartDictation: boolean): Promise<void> {
-    if (indexedDbOpenRecoveryState.hasFailed()) {
-      return;
-    }
-
+  async function handleMicrophoneClick(canStartDictation: boolean): Promise<boolean> {
+    if (indexedDbOpenRecoveryState.hasFailed()) return false;
     if (dictationState === "recording") {
       await stopDictation();
-      if (indexedDbOpenRecoveryState.hasFailed()) {
-        return;
-      }
-      return;
+      return false;
     }
-
-    if (!canStartDictation) {
-      return;
-    }
-
+    if (!canStartDictation) return false;
     await startDictation();
+    return dictationStateRef.current !== "idle";
   }
 
   return {

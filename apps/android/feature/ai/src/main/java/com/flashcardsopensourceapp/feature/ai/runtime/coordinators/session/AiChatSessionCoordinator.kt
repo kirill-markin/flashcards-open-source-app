@@ -1,6 +1,9 @@
 package com.flashcardsopensourceapp.feature.ai.runtime.coordinators.session
 
+import androidx.compose.ui.text.TextRange
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
+import com.flashcardsopensourceapp.data.local.ai.store.AiGuestDraftTransfer
+import com.flashcardsopensourceapp.data.local.ai.store.AiGuestDraftTransfers
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatImportRequest
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
@@ -14,6 +17,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatSessionSnapshot
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.repository.AiChatPreparedRemoteSession
+import com.flashcardsopensourceapp.feature.ai.AiComposerSelection
 import com.flashcardsopensourceapp.feature.ai.emptyAiBootstrapErrorPresentation
 import com.flashcardsopensourceapp.feature.ai.runtime.AiChatRuntimeContext
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
@@ -22,6 +26,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversatio
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAiChatSessionId
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAiDraftState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canLeaveAiChat
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canReplaceAiDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
 import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap.isRetryableBootstrapFailure
 import com.flashcardsopensourceapp.feature.ai.runtime.observability.AiChatBreadcrumb
@@ -38,6 +43,9 @@ import com.flashcardsopensourceapp.feature.ai.runtime.observability.recordAiChat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -70,6 +78,7 @@ internal class AiChatSessionCoordinator(
             conversationScopeId = sessionId,
             conversationBootstrapState = AiConversationBootstrapState.LOADING
         )
+        context.refreshPendingRunUsage()
     }
 
     fun startFreshConversation(
@@ -169,6 +178,85 @@ internal class AiChatSessionCoordinator(
         }
     }
 
+    suspend fun observeGuestDraftTransfers(transfers: AiGuestDraftTransfers) {
+        // A failed disk write must not trigger a retry just by releasing the composer.
+        val available = context.state.filterNot { it.isRecoveringDraft }
+        combine(transfers.pending, available, context.screenVisibility) { transfer, state, visible ->
+            val target = transfer?.target ?: return@combine null
+            if (!canRestoreGuestDraft(state, target)) return@combine null
+            Triple(transfer, state.persistedState.chatSessionId, visible)
+        }.distinctUntilChanged().collect { ready ->
+            if (ready != null) restoreGuestDraft(transfers, ready.first)
+        }
+    }
+
+    private fun canRestoreGuestDraft(state: AiChatRuntimeState, target: AiImportTarget): Boolean {
+        val access = context.activeAccessContext ?: return false
+        return state.loadedAccessKey == access.runtimeKey() && access.cloudState == CloudAccountState.LINKED &&
+            access.linkedUserId == target.linkedUserId && state.workspaceId == target.workspaceId &&
+            access.workspaceId == target.workspaceId && context.currentServerConfiguration() == target.configuration &&
+            state.conversationBootstrapState == AiConversationBootstrapState.READY &&
+            canReplaceAiDraft(state) && context.hasConsent()
+    }
+
+    private suspend fun restoreGuestDraft(transfers: AiGuestDraftTransfers, transfer: AiGuestDraftTransfer) {
+        val origin = context.runtimeStateMutable.value
+        val target = transfer.target ?: return
+        val sessionId = origin.persistedState.chatSessionId
+        fun canApply(): Boolean {
+            val state = context.runtimeStateMutable.value
+            return state.persistedState.chatSessionId == sessionId && state.isHistorySelection == origin.isHistorySelection &&
+                transfers.isCurrent(target) && canRestoreGuestDraft(state, target)
+        }
+        if (!canApply()) return
+        val reuse = !origin.isHistorySelection && transfer.source.linkedUserId == target.linkedUserId &&
+            transfer.source.workspaceId == target.workspaceId && sessionId == transfer.sourceSessionId
+        val destinationId = if (reuse) sessionId else transfer.freshSessionId
+        try {
+            val delivered = context.saveLinkedGuestDraft(transfers, transfer, destinationId) { draft ->
+                if (!canApply()) return@saveLinkedGuestDraft null
+                val current = context.runtimeStateMutable.value
+                val selection = AiComposerSelection()
+                transfer.selection?.let { (start, end) ->
+                    selection.save(destinationId, draft.draftMessage, TextRange(start, end))
+                }
+                val reason = "a linked guest draft was accepted"
+                val next = if (reuse) {
+                    // The initial bootstrap read can still be pending while the composer is READY.
+                    cancelBootstrap(reason)
+                    current
+                } else {
+                    cancelPreviousConversationJobs(reason)
+                    makeAiDraftState(current.workspaceId, current.freshChatState(destinationId)).copy(
+                        loadedAccessKey = current.loadedAccessKey,
+                        conversationScopeId = destinationId,
+                        unlistedRunSessionIds = current.unlistedRunSessionIds,
+                        unavailableSessionIds = current.unavailableSessionIds
+                    )
+                }
+                next.copy(
+                    draftMessage = draft.draftMessage,
+                    pendingAttachments = draft.pendingAttachments,
+                    importRequest = draft.importRequest,
+                    composerSelection = selection
+                )
+            }
+            if (delivered && !reuse) {
+                context.lastBootstrapFailureRetryable = false
+                context.refreshPendingRunUsage()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            AiChatDiagnosticsLogger.error(
+                event = "ai_chat_draft_recovery_failed",
+                fields = listOf("workspaceId" to origin.workspaceId, "sessionId" to destinationId),
+                throwable = error
+            )
+            if (canApply()) context.runtimeStateMutable.update { it.copy(errorMessage = context.textProvider.draftRecoveryFailed) }
+        }
+    }
+
     private fun prepareFreshConversation(
         targetSessionId: String,
         draft: AiChatDraftState,
@@ -211,6 +299,7 @@ internal class AiChatSessionCoordinator(
         }
         context.persistCurrentState()
         cancelPreviousConversationJobs(reason = "a new chat was requested")
+        context.refreshPendingRunUsage()
     }
 
     fun canApplySessionScopedResult(targetSessionId: String): Boolean {
@@ -436,6 +525,7 @@ internal class AiChatSessionCoordinator(
     }
 
     private fun cancelPreviousConversationJobs(reason: String) {
+        context.studyResults.clear()
         context.activeStopJob?.cancel()
         context.activeStopJob = null
         context.activeOlderMessagesJob?.cancel()
@@ -449,15 +539,19 @@ internal class AiChatSessionCoordinator(
             cause = CancellationException("AI send cancelled because $reason.")
         )
         context.activeSendJob = null
-        context.activeBootstrapJob?.cancel(
-            cause = CancellationException("AI bootstrap cancelled because $reason.")
-        )
-        context.activeBootstrapJob = null
+        cancelBootstrap(reason)
         context.activeWarmUpJob?.cancel(
             cause = CancellationException("AI warm-up cancelled because $reason.")
         )
         context.activeWarmUpJob = null
         detachLiveStream("AI live stream detached because $reason.")
+    }
+
+    private fun cancelBootstrap(reason: String) {
+        context.activeBootstrapJob?.cancel(
+            cause = CancellationException("AI bootstrap cancelled because $reason.")
+        )
+        context.activeBootstrapJob = null
     }
 
     private fun initializeFreshConversation(workspaceId: String?, targetSessionId: String) {

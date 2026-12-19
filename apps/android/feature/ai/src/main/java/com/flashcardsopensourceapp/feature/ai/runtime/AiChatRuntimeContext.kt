@@ -3,8 +3,11 @@ package com.flashcardsopensourceapp.feature.ai.runtime
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
+import com.flashcardsopensourceapp.data.local.ai.store.AiGuestDraftTransfer
+import com.flashcardsopensourceapp.data.local.ai.store.AiGuestDraftTransfers
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportPersistenceException
+import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportTargetChangedException
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatImportRequest
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
@@ -15,6 +18,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveEvent
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatStartRunResponse
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatToolCallStatus
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
+import com.flashcardsopensourceapp.data.local.model.ai.isEmpty
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
@@ -33,6 +37,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiAccessConte
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPhase
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversationBootstrapState
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canLeaveAiChat
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.clearPendingToolRunPostSync
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeDefaultAiDraftState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
@@ -46,11 +51,15 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -85,9 +94,11 @@ internal class AiChatRuntimeContext(
 
     private data class ToolRunPostSyncOrigin(
         val workspaceId: String?,
-        val sessionId: String
+        val sessionId: String,
+        val studyResult: AiChatStudyResult?
     )
 
+    val studyResults = AiChatStudyResults(this)
     private val unavailableSessionsByAccess = mutableMapOf<AiAccessContextRuntimeKey, Set<String>>()
     private data class TagBadgeRun(
         val sessionId: String,
@@ -96,24 +107,28 @@ internal class AiChatRuntimeContext(
         val results: MutableMap<String, RecentTagBadgeToolResult>
     )
 
+    private data class GuestDraftWrite(val sessionId: String, val version: Long)
+
     private var recentTagBadgeRun: TagBadgeRun? = null
     private val pendingTagBadgeRuns = mutableMapOf<String, TagBadgeRun>()
     private val toolRunPostSyncMutex = Mutex()
     private val persistedStateWriteMutex = Mutex()
     private val persistedStateWriteRequestVersion = AtomicLong(0L)
+    private var lastGuestDraftWrite: GuestDraftWrite? = null
     private val composerFocusRequestVersion = AtomicLong(0L)
-    private var isToolRunPostSyncInFlight: Boolean = false
+    private val toolRunPostSyncInFlight = MutableStateFlow(false)
     private var supersededImportRequest: AiChatImportRequest? = null
     val runtimeStateMutable = MutableStateFlow(makeDefaultAiDraftState())
     var activeSendJob: Job? = null
     var activeStopJob: Job? = null
     var activeDictationJob: Job? = null
-    var activeAttachmentImportJob: Job? = null
+    var activeAttachmentImportJob: Deferred<Boolean>? = null
     var activeLiveJob: Job? = null
     var activeWarmUpJob: Job? = null
     var activeBootstrapJob: Job? = null
     var activeOlderMessagesJob: Job? = null
-    var activeAiUsageRefreshJob: Job? = null
+    private var activeAiUsageRefreshJob: Job? = null
+    private var pendingRunUsage = false
     var activeFreshSessionJob: Job? = null
     var activeFreshSessionTargetSessionId: String? = null
     var pendingWarmUpAfterWorkspaceSwitch: Boolean = false
@@ -138,21 +153,44 @@ internal class AiChatRuntimeContext(
         )
     }
 
-    /**
-     * Rereads this month's AI usage in the background. Only a conversation that can bootstrap has a
-     * cloud session to read it with, so no other state creates one just for this.
-     */
-    fun refreshAiUsage() {
+    private fun clearAiUsage() {
         activeAiUsageRefreshJob?.cancel()
+        aiUsageStateMutable.value = null
+    }
+
+    // A forced bootstrap may discard the run before the server can report its final state.
+    fun invalidateRunUsage() {
+        if (aiChatRepository.isOwnOpenAiKeyActive()) return
+        pendingRunUsage = true
+        clearAiUsage()
+    }
+
+    fun refreshPendingRunUsage() {
+        if (!pendingRunUsage) return
+        pendingRunUsage = false
+        refreshAiUsage()
+    }
+
+    fun refreshAiUsage() {
+        clearAiUsage()
         val accessContext = activeAccessContext
+        val state = runtimeStateMutable.value
+        if (pendingRunUsage && state.loadedAccessKey == accessContext?.runtimeKey() &&
+            (state.activeRun != null || state.composerPhase == AiComposerPhase.STARTING_RUN ||
+                state.conversationBootstrapState != AiConversationBootstrapState.READY)
+        ) return
+        pendingRunUsage = false
         if (shouldBootstrapConversation(accessContext = accessContext, hasConsent = hasConsent()).not()) {
-            aiUsageStateMutable.value = null
             return
         }
         val workspaceId = accessContext?.workspaceId
+        val owner = recentTagBadges?.currentScope()
         activeAiUsageRefreshJob = scope.launch {
             try {
-                aiUsageStateMutable.value = aiChatRepository.loadAiUsage(workspaceId = workspaceId)
+                val usage = aiChatRepository.loadAiUsage(workspaceId = workspaceId)
+                ensureActive()
+                aiUsageStateMutable.value = usage
+                studyResults.receivedUsage(owner, usage)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -234,7 +272,7 @@ internal class AiChatRuntimeContext(
         scope.launch {
             persistedStateWriteMutex.withLock {
                 if (
-                    (requestVersion != null && requestVersion != persistedStateWriteRequestVersion.get()) ||
+                    isStateWriteSuperseded(snapshot, requestVersion) ||
                     snapshot.importRequest?.let(::isImportOriginCurrent) == false
                 ) {
                     return@withLock
@@ -247,9 +285,21 @@ internal class AiChatRuntimeContext(
         }
     }
 
+    private fun isStateWriteSuperseded(snapshot: AiChatRuntimeState, version: Long): Boolean {
+        return if (snapshot.isHistorySelection) supersededByGuestDraft(snapshot, version)
+        else version != persistedStateWriteRequestVersion.get()
+    }
+
+    private fun supersededByGuestDraft(snapshot: AiChatRuntimeState, version: Long): Boolean {
+        val installed = lastGuestDraftWrite ?: return false
+        return version < installed.version && snapshot.persistedState.chatSessionId == installed.sessionId
+    }
+
     fun persistDraft(snapshot: AiChatRuntimeState) {
+        val version = persistedStateWriteRequestVersion.get()
         scope.launch {
             persistedStateWriteMutex.withLock {
+                if (supersededByGuestDraft(snapshot, version)) return@withLock
                 persistDraftSnapshot(snapshot = snapshot)
             }
         }
@@ -322,6 +372,100 @@ internal class AiChatRuntimeContext(
             state.loadedAccessKey == activeAccessContext?.runtimeKey()
     }
 
+    suspend fun prepareGuestDraft(
+        transfers: AiGuestDraftTransfers,
+        owner: AiImportTarget,
+        sessionId: String,
+        accept: (String?) -> Boolean
+    ) {
+        // Both the attachment import and post-run sync can acquire the draft write lock.
+        if (activeAttachmentImportJob?.await() == false) return
+        val origin = runtimeStateMutable.value
+        val draft = origin.toDraftState()
+        val key = AiAccessContextRuntimeKey(owner.workspaceId, owner.cloudState, owner.linkedUserId)
+        val preparation = currentCoroutineContext()
+        fun isCurrentDraft(): Boolean {
+            preparation.ensureActive()
+            val current = runtimeStateMutable.value
+            return isScreenVisible && owner.cloudState == CloudAccountState.GUEST && transfers.isCurrent(owner) &&
+                key == activeAccessContext?.runtimeKey() && current.loadedAccessKey == key &&
+                current.workspaceId == owner.workspaceId && sessionId.isNotBlank() &&
+                current.persistedState.chatSessionId == sessionId && current.isHistorySelection == origin.isHistorySelection &&
+                current.conversationScopeId == origin.conversationScopeId && current.toDraftState() == draft &&
+                current.importRequest?.let { it.target == owner && isImportOriginCurrent(it) } != false &&
+                current.conversationBootstrapState == AiConversationBootstrapState.READY &&
+                activeBootstrapJob == null && activeFreshSessionJob == null && activeAttachmentImportJob == null &&
+                canLeaveAiChat(current) && current.activeRun == null
+        }
+        fun requireSyncedDraft() {
+            check(isCurrentDraft()) { "Guest chat or draft changed or is not ready for sign-in." }
+            check(!runtimeStateMutable.value.persistedState.pendingToolRunPostSync) {
+                "Guest chat changes have not synced before sign-in."
+            }
+        }
+        if (origin.conversationBootstrapState == AiConversationBootstrapState.READY) activeBootstrapJob?.join()
+        if (origin.persistedState.pendingToolRunPostSync && isCurrentDraft()) {
+            toolRunPostSyncInFlight.first { !it }
+            triggerToolRunPostSyncIfNeeded(reason = "guest_sign_in", terminalRunId = null) {
+                if (!isCurrentDraft()) throw CancellationException("AI sign-in was superseded.")
+            }
+        }
+        persistedStateWriteMutex.withLock {
+            requireSyncedDraft()
+            if (draft.isEmpty()) {
+                if (!accept(null)) throw CancellationException("AI sign-in was superseded.")
+                return
+            }
+            fun currentSelection() = runtimeStateMutable.value.composerSelection.forDraft(sessionId, draft.draftMessage)
+            val range = currentSelection()
+            transfers.prepare(owner, sessionId, draft, range?.let { it.start to it.end }) { attemptId ->
+                requireSyncedDraft()
+                currentSelection() == range && accept(attemptId)
+            }
+        }
+    }
+
+    suspend fun saveLinkedGuestDraft(
+        transfers: AiGuestDraftTransfers,
+        transfer: AiGuestDraftTransfer,
+        sessionId: String,
+        install: (AiChatDraftState) -> AiChatRuntimeState?
+    ): Boolean = persistedStateWriteMutex.withLock {
+        var previous: AiChatRuntimeState? = null
+        var committed = false
+        try {
+            committed = transfers.deliver(transfer, sessionId) { draft ->
+                val origin = runtimeStateMutable.value
+                val installed = install(draft) ?: return@deliver null
+                val reserved = installed.copy(
+                    isRecoveringDraft = true,
+                    conversationBootstrapState = AiConversationBootstrapState.RESETTING
+                )
+                if (!runtimeStateMutable.compareAndSet(origin, reserved)) return@deliver null
+                previous = origin
+                reserved.persistedState
+            }
+            if (committed) {
+                lastGuestDraftWrite = GuestDraftWrite(sessionId, persistedStateWriteRequestVersion.incrementAndGet())
+            }
+            committed
+        } finally {
+            previous?.let { origin ->
+                runtimeStateMutable.update { state ->
+                    when {
+                        !state.isRecoveringDraft || state.loadedAccessKey != origin.loadedAccessKey ||
+                            state.persistedState.chatSessionId != sessionId -> state
+                        !committed -> origin
+                        else -> state.copy(
+                            isRecoveringDraft = false,
+                            conversationBootstrapState = AiConversationBootstrapState.READY
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun persistImportNow(snapshot: AiChatRuntimeState) {
         val request = requireNotNull(snapshot.importRequest)
         persistedStateWriteMutex.withLock {
@@ -387,15 +531,16 @@ internal class AiChatRuntimeContext(
     private suspend fun persistStateNow(snapshot: AiChatRuntimeState) {
         val requestVersion = nextDefaultStateWriteVersion(snapshot = snapshot)
         persistedStateWriteMutex.withLock {
-            if (requestVersion != null && requestVersion != persistedStateWriteRequestVersion.get()) {
+            if (isStateWriteSuperseded(snapshot, requestVersion)) {
                 return@withLock
             }
             persistStateSnapshot(snapshot = snapshot, draftState = snapshot.toDraftState())
         }
     }
 
-    private fun nextDefaultStateWriteVersion(snapshot: AiChatRuntimeState): Long? {
-        return if (snapshot.isHistorySelection) null else persistedStateWriteRequestVersion.incrementAndGet()
+    private fun nextDefaultStateWriteVersion(snapshot: AiChatRuntimeState): Long {
+        return if (snapshot.isHistorySelection) persistedStateWriteRequestVersion.get()
+        else persistedStateWriteRequestVersion.incrementAndGet()
     }
 
     fun unavailableSessions(accessKey: AiAccessContextRuntimeKey?): Set<String> =
@@ -420,6 +565,7 @@ internal class AiChatRuntimeContext(
             unlistedRunSessionIds = state.unlistedRunSessionIds - sessionId
         )
         runtimeStateMutable.value = if (isSelected) {
+            studyResults.clear()
             activeStopJob?.cancel()
             activeStopJob = null
             activeOlderMessagesJob?.cancel()
@@ -499,15 +645,20 @@ internal class AiChatRuntimeContext(
     suspend fun triggerTerminalToolRunPostSyncIfNeeded(reason: String, sessionId: String, runId: String) {
         val current = runtimeStateMutable.value
         if (current.persistedState.chatSessionId != sessionId) return
-        triggerToolRunPostSyncIfNeeded(reason = reason, terminalRunId = runId)
+        triggerToolRunPostSyncIfNeeded(reason = reason, terminalRunId = runId, requireOrigin = null)
     }
 
     suspend fun triggerToolRunPostSyncIfNeeded(reason: String) {
-        triggerToolRunPostSyncIfNeeded(reason = reason, terminalRunId = null)
+        triggerToolRunPostSyncIfNeeded(reason = reason, terminalRunId = null, requireOrigin = null)
     }
 
-    private suspend fun triggerToolRunPostSyncIfNeeded(reason: String, terminalRunId: String?) {
+    private suspend fun triggerToolRunPostSyncIfNeeded(
+        reason: String,
+        terminalRunId: String?,
+        requireOrigin: (() -> Unit)?
+    ) {
         val pendingSync = toolRunPostSyncMutex.withLock {
+            requireOrigin?.invoke()
             val currentState = runtimeStateMutable.value
             if (currentState.persistedState.pendingToolRunPostSync.not()) {
                 return@withLock null
@@ -528,12 +679,12 @@ internal class AiChatRuntimeContext(
                 }
             }
 
-            if (isToolRunPostSyncInFlight) {
+            if (toolRunPostSyncInFlight.value) {
                 return@withLock null
             }
 
-            isToolRunPostSyncInFlight = true
-            val origin = ToolRunPostSyncOrigin(workspaceId = currentState.workspaceId, sessionId = sessionId)
+            toolRunPostSyncInFlight.value = true
+            val origin = ToolRunPostSyncOrigin(currentState.workspaceId, sessionId, studyResults.pending)
             val badges = pendingTagBadgeRuns.values.filter {
                 it.scope.workspaceId == origin.workspaceId && it.sessionId == origin.sessionId
             }
@@ -554,6 +705,7 @@ internal class AiChatRuntimeContext(
             // review and other surfaces reconcile from the same completion signal.
             autoSyncEventRepository.runAutoSync(request = request)
             toolRunPostSyncMutex.withLock {
+                requireOrigin?.invoke()
                 for (run in badgeRuns) {
                     if (pendingTagBadgeRuns.remove(run.runId, run)) {
                         recentTagBadges?.submitConfirmedChatInserts(scope = run.scope, results = run.results.values.toList())
@@ -579,7 +731,18 @@ internal class AiChatRuntimeContext(
                     error = error
                 )
             )
+        } finally {
+            // An earlier pull cannot cover a result that arrived while it was running.
+            if (studyResults.pending != null && studyResults.pending !== origin.studyResult) {
+                scope.launch { triggerToolRunPostSyncIfNeeded(reason = "study_result_pending") }
+            }
         }
+    }
+
+    suspend fun finishStudySync(result: AiChatStudyResult) {
+        if (toolRunPostSyncInFlight.value || studyResults.pending !== result) return
+        val origin = ToolRunPostSyncOrigin(result.scope.workspaceId, state.value.persistedState.chatSessionId, result)
+        clearPendingToolRunPostSyncAfterSuccessfulAutoSync(origin, "study_result_foreground")
     }
 
     private suspend fun clearPendingToolRunPostSyncAfterSuccessfulAutoSync(
@@ -588,6 +751,7 @@ internal class AiChatRuntimeContext(
     ) {
         toolRunPostSyncMutex.withLock {
             try {
+                if (studyResults.pending != null && studyResults.pending !== origin.studyResult) return@withLock
                 val now = System.currentTimeMillis()
                 if (pendingTagBadgeRuns.values.any { run ->
                     run.sessionId == origin.sessionId && run.scope.workspaceId == origin.workspaceId &&
@@ -656,14 +820,14 @@ internal class AiChatRuntimeContext(
                     )
                 }
             } finally {
-                isToolRunPostSyncInFlight = false
+                toolRunPostSyncInFlight.value = false
             }
         }
     }
 
-    private suspend fun releaseToolRunPostSyncInFlight() {
+    private suspend fun releaseToolRunPostSyncInFlight() = withContext(NonCancellable) {
         toolRunPostSyncMutex.withLock {
-            isToolRunPostSyncInFlight = false
+            toolRunPostSyncInFlight.value = false
         }
     }
 }
