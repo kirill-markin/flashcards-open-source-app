@@ -103,6 +103,9 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
   const trialEligible = styles || guest ? null : offer?.trialEligible ?? null;
   const loading = isStripeOfferLoading(billing);
   const canPurchase = isSessionVerified && !billing.busy && !loading && price !== null && (preview || selection !== null);
+  const guestPurchase = guest && !preview && !recovering && selection !== null && price !== null;
+  const restoreBySignIn = guestPurchase && activeWorkspace !== null;
+  const needsRetry = billing.error !== null || regional.error !== null || price === null;
   const limit = offer?.premiumAiMonthlyMessages;
 
   useEffect(() => {
@@ -152,7 +155,9 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
         <button type="button" className="premium-plan-button premium-paid-button"
           disabled={!canPurchase} aria-busy={loading || billing.status === "opening"}
           data-testid={loading ? "premium-purchase-loading" : styles ? "stripe-buy-styles" : "premium-purchase"} onClick={chooseProduct}>
-          {loading || price === null ? t("common.loading") : billing.status === "opening" ? t("stripe.checkout.opening")
+          {loading || price === null ? t("common.loading")
+            : billing.status === "opening" ? t(guestPurchase ? "common.loading" : "stripe.checkout.opening")
+            : guestPurchase ? t("paywall.signInAndContinue")
             : trialEligible ? t("paywall.startTrial") : <span><StripeAmount product={product} price={price} trialEligible={trialEligible}>
               {t(styles ? "paywall.buyStyles" : "paywall.subscribe", { price })}
             </StripeAmount></span>}
@@ -180,10 +185,10 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
             event.currentTarget.focus({ preventScroll: true });
             setCountryOpen(true);
           }}>{t(regional.country === null ? "stripe.offer.chooseCountry" : "stripe.offer.changeCountry")}</button>
-        <button type="button" className="ghost-btn" data-testid="premium-refresh" disabled={preview || !isSessionVerified}
-          aria-disabled={billing.busy} aria-busy={billing.busy} onClick={refresh}>{t(billing.error !== null || regional.error !== null || price === null ? "common.retry" : "stripe.subscription.refresh")}</button>
+        {!restoreBySignIn || needsRetry ? <button type="button" className="ghost-btn" data-testid="premium-refresh" disabled={preview || !isSessionVerified}
+          aria-disabled={billing.busy} aria-busy={billing.busy} onClick={refresh}>{t(needsRetry ? "common.retry" : "stripe.subscription.refresh")}</button> : null}
         {preview || activeWorkspace === null || (guest && billing.busy) ? null : guest ? (
-          <OfferSignIn label={t("guest.signIn")} returnPath={settingsSubscriptionRoute} onDismiss={onDismiss} />
+          <OfferSignIn label={t(restoreBySignIn ? "stripe.subscription.refresh" : "guest.signIn")} returnPath={settingsSubscriptionRoute} onDismiss={onDismiss} />
         ) : <Link className="ghost-btn" to={workspacePath(settingsSubscriptionRoute)}
           onClick={onDismiss} data-testid="premium-subscription-settings">{t("premium.subscription")}</Link>}
       </div>
