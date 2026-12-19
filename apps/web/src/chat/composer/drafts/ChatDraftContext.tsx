@@ -68,6 +68,9 @@ type DraftRecovery = Readonly<{
   remove: () => void;
 }>;
 
+// Partial dismissal must not change the revision used for retries and late acceptance.
+type ScopedRequest = CheckoutChatDraft & Readonly<{ remaining: ReadonlyArray<ChatDraftFileContent> }>;
+
 type ChatDraftContextValue = Readonly<{
   draft: ChatDraft;
   waitingCheckoutSessionId: string | null;
@@ -154,9 +157,9 @@ export function ChatDraftProvider(props: Props): ReactElement {
     canWriteGuestDraft, (reason) => appData.setErrorMessage(t(reason === "ownership"
       ? "chatPanel.transientErrors.sessionRestoring" : "appError.storageUnavailable.title")));
   const [pausedCheckoutId, setPausedCheckoutId] = useState<string | null>(null);
-  // Protected text can be paused or replaced by another tab. Only this editor owns its files.
+  // Only this editor owns the binary files when a protected draft is paused or replaced.
   const [scopedFiles, setScopedFiles] = useState<ReadonlyArray<BinaryPendingAttachment>>([]);
-  const [scopedRequests, setScopedRequests] = useState<ReadonlyArray<CheckoutChatDraft>>([]);
+  const [scopedRequests, setScopedRequests] = useState<ReadonlyArray<ScopedRequest>>([]);
   const accountScope = useMemo(() => ({ accountId, userId }), [accountId, userId]);
   const session = useOptionalChatSession();
   const activeSessionId = session?.currentSessionId ?? null;
@@ -480,12 +483,13 @@ export function ChatDraftProvider(props: Props): ReactElement {
     };
   }
 
-  // A submitted protected editor can be replaced while its refusal is in flight.
-  // Offer only the displaced text for local recovery. It cannot claim the peer's slot.
-  const displacedRequests = scopedRequests.filter(({ sessionId, draft: submitted }) =>
-    !(transientDraft !== null && matchesStoredDraft(submitted, transientDraft.draft))
-    && !(checkout.current !== null && matchesStoredDraft(submitted, checkout.current.draft))
-    && !arePersistableChatDraftsSaved(ownerScope, { [sessionId]: submitted }));
+  function isDisplaced({ sessionId, draft: submitted }: ScopedRequest): boolean {
+    return !(transientDraft !== null && matchesStoredDraft(submitted, transientDraft.draft))
+      && !(checkout.current !== null && matchesStoredDraft(submitted, checkout.current.draft))
+      && !arePersistableChatDraftsSaved(ownerScope, { [sessionId]: submitted });
+  }
+
+  const displacedRequests = scopedRequests.filter(isDisplaced);
 
   function getDraftNavigationBlocker(): GuestChatDraftBlocker | null {
     if (dictationHold !== null) return "dictation";
@@ -566,6 +570,14 @@ export function ChatDraftProvider(props: Props): ReactElement {
 
   function forgetScopedRequest(draft: StoredChatDraft): void {
     setScopedRequests((requests) => requests.filter((item) => !matchesStoredDraft(item.draft, draft)));
+  }
+
+  function removeScopedPart(request: ScopedRequest, index: number): void {
+    setScopedRequests((requests) => requests.flatMap((item) => {
+      if (item !== request) return [item];
+      const remaining = item.remaining.filter((_, position) => position !== index);
+      return remaining.length === 0 ? [] : [{ ...item, remaining }];
+    }));
   }
 
   function replaceScopedDraft(previous: CheckoutChatDraft | null, sessionId: string, next: ChatDraftContent): number | null {
@@ -829,8 +841,9 @@ export function ChatDraftProvider(props: Props): ReactElement {
     for (const [id, entry] of Object.entries(draftsBySessionId)) addSessionRecovery(id, entry);
     for (const entry of importDraft.otherDrafts) addSessionRecovery(entry.sessionId, entry.draft);
     for (const request of displacedRequests) {
-      addRecovery({ type: "text", inputText: request.draft.inputText },
-        () => setScopedRequests((requests) => requests.filter((item) => item !== request)));
+      for (const [index, attachment] of request.remaining.entries()) {
+        addRecovery(attachment, () => removeScopedPart(request, index), () => isDisplaced(request));
+      }
     }
     for (const attachment of scopedFiles) {
       if (draft.pendingAttachments.includes(attachment)) continue;
@@ -849,14 +862,15 @@ export function ChatDraftProvider(props: Props): ReactElement {
   }
 
   function replaceComposerSendPhase(nextSendPhase: ChatComposerSendPhase): void {
-    // A refusal can arrive on either side of a storage event. Keep the submitted
-    // editor until acceptance, an explicit edit or removal, even for text alone.
+    // A refusal can arrive on either side of a storage event.
     const scoped = editingCheckout ? checkout.current : activeTransientDraft;
     if (nextSendPhase === "preparingSend" && scoped !== null) {
       const submitted = persistableDraft(scoped.draft);
-      if (submitted !== null && submitted.inputText.trim() !== "") {
+      if (submitted !== null) {
+        const remaining: Array<ChatDraftFileContent> = [...submitted.pendingAttachments];
+        if (submitted.inputText.trim() !== "") remaining.push({ type: "text", inputText: submitted.inputText });
         setScopedRequests((requests) => requests.some((item) => sameChatDraftRevision(item.draft, submitted))
-          ? requests : [...requests, { sessionId: scoped.sessionId, draft: submitted }]);
+          ? requests : [...requests, { sessionId: scoped.sessionId, draft: submitted, remaining }]);
       }
     } else if (nextSendPhase === "preparingSend" && draft.sessionBoundDraftId === null && activeSessionId !== null) {
       const sent = draftsBySessionIdRef.current[activeSessionId];
