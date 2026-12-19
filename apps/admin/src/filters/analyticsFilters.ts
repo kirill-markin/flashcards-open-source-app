@@ -26,6 +26,13 @@ export { defaultSiteVisitorFilterState, siteDeviceCategories, siteSources, type 
 // one deck apart.
 export const deckVersionDiscriminatorLength = 8;
 
+export const studyModeOptions = ["review", "practice"] as const;
+export type StudyModeOption = (typeof studyModeOptions)[number];
+export const studyModeOptionLabels: Readonly<Record<StudyModeOption, string>> = {
+  review: "Review",
+  practice: "Practice",
+};
+
 // Threshold keys are stored in URLs, including `review_answered` for Cards answered.
 export const analyticsThresholdEventTypes = [
   "app_opened",
@@ -88,9 +95,9 @@ export function parseAcceptedMinimumCount(rawMinimumCount: string): number | und
 /**
  * The complete filter selection of one analytics area.
  *
- * An empty list on an option field means "every value", except on `userCohorts`, `eventPlatforms`
- * and `eventDeviceTypes`, whose default is every value selected and where an empty list therefore
- * means "none" and matches nothing.
+ * An empty list on an option field means "every value", except on `userCohorts`, `eventPlatforms`,
+ * `eventDeviceTypes` and `studyModes`, which default to every value selected. On those fields an
+ * empty list matches nothing.
  */
 export type AnalyticsFilterState = Readonly<{
   dateRange: AnalyticsDateRange;
@@ -101,6 +108,7 @@ export type AnalyticsFilterState = Readonly<{
   eventPlatforms: ReadonlyArray<ReviewEventPlatform>;
   eventDeviceTypes: ReadonlyArray<ProductEventDeviceType>;
   appVersions: ReadonlyArray<string>;
+  studyModes: ReadonlyArray<StudyModeOption>;
   minimumEventCounts: ReadonlyArray<AnalyticsMinimumEventCount>;
   connectionCountries: ReadonlyArray<string>;
   appUiLanguages: ReadonlyArray<string>;
@@ -149,6 +157,7 @@ const analyticsFilterFieldOrder = {
   eventPlatforms: true,
   eventDeviceTypes: true,
   appVersions: true,
+  studyModes: true,
   minimumEventCounts: true,
   connectionCountries: true,
   appUiLanguages: true,
@@ -184,6 +193,7 @@ const funnelsAnalyticsFilterFieldApplicability = {
   eventPlatforms: true,
   eventDeviceTypes: false,
   appVersions: false,
+  studyModes: false,
   minimumEventCounts: false,
   connectionCountries: true,
   appUiLanguages: true,
@@ -263,6 +273,7 @@ const userScopedAnalyticsFilterFieldApplicability = {
   eventPlatforms: true,
   eventDeviceTypes: false,
   appVersions: false,
+  studyModes: false,
   minimumEventCounts: true,
   connectionCountries: true,
   appUiLanguages: true,
@@ -322,6 +333,7 @@ const analyticsFilterFieldLabels: Readonly<Record<AnalyticsFilterField, string>>
   eventPlatforms: "Client platform of events",
   eventDeviceTypes: "Device class of events",
   appVersions: "App version",
+  studyModes: "Mode",
   minimumEventCounts: "Users with at least N events",
   connectionCountries: "Connection country of the user",
   appUiLanguages: "App interface language of the user",
@@ -396,6 +408,8 @@ const analyticsFilterFieldExplanations: Readonly<Record<AnalyticsFilterField, st
   // Level 1 metrics' wording; Review prompts overrides it.
   appVersions:
     "Who opened the app counts a person on a day only for an app open on a version you pick, and Who studied counts a person in a bar only when their last app open there, on a selected platform, is on a version you pick, so someone with no app open in the bar, such as an agent-only learner, drops out. New vs returning still reads their first use on any version. Who paid us and Who saw us carry no app version and are not narrowed by it; picking nothing keeps every version.",
+  studyModes:
+    "Filters every chart on this page by study mode. The Who studied charts count people who saved a rating. The event charts also cover Show answer and Later.",
   // Cut from the on-screen text, and the expensive part of this field:
   // - app opens are counted as stored event rows, and reconstructed history adds at most one
   //   synthetic app open per person per UTC day, written only where the live client series holds
@@ -637,6 +651,7 @@ export function buildDefaultAnalyticsFilterState(dateRange: AnalyticsDateRange):
     eventPlatforms: [...reviewEventPlatforms],
     eventDeviceTypes: [...productEventDeviceTypes],
     appVersions: [],
+    studyModes: studyModeOptions,
     minimumEventCounts: [],
     connectionCountries: [],
     appUiLanguages: [],

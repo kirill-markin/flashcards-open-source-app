@@ -12,7 +12,7 @@ import { buildReportBucketColumnsSql, buildReportBucketsCteSql, type ReportPerio
 import { assertValidDateRange } from "../reportValues";
 import { buildLastAppOpenVersionPeopleCtesSql } from "../whoOpenedTheApp/appOpenActivitySql";
 
-export type StudyEventColumn = "actions" | "ratings";
+export type StudyEventColumn = keyof typeof predicates;
 export type StudyEventSelection = Readonly<{
   mode: StudyMode;
   period: ReportPeriod;
@@ -21,20 +21,24 @@ export type StudyEventSelection = Readonly<{
   appVersions: ReadonlyArray<string>;
 }>;
 
-const sources = [
-  { column: "actions", mode: "review", kind: "Show answer", predicate: "events.event_name = 'review_card_revealed'" },
-  { column: "actions", mode: "practice", kind: "Show answer", predicate: "events.event_name = 'practice_card_revealed'" },
-  { column: "actions", mode: "review", kind: "Later", predicate: "events.event_name = 'review_deferred' AND events.event_properties ->> 'mode' = 'review'" },
-  { column: "actions", mode: "practice", kind: "Later", predicate: "events.event_name = 'review_deferred' AND events.event_properties ->> 'mode' = 'practice'" },
-  { column: "ratings", mode: "review", kind: "Rating", predicate: "events.event_name = 'review_answered'" },
-  { column: "ratings", mode: "practice", kind: "Rating", predicate: "events.event_name = 'practice_answered'" },
-] as const;
-
-export type EventKind = (typeof sources)[number]["kind"];
+const predicates = {
+  later: {
+    review: "events.event_name = 'review_deferred' AND events.event_properties ->> 'mode' = 'review'",
+    practice: "events.event_name = 'review_deferred' AND events.event_properties ->> 'mode' = 'practice'",
+  },
+  "show-answer": {
+    review: "events.event_name = 'review_card_revealed'",
+    practice: "events.event_name = 'practice_card_revealed'",
+  },
+  ratings: {
+    review: "events.event_name = 'review_answered'",
+    practice: "events.event_name = 'practice_answered'",
+  },
+} as const;
 
 export function selectedSources(column: StudyEventColumn, mode: StudyMode) {
-  return sources.filter((source) => source.column === column && (mode === "all" || source.mode === mode))
-    .map((source) => ({ ...source, label: `${studyModeLabels[source.mode]} · ${source.kind}` }));
+  const modes = mode === "all" ? ["review", "practice"] as const : [mode];
+  return modes.map((key) => ({ label: studyModeLabels[key], predicate: predicates[column][key] }));
 }
 
 function eventRowsSql(predicate: string, cutoffSql: string): string {
@@ -72,21 +76,18 @@ export function buildStudyEventCtesSql(
   SELECT bucket_date, selected_to, first_day <= selected_to AS measured,
     CASE WHEN first_day BETWEEN selected_from AND selected_to THEN first_day ELSE selected_from END AS selected_from
   FROM report_buckets CROSS JOIN (SELECT MIN(first_day) AS first_day FROM source_history) AS coverage
-), range_events AS MATERIALIZED (
-  SELECT actor_id, bucket_date, event_name, platform, os_name, device_type, device_model
+)${versions}, measured_events AS MATERIALIZED (
+  SELECT events.actor_id, events.bucket_date, events.platform, events.os_name, events.device_type, events.device_model
   FROM (
     ${buildRangeStudyEventsSql(rows, period, range, eventPlatforms, eventDeviceTypes)}
 ${buildExcludedActorSqlLines("events.actor_id::text").join("\n")}
-  ) AS eligible
-)${versions}, measured_events AS MATERIALIZED (
-  SELECT events.*, event_name = 'review_deferred' AS later
-  FROM range_events AS events${versions === "" ? "" : "\n  JOIN app_version_people USING (bucket_date, actor_id)"}
+  ) AS events${versions === "" ? "" : "\n  JOIN app_version_people USING (bucket_date, actor_id)"}
 ), person_counts AS (
-  SELECT bucket_date, actor_id AS dimension_value, COUNT(*) AS value_count, COUNT(*) FILTER (WHERE later) AS later_count
+  SELECT bucket_date, actor_id AS dimension_value, COUNT(*) AS value_count
   FROM measured_events
   GROUP BY bucket_date, actor_id
 ), person_totals AS (
-  SELECT dimension_value, SUM(value_count) AS total, SUM(later_count) AS later
+  SELECT dimension_value, SUM(value_count) AS total
   FROM person_counts
   GROUP BY dimension_value
 )`;
@@ -118,7 +119,7 @@ export function buildStudyEventsSql(ctes: string): string {
   const device = `CASE WHEN platform = 'agent' THEN 'Agent API'
     ELSE COALESCE(${buildEventDeviceSql("events", "events.device_model")}, ${escapeSqlStringLiteral(breakdownUnknownValue)}) END`;
   return `WITH ${ctes}, ${buildSeriesRankCtesSql("person_counts", "SUM(value_count)", "person_series")}, category_counts AS (
-  SELECT bucket_date, dimension, series_value, COUNT(*) AS series_count, COUNT(*) FILTER (WHERE later) AS later_count
+  SELECT bucket_date, dimension, series_value, COUNT(*) AS series_count
   FROM measured_events AS events
   CROSS JOIN LATERAL (VALUES
     ('platform', COALESCE(platform, 'unattributed')),
@@ -127,12 +128,12 @@ export function buildStudyEventsSql(ctes: string): string {
   GROUP BY bucket_date, dimension, series_value
 ), chart_counts AS (
   SELECT bucket_date, 'person' AS dimension, series_value, series_rank,
-    SUM(value_count) AS series_count, SUM(later_count) AS later_count
+    SUM(value_count) AS series_count
   FROM person_series
   GROUP BY bucket_date, series_value, series_rank
   UNION ALL
   SELECT bucket_date, dimension, series_value, DENSE_RANK() OVER (PARTITION BY dimension ORDER BY series_value),
-    series_count, later_count
+    series_count
   FROM category_counts
 ), bucket_counts AS (
   SELECT bucket_date, json_agg(counts) AS series

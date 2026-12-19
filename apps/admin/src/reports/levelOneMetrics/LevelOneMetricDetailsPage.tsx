@@ -1,4 +1,4 @@
-import { useState, type JSX, type ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
 import type { AdminAppConfig } from "../../config";
 import { getAnalyticsFilterFieldExplanation } from "../../filters/analyticsFilters";
 import { getAnalyticsAreaPath, type LevelOneMetricDetail } from "../../routing";
@@ -19,7 +19,7 @@ import {
   useLevelOneMetricsFilterBar,
   type LevelOneMetricsFilterBar,
 } from "./LevelOneMetricsFrame";
-import { buildLevelOneFirstLaunchFilters, readStudyMode, type LevelOneMetricsSelection, type StudyMode } from "./levelOneMetricsUrl";
+import { buildLevelOneFirstLaunchFilters, getStudyMode, type LevelOneMetricsSelection, type StudyMode } from "./levelOneMetricsUrl";
 import { reportPeriods } from "./reportPeriod";
 import { useLevelOneMetricsSelection } from "./useLevelOneMetricsSelection";
 
@@ -32,6 +32,8 @@ const levelOneMetricDetailLabels: Readonly<Record<ChartedLevelOneMetricDetail, s
   "who-studied": "Who studied",
   "who-paid-us": "Who paid us",
 };
+
+const whoStudiedFilterFields = [...levelOneMetricsDetailFilterFields, "studyModes"] as const;
 
 const firstLaunchFilterBar: LevelOneMetricsFilterBar = {
   ...levelOneMetricsDateRangeFilterBar,
@@ -143,15 +145,14 @@ function renderMetricSections(
 function ChartedLevelOneMetricDetailsPage(
   props: LevelOneMetricDetailsPageProps<ChartedLevelOneMetricDetail>,
 ): JSX.Element {
-  const [mode, setMode] = useState(() => readStudyMode(new URLSearchParams(window.location.search)));
-  const selectionState = useLevelOneMetricsSelection(
-    props.config, props.onTerminalAdminError, props.metric === "who-studied" ? mode : undefined,
-  );
+  const selectionState = useLevelOneMetricsSelection(props.config, props.onTerminalAdminError, props.metric);
+  const mode = getStudyMode(selectionState.studyModes);
+  const detailFields = props.metric === "who-studied" ? whoStudiedFilterFields : levelOneMetricsDetailFilterFields;
   const filterBar = useLevelOneMetricsFilterBar(
     props.config,
     selectionState.selection.dateRange,
     null,
-    props.metric === "first-launch" ? firstLaunchFilterBar.fields : levelOneMetricsDetailFilterFields,
+    props.metric === "first-launch" ? firstLaunchFilterBar.fields : detailFields,
     props.onTerminalAdminError,
   );
 
@@ -169,14 +170,15 @@ function ChartedLevelOneMetricDetailsPage(
       <LevelOneMetricsFrame
         selectionState={selectionState}
         filterBar={props.metric === "first-launch" ? firstLaunchFilterBar : filterBar}
-        studyModeFilter={props.metric === "who-studied" ? { mode, setMode } : undefined}
         groupByPeriods={props.metric === "first-launch" ? null : reportPeriods}
         onNavigate={props.onNavigate}
-        renderCharts={(selection) => (
-          props.metric === "first-launch"
-            ? renderMetricSections(props, selection, mode)
-            : <div className="level-1-metrics-grid">{renderMetricSections(props, selection, mode)}</div>
-        )}
+        renderCharts={(selection) => {
+          if (mode === null) {
+            return <p className="report-state" role="status">Select at least one mode (Review or Practice) to see the charts.</p>;
+          }
+          const sections = renderMetricSections(props, selection, mode);
+          return props.metric === "first-launch" ? sections : <div className="level-1-metrics-grid">{sections}</div>;
+        }}
       />
     </>
   );
