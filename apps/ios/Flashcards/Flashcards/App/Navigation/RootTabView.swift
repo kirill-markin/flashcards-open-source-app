@@ -878,9 +878,14 @@ struct RootTabView: View {
             leading.append(MacToolbarGroup(identifier: "nibomo.companion", actions: [toggle] + (companion?.companionActions ?? [])))
         }
         leading += screen?.leading ?? []
-        let title = header.flatMap { $0.title.isEmpty ? nil : $0.title } ?? tab.localizedTitle
+        let title: String
+        if !isNested, tab == .library, let section = self.navigation.librarySection {
+            title = section.localizedTitle
+        } else {
+            title = header.flatMap { $0.title.isEmpty ? nil : $0.title } ?? tab.localizedTitle
+        }
         return MacWindowToolbarConfiguration(
-            tab: tab, title: isNested ? title : "",
+            tab: tab, title: title,
             leading: leading, trailing: screen?.trailing ?? [], search: screen?.search
         )
     }

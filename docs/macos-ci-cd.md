@@ -178,9 +178,11 @@ Keep Catalyst's shared screen state, forms and text interactions. Mac commands
 live in one native unified toolbar whose standard items the system sizes and
 styles; do not wrap them in custom glass or force label heights. Screens supply
 items through [`macToolbarContribution`](../apps/ios/Flashcards/Flashcards/App/Navigation/MacToolbarConfiguration.swift)
-and pushed titles through [`nativeNavigationTitle`](../apps/ios/Flashcards/Flashcards/NativeNavigationTitle.swift).
-Sidebar selection identifies root pages, so their toolbar titles stay hidden;
-pushed destinations keep their title and Back, and modal flows keep Save/Cancel.
+and titles through [`nativeNavigationTitle`](../apps/ios/Flashcards/Flashcards/NativeNavigationTitle.swift).
+Keep the current page title centered with the sidebar shown or hidden. Check
+each Library section and switch between Review and Practice through the icon-only
+Study options ellipsis. Verify its tooltip and VoiceOver mode value. Pushed
+destinations keep their title and Back, and modal flows keep Save/Cancel.
 See Apple's [Catalyst toolbar tutorial](https://developer.apple.com/tutorials/mac-catalyst/adding-a-toolbar)
 and [SwiftUI Group Lab](https://developer.apple.com/videos/play/wwdc2026/8120/).
 
