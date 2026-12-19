@@ -190,12 +190,7 @@
     <string name="premium_purchase_account_changed">ଆପଣଙ୍କ Nibomo ଆକାଉଣ୍ଟ ବଦଳିଛି। ପୂର୍ବ ଆକାଉଣ୍ଟକୁ ଫେରନ୍ତୁ କିମ୍ବା କିଣିଥିବା ସୁବିଧା ଏହି ଆକାଉଣ୍ଟରେ ଫେରାଇ ଆଣନ୍ତୁ।</string>
     <string name="premium_purchase_access_missing">ଆପଣ କିଣିଥିବା ସୁବିଧା ଏହି ଆକାଉଣ୍ଟରେ ମିଳୁନାହିଁ। Google Playରେ କିଣାକିଣି ଯାଞ୍ଚ କରନ୍ତୁ କିମ୍ବା ଏଠାରେ ସେହି ସୁବିଧା ଫେରାଇ ଆଣନ୍ତୁ।</string>
     <string name="premium_purchase_access_unknown">କିଣିବା ଆଗରୁ ଆପଣଙ୍କ ପାଖରେ କେଉଁ ସୁବିଧା ଅଛି ଯାଞ୍ଚ କରନ୍ତୁ। ଆଗରୁ କିଣିଥିବା ସୁବିଧା ଏବେ ମଧ୍ୟ ଫେରାଇ ଆଣିପାରିବେ।</string>
-    <string name="premium_benefit_creator_support">ଆପ୍‌ର ନିର୍ମାତାଙ୍କୁ ସହଯୋଗ</string>
     <string name="premium_benefit_accent_color">ନିଜ ପସନ୍ଦର ଆପ୍ ରଙ୍ଗ</string>
-    <string name="premium_benefit_themes">ଗାଢ଼ ଓ ହାଲୁକା ଥିମ୍</string>
-    <string name="premium_benefit_review_animations">ଅଭ୍ୟାସର ଆନିମେସନ୍ ନିୟନ୍ତ୍ରଣ</string>
-    <string name="premium_benefit_app_icon">ନିଜ ପସନ୍ଦର ଆପ୍ ଆଇକନ୍</string>
-    <string name="premium_already_active">ଆପଣଙ୍କ ପ୍ଲାନ୍‌ରେ ପ୍ରିମିୟମ୍ ସୁବିଧା ଆଗରୁ ଅଛି।</string>
     <string name="premium_offer_loading">Google Playରୁ ଅଫର୍ ଲୋଡ୍ ହେଉଛି…</string>
     <string name="premium_offer_unavailable">ଏହି ଆକାଉଣ୍ଟ ପାଇଁ Google Playରେ ଏବେ ପ୍ରିମିୟମ୍ ଉପଲବ୍ଧ ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ଆଗରୁ କିଣିଥିବା ସୁବିଧା ଫେରାଇ ଆଣନ୍ତୁ।</string>
     <string name="premium_offer_terms_unavailable">Google Playରୁ ଆସିଥିବା ମୂଲ୍ୟ ସର୍ତ୍ତ ଆପ୍‌ରେ ଦେଖାଯାଇପାରୁନି। ସବ୍‌ସ୍କ୍ରାଇବ୍ କରିବା ଆଗରୁ ଅଫର୍ ପୁଣି ଲୋଡ୍ କରନ୍ତୁ।</string>
@@ -203,13 +198,7 @@
     <string name="premium_retry_offer">ଅଫର୍ ପୁଣି ଲୋଡ୍ କରନ୍ତୁ</string>
     <string name="premium_retry">ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ</string>
     <string name="premium_phase_recurring">%1$s/%2$s</string>
-    <string name="premium_phase_free">%1$s ମାଗଣା</string>
-    <string name="premium_phase_once">%2$s ପାଇଁ %1$s</string>
-    <string name="premium_phase_sequence">%1$s, ତା’ପରେ %2$s</string>
-    <string name="premium_start_trial">ମାଗଣା ଟ୍ରାଏଲ୍ ଆରମ୍ଭ କରନ୍ତୁ (%1$s)</string>
     <string name="premium_subscribe">ସବ୍‌ସ୍କ୍ରାଇବ୍ କରନ୍ତୁ — %1$s</string>
-    <string name="premium_pricing_sequence_renewal_disclosure"><xliff:g id="pricing_sequence" example="$6.99/1 month">%1$s</xliff:g>। ଆପେଆପେ ନବୀକରଣ ହେବ। ଟଙ୍କା କଟିବା ଏଡ଼ାଇବାକୁ ନବୀକରଣ ଆଗରୁ Google Playରେ ବାତିଲ କରନ୍ତୁ।</string>
-    <string name="premium_trial_pricing_sequence_renewal_disclosure"><xliff:g id="pricing_sequence" example="7 days free, then $6.99/1 month">%1$s</xliff:g>। ଆପେଆପେ ନବୀକରଣ ହେବ। ଟଙ୍କା କଟିବା ଏଡ଼ାଇବାକୁ ମାଗଣା ଟ୍ରାଏଲ୍ ସରିବା ଆଗରୁ Google Playରେ ବାତିଲ କରନ୍ତୁ।</string>
     <string name="premium_terms">ସେବାର ସର୍ତ୍ତାବଳୀ</string>
     <string name="premium_privacy">ଗୋପନୀୟତା ନୀତି</string>
     <string name="premium_restore">କିଣିଥିବା ସୁବିଧା ଫେରାନ୍ତୁ</string>
@@ -219,22 +208,13 @@
     <string name="premium_pending_refresh">କିଣାକିଣିର ସ୍ଥିତି ଯାଞ୍ଚ କରନ୍ତୁ</string>
     <string name="premium_billing_verifying">କିଣାକିଣି ଯାଞ୍ଚ ଓ ପ୍ଲାନ୍ ସିଙ୍କ୍ ହେଉଛି…</string>
     <string name="premium_billing_complete">ଆପଣଙ୍କ କିଣାକିଣି ଯାଞ୍ଚ ହୋଇଛି। ଏହି ଆକାଉଣ୍ଟରେ ପ୍ରିମିୟମ୍ ସକ୍ରିୟ ଅଛି।</string>
-    <string name="premium_nothing_to_restore">ଏହି Google Play ଆକାଉଣ୍ଟ ପାଇଁ କୌଣସି ପ୍ରିମିୟମ୍ ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ମିଳିଲା ନାହିଁ।</string>
     <string name="premium_store_unavailable">Google Play ବିଲିଂ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ। ସଂଯୋଗ ଓ Google Play ଆକାଉଣ୍ଟ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
-    <string name="premium_offer_changed">ଅଫର୍ ବଦଳିଛି। ସବ୍‌ସ୍କ୍ରାଇବ୍ କରିବା ଆଗରୁ ଏହାକୁ ପୁଣି ଲୋଡ୍ କରି ଏବେର ମୂଲ୍ୟ ଦେଖନ୍ତୁ।</string>
-    <string name="premium_identity_changed">ଆପ୍ ଆକାଉଣ୍ଟ ବଦଳିଛି। ଯେଉଁ ଆକାଉଣ୍ଟରୁ କିଣିଥିଲେ ସେଠାକୁ ଫେରନ୍ତୁ, କିମ୍ବା ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍‌କୁ ଏହି ଆକାଉଣ୍ଟ ସହ ଯୋଡ଼ିବା ପାଇଁ «କିଣିଥିବା ସୁବିଧା ଫେରାନ୍ତୁ» ବାଛନ୍ତୁ।</string>
     <string name="premium_verification_failed">Nibomoରେ ଆପଣଙ୍କ କିଣାକିଣି ଯାଞ୍ଚ ହୋଇପାରିଲା ନାହିଁ। ସଂଯୋଗ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ। ପୁଣି କିଣିବା ଦରକାର ନାହିଁ।</string>
-    <string name="premium_entitlement_unknown">ସବ୍‌ସ୍କ୍ରାଇବ୍ କରିବା ଆଗରୁ ଆପଣଙ୍କ ଏବେର ପ୍ଲାନ୍ ଯାଞ୍ଚ ହେବା ଦରକାର। ଆଗରୁ କିଣିଥିବା ସୁବିଧା ଫେରାଇ ଆଣିପାରିବେ।</string>
     <string name="premium_entitlement_refresh_failed">ଆପଣଙ୍କ ଏବେର ପ୍ଲାନ୍ ଯାଞ୍ଚ ହୋଇପାରିଲା ନାହିଁ। ସଂଯୋଗ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="premium_retry_plan">ଏବେର ପ୍ଲାନ୍ ଯାଞ୍ଚ କରନ୍ତୁ</string>
     <string name="premium_purchase_preparation_failed">କିଣାକିଣି ଆରମ୍ଭ କରିହେଲା ନାହିଁ। ଆକାଉଣ୍ଟ, ସଂଯୋଗ ଓ ଡିଭାଇସ୍‌ର ଖାଲି ଜାଗା ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ। Google Play ପେମେଣ୍ଟ ସ୍କ୍ରିନ୍ ଖୋଲିନାହିଁ।</string>
     <string name="premium_storage_failed">ଏହି ଡିଭାଇସ୍‌ରେ କିଣାକିଣି ଫେରାଇବା ପାଇଁ ଦରକାରୀ ତଥ୍ୟ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ଖାଲି ଜାଗା ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା କିଣିଥିବା ସୁବିଧା ଫେରାନ୍ତୁ।</string>
     <string name="premium_purchase_failed">Google Play କିଣାକିଣି ଅନୁରୋଧ ପୂରା କରିପାରିଲା ନାହିଁ। Google Play ଆକାଉଣ୍ଟ ଓ ସଂଯୋଗ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ। ଆଗରୁ କିଣିଥିଲେ «କିଣିଥିବା ସୁବିଧା ଫେରାନ୍ତୁ» ବାଛନ୍ତୁ।</string>
-    <string name="premium_entitlement_not_granted">କିଣାକିଣି ଯାଞ୍ଚ ହେଲା, ହେଲେ ଏହି ଆକାଉଣ୍ଟରେ ପ୍ରିମିୟମ୍ ସକ୍ରିୟ ନାହିଁ। Google Playରେ ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ଯାଞ୍ଚ କରନ୍ତୁ କିମ୍ବା ଏହି ଆକାଉଣ୍ଟ ସହ ଯୋଡ଼ିବାକୁ «କିଣିଥିବା ସୁବିଧା ଫେରାନ୍ତୁ» ବାଛନ୍ତୁ।</string>
-    <plurals name="premium_phase_finite">
-        <item quantity="one">%1$s/%2$s ହାରରେ %3$d ଥର ଦେୟ</item>
-        <item quantity="other">%1$s/%2$s ହାରରେ %3$d ଥର ଦେୟ</item>
-    </plurals>
     <plurals name="premium_period_days">
         <item quantity="one">%1$d ଦିନ</item>
         <item quantity="other">%1$d ଦିନ</item>
@@ -243,41 +223,14 @@
         <item quantity="one">%1$d ମାସ</item>
         <item quantity="other">%1$d ମାସ</item>
     </plurals>
-    <plurals name="premium_period_years">
-        <item quantity="one">%1$d ବର୍ଷ</item>
-        <item quantity="other">%1$d ବର୍ଷ</item>
-    </plurals>
     <string name="premium_close">ପ୍ରିମିୟମ୍ ବନ୍ଦ କରନ୍ତୁ</string>
-    <string name="premium_ai_limit_title">AI ମେସେଜ୍ ସୀମା ପୂରା ହୋଇଛି</string>
-    <string name="premium_ai_limit_message">ଏହି ମାସର ସମସ୍ତ AI ମେସେଜ୍ ବ୍ୟବହାର ହୋଇଯାଇଛି।</string>
-    <string name="premium_ai_renewal">%1$sରେ ପୁଣି ପୂରା ମାସିକ AI ମେସେଜ୍ କୋଟା ମିଳିବ।</string>
-    <string name="premium_ai_usage_unavailable">AI ମେସେଜ୍ କୋଟା ପୁଣି ମିଳିବାର ତାରିଖ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ। ଆପଣ ନିଜର OpenAI କି ବ୍ୟବହାର କରିପାରିବେ।</string>
-    <string name="premium_own_key_help">ନିଜର OpenAI କି ଯୋଡ଼ନ୍ତୁ। ତା’ପରେ ଏହି ଚାଟ୍‌କୁ ଫେରି ପ୍ରସ୍ତୁତ ହେଲେ ମେସେଜ୍ ପୁଣି ପଠାନ୍ତୁ। ନିଜ କି ଦ୍ୱାରା AI ବ୍ୟବହାର କରିପାରିବେ, ଆପଣଙ୍କ ପ୍ଲାନ୍ ବଦଳିବ ନାହିଁ।</string>
-    <string name="premium_own_key_action">ନିଜର OpenAI କି ବ୍ୟବହାର କରନ୍ତୁ</string>
     <string name="premium_sign_in">ଆକାଉଣ୍ଟ ଖୋଲନ୍ତୁ କିମ୍ବା ଲଗ୍ ଇନ୍ କରନ୍ତୁ</string>
-    <string name="premium_heading">Nibomoକୁ <xliff:g id="yours" example="yours">%1$s</xliff:g> କରନ୍ତୁ।</string>
-    <string name="premium_heading_emphasis">ନିଜର</string>
-    <string name="premium_free_title">ମାଗଣା</string>
-    <string name="premium_welcome">ଗୋଟିଏ ଆପ୍। ସମସ୍ତଙ୍କୁ ସ୍ୱାଗତ। ପସନ୍ଦ ଆପଣଙ୍କର।</string>
-    <string name="premium_free_description">ରୋଜଗାର କରୁନଥିବା ଛାତ୍ରଛାତ୍ରୀଙ୍କ ପାଇଁ ତିଆରି। ସମସ୍ତେ ବ୍ୟବହାର କରିପାରିବେ।</string>
-    <string name="premium_free_no_creator_support">ଆପ୍ ନିର୍ମାତାଙ୍କୁ ଆର୍ଥିକ ସହଯୋଗ ନାହିଁ</string>
-    <string name="premium_free_benefits">ମୂଳ ଅଭ୍ୟାସ ସୁବିଧା, ଅଫଲାଇନ୍ ପଢ଼ା ଓ ସିଙ୍କ୍</string>
-    <string name="premium_free_limited_ai">ସୀମିତ AI ଚାଟ୍</string>
-    <string name="premium_free_default_styles">କେବଳ ଡିଫଲ୍ଟ ଷ୍ଟାଇଲ୍</string>
-    <string name="premium_free_no_other_premium_features">ଅନ୍ୟ ପ୍ରିମିୟମ୍ ସୁବିଧା ନାହିଁ</string>
-    <string name="premium_dont_pay_creator">ଆପ୍‌ର ନିର୍ମାତାଙ୍କୁ ଟଙ୍କା ଦିଅନ୍ତୁ ନାହିଁ</string>
-    <string name="premium_creator_support">ଆପଣଙ୍କ ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ Nibomo ନିର୍ମାତା %1$sଙ୍କ ସର୍ଭର୍ ଖର୍ଚ୍ଚରେ ସାହାଯ୍ୟ କରେ। ପରବର୍ତ୍ତୀ ଅପଡେଟ୍ ତିଆରି ବେଳେ କଫି ଓ ପିଜା ପାଇଁ ମଧ୍ୟ।</string>
     <string name="premium_start_seven_day_trial">୭ ଦିନର ମାଗଣା ଟ୍ରାଏଲ୍ ଆରମ୍ଭ କରନ୍ତୁ</string>
     <string name="premium_manage">Google Playରେ ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ପରିଚାଳନା କରନ୍ତୁ</string>
     <string name="premium_allowance_loading">ମାସିକ AI ମେସେଜ୍ ସୀମା ଲୋଡ୍ ହେଉଛି…</string>
     <string name="premium_allowance_unavailable">ମାସିକ AI ମେସେଜ୍ ସୀମା ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ। ସଂଯୋଗ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="premium_ai_unlimited">ମାସିକ ସୀମା ବିନା AI ମେସେଜ୍</string>
     <string name="premium_preview_purchase_notice">ପରୀକ୍ଷଣ ମୋଡ୍: କିଛି କିଣାଯାଇନାହିଁ। ଆପଣଙ୍କ ପ୍ଲାନ୍ ବଦଳିନାହିଁ।</string>
-    <string name="premium_preview_notice">କେବଳ ପୂର୍ବଦୃଶ୍ୟ। Google Play ଅଫର୍ ଦେଖିବାକୁ ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍‌ରୁ ପ୍ରିମିୟମ୍ ଖୋଲନ୍ତୁ।</string>
-    <plurals name="premium_ai_messages">
-        <item quantity="one">ମାସକୁ %1$dଟି AI ଚାଟ୍ ମେସେଜ୍</item>
-        <item quantity="other">ମାସକୁ %1$dଟି AI ଚାଟ୍ ମେସେଜ୍</item>
-    </plurals>
 
     <string name="card_maintenance_back">ପଛକୁ</string>
     <string name="card_maintenance_reset_title">ପଢ଼ା ପ୍ରଗତି ରିସେଟ୍ କରନ୍ତୁ</string>
