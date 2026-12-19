@@ -10,6 +10,7 @@ export type PendingGuestConversion = Readonly<{
   phase: "draining" | "awaiting_auth" | "prepared" | "completing" | "completed";
   sourceUserId: string;
   sourceWorkspaceId: string;
+  chatDraftId?: string;
   guestWorkspaceSyncedAndOutboxDrained: boolean;
   destinationUserId: string | null;
   selection: GuestUpgradeSelection | null;
@@ -56,12 +57,17 @@ export function readBrowserGuestState(): BrowserGuestStoredState | null {
       phase: parseEnum(saved.phase, "browser guest storage", "phase", ["draining", "awaiting_auth", "prepared", "completing", "completed"] as const),
       sourceUserId: parseString(saved.sourceUserId, "browser guest storage", "sourceUserId"),
       sourceWorkspaceId: parseString(saved.sourceWorkspaceId, "browser guest storage", "sourceWorkspaceId"),
+      ...(saved.chatDraftId === undefined ? {} : { chatDraftId: parseString(saved.chatDraftId, "browser guest storage", "chatDraftId") }),
       guestWorkspaceSyncedAndOutboxDrained: parseBoolean(saved.guestWorkspaceSyncedAndOutboxDrained, "browser guest storage", "guestWorkspaceSyncedAndOutboxDrained"),
       destinationUserId: parseNullableString(saved.destinationUserId, "browser guest storage", "destinationUserId"),
       selection,
       selectionRequired: saved.selectionRequired === undefined ? false : parseBoolean(saved.selectionRequired, "browser guest storage", "selectionRequired"),
       result: saved.result === null ? null : parseBrowserGuestUpgradeResult(saved.result, "browser guest storage"),
     };
+    if (pending.chatDraftId !== undefined && (pending.chatDraftId.trim() === "" || pending.sourceUserId !== owner.userId
+      || pending.sourceWorkspaceId !== owner.workspaceId || (pending.phase !== "draining" && !pending.guestWorkspaceSyncedAndOutboxDrained))) {
+      throw new ApiContractError("browser guest storage", "chatDraftId", "a checked guest draft in the original workspace");
+    }
   }
   return { status: "owned", owner: {
     userId: parseString(owner.userId, "browser guest storage", "owner.userId"),

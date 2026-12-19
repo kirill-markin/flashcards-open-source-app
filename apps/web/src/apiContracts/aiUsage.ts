@@ -1,4 +1,5 @@
 import { parseBrowserGuestCapabilities } from "./account";
+import { parseEntitlementSnapshot } from "./entitlement";
 import type { AiUsageAccountKind, AiUsageStatus, BrowserGuestAiTrialFeatureStatus, BrowserGuestAiTrialQuota, BrowserGuestAiTrialStatus, StandaloneGuestChatBudget } from "../types";
 import {
   ApiContractError,
@@ -85,9 +86,13 @@ function parseStandaloneGuestChatBudget(value: unknown, endpoint: string, path: 
   };
 }
 
-export function parseAiUsageStatusResponse(value: unknown, endpoint: string): AiUsageStatus {
+export function parseAiUsageStatusResponse(value: unknown, endpoint: string, expectedAccountId?: string): AiUsageStatus {
   const objectValue = parseObject(value, endpoint, "");
+  if (expectedAccountId !== undefined) parseLiteral(objectValue.canonicalAccountId, endpoint, "canonicalAccountId", expectedAccountId);
   const usageValue = parseRequiredField(objectValue, "usage", endpoint, "", parseObject);
+  const entitlement = parseOptionalField(objectValue, "entitlement", endpoint, "", parseEntitlementSnapshot);
+  const premiumAiMonthlyMessages = parseOptionalField(objectValue, "premiumAiMonthlyMessages", endpoint, "", parseNullableNonNegativeInteger);
+  const usedMessages = parseOptionalField(usageValue, "usedMessages", endpoint, "usage", parseNonNegativeInteger);
   const standaloneGuestChatBudget = parseOptionalField(
     objectValue, "standaloneGuestChatBudget", endpoint, "", parseStandaloneGuestChatBudget,
   );
@@ -101,8 +106,11 @@ export function parseAiUsageStatusResponse(value: unknown, endpoint: string): Ai
     ...(standaloneGuestChatBudget === undefined ? {} : { standaloneGuestChatBudget }),
     ...(standaloneGuestChatCanSignIn === undefined ? {} : { standaloneGuestChatCanSignIn }),
     accountKind: parseRequiredField(objectValue, "accountKind", endpoint, "", parseAiUsageAccountKind),
+    ...(entitlement === undefined ? {} : { entitlement }),
+    ...(premiumAiMonthlyMessages === undefined ? {} : { premiumAiMonthlyMessages }),
     usage: {
-      monthEndsAt: parseRequiredField(usageValue, "monthEndsAt", endpoint, "usage", parseString),
+      monthEndsAt: parseRequiredField(usageValue, "monthEndsAt", endpoint, "usage", parseQuotaDate),
+      ...(usedMessages === undefined ? {} : { usedMessages }),
       remainingMessages: parseRequiredField(
         usageValue,
         "remainingMessages",

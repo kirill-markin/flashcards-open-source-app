@@ -46,7 +46,7 @@ export type StripeCustomer = Readonly<{
 }>;
 type PendingAttempt = Readonly<{
   attemptId: string; identityId: string; sessionId: string | null;
-  status: "pending" | "open"; expiresAt: string;
+  status: "pending" | "open"; expiresAt: string; trialDays?: 0 | 7;
 }>;
 export type StripePendingCheckout = PendingAttempt & Readonly<{ offer: StripeReservedOffer }>;
 export type StripeDetails = StripeOffer & Readonly<{
@@ -223,6 +223,10 @@ function parseSubscription(value: unknown, endpoint: string, path: string): Stri
   };
 }
 
+function parseTrialDays(value: unknown, endpoint: string, path: string): 0 | 7 {
+  return parseEnum(value, endpoint, path, [0, 7] as const);
+}
+
 function parsePendingAttempt(value: unknown, endpoint: string, path: string): PendingAttempt {
   const attempt = parseObject(value, endpoint, path);
   return {
@@ -236,8 +240,9 @@ function parsePendingAttempt(value: unknown, endpoint: string, path: string): Pe
 
 function parsePendingCheckout(value: unknown, endpoint: string, path: string): StripePendingCheckout {
   const attempt = parseObject(value, endpoint, path);
-  return { ...parsePendingAttempt(attempt, endpoint, path),
-    offer: parseRequiredField(attempt, "offer", endpoint, path, parseReservedOffer) };
+  const offer = parseRequiredField(attempt, "offer", endpoint, path, parseReservedOffer);
+  const trialDays = offer.product === "premium" ? parseOptionalField(attempt, "trialDays", endpoint, path, parseTrialDays) : undefined;
+  return { ...parsePendingAttempt(attempt, endpoint, path), offer, ...(trialDays === undefined ? {} : { trialDays }) };
 }
 
 export function parseStripeDetails(value: unknown, endpoint: string, path: string): StripeDetails {
@@ -288,7 +293,7 @@ export function parseStripeCheckout(value: unknown, endpoint: string, path: stri
   if (outcome === "complete") return { outcome, attemptId, sessionId,
     product: parseOptionalField(object, "product", endpoint, path, parseStripeProduct) ?? "premium" };
   const offer = parseRequiredField(object, "offer", endpoint, path, parseReservedOffer);
-  const trialDays = parseRequiredField(object, "trialDays", endpoint, path, (v, e, p) => parseEnum(v, e, p, [0, 7] as const));
+  const trialDays = parseRequiredField(object, "trialDays", endpoint, path, parseTrialDays);
   if (offer.product === "styles" && trialDays !== 0) throw new ApiContractError(endpoint, path, "one-time checkout without trial");
   return {
     outcome, attemptId, sessionId, offer, trialDays, url: parseRequiredField(object, "url", endpoint, path, parseHostedUrl),

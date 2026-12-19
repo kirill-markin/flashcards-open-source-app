@@ -29,7 +29,7 @@ type PendingStripeCheckout = Readonly<{
   attemptId: string; identityId: string; sessionId: string | null;
   status: "pending" | "open"; expiresAt: string;
 }>;
-type PricedCheckout = PendingStripeCheckout & Readonly<{ offer: StripeCheckoutOffer }>;
+type PricedCheckout = PendingStripeCheckout & Readonly<{ offer: StripeCheckoutOffer; trialDays?: 0 | 7 }>;
 type UnpricedCheckout = PendingStripeCheckout & Readonly<{ product: StripeCheckoutProduct }>;
 export type StripeBillingDetails = Readonly<{
   environment: StripeEnvironment;
@@ -108,7 +108,8 @@ async function buildStripeBillingDetails(
     const reserved = await getPendingStripeOffer(attempt, quoteDeadlineAtMs);
     // Released clients require a monthly interval on every entry in pendingCheckouts.
     if (reserved === null) unpricedPendingCheckouts.push({ ...details, product: attempt.product });
-    else (attempt.product === "styles" ? pendingStylesCheckouts : pendingCheckouts).push({ ...details, offer: reserved });
+    else if (attempt.product === "styles") pendingStylesCheckouts.push({ ...details, offer: reserved });
+    else pendingCheckouts.push({ ...details, offer: reserved, trialDays: attempt.trialDays });
   }
   const customers = observations.map((customer): StripeSubscriptionDetails => ({
     identityId: customer.identity.identityId, environment: customer.identity.environment,

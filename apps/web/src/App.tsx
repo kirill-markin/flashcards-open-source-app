@@ -3,7 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes as RouterRoutes, useLoc
 import { AccountAccentTheme } from "./premium/accentColor";
 import { AccountThemeAttribute } from "./premium/theme";
 import { PremiumProvider, useReviewPaywallPresenter } from "./premium/PremiumProvider";
-import { hasPaywallBlockingPrompt } from "./premium/reviewPaywall/useReviewPaywallState";
+import { hasPaywallBlockingPrompt, type PaywallReservation } from "./premium/reviewPaywall/useReviewPaywallState";
 import { hasStripeRecovery } from "./premium/stripeIntent";
 import { StripeCheckoutEntry, StripeGuestDraft } from "./premium/StripeBillingFeedback";
 import { AccountMenu } from "./AccountMenu";
@@ -1375,6 +1375,7 @@ function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null
   const { isOpen } = useChatLayout();
   const hasCurrentChatResult = useContext(ChatCardResultContext)?.result != null;
   const paywall = useReviewPaywallPresenter();
+  const pendingClaim = useRef<"requesting" | PaywallReservation | null>(null);
   const location = useLocation();
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const userId = session?.userId ?? null;
@@ -1396,15 +1397,20 @@ function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null
       collectAccessibleWorkspaceIds(workspaceId, availableWorkspaces), timeZone, new Date(),
     );
     if (!isCurrent()) return false;
+    pendingClaim.current = "requesting";
     const claim = await paywall.reserve({ trigger: "app_open", previousReviewDays, timeZone, hasCurrentChatResult }, isCurrent);
     if (claim === null) return false;
     // Keep the first-action listeners until the dialog can actually take focus.
     const tryAttach = (): boolean => {
+      pendingClaim.current = null;
       const current = isCurrent();
       launch.abort();
       return current;
     };
-    if (isCurrent() && paywall.presentAppOpen({ ...claim, tryAttach })) return true;
+    if (isCurrent() && paywall.presentAppOpen({ ...claim, tryAttach })) {
+      pendingClaim.current = claim;
+      return true;
+    }
     claim.release();
     return false;
   });
@@ -1424,7 +1430,15 @@ function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null
       captureAppOperationError(error, { feature: "review", operation: "review_prompt_activity_load",
         userId, workspaceId, installationId: null, entityId: null });
     }).then((presented) => { if (active && !presented) launch.abort(); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      // The dialog takes ownership on attachment. A cancelled request still consumes this launch.
+      const pending = pendingClaim.current;
+      if (pending === null) return;
+      launch.abort();
+      if (pending !== "requesting") pending.release();
+      pendingClaim.current = null;
+    };
   }, [launch, blocked, ready, accountId, userId, workspaceId]);
   return null;
 }
