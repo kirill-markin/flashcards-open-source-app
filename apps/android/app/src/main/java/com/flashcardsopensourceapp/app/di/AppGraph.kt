@@ -71,6 +71,8 @@ import com.flashcardsopensourceapp.app.onboarding.seedDemoCardForNewWorkspace
 import com.flashcardsopensourceapp.data.local.bootstrap.ensureLocalWorkspaceShell
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatLiveRemoteService
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatHistoryStore
+import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
+import com.flashcardsopensourceapp.data.local.ai.store.AiGuestDraftTransfers
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatPreferencesStore
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatStagedAttachmentStore
 import com.flashcardsopensourceapp.data.local.ai.store.OwnOpenAiKeyStore
@@ -280,6 +282,12 @@ class AppGraph(
         clientDeviceTypeProvider = clientDeviceTypeProvider
     )
     private val cloudOperationCoordinator = CloudOperationCoordinator()
+    internal val aiGuestDrafts = AiGuestDraftTransfers(
+        history = aiChatHistoryStore,
+        chatPreferences = aiChatPreferencesStore,
+        cloud = cloudPreferencesStore,
+        operations = cloudOperationCoordinator
+    )
     // One instance per graph, shared by both creators: its mutex is the lock that keeps the
     // analytics mint and the cloud guest restore from creating two permanent guest identities for
     // one install. `AppGraph` is rebuilt inside a running process, so this is not process-wide the
@@ -360,7 +368,8 @@ class AppGraph(
         preferencesStore = cloudPreferencesStore,
         reviewPreferencesStore = reviewPreferencesStore,
         localProgressCacheStore = localProgressCacheStore,
-        timeProvider = SystemTimeProvider
+        timeProvider = SystemTimeProvider,
+        guestDrafts = aiGuestDrafts
     )
     private val strictRemindersScheduler = AndroidStrictRemindersScheduler(context = context)
     val reviewNotificationsManager = ReviewNotificationsManager(
@@ -673,6 +682,7 @@ class AppGraph(
         cloudOperationCoordinator = cloudOperationCoordinator,
         appHandoffCoordinator = appHandoffCoordinator
     )
+
     internal suspend fun requestCatalogAiPrefill(
         origin: CatalogAiPrefillOrigin,
         topic: String,
@@ -1236,6 +1246,21 @@ class AppGraph(
                 versionCode = appPackageInfo.longVersionCode.toInt()
             )
         )
+    }
+
+    internal fun abandonAiGuestDraft(attemptId: String) {
+        appScope.launch(Dispatchers.Main.immediate) {
+            try {
+                aiGuestDrafts.abandon(attemptId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                AiChatDiagnosticsLogger.error("ai_chat_draft_abandon_failed", emptyList(), error)
+                appMessageBus.showMessage(
+                    message = applicationContext.getString(com.flashcardsopensourceapp.feature.ai.R.string.ai_draft_recovery_failed)
+                )
+            }
+        }
     }
 
     fun refreshAccountContextInBackground(source: String) {

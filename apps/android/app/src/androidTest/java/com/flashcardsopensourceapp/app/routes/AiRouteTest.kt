@@ -51,6 +51,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatToolCallStatus
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatOptimisticAssistantStatusToken
 import com.flashcardsopensourceapp.data.local.model.ai.defaultAiChatServerConfig
 import com.flashcardsopensourceapp.feature.ai.AiBootstrapErrorPresentation
+import com.flashcardsopensourceapp.feature.ai.AiComposerSelection
 import com.flashcardsopensourceapp.feature.ai.AiRoute
 import com.flashcardsopensourceapp.feature.ai.AiUiState
 import com.flashcardsopensourceapp.feature.ai.aiComposerMessageFieldTag
@@ -1061,6 +1062,7 @@ private fun makeAiUiState(
         pendingAttachments = emptyList(),
         isImportingAttachment = false,
         draftMessage = draftMessage,
+        composerSelection = AiComposerSelection(),
         pendingComposerFocusRequestVersion = pendingComposerFocusRequestVersion,
         chatConfig = defaultAiChatServerConfig,
         isConsentRequired = isConsentRequired,

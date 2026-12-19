@@ -19,7 +19,7 @@ import com.flashcardsopensourceapp.app.navigation.AiDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountStatusDestination
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
-import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermission
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermissionOutcome
@@ -98,12 +98,8 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             viewModelStoreOwner = backStackEntry
         )
         val uiState by aiViewModel.uiState.collectAsStateWithLifecycle()
-        val quotaRefusal = uiState.activeAlert as? AiAlertState.AiLimitReached
-        LaunchedEffect(quotaRefusal?.requestId) {
-            val refusal = quotaRefusal ?: return@LaunchedEffect
-            aiViewModel.dismissAlert()
-            premiumPresenter.showAiLimit(refusal = refusal)
-        }
+        val usage by aiViewModel.aiUsageState.collectAsStateWithLifecycle()
+        val lastRefusal by aiViewModel.limitRefusal.collectAsStateWithLifecycle()
         val importRequests = remember(appGraph) { appGraph.appHandoffCoordinator.observeAiImport() }
         val importRequest by importRequests.collectAsStateWithLifecycle()
         val cloudSettingsFlow = remember(appGraph) { appGraph.cloudAccountRepository.observeCloudSettings() }
@@ -138,6 +134,19 @@ internal fun NavGraphBuilder.registerAiNavGraph(
         val cardHandoffRequests = remember(appGraph) { appGraph.appHandoffCoordinator.observeAiCardHandoff() }
         val cardHandoffRequest by cardHandoffRequests.collectAsStateWithLifecycle()
         val isAiChatCurrent = activeBackStackEntry == backStackEntry
+        val quotaRefusal = uiState.activeAlert as? AiAlertState.AiLimitReached
+        LaunchedEffect(quotaRefusal?.requestId, isAiChatCurrent) {
+            val refusal = quotaRefusal ?: return@LaunchedEffect
+            if (isAiChatCurrent && aiViewModel.consumeLimitRefusal(refusal)) {
+                premiumPresenter.showAiLimit(refusal = refusal)
+            }
+        }
+        val lowBalance = uiState.remainingAiMessagesNotice == 1 &&
+            configuration?.mode == CloudServiceConfigurationMode.OFFICIAL &&
+            (usage?.entitlement ?: premiumPresenter.entitlement)?.hasPremiumAi == false
+        val limitOptions = lastRefusal?.takeIf {
+            (usage == null || uiState.remainingAiMessagesNotice == 0) && !appGraph.aiChatRepository.isOwnOpenAiKeyActive()
+        }
         val canOpenCatalogDeckDraft = uiState.canOpenCatalogDeckDraft &&
             importRequest == null &&
             cardHandoffRequest == null
@@ -273,11 +282,9 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             onOpenAccountStatus = {
                 navController.navigate(route = SettingsAccountStatusDestination.route)
             },
-            onViewPremium = if (premiumPresenter.entitlement != null &&
-                !hasPremiumAccess(premiumPresenter.entitlement)
-            ) {
+            onViewPremium = if (lowBalance) {
                 { premiumPresenter.showOfferPreview(AnalyticsPaywallEntryPoint.AI_LOW_BALANCE) }
-            } else null,
+            } else limitOptions?.let { refusal -> { premiumPresenter.showAiLimit(refusal) } },
             onDismissErrorMessage = aiViewModel::dismissErrorMessage,
             onDismissAlert = aiViewModel::dismissAlert,
             onAddPendingAttachment = aiViewModel::addPendingAttachment,
@@ -431,6 +438,7 @@ internal fun sharedAiViewModel(
         viewModelStoreOwner = viewModelStoreOwner,
         factory = createAiViewModelFactory(
             aiChatRepository = appGraph.aiChatRepository,
+            guestDrafts = appGraph.aiGuestDrafts,
             syncRepository = appGraph.syncRepository,
             autoSyncEventRepository = appGraph.autoSyncEventRepository,
             recentTagBadges = appGraph.recentTagBadges,

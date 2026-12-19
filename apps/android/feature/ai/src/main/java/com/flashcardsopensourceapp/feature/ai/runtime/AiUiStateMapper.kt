@@ -12,6 +12,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataSummary
 import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataStorage
 import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataSyncStatus
+import com.flashcardsopensourceapp.feature.ai.AiComposerSelection
 import com.flashcardsopensourceapp.feature.ai.AiUiState
 import com.flashcardsopensourceapp.feature.ai.emptyAiBootstrapErrorPresentation
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiAccessContext
@@ -26,8 +27,6 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canOpenFreshA
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canPrepareAiDraftInComposerPhase
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.shouldPrepareGuestAccess
 import com.flashcardsopensourceapp.feature.ai.strings.AiTextProvider
-
-private const val aiRemainingMessagesNoticeThreshold: Int = 3
 
 internal fun initialAiAppMetadataSummary(textProvider: AiTextProvider): AppMetadataSummary {
     return AppMetadataSummary(
@@ -100,7 +99,9 @@ internal fun mapToAiUiState(
     val canSwitchConversation = canLeaveAiChat(state = runtimeState) &&
         (isConversationReady || isSelectedChatUnavailable ||
             (runtimeState.isHistorySelection && runtimeState.conversationBootstrapState == AiConversationBootstrapState.FAILED))
-    val isSendingImport = runtimeState.importRequest != null &&
+    val remaining = aiUsage?.takeIf { !isOwnOpenAiKeyActive && it.monthEndsAtMillis > System.currentTimeMillis() }
+        ?.remainingMessages
+    val isSendingImport = runtimeState.importRequest != null && remaining != 0L &&
         (runtimeState.composerPhase == AiComposerPhase.PREPARING_SEND || runtimeState.composerPhase == AiComposerPhase.STARTING_RUN)
     val canEditDraftText = canEditAiDraftText(state = runtimeState)
     val canEditDraft = canEditAiDraft(state = runtimeState)
@@ -132,6 +133,7 @@ internal fun mapToAiUiState(
         pendingAttachments = if (isSendingImport) emptyList() else runtimeState.pendingAttachments,
         isImportingAttachment = runtimeState.isImportingAttachment,
         draftMessage = if (isSendingImport) "" else runtimeState.draftMessage,
+        composerSelection = runtimeState.composerSelection,
         pendingComposerFocusRequestVersion = runtimeState.pendingComposerFocusRequestVersion,
         composerSuggestions = composerSuggestions,
         chatConfig = chatConfig,
@@ -179,10 +181,7 @@ internal fun mapToAiUiState(
         workspaceId = runtimeState.workspaceId,
         customInstructions = customInstructions,
         repairStatus = runtimeState.repairStatus,
-        // The monthly limit does not apply to requests on the person's own key.
-        remainingAiMessagesNotice = aiUsage?.remainingMessages?.takeIf { remainingMessages ->
-            isOwnOpenAiKeyActive.not() && remainingMessages in 0L..aiRemainingMessagesNoticeThreshold.toLong()
-        }?.toInt(),
+        remainingAiMessagesNotice = remaining?.takeIf { it == 0L || it == 1L }?.toInt(),
         activeAlert = runtimeState.activeAlert,
         errorMessage = runtimeState.errorMessage
     )
@@ -201,6 +200,7 @@ internal fun makeInitialAiUiState(hasConsent: Boolean, textProvider: AiTextProvi
         pendingAttachments = emptyList(),
         isImportingAttachment = false,
         draftMessage = "",
+        composerSelection = AiComposerSelection(),
         pendingComposerFocusRequestVersion = null,
         composerSuggestions = emptyList(),
         chatConfig = defaultAiChatServerConfig,
