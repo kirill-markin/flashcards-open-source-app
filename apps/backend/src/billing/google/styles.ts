@@ -1,7 +1,7 @@
 import type { DatabaseExecutor } from "../../database";
 import { unsafeTransaction } from "../../database/unsafe";
 import type { PurchasePrice } from "../../productAnalytics/serverFacts/billingFacts";
-import type { GoogleOrderHistory } from "../history/google";
+import type { GoogleOrder } from "../history/googleClient";
 import { publishOneTimeTransition } from "../oneTime/facts";
 import {
   nativeStylesProductId, persistOneTimePurchaseInExecutor, type OneTimeCommittedTransition,
@@ -32,7 +32,7 @@ export class GoogleStylesPendingRefund extends GoogleBillingError {
   }
 }
 
-function orderPrice(total: GoogleOrderHistory["total"]): PurchasePrice | null {
+function orderPrice(total: GoogleOrder["total"]): PurchasePrice | null {
   if (total === undefined) return null;
   const units = Number(total.units ?? "0");
   const nanos = total.nanos ?? 0;
@@ -158,7 +158,8 @@ async function verifyStylesOrder(
   }
   const canceledSale = state.providerStatus === "CANCELLED" && order?.state === "CANCELED"
     && previous?.purchased_at != null && (previous.verified_grant || previous.verified_revocation);
-  if (order === null || purchasedAt === null || purchasedAt.getTime() <= 0 || purchasedAt.getTime() > Date.now() + 300_000
+  if (order === null || order.lastEventTime === undefined || purchasedAt === null
+    || purchasedAt.getTime() <= 0 || purchasedAt.getTime() > Date.now() + 300_000
     || (!canceledSale && !["PROCESSED", "REFUNDED", "PENDING_REFUND", "PARTIALLY_REFUNDED"].includes(order.state))) {
     throw new GoogleBillingError("GOOGLE_ORDER_UNCONFIRMED", true, null,
       "Google has not confirmed a completed Styles order. Retry the purchase.");

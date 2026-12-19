@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { ProductAnalyticsCancellationSurveyReason } from "../../productAnalytics/catalog";
-import type { GoogleOrderHistory } from "../history/google";
-import { GoogleHistoryResponseInvalidError, readGoogleOrder } from "../history/googleClient";
+import { GoogleHistoryResponseInvalidError, readGoogleOrder, type GoogleOrder } from "../history/googleClient";
 import { nativeStylesProductId } from "../oneTime/store";
 import { loadGoogleAuthClient } from "./config";
 import {
@@ -241,7 +240,7 @@ export class GoogleProvider {
     };
   }
 
-  async stylesOrder(purchaseToken: string, orderId: string): Promise<GoogleOrderHistory> {
+  async stylesOrder(purchaseToken: string, orderId: string): Promise<GoogleOrder> {
     // The HTTP backend uses the billing identity. Only the history importer has the reports role.
     const receipt = await callGoogle("orders.get", async () => {
       const client = await loadGoogleAuthClient();

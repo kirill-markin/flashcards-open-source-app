@@ -7,7 +7,8 @@ import { googleOrderHistorySchema, googleSubscriptionHistorySchema,
   type GoogleOrderHistory, type GoogleSubscriptionHistory } from "./google";
 
 const tokenSchema = z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/);
-const orderResponseSchema = googleOrderHistorySchema.extend({ purchaseToken: tokenSchema });
+const googleOrderSchema = googleOrderHistorySchema.partial({ lastEventTime: true });
+const orderResponseSchema = googleOrderSchema.extend({ purchaseToken: tokenSchema });
 const subscriptionResponseSchema = googleSubscriptionHistorySchema.extend({
   linkedPurchaseToken: tokenSchema.optional(),
   outOfAppPurchaseContext: z.object({ expiredPurchaseToken: tokenSchema.optional() }).optional(),
@@ -33,6 +34,7 @@ function invalidFieldPaths(error: z.ZodError): ReadonlyArray<string> {
   return error.issues.map((issue) => issue.path.join("."));
 }
 
+export type GoogleOrder = z.infer<typeof googleOrderSchema>;
 export type VerifiedGoogleOrder = Readonly<{ purchaseToken: string; order: GoogleOrderHistory }>;
 export type VerifiedGoogleSubscription = Readonly<{
   subscription: GoogleSubscriptionHistory; linkedPurchaseToken: string | null; observedAt: Date; observationId: string;
@@ -40,13 +42,14 @@ export type VerifiedGoogleSubscription = Readonly<{
 
 export async function readGoogleOrder(
   orderId: string, get: (url: string) => Promise<unknown>,
-): Promise<VerifiedGoogleOrder> {
+): Promise<Readonly<{ purchaseToken: string; order: GoogleOrder }>> {
   const response = orderResponseSchema.safeParse(await get(`${publisherOrigin}/orders/${encodeURIComponent(orderId)}`));
   if (!response.success || response.data.orderId !== orderId || response.data.lineItems.length === 0) {
     throw new GoogleHistoryResponseInvalidError("GOOGLE_HISTORY_ORDER_INVALID", "order validation",
       !response.success ? invalidFieldPaths(response.error) : response.data.orderId !== orderId ? ["orderId"] : ["lineItems"]);
   }
-  return { purchaseToken: response.data.purchaseToken, order: googleOrderHistorySchema.parse(response.data) };
+  const { purchaseToken, ...order } = response.data;
+  return { purchaseToken, order };
 }
 
 export class GoogleHistoryClient {
@@ -69,7 +72,13 @@ export class GoogleHistoryClient {
   }
 
   async order(orderId: string): Promise<VerifiedGoogleOrder> {
-    return readGoogleOrder(orderId, (url) => this.get(url, "orders.get"));
+    const receipt = await readGoogleOrder(orderId, (url) => this.get(url, "orders.get"));
+    const order = googleOrderHistorySchema.safeParse(receipt.order);
+    if (!order.success) {
+      throw new GoogleHistoryResponseInvalidError("GOOGLE_HISTORY_ORDER_INVALID", "order validation",
+        invalidFieldPaths(order.error));
+    }
+    return { purchaseToken: receipt.purchaseToken, order: order.data };
   }
 
   async subscription(purchaseToken: string): Promise<VerifiedGoogleSubscription> {
