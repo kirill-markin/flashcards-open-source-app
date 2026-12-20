@@ -1,4 +1,4 @@
-import { useMemo, type JSX } from "react";
+import { useCallback, useMemo, type JSX } from "react";
 import type {
   CatalogInstallsReport,
   ReviewEventsByDateReport,
@@ -12,12 +12,15 @@ import {
   analyticsFilterFieldsByArea,
   getAnalyticsFilterFieldExplanation,
   reviewPromptDetailsAnalyticsFilterFields,
+  type AnalyticsDateRange,
   type AnalyticsFilterState,
 } from "../filters/analyticsFilters";
 import {
+  isAnalyticsOptionField,
   loadAppVersionFilterOptions,
   noAppStoreProductPageFilterOptions,
   noSiteVisitorFilterOptions,
+  type AnalyticsOptionList,
   type loadAnalyticsFilterOptions,
 } from "../filters/optionsQuery";
 import { AdminNavigation } from "../navigation/AdminNavigation";
@@ -175,7 +178,8 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
   const availableRange = props.rangeLookup.status === "ready" ? props.rangeLookup.availableRange : null;
   // Only General draws the General batch, so only there does its reload drive the bar; every other
   // area queries on its own once the selection settles.
-  const isReportLoading = props.activeArea === "general"
+  const usesGeneralReports = props.activeArea === "general";
+  const isReportLoading = usesGeneralReports
     ? reportState.status === "loading" || (reportState.status === "ready" && reportState.isReportLoading)
     : props.isSelectionSettling;
   const fields = props.reviewPromptDetail === null
@@ -185,14 +189,27 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
   // Other filter changes can replace the date object without changing either day.
   const { from, to } = props.filters.dateRange;
   const optionsDateRange = useMemo(() => ({ from, to }), [from, to]);
+  const lists: Array<AnalyticsOptionList> = fields.filter(isAnalyticsOptionField);
+  if (usesGeneralReports) lists.push("catalogPackageSlugs");
+  // Switching between bars with the same lists must not restart an in-flight lookup.
+  const optionsKey = [from, to, ...lists].join(",");
+  const { loadFilterOptions } = props;
+  const loadOptions = useCallback(async (
+    config: AdminAppConfig, dateRange: AnalyticsDateRange, signal: AbortSignal,
+  ) => ({
+    key: optionsKey,
+    values: await loadFilterOptions(config, dateRange, lists, signal),
+  }), [loadFilterOptions, optionsKey]);
   const optionsLookup = useFilterOptionsLookup(
     props.config,
     optionsDateRange,
-    props.loadFilterOptions,
+    loadOptions,
     "Unexpected analytics filter options error.",
     props.onTerminalAdminError,
   );
-  const filterOptions = optionsLookup.status === "ready" ? optionsLookup.options : null;
+  const filterOptions = optionsLookup.status === "ready" && optionsLookup.options.key === optionsKey
+    ? optionsLookup.options.values
+    : null;
   const userOptions: ReadonlyArray<ReviewEventsByDateUser> = filterOptions?.users ?? noOptions;
   const appVersionOptions = useFilterOptionsLookup(
     props.config,
@@ -228,7 +245,7 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         connectionCountryOptions={filterOptions?.connectionCountries ?? noOptions}
         appUiLanguageOptions={filterOptions?.appUiLanguages ?? noOptions}
         appVersionOptions={appVersionOptions.status === "ready" ? appVersionOptions.options : noOptions}
-        catalogDeckOptions={filterOptions?.catalogDecks ?? noOptions}
+        catalogDeckOptions={filterOptions?.installedDecks ?? noOptions}
         catalogPlacementOptions={filterOptions?.catalogPlacements ?? noOptions}
         catalogSourceOptions={filterOptions?.catalogSources ?? noOptions}
         catalogDeviceCategoryOptions={filterOptions?.catalogDeviceCategories ?? noOptions}
@@ -258,7 +275,7 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
       <FilterOptionsError lookup={optionsLookup} />
       <FilterOptionsError lookup={appVersionOptions} />
 
-      {props.activeArea === "general" && reportState.status === "error" ? (
+      {usesGeneralReports && reportState.status === "error" ? (
         <div className="report-state report-state-error">
           <strong>Some General reports failed to load.</strong>
           <span>{reportState.message}</span>
@@ -271,12 +288,12 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         </div>
       ) : null}
 
-      {props.activeArea === "general" && reportState.status !== "error" ? <GeneralReportSections
+      {usesGeneralReports && reportState.status !== "error" ? <GeneralReportSections
         reportState={reportState}
         isLoadingOptions={optionsLookup.status === "loading"}
       /> : null}
 
-      {props.activeArea === "general" ? <PersonalFeedbackSection
+      {usesGeneralReports ? <PersonalFeedbackSection
         key={`${from}/${to}`}
         config={props.config}
         dateRange={props.filters.dateRange}

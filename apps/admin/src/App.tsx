@@ -21,7 +21,11 @@ import {
   parseProvisionalAnalyticsFilterState,
   toAnalyticsFilterSearchParams,
 } from "./filters/analyticsFiltersUrl";
-import { loadAnalyticsFilterOptions, type AnalyticsFilterOptions } from "./filters/optionsQuery";
+import {
+  loadAnalyticsFilterOptions,
+  type AnalyticsFilterOptions,
+  type AnalyticsOptionList,
+} from "./filters/optionsQuery";
 import { MessagePage } from "./navigation/MessagePage";
 import { NotFoundPage } from "./navigation/NotFoundPage";
 import {
@@ -345,6 +349,10 @@ export default function App(): JSX.Element {
     dateRange: AnalyticsDateRange;
     options: AnalyticsFilterOptions;
   }> | null>(null);
+  const pendingFilterOptionsRef = useRef(new Map<Promise<void>, Readonly<{
+    dateRange: AnalyticsDateRange;
+    lists: ReadonlyArray<AnalyticsOptionList>;
+  }>>());
 
   // A trailing-slash variant of a known route, and `/` or `/analytics`, is rewritten in place, so the
   // address bar and any later history entry carry the canonical path without a network redirect.
@@ -577,35 +585,63 @@ export default function App(): JSX.Element {
     usesAnalyticsFilters,
   ]);
 
-  // The option lists and the colour domains are deliberately blind to the rest of the selection - a
-  // user a filter just removed from every chart is exactly the user the popup has to keep offering -
-  // so only a range change asks for them again. The five catalog attribution lists do not depend on
-  // the range at all and are simply reloaded with the rest.
+  // Choices and chart colours span the whole range even when the selection narrows a report.
   const loadFilterOptions = useCallback(async (
     config: AdminAppConfig,
     dateRange: AnalyticsDateRange,
+    lists: ReadonlyArray<AnalyticsOptionList>,
     signal: AbortSignal,
   ): Promise<AnalyticsFilterOptions> => {
-    const loadedOptions = loadedFilterOptionsRef.current;
-    if (loadedOptions !== null && isSameDateRange(loadedOptions.dateRange, dateRange)) {
-      return loadedOptions.options;
+    function cachedOptions(): AnalyticsFilterOptions {
+      const loaded = loadedFilterOptionsRef.current;
+      return loaded !== null && isSameDateRange(loaded.dateRange, dateRange) ? loaded.options : {};
     }
 
-    await new Promise<void>((resolve) => window.setTimeout(resolve, loadedOptions === null ? 0 : filterReloadDebounceMs));
+    async function fetchOptions(missing: ReadonlyArray<AnalyticsOptionList>): Promise<void> {
+      const fetched = await loadAnalyticsFilterOptions(config, dateRange, missing, signal);
+      const selection = filterStateRef.current;
+      if (selection === null || !isSameDateRange(selection.dateRange, dateRange)) return;
+
+      // A dispatched query can outlive its bar. Merge with batches that finished while it ran.
+      loadedFilterOptionsRef.current = { dateRange, options: { ...cachedOptions(), ...fetched } };
+      const { catalogPackageSlugs } = fetched;
+      if (catalogPackageSlugs !== undefined) {
+        setReportState((current) => (
+          current.status === "ready"
+          && current.data.catalogPackageSlugs === null
+          && isSameDateRange(current.data.report, dateRange)
+            ? { ...current, data: { ...current.data, catalogPackageSlugs } }
+            : current
+        ));
+      }
+    }
+
+    const cached = cachedOptions();
+    if (lists.every((list) => cached[list] !== undefined)) return cached;
+
+    // Even a zero delay lets the previous bar's cancelled queue entries settle before reuse.
+    const delay = loadedFilterOptionsRef.current === null ? 0 : filterReloadDebounceMs;
+    await new Promise<void>((resolve) => window.setTimeout(resolve, delay));
     signal.throwIfAborted();
-    const options = await loadAnalyticsFilterOptions(config, dateRange, signal);
+
+    const loaded = cachedOptions();
+    const missing = new Set(lists.filter((list) => loaded[list] === undefined));
+    const pending = pendingFilterOptionsRef.current;
+    const requests: Array<Promise<void>> = [];
+    for (const [request, batch] of pending) {
+      if (!isSameDateRange(batch.dateRange, dateRange) || !batch.lists.some((list) => missing.has(list))) continue;
+      requests.push(request);
+      for (const list of batch.lists) missing.delete(list);
+    }
+    if (missing.size > 0) {
+      const remaining = [...missing];
+      const request = fetchOptions(remaining).finally(() => { pending.delete(request); });
+      pending.set(request, { dateRange, lists: remaining });
+      requests.push(request);
+    }
+    await Promise.all(requests);
     signal.throwIfAborted();
-    loadedFilterOptionsRef.current = { dateRange, options };
-    // Either request can finish first. Keep the colour domain with its report even if a later
-    // range loads new options but fails to replace the charts.
-    setReportState((current) => (
-      current.status === "ready"
-      && current.data.catalogPackageSlugs === null
-      && isSameDateRange(current.data.report, dateRange)
-        ? { ...current, data: { ...current.data, catalogPackageSlugs: options.catalogPackageSlugs } }
-        : current
-    ));
-    return options;
+    return cachedOptions();
   }, []);
 
   const generalReportFilters = filterArea === "general" && filterState !== null
@@ -649,7 +685,7 @@ export default function App(): JSX.Element {
           status: "ready",
           data: {
             catalogPackageSlugs: loadedOptions !== null && isSameDateRange(loadedOptions.dateRange, filters.dateRange)
-              ? loadedOptions.options.catalogPackageSlugs
+              ? loadedOptions.options.catalogPackageSlugs ?? null
               : null,
             report,
             catalogInstallsReport,

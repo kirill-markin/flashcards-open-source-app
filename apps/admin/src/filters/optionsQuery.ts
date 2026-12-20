@@ -31,6 +31,7 @@ import {
   siteDeviceCategories,
   siteSources,
   type AnalyticsDateRange,
+  type AnalyticsFilterField,
   type AppStoreProductPageFilterState,
   type SiteDeviceCategory,
   type SiteSource,
@@ -39,26 +40,22 @@ import {
 
 const optionsReportLabel = "Analytics filter options";
 
-/**
- * The filter options of one date range, deliberately independent of the current selection.
- *
- * Every report is filtered server-side, so none of them can answer "who could be picked here" any
- * more: a user missing from a narrowed report is exactly the user the popup has to keep offering.
- * The deck slugs are the colour domain of the installs chart for the same reason - a deck must not
- * change colour because a filter removed another deck.
- */
-export type AnalyticsFilterOptions = Readonly<{
-  generatedAtUtc: string;
+type AnalyticsOptionLists = {
   users: ReadonlyArray<ReviewEventsByDateUser>;
   catalogPackageSlugs: ReadonlyArray<string>;
   connectionCountries: ReadonlyArray<string>;
   appUiLanguages: ReadonlyArray<string>;
-  catalogDecks: ReadonlyArray<CatalogDeckOption>;
+  installedDecks: ReadonlyArray<CatalogDeckOption>;
   catalogPlacements: ReadonlyArray<CatalogInstallPlacement>;
   catalogSources: ReadonlyArray<SiteSource>;
   catalogDeviceCategories: ReadonlyArray<SiteDeviceCategory>;
   catalogClickBrowserLanguages: ReadonlyArray<string>;
-}>;
+};
+
+export type AnalyticsOptionList = keyof AnalyticsOptionLists;
+
+// An absent list has not been queried. An empty list is a valid result, including for chart colours.
+export type AnalyticsFilterOptions = Readonly<Partial<AnalyticsOptionLists>>;
 
 /** The site visitor fields whose values come from data rather than from a declared vocabulary. */
 const siteVisitorOptionFields = [
@@ -130,12 +127,6 @@ function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): stri
     "    user_emails.email",
     "  FROM analytics.product_events_resolved AS resolved",
     "  LEFT JOIN user_emails ON user_emails.user_key = resolved.actor_id::text",
-    // `db/migrations/0115_product_analytics_resolved_view.sql` resolves `actor_id` down to
-    // `anonymous_id`, so an event with no account behind it still names one actor and is still
-    // offered here. This guard drops only the rows where even `anonymous_id` is NULL, which would
-    // group into a NULL `user_id` that `buildUserOptions` rejects - failing this query takes the
-    // whole General and Audience load down. `apps/admin/src/reports/audience/query.ts` guards the
-    // same column.
     "  WHERE resolved.actor_id IS NOT NULL",
     "    AND (",
     `      ${buildStudyAnsweredEventsFilterSql("resolved.event_name")}`,
@@ -302,15 +293,7 @@ function buildAnalyticsFilterOptionCatalogAttributionSql(columnSqlName: string):
   ].join("\n");
 }
 
-/**
- * The declared values of one closed attribution dimension that the data actually carries.
- *
- * A value outside the declared list is skipped rather than raised. A value that is never offered can
- * never be selected, so dropping it costs one popover entry and makes nothing on screen lie, while
- * raising here would blank both General and Audience whole: this list loads in the same `Promise.all`
- * as every report of both areas, and because it is not scoped by the range no date selection could
- * dodge the offending row.
- */
+// A value outside the closed vocabulary cannot be selected and should not break the other lists.
 function buildCatalogAttributionEnumOptions<Value extends string>(
   resultSet: AdminQueryResultSet,
   declaredValues: ReadonlyArray<Value>,
@@ -339,80 +322,90 @@ function buildUserOptions(resultSet: AdminQueryResultSet): ReadonlyArray<ReviewE
     });
 }
 
-function requireResultSet(
-  resultSets: ReadonlyArray<AdminQueryResultSet>,
-  index: number,
-  resultSetLabel: string,
-): AdminQueryResultSet {
-  const resultSet = resultSets[index];
-  if (resultSet === undefined) {
-    throw new Error(`${optionsReportLabel} ${resultSetLabel} result set is missing.`);
-  }
+const optionQueries: {
+  readonly [List in AnalyticsOptionList]: {
+    buildSql: (range: AnalyticsDateRange) => string;
+    read: (result: AdminQueryResultSet) => AnalyticsOptionLists[List];
+  };
+} = {
+  users: {
+    buildSql: buildAnalyticsFilterOptionUsersSql,
+    read: buildUserOptions,
+  },
+  catalogPackageSlugs: {
+    buildSql: buildAnalyticsFilterOptionPackagesSql,
+    read: (result) => result.rows.map(
+      (row) => assertIsString(row.package_slug ?? null, optionsReportLabel, "package_slug"),
+    ),
+  },
+  connectionCountries: {
+    buildSql: buildAnalyticsFilterOptionCountriesSql,
+    read: (result) => result.rows.map(
+      (row) => assertIsString(row.country ?? null, optionsReportLabel, "country"),
+    ),
+  },
+  appUiLanguages: {
+    buildSql: buildAnalyticsFilterOptionAppUiLanguagesSql,
+    read: (result) => result.rows.map(
+      (row) => assertIsString(row.ui_locale ?? null, optionsReportLabel, "ui_locale"),
+    ),
+  },
+  installedDecks: {
+    buildSql: buildAnalyticsFilterOptionCatalogDecksSql,
+    read: (result) => result.rows.map((row) => ({
+      packageVersionId: assertIsString(row.package_version_id ?? null, optionsReportLabel, "package_version_id"),
+      packageSlug: assertIsString(row.package_slug ?? null, optionsReportLabel, "package_slug"),
+    })),
+  },
+  catalogPlacements: {
+    buildSql: () => buildAnalyticsFilterOptionCatalogAttributionSql("placement"),
+    read: (result) => buildCatalogAttributionEnumOptions(result, catalogInstallPlacements, "placement"),
+  },
+  catalogSources: {
+    buildSql: () => buildAnalyticsFilterOptionCatalogAttributionSql("source"),
+    read: (result) => buildCatalogAttributionEnumOptions(result, siteSources, "source"),
+  },
+  catalogDeviceCategories: {
+    buildSql: () => buildAnalyticsFilterOptionCatalogAttributionSql("device_category"),
+    read: (result) => buildCatalogAttributionEnumOptions(result, siteDeviceCategories, "device_category"),
+  },
+  catalogClickBrowserLanguages: {
+    buildSql: () => buildAnalyticsFilterOptionCatalogAttributionSql("device_locale"),
+    read: (result) => result.rows.map(
+      (row) => assertIsString(row.option_value ?? null, optionsReportLabel, "device_locale"),
+    ),
+  },
+};
 
-  return resultSet;
+export function isAnalyticsOptionField(
+  field: AnalyticsFilterField,
+): field is Exclude<AnalyticsOptionList, "catalogPackageSlugs"> {
+  return Object.hasOwn(optionQueries, field);
 }
 
 export async function loadAnalyticsFilterOptions(
   config: AdminAppConfig,
   dateRange: AnalyticsDateRange,
+  lists: ReadonlyArray<AnalyticsOptionList>,
   signal: AbortSignal,
 ): Promise<AnalyticsFilterOptions> {
+  if (lists.length === 0) return {};
   assertValidDateRange(dateRange, optionsReportLabel);
-  const optionListSql = [
-    buildAnalyticsFilterOptionUsersSql(dateRange),
-    buildAnalyticsFilterOptionPackagesSql(dateRange),
-    buildAnalyticsFilterOptionCountriesSql(dateRange),
-    buildAnalyticsFilterOptionAppUiLanguagesSql(dateRange),
-    buildAnalyticsFilterOptionCatalogDecksSql(),
-    buildAnalyticsFilterOptionCatalogAttributionSql("placement"),
-    buildAnalyticsFilterOptionCatalogAttributionSql("source"),
-    buildAnalyticsFilterOptionCatalogAttributionSql("device_category"),
-    buildAnalyticsFilterOptionCatalogAttributionSql("device_locale"),
-  ];
-  const response = await runAdminQuery(config, optionListSql.join(";\n"), signal);
-  if (response.resultSets.length !== optionListSql.length) {
-    throw new Error(`${optionsReportLabel} must return exactly ${optionListSql.length} result sets. Got ${response.resultSets.length}.`);
+  const sql = lists.map((list) => optionQueries[list].buildSql(dateRange)).join(";\n");
+  const { resultSets } = await runAdminQuery(config, sql, signal);
+  if (resultSets.length !== lists.length) {
+    throw new Error(`${optionsReportLabel} must return exactly ${lists.length} result sets. Got ${resultSets.length}.`);
   }
-  const resultSets = response.resultSets;
 
-  return {
-    generatedAtUtc: response.executedAtUtc,
-    users: buildUserOptions(requireResultSet(resultSets, 0, "user")),
-    catalogPackageSlugs: requireResultSet(resultSets, 1, "package").rows.map(
-      (row) => assertIsString(row.package_slug ?? null, optionsReportLabel, "package_slug"),
-    ),
-    connectionCountries: requireResultSet(resultSets, 2, "connection country").rows.map(
-      (row) => assertIsString(row.country ?? null, optionsReportLabel, "country"),
-    ),
-    appUiLanguages: requireResultSet(resultSets, 3, "app UI language").rows.map(
-      (row) => assertIsString(row.ui_locale ?? null, optionsReportLabel, "ui_locale"),
-    ),
-    catalogDecks: requireResultSet(resultSets, 4, "catalog deck").rows.map((row) => ({
-      packageVersionId: assertIsString(
-        row.package_version_id ?? null,
-        optionsReportLabel,
-        "package_version_id",
-      ),
-      packageSlug: assertIsString(row.package_slug ?? null, optionsReportLabel, "package_slug"),
-    })),
-    catalogPlacements: buildCatalogAttributionEnumOptions(
-      requireResultSet(resultSets, 5, "catalog placement"),
-      catalogInstallPlacements,
-      "placement",
-    ),
-    catalogSources: buildCatalogAttributionEnumOptions(
-      requireResultSet(resultSets, 6, "catalog source"),
-      siteSources,
-      "source",
-    ),
-    catalogDeviceCategories: buildCatalogAttributionEnumOptions(
-      requireResultSet(resultSets, 7, "catalog device category"),
-      siteDeviceCategories,
-      "device_category",
-    ),
-    catalogClickBrowserLanguages: requireResultSet(resultSets, 8, "catalog click browser language")
-      .rows.map((row) => assertIsString(row.option_value ?? null, optionsReportLabel, "device_locale")),
-  };
+  const options: Partial<AnalyticsOptionLists> = {};
+  lists.forEach(<List extends AnalyticsOptionList>(list: List, index: number) => {
+    const result = resultSets[index];
+    if (result === undefined) {
+      throw new Error(`${optionsReportLabel} ${list} result set is missing.`);
+    }
+    options[list] = optionQueries[list].read(result);
+  });
+  return options;
 }
 
 const siteVisitorOptionsReportLabel = "Web engaged filter options";
