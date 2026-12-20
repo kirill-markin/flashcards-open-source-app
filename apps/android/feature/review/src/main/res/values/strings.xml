@@ -89,12 +89,14 @@
     <string name="review_speech_unavailable">Speech is unavailable on this device.</string>
     <string name="review_media_attachment_label">Attachment</string>
     <string name="review_media_audio_label">Audio attachment</string>
+    <string name="review_media_audio_focus_denied">Android didn’t allow audio playback. Try again in a moment.</string>
     <string name="review_media_audio_play">Play %1$s</string>
     <string name="review_media_audio_stop">Stop %1$s</string>
     <string name="review_media_copy_link">Copy link</string>
     <string name="review_media_image_label">Managed image</string>
     <string name="review_media_download">Download</string>
     <string name="review_media_loading">Loading media...</string>
+    <string name="review_media_no_viewer">No installed app can open this file type.</string>
     <string name="review_media_open_attachment">Open</string>
     <string name="review_media_processing">Processing image...</string>
     <string name="review_media_processing_failed">Image processing failed</string>

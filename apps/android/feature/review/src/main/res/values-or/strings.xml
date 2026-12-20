@@ -84,12 +84,14 @@
     <string name="review_speech_unavailable">ଏହି ଡିଭାଇସ୍‌ରେ ପଢ଼ି ଶୁଣାଇବା ସୁବିଧା ଉପଲବ୍ଧ ନାହିଁ।</string>
     <string name="review_media_attachment_label">ସଂଲଗ୍ନ ଫାଇଲ୍</string>
     <string name="review_media_audio_label">ସଂଲଗ୍ନ ଅଡିଓ</string>
+    <string name="review_media_audio_focus_denied">Android ଅଡିଓ ଚଲାଇବାକୁ ଅନୁମତି ଦେଇନାହିଁ। କିଛି ସମୟ ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="review_media_audio_play">%1$s ଚଲାନ୍ତୁ</string>
     <string name="review_media_audio_stop">%1$s ବନ୍ଦ କରନ୍ତୁ</string>
     <string name="review_media_copy_link">ଲିଙ୍କ୍ କପି କରନ୍ତୁ</string>
     <string name="review_media_image_label">ଆପ୍‌ରେ ସେଭ୍ ହୋଇଥିବା ଛବି</string>
     <string name="review_media_download">ଡାଉନଲୋଡ୍ କରନ୍ତୁ</string>
     <string name="review_media_loading">ମିଡିଆ ଲୋଡ୍ ହେଉଛି…</string>
+    <string name="review_media_no_viewer">ଇନଷ୍ଟଲ୍ ହୋଇଥିବା କୌଣସି ଆପ୍ ଏହି ପ୍ରକାରର ଫାଇଲ୍ ଖୋଲିପାରିବ ନାହିଁ।</string>
     <string name="review_media_open_attachment">ଖୋଲନ୍ତୁ</string>
     <string name="review_media_processing">ଛବି ପ୍ରକ୍ରିୟାକରଣ ହେଉଛି…</string>
     <string name="review_media_processing_failed">ଛବି ପ୍ରକ୍ରିୟାକରଣ ବିଫଳ ହେଲା</string>

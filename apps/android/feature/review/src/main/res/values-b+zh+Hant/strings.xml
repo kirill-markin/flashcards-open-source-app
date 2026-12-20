@@ -83,12 +83,14 @@
     <string name="review_speech_unavailable">此裝置無法使用朗讀功能。</string>
     <string name="review_media_attachment_label">附件</string>
     <string name="review_media_audio_label">音訊附件</string>
+    <string name="review_media_audio_focus_denied">Android 未允許播放音訊，請稍後再試。</string>
     <string name="review_media_audio_play">播放 %1$s</string>
     <string name="review_media_audio_stop">停止播放 %1$s</string>
     <string name="review_media_copy_link">複製連結</string>
     <string name="review_media_image_label">受管理的圖片</string>
     <string name="review_media_download">下載</string>
     <string name="review_media_loading">正在載入媒體…</string>
+    <string name="review_media_no_viewer">已安裝的應用程式都無法開啟這類檔案。</string>
     <string name="review_media_open_attachment">開啟</string>
     <string name="review_media_processing">正在處理圖片…</string>
     <string name="review_media_processing_failed">圖片處理失敗</string>

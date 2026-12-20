@@ -83,12 +83,14 @@
     <string name="review_speech_unavailable">Bacaan suara tidak tersedia pada peranti ini.</string>
     <string name="review_media_attachment_label">Lampiran</string>
     <string name="review_media_audio_label">Lampiran audio</string>
+    <string name="review_media_audio_focus_denied">Android tidak membenarkan main balik audio. Cuba lagi sebentar lagi.</string>
     <string name="review_media_audio_play">Mainkan %1$s</string>
     <string name="review_media_audio_stop">Hentikan %1$s</string>
     <string name="review_media_copy_link">Salin pautan</string>
     <string name="review_media_image_label">Imej terurus</string>
     <string name="review_media_download">Muat turun</string>
     <string name="review_media_loading">Memuatkan media…</string>
+    <string name="review_media_no_viewer">Tiada aplikasi yang dipasang boleh membuka jenis fail ini.</string>
     <string name="review_media_open_attachment">Buka</string>
     <string name="review_media_processing">Memproses imej…</string>
     <string name="review_media_processing_failed">Pemprosesan imej gagal</string>

@@ -32,6 +32,7 @@ internal enum class ReviewAudioPlaybackState {
     IDLE,
     LOADING,
     PLAYING,
+    FOCUS_DENIED,
     FAILED
 }
 
@@ -175,8 +176,11 @@ internal class ReviewAudioPlayback(
                 }
                 .build()
             audioFocus = focus
-            check(audioManager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                "Android denied audio focus for the attachment."
+            if (audioManager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                Log.w("ReviewAudioPlayback", "event=review_audio_focus_denied mediaAssetId=${control.mediaAssetId}")
+                stop()
+                status = ReviewAudioStatus(control = control, state = ReviewAudioPlaybackState.FOCUS_DENIED, failure = null)
+                return
             }
             ContextCompat.registerReceiver(
                 context,
