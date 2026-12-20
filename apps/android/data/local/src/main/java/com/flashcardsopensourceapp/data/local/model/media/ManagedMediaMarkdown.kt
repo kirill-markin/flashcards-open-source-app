@@ -36,14 +36,33 @@ data class ManagedImageMarkdownMatch(
 fun findManagedImageMarkdownMatches(text: String): List<ManagedImageMarkdownMatch> {
     if ('!' !in text || !text.contains(managedMediaAssetSchemePrefix, ignoreCase = true)) return emptyList()
 
+    val root = managedMarkdownTree(text)
+    return buildList { collectManagedImages(node = root, text = text, matches = this) }
+}
+
+internal fun managedAttachmentReferences(text: String): Set<ManagedMediaReference> {
+    if (!text.contains(managedMediaAssetSchemePrefix, ignoreCase = true)) return emptySet()
+    return buildSet {
+        fun visit(node: ASTNode) {
+            if (node.type == MarkdownElementTypes.LINK_DESTINATION) {
+                val destination = text.substring(node.startOffset, node.endOffset).removeSurrounding("<", ">")
+                parseManagedMediaReference(destination)?.let(::add)
+            } else {
+                node.children.forEach(::visit)
+            }
+        }
+        visit(managedMarkdownTree(text))
+    }
+}
+
+private fun managedMarkdownTree(text: String): ASTNode {
     // Prevent autolink tokenization of angle-wrapped destinations without shifting source offsets.
     val parserText: CharSequence = managedAngleDestinationSchemeRegex.replace(text) { it.value.dropLast(1) + "§" }
-    val root = MarkdownParser(
+    return MarkdownParser(
         flavour = GFMFlavourDescriptor(),
         assertionsEnabled = true,
         cancellationToken = CancellationToken.NonCancellable
     ).buildMarkdownTreeFromString(parserText)
-    return buildList { collectManagedImages(node = root, text = text, matches = this) }
 }
 
 private fun collectManagedImages(
