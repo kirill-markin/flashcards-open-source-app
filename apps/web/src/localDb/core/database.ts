@@ -182,7 +182,8 @@ export function isIndexedDbCursorLostError(error: unknown): boolean {
   const cause: unknown = error instanceof Error ? error.cause : null;
   return cause instanceof DOMException
     && cause.name === "UnknownError"
-    && cause.message === "Attempt to iterate a cursor that doesn't exist"
+    && (cause.message === "Attempt to iterate a cursor that doesn't exist"
+      || cause.message === "Attempt to open a cursor in database without an in-progress transaction")
     && isIndexedDbOpenRecoveryError(error) === false;
 }
 

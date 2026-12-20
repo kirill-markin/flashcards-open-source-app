@@ -38,7 +38,10 @@ describe("localDb reviews", () => {
     await seedCursorFixtures();
   });
 
-  it("restarts the full Review snapshot when its timeline cursor is lost", async () => {
+  it.each([
+    "Attempt to iterate a cursor that doesn't exist",
+    "Attempt to open a cursor in database without an in-progress transaction",
+  ])("restarts the full Review snapshot after a timeline cursor error (%s)", async (message) => {
     await replaceCards(workspaceId, sampleCards.map((card) => card.cardId === "due-other"
       ? { ...card, dueAt: "2025-01-07T23:59:30.000Z", fsrsLastReviewedAt: "2025-01-07T23:59:00.000Z" }
       : card));
@@ -55,7 +58,7 @@ describe("localDb reviews", () => {
         }
         transactions.add(source.objectStore.transaction);
         if (transactions.size === 1) {
-          throw new DOMException("Attempt to iterate a cursor that doesn't exist", "UnknownError");
+          throw new DOMException(message, "UnknownError");
         }
       });
 
