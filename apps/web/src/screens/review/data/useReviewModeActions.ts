@@ -201,12 +201,26 @@ export function useReviewModeActions(
     }
   }, [scope]);
 
+  const practiceRun = scopedView?.run;
+  useInsertionEffect(() => {
+    if (!practiceRun) return;
+    const { session } = practiceRun;
+    history.practiceRun.current = {
+      runId: session.runId,
+      submissions: 0,
+      reconcile: (snapshot) => {
+        if (isCurrentRun(practiceRun) && session.reconcileUndos(snapshot)) refreshPractice(practiceRun, new Set());
+      },
+    };
+    return () => {
+      history.practiceRun.current = undefined;
+      void history.releasePracticeRollbacks(session.runId);
+    };
+  }, [practiceRun]);
+
   useLayoutEffect(() => {
-    const run = runRef.current;
-    if (run?.scope === scope && history.practice && run.session.reconcileUndos(history.practice)) {
-      refreshPractice(run, new Set());
-    }
-  }, [scope, history.practice]);
+    history.updatePending();
+  }, [practiceRun]);
 
   const sourceVersion = JSON.stringify([data.localReadVersion, data.syncAppliedRemoteChangesVersion, filter,
     filter.kind === "deck" ? decks.find((deck) => deck.deckId === filter.deckId)?.filterDefinition : null]);
@@ -223,10 +237,12 @@ export function useReviewModeActions(
   useEffect(() => {
     const run = runRef.current;
     if (!isPractice || run === null || run.scope !== scope) return;
-    if (practice?.isEmpty && run.lastShown !== null) {
-      track({ name: "practice_ended", screen: "review", reason: "no_active_cards" });
-      run.lastShown = null;
-      run.sessionId = createBrowserUuidV4();
+    if (practice?.isEmpty && !history.pending && run.lastShown !== null && run.session.snapshot().isEmpty) {
+      endPractice(run, "no_active_cards");
+      const next = newPracticeRun(run.scope, run.source);
+      runRef.current = next;
+      void fill(next, next.session.refill());
+      return;
     }
     if (current === null) return;
     function shown(): void {
@@ -239,7 +255,7 @@ export function useReviewModeActions(
     shown();
     document.addEventListener("visibilitychange", shown);
     return () => document.removeEventListener("visibilitychange", shown);
-  }, [isPractice, scope, current, practice?.isEmpty]);
+  }, [isPractice, scope, current, practice?.isEmpty, history.pending]);
 
   async function reportPracticeFailure(error: unknown, cardId: string, action: PracticeAction): Promise<void> {
     // A mode change ends the run, but the failed write still belongs to this workspace.
@@ -266,7 +282,9 @@ export function useReviewModeActions(
 
   async function undo(): Promise<boolean> {
     if (scope === null || scope !== scopeRef.current || modeRef.current !== mode || workspaceId === null) return false;
-    const result = await history.undo();
+    const target = history.entry?.payload;
+    const timer = target && "sessionId" in target ? runRef.current?.session.beforeUndo(target.cardId) : undefined;
+    const result = await history.undo(timer);
     if (result === null || ownerRef.current !== owner) return false;
     const { entry, card } = result;
     const nextSession = review.restoreStudy(result);
@@ -318,22 +336,25 @@ export function useReviewModeActions(
     }
 
     const run = runRef.current;
-    if (run === null || current === null || current.card.cardId !== card.cardId) return "stale";
+    const delivery = history.practiceRun.current;
+    if (run === null || delivery?.runId !== run.session.runId || current === null || current.card.cardId !== card.cardId) return "stale";
     const repeatInScope = current.pinnedActionId === undefined || isCardInReviewScope(current.card, filter, decks);
     const transition = run.session.advance(current.presentationId, action, timing, repeatInScope);
     if (transition === null) return "stale";
     const { next, tappedAtMillis, delaySeconds, shown } = transition;
+    delivery.submissions += 1;
     publish(run, next);
     if (next.needsRefill && !next.isPromotionPending) void fill(run, run.session.refill());
     data.setErrorMessage("");
     const base = {
       card: shown.card, filter, tappedAtMillis, delaySeconds, sessionId: run.sessionId, pinnedActionId: shown.pinnedActionId,
+      practiceTimer: transition.practiceTimer,
     };
     try {
       const result = await history.save(action === "later"
         ? { ...base, kind: "practice_later" }
         : { ...base, kind: "practice_rating", rating: action, timeZone: getBrowserTimeZone(), shownEarly: shown.shownEarly });
-      transition.remember(result.entry.actionId);
+      transition.remember(result.entry.actionId, result.practiceTimer);
     } catch (error) {
       if (markIndexedDbOpenRecoveryFailureAndCheckActive(recovery, error)) return "cancelled";
       if (error instanceof ReviewCardUnavailableError && isCurrentRun(run)) {
@@ -356,6 +377,9 @@ export function useReviewModeActions(
         setView({ run, snapshot: run.session.snapshot(), loadError: t("appError.technicalError.message") });
       }
       return "failed";
+    } finally {
+      delivery.submissions -= 1;
+      history.updatePending();
     }
     if (action === "later") track({ name: "review_deferred", screen: "review", mode, delaySeconds });
     return runRef.current === run ? "saved" : "stale";

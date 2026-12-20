@@ -1,3 +1,4 @@
+import type { PracticeTimerChange } from "./practiceRollback";
 import type { StudyPushOperation, StudyStackEntry } from "../../types/studyActions";
 import type { SyncPushOperation } from "../../types";
 import {
@@ -32,6 +33,7 @@ export type PersistedOutboxRecord = Readonly<{
   lastError: string;
   studyCardId?: string;
   studyEntry?: StudyStackEntry;
+  practiceTimer?: PracticeTimerChange;
   studyAcknowledged?: true;
   reviewDispatched?: boolean;
   requiresStudySupport?: true;

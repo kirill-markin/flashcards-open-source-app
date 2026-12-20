@@ -1,4 +1,7 @@
 import { createBrowserUuidV4 } from "../../../browserUuid";
+import type {
+  ConfirmedPracticeTimers, PracticeRepeat as Repeat, PracticeRollbacks, PracticeTimerChange,
+} from "../../../localDb/sync/practiceRollback";
 import type { PracticeCandidates, PracticeCursor } from "../../../localDb/reviews/practiceCandidates";
 import { studyStackLimit, type StudyStackEntry } from "../../../types/studyActions";
 import type { Card, ReviewRating } from "../../../types";
@@ -54,11 +57,11 @@ export type PracticeTransition = Readonly<{
   tappedAtMillis: number;
   delaySeconds: number;
   next: PracticeSnapshot;
-  remember: (actionId: string) => void;
+  practiceTimer: PracticeTimerChange;
+  remember: (actionId: string, committed: PracticeTimerChange | undefined) => void;
   rollback: () => Promise<PracticeSnapshot | null>;
 }>;
 
-type Repeat = Readonly<{ cardId: string; returnAtMillis: number; turn: number }>;
 type Heap = Readonly<{ value: Repeat; left: Heap; right: Heap; rank: number }> | null;
 
 function compareRepeats(left: Repeat, right: Repeat): number {
@@ -270,9 +273,13 @@ function rechecked<T extends PracticePresentation>(item: T | null, cards: Readon
 export type PracticeHistory = Readonly<{
   stack: ReadonlyArray<StudyStackEntry>;
   rolledBackUndoIds: ReadonlySet<string>;
+  practiceRollbacks?: PracticeRollbacks;
+  confirmedPracticeTimers?: ConfirmedPracticeTimers;
 }>;
 
 export type PracticeSession = Readonly<{
+  runId: string;
+  beforeUndo: (cardId: string) => PracticeTimerChange;
   snapshot: () => PracticeSnapshot;
   restore: (card: Card, actionId: string, confirmed: boolean) => PracticeSnapshot;
   reconcileUndos: (history: PracticeHistory) => boolean;
@@ -284,10 +291,15 @@ export type PracticeSession = Readonly<{
 }>;
 
 export function createPracticeSession(initialSource: PracticeCandidates, clock: () => number): PracticeSession {
+  const runId = createBrowserUuidV4();
   const touched = new Map<string, Repeat>();
   const discarded = new WeakSet<Repeat>();
-  const timers = new Map<string, { prior: Repeat | undefined; repeat: Repeat }>();
-  const provisionalUndos = new Map<string, { cardId: string; repeat: Repeat | undefined; confirmed: boolean }>();
+  type Timer = { prior: Repeat | undefined; repeat: Repeat };
+  const timers = new Map<string, Timer>();
+  const confirmedTimers = new Map<string, Timer>();
+  let reconciledGeneration = 0;
+  const saving = new Set<Timer>();
+  const provisionalUndos = new Map<string, { cardId: string; turn: number; repeat: Repeat | undefined; confirmed: boolean }>();
   let source = initialSource;
   let state: State = { current: null, prepared: null, ready: [], tail: firstPass(discarded) };
   let turn = 0;
@@ -400,14 +412,19 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     return refill();
   }
 
+  function timerFor(actionId: string): Timer | undefined {
+    return timers.get(actionId) ?? confirmedTimers.get(actionId);
+  }
+
   function restore(card: Card, actionId: string, confirmed: boolean): PracticeSnapshot {
     const { cardId } = card;
     const queued = touched.get(cardId);
     if (queued !== undefined) discarded.add(queued);
-    const saved = timers.get(actionId);
+    const saved = timerFor(actionId);
     // A turn from another session has no local snapshot, but its pin can displace a live timer.
     provisionalUndos.delete(actionId);
-    provisionalUndos.set(actionId, { cardId, repeat: saved?.repeat ?? queued, confirmed });
+    turn += 1;
+    provisionalUndos.set(actionId, { cardId, turn, repeat: saved?.repeat ?? queued, confirmed });
     if (provisionalUndos.size > studyStackLimit) provisionalUndos.delete(provisionalUndos.keys().next().value!);
     const prior = saved?.prior === undefined ? undefined : { ...saved.prior };
     if (prior === undefined) touched.delete(cardId);
@@ -438,9 +455,57 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     return snapshot();
   }
 
-  function reconcileUndos({ stack, rolledBackUndoIds }: PracticeHistory): boolean {
+  function beforeTurn(cardId: string): PracticeTimerChange {
+    // Undo can restore an older (or absent) repeat after an unseen rejection.
+    let priorUndoTurn: number | undefined;
+    for (const undo of provisionalUndos.values()) {
+      if (undo.cardId === cardId) priorUndoTurn = undo.turn;
+    }
+    return { runId, turn: turn + 1, prior: touched.get(cardId), reconciledGeneration, priorUndoTurn };
+  }
+
+  function reconcileUndos({ stack, rolledBackUndoIds, practiceRollbacks, confirmedPracticeTimers }: PracticeHistory): boolean {
+    if (ended) return false;
     const restored = new Map<string, Repeat | undefined>();
     const returned = new Set(stack.map((entry) => entry.actionId));
+    const refusedPins = new Set([...rolledBackUndoIds, ...returned]);
+    confirmedTimers.clear();
+    for (const [id, timer] of confirmedPracticeTimers ?? []) {
+      if (timer.runId === runId) confirmedTimers.set(id, { prior: timer.prior, repeat: timer.repeat });
+    }
+
+    // Both live workspace notifications and pageshow read the same committed settlement.
+    const rollbacks = practiceRollbacks?.runId === runId ? practiceRollbacks.cards : undefined;
+    const seen = reconciledGeneration;
+    for (const [cardId, change] of rollbacks ?? []) {
+      const { generation, firstTurn, lastTurn, prior } = change;
+      if (generation <= seen) continue;
+      reconciledGeneration = Math.max(reconciledGeneration, generation);
+      let undidSurvivor = false;
+      for (const [id, undo] of provisionalUndos) {
+        if (undo.cardId !== cardId) continue;
+        if (undo.turn > lastTurn) {
+          if ((undo.repeat?.turn ?? 0) <= lastTurn) undidSurvivor = true;
+        } else if (undo.turn >= firstTurn) {
+          refusedPins.add(id);
+          provisionalUndos.delete(id);
+        }
+      }
+      for (const [id, timer] of timers) {
+        if (timer.repeat.cardId === cardId && timer.repeat.turn >= firstTurn && timer.repeat.turn <= lastTurn) timers.delete(id);
+      }
+      // Undoing a surviving older action supersedes the rollback. Undoing a regrade
+      // must still restore the corrected prior of that regrade.
+      if (undidSurvivor) continue;
+      // An independent tap can land before this tab sees the rejection. Repair its Undo snapshot too.
+      for (const timer of [...timers.values(), ...confirmedTimers.values(), ...saving]) {
+        if (timer.repeat.cardId === cardId && timer.repeat.turn > lastTurn && (timer.prior?.turn ?? 0) <= lastTurn) {
+          timer.prior = prior;
+        }
+      }
+      if ((touched.get(cardId)?.turn ?? 0) <= lastTurn) restored.set(cardId, prior);
+    }
+
     function restoreTurn(actionId: string): void {
       const undo = provisionalUndos.get(actionId);
       if (!undo) return;
@@ -457,34 +522,44 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
       if (!returned.has(id) && provisionalUndos.get(id)?.confirmed) restoreTurn(id);
     }
     for (const { actionId, payload: { cardId } } of [...stack].reverse()) {
-      const timer = timers.get(actionId);
+      const timer = timerFor(actionId);
       // A later surviving turn may have captured the provisional timer or a rejected dependent turn.
       const prior = restored.get(cardId);
-      if (timer !== undefined && restored.has(cardId) && timer.repeat.turn > (prior?.turn ?? 0)) {
+      if (timer !== undefined && restored.has(cardId) && timer.repeat.turn > (prior?.turn ?? 0)
+        && timer.repeat.turn > (rollbacks?.get(cardId)?.lastTurn ?? 0)) {
         timer.prior = prior;
         restored.set(cardId, timer.repeat);
       }
       restoreTurn(actionId);
     }
+    return applyRestoredTurns(restored, refusedPins);
+  }
+
+  function applyRestoredTurns(restored: Map<string, Repeat | undefined>, refusedPins: ReadonlySet<string>): boolean {
     const removed = new Set<string>();
     let { tail, current, prepared } = state;
     for (const item of [current, prepared]) {
-      if (item?.pinnedActionId === undefined) continue;
+      if (!item) continue;
       const { card: { cardId }, pinnedActionId } = item;
-      if (rolledBackUndoIds.has(pinnedActionId) || returned.has(pinnedActionId)) {
+      if (pinnedActionId !== undefined && refusedPins.has(pinnedActionId)) {
         if (!restored.has(cardId)) restored.set(cardId, touched.get(cardId));
         continue;
       }
-      // A newer Undo may have already pinned this card before the delayed pull.
-      // Correct its prior timer in place without replacing the presentation.
-      const prior = restored.get(cardId);
+      // Preserve eligible presentations, including a newer Undo pin, while correcting their timing.
+      if (!restored.has(cardId)) continue;
+      let prior = restored.get(cardId);
       restored.delete(cardId);
-      const timer = timers.get(pinnedActionId);
-      if (!prior || !timer || timer.repeat.turn <= prior.turn || (timer.prior?.turn ?? 0) >= prior.turn) continue;
-      timer.prior = prior;
-      touched.set(cardId, { ...prior });
-      const { returnAtMillis } = prior;
-      if (item === current) current = { ...current, returnAtMillis, shownEarly: returnAtMillis > clock() };
+      if (pinnedActionId !== undefined) {
+        const timer = timerFor(pinnedActionId);
+        if (!timer || timer.repeat.turn <= (prior?.turn ?? 0)) continue;
+        if ((timer.prior?.turn ?? 0) < (prior?.turn ?? 0)) timer.prior = prior;
+        prior = timer.prior;
+      }
+      if (prior?.turn === touched.get(cardId)?.turn) continue;
+      if (prior) touched.set(cardId, { ...prior });
+      else touched.delete(cardId);
+      const returnAtMillis = prior?.returnAtMillis ?? null;
+      if (item === current) current = { ...current, returnAtMillis, shownEarly: returnAtMillis !== null && returnAtMillis > clock() };
       else prepared = { ...item, returnAtMillis };
     }
     for (const [cardId, repeat] of restored) {
@@ -521,8 +596,10 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     const tappedAtMillis = clock();
     const delaySeconds = practiceDelaySeconds(timing, action);
     const cardId = shown.card.cardId;
-    const priorTimer = touched.get(cardId);
     const repeat = { cardId, returnAtMillis: tappedAtMillis + delaySeconds * 1000, turn: turn + 1 };
+    const practiceTimer = beforeTurn(cardId);
+    const timer = { prior: practiceTimer.prior, repeat };
+    saving.add(timer);
     let window: Window = state;
     if (invalidated === null) {
       const queue = repeatInScope ? enqueue(upcoming(state), repeat) : upcoming(state);
@@ -559,7 +636,10 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
       for (const id of ids) {
         if (!updated.has(id)) touched.delete(id);
       }
-      const restored = rechecked(shown, updated);
+      const prior = timer.prior;
+      const restored = rechecked(prior === practiceTimer.prior ? shown : {
+        ...shown, returnAtMillis: prior?.returnAtMillis ?? null, shownEarly: prior !== undefined && prior.returnAtMillis > clock(),
+      }, updated);
       updated.delete(cardId);
       let current = rechecked(state.current, updated);
       let prepared = rechecked(state.prepared, updated);
@@ -580,7 +660,7 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
         if (current !== null) prepared = current;
         current = restored;
       }
-      if (restored !== null && priorTimer !== undefined) touched.set(cardId, priorTimer);
+      if (restored !== null && timer.prior !== undefined) touched.set(cardId, timer.prior);
       else touched.delete(cardId);
 
       const now = clock();
@@ -591,12 +671,17 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
       return snapshot();
     };
 
-    function remember(actionId: string): void {
+    function remember(actionId: string, committed: PracticeTimerChange | undefined): void {
       if (ended) return;
-      timers.set(actionId, { prior: priorTimer, repeat });
+      saving.delete(timer);
+      if (committed) timer.prior = committed.prior;
+      timers.set(actionId, timer);
       if (timers.size > studyStackLimit) timers.delete(timers.keys().next().value!);
     }
-    return { shown, tappedAtMillis, delaySeconds, next: snapshot(), remember, rollback };
+    return {
+      shown, tappedAtMillis, delaySeconds, next: snapshot(), practiceTimer, remember,
+      rollback: () => rollback().finally(() => saving.delete(timer)),
+    };
   }
 
   async function preview(limit: number): Promise<PracticePreview | null> {
@@ -629,10 +714,12 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     invalidated = null;
     reversibleTap = null;
     timers.clear();
+    confirmedTimers.clear();
+    saving.clear();
     provisionalUndos.clear();
     touched.clear();
     state = { current: null, prepared: null, ready: [], tail: firstPass(discarded) };
   }
 
-  return { snapshot, refill, refresh, advance, restore, reconcileUndos, preview, end };
+  return { runId, beforeUndo: beforeTurn, snapshot, refill, refresh, advance, restore, reconcileUndos, preview, end };
 }

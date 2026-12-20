@@ -16,6 +16,7 @@ import {
 } from "../core/database";
 import { mapReviewedAtClientToLocalDate, updateReviewHistory } from "../progress/dailyCounts";
 import { SyncCacheOwnerChangedError, withSyncCacheOwner } from "../sync/cloudSettings";
+import { requestPracticeRollback, type PracticeTimerChange } from "../sync/practiceRollback";
 import { enqueueCardOrStudyWrite, type PersistedOutboxRecord } from "../sync/outbox";
 import { putPracticeAnswersInTransaction, requestReviewDeferral, ReviewCardUnavailableError, reviewModeScope } from "./reviewModes";
 import { applicableDeferralUntilMillis, canPresentReviewCard, type ReviewUndoPin } from "./reviewSchedule";
@@ -34,12 +35,19 @@ export type StudyTap = Readonly<{
   | Readonly<{ kind: "review_later"; delaySeconds: number; reviewPin?: ReviewUndoPin }>
   | Readonly<{
     kind: "practice_rating"; sessionId: string; delaySeconds: number; rating: ReviewRating;
-    timeZone: string; shownEarly: boolean; pinnedActionId?: string;
+    timeZone: string; shownEarly: boolean; pinnedActionId?: string; practiceTimer?: PracticeTimerChange;
   }>
-  | Readonly<{ kind: "practice_later"; sessionId: string; delaySeconds: number; pinnedActionId?: string }>
+  | Readonly<{
+    kind: "practice_later"; sessionId: string; delaySeconds: number; pinnedActionId?: string; practiceTimer?: PracticeTimerChange;
+  }>
 );
 
-export type StudyUndo = Readonly<{ kind: "undo"; targetActionId: string; tappedAtMillis: number }>;
+export type StudyUndo = Readonly<{
+  kind: "undo";
+  targetActionId: string;
+  tappedAtMillis: number;
+  practiceTimer?: PracticeTimerChange;
+}>;
 export type StudyWriteOwner = StudyOwner & Readonly<{ guest: boolean; converting: boolean; requireCurrentWorkspace: () => void }>;
 
 export type StudyCommit = Readonly<{
@@ -49,6 +57,7 @@ export type StudyCommit = Readonly<{
   entry: StudyStackEntry;
   top: StudyStackEntry | null;
   undoTargetConfirmed: boolean;
+  practiceTimer?: PracticeTimerChange;
   localReviewSequence: number;
   didChangeProgressHistory: boolean;
   didChangeReviewSchedule: boolean;
@@ -251,6 +260,9 @@ export async function commitStudyAction(owner: StudyWriteOwner, tap: StudyTap | 
         requireFilter(transaction, next, workspaceId, filter, card, pinned, () => {
           const settings: IDBRequest<WorkspaceSettingsRecord | undefined> = transaction.objectStore("workspaceSettings").get(workspaceId);
           const deferral = requestReviewDeferral(transaction, scope, cardId);
+          const timer = tap.kind === "undo" || "sessionId" in tap ? tap.practiceTimer : undefined;
+          const rollback = timer && (state.practiceRollbackRuns?.get(timer.runId) ?? 0) > timer.reconciledGeneration
+            ? requestPracticeRollback(transaction, scope, timer.runId, cardId) : undefined;
           const predecessor = requestPredecessor(transaction, scope, cardId);
           next(predecessor, (cursor) => {
             owner.signal?.throwIfAborted();
@@ -276,10 +288,16 @@ export async function commitStudyAction(owner: StudyWriteOwner, tap: StudyTap | 
               previousDeferredUntil: "maintenanceRevision" in operation.payload && until !== null
                 ? new Date(until).toISOString() : null,
             } : target!;
+            // Settlement in another tab can precede both this commit and its notification.
+            const missed = rollback?.result;
+            const practiceTimer = timer && missed && missed.generation > timer.reconciledGeneration
+              && Math.max(timer.prior?.turn ?? 0, timer.priorUndoTurn ?? 0) <= missed.lastTurn
+              ? { ...timer, prior: missed.prior } : timer;
             const record: PersistedOutboxRecord = {
               workspaceId, operationId, operation, createdAt: clientUpdatedAt, attemptCount: 0, lastError: "",
               reviewModeOwnerKey: scope.ownerKey, studyCardId: cardId, studyEntry: entry, previousDeferral: hold,
               ...(operation.entityType === "study_action" && entry.payload.kind === "review_rating" && { reviewDispatched: false }),
+              ...(practiceTimer && { practiceTimer }),
               affectsReviewSchedule: entry.payload.kind === "review_rating",
             };
             const { card: result, deferredUntilMillis } = persistEffects(
@@ -291,7 +309,8 @@ export async function commitStudyAction(owner: StudyWriteOwner, tap: StudyTap | 
             transaction.objectStore("studyState").put(updated);
             advanceLocalReviewSequence(transaction, next, workspaceId, (localReviewSequence) => {
               committed = {
-                operationId, deferredUntilMillis, entry, card: result, localReviewSequence, top: topStudyAction(updated, tap.tappedAtMillis),
+                operationId, deferredUntilMillis, entry, card: result, practiceTimer, localReviewSequence,
+                top: topStudyAction(updated, tap.tappedAtMillis),
                 undoTargetConfirmed: target !== null && state.confirmedActionIds?.includes(target.actionId) === true,
                 didChangeProgressHistory: "rating" in entry.payload, didChangeReviewSchedule: result !== card,
               };

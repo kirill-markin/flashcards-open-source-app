@@ -11,6 +11,7 @@ import { ReviewCardUnavailableError, reviewModeScope } from "../../../localDb/re
 import type { StudyCommit, StudyTap, StudyUndo } from "../../../localDb/reviews/studyActions";
 import { emptyStudyState, requestStudyCancellation, requestStudyState, topStudyAction, type StudyOwner } from "../../../localDb/reviews/studyState";
 import { runSyncCacheWrite, SyncCacheOwnerChangedError } from "../../../localDb/sync/cloudSettings";
+import { deletePracticeRollbacks, requestPracticeRollbacks, type PracticeRollbacks } from "../../../localDb/sync/practiceRollback";
 import { captureAppOperationError } from "../../../observability/appOperationObservation";
 import { studyStackLimit, type StudyStackEntry } from "../../../types/studyActions";
 import { reviewRatingTitle } from "../components/reviewRatingOptions";
@@ -39,23 +40,46 @@ export function studyActionError(
 type Target = Readonly<{
   owner: string;
   entry: StudyStackEntry | null;
-  practice?: PracticeHistory;
 }>;
 
-async function readHistory(owner: StudyOwner, undoIds: ReadonlyArray<string>) {
+type PracticeDelivery = {
+  readonly runId: string;
+  submissions: number;
+  readonly reconcile: (history: PracticeHistory) => void;
+  rollbacks?: PracticeRollbacks;
+};
+
+async function readHistory(owner: StudyOwner, undoIds: ReadonlyArray<string>, readyRun: () => PracticeDelivery | undefined) {
+  let practiceRollbacks: PracticeRollbacks | undefined;
   const scope = reviewModeScope(owner.workspaceId, owner);
   let state = emptyStudyState(scope);
   const rolledBackUndoIds = new Set<string>();
   // Local Undo atomically adds a cancellation. Only rollback removes it, even after stack eviction.
   await closeDatabaseAfter((database) => runSyncCacheWrite(database, ["studyState", "studyCancellations"], owner, (transaction, next) => {
-    next(requestStudyState(transaction, scope), (stored) => { if (stored) state = stored; });
+    next(requestStudyState(transaction, scope), (stored) => {
+      if (!stored) return;
+      state = stored;
+      const run = readyRun();
+      if (!run) return;
+      const { runId } = run;
+      const generation = state.practiceRollbackRuns?.get(runId);
+      if (generation === undefined) return;
+      if (run.rollbacks?.generation === generation) {
+        practiceRollbacks = run.rollbacks;
+        return;
+      }
+      next(requestPracticeRollbacks(transaction, scope, runId), (rows) => {
+        practiceRollbacks = { runId, generation, cards: new Map(rows.map((row) => [row.cardId, row])) };
+      });
+    });
     for (const id of undoIds) {
       next(requestStudyCancellation(transaction, scope, id), (row) => {
         if (row === undefined) rolledBackUndoIds.add(id);
       });
     }
   }));
-  return { entry: topStudyAction(state, Date.now()), practice: { stack: state.stack, rolledBackUndoIds } };
+  const { stack, confirmedPracticeTimers } = state;
+  return { entry: topStudyAction(state, Date.now()), practice: { stack, rolledBackUndoIds, practiceRollbacks, confirmedPracticeTimers } };
 }
 
 export function useStudyHistory(data: AppDataContextValue) {
@@ -69,8 +93,8 @@ export function useStudyHistory(data: AppDataContextValue) {
     && data.sessionLoadState === "ready" && (!guest || data.isSessionVerified)
     ? JSON.stringify([userId, workspaceId, installationId, guest]) : null;
   const active = useRef<string | null>(null);
-  const generation = useRef(0);
-  const reading = useRef(false);
+  const refreshQueue = useRef({ version: 0, requested: false, reading: false });
+  const practiceRun = useRef<PracticeDelivery | undefined>(undefined);
   const practiceUndos = useRef(new Set<string>());
   const writes = useRef(new Set<StudyTap | StudyUndo>());
   const [target, setTarget] = useState<Target | null>(null);
@@ -80,8 +104,10 @@ export function useStudyHistory(data: AppDataContextValue) {
 
   useInsertionEffect(() => {
     active.current = owner;
+    refreshQueue.current = { version: 0, requested: false, reading: false };
     practiceUndos.current.clear();
-    return () => { active.current = null; generation.current += 1; };
+    writes.current.clear();
+    return () => { active.current = null; };
   }, [owner]);
 
   function report(error: unknown, id: string | null): void {
@@ -100,80 +126,142 @@ export function useStudyHistory(data: AppDataContextValue) {
       ?? `${t("reviewScreen.actions.undo")} · ${technical}`);
   }
 
-  async function refresh(): Promise<void> {
-    if (!owner || !workspaceId || !userId || !installationId || active.current !== owner || recovery.hasFailed()) return;
-    const request = ++generation.current;
-    reading.current = true;
+  async function releasePracticeRollbacks(runId: string, delivered?: number): Promise<void> {
+    if (!workspaceId || !userId || !installationId || !owner || recovery.hasFailed()) return;
+    const scope = reviewModeScope(workspaceId, { userId });
+    let newer = false;
     try {
-      const history = await readHistory({ workspaceId, userId, installationId }, [...practiceUndos.current]);
-      if (request === generation.current) setTarget({ owner, ...history });
+      await closeDatabaseAfter((database) => runSyncCacheWrite(database, ["studyState"], { userId, installationId }, (transaction, next) => {
+        next(requestStudyState(transaction, scope), (state) => {
+          const latest = state?.practiceRollbackRuns?.get(runId);
+          if (!state || latest === undefined) return;
+          if (delivered !== undefined && latest > delivered) {
+            newer = true;
+            return;
+          }
+          const practiceRollbackRuns = new Map(state.practiceRollbackRuns);
+          practiceRollbackRuns.delete(runId);
+          deletePracticeRollbacks(transaction, scope, runId);
+          transaction.objectStore("studyState").put({ ...state, practiceRollbackRuns });
+        });
+      }));
+      if (newer && practiceRun.current?.runId === runId) refresh();
     } catch (error) {
-      if (request !== generation.current) return;
-      setTarget(null);
       report(error, null);
-    } finally {
-      if (request === generation.current) reading.current = false;
     }
   }
 
+  function busy(): boolean {
+    return writes.current.size > 0 || (practiceRun.current?.submissions ?? 0) > 0;
+  }
+
+  function refresh(): void {
+    if (!owner || active.current !== owner) return;
+    refreshQueue.current.version += 1;
+    refreshQueue.current.requested = true;
+    void flush();
+  }
+
+  async function flush(): Promise<void> {
+    const queue = refreshQueue.current;
+    if (!owner || !workspaceId || !userId || !installationId || active.current !== owner || recovery.hasFailed()
+      || !queue.requested || queue.reading || busy()) return;
+    queue.requested = false;
+    queue.reading = true;
+    const run = practiceRun.current;
+    const current = (): boolean => active.current === owner && queue === refreshQueue.current
+      && !queue.requested && run === practiceRun.current && !busy();
+    try {
+      const history = await readHistory({ workspaceId, userId, installationId }, [...practiceUndos.current],
+        () => current() ? run : undefined);
+      const delivered = history.practice.practiceRollbacks;
+      // A prepared tap can start after getAll. Reuse those rows while refreshing the bounded stack.
+      if (!current()) {
+        if (run && delivered) run.rollbacks = delivered;
+        queue.requested = true;
+        return;
+      }
+      if (run) run.rollbacks = undefined;
+      setTarget({ owner, entry: history.entry });
+      run?.reconcile(history.practice);
+      if (delivered) await releasePracticeRollbacks(delivered.runId, delivered.generation);
+    } catch (error) {
+      if (queue !== refreshQueue.current || queue.requested) return;
+      setTarget(null);
+      report(error, null);
+    } finally {
+      queue.reading = false;
+      if (queue === refreshQueue.current && queue.requested) void flush();
+    }
+  }
+
+  function updatePending(): void {
+    setPending(busy());
+    if (refreshQueue.current.requested) void flush();
+  }
+
   useEffect(() => {
+    setPending(busy());
     if (!owner || !userId || !workspaceId) {
       setTarget(null);
       return;
     }
-    const reload = (): void => { void refresh(); };
-    reload();
-    window.addEventListener("focus", reload);
-    const unsubscribe = subscribeToWorkspaceLocalDataChangesFromOtherTabs(userId, workspaceId, reload);
+    refresh();
+    const resume = (event: PageTransitionEvent): void => { if (event.persisted) refresh(); };
+    window.addEventListener("pageshow", resume);
+    window.addEventListener("focus", refresh);
+    const unsubscribe = subscribeToWorkspaceLocalDataChangesFromOtherTabs(userId, workspaceId, refresh);
     return () => {
       unsubscribe();
-      window.removeEventListener("focus", reload);
+      window.removeEventListener("pageshow", resume);
+      window.removeEventListener("focus", refresh);
     };
   }, [owner, data.localReadVersion, data.syncAppliedRemoteChangesVersion, data.isSyncing]);
 
   useEffect(() => {
     if (!entry) return;
     const remaining = Date.parse(entry.occurredAt) + 86_400_000 - Date.now();
-    const timeout = window.setTimeout(() => void refresh(), remaining > 0 ? remaining : 60_000);
+    const timeout = window.setTimeout(refresh, remaining > 0 ? remaining : 60_000);
     return () => window.clearTimeout(timeout);
   }, [entry]);
 
   async function save(tap: StudyTap | StudyUndo): Promise<StudyCommit> {
-    const started = reading.current ? null : generation.current;
+    const queue = refreshQueue.current;
+    const started = queue.version;
+    if (queue.reading) queue.requested = true;
     writes.current.add(tap);
     setPending(true);
     try {
       const result = await data.submitStudyItem(tap);
-      if (owner && active.current === owner) {
+      if (owner && active.current === owner && queue === refreshQueue.current) {
         if (tap.kind === "undo" && "sessionId" in result.entry.payload) {
           const ids = practiceUndos.current;
           ids.delete(tap.targetActionId);
           ids.add(tap.targetActionId);
           if (ids.size > studyStackLimit) ids.delete(ids.values().next().value!);
         }
-        if (generation.current === started) {
+        if (queue.version === started) {
           setTarget({ owner, entry: result.top });
         } else {
           // A tab or sync may have advanced the stack while onboarding persisted after this commit.
           setTarget(null);
-          void refresh();
         }
       }
       return result;
     } catch (error) {
-      void refresh();
+      if (queue === refreshQueue.current) refresh();
       throw error;
     } finally {
       writes.current.delete(tap);
-      setPending(writes.current.size > 0);
+      updatePending();
     }
   }
 
-  async function undo(): Promise<StudyCommit | null> {
-    if (!entry || !owner || active.current !== owner || recovery.hasFailed() || writes.current.size > 0) return null;
+  async function undo(practiceTimer: StudyUndo["practiceTimer"]): Promise<StudyCommit | null> {
+    if (!entry || !owner || active.current !== owner || recovery.hasFailed() || busy()) return null;
     setUndoing(true);
     try {
-      const result = await save({ kind: "undo", targetActionId: entry.actionId, tappedAtMillis: Date.now() });
+      const result = await save({ kind: "undo", targetActionId: entry.actionId, tappedAtMillis: Date.now(), practiceTimer });
       return active.current === owner ? result : null;
     } catch (error) {
       report(error, entry.actionId);
@@ -183,6 +271,5 @@ export function useStudyHistory(data: AppDataContextValue) {
     }
   }
 
-  const practice = !pending && target?.owner === owner ? target.practice : undefined;
-  return { entry, practice, pending, undoing, undo, save };
+  return { entry, practiceRun, updatePending, releasePracticeRollbacks, pending, undoing, undo, save };
 }

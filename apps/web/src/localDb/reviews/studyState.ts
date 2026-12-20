@@ -6,6 +6,7 @@ import {
   closeDatabaseAfter, runReadwrite, type ContinueReadwriteRequest, type ReviewModeScope,
 } from "../core/database";
 import { withSyncCacheOwner, type SyncCacheOwner } from "../sync/cloudSettings";
+import type { ConfirmedPracticeTimers } from "../sync/practiceRollback";
 import type { PersistedOutboxRecord } from "../sync/outbox";
 import { requestReviewDeferral, reviewModeScope } from "./reviewModes";
 
@@ -18,6 +19,8 @@ export type StudyState = ReviewModeScope & Readonly<{
   recoveryCardIds?: ReadonlyArray<string>;
   awaitingCardHolds?: ReadonlyMap<string, string>;
   uncertainUndoIds?: ReadonlyArray<string>;
+  practiceRollbackRuns?: ReadonlyMap<string, number>;
+  confirmedPracticeTimers?: ConfirmedPracticeTimers;
   confirmedActionIds?: ReadonlyArray<string>;
   // Filtering cancelled IDs can expose an older action without confirming it is still the newest hold.
   confirmedReceiptHoldId?: string;

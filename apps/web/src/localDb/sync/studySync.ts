@@ -13,6 +13,7 @@ import {
   confirmedReceiptHoldId, verifyAwaitingCardHolds,
   type StudyOwner, type StudyState,
 } from "../reviews/studyState";
+import { confirmPracticeTimers, recordPracticeRollbacks } from "./practiceRollback";
 import { runSyncCacheWrite } from "./cloudSettings";
 import { isPendingCardInactivation, isStudyOperation, requestWorkspaceOutboxRecords, type PersistedOutboxRecord } from "./outbox";
 
@@ -125,6 +126,10 @@ export function applyStudyPage(
         && !clockSkew && !state.clockSkew && JSON.stringify(confirmedActionIds) === JSON.stringify(state.confirmedActionIds)) return;
       const updated: StudyState = {
         ...scope, stack, confirmedActionIds, clockSkew, uncertainUndoIds, recoveryCardIds: state.recoveryCardIds,
+        practiceRollbackRuns: state.practiceRollbackRuns,
+        confirmedPracticeTimers: state.confirmedPracticeTimers && new Map(
+          [...state.confirmedPracticeTimers].filter(([id]) => confirmedActionIds.includes(id)),
+        ),
         awaitingCardHolds, confirmedReviewActionByCard, confirmedReceiptHoldId: receiptHoldId,
         cursor: page.nextCancellationSequenceId, generation: state.generation + 1, supported: true,
       };
@@ -234,7 +239,7 @@ export async function settleStudyBatch(
       const lastApplied = sync.result?.lastAppliedHotChangeId ?? 0;
       // A receipt can arrive after a concurrent pull advanced past the optimistic overlay.
       const recoveryCards = new Set<string>();
-      const acknowledged = new Set<string>();
+      const acknowledged = new Map<string, PersistedOutboxRecord>();
       const rejected: Array<PersistedOutboxRecord> = [];
       let afterRefusedUndo: Set<string> | undefined;
       for (const record of records) {
@@ -252,7 +257,7 @@ export async function settleStudyBatch(
         } else {
           if (result) {
             if (operation.entityType === "study_action") {
-              acknowledged.add(operationId);
+              acknowledged.set(operationId, record);
               if (operation.payload.kind === "review_rating") {
                 if (!record.studyEntry) throw new Error(`Missing Review entry for acknowledged grade ${operationId}`);
                 // Queue provenance before rollback reads the same grade for a rejected Undo.
@@ -281,6 +286,8 @@ export async function settleStudyBatch(
         const stack = state.stack.filter((entry) => !errors.has(entry.actionId));
         transaction.objectStore("studyState").put({
           ...state, stack, generation: state.generation + 1,
+          practiceRollbackRuns: recordPracticeRollbacks(transaction, scope, state.practiceRollbackRuns, rejected, state.generation + 1),
+          confirmedPracticeTimers: confirmPracticeTimers(state.confirmedPracticeTimers, acknowledged),
           acknowledgedActionIds: stack.map((row) => row.actionId)
             .filter((id) => acknowledged.has(id) || state.acknowledgedActionIds?.includes(id)),
           ...(recoveryCards.size > 0 || rejected.length > 0 ? { needsBootstrap: true } : {}),
