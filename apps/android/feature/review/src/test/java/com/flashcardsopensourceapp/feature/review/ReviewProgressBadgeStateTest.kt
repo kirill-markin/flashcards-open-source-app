@@ -65,29 +65,34 @@ class ReviewProgressBadgeStateTest {
 
     @Test
     fun reviewLeaderboardBadgeUsesProjectedViewerRank() {
-        val leaderboard = createProgressLeaderboardForBadgeTest()
-        val viewerLocalQualifiedCounts = mapOf(
-            ProgressLeaderboardWindowKey.LAST_24_HOURS to 10
-        )
-        val snapshot = ProgressLeaderboardSnapshot(
-            scopeKey = ProgressLeaderboardScopeKey(scopeId = "linked:user-1"),
-            cloudState = CloudAccountState.LINKED,
-            leaderboard = leaderboard,
-            renderedLeaderboard = createRenderedProgressLeaderboard(
-                leaderboard = leaderboard,
-                viewerLocalQualifiedCounts = viewerLocalQualifiedCounts
-            ),
-            payloadUpdatedAtMillis = 1_750_000_000_000L,
-            viewerLocalQualifiedCounts = viewerLocalQualifiedCounts,
-            isRefreshDue = false,
-            didLastRemoteLoadFail = false
-        )
+        val improved = createLeaderboardSnapshotForBadgeTest(viewerCount = 10).toReviewLeaderboardBadgeState()
+        assertEquals(2, improved.rank)
+        assertEquals(ProgressLeaderboardWindowKey.LAST_24_HOURS, improved.windowKey)
 
-        val badgeState = snapshot.toReviewLeaderboardBadgeState()
-
-        assertEquals(2, badgeState.rank)
-        assertEquals(ProgressLeaderboardWindowKey.LAST_24_HOURS, badgeState.windowKey)
+        val lowered = createLeaderboardSnapshotForBadgeTest(viewerCount = 6).toReviewLeaderboardBadgeState()
+        assertEquals(4, lowered.rank)
+        assertEquals(ProgressLeaderboardWindowKey.LAST_24_HOURS, lowered.windowKey)
     }
+}
+
+private fun createLeaderboardSnapshotForBadgeTest(viewerCount: Int): ProgressLeaderboardSnapshot {
+    val leaderboard = createProgressLeaderboardForBadgeTest()
+    val viewerLocalQualifiedCounts = mapOf(
+        ProgressLeaderboardWindowKey.LAST_24_HOURS to viewerCount
+    )
+    return ProgressLeaderboardSnapshot(
+        scopeKey = ProgressLeaderboardScopeKey(scopeId = "linked:user-1"),
+        cloudState = CloudAccountState.LINKED,
+        leaderboard = leaderboard,
+        renderedLeaderboard = createRenderedProgressLeaderboard(
+            leaderboard = leaderboard,
+            viewerLocalQualifiedCounts = viewerLocalQualifiedCounts
+        ),
+        payloadUpdatedAtMillis = 1_750_000_000_000L,
+        viewerLocalQualifiedCounts = viewerLocalQualifiedCounts,
+        isRefreshDue = false,
+        didLastRemoteLoadFail = false
+    )
 }
 
 private fun createProgressLeaderboardForBadgeTest(): CloudProgressLeaderboard {

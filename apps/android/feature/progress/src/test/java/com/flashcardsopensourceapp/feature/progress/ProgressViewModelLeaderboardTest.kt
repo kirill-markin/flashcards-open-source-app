@@ -167,20 +167,25 @@ class ProgressViewModelLeaderboardTest {
     }
 
     @Test
-    fun leaderboardLiveProjectionNeverLowersServerViewerCount() {
+    fun leaderboardLiveProjectionLowersViewerCountAndRankWithoutChangingServerSnapshot() {
+        val snapshot = createProgressLeaderboardSnapshot(
+            viewerLocalQualifiedCounts = mapOf(
+                ProgressLeaderboardWindowKey.LAST_24_HOURS to 2
+            )
+        )
         val sectionUiState = createProgressLeaderboardSectionUiState(
-            snapshot = createProgressLeaderboardSnapshot(
-                viewerLocalQualifiedCounts = mapOf(
-                    ProgressLeaderboardWindowKey.LAST_24_HOURS to 2
-                )
-            ),
+            snapshot = snapshot,
             selectedWindowKey = null
         ) as ProgressLeaderboardSectionUiState.Ready
 
         val rows = checkNotNull(sectionUiState.selectedWindow).rows
         val viewerRow = rows.filterIsInstance<ProgressLeaderboardRowUiState.Participant>()
             .single(ProgressLeaderboardRowUiState.Participant::isViewer)
-        assertEquals(7, viewerRow.qualifiedReviewCount)
+        assertEquals(2, viewerRow.qualifiedReviewCount)
+        assertEquals(127, viewerRow.rank)
+        val serverViewer = checkNotNull(snapshot.leaderboard).windows.single().viewer
+        assertEquals(7, serverViewer.qualifiedReviewCount)
+        assertEquals(42, serverViewer.rank)
     }
 
     @Test
