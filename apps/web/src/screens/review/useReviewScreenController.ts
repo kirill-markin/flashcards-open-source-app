@@ -150,8 +150,8 @@ export function useReviewScreenController(
     selectReviewFilter,
     selectedReviewFilter,
     setErrorMessage,
-    submitReviewItem: async (card, rating, filter, pinnedActionId) => (await history.save({
-      kind: "review_rating", card, rating, filter, pinnedActionId, tappedAtMillis: Date.now(), timeZone: getBrowserTimeZone(),
+    submitReviewItem: async (card, rating, filter, reviewPin) => (await history.save({
+      kind: "review_rating", card, rating, filter, reviewPin, tappedAtMillis: Date.now(), timeZone: getBrowserTimeZone(),
     })).card,
     syncAppliedRemoteChangesVersion,
     userId: session?.userId ?? null,
@@ -180,8 +180,8 @@ export function useReviewScreenController(
   const isAnswerVisible = presentationId !== null && answerId === presentationId;
   const isSubmitting = history.undoing || isPromotionPending || (submittingId !== null && (submittingId === presentationId || presentationId === null));
   const selectedCard = currentReviewCard(activeReviewQueue);
-  const pinnedActionId = isPractice ? actions.practice?.current?.pinnedActionId : review.pinnedActionId;
-  const extraPin = pinnedActionId !== undefined && selectedCard !== null
+  const pinned = isPractice ? actions.practice?.current?.pinnedActionId !== undefined : review.reviewPin !== undefined;
+  const extraPin = pinned && selectedCard !== null
     && !isCardInReviewScope(selectedCard, resolvedReviewFilter, deckSummaries);
   useEffect(() => {
     if (!isPractice && isSessionVerified && session !== null && activeWorkspace !== null && selectedCard !== null && !isInitialReviewLoad) {
@@ -974,7 +974,7 @@ export function useReviewScreenController(
       cards: actions.reviewQueueCards,
       timeline: review.queueCards,
       activeQueue: review.activeReviewQueue,
-      restoredCardId: review.pinnedActionId === undefined ? undefined : review.activeReviewQueue[0]?.cardId,
+      reviewPin: review.reviewPin,
       isLoading: review.isInitialReviewLoad || review.hasPendingDeferralChecks,
       // Later can bring the last off-page card into the pinned preview before the next snapshot.
       hasMoreTimelineCards: review.hasTimelineContinuation && actions.reviewQueueCards.length < review.timelineCardCount + Number(extraPin),

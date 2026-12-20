@@ -300,10 +300,10 @@ export function useReviewModeActions(
       const delaySeconds = timing.reviewLaterDelaySeconds;
       return review.handleReviewLater(card, {
         deferredUntilMillis: tappedAtMillis + delaySeconds * 1000,
-        save: async () => {
+        save: async (reviewPin) => {
           try {
             await history.save({
-              kind: "review_later", card, filter, tappedAtMillis, delaySeconds, pinnedActionId: review.pinnedActionId,
+              kind: "review_later", card, filter, tappedAtMillis, delaySeconds, reviewPin,
             });
           } catch (error) {
             if (scopeRef.current === scope) {

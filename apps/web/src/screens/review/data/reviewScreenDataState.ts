@@ -6,7 +6,7 @@ import {
   matchesDeckFilterDefinition,
   normalizeTagKey,
 } from "../../../appData/domain";
-import type { ReviewDeferralCard } from "../../../localDb/reviews/reviewSchedule";
+import type { ReviewDeferralCard, ReviewUndoPin } from "../../../localDb/reviews/reviewSchedule";
 import type { ReviewScreenSnapshot } from "../../../localDb/reviews/reviews";
 import type {
   Card,
@@ -87,6 +87,7 @@ export function isMissingDeckReviewFilterFallback(
 
 export type PendingReviewSnapshot = Readonly<{
   card: Card;
+  reviewPin: ReviewUndoPin | null;
 }>;
 
 type ReviewSessionCardSignature = Readonly<{
@@ -478,10 +479,11 @@ export function removeCardFromReviewQueue(cards: ReadonlyArray<Card>, cardId: st
 export function addPendingReviewSnapshot(
   pendingReviewSnapshots: ReadonlyMap<string, PendingReviewSnapshot>,
   card: Card,
+  reviewPin: ReviewUndoPin | null,
 ): ReadonlyMap<string, PendingReviewSnapshot> {
   return new Map([
     ...pendingReviewSnapshots,
-    [card.cardId, { card }],
+    [card.cardId, { card, reviewPin }],
   ]);
 }
 
@@ -536,6 +538,7 @@ export function reconcileReviewDeferralCards(
   pending: ReadonlyMap<string, PendingReviewSnapshot>,
   deferredTimelineCardIds: ReadonlySet<string>,
   now: number,
+  restoredCard: Card | null,
 ): ReturnType<typeof reconcileReviewWindow> & Readonly<{ hasOverflow: boolean; deferredTimelineCardIds: ReadonlySet<string> }> {
   const available = new Map([...timeline, ...displayed].map((card) => [card.cardId, card]));
   const deferred = new Set(deferredTimelineCardIds);
@@ -545,9 +548,11 @@ export function reconcileReviewDeferralCards(
     if (card === null || deferred.has(cardId) || pending.has(cardId)) available.delete(cardId);
     else available.set(cardId, card);
   }
+  if (restoredCard !== null) available.delete(restoredCard.cardId);
   const timelineCards = [...available.values()].sort((left, right) => compareCardsForReviewOrder(left, right, now));
   const due = timelineCards.filter((card) => isCardDue(card, now));
-  const window = reconcileReviewWindow({ cards: due.slice(0, 8), eligiblePinnedCards: due, timelineCards }, displayed, pending);
+  const eligiblePinnedCards = restoredCard === null ? due : [...due, restoredCard];
+  const window = reconcileReviewWindow({ cards: due.slice(0, 8), eligiblePinnedCards, timelineCards }, displayed, pending);
   return { ...window, hasOverflow: timelineCards.length > reviewTimelineLimit, deferredTimelineCardIds: deferred };
 }
 

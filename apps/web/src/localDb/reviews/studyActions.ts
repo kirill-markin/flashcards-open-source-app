@@ -1,6 +1,6 @@
 import { computeReviewSchedule } from "../../../../backend/src/scheduling";
 import {
-  buildReviewedCard, buildReviewEvent, isCardDue, isCardEligibleForReview, matchesCardFilter,
+  buildReviewedCard, buildReviewEvent, isCardEligibleForReview, matchesCardFilter,
   matchesDeckFilterDefinition, toReviewableCardState,
 } from "../../appData/domain";
 import { createBrowserUuidV4 } from "../../browserUuid";
@@ -18,7 +18,7 @@ import { mapReviewedAtClientToLocalDate, updateReviewHistory } from "../progress
 import { SyncCacheOwnerChangedError, withSyncCacheOwner } from "../sync/cloudSettings";
 import { enqueueCardOrStudyWrite, type PersistedOutboxRecord } from "../sync/outbox";
 import { putPracticeAnswersInTransaction, requestReviewDeferral, ReviewCardUnavailableError, reviewModeScope } from "./reviewModes";
-import { applicableDeferralUntilMillis } from "./reviewSchedule";
+import { applicableDeferralUntilMillis, canPresentReviewCard, type ReviewUndoPin } from "./reviewSchedule";
 import { advanceLocalReviewSequence, putReviewEventWithProgressInTransaction } from "./reviews";
 import {
   checkSchedule, emptyStudyState, projectStudyWrite, requestStudyState, studySchedule,
@@ -29,19 +29,22 @@ export type StudyTap = Readonly<{
   card: Card;
   filter: ReviewFilter;
   tappedAtMillis: number;
-  // After Undo, a pinned presentation can be outside the original filter.
-  pinnedActionId?: string;
 }> & (
-  | Readonly<{ kind: "review_rating"; rating: ReviewRating; timeZone: string }>
-  | Readonly<{ kind: "review_later"; delaySeconds: number }>
-  | Readonly<{ kind: "practice_rating"; sessionId: string; delaySeconds: number; rating: ReviewRating; timeZone: string; shownEarly: boolean }>
-  | Readonly<{ kind: "practice_later"; sessionId: string; delaySeconds: number }>
+  | Readonly<{ kind: "review_rating"; rating: ReviewRating; timeZone: string; reviewPin?: ReviewUndoPin }>
+  | Readonly<{ kind: "review_later"; delaySeconds: number; reviewPin?: ReviewUndoPin }>
+  | Readonly<{
+    kind: "practice_rating"; sessionId: string; delaySeconds: number; rating: ReviewRating;
+    timeZone: string; shownEarly: boolean; pinnedActionId?: string;
+  }>
+  | Readonly<{ kind: "practice_later"; sessionId: string; delaySeconds: number; pinnedActionId?: string }>
 );
 
 export type StudyUndo = Readonly<{ kind: "undo"; targetActionId: string; tappedAtMillis: number }>;
 export type StudyWriteOwner = StudyOwner & Readonly<{ guest: boolean; converting: boolean; requireCurrentWorkspace: () => void }>;
 
 export type StudyCommit = Readonly<{
+  operationId: string;
+  deferredUntilMillis: number | null;
   card: Card;
   entry: StudyStackEntry;
   top: StudyStackEntry | null;
@@ -132,7 +135,7 @@ function persistEffects(
   entry: StudyStackEntry,
   operation: StudyPushOperation,
   stack: StudyState["stack"],
-): Card {
+): Pick<StudyCommit, "card" | "deferredUntilMillis"> {
   const { payload, actionId } = entry;
   const { cardId } = payload;
   const { operationId, clientUpdatedAt } = operation;
@@ -161,7 +164,7 @@ function persistEffects(
     }]);
   }
 
-  if (payload.kind !== "review_rating" && payload.kind !== "review_later") return card;
+  if (payload.kind !== "review_rating" && payload.kind !== "review_later") return { card, deferredUntilMillis: null };
   const result = payload.kind === "review_rating"
     ? { ...card, ...(undo ? payload.beforeSchedule : payload.afterSchedule) } : card;
   const previous = undo ? stack.find((row) => row.position > entry.position && row.payload.cardId === cardId
@@ -173,14 +176,15 @@ function persistEffects(
   const prior = entry.previousDeferredUntil;
   const restoredDeadline = prior !== null && prior > entry.occurredAt && prior > clientUpdatedAt ? prior : null;
   const deadline = undo ? restoredDeadline : payload.kind === "review_later" ? payload.deferredUntil : null;
+  const deferredUntilMillis = deadline === null ? null : Date.parse(deadline);
   transaction.objectStore("reviewDeferrals").put({
     ...scope, provisionalStudy: true, restoredLaterActionId, cardId, deferralId: hold?.deferralId ?? null, deferredUntil: deadline,
-    activeUntilMillis: deadline === null ? null : Date.parse(deadline),
+    activeUntilMillis: deferredUntilMillis,
     fsrsLastReviewedAt: result.fsrsLastReviewedAt, maintenanceRevision: result.metadata.maintenanceRevision ?? 0,
     clientUpdatedAt, lastModifiedByReplicaId: replicaId, lastOperationId: operationId, updatedAt: clientUpdatedAt,
     deletedAt: deadline === null ? clientUpdatedAt : null,
   } satisfies StoredReviewDeferral);
-  return result;
+  return { card: result, deferredUntilMillis };
 }
 
 function requireFilter(
@@ -242,7 +246,8 @@ export async function commitStudyAction(owner: StudyWriteOwner, tap: StudyTap | 
       next(requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), (stored) => {
         const card = readNonDeletedStoredCard(stored);
         if (!stored || !card || !isCardEligibleForReview(card)) throw new ReviewCardUnavailableError(`Unavailable card ${cardId}`);
-        const pinned = tap.kind === "undo" || tap.pinnedActionId !== undefined;
+        const pinned = tap.kind === "undo" || ("sessionId" in tap
+          ? tap.pinnedActionId !== undefined : tap.reviewPin?.cardId === cardId);
         requireFilter(transaction, next, workspaceId, filter, card, pinned, () => {
           const settings: IDBRequest<WorkspaceSettingsRecord | undefined> = transaction.objectStore("workspaceSettings").get(workspaceId);
           const deferral = requestReviewDeferral(transaction, scope, cardId);
@@ -253,8 +258,8 @@ export async function commitStudyAction(owner: StudyWriteOwner, tap: StudyTap | 
             const previous = cursor?.value as PersistedOutboxRecord | undefined;
             const hold = deferral.result;
             const until = applicableDeferralUntilMillis(stored, hold);
-            if ((tap.kind === "review_rating" || tap.kind === "review_later") && (!isCardDue(card, tap.tappedAtMillis)
-              || (until !== null && until > tap.tappedAtMillis))) {
+            if ((tap.kind === "review_rating" || tap.kind === "review_later")
+              && !canPresentReviewCard(card, tap.tappedAtMillis, until, hold?.lastOperationId, tap.reviewPin)) {
               throw new ReviewCardUnavailableError(`Card is no longer due: ${cardId}`);
             }
             if (target !== null) checkTarget(card, target, hold, state, tap.tappedAtMillis);
@@ -277,14 +282,16 @@ export async function commitStudyAction(owner: StudyWriteOwner, tap: StudyTap | 
               ...(operation.entityType === "study_action" && entry.payload.kind === "review_rating" && { reviewDispatched: false }),
               affectsReviewSchedule: entry.payload.kind === "review_rating",
             };
-            const result = persistEffects(transaction, next, scope, replicaId, card, hold, entry, operation, state.stack);
+            const { card: result, deferredUntilMillis } = persistEffects(
+              transaction, next, scope, replicaId, card, hold, entry, operation, state.stack,
+            );
             if (result !== card) putCardInTransaction(transaction, workspaceId, result, stored.status, stored.canonicalStatus, next);
             enqueueCardOrStudyWrite(transaction, next, record);
             const updated = { ...state, stack: projectStudyWrite(state.stack, record) };
             transaction.objectStore("studyState").put(updated);
             advanceLocalReviewSequence(transaction, next, workspaceId, (localReviewSequence) => {
               committed = {
-                entry, card: result, localReviewSequence, top: topStudyAction(updated, tap.tappedAtMillis),
+                operationId, deferredUntilMillis, entry, card: result, localReviewSequence, top: topStudyAction(updated, tap.tappedAtMillis),
                 undoTargetConfirmed: target !== null && state.confirmedActionIds?.includes(target.actionId) === true,
                 didChangeProgressHistory: "rating" in entry.payload, didChangeReviewSchedule: result !== card,
               };

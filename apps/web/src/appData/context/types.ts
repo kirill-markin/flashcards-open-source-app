@@ -29,6 +29,7 @@ export type LocalReview = Readonly<{
   workspaceId: string;
   reviewedCard: Card;
   dueCountDelta?: number;
+  reviewDeferredUntilMillis?: number | null;
   localReviewSequence: number;
 }>;
 

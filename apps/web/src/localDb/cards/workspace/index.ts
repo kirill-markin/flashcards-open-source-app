@@ -30,6 +30,7 @@ import {
 import { putDeckInTransaction } from "../decks";
 import {
   afterReviewModeMutationsInTransaction,
+  didChangeActiveReviewDeferral,
   putReviewDeferralSnapshotInTransaction,
   requestReviewDeferralSnapshot,
   type ReviewDeferralSnapshot,
@@ -38,7 +39,6 @@ import {
 } from "../../reviews/reviewModes";
 import { putMediaAssetInTransaction } from "../../mediaAssets";
 import { doesCardMutationAffectReviewSchedule, isCardEligibleForReview, normalizeTag, normalizeTagKey } from "../../../appData/domain";
-import { deriveDueAtMillis } from "../../../appData/domain/dueAt";
 import {
   forgetDeferralSnapshotInTransaction, isPendingCardInactivation, requestWorkspaceOutboxRecords, type PersistedOutboxRecord,
 } from "../../sync/outbox";
@@ -316,13 +316,7 @@ function applyReviewDeferralEntry(
   upsertReviewDeferralsInTransaction(transaction, next, scope, [{ ...payload, lastSyncHotChangeId }], {
     owner,
     onApplied: (stored, current) => {
-      const wasActive = (stored?.activeUntilMillis ?? 0) > now;
-      const isActive = (current.activeUntilMillis ?? 0) > now;
-      if (wasActive !== isActive || (isActive && (stored?.activeUntilMillis !== current.activeUntilMillis
-          || stored.maintenanceRevision !== current.maintenanceRevision
-          || deriveDueAtMillis(stored.fsrsLastReviewedAt) !== deriveDueAtMillis(current.fsrsLastReviewedAt)))) {
-        onChange(current.cardId);
-      }
+      if (didChangeActiveReviewDeferral(stored, current, now)) onChange(current.cardId);
     },
   });
 }

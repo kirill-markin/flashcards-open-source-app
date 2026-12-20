@@ -122,10 +122,24 @@ function reviewAvailableAtMillis(
   return Math.max(card.dueAtMillis ?? nowTimestamp, deferredUntilMillis ?? nowTimestamp);
 }
 
+export type ReviewUndoPin = Readonly<{ cardId: string; operationId: string }>;
+
+export function canPresentReviewCard(
+  card: Card,
+  now: number,
+  deferredUntilMillis: number | null,
+  holdOperationId: string | undefined,
+  pin: ReviewUndoPin | undefined,
+): boolean {
+  return isCardDue(card, now) && (deferredUntilMillis === null || deferredUntilMillis <= now
+    || (holdOperationId !== undefined && pin?.cardId === card.cardId && pin.operationId === holdOperationId));
+}
+
 export type ReviewDeferralCard = Readonly<{
   cardId: string;
   card: Card | null;
   deferredUntilMillis: number | null;
+  holdOperationId?: string;
 }>;
 
 export function loadReviewDeferralCards(
@@ -154,7 +168,10 @@ export function loadReviewDeferralCards(
         ),
       ]);
       if (stored === undefined || !isCardEligibleForReview(stored)) return { cardId, card: null, deferredUntilMillis: null };
-      return { cardId, card: readNonDeletedStoredCard(stored), deferredUntilMillis: applicableDeferralUntilMillis(stored, row) };
+      return {
+        cardId, card: readNonDeletedStoredCard(stored),
+        deferredUntilMillis: applicableDeferralUntilMillis(stored, row), holdOperationId: row?.lastOperationId,
+      };
     }));
     return { ownerKey: scope?.ownerKey ?? null, deck, cards };
   });
@@ -164,11 +181,12 @@ export async function loadReviewCardForRollback(
   workspaceId: string,
   cardId: string,
   deckId?: string,
+  pin?: ReviewUndoPin,
 ): Promise<Readonly<{ ownerKey: ReviewDeferrals["ownerKey"]; card: Card | null; deck?: Deck | null }>> {
   const { ownerKey, deck, cards } = await loadReviewDeferralCards(workspaceId, new Set([cardId]), deckId);
-  const { card, deferredUntilMillis } = cards[0];
+  const { card, deferredUntilMillis, holdOperationId } = cards[0];
   const now = Date.now();
-  return { ownerKey, deck, card: card !== null && isCardDue(card, now) && (deferredUntilMillis ?? 0) <= now ? card : null };
+  return { ownerKey, deck, card: card !== null && canPresentReviewCard(card, now, deferredUntilMillis, holdOperationId, pin) ? card : null };
 }
 
 // Include the card ID when resuming so even a large group of identical times stays bounded.

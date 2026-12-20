@@ -51,6 +51,19 @@ function utcInstant(value: string): string {
   return new Date(instantMillis(value)).toISOString();
 }
 
+export function didChangeActiveReviewDeferral(
+  previous: StoredReviewDeferral | undefined,
+  current: StoredReviewDeferral,
+  now: number,
+): boolean {
+  const wasActive = (previous?.activeUntilMillis ?? 0) > now;
+  const isActive = (current.activeUntilMillis ?? 0) > now;
+  return wasActive !== isActive || (isActive && (previous?.activeUntilMillis !== current.activeUntilMillis
+    || previous.lastOperationId !== current.lastOperationId
+    || previous.maintenanceRevision !== current.maintenanceRevision
+    || deriveDueAtMillis(previous.fsrsLastReviewedAt) !== deriveDueAtMillis(current.fsrsLastReviewedAt)));
+}
+
 export function requestReviewDeferral(
   transaction: IDBTransaction,
   scope: ReviewModeScope,

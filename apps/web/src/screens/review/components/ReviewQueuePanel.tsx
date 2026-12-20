@@ -4,7 +4,7 @@ import { isCardDue, matchesDeckFilterDefinition } from "../../../appData/domain"
 import { markIndexedDbOpenRecoveryFailureAndCheckActive, useAppErrorDialog } from "../../../appError/AppErrorContext";
 import { CardPreviewText } from "../../../components/CardPreviewText";
 import { useI18n } from "../../../i18n";
-import { loadReviewDeferralCards, requireReviewOwner } from "../../../localDb/reviews/reviewSchedule";
+import { canPresentReviewCard, loadReviewDeferralCards, requireReviewOwner, type ReviewUndoPin } from "../../../localDb/reviews/reviewSchedule";
 import { loadReviewTimelinePage } from "../../../localDb/reviews/reviews";
 import { loadCloudSettings, SyncCacheOwnerChangedError } from "../../../localDb/sync/cloudSettings";
 import { captureAppOperationError } from "../../../observability/appOperationObservation";
@@ -19,7 +19,7 @@ type ScheduledQueue = Readonly<{
   cards: ReadonlyArray<Card>;
   timeline: ReadonlyArray<Card>;
   activeQueue: ReadonlyArray<Card>;
-  restoredCardId?: string;
+  reviewPin?: ReviewUndoPin;
   isLoading: boolean;
   hasMoreTimelineCards: boolean;
   filter: ReviewFilter;
@@ -49,7 +49,7 @@ type QueueProjection = ReviewTimelinePage & Readonly<{
 }>;
 
 async function firstReviewPage(
-  workspaceId: string, filter: ReviewFilter, activeQueue: ReadonlyArray<Card>, restoredCardId?: string,
+  workspaceId: string, filter: ReviewFilter, activeQueue: ReadonlyArray<Card>, reviewPin?: ReviewUndoPin,
 ): Promise<ReviewTimelinePage> {
   const first = await loadReviewTimelinePage(workspaceId, filter, reviewTimelineLimit, null);
   if (first === null) throw new Error("Missing first Review timeline page");
@@ -57,12 +57,12 @@ async function firstReviewPage(
   const fresh = new Map(first.cards.map((card) => [card.cardId, card]));
   // A prepared card can be outside the canonical page. Verify only those missing pins.
   const missing = new Set(pins.map(({ cardId }) => cardId).filter((id) => !fresh.has(id)));
-  if (missing.size > 0 && (first.nextCursor !== null || restoredCardId !== undefined)) {
+  if (missing.size > 0 && (first.nextCursor !== null || reviewPin !== undefined)) {
     const { cards, deck } = await loadReviewDeferralCards(workspaceId, missing, filter.kind === "deck" ? filter.deckId : undefined);
     const now = Date.now();
-    for (const { card, deferredUntilMillis } of cards) {
-      if (card === null || (deferredUntilMillis ?? 0) > now || !isCardDue(card, now)) continue;
-      if (card.cardId === restoredCardId || (deck === undefined ? isCardInReviewScope(card, filter, [])
+    for (const { card, deferredUntilMillis, holdOperationId } of cards) {
+      if (card === null || !canPresentReviewCard(card, now, deferredUntilMillis, holdOperationId, reviewPin)) continue;
+      if (card.cardId === reviewPin?.cardId || (deck === undefined ? isCardInReviewScope(card, filter, [])
         : deck !== null && matchesDeckFilterDefinition(deck.filterDefinition, card))) {
         fresh.set(card.cardId, card);
       }
@@ -172,7 +172,7 @@ export function ReviewQueuePanel(props: ReviewQueuePanelProps & Readonly<{
       requestedPageCount, isLoading: true, failed: false,
     });
     try {
-      let result: ReviewTimelinePage = startingPage ?? await firstReviewPage(workspaceId, filter, activeQueue, props.restoredCardId);
+      let result: ReviewTimelinePage = startingPage ?? await firstReviewPage(workspaceId, filter, activeQueue, props.reviewPin);
       let pageCount = startingPage?.requestedPageCount ?? 1;
       let restarted = false;
       while (currentRead.current === read && pageCount < requestedPageCount && result.nextCursor !== null) {
@@ -180,7 +180,7 @@ export function ReviewQueuePanel(props: ReviewQueuePanelProps & Readonly<{
         if (currentRead.current !== read) return;
         if (next === null) {
           if (restarted) throw new Error("Review timeline changed again while reloading its pages");
-          result = await firstReviewPage(workspaceId, filter, activeQueue, props.restoredCardId);
+          result = await firstReviewPage(workspaceId, filter, activeQueue, props.reviewPin);
           pageCount = 1;
           restarted = true;
           continue;

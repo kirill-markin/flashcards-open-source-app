@@ -1726,6 +1726,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       reviewScheduleVersion: value.reviewScheduleVersion + Number(result.didChangeReviewSchedule),
       lastLocalReview: {
         workspaceId: activeWorkspaceId, reviewedCard: result.card, dueCountDelta,
+        reviewDeferredUntilMillis: result.didChangeReviewSchedule ? result.deferredUntilMillis : undefined,
         localReviewSequence: result.localReviewSequence,
       },
     }));

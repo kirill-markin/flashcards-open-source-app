@@ -58,6 +58,7 @@ import type { PersistedOutboxRecord } from "../sync/outbox";
 import { requestReviewDeferral, ReviewCardUnavailableError } from "./reviewModes";
 import {
   applicableDeferralUntilMillis,
+  canPresentReviewCard,
   iterateReviewCountCards,
   loadReviewDeferrals,
   loadWorkspaceReviewAvailability,
@@ -65,6 +66,7 @@ import {
   reviewDeferralUntilMillis,
   reviewScopeForSettings,
   type ReviewDeferrals,
+  type ReviewUndoPin,
   type WorkspaceReviewAvailability,
 } from "./reviewSchedule";
 
@@ -590,9 +592,9 @@ async function loadReviewScheduleSummary(
   workspaceId: string,
   query: ReviewQuery,
   nowTimestamp: number,
-  onDueCard?: (card: Card) => void,
+  onPresentableCard?: (card: Card) => void,
   onDeferredCard?: (card: Card) => void,
-  restoredId?: string,
+  reviewPin?: ReviewUndoPin,
 ): Promise<Pick<ReviewQueueSnapshot, "reviewCounts" | "nextDueAtMillis" | "nextDeferralExpiryAtMillis">> {
   let dueCount = 0;
   let totalCount = 0;
@@ -601,10 +603,12 @@ async function loadReviewScheduleSummary(
 
   await iterateReviewCountCards(transaction, workspaceId, query.deferrals, nowTimestamp, (card, availableAt, deferredUntil) => {
     if (!isCardEligibleForReview(card)) return;
-    if (!matchesResolvedReviewFilter(card, query)) {
-      if (card.cardId === restoredId && availableAt !== null && availableAt <= nowTimestamp) onDueCard?.(card);
-      return;
+    const matches = matchesResolvedReviewFilter(card, query);
+    if (card.cardId === reviewPin?.cardId && (!matches || deferredUntil !== null)
+      && canPresentReviewCard(card, nowTimestamp, deferredUntil, query.deferrals.byCardId.get(card.cardId)?.lastOperationId, reviewPin)) {
+      onPresentableCard?.(card);
     }
+    if (!matches) return;
 
     totalCount += 1;
     if (deferredUntil !== null) {
@@ -616,7 +620,7 @@ async function loadReviewScheduleSummary(
     if (availableAt === null) return;
     if (availableAt <= nowTimestamp) {
       dueCount += 1;
-      onDueCard?.(card);
+      onPresentableCard?.(card);
     } else if (nextDueAtMillis === null || availableAt < nextDueAtMillis) {
       nextDueAtMillis = availableAt;
     }
@@ -822,7 +826,7 @@ export async function loadReviewScreenSnapshot(
   queueLimit: number,
   timelineLimit: number,
   pinnedCardIds?: ReadonlySet<string>,
-  restoredId?: string,
+  reviewPin?: ReviewUndoPin,
   preserveTags = false,
 ): Promise<ReviewScreenSnapshot> {
   return retryReadonlyOnLostCursor("review_screen_snapshot", async (database) => {
@@ -846,7 +850,7 @@ export async function loadReviewScreenSnapshot(
       }, (card) => {
         deferredTimelineCardIds.add(card.cardId);
         if (isCardDue(card, nowTimestamp)) deferredDueCardIds.add(card.cardId);
-      }, restoredId),
+      }, reviewPin),
     ]);
     const timelineCards = timelinePage.cards.slice(0, timelineLimit);
     const lastTimelineCard = timelineCards.at(-1);

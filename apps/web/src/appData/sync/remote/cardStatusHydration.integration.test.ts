@@ -518,7 +518,9 @@ describe("card status hydration and sync", () => {
         })), nextCancellationSequenceId: cancelled.length, cancellationsHaveMore: false },
       }));
       expect((await pullHotChanges(input)).didApplyRemoteChanges).toBe(false);
-      const regrade = { ...grade, tappedAtMillis, card: pinned.card, pinnedActionId: pinned.entry.actionId };
+      const regrade = {
+        ...grade, tappedAtMillis, card: pinned.card, reviewPin: { cardId: pinned.card.cardId, operationId: pinned.operationId },
+      };
       const next = await commitStudyAction(owner, regrade);
       expect(next.entry.payload).toMatchObject({ maintenanceRevision: 2, beforeSchedule: { reps: 0 } });
       await commitStudyAction(owner, { ...undo, targetActionId: next.entry.actionId });

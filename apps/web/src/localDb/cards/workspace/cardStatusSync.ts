@@ -1,6 +1,5 @@
 import { isCardEligibleForReview } from "../../../appData/domain";
 import { rebaseTagDraft } from "../../../appData/domain/cardTags";
-import { deriveDueAtMillis } from "../../../appData/domain/dueAt";
 import type { Card } from "../../../types";
 import {
   closeDatabaseAfter,
@@ -15,7 +14,7 @@ import { retainLegacyReview } from "../../progress/effectiveHistory";
 import { invalidateLeaderboardEvidence } from "../../progress/leaderboardRevision";
 import { emptyStudyState, requestStudyState, type StudyState } from "../../reviews/studyState";
 import { applicableDeferralUntilMillis } from "../../reviews/reviewSchedule";
-import { requestReviewDeferral, reviewModeScope } from "../../reviews/reviewModes";
+import { didChangeActiveReviewDeferral, requestReviewDeferral, reviewModeScope } from "../../reviews/reviewModes";
 import {
   compareCardOutboxRecords,
   forgetDeferralSnapshotInTransaction,
@@ -350,12 +349,7 @@ export async function settleOutboxBatch(
           if (confirmed?.lastSyncHotChangeId !== undefined && confirmed.lastSyncHotChangeId > outcome.appliedDeferralChangeId
             && (confirmed.syncAccountId ?? owner.userId) === syncAccountId) {
             deferrals.put(confirmed);
-            const now = Date.now();
-            const wasActive = (stored.activeUntilMillis ?? 0) > now;
-            const isActive = (confirmed.activeUntilMillis ?? 0) > now;
-            if (wasActive !== isActive || (isActive && (stored.activeUntilMillis !== confirmed.activeUntilMillis
-              || stored.maintenanceRevision !== confirmed.maintenanceRevision
-              || deriveDueAtMillis(stored.fsrsLastReviewedAt) !== deriveDueAtMillis(confirmed.fsrsLastReviewedAt)))) {
+            if (didChangeActiveReviewDeferral(stored, confirmed, Date.now())) {
               changedDeferralCardIds.push(outcome.cardId);
             }
             return;
