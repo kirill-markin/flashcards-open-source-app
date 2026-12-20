@@ -37,6 +37,7 @@ function UserPageLink(
 function UserFilterOptions(
   props: Readonly<{
     searchableOptions: ReadonlyArray<SearchableUserFilterOption>;
+    hasOptions: boolean;
     selectedUsersOutsideOptions: ReadonlyArray<ActiveUserFilter>;
     selectedUserIds: ReadonlyArray<string>;
     searchValue: string;
@@ -100,10 +101,6 @@ function UserFilterOptions(
     props.onSelectionChange(props.selectedUserIds.filter((selectedUserId) => selectedUserId !== userId));
   }
 
-  if (searchableOptions.length === 0 && props.selectedUsersOutsideOptions.length === 0) {
-    return <p className="user-filter-empty">No users with activity in this range.</p>;
-  }
-
   return (
     <>
       <label className="user-filter-search">
@@ -131,7 +128,7 @@ function UserFilterOptions(
               />
               <span className="user-filter-option-text">
                 <span className="user-filter-option-primary">{userFilter.label}</span>
-                <span className="user-filter-option-secondary">{userFilter.secondaryLabel}</span>
+                <span className="user-filter-option-secondary">{props.hasOptions ? userFilter.secondaryLabel : "Selected user"}</span>
               </span>
               <UserPageLink userId={userFilter.userId} label={userFilter.label} onNavigate={props.onNavigate} />
             </label>
@@ -161,9 +158,14 @@ function UserFilterOptions(
             </label>
           ))}
         </div>
-      ) : (
-        <p className="user-filter-empty">No users match this search.</p>
-      )}
+      ) : null}
+      {renderedUserCount === 0 && props.hasOptions ? (
+        <p className="user-filter-empty">
+          {searchableOptions.length === 0 && props.selectedUsersOutsideOptions.length === 0
+            ? "No users with activity in this range."
+            : "No users match this search."}
+        </p>
+      ) : null}
       {renderedUserCount < matchingUserCount ? (
         <p className="user-filter-limit">
           Showing {renderedUserCount.toLocaleString("en-US")} of {matchingUserCount.toLocaleString("en-US")} matching users.
@@ -180,13 +182,13 @@ export function useUserFilterPicker(props: Readonly<{
   userOptions: ReadonlyArray<ReviewEventsByDateUser>;
   selectedUserIds: ReadonlyArray<string>;
   isOpen: boolean;
+  hasOptions: boolean;
   userColorScale: UserColorScale;
   onSelectionChange: (selectedUserIds: ReadonlyArray<string>) => void;
   onNavigate: (path: string) => void;
 }>): JSX.Element {
   const [searchValue, setSearchValue] = useState<string>("");
 
-  // The shell can hide the picker during an option reload without ending the search session.
   // Clear the preceding session's query before the next logical opening can paint.
   useLayoutEffect(() => {
     if (props.isOpen) {
@@ -212,6 +214,7 @@ export function useUserFilterPicker(props: Readonly<{
   return (
     <UserFilterOptions
       searchableOptions={searchableOptions}
+      hasOptions={props.hasOptions}
       selectedUsersOutsideOptions={selectedUsersOutsideOptions}
       selectedUserIds={props.selectedUserIds}
       searchValue={searchValue}

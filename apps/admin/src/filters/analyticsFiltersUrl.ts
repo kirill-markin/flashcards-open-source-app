@@ -645,31 +645,34 @@ function readRequestedDateRange(
   return { from, to };
 }
 
-/**
- * The range the URL asks for before the available range is known, so reports can start on it at
- * once: `to` is clamped onto `todayUtc`, the last day any available range ends on, and `null` means
- * the default. `parseDateRange` decides the final range once the available range arrives.
- */
-export function parseProvisionalDateRange(
+// Start before the app launched so All time covers its history without asking day-by-day
+// reports to fill centuries. An older valid link must still open on its requested dates.
+export function buildProvisionalAvailableRange(
   searchParams: URLSearchParams,
   todayUtc: string,
-): AnalyticsDateRange | null {
-  return clampRequestedDateRangeToToday(
-    readRequestedDateRange(searchParams, dateRangeFromParamName, dateRangeToParamName),
-    todayUtc,
-  );
+): AnalyticsDateRange {
+  const primary = readRequestedDateRange(searchParams, dateRangeFromParamName, dateRangeToParamName);
+  const comparison = readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName);
+  const from = [primary?.from ?? todayUtc, comparison?.from ?? todayUtc, "2025-01-01", todayUtc].sort()[0];
+  return { from, to: todayUtc };
 }
 
-function clampRequestedDateRangeToToday(
-  requestedRange: AnalyticsDateRange | null,
-  todayUtc: string,
-): AnalyticsDateRange | null {
-  if (requestedRange === null) {
-    return null;
-  }
+function validateRequestedRange(range: AnalyticsDateRange, availableRange: AnalyticsDateRange): string | null {
+  if (!isCalendarDate(range.from)) return "From date must be a valid calendar date.";
+  if (!isCalendarDate(range.to)) return "To date must be a valid calendar date.";
+  if (range.from > range.to) return "From date must be on or before To date.";
+  if (range.from < availableRange.from) return `From date must be on or after ${availableRange.from}.`;
+  if (range.to > availableRange.to) return `To date must be on or before ${availableRange.to}.`;
+  return null;
+}
 
-  const clampedTo = requestedRange.to > todayUtc ? todayUtc : requestedRange.to;
-  return requestedRange.from > clampedTo ? null : { from: requestedRange.from, to: clampedTo };
+type AnalyticsDateRanges = Pick<AnalyticsFilterState, "dateRange" | "comparisonDateRange">;
+
+export function validateRequestedRanges(requested: AnalyticsDateRanges, availableRange: AnalyticsDateRange): string | null {
+  const error = validateRequestedRange(requested.dateRange, availableRange);
+  if (error !== null || requested.comparisonDateRange === null) return error;
+  const comparisonError = validateRequestedRange(requested.comparisonDateRange, availableRange);
+  return comparisonError === null ? null : `Compare with: ${comparisonError}`;
 }
 
 // A range whose days reach past the available data is clamped onto it rather than refused, so a link
@@ -715,14 +718,57 @@ export function parseComparisonDateRange(
   );
 }
 
-export function parseProvisionalComparisonDateRange(
-  searchParams: URLSearchParams,
-  todayUtc: string,
-): AnalyticsDateRange | null {
-  return clampRequestedDateRangeToToday(
-    readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
-    todayUtc,
-  );
+export function isSameDateRange(left: AnalyticsDateRange | null, right: AnalyticsDateRange | null): boolean {
+  return left?.from === right?.from && left?.to === right?.to;
+}
+
+// Resolve both ranges against the latest selection. Preserve unchanged object identities so
+// a bounds lookup alone does not restart reports or option queries.
+export function reconcileAnalyticsDateRanges<Selection extends AnalyticsDateRanges>(
+  current: Selection,
+  provisionalRange: AnalyticsDateRange,
+  availableRange: AnalyticsDateRange,
+  area: AnalyticsArea,
+): Selection {
+  function resolveRange(range: AnalyticsDateRange | null): AnalyticsDateRange | null {
+    if (isSameDateRange(range, provisionalRange)) return availableRange;
+    return clampRequestedDateRangeToAvailableRange(range, availableRange);
+  }
+
+  const defaultRange = buildAnalyticsAreaDefaultDateRange(area, availableRange);
+  const dateRange = isSameDateRange(current.dateRange, buildAnalyticsAreaDefaultDateRange(area, provisionalRange))
+    ? defaultRange
+    : resolveRange(current.dateRange) ?? defaultRange;
+  const comparisonDateRange = resolveRange(current.comparisonDateRange);
+  const sameMain = isSameDateRange(current.dateRange, dateRange);
+  const sameComparison = isSameDateRange(current.comparisonDateRange, comparisonDateRange);
+  if (sameMain && sameComparison) return current;
+  return {
+    ...current,
+    dateRange: sameMain ? current.dateRange : dateRange,
+    comparisonDateRange: sameComparison ? current.comparisonDateRange : comparisonDateRange,
+  };
+}
+
+// A click can come from the provisional bar while the bounds update is queued. Only the
+// ranges changed by that click should replace the ones already reconciled in the queue.
+export function applyAnalyticsDateRangeEdits(
+  current: AnalyticsDateRanges,
+  rendered: AnalyticsDateRanges,
+  requested: AnalyticsDateRanges,
+  renderedRange: AnalyticsDateRange,
+  availableRange: AnalyticsDateRange,
+  area: AnalyticsArea,
+): AnalyticsDateRanges {
+  const resolved = isSameDateRange(renderedRange, availableRange)
+    ? requested
+    : reconcileAnalyticsDateRanges(requested, renderedRange, availableRange, area);
+  return {
+    dateRange: isSameDateRange(requested.dateRange, rendered.dateRange) ? current.dateRange : resolved.dateRange,
+    comparisonDateRange: isSameDateRange(requested.comparisonDateRange, rendered.comparisonDateRange)
+      ? current.comparisonDateRange
+      : resolved.comparisonDateRange,
+  };
 }
 
 export function parseAnalyticsFilterState(
@@ -736,19 +782,6 @@ export function parseAnalyticsFilterState(
     searchParams,
     parseDateRange(searchParams, availableRange, defaultRange),
     parseComparisonDateRange(searchParams, availableRange),
-  );
-}
-
-/** The selection reports start on before the available range is known; see `parseProvisionalDateRange`. */
-export function parseProvisionalAnalyticsFilterState(
-  searchParams: URLSearchParams,
-  todayUtc: string,
-  provisionalDefaultRange: AnalyticsDateRange,
-): AnalyticsFilterState {
-  return parseAnalyticsFilterStateOnDateRanges(
-    searchParams,
-    parseProvisionalDateRange(searchParams, todayUtc) ?? provisionalDefaultRange,
-    parseProvisionalComparisonDateRange(searchParams, todayUtc),
   );
 }
 

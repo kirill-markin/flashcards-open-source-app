@@ -109,7 +109,6 @@ export const levelOneMetricsDateRangeFilterBar: LevelOneMetricsFilterBar = {
   resetAllLabel: "Reset the Level 1 metrics date range",
 };
 
-/** A failed option list, which disables only the fields that pick from it. */
 export function FilterOptionsError<Options>(props: Readonly<{ lookup: FilterOptionsLookup<Options> }>): JSX.Element | null {
   if (props.lookup.status !== "error") return null;
   return (
@@ -121,10 +120,6 @@ export function FilterOptionsError<Options>(props: Readonly<{ lookup: FilterOpti
   );
 }
 
-/**
- * The filter bar and Group by every Level 1 page shares, above that page's charts. Everything
- * renders at once on the provisional selection; the range lookup only enables the date field.
- */
 export function LevelOneMetricsFrame(
   props: Readonly<{
     selectionState: LevelOneMetricsSelectionState;
@@ -175,7 +170,8 @@ export function LevelOneMetricsFrame(
         headingLevel={2}
         headingId="level-1-metrics-filters-title"
         resetAllLabel={props.filterBar.resetAllLabel}
-        availableRange={rangeLookup.status === "ready" ? rangeLookup.availableRange : null}
+        availableRange={selectionState.availableRange}
+        rangeStatus={rangeLookup.status}
         defaultRange={selectionState.defaultRange}
         filters={filters}
         userOptions={noOptions}
@@ -189,7 +185,15 @@ export function LevelOneMetricsFrame(
         catalogClickBrowserLanguageOptions={noOptions}
         siteVisitorOptions={siteOptions.status === "ready" ? siteOptions.options : noSiteVisitorFilterOptions}
         appStoreProductPageOptions={appStoreOptions.status === "ready" ? appStoreOptions.options : noAppStoreProductPageFilterOptions}
-        areOptionListsLoading={siteOptions.status !== "ready" || appStoreOptions.status !== "ready" || appVersionOptions.status !== "ready"}
+        optionLookups={{
+          appVersions: appVersionOptions,
+          siteCountries: siteOptions,
+          siteBrowserLanguages: siteOptions,
+          sitePageKinds: siteOptions,
+          appStoreTerritories: appStoreOptions,
+          appStoreDevices: appStoreOptions,
+          appStoreSourceTypes: appStoreOptions,
+        }}
         isReportLoading={false}
         dateRangeError={selectionState.dateRangeError}
         userColorScale={noUserColorScale}
