@@ -6,4 +6,19 @@
     <string name="card_review_status_active">ସକ୍ରିୟ</string>
     <string name="card_review_status_suspended">ସ୍ଥଗିତ</string>
     <string name="tag_recent_badge">ନୂଆ</string>
+    <string name="offline_media_title">ଅଫଲାଇନ୍ ମିଡିଆ</string>
+    <string name="offline_media_available">ଅଫଲାଇନରେ ଉପଲବ୍ଧ</string>
+    <string name="offline_media_ready">ସମସ୍ତ ମିଡିଆ ଅଫଲାଇନରେ ଉପଲବ୍ଧ ଅଛି</string>
+    <string name="offline_media_storage">ବ୍ୟବହୃତ ସ୍ଥାନ</string>
+    <string name="offline_media_failed">ବିଫଳ ଡାଉନଲୋଡ୍</string>
+    <string name="offline_media_download">ସବୁ ଡାଉନଲୋଡ୍ କରନ୍ତୁ</string>
+    <string name="offline_media_retry">ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ</string>
+    <string name="offline_media_cellular">ସ୍ୱୟଂଚାଳିତ ଡାଉନଲୋଡ୍ ପାଇଁ ମୋବାଇଲ୍ ଡାଟା ବ୍ୟବହାର କରିବାକୁ ଅନୁମତି ଦିଅନ୍ତୁ</string>
+    <string name="offline_media_wifi_waiting">ୱାଇ-ଫାଇ ପାଇଁ ଅପେକ୍ଷା କରାଯାଉଛି</string>
+    <string name="offline_media_offline">ଇଣ୍ଟରନେଟ୍ ସଂଯୋଗ ନାହିଁ। ଫାଇଲଟି ଡାଉନଲୋଡ୍ ହୋଇନାହିଁ।</string>
+    <string name="offline_media_temporary">ଡାଉନଲୋଡ୍ ବିଫଳ ହେଲା। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
+    <string name="offline_media_missing">ସର୍ଭରରେ ଫାଇଲଟି ମିଳିଲା ନାହିଁ।</string>
+    <string name="offline_media_space">ଯଥେଷ୍ଟ ଖାଲି ସ୍ଥାନ ନାହିଁ।</string>
+    <string name="offline_media_corrupt">ଫାଇଲଟି ଖୋଲିହେଲା ନାହିଁ।</string>
+    <string name="offline_media_syncing">ମିଡିଆ ଏବେ ବି ସିଙ୍କ୍ ହେଉଛି</string>
 </resources>

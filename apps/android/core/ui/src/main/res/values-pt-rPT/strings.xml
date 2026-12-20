@@ -5,4 +5,19 @@
     <string name="card_review_status_active">Ativo</string>
     <string name="card_review_status_suspended">Suspenso</string>
     <string name="tag_recent_badge">Nova</string>
+    <string name="offline_media_title">Multimédia offline</string>
+    <string name="offline_media_available">Disponível offline</string>
+    <string name="offline_media_ready">Todos os ficheiros multimédia estão disponíveis offline</string>
+    <string name="offline_media_storage">Espaço utilizado</string>
+    <string name="offline_media_failed">Descargas sem êxito</string>
+    <string name="offline_media_download">Descarregar tudo</string>
+    <string name="offline_media_retry">Tentar novamente</string>
+    <string name="offline_media_cellular">Permitir o uso de dados móveis para descargas automáticas</string>
+    <string name="offline_media_wifi_waiting">À espera de ligação Wi-Fi</string>
+    <string name="offline_media_offline">Sem ligação. O ficheiro não foi descarregado.</string>
+    <string name="offline_media_temporary">A descarga falhou. Tente novamente.</string>
+    <string name="offline_media_missing">Ficheiro não encontrado no servidor.</string>
+    <string name="offline_media_space">Não há espaço livre suficiente.</string>
+    <string name="offline_media_corrupt">Não foi possível abrir o ficheiro.</string>
+    <string name="offline_media_syncing">A sincronização dos ficheiros multimédia ainda está em curso</string>
 </resources>
