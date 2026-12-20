@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
 import type { AdminAppConfig } from "../../config";
 import { DataTable } from "../../table/DataTable";
 import {
@@ -6,9 +6,10 @@ import {
   parseDataTableState,
   toDataTableSearchParams,
   type DataTableColumn,
+  type DataTableEnumOptionsState,
+  type DataTableLoadState,
   type DataTableState,
 } from "../../table/dataTableModel";
-import { emptyEnumOptions } from "../../table/dataTableServerQuery";
 import {
   installationProfilesQuery,
   installationsQuery,
@@ -21,24 +22,6 @@ import {
   type InstallationRow,
   type ReplicaRow,
 } from "./profileDevicesQuery";
-
-type LoadState<Row> =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{
-    status: "ready";
-    result: DeviceListPageResult<Row>;
-    /** The page was asked for without filters and matched nothing, so the person has no rows at all. */
-    hasNoRows: boolean;
-    isLoading: boolean;
-    /** A reload that failed while the previous page stays on screen; cleared only by a later success. */
-    reloadError: string | null;
-  }>;
-
-type EnumOptionsState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; options: ReadonlyMap<string, ReadonlyArray<string>> }>;
 
 // Every state change is a query, so a burst of keystrokes in a filter would be a burst of queries. The
 // newest state waits this long before it is sent, and the ones it superseded never reach the network.
@@ -138,11 +121,6 @@ function getErrorMessage(error: unknown, label: string): string {
   return error instanceof Error ? error.message : `Unexpected ${label} query error.`;
 }
 
-/**
- * The person's rows of one device list, sorted, filtered and paged in SQL; an unsorted table is most
- * recently seen first. The enum option lists are fetched once on entry, apart from the pages, so the
- * rows never wait for them and their failure only empties the enum filters.
- */
 function ProfileDeviceTable<Row>(props: Readonly<{
   config: AdminAppConfig;
   userId: string;
@@ -152,16 +130,15 @@ function ProfileDeviceTable<Row>(props: Readonly<{
 }>): JSX.Element {
   const { config, userId, list, isActive, onTerminalAdminError } = props;
   const label = list.query.label;
-  const [loadState, setLoadState] = useState<LoadState<Row>>({ status: "loading" });
+  const [loadState, setLoadState] = useState<DataTableLoadState<DeviceListPageResult<Row>>>({ status: "loading" });
   const [revision, setRevision] = useState<number>(0);
   // Read once on entry, so Back from a later page restores the table exactly as it was left.
   const [tableState, setTableState] = useState<DataTableState>(
     () => parseDataTableState(new URLSearchParams(window.location.search), list.columns, list.paramPrefix),
   );
-  const [enumOptionsState, setEnumOptionsState] = useState<EnumOptionsState>({ status: "loading" });
+  const [enumOptionsState, setEnumOptionsState] = useState<DataTableEnumOptionsState>({ status: "loading" });
   const [enumOptionsRevision, setEnumOptionsRevision] = useState<number>(0);
-  // Only a table that already shows a page waits for the debounce; the first load has nothing to coalesce.
-  const hasLoadedPageRef = useRef<boolean>(false);
+  const initialTableState = useRef(tableState);
 
   // The URL belongs to the tab on screen: a hidden table only keeps its state, and writes it back each
   // time the Profile tab is shown again.
@@ -193,13 +170,12 @@ function ProfileDeviceTable<Row>(props: Readonly<{
     };
   }, [config, enumOptionsRevision, label, list, onTerminalAdminError, userId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const requestedState = tableState;
     let isSuperseded = false;
     const abortController = new AbortController();
-    // The previous page stays on screen, dimmed, until the new one arrives.
     setLoadState((current) => {
-      if (current.status === "ready") return { ...current, isLoading: true };
+      if (current.status === "ready" && !current.isLoading) return { ...current, isLoading: true };
       return current.status === "error" ? { status: "loading" } : current;
     });
 
@@ -214,14 +190,7 @@ function ProfileDeviceTable<Row>(props: Readonly<{
           setTableState({ ...requestedState, page: clampedPage });
           return;
         }
-        hasLoadedPageRef.current = true;
-        setLoadState({
-          status: "ready",
-          result,
-          hasNoRows: result.totalCount === 0 && Object.keys(requestedState.filters).length === 0,
-          isLoading: false,
-          reloadError: null,
-        });
+        setLoadState({ status: "ready", result, resultState: requestedState, isLoading: false, reloadError: null });
       } catch (error: unknown) {
         if (isSuperseded || onTerminalAdminError(error, config)) return;
         const message = getErrorMessage(error, label);
@@ -233,7 +202,7 @@ function ProfileDeviceTable<Row>(props: Readonly<{
 
     const reloadTimeoutId = window.setTimeout(
       () => { void loadPage(); },
-      hasLoadedPageRef.current ? tableReloadDebounceMs : 0,
+      requestedState === initialTableState.current ? 0 : tableReloadDebounceMs,
     );
     return () => {
       isSuperseded = true;
@@ -246,7 +215,6 @@ function ProfileDeviceTable<Row>(props: Readonly<{
   return (
     <section className="profile-section profile-section-list" data-testid={testId}>
       <h2>{list.title}</h2>
-      {loadState.status === "loading" ? <p className="report-state" aria-live="polite">Loading rows…</p> : null}
       {loadState.status === "error" ? <div className="report-state report-state-error">
         <strong>{label} query failed.</strong><span>{loadState.message}</span>
         <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
@@ -256,23 +224,23 @@ function ProfileDeviceTable<Row>(props: Readonly<{
         <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
       </div> : null}
       {enumOptionsState.status === "error" ? <div className="report-state report-state-error" role="alert" data-testid={`${testId}-enum-options-error`}>
-        <strong>Filter options query failed; the enum column filters list no values until it succeeds.</strong><span>{enumOptionsState.message}</span>
+        <strong>Filter options query failed.</strong><span>{enumOptionsState.message}</span>
         <button className="filter-button" type="button" onClick={() => setEnumOptionsRevision((value) => value + 1)}>Retry</button>
       </div> : null}
-      {loadState.status === "ready" ? (loadState.hasNoRows ? <p className="profile-section-empty">None.</p> : <DataTable
+      <DataTable
         testId={`${testId}-table`}
         columns={list.columns}
-        rows={loadState.result.rows}
+        rows={loadState.status === "ready" ? loadState.result.rows : []}
         rowKey={list.rowKey}
         rowClassName={getRowClassName}
         state={tableState}
         onStateChange={setTableState}
         server={{
-          totalCount: loadState.result.totalCount,
-          enumOptionsByColumnId: enumOptionsState.status === "ready" ? enumOptionsState.options : emptyEnumOptions(list.query.enumColumnIds),
-          isLoading: loadState.isLoading,
+          loadState,
+          enumOptions: enumOptionsState,
+          retryEnumOptions: () => setEnumOptionsRevision((value) => value + 1),
         }}
-      />) : null}
+      />
     </section>
   );
 }

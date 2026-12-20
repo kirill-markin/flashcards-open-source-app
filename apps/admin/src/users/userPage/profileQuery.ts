@@ -524,6 +524,10 @@ function parseHeader(value: AdminQueryValue | undefined): UserProfileHeader {
   };
 }
 
+export function getProfileListSections(userId: string): ReadonlyArray<ProfileListSection> {
+  return buildProfileSections(buildUserSubjectSql(userId)).filter((section) => section.kind === "list");
+}
+
 export async function loadUserProfile(config: AdminAppConfig, userId: string, signal: AbortSignal): Promise<UserProfile> {
   const subject = buildUserSubjectSql(userId);
   const sections = buildProfileSections(subject);

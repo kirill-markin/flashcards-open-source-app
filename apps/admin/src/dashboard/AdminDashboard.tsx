@@ -15,11 +15,13 @@ import {
   type AnalyticsDateRange,
   type AnalyticsFilterState,
 } from "../filters/analyticsFilters";
+import { buildAnalyticsAreaDefaultDateRange } from "../filters/analyticsFiltersUrl";
 import {
   isAnalyticsOptionField,
   loadAppVersionFilterOptions,
   noAppStoreProductPageFilterOptions,
   noSiteVisitorFilterOptions,
+  type AnalyticsFilterOptions,
   type AnalyticsOptionList,
   type loadAnalyticsFilterOptions,
 } from "../filters/optionsQuery";
@@ -100,8 +102,8 @@ type AnalyticsReportSectionsProps = Readonly<{
   reportState: AdminReportState;
   loadFilterOptions: typeof loadAnalyticsFilterOptions;
   rangeLookup: AnalyticsRangeLookup;
-  /** The area's default once the lookup returns, the browser-computed one until then. */
-  defaultRange: ReviewEventsByDateRange;
+  cachedOptions: AnalyticsFilterOptions;
+  availableRange: ReviewEventsByDateRange;
   filters: AnalyticsFilterState;
   /** A filter change is still inside the reload debounce, so the areas that query on their own wait. */
   isSelectionSettling: boolean;
@@ -175,7 +177,6 @@ function GeneralReportSections(
 
 function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Element {
   const reportState = props.reportState;
-  const availableRange = props.rangeLookup.status === "ready" ? props.rangeLookup.availableRange : null;
   // Only General draws the General batch, so only there does its reload drive the bar; every other
   // area queries on its own once the selection settles.
   const usesGeneralReports = props.activeArea === "general";
@@ -192,14 +193,11 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
   const lists: Array<AnalyticsOptionList> = fields.filter(isAnalyticsOptionField);
   if (usesGeneralReports) lists.push("catalogPackageSlugs");
   // Switching between bars with the same lists must not restart an in-flight lookup.
-  const optionsKey = [from, to, ...lists].join(",");
+  const optionsKey = lists.join(",");
   const { loadFilterOptions } = props;
-  const loadOptions = useCallback(async (
+  const loadOptions = useCallback((
     config: AdminAppConfig, dateRange: AnalyticsDateRange, signal: AbortSignal,
-  ) => ({
-    key: optionsKey,
-    values: await loadFilterOptions(config, dateRange, lists, signal),
-  }), [loadFilterOptions, optionsKey]);
+  ) => loadFilterOptions(config, dateRange, lists, signal), [loadFilterOptions, optionsKey]);
   const optionsLookup = useFilterOptionsLookup(
     props.config,
     optionsDateRange,
@@ -207,10 +205,8 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
     "Unexpected analytics filter options error.",
     props.onTerminalAdminError,
   );
-  const filterOptions = optionsLookup.status === "ready" && optionsLookup.options.key === optionsKey
-    ? optionsLookup.options.values
-    : null;
-  const userOptions: ReadonlyArray<ReviewEventsByDateUser> = filterOptions?.users ?? noOptions;
+  const filterOptions = optionsLookup.status === "ready" ? optionsLookup.options : props.cachedOptions;
+  const userOptions: ReadonlyArray<ReviewEventsByDateUser> = filterOptions.users ?? noOptions;
   const appVersionOptions = useFilterOptionsLookup(
     props.config,
     optionsDateRange,
@@ -238,21 +234,25 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         headingLevel={2}
         headingId="analytics-filters-title"
         resetAllLabel="Reset all filters"
-        availableRange={availableRange}
-        defaultRange={props.defaultRange}
+        availableRange={props.availableRange}
+        rangeStatus={props.rangeLookup.status}
+        defaultRange={buildAnalyticsAreaDefaultDateRange(props.activeArea, props.availableRange)}
         filters={props.filters}
         userOptions={userOptions}
-        connectionCountryOptions={filterOptions?.connectionCountries ?? noOptions}
-        appUiLanguageOptions={filterOptions?.appUiLanguages ?? noOptions}
+        connectionCountryOptions={filterOptions.connectionCountries ?? noOptions}
+        appUiLanguageOptions={filterOptions.appUiLanguages ?? noOptions}
         appVersionOptions={appVersionOptions.status === "ready" ? appVersionOptions.options : noOptions}
-        catalogDeckOptions={filterOptions?.installedDecks ?? noOptions}
-        catalogPlacementOptions={filterOptions?.catalogPlacements ?? noOptions}
-        catalogSourceOptions={filterOptions?.catalogSources ?? noOptions}
-        catalogDeviceCategoryOptions={filterOptions?.catalogDeviceCategories ?? noOptions}
-        catalogClickBrowserLanguageOptions={filterOptions?.catalogClickBrowserLanguages ?? noOptions}
+        catalogDeckOptions={filterOptions.installedDecks ?? noOptions}
+        catalogPlacementOptions={filterOptions.catalogPlacements ?? noOptions}
+        catalogSourceOptions={filterOptions.catalogSources ?? noOptions}
+        catalogDeviceCategoryOptions={filterOptions.catalogDeviceCategories ?? noOptions}
+        catalogClickBrowserLanguageOptions={filterOptions.catalogClickBrowserLanguages ?? noOptions}
         siteVisitorOptions={noSiteVisitorFilterOptions}
         appStoreProductPageOptions={noAppStoreProductPageFilterOptions}
-        areOptionListsLoading={filterOptions === null || (offersAppVersions && appVersionOptions.status !== "ready")}
+        optionLookups={{
+          ...Object.fromEntries(lists.filter((list) => filterOptions[list] === undefined).map((list) => [list, optionsLookup])),
+          appVersions: appVersionOptions,
+        }}
         isReportLoading={isReportLoading}
         dateRangeError={props.dateRangeError}
         userColorScale={userColorScale}
@@ -328,11 +328,10 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         onTerminalAdminError={props.onTerminalAdminError}
       />}
 
-      {/* Waits for the range lookup too, because the provisional range is not this area's all-time default. */}
       {props.activeArea === "study-depth" ? <StudyDepthArea
         config={props.config}
         filters={props.filters}
-        isRangeLoading={props.isSelectionSettling || props.rangeLookup.status === "loading"}
+        isRangeLoading={props.isSelectionSettling}
         onTerminalAdminError={props.onTerminalAdminError}
       /> : null}
 
@@ -414,7 +413,8 @@ export function AdminDashboard(
     loadFilterOptions: typeof loadAnalyticsFilterOptions;
     rangeLookup: AnalyticsRangeLookup;
     /** `null` exactly while `filters` is, before the first analytics area opens. */
-    defaultRange: ReviewEventsByDateRange | null;
+    availableRange: ReviewEventsByDateRange | null;
+    cachedOptions: AnalyticsFilterOptions;
     filters: AnalyticsFilterState | null;
     isSelectionSettling: boolean;
     dateRangeError: string;
@@ -543,7 +543,7 @@ export function AdminDashboard(
         </div>
       ) : null}
 
-      {activeArea !== "level-1-metrics" && props.filters !== null && props.defaultRange !== null ? (
+      {activeArea !== "level-1-metrics" && props.filters !== null && props.availableRange !== null ? (
         <AnalyticsReportSections
           activeArea={activeArea}
           funnelPage={funnelPage}
@@ -552,7 +552,8 @@ export function AdminDashboard(
           reportState={props.reportState}
           loadFilterOptions={props.loadFilterOptions}
           rangeLookup={props.rangeLookup}
-          defaultRange={props.defaultRange}
+          availableRange={props.availableRange}
+          cachedOptions={props.cachedOptions}
           filters={props.filters}
           isSelectionSettling={props.isSelectionSettling}
           dateRangeError={props.dateRangeError}

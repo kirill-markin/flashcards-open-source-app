@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, type JSX, type ReactNode } from "react";
 import * as d3 from "d3";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKey, ChartColorKeyPlaceholder } from "../../charts/ChartLegends";
@@ -9,9 +9,9 @@ import { escapeHtml, formatGeneratedAt } from "../../charts/formatting";
 import { renderRateLineChart } from "../../charts/rateLineChart";
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
-import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
+import { buildDefaultAnalyticsFilterState, type AnalyticsDateRange } from "../../filters/analyticsFilters";
 import { retentionDetailsPath } from "../../routing";
-import { formatFunnelRangeSeriesLabel, type FunnelRangeKey } from "../funnels/funnelRangeReports";
+import { formatFunnelRangeNote, useFunnelRangeReports, type FunnelRangeKey, type FunnelReportLoader } from "../funnels/funnelRangeReports";
 import { FunnelsLink } from "../funnels/FunnelsLink";
 import {
   buildAppOpenRetentionCurveSql,
@@ -38,12 +38,6 @@ type RetentionCurveRange = Readonly<{
   seriesLabel: string | null;
   report: RetentionCurveReport;
 }>;
-
-/** Ready holds A first, then B when a comparison range is set. */
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; ranges: ReadonlyArray<RetentionCurveRange> }>;
 
 export const studiedRetentionCurveTitle = "Retention";
 
@@ -151,41 +145,24 @@ function RetentionCurveSection(props: RetentionCurveSectionProps & Readonly<{
 }>): JSX.Element {
   const { copy } = props;
   const chartRef = useRef<SVGSVGElement | null>(null);
-  const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
   const { tooltipState, tooltipHandlers } = useChartTooltip();
+  const load = useCallback<FunnelReportLoader<RetentionCurveReport>>(async (config, filters, signal) => {
+    const { dateRange } = filters;
+    const label = `${copy.title} report on ${dateRange.from} – ${dateRange.to}`;
+    return loadRetentionCurveReport(config, copy.buildSql(dateRange, filters, label), label, signal);
+  }, [copy]);
+  const getErrorMessage = useCallback((error: unknown) =>
+    error instanceof Error ? error.message : `Unexpected ${copy.title} query error.`, [copy]);
+  const { state, retry } = useFunnelRangeReports({
+    ...props,
+    filters: {
+      ...buildDefaultAnalyticsFilterState(props.dateRange),
+      ...props.cohortFilters,
+      comparisonDateRange: props.comparisonDateRange,
+    },
+  }, load, getErrorMessage);
   useEffect(() => {
-    let cancelled = false;
-    const reportLabel = `${copy.title} report`;
     tooltipHandlers.hideTooltip();
-    setState({ status: "loading" });
-    if (props.isRangeLoading) return () => { cancelled = true; };
-    const abortController = new AbortController();
-    const requests: ReadonlyArray<Readonly<{ key: FunnelRangeKey; dateRange: AnalyticsDateRange }>> = props.comparisonDateRange === null
-      ? [{ key: "a", dateRange: props.dateRange }]
-      : [{ key: "a", dateRange: props.dateRange }, { key: "b", dateRange: props.comparisonDateRange }];
-    void Promise.all(requests.map(async (request): Promise<RetentionCurveRange> => {
-      const rangeLabel = `${reportLabel} on ${request.dateRange.from} – ${request.dateRange.to}`;
-      const report = await loadRetentionCurveReport(
-        props.config,
-        copy.buildSql(request.dateRange, props.cohortFilters, rangeLabel),
-        rangeLabel,
-        abortController.signal,
-      );
-      return {
-        key: request.key,
-        seriesLabel: props.comparisonDateRange === null ? null : formatFunnelRangeSeriesLabel(request.key, request.dateRange),
-        report,
-      };
-    })).then((ranges) => {
-      if (!cancelled) setState({ status: "ready", ranges });
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setState({ status: "error", message: error instanceof Error ? error.message : `Unexpected ${copy.title} query error.` });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [copy, props.config, props.dateRange, props.cohortFilters, props.comparisonDateRange, props.isRangeLoading, props.onTerminalAdminError, revision, tooltipHandlers]);
-  useEffect(() => {
     if (chartRef.current === null || state.status !== "ready") return;
     const ranges = state.ranges;
     const getKeyDay = (range: RetentionCurveRange, key: string): RetentionCurveDay => getDay(range.report, Number(key));
@@ -211,7 +188,6 @@ function RetentionCurveSection(props: RetentionCurveSectionProps & Readonly<{
     });
   }, [state, tooltipHandlers]);
   const isComparing = state.status === "ready" && state.ranges.length > 1;
-  const primaryRange = state.status === "ready" ? state.ranges[0] : undefined;
   return (
     <section className="dashboard-section" data-testid={`${copy.testId}-section`}>
       <header className="dashboard-section-header level-1-metric-section-header">
@@ -225,7 +201,9 @@ function RetentionCurveSection(props: RetentionCurveSectionProps & Readonly<{
               <li>The date range selects day 0, using only covered, complete UTC days; activity after the range end still counts through the latest complete UTC day. One curve covers the whole range, so Group by does not change it.</li>
               <li>The platform, connection country and app interface language filters pick the cohort by first use: the platform is that of the event that is each person’s day 0, and a country or language keeps a person as it does on the funnels, over the same range. Activity on day N counts on any platform.</li>
               <li>A comparison range draws the same curve for the people whose day 0 falls in it, as a lighter line B; the tiles, tooltip and data table show A and B.</li>
-              {primaryRange !== undefined ? <li>Generated {formatGeneratedAt(primaryRange.report.generatedAtUtc)}.</li> : null}
+              {state.status === "ready" ? state.ranges.map(({ key, seriesLabel, report }) => (
+                <li key={key}>{formatFunnelRangeNote(seriesLabel, `Generated ${formatGeneratedAt(report.generatedAtUtc)}. Complete through ${report.latestCompleteDate} UTC.`)}</li>
+              )) : null}
             </ul>
           </ExplanationTip>
         </div>
@@ -241,7 +219,7 @@ function RetentionCurveSection(props: RetentionCurveSectionProps & Readonly<{
       {state.status === "error" ? (
         <div className="report-state report-state-error">
           <strong>{copy.title} query failed.</strong><span>{state.message}</span>
-          <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+          <button className="filter-button" type="button" onClick={retry}>Retry</button>
         </div>
       ) : null}
       {state.status === "ready" ? (

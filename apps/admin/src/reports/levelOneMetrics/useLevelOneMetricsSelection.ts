@@ -9,34 +9,31 @@ import {
   type StudyModeOption,
 } from "../../filters/analyticsFilters";
 import {
+  applyAnalyticsDateRangeEdits,
   areStringListsEqual,
+  buildAnalyticsAreaDefaultDateRange,
+  buildProvisionalAvailableRange,
   normalizeAppStoreProductPageFilterState,
   normalizeAppVersions,
   normalizeEventDeviceTypes,
   normalizeEventPlatforms,
   normalizeSiteVisitorFilterState,
+  reconcileAnalyticsDateRanges,
+  validateRequestedRanges,
 } from "../../filters/analyticsFiltersUrl";
 import type { LevelOneMetricDetail } from "../../routing";
 import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "../firstLaunchFunnel/firstLaunchFunnelAnchor";
 import { parseFunnelAnchorStepId, subscribeToFunnelAnchorChanges } from "../funnels/funnelAnchorUrl";
-import {
-  buildLookbackReportRangeEndingOn,
-  buildPresetReportRange,
-  defaultReportRangePreset,
-  todayUtcCalendarDate,
-} from "../reportValues";
+import { todayUtcCalendarDate } from "../reportValues";
 import {
   buildLevelOneMetricsSearch,
   parseLevelOneMetricsSelection,
-  parseProvisionalLevelOneMetricsSelection,
   readStudyModes,
   withStudyMode,
   type LevelOneMetricsSelection,
 } from "./levelOneMetricsUrl";
 import { loadLevelOneMetricsAvailableRange } from "./query";
 import type { ReportPeriod } from "./reportPeriod";
-
-const levelOneMetricsReportLabel = "Level 1 metrics";
 
 type LevelOneMetricsRangeLookup =
   | Readonly<{ status: "loading" }>
@@ -48,7 +45,7 @@ export type LevelOneMetricsSelectionState = Readonly<{
   selection: LevelOneMetricsSelection;
   studyModes: ReadonlyArray<StudyModeOption>;
   rangeLookup: LevelOneMetricsRangeLookup;
-  /** The lookup's default once it returns, the browser-computed one until then. */
+  availableRange: AnalyticsDateRange;
   defaultRange: AnalyticsDateRange;
   /** The query string the selection is carried in, for links between the Level 1 pages. */
   search: string;
@@ -60,34 +57,20 @@ export type LevelOneMetricsSelectionState = Readonly<{
 }>;
 
 type ProvisionalLevelOneMetricsSelection = Readonly<{
-  openedSearch: string;
+  availableRange: AnalyticsDateRange;
   defaultRange: AnalyticsDateRange;
   selection: LevelOneMetricsSelection;
 }>;
 
-// The lookup's default is the same lookback anchored on the available range's last day, which is
-// always today's UTC date, so it matches this one unless the data starts later than the lookback.
 function buildProvisionalSelection(): ProvisionalLevelOneMetricsSelection {
-  const openedSearch = window.location.search;
-  const todayUtc = todayUtcCalendarDate(new Date());
-  const defaultRange = buildLookbackReportRangeEndingOn(
-    todayUtc,
-    defaultReportRangePreset.lookbackDays,
-    levelOneMetricsReportLabel,
-  );
+  const params = new URLSearchParams(window.location.search);
+  const availableRange = buildProvisionalAvailableRange(params, todayUtcCalendarDate(new Date()));
+  const defaultRange = buildAnalyticsAreaDefaultDateRange("level-1-metrics", availableRange);
   return {
-    openedSearch,
+    availableRange,
     defaultRange,
-    selection: parseProvisionalLevelOneMetricsSelection(
-      new URLSearchParams(openedSearch),
-      todayUtc,
-      defaultRange,
-    ),
+    selection: parseLevelOneMetricsSelection(params, availableRange, defaultRange),
   };
-}
-
-function isSameDateRange(left: AnalyticsDateRange | null, right: AnalyticsDateRange | null): boolean {
-  return left?.from === right?.from && left?.to === right?.to;
 }
 
 function readFirstLaunchStep(): FirstLaunchFunnelStepId | null {
@@ -108,75 +91,45 @@ function isSameAppStoreFilters(left: AppStoreProductPageFilterState, right: AppS
     && areStringListsEqual(left.appStoreSourceTypes, right.appStoreSourceTypes);
 }
 
-function validateRequestedRange(
-  range: AnalyticsDateRange,
-  availableRange: AnalyticsDateRange,
-): string | null {
-  if (range.from > range.to) {
-    return "From date must be on or before To date.";
-  }
-
-  if (range.from < availableRange.from) {
-    return `From date must be on or after ${availableRange.from}.`;
-  }
-
-  if (range.to > availableRange.to) {
-    return `To date must be on or before ${availableRange.to}.`;
-  }
-
-  return null;
-}
-
 export function useLevelOneMetricsSelection(
   config: AdminAppConfig,
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean,
   metric?: LevelOneMetricDetail,
 ): LevelOneMetricsSelectionState {
   const [provisional] = useState<ProvisionalLevelOneMetricsSelection>(buildProvisionalSelection);
-  const [selection, setSelection] = useState<LevelOneMetricsSelection>(provisional.selection);
-  const [rangeLookup, setRangeLookup] = useState<LevelOneMetricsRangeLookup>({ status: "loading" });
+  const [{ selection, rangeLookup }, setSelectionState] = useState<Readonly<{
+    selection: LevelOneMetricsSelection;
+    rangeLookup: LevelOneMetricsRangeLookup;
+  }>>({ selection: provisional.selection, rangeLookup: { status: "loading" } });
   const [rangeLoadRevision, setRangeLoadRevision] = useState<number>(0);
   const [dateRangeError, setDateRangeError] = useState<string>("");
-  const openedSearch = provisional.openedSearch;
   const [studyModes, setStudyModes] = useState(() => (
-    metric === "who-studied" ? readStudyModes(new URLSearchParams(openedSearch)) : studyModeOptions
+    metric === "who-studied" ? readStudyModes(new URLSearchParams(window.location.search)) : studyModeOptions
   ));
 
   useEffect(() => {
     let cancelled = false;
-    setRangeLookup({ status: "loading" });
+    setSelectionState((current) => ({ ...current, rangeLookup: { status: "loading" } }));
     const abortController = new AbortController();
     void loadLevelOneMetricsAvailableRange(config, abortController.signal).then((availableRange) => {
       if (cancelled) return;
-      const defaultRange = buildPresetReportRange(
-        defaultReportRangePreset,
-        availableRange,
-        levelOneMetricsReportLabel,
-      );
-      // Keep an omitted date distinct from the provisional dates written to the address bar.
-      const reconciled = parseLevelOneMetricsSelection(
-        new URLSearchParams(openedSearch),
-        availableRange,
-        defaultRange,
-      );
-      setRangeLookup({ status: "ready", availableRange, defaultRange });
-      // An unchanged range keeps its object, so the charts do not reload.
-      setSelection((current) => ({
-        ...current,
-        dateRange: isSameDateRange(current.dateRange, reconciled.dateRange) ? current.dateRange : reconciled.dateRange,
-        comparisonDateRange: isSameDateRange(current.comparisonDateRange, reconciled.comparisonDateRange)
-          ? current.comparisonDateRange
-          : reconciled.comparisonDateRange,
+      const defaultRange = buildAnalyticsAreaDefaultDateRange("level-1-metrics", availableRange);
+      setSelectionState((current) => ({
+        rangeLookup: { status: "ready", availableRange, defaultRange },
+        selection: reconcileAnalyticsDateRanges(current.selection, provisional.availableRange, availableRange, "level-1-metrics"),
       }));
     }).catch((error: unknown) => {
       if (cancelled || onTerminalAdminError(error, config)) return;
-      setRangeLookup({
-        status: "error",
-        message: error instanceof Error ? error.message : "Unexpected Level 1 metrics range error.",
-      });
+      setSelectionState((current) => ({
+        ...current,
+        rangeLookup: {
+          status: "error",
+          message: error instanceof Error ? error.message : "Unexpected Level 1 metrics range error.",
+        },
+      }));
     });
     return () => { cancelled = true; abortController.abort(); };
-  }, [config, onTerminalAdminError, openedSearch, rangeLoadRevision]);
+  }, [config, onTerminalAdminError, provisional, rangeLoadRevision]);
 
   const defaultRange = rangeLookup.status === "ready" ? rangeLookup.defaultRange : provisional.defaultRange;
   const firstLaunchStep = useSyncExternalStore(subscribeToFunnelAnchorChanges, readFirstLaunchStep);
@@ -198,32 +151,22 @@ export function useLevelOneMetricsSelection(
     );
   }, [search, studyModes]);
 
-  const availableRange = rangeLookup.status === "ready" ? rangeLookup.availableRange : null;
+  const availableRange = rangeLookup.status === "ready" ? rangeLookup.availableRange : provisional.availableRange;
 
-  const { dateRange: selectedDateRange, comparisonDateRange: selectedComparisonRange } = selection;
+  const setSelection = useCallback((
+    update: (current: LevelOneMetricsSelection, bounds: AnalyticsDateRange) => LevelOneMetricsSelection,
+  ): void => {
+    setSelectionState((current) => {
+      const bounds = current.rangeLookup.status === "ready" ? current.rangeLookup.availableRange : provisional.availableRange;
+      return { ...current, selection: update(current.selection, bounds) };
+    });
+  }, [provisional]);
 
-  // Only a new range is judged against the available range, so a platform, device, version, site or App Store filter
-  // applies before the lookup returns too.
   const applyFilters = useCallback((nextFilters: AnalyticsFilterState): boolean => {
-    if (isSameDateRange(nextFilters.dateRange, selectedDateRange) === false) {
-      if (availableRange === null) {
-        return false;
-      }
-
-      const validationError = validateRequestedRange(nextFilters.dateRange, availableRange);
-      if (validationError !== null) {
-        setDateRangeError(validationError);
-        return false;
-      }
-    }
-    if (nextFilters.comparisonDateRange !== null
-      && !isSameDateRange(nextFilters.comparisonDateRange, selectedComparisonRange)) {
-      if (availableRange === null) return false;
-      const validationError = validateRequestedRange(nextFilters.comparisonDateRange, availableRange);
-      if (validationError !== null) {
-        setDateRangeError(`Compare with: ${validationError}`);
-        return false;
-      }
+    const validationError = validateRequestedRanges(nextFilters, availableRange);
+    if (validationError !== null) {
+      setDateRangeError(validationError);
+      return false;
     }
 
     setDateRangeError("");
@@ -234,14 +177,9 @@ export function useLevelOneMetricsSelection(
     const siteFilters = normalizeSiteVisitorFilterState(nextFilters);
     const appStoreFilters = normalizeAppStoreProductPageFilterState(nextFilters);
     // An unchanged filter keeps its object, so the charts it cannot change do not reload.
-    setSelection((currentSelection) => ({
+    setSelection((currentSelection, bounds) => ({
       ...currentSelection,
-      dateRange: isSameDateRange(currentSelection.dateRange, nextFilters.dateRange)
-        ? currentSelection.dateRange
-        : nextFilters.dateRange,
-      comparisonDateRange: isSameDateRange(currentSelection.comparisonDateRange, nextFilters.comparisonDateRange)
-        ? currentSelection.comparisonDateRange
-        : nextFilters.comparisonDateRange,
+      ...applyAnalyticsDateRangeEdits(currentSelection, selection, nextFilters, availableRange, bounds, "level-1-metrics"),
       eventPlatforms: areStringListsEqual(currentSelection.eventPlatforms, eventPlatforms)
         ? currentSelection.eventPlatforms
         : eventPlatforms,
@@ -259,15 +197,15 @@ export function useLevelOneMetricsSelection(
         : appStoreFilters,
     }));
     return true;
-  }, [availableRange, selectedComparisonRange, selectedDateRange]);
+  }, [availableRange, selection, setSelection]);
 
   const setPeriod = useCallback((period: ReportPeriod): void => {
     setSelection((currentSelection) => ({ ...currentSelection, period }));
-  }, []);
+  }, [setSelection]);
 
   const setAppStoreListing = useCallback((appStoreListing: string): void => {
     setSelection((currentSelection) => ({ ...currentSelection, appStoreListing }));
-  }, []);
+  }, [setSelection]);
 
   const retryRangeLoad = useCallback((): void => {
     setRangeLoadRevision((revision) => revision + 1);
@@ -277,6 +215,7 @@ export function useLevelOneMetricsSelection(
     selection,
     studyModes,
     rangeLookup,
+    availableRange,
     defaultRange,
     search,
     dateRangeError,

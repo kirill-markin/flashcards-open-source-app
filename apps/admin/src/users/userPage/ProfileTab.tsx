@@ -3,9 +3,10 @@ import type { AdminAppConfig } from "../../config";
 import { AdminLink } from "../../navigation/AdminLink";
 import { getUserPath } from "../../routing";
 import { DataTable } from "../../table/DataTable";
-import { emptyDataTableState, type DataTableColumn, type DataTableState } from "../../table/dataTableModel";
+import { emptyDataTableState, type DataTableColumn, type DataTableServerPage, type DataTableState } from "../../table/dataTableModel";
 import { formatInstant } from "./formatInstant";
 import { ProfileDeviceTables } from "./ProfileDeviceTables";
+import { getProfileListSections } from "./profileQuery";
 import type {
   ProfileCell,
   ProfileCells,
@@ -14,6 +15,11 @@ import type {
   ProfileSectionData,
   UserProfile,
 } from "./profileQuery";
+
+export type ProfileLoadState =
+  | Readonly<{ status: "loading" }>
+  | Readonly<{ status: "error"; message: string }>
+  | Readonly<{ status: "ready"; profile: UserProfile }>;
 
 type ProfileListRow = Readonly<{ key: string; cells: ProfileCells }>;
 
@@ -123,6 +129,7 @@ function getListRowClassName(): string {
 
 function ProfileListTable(props: Readonly<{
   section: ProfileListSection;
+  server: DataTableServerPage | null;
   rows: ReadonlyArray<ProfileCells>;
   onNavigate: (path: string) => void;
 }>): JSX.Element {
@@ -145,12 +152,16 @@ function ProfileListTable(props: Readonly<{
       rowClassName={getListRowClassName}
       state={tableState}
       onStateChange={setTableState}
-      server={null}
+      server={props.server}
     />
   );
 }
 
-function ProfileSectionView(props: Readonly<{ data: ProfileSectionData; onNavigate: (path: string) => void }>): JSX.Element {
+function ProfileSectionView(props: Readonly<{
+  data: ProfileSectionData;
+  server: DataTableServerPage | null;
+  onNavigate: (path: string) => void;
+}>): JSX.Element {
   const { data, onNavigate } = props;
   const section = data.section;
   return (
@@ -166,8 +177,8 @@ function ProfileSectionView(props: Readonly<{ data: ProfileSectionData; onNaviga
             }))}
           />
         )
-      ) : data.rows.length === 0 ? <p className="profile-section-empty">None.</p> : (
-        <ProfileListTable section={data.section} rows={data.rows} onNavigate={onNavigate} />
+      ) : (
+        <ProfileListTable section={data.section} rows={data.rows} server={props.server} onNavigate={onNavigate} />
       )}
     </section>
   );
@@ -176,15 +187,23 @@ function ProfileSectionView(props: Readonly<{ data: ProfileSectionData; onNaviga
 export function ProfileTab(props: Readonly<{
   config: AdminAppConfig;
   userId: string;
-  profile: UserProfile;
+  loadState: ProfileLoadState;
+  onRetry: () => void;
   isActive: boolean;
   onNavigate: (path: string) => void;
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
 }>): JSX.Element {
-  const { header } = props.profile;
+  const { loadState, userId } = props;
+  const header = loadState.status === "ready" ? loadState.profile.header : null;
+  const sections = useMemo((): ReadonlyArray<ProfileSectionData> => loadState.status === "ready"
+    ? loadState.profile.sections
+    : getProfileListSections(userId).map((section) => ({ kind: "list", section, rows: [] })), [loadState, userId]);
+  const server = loadState.status === "ready" ? null : { loadState, enumOptions: loadState, retryEnumOptions: props.onRetry };
+
   return (
     <div className="profile-sections" data-testid="user-profile">
-      <ProfileRecordCard
+      {loadState.status === "loading" ? <p className="report-state" aria-live="polite">Loading profile…</p> : null}
+      {header === null ? null : <ProfileRecordCard
         title="Identity and exclusion"
         testId="user-profile-identity"
         rows={[
@@ -209,9 +228,9 @@ export function ProfileTab(props: Readonly<{
             value: header.exclusionReason === null ? "no" : `yes: ${header.exclusionReason}`,
           },
         ]}
-      />
-      {props.profile.sections.map((data) => (
-        <ProfileSectionView key={data.section.id} data={data} onNavigate={props.onNavigate} />
+      />}
+      {sections.map((data) => (
+        <ProfileSectionView key={data.section.id} data={data} server={server} onNavigate={props.onNavigate} />
       ))}
       <ProfileDeviceTables config={props.config} userId={props.userId} isActive={props.isActive} onTerminalAdminError={props.onTerminalAdminError} />
     </div>

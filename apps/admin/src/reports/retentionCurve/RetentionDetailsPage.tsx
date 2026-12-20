@@ -1,6 +1,7 @@
 import { useCallback, useState, type JSX } from "react";
 import type { FunnelReportProps } from "../funnels/funnelSections";
 import { parseReportPeriod, reportPeriodLabels, reportPeriods, type ReportPeriod } from "../levelOneMetrics/reportPeriod";
+import { useSettledReportSelection } from "../levelOneMetrics/useReportRange";
 import { WhoCameBackBreakdownSections } from "../whoCameBack/WhoCameBackBreakdownSections";
 import { WhoCameBackSection } from "../whoCameBack/WhoCameBackSection";
 import type { RetentionCurveCohortFilters } from "./query";
@@ -17,6 +18,7 @@ const retentionDetailsGroupByFieldId = "retention-details-group-by";
 export function RetentionDetailsPage(
   props: FunnelReportProps & Readonly<{ cohortFilters: RetentionCurveCohortFilters }>,
 ): JSX.Element {
+  const cohortDateRange = useSettledReportSelection(props.filters.dateRange, props.isRangeLoading);
   const [period, setPeriod] = useState<ReportPeriod>(
     () => parseReportPeriodSearchParams(new URLSearchParams(window.location.search)),
   );
@@ -68,13 +70,13 @@ export function RetentionDetailsPage(
       <div className="level-1-metrics-grid">
         <WhoCameBackSection
           config={props.config}
-          dateRange={props.filters.dateRange}
+          dateRange={cohortDateRange}
           period={period}
           onTerminalAdminError={props.onTerminalAdminError}
         />
         <WhoCameBackBreakdownSections
           config={props.config}
-          dateRange={props.filters.dateRange}
+          dateRange={cohortDateRange}
           period={period}
           onTerminalAdminError={props.onTerminalAdminError}
         />

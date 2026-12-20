@@ -1,6 +1,7 @@
-import { useEffect, useState, type JSX } from "react";
+import { useCallback, type JSX } from "react";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsDateRange, SiteVisitorFilterState } from "../../filters/analyticsFilters";
+import { useReportRange } from "../levelOneMetrics/useReportRange";
 import { BreakdownLoadingChart } from "../levelOneMetrics/BreakdownSection";
 import type { BreakdownReportLoader } from "../levelOneMetrics/breakdownReport";
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
@@ -21,20 +22,6 @@ type LandingPagePathBreakdown = Readonly<{
   topPagesTitle: string;
   loadTopPages: TopValuesLoader;
 }>;
-
-/**
- * The ranked kinds keep the selection they were ranked over, their loaders bound to its site filters,
- * so a chart never queries a selection its kind was not chosen for.
- */
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{
-    status: "ready";
-    dateRange: AnalyticsDateRange;
-    period: ReportPeriod;
-    breakdowns: ReadonlyArray<LandingPagePathBreakdown>;
-  }>;
 
 const testIdPrefix = "who-saw-us-engaged-landing-page-paths";
 const topKindsTitle = "Top engaged landing page types";
@@ -63,27 +50,12 @@ export function WebLandingPagePathSections(props: Readonly<{
   siteFilters: SiteVisitorFilterState;
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
 }>): JSX.Element {
-  const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
-  useEffect(() => {
-    let cancelled = false;
-    setState({ status: "loading" });
-    const abortController = new AbortController();
-    void loadTopLandingPageKinds(props.config, props.dateRange, props.period, props.siteFilters, `${topKindsTitle} report`, abortController.signal).then((pageKinds) => {
-      if (!cancelled) {
-        setState({
-          status: "ready",
-          dateRange: props.dateRange,
-          period: props.period,
-          breakdowns: pageKinds.map((pageKind) => buildLandingPagePathBreakdown(pageKind, props.siteFilters)),
-        });
-      }
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setState({ status: "error", message: error instanceof Error ? error.message : `Unexpected ${topKindsTitle} query error.` });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [props.config, props.dateRange, props.period, props.siteFilters, props.onTerminalAdminError, revision]);
+  const { config, dateRange, period, siteFilters, onTerminalAdminError } = props;
+  const load = useCallback(async (range: AnalyticsDateRange, signal: AbortSignal) => {
+    const pageKinds = await loadTopLandingPageKinds(config, range, period, siteFilters, `${topKindsTitle} report`, signal);
+    return pageKinds.map((pageKind) => buildLandingPagePathBreakdown(pageKind, siteFilters));
+  }, [config, period, siteFilters]);
+  const { state, retry } = useReportRange(config, dateRange, topKindsTitle, load, onTerminalAdminError);
 
   if (state.status === "loading") {
     return (
@@ -108,13 +80,13 @@ export function WebLandingPagePathSections(props: Readonly<{
         </header>
         <div className="report-state report-state-error">
           <strong>{topKindsTitle} query failed.</strong><span>{state.message}</span>
-          <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+          <button className="filter-button" type="button" onClick={retry}>Retry</button>
         </div>
       </section>
     );
   }
 
-  if (state.breakdowns.length === 0) {
+  if (state.report.length === 0) {
     return (
       <section className="dashboard-section" data-testid={`${testIdPrefix}-section`}>
         <header className="dashboard-section-header level-1-metric-section-header">
@@ -129,12 +101,12 @@ export function WebLandingPagePathSections(props: Readonly<{
 
   return (
     <>
-      {state.breakdowns.map((breakdown, index) => (
+      {state.report.map((breakdown, index) => (
         <div key={breakdown.pageKind}>
           <WhoSawUsBreakdownSection
             config={props.config}
-            dateRange={state.dateRange}
-            period={state.period}
+            dateRange={props.dateRange}
+            period={props.period}
             onTerminalAdminError={props.onTerminalAdminError}
             title={breakdown.title}
             testId={`${testIdPrefix}-${index + 1}-section`}
@@ -150,8 +122,8 @@ export function WebLandingPagePathSections(props: Readonly<{
           />
           <TopValuesTable
             config={props.config}
-            dateRange={state.dateRange}
-            period={state.period}
+            dateRange={props.dateRange}
+            period={props.period}
             onTerminalAdminError={props.onTerminalAdminError}
             title={breakdown.topPagesTitle}
             valueHeader="Page"

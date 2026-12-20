@@ -3,6 +3,8 @@ import { requireAdminRequest, type AdminRequestContext } from "../admin/authz";
 import { parseChartAnnotationFilters, parseChartAnnotationId, readChartAnnotationInput } from "../admin/chartAnnotationInput";
 import { createChartAnnotation, deleteChartAnnotation, listChartAnnotations, updateChartAnnotation } from "../admin/chartAnnotations";
 import { executeAdminQuery, type AdminQueryResponse } from "../admin/query";
+import { adminQueryTag, cancelAdminQueries } from "../admin/queryCancellation";
+import { expectRecord, expectUuidString, parseJsonBodyWithByteLimit } from "../server/requestParsing";
 import { loadAdminFirstLaunchSnapshotFromS3 } from "../globalMetrics/storage";
 import { adminFirstLaunchSnapshotNotReadyCode } from "../levelOneReports/firstLaunchSnapshot";
 import { createBackendObservationScope } from "../observability/sentry";
@@ -19,6 +21,7 @@ type AdminRoutesOptions = Readonly<{
   ) => Promise<AdminRequestContext>;
   executeAdminQueryFn?: (params: Readonly<{
     sql: string;
+    queryTag?: string;
     adminEmail: string;
     requestId: string;
     executedAt: Date;
@@ -33,7 +36,7 @@ const chartAnnotationPath = `${chartAnnotationsPath}/:annotationId` as const;
 async function parseAdminQueryRequestBody(
   request: Request,
   maxAdminQueryBodyBytes: number,
-): Promise<Readonly<{ sql: string }>> {
+): Promise<Readonly<{ sql: string; queryId?: string }>> {
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader !== null && contentLengthHeader !== "") {
     const contentLength = Number.parseInt(contentLengthHeader, 10);
@@ -63,7 +66,10 @@ async function parseAdminQueryRequestBody(
     throw new HttpError(400, "Admin query sql must be a string.", "ADMIN_QUERY_INVALID_REQUEST");
   }
 
-  return { sql };
+  return {
+    sql,
+    queryId: "queryId" in parsedBody ? expectUuidString(parsedBody.queryId, "queryId") : undefined,
+  };
 }
 
 export function createAdminRoutes(options: AdminRoutesOptions): Hono<AppEnv> {
@@ -87,15 +93,32 @@ export function createAdminRoutes(options: AdminRoutesOptions): Hono<AppEnv> {
 
   app.post("/admin/reports/query", async (context) => {
     const adminContext = await requireAdminRequestFn(context.req.raw, options.allowedOrigins);
-    const { sql } = await parseAdminQueryRequestBody(context.req.raw, maxAdminQueryBodyBytes);
+    const { sql, queryId } = await parseAdminQueryRequestBody(context.req.raw, maxAdminQueryBodyBytes);
     const report = await executeAdminQueryFn({
       sql,
+      queryTag: queryId === undefined ? undefined : adminQueryTag(adminContext.subjectUserId, queryId),
       adminEmail: adminContext.email,
       requestId: context.get("requestId") ?? "unknown",
       executedAt: now(),
+    }).catch((error: unknown) => {
+      if (error instanceof HttpError && error.code === "ADMIN_QUERY_CANCELLED") return null;
+      throw error;
     });
 
-    return context.json(report);
+    return report === null ? context.body(null, 204) : context.json(report);
+  });
+
+  app.post("/admin/reports/query/cancel", async (context) => {
+    const adminContext = await requireAdminRequestFn(context.req.raw, options.allowedOrigins);
+    const { queryIds } = expectRecord(await parseJsonBodyWithByteLimit(
+      context.req.raw, 512, "Admin cancellation body is too large.", "ADMIN_QUERY_INVALID_REQUEST",
+    ));
+    if (!Array.isArray(queryIds) || queryIds.length < 1 || queryIds.length > 4) {
+      throw new HttpError(400, "Expected one to four admin query IDs.", "ADMIN_QUERY_INVALID_REQUEST");
+    }
+    const tags = queryIds.map((id) => adminQueryTag(adminContext.subjectUserId, expectUuidString(id, "queryId")));
+    await cancelAdminQueries(tags);
+    return context.body(null, 204);
   });
 
   app.get("/admin/reports/first-launch-snapshot", async (context) => {

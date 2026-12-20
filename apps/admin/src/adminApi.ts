@@ -351,18 +351,19 @@ async function recoverAdminSessionCsrf(config: AdminAppConfig): Promise<void> {
   return adminSessionCsrfRecoveryPromise;
 }
 
-async function ensureAdminSessionLoaded(config: AdminAppConfig): Promise<void> {
+async function ensureAdminSessionLoaded(config: AdminAppConfig, signal?: AbortSignal): Promise<void> {
   if (adminSessionState !== undefined) {
     return;
   }
 
-  await fetchAdminSession(config);
+  await fetchAdminSession(config, signal);
 }
 
-export async function fetchAdminSession(config: AdminAppConfig): Promise<AdminSession> {
+export async function fetchAdminSession(config: AdminAppConfig, signal?: AbortSignal): Promise<AdminSession> {
   resetAdminSessionState();
   const response = await performAdminFetch(config, "/admin/session", {
     method: "GET",
+    signal,
   });
 
   if (response.status === 401) {
@@ -373,11 +374,9 @@ export async function fetchAdminSession(config: AdminAppConfig): Promise<AdminSe
 }
 
 function createAdminQueryAbortError(): DOMException {
-  return new DOMException("The admin report query was cancelled before it started.", "AbortError");
+  return new DOMException("The admin report query was cancelled.", "AbortError");
 }
 
-// An aborted caller only ever leaves the queue: a query that has started keeps its slot until its real
-// response, because aborting the browser request would not stop the backend Lambda serving it.
 async function acquireAdminQuerySlot(signal: AbortSignal): Promise<void> {
   if (signal.aborted) {
     throw createAdminQueryAbortError();
@@ -421,32 +420,132 @@ export async function runAdminQuery(
 ): Promise<AdminQueryResponse> {
   await acquireAdminQuerySlot(signal);
   try {
-    return await runAdminQueryInSlot(config, sql);
+    signal.throwIfAborted();
+    await ensureAdminSessionLoaded(config);
+    const response = await fetchWithAdminRecovery(config, "POST", signal, () =>
+      dispatchAdminQuery(config, sql, signal));
+    if (response.status === 204) {
+      throw new AdminApiError(204, "Admin report query cancelled.", "ADMIN_QUERY_CANCELLED", response.headers.get("X-Request-Id"));
+    }
+    if (!response.ok) throw await readApiError(response);
+    const report = await readAdminResponseJson(response, "The Admin report query response is not valid JSON.", signal);
+    signal.throwIfAborted();
+    return report as AdminQueryResponse;
+  } catch (error) {
+    if (signal.aborted) throw createAdminQueryAbortError();
+    throw error;
   } finally {
     releaseAdminQuerySlot();
   }
 }
 
-async function runAdminQueryInSlot(
+const adminQueryPath = "/admin/reports/query";
+const cancelRetryDelaysMs = [750, 3_500];
+// Keep two batches for at most three 5s attempts plus the retry delays.
+const maxPendingCancellations = 2 * maxConcurrentAdminQueries;
+const cancellationLifetimeMs = 20_000;
+type PendingCancellation = {
+  config: AdminAppConfig;
+  attempt: number;
+  expiryTimer: ReturnType<typeof setTimeout>;
+  retryTimer?: ReturnType<typeof setTimeout>;
+};
+const cancellations = new Map<string, PendingCancellation>();
+let sendingCancellations = false;
+
+function removeCancellation(queryId: string): void {
+  const entry = cancellations.get(queryId);
+  if (entry === undefined) return;
+  clearTimeout(entry.retryTimer);
+  clearTimeout(entry.expiryTimer);
+  cancellations.delete(queryId);
+}
+
+async function sendCancellations(): Promise<void> {
+  if (sendingCancellations) return;
+  const ready = [...cancellations].reverse()
+    .filter(([, entry]) => entry.retryTimer === undefined)
+    .sort(([, a], [, b]) => a.attempt - b.attempt);
+  const config = ready[0]?.[1].config;
+  if (config === undefined) return;
+  const batch = ready.filter(([, entry]) => entry.config.apiBaseUrl === config.apiBaseUrl)
+    .slice(0, maxConcurrentAdminQueries);
+  sendingCancellations = true;
+  try {
+    // Shared session recovery can outlive this batch and must remain usable by other requests.
+    const signal = AbortSignal.timeout(5_000);
+    const timeout = new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    await Promise.race([ensureAdminSessionLoaded(config, signal), timeout]);
+    const queryIds = batch.map(([id]) => id).filter((id) => cancellations.has(id));
+    if (queryIds.length === 0) return;
+    const response = await Promise.race([fetchAuthenticatedAdmin(config, `${adminQueryPath}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ queryIds }),
+      signal,
+    }), timeout]);
+    if (response.status === 404 || response.status === 405) {
+      // An older backend still runs the original request to completion.
+      for (const [id] of batch) removeCancellation(id);
+      return;
+    }
+    if (!response.ok) throw await readApiError(response);
+  } catch (error) {
+    console.warn("Admin report cancellation failed.", error);
+  } finally {
+    sendingCancellations = false;
+    // A cold start or database retry can outlast the server's short probe window.
+    for (const [id, entry] of batch) {
+      if (!cancellations.has(id)) continue;
+      const delay = cancelRetryDelaysMs[entry.attempt];
+      if (delay === undefined) {
+        removeCancellation(id);
+        continue;
+      }
+      entry.attempt += 1;
+      entry.retryTimer = setTimeout(() => {
+        entry.retryTimer = undefined;
+        void sendCancellations();
+      }, delay);
+    }
+    void sendCancellations();
+  }
+}
+
+async function dispatchAdminQuery(
   config: AdminAppConfig,
   sql: string,
-): Promise<AdminQueryResponse> {
-  await ensureAdminSessionLoaded(config);
-  const body = JSON.stringify({ sql });
-  const requestInit: RequestInit = {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-    },
-    body,
+  signal: AbortSignal,
+): Promise<Response> {
+  const queryId = crypto.randomUUID();
+  const cancel = (): void => {
+    if (cancellations.size >= maxPendingCancellations) {
+      const oldest = cancellations.keys().next();
+      if (!oldest.done) removeCancellation(oldest.value);
+    }
+    cancellations.set(queryId, {
+      config,
+      attempt: 0,
+      expiryTimer: setTimeout(() => removeCancellation(queryId), cancellationLifetimeMs),
+    });
+    queueMicrotask(() => { void sendCancellations(); });
   };
-
-  const response = await fetchAuthenticatedAdmin(config, "/admin/reports/query", requestInit);
-  if (!response.ok) {
-    throw await readApiError(response);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    // Keep the slot until the actual response even when the cancel endpoint is unavailable.
+    const response = await performAdminFetch(config, adminQueryPath, {
+      method: "POST",
+      body: JSON.stringify({ sql, queryId }),
+    });
+    // Gateway errors and lost responses can leave the Lambda running past the browser request.
+    if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 408)) {
+      removeCancellation(queryId);
+    }
+    return response;
+  } finally {
+    signal.removeEventListener("abort", cancel);
   }
-
-  return readAdminResponseJson(response, "The Admin report query response is not valid JSON.") as Promise<AdminQueryResponse>;
 }
 
 async function readAdminResponseJson(response: Response, errorMessage: string, signal?: AbortSignal): Promise<unknown> {
@@ -563,30 +662,32 @@ async function fetchAuthenticatedAdmin(
   pathname: string,
   requestInit: RequestInit,
 ): Promise<Response> {
-  let response = await performAdminFetch(config, pathname, requestInit);
+  return fetchWithAdminRecovery(config, getMethod(requestInit), requestInit.signal, () =>
+    performAdminFetch(config, pathname, requestInit));
+}
 
-  let didRecoverSession: boolean = false;
-  let didRecoverSessionCsrf: boolean = false;
+async function fetchWithAdminRecovery(
+  config: AdminAppConfig,
+  method: string,
+  signal: AbortSignal | null | undefined,
+  dispatch: () => Promise<Response>,
+): Promise<Response> {
+  let didRecoverSession = false;
+  let didRecoverSessionCsrf = false;
   while (true) {
-    requestInit.signal?.throwIfAborted();
-    if (response.status === 401 && didRecoverSession === false) {
+    signal?.throwIfAborted();
+    const response = await dispatch();
+    signal?.throwIfAborted();
+    if (response.status === 401 && !didRecoverSession) {
       didRecoverSession = true;
       await recoverAdminSession(config);
-      requestInit.signal?.throwIfAborted();
-      response = await performAdminFetch(config, pathname, requestInit);
       continue;
     }
-
-    if (didRecoverSessionCsrf === false && isUnsafeMethod(getMethod(requestInit))
-      && await isRecoverableAdminCsrfResponse(response)) {
+    if (!didRecoverSessionCsrf && isUnsafeMethod(method) && await isRecoverableAdminCsrfResponse(response)) {
       didRecoverSessionCsrf = true;
       await recoverAdminSessionCsrf(config);
-      response = await performAdminFetch(config, pathname, requestInit);
       continue;
     }
-
-    break;
+    return response;
   }
-
-  return response;
 }

@@ -21,7 +21,9 @@ const reportingPoolMaxConnections = 2;
 const reportingPoolConnectionTimeoutMs = 5_000;
 
 let reportingDatabaseUrl: string | undefined;
-let reportingPool: pg.Pool | undefined;
+const getReportingPool = createReportingPoolProvider(reportingPoolMaxConnections);
+// Local Admin serves every request in one process. Cancellation must still run with both reports busy.
+const getCancellationPool = createReportingPoolProvider(1);
 
 async function getReportingDatabaseUrl(signal: AbortSignal | null): Promise<string> {
   if (reportingDatabaseUrl !== undefined) {
@@ -53,36 +55,48 @@ async function getReportingDatabaseUrl(signal: AbortSignal | null): Promise<stri
   return reportingDatabaseUrl;
 }
 
-async function getReportingPool(signal: AbortSignal | null): Promise<pg.Pool> {
-  if (reportingPool !== undefined) {
-    return reportingPool;
-  }
+type ReportingPoolProvider = (signal: AbortSignal | null) => Promise<pg.Pool>;
 
-  const connectionString = await getReportingDatabaseUrl(signal);
-  signal?.throwIfAborted();
-  if (reportingPool !== undefined) {
-    return reportingPool;
-  }
+function createReportingPoolProvider(max: number): ReportingPoolProvider {
+  let reportingPool: pg.Pool | undefined;
+  return async (signal) => {
+    if (reportingPool !== undefined) {
+      return reportingPool;
+    }
 
-  const ssl = process.env.REPORTING_DB_SECRET_ARN !== undefined && process.env.REPORTING_DB_SECRET_ARN !== "";
-  reportingPool = new pg.Pool({
-    connectionString,
-    ssl,
-    max: reportingPoolMaxConnections,
-    connectionTimeoutMillis: reportingPoolConnectionTimeoutMs,
-  });
-  reportingPool.on("error", (error: Error): void => {
-    logDatabasePoolError("reporting", error);
-  });
-  return reportingPool;
+    const connectionString = await getReportingDatabaseUrl(signal);
+    signal?.throwIfAborted();
+    if (reportingPool !== undefined) {
+      return reportingPool;
+    }
+
+    const ssl = process.env.REPORTING_DB_SECRET_ARN !== undefined && process.env.REPORTING_DB_SECRET_ARN !== "";
+    reportingPool = new pg.Pool({
+      connectionString,
+      ssl,
+      max,
+      connectionTimeoutMillis: reportingPoolConnectionTimeoutMs,
+    });
+    reportingPool.on("error", (error: Error): void => {
+      logDatabasePoolError("reporting", error);
+    });
+    return reportingPool;
+  };
 }
 
-async function connectReportingClient(): Promise<pg.PoolClient> {
+async function connectReportingClient(
+  getPool: ReportingPoolProvider,
+  signal: AbortSignal | null,
+): Promise<pg.PoolClient> {
   return withTransientDatabaseRetry(
     async () => {
+      signal?.throwIfAborted();
       try {
-        return await (await getReportingPool(null)).connect();
+        const pool = await getPool(signal);
+        signal?.throwIfAborted();
+        return await pool.connect();
       } catch (error) {
+        signal?.throwIfAborted();
         throw toDatabasePoolBoundaryError(error);
       }
     },
@@ -140,7 +154,22 @@ async function rollbackReportingTransaction(client: pg.PoolClient): Promise<unkn
 export async function withReportingClient<Result>(
   run: (client: pg.PoolClient) => Promise<Result>,
 ): Promise<Result> {
-  const client = await connectReportingClient();
+  return runWithReportingClient(getReportingPool, run);
+}
+
+export async function withReportingCancellationClient(
+  run: (client: pg.PoolClient) => Promise<void>,
+): Promise<void> {
+  return runWithReportingClient(getCancellationPool, run);
+}
+
+async function runWithReportingClient<Result>(
+  getPool: ReportingPoolProvider,
+  run: (client: pg.PoolClient) => Promise<Result>,
+): Promise<Result> {
+  const client = await connectReportingClient(getPool, null);
+  const onClientError = (error: Error): void => logDatabasePoolError("reporting", error);
+  client.on("error", onClientError);
   try {
     return await run(client);
   } catch (error) {
@@ -148,13 +177,20 @@ export async function withReportingClient<Result>(
   } finally {
     // Idle Lambda containers must not retain the reporting role's limited connections.
     client.release(true);
+    client.removeListener("error", onClientError);
   }
 }
 
 export async function withReportingReadOnlyTransaction<Result>(
   run: (client: pg.PoolClient) => Promise<Result>,
+  signal?: AbortSignal,
 ): Promise<Result> {
-  const client = await connectReportingClient();
+  const client = await connectReportingClient(getReportingPool, signal ?? null);
+  // pg cannot abort an in-progress checkout. Discard a late client before starting a transaction.
+  if (signal?.aborted) {
+    client.release(true);
+    throw signal.reason;
+  }
   const onClientError = (error: Error): void => logDatabasePoolError("reporting transaction", error);
   client.on("error", onClientError);
   try {

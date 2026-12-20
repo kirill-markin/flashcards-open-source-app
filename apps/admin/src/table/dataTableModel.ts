@@ -51,20 +51,26 @@ export type DataTableState = Readonly<{
 
 export const emptyDataTableState: DataTableState = { sort: null, filters: {}, page: 0 };
 
-/**
- * Server mode: a query already sorted, filtered and paged `rows` to the page at `state.page`, which
- * the caller clamps to the last page of `totalCount`.
- */
-export type DataTableServerPage = Readonly<{
-  /** The rows matching the filters across every page. */
-  totalCount: number;
-  /**
-   * One entry per enum or enum-list column, since one page cannot show every value; NULL or an empty
-   * list is `""`. A non-empty list is the full set of values across every page; an empty one means
-   * none are known yet or none exist.
-   */
-  enumOptionsByColumnId: ReadonlyMap<string, ReadonlyArray<string>>;
+type Unavailable = Readonly<{ status: "loading" }> | Readonly<{ status: "error"; message: string }>;
+
+export type DataTableLoadState<Result> = Unavailable | Readonly<{
+  status: "ready";
+  result: Result;
+  resultState: DataTableState;
   isLoading: boolean;
+  /** A failed reload keeps the last page and its warning until a later success. */
+  reloadError: string | null;
+}>;
+
+export type DataTableEnumOptionsState = Unavailable | Readonly<{
+  status: "ready";
+  options: ReadonlyMap<string, ReadonlyArray<string>>;
+}>;
+
+export type DataTableServerPage = Readonly<{
+  loadState: DataTableLoadState<Readonly<{ totalCount: number }>>;
+  enumOptions: DataTableEnumOptionsState;
+  retryEnumOptions: () => void;
 }>;
 
 export const dataTablePageSize = 100;
