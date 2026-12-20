@@ -93,9 +93,11 @@ private let reviewContentUnorderedListExpression = makeReviewContentRegularExpre
 private let reviewContentOrderedListExpression = makeReviewContentRegularExpression(pattern: #"^\s{0,3}\d+\.\s+"#)
 private let reviewContentThematicBreakExpression = makeReviewContentRegularExpression(pattern: #"^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$"#)
 private let reviewContentTableSeparatorExpression = makeReviewContentRegularExpression(pattern: #"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$"#)
+// Web filenames can contain a literal opening bracket. A new image opener always starts its own label.
 private let reviewManagedMediaReferenceExpression = makeReviewContentRegularExpression(
-    pattern: #"(!)?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)"#
+    pattern: #"(!)?\[((?:[^\\\[\]]|\\.|(?<!!)\[)*+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)"#
 )
+private let reviewManagedLabelEscapeExpression = makeReviewContentRegularExpression(pattern: #"\\([\\\]])"#)
 
 func classifyReviewContentPresentation(text: String) -> ReviewContentPresentationMode {
     let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -240,7 +242,8 @@ func makeReviewSpeakableText(text: String) -> String {
             preservesOpeningBlockPrefix: false
         )
     case .none:
-        if classifyReviewContentPresentation(text: text) != .markdown {
+        if classifyReviewContentPresentation(text: text) != .markdown,
+           reviewMediaCodeRanges(text: text).isEmpty {
             let plainText = normalizeReviewPlainTextEscapedDollars(text: text)
             return normalizeReviewSpeakableLines(lines: plainText.components(separatedBy: .newlines))
         }
@@ -255,12 +258,16 @@ private func makeReviewSpeakableTextWithoutMath(
     text: String,
     preservesOpeningBlockPrefix: Bool
 ) -> String {
-    normalizeReviewSpeakableLines(lines: makeReviewTextLinesWithoutMath(
-        text: text,
+    let source = text.replacingOccurrences(of: "\r\n", with: "\n")
+    let codeRanges = reviewMediaCodeRanges(text: source)
+    return makeReviewTextLinesWithoutMath(
+        text: source,
         preservesOpeningBlockPrefix: preservesOpeningBlockPrefix,
-        normalizeInlineText: normalizeReviewSpeakableInlineText(text:),
+        normalizeInlineText: { line, offset in
+            normalizeReviewSpeakableInlineText(text: line, lineStart: offset, codeRanges: codeRanges)
+        },
         normalizeFencedCodeLine: { _ in "" }
-    ))
+    ).joined(separator: "\n")
 }
 
 /// Card text for one-line previews. `mathBlocks` are the segments of `text`; every accepted formula keeps
@@ -314,7 +321,7 @@ private func makeReviewPreviewMarkdownText(text: String, preservesOpeningBlockPr
     let previewText = makeReviewTextLinesWithoutMath(
         text: replacingReviewTableRowPipes(text: text),
         preservesOpeningBlockPrefix: preservesOpeningBlockPrefix,
-        normalizeInlineText: normalizeReviewPreviewInlineMarkdown(text:),
+        normalizeInlineText: { line, _ in normalizeReviewPreviewInlineMarkdown(text: line) },
         normalizeFencedCodeLine: { line in line.trimmingCharacters(in: .whitespaces) }
     ).joined(separator: " ")
     // Keeps the space that separates this segment from an adjacent inline formula.
@@ -501,7 +508,7 @@ private func normalizeReviewPreviewInlineMarkdown(text: String) -> String {
 }
 
 private func normalizeReviewPreviewInlineText(text: String) -> String {
-    reviewSpeakableTextReplacingManagedMediaReferences(text: text)
+    reviewSpeakableTextReplacingManagedMediaReferences(text: text, lineStart: 0, codeRanges: reviewMediaCodeRanges(text: text))
         .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         .trimmingCharacters(in: .whitespacesAndNewlines)
 }
@@ -511,19 +518,17 @@ private func normalizeReviewPreviewInlineText(text: String) -> String {
 private func makeReviewTextLinesWithoutMath(
     text: String,
     preservesOpeningBlockPrefix: Bool,
-    normalizeInlineText: (String) -> String,
+    normalizeInlineText: (String, Int) -> String,
     normalizeFencedCodeLine: (String) -> String
 ) -> [String] {
-    if classifyReviewContentPresentation(text: text) != .markdown {
-        return text.components(separatedBy: .newlines).map(normalizeInlineText).filter { line in
-            line.isEmpty == false
-        }
-    }
+    let isMarkdown = classifyReviewContentPresentation(text: text) == .markdown
 
     var activeFence: ReviewMathFence? = nil
     var normalizedLines: [String] = []
 
+    var lineStart = 0
     for (lineIndex, line) in text.components(separatedBy: .newlines).enumerated() {
+        defer { lineStart += line.utf16.count + 1 }
         if let openingFence = activeFence {
             if reviewMathFenceCloses(line: line, openingFence: openingFence) {
                 activeFence = nil
@@ -542,9 +547,12 @@ private func makeReviewTextLinesWithoutMath(
             continue
         }
 
-        let normalizedLine = preservesOpeningBlockPrefix && lineIndex == 0
-            ? normalizeInlineText(line)
-            : normalizeInlineText(removingReviewMarkdownBlockPrefix(line: line))
+        let inlineText = !isMarkdown || (preservesOpeningBlockPrefix && lineIndex == 0)
+            ? line
+            : removingReviewMarkdownBlockPrefix(line: line)
+        guard !inlineText.isEmpty else { continue }
+        let offset = (line as NSString).range(of: inlineText, options: .literal).location
+        let normalizedLine = normalizeInlineText(inlineText, lineStart + offset)
         if normalizedLine.isEmpty == false {
             normalizedLines.append(normalizedLine)
         }
@@ -695,14 +703,14 @@ private func removingReviewMarkdownBlockPrefix(line: String) -> String {
 
 private func normalizeReviewSpeakableLines(lines: [String]) -> String {
     lines.map { line in
-        normalizeReviewSpeakableInlineText(text: line)
+        normalizeReviewSpeakableInlineText(text: line, lineStart: 0, codeRanges: [])
     }.filter { line in
         line.isEmpty == false
     }.joined(separator: "\n")
 }
 
-private func normalizeReviewSpeakableInlineText(text: String) -> String {
-    reviewSpeakableTextReplacingManagedMediaReferences(text: text)
+private func normalizeReviewSpeakableInlineText(text: String, lineStart: Int, codeRanges: [NSRange]) -> String {
+    reviewSpeakableTextReplacingManagedMediaReferences(text: text, lineStart: lineStart, codeRanges: codeRanges)
         .replacingOccurrences(of: "`", with: "")
         .replacingOccurrences(of: "|", with: " ")
         .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
@@ -718,9 +726,12 @@ private func makeReviewManagedMarkdownContent(
     var blocks: [ReviewManagedMarkdownBlock] = []
     var didFindManagedMedia = false
     let galleries = reviewManagedMarkdownGalleries(text: text)
+    let codeRanges = reviewMediaCodeRanges(text: text.replacingOccurrences(of: "\r\n", with: "\n"))
+    var lineStart = 0
     var galleryEndLine = 0
 
     for (lineIndex, line) in reviewMarkdownSourceLines(text: text).enumerated() {
+        defer { lineStart += line.utf16.count + 1 }
         let lineNumber = lineIndex + 1
         if lineNumber <= galleryEndLine {
             continue
@@ -752,7 +763,11 @@ private func makeReviewManagedMarkdownContent(
             continue
         }
 
-        let lineBlocks = splitReviewManagedMediaLine(line: line, inlineMath: inlineMath)
+        let lineBlocks = splitReviewManagedMediaLine(
+            line: line,
+            matches: reviewManagedMediaMatches(line: line, lineStart: lineStart, codeRanges: codeRanges),
+            inlineMath: inlineMath
+        )
         if lineBlocks.contains(where: { block in
             if case .managedMedia = block {
                 return true
@@ -940,10 +955,9 @@ private func reviewMediaGalleryItem(image: ReviewMarkdownGalleryImage) -> Review
 
 private func splitReviewManagedMediaLine(
     line: String,
+    matches: [NSTextCheckingResult],
     inlineMath: [ReviewInlineMathReference]
 ) -> [ReviewManagedMarkdownBlock] {
-    let fullRange = NSRange(line.startIndex..<line.endIndex, in: line)
-    let matches = reviewManagedMediaReferenceExpression.matches(in: line, options: [], range: fullRange)
     guard matches.isEmpty == false else {
         return makeReviewMarkdownOnlyBlocks(text: line, inlineMath: inlineMath)
     }
@@ -1033,18 +1047,82 @@ private func appendReviewMarkdownBlock(
     )
 }
 
+private func reviewMediaCodeRanges(text: String) -> [NSRange] {
+    guard text.contains(#"\]"#), text.localizedCaseInsensitiveContains(managedMediaAssetReferenceSchemePrefix) else {
+        return []
+    }
+    let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
+    do {
+        let markdown = try AttributedString(
+            markdown: text, options: .init(interpretedSyntax: .full, appliesSourcePositionAttributes: true)
+        )
+        return markdown.runs.compactMap { run in
+            let codeBlock = run.presentationIntent?.components.contains { component in
+                if case .codeBlock = component.kind { return true }
+                return false
+            } == true
+            guard codeBlock || run.inlinePresentationIntent?.contains(.code) == true else { return nil }
+            guard let position = run.markdownSourcePosition,
+                  let range = Range<String.Index>(position, in: text) else {
+                reviewContentPresentationLogger.error("Review Markdown code position unavailable")
+                return fullRange
+            }
+            return NSRange(range, in: text)
+        }
+    } catch {
+        reviewContentPresentationLogger.error("Review Markdown code parse failed. error=\(error.localizedDescription, privacy: .public)")
+        return [fullRange]
+    }
+}
+
+private func reviewManagedMediaMatches(line: String, lineStart: Int, codeRanges: [NSRange]) -> [NSTextCheckingResult] {
+    let fullRange = NSRange(line.startIndex..<line.endIndex, in: line)
+    guard line.contains(#"\]"#) else {
+        return reviewManagedMediaReferenceExpression.matches(in: line, range: fullRange)
+    }
+    var matches: [NSTextCheckingResult] = []
+    var offset = 0
+    while offset < fullRange.length {
+        let remaining = NSRange(location: offset, length: fullRange.length - offset)
+        guard let match = reviewManagedMediaReferenceExpression.firstMatch(in: line, range: remaining) else { break }
+        if let label = Range(match.range(at: 2), in: line),
+           let escapedClose = line[label].range(of: #"\]"#) {
+            let start = lineStart + match.range.location
+            let close = lineStart + escapedClose.lowerBound.utf16Offset(in: line)
+            if let code = codeRanges.first(where: { NSLocationInRange(start, $0) || NSLocationInRange(close, $0) }) {
+                // Keep later, independently recognized references in the same span.
+                offset = min(NSMaxRange(code), close + 2) - lineStart
+                continue
+            }
+            // A plain link following an escaped closing bracket has its own opener.
+            if match.range(at: 1).location == NSNotFound,
+               let nextLink = line[escapedClose.upperBound..<label.upperBound].firstIndex(of: "[") {
+                offset = nextLink.utf16Offset(in: line)
+                continue
+            }
+        }
+        matches.append(match)
+        offset = NSMaxRange(match.range)
+    }
+    return matches
+}
+
 private func reviewManagedMediaLabel(line: String, match: NSTextCheckingResult) -> String? {
     guard let labelRange = Range(match.range(at: 2), in: line) else {
         return nil
     }
 
-    let label = String(line[labelRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+    let label = reviewManagedLabelEscapeExpression.replacingMatches(in: String(line[labelRange]), with: "$1")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
     return label.isEmpty ? nil : label
 }
 
-private func reviewSpeakableTextReplacingManagedMediaReferences(text: String) -> String {
-    let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
-    let matches = reviewManagedMediaReferenceExpression.matches(in: text, options: [], range: fullRange).reversed()
+private func reviewSpeakableTextReplacingManagedMediaReferences(
+    text: String,
+    lineStart: Int,
+    codeRanges: [NSRange]
+) -> String {
+    let matches = reviewManagedMediaMatches(line: text, lineStart: lineStart, codeRanges: codeRanges).reversed()
     var output = text
 
     for match in matches {
