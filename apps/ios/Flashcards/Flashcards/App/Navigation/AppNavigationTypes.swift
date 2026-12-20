@@ -79,6 +79,7 @@ enum SettingsNavigationDestination: Hashable, Sendable {
     case ownOpenAIKey
     case leaderboardParticipation
     case productAnalytics
+    case offlineMedia
     case language
     case feedback
     case device

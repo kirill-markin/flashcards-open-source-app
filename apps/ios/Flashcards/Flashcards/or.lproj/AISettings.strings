@@ -1186,6 +1186,7 @@
 "offlineMedia.retry" = "ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ";
 "offlineMedia.cellular" = "ସ୍ୱୟଂଚାଳିତ ଡାଉନଲୋଡ୍ ପାଇଁ ମୋବାଇଲ୍ ଡାଟା ବ୍ୟବହାର କରିବାକୁ ଅନୁମତି ଦିଅନ୍ତୁ";
 "offlineMedia.wifiWaiting" = "ୱାଇ-ଫାଇ ପାଇଁ ଅପେକ୍ଷା କରାଯାଉଛି";
+"offlineMedia.lowDataMode" = "କମ୍ ଡାଟା ମୋଡ୍ ଯୋଗୁଁ ଡାଉନଲୋଡ୍ ସାମୟିକ ଭାବେ ବନ୍ଦ ଅଛି";
 "offlineMedia.offline" = "ଇଣ୍ଟରନେଟ୍ ସଂଯୋଗ ନାହିଁ। ଫାଇଲଟି ଡାଉନଲୋଡ୍ ହୋଇନାହିଁ।";
 "offlineMedia.temporary" = "ଡାଉନଲୋଡ୍ ବିଫଳ ହେଲା। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।";
 "offlineMedia.missing" = "ସର୍ଭରରେ ଫାଇଲଟି ମିଳିଲା ନାହିଁ।";

@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Coba lagi";
 "offlineMedia.cellular" = "Izinkan penggunaan data seluler untuk unduhan otomatis";
 "offlineMedia.wifiWaiting" = "Menunggu Wi-Fi";
+"offlineMedia.lowDataMode" = "Unduhan dijeda karena Mode Data Rendah";
 "offlineMedia.offline" = "Tidak ada koneksi internet. File belum diunduh.";
 "offlineMedia.temporary" = "Unduhan gagal. Coba lagi.";
 "offlineMedia.missing" = "File tidak ditemukan di server.";

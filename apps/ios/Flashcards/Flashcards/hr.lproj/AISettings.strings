@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Pokušaj ponovno";
 "offlineMedia.cellular" = "Dopusti upotrebu mobilnih podataka za automatska preuzimanja";
 "offlineMedia.wifiWaiting" = "Čeka se Wi-Fi veza";
+"offlineMedia.lowDataMode" = "Preuzimanja su pauzirana zbog načina rada za uštedu podataka";
 "offlineMedia.offline" = "Nema internetske veze. Datoteka nije preuzeta.";
 "offlineMedia.temporary" = "Preuzimanje nije uspjelo. Pokušaj ponovno.";
 "offlineMedia.missing" = "Datoteka nije pronađena na poslužitelju.";

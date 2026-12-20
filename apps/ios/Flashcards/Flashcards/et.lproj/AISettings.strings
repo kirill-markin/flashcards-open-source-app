@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Proovi uuesti";
 "offlineMedia.cellular" = "Luba automaatseks allalaadimiseks mobiilse andmeside kasutamine";
 "offlineMedia.wifiWaiting" = "Wi-Fi-ühenduse ootel";
+"offlineMedia.lowDataMode" = "Andmesäästurežiim on allalaadimised peatanud";
 "offlineMedia.offline" = "Internetiühendus puudub. Fail pole alla laaditud.";
 "offlineMedia.temporary" = "Allalaadimine nurjus. Proovi uuesti.";
 "offlineMedia.missing" = "Faili ei leitud serverist.";

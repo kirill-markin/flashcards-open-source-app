@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Reîncearcă";
 "offlineMedia.cellular" = "Permite utilizarea datelor mobile pentru descărcări automate";
 "offlineMedia.wifiWaiting" = "Se așteaptă conexiunea Wi-Fi";
+"offlineMedia.lowDataMode" = "Descărcările sunt suspendate din cauza modului Consum redus de date";
 "offlineMedia.offline" = "Nu există conexiune la internet. Fișierul nu a fost descărcat.";
 "offlineMedia.temporary" = "Descărcarea a eșuat. Încearcă din nou.";
 "offlineMedia.missing" = "Fișierul nu a fost găsit pe server.";

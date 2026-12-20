@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "पुन्हा प्रयत्न करा";
 "offlineMedia.cellular" = "आपोआप डाउनलोड करण्यासाठी मोबाइल डेटा वापरण्याची परवानगी द्या";
 "offlineMedia.wifiWaiting" = "वाय-फायची वाट पाहत आहे";
+"offlineMedia.lowDataMode" = "कमी डेटा मोडमुळे डाउनलोड तात्पुरते थांबवले आहेत";
 "offlineMedia.offline" = "इंटरनेट कनेक्शन नाही. फाइल डाउनलोड झालेली नाही.";
 "offlineMedia.temporary" = "डाउनलोड अयशस्वी झाले. पुन्हा प्रयत्न करा.";
 "offlineMedia.missing" = "सर्व्हरवर फाइल सापडली नाही.";

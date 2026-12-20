@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Reyna aftur";
 "offlineMedia.cellular" = "Leyfa notkun farsímagagna fyrir sjálfvirkt niðurhal";
 "offlineMedia.wifiWaiting" = "Bíð eftir Wi-Fi";
+"offlineMedia.lowDataMode" = "Hlé gert á niðurhali vegna gagnasparnaðar";
 "offlineMedia.offline" = "Engin nettenging. Skráin hefur ekki verið sótt.";
 "offlineMedia.temporary" = "Niðurhal mistókst. Reyndu aftur.";
 "offlineMedia.missing" = "Skráin fannst ekki á þjóninum.";

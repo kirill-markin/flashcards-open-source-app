@@ -1186,6 +1186,7 @@
 "offlineMedia.retry" = "重试";
 "offlineMedia.cellular" = "允许使用蜂窝数据自动下载";
 "offlineMedia.wifiWaiting" = "正在等待 Wi-Fi 连接";
+"offlineMedia.lowDataMode" = "低数据模式已暂停下载";
 "offlineMedia.offline" = "当前处于离线状态，文件尚未下载。";
 "offlineMedia.temporary" = "下载失败，请重试。";
 "offlineMedia.missing" = "在服务器上找不到该文件。";

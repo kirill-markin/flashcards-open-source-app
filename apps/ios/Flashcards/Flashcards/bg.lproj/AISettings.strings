@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Опитайте отново";
 "offlineMedia.cellular" = "Разрешаване на мобилни данни за автоматични изтегляния";
 "offlineMedia.wifiWaiting" = "Изчакване на Wi-Fi връзка";
+"offlineMedia.lowDataMode" = "Изтеглянията са на пауза заради режима за пестене на данни";
 "offlineMedia.offline" = "Няма интернет връзка. Файлът не е изтеглен.";
 "offlineMedia.temporary" = "Изтеглянето бе неуспешно. Опитайте отново.";
 "offlineMedia.missing" = "Файлът не е намерен на сървъра.";

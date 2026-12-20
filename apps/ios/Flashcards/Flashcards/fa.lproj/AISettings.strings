@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "تلاش دوباره";
 "offlineMedia.cellular" = "اجازهٔ استفاده از دادهٔ تلفن همراه برای دانلودهای خودکار";
 "offlineMedia.wifiWaiting" = "در انتظار اتصال به وای‌فای";
+"offlineMedia.lowDataMode" = "به‌دلیل فعال بودن حالت مصرف کم داده، دانلودها موقتاً متوقف شده‌اند";
 "offlineMedia.offline" = "اتصال اینترنت برقرار نیست. فایل دانلود نشده است.";
 "offlineMedia.temporary" = "دانلود ناموفق بود. دوباره تلاش کنید.";
 "offlineMedia.missing" = "فایل در سرور پیدا نشد.";

@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Riprova";
 "offlineMedia.cellular" = "Consenti l’uso dei dati cellulare per i download automatici";
 "offlineMedia.wifiWaiting" = "In attesa del Wi-Fi";
+"offlineMedia.lowDataMode" = "Download in pausa per la modalità Consumo limitato di dati";
 "offlineMedia.offline" = "Nessuna connessione. Il file non è stato scaricato.";
 "offlineMedia.temporary" = "Download non riuscito. Riprova.";
 "offlineMedia.missing" = "File non trovato sul server.";

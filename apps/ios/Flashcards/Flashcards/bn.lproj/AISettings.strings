@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "আবার চেষ্টা করুন";
 "offlineMedia.cellular" = "স্বয়ংক্রিয় ডাউনলোডের জন্য মোবাইল ডেটা ব্যবহারের অনুমতি দিন";
 "offlineMedia.wifiWaiting" = "ওয়াই-ফাইয়ের জন্য অপেক্ষা করা হচ্ছে";
+"offlineMedia.lowDataMode" = "কম ডেটা ব্যবহারের মোড চালু থাকায় ডাউনলোড সাময়িকভাবে বন্ধ আছে";
 "offlineMedia.offline" = "ইন্টারনেট সংযোগ নেই। ফাইলটি ডাউনলোড করা হয়নি।";
 "offlineMedia.temporary" = "ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।";
 "offlineMedia.missing" = "সার্ভারে ফাইলটি পাওয়া যায়নি।";

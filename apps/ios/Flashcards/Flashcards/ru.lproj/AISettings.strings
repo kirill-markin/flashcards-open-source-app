@@ -1186,6 +1186,7 @@
 "offlineMedia.retry" = "Повторить";
 "offlineMedia.cellular" = "Разрешить автоматическое скачивание через мобильную сеть";
 "offlineMedia.wifiWaiting" = "Ожидание Wi-Fi";
+"offlineMedia.lowDataMode" = "Загрузки приостановлены из-за режима экономии данных";
 "offlineMedia.offline" = "Нет подключения к интернету. Файл не скачан.";
 "offlineMedia.temporary" = "Не удалось скачать файл. Попробуйте ещё раз.";
 "offlineMedia.missing" = "Файл не найден на сервере.";

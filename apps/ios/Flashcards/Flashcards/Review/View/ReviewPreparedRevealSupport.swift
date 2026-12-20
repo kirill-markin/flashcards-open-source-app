@@ -97,6 +97,7 @@ final class ReviewPreparedWindow {
 
     func clear() {
         self.task?.cancel()
+        self.images.cancelPendingImages()
         self.task = nil
         self.request = []
         self.prepared = []
@@ -129,6 +130,7 @@ final class ReviewPreparedWindow {
         guard ids != self.request || !seed.isEmpty else { return }
         self.request = ids
         self.task?.cancel()
+        self.images.cancelPendingImages()
         let cached = seed + self.prepared + store.preparedReviewHead
         self.prepared = ids.compactMap { id in cached.first { $0.state.id == id } }
         self.task = Task { @MainActor in
@@ -140,17 +142,16 @@ final class ReviewPreparedWindow {
                 store.presentTechnicalError(error)
             }
 
-            async let images: Void = self.warmImages(cards: head, policy: policy, scope: scope, store: store)
+            self.warmImages(cards: head, policy: policy, scope: scope, store: store)
             let tail = await self.prepareMissing(cards: Array(cards.dropFirst(2)), policy: policy, scope: scope)
             guard !Task.isCancelled, store.reviewStudyScope == scope else { return }
             if !tail.isEmpty { self.prepared += tail }
-            await images
         }
     }
 
     private func warmImages(
         cards: [Card], policy: ReviewRevealPolicy, scope: ReviewStudyScope, store: FlashcardsStore
-    ) async {
+    ) {
         guard !Task.isCancelled, store.reviewStudyScope == scope else { return }
         var sides: [ReviewImagePreparationSide] = []
         for card in cards {
@@ -162,7 +163,7 @@ final class ReviewPreparedWindow {
         if !sides.isEmpty { sides.append(sides.removeFirst()) }
         self.images.retainPreparedImages(for: sides)
         self.images.releaseImagesOutside(sides: sides)
-        await self.images.prepareReviewImages(for: sides, store: store)
+        self.images.prepareReviewImages(for: sides, store: store)
     }
 }
 

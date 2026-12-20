@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Mēģināt vēlreiz";
 "offlineMedia.cellular" = "Atļaut izmantot mobilos datus automātiskai lejupielādei";
 "offlineMedia.wifiWaiting" = "Gaida Wi-Fi savienojumu";
+"offlineMedia.lowDataMode" = "Lejupielādes ir apturētas datu taupīšanas režīma dēļ";
 "offlineMedia.offline" = "Nav interneta savienojuma. Fails nav lejupielādēts.";
 "offlineMedia.temporary" = "Lejupielāde neizdevās. Mēģiniet vēlreiz.";
 "offlineMedia.missing" = "Fails serverī nav atrasts.";

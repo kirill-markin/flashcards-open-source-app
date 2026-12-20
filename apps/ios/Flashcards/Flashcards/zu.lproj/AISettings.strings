@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Zama futhi";
 "offlineMedia.cellular" = "Vumela ukusetshenziswa kwedatha yeselula ukuze kulandwe ngokuzenzakalela";
 "offlineMedia.wifiWaiting" = "Ilinde i-Wi-Fi";
+"offlineMedia.lowDataMode" = "Ukulanda kumiswe okwesikhashana ngenxa yemodi yokonga idatha";
 "offlineMedia.offline" = "Akukho uxhumano lwe-inthanethi. Ifayela alilandiwe.";
 "offlineMedia.temporary" = "Ukulanda kuhlulekile. Zama futhi.";
 "offlineMedia.missing" = "Ifayela alitholakalanga kuseva.";

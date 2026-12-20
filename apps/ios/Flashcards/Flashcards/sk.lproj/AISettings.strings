@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Skúsiť znova";
 "offlineMedia.cellular" = "Povoliť používanie mobilných dát na automatické sťahovanie";
 "offlineMedia.wifiWaiting" = "Čaká sa na Wi-Fi";
+"offlineMedia.lowDataMode" = "Sťahovanie je pozastavené pre režim šetrenia dát";
 "offlineMedia.offline" = "Bez pripojenia na internet. Súbor nebol stiahnutý.";
 "offlineMedia.temporary" = "Sťahovanie zlyhalo. Skúste to znova.";
 "offlineMedia.missing" = "Súbor sa na serveri nenašiel.";

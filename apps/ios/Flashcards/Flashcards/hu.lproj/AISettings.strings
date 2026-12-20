@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Újrapróbálás";
 "offlineMedia.cellular" = "Mobiladat-használat engedélyezése az automatikus letöltésekhez";
 "offlineMedia.wifiWaiting" = "Várakozás Wi-Fi-kapcsolatra";
+"offlineMedia.lowDataMode" = "A letöltések az alacsony adatforgalmú mód miatt szünetelnek";
 "offlineMedia.offline" = "Nincs internetkapcsolat. A fájl nincs letöltve.";
 "offlineMedia.temporary" = "Sikertelen letöltés. Próbáld újra.";
 "offlineMedia.missing" = "A fájl nem található a szerveren.";

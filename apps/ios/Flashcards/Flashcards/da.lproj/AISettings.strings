@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Prøv igen";
 "offlineMedia.cellular" = "Tillad mobildata til automatiske downloads";
 "offlineMedia.wifiWaiting" = "Venter på Wi-Fi";
+"offlineMedia.lowDataMode" = "Overførsler er sat på pause på grund af Lav datafunktion";
 "offlineMedia.offline" = "Ingen internetforbindelse. Filen er ikke downloadet.";
 "offlineMedia.temporary" = "Download mislykkedes. Prøv igen.";
 "offlineMedia.missing" = "Filen blev ikke fundet på serveren.";

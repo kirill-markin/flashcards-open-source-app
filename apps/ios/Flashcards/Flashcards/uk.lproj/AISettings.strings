@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Повторити";
 "offlineMedia.cellular" = "Дозволити автоматичне завантаження через мобільну мережу";
 "offlineMedia.wifiWaiting" = "Очікування на Wi-Fi";
+"offlineMedia.lowDataMode" = "Завантаження призупинено через режим економії даних";
 "offlineMedia.offline" = "Немає з’єднання з інтернетом. Файл не завантажено.";
 "offlineMedia.temporary" = "Не вдалося завантажити файл. Спробуйте ще раз.";
 "offlineMedia.missing" = "Файл не знайдено на сервері.";

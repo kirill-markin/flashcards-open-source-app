@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "다시 시도";
 "offlineMedia.cellular" = "자동 다운로드에 모바일 데이터 사용 허용";
 "offlineMedia.wifiWaiting" = "Wi-Fi 연결 대기 중";
+"offlineMedia.lowDataMode" = "저데이터 모드로 인해 다운로드가 일시 정지되었습니다";
 "offlineMedia.offline" = "오프라인입니다. 파일이 다운로드되지 않았습니다.";
 "offlineMedia.temporary" = "다운로드하지 못했습니다. 다시 시도하세요.";
 "offlineMedia.missing" = "서버에서 파일을 찾을 수 없습니다.";

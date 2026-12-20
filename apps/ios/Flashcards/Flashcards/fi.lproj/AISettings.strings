@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Yritä uudelleen";
 "offlineMedia.cellular" = "Salli mobiilidatan käyttö automaattisiin latauksiin";
 "offlineMedia.wifiWaiting" = "Odotetaan Wi-Fi-yhteyttä";
+"offlineMedia.lowDataMode" = "Lataukset on keskeytetty datansäästötilan vuoksi";
 "offlineMedia.offline" = "Ei verkkoyhteyttä. Tiedostoa ei ole ladattu.";
 "offlineMedia.temporary" = "Lataus epäonnistui. Yritä uudelleen.";
 "offlineMedia.missing" = "Tiedostoa ei löytynyt palvelimelta.";

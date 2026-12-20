@@ -1186,6 +1186,7 @@
 "offlineMedia.retry" = "再試行";
 "offlineMedia.cellular" = "自動ダウンロードにモバイルデータ通信の使用を許可";
 "offlineMedia.wifiWaiting" = "Wi-Fi接続を待機中";
+"offlineMedia.lowDataMode" = "省データモードのためダウンロードを一時停止中です";
 "offlineMedia.offline" = "オフラインです。ファイルはダウンロードされていません。";
 "offlineMedia.temporary" = "ダウンロードに失敗しました。もう一度お試しください。";
 "offlineMedia.missing" = "サーバーにファイルが見つかりません。";

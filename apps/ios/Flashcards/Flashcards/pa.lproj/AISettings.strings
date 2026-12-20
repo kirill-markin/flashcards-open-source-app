@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "ਮੁੜ ਕੋਸ਼ਿਸ਼";
 "offlineMedia.cellular" = "ਆਪਣੇ ਆਪ ਡਾਊਨਲੋਡ ਕਰਨ ਲਈ ਮੋਬਾਈਲ ਡਾਟਾ ਵਰਤਣ ਦੀ ਇਜਾਜ਼ਤ ਦਿਓ";
 "offlineMedia.wifiWaiting" = "ਵਾਈ-ਫਾਈ ਦੀ ਉਡੀਕ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ";
+"offlineMedia.lowDataMode" = "ਘੱਟ ਡਾਟਾ ਮੋਡ ਕਾਰਨ ਡਾਊਨਲੋਡ ਅਸਥਾਈ ਤੌਰ ’ਤੇ ਰੋਕੇ ਗਏ ਹਨ";
 "offlineMedia.offline" = "ਇੰਟਰਨੈੱਟ ਕਨੈਕਸ਼ਨ ਨਹੀਂ ਹੈ। ਫ਼ਾਈਲ ਡਾਊਨਲੋਡ ਨਹੀਂ ਹੋਈ।";
 "offlineMedia.temporary" = "ਡਾਊਨਲੋਡ ਅਸਫਲ ਰਿਹਾ। ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।";
 "offlineMedia.missing" = "ਸਰਵਰ ’ਤੇ ਫ਼ਾਈਲ ਨਹੀਂ ਮਿਲੀ।";

@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ";
 "offlineMedia.cellular" = "ಸ್ವಯಂಚಾಲಿತ ಡೌನ್‌ಲೋಡ್‌ಗಳಿಗೆ ಮೊಬೈಲ್ ಡೇಟಾ ಬಳಸಲು ಅನುಮತಿಸಿ";
 "offlineMedia.wifiWaiting" = "ವೈ-ಫೈಗಾಗಿ ಕಾಯಲಾಗುತ್ತಿದೆ";
+"offlineMedia.lowDataMode" = "ಕಡಿಮೆ ಡೇಟಾ ಮೋಡ್‌ನಿಂದಾಗಿ ಡೌನ್‌ಲೋಡ್‌ಗಳನ್ನು ತಾತ್ಕಾಲಿಕವಾಗಿ ನಿಲ್ಲಿಸಲಾಗಿದೆ";
 "offlineMedia.offline" = "ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕವಿಲ್ಲ. ಫೈಲ್ ಡೌನ್‌ಲೋಡ್ ಆಗಿಲ್ಲ.";
 "offlineMedia.temporary" = "ಡೌನ್‌ಲೋಡ್ ವಿಫಲವಾಗಿದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.";
 "offlineMedia.missing" = "ಸರ್ವರ್‌ನಲ್ಲಿ ಫೈಲ್ ಕಂಡುಬಂದಿಲ್ಲ.";

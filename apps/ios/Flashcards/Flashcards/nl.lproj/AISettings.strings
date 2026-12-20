@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Opnieuw proberen";
 "offlineMedia.cellular" = "Mobiele data toestaan voor automatische downloads";
 "offlineMedia.wifiWaiting" = "Wachten op wifi";
+"offlineMedia.lowDataMode" = "Downloads zijn gepauzeerd vanwege de databesparingsmodus";
 "offlineMedia.offline" = "Offline. Bestand niet gedownload.";
 "offlineMedia.temporary" = "Downloaden mislukt. Probeer het opnieuw.";
 "offlineMedia.missing" = "Bestand niet gevonden op de server.";

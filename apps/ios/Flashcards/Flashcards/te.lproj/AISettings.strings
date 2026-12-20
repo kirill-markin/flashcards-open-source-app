@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "మళ్లీ ప్రయత్నించు";
 "offlineMedia.cellular" = "ఆటోమేటిక్ డౌన్‌లోడ్‌ల కోసం మొబైల్ డేటాను ఉపయోగించడానికి అనుమతించు";
 "offlineMedia.wifiWaiting" = "వై-ఫై కోసం వేచి ఉంది";
+"offlineMedia.lowDataMode" = "తక్కువ డేటా మోడ్ కారణంగా డౌన్‌లోడ్‌లు తాత్కాలికంగా ఆగిపోయాయి";
 "offlineMedia.offline" = "ఇంటర్నెట్ కనెక్షన్ లేదు. ఫైల్ డౌన్‌లోడ్ కాలేదు.";
 "offlineMedia.temporary" = "డౌన్‌లోడ్ విఫలమైంది. మళ్లీ ప్రయత్నించండి.";
 "offlineMedia.missing" = "సర్వర్‌లో ఫైల్ కనుగొనబడలేదు.";

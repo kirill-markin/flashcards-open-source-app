@@ -1186,6 +1186,7 @@
 "offlineMedia.retry" = "重試";
 "offlineMedia.cellular" = "允許使用行動數據自動下載";
 "offlineMedia.wifiWaiting" = "正在等待 Wi-Fi 連線";
+"offlineMedia.lowDataMode" = "低數據模式已暫停下載";
 "offlineMedia.offline" = "目前處於離線狀態，尚未下載檔案。";
 "offlineMedia.temporary" = "下載失敗，請重試。";
 "offlineMedia.missing" = "在伺服器上找不到此檔案。";

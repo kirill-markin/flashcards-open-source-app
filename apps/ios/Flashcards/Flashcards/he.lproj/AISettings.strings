@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "נסה שוב";
 "offlineMedia.cellular" = "לאפשר שימוש בנתונים סלולריים להורדות אוטומטיות";
 "offlineMedia.wifiWaiting" = "בהמתנה לחיבור Wi-Fi";
+"offlineMedia.lowDataMode" = "ההורדות מושהות בגלל מצב צריכת נתונים נמוכה";
 "offlineMedia.offline" = "אין חיבור לאינטרנט. הקובץ לא הורד.";
 "offlineMedia.temporary" = "ההורדה נכשלה. נסה שוב.";
 "offlineMedia.missing" = "הקובץ לא נמצא בשרת.";

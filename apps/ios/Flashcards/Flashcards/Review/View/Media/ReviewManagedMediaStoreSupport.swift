@@ -3,6 +3,17 @@ import Foundation
 enum ReviewManagedMediaUnavailableReason: Error, Hashable, Sendable {
     case missingRegistry, offline, temporary, missing, space, corrupt
     case cacheOrDownloadUnavailable
+
+    var message: String {
+        switch self {
+        case .missingRegistry: aiSettingsLocalized("offlineMedia.syncing", "Media still syncing")
+        case .offline: aiSettingsLocalized("offlineMedia.offline", "Offline. File not downloaded.")
+        case .temporary, .cacheOrDownloadUnavailable: aiSettingsLocalized("offlineMedia.temporary", "Download failed. Try again.")
+        case .missing: aiSettingsLocalized("offlineMedia.missing", "File not found on the server.")
+        case .space: aiSettingsLocalized("offlineMedia.space", "Not enough free space.")
+        case .corrupt: aiSettingsLocalized("offlineMedia.corrupt", "File could not be opened.")
+        }
+    }
 }
 
 func mediaFailureReason(_ error: Error) -> ReviewManagedMediaUnavailableReason {

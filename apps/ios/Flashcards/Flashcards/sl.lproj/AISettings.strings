@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Poskusi znova";
 "offlineMedia.cellular" = "Dovoli uporabo mobilnih podatkov za samodejne prenose";
 "offlineMedia.wifiWaiting" = "Čakanje na povezavo Wi-Fi";
+"offlineMedia.lowDataMode" = "Prenosi so začasno ustavljeni zaradi načina varčevanja s podatki";
 "offlineMedia.offline" = "Ni internetne povezave. Datoteka ni prenesena.";
 "offlineMedia.temporary" = "Prenos ni uspel. Poskusi znova.";
 "offlineMedia.missing" = "Datoteke ni mogoče najti v strežniku.";

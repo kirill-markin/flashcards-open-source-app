@@ -1186,6 +1186,7 @@
 "offlineMedia.retry" = "إعادة المحاولة";
 "offlineMedia.cellular" = "السماح باستخدام بيانات الهاتف للتنزيلات التلقائية";
 "offlineMedia.wifiWaiting" = "في انتظار الاتصال بشبكة Wi-Fi";
+"offlineMedia.lowDataMode" = "تم إيقاف التنزيلات مؤقتًا بسبب نمط البيانات المنخفضة";
 "offlineMedia.offline" = "لا يوجد اتصال بالإنترنت. لم يتم تنزيل الملف.";
 "offlineMedia.temporary" = "تعذّر التنزيل. حاول مرة أخرى.";
 "offlineMedia.missing" = "لم يتم العثور على الملف على الخادم.";

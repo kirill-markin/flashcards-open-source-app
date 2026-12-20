@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Torna-ho a provar";
 "offlineMedia.cellular" = "Permet l’ús de dades mòbils per a les baixades automàtiques";
 "offlineMedia.wifiWaiting" = "Esperant una connexió Wi-Fi";
+"offlineMedia.lowDataMode" = "Les descàrregues estan en pausa pel mode de dades reduïdes";
 "offlineMedia.offline" = "Sense connexió. El fitxer no s’ha baixat.";
 "offlineMedia.temporary" = "La baixada ha fallat. Torna-ho a provar.";
 "offlineMedia.missing" = "No s’ha trobat el fitxer al servidor.";

@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Yeniden dene";
 "offlineMedia.cellular" = "Otomatik indirmelerde mobil veri kullanımına izin ver";
 "offlineMedia.wifiWaiting" = "Wi-Fi bağlantısı bekleniyor";
+"offlineMedia.lowDataMode" = "Düşük Veri Modu nedeniyle indirmeler duraklatıldı";
 "offlineMedia.offline" = "İnternet bağlantısı yok. Dosya indirilmedi.";
 "offlineMedia.temporary" = "İndirme başarısız oldu. Yeniden deneyin.";
 "offlineMedia.missing" = "Dosya sunucuda bulunamadı.";

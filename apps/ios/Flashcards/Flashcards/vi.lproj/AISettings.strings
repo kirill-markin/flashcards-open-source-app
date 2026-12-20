@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Thử lại";
 "offlineMedia.cellular" = "Cho phép dùng dữ liệu di động để tự động tải xuống";
 "offlineMedia.wifiWaiting" = "Đang chờ Wi-Fi";
+"offlineMedia.lowDataMode" = "Đã tạm dừng tải về do Chế độ dữ liệu thấp";
 "offlineMedia.offline" = "Không có kết nối mạng. Tệp chưa được tải xuống.";
 "offlineMedia.temporary" = "Tải xuống thất bại. Hãy thử lại.";
 "offlineMedia.missing" = "Không tìm thấy tệp trên máy chủ.";

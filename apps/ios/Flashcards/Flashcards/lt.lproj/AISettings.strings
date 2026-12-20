@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Bandyti dar kartą";
 "offlineMedia.cellular" = "Leisti naudoti mobiliuosius duomenis automatiniam atsisiuntimui";
 "offlineMedia.wifiWaiting" = "Laukiama „Wi-Fi“ ryšio";
+"offlineMedia.lowDataMode" = "Atsisiuntimai pristabdyti dėl duomenų taupymo režimo";
 "offlineMedia.offline" = "Nėra interneto ryšio. Failas neatsisiųstas.";
 "offlineMedia.temporary" = "Atsisiųsti nepavyko. Bandykite dar kartą.";
 "offlineMedia.missing" = "Failas serveryje nerastas.";

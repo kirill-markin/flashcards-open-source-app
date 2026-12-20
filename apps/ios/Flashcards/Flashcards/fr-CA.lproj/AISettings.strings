@@ -1186,6 +1186,7 @@
 "offlineMedia.retry" = "Réessayer";
 "offlineMedia.cellular" = "Autoriser les données cellulaires pour les téléchargements automatiques";
 "offlineMedia.wifiWaiting" = "En attente d’une connexion Wi-Fi";
+"offlineMedia.lowDataMode" = "Téléchargements en pause en raison du mode Faibles données";
 "offlineMedia.offline" = "Hors ligne. Le fichier n’a pas été téléchargé.";
 "offlineMedia.temporary" = "Échec du téléchargement. Réessayez.";
 "offlineMedia.missing" = "Fichier introuvable sur le serveur.";

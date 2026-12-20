@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Försök igen";
 "offlineMedia.cellular" = "Tillåt mobildata för automatiska hämtningar";
 "offlineMedia.wifiWaiting" = "Väntar på Wi-Fi";
+"offlineMedia.lowDataMode" = "Hämtningar har pausats på grund av lågdataläget";
 "offlineMedia.offline" = "Ingen internetanslutning. Filen har inte hämtats.";
 "offlineMedia.temporary" = "Hämtningen misslyckades. Försök igen.";
 "offlineMedia.missing" = "Filen hittades inte på servern.";

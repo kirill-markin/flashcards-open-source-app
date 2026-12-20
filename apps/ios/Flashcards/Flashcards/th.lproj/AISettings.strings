@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "ลองใหม่";
 "offlineMedia.cellular" = "อนุญาตให้ใช้ข้อมูลมือถือสำหรับการดาวน์โหลดอัตโนมัติ";
 "offlineMedia.wifiWaiting" = "กำลังรอ Wi-Fi";
+"offlineMedia.lowDataMode" = "พักการดาวน์โหลดไว้เนื่องจากเปิดโหมดประหยัดข้อมูล";
 "offlineMedia.offline" = "ออฟไลน์อยู่ ยังไม่ได้ดาวน์โหลดไฟล์";
 "offlineMedia.temporary" = "ดาวน์โหลดไม่สำเร็จ โปรดลองอีกครั้ง";
 "offlineMedia.missing" = "ไม่พบไฟล์บนเซิร์ฟเวอร์";

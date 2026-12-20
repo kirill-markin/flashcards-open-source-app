@@ -1158,6 +1158,7 @@
 "offlineMedia.retry" = "Ponów";
 "offlineMedia.cellular" = "Zezwalaj na automatyczne pobieranie przez sieć komórkową";
 "offlineMedia.wifiWaiting" = "Oczekiwanie na Wi-Fi";
+"offlineMedia.lowDataMode" = "Pobieranie wstrzymane z powodu trybu niskiego transferu danych";
 "offlineMedia.offline" = "Brak połączenia z internetem. Plik nie został pobrany.";
 "offlineMedia.temporary" = "Pobieranie nie powiodło się. Spróbuj ponownie.";
 "offlineMedia.missing" = "Nie znaleziono pliku na serwerze.";
