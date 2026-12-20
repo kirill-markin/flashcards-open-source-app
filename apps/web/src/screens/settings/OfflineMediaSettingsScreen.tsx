@@ -44,7 +44,7 @@ export function OfflineMediaSettingsScreen(): ReactElement {
           />
         ) : null}
         {status.ready && status.total > 0 ? <p className="settings-temporary-banner">{t("offlineMedia.ready")}</p> : null}
-        {status.error !== null ? (
+        {status.error !== null && (status.error !== "corrupt" || status.unreadable === 0) ? (
           <p className={hasFailure ? "error-banner" : "subtitle"}>{t(`offlineMedia.${status.error}`)}</p>
         ) : null}
         {status.unreadable > 0 ? (
