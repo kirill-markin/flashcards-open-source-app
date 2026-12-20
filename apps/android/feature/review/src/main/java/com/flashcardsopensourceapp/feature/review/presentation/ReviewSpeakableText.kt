@@ -49,14 +49,19 @@ private fun makeReviewSpeakableTextWithoutMath(
         return ""
     }
 
-    if (classifyReviewContentPresentation(text = text) != ReviewContentPresentationMode.RICH) {
+    val source = text.replace("\r\n", "\n").replace('\r', '\n')
+    val codeRanges = reviewMediaCodeRanges(source)
+    if (codeRanges.isEmpty() && classifyReviewContentPresentation(text = text) != ReviewContentPresentationMode.RICH) {
         return normalizeReviewSpeakableText(lines = text.split(Regex(pattern = """\R+""")))
     }
 
     val speakableLines: List<String> = buildList {
         var activeFenceMarker: String? = null
 
-        text.lines().forEachIndexed { lineIndex, line ->
+        var offset = 0
+        source.lines().forEachIndexed { lineIndex, line ->
+            val lineStart = offset
+            offset += line.length + 1
             val fenceMarker: String? = markdownFenceMarker(line = line)
             val currentFenceMarker: String? = activeFenceMarker
 
@@ -72,21 +77,26 @@ private fun makeReviewSpeakableTextWithoutMath(
                 return@forEachIndexed
             }
 
-            val normalizedLine: String = if (preservesOpeningBlockPrefix && lineIndex == 0) {
-                normalizeReviewSpeakableInlineText(text = line)
+            val inlineText: String = if (preservesOpeningBlockPrefix && lineIndex == 0) {
+                line
             } else {
-                normalizeReviewSpeakableMarkdownLine(line = line)
+                removeReviewSpeakableMarkdownPrefix(line = line)
             }
+            val normalizedLine = normalizeReviewSpeakableInlineText(
+                text = inlineText,
+                lineStart = lineStart + line.indexOf(inlineText),
+                codeRanges = codeRanges
+            )
             if (normalizedLine.isNotEmpty()) {
                 add(normalizedLine)
             }
         }
     }
 
-    return normalizeReviewSpeakableText(lines = speakableLines)
+    return speakableLines.joinToString(separator = "\n")
 }
 
-private fun normalizeReviewSpeakableMarkdownLine(line: String): String {
+private fun removeReviewSpeakableMarkdownPrefix(line: String): String {
     val trimmedLine: String = line.trim()
     if (trimmedLine.isEmpty()) {
         return ""
@@ -96,46 +106,50 @@ private fun normalizeReviewSpeakableMarkdownLine(line: String): String {
     }
 
     reviewHeadingRegex.matchEntire(trimmedLine)?.let { match ->
-        return normalizeReviewSpeakableInlineText(text = match.groupValues[2])
+        return match.groupValues[2]
     }
     reviewQuoteRegex.matchEntire(trimmedLine)?.let { match ->
-        return normalizeReviewSpeakableInlineText(text = match.groupValues[1])
+        return match.groupValues[1]
     }
     reviewBulletRegex.matchEntire(trimmedLine)?.let { match ->
-        return normalizeReviewSpeakableInlineText(text = match.groupValues[1])
+        return match.groupValues[1]
     }
     reviewOrderedListRegex.matchEntire(trimmedLine)?.let { match ->
-        return normalizeReviewSpeakableInlineText(text = match.groupValues[1])
+        return match.groupValues[1]
     }
 
-    return normalizeReviewSpeakableInlineText(text = trimmedLine)
+    return trimmedLine
 }
 
 private fun normalizeReviewSpeakableText(lines: List<String>): String {
     return lines.map { line ->
-        normalizeReviewSpeakableInlineText(text = line)
+        normalizeReviewSpeakableInlineText(line, 0, emptyList())
     }.filter { line ->
         line.isNotEmpty()
     }.joinToString(separator = "\n")
 }
 
-private fun normalizeReviewSpeakableInlineText(text: String): String {
-    return reviewSpeakableTextReplacingManagedMediaReferences(text = text)
+private fun normalizeReviewSpeakableInlineText(text: String, lineStart: Int, codeRanges: List<IntRange>): String {
+    return reviewSpeakableTextReplacingManagedMediaReferences(text, lineStart, codeRanges)
         .replace(oldValue = "`", newValue = "")
         .replace(oldValue = "|", newValue = " ")
         .replace(regex = Regex(pattern = """\s+"""), replacement = " ")
         .trim()
 }
 
-private fun reviewSpeakableTextReplacingManagedMediaReferences(text: String): String {
+private fun reviewSpeakableTextReplacingManagedMediaReferences(
+    text: String,
+    lineStart: Int,
+    codeRanges: List<IntRange>
+): String {
     var output: String = text
-    reviewManagedMediaReferenceRegex.findAll(input = text).toList().asReversed().forEach { match ->
+    reviewManagedMediaMatches(text, lineStart, codeRanges).toList().asReversed().forEach { match ->
         val reference: String = match.groups[3]?.value ?: return@forEach
         if (parseReviewManagedMediaAssetId(reference = reference) == null) {
             return@forEach
         }
 
-        val label: String = match.groups[2]?.value?.trim().orEmpty()
+        val label: String = reviewManagedMediaLabel(match).orEmpty()
         output = output.replaceRange(
             range = match.range,
             replacement = label

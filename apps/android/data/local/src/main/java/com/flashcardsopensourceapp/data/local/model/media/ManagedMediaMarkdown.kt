@@ -40,6 +40,8 @@ fun findManagedImageMarkdownMatches(text: String): List<ManagedImageMarkdownMatc
     return buildList { collectManagedImages(node = root, text = text, matches = this) }
 }
 
+private val managedLabelEscape = Regex("""\\[\\\]]""")
+
 internal fun managedAttachmentReferences(text: String): Set<ManagedMediaReference> {
     if (!text.contains(managedMediaAssetSchemePrefix, ignoreCase = true)) return emptySet()
     return buildSet {
@@ -51,7 +53,12 @@ internal fun managedAttachmentReferences(text: String): Set<ManagedMediaReferenc
                 node.children.forEach(::visit)
             }
         }
-        visit(managedMarkdownTree(text))
+        // GFM can tokenize an escaped closing bracket as a delimiter after multiline code.
+        // Keep destination offsets intact so identifiers still come from the original text.
+        val parserText = managedLabelEscape.replace(text) { escape ->
+            if (escape.value == "\\]") "xx" else escape.value
+        }
+        visit(managedMarkdownTree(parserText))
     }
 }
 
