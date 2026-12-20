@@ -34,6 +34,12 @@ data class LocalSyncDiagnosticsMediaTransferProblemRow(
 
 @Dao
 interface MediaTransferDao {
+    @Query("SELECT * FROM media_transfer_queue WHERE workspaceId = :workspaceId AND kind = 'download'")
+    suspend fun loadDownloads(workspaceId: String): List<MediaTransferQueueEntity>
+
+    @Query("DELETE FROM media_transfer_queue WHERE workspaceId = :workspaceId AND kind = 'download' AND transferId IN (:ids)")
+    suspend fun clearDownloads(workspaceId: String, ids: List<String>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMediaBlobCache(mediaBlobCache: MediaBlobCacheEntity)
 

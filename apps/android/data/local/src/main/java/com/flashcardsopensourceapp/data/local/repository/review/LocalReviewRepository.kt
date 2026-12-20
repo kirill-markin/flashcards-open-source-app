@@ -58,6 +58,10 @@ import com.flashcardsopensourceapp.data.local.model.review.toReviewCard
 import com.flashcardsopensourceapp.data.local.repository.CardUnavailableException
 import com.flashcardsopensourceapp.data.local.repository.ReviewRepository
 import com.flashcardsopensourceapp.data.local.repository.ReviewTimelinePins
+import com.flashcardsopensourceapp.data.local.repository.media.MediaStillSyncingException
+import com.flashcardsopensourceapp.data.local.repository.media.MediaStorageFullException
+import com.flashcardsopensourceapp.data.local.repository.media.ProtectedMediaOriginalException
+import com.flashcardsopensourceapp.data.local.repository.media.isMediaStorageFull
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptCounters
 import com.flashcardsopensourceapp.data.local.review.prompts.countReviewPromptDays
 import com.flashcardsopensourceapp.data.local.review.prompts.reviewPromptDayOf
@@ -76,6 +80,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -569,46 +574,79 @@ class LocalReviewRepository(
         )
     }
 
-    override suspend fun loadReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile {
-        val reviewMediaAsset: ReviewMediaAssetLookup = loadActiveReviewMediaAsset(mediaAssetId = mediaAssetId)
-        val mediaAsset: MediaAssetEntity = reviewMediaAsset.mediaAsset
-        val sha256: String = normalizeMediaSha256(rawSha256 = mediaAsset.sha256)
-        val downloadLock: Mutex = mediaDownloadLock(sha256 = sha256)
-        val cachedFile: File? = downloadLock.withLock {
-            loadUsableCachedReviewMediaFile(
-                mediaAsset = mediaAsset,
-                sha256 = sha256,
-                nowMillis = System.currentTimeMillis()
-            )
+    private val verifiedFiles = VerifiedMediaFiles()
+    internal val mediaCacheChanges = MutableSharedFlow<String>(extraBufferCapacity = 32)
+
+    internal suspend fun inspectMediaFile(asset: MediaAssetEntity): MediaFileState {
+        return try {
+            val sha = normalizeMediaSha256(asset.sha256)
+            val file = resolveMediaBlobCacheFile(buildMediaBlobCacheRelativePath(sha))
+            val lock = mediaDownloadLock(sha)
+            if (!lock.tryLock()) return verifiedFiles.inspect(file, asset)
+            try {
+                val state = inspectLockedTarget(file, asset)
+                if (state == MediaFileState.VERIFIED || recoverMediaFile(asset, sha, file)) MediaFileState.VERIFIED else state
+            } finally {
+                lock.unlock()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (error.isMediaStorageFull()) throw error
+            Log.w("OfflineMedia", "event=inspect_failed sha=${asset.sha256} type=${error.javaClass.simpleName}")
+            MediaFileState.CORRUPT
         }
-        val localFile: File = cachedFile ?: run {
-            // Cloud operations may materialize media while holding the cloud lock.
-            // Never request source credentials while holding the SHA lock.
-            val downloadUrl: MediaAssetDownloadUrl = validateReviewMediaAssetDownloadUrl(
-                downloadUrl = mediaAssetDownloadUrlLoader.loadMediaAssetDownloadUrl(
-                    workspaceId = reviewMediaAsset.workspaceId,
-                    mediaAssetId = mediaAsset.mediaAssetId
-                ),
-                mediaAsset = mediaAsset,
-                workspaceId = reviewMediaAsset.workspaceId
-            )
-            downloadLock.withLock {
-                loadUsableCachedReviewMediaFile(
-                    mediaAsset = mediaAsset,
-                    sha256 = sha256,
-                    nowMillis = System.currentTimeMillis()
-                ) ?: downloadReviewMediaFile(
-                    mediaAsset = mediaAsset,
-                    sha256 = sha256,
-                    downloadUrl = downloadUrl
-                )
+    }
+
+    override suspend fun loadReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile =
+        withContext(Dispatchers.IO) {
+            val asset = loadActiveReviewMediaAsset(mediaAssetId).mediaAsset
+            try {
+                loadMediaFile(asset, { mediaAssetDownloadUrlLoader.openSession(asset.workspaceId) }) {}
+            } finally {
+                mediaCacheChanges.emit(asset.sha256.lowercase())
             }
         }
 
-        return ReviewMediaAssetFile(
-            mediaAsset = toMediaAsset(mediaAsset = mediaAsset),
-            uri = Uri.fromFile(localFile).toString()
-        )
+    internal suspend fun openAutomaticSession(workspaceId: String): MediaDownloadSession =
+        mediaAssetDownloadUrlLoader.openAutomaticSession(workspaceId)
+
+    internal suspend fun downloadOfflineMedia(
+        asset: MediaAssetEntity,
+        session: MediaDownloadSession,
+        checkTransfer: suspend () -> Unit
+    ) {
+        loadMediaFile(asset, { session }, checkTransfer)
+        mediaCacheChanges.emit(normalizeMediaSha256(asset.sha256))
+    }
+
+    private suspend fun loadMediaFile(
+        asset: MediaAssetEntity,
+        openSession: suspend () -> MediaDownloadSession,
+        checkTransfer: suspend () -> Unit
+    ): ReviewMediaAssetFile {
+        val sha = normalizeMediaSha256(asset.sha256)
+        val owner = preferencesStore.mediaOwner()
+        val lock = mediaDownloadLock(sha)
+        val cached = lock.withLock { loadUsableCachedReviewMediaFile(asset, sha) }
+        val file = cached ?: run {
+            // Workspace forks can hold the cloud lock while loading files. Acquire credentials
+            // outside the digest lock and release the cloud lock before requesting any bytes.
+            checkTransfer()
+            val session = openSession()
+            owner.requireCurrent(preferencesStore)
+            val url = validateReviewMediaAssetDownloadUrl(session.loadUrl(asset.mediaAssetId), asset, asset.workspaceId)
+            lock.withLock {
+                checkTransfer()
+                session.checkOwner()
+                loadUsableCachedReviewMediaFile(asset, sha) ?: downloadReviewMediaFile(asset, sha, url, owner) {
+                    checkTransfer()
+                    session.checkOwner()
+                }
+            }
+        }
+        owner.requireCurrent(preferencesStore)
+        return ReviewMediaAssetFile(toMediaAsset(asset), Uri.fromFile(file).toString())
     }
 
     private suspend fun loadActiveReviewMediaAsset(mediaAssetId: String): ReviewMediaAssetLookup {
@@ -625,11 +663,8 @@ class LocalReviewRepository(
         ) {
             "Managed media download requires an active workspace."
         }
-        val mediaAsset: MediaAssetEntity = requireNotNull(
-            database.mediaAssetDao().loadMediaAsset(mediaAssetId = normalizedMediaAssetId)
-        ) {
-            "Cannot load managed media asset: $normalizedMediaAssetId"
-        }
+        val mediaAsset = database.mediaAssetDao().loadMediaAsset(normalizedMediaAssetId)
+            ?: throw MediaStillSyncingException()
         require(mediaAsset.workspaceId == workspace.workspaceId) {
             "Cannot load media asset '${mediaAsset.mediaAssetId}' from workspace '${mediaAsset.workspaceId}' " +
                 "while current workspace is '${workspace.workspaceId}'."
@@ -652,89 +687,117 @@ class LocalReviewRepository(
         }
     }
 
-    private suspend fun loadUsableCachedReviewMediaFile(
-        mediaAsset: MediaAssetEntity,
-        sha256: String,
-        nowMillis: Long
-    ): File? {
-        val mediaBlobCache: MediaBlobCacheEntity = database.mediaTransferDao()
-            .loadMediaBlobCache(sha256 = sha256)
-            ?: return null
-        validateReviewMediaBlobCache(
-            mediaBlobCache = mediaBlobCache,
-            mediaAsset = mediaAsset,
-            sha256 = sha256
-        )
-
-        val cachedFile: File = resolveMediaBlobCacheFile(localRelativePath = mediaBlobCache.localRelativePath)
-        if (isUsableCachedReviewMediaFile(
-                cachedFile = cachedFile,
-                mediaBlobCache = mediaBlobCache
-            )
-        ) {
-            database.mediaTransferDao().updateMediaBlobCacheLastAccessed(
-                sha256 = sha256,
-                lastAccessedAtMillis = nowMillis
-            )
-            return cachedFile
+    private suspend fun loadUsableCachedReviewMediaFile(asset: MediaAssetEntity, sha: String): File? {
+        val path = buildMediaBlobCacheRelativePath(sha)
+        val file = resolveMediaBlobCacheFile(path)
+        if (inspectLockedTarget(file, asset) != MediaFileState.VERIFIED) {
+            requireReplaceable(file, sha)
+            return if (recoverMediaFile(asset, sha, file)) file else null
         }
+        val dao = database.mediaTransferDao()
+        val entry = dao.loadMediaBlobCache(sha)
+        if (entry == null || entry.localRelativePath != path || entry.sizeBytes != asset.sizeBytes) {
+            // A process can die between the atomic rename and the Room commit.
+            database.withTransaction {
+                requireActiveMedia(asset)
+                registerMediaFile(asset, sha, path)
+            }
+        } else {
+            dao.updateMediaBlobCacheLastAccessed(sha, System.currentTimeMillis())
+        }
+        return file
+    }
 
-        database.mediaTransferDao().deleteMediaBlobCache(sha256 = sha256)
-        deleteInvalidReviewMediaFile(cachedFile = cachedFile)
-        return null
+    private suspend fun requireActiveMedia(asset: MediaAssetEntity) {
+        check(loadCurrentWorkspaceOrNull(database, preferencesStore)?.workspaceId == asset.workspaceId &&
+            database.mediaAssetDao().loadMediaAsset(asset.mediaAssetId) == asset
+        ) { "Managed media changed during download: ${asset.mediaAssetId}" }
+    }
+
+    private suspend fun registerMediaFile(asset: MediaAssetEntity, sha: String, path: String) {
+        val now = System.currentTimeMillis()
+        database.mediaTransferDao().upsertMediaBlobCache(
+            MediaBlobCacheEntity(sha, asset.mimeType, asset.sizeBytes, path, now, now, asset.mediaAssetId)
+        )
+    }
+
+    private fun stagedFile(target: File) = File(target.parentFile, "${target.name}.download")
+
+    private suspend fun requireReplaceable(file: File, sha: String) {
+        if (file.exists() && database.mediaAssetDao().hasUnsentOriginal(sha)) throw ProtectedMediaOriginalException()
+    }
+
+    private suspend fun inspectLockedTarget(target: File, asset: MediaAssetEntity): MediaFileState {
+        val state = verifiedFiles.inspect(target, asset)
+        if (state == MediaFileState.VERIFIED) {
+            val staged = stagedFile(target)
+            for (duplicate in listOf(staged, resolvePartialReviewMediaDownloadFile(staged))) {
+                if (duplicate.isFile && !duplicate.delete()) {
+                    Log.w("OfflineMedia", "event=duplicate_cleanup_failed sha=${asset.sha256}")
+                }
+            }
+        }
+        return state
+    }
+
+    private suspend fun recoverMediaFile(asset: MediaAssetEntity, sha: String, target: File): Boolean {
+        val staged = stagedFile(target)
+        val partial = resolvePartialReviewMediaDownloadFile(staged)
+        val owner = preferencesStore.mediaOwner()
+        for (candidate in listOf(staged, partial)) {
+            if (!candidate.isFile || (candidate == partial && candidate.length() != asset.sizeBytes)) continue
+            if (verifiedFiles.inspect(candidate, asset) == MediaFileState.VERIFIED) {
+                publishMediaFile(asset, sha, candidate, target, owner)
+                return true
+            }
+            if (!candidate.delete()) throw IOException("Cannot discard corrupt managed media download: $candidate")
+        }
+        return false
+    }
+
+    private suspend fun publishMediaFile(
+        asset: MediaAssetEntity, sha: String, staged: File, target: File, owner: MediaDownloadOwner
+    ) {
+        try {
+            database.withTransaction {
+                requireActiveMedia(asset)
+                requireReplaceable(target, sha)
+                preferencesStore.requirePersistedCloudSettings()
+                // Settings and server changes publish under the same monitor. Never acquire the
+                // cloud operation lock here: the digest lock is held.
+                synchronized(preferencesStore) {
+                    owner.requireCurrent(preferencesStore)
+                    moveReviewMediaFileIntoCacheAtomically(staged, target)
+                }
+                registerMediaFile(asset, sha, buildMediaBlobCacheRelativePath(sha))
+            }
+        } catch (error: ProtectedMediaOriginalException) {
+            // Authoring may have published the same digest while the network transfer was running.
+            if (inspectLockedTarget(target, asset) != MediaFileState.VERIFIED) throw error
+        }
     }
 
     private suspend fun downloadReviewMediaFile(
         mediaAsset: MediaAssetEntity,
         sha256: String,
-        downloadUrl: MediaAssetDownloadUrl
+        downloadUrl: MediaAssetDownloadUrl,
+        owner: MediaDownloadOwner,
+        checkTransfer: suspend () -> Unit
     ): File {
-        val localRelativePath: String = buildMediaBlobCacheRelativePath(sha256 = sha256)
-        val targetFile: File = resolveMediaBlobCacheFile(localRelativePath = localRelativePath)
-        val parentDirectory: File = requireNotNull(targetFile.parentFile) {
-            "Managed media cache target file must have a parent directory: ${targetFile.absolutePath}"
-        }
-        if (parentDirectory.exists().not() && parentDirectory.mkdirs().not()) {
+        val target = resolveMediaBlobCacheFile(buildMediaBlobCacheRelativePath(sha256))
+        val parentDirectory = requireNotNull(target.parentFile)
+        if (!parentDirectory.isDirectory && !parentDirectory.mkdirs() && !parentDirectory.isDirectory) {
+            if (mediaAssetFileCacheRootDirectory.usableSpace == 0L) throw MediaStorageFullException()
             throw IOException("Cannot create managed media cache directory: ${parentDirectory.absolutePath}")
         }
-        val temporaryFile = File(
-            parentDirectory,
-            "${targetFile.name}.download"
-        )
-
-        try {
-            val downloadedMediaAsset: DownloadedReviewMediaAsset = mediaAssetDownloader.downloadMediaAsset(
-                url = downloadUrl.url,
-                targetFile = temporaryFile,
-                expectedSizeBytes = mediaAsset.sizeBytes,
-                expectedSha256 = sha256
-            )
-            validateDownloadedReviewMediaAsset(
-                downloadedMediaAsset = downloadedMediaAsset,
-                mediaAsset = mediaAsset,
-                sha256 = sha256
-            )
-            moveReviewMediaFileIntoCacheAtomically(
-                temporaryFile = temporaryFile,
-                targetFile = targetFile
-            )
-            val nowMillis = System.currentTimeMillis()
-            database.mediaTransferDao().upsertMediaBlobCache(
-                mediaBlobCache = MediaBlobCacheEntity(
-                    sha256 = sha256,
-                    mimeType = mediaAsset.mimeType,
-                    sizeBytes = mediaAsset.sizeBytes,
-                    localRelativePath = localRelativePath,
-                    createdAtMillis = nowMillis,
-                    lastAccessedAtMillis = nowMillis,
-                    sourceMediaAssetId = mediaAsset.mediaAssetId
-                )
-            )
-            return targetFile
-        } catch (error: Throwable) {
-            deleteTemporaryReviewMediaFile(temporaryFile = temporaryFile, cause = error)
-            throw error
-        }
+        val staged = stagedFile(target)
+        val partial = resolvePartialReviewMediaDownloadFile(staged)
+        if (mediaAsset.sizeBytes - partial.length() > parentDirectory.usableSpace) throw MediaStorageFullException()
+        val downloaded = mediaAssetDownloader.downloadMediaAsset(downloadUrl.url, staged, mediaAsset.sizeBytes, sha256)
+        validateDownloadedReviewMediaAsset(downloaded, mediaAsset, sha256)
+        checkTransfer()
+        publishMediaFile(mediaAsset, sha256, staged, target, owner)
+        return target
     }
 
     private val observedTimeline = AtomicReference<ReviewTimeline?>()
@@ -996,47 +1059,6 @@ class LocalReviewRepository(
         return cacheFile
     }
 
-    private fun validateReviewMediaBlobCache(
-        mediaBlobCache: MediaBlobCacheEntity,
-        mediaAsset: MediaAssetEntity,
-        sha256: String
-    ): Unit {
-        check(mediaBlobCache.sha256 == sha256) {
-            "Managed media cache SHA-256 mismatch: expected '$sha256' but found '${mediaBlobCache.sha256}'."
-        }
-        check(mediaBlobCache.localRelativePath == buildMediaBlobCacheRelativePath(sha256 = sha256)) {
-            "Managed media cache path mismatch for sha256 '$sha256': " +
-                "expected '${buildMediaBlobCacheRelativePath(sha256 = sha256)}' " +
-                "but found '${mediaBlobCache.localRelativePath}'."
-        }
-        check(mediaBlobCache.sizeBytes == mediaAsset.sizeBytes) {
-            "Managed media cache size mismatch for asset '${mediaAsset.mediaAssetId}' sha256 '$sha256': " +
-                "asset sizeBytes=${mediaAsset.sizeBytes} cache sizeBytes=${mediaBlobCache.sizeBytes}."
-        }
-    }
-
-    private fun isUsableCachedReviewMediaFile(
-        cachedFile: File,
-        mediaBlobCache: MediaBlobCacheEntity
-    ): Boolean {
-        if (cachedFile.exists().not()) {
-            return false
-        }
-        if (cachedFile.isFile.not()) {
-            return false
-        }
-        return cachedFile.length() == mediaBlobCache.sizeBytes
-    }
-
-    private fun deleteInvalidReviewMediaFile(cachedFile: File): Unit {
-        if (cachedFile.exists().not()) {
-            return
-        }
-        if (cachedFile.deleteRecursively().not()) {
-            throw IOException("Cannot delete invalid managed media cache file: ${cachedFile.absolutePath}")
-        }
-    }
-
     private fun validateDownloadedReviewMediaAsset(
         downloadedMediaAsset: DownloadedReviewMediaAsset,
         mediaAsset: MediaAssetEntity,
@@ -1056,10 +1078,6 @@ class LocalReviewRepository(
         temporaryFile: File,
         targetFile: File
     ): Unit {
-        if (targetFile.exists() && targetFile.deleteRecursively().not()) {
-            throw IOException("Cannot replace existing managed media cache file: ${targetFile.absolutePath}")
-        }
-
         try {
             Files.move(
                 temporaryFile.toPath(),
@@ -1071,20 +1089,6 @@ class LocalReviewRepository(
                 "Atomic managed media cache move is not supported from temporary file " +
                     "'${temporaryFile.absolutePath}' to '${targetFile.absolutePath}'.",
                 error
-            )
-        }
-    }
-
-    private fun deleteTemporaryReviewMediaFile(
-        temporaryFile: File,
-        cause: Throwable
-    ): Unit {
-        if (temporaryFile.exists().not()) {
-            return
-        }
-        if (temporaryFile.delete().not()) {
-            cause.addSuppressed(
-                IOException("Cannot delete temporary managed media download file: ${temporaryFile.absolutePath}")
             )
         }
     }
@@ -1140,5 +1144,8 @@ private fun validateReviewMediaAssetDownloadUrl(
         "Media asset download URL response returned deleted media asset '${responseMediaAsset.mediaAssetId}' " +
             "with deletedAtMillis=${responseMediaAsset.deletedAtMillis}."
     }
+    if (responseMediaAsset.sizeBytes != mediaAsset.sizeBytes ||
+        normalizeMediaSha256(responseMediaAsset.sha256) != normalizeMediaSha256(mediaAsset.sha256)
+    ) throw MediaStillSyncingException()
     return downloadUrl.copy(mediaAsset = toMediaAsset(mediaAsset = mediaAsset))
 }

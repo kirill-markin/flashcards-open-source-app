@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import com.flashcardsopensourceapp.data.local.database.cards.LocalSyncDiagnosticsCardMarkdownRow
 import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -23,6 +24,34 @@ data class LocalSyncDiagnosticsMissingMediaBlobRow(
 
 @Dao
 interface MediaAssetDao {
+    @Query(
+        """
+        SELECT cardId, frontText, backText FROM cards
+        WHERE workspaceId = :workspaceId AND deletedAtMillis IS NULL
+            AND (frontText LIKE '%fcasset:%' OR backText LIKE '%fcasset:%')
+        """
+    )
+    suspend fun loadAttachmentCards(workspaceId: String): List<LocalSyncDiagnosticsCardMarkdownRow>
+
+    @Query(
+        """
+        SELECT cardId, frontText, backText FROM cards
+        WHERE cardId IN (:ids) AND workspaceId = :workspaceId AND deletedAtMillis IS NULL
+        """
+    )
+    suspend fun loadChangedAttachmentCards(workspaceId: String, ids: List<String>): List<LocalSyncDiagnosticsCardMarkdownRow>
+
+    @Query(
+        """
+        SELECT DISTINCT sha256 FROM media_transfer_queue
+        WHERE kind = 'upload' AND status != 'succeeded' ORDER BY sha256
+        """
+    )
+    fun observeUnsentDigests(): Flow<List<String>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM media_transfer_queue WHERE sha256 = :sha AND kind = 'upload' AND status != 'succeeded')")
+    suspend fun hasUnsentOriginal(sha: String): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMediaAsset(mediaAsset: MediaAssetEntity)
 

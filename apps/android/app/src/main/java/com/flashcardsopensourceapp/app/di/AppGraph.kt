@@ -18,6 +18,7 @@ import com.flashcardsopensourceapp.app.AutoSyncController
 import com.flashcardsopensourceapp.app.appicon.syncLauncherAppIcon
 import com.flashcardsopensourceapp.app.TestTechnicalErrorDialogPreviewController
 import com.flashcardsopensourceapp.app.enqueueMediaUploadWorker
+import com.flashcardsopensourceapp.app.scheduleMediaDownloads
 import com.flashcardsopensourceapp.app.navigation.AppPackageInfo
 import com.flashcardsopensourceapp.app.navigation.loadPackageInfo
 import com.flashcardsopensourceapp.app.ProgressContextRefreshController
@@ -136,6 +137,7 @@ import com.flashcardsopensourceapp.data.local.repository.decks.LocalDecksReposit
 import com.flashcardsopensourceapp.data.local.repository.feedback.LocalFeedbackRepository
 import com.flashcardsopensourceapp.data.local.repository.media.LocalManagedMediaAuthoringRepository
 import com.flashcardsopensourceapp.data.local.repository.media.LocalMediaUploadTransferRepository
+import com.flashcardsopensourceapp.data.local.repository.media.LocalOfflineMediaRepository
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
 import com.flashcardsopensourceapp.data.local.repository.progress.LocalProgressRepository
 import com.flashcardsopensourceapp.data.local.repository.review.CloudReviewMediaAssetDownloadUrlLoader
@@ -482,7 +484,7 @@ class AppGraph(
             pendingSignOutReport.release()
         }
     )
-    val reviewRepository: ReviewRepository = LocalReviewRepository(
+    private val localReviewRepository = LocalReviewRepository(
         database = database,
         preferencesStore = cloudPreferencesStore,
         reviewPreferencesStore = reviewPreferencesStore,
@@ -497,10 +499,19 @@ class AppGraph(
             guestSessionStore = guestAiSessionStore,
             resetCoordinator = cloudIdentityResetCoordinator
         ),
-        mediaAssetDownloader = OkHttpReviewMediaAssetDownloader(okHttpClient = okHttpClient),
+        // Signed object URLs must stay out of request tracing.
+        mediaAssetDownloader = OkHttpReviewMediaAssetDownloader(okHttpClient = OkHttpClient()),
         analytics = analytics,
         onFirstReviewOnboardingPersistenceFailed = ::reportFirstReviewOnboardingPersistenceFailure,
         onFirstReviewOnboardingSaved = { refreshAccountContextInBackground(source = "first_review_onboarding") }
+    )
+    val reviewRepository: ReviewRepository = localReviewRepository
+    val offlineMediaRepository = LocalOfflineMediaRepository(
+        context = applicationContext,
+        database = database,
+        preferences = cloudPreferencesStore,
+        review = localReviewRepository,
+        schedule = { operation, allowCellular -> scheduleMediaDownloads(applicationContext, operation, allowCellular) }
     )
     private val cloudGuestSessionCoordinator = CloudGuestSessionCoordinator(
         database = database,
@@ -1056,6 +1067,7 @@ class AppGraph(
                 // splash, and reconciliation above may still replace the identity it would save for.
                 startAppLocaleSaveObserver()
                 premiumAiUsage.prefetch()
+                offlineMediaRepository.start(appScope)
                 startupStateMutable.value = AppStartupState.Ready
             } catch (error: CancellationException) {
                 throw error

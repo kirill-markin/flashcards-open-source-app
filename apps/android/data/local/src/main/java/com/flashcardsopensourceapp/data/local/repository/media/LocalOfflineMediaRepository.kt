@@ -1,0 +1,428 @@
+package com.flashcardsopensourceapp.data.local.repository.media
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.os.SystemClock
+import android.util.Log
+import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
+import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
+import com.flashcardsopensourceapp.data.local.database.entities.MediaTransferQueueEntity
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.media.MediaTransferKind
+import com.flashcardsopensourceapp.data.local.model.media.MediaTransferStatus
+import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaFailure
+import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaRepository
+import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaStatus
+import com.flashcardsopensourceapp.data.local.model.media.buildMediaBlobCacheRelativePath
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.observeCurrentWorkspace
+import com.flashcardsopensourceapp.data.local.repository.review.LocalReviewRepository
+import com.flashcardsopensourceapp.data.local.repository.review.MediaDownloadOwner
+import com.flashcardsopensourceapp.data.local.repository.review.MediaDownloadSession
+import com.flashcardsopensourceapp.data.local.repository.review.MediaFileState
+import com.flashcardsopensourceapp.data.local.repository.review.mediaOwner
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.withIndex
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+sealed interface MediaDownloadResult {
+    data object Complete : MediaDownloadResult
+    data object Retry : MediaDownloadResult
+    data class Continue(val passStartedAt: Long, val delayMillis: Long) : MediaDownloadResult
+}
+
+enum class MediaWorkRequest { KEEP, REPLACE, CANCEL }
+
+private const val cellularKey = "allow_cellular"
+private val emptyCounts = OfflineMediaCounts(0, 0, 0L, emptyMap())
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LocalOfflineMediaRepository(
+    context: Context,
+    private val database: AppDatabase,
+    private val preferences: CloudPreferencesStore,
+    private val review: LocalReviewRepository,
+    private val schedule: (MediaWorkRequest, Boolean) -> Unit
+) : OfflineMediaRepository {
+    private val settings = context.getSharedPreferences("offline_media", Context.MODE_PRIVATE)
+    private val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
+    private val mutableStatus = MutableStateFlow(
+        OfflineMediaStatus(null, true, 0, 0, 0L, emptyMap(), false, false, false, settings.getBoolean(cellularKey, false))
+    )
+    override val status: StateFlow<OfflineMediaStatus> = mutableStatus.asStateFlow()
+    private val inventory = MutableStateFlow<OfflineMediaInventory?>(null)
+    private val storage = context.observeMediaStorageLow()
+    private var storageLow = false
+    private val network = MutableStateFlow(MediaNetwork.OFFLINE)
+    private val foreground = MutableStateFlow(0L)
+    private val retry = MutableStateFlow(0L)
+    private val priority = MutableStateFlow<Pair<String, List<String>>?>(null)
+    private val changes = Mutex()
+    private val worker = Mutex()
+    private var lastRetry = 0L
+    @Volatile private var reconnectedAt = 0L
+
+    fun start(scope: CoroutineScope) {
+        scope.launch {
+            storage.collect { low ->
+                changes.withLock {
+                    val restored = storageLow && !low
+                    storageLow = low
+                    inventory.value?.let { publish(it.index.workspaceId, it.counts()) }
+                    if (restored) onForeground()
+                }
+            }
+        }
+        scope.launch {
+            var initialized = false
+            connectivity.observeMediaNetwork().collect { connection ->
+                val restored = initialized && !network.value.permits(status.value.allowCellular) &&
+                    connection.permits(status.value.allowCellular)
+                if (restored) reconnectedAt = System.currentTimeMillis()
+                initialized = true
+                network.value = connection
+                updateNetwork()
+                val state = status.value
+                if ((state.downloading && !connection.permits(state.allowCellular)) ||
+                    (restored && state.available < state.total)
+                ) {
+                    request(MediaWorkRequest.REPLACE)
+                }
+            }
+        }
+        scope.launch {
+            review.mediaCacheChanges.map { sha ->
+                changes.withLock {
+                    val current = inventory.value ?: return@withLock
+                    for (file in current.filesByDigest[sha].orEmpty()) {
+                        val asset = current.files.getValue(file).first()
+                        val state = review.inspectMediaFile(asset)
+                        if (state == MediaFileState.VERIFIED) {
+                            recordSuccess(current, file)
+                        } else if (current.verified.getValue(file).value) {
+                            current.mark(file, false, if (state == MediaFileState.CORRUPT) OfflineMediaFailure.CORRUPT else null)
+                            publish(current.index.workspaceId, current.counts())
+                            request(MediaWorkRequest.KEEP)
+                        }
+                    }
+                }
+            }.retryWhen { error, _ ->
+                Log.e("OfflineMedia", "event=cache_update_failed type=${error.javaClass.simpleName}")
+                delay(30_000)
+                onForeground()
+                true
+            }.collect {}
+        }
+        scope.launch {
+            observeCurrentWorkspace(database, preferences).map { it?.workspaceId }
+                .distinctUntilChanged().flatMapLatest { workspaceId ->
+                    val indices = if (workspaceId == null) flowOf(null) else database.observeOfflineMediaIndex(workspaceId)
+                    val account = combine(preferences.observeCloudSettings(), preferences.observeServerConfiguration()) {
+                        settings, server -> settings.mediaOwner(server)
+                    }.distinctUntilChanged()
+                    combine(indices, account, foreground, retry) { index, identity, _, retryId ->
+                        reconcile(index, identity, retryId)
+                    }.onStart {
+                        if (inventory.value != null && workspaceId != inventory.value?.index?.workspaceId) {
+                            inventory.value = null
+                            mutableStatus.update { it.copy(checking = true, workspaceId = null) }
+                            request(MediaWorkRequest.CANCEL)
+                        }
+                    }
+                }.retryWhen { error, _ ->
+                    Log.e("OfflineMedia", "event=reconciliation_failed type=${error.javaClass.simpleName}")
+                    val failure = if (error.isMediaStorageFull()) OfflineMediaFailure.SPACE else OfflineMediaFailure.TEMPORARY
+                    mutableStatus.update { it.copy(checking = false, failures = mapOf(failure to 1)) }
+                    delay(30_000)
+                    true
+                }.collect {}
+        }
+    }
+
+    private suspend fun reconcile(index: OfflineMediaIndex?, owner: MediaDownloadOwner, retryId: Long) =
+        changes.withLock {
+            val previous = inventory.value
+            val ownerChanged = previous != null && previous.owner != owner
+            if (index == null) {
+                inventory.value = null
+                publish(null, emptyCounts)
+                request(MediaWorkRequest.CANCEL)
+                return@withLock
+            }
+            mutableStatus.update { it.copy(checking = true) }
+            val manual = lastRetry != retryId
+            val stored = database.mediaTransferDao().loadDownloads(index.workspaceId)
+            val current = inspectOfflineMedia(index, owner, review, if (manual || ownerChanged) emptyList() else stored)
+            val kept = current.attempts.values.mapTo(mutableSetOf()) { it.transferId }
+            clear(index.workspaceId, stored.filterNot { it.transferId in kept })
+            lastRetry = retryId
+            inventory.value = current
+            publish(index.workspaceId, current.counts())
+            val linked = owner.state == CloudAccountState.LINKED || owner.state == CloudAccountState.GUEST
+            if (!linked || current.pending(reconnectedAt).none()) {
+                request(MediaWorkRequest.CANCEL)
+                return@withLock
+            }
+            val replace = manual || ownerChanged ||
+                (previous != null && !status.value.downloading && previous.index != current.index)
+            request(if (replace) MediaWorkRequest.REPLACE else MediaWorkRequest.KEEP)
+        }
+
+    private fun publish(workspaceId: String?, counts: OfflineMediaCounts) {
+        val failures = counts.failures.toMutableMap()
+        if (storageLow) {
+            val pending = counts.total - counts.available - failures.values.sum()
+            val blocked = pending + (failures.remove(OfflineMediaFailure.TEMPORARY) ?: 0) +
+                (failures.remove(OfflineMediaFailure.OFFLINE) ?: 0)
+            if (blocked > 0) failures[OfflineMediaFailure.SPACE] = blocked + (failures[OfflineMediaFailure.SPACE] ?: 0)
+        }
+        mutableStatus.update {
+            it.copy(
+                workspaceId = workspaceId, checking = false, total = counts.total, available = counts.available,
+                bytes = counts.bytes, failures = failures
+            ).withNetwork()
+        }
+    }
+
+    private fun OfflineMediaStatus.withNetwork(): OfflineMediaStatus = copy(
+        online = network.value != MediaNetwork.OFFLINE,
+        waitingForWifi = !allowCellular && network.value == MediaNetwork.METERED &&
+            total > available + syncing +
+            (failures[OfflineMediaFailure.MISSING] ?: 0) + (failures[OfflineMediaFailure.GENERATION_FAILED] ?: 0) +
+            (failures[OfflineMediaFailure.RANGE_UNSUPPORTED] ?: 0) +
+            (failures[OfflineMediaFailure.PROTECTED_ORIGINAL] ?: 0) + (failures[OfflineMediaFailure.SPACE] ?: 0)
+    )
+
+    private fun updateNetwork() = mutableStatus.update { it.withNetwork() }
+
+    private fun request(operation: MediaWorkRequest) = schedule(operation, status.value.allowCellular)
+
+    fun onForeground() = foreground.update { it + 1 }
+
+    override fun setAllowCellular(allowed: Boolean) {
+        if (allowed && network.value == MediaNetwork.METERED) reconnectedAt = System.currentTimeMillis()
+        settings.edit().putBoolean(cellularKey, allowed).apply()
+        mutableStatus.update { it.copy(allowCellular = allowed).withNetwork() }
+        request(MediaWorkRequest.REPLACE)
+    }
+
+    override fun downloadAll() = retry.update { it + 1 }
+
+    override fun prioritizeReview(workspaceId: String, currentCardId: String?, nextCardId: String?) {
+        val ids = listOfNotNull(currentCardId, nextCardId)
+        priority.value = if (ids.isEmpty()) null else workspaceId to ids
+    }
+
+    override fun classify(error: Throwable): OfflineMediaFailure = mediaFailure(error, status.value.online)
+
+    override fun observeReload(workspaceId: String, mediaAssetId: String): Flow<Unit> {
+        val cached = inventory.flatMapLatest { current ->
+            val file = current?.byId?.get(mediaAssetId)
+            if (current == null || current.index.workspaceId != workspaceId || file == null) flowOf(null)
+            else current.verified.getValue(file).map { ready -> file to ready }
+        }.distinctUntilChanged()
+        return combine(cached, network, retry) { ready, connection, retryId ->
+            Triple(ready, connection != MediaNetwork.OFFLINE, retryId)
+        }.distinctUntilChanged().withIndex().filter { (index, state) ->
+            index == 0 || state.first?.second == true || state.second
+        }.map { }
+    }
+
+    suspend fun runDownloads(deadline: Long, passStartedAt: Long): MediaDownloadResult = withContext(Dispatchers.IO) {
+        worker.withLock {
+            status.first { !it.checking }
+            val current = inventory.value ?: return@withLock if (status.value.failures.isEmpty()) {
+                MediaDownloadResult.Complete
+            } else MediaDownloadResult.Retry
+            val workspace = current.index.workspaceId
+            val now = System.currentTimeMillis()
+            val pass = passStartedAt.coerceAtMost(now)
+            // A pass can span workers. Even if dispatch outlasts backoff, give later files a turn first.
+            val pending = changes.withLock {
+                current.pending(reconnectedAt)
+                    .filter { it.dueAt <= now && it.lastTurn < pass }
+                    .sortedBy { it.lastTurn }.distinctBy { it.file }.associateByTo(linkedMapOf()) { it.file }
+            }
+            if (pending.isEmpty()) return@withLock nextPass(current)
+            if (SystemClock.elapsedRealtime() >= deadline) return@withLock MediaDownloadResult.Retry
+            val queueIds = review.observeReviewQueueHead().first()?.takeIf { it.workspaceId == workspace }
+                ?.nextCards.orEmpty().take(2).map { it.cardId }
+            mutableStatus.update { it.copy(downloading = true) }
+            try {
+                if (!permitted(workspace)) return@withLock MediaDownloadResult.Retry
+                current.owner.requireCurrent(preferences)
+                val session = try {
+                    review.openAutomaticSession(workspace)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    changes.withLock {
+                        if (current === inventory.value) {
+                            val first = pending.keys.first()
+                            if (!current.verified.getValue(first).value) {
+                                current.mark(first, false, classify(error))
+                                publish(workspace, current.counts())
+                            }
+                        }
+                    }
+                    throw error
+                }
+                current.owner.requireCurrent(preferences)
+                if (SystemClock.elapsedRealtime() >= deadline) return@withLock MediaDownloadResult.Retry
+                var startedTransfer = false
+                while (pending.isNotEmpty()) {
+                    if (inventory.value !== current || SystemClock.elapsedRealtime() >= deadline) {
+                        return@withLock MediaDownloadResult.Continue(pass, 0L)
+                    }
+                    if (!permitted(workspace)) return@withLock MediaDownloadResult.Retry
+                    val cards = priority.value?.takeIf { it.first == workspace }?.second ?: queueIds
+                    val file = current.priority(cards).firstOrNull { it in pending } ?: pending.keys.first()
+                    val item = checkNotNull(pending.remove(file))
+                    if (current.verified.getValue(file).value) continue
+                    if (item.needsFreshWorker && startedTransfer) return@withLock MediaDownloadResult.Continue(pass, 0L)
+                    startedTransfer = true
+                    val failure = download(current, item, session, MediaDownloadBudget(deadline))
+                    if (failure == OfflineMediaFailure.SPACE || failure == OfflineMediaFailure.OFFLINE) {
+                        return@withLock MediaDownloadResult.Retry
+                    }
+                }
+                nextPass(current)
+            } finally {
+                mutableStatus.update { it.copy(downloading = false) }
+            }
+        }
+    }
+
+    private suspend fun nextPass(current: OfflineMediaInventory): MediaDownloadResult = changes.withLock {
+        val now = System.currentTimeMillis()
+        if (inventory.value !== current) return@withLock MediaDownloadResult.Continue(now, 0L)
+        val due = current.pending(reconnectedAt).minOfOrNull { it.dueAt } ?: return@withLock MediaDownloadResult.Complete
+        MediaDownloadResult.Continue(now, (due - now).coerceAtLeast(0L))
+    }
+
+    private suspend fun permitted(workspace: String): Boolean {
+        if (!connectivity.mediaNetwork().permits(status.value.allowCellular)) return false
+        val owner = preferences.mediaOwner()
+        return (owner.state == CloudAccountState.LINKED || owner.state == CloudAccountState.GUEST) &&
+            loadCurrentWorkspaceOrNull(database, preferences)?.workspaceId == workspace
+    }
+
+    private suspend fun download(
+        current: OfflineMediaInventory, item: PendingDownload, session: MediaDownloadSession, budget: MediaDownloadBudget
+    ): OfflineMediaFailure? {
+        val (file, asset) = item
+        val failure = try {
+            withContext(budget) {
+                review.downloadOfflineMedia(asset, session) {
+                    check(permitted(asset.workspaceId)) { "Bulk transfer paused" }
+                }
+            }
+            changes.withLock {
+                if (inventory.value === current) recordSuccess(current, file)
+            }
+            return null
+        } catch (_: MediaBatchComplete) {
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("OfflineMedia", "event=download_failed asset=${asset.mediaAssetId} type=${error.javaClass.simpleName}")
+            mediaFailure(error, connectivity.mediaNetwork() != MediaNetwork.OFFLINE)
+        }
+        if (!permitted(asset.workspaceId)) return OfflineMediaFailure.OFFLINE
+        session.checkOwner()
+        changes.withLock {
+            val latest = inventory.value
+            if (latest != null && latest.owner == current.owner && latest.index.assets[asset.mediaAssetId] == asset &&
+                latest.verified[file]?.value == false
+            ) {
+                recordAttempt(latest, file, asset, failure, budget)
+            }
+        }
+        return failure
+    }
+
+    private suspend fun recordSuccess(current: OfflineMediaInventory, file: OfflineFile) {
+        if (current.verified.getValue(file).value) return
+        val entries = current.files.getValue(file).mapNotNull { current.attempts.remove(it.mediaAssetId) }
+        clear(current.index.workspaceId, entries)
+        current.mark(file, true, null)
+        publish(current.index.workspaceId, current.counts())
+    }
+
+    private suspend fun clear(workspace: String, entries: List<MediaTransferQueueEntity>) {
+        entries.map { it.transferId }.chunked(500).forEach { database.mediaTransferDao().clearDownloads(workspace, it) }
+    }
+
+    private suspend fun recordAttempt(
+        current: OfflineMediaInventory,
+        file: OfflineFile,
+        asset: MediaAssetEntity,
+        failure: OfflineMediaFailure?,
+        budget: MediaDownloadBudget
+    ) {
+        val previous = current.attempts[asset.mediaAssetId]
+        val now = System.currentTimeMillis()
+        val failures = previous?.attemptCount ?: 0
+        val status = if (failure == null) MediaTransferStatus.QUEUED else MediaTransferStatus.FAILED
+        val delay = if (failure == null) 0L else 30_000L shl failures.coerceIn(0, 9)
+        val entry = MediaTransferQueueEntity(
+            transferId = previous?.transferId ?: UUID.randomUUID().toString(),
+            workspaceId = asset.workspaceId, mediaAssetId = asset.mediaAssetId,
+            kind = MediaTransferKind.DOWNLOAD.wireKey, status = status.wireKey,
+            sha256 = file.sha, mimeType = asset.mimeType, sizeBytes = file.size,
+            localRelativePath = buildMediaBlobCacheRelativePath(file.sha),
+            attemptCount = if (failure == null) failures else failures + 1, nextAttemptAtMillis = now + delay,
+            lastError = failure?.downloadError(previous, budget),
+            createdAtMillis = previous?.createdAtMillis ?: now, updatedAtMillis = now
+        )
+        val fileBlocked = failure == OfflineMediaFailure.SPACE || failure == OfflineMediaFailure.PROTECTED_ORIGINAL
+        if (fileBlocked) {
+            current.mark(file, false, failure)
+            publish(current.index.workspaceId, current.counts())
+        }
+        try {
+            val saved = database.withTransaction {
+                if (database.mediaAssetDao().loadMediaAsset(asset.mediaAssetId) != asset) return@withTransaction false
+                database.mediaTransferDao().upsertMediaTransfer(entry)
+                true
+            }
+            if (!saved) return
+        } catch (error: Exception) {
+            if (error.isMediaStorageFull()) {
+                current.mark(file, false, OfflineMediaFailure.SPACE)
+                publish(current.index.workspaceId, current.counts())
+            }
+            throw error
+        }
+        current.attempts[asset.mediaAssetId] = entry
+        if (!fileBlocked) {
+            current.markUnavailable(file, null)
+            publish(current.index.workspaceId, current.counts())
+        }
+    }
+}
