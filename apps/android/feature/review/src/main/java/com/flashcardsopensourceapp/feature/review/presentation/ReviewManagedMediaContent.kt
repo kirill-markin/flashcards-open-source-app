@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.review
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.ImageDecoder
@@ -563,7 +564,7 @@ private fun ReviewManagedMediaAttachment(
         mediaFiles.offline.status.map { it.online }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = mediaFiles.offline.status.value.online)
     var actionState by remember { mutableStateOf(ReviewManagedMediaAttachmentActionState.IDLE) }
-    var failure by remember(online) { mutableStateOf<OfflineMediaFailure?>(null) }
+    var failureMessage by remember(online) { mutableStateOf<Int?>(null) }
     val isActionRunning = actionState != ReviewManagedMediaAttachmentActionState.IDLE
     val supportingText = when {
         message != null -> stringResource(message)
@@ -574,14 +575,14 @@ private fun ReviewManagedMediaAttachment(
     fun runAction(action: ReviewManagedMediaAttachmentActionState, block: suspend () -> Unit) {
         if (actionState != ReviewManagedMediaAttachmentActionState.IDLE) return
         actionState = action
-        failure = null
+        failureMessage = null
         coroutineScope.launch {
             try {
                 block()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                failure = mediaFiles.offline.classify(error)
+                failureMessage = mediaFiles.offline.classify(error).reviewMessage()
             } finally {
                 actionState = ReviewManagedMediaAttachmentActionState.IDLE
             }
@@ -596,7 +597,11 @@ private fun ReviewManagedMediaAttachment(
                 openReviewAttachment(context, file, label)
             } catch (error: RuntimeException) {
                 Log.w("ReviewMedia", "event=open_failed mediaAssetId=$mediaAssetId", error)
-                failure = OfflineMediaFailure.CORRUPT
+                failureMessage = if (error is ActivityNotFoundException) {
+                    R.string.review_media_no_viewer
+                } else {
+                    OfflineMediaFailure.CORRUPT.reviewMessage()
+                }
             }
         }
     }
@@ -621,7 +626,7 @@ private fun ReviewManagedMediaAttachment(
             .padding(12.dp)
     ) {
         Icon(
-            imageVector = if (failure != null || message != null) {
+            imageVector = if (failureMessage != null || message != null) {
                 Icons.Outlined.WarningAmber
             } else {
                 icon
@@ -649,8 +654,8 @@ private fun ReviewManagedMediaAttachment(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            failure?.let { error ->
-                Text(stringResource(error.reviewMessage()), style = MaterialTheme.typography.bodySmall)
+            failureMessage?.let { messageId ->
+                Text(stringResource(messageId), style = MaterialTheme.typography.bodySmall)
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -730,6 +735,7 @@ private fun ReviewManagedMediaAudio(
     }
     val state = playback.stateFor(control = control)
     val isPlaying = state == ReviewAudioPlaybackState.PLAYING
+    val hasError = state == ReviewAudioPlaybackState.FAILED || state == ReviewAudioPlaybackState.FOCUS_DENIED
     val locale = currentResourceLocale(resources = LocalContext.current.resources)
     val actionLabel = stringResource(
         id = if (isPlaying) R.string.review_media_audio_stop else R.string.review_media_audio_play,
@@ -737,13 +743,14 @@ private fun ReviewManagedMediaAudio(
     )
     val supportingText = when (state) {
         ReviewAudioPlaybackState.LOADING -> stringResource(id = R.string.review_media_loading)
+        ReviewAudioPlaybackState.FOCUS_DENIED -> stringResource(R.string.review_media_audio_focus_denied)
         ReviewAudioPlaybackState.FAILED -> stringResource(checkNotNull(playback.failureFor(control)).reviewMessage())
         ReviewAudioPlaybackState.IDLE, ReviewAudioPlaybackState.PLAYING -> categoryLabel
     }
     ReviewManagedMediaStatusRow(
         label = label,
         supportingText = supportingText,
-        icon = if (state == ReviewAudioPlaybackState.FAILED) Icons.Outlined.WarningAmber else Icons.Outlined.Audiotrack,
+        icon = if (hasError) Icons.Outlined.WarningAmber else Icons.Outlined.Audiotrack,
         action = {
             FilledTonalIconButton(
                 onClick = { playback.toggle(control = control) },
@@ -752,7 +759,7 @@ private fun ReviewManagedMediaAudio(
                     .testTag(reviewMediaAudioPlaybackButtonTag)
                     .semantics {
                         contentDescription = actionLabel
-                        if (state == ReviewAudioPlaybackState.LOADING || state == ReviewAudioPlaybackState.FAILED) {
+                        if (state == ReviewAudioPlaybackState.LOADING || hasError) {
                             stateDescription = supportingText
                         }
                         liveRegion = LiveRegionMode.Polite
