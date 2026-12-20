@@ -10,6 +10,7 @@ import {
   type IndexedDbOpenRecoveryState,
 } from "../../../../../appError/AppErrorContext";
 import { collectManagedMediaReferences, parseManagedImageMarkdownReferences } from "../../../../../media/managedMediaMarkdown";
+import { MediaFileError } from "../../../../../media/offlineMediaErrors";
 import type { Card, MediaAsset } from "../../../../../types";
 import {
   acquireManagedMediaObjectUrl,
@@ -30,6 +31,7 @@ export type ManagedMediaImageDimensions = Readonly<{
 }>;
 export type PreparedReviewImage = Readonly<{
   blob: Blob;
+  cacheCreatedAt: string;
   // Held so the browser keeps the decoded pixels for the card side's <img> with the same object URL.
   decodedImage: HTMLImageElement;
   imageDimensions: ManagedMediaImageDimensions | null;
@@ -55,32 +57,33 @@ export function readManagedImageDimensions(image: HTMLImageElement): ManagedMedi
   return null;
 }
 
-/** Loads an image object URL; its natural size is readable afterwards, before the pixels are decoded. */
 export async function loadManagedImageObjectUrl(
   url: string,
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
 ): Promise<HTMLImageElement> {
   indexedDbOpenRecoveryState.throwIfFailed();
   const image = new Image();
-  const loadPromise = new Promise<void>((resolve, reject) => {
-    image.onload = (): void => {
-      resolve();
-    };
+  const loadPromise = new Promise<HTMLImageElement>((resolve, reject) => {
+    image.onload = (): void => resolve(image);
     image.onerror = (): void => {
-      reject(new Error(`Managed media image load failed: objectUrl=${url}`));
+      // A broken element always rejects decode(). Confirm with a fresh request for the leased local URL.
+      if (typeof image.decode !== "function") {
+        reject(new Error(`Managed media image load failed: objectUrl=${url}`));
+        return;
+      }
+      const retry = new Image();
+      retry.src = url;
+      resolve(retry);
     };
   });
   image.src = url;
 
   try {
-    await waitForRecoveryGuardedManagedMediaPhase(() => loadPromise, indexedDbOpenRecoveryState);
-    indexedDbOpenRecoveryState.throwIfFailed();
+    return await waitForRecoveryGuardedManagedMediaPhase(() => loadPromise, indexedDbOpenRecoveryState);
   } catch (error) {
     indexedDbOpenRecoveryState.throwIfFailed();
     throw new Error(`Managed media image load failed: objectUrl=${url}, error=${readErrorMessage(error)}`);
   }
-
-  return image;
 }
 
 export async function decodeLoadedManagedImage(
@@ -96,7 +99,9 @@ export async function decodeLoadedManagedImage(
     indexedDbOpenRecoveryState.throwIfFailed();
   } catch (error) {
     indexedDbOpenRecoveryState.throwIfFailed();
-    throw new Error(`Managed media image decode failed: objectUrl=${image.src}, error=${readErrorMessage(error)}`);
+    const message = `Managed media image decode failed: objectUrl=${image.src}, error=${readErrorMessage(error)}`;
+    if (error instanceof DOMException && error.name === "EncodingError") throw new MediaFileError("corrupt", message);
+    throw new Error(message);
   }
 }
 
@@ -151,7 +156,9 @@ async function prepareReviewImage(
     return;
   }
 
-  const objectUrlLease = acquireManagedMediaObjectUrl(loadResult.mediaAsset, loadResult.cacheRecord.blob);
+  const objectUrlLease = acquireManagedMediaObjectUrl(
+    loadResult.mediaAsset, loadResult.cacheRecord.blob, loadResult.cacheRecord.createdAt,
+  );
   let decodedImage: HTMLImageElement;
   try {
     decodedImage = await loadManagedImageObjectUrl(objectUrlLease.url, indexedDbOpenRecoveryState);
@@ -169,6 +176,7 @@ async function prepareReviewImage(
 
   preparedReviewImages.set(key, {
     blob: loadResult.cacheRecord.blob,
+    cacheCreatedAt: loadResult.cacheRecord.createdAt,
     decodedImage,
     imageDimensions: readManagedImageDimensions(decodedImage),
     mediaAsset: loadResult.mediaAsset,

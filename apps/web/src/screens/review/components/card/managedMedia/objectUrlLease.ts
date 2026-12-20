@@ -11,18 +11,21 @@ type ManagedMediaObjectUrlCacheEntry = {
 
 const managedMediaObjectUrlCache = new Map<string, ManagedMediaObjectUrlCacheEntry>();
 
-export function createManagedMediaObjectUrlKey(mediaAsset: MediaAsset): string {
+export function createManagedMediaObjectUrlKey(mediaAsset: MediaAsset, cacheCreatedAt: string): string {
   return JSON.stringify([
     mediaAsset.workspaceId,
     mediaAsset.mediaAssetId,
     mediaAsset.sha256,
     mediaAsset.mimeType,
     mediaAsset.sizeBytes,
+    mediaAsset.mimeType.toLowerCase().startsWith("image/") ? cacheCreatedAt : null,
   ]);
 }
 
-export function acquireManagedMediaObjectUrl(mediaAsset: MediaAsset, blob: Blob): ManagedMediaObjectUrlLease {
-  const key = createManagedMediaObjectUrlKey(mediaAsset);
+export function acquireManagedMediaObjectUrl(
+  mediaAsset: MediaAsset, blob: Blob, cacheCreatedAt: string,
+): ManagedMediaObjectUrlLease {
+  const key = createManagedMediaObjectUrlKey(mediaAsset, cacheCreatedAt);
   const cachedEntry = managedMediaObjectUrlCache.get(key);
   if (cachedEntry !== undefined) {
     cachedEntry.referenceCount += 1;

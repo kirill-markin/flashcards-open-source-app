@@ -30,14 +30,17 @@ type ManagedMediaDownloadRange = Readonly<{
   startByte: number;
   endByte: number;
 }>;
+export type ReportImageDecode = (result: "decoded" | "unreadable") => void;
+
 export type MediaDownloadScope = Readonly<{
   signal: AbortSignal;
   owner: SyncCacheOwner | null;
   requireCurrent: () => void;
   requireNetwork: (asset: MediaAsset) => Promise<void>;
-  onCached: (asset: MediaAsset) => void;
-  onCacheMiss: (asset: MediaAsset) => void;
-  onStored: (asset: MediaAsset) => void;
+  readCache: (asset: MediaAsset, signal: AbortSignal) => Promise<MediaBlobCacheRecord | null>;
+  onStored: (asset: MediaAsset, record: MediaBlobCacheRecord) => void;
+  hasReplacement: (asset: MediaAsset, createdAt: string) => boolean;
+  trackImageDecode: (asset: MediaAsset, createdAt: string) => ReportImageDecode | undefined;
   onStaged: (digest: string, offset: number | null) => void;
   storageFull: () => boolean;
   onStorageFull: (asset: MediaAsset) => void;
@@ -129,9 +132,11 @@ function assertDownloadMediaAssetMatchesLocal(localMediaAsset: MediaAsset, downl
   }
 }
 
-async function readRepairableCache(asset: MediaAsset, signal: AbortSignal): Promise<MediaBlobCacheRecord | null> {
+async function readRepairableCache(
+  asset: MediaAsset, signal: AbortSignal, scope: MediaDownloadScope | null,
+): Promise<MediaBlobCacheRecord | null> {
   try {
-    return await readVerifiedMediaCache(asset, signal);
+    return await (scope ? scope.readCache(asset, signal) : readVerifiedMediaCache(asset, signal));
   } catch (error) {
     if (mediaFailure(error) !== "corrupt" || navigator.onLine === false) throw error;
     console.warn("Repairing invalid cached media", { workspaceId: asset.workspaceId, mediaAssetId: asset.mediaAssetId });
@@ -390,7 +395,7 @@ async function downloadMediaBlobCacheRecord(
         return record;
       }
       signal.throwIfAborted();
-      scope.onStored(asset);
+      scope.onStored(asset, record);
     }
     return record;
   }
@@ -398,11 +403,8 @@ async function downloadMediaBlobCacheRecord(
   const name = `flashcards-media:${asset.sha256}`;
   async function underLock(): Promise<MediaBlobCacheRecord> {
     signal.throwIfAborted();
-    const cached = await readRepairableCache(asset, signal);
-    if (cached !== null) {
-      scope?.onCached(asset);
-      return cached;
-    }
+    const cached = await readRepairableCache(asset, signal, scope);
+    if (cached !== null) return cached;
     return download();
   }
   if (!scope) return navigator.locks.request(name, { signal }, underLock);
@@ -437,18 +439,13 @@ export async function loadMediaFile(
     const binding = bindSessionIdentitySignal(taskSignal);
     try {
       if (scope) {
-        const cached = await readRepairableCache(asset, binding.signal);
-        if (cached) {
-          scope.onCached(asset);
-          return cached;
-        }
-        scope.onCacheMiss(asset);
+        const cached = await readRepairableCache(asset, binding.signal, scope);
+        if (cached) return cached;
       }
       if (navigator.onLine === false) throw new MediaFileError("offline", "Media is unavailable offline.");
       return await downloadMediaBlobCacheRecord(asset, recovery, scope, binding.signal, visible, deferBackground);
     } catch (error) {
       binding.signal.throwIfAborted();
-      if (mediaFailure(error) === "corrupt") scope?.onCacheMiss(asset);
       if (mediaFailure(error) === "space") scope?.onStorageFull(asset);
       throw error;
     } finally {
