@@ -9,7 +9,7 @@ import {
   CatalogInstallFunnelSection,
   catalogInstallFunnelAnchor,
 } from "../catalogInstallFunnel/CatalogInstallFunnelSection";
-import { FirstLaunchFunnelSection } from "../firstLaunchFunnel/FirstLaunchFunnelSection";
+import { JourneysFirstLaunchFunnelSection } from "../firstLaunchFunnel/DefaultFirstLaunchFunnelSection";
 import { firstLaunchFunnelAnchor } from "../firstLaunchFunnel/firstLaunchFunnelAnchor";
 import { paymentPathCharts } from "../paywallFunnel/paymentPathCharts";
 import {
@@ -39,7 +39,7 @@ export type FunnelSectionDefinition = Readonly<{
 
 export const firstLaunchFunnelSection: FunnelSectionDefinition = {
   anchor: firstLaunchFunnelAnchor,
-  Section: FirstLaunchFunnelSection,
+  Section: JourneysFirstLaunchFunnelSection,
 };
 
 export const otherFunnelSections: ReadonlyArray<FunnelSectionDefinition> = [

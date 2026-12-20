@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type JSX } from "react";
 import { buildAdminFirstLaunchSnapshotRange } from "../../../../backend/src/levelOneReports/firstLaunchSnapshot";
-import { AdminApiError, fetchAdminFirstLaunchSnapshot } from "../../adminApi";
+import { AdminApiError, fetchAdminFirstLaunchSnapshot, reviewEventPlatforms } from "../../adminApi";
 import { formatGeneratedAt } from "../../charts/formatting";
 import { buildDefaultAnalyticsFilterState } from "../../filters/analyticsFilters";
+import { areStringListsEqual } from "../../filters/analyticsFiltersUrl";
 import type { FunnelRangeReport, FunnelRangeReportsState } from "../funnels/funnelRangeReports";
-import { FirstLaunchFunnelView, type FirstLaunchFunnelSectionProps } from "./FirstLaunchFunnelSection";
+import { FirstLaunchFunnelSection, FirstLaunchFunnelView, type FirstLaunchFunnelSectionProps } from "./FirstLaunchFunnelSection";
 import { firstLaunchFunnelTitle } from "./firstLaunchFunnelTitle";
 import { loadFirstLaunchFunnelReport, type FirstLaunchFunnelReport } from "./query";
 
@@ -43,7 +44,19 @@ function getErrorMessage(error: unknown): string {
   return error instanceof AdminApiError && error.requestId !== null ? `${message} Request ID ${error.requestId}.` : message;
 }
 
-// The overview keys this section by the selected dates and only mounts it on an eligible selection.
+export function JourneysFirstLaunchFunnelSection(props: FirstLaunchFunnelSectionProps): JSX.Element {
+  const { dateRange, comparisonDateRange, eventPlatforms, connectionCountries, appUiLanguages } = props.filters;
+  const defaultRange = buildAdminFirstLaunchSnapshotRange(new Date().toISOString());
+  if (comparisonDateRange === null
+    && dateRange.from === defaultRange.from && dateRange.to === defaultRange.to
+    && areStringListsEqual(eventPlatforms, reviewEventPlatforms)
+    && connectionCountries.length === 0 && appUiLanguages.length === 0) {
+    return <DefaultFirstLaunchFunnelSection key={`${dateRange.from}/${dateRange.to}`} {...props} />;
+  }
+
+  return <FirstLaunchFunnelSection {...props} />;
+}
+
 export function DefaultFirstLaunchFunnelSection(props: FirstLaunchFunnelSectionProps): JSX.Element {
   const { config, onTerminalAdminError } = props;
   const { dateRange } = props.filters;
@@ -51,8 +64,10 @@ export function DefaultFirstLaunchFunnelSection(props: FirstLaunchFunnelSectionP
   const [revision, setRevision] = useState(0);
   const [loaded, setLoaded] = useState<FirstLaunchLoad | null>(null);
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
+  const waitingForRange = props.isRangeLoading && loaded === null && revision === 0;
 
   useLayoutEffect(() => {
+    if (waitingForRange) return;
     const controller = new AbortController();
     const signal = controller.signal;
     const snapshotRange = buildAdminFirstLaunchSnapshotRange(`${to}T00:00:00.000Z`);
@@ -93,7 +108,7 @@ export function DefaultFirstLaunchFunnelSection(props: FirstLaunchFunnelSectionP
 
     void load();
     return () => controller.abort();
-  }, [config, from, onTerminalAdminError, revision, to]);
+  }, [config, from, onTerminalAdminError, revision, to, waitingForRange]);
 
   const isLoading = loaded?.revision !== revision;
   const error = !isLoading && loaded.status === "error" ? loaded : null;

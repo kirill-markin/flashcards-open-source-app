@@ -56,6 +56,7 @@ export function database(scope: Construct, props: DatabaseProps): DatabaseResult
     parameterGroup,
     allocatedStorage: 20,
     maxAllocatedStorage: 50,
+    storageType: rds.StorageType.GP3,
     storageEncrypted: true,
     backupRetention: cdk.Duration.days(7),
     preferredBackupWindow: "01:30-02:00",

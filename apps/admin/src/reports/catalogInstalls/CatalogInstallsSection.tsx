@@ -93,6 +93,7 @@ export function CatalogInstallsSection(
   props: Readonly<{
     filteredReport: GeneralReportView<CatalogInstallsReport>;
     packageColorScale: PackageColorScale;
+    packageColorsUnavailable: boolean;
   }>,
 ): JSX.Element {
   const packageInstallsChartRef = useRef<SVGSVGElement | null>(null);
@@ -197,7 +198,11 @@ export function CatalogInstallsSection(
             </div>
           </div>
           <div className="chart-scroll">
-            {readyChartModel === null ? (
+            {props.packageColorsUnavailable ? (
+              <div className="report-state report-state-error" role="alert">
+                The catalog chart needs filter options for the displayed date range. Retry the failed request above.
+              </div>
+            ) : readyChartModel === null ? (
               <ChartLoadingPlaceholder viewBoxWidth={chartWidth} viewBoxHeight={stackedChartHeight} label="Loading…" />
             ) : <svg ref={packageInstallsChartRef} />}
           </div>

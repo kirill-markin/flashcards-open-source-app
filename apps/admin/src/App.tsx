@@ -21,7 +21,11 @@ import {
   parseProvisionalAnalyticsFilterState,
   toAnalyticsFilterSearchParams,
 } from "./filters/analyticsFiltersUrl";
-import { loadAnalyticsFilterOptions, type AnalyticsFilterOptions } from "./filters/optionsQuery";
+import {
+  loadAnalyticsFilterOptions,
+  type AnalyticsFilterOptions,
+  type AnalyticsOptionList,
+} from "./filters/optionsQuery";
 import { MessagePage } from "./navigation/MessagePage";
 import { NotFoundPage } from "./navigation/NotFoundPage";
 import {
@@ -135,10 +139,6 @@ function toGeneralReportFilters(filters: AnalyticsFilterState): AnalyticsFilterS
     comparisonDateRange: null,
     appVersions: [],
   });
-}
-
-function toGeneralReportFiltersKey(filters: AnalyticsFilterState): string {
-  return JSON.stringify(toGeneralReportFilters(filters));
 }
 
 function compareCalendarDates(left: string, right: string): number {
@@ -349,6 +349,10 @@ export default function App(): JSX.Element {
     dateRange: AnalyticsDateRange;
     options: AnalyticsFilterOptions;
   }> | null>(null);
+  const pendingFilterOptionsRef = useRef(new Map<Promise<void>, Readonly<{
+    dateRange: AnalyticsDateRange;
+    lists: ReadonlyArray<AnalyticsOptionList>;
+  }>>());
 
   // A trailing-slash variant of a known route, and `/` or `/analytics`, is rewritten in place, so the
   // address bar and any later history entry carry the canonical path without a network redirect.
@@ -387,9 +391,6 @@ export default function App(): JSX.Element {
     const nextFilters = { ...currentFilters, dateRange: nextDefaultRange };
     filterStateRef.current = nextFilters;
     setFilterState(nextFilters);
-    setReportState((currentState) => (currentState.status === "ready"
-      ? { ...currentState, isReportLoading: true }
-      : currentState));
   }, []);
 
   useEffect(() => {
@@ -584,34 +585,73 @@ export default function App(): JSX.Element {
     usesAnalyticsFilters,
   ]);
 
-  // The option lists and the colour domains are deliberately blind to the rest of the selection - a
-  // user a filter just removed from every chart is exactly the user the popup has to keep offering -
-  // so only a range change asks for them again. The five catalog attribution lists do not depend on
-  // the range at all and are simply reloaded with the rest.
+  // Choices and chart colours span the whole range even when the selection narrows a report.
   const loadFilterOptions = useCallback(async (
     config: AdminAppConfig,
     dateRange: AnalyticsDateRange,
+    lists: ReadonlyArray<AnalyticsOptionList>,
     signal: AbortSignal,
   ): Promise<AnalyticsFilterOptions> => {
-    const loadedOptions = loadedFilterOptionsRef.current;
-    if (
-      loadedOptions !== null
-      && loadedOptions.dateRange.from === dateRange.from
-      && loadedOptions.dateRange.to === dateRange.to
-    ) {
-      return loadedOptions.options;
+    function cachedOptions(): AnalyticsFilterOptions {
+      const loaded = loadedFilterOptionsRef.current;
+      return loaded !== null && isSameDateRange(loaded.dateRange, dateRange) ? loaded.options : {};
     }
 
-    const options = await loadAnalyticsFilterOptions(config, dateRange, signal);
-    loadedFilterOptionsRef.current = { dateRange, options };
-    return options;
+    async function fetchOptions(missing: ReadonlyArray<AnalyticsOptionList>): Promise<void> {
+      const fetched = await loadAnalyticsFilterOptions(config, dateRange, missing, signal);
+      const selection = filterStateRef.current;
+      if (selection === null || !isSameDateRange(selection.dateRange, dateRange)) return;
+
+      // A dispatched query can outlive its bar. Merge with batches that finished while it ran.
+      loadedFilterOptionsRef.current = { dateRange, options: { ...cachedOptions(), ...fetched } };
+      const { catalogPackageSlugs } = fetched;
+      if (catalogPackageSlugs !== undefined) {
+        setReportState((current) => (
+          current.status === "ready"
+          && current.data.catalogPackageSlugs === null
+          && isSameDateRange(current.data.report, dateRange)
+            ? { ...current, data: { ...current.data, catalogPackageSlugs } }
+            : current
+        ));
+      }
+    }
+
+    const cached = cachedOptions();
+    if (lists.every((list) => cached[list] !== undefined)) return cached;
+
+    // Even a zero delay lets the previous bar's cancelled queue entries settle before reuse.
+    const delay = loadedFilterOptionsRef.current === null ? 0 : filterReloadDebounceMs;
+    await new Promise<void>((resolve) => window.setTimeout(resolve, delay));
+    signal.throwIfAborted();
+
+    const loaded = cachedOptions();
+    const missing = new Set(lists.filter((list) => loaded[list] === undefined));
+    const pending = pendingFilterOptionsRef.current;
+    const requests: Array<Promise<void>> = [];
+    for (const [request, batch] of pending) {
+      if (!isSameDateRange(batch.dateRange, dateRange) || !batch.lists.some((list) => missing.has(list))) continue;
+      requests.push(request);
+      for (const list of batch.lists) missing.delete(list);
+    }
+    if (missing.size > 0) {
+      const remaining = [...missing];
+      const request = fetchOptions(remaining).finally(() => { pending.delete(request); });
+      pending.set(request, { dateRange, lists: remaining });
+      requests.push(request);
+    }
+    await Promise.all(requests);
+    signal.throwIfAborted();
+    return cachedOptions();
   }, []);
 
-  const generalReportFilters = filterState === null ? null : toGeneralReportFilters(filterState);
+  const generalReportFilters = filterArea === "general" && filterState !== null
+    ? toGeneralReportFilters(filterState)
+    : null;
   const generalReportFiltersKey = generalReportFilters === null ? null : JSON.stringify(generalReportFilters);
 
-  // Reruns on `generalReportFiltersKey` rather than on `generalReportFilters`, whose content it fixes.
-  useEffect(() => {
+  // Mark the previous selection as loading before paint, including on return to General.
+  // Keep the stale warning until this attempt has an outcome.
+  useLayoutEffect(() => {
     if (sessionConfig === null || generalReportFilters === null) {
       return;
     }
@@ -620,18 +660,15 @@ export default function App(): JSX.Element {
     const filters = generalReportFilters;
     let isSuperseded = false;
     const abortController = new AbortController();
+    setReportState((current) => {
+      if (current.status === "ready") return { ...current, isReportLoading: true };
+      if (current.status === "error") return { ...current, isRetrying: true };
+      return current;
+    });
 
     async function loadReports(): Promise<void> {
-      // `reloadError` is deliberately left standing while this attempt runs: clearing it here would
-      // let a failure blink away the moment the next request leaves and put the operator back in
-      // front of confidently rendered stale numbers. Only an outcome clears it.
-      setReportState((currentState) => (currentState.status === "ready"
-        ? { ...currentState, isReportLoading: true }
-        : currentState));
-
       try {
-        const [filterOptions, report, catalogInstallsReport, homeScreenWidgetsReport, browserChecksReport] = await Promise.all([
-          loadFilterOptions(config, filters.dateRange, abortController.signal),
+        const [report, catalogInstallsReport, homeScreenWidgetsReport, browserChecksReport] = await Promise.all([
           loadReviewEventsByDateReport(config, filters, abortController.signal),
           loadCatalogInstallsReport(config, filters, abortController.signal),
           loadHomeScreenWidgetsReport(config, filters, abortController.signal),
@@ -642,11 +679,14 @@ export default function App(): JSX.Element {
           return;
         }
 
+        const loadedOptions = loadedFilterOptionsRef.current;
         hasLoadedReportsRef.current = true;
         setReportState({
           status: "ready",
           data: {
-            filterOptions,
+            catalogPackageSlugs: loadedOptions !== null && isSameDateRange(loadedOptions.dateRange, filters.dateRange)
+              ? loadedOptions.options.catalogPackageSlugs ?? null
+              : null,
             report,
             catalogInstallsReport,
             homeScreenWidgetsReport,
@@ -687,7 +727,6 @@ export default function App(): JSX.Element {
   }, [
     generalReportFiltersKey,
     handleTerminalAdminError,
-    loadFilterOptions,
     reportLoadRevision,
     sessionConfig,
   ]);
@@ -733,27 +772,7 @@ export default function App(): JSX.Element {
     );
   }, [filterArea, filterState, rangeLookup, route]);
 
-  // Both Retry controls - the one in the failure banner over stale numbers and the one in the error
-  // panel - reach the reports effect only through this revision bump, and the in-flight mark is
-  // raised here rather than when the request finally leaves, for a different reason on each path.
-  // From the banner, because the reload waits out the same debounce a filter click does and nothing
-  // would change on screen for those 400 ms. From the error panel, because `loadReports` raises its
-  // own mark only on the `ready` branch, so without this the panel's button would stay unmarked for
-  // the entire request. Either way a Retry that ends in the same message it started from would be
-  // pixel-identical from click to outcome and read as a dead control. Nothing here re-requests on
-  // its own; the effect owns the attempt, and only its outcome lowers the mark again.
   const retryReportLoad = useCallback((): void => {
-    setReportState((currentState) => {
-      if (currentState.status === "ready") {
-        return { ...currentState, isReportLoading: true };
-      }
-
-      if (currentState.status === "error") {
-        return { ...currentState, isRetrying: true };
-      }
-
-      return currentState;
-    });
     setReportLoadRevision((revision) => revision + 1);
   }, []);
 
@@ -791,21 +810,7 @@ export default function App(): JSX.Element {
       }
     }
 
-    // The reload waits out the debounce, so the indicator is raised here rather than when the request
-    // finally leaves: a selection that shows nothing for 400 ms reads as a dead control. Only the
-    // range-validation message is cleared; an unresolved reload failure and its stale numbers stay on
-    // screen until this new attempt has an outcome of its own. A change General's batch ignores
-    // leaves its indicator alone.
     setDateRangeError("");
-    const previousFilters = filterStateRef.current;
-    if (
-      previousFilters === null
-      || toGeneralReportFiltersKey(previousFilters) !== toGeneralReportFiltersKey(filters)
-    ) {
-      setReportState((currentState) => (currentState.status === "ready"
-        ? { ...currentState, isReportLoading: true }
-        : currentState));
-    }
     setIsSelectionSettling(true);
     filterStateRef.current = filters;
     setFilterState(filters);
@@ -902,6 +907,7 @@ export default function App(): JSX.Element {
         config={appState.config}
         adminEmail={appState.session.email}
         reportState={reportState}
+        loadFilterOptions={loadFilterOptions}
         rangeLookup={rangeLookup}
         defaultRange={rangeLookup.status === "ready" && filterArea !== null
           ? buildAnalyticsAreaDefaultDateRange(filterArea, rangeLookup.availableRange)

@@ -1,4 +1,4 @@
-import { useMemo, type JSX } from "react";
+import { useCallback, useMemo, type JSX } from "react";
 import type {
   CatalogInstallsReport,
   ReviewEventsByDateReport,
@@ -12,13 +12,16 @@ import {
   analyticsFilterFieldsByArea,
   getAnalyticsFilterFieldExplanation,
   reviewPromptDetailsAnalyticsFilterFields,
+  type AnalyticsDateRange,
   type AnalyticsFilterState,
 } from "../filters/analyticsFilters";
 import {
+  isAnalyticsOptionField,
   loadAppVersionFilterOptions,
   noAppStoreProductPageFilterOptions,
   noSiteVisitorFilterOptions,
-  type AnalyticsFilterOptions,
+  type AnalyticsOptionList,
+  type loadAnalyticsFilterOptions,
 } from "../filters/optionsQuery";
 import { AdminNavigation } from "../navigation/AdminNavigation";
 import { AiUsageCohortsSection } from "../reports/aiUsageCohorts/AiUsageCohortsSection";
@@ -48,19 +51,13 @@ import { getFunnelDetailsArea, isFunnelArea, type AdminRoute, type AnalyticsArea
 import { getStableUserColorDomain, getUserColorScale } from "./userColors";
 
 export type AdminReportsData = Readonly<{
-  filterOptions: AnalyticsFilterOptions;
+  catalogPackageSlugs: ReadonlyArray<string> | null;
   report: ReviewEventsByDateReport;
   catalogInstallsReport: CatalogInstallsReport;
   homeScreenWidgetsReport: HomeScreenWidgetsReport;
   browserChecksReport: BrowserChecksReport;
 }>;
 
-/**
- * The General batch - the filter bar's option lists and the General reports - an analytics
- * area either already has, is still fetching, or failed to fetch. Every area but Level 1 metrics
- * loads it; only General waits for it. A failure is area-local and retryable; only a terminal
- * 401/403 replaces the whole page.
- */
 export type AdminReportState =
   | Readonly<{ status: "loading" }>
   | Readonly<{
@@ -101,6 +98,7 @@ type AnalyticsReportSectionsProps = Readonly<{
   reviewPromptDetail: ReviewPromptId | null;
   config: AdminAppConfig;
   reportState: AdminReportState;
+  loadFilterOptions: typeof loadAnalyticsFilterOptions;
   rangeLookup: AnalyticsRangeLookup;
   /** The area's default once the lookup returns, the browser-computed one until then. */
   defaultRange: ReviewEventsByDateRange;
@@ -135,25 +133,29 @@ function toGeneralReportView<Report>(
 function GeneralReportSections(
   props: Readonly<{
     reportState: GeneralReportState;
+    isLoadingOptions: boolean;
   }>,
 ): JSX.Element {
-  const data = props.reportState.status === "ready" ? props.reportState.data : null;
-  // The numbers on screen are the ones a failed reload left behind.
   const isReportStale = props.reportState.status === "ready" && props.reportState.reloadError !== "";
-  const catalogPackageSlugs = data === null ? noOptions : data.filterOptions.catalogPackageSlugs;
+  const catalogReport = toGeneralReportView(props.reportState, (loaded) => loaded.catalogInstallsReport);
+  const catalogPackageSlugs = props.reportState.status === "ready" ? props.reportState.data.catalogPackageSlugs : null;
+  const needsPackageColors = catalogReport.status === "ready" && catalogPackageSlugs === null;
 
   // From the options rather than the report, so a deck does not change colour because a filter
   // removed another deck.
   const packageColorScale = useMemo(
-    () => getPackageColorScale(catalogPackageSlugs),
+    () => getPackageColorScale(catalogPackageSlugs ?? noOptions),
     [catalogPackageSlugs],
   );
 
   return (
     <div className={isReportStale ? "report-sections-stale" : undefined}>
       <CatalogInstallsSection
-        filteredReport={toGeneralReportView(props.reportState, (loaded) => loaded.catalogInstallsReport)}
+        filteredReport={needsPackageColors
+          ? { status: "loading", lastLoadedReport: catalogReport.report }
+          : catalogReport}
         packageColorScale={packageColorScale}
+        packageColorsUnavailable={needsPackageColors && !props.isLoadingOptions}
       />
 
       <SocialConnectionsSection
@@ -173,24 +175,45 @@ function GeneralReportSections(
 
 function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Element {
   const reportState = props.reportState;
-  const filterOptions = reportState.status === "ready" ? reportState.data.filterOptions : null;
   const availableRange = props.rangeLookup.status === "ready" ? props.rangeLookup.availableRange : null;
-  const userOptions: ReadonlyArray<ReviewEventsByDateUser> = filterOptions?.users ?? noOptions;
   // Only General draws the General batch, so only there does its reload drive the bar; every other
   // area queries on its own once the selection settles.
-  const isReportLoading = props.activeArea === "general"
+  const usesGeneralReports = props.activeArea === "general";
+  const isReportLoading = usesGeneralReports
     ? reportState.status === "loading" || (reportState.status === "ready" && reportState.isReportLoading)
     : props.isSelectionSettling;
   const fields = props.reviewPromptDetail === null
     ? analyticsFilterFieldsByArea[props.activeArea]
     : reviewPromptDetailsAnalyticsFilterFields;
   const offersAppVersions = fields.includes("appVersions");
-  // Keyed on the days rather than the object, so another filter's apply does not reload the versions.
+  // Other filter changes can replace the date object without changing either day.
   const { from, to } = props.filters.dateRange;
-  const appVersionOptionsDateRange = useMemo(() => ({ from, to }), [from, to]);
+  const optionsDateRange = useMemo(() => ({ from, to }), [from, to]);
+  const lists: Array<AnalyticsOptionList> = fields.filter(isAnalyticsOptionField);
+  if (usesGeneralReports) lists.push("catalogPackageSlugs");
+  // Switching between bars with the same lists must not restart an in-flight lookup.
+  const optionsKey = [from, to, ...lists].join(",");
+  const { loadFilterOptions } = props;
+  const loadOptions = useCallback(async (
+    config: AdminAppConfig, dateRange: AnalyticsDateRange, signal: AbortSignal,
+  ) => ({
+    key: optionsKey,
+    values: await loadFilterOptions(config, dateRange, lists, signal),
+  }), [loadFilterOptions, optionsKey]);
+  const optionsLookup = useFilterOptionsLookup(
+    props.config,
+    optionsDateRange,
+    loadOptions,
+    "Unexpected analytics filter options error.",
+    props.onTerminalAdminError,
+  );
+  const filterOptions = optionsLookup.status === "ready" && optionsLookup.options.key === optionsKey
+    ? optionsLookup.options.values
+    : null;
+  const userOptions: ReadonlyArray<ReviewEventsByDateUser> = filterOptions?.users ?? noOptions;
   const appVersionOptions = useFilterOptionsLookup(
     props.config,
-    appVersionOptionsDateRange,
+    optionsDateRange,
     offersAppVersions ? loadAppVersionFilterOptions : loadNoAppVersionOptions,
     "Unexpected app version filter options error.",
     props.onTerminalAdminError,
@@ -222,7 +245,7 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         connectionCountryOptions={filterOptions?.connectionCountries ?? noOptions}
         appUiLanguageOptions={filterOptions?.appUiLanguages ?? noOptions}
         appVersionOptions={appVersionOptions.status === "ready" ? appVersionOptions.options : noOptions}
-        catalogDeckOptions={filterOptions?.catalogDecks ?? noOptions}
+        catalogDeckOptions={filterOptions?.installedDecks ?? noOptions}
         catalogPlacementOptions={filterOptions?.catalogPlacements ?? noOptions}
         catalogSourceOptions={filterOptions?.catalogSources ?? noOptions}
         catalogDeviceCategoryOptions={filterOptions?.catalogDeviceCategories ?? noOptions}
@@ -249,14 +272,12 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         </div>
       ) : null}
 
+      <FilterOptionsError lookup={optionsLookup} />
       <FilterOptionsError lookup={appVersionOptions} />
 
-      {/* Every other area renders without the General batch, which only fills the option lists there. */}
-      {reportState.status === "error" ? (
+      {usesGeneralReports && reportState.status === "error" ? (
         <div className="report-state report-state-error">
-          <strong>{props.activeArea === "general"
-            ? "Some General reports failed to load."
-            : "The filter option lists failed to load."}</strong>
+          <strong>Some General reports failed to load.</strong>
           <span>{reportState.message}</span>
           <button
             className="filter-button"
@@ -267,16 +288,12 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         </div>
       ) : null}
 
-      {/*
-        Only the General sections are drawn from the report state a failed reload leaves behind;
-        Audience and Journeys fetch their own data from the live selection and own their error states,
-        so the stale mark stops here.
-      */}
-      {props.activeArea === "general" && reportState.status !== "error" ? <GeneralReportSections
+      {usesGeneralReports && reportState.status !== "error" ? <GeneralReportSections
         reportState={reportState}
+        isLoadingOptions={optionsLookup.status === "loading"}
       /> : null}
 
-      {props.activeArea === "general" ? <PersonalFeedbackSection
+      {usesGeneralReports ? <PersonalFeedbackSection
         key={`${from}/${to}`}
         config={props.config}
         dateRange={props.filters.dateRange}
@@ -394,6 +411,7 @@ export function AdminDashboard(
     config: AdminAppConfig;
     adminEmail: string;
     reportState: AdminReportState;
+    loadFilterOptions: typeof loadAnalyticsFilterOptions;
     rangeLookup: AnalyticsRangeLookup;
     /** `null` exactly while `filters` is, before the first analytics area opens. */
     defaultRange: ReviewEventsByDateRange | null;
@@ -411,8 +429,7 @@ export function AdminDashboard(
   const activeArea = getActiveArea(props.route);
   const funnelPage = getFunnelPage(props.route);
   const reviewPromptDetail = props.route.kind === "reviewPromptDetails" ? props.route.promptId : null;
-  // Level 1 metrics loads and ranges its own charts, so nothing below about the General reports applies.
-  const usesGeneralReports = activeArea !== "level-1-metrics";
+  const usesGeneralReports = activeArea === "general";
   // The range the numbers on screen were produced with, which lags the selection while a reload runs.
   const appliedRange = usesGeneralReports && props.reportState.status === "ready"
     ? { from: props.reportState.data.report.from, to: props.reportState.data.report.to }
@@ -512,15 +529,7 @@ export function AdminDashboard(
       {usesGeneralReports && props.reportState.status === "ready" && props.reportState.reloadError !== "" ? (
         <div className="report-reload-banner" role="alert">
           <div className="report-reload-banner-text">
-            {/*
-              Journeys and Audience fetch their own numbers from the live selection, so on those areas
-              the report on screen is not what the failure left behind. The shared range is loaded
-              once per page load and cannot go stale, so the only thing the failed reload can leave
-              behind there is the option lists, which are refetched with it whenever the range moves.
-            */}
-            <strong>{activeArea === "general"
-              ? "Some General reports failed to reload. Charts marked stale show the previous selection."
-              : "General reports failed to reload. The filter option lists may not match the current range."}</strong>
+            <strong>Some General reports failed to reload. Charts marked stale show the previous selection.</strong>
             {/* Clamped to three lines in CSS, so a long backend message cannot take over a short
                 viewport for as long as the failure stands; `title` keeps the whole text reachable. */}
             <span title={props.reportState.reloadError}>{props.reportState.reloadError}</span>
@@ -534,13 +543,14 @@ export function AdminDashboard(
         </div>
       ) : null}
 
-      {usesGeneralReports && props.filters !== null && props.defaultRange !== null ? (
+      {activeArea !== "level-1-metrics" && props.filters !== null && props.defaultRange !== null ? (
         <AnalyticsReportSections
           activeArea={activeArea}
           funnelPage={funnelPage}
           reviewPromptDetail={reviewPromptDetail}
           config={props.config}
           reportState={props.reportState}
+          loadFilterOptions={props.loadFilterOptions}
           rangeLookup={props.rangeLookup}
           defaultRange={props.defaultRange}
           filters={props.filters}
