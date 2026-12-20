@@ -285,6 +285,12 @@ struct ReviewView: View {
             self.reviewSpeechController.stopSpeech()
             self.reviewReactionPlayback.disappear(context: self.reviewReactionContext)
         }
+        // Study options can warm both modes. Only the presented window owns download priority.
+        .onChange(
+            of: self.reviewScreen.preparedWindow.mediaPriorityIds(scope: self.store.reviewStudyScope), initial: true
+        ) { _, ids in
+            self.store.offlineMedia.prioritize(ids)
+        }
         .task(id: self.reviewPreparationKey) {
             self.refreshPreparedRevealStates()
         }

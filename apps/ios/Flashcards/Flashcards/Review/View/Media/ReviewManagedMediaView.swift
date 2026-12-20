@@ -118,10 +118,10 @@ struct ReviewManagedMediaView: View {
                 unavailableView(reason: loadResult?.unavailableReason ?? .temporary)
             }
         }
-        .task(id: taskID) { self.retainedState.load(request: self.taskID, store: self.store) }
+        .task(id: taskID) { self.retainedState.load(request: self.taskID, store: self.store, action: .automatic) }
         .onChange(of: unavailableMediaRefreshVersion) { _, version in
             guard version != nil else { return }
-            self.retainedState.load(request: self.taskID, store: self.store)
+            self.retainedState.load(request: self.taskID, store: self.store, action: .automatic)
         }
     }
 
@@ -334,12 +334,21 @@ struct ReviewManagedMediaView: View {
 
     private func unavailableView(reason: ReviewManagedMediaUnavailableReason) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(reason.message, systemImage: reason == .offline ? "wifi.slash" : "exclamationmark.triangle")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if reason == .queued {
+                    ProgressView(reason.message)
+                } else {
+                    Label(reason.message, systemImage: reason.offersDownload ? "pause.circle" :
+                        (reason == .offline ? "wifi.slash" : "exclamationmark.triangle"))
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             if reason != .missingRegistry {
-                Button(aiSettingsLocalized("offlineMedia.retry", "Retry")) {
+                Button(reason.offersDownload
+                    ? aiSettingsLocalized("offlineMedia.downloadFile", "Download this file now")
+                    : aiSettingsLocalized("offlineMedia.retry", "Retry")) {
                     retainedState.retry(request: taskID, store: store)
                 }
                 .buttonStyle(.bordered)

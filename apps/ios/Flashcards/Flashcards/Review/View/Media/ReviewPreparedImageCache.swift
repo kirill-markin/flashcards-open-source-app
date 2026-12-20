@@ -91,23 +91,25 @@ final class ReviewPreparedImageCache {
         }
     }
 
-    func prepareReviewImages(for sides: [ReviewImagePreparationSide], store: FlashcardsStore) {
-        guard let scope = store.reviewStudyScope else { return }
+    func prepareReviewImages(for sides: [ReviewImagePreparationSide], store: FlashcardsStore) -> [String] {
+        guard let scope = store.reviewStudyScope else { return [] }
         var pending: [String: Set<String>] = [:]
         var ids: [String] = []
-        for side in sides {
+        var frontCount = 0
+        for (index, side) in sides.enumerated() {
             for reference in reviewManagedMediaReferences(content: side.content) where reference.state == .ready {
                 let id = reference.mediaAssetId
                 if pending[id] == nil { ids.append(id) }
                 pending[id, default: []].insert(side.cardId)
             }
+            if index == 0 { frontCount = ids.count }
         }
-        store.offlineMedia.prioritize(ids)
-        guard !ids.isEmpty else { return }
+        guard !ids.isEmpty else { return [] }
 
         // Queue the initial lookups and subscribe before yielding so a racing publication cannot be missed.
         let (stream, continuation) = AsyncStream<String>.makeStream()
-        for id in ids { continuation.yield(id) }
+        // The visible front shares the download queue but already has its own local image loader.
+        for id in ids.dropFirst(frontCount) + ids.prefix(frontCount) { continuation.yield(id) }
         let observation = store.offlineMedia.completions(for: Set(ids)).sink { continuation.yield($0) }
         completionTask = Task { [weak self, weak store] in
             defer { observation.cancel() }
@@ -123,6 +125,7 @@ final class ReviewPreparedImageCache {
                 if pending.isEmpty { return }
             }
         }
+        return ids
     }
 
     private enum PreparationResult { case awaitingDownload, finished }

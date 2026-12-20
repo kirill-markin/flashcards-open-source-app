@@ -55,6 +55,7 @@ private struct Attempt {
 }
 
 private struct MediaFailure {
+    let assetId: String
     let count: Int
     let reason: ReviewManagedMediaUnavailableReason
     let retryAt: Date?
@@ -69,7 +70,7 @@ final class OfflineMediaDownloads {
     private(set) var status = OfflineMediaStatus()
     private(set) var refreshRevision = 0
     private let completedAssets = PassthroughSubject<String, Never>()
-    private var completionRevision: [String: Int] = [:]
+    private var assetRevision: [String: Int] = [:]
     @ObservationIgnored private weak var store: FlashcardsStore?
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var network = MediaNetwork.unknown
@@ -100,7 +101,7 @@ final class OfflineMediaDownloads {
     @ObservationIgnored private var bootstrap: Task<Void, Never>?
     @ObservationIgnored private var wakeBalance = 0
     @ObservationIgnored private var restoration = MediaRestoration.idle
-    @ObservationIgnored private var unavailable: [String: Set<String>] = [:]
+    @ObservationIgnored private var unavailable: [String: [String: MediaFailure]] = [:]
     @ObservationIgnored private var workingAlias: [String: String] = [:]
     @ObservationIgnored private var checkingCache = false
     @ObservationIgnored private var acceptsRestoredTasks = true
@@ -111,7 +112,7 @@ final class OfflineMediaDownloads {
     var isOffline: Bool { network == .offline }
 
     func revision(for mediaAssetId: String) -> Int {
-        refreshRevision + (completionRevision[mediaAssetId] ?? 0)
+        refreshRevision + (assetRevision[mediaAssetId] ?? 0)
     }
 
     func completions(for ids: Set<String>) -> AnyPublisher<String, Never> {
@@ -119,7 +120,7 @@ final class OfflineMediaDownloads {
     }
 
     private func signalCompletion(_ id: String) {
-        completionRevision[id, default: 0] += 1
+        assetRevision[id, default: 0] += 1
         completedAssets.send(id)
     }
 
@@ -291,6 +292,7 @@ final class OfflineMediaDownloads {
         guard value != allowsCellular else { return }
         store?.userDefaults.set(value, forKey: Self.cellularKey)
         allowsCellular = value
+        refreshRevision += 1
         if allowed && restoration == .reconnect && bootstrap == nil { restoration = .requested }
         cancelAttempts()
         pump()
@@ -321,7 +323,7 @@ final class OfflineMediaDownloads {
             failures.removeAll()
             digests.removeAll()
             priorityIds.removeAll()
-            completionRevision.removeAll()
+            assetRevision.removeAll()
             refreshRevision += 1
             status = OfflineMediaStatus()
         }
@@ -353,6 +355,7 @@ final class OfflineMediaDownloads {
             } catch {
                 guard !Task.isCancelled else { return }
                 scanFailed = true
+                refreshRevision += 1
                 if mediaStorageFull(error) { outOfSpace = true }
                 offlineMediaLogger.error("Media inventory failed code=\((error as NSError).code) message=\(error.localizedDescription)")
             }
@@ -394,12 +397,23 @@ final class OfflineMediaDownloads {
         remaining = Set(inventory.candidates.keys).subtracting(inventory.available.keys)
             .subtracting(inventory.protectedFiles).subtracting(inventory.unchecked)
         continuations = continuations.filter { remaining.contains($0) || inventory.unchecked.contains($0) }
-        unavailable = unavailable.filter { inventory.candidates[$0.key] != nil && inventory.available[$0.key] == nil }
-        failures = failures.filter { digest, failure in
-            guard remaining.contains(digest) || inventory.unchecked.contains(digest) else { return false }
-            if failure.retryAt != nil || candidates(digest).isEmpty { return true }
-            continuations.insert(digest)
-            return false
+        for digest in Set(failures.keys).union(unavailable.keys) {
+            let previous = failures[digest]
+            guard remaining.contains(digest) || inventory.unchecked.contains(digest) else {
+                unavailable[digest] = nil
+                failures[digest] = nil
+                continue
+            }
+            unavailable[digest] = unavailable[digest]?.filter { digests[$0.key] == digest }
+            if unavailable[digest]?.isEmpty == true { unavailable[digest] = nil }
+            // Removing the last viable alias can turn a retry into a permanent file failure.
+            if let previous, digests[previous.assetId] == digest,
+               previous.retryAt != nil || previous.reason == .space || candidates(digest).isEmpty { continue }
+            failures[digest] = candidates(digest).isEmpty ? firstAliasFailure(digest) : nil
+            if previous != nil && failures[digest] == nil { continuations.insert(digest) }
+            if previous?.reason != failures[digest]?.reason {
+                for asset in inventory.candidates[digest] ?? [] { assetRevision[asset.mediaAssetId, default: 0] += 1 }
+            }
         }
         status = OfflineMediaStatus(
             totalCount: inventory.totalCount, availableCount: inventory.available.count,
@@ -409,7 +423,12 @@ final class OfflineMediaDownloads {
     }
 
     private func candidates(_ digest: String) -> [MediaAsset] {
-        (inventory.candidates[digest] ?? []).filter { unavailable[digest]?.contains($0.mediaAssetId) != true }
+        (inventory.candidates[digest] ?? []).filter { unavailable[digest]?[$0.mediaAssetId] == nil }
+    }
+
+    private func firstAliasFailure(_ digest: String) -> MediaFailure? {
+        guard let first = inventory.candidates[digest]?.first else { return nil }
+        return unavailable[digest]?[first.mediaAssetId]
     }
 
     func prioritize(_ ids: [String]) {
@@ -486,7 +505,33 @@ final class OfflineMediaDownloads {
         return url
     }
 
-    func interactiveDownload(asset: MediaAsset, digest: String, retryScope: IOSObservationScope) async throws -> URL {
+    func isCurrentReviewFailure(
+        asset: MediaAsset, ownerRevision: UUID, reason: ReviewManagedMediaUnavailableReason
+    ) -> Bool {
+        guard ownerRevision == self.ownerRevision else { return false }
+        if reason == .space { return outOfSpace }
+        let digest = asset.sha256.lowercased()
+        if let failure = unavailable[digest]?[asset.mediaAssetId] { return failure.reason == reason }
+        return failures[digest]?.assetId == asset.mediaAssetId && failures[digest]?.reason == reason
+    }
+
+    private func automaticReviewState(digest: String, assetId: String) -> ReviewManagedMediaUnavailableReason {
+        if outOfSpace { return .space }
+        if inventory.protectedFiles.contains(digest) { return .corrupt }
+        if let failure = unavailable[digest]?[assetId] { return failure.reason }
+        if isOffline { return .offline }
+        if network == .constrained { return .constrained }
+        if network == .unknown { return .queued }
+        if !allowed { return .waitingForWiFi }
+        if let failure = failures[digest] { return failure.reason }
+        if scanFailed || store?.cloudRuntime.activeCloudSession() == nil { return .temporary }
+        attempts[digest]?.download?.priority = URLSessionTask.highPriority
+        return .queued
+    }
+
+    func reviewDownload(
+        request: ReviewMediaRequest, asset: MediaAsset, digest: String, retryScope: IOSObservationScope
+    ) async throws -> URL {
         guard let store, let database = store.database, let owner, owner.workspaceId == asset.workspaceId else {
             throw isOffline ? ReviewManagedMediaUnavailableReason.offline : .temporary
         }
@@ -503,13 +548,23 @@ final class OfflineMediaDownloads {
             guard ownerRevision == revision else { throw CancellationError() }
             return url
         }
-        if !complete {
-            guard !isOffline else { throw ReviewManagedMediaUnavailableReason.offline }
-            guard network != .unknown, store.cloudRuntime.activeCloudSession() != nil else {
-                throw ReviewManagedMediaUnavailableReason.temporary
+        switch request {
+        case .automatic:
+            // The background queue owns automatic ranges. Review can publish an already complete prefix.
+            guard complete, attempts[digest] == nil, failures[digest] == nil,
+                  !inventory.protectedFiles.contains(digest) else {
+                throw automaticReviewState(digest: digest, assetId: asset.mediaAssetId)
             }
+        case .downloadFile(let selected, let expected):
+            guard selected == asset, expected == revision else { throw CancellationError() }
+            if !complete {
+                guard !isOffline else { throw ReviewManagedMediaUnavailableReason.offline }
+                guard network != .unknown, store.cloudRuntime.activeCloudSession() != nil else {
+                    throw ReviewManagedMediaUnavailableReason.temporary
+                }
+            }
+            attempts.removeValue(forKey: digest)?.cancel()
         }
-        attempts.removeValue(forKey: digest)?.cancel()
         let id = UUID()
         let task = Task {
             try checkOwner(owner)
@@ -533,6 +588,11 @@ final class OfflineMediaDownloads {
                     catch is DiscardedMediaPrefix { continue }
                 }
                 try checkOwner(owner)
+                // Validation can discard a damaged prefix and turn local publication into a network request.
+                guard case .downloadFile = request else {
+                    inventory.completePartials.remove(digest)
+                    throw automaticReviewState(digest: digest, assetId: asset.mediaAssetId)
+                }
                 guard !isOffline else { throw ReviewManagedMediaUnavailableReason.offline }
                 let grant = try await store.mediaDownloadURL(asset: asset)
                 do {
@@ -558,8 +618,10 @@ final class OfflineMediaDownloads {
             return url
         case .failure(let error):
             let failure = mediaFailureReason(error)
-            if failure == .space { outOfSpace = true }
-            if remaining.contains(digest) { recordFailure(digest: digest, assetId: asset.mediaAssetId, reason: failure) }
+            guard !failure.offersDownload, !isRequestCancellationError(error: error) else { throw error }
+            if failure == .space || (inventory.available[digest] == nil && !inventory.protectedFiles.contains(digest)) {
+                recordFailure(digest: digest, assetId: asset.mediaAssetId, reason: failure)
+            }
             throw error
         }
     }
@@ -573,7 +635,6 @@ final class OfflineMediaDownloads {
         } else if restoration == .reconnect && bootstrap == nil {
             restoration = .requested
         }
-        if value == .other { cancelAttempts() }
         if value != .offline {
             failures = failures.filter { $0.value.reason != .offline && $0.value.reason != .temporary }
         }
@@ -593,6 +654,12 @@ final class OfflineMediaDownloads {
             releaseWakeIfSettled()
         }
         guard !outOfSpace else { cancelAttempts(); return }
+        // Also cover tasks restored after the path monitor's first update.
+        if !allowed && network != .unknown && !isOffline {
+            for (digest, attempt) in attempts where attempt.download != nil {
+                attempts.removeValue(forKey: digest)?.cancel()
+            }
+        }
         guard !restoring, scan == nil || checkingCache, !scanFailed else { return }
         for (digest, attempt) in attempts where (!remaining.contains(digest) && !inventory.unchecked.contains(digest))
             || digests[attempt.ticket.assetId] != digest || inventory.protectedFiles.contains(digest)
@@ -632,7 +699,11 @@ final class OfflineMediaDownloads {
             let assets = candidates(digest)
             guard !assets.isEmpty else {
                 continuations.remove(digest)
-                remaining.remove(digest)
+                guard let failure = firstAliasFailure(digest) else {
+                    offlineMediaLogger.error("No media reference for queued digest=\(digest)")
+                    break
+                }
+                failures[digest] = failure
                 continue
             }
             let asset = assets.first { $0.mediaAssetId == workingAlias[digest] }
@@ -721,11 +792,11 @@ final class OfflineMediaDownloads {
             pump()
         case .expired:
             attempts[digest] = nil
-            recordFailure(digest: digest, assetId: ticket.assetId, reason: .temporary)
+            recordFailure(ticket, reason: .temporary)
             pump()
         case .failed(let reason):
             attempts[digest] = nil
-            recordFailure(digest: digest, assetId: ticket.assetId, reason: reason)
+            recordFailure(ticket, reason: reason)
             pump()
         case .chunk(let data):
             let work = Task {
@@ -779,7 +850,7 @@ final class OfflineMediaDownloads {
         guard owner == ticket.owner, store?.mediaOwner == owner else { return }
         switch result {
         case .success(let asset): recordSuccess(asset)
-        case .failure(let reason): recordFailure(digest: digest, assetId: ticket.assetId, reason: reason)
+        case .failure(let reason): recordFailure(ticket, reason: reason)
         }
     }
 
@@ -810,21 +881,41 @@ final class OfflineMediaDownloads {
         }
     }
 
+    private func recordFailure(_ ticket: OfflineMediaTicket, reason: ReviewManagedMediaUnavailableReason) {
+        recordFailure(digest: ticket.digest, assetId: ticket.assetId, reason: reason)
+    }
+
     private func recordFailure(digest: String, assetId: String, reason: ReviewManagedMediaUnavailableReason) {
+        guard reason == .space || digests[assetId] == digest || (scan != nil && !checkingCache) else { return }
         let count = (failures[digest]?.count ?? 0) + 1
-        if reason == .space { outOfSpace = true }
-        let permanent = reason == .missing || reason == .missingRegistry || reason == .corrupt || reason == .space
-        workingAlias[digest] = nil
-        if permanent && reason != .space { unavailable[digest, default: []].insert(assetId) }
-        if permanent && !candidates(digest).isEmpty && reason != .space {
-            continuations.insert(digest)
-            failures[digest] = nil
-            return
-        }
+        let permanent = reason == .missing || reason == .missingRegistry || reason == .corrupt
         let delay = min(1800, 5 * pow(2.0, Double(min(count - 1, 9))))
-        failures[digest] = MediaFailure(
-            count: count, reason: reason, retryAt: permanent ? nil : Date().addingTimeInterval(delay)
+        let failure = MediaFailure(
+            assetId: assetId, count: count, reason: reason,
+            retryAt: permanent || reason == .space ? nil : Date().addingTimeInterval(delay)
         )
+        workingAlias[digest] = nil
+        if permanent {
+            unavailable[digest, default: [:]][assetId] = failure
+            if !candidates(digest).isEmpty {
+                continuations.insert(digest)
+                failures[digest] = nil
+                assetRevision[assetId, default: 0] += 1
+                return
+            }
+        } else if reason != .space {
+            unavailable[digest]?[assetId] = nil
+        }
+        failures[digest] = failure
+        if reason == .space {
+            outOfSpace = true
+            refreshRevision += 1
+        } else {
+            assetRevision[assetId, default: 0] += 1
+            for alias in inventory.candidates[digest] ?? [] where alias.mediaAssetId != assetId {
+                assetRevision[alias.mediaAssetId, default: 0] += 1
+            }
+        }
     }
 
     private func updateStatus() {
