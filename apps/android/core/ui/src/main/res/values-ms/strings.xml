@@ -5,4 +5,19 @@
     <string name="card_review_status_active">Aktif</string>
     <string name="card_review_status_suspended">Ditangguhkan</string>
     <string name="tag_recent_badge">Baharu</string>
+    <string name="offline_media_title">Media luar talian</string>
+    <string name="offline_media_available">Tersedia di luar talian</string>
+    <string name="offline_media_ready">Semua media tersedia di luar talian</string>
+    <string name="offline_media_storage">Ruang yang digunakan</string>
+    <string name="offline_media_failed">Muat turun yang gagal</string>
+    <string name="offline_media_download">Muat turun semua</string>
+    <string name="offline_media_retry">Cuba lagi</string>
+    <string name="offline_media_cellular">Benarkan penggunaan data mudah alih untuk muat turun automatik</string>
+    <string name="offline_media_wifi_waiting">Menunggu sambungan Wi-Fi</string>
+    <string name="offline_media_offline">Tiada sambungan Internet. Fail belum dimuat turun.</string>
+    <string name="offline_media_temporary">Muat turun gagal. Cuba lagi.</string>
+    <string name="offline_media_missing">Fail tidak ditemui pada pelayan.</string>
+    <string name="offline_media_space">Ruang kosong tidak mencukupi.</string>
+    <string name="offline_media_corrupt">Fail tidak dapat dibuka.</string>
+    <string name="offline_media_syncing">Penyegerakan media masih berjalan</string>
 </resources>

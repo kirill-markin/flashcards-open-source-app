@@ -1,4 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tag_recent_badge">Nouvelle</string>
+    <string name="offline_media_title">Médias hors ligne</string>
+    <string name="offline_media_available">Disponibles hors ligne</string>
+    <string name="offline_media_ready">Tous les médias sont disponibles hors ligne</string>
+    <string name="offline_media_storage">Espace utilisé</string>
+    <string name="offline_media_failed">Échecs de téléchargement</string>
+    <string name="offline_media_download">Tout télécharger</string>
+    <string name="offline_media_retry">Réessayer</string>
+    <string name="offline_media_cellular">Autoriser les données cellulaires pour les téléchargements automatiques</string>
+    <string name="offline_media_wifi_waiting">En attente d’une connexion Wi-Fi</string>
+    <string name="offline_media_offline">Hors ligne. Le fichier n’a pas été téléchargé.</string>
+    <string name="offline_media_temporary">Échec du téléchargement. Réessayez.</string>
+    <string name="offline_media_missing">Fichier introuvable sur le serveur.</string>
+    <string name="offline_media_space">Espace libre insuffisant.</string>
+    <string name="offline_media_corrupt">Impossible d’ouvrir le fichier.</string>
+    <string name="offline_media_syncing">La synchronisation des médias est toujours en cours</string>
 </resources>

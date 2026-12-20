@@ -6,4 +6,19 @@
     <string name="card_review_status_active">啟用</string>
     <string name="card_review_status_suspended">暫停</string>
     <string name="tag_recent_badge">新增</string>
+    <string name="offline_media_title">離線媒體</string>
+    <string name="offline_media_available">可離線使用</string>
+    <string name="offline_media_ready">所有媒體皆可離線使用</string>
+    <string name="offline_media_storage">已使用空間</string>
+    <string name="offline_media_failed">下載失敗的檔案</string>
+    <string name="offline_media_download">全部下載</string>
+    <string name="offline_media_retry">重試</string>
+    <string name="offline_media_cellular">允許使用行動數據自動下載</string>
+    <string name="offline_media_wifi_waiting">正在等待 Wi-Fi 連線</string>
+    <string name="offline_media_offline">目前處於離線狀態，尚未下載檔案。</string>
+    <string name="offline_media_temporary">下載失敗，請重試。</string>
+    <string name="offline_media_missing">在伺服器上找不到此檔案。</string>
+    <string name="offline_media_space">可用空間不足。</string>
+    <string name="offline_media_corrupt">無法開啟檔案。</string>
+    <string name="offline_media_syncing">媒體仍在同步中</string>
 </resources>
