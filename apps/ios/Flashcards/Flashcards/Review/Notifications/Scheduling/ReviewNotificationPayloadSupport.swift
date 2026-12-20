@@ -134,6 +134,14 @@ struct CurrentReviewNotificationCard: Hashable, Sendable {
     let frontText: String
 }
 
+extension ResolvedReviewQuery {
+    var notificationFilter: PersistedReviewFilter {
+        var filter = makePersistedReviewFilter(reviewFilter: self.reviewFilter)
+        if case .studyTags = self.queryDefinition { filter.isRestoredTagSelection = true }
+        return filter
+    }
+}
+
 extension LocalDatabase {
     func loadCurrentReviewNotificationCard(
         workspaceId: String,
@@ -144,6 +152,16 @@ extension LocalDatabase {
             workspaceId: workspaceId,
             reviewFilter: reviewFilter
         )
+        return try self.loadCurrentReviewNotificationCard(
+            workspaceId: workspaceId, resolvedReviewQuery: resolvedReviewQuery, now: now
+        )
+    }
+
+    func loadCurrentReviewNotificationCard(
+        workspaceId: String,
+        resolvedReviewQuery: ResolvedReviewQuery,
+        now: Date
+    ) throws -> CurrentReviewNotificationCard? {
         let reviewHeadState = try self.loadReviewHead(
             workspaceId: workspaceId,
             resolvedReviewFilter: resolvedReviewQuery.reviewFilter,
@@ -156,7 +174,7 @@ extension LocalDatabase {
         }
 
         return CurrentReviewNotificationCard(
-            reviewFilter: makePersistedReviewFilter(reviewFilter: resolvedReviewQuery.reviewFilter),
+            reviewFilter: resolvedReviewQuery.notificationFilter,
             cardId: currentCard.cardId,
             frontText: currentCard.frontText
         )

@@ -1,6 +1,6 @@
 import Foundation
 
-private func readReviewCards<Result>(
+func readReviewCards<Result>(
     scope: ReviewStudyScope, read: (LocalDatabase) throws -> Result
 ) throws -> Result {
     let database = try LocalDatabase(readOnlyDatabaseURL: scope.databaseURL)
@@ -328,7 +328,7 @@ extension FlashcardsStore {
             )
         if startsNewSession {
             self.restoredStudyCards.removeAll()
-            self.reviewRuntime.restoredTagSelection = nil
+            self.reviewRuntime.restoredTagScope = nil
             self.reviewRuntime.state.sessionId = UUID()
             self.reviewRuntime.state.lastTransitionId = nil
             self.reviewRuntime.preparedHead = nil

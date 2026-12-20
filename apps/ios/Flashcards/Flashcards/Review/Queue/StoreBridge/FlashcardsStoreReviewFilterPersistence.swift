@@ -17,6 +17,7 @@ struct PersistedReviewFilter: Codable, Hashable, Sendable {
     let tags: [String]?
     var importId: String?
     var title: String?
+    var isRestoredTagSelection: Bool?
 }
 
 let selectedReviewFilterUserDefaultsKey: String = "selected-review-filter"

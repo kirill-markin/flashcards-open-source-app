@@ -8,6 +8,7 @@ let reviewNotificationFilterDeckIdUserInfoKey: String = "reviewFilterDeckId"
 let reviewNotificationFilterEffortLevelUserInfoKey: String = "reviewFilterEffortLevel"
 let reviewNotificationFilterTagUserInfoKey: String = "reviewFilterTag"
 let reviewNotificationFilterTagsUserInfoKey: String = "reviewFilterTags"
+let reviewNotificationRestoredTagsUserInfoKey: String = "reviewFilterRestoredTags"
 let pendingAppNotificationTapUserDefaultsKey: String = "pending-app-notification-tap"
 let pendingAppNotificationTapSchemaVersion: Int = 2
 let appNotificationPresentationOwnershipUserDefaultsKey: String = "app-notification-presentation-ownership"
@@ -79,6 +80,7 @@ func buildReviewNotificationUserInfo(reviewFilter: PersistedReviewFilter) -> [An
     }
     if let tags = reviewFilter.tags {
         userInfo[reviewNotificationFilterTagsUserInfoKey] = tags
+        userInfo[reviewNotificationRestoredTagsUserInfoKey] = reviewFilter.isRestoredTagSelection
     }
 
     return userInfo
@@ -436,7 +438,8 @@ func parseAppNotificationTapRequest(
             tag: userInfo[reviewNotificationFilterTagUserInfoKey] as? String,
             tags: userInfo[reviewNotificationFilterTagsUserInfoKey] as? [String],
             importId: userInfo[reviewNotificationFilterImportIdUserInfoKey] as? String,
-            title: userInfo[reviewNotificationFilterTitleUserInfoKey] as? String
+            title: userInfo[reviewNotificationFilterTitleUserInfoKey] as? String,
+            isRestoredTagSelection: userInfo[reviewNotificationRestoredTagsUserInfoKey] as? Bool
         )
         do {
             _ = try makeReviewFilter(persistedReviewFilter: reviewFilter)

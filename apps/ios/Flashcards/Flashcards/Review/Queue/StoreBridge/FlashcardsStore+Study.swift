@@ -86,10 +86,16 @@ extension FlashcardsStore {
         return StudyUndoTarget(scope: scope, actionId: pending.actionId)
     }
 
+    var restoredTagScope: ReviewStudyScope? {
+        guard let scope = self.reviewRuntime.restoredTagScope, scope == self.reviewStudyScope else { return nil }
+        return scope
+    }
+
     func resolveStudySelection(database: LocalDatabase, workspaceId: String, filter: ReviewFilter) throws -> ResolvedReviewQuery {
         // Undo preserves an explicit tag selection even if it now happens to cover every tag.
-        if self.reviewRuntime.restoredTagSelection == filter {
-            return try database.loadStudyQuery(workspaceId: workspaceId, filter: StudyFilter(filter))
+        if let scope = self.restoredTagScope, scope.workspaceId == workspaceId, scope.filter == filter,
+           let query = filter.studyTagQuery {
+            return query
         }
         return try database.loadResolvedReviewQuery(workspaceId: workspaceId, reviewFilter: filter)
     }
@@ -185,7 +191,6 @@ extension FlashcardsStore {
                 resolvedReviewQuery: query, requestedReviewFilter: query.reviewFilter,
                 shownCardIntent: intent, workspaceId: card.workspaceId, databaseURL: databaseURL, now: now
             )
-            self.reconcileReviewNotifications(trigger: .filterChanged, now: now)
         } else if case .tags = query.reviewFilter {
             let previousFilter = self.reviewRuntime.state.resolvedReviewQuery?.reviewFilter
             self.reviewRuntime.state.resolvedReviewQuery = query
@@ -197,7 +202,11 @@ extension FlashcardsStore {
         guard let scope = self.reviewStudyScope else {
             throw LocalStoreError.uninitialized("Study workspace unavailable after Undo \(operationId)")
         }
-        if case .tags = query.reviewFilter { self.reviewRuntime.restoredTagSelection = query.reviewFilter }
+        let previousTagScope = self.restoredTagScope
+        if case .tags = query.reviewFilter { self.reviewRuntime.restoredTagScope = scope }
+        if payload.kind.isReview || filterChanged || previousTagScope != self.restoredTagScope {
+            self.reconcileReviewNotifications(trigger: .filterChanged, now: now)
+        }
         let mode: AnalyticsReviewMode = payload.kind.isReview ? .review : .practice
         self.restoredStudyCards[mode] = RestoredStudyCard(
             scope: scope, mode: mode, snapshot: card, operationId: operationId

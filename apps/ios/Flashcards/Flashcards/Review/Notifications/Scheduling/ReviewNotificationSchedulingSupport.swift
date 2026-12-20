@@ -13,6 +13,7 @@ struct ReviewNotificationSchedulingSnapshot: Sendable {
     let lastActiveAt: Date?
     let pendingRequestLimit: Int
     var pendingReviewCardIds: Set<String> = []
+    var restoredTagScope: ReviewStudyScope?
 }
 
 struct ScheduledReviewNotificationLoadResult: Sendable {
@@ -206,15 +207,30 @@ func loadScheduledReviewNotificationPayloads(
     }
 
     return try await Task.detached(priority: .utility) {
-        let database = try LocalDatabase(readOnlyDatabaseURL: databaseURL)
-        let currentCard = try database.core.inReadTransaction {
-            try database.loadCurrentReviewNotificationCard(
-                workspaceId: snapshot.workspaceId,
-                reviewFilter: snapshot.reviewFilter,
-                now: snapshot.now
-            )
+        let currentCard: CurrentReviewNotificationCard?
+        let restoredQuery = snapshot.restoredTagScope?.filter.studyTagQuery
+        if let scope = snapshot.restoredTagScope {
+            guard scope.databaseURL == databaseURL, scope.workspaceId == snapshot.workspaceId,
+                  scope.filter == snapshot.reviewFilter, let restoredQuery else {
+                throw LocalStoreError.validation("Invalid restored reminder scope for workspace \(snapshot.workspaceId)")
+            }
+            currentCard = try readReviewCards(scope: scope) { database in
+                try database.core.requireStableCloudServer()
+                return try database.loadCurrentReviewNotificationCard(
+                    workspaceId: scope.workspaceId, resolvedReviewQuery: restoredQuery, now: snapshot.now
+                )
+            }
+        } else {
+            let database = try LocalDatabase(readOnlyDatabaseURL: databaseURL)
+            currentCard = try database.core.inReadTransaction {
+                try database.loadCurrentReviewNotificationCard(
+                    workspaceId: snapshot.workspaceId,
+                    reviewFilter: snapshot.reviewFilter,
+                    now: snapshot.now
+                )
+            }
+            try database.close()
         }
-        try database.close()
 
         let calendar = Calendar.autoupdatingCurrent
         let scheduledDates: [Date]
@@ -251,7 +267,8 @@ func loadScheduledReviewNotificationPayloads(
         } else {
             payloads = buildFallbackReviewNotificationPayloads(
                 workspaceId: snapshot.workspaceId,
-                reviewFilter: makePersistedReviewFilter(reviewFilter: snapshot.reviewFilter),
+                reviewFilter: restoredQuery?.notificationFilter
+                    ?? makePersistedReviewFilter(reviewFilter: snapshot.reviewFilter),
                 scheduledDates: limitedScheduledDates,
                 calendar: calendar,
                 mode: mode
