@@ -15,8 +15,11 @@ import com.flashcardsopensourceapp.data.local.model.media.MediaTransferStatus
 import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaFailure
 import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaRepository
 import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaStatus
+import com.flashcardsopensourceapp.data.local.model.media.ReviewImageDecode
+import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAvailability
 import com.flashcardsopensourceapp.data.local.model.media.buildMediaBlobCacheRelativePath
+import com.flashcardsopensourceapp.data.local.model.media.normalizeMediaSha256
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.observeCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.review.LocalReviewRepository
@@ -61,6 +64,27 @@ enum class MediaWorkRequest { KEEP, REPLACE, CANCEL }
 private const val cellularKey = "allow_cellular"
 private val emptyCounts = OfflineMediaCounts(0, 0, 0L, 0, emptyMap())
 
+private const val maxPendingImageReports = 256
+
+private data class ImageIdentity(
+    val owner: MediaDownloadOwner,
+    val workspaceId: String,
+    val assetId: String,
+    val file: OfflineFile,
+    val mimeType: String,
+    val uri: String
+)
+
+private class ImageReport(val image: ImageIdentity, val result: ReviewImageDecode)
+
+private fun ReviewMediaAssetFile.identity(owner: MediaDownloadOwner) = ImageIdentity(
+    owner, mediaAsset.workspaceId, mediaAsset.mediaAssetId,
+    OfflineFile(normalizeMediaSha256(mediaAsset.sha256), mediaAsset.sizeBytes), mediaAsset.mimeType, uri
+)
+
+private val OfflineMediaInventory.unreadableKey: String
+    get() = "unreadable:${owner.server.apiBaseUrl}:${owner.installationId}:${owner.state}:${owner.userId}:${index.workspaceId}"
+
 private data class ScanScope(val owner: MediaDownloadOwner) : ReviewMediaAvailability.ScanFailed.Scope
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -86,10 +110,28 @@ class LocalOfflineMediaRepository(
     private val priority = MutableStateFlow<Pair<String, List<String>>?>(null)
     private val changes = Mutex()
     private val worker = Mutex()
+    private val imageReports = linkedMapOf<ImageIdentity, ImageReport>()
+    private val imageReportRevision = MutableStateFlow(0L)
     private var lastRetry = 0L
     @Volatile private var reconnectedAt = 0L
 
     fun start(scope: CoroutineScope) {
+        scope.launch {
+            combine(observeOwner(), imageReportRevision) { owner, _ -> owner }.collect { owner ->
+                synchronized(imageReports) {
+                    if (owner != preferences.mediaOwner()) return@collect
+                    imageReports.keys.removeAll { it.owner != owner }
+                    if (imageReports.isEmpty()) return@collect
+                }
+                changes.withLock {
+                    val current = inventory.value ?: return@withLock
+                    if (applyImageReports(current, verifiedFile = null) && current.owner == preferences.mediaOwner()) {
+                        saveUnreadable(current)
+                        publish(current)
+                    }
+                }
+            }
+        }
         scope.launch {
             storage.collect { low ->
                 changes.withLock {
@@ -127,7 +169,9 @@ class LocalOfflineMediaRepository(
                         if (state == MediaFileState.VERIFIED) {
                             recordSuccess(current, file)
                         } else if (current.verified.getValue(file).value) {
+                            val wasUnreadable = file in current.unreadable
                             current.mark(file, false, if (state == MediaFileState.CORRUPT) OfflineMediaFailure.CORRUPT else null)
+                            if (wasUnreadable) saveUnreadable(current)
                             publish(current)
                             request(MediaWorkRequest.KEEP)
                         }
@@ -184,8 +228,15 @@ class LocalOfflineMediaRepository(
             if (!manual && previous?.owner == owner && previous.index.workspaceId == index.workspaceId) {
                 current.inheritSessionErrors(previous)
             }
+            val saved = settings.getStringSet(current.unreadableKey, emptySet()).orEmpty()
+            for (sha in saved) {
+                current.filesByDigest[sha]?.firstOrNull { current.verified.getValue(it).value }?.let(current.unreadable::add)
+            }
             val kept = current.attempts.values.mapTo(mutableSetOf()) { it.transferId }
             clear(index.workspaceId, stored.filterNot { it.transferId in kept })
+            val changed = applyImageReports(current, verifiedFile = null)
+            if (owner != preferences.mediaOwner()) return@withLock
+            if (changed || saved.size != current.unreadable.size) saveUnreadable(current)
             lastRetry = retryId
             replaceInventory(current)
             val linked = owner.state == CloudAccountState.LINKED || owner.state == CloudAccountState.GUEST
@@ -250,6 +301,82 @@ class LocalOfflineMediaRepository(
         priority.value = if (ids.isEmpty()) null else workspaceId to ids
     }
 
+    override fun imageDecodeReporter(file: ReviewMediaAssetFile): (ReviewImageDecode) -> Unit {
+        val image = file.identity(preferences.mediaOwner())
+        return report@{ result ->
+            synchronized(imageReports) {
+                if (image.owner != preferences.mediaOwner()) return@report
+                imageReports.remove(image)
+                if (imageReports.size == maxPendingImageReports) {
+                    val oldest = imageReports.entries.firstOrNull { it.value.result == ReviewImageDecode.READABLE }
+                        ?: imageReports.entries.first()
+                    imageReports.remove(oldest.key)
+                    Log.w("OfflineMedia", "event=image_report_limit asset=${oldest.key.assetId}")
+                }
+                imageReports[image] = ImageReport(image, result)
+            }
+            imageReportRevision.update { it + 1 }
+        }
+    }
+
+    // Review can decode a foreground download after the scan passed its file but before the cache event.
+    private suspend fun applyImageReports(current: OfflineMediaInventory, verifiedFile: OfflineFile?): Boolean {
+        val reports = synchronized(imageReports) {
+            if (current.owner != preferences.mediaOwner() || imageReports.isEmpty()) return false
+            imageReports.values.filter { verifiedFile == null || it.image.file == verifiedFile }
+        }
+        if (reports.isEmpty()) return false
+        val counts = reports.groupingBy { it.image.file }.eachCount()
+        val stale = mutableSetOf<ImageReport>()
+        val confirmed = mutableSetOf<ImageReport>()
+        for (report in reports) {
+            val image = report.image
+            if (image.owner != current.owner || image.workspaceId != current.index.workspaceId ||
+                current.byId[image.assetId] != image.file || current.index.assets[image.assetId]?.mimeType != image.mimeType
+            ) {
+                stale.add(report)
+                continue
+            }
+            if (verifiedFile == null && !current.verified.getValue(image.file).value) continue
+            val unreadable = report.result == ReviewImageDecode.UNREADABLE
+            if (counts[image.file] == 1 && (image.file in current.unreadable) == unreadable) {
+                confirmed.add(report)
+                continue
+            }
+            if (current.owner != preferences.mediaOwner()) return false
+            val cached = try {
+                review.findCachedReviewMediaAssetFile(image.assetId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("OfflineMedia", "event=image_report_failed asset=${image.assetId}", error)
+                continue
+            }
+            if (cached?.identity(current.owner) == image) confirmed.add(report) else stale.add(report)
+        }
+
+        // Commit only after all suspending checks. Multiple asset IDs can share one verified file.
+        return synchronized(imageReports) {
+            if (current.owner != preferences.mediaOwner()) return false
+            imageReports.values.removeAll(stale)
+            val outcomes = imageReports.values.associateBy { it.image.file }.filterValues { it in confirmed }
+            imageReports.keys.removeAll { it.file in outcomes }
+            var changed = false
+            for ((file, report) in outcomes) {
+                val unreadable = report.result == ReviewImageDecode.UNREADABLE
+                if ((file in current.unreadable) == unreadable) continue
+                if (unreadable) current.unreadable.add(file) else current.unreadable.remove(file)
+                changed = true
+            }
+            changed
+        }
+    }
+
+    private fun saveUnreadable(current: OfflineMediaInventory) {
+        val digests = current.unreadable.mapTo(mutableSetOf()) { it.sha }
+        settings.edit().putStringSet(current.unreadableKey, digests).apply()
+    }
+
     override fun classify(error: Throwable): OfflineMediaFailure = mediaFailure(error, status.value.online)
 
     private fun observeOwner(): Flow<MediaDownloadOwner> =
@@ -273,14 +400,16 @@ class LocalOfflineMediaRepository(
             review.mediaCacheChanges.map { Unit }
         )
         return combine(localChanges, observeOwner(), status) { _, owner, state ->
-            if (owner.workspaceId != null && owner.workspaceId != workspaceId) return@combine ReviewMediaAvailability.Pending
+            if (owner.workspaceId != null && owner.workspaceId != workspaceId) return@combine ReviewMediaAvailability.Checking
             val cached = cachedAvailability(workspaceId, mediaAssetId)
             val error = state.scanFailure
             when {
-                preferences.mediaOwner() != owner -> ReviewMediaAvailability.Pending
+                preferences.mediaOwner() != owner -> ReviewMediaAvailability.Checking
                 cached != null -> cached
                 error != null -> ReviewMediaAvailability.ScanFailed(error, ScanScope(owner), state.online)
-                else -> ReviewMediaAvailability.Pending
+                state.online && (owner.state == CloudAccountState.GUEST || owner.state == CloudAccountState.LINKED) ->
+                    ReviewMediaAvailability.Pending
+                else -> ReviewMediaAvailability.Checking
             }
         }
     }
@@ -306,7 +435,7 @@ class LocalOfflineMediaRepository(
                 val connection = network.value
                 val state = status.value
                 if (current.index.workspaceId != workspaceId || current.owner != preferences.mediaOwner()) {
-                    return@withLock ReviewMediaAvailability.Pending
+                    return@withLock ReviewMediaAvailability.Checking
                 }
                 val file = current.byId[mediaAssetId]
                 if (file == null) {
@@ -460,11 +589,17 @@ class LocalOfflineMediaRepository(
     }
 
     private suspend fun recordSuccess(current: OfflineMediaInventory, file: OfflineFile) {
-        if (current.verified.getValue(file).value) return
-        val entries = current.files.getValue(file).mapNotNull { current.attempts.remove(it.mediaAssetId) }
-        clear(current.index.workspaceId, entries)
-        current.mark(file, true, null)
-        publish(current)
+        if (current.owner != preferences.mediaOwner()) return
+        val verified = current.verified.getValue(file).value
+        if (!verified) {
+            val entries = current.files.getValue(file).mapNotNull { current.attempts.remove(it.mediaAssetId) }
+            clear(current.index.workspaceId, entries)
+        }
+        val changed = applyImageReports(current, verifiedFile = file)
+        if (current.owner != preferences.mediaOwner()) return
+        if (!verified) current.mark(file, true, null)
+        if (changed) saveUnreadable(current)
+        if (!verified || changed) publish(current)
     }
 
     private suspend fun clear(workspace: String, entries: List<MediaTransferQueueEntity>) {
