@@ -1,5 +1,9 @@
+import { OfflineMediaContext } from "../../../../../appData/sync/mediaDownloads/offlineMedia";
 import {
+  isValidElement,
+  useContext,
   useEffect,
+  useInsertionEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -14,6 +18,7 @@ import {
 import { useI18n } from "../../../../../i18n";
 import type { MediaBlobCacheRecord } from "../../../../../localDb/mediaTransfers";
 import type { ManagedMediaReferenceState } from "../../../../../media/managedMediaMarkdown";
+import { mediaFailure, MediaFileError, type MediaFailure } from "../../../../../media/offlineMediaErrors";
 import type { MediaAsset } from "../../../../../types";
 import {
   acquireManagedMediaObjectUrl,
@@ -35,6 +40,8 @@ import {
   readErrorName,
   waitForRecoveryGuardedManagedMediaPhase,
   type ManagedMediaBlobLoadResult,
+  type MediaDownloadScope,
+  type ReportImageDecode,
 } from "./verifiedBlobLoader";
 
 type ManagedMediaKind = "image" | "audio" | "video" | "attachment";
@@ -42,7 +49,7 @@ type ManagedMediaReferencePresentation = "image" | "link";
 type ManagedMediaLoadState =
   // Dimensions come from the local file once it is read, so the placeholder matches the image before decode.
   | Readonly<{ status: "loading"; imageDimensions: ManagedMediaImageDimensions | null }>
-  | Readonly<{ status: "unavailable"; mediaAsset: MediaAsset | null }>
+  | Readonly<{ status: "unavailable"; reason: MediaFailure }>
   | Readonly<{
     imageDimensions: ManagedMediaImageDimensions | null;
     status: "ready";
@@ -115,6 +122,10 @@ function readTextFromReactNode(node: ReactNode): string {
     return node.map(readTextFromReactNode).join("");
   }
 
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return readTextFromReactNode(node.props.children);
+  }
+
   return "";
 }
 
@@ -149,18 +160,37 @@ function isReadyManagedMediaReference(
 }
 
 function ManagedMediaFallback(props: Readonly<{
+  label: string;
   mediaAssetId: string;
-  message: string;
+  reason: MediaFailure;
+  onRetry: () => void;
 }>): ReactElement {
-  const { mediaAssetId, message } = props;
+  const { label, mediaAssetId, reason, onRetry } = props;
+  const { t } = useI18n();
 
   return (
     <span
       className="review-markdown-managed-media review-markdown-media-fallback"
+      role={label ? "group" : undefined}
+      aria-label={label || undefined}
       data-fcasset-id={mediaAssetId}
-      role="note"
+      data-state={reason}
     >
-      {message}
+      <span role="status">{t(`offlineMedia.${reason}`)}</span>
+      {reason === "syncing" || reason === "offline" ? null : (
+        <button
+          type="button"
+          className="ghost-btn"
+          data-testid="review-media-retry"
+          aria-label={label ? `${t("offlineMedia.retry")} — ${label}` : undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRetry();
+          }}
+        >
+          {t("offlineMedia.retry")}
+        </button>
+      )}
     </span>
   );
 }
@@ -230,19 +260,22 @@ export function ManagedMediaReference(props: Readonly<{
   } = props;
   const { t } = useI18n();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
-  // An image prepared before this card side mounted renders ready on the first frame:
-  // docs/fsrs-scheduling-logic.md#non-blocking-review
+  const offlineMedia = useContext(OfflineMediaContext);
+  const [reloadVersion, setReloadVersion] = useState(0);
   const [initialPreparedImage] = useState<PreparedReviewImage | null>(() => (
     referenceState === "ready" && workspaceId !== null
       ? getPreparedReviewImage(workspaceId, mediaAssetId)
       : null
   ));
+  const pendingPreparedImage = useRef(initialPreparedImage);
+  const preparedUrlRevoked = useRef(false);
   const [loadState, setLoadState] = useState<ManagedMediaLoadState>(() => (
     initialPreparedImage === null
       ? { status: "loading", imageDimensions: null }
       : createPreparedManagedMediaLoadState(initialPreparedImage)
   ));
   const loadStateRef = useRef<ManagedMediaLoadState>(loadState);
+  const unmounted = useRef(false);
   // Leases acquired by a loader run and published into loadState but not yet adopted by a committed render, oldest first.
   const unadoptedObjectUrlLeasesRef = useRef<ReadonlyArray<ManagedMediaObjectUrlLease>>([]);
 
@@ -256,7 +289,7 @@ export function ManagedMediaReference(props: Readonly<{
     mediaAsset: MediaAsset,
     cacheRecord: MediaBlobCacheRecord,
   ): ManagedMediaObjectUrlRetention {
-    const nextKey = createManagedMediaObjectUrlKey(mediaAsset);
+    const nextKey = createManagedMediaObjectUrlKey(mediaAsset, cacheRecord.createdAt);
     if (currentLoadState.status === "ready" && currentLoadState.objectUrlLease.key === nextKey) {
       return {
         isAcquiredLease: false,
@@ -266,7 +299,7 @@ export function ManagedMediaReference(props: Readonly<{
 
     return {
       isAcquiredLease: true,
-      objectUrlLease: acquireManagedMediaObjectUrl(mediaAsset, cacheRecord.blob),
+      objectUrlLease: acquireManagedMediaObjectUrl(mediaAsset, cacheRecord.blob, cacheRecord.createdAt),
     };
   }
 
@@ -274,27 +307,19 @@ export function ManagedMediaReference(props: Readonly<{
     ? loadState.objectUrlLease
     : null;
 
-  // The prepared lease is borrowed from reviewPreparedImages. A layout effect takes this component's own
-  // reference before the review data layer's passive effects can release the prepared one.
-  useLayoutEffect(() => {
-    if (initialPreparedImage === null) {
+  // Activity disconnects layout and passive effects in timing editors, but keeps the rendered URLs.
+  useInsertionEffect(() => {
+    if (committedObjectUrlLease === null) {
       return undefined;
     }
 
-    const ownObjectUrlLease = acquireManagedMediaObjectUrl(initialPreparedImage.mediaAsset, initialPreparedImage.blob);
-    if (ownObjectUrlLease.url !== initialPreparedImage.objectUrlLease.url) {
-      // The prepared URL was revoked between render and commit; load through the normal path instead.
-      updateLoadState({ status: "loading", imageDimensions: null });
-    }
-
-    return () => {
-      releaseManagedMediaObjectUrl(ownObjectUrlLease);
-    };
-  }, [initialPreparedImage]);
-
-  useEffect(() => {
-    if (committedObjectUrlLease === null || committedObjectUrlLease === initialPreparedImage?.objectUrlLease) {
-      return undefined;
+    if (committedObjectUrlLease === initialPreparedImage?.objectUrlLease) {
+      // Take our own reference before the preparation cache can release its copy.
+      const ownLease = acquireManagedMediaObjectUrl(
+        initialPreparedImage.mediaAsset, initialPreparedImage.blob, initialPreparedImage.cacheCreatedAt,
+      );
+      preparedUrlRevoked.current = ownLease.url !== committedObjectUrlLease.url;
+      return () => releaseManagedMediaObjectUrl(ownLease);
     }
 
     const unadoptedLeases = unadoptedObjectUrlLeasesRef.current;
@@ -312,11 +337,19 @@ export function ManagedMediaReference(props: Readonly<{
     };
   }, [committedObjectUrlLease, initialPreparedImage]);
 
-  useEffect(() => {
-    return () => {
-      unadoptedObjectUrlLeasesRef.current.forEach(releaseManagedMediaObjectUrl);
-      unadoptedObjectUrlLeasesRef.current = [];
-    };
+  useLayoutEffect(() => {
+    // A prepared URL revoked between render and commit must reload before paint.
+    if (preparedUrlRevoked.current) {
+      preparedUrlRevoked.current = false;
+      updateLoadState({ status: "loading", imageDimensions: null });
+    }
+  }, []);
+
+  useInsertionEffect(() => () => {
+    // A loader may finish before its passive cleanup runs.
+    unmounted.current = true;
+    unadoptedObjectUrlLeasesRef.current.forEach(releaseManagedMediaObjectUrl);
+    unadoptedObjectUrlLeasesRef.current = [];
   }, []);
 
   useEffect(() => {
@@ -324,8 +357,24 @@ export function ManagedMediaReference(props: Readonly<{
       return undefined;
     }
 
-    let isCancelled = false;
+    const controller = new AbortController();
+    let reloadRequested = false;
+    const unsubscribe = offlineMedia?.subscribeReload((ids) => {
+      if (ids !== null && !ids.includes(mediaAssetId)) return;
+      if (loadStateRef.current.status === "unavailable") setReloadVersion((version) => version + 1);
+      else reloadRequested = true;
+    });
     let provisionalObjectUrlLease: ManagedMediaObjectUrlLease | null = null;
+
+    function isCancelled(): boolean {
+      return controller.signal.aborted || unmounted.current;
+    }
+
+    function handleLoadFailure(reason: MediaFailure): void {
+      // Reconnect or cache publication may precede the previous request's rejection.
+      if (reloadRequested) setReloadVersion((version) => version + 1);
+      else updateLoadState({ status: "unavailable", reason });
+    }
 
     function releaseProvisionalObjectUrlLease(): void {
       if (provisionalObjectUrlLease === null) {
@@ -345,7 +394,7 @@ export function ManagedMediaReference(props: Readonly<{
       }
 
       if (workspaceId === null) {
-        updateLoadState({ status: "unavailable", mediaAsset: null });
+        updateLoadState({ status: "unavailable", reason: "syncing" });
         return;
       }
 
@@ -354,12 +403,16 @@ export function ManagedMediaReference(props: Readonly<{
       }
 
       let loadResult: ManagedMediaBlobLoadResult | null;
+      let scope: MediaDownloadScope | null;
       try {
+        scope = offlineMedia?.scope(workspaceId) ?? null;
         loadResult = await waitForRecoveryGuardedManagedMediaPhase(
           () => loadManagedMediaBlob(
             workspaceId,
             mediaAssetId,
             indexedDbOpenRecoveryState,
+            scope,
+            { signal: controller.signal, priority: "visible" },
           ),
           indexedDbOpenRecoveryState,
         );
@@ -368,24 +421,25 @@ export function ManagedMediaReference(props: Readonly<{
         if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
           return;
         }
-        if (isCancelled) {
+        if (isCancelled()) {
           return;
         }
 
         warnManagedMediaUnavailable(workspaceId, mediaAssetId, error);
-        updateLoadState({ status: "unavailable", mediaAsset: null });
+        handleLoadFailure(mediaFailure(error));
         return;
       }
 
-      if (isCancelled) {
+      if (isCancelled()) {
         return;
       }
 
       if (loadResult === null) {
-        updateLoadState({ status: "unavailable", mediaAsset: null });
+        handleLoadFailure("syncing");
         return;
       }
 
+      let reportDecode: ReportImageDecode | undefined;
       let objectUrlRetention: ManagedMediaObjectUrlRetention;
       let imageDimensions: ManagedMediaImageDimensions | null = null;
       try {
@@ -398,6 +452,7 @@ export function ManagedMediaReference(props: Readonly<{
 
         if (classifyManagedMediaKind(loadResult.mediaAsset.mimeType) === "image") {
           if (objectUrlRetention.isAcquiredLease) {
+            reportDecode = scope?.trackImageDecode(loadResult.mediaAsset, loadResult.cacheRecord.createdAt);
             const image = await waitForRecoveryGuardedManagedMediaPhase(
               () => loadManagedImageObjectUrl(
                 objectUrlRetention.objectUrlLease.url,
@@ -407,8 +462,7 @@ export function ManagedMediaReference(props: Readonly<{
             );
             indexedDbOpenRecoveryState.throwIfFailed();
             imageDimensions = readManagedImageDimensions(image);
-            // Size the placeholder from the local file while it decodes: docs/fsrs-scheduling-logic.md#non-blocking-review
-            if (isCancelled === false && loadStateRef.current.status === "loading") {
+            if (isCancelled() === false && loadStateRef.current.status === "loading") {
               updateLoadState({ status: "loading", imageDimensions });
             }
             await waitForRecoveryGuardedManagedMediaPhase(
@@ -417,6 +471,12 @@ export function ManagedMediaReference(props: Readonly<{
             );
             indexedDbOpenRecoveryState.throwIfFailed();
           } else {
+            const prepared = pendingPreparedImage.current;
+            if (prepared?.objectUrlLease === objectUrlRetention.objectUrlLease
+              && prepared.cacheCreatedAt === loadResult.cacheRecord.createdAt) {
+              reportDecode = scope?.trackImageDecode(loadResult.mediaAsset, loadResult.cacheRecord.createdAt);
+              pendingPreparedImage.current = null;
+            }
             imageDimensions = currentLoadState.status === "ready"
               ? currentLoadState.imageDimensions
               : null;
@@ -428,21 +488,27 @@ export function ManagedMediaReference(props: Readonly<{
           releaseProvisionalObjectUrlLease();
           return;
         }
-        if (isCancelled) {
+        if (isCancelled()) {
           releaseProvisionalObjectUrlLease();
           return;
         }
 
         releaseProvisionalObjectUrlLease();
+        if (scope?.hasReplacement(loadResult.mediaAsset, loadResult.cacheRecord.createdAt)) {
+          setReloadVersion((version) => version + 1);
+          return;
+        }
         warnManagedMediaUnavailable(workspaceId, mediaAssetId, error);
-        updateLoadState({ status: "unavailable", mediaAsset: loadResult.mediaAsset });
+        if (error instanceof MediaFileError && error.reason === "corrupt") reportDecode?.("unreadable");
+        updateLoadState({ status: "unavailable", reason: "corrupt" });
         return;
       }
 
-      if (isCancelled) {
+      if (isCancelled()) {
         releaseProvisionalObjectUrlLease();
         return;
       }
+      reportDecode?.("decoded");
       if (provisionalObjectUrlLease !== null) {
         unadoptedObjectUrlLeasesRef.current = [...unadoptedObjectUrlLeasesRef.current, provisionalObjectUrlLease];
         provisionalObjectUrlLease = null;
@@ -459,10 +525,11 @@ export function ManagedMediaReference(props: Readonly<{
     void loadManagedMedia();
 
     return () => {
-      isCancelled = true;
+      unsubscribe?.();
+      controller.abort();
       releaseProvisionalObjectUrlLease();
     };
-  }, [indexedDbOpenRecoveryState, localReadVersion, mediaAssetId, referenceState, workspaceId]);
+  }, [indexedDbOpenRecoveryState, localReadVersion, mediaAssetId, offlineMedia, referenceState, reloadVersion, workspaceId]);
 
   const childrenText = readTextFromReactNode(children);
   if (referenceState !== "ready") {
@@ -510,8 +577,10 @@ export function ManagedMediaReference(props: Readonly<{
   if (loadState.status === "unavailable") {
     return (
       <ManagedMediaFallback
+        label={altText.trim() || childrenText.trim()}
         mediaAssetId={mediaAssetId}
-        message={t("reviewScreen.media.unavailable")}
+        reason={loadState.reason}
+        onRetry={() => setReloadVersion((version) => version + 1)}
       />
     );
   }
@@ -526,8 +595,13 @@ export function ManagedMediaReference(props: Readonly<{
         : t("reviewScreen.media.attachmentLabel");
   const label = resolveManagedMediaLabel(loadState.mediaAsset, childrenText, fallbackLabel);
 
+  function handlePlaybackError(): void {
+    if (loadStateRef.current === loadState) {
+      updateLoadState({ status: "unavailable", reason: "corrupt" });
+    }
+  }
+
   if (mediaKind === "image") {
-    // Ready images are already decoded, so a synchronous paint shows them on the first frame.
     return (
       <img
         className="review-markdown-media-image"
@@ -544,7 +618,7 @@ export function ManagedMediaReference(props: Readonly<{
     return (
       <span className="review-markdown-managed-media review-markdown-media-audio" data-fcasset-id={mediaAssetId}>
         <span className="review-markdown-media-label">{label}</span>
-        <audio className="review-markdown-media-control" src={loadState.url} controls preload="metadata" aria-label={label} />
+        <audio className="review-markdown-media-control" src={loadState.url} controls preload="metadata" aria-label={label} onError={handlePlaybackError} />
       </span>
     );
   }
@@ -553,7 +627,7 @@ export function ManagedMediaReference(props: Readonly<{
     return (
       <span className="review-markdown-managed-media review-markdown-media-video" data-fcasset-id={mediaAssetId}>
         <span className="review-markdown-media-label">{label}</span>
-        <video className="review-markdown-media-control" src={loadState.url} controls preload="metadata" aria-label={label} />
+        <video className="review-markdown-media-control" src={loadState.url} controls preload="metadata" aria-label={label} onError={handlePlaybackError} />
       </span>
     );
   }

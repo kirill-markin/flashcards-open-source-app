@@ -56,17 +56,25 @@ enum AccountDeletionState: Equatable {
 @MainActor
 @Observable
 final class FlashcardsStore {
-    var workspace: Workspace?
+    let offlineMedia = OfflineMediaDownloads()
+    var workspace: Workspace? {
+        didSet {
+            if oldValue?.workspaceId != workspace?.workspaceId { offlineMedia.reconcile() }
+        }
+    }
     var userSettings: UserSettings?
     var schedulerSettings: WorkspaceSchedulerSettings?
     var cloudSettings: CloudSettings? {
         didSet {
             self.storageFullEpisode.updateInstallation(self.cloudSettings)
+            offlineMedia.contextChanged()
         }
     }
     @ObservationIgnored let storageFullEpisode: StorageFullEpisode
     var preservedGuestWorkspaceLink: PreservedGuestWorkspaceLink? = nil
-    var cloudServerIdentityRevision: UUID = UUID()
+    var cloudServerIdentityRevision: UUID = UUID() {
+        didSet { offlineMedia.contextChanged() }
+    }
     var firstReviewOnboardingCompleted: Bool? = nil
     var firstCardAdditionOnboardingCompleted: Bool? = nil
     var serverSupportsFirstCardAdditionOnboarding: Bool? = nil
@@ -135,8 +143,12 @@ final class FlashcardsStore {
     var syncStatus: SyncStatus
     var lastSuccessfulCloudSyncAt: String?
     var cloudSyncFastPollingUntil: Date?
-    var cloudCredentialRecoveryState: CloudCredentialRecoveryState?
-    var customGuestWorkspacePauseState: CustomGuestWorkspacePauseState?
+    var cloudCredentialRecoveryState: CloudCredentialRecoveryState? {
+        didSet { offlineMedia.contextChanged() }
+    }
+    var customGuestWorkspacePauseState: CustomGuestWorkspacePauseState? {
+        didSet { offlineMedia.contextChanged() }
+    }
     var pendingReviewCardIds: Set<String>
     var reviewSubmissionFailure: ReviewSubmissionFailure?
     /// Session-only buffer used to decide when to show the frequent-"Hard" reminder.
@@ -195,7 +207,9 @@ final class FlashcardsStore {
     @ObservationIgnored var activePaywallStateSyncTask: Task<Void, Never>? = nil
     var pendingStoreReviewRequestAttempt: StoreReviewRequestAttempt?
     var uiTestLaunchPreparationStatus: FlashcardsUITestLaunchPreparationStatus
-    var localReadVersion: Int
+    var localReadVersion: Int {
+        didSet { offlineMedia.reconcile() }
+    }
     var deckDeletionVersion: Int = 0
     var recentTagBadgeSnapshot: RecentTagBadgeSnapshot?
     /// Card and deck snapshots can publish before the rest of the committed sync refresh finishes.

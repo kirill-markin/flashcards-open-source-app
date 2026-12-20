@@ -198,6 +198,7 @@ class FlashcardsApplication : Application(), Configuration.Provider {
                 when (event) {
                     Lifecycle.Event.ON_START -> {
                         val appGraph = appGraphOrNull ?: return@LifecycleEventObserver
+                        appGraph.offlineMediaRepository.onForeground()
                         val launchType: AnalyticsLaunchType? = consumeAnalyticsForegroundEntry()
                         if (launchType != null) {
                             appGraph.analytics.track(

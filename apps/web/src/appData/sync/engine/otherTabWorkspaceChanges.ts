@@ -5,6 +5,7 @@ import type { DeferredProgressRefresh } from "../../progress/invalidation/deferr
 
 export type WorkspaceLocalDataChange = DeferredProgressRefresh & Readonly<{
   didChangeCardTags?: false;
+  mayChangeCardMedia?: true;
   progressOnly?: boolean;
   reviewDeferralCardIds?: ReadonlyArray<string>;
 }>;

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Observation
 import OSLog
@@ -24,6 +25,16 @@ final class ReviewPreparedImageCache {
     /// cardId -> mediaAssetId -> asset; decoded images are shared by sha256 across assets and cards.
     private var mediaAssetsByCardId: [String: [String: MediaAsset]] = [:]
     private var imagesBySha256: [String: UIImage] = [:]
+    @ObservationIgnored private var completionTask: Task<Void, Never>?
+
+    deinit {
+        completionTask?.cancel()
+    }
+
+    func cancelPendingImages() {
+        completionTask?.cancel()
+        completionTask = nil
+    }
 
     func preparedImage(mediaAssetId: String) -> ReviewPreparedImage? {
         guard let mediaAsset = self.preparedMediaAsset(mediaAssetId: mediaAssetId),
@@ -80,45 +91,68 @@ final class ReviewPreparedImageCache {
         }
     }
 
-    /// Prepares the sides in order; a failed lookup, download, or decode leaves that image to the on-screen loading path.
-    func prepareReviewImages(for sides: [ReviewImagePreparationSide], store: FlashcardsStore) async {
-        guard let scope = store.reviewStudyScope else { return }
-        for side in sides {
+    func prepareReviewImages(for sides: [ReviewImagePreparationSide], store: FlashcardsStore) -> [String] {
+        guard let scope = store.reviewStudyScope else { return [] }
+        var pending: [String: Set<String>] = [:]
+        var ids: [String] = []
+        var frontCount = 0
+        for (index, side) in sides.enumerated() {
             for reference in reviewManagedMediaReferences(content: side.content) where reference.state == .ready {
-                guard !Task.isCancelled, store.reviewStudyScope == scope else {
-                    return
+                let id = reference.mediaAssetId
+                if pending[id] == nil { ids.append(id) }
+                pending[id, default: []].insert(side.cardId)
+            }
+            if index == 0 { frontCount = ids.count }
+        }
+        guard !ids.isEmpty else { return [] }
+
+        // Queue the initial lookups and subscribe before yielding so a racing publication cannot be missed.
+        let (stream, continuation) = AsyncStream<String>.makeStream()
+        // The visible front shares the download queue but already has its own local image loader.
+        for id in ids.dropFirst(frontCount) + ids.prefix(frontCount) { continuation.yield(id) }
+        let observation = store.offlineMedia.completions(for: Set(ids)).sink { continuation.yield($0) }
+        completionTask = Task { [weak self, weak store] in
+            defer { observation.cancel() }
+            for await id in stream {
+                guard !Task.isCancelled, let self, let store, store.reviewStudyScope == scope else { return }
+                guard let cards = pending[id] else { continue }
+                for cardId in cards {
+                    guard !Task.isCancelled, store.reviewStudyScope == scope else { return }
+                    let result = await self.prepareReviewImage(cardId: cardId, assetId: id, scope: scope, store: store)
+                    if result == .finished { pending[id]?.remove(cardId) }
                 }
-                await self.prepareReviewImage(cardId: side.cardId, reference: reference, scope: scope, store: store)
+                if pending[id]?.isEmpty == true { pending[id] = nil }
+                if pending.isEmpty { return }
             }
         }
+        return ids
     }
+
+    private enum PreparationResult { case awaitingDownload, finished }
 
     private func prepareReviewImage(
         cardId: String,
-        reference: ReviewManagedMediaReference,
+        assetId: String,
         scope: ReviewStudyScope,
         store: FlashcardsStore
-    ) async {
-        guard self.registerPreparedImage(cardId: cardId, mediaAssetId: reference.mediaAssetId) == false else {
-            return
-        }
+    ) async -> PreparationResult {
+        guard !self.registerPreparedImage(cardId: cardId, mediaAssetId: assetId) else { return .finished }
 
-        // The store reports lookup and download failures itself.
-        let loadResult = await store.loadReviewManagedMedia(mediaAssetId: reference.mediaAssetId)
-        guard !Task.isCancelled, store.reviewStudyScope == scope,
-              let mediaAsset = loadResult.mediaAsset,
-              let mediaURL = loadResult.mediaURL,
-              mediaURL.isFileURL,
-              ReviewManagedMediaCategory(mimeType: mediaAsset.mimeType, isImageSyntax: reference.isImageSyntax) == .image else {
-            return
+        let loadResult = await store.cachedReviewManagedMedia(mediaAssetId: assetId)
+        guard !Task.isCancelled, store.reviewStudyScope == scope else { return .finished }
+        guard let mediaAsset = loadResult.mediaAsset else { return .awaitingDownload }
+        guard ReviewManagedMediaCategory(mimeType: mediaAsset.mimeType, isImageSyntax: false) == .image else {
+            return .finished
         }
+        guard let mediaURL = loadResult.mediaURL, mediaURL.isFileURL else { return .awaitingDownload }
 
         if self.imagesBySha256[mediaAsset.sha256] == nil {
             let image = await decodeReviewManagedFileImage(mediaURL: mediaURL)
             guard !Task.isCancelled, store.reviewStudyScope == scope else {
-                return
+                return .finished
             }
             guard let image else {
+                store.offlineMedia.reportDecodeFailure(asset: mediaAsset)
                 reviewPreparedImageLogger.error(
                     """
                     event=review_image_preparation_decode_failed \
@@ -127,11 +161,13 @@ final class ReviewPreparedImageCache {
                     sizeBytes=\(mediaAsset.sizeBytes, privacy: .public)
                     """
                 )
-                return
+                return .finished
             }
+            store.offlineMedia.reportDecodeSuccess(asset: mediaAsset)
             self.imagesBySha256[mediaAsset.sha256] = image
         }
-        self.mediaAssetsByCardId[cardId, default: [:]][reference.mediaAssetId] = mediaAsset
+        self.mediaAssetsByCardId[cardId, default: [:]][assetId] = mediaAsset
+        return .finished
     }
 
     /// Returns whether the card now holds an already decoded image for the asset.
@@ -165,7 +201,7 @@ private func preparedMediaAssetCount(mediaAssetsByCardId: [String: [String: Medi
     }
 }
 
-private func reviewManagedMediaReferences(content: ReviewRenderedContent) -> [ReviewManagedMediaReference] {
+func reviewManagedMediaReferences(content: ReviewRenderedContent) -> [ReviewManagedMediaReference] {
     guard case .managedMarkdown(let managedContent) = content else {
         return []
     }

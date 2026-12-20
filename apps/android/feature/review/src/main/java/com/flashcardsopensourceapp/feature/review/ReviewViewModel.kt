@@ -1014,6 +1014,10 @@ class ReviewViewModel(
         return loadReviewMedia(mediaAssetId, reviewRepository::loadReviewMediaAssetDownloadUrl, MediaAssetDownloadUrl::mediaAsset)
     }
 
+    suspend fun loadCachedManagedMediaFile(mediaAssetId: String): ReviewMediaAssetFile {
+        return loadReviewMedia(mediaAssetId, reviewRepository::loadCachedReviewMediaAssetFile, ReviewMediaAssetFile::mediaAsset)
+    }
+
     suspend fun loadManagedMediaFile(mediaAssetId: String): ReviewMediaAssetFile {
         return loadReviewMedia(mediaAssetId, reviewRepository::loadReviewMediaAssetFile, ReviewMediaAssetFile::mediaAsset)
     }

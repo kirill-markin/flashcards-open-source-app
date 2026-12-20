@@ -88,6 +88,7 @@
     <string name="review_media_audio_stop">Parar %1$s</string>
     <string name="review_media_copy_link">Copiar ligação</string>
     <string name="review_media_image_label">Imagem gerida</string>
+    <string name="review_media_download">Descarregar</string>
     <string name="review_media_loading">A carregar conteúdo multimédia…</string>
     <string name="review_media_open_attachment">Abrir</string>
     <string name="review_media_processing">A processar imagem…</string>

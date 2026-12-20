@@ -91,17 +91,24 @@ func prepareReviewReveals(
 final class ReviewPreparedWindow {
     let images = ReviewPreparedImageCache()
     private var scope: ReviewStudyScope?
+    private var mediaIds: [String] = []
     private var prepared: [PreparedReviewRevealStatePreparation] = []
     @ObservationIgnored private var request: [String] = []
     @ObservationIgnored private var task: Task<Void, Never>?
 
     func clear() {
         self.task?.cancel()
+        self.images.cancelPendingImages()
         self.task = nil
         self.request = []
+        self.mediaIds = []
         self.prepared = []
         self.images.releaseImagesOutside(sides: [])
         self.scope = nil
+    }
+
+    func mediaPriorityIds(scope: ReviewStudyScope?) -> [String] {
+        self.scope == scope ? self.mediaIds : []
     }
 
     func state(id: String, scope: ReviewStudyScope?) -> PreparedReviewRevealState? {
@@ -129,6 +136,7 @@ final class ReviewPreparedWindow {
         guard ids != self.request || !seed.isEmpty else { return }
         self.request = ids
         self.task?.cancel()
+        self.images.cancelPendingImages()
         let cached = seed + self.prepared + store.preparedReviewHead
         self.prepared = ids.compactMap { id in cached.first { $0.state.id == id } }
         self.task = Task { @MainActor in
@@ -140,17 +148,16 @@ final class ReviewPreparedWindow {
                 store.presentTechnicalError(error)
             }
 
-            async let images: Void = self.warmImages(cards: head, policy: policy, scope: scope, store: store)
+            self.warmImages(cards: head, policy: policy, scope: scope, store: store)
             let tail = await self.prepareMissing(cards: Array(cards.dropFirst(2)), policy: policy, scope: scope)
             guard !Task.isCancelled, store.reviewStudyScope == scope else { return }
             if !tail.isEmpty { self.prepared += tail }
-            await images
         }
     }
 
     private func warmImages(
         cards: [Card], policy: ReviewRevealPolicy, scope: ReviewStudyScope, store: FlashcardsStore
-    ) async {
+    ) {
         guard !Task.isCancelled, store.reviewStudyScope == scope else { return }
         var sides: [ReviewImagePreparationSide] = []
         for card in cards {
@@ -158,11 +165,9 @@ final class ReviewPreparedWindow {
             sides.append(ReviewImagePreparationSide(cardId: card.cardId, content: state.frontContent))
             sides.append(ReviewImagePreparationSide(cardId: card.cardId, content: state.backContent))
         }
-        // The on-screen front already has a loader. Warm its answer and the next card first.
-        if !sides.isEmpty { sides.append(sides.removeFirst()) }
         self.images.retainPreparedImages(for: sides)
         self.images.releaseImagesOutside(sides: sides)
-        await self.images.prepareReviewImages(for: sides, store: store)
+        self.mediaIds = self.images.prepareReviewImages(for: sides, store: store)
     }
 }
 

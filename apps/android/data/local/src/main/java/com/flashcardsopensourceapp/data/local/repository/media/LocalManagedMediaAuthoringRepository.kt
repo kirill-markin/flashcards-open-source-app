@@ -86,12 +86,6 @@ class LocalManagedMediaAuthoringRepository(
         val mediaAssetId: String = UUID.randomUUID().toString()
         val transferId: String = UUID.randomUUID().toString()
         val localRelativePath: String = buildMediaBlobCacheRelativePath(sha256 = preparedImage.sha256)
-        writeManagedMediaBlobCacheFile(
-            mediaFileRootDirectory = mediaFileRootDirectory,
-            localRelativePath = localRelativePath,
-            bytes = preparedImage.bytes
-        )
-
         val mediaAsset = MediaAssetEntity(
             mediaAssetId = mediaAssetId,
             workspaceId = workspace.workspaceId,
@@ -135,10 +129,19 @@ class LocalManagedMediaAuthoringRepository(
             updatedAtMillis = nowMillis
         )
 
-        database.withTransaction {
-            database.mediaAssetDao().insertMediaAsset(mediaAsset = mediaAsset)
-            database.mediaTransferDao().upsertMediaBlobCache(mediaBlobCache = mediaBlobCache)
-            database.mediaTransferDao().upsertMediaTransfer(mediaTransfer = mediaTransfer)
+        val target = resolveManagedMediaBlobCacheFile(mediaFileRootDirectory, localRelativePath)
+        val staged = stageManagedMediaBlob(target, preparedImage.bytes)
+        try {
+            // Serialize only the rename and ownership records with download publication.
+            database.withTransaction {
+                database.mediaAssetDao().insertMediaAsset(mediaAsset = mediaAsset)
+                database.mediaTransferDao().upsertMediaBlobCache(mediaBlobCache = mediaBlobCache)
+                database.mediaTransferDao().upsertMediaTransfer(mediaTransfer = mediaTransfer)
+                if (!staged.renameTo(target)) throw IOException("Cannot publish managed media file: $target")
+            }
+        } catch (error: Throwable) {
+            deleteTemporaryManagedMediaFile(staged, error)
+            throw error
         }
 
         return ManagedMediaAuthoringResult(
@@ -153,19 +156,11 @@ class LocalManagedMediaAuthoringRepository(
     }
 }
 
-private fun writeManagedMediaBlobCacheFile(
-    mediaFileRootDirectory: File,
-    localRelativePath: String,
-    bytes: ByteArray
-) {
-    val targetFile: File = resolveManagedMediaBlobCacheFile(
-        mediaFileRootDirectory = mediaFileRootDirectory,
-        localRelativePath = localRelativePath
-    )
+private fun stageManagedMediaBlob(targetFile: File, bytes: ByteArray): File {
     val parentDirectory: File = requireNotNull(targetFile.parentFile) {
         "Managed media cache target file must have a parent directory: ${targetFile.absolutePath}"
     }
-    if (parentDirectory.exists().not() && parentDirectory.mkdirs().not()) {
+    if (!parentDirectory.isDirectory && !parentDirectory.mkdirs() && !parentDirectory.isDirectory) {
         throw IOException("Cannot create managed media cache directory: ${parentDirectory.absolutePath}")
     }
 
@@ -177,15 +172,7 @@ private fun writeManagedMediaBlobCacheFile(
         FileOutputStream(temporaryFile).use { outputStream ->
             outputStream.write(bytes)
         }
-        if (targetFile.exists() && targetFile.delete().not()) {
-            throw IOException("Cannot replace managed media cache file: ${targetFile.absolutePath}")
-        }
-        if (temporaryFile.renameTo(targetFile).not()) {
-            throw IOException(
-                "Cannot move managed media cache file '${temporaryFile.absolutePath}' " +
-                    "to '${targetFile.absolutePath}'."
-            )
-        }
+        return temporaryFile
     } catch (error: Throwable) {
         deleteTemporaryManagedMediaFile(
             temporaryFile = temporaryFile,

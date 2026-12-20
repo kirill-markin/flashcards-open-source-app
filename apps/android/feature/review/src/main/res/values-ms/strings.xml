@@ -87,6 +87,7 @@
     <string name="review_media_audio_stop">Hentikan %1$s</string>
     <string name="review_media_copy_link">Salin pautan</string>
     <string name="review_media_image_label">Imej terurus</string>
+    <string name="review_media_download">Muat turun</string>
     <string name="review_media_loading">Memuatkan media…</string>
     <string name="review_media_open_attachment">Buka</string>
     <string name="review_media_processing">Memproses imej…</string>

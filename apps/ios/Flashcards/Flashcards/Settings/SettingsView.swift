@@ -161,6 +161,17 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier(UITestIdentifier.settingsCurrentWorkspaceRow)
                 .rememberedListRow(id: UITestIdentifier.settingsCurrentWorkspaceRow)
+
+                NavigationLink(value: SettingsNavigationDestination.offlineMedia) {
+                    SettingsNavigationRow(
+                        title: aiSettingsLocalized("offlineMedia.title", "Offline media"),
+                        value: store.offlineMedia.status.progressText,
+                        systemImage: "arrow.down.circle",
+                        attentionCount: nil
+                    )
+                }
+                .accessibilityIdentifier(UITestIdentifier.settingsOfflineMediaRow)
+                .rememberedListRow(id: UITestIdentifier.settingsOfflineMediaRow)
             }
 
             Section(aiSettingsLocalized("settings.section.style", "Style")) {
@@ -693,6 +704,7 @@ private struct PremiumSettingsRow: View {
 }
 
 private extension UITestIdentifier {
+    static let settingsOfflineMediaRow = "settings.offlineMediaRow"
     static let settingsLaterRow = "settings.laterRow"
     static let settingsPracticeRow = "settings.practiceRow"
 }

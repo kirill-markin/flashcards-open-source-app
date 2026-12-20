@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.core.ui.content.MathFormulaBlock
-import com.flashcardsopensourceapp.data.local.model.media.MediaAssetDownloadUrl
 
 @Composable
 internal fun ReviewRenderedContentView(
@@ -20,7 +19,7 @@ internal fun ReviewRenderedContentView(
     renderMarkdownImmediately: Boolean,
     reviewImagePreparer: ReviewImagePreparer,
     reviewAudioPlayback: ReviewAudioPlayback,
-    onLoadManagedMediaDownloadUrl: suspend (String) -> MediaAssetDownloadUrl,
+    mediaFiles: ReviewMediaFiles,
     modifier: Modifier
 ) {
     when (content) {
@@ -74,7 +73,7 @@ internal fun ReviewRenderedContentView(
                                     sideHasText = sideHasText,
                                     reviewImagePreparer = reviewImagePreparer,
                                     reviewAudioPlayback = reviewAudioPlayback,
-                                    onLoadManagedMediaDownloadUrl = onLoadManagedMediaDownloadUrl,
+                                    mediaFiles = mediaFiles,
                                     presentation = ReviewManagedMediaPresentation.BLOCK
                                 )
                             }
@@ -89,7 +88,7 @@ internal fun ReviewRenderedContentView(
                                                 sideHasText = sideHasText,
                                                 reviewImagePreparer = reviewImagePreparer,
                                                 reviewAudioPlayback = reviewAudioPlayback,
-                                                onLoadManagedMediaDownloadUrl = onLoadManagedMediaDownloadUrl,
+                                                mediaFiles = mediaFiles,
                                                 presentation = ReviewManagedMediaPresentation.GALLERY_CELL
                                             )
 

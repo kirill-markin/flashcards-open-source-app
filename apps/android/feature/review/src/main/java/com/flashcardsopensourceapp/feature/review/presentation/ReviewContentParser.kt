@@ -32,9 +32,11 @@ internal val reviewHeadingRegex: Regex = Regex(pattern = """^\s{0,3}(#{1,6})\s+(
 internal val reviewQuoteRegex: Regex = Regex(pattern = """^\s{0,3}>\s?(.*)$""")
 internal val reviewBulletRegex: Regex = Regex(pattern = """^\s{0,3}[-*+]\s+(.+?)\s*$""")
 internal val reviewOrderedListRegex: Regex = Regex(pattern = """^\s{0,3}\d+\.\s+(.+?)\s*$""")
-internal val reviewManagedMediaReferenceRegex: Regex = Regex(
-    pattern = """(!)?\[([^\]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)"""
+// Web filenames can contain a literal opening bracket. A new image opener always starts its own label.
+private val reviewManagedMediaReferenceRegex: Regex = Regex(
+    pattern = """(!)?\[((?:[^\\\[\]]|\\.|(?<!!)\[)*+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)"""
 )
+private val reviewManagedLabelEscapeRegex = Regex("""\\([\\\]])""")
 private val reviewMarkdownLinkOrImageRegex: Regex = Regex(
     pattern = """!?\[[^\]]*]\([^)]+\)"""
 )
@@ -420,10 +422,64 @@ private fun reviewMarkdownParagraphNodes(node: ASTNode): List<ASTNode> {
     return node.children.flatMap { child -> reviewMarkdownParagraphNodes(node = child) }
 }
 
+internal fun reviewMediaCodeRanges(text: String): List<IntRange> {
+    if ("\\]" !in text || !text.contains("fcasset:", ignoreCase = true)) return emptyList()
+    return buildList {
+        fun visit(node: ASTNode) {
+            when (node.type) {
+                MarkdownElementTypes.CODE_FENCE, MarkdownElementTypes.CODE_BLOCK, MarkdownElementTypes.CODE_SPAN ->
+                    add(node.startOffset until node.endOffset)
+                else -> node.children.forEach(::visit)
+            }
+        }
+        val source = text.replace("\r\n", " \n").replace('\r', '\n')
+        visit(parseReviewMarkdownTree(markdown = source))
+    }
+}
+
+internal fun reviewManagedMediaMatches(
+    line: String,
+    lineStart: Int,
+    codeRanges: List<IntRange>
+): Sequence<MatchResult> {
+    if ("\\]" !in line) return reviewManagedMediaReferenceRegex.findAll(line)
+    return sequence {
+        var offset = 0
+        while (offset < line.length) {
+            val match = reviewManagedMediaReferenceRegex.find(line, offset) ?: break
+            val label = requireNotNull(match.groups[2])
+            val escapedClose = label.value.indexOf("\\]")
+            if (escapedClose >= 0) {
+                val start = lineStart + match.range.first
+                val close = lineStart + label.range.first + escapedClose
+                val code = codeRanges.firstOrNull { start in it || close in it }
+                if (code != null) {
+                    // Keep later, independently recognized references in the same span.
+                    offset = minOf(code.last + 1, close + 2) - lineStart
+                    continue
+                }
+                // A plain link following an escaped closing bracket has its own opener.
+                val nextLink = label.value.indexOf('[', escapedClose)
+                if (match.groups[1] == null && nextLink >= 0) {
+                    offset = label.range.first + nextLink
+                    continue
+                }
+            }
+            yield(match)
+            offset = match.range.last + 1
+        }
+    }
+}
+
+internal fun reviewManagedMediaLabel(match: MatchResult): String? {
+    return match.groupValues[2].replace(reviewManagedLabelEscapeRegex, "$1").trim().ifEmpty { null }
+}
+
 private fun findReviewManagedMediaMatches(
     text: String,
     mediaAssetsById: Map<String, MediaAsset>
 ): List<ReviewManagedMediaMatch> {
+    val codeRanges = reviewMediaCodeRanges(text)
     return buildList {
         var activeFenceMarker: String? = null
         var lineStart: Int = 0
@@ -446,7 +502,7 @@ private fun findReviewManagedMediaMatches(
             } else if (fenceMarker != null) {
                 activeFenceMarker = fenceMarker
             } else {
-                reviewManagedMediaReferenceRegex.findAll(input = line).forEach { match ->
+                reviewManagedMediaMatches(line, lineStart, codeRanges).forEach { match ->
                     val rawReference: String = match.groups[3]?.value ?: return@forEach
                     val parsedReference: ManagedMediaReference = parseManagedMediaReference(
                         reference = rawReference
@@ -457,7 +513,7 @@ private fun findReviewManagedMediaMatches(
                             reference = ReviewManagedMediaReference(
                                 mediaAssetId = parsedReference.mediaAssetId,
                                 state = parsedReference.state,
-                                label = match.groups[2]?.value?.trim()?.ifEmpty { null },
+                                label = reviewManagedMediaLabel(match),
                                 isImageSyntax = match.groups[1] != null,
                                 mediaAsset = mediaAssetsById[parsedReference.mediaAssetId]
                             )

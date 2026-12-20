@@ -423,3 +423,19 @@ export function buildManagedImageMarkdown(input: ManagedImageMarkdownInput): str
   const mediaAssetId = requireMediaAssetId(input.mediaAssetId);
   return `![${escapeMarkdownImageAltText(input.altText)}](${MANAGED_MEDIA_URL_PREFIX}${mediaAssetId})`;
 }
+
+export function collectManagedMediaReferences(text: string): ReadonlyArray<ManagedMediaUrlReference> {
+  if (!/fcasset|&/i.test(text)) return [];
+  const tree = managedMediaMarkdownProcessor.parse(text);
+  const definitions = new Map<string, string>();
+  visit(tree, "definition", (node) => {
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+  });
+  const references: ManagedMediaUrlReference[] = [];
+  visit(tree, (node) => {
+    if (node.type !== "image" && node.type !== "link" && node.type !== "imageReference" && node.type !== "linkReference") return;
+    const reference = parseManagedMediaUrlReference("url" in node ? node.url : definitions.get(node.identifier));
+    if (reference !== null) references.push(reference);
+  });
+  return references;
+}

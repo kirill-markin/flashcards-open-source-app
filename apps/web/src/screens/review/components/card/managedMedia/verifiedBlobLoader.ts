@@ -1,3 +1,14 @@
+import { bindSessionIdentitySignal } from "../../../../../api/transport/transport";
+import { calculateSha256Hex as digestMediaBytes } from "../../../../../media/mediaCrypto";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { requestMedia, type DeferBackground, type MediaDemand } from "./mediaDemand";
+import {
+  discardDownloadParts, downloadRangeBytes, publishMediaDownload, readDownloadPart, requireDownloadSpace,
+  storeDownloadPart, type DownloadOwner,
+} from "../../../../../localDb/mediaTransfers/offlineMedia";
+import type { SyncCacheOwner } from "../../../../../localDb/sync/cloudSettings";
+import { MediaFileError, mediaFailure } from "../../../../../media/offlineMediaErrors";
 import { loadMediaAssetDownloadUrl } from "../../../../../api";
 import type { IndexedDbOpenRecoveryState } from "../../../../../appError/AppErrorContext";
 import { loadMediaAssetRecord } from "../../../../../localDb/mediaAssets";
@@ -6,10 +17,10 @@ import {
   writeMediaBlobCacheRecord,
   type MediaBlobCacheRecord,
 } from "../../../../../localDb/mediaTransfers";
-import type { MediaAsset } from "../../../../../types";
+import type { MediaAsset, PresignedMediaAssetDownload } from "../../../../../types";
 
 const MANAGED_MEDIA_DOWNLOAD_ATTEMPT_COUNT = 2;
-const MANAGED_MEDIA_DOWNLOAD_RANGE_SIZE_BYTES = 4 * 1024 * 1024;
+const inMemoryBytes = 2 * downloadRangeBytes;
 
 export type ManagedMediaBlobLoadResult = Readonly<{
   mediaAsset: MediaAsset;
@@ -19,9 +30,20 @@ type ManagedMediaDownloadRange = Readonly<{
   startByte: number;
   endByte: number;
 }>;
-type ManagedMediaDownloadTask = Readonly<{
-  abortController: AbortController;
-  promise: Promise<MediaBlobCacheRecord>;
+export type ReportImageDecode = (result: "decoded" | "unreadable") => void;
+
+export type MediaDownloadScope = Readonly<{
+  signal: AbortSignal;
+  owner: SyncCacheOwner | null;
+  requireCurrent: () => void;
+  requireNetwork: (asset: MediaAsset) => Promise<void>;
+  readCache: (asset: MediaAsset, signal: AbortSignal) => Promise<MediaBlobCacheRecord | null>;
+  onStored: (asset: MediaAsset, record: MediaBlobCacheRecord) => void;
+  hasReplacement: (asset: MediaAsset, createdAt: string) => boolean;
+  trackImageDecode: (asset: MediaAsset, createdAt: string) => ReportImageDecode | undefined;
+  onStaged: (digest: string, offset: number | null) => void;
+  storageFull: () => boolean;
+  onStorageFull: (asset: MediaAsset) => void;
 }>;
 
 export async function waitForRecoveryGuardedManagedMediaPhase<ResultType>(
@@ -41,41 +63,6 @@ export async function waitForRecoveryGuardedManagedMediaPhase<ResultType>(
   }
 }
 
-function throwIfManagedMediaDownloadAborted(signal: AbortSignal): void {
-  if (signal.aborted === false) {
-    return;
-  }
-
-  if (signal.reason instanceof Error) {
-    throw signal.reason;
-  }
-
-  throw new DOMException("Managed media download was aborted", "AbortError");
-}
-
-async function waitForRecoveryAndAbortGuardedManagedMediaPhase<ResultType>(
-  createPhase: () => Promise<ResultType>,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-  signal: AbortSignal,
-): Promise<ResultType> {
-  try {
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    const result = await createPhase();
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    return result;
-  } catch (error) {
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    indexedDbOpenRecoveryState.markFailed(error);
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throw error;
-  }
-}
-
-const activeManagedMediaDownloadTasks = new Map<string, ManagedMediaDownloadTask>();
-
 export function readErrorName(error: unknown): string {
   if (error instanceof Error && error.name.trim() !== "") {
     return error.name;
@@ -85,11 +72,8 @@ export function readErrorName(error: unknown): string {
 }
 
 export function readErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim() !== "") {
-    return error.message;
-  }
-
-  return String(error);
+  const message = error instanceof Error && error.message.trim() !== "" ? error.message : String(error);
+  return message.replace(/https?:\/\/[^\s]+/gi, "[URL]");
 }
 
 function warnManagedMediaDownloadRetry(
@@ -109,288 +93,38 @@ function warnManagedMediaDownloadRetry(
   });
 }
 
-function requireSha256Digest(): SubtleCrypto {
-  const cryptoApi = globalThis.crypto;
-  if (cryptoApi?.subtle === undefined) {
-    throw new Error("Managed media verification failed: Web Crypto SHA-256 digest is unavailable");
-  }
-
-  return cryptoApi.subtle;
-}
-
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-async function calculateSha256Hex(
-  bytes: ArrayBuffer,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-  signal: AbortSignal,
-): Promise<string> {
-  const digest = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-    () => requireSha256Digest().digest("SHA-256", bytes),
-    indexedDbOpenRecoveryState,
-    signal,
-  );
-  indexedDbOpenRecoveryState.throwIfFailed();
-  throwIfManagedMediaDownloadAborted(signal);
-  return bytesToHex(new Uint8Array(digest));
-}
-
-async function readDownloadFailureBody(
-  response: Response,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-  signal: AbortSignal,
-): Promise<string> {
-  try {
-    const responseBody = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => response.text(),
-      indexedDbOpenRecoveryState,
-      signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    return responseBody;
-  } catch (error) {
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    return `failed to read response body: ${readErrorMessage(error)}`;
-  }
-}
-
-function planManagedMediaDownloadRanges(sizeBytes: number, rangeSizeBytes: number): ReadonlyArray<ManagedMediaDownloadRange> {
-  if (Number.isSafeInteger(sizeBytes) === false || sizeBytes < 0) {
-    throw new RangeError(`Managed media download range planning failed: sizeBytes must be a non-negative safe integer, actualSizeBytes=${sizeBytes}`);
-  }
-
-  if (Number.isSafeInteger(rangeSizeBytes) === false || rangeSizeBytes < 1) {
-    throw new RangeError(`Managed media download range planning failed: rangeSizeBytes must be a positive safe integer, actualRangeSizeBytes=${rangeSizeBytes}`);
-  }
-
-  const ranges: Array<ManagedMediaDownloadRange> = [];
-  for (let startByte = 0; startByte < sizeBytes; startByte += rangeSizeBytes) {
-    ranges.push({
-      startByte,
-      endByte: Math.min(startByte + rangeSizeBytes - 1, sizeBytes - 1),
-    });
-  }
-
-  return ranges;
-}
-
-function readManagedMediaDownloadRangeSize(range: ManagedMediaDownloadRange): number {
-  return range.endByte - range.startByte + 1;
-}
-
-async function readManagedMediaResponseBytes(
-  mediaAsset: MediaAsset,
-  response: Response,
-  rangeHeader: string,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-  signal: AbortSignal,
-): Promise<ArrayBuffer> {
-  try {
-    const bytes = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => response.arrayBuffer(),
-      indexedDbOpenRecoveryState,
-      signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    return bytes;
-  } catch (error) {
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    throw new Error(`Managed media download response body read failed: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, range=${rangeHeader}, status=${response.status}, error=${readErrorMessage(error)}`);
-  }
-}
-
-async function fetchManagedMediaRangeBytes(
-  mediaAsset: MediaAsset,
-  downloadMethod: "GET",
-  downloadUrl: string,
-  range: ManagedMediaDownloadRange,
-  isSingleRange: boolean,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-  signal: AbortSignal,
-): Promise<ArrayBuffer> {
-  const rangeHeader = `bytes=${range.startByte}-${range.endByte}`;
-  let response: Response;
-  try {
-    response = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => fetch(downloadUrl, {
-        method: downloadMethod,
-        headers: {
-          Range: rangeHeader,
-        },
-        signal,
-      }),
-      indexedDbOpenRecoveryState,
-      signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-  } catch (error) {
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    throw new Error(`Managed media ranged download request failed: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, range=${rangeHeader}, error=${readErrorMessage(error)}`);
-  }
-
-  if (response.status === 206) {
-    const bytes = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => readManagedMediaResponseBytes(mediaAsset, response, rangeHeader, indexedDbOpenRecoveryState, signal),
-      indexedDbOpenRecoveryState,
-      signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    const expectedRangeSizeBytes = readManagedMediaDownloadRangeSize(range);
-    if (bytes.byteLength !== expectedRangeSizeBytes) {
-      throw new Error(`Managed media ranged download size mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, range=${rangeHeader}, expectedRangeSizeBytes=${expectedRangeSizeBytes}, actualRangeSizeBytes=${bytes.byteLength}, status=${response.status}`);
-    }
-
-    return bytes;
-  }
-
-  if (isSingleRange && response.status === 200) {
-    const bytes = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => readManagedMediaResponseBytes(mediaAsset, response, rangeHeader, indexedDbOpenRecoveryState, signal),
-      indexedDbOpenRecoveryState,
-      signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    if (bytes.byteLength !== mediaAsset.sizeBytes) {
-      throw new Error(`Managed media full download size mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, range=${rangeHeader}, expectedSizeBytes=${mediaAsset.sizeBytes}, actualSizeBytes=${bytes.byteLength}, status=${response.status}`);
-    }
-
-    return bytes;
-  }
-
-  if (response.ok === false) {
-    const responseBody = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => readDownloadFailureBody(response, indexedDbOpenRecoveryState, signal),
-      indexedDbOpenRecoveryState,
-      signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    throw new Error(`Managed media ranged download failed: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, range=${rangeHeader}, status=${response.status}, statusText=${response.statusText}, responseBody=${responseBody}`);
-  }
-
-  throw new Error(`Managed media ranged download returned unexpected status: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, range=${rangeHeader}, expectedStatus=206, actualStatus=${response.status}, statusText=${response.statusText}`);
-}
-
-function combineManagedMediaRangeBytes(mediaAsset: MediaAsset, chunks: ReadonlyArray<ArrayBuffer>): ArrayBuffer {
-  const totalByteLength = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
-  if (totalByteLength !== mediaAsset.sizeBytes) {
-    throw new Error(`Managed media ranged download total size mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, expectedSizeBytes=${mediaAsset.sizeBytes}, actualSizeBytes=${totalByteLength}`);
-  }
-
-  const bytes: Uint8Array<ArrayBuffer> = new Uint8Array(totalByteLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(new Uint8Array(chunk), offset);
-    offset += chunk.byteLength;
-  }
-
-  return bytes.buffer;
-}
-
-async function fetchManagedMediaBytes(
-  mediaAsset: MediaAsset,
-  downloadMethod: "GET",
-  downloadUrl: string,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-  signal: AbortSignal,
-): Promise<ArrayBuffer> {
-  const ranges = planManagedMediaDownloadRanges(mediaAsset.sizeBytes, MANAGED_MEDIA_DOWNLOAD_RANGE_SIZE_BYTES);
-  const chunks: Array<ArrayBuffer> = [];
-  for (const range of ranges) {
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    const chunk = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => fetchManagedMediaRangeBytes(
-        mediaAsset,
-        downloadMethod,
-        downloadUrl,
-        range,
-        ranges.length === 1,
-        indexedDbOpenRecoveryState,
-        signal,
-      ),
-      indexedDbOpenRecoveryState,
-      signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    chunks.push(chunk);
-  }
-
-  indexedDbOpenRecoveryState.throwIfFailed();
-  throwIfManagedMediaDownloadAborted(signal);
-  return combineManagedMediaRangeBytes(mediaAsset, chunks);
-}
-
-async function verifyManagedMediaBytes(
-  mediaAsset: MediaAsset,
-  bytes: ArrayBuffer,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-  signal: AbortSignal,
-): Promise<Blob> {
-  indexedDbOpenRecoveryState.throwIfFailed();
-  throwIfManagedMediaDownloadAborted(signal);
-  if (bytes.byteLength !== mediaAsset.sizeBytes) {
-    throw new Error(`Managed media download size mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, expectedSizeBytes=${mediaAsset.sizeBytes}, actualSizeBytes=${bytes.byteLength}`);
-  }
-
-  const actualSha256 = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-    () => calculateSha256Hex(bytes, indexedDbOpenRecoveryState, signal),
-    indexedDbOpenRecoveryState,
-    signal,
-  );
-  indexedDbOpenRecoveryState.throwIfFailed();
-  throwIfManagedMediaDownloadAborted(signal);
-  if (actualSha256 !== mediaAsset.sha256) {
-    throw new Error(`Managed media download sha256 mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, expectedSha256=${mediaAsset.sha256}, actualSha256=${actualSha256}`);
-  }
-
-  throwIfManagedMediaDownloadAborted(signal);
-  return new Blob([bytes], { type: mediaAsset.mimeType });
-}
-
 function assertUsableMediaBlobCacheRecord(
   mediaAsset: MediaAsset,
   cacheRecord: MediaBlobCacheRecord,
 ): void {
   if (cacheRecord.sha256 !== mediaAsset.sha256) {
-    throw new Error(`Managed media cache sha256 mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, expectedSha256=${mediaAsset.sha256}, actualSha256=${cacheRecord.sha256}`);
+    throw new MediaFileError("corrupt", `Managed media cache sha256 mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, expectedSha256=${mediaAsset.sha256}, actualSha256=${cacheRecord.sha256}`);
   }
 
   if (cacheRecord.sizeBytes !== mediaAsset.sizeBytes) {
-    throw new Error(`Managed media cache size metadata mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, expectedSizeBytes=${mediaAsset.sizeBytes}, actualSizeBytes=${cacheRecord.sizeBytes}`);
+    throw new MediaFileError("corrupt", `Managed media cache size metadata mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, expectedSizeBytes=${mediaAsset.sizeBytes}, actualSizeBytes=${cacheRecord.sizeBytes}`);
   }
 
-  if (cacheRecord.blob.size !== mediaAsset.sizeBytes) {
-    throw new Error(`Managed media cache blob size mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, expectedSizeBytes=${mediaAsset.sizeBytes}, actualSizeBytes=${cacheRecord.blob.size}`);
+  if (cacheRecord.blob?.size !== mediaAsset.sizeBytes) {
+    throw new MediaFileError("corrupt", `Managed media cache blob size mismatch: workspaceId=${mediaAsset.workspaceId}, mediaAssetId=${mediaAsset.mediaAssetId}, sha256=${mediaAsset.sha256}, expectedSizeBytes=${mediaAsset.sizeBytes}, actualSizeBytes=${cacheRecord.blob?.size}`);
   }
 }
 
 function assertDownloadMediaAssetMatchesLocal(localMediaAsset: MediaAsset, downloadMediaAsset: MediaAsset): void {
   if (downloadMediaAsset.workspaceId !== localMediaAsset.workspaceId) {
-    throw new Error(`Managed media download asset workspace mismatch: expectedWorkspaceId=${localMediaAsset.workspaceId}, actualWorkspaceId=${downloadMediaAsset.workspaceId}, mediaAssetId=${localMediaAsset.mediaAssetId}`);
+    throw new MediaFileError("corrupt", `Managed media download asset workspace mismatch: expectedWorkspaceId=${localMediaAsset.workspaceId}, actualWorkspaceId=${downloadMediaAsset.workspaceId}, mediaAssetId=${localMediaAsset.mediaAssetId}`);
   }
 
   if (downloadMediaAsset.mediaAssetId !== localMediaAsset.mediaAssetId) {
-    throw new Error(`Managed media download asset id mismatch: workspaceId=${localMediaAsset.workspaceId}, expectedMediaAssetId=${localMediaAsset.mediaAssetId}, actualMediaAssetId=${downloadMediaAsset.mediaAssetId}`);
+    throw new MediaFileError("corrupt", `Managed media download asset id mismatch: workspaceId=${localMediaAsset.workspaceId}, expectedMediaAssetId=${localMediaAsset.mediaAssetId}, actualMediaAssetId=${downloadMediaAsset.mediaAssetId}`);
   }
 
   if (downloadMediaAsset.sha256 !== localMediaAsset.sha256) {
-    throw new Error(`Managed media download asset sha256 mismatch: workspaceId=${localMediaAsset.workspaceId}, mediaAssetId=${localMediaAsset.mediaAssetId}, expectedSha256=${localMediaAsset.sha256}, actualSha256=${downloadMediaAsset.sha256}`);
+    throw new MediaFileError("corrupt", `Managed media download asset sha256 mismatch: workspaceId=${localMediaAsset.workspaceId}, mediaAssetId=${localMediaAsset.mediaAssetId}, expectedSha256=${localMediaAsset.sha256}, actualSha256=${downloadMediaAsset.sha256}`);
   }
 
   if (downloadMediaAsset.sizeBytes !== localMediaAsset.sizeBytes) {
-    throw new Error(`Managed media download asset size mismatch: workspaceId=${localMediaAsset.workspaceId}, mediaAssetId=${localMediaAsset.mediaAssetId}, expectedSizeBytes=${localMediaAsset.sizeBytes}, actualSizeBytes=${downloadMediaAsset.sizeBytes}`);
+    throw new MediaFileError("corrupt", `Managed media download asset size mismatch: workspaceId=${localMediaAsset.workspaceId}, mediaAssetId=${localMediaAsset.mediaAssetId}, expectedSizeBytes=${localMediaAsset.sizeBytes}, actualSizeBytes=${downloadMediaAsset.sizeBytes}`);
   }
 
   if (downloadMediaAsset.deletedAt !== null) {
@@ -398,186 +132,26 @@ function assertDownloadMediaAssetMatchesLocal(localMediaAsset: MediaAsset, downl
   }
 }
 
-async function downloadVerifiedMediaBlob(
-  mediaAsset: MediaAsset,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-  signal: AbortSignal,
-): Promise<Blob> {
-  let lastError: unknown = null;
-  for (let attemptNumber = 1; attemptNumber <= MANAGED_MEDIA_DOWNLOAD_ATTEMPT_COUNT; attemptNumber += 1) {
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    const downloadResult = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => loadMediaAssetDownloadUrl(mediaAsset.workspaceId, mediaAsset.mediaAssetId, signal),
-      indexedDbOpenRecoveryState,
-      signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    assertDownloadMediaAssetMatchesLocal(mediaAsset, downloadResult.mediaAsset);
-    let bytes: ArrayBuffer;
-    try {
-      bytes = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-        () => fetchManagedMediaBytes(
-          mediaAsset,
-          downloadResult.download.method,
-          downloadResult.download.url,
-          indexedDbOpenRecoveryState,
-          signal,
-        ),
-        indexedDbOpenRecoveryState,
-        signal,
-      );
-      indexedDbOpenRecoveryState.throwIfFailed();
-      throwIfManagedMediaDownloadAborted(signal);
-    } catch (error) {
-      indexedDbOpenRecoveryState.throwIfFailed();
-      throwIfManagedMediaDownloadAborted(signal);
-      lastError = error;
-      if (attemptNumber >= MANAGED_MEDIA_DOWNLOAD_ATTEMPT_COUNT) {
-        break;
-      }
-
-      warnManagedMediaDownloadRetry(
-        mediaAsset.workspaceId,
-        mediaAsset.mediaAssetId,
-        mediaAsset.sha256,
-        attemptNumber,
-        error,
-      );
-      continue;
-    }
-
-    const verifiedBlob = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => verifyManagedMediaBytes(mediaAsset, bytes, indexedDbOpenRecoveryState, signal),
-      indexedDbOpenRecoveryState,
-      signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(signal);
-    return verifiedBlob;
+async function readRepairableCache(
+  asset: MediaAsset, signal: AbortSignal, scope: MediaDownloadScope | null,
+): Promise<MediaBlobCacheRecord | null> {
+  try {
+    return await (scope ? scope.readCache(asset, signal) : readVerifiedMediaCache(asset, signal));
+  } catch (error) {
+    if (mediaFailure(error) !== "corrupt" || navigator.onLine === false) throw error;
+    console.warn("Repairing invalid cached media", { workspaceId: asset.workspaceId, mediaAssetId: asset.mediaAssetId });
+    return null;
   }
-
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
-}
-
-async function downloadMediaBlobCacheRecord(
-  mediaAsset: MediaAsset,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-): Promise<MediaBlobCacheRecord> {
-  const activeDownloadTask = activeManagedMediaDownloadTasks.get(mediaAsset.sha256);
-  if (activeDownloadTask !== undefined) {
-    const activeCacheRecord = await waitForRecoveryGuardedManagedMediaPhase(
-      () => activeDownloadTask.promise,
-      indexedDbOpenRecoveryState,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    return activeCacheRecord;
-  }
-
-  const abortController = new AbortController();
-  const abortForRecovery = (): void => {
-    if (abortController.signal.aborted === false) {
-      abortController.abort(indexedDbOpenRecoveryState.signal.reason);
-    }
-  };
-  if (indexedDbOpenRecoveryState.signal.aborted) {
-    abortForRecovery();
-  } else {
-    indexedDbOpenRecoveryState.signal.addEventListener("abort", abortForRecovery, { once: true });
-  }
-  let downloadTask: ManagedMediaDownloadTask;
-  const downloadPromise = (async (): Promise<MediaBlobCacheRecord> => {
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(abortController.signal);
-    const downloadedBlob = await waitForRecoveryAndAbortGuardedManagedMediaPhase(
-      () => downloadVerifiedMediaBlob(
-        mediaAsset,
-        indexedDbOpenRecoveryState,
-        abortController.signal,
-      ),
-      indexedDbOpenRecoveryState,
-      abortController.signal,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(abortController.signal);
-    const now = new Date().toISOString();
-    const cacheRecord: MediaBlobCacheRecord = {
-      sha256: mediaAsset.sha256,
-      mimeType: mediaAsset.mimeType,
-      sizeBytes: mediaAsset.sizeBytes,
-      blob: downloadedBlob,
-      createdAt: now,
-      lastAccessedAt: now,
-      sourceMediaAssetId: mediaAsset.mediaAssetId,
-    };
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(abortController.signal);
-    await waitForRecoveryGuardedManagedMediaPhase(
-      () => writeMediaBlobCacheRecord(cacheRecord),
-      indexedDbOpenRecoveryState,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    throwIfManagedMediaDownloadAborted(abortController.signal);
-    return cacheRecord;
-  })().finally(() => {
-    indexedDbOpenRecoveryState.signal.removeEventListener("abort", abortForRecovery);
-    if (activeManagedMediaDownloadTasks.get(mediaAsset.sha256) === downloadTask) {
-      activeManagedMediaDownloadTasks.delete(mediaAsset.sha256);
-    }
-  });
-  downloadTask = {
-    abortController,
-    promise: downloadPromise,
-  };
-  activeManagedMediaDownloadTasks.set(mediaAsset.sha256, downloadTask);
-  const cacheRecord = await waitForRecoveryGuardedManagedMediaPhase(
-    () => downloadPromise,
-    indexedDbOpenRecoveryState,
-  );
-  indexedDbOpenRecoveryState.throwIfFailed();
-  return cacheRecord;
-}
-
-async function loadMediaBlobForReview(
-  mediaAsset: MediaAsset,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-): Promise<MediaBlobCacheRecord> {
-  indexedDbOpenRecoveryState.throwIfFailed();
-  const cacheRecord = await waitForRecoveryGuardedManagedMediaPhase(
-    () => loadMediaBlobCacheRecord(mediaAsset.sha256),
-    indexedDbOpenRecoveryState,
-  );
-  indexedDbOpenRecoveryState.throwIfFailed();
-  if (cacheRecord !== null) {
-    assertUsableMediaBlobCacheRecord(mediaAsset, cacheRecord);
-    const accessedRecord: MediaBlobCacheRecord = {
-      ...cacheRecord,
-      lastAccessedAt: new Date().toISOString(),
-    };
-    indexedDbOpenRecoveryState.throwIfFailed();
-    await waitForRecoveryGuardedManagedMediaPhase(
-      () => writeMediaBlobCacheRecord(accessedRecord),
-      indexedDbOpenRecoveryState,
-    );
-    indexedDbOpenRecoveryState.throwIfFailed();
-    return accessedRecord;
-  }
-
-  indexedDbOpenRecoveryState.throwIfFailed();
-  const downloadedCacheRecord = await waitForRecoveryGuardedManagedMediaPhase(
-    () => downloadMediaBlobCacheRecord(mediaAsset, indexedDbOpenRecoveryState),
-    indexedDbOpenRecoveryState,
-  );
-  indexedDbOpenRecoveryState.throwIfFailed();
-  return downloadedCacheRecord;
 }
 
 export async function loadManagedMediaBlob(
   workspaceId: string,
   mediaAssetId: string,
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
+  scope: MediaDownloadScope | null,
+  demand: MediaDemand,
 ): Promise<ManagedMediaBlobLoadResult | null> {
+  scope?.signal.throwIfAborted();
   indexedDbOpenRecoveryState.throwIfFailed();
   const mediaAsset = await waitForRecoveryGuardedManagedMediaPhase(
     () => loadMediaAssetRecord(workspaceId, mediaAssetId),
@@ -590,13 +164,295 @@ export async function loadManagedMediaBlob(
 
   indexedDbOpenRecoveryState.throwIfFailed();
   const cacheRecord = await waitForRecoveryGuardedManagedMediaPhase(
-    () => loadMediaBlobForReview(mediaAsset, indexedDbOpenRecoveryState),
+    () => loadMediaFile(mediaAsset, indexedDbOpenRecoveryState, scope, demand),
     indexedDbOpenRecoveryState,
   );
   indexedDbOpenRecoveryState.throwIfFailed();
+  scope?.signal.throwIfAborted();
+  const { blob } = cacheRecord;
   return {
     mediaAsset,
-    cacheRecord,
+    cacheRecord: blob.type === mediaAsset.mimeType ? cacheRecord : {
+      ...cacheRecord, mimeType: mediaAsset.mimeType, blob: blob.slice(0, blob.size, mediaAsset.mimeType),
+    },
   };
 }
 
+async function fetchRange(
+  asset: MediaAsset, download: PresignedMediaAssetDownload, range: ManagedMediaDownloadRange, signal: AbortSignal,
+): Promise<ArrayBuffer> {
+  const header = `bytes=${range.startByte}-${range.endByte}`;
+  const length = range.endByte - range.startByte + 1;
+  const details = `workspaceId=${asset.workspaceId}, mediaAssetId=${asset.mediaAssetId}, range=${header}`;
+  try {
+    const response = await fetch(download.url, {
+      method: download.method, headers: { Range: header },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+    });
+    if (response.status !== 206 && !(response.status === 200 && length === asset.sizeBytes)) {
+      await response.body?.cancel();
+      throw new MediaFileError(response.status === 404 ? "missing" : "temporary",
+        `Managed media ranged download failed: ${details}, status=${response.status}`);
+    }
+    const reader = response.body?.getReader();
+    if (!reader) throw new MediaFileError("temporary", `Empty media response: ${details}`);
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (offset + value.length > length) {
+        await reader.cancel();
+        throw new MediaFileError("corrupt", `Oversized media response: ${details}`);
+      }
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+    if (offset !== length) throw new MediaFileError("temporary", `Truncated media response: ${details}, received=${offset}`);
+    return bytes.buffer;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof MediaFileError) throw error;
+    throw new MediaFileError("temporary", `Managed media request failed: ${details}, error=${readErrorName(error)}`);
+  }
+}
+
+function createRangeReader(asset: MediaAsset, scope: MediaDownloadScope | null, signal: AbortSignal) {
+  let download: PresignedMediaAssetDownload | null = null;
+  return async (range: ManagedMediaDownloadRange): Promise<ArrayBuffer> => {
+    for (let attempt = 1; ; attempt += 1) {
+      signal.throwIfAborted();
+      await scope?.requireNetwork(asset);
+      signal.throwIfAborted();
+      if (!download || !(Date.parse(download.expiresAt) > Date.now() + 120_000)) {
+        const result = await loadMediaAssetDownloadUrl(asset.workspaceId, asset.mediaAssetId,
+          AbortSignal.any([signal, AbortSignal.timeout(60_000)]));
+        assertDownloadMediaAssetMatchesLocal(asset, result.mediaAsset);
+        download = result.download;
+      }
+      signal.throwIfAborted();
+      try {
+        return await fetchRange(asset, download, range, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (mediaFailure(error) !== "temporary" || attempt >= MANAGED_MEDIA_DOWNLOAD_ATTEMPT_COUNT) throw error;
+        warnManagedMediaDownloadRetry(asset.workspaceId, asset.mediaAssetId, asset.sha256, attempt, error);
+        download = null;
+      }
+    }
+  };
+}
+
+async function verifyBlob(asset: MediaAsset, blob: Blob, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  const chunkSize = 1024 * 1024;
+  let actual: string;
+  try {
+    if (blob.size <= inMemoryBytes) {
+      actual = await digestMediaBytes(await blob.arrayBuffer());
+    } else {
+      const hash = sha256.create();
+      for (let offset = 0; offset < blob.size; offset += chunkSize) {
+        const bytes = await blob.slice(offset, offset + chunkSize).arrayBuffer();
+        signal.throwIfAborted();
+        hash.update(new Uint8Array(bytes));
+      }
+      actual = bytesToHex(hash.digest());
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new MediaFileError("corrupt", `Unreadable media: sha256=${asset.sha256}, error=${readErrorName(error)}`);
+  }
+  signal.throwIfAborted();
+  if (actual !== asset.sha256) {
+    throw new MediaFileError("corrupt", `Managed media sha256 mismatch: expected=${asset.sha256}, actual=${actual}`);
+  }
+}
+
+export async function readVerifiedMediaCache(
+  asset: MediaAsset, signal: AbortSignal,
+): Promise<MediaBlobCacheRecord | null> {
+  const cached = await loadMediaBlobCacheRecord(asset.sha256);
+  signal.throwIfAborted();
+  if (cached === null) return null;
+  assertUsableMediaBlobCacheRecord(asset, cached);
+  await verifyBlob(asset, cached.blob, signal);
+  return cached;
+}
+
+async function resumePart(
+  context: DownloadOwner, asset: MediaAsset, offset: number, length: number,
+): Promise<Blob | null> {
+  const part = await readDownloadPart(context.owner, asset, offset);
+  if (!part) return null;
+  if (part.blob?.size === length) {
+    try {
+      if (await digestMediaBytes(await part.blob.arrayBuffer()) === part.checksum) return part.blob;
+    } catch (error) {
+      context.signal.throwIfAborted();
+      console.warn("Unreadable media range", { offset, errorName: readErrorName(error) });
+    }
+  }
+  console.warn("Replacing invalid media range", { mediaAssetId: asset.mediaAssetId, offset });
+  return null;
+}
+
+async function downloadVerifiedMediaBlob(
+  asset: MediaAsset, scope: MediaDownloadScope | null, context: DownloadOwner | null, signal: AbortSignal,
+  visible: () => boolean,
+): Promise<Readonly<{ blob: Blob; stagedBytes: number }>> {
+  if (!Number.isSafeInteger(asset.sizeBytes) || asset.sizeBytes < 0) {
+    throw new MediaFileError("corrupt", `Invalid media size: ${asset.sizeBytes}`);
+  }
+  const readRange = createRangeReader(asset, scope, signal);
+  const parts: Blob[] = [];
+  let stagedBytes = 0;
+  const size = downloadRangeBytes;
+  for (let offset = 0; offset < asset.sizeBytes; offset += size) {
+    signal.throwIfAborted();
+    const length = Math.min(size, asset.sizeBytes - offset);
+    if (context && asset.sizeBytes > size) {
+      const stored = await resumePart(context, asset, offset, length);
+      if (stored) {
+        parts.push(stored);
+        stagedBytes += length;
+        continue;
+      }
+    }
+    if (scope && !visible()) {
+      if (scope.storageFull()) throw new MediaFileError("space", "Media downloads paused for storage.");
+      try {
+        await requireDownloadSpace(asset.sizeBytes - offset);
+      } catch (error) {
+        // A visible consumer can join the shared task while the estimate is pending.
+        if (mediaFailure(error) !== "space" || !visible()) throw error;
+      }
+    }
+    const bytes = await readRange({ startByte: offset, endByte: offset + length - 1 });
+    signal.throwIfAborted();
+    const blob = new Blob([bytes]);
+    // Once a range stays in memory, keep the rest there so staged bytes remain a prefix.
+    if (context && asset.sizeBytes > size && stagedBytes === offset) {
+      try {
+        await storeDownloadPart(context, asset, offset, { blob, checksum: await digestMediaBytes(bytes) });
+      } catch (error) {
+        signal.throwIfAborted();
+        // Visible Review can finish the tail within the same memory budget as small-file verification.
+        if (mediaFailure(error) !== "space" || !visible() || asset.sizeBytes - offset > inMemoryBytes) throw error;
+        parts.push(blob);
+        continue;
+      }
+      scope?.onStaged(asset.sha256, offset);
+      // Keep database-backed handles, never the received buffers, through final assembly.
+      const stored = await readDownloadPart(context.owner, asset, offset);
+      if (!stored || stored.blob.size !== length) throw new MediaFileError("temporary", "Stored media range disappeared.");
+      parts.push(stored.blob);
+      stagedBytes += length;
+    } else {
+      parts.push(blob);
+    }
+  }
+  const blob = new Blob(parts, { type: asset.mimeType });
+  try {
+    await verifyBlob(asset, blob, signal);
+  } catch (error) {
+    if (context && mediaFailure(error) === "corrupt") {
+      const removed = await discardDownloadParts(context, asset.workspaceId, new Set([asset.sha256]));
+      if (removed.has(asset.sha256)) scope?.onStaged(asset.sha256, null);
+    }
+    throw error;
+  }
+  return { blob, stagedBytes };
+}
+
+async function downloadMediaBlobCacheRecord(
+  asset: MediaAsset, recovery: IndexedDbOpenRecoveryState, scope: MediaDownloadScope | null, signal: AbortSignal,
+  visible: () => boolean, deferBackground: DeferBackground,
+): Promise<MediaBlobCacheRecord> {
+  async function download(): Promise<MediaBlobCacheRecord> {
+    signal.throwIfAborted();
+    recovery.throwIfFailed();
+    await scope?.requireNetwork(asset);
+    const context = scope?.owner ? { owner: scope.owner, signal, requireCurrent: scope.requireCurrent } : null;
+    const { blob, stagedBytes } = await downloadVerifiedMediaBlob(asset, scope, context, signal, visible);
+    signal.throwIfAborted();
+    recovery.throwIfFailed();
+    const now = new Date().toISOString();
+    const record = {
+      sha256: asset.sha256, mimeType: asset.mimeType, sizeBytes: asset.sizeBytes, blob,
+      createdAt: now, lastAccessedAt: now, sourceMediaAssetId: asset.mediaAssetId,
+    };
+    if (scope === null) {
+      await writeMediaBlobCacheRecord(record);
+    } else {
+      if (!context) throw new MediaFileError("syncing", "Media owner is unverified.");
+      if (scope.storageFull() && !visible()) return record;
+      try {
+        await publishMediaDownload(context, asset, record, stagedBytes);
+      } catch (error) {
+        if (mediaFailure(error) !== "space") throw error;
+        scope.onStorageFull(asset);
+        return record;
+      }
+      signal.throwIfAborted();
+      scope.onStored(asset, record);
+    }
+    return record;
+  }
+  if (!navigator.locks?.request) return download();
+  const name = `flashcards-media:${asset.sha256}`;
+  async function underLock(): Promise<MediaBlobCacheRecord> {
+    signal.throwIfAborted();
+    const cached = await readRepairableCache(asset, signal, scope);
+    if (cached !== null) return cached;
+    return download();
+  }
+  if (!scope) return navigator.locks.request(name, { signal }, underLock);
+  const result = await navigator.locks.request(name, { ifAvailable: true }, (lock) => lock ? underLock() : null);
+  if (result !== null) return result;
+  signal.throwIfAborted();
+  const resumeBackground = deferBackground(new MediaFileError("syncing", "Another tab is downloading this file."));
+  return navigator.locks.request(name, { signal }, () => {
+    resumeBackground();
+    return underLock();
+  });
+}
+
+export async function loadMediaFile(
+  asset: MediaAsset, recovery: IndexedDbOpenRecoveryState, scope: MediaDownloadScope | null, request: MediaDemand,
+): Promise<MediaBlobCacheRecord> {
+  const lifetime = scope?.signal ?? recovery.signal;
+  const signal = AbortSignal.any([request.signal, lifetime]);
+  signal.throwIfAborted();
+  if (!scope) {
+    const cached = await loadMediaBlobCacheRecord(asset.sha256);
+    recovery.throwIfFailed();
+    signal.throwIfAborted();
+    if (cached) {
+      assertUsableMediaBlobCacheRecord(asset, cached);
+      await writeMediaBlobCacheRecord({ ...cached, lastAccessedAt: new Date().toISOString() });
+      return cached;
+    }
+  }
+
+  const record = await requestMedia(lifetime, asset, { ...request, signal }, async (taskSignal, visible, deferBackground) => {
+    const binding = bindSessionIdentitySignal(taskSignal);
+    try {
+      if (scope) {
+        const cached = await readRepairableCache(asset, binding.signal, scope);
+        if (cached) return cached;
+      }
+      if (navigator.onLine === false) throw new MediaFileError("offline", "Media is unavailable offline.");
+      return await downloadMediaBlobCacheRecord(asset, recovery, scope, binding.signal, visible, deferBackground);
+    } catch (error) {
+      binding.signal.throwIfAborted();
+      if (mediaFailure(error) === "space") scope?.onStorageFull(asset);
+      throw error;
+    } finally {
+      binding.dispose();
+    }
+  });
+  signal.throwIfAborted();
+  assertUsableMediaBlobCacheRecord(asset, record);
+  return record;
+}

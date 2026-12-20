@@ -38,6 +38,7 @@ import type { AppDataContextValue, LocalReviewSchedule, Props, SessionLoadState 
 import { RecentTagBadgeContext } from "./recentTagBadges";
 import { useProgressInvalidationRefresh } from "../progress/invalidation/progressInvalidation";
 import { isTestSeedBridgeEnabled, type AppDataTestSeedBridge } from "../sync/local/testSeedBridge";
+import { OfflineMediaContext } from "../sync/mediaDownloads/offlineMedia";
 import { useSyncEngine } from "../sync/engine/useSyncEngine";
 import { beginAccountPreferenceRead, mergeRefreshedSessionPreferences } from "../session/accentColorWrite";
 import { useFirstReviewOnboarding } from "../session/firstReviewOnboardingWrite";
@@ -676,7 +677,9 @@ export function AppDataProvider(props: Props): ReactElement {
   return (
     <AppDataContext.Provider value={value}>
       <RecentTagBadgeContext.Provider value={syncEngine.recentTagBadges}>
-        {children}
+        <OfflineMediaContext.Provider value={syncEngine.offlineMedia}>
+          {children}
+        </OfflineMediaContext.Provider>
       </RecentTagBadgeContext.Provider>
     </AppDataContext.Provider>
   );

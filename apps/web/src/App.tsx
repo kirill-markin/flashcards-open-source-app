@@ -95,6 +95,7 @@ import {
   settingsLaterRoute,
   settingsLeaderboardParticipationRoute,
   settingsNotificationsRoute,
+  settingsOfflineMediaRoute,
   settingsPracticeRoute,
   settingsReviewAnimationsRoute,
   settingsAccentColorRoute,
@@ -239,6 +240,9 @@ const OpenSourceSettingsScreen = lazy(async () => import("./screens/settings/acc
 })));
 const NotificationsSettingsScreen = lazy(async () => import("./screens/settings/NotificationsSettingsScreen").then((module) => ({
   default: module.NotificationsSettingsScreen,
+})));
+const OfflineMediaSettingsScreen = lazy(async () => import("./screens/settings/SettingsScreen").then((module) => ({
+  default: module.OfflineMediaSettingsScreen,
 })));
 const ThemeSettingsScreen = lazy(async () => import("./screens/settings/ThemeSettingsScreen").then((module) => ({
   default: module.ThemeSettingsScreen,
@@ -1274,6 +1278,7 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
           <Route path={`${workspaceRoutePattern}${settingsServerRoute}`} element={renderDeferredRoute(<ServerSettingsInfoScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsAccessRoute}`} element={renderDeferredRoute(<AccessSettingsScreen />, "loading.accessSettings")} />
           <Route path={`${workspaceRoutePattern}${settingsAccessDetailRoutePattern}`} element={renderDeferredRoute(<AccessPermissionDetailScreen />, "loading.accessDetails")} />
+          <Route path={`${workspaceRoutePattern}${settingsOfflineMediaRoute}`} element={renderDeferredRoute(<OfflineMediaSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsNotificationsRoute}`} element={renderDeferredRoute(<NotificationsSettingsScreen />, "loading.notificationSettings")} />
           <Route path={`${workspaceRoutePattern}${settingsThemeRoute}`} element={renderDeferredRoute(<ThemeSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsAccentColorRoute}`} element={renderDeferredRoute(<AccentColorSettingsScreen />, "loading.settings")} />

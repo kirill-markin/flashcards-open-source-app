@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
+import com.flashcardsopensourceapp.core.ui.R as CoreR
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
 import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import com.flashcardsopensourceapp.feature.settings.subscription.SubscriptionUiState
@@ -122,6 +123,7 @@ fun SettingsRoute(
     onReviewApp: () -> Unit,
     onOpenAccountStatus: () -> Unit,
     onOpenCurrentWorkspace: () -> Unit,
+    onOpenOfflineMedia: () -> Unit,
     onOpenReviewReminders: () -> Unit,
     onOpenReviewAnimations: () -> Unit,
     onOpenTheme: () -> Unit,
@@ -414,7 +416,7 @@ fun SettingsRoute(
                     attentionCount = null,
                     icon = null,
                     index = 0,
-                    groupSize = 4,
+                    groupSize = 5,
                     testTag = settingsReviewRemindersRowTag,
                     onClick = onOpenReviewReminders
                 )
@@ -427,7 +429,7 @@ fun SettingsRoute(
                     attentionCount = null,
                     icon = null,
                     index = 1,
-                    groupSize = 4,
+                    groupSize = 5,
                     testTag = settingsLeaderboardParticipationRowTag,
                     onClick = onOpenLeaderboardParticipation
                 )
@@ -440,7 +442,7 @@ fun SettingsRoute(
                     attentionCount = null,
                     icon = null,
                     index = 2,
-                    groupSize = 4,
+                    groupSize = 5,
                     testTag = settingsLanguageRowTag,
                     onClick = onOpenLanguage
                 )
@@ -453,9 +455,22 @@ fun SettingsRoute(
                     attentionCount = null,
                     icon = null,
                     index = 3,
-                    groupSize = 4,
+                    groupSize = 5,
                     testTag = settingsAccessRowTag,
                     onClick = onOpenAccess
+                )
+            }
+
+            item {
+                SettingsRootRow(
+                    title = stringResource(CoreR.string.offline_media_title),
+                    summary = null,
+                    attentionCount = null,
+                    icon = null,
+                    index = 4,
+                    groupSize = 5,
+                    testTag = settingsOfflineMediaRowTag,
+                    onClick = onOpenOfflineMedia
                 )
             }
 

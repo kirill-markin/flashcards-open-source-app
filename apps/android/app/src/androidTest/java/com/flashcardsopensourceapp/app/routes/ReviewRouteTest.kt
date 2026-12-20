@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.app.FirebaseAppInstrumentationTimeoutTest
+import com.flashcardsopensourceapp.app.FlashcardsApplication
 import com.flashcardsopensourceapp.app.observability.NoopAppObservability
 import com.flashcardsopensourceapp.core.observability.AndroidReviewReactionSource
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
@@ -178,6 +180,8 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     onCreateCard = {},
                     onCreateCardWithAi = {},
                     onBrowsePublicDecks = {},
+                    offlineMedia = (LocalContext.current.applicationContext as FlashcardsApplication).appGraph.offlineMediaRepository,
+                    onLoadCachedManagedMediaFile = { error("Unexpected cached media request: $it") },
                     onLoadManagedMediaFile = { mediaAssetId ->
                         throw UnsupportedOperationException(
                             "ReviewRouteTest does not load managed media files. mediaAssetId=$mediaAssetId"
@@ -549,6 +553,8 @@ private fun ReviewRouteTestContent(
             onCreateCard = {},
             onCreateCardWithAi = {},
             onBrowsePublicDecks = {},
+            offlineMedia = (LocalContext.current.applicationContext as FlashcardsApplication).appGraph.offlineMediaRepository,
+            onLoadCachedManagedMediaFile = { error("Unexpected cached media request: $it") },
             onLoadManagedMediaFile = { mediaAssetId ->
                 throw UnsupportedOperationException(
                     "ReviewRouteTest does not load managed media files. mediaAssetId=$mediaAssetId"

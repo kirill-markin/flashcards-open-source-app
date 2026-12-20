@@ -356,3 +356,18 @@
 .review-markdown-media-loading {
   color: var(--muted);
 }
+
+.review-markdown-media-fallback {
+  flex-wrap: wrap;
+}
+
+.review-markdown-media-fallback .ghost-btn {
+  width: auto;
+  max-width: 100%;
+  padding-inline: 12px;
+}
+
+.review-markdown-media-fallback .ghost-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}

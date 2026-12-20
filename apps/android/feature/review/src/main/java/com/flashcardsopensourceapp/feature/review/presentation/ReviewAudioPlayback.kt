@@ -16,6 +16,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaFailure
+import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaRepository
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +39,8 @@ internal class ReviewAudioControl(val mediaAssetId: String)
 
 private data class ReviewAudioStatus(
     val control: ReviewAudioControl,
-    val state: ReviewAudioPlaybackState
+    val state: ReviewAudioPlaybackState,
+    val failure: OfflineMediaFailure?
 )
 
 /** Owns one foreground player on the main thread, even when the card shows multiple audio controls. */
@@ -45,6 +48,7 @@ internal class ReviewAudioPlayback(
     private val context: Context,
     private val lifecycle: Lifecycle,
     private val scope: CoroutineScope,
+    private val offlineMedia: OfflineMediaRepository,
     private val loadManagedMediaFile: suspend (String) -> ReviewMediaAssetFile,
     private val onPlaybackRequested: () -> Unit
 ) {
@@ -69,6 +73,9 @@ internal class ReviewAudioPlayback(
         return status?.takeIf { it.control === control }?.state ?: ReviewAudioPlaybackState.IDLE
     }
 
+    fun failureFor(control: ReviewAudioControl): OfflineMediaFailure? =
+        status?.takeIf { it.control === control }?.failure
+
     fun toggle(control: ReviewAudioControl) {
         val state = stateFor(control = control)
         if (state == ReviewAudioPlaybackState.LOADING || lifecycle.currentState != Lifecycle.State.RESUMED) {
@@ -80,11 +87,19 @@ internal class ReviewAudioPlayback(
         }
 
         onPlaybackRequested()
-        status = ReviewAudioStatus(control = control, state = ReviewAudioPlaybackState.LOADING)
+        status = ReviewAudioStatus(control = control, state = ReviewAudioPlaybackState.LOADING, failure = null)
         loadJob = scope.launch {
+            val mediaFile = try {
+                loadManagedMediaFile(control.mediaAssetId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                ensureActive()
+                fail(control, error, offlineMedia.classify(error))
+                return@launch
+            }
             try {
                 withContext(Dispatchers.IO) {
-                    val mediaFile = loadManagedMediaFile(control.mediaAssetId)
                     val uri = Uri.parse(mediaFile.uri)
                     val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r")
                         ?: throw IOException("Could not open the cached audio file.")
@@ -98,7 +113,7 @@ internal class ReviewAudioPlayback(
                 throw error
             } catch (error: Exception) {
                 ensureActive()
-                fail(control = control, error = error)
+                fail(control, error, OfflineMediaFailure.CORRUPT)
             }
         }
     }
@@ -140,7 +155,7 @@ internal class ReviewAudioPlayback(
         }
         newPlayer.setOnErrorListener { failedPlayer, what, extra ->
             if (player === failedPlayer) {
-                fail(control = control, error = IOException("MediaPlayer failed (what=$what, extra=$extra)."))
+                fail(control, IOException("MediaPlayer failed (what=$what, extra=$extra)."), OfflineMediaFailure.CORRUPT)
             }
             true
         }
@@ -171,15 +186,15 @@ internal class ReviewAudioPlayback(
             )
             audioNoisyReceiverRegistered = true
             preparedPlayer.start()
-            status = ReviewAudioStatus(control = control, state = ReviewAudioPlaybackState.PLAYING)
+            status = ReviewAudioStatus(control = control, state = ReviewAudioPlaybackState.PLAYING, failure = null)
         } catch (error: RuntimeException) {
-            fail(control = control, error = error)
+            fail(control, error, OfflineMediaFailure.CORRUPT)
         }
     }
 
-    private fun fail(control: ReviewAudioControl, error: Exception) {
+    private fun fail(control: ReviewAudioControl, error: Exception, failure: OfflineMediaFailure) {
         Log.w("ReviewAudioPlayback", "event=review_audio_playback_failed mediaAssetId=${control.mediaAssetId}", error)
         stop()
-        status = ReviewAudioStatus(control = control, state = ReviewAudioPlaybackState.FAILED)
+        status = ReviewAudioStatus(control = control, state = ReviewAudioPlaybackState.FAILED, failure = failure)
     }
 }

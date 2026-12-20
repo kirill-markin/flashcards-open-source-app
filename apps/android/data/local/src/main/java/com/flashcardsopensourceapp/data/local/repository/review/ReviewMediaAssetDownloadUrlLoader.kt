@@ -17,6 +17,9 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadAct
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.AuthenticatedCloudSession
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.loadLinkedCredentials
+import com.flashcardsopensourceapp.data.local.repository.media.MediaDownloadBudget
+import com.flashcardsopensourceapp.data.local.repository.media.isMediaStorageFull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -26,8 +29,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -37,7 +40,6 @@ import java.util.concurrent.TimeUnit
 private const val reviewMediaAssetDownloadLogTag: String = "ReviewMediaDownload"
 private const val reviewMediaAssetDownloadMaxAttemptCount: Int = 3
 private const val reviewMediaAssetDownloadRetryBaseDelayMillis: Long = 500L
-private const val reviewMediaAssetDownloadErrorBodyLimit: Int = 4_096
 private const val reviewMediaAssetDownloadRangeChunkSizeBytes: Long = 1024L * 1024L
 private const val reviewMediaAssetDownloadBufferSizeBytes: Int = 16 * 1024
 private val reviewMediaAssetContentRangePattern: Regex = Regex("^bytes (\\d+)-(\\d+)/(\\d+)$")
@@ -101,6 +103,7 @@ class OkHttpReviewMediaAssetDownloader(
                     )
                 } catch (error: IOException) {
                     currentCoroutineContext().ensureActive()
+                    if (currentCoroutineContext()[MediaDownloadBudget] != null) throw error
                     val shouldRetry = shouldRetryReviewMediaDownloadError(
                         error = error,
                         attemptNumber = attemptNumber
@@ -115,8 +118,7 @@ class OkHttpReviewMediaAssetDownloader(
                     Log.w(
                         reviewMediaAssetDownloadLogTag,
                         "event=review_media_download_retry attemptNumber=$attemptNumber " +
-                            "delayMs=$delayMillis errorType=${error::class.java.simpleName}",
-                        error
+                            "delayMs=$delayMillis errorType=${error::class.java.simpleName}"
                     )
                     delay(delayMillis)
                     attemptNumber += 1
@@ -137,7 +139,7 @@ class OkHttpReviewMediaAssetDownloader(
         require(parentDirectory != null) {
             "Managed media download target file must have a parent directory: ${targetFile.absolutePath}"
         }
-        if (parentDirectory.exists().not() && parentDirectory.mkdirs().not()) {
+        if (!parentDirectory.mkdirs() && !parentDirectory.isDirectory) {
             throw IOException("Cannot create managed media download directory: ${parentDirectory.absolutePath}")
         }
         if (targetFile.exists() && targetFile.delete().not()) {
@@ -145,7 +147,7 @@ class OkHttpReviewMediaAssetDownloader(
         }
         val partialFile = resolvePartialReviewMediaDownloadFile(targetFile = targetFile)
         val shouldRestartAfterResumedValidationFailure: Boolean =
-            hasNonEmptyPartialReviewMediaDownload(partialFile = partialFile)
+            currentCoroutineContext()[MediaDownloadBudget] == null && hasNonEmptyPartialReviewMediaDownload(partialFile)
         var restartedAfterResumedValidationFailure = false
 
         while (true) {
@@ -231,10 +233,6 @@ class OkHttpReviewMediaAssetDownloader(
                         range = range,
                         expectedSizeBytes = expectedSizeBytes
                     )
-                    resetPartialReviewMediaDownloadFile(
-                        partialFile = partialFile,
-                        rangeHeader = rangeHeader
-                    )
                     streamReviewMediaResponseToPartialFile(
                         response = response,
                         partialFile = partialFile,
@@ -249,7 +247,6 @@ class OkHttpReviewMediaAssetDownloader(
                     if (response.isSuccessful.not()) {
                         throw ReviewMediaAssetDownloadHttpException(
                             statusCode = response.code,
-                            responseBody = readReviewMediaDownloadErrorBody(response = response),
                             retryEligible = isTransientReviewMediaDownloadStatusCode(statusCode = response.code)
                         )
                     }
@@ -265,7 +262,17 @@ class OkHttpReviewMediaAssetDownloader(
 
 interface ReviewMediaAssetDownloadUrlLoader {
     suspend fun loadMediaAssetDownloadUrl(workspaceId: String, mediaAssetId: String): MediaAssetDownloadUrl
+
+    suspend fun openSession(workspaceId: String): MediaDownloadSession =
+        MediaDownloadSession({ id -> loadMediaAssetDownloadUrl(workspaceId, id) }, {})
+
+    suspend fun openAutomaticSession(workspaceId: String): MediaDownloadSession = openSession(workspaceId)
 }
+
+class MediaDownloadSession internal constructor(
+    internal val loadUrl: suspend (String) -> MediaAssetDownloadUrl,
+    internal val checkOwner: suspend () -> Unit
+)
 
 class CloudReviewMediaAssetDownloadUrlLoader(
     private val preferencesStore: CloudPreferencesStore,
@@ -285,15 +292,57 @@ class CloudReviewMediaAssetDownloadUrlLoader(
         workspaceId: String,
         mediaAssetId: String
     ): MediaAssetDownloadUrl {
-        return operationCoordinator.runExclusive {
-            val session = reviewMediaCloudSession(workspaceId = workspaceId)
-            remoteService.loadMediaAssetDownloadUrl(
-                apiBaseUrl = session.apiBaseUrl,
-                authorizationHeader = session.authorizationHeader,
-                workspaceId = workspaceId,
-                mediaAssetId = mediaAssetId
-            )
+        return openSession(workspaceId).loadUrl(mediaAssetId)
+    }
+
+    override suspend fun openSession(workspaceId: String): MediaDownloadSession =
+        operationCoordinator.runExclusive {
+            val owner = preferencesStore.mediaOwner()
+            bindSession(owner, workspaceId, reviewMediaCloudSession(workspaceId))
         }
+
+    override suspend fun openAutomaticSession(workspaceId: String): MediaDownloadSession =
+        operationCoordinator.runExclusive {
+            val owner = preferencesStore.mediaOwner()
+            check(owner.workspaceId == workspaceId) { "Automatic media workspace changed." }
+            if (owner.state != CloudAccountState.LINKED) return@runExclusive openSession(workspaceId)
+            val credentials = preferencesStore.loadLinkedCredentials(owner.server, remoteService)
+            // A background transfer must fail closed without resetting local work on mismatch.
+            val account = sessionProvider.fetchCloudAccount(credentials, owner.server)
+            check(account.userId == owner.userId) { "Media credentials belong to another account." }
+            val session = ReviewMediaCloudSession(owner.server.apiBaseUrl, "Bearer ${credentials.idToken}")
+            bindSession(owner, workspaceId, session)
+        }
+
+    private fun bindSession(
+        owner: MediaDownloadOwner, workspaceId: String, session: ReviewMediaCloudSession
+    ): MediaDownloadSession {
+        val checkOwner: suspend () -> Unit = {
+            owner.requireCurrent(preferencesStore)
+            if (owner.state == CloudAccountState.GUEST) {
+                check(guestMediaCloudSession(workspaceId, preferencesStore.currentCloudSettings()) == session) {
+                    "Guest media session changed."
+                }
+            }
+        }
+        return MediaDownloadSession(
+            loadUrl = { id ->
+                checkOwner()
+                requestUrl(session, workspaceId, id)
+            },
+            checkOwner = checkOwner
+        )
+    }
+
+    private suspend fun requestUrl(
+        session: ReviewMediaCloudSession, workspaceId: String, mediaAssetId: String
+    ): MediaAssetDownloadUrl {
+        return remoteService.loadMediaAssetDownloadUrl(
+            apiBaseUrl = session.apiBaseUrl,
+            authorizationHeader = session.authorizationHeader,
+            workspaceId = workspaceId,
+            mediaAssetId = mediaAssetId
+        )
     }
 
     private suspend fun reviewMediaCloudSession(workspaceId: String): ReviewMediaCloudSession {
@@ -313,49 +362,54 @@ class CloudReviewMediaAssetDownloadUrlLoader(
                 )
             }
 
-            CloudAccountState.GUEST -> {
-                val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
-                val pending = withContext(Dispatchers.IO) { preferencesStore.loadPendingGuestUpgrade() }
-                pending?.boundCloudLink?.let { boundLink ->
-                    check(boundLink.installationId == cloudSettings.installationId &&
-                        pending.configuration == configuration && boundLink.sourceWorkspaceId == workspaceId &&
-                        pending.guestSession.workspaceId == workspaceId &&
-                        (cloudSettings.linkedWorkspaceId == null || cloudSettings.linkedWorkspaceId == workspaceId) &&
-                        (cloudSettings.linkedUserId == null || cloudSettings.linkedUserId == pending.accountSnapshot.userId)) {
-                        "The local media workspace changed during bound sign-in."
-                    }
-                    check(loadActiveGuestSessionOrNull(preferencesStore, guestSessionStore, configuration) == pending.guestSession) {
-                        "The verified guest session for local media changed during bound sign-in."
-                    }
-                    check(!boundLink.requiresReauthentication) {
-                        "Sign in again before downloading cloud media for this workspace."
-                    }
-                    return ReviewMediaCloudSession(configuration.apiBaseUrl, "Bearer ${pending.credentials.idToken}")
-                }
-                val guestSession: StoredGuestAiSession = requireNotNull(
-                    loadActiveGuestSessionForNetworkOrNull(
-                        preferencesStore = preferencesStore,
-                        guestSessionStore = guestSessionStore,
-                        configuration = configuration
-                    )
-                ) {
-                    "Managed media download requires an active guest session."
-                }
-                require(guestSession.workspaceId == workspaceId) {
-                    "Managed media download requires guest workspace '$workspaceId', " +
-                        "but the stored guest session points to '${guestSession.workspaceId}'."
-                }
-                ReviewMediaCloudSession(
-                    apiBaseUrl = guestSession.apiBaseUrl,
-                    authorizationHeader = "Guest ${guestSession.guestToken}"
-                )
-            }
+            CloudAccountState.GUEST -> guestMediaCloudSession(workspaceId, cloudSettings)
 
             CloudAccountState.DISCONNECTED,
             CloudAccountState.LINKING_READY -> throw IllegalStateException(
                 "Managed media download requires a linked or guest cloud account."
             )
         }
+    }
+
+    private suspend fun guestMediaCloudSession(
+        workspaceId: String, cloudSettings: CloudSettings
+    ): ReviewMediaCloudSession {
+        check(cloudSettings.cloudState == CloudAccountState.GUEST) { "Guest media account changed." }
+        val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
+        val pending = withContext(Dispatchers.IO) { preferencesStore.loadPendingGuestUpgrade() }
+        pending?.boundCloudLink?.let { boundLink ->
+            check(boundLink.installationId == cloudSettings.installationId &&
+                pending.configuration == configuration && boundLink.sourceWorkspaceId == workspaceId &&
+                pending.guestSession.workspaceId == workspaceId &&
+                (cloudSettings.linkedWorkspaceId == null || cloudSettings.linkedWorkspaceId == workspaceId) &&
+                (cloudSettings.linkedUserId == null || cloudSettings.linkedUserId == pending.accountSnapshot.userId)) {
+                "The local media workspace changed during bound sign-in."
+            }
+            check(loadActiveGuestSessionOrNull(preferencesStore, guestSessionStore, configuration) == pending.guestSession) {
+                "The verified guest session for local media changed during bound sign-in."
+            }
+            check(!boundLink.requiresReauthentication) {
+                "Sign in again before downloading cloud media for this workspace."
+            }
+            return ReviewMediaCloudSession(configuration.apiBaseUrl, "Bearer ${pending.credentials.idToken}")
+        }
+        val guestSession: StoredGuestAiSession = requireNotNull(
+            loadActiveGuestSessionForNetworkOrNull(
+                preferencesStore = preferencesStore,
+                guestSessionStore = guestSessionStore,
+                configuration = configuration
+            )
+        ) {
+            "Managed media download requires an active guest session."
+        }
+        require(guestSession.workspaceId == workspaceId) {
+            "Managed media download requires guest workspace '$workspaceId', " +
+                "but the stored guest session points to '${guestSession.workspaceId}'."
+        }
+        return ReviewMediaCloudSession(
+            apiBaseUrl = guestSession.apiBaseUrl,
+            authorizationHeader = "Guest ${guestSession.guestToken}"
+        )
     }
 }
 
@@ -364,15 +418,14 @@ private data class ReviewMediaCloudSession(
     val authorizationHeader: String
 )
 
-private class ReviewMediaAssetDownloadHttpException(
+internal class ReviewMediaAssetDownloadHttpException(
     val statusCode: Int,
-    val responseBody: String,
     val retryEligible: Boolean
 ) : IOException(
-    "Managed media download failed with HTTP statusCode=$statusCode responseBody='$responseBody'."
+    "Managed media download failed with HTTP statusCode=$statusCode."
 )
 
-private class ReviewMediaAssetDownloadValidationException(
+internal class ReviewMediaAssetDownloadValidationException(
     message: String
 ) : IOException(message)
 
@@ -398,7 +451,7 @@ private data class ReviewMediaContentRange(
     val completeSizeBytes: Long
 )
 
-private fun resolvePartialReviewMediaDownloadFile(targetFile: File): File {
+internal fun resolvePartialReviewMediaDownloadFile(targetFile: File): File {
     val parentDirectory: File = requireNotNull(targetFile.parentFile) {
         "Managed media download partial file target must have a parent directory: ${targetFile.absolutePath}"
     }
@@ -520,27 +573,6 @@ private fun validateFullReviewMediaDownloadResponse(
     )
 }
 
-private fun resetPartialReviewMediaDownloadFile(
-    partialFile: File,
-    rangeHeader: String
-): Unit {
-    if (partialFile.exists().not()) {
-        return
-    }
-    if (partialFile.isFile.not()) {
-        throw IOException(
-            "Managed media download cannot restart full-object response for requested Range='$rangeHeader' " +
-                "because the partial path is not a file: ${partialFile.absolutePath}"
-        )
-    }
-    if (partialFile.delete().not()) {
-        throw IOException(
-            "Cannot restart managed media download full-object response for requested Range='$rangeHeader': " +
-                "failed to delete partial file ${partialFile.absolutePath}."
-        )
-    }
-}
-
 private fun parseReviewMediaContentRange(
     contentRangeHeader: String,
     rangeHeader: String
@@ -572,7 +604,7 @@ private fun parseReviewMediaContentRange(
     )
 }
 
-private fun streamReviewMediaResponseToPartialFile(
+private suspend fun streamReviewMediaResponseToPartialFile(
     response: Response,
     partialFile: File,
     writeStartByte: Long,
@@ -580,8 +612,9 @@ private fun streamReviewMediaResponseToPartialFile(
     expectedTotalSizeBytes: Long,
     rangeHeader: String
 ): Unit {
+    val budget = currentCoroutineContext()[MediaDownloadBudget]
     val currentPartialSizeBytes = partialFile.length()
-    if (currentPartialSizeBytes != writeStartByte) {
+    if (response.code == 206 && currentPartialSizeBytes != writeStartByte) {
         throw IOException(
             "Managed media download partial size changed before write for requested Range='$rangeHeader': " +
                 "expected $writeStartByte byte(s), found $currentPartialSizeBytes byte(s)."
@@ -590,9 +623,13 @@ private fun streamReviewMediaResponseToPartialFile(
     var responseSizeBytes = 0L
 
     response.body.byteStream().use { input ->
-        FileOutputStream(partialFile, true).use { output ->
+        // A server ignoring Range sends the whole object. Overwrite its prefix in place
+        // so an interruption cannot shorten the resumable file. Always verify the final digest.
+        RandomAccessFile(partialFile, "rw").use { output ->
+            output.seek(writeStartByte)
             val buffer = ByteArray(size = reviewMediaAssetDownloadBufferSizeBytes)
             while (true) {
+                currentCoroutineContext().ensureActive()
                 val readByteCount = input.read(buffer)
                 if (readByteCount == -1) {
                     break
@@ -615,6 +652,7 @@ private fun streamReviewMediaResponseToPartialFile(
                 }
                 output.write(buffer, 0, readByteCount)
                 responseSizeBytes = nextResponseSizeBytes
+                if (nextTotalSizeBytes < expectedTotalSizeBytes) budget?.checkProgress(response.code)
             }
         }
     }
@@ -627,13 +665,13 @@ private fun streamReviewMediaResponseToPartialFile(
     }
 }
 
-private fun completePartialReviewMediaDownload(
+private suspend fun completePartialReviewMediaDownload(
     partialFile: File,
     targetFile: File,
     expectedSizeBytes: Long,
     expectedSha256: String
 ): DownloadedReviewMediaAsset {
-    val downloadedMediaAsset = verifyPartialReviewMediaDownload(
+    val downloadedMediaAsset = verifyReviewMediaFile(
         partialFile = partialFile,
         expectedSizeBytes = expectedSizeBytes,
         expectedSha256 = expectedSha256
@@ -658,7 +696,7 @@ private fun completePartialReviewMediaDownload(
     return downloadedMediaAsset
 }
 
-private fun verifyPartialReviewMediaDownload(
+internal suspend fun verifyReviewMediaFile(
     partialFile: File,
     expectedSizeBytes: Long,
     expectedSha256: String
@@ -675,6 +713,7 @@ private fun verifyPartialReviewMediaDownload(
     partialFile.inputStream().use { input ->
         val buffer = ByteArray(size = reviewMediaAssetDownloadBufferSizeBytes)
         while (true) {
+            currentCoroutineContext().ensureActive()
             val readByteCount = input.read(buffer)
             if (readByteCount == -1) {
                 break
@@ -740,15 +779,11 @@ private fun validateCompletedReviewMediaDownload(
     }
 }
 
-private fun readReviewMediaDownloadErrorBody(response: Response): String {
-    return response.body.string().take(n = reviewMediaAssetDownloadErrorBodyLimit)
-}
-
 private fun shouldRetryReviewMediaDownloadError(
     error: IOException,
     attemptNumber: Int
 ): Boolean {
-    if (attemptNumber >= reviewMediaAssetDownloadMaxAttemptCount) {
+    if (error.isMediaStorageFull() || attemptNumber >= reviewMediaAssetDownloadMaxAttemptCount) {
         return false
     }
     if (error is ReviewMediaAssetDownloadHttpException) {
