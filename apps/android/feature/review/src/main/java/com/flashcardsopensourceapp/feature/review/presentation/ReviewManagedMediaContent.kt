@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.feature.review
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,7 +41,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -63,17 +62,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
+import com.flashcardsopensourceapp.core.ui.R as CoreR
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
-import com.flashcardsopensourceapp.data.local.model.media.MediaAssetDownloadUrl
+import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaFailure
+import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAvailability
 import com.flashcardsopensourceapp.data.local.model.media.ManagedMediaReferenceState
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private val reviewManagedMediaIconSize = 22.dp
@@ -110,14 +113,13 @@ private sealed interface ReviewManagedMediaFileState {
         val imageFile: ReviewResolvedImageFile
     ) : ReviewManagedMediaFileState
 
-    data object Unavailable : ReviewManagedMediaFileState
+    data class Unavailable(val reason: OfflineMediaFailure) : ReviewManagedMediaFileState
 }
 
 private enum class ReviewManagedMediaAttachmentActionState {
     IDLE,
     OPENING,
-    COPYING,
-    UNAVAILABLE
+    COPYING
 }
 
 /** [sideHasText]: the card side holds text, formulas, or image alt text besides this reference. */
@@ -127,7 +129,7 @@ internal fun ReviewManagedMediaContent(
     sideHasText: Boolean,
     reviewImagePreparer: ReviewImagePreparer,
     reviewAudioPlayback: ReviewAudioPlayback,
-    onLoadManagedMediaDownloadUrl: suspend (String) -> MediaAssetDownloadUrl,
+    mediaFiles: ReviewMediaFiles,
     presentation: ReviewManagedMediaPresentation
 ) {
     val mediaAsset = reference.mediaAsset
@@ -189,63 +191,117 @@ internal fun ReviewManagedMediaContent(
         ManagedMediaReferenceState.READY -> Unit
     }
     if (isUnavailable) {
-        val supportingText = stringResource(id = R.string.review_media_unavailable)
-        if (category == ReviewManagedMediaCategory.IMAGE) {
-            ReviewManagedMediaImageState(
-                label = label,
-                supportingText = supportingText,
-                accessibilityLabel = stringResource(
-                    id = R.string.review_media_status_content_description,
-                    label,
-                    supportingText
-                ),
-                style = ReviewManagedMediaImageStateStyle.WARNING,
-                presentation = presentation,
-                modifier = Modifier.reviewManagedMediaImageFrame(
-                    sizeModifier = Modifier.aspectRatio(ratio = reviewManagedMediaImagePlaceholderAspectRatio),
-                    presentation = presentation
-                )
-            )
-        } else {
-            ReviewManagedMediaStatusRow(
-                label = label,
-                supportingText = supportingText,
-                icon = Icons.Outlined.WarningAmber,
-                action = {}
-            )
-        }
+        ReviewFileProblem(label, CoreR.string.offline_media_syncing, null)
         return
     }
 
-    when (category) {
-        ReviewManagedMediaCategory.IMAGE -> ReviewManagedMediaImageFile(
-            mediaAsset = checkNotNull(mediaAsset),
-            label = label,
-            imageContentDescription = imageContentDescription,
-            reviewImagePreparer = reviewImagePreparer,
-            presentation = presentation
+    checkNotNull(mediaAsset)
+    key(mediaAsset) {
+        val observation = remember(mediaFiles.offline) {
+            mediaFiles.offline.observeReload(mediaAsset.workspaceId, mediaAsset.mediaAssetId)
+        }
+        val prepared = remember(reviewImagePreparer) { reviewImagePreparer.resolvedImageFile(mediaAsset) }
+        val availability by observation.collectAsStateWithLifecycle(
+            initialValue = if (prepared == null) {
+                ReviewMediaAvailability.Pending
+            } else {
+                ReviewMediaAvailability.Available(mediaAsset.sha256)
+            }
         )
+        val scope = rememberCoroutineScope()
+        var requesting by remember { mutableStateOf(false) }
+        val scanFailure = availability as? ReviewMediaAvailability.ScanFailed
+        var requestError by remember(scanFailure?.scope ?: availability) { mutableStateOf<OfflineMediaFailure?>(null) }
+        fun retry() {
+            if (requesting) return
+            requesting = true
+            scope.launch {
+                try {
+                    val _ = mediaFiles.loadFile(mediaAsset.mediaAssetId)
+                    requestError = null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    requestError = mediaFiles.offline.classify(error)
+                } finally {
+                    requesting = false
+                }
+            }
+        }
+        val state = availability
+        val error = requestError?.takeUnless { it == OfflineMediaFailure.OFFLINE && scanFailure?.online == true }
+            ?: (state as? ReviewMediaAvailability.Unavailable)?.reason ?: scanFailure?.reason
+        val available = state is ReviewMediaAvailability.Available && state.sha256.equals(mediaAsset.sha256, true)
+        val message = when {
+            requesting -> null
+            error != null -> error.reviewMessage()
+            state == ReviewMediaAvailability.WaitingForWifi -> CoreR.string.offline_media_wifi_waiting
+            else -> null
+        }
+        val onRetry = when (error) {
+            OfflineMediaFailure.PROTECTED_ORIGINAL, OfflineMediaFailure.UNREGISTERED,
+            OfflineMediaFailure.SYNCING, OfflineMediaFailure.MISSING -> null
+            else -> if (message != null) ::retry else null
+        }
+        when {
+            category == ReviewManagedMediaCategory.VIDEO || category == ReviewManagedMediaCategory.ATTACHMENT ->
+                ReviewManagedMediaAttachment(
+                    mediaAsset.mediaAssetId, label, categoryLabel, mediaFiles,
+                    icon = if (category == ReviewManagedMediaCategory.VIDEO) Icons.Outlined.Movie else Icons.Outlined.AttachFile,
+                    available = available,
+                    message = message,
+                    onRetry = onRetry
+                )
+            message != null -> ReviewFileProblem(label, message, onRetry)
+            requesting || !available -> ReviewFileLoading(label, category, presentation)
+            category == ReviewManagedMediaCategory.IMAGE -> ReviewManagedMediaImageFile(
+                mediaAsset, label, imageContentDescription, reviewImagePreparer, presentation, mediaFiles, ::retry
+            )
+            else -> ReviewManagedMediaAudio(mediaAsset, label, categoryLabel, reviewAudioPlayback)
+        }
+    }
+}
 
-        ReviewManagedMediaCategory.ATTACHMENT -> ReviewManagedMediaAttachment(
-            mediaAssetId = checkNotNull(mediaAsset).mediaAssetId,
+@Composable
+private fun ReviewFileLoading(
+    label: String,
+    category: ReviewManagedMediaCategory,
+    presentation: ReviewManagedMediaPresentation
+) {
+    val supportingText = stringResource(R.string.review_media_loading)
+    if (category == ReviewManagedMediaCategory.IMAGE) {
+        ReviewManagedMediaImageState(
             label = label,
-            categoryLabel = categoryLabel,
-            onLoadManagedMediaDownloadUrl = onLoadManagedMediaDownloadUrl
+            supportingText = supportingText,
+            accessibilityLabel = stringResource(R.string.review_media_status_content_description, label, supportingText),
+            style = ReviewManagedMediaImageStateStyle.PROGRESS,
+            presentation = presentation,
+            modifier = Modifier.reviewManagedMediaImageFrame(
+                sizeModifier = Modifier.aspectRatio(reviewManagedMediaImagePlaceholderAspectRatio),
+                presentation = presentation
+            )
         )
+    } else {
+        ReviewManagedMediaStatusRow(label, supportingText, Icons.Outlined.AttachFile) {
+            CircularProgressIndicator(modifier = Modifier.size(reviewManagedMediaActionIconSize), strokeWidth = 2.dp)
+        }
+    }
+}
 
-        ReviewManagedMediaCategory.AUDIO -> ReviewManagedMediaAudio(
-            mediaAsset = checkNotNull(mediaAsset),
-            label = label,
-            categoryLabel = categoryLabel,
-            playback = reviewAudioPlayback
-        )
-
-        ReviewManagedMediaCategory.VIDEO -> ReviewManagedMediaStatusRow(
-            label = label,
-            supportingText = categoryLabel,
-            icon = Icons.Outlined.Movie,
-            action = {}
-        )
+@Composable
+private fun ReviewFileProblem(label: String, message: Int, onRetry: (() -> Unit)?) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(reviewManagedMediaSurfaceCornerRadius))
+            .padding(12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(stringResource(message), style = MaterialTheme.typography.bodySmall)
+        if (onRetry != null) {
+            TextButton(onClick = onRetry, modifier = Modifier.testTag("review_media_retry")) {
+                Text(stringResource(CoreR.string.offline_media_retry))
+            }
+        }
     }
 }
 
@@ -255,92 +311,38 @@ private fun ReviewManagedMediaImageFile(
     label: String,
     imageContentDescription: String?,
     reviewImagePreparer: ReviewImagePreparer,
-    presentation: ReviewManagedMediaPresentation
+    presentation: ReviewManagedMediaPresentation,
+    mediaFiles: ReviewMediaFiles,
+    onRetryDownload: () -> Unit
 ) {
-    // A resolved file starts ready: sized from its header, and drawn on the first frame once prepared.
-    // Only a file not yet known on disk shows the 4:3 loading frame.
-    // See docs/fsrs-scheduling-logic.md#non-blocking-review.
-    val resolvedImageFile: ReviewResolvedImageFile? = remember(
-        mediaAsset.mediaAssetId,
-        mediaAsset.updatedAtMillis,
-        mediaAsset.deletedAtMillis
-    ) {
-        reviewImagePreparer.resolvedImageFile(mediaAsset = mediaAsset)
-    }
-    val mediaFileState by produceState<ReviewManagedMediaFileState>(
-        initialValue = if (resolvedImageFile != null) {
-            ReviewManagedMediaFileState.Ready(imageFile = resolvedImageFile)
-        } else {
-            ReviewManagedMediaFileState.Loading
-        },
-        key1 = mediaAsset.mediaAssetId,
-        key2 = mediaAsset.updatedAtMillis,
-        key3 = mediaAsset.deletedAtMillis
-    ) {
-        if (resolvedImageFile != null) {
-            value = ReviewManagedMediaFileState.Ready(imageFile = resolvedImageFile)
-            return@produceState
-        }
-        value = try {
-            ReviewManagedMediaFileState.Ready(
-                imageFile = reviewImagePreparer.resolveImageFile(mediaAssetId = mediaAsset.mediaAssetId)
-            )
-        } catch (error: Throwable) {
-            if (error is CancellationException) {
-                throw error
+    var attempt by remember { mutableStateOf(0) }
+    key(attempt) {
+        val prepared = remember { reviewImagePreparer.resolvedImageFile(mediaAsset) }
+        val mediaFileState by produceState<ReviewManagedMediaFileState>(
+            initialValue = prepared?.let { ReviewManagedMediaFileState.Ready(it) } ?: ReviewManagedMediaFileState.Loading
+        ) {
+            if (prepared != null) return@produceState
+            value = try {
+                ReviewManagedMediaFileState.Ready(reviewImagePreparer.resolveImageFile(mediaAsset.mediaAssetId))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                ReviewManagedMediaFileState.Unavailable(mediaFiles.offline.classify(error))
             }
-            ReviewManagedMediaFileState.Unavailable
         }
-    }
 
-    when (val state = mediaFileState) {
-        ReviewManagedMediaFileState.Loading -> {
-            val supportingText = stringResource(id = R.string.review_media_loading)
-            ReviewManagedMediaImageState(
+        when (val state = mediaFileState) {
+            ReviewManagedMediaFileState.Loading -> ReviewFileLoading(label, ReviewManagedMediaCategory.IMAGE, presentation)
+            is ReviewManagedMediaFileState.Unavailable -> ReviewFileProblem(label, state.reason.reviewMessage(), onRetryDownload)
+            is ReviewManagedMediaFileState.Ready -> ReviewManagedMediaImage(
                 label = label,
-                supportingText = supportingText,
-                accessibilityLabel = stringResource(
-                    id = R.string.review_media_status_content_description,
-                    label,
-                    supportingText
-                ),
-                style = ReviewManagedMediaImageStateStyle.PROGRESS,
+                imageContentDescription = imageContentDescription,
+                imageFile = state.imageFile,
                 presentation = presentation,
-                modifier = Modifier.reviewManagedMediaImageFrame(
-                    sizeModifier = Modifier.aspectRatio(ratio = reviewManagedMediaImagePlaceholderAspectRatio),
-                    presentation = presentation
-                )
+                onImageLoadFailed = { reviewImagePreparer.forgetResolvedImageFile(mediaAsset) },
+                onRetry = { attempt++ }
             )
         }
-
-        ReviewManagedMediaFileState.Unavailable -> {
-            val supportingText = stringResource(id = R.string.review_media_unavailable)
-            ReviewManagedMediaImageState(
-                label = label,
-                supportingText = supportingText,
-                accessibilityLabel = stringResource(
-                    id = R.string.review_media_status_content_description,
-                    label,
-                    supportingText
-                ),
-                style = ReviewManagedMediaImageStateStyle.WARNING,
-                presentation = presentation,
-                modifier = Modifier.reviewManagedMediaImageFrame(
-                    sizeModifier = Modifier.aspectRatio(ratio = reviewManagedMediaImagePlaceholderAspectRatio),
-                    presentation = presentation
-                )
-            )
-        }
-
-        is ReviewManagedMediaFileState.Ready -> ReviewManagedMediaImage(
-            label = label,
-            imageContentDescription = imageContentDescription,
-            imageFile = state.imageFile,
-            presentation = presentation,
-            onImageLoadFailed = {
-                reviewImagePreparer.forgetResolvedImageFile(mediaAsset = state.imageFile.mediaFile.mediaAsset)
-            }
-        )
     }
 }
 
@@ -350,9 +352,15 @@ private fun ReviewManagedMediaImage(
     imageContentDescription: String?,
     imageFile: ReviewResolvedImageFile,
     presentation: ReviewManagedMediaPresentation,
-    onImageLoadFailed: () -> Unit
+    onImageLoadFailed: () -> Unit,
+    onRetry: () -> Unit
 ) {
     val context = LocalContext.current
+    var decodeFailed by remember(imageFile) { mutableStateOf(false) }
+    if (decodeFailed) {
+        ReviewFileProblem(label, CoreR.string.offline_media_corrupt, onRetry)
+        return
+    }
     val mediaFile = imageFile.mediaFile
     val imageAspectRatio = imageFile.imageAspectRatio
 
@@ -391,22 +399,10 @@ private fun ReviewManagedMediaImage(
                         .clip(shape = RoundedCornerShape(reviewManagedMediaImageCornerRadius))
                 )
             },
-            error = {
-                val supportingText = stringResource(id = R.string.review_media_unavailable)
-                ReviewManagedMediaImageState(
-                    label = label,
-                    supportingText = supportingText,
-                    accessibilityLabel = stringResource(
-                        id = R.string.review_media_status_content_description,
-                        label,
-                        supportingText
-                    ),
-                    style = ReviewManagedMediaImageStateStyle.WARNING,
-                    presentation = presentation,
-                    modifier = Modifier.fillMaxSize()
-                )
+            onError = {
+                onImageLoadFailed()
+                decodeFailed = true
             },
-            onError = { onImageLoadFailed() },
             modifier = Modifier.reviewManagedMediaImageFrame(
                 sizeModifier = imageSizeModifier,
                 presentation = presentation
@@ -515,96 +511,61 @@ private fun ReviewManagedMediaAttachment(
     mediaAssetId: String,
     label: String,
     categoryLabel: String,
-    onLoadManagedMediaDownloadUrl: suspend (String) -> MediaAssetDownloadUrl
+    mediaFiles: ReviewMediaFiles,
+    icon: ImageVector,
+    available: Boolean,
+    message: Int?,
+    onRetry: (() -> Unit)?
 ) {
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
     val coroutineScope = rememberCoroutineScope()
-    val currentLoadManagedMediaDownloadUrl = rememberUpdatedState(newValue = onLoadManagedMediaDownloadUrl)
-    val currentMediaAssetId = rememberUpdatedState(newValue = mediaAssetId)
-    var actionState by remember(mediaAssetId) {
-        mutableStateOf(value = ReviewManagedMediaAttachmentActionState.IDLE)
+    val online by remember(mediaFiles.offline) {
+        mediaFiles.offline.status.map { it.online }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = mediaFiles.offline.status.value.online)
+    var actionState by remember { mutableStateOf(ReviewManagedMediaAttachmentActionState.IDLE) }
+    var failure by remember(online) { mutableStateOf<OfflineMediaFailure?>(null) }
+    val isActionRunning = actionState != ReviewManagedMediaAttachmentActionState.IDLE
+    val supportingText = when {
+        message != null -> stringResource(message)
+        available -> categoryLabel
+        else -> stringResource(R.string.review_media_loading)
     }
-    var activeActionJob by remember {
-        mutableStateOf<Job?>(value = null)
-    }
-    val clipboardManager = remember(context) {
-        checkNotNull(context.getSystemService(ClipboardManager::class.java)) {
-            "ClipboardManager is not available."
+
+    fun runAction(action: ReviewManagedMediaAttachmentActionState, block: suspend () -> Unit) {
+        if (actionState != ReviewManagedMediaAttachmentActionState.IDLE) return
+        actionState = action
+        failure = null
+        coroutineScope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failure = mediaFiles.offline.classify(error)
+            } finally {
+                actionState = ReviewManagedMediaAttachmentActionState.IDLE
+            }
         }
     }
-    DisposableEffect(mediaAssetId) {
-        onDispose {
-            activeActionJob?.cancel()
-        }
-    }
-    val isActionRunning = actionState == ReviewManagedMediaAttachmentActionState.OPENING ||
-        actionState == ReviewManagedMediaAttachmentActionState.COPYING
+
     val openAttachment = {
-        if (actionState != ReviewManagedMediaAttachmentActionState.OPENING &&
-            actionState != ReviewManagedMediaAttachmentActionState.COPYING
-        ) {
-            val actionMediaAssetId = mediaAssetId
-            activeActionJob?.cancel()
-            actionState = ReviewManagedMediaAttachmentActionState.OPENING
-            activeActionJob = coroutineScope.launch {
-                try {
-                    val downloadUrl: MediaAssetDownloadUrl = currentLoadManagedMediaDownloadUrl.value(
-                        actionMediaAssetId
-                    )
-                    currentCoroutineContext().ensureActive()
-                    if (actionMediaAssetId != currentMediaAssetId.value) {
-                        return@launch
-                    }
-                    uriHandler.openUri(uri = downloadUrl.url)
-                    actionState = ReviewManagedMediaAttachmentActionState.IDLE
-                } catch (error: Throwable) {
-                    if (error is CancellationException) {
-                        if (actionMediaAssetId == currentMediaAssetId.value) {
-                            actionState = ReviewManagedMediaAttachmentActionState.IDLE
-                        }
-                        throw error
-                    }
-                    if (actionMediaAssetId == currentMediaAssetId.value) {
-                        actionState = ReviewManagedMediaAttachmentActionState.UNAVAILABLE
-                    }
-                }
+        runAction(ReviewManagedMediaAttachmentActionState.OPENING) {
+            val file = mediaFiles.loadFile(mediaAssetId)
+            currentCoroutineContext().ensureActive()
+            try {
+                openReviewAttachment(context, file, label)
+            } catch (error: RuntimeException) {
+                Log.w("ReviewMedia", "event=open_failed mediaAssetId=$mediaAssetId", error)
+                failure = OfflineMediaFailure.CORRUPT
             }
         }
     }
     val copyAttachmentLink = {
-        if (actionState != ReviewManagedMediaAttachmentActionState.OPENING &&
-            actionState != ReviewManagedMediaAttachmentActionState.COPYING
-        ) {
-            val actionMediaAssetId = mediaAssetId
-            val actionLabel = label
-            activeActionJob?.cancel()
-            actionState = ReviewManagedMediaAttachmentActionState.COPYING
-            activeActionJob = coroutineScope.launch {
-                try {
-                    val downloadUrl: MediaAssetDownloadUrl = currentLoadManagedMediaDownloadUrl.value(
-                        actionMediaAssetId
-                    )
-                    currentCoroutineContext().ensureActive()
-                    if (actionMediaAssetId != currentMediaAssetId.value) {
-                        return@launch
-                    }
-                    clipboardManager.setPrimaryClip(
-                        ClipData.newPlainText(actionLabel, downloadUrl.url)
-                    )
-                    actionState = ReviewManagedMediaAttachmentActionState.IDLE
-                } catch (error: Throwable) {
-                    if (error is CancellationException) {
-                        if (actionMediaAssetId == currentMediaAssetId.value) {
-                            actionState = ReviewManagedMediaAttachmentActionState.IDLE
-                        }
-                        throw error
-                    }
-                    if (actionMediaAssetId == currentMediaAssetId.value) {
-                        actionState = ReviewManagedMediaAttachmentActionState.UNAVAILABLE
-                    }
-                }
-            }
+        runAction(ReviewManagedMediaAttachmentActionState.COPYING) {
+            val url = mediaFiles.loadDownloadUrl(mediaAssetId)
+            currentCoroutineContext().ensureActive()
+            val clipboard = checkNotNull(context.getSystemService(ClipboardManager::class.java))
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, url.url))
         }
     }
 
@@ -620,10 +581,10 @@ private fun ReviewManagedMediaAttachment(
             .padding(12.dp)
     ) {
         Icon(
-            imageVector = if (actionState == ReviewManagedMediaAttachmentActionState.UNAVAILABLE) {
+            imageVector = if (failure != null || message != null) {
                 Icons.Outlined.WarningAmber
             } else {
-                Icons.Outlined.AttachFile
+                icon
             },
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -643,40 +604,53 @@ private fun ReviewManagedMediaAttachment(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = if (actionState == ReviewManagedMediaAttachmentActionState.UNAVAILABLE) {
-                        stringResource(id = R.string.review_media_unavailable)
-                    } else {
-                        categoryLabel
-                    },
+                    text = supportingText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            failure?.let { error ->
+                Text(stringResource(error.reviewMessage()), style = MaterialTheme.typography.bodySmall)
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TextButton(
-                    enabled = isActionRunning.not(),
-                    onClick = openAttachment
-                ) {
-                    if (actionState == ReviewManagedMediaAttachmentActionState.OPENING) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(reviewManagedMediaActionIconSize),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(reviewManagedMediaActionIconSize)
-                        )
+                if (available) {
+                    TextButton(
+                        enabled = isActionRunning.not(),
+                        modifier = Modifier.testTag("review_media_open_attachment"),
+                        onClick = openAttachment
+                    ) {
+                        if (actionState == ReviewManagedMediaAttachmentActionState.OPENING) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(reviewManagedMediaActionIconSize),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(reviewManagedMediaActionIconSize)
+                            )
+                        }
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Text(text = stringResource(id = R.string.review_media_open_attachment))
                     }
-                    Spacer(modifier = Modifier.size(4.dp))
-                    Text(text = stringResource(id = R.string.review_media_open_attachment))
+                } else if (onRetry != null) {
+                    TextButton(
+                        enabled = !isActionRunning,
+                        onClick = onRetry,
+                        modifier = Modifier.testTag("review_media_retry")
+                    ) {
+                        Text(stringResource(CoreR.string.offline_media_retry))
+                    }
+                } else if (message == null) {
+                    CircularProgressIndicator(modifier = Modifier.size(reviewManagedMediaActionIconSize), strokeWidth = 2.dp)
                 }
                 TextButton(
-                    enabled = isActionRunning.not(),
+                    enabled = online && !isActionRunning,
+                    modifier = Modifier.testTag("review_media_copy_link"),
                     onClick = copyAttachmentLink
                 ) {
                     if (actionState == ReviewManagedMediaAttachmentActionState.COPYING) {
@@ -721,7 +695,7 @@ private fun ReviewManagedMediaAudio(
     )
     val supportingText = when (state) {
         ReviewAudioPlaybackState.LOADING -> stringResource(id = R.string.review_media_loading)
-        ReviewAudioPlaybackState.FAILED -> stringResource(id = R.string.review_media_unavailable)
+        ReviewAudioPlaybackState.FAILED -> stringResource(checkNotNull(playback.failureFor(control)).reviewMessage())
         ReviewAudioPlaybackState.IDLE, ReviewAudioPlaybackState.PLAYING -> categoryLabel
     }
     ReviewManagedMediaStatusRow(

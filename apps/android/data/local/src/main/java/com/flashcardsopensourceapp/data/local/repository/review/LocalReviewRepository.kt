@@ -598,6 +598,22 @@ class LocalReviewRepository(
         }
     }
 
+    internal suspend fun findCachedReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile? =
+        withContext(Dispatchers.IO) {
+            val owner = preferencesStore.mediaOwner()
+            val asset = loadActiveReviewMediaAsset(mediaAssetId).mediaAsset
+            val sha = normalizeMediaSha256(asset.sha256)
+            val file = resolveMediaBlobCacheFile(buildMediaBlobCacheRelativePath(sha))
+            if (verifiedFiles.inspect(file, asset) != MediaFileState.VERIFIED) return@withContext null
+            requireActiveMedia(asset)
+            owner.requireCurrent(preferencesStore)
+            ReviewMediaAssetFile(toMediaAsset(asset), Uri.fromFile(file).toString())
+        }
+
+    override suspend fun loadCachedReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile =
+        findCachedReviewMediaAssetFile(mediaAssetId)
+            ?: throw ReviewMediaAssetDownloadValidationException("No verified local file for media asset $mediaAssetId")
+
     override suspend fun loadReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile =
         withContext(Dispatchers.IO) {
             val asset = loadActiveReviewMediaAsset(mediaAssetId).mediaAsset

@@ -22,6 +22,10 @@ data object SettingsCurrentWorkspaceDestination {
     const val route: String = "settings/current-workspace"
 }
 
+data object SettingsOfflineMediaDestination {
+    const val route: String = "settings/offline-media"
+}
+
 data object SettingsLanguageDestination {
     const val route: String = "settings/language"
 }

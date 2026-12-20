@@ -64,6 +64,7 @@ import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTagKey
 import com.flashcardsopensourceapp.data.local.model.media.MediaAssetDownloadUrl
+import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaRepository
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
@@ -131,6 +132,8 @@ fun ReviewRoute(
     onCreateCard: () -> Unit,
     onCreateCardWithAi: () -> Unit,
     onBrowsePublicDecks: () -> Unit,
+    offlineMedia: OfflineMediaRepository,
+    onLoadCachedManagedMediaFile: suspend (String) -> ReviewMediaAssetFile,
     onLoadManagedMediaFile: suspend (String) -> ReviewMediaAssetFile,
     onLoadManagedMediaDownloadUrl: suspend (String) -> MediaAssetDownloadUrl,
     onConsumeRelocationTarget: (String?, Boolean) -> ReviewRelocationTarget?,
@@ -266,13 +269,24 @@ fun ReviewRoute(
             observability = observability
         )
     }
+    val currentId = uiState.preparedCurrentCard?.card?.cardId
+    val nextId = uiState.preparedNextCard?.card?.cardId
+    LifecycleResumeEffect(offlineMedia, workspaceId, currentId, nextId, uiState.sessionWorkspaceId) {
+        if (workspaceId != null && uiState.sessionWorkspaceId == workspaceId) {
+            offlineMedia.prioritizeReview(workspaceId, currentId, nextId)
+        }
+        onPauseOrDispose {
+            if (workspaceId != null) offlineMedia.prioritizeReview(workspaceId, null, null)
+        }
+    }
     val currentLoadManagedMediaFile = rememberUpdatedState(newValue = onLoadManagedMediaFile)
     val reviewAudioPlaybackScope = rememberCoroutineScope()
-    val reviewAudioPlayback = remember(context, lifecycleOwner, reviewSpeechController) {
+    val reviewAudioPlayback = remember(context, lifecycleOwner, reviewSpeechController, offlineMedia) {
         ReviewAudioPlayback(
             context = context,
             lifecycle = lifecycleOwner.lifecycle,
             scope = reviewAudioPlaybackScope,
+            offlineMedia = offlineMedia,
             loadManagedMediaFile = { mediaAssetId -> currentLoadManagedMediaFile.value(mediaAssetId) },
             onPlaybackRequested = reviewSpeechController::stop
         )
@@ -288,16 +302,20 @@ fun ReviewRoute(
     }
     // Outlives each image-set effect below, so a rating cancels only the jobs the preparer drops.
     val reviewImagePreparationScope = rememberCoroutineScope()
-    val reviewImagePreparer = remember(context, reviewImagePreparationScope) {
+    val currentLoadCachedFile = rememberUpdatedState(onLoadCachedManagedMediaFile)
+    val reviewImagePreparer = remember(context, offlineMedia, reviewImagePreparationScope) {
         ReviewImagePreparer(
             context = context,
             imageLoader = SingletonImageLoader.get(context),
+            offlineMedia = offlineMedia,
             preparationScope = reviewImagePreparationScope,
-            loadManagedMediaFile = { mediaAssetId -> currentLoadManagedMediaFile.value(mediaAssetId) }
+            loadCachedFile = { mediaAssetId -> currentLoadCachedFile.value(mediaAssetId) }
         )
     }
-    LaunchedEffect(reviewImagePreparer, screen.imagesToPrepare) {
-        reviewImagePreparer.prepareOnly(mediaAssets = screen.imagesToPrepare)
+    LaunchedEffect(reviewImagePreparer, screen.imagesToPrepare, lifecycleState) {
+        reviewImagePreparer.prepareOnly(
+            mediaAssets = if (lifecycleState.isAtLeast(Lifecycle.State.STARTED)) screen.imagesToPrepare else emptyList()
+        )
     }
     val isReviewSurfaceBusy = widgetRequestId != null || selection != null || isFilterSheetVisible ||
         tagFilterRequest != null || uiState.isHardAnswerReminderVisible || uiState.isNotificationPermissionPromptVisible
@@ -726,7 +744,7 @@ fun ReviewRoute(
                 },
                 reviewImagePreparer = reviewImagePreparer,
                 reviewAudioPlayback = reviewAudioPlayback,
-                onLoadManagedMediaDownloadUrl = onLoadManagedMediaDownloadUrl,
+                mediaFiles = ReviewMediaFiles(offlineMedia, onLoadManagedMediaFile, onLoadManagedMediaDownloadUrl),
                 onConsumeRelocationTarget = onConsumeRelocationTarget,
                 onToggleFrontSpeech = {
                     uiState.preparedCurrentCard?.let { currentCard ->

@@ -13,6 +13,8 @@ import coil3.size.Dimension
 import coil3.size.Precision
 import coil3.size.Scale
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
+import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaRepository
+import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAvailability
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -41,11 +44,10 @@ internal data class ReviewResolvedImageFile(
 internal class ReviewImagePreparer(
     private val context: Context,
     private val imageLoader: ImageLoader,
+    private val offlineMedia: OfflineMediaRepository,
     private val preparationScope: CoroutineScope,
-    private val loadManagedMediaFile: suspend (String) -> ReviewMediaAssetFile
+    private val loadCachedFile: suspend (String) -> ReviewMediaAssetFile
 ) {
-    // Main thread only. A finished job stays until its image leaves the wanted set, so a failed
-    // download is neither retried nor logged again on every rating while the image stays wanted.
     private val preparationJobsByMemoryCacheKey: MutableMap<String, Job> = mutableMapOf()
 
     private val resolvedImageFilesByMemoryCacheKey =
@@ -58,7 +60,7 @@ internal class ReviewImagePreparer(
         }
 
     suspend fun resolveImageFile(mediaAssetId: String): ReviewResolvedImageFile {
-        val mediaFile: ReviewMediaAssetFile = loadManagedMediaFile(mediaAssetId)
+        val mediaFile: ReviewMediaAssetFile = loadCachedFile(mediaAssetId)
         val imageFile = ReviewResolvedImageFile(
             mediaFile = mediaFile,
             imageAspectRatio = readReviewImageAspectRatio(context = context, uri = mediaFile.uri)
@@ -93,7 +95,7 @@ internal class ReviewImagePreparer(
 
     /**
      * Cancels only preparation whose image left [mediaAssets]; an image still wanted after a rating
-     * keeps its in-flight download and decode instead of restarting it.
+     * keeps its in-flight preparation instead of restarting it.
      */
     fun prepareOnly(mediaAssets: List<MediaAsset>) {
         val mediaAssetsByMemoryCacheKey: Map<String, MediaAsset> = mediaAssets.associateBy { mediaAsset ->
@@ -119,6 +121,9 @@ internal class ReviewImagePreparer(
         }
 
         try {
+            offlineMedia.observeReload(mediaAsset.workspaceId, mediaAsset.mediaAssetId).first { availability ->
+                availability is ReviewMediaAvailability.Available && availability.sha256.equals(mediaAsset.sha256, true)
+            }
             val imageFile: ReviewResolvedImageFile = resolveImageFile(mediaAssetId = mediaAsset.mediaAssetId)
             if (reviewManagedMediaImageMemoryCacheKey(imageFile.mediaFile.mediaAsset) !=
                 reviewManagedMediaImageMemoryCacheKey(mediaAsset)
@@ -141,7 +146,6 @@ internal class ReviewImagePreparer(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            // Best effort: the on-screen image loads and reports its own failure as before.
             logReviewImagePreparationFailure(mediaAssetId = mediaAsset.mediaAssetId, error = error)
         }
     }
