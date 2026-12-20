@@ -18,28 +18,32 @@ func readReviewCards<Result>(
 
 @concurrent
 private func loadReviewRollbackCard(
-    scope: ReviewStudyScope, cardId: String, restored: RestoredStudyCard?
+    scope: ReviewStudyScope, cardId: String, restored: RestoredStudyCard?, restoredTagQuery: ResolvedReviewQuery?
 ) async throws -> (card: Card?, pin: RestoredStudyCard?) {
     try readReviewCards(scope: scope) { database in
         let now = Date()
+        let query: ResolvedReviewQuery
         if let restored {
-            let query = try database.loadStudyQuery(workspaceId: scope.workspaceId, filter: StudyFilter(scope.filter))
+            query = try database.loadStudyQuery(workspaceId: scope.workspaceId, filter: StudyFilter(scope.filter))
             guard let card = try database.loadRestoredReviewCard(
                 workspaceId: scope.workspaceId, cardId: cardId, filter: scope.filter, operationId: restored.operationId, now: now
             ) else { return (nil, nil) }
             if try StudySchedule(card: restored.snapshot).matches(StudySchedule(card: card)) {
                 return (card, restored)
             }
-            // A new schedule must qualify without the Undo's hold or selection exemption.
-            let ordinary = try database.loadEligibleReviewCards(
-                workspaceId: scope.workspaceId, cardIds: [cardId], reviewQueryDefinition: query.queryDefinition, now: now
+        } else if let restoredTagQuery {
+            query = restoredTagQuery
+        } else {
+            let eligible = try database.loadEligibleReviewCard(
+                workspaceId: scope.workspaceId, cardId: cardId, reviewFilter: scope.filter, now: now
             )
-            return (ordinary[cardId], nil)
+            return (eligible?.card, nil)
         }
-        let eligible = try database.loadEligibleReviewCard(
-            workspaceId: scope.workspaceId, cardId: cardId, reviewFilter: scope.filter, now: now
+        // A new schedule must qualify without the Undo's hold or selection exemption.
+        let ordinary = try database.loadEligibleReviewCards(
+            workspaceId: scope.workspaceId, cardIds: [cardId], reviewQueryDefinition: query.queryDefinition, now: now
         )
-        return (eligible?.card, nil)
+        return (ordinary[cardId], nil)
     }
 }
 
@@ -1320,7 +1324,11 @@ extension FlashcardsStore {
             while self.reviewStudyScope == scope && !Task.isCancelled {
                 let version = self.reviewRuntime.currentReviewSourceVersion()
                 let restorePin = stillCurrent() && restored?.scope == scope ? restored : nil
-                let eligible = try await loadReviewRollbackCard(scope: scope, cardId: cardId, restored: restorePin)
+                let restoredTagQuery = self.restoredTagScope?.filter.studyTagQuery
+                let eligible = try await loadReviewRollbackCard(
+                    scope: scope, cardId: cardId, restored: restorePin, restoredTagQuery: restoredTagQuery
+                )
+                guard self.restoredTagScope?.filter.studyTagQuery == restoredTagQuery else { continue }
                 if restored?.scope == scope && stillCurrent() != (restorePin != nil) { continue }
                 guard self.reviewRuntime.reviewSourceVersionMatches(sourceVersion: version) else { continue }
                 (candidate, retryPin) = eligible
