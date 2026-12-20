@@ -12,20 +12,20 @@ export type FilterOptionsLookup<Options> = FilterOptionsPending | Readonly<{ sta
 /** One filter bar's option list over the selected range; `loadOptions` must be stable, as a module-level loader is. */
 export function useFilterOptionsLookup<Options>(
   config: AdminAppConfig,
-  dateRange: AnalyticsDateRange,
+  dateRange: AnalyticsDateRange | null,
   loadOptions: (config: AdminAppConfig, dateRange: AnalyticsDateRange, signal: AbortSignal) => Promise<Options>,
   unexpectedErrorMessage: string,
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean,
 ): FilterOptionsLookup<Options> {
   const [revision, setRevision] = useState<number>(0);
   // Hide a previous result during render, before the effect can cancel the old request.
-  // The loader also captures inputs such as Group by and the comparison range.
   const request = useMemo(() => ({ config, dateRange, loadOptions }), [config, dateRange, loadOptions, revision]);
   const [result, setResult] = useState<Readonly<{
     request: typeof request;
     lookup: FilterOptionsLookup<Options>;
   }> | null>(null);
   useEffect(() => {
+    if (request.dateRange === null) return;
     const abortController = new AbortController();
     void request.loadOptions(request.config, request.dateRange, abortController.signal).then((options) => {
       if (!abortController.signal.aborted) setResult({ request, lookup: { status: "ready", options } });

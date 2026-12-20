@@ -36,7 +36,7 @@ import {
   parseAiUsageControls,
   withAiUsageControlSearchParams,
 } from "./reports/aiUsageCohorts/aiUsageCohortsUrl";
-import { loadBrowserChecksReport } from "./reports/browserChecks/query";
+import { loadBrowserChecksReport, type BrowserChecksReport } from "./reports/browserChecks/query";
 import { loadCatalogInstallFunnelAvailableRange } from "./reports/catalogInstallFunnel/query";
 import { loadCatalogInstallsReport } from "./reports/catalogInstalls/query";
 import { loadHomeScreenWidgetsReport } from "./reports/homeScreenWidgets/query";
@@ -275,9 +275,11 @@ export default function App(): JSX.Element {
   const [isSelectionSettling, setIsSelectionSettling] = useState<boolean>(false);
   // The synchronous rejection of a requested range, shown inside the filter panel.
   const [dateRangeError, setDateRangeError] = useState<string>("");
-  // Only a view that already has numbers on screen waits for the debounce; the first load has
-  // nothing to coalesce.
-  const hasLoadedReportsRef = useRef<boolean>(false);
+  const hasStartedReportsRef = useRef<boolean>(false);
+  const browserChecksRef = useRef<Readonly<{
+    controller: AbortController;
+    report: Promise<BrowserChecksReport>;
+  }> | null>(null);
   // The General batch can finish before React renders the newly loaded package colours.
   const loadedFilterOptionsRef = useRef<LoadedFilterOptions | null>(null);
   const [loadedFilterOptions, setLoadedFilterOptions] = useState<LoadedFilterOptions | null>(null);
@@ -504,6 +506,14 @@ export default function App(): JSX.Element {
     : null;
   const generalReportFiltersKey = generalReportFilters === null ? null : JSON.stringify(generalReportFilters);
 
+  // Browser checks start with the debounced batch but survive edits to its other filters.
+  useLayoutEffect(() => {
+    return () => {
+      browserChecksRef.current?.controller.abort();
+      browserChecksRef.current = null;
+    };
+  }, [sessionConfig, generalReportFilters?.dateRange.from, generalReportFilters?.dateRange.to, reportLoadRevision]);
+
   // Mark the previous selection as loading before paint, including on return to General.
   // Keep the stale warning until this attempt has an outcome.
   useLayoutEffect(() => {
@@ -513,7 +523,6 @@ export default function App(): JSX.Element {
 
     const config = sessionConfig;
     const filters = generalReportFilters;
-    let isSuperseded = false;
     const abortController = new AbortController();
     setReportState((current) => {
       if (current.status === "ready") return { ...current, isReportLoading: true };
@@ -522,20 +531,28 @@ export default function App(): JSX.Element {
     });
 
     async function loadReports(): Promise<void> {
+      hasStartedReportsRef.current = true;
       try {
+        if (browserChecksRef.current === null) {
+          const controller = new AbortController();
+          const report = loadBrowserChecksReport(config, filters.dateRange, controller.signal).catch((error: unknown) => {
+            if (!controller.signal.aborted) browserChecksRef.current = null;
+            throw error;
+          });
+          browserChecksRef.current = { controller, report };
+        }
         const [report, catalogInstallsReport, homeScreenWidgetsReport, browserChecksReport] = await Promise.all([
           loadReviewEventsByDateReport(config, filters, abortController.signal),
           loadCatalogInstallsReport(config, filters, abortController.signal),
           loadHomeScreenWidgetsReport(config, filters, abortController.signal),
-          loadBrowserChecksReport(config, filters.dateRange, abortController.signal),
+          browserChecksRef.current.report,
         ]);
 
-        if (isSuperseded) {
+        if (abortController.signal.aborted) {
           return;
         }
 
         const loadedOptions = loadedFilterOptionsRef.current;
-        hasLoadedReportsRef.current = true;
         setReportState({
           status: "ready",
           data: {
@@ -551,7 +568,7 @@ export default function App(): JSX.Element {
           reloadError: "",
         });
       } catch (error) {
-        if (isSuperseded) {
+        if (abortController.signal.aborted) {
           return;
         }
 
@@ -571,11 +588,10 @@ export default function App(): JSX.Element {
 
     const reloadTimeoutId = window.setTimeout(
       () => { void loadReports(); },
-      hasLoadedReportsRef.current ? filterReloadDebounceMs : 0,
+      hasStartedReportsRef.current ? filterReloadDebounceMs : 0,
     );
 
     return () => {
-      isSuperseded = true;
       abortController.abort();
       window.clearTimeout(reloadTimeoutId);
     };
