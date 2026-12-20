@@ -217,15 +217,17 @@ function ColumnFilter<Row>(props: Readonly<{
 export function DataTable<Row>(props: Readonly<{
   testId: string;
   columns: ReadonlyArray<DataTableColumn<Row>>;
-  rows: ReadonlyArray<Row>;
   rowKey: (row: Row) => string;
   /** Marks a row with a modifier class, for rows shown but not counted elsewhere. */
   rowClassName: (row: Row) => string;
   state: DataTableState;
   onStateChange: (state: DataTableState) => void;
-  server: DataTableServerPage | null;
-}>): JSX.Element {
-  const { columns, rows, state, onStateChange, testId, server } = props;
+} & (
+  | { server: null; rows: ReadonlyArray<Row> | null }
+  | { server: DataTableServerPage; rows: ReadonlyArray<Row> }
+)>): JSX.Element {
+  const { columns, state, onStateChange, testId, server } = props;
+  const rows = props.rows ?? [];
   const visibleRows = useMemo(
     () => server === null ? filterAndSortDataTableRows(rows, columns, state.filters, state.sort) : rows,
     [columns, rows, server, state.filters, state.sort],
@@ -261,7 +263,7 @@ export function DataTable<Row>(props: Readonly<{
     <div className="data-table" data-testid={testId} aria-busy={server === null ? undefined : isLoading} data-previous={showPrevious}>
       <div className="data-table-toolbar">
         <span className="data-table-count" data-testid={`${testId}-row-count`}>
-          {server === null
+          {props.rows === null ? "Rows unavailable" : server === null
             ? `${visibleRows.length.toLocaleString("en-US")} of ${rows.length.toLocaleString("en-US")} rows`
             : totalCount !== null ? `${totalCount.toLocaleString("en-US")} rows`
             : showPrevious ? "Previous results" : "— rows"}
@@ -278,13 +280,15 @@ export function DataTable<Row>(props: Readonly<{
           data-testid={`${testId}-clear-filters`}
           onClick={() => onStateChange({ ...state, filters: {}, page: 0 })}
         >Clear all filters</button>
-        <div className="data-table-pager">
-          <button className="filter-button filter-button-compact" type="button" disabled={page.page === 0}
-            data-testid={`${testId}-page-previous`} onClick={() => onStateChange({ ...state, page: page.page - 1 })}>Previous</button>
-          <span data-testid={`${testId}-page-status`}>Page {page.page + 1} of {pageCount ?? "—"}</span>
-          <button className="filter-button filter-button-compact" type="button" disabled={navigationPageCount === null || page.page >= navigationPageCount - 1}
-            data-testid={`${testId}-page-next`} onClick={() => onStateChange({ ...state, page: page.page + 1 })}>Next</button>
-        </div>
+        {props.rows === null ? null : (
+          <div className="data-table-pager">
+            <button className="filter-button filter-button-compact" type="button" disabled={page.page === 0}
+              data-testid={`${testId}-page-previous`} onClick={() => onStateChange({ ...state, page: page.page - 1 })}>Previous</button>
+            <span data-testid={`${testId}-page-status`}>Page {page.page + 1} of {pageCount ?? "—"}</span>
+            <button className="filter-button filter-button-compact" type="button" disabled={navigationPageCount === null || page.page >= navigationPageCount - 1}
+              data-testid={`${testId}-page-next`} onClick={() => onStateChange({ ...state, page: page.page + 1 })}>Next</button>
+          </div>
+        )}
       </div>
       <div className="data-table-scroll">
         <table className="data-table-grid">
@@ -332,7 +336,7 @@ export function DataTable<Row>(props: Readonly<{
             ))}
           </tbody>
         </table>
-        {page.rows.length === 0 && totalCount !== null ? <p className="data-table-empty" data-testid={`${testId}-empty`}>No rows match these filters.</p> : null}
+        {props.rows !== null && page.rows.length === 0 && totalCount !== null ? <p className="data-table-empty" data-testid={`${testId}-empty`}>No rows match these filters.</p> : null}
       </div>
     </div>
   );

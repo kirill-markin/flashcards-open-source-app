@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import * as d3 from "d3";
 import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
@@ -13,6 +13,7 @@ import { renderCountLineChart, renderRateLineChart } from "../../charts/rateLine
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
 import type { AnalyticsDateRange, AppStoreProductPageFilterState } from "../../filters/analyticsFilters";
+import { useReportRange, type ReportRangeLoadState } from "../levelOneMetrics/useReportRange";
 import { DataTable } from "../../table/DataTable";
 import { emptyDataTableState, type DataTableColumn, type DataTableState } from "../../table/dataTableModel";
 import { formatReportBucketTick, reportPeriodAxisLabels } from "../levelOneMetrics/reportPeriod";
@@ -41,11 +42,6 @@ const periodNames: Readonly<Record<AppStoreProductPagePeriod, string>> = { week:
 const periodPluralNames: Readonly<Record<AppStoreProductPagePeriod, string>> = { week: "weeks", month: "months" };
 
 const lowerBoundNote = "Apple drops every detailed row below 5, so every per-listing number is a lower bound.";
-
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; report: AppStoreProductPagesReport }>;
 
 /** Downloads ÷ views, `null` when either is missing or no view was reported. */
 function getConversion(row: AppStoreProductPagePeriodRow): number | null {
@@ -184,7 +180,7 @@ function ProductPageLineChartSection(props: Readonly<{
   explanation: ReactNode;
   note: string | null;
   chartNotes: ReadonlyArray<PlacedChartNote>;
-  loadState: LoadState;
+  loadState: ReportRangeLoadState<AppStoreProductPagesReport>;
   getValue: (row: AppStoreProductPagePeriodRow) => number | null;
   color: string;
   renderChart: LineChartRenderer;
@@ -195,6 +191,7 @@ function ProductPageLineChartSection(props: Readonly<{
   const { getValue, renderChart, color, title, chartNotes } = props;
 
   useEffect(() => {
+    tooltipHandlers.hideTooltip();
     const svgElement = chartRef.current;
     if (svgElement === null || report === null) return;
     renderProductPageChart(svgElement, report, title, color, getValue, renderChart, tooltipHandlers, chartNotes);
@@ -285,33 +282,16 @@ export function AppStoreProductPagesSections(props: Readonly<{
   config: AdminAppConfig;
   dateRange: AnalyticsDateRange;
   period: AppStoreProductPagePeriod;
-  listing: string;
+  listing: string | null;
   filters: AppStoreProductPageFilterState;
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
 }>): JSX.Element {
-  const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
   const [tableState, setTableState] = useState<DataTableState>(emptyDataTableState);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoadState({ status: "loading" });
-    const abortController = new AbortController();
-    void loadAppStoreProductPagesReport(
-      props.config,
-      props.dateRange,
-      props.period,
-      props.listing,
-      props.filters,
-      abortController.signal,
-    ).then((report) => {
-      if (!cancelled) setLoadState({ status: "ready", report });
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setLoadState({ status: "error", message: error instanceof Error ? error.message : "Unexpected App Store product pages query error." });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [props.config, props.dateRange, props.period, props.listing, props.filters, props.onTerminalAdminError, revision]);
+  const { config, dateRange, period, listing, filters, onTerminalAdminError } = props;
+  const load = useCallback((selectedListing: string, signal: AbortSignal) =>
+    loadAppStoreProductPagesReport(config, dateRange, period, selectedListing, filters, signal), [config, dateRange, period, filters]);
+  const { state: loadState, retry } = useReportRange(config, listing, "App Store product pages", load, onTerminalAdminError);
 
   const tableColumns = useMemo(() => buildTableColumns(props.period), [props.period]);
   const report = loadState.status === "ready" ? loadState.report : null;
@@ -320,16 +300,6 @@ export function AppStoreProductPagesSections(props: Readonly<{
     annotationNotes,
     report.periods.map(({ start, end }) => ({ key: start, from: start, to: end })),
   ), [report, annotationNotes]);
-
-  if (loadState.status === "error") {
-    return (
-      <div className="report-state report-state-error" role="alert">
-        <strong>App Store product pages query failed.</strong>
-        <span>{loadState.message}</span>
-        <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
-      </div>
-    );
-  }
 
   const periodPlural = periodPluralNames[props.period];
   const firstPeriod = report?.periods[0];
@@ -341,6 +311,14 @@ export function AppStoreProductPagesSections(props: Readonly<{
 
   return (
     <>
+      {loadState.status === "error" ? (
+        <div className="report-state report-state-error" role="alert">
+          <strong>App Store product pages query failed.</strong>
+          <span>{loadState.message}</span>
+          <button className="filter-button" type="button" onClick={retry}>Retry</button>
+        </div>
+      ) : null}
+
       {report === null ? null : (
         <p className="activity-coverage-note" data-testid="app-store-product-pages-effective-range">
           {firstPeriod === undefined || lastPeriod === undefined
@@ -357,7 +335,7 @@ export function AppStoreProductPagesSections(props: Readonly<{
         </p>
       ) : null}
 
-      {report !== null && !hasListingRows ? null : (
+      {listing === null || loadState.status === "error" || (report !== null && !hasListingRows) ? null : (
         <div className="level-1-metrics-grid" data-testid="app-store-product-pages-charts">
           <ProductPageLineChartSection
             title={viewsTitle}
@@ -404,11 +382,11 @@ export function AppStoreProductPagesSections(props: Readonly<{
         </div>
       )}
 
-      {report === null || report.periods.length === 0 ? null : (
-        <section className="dashboard-section" data-testid="app-store-product-pages-coverage-section">
-          <header className="dashboard-section-header">
-            <h2>{coverageTitle}</h2>
-          </header>
+      <section className="dashboard-section" data-testid="app-store-product-pages-coverage-section">
+        <header className="dashboard-section-header">
+          <h2>{coverageTitle}</h2>
+        </header>
+        {report === null || report.periods.length === 0 ? null : (
           <p className="activity-coverage-note" data-testid="app-store-product-pages-coverage">
             Over these whole {periodPlural}, detailed rows of every listing cover {formatCoverage(
               sumCoverage(report.periods, (row) => row.detailedViews, (row) => row.standardViews, (row) => row.viewsDelivered),
@@ -420,21 +398,21 @@ export function AppStoreProductPagesSections(props: Readonly<{
               props.period,
             )} of Apple's standard product page totals, under the same filters. {lowerBoundNote}
           </p>
-          <details className="activity-chart-table">
-            <summary>Data table</summary>
-            <DataTable
-              testId="app-store-product-pages-table"
-              columns={tableColumns}
-              rows={report.periods}
-              rowKey={(row) => row.start}
-              rowClassName={() => ""}
-              state={tableState}
-              onStateChange={setTableState}
-              server={null}
-            />
-          </details>
-        </section>
-      )}
+        )}
+        <details className="activity-chart-table">
+          <summary>Data table</summary>
+          <DataTable
+            testId="app-store-product-pages-table"
+            columns={tableColumns}
+            rows={report?.periods ?? null}
+            rowKey={(row) => row.start}
+            rowClassName={() => ""}
+            state={tableState}
+            onStateChange={setTableState}
+            server={null}
+          />
+        </details>
+      </section>
     </>
   );
 }

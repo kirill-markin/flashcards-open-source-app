@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, type JSX, type ReactNode } from "react";
 import * as d3 from "d3";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKey, ChartColorKeyPlaceholder } from "../../charts/ChartLegends";
@@ -12,6 +12,7 @@ import { retentionLabels, retentionSeries } from "../../charts/whoCameBackChart"
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
+import { useReportRange, type ReportRangeLoadState } from "../levelOneMetrics/useReportRange";
 import {
   formatReportBucketTick,
   formatReportBucketTitle,
@@ -26,11 +27,6 @@ import {
   type WhoCameBackBreakdownReport,
 } from "./breakdownQuery";
 import { describeUnavailableRetention, type RetentionWindow } from "./query";
-
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; report: WhoCameBackBreakdownReport }>;
 
 type RetentionBreakdown = Readonly<{
   dimension: WhoCameBackBreakdownDimension;
@@ -100,7 +96,7 @@ function RetentionWindowSection(props: Readonly<{
   breakdown: RetentionBreakdown;
   window: RetentionWindow;
   period: ReportPeriod;
-  state: LoadState;
+  state: ReportRangeLoadState<WhoCameBackBreakdownReport>;
   onRetry: () => void;
 }>): JSX.Element {
   const title = `Who came back ${retentionLabels[props.window]} by ${props.breakdown.label}`;
@@ -227,25 +223,17 @@ function RetentionWindowSection(props: Readonly<{
 /** Both windows of one dimension, two grid cells over one query. */
 function RetentionBreakdownPair(props: Readonly<{
   config: AdminAppConfig;
-  dateRange: AnalyticsDateRange;
+  dateRange: AnalyticsDateRange | null;
   period: ReportPeriod;
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
   breakdown: RetentionBreakdown;
 }>): JSX.Element {
-  const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
-  useEffect(() => {
-    let cancelled = false;
-    setState({ status: "loading" });
-    const abortController = new AbortController();
-    void loadWhoCameBackBreakdownReport(props.config, props.breakdown.dimension, props.dateRange, props.period, `Who came back by ${props.breakdown.label} report`, abortController.signal).then((report) => {
-      if (!cancelled) setState({ status: "ready", report });
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setState({ status: "error", message: error instanceof Error ? error.message : `Unexpected Who came back by ${props.breakdown.label} query error.` });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [props.config, props.dateRange, props.period, props.onTerminalAdminError, props.breakdown, revision]);
+  const { config, dateRange, period, breakdown, onTerminalAdminError } = props;
+  const title = `Who came back by ${breakdown.label}`;
+  const load = useCallback((range: AnalyticsDateRange, signal: AbortSignal) =>
+    loadWhoCameBackBreakdownReport(config, breakdown.dimension, range, period, `${title} report`, signal),
+  [config, breakdown, period, title]);
+  const { state, retry } = useReportRange(config, dateRange, title, load, onTerminalAdminError);
   return (
     <>
       {retentionSeries.map((window) => (
@@ -255,7 +243,7 @@ function RetentionBreakdownPair(props: Readonly<{
           window={window}
           period={props.period}
           state={state}
-          onRetry={() => setRevision((value) => value + 1)}
+          onRetry={retry}
         />
       ))}
     </>
@@ -265,7 +253,7 @@ function RetentionBreakdownPair(props: Readonly<{
 /** The Retention Details breakdowns, one grid cell per window and dimension. */
 export function WhoCameBackBreakdownSections(props: Readonly<{
   config: AdminAppConfig;
-  dateRange: AnalyticsDateRange;
+  dateRange: AnalyticsDateRange | null;
   period: ReportPeriod;
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
 }>): JSX.Element {

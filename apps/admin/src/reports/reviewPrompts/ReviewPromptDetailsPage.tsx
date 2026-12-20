@@ -1,11 +1,11 @@
-import { useMemo, useState, type JSX } from "react";
+import { useCallback, useMemo, useState, type JSX } from "react";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
 import { getAnalyticsAreaPath } from "../../routing";
 import { FunnelsLink } from "../funnels/FunnelsLink";
 import type { FunnelReportProps } from "../funnels/funnelSections";
-import { BreakdownSection } from "../levelOneMetrics/BreakdownSection";
-import type { BreakdownReportLoader } from "../levelOneMetrics/breakdownReport";
+import { BreakdownChartSection } from "../levelOneMetrics/BreakdownSection";
+import { useReportRange, useSettledReportSelection } from "../levelOneMetrics/useReportRange";
 import { parseReportPeriod, reportPeriodLabels, reportPeriods, type ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { parseReportPeriodSearchParams, writeReportPeriodToUrl } from "../levelOneMetrics/reportPeriodUrl";
 import { useReviewPromptCoverage } from "./coverageQuery";
@@ -43,26 +43,17 @@ function formatOutcome(value: string): string {
 
 const outcomePeriodFieldId = "review-prompt-outcomes-group-by";
 
-/**
- * Showings per UTC calendar bucket by outcome, on range A only. It reloads whenever its loader changes, so it
- * follows the selection only once that settles, and ignores the comparison range it never reads.
- */
 function ReviewPromptOutcomesSection(props: FunnelReportProps & Readonly<{ prompt: ReviewPrompt }>): JSX.Element {
   const { prompt } = props;
   const [period, setPeriod] = useState<ReportPeriod>(
     () => parseReportPeriodSearchParams(new URLSearchParams(window.location.search)),
   );
-  const requestKey = JSON.stringify({ ...props.filters, comparisonDateRange: null });
-  const [settled, setSettled] = useState<Readonly<{ key: string; filters: AnalyticsFilterState }>>({ key: requestKey, filters: props.filters });
-  if (props.isRangeLoading === false && settled.key !== requestKey) {
-    setSettled({ key: requestKey, filters: props.filters });
-  }
-
-  const settledFilters = settled.filters;
-  const loadReport = useMemo<BreakdownReportLoader>(
-    () => (config, dateRange, period, signal) => loadReviewPromptOutcomesReport(config, { ...settledFilters, dateRange }, prompt.id, period, signal),
-    [prompt.id, settledFilters],
-  );
+  const { config, onTerminalAdminError } = props;
+  const title = `${prompt.title} showings by outcome`;
+  const selection = useSettledReportSelection({ ...props.filters, comparisonDateRange: null }, props.isRangeLoading);
+  const loadReport = useCallback((filters: AnalyticsFilterState, signal: AbortSignal) =>
+    loadReviewPromptOutcomesReport(config, filters, prompt.id, period, signal), [config, prompt.id, period]);
+  const load = useReportRange(config, selection, title, loadReport, onTerminalAdminError);
 
   return (
     <div>
@@ -86,12 +77,10 @@ function ReviewPromptOutcomesSection(props: FunnelReportProps & Readonly<{ promp
           </select>
         </div>
       </div>
-      <BreakdownSection
-        config={props.config}
-        dateRange={settledFilters.dateRange}
+      <BreakdownChartSection
+        load={load}
         period={period}
-        onTerminalAdminError={props.onTerminalAdminError}
-        title={`${prompt.title} showings by outcome`}
+        title={title}
         testId="review-prompt-outcomes-section"
         explanationId="review-prompt-outcomes-explanation"
         explanation={<>
@@ -106,7 +95,6 @@ function ReviewPromptOutcomesSection(props: FunnelReportProps & Readonly<{ promp
         countLabel="Showings"
         unavailableBarText="Unavailable."
         noAvailableBarText="No showings are available in this range."
-        loadReport={loadReport}
         formatValue={formatOutcome}
         buildExtraNotes={null}
         keyLink={null}
@@ -130,7 +118,6 @@ export function ReviewPromptDetailsPage(
 ): JSX.Element {
   const prompt = getReviewPrompt(props.promptId);
   const coverageLoad = useReviewPromptCoverage(props.config, props.onTerminalAdminError);
-  // Memoized on the selection, because every card reloads whenever the object it is given changes.
   const filters = useMemo(
     () => ({ ...buildReviewPromptsAreaFilters(props.filters), comparisonDateRange: props.filters.comparisonDateRange }),
     [props.filters],

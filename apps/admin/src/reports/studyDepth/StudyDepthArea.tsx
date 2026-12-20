@@ -5,8 +5,9 @@ import { chartWidth } from "../../charts/chartPrimitives";
 import { formatGeneratedAt } from "../../charts/formatting";
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
-import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
-import { loadStudyDepthReport, studyDepthDayStartHour, type StudyDepthReport } from "./query";
+import { buildDefaultAnalyticsFilterState, type AnalyticsFilterState } from "../../filters/analyticsFilters";
+import { useReportRange, useSettledReportSelection } from "../levelOneMetrics/useReportRange";
+import { loadStudyDepthReport, studyDepthDayStartHour } from "./query";
 import {
   buildReachBars,
   formatShare,
@@ -25,11 +26,6 @@ import {
   type StudyDepthControls,
 } from "./studyDepthUrl";
 import "./studyDepth.css";
-
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; report: StudyDepthReport }>;
 
 const integerFormatter = new Intl.NumberFormat("en-US");
 
@@ -60,6 +56,7 @@ function StudyDepthReachChart(
   const { bars, unitLabel } = props;
 
   useEffect(() => {
+    tooltipHandlers.hideTooltip();
     if (chartRef.current === null || bars === null) {
       return;
     }
@@ -101,8 +98,6 @@ export function StudyDepthArea(
     onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
   }>,
 ): JSX.Element {
-  const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
   const [controls, setControls] = useState<StudyDepthControls>(
     () => parseStudyDepthControls(new URLSearchParams(window.location.search)),
   );
@@ -115,26 +110,16 @@ export function StudyDepthArea(
   const maturityDays = controls.maturityDays;
   const matrixMode = controls.matrixMode;
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoadState({ status: "loading" });
-    if (props.isRangeLoading) return () => { cancelled = true; };
-    const abortController = new AbortController();
-    void loadStudyDepthReport(props.config, props.filters, maturityDays, abortController.signal)
-      .then((report) => {
-        if (!cancelled) setLoadState({ status: "ready", report });
-      })
-      .catch((error: unknown) => {
-        if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-        setLoadState({
-          status: "error",
-          message: error instanceof Error ? error.message : "Unexpected Study depth query error.",
-        });
-      });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [maturityDays, props.config, props.filters, props.isRangeLoading, props.onTerminalAdminError, revision]);
+  const { config, filters, onTerminalAdminError } = props;
+  const { dateRange, eventPlatforms, connectionCountries, appUiLanguages } = filters;
+  const selection = useSettledReportSelection({
+    ...buildDefaultAnalyticsFilterState(dateRange), eventPlatforms, connectionCountries, appUiLanguages,
+  }, props.isRangeLoading);
+  const load = useCallback((selection: AnalyticsFilterState, signal: AbortSignal) =>
+    loadStudyDepthReport(config, selection, maturityDays, signal), [config, maturityDays]);
+  const { state: loadState, retry } = useReportRange(config, selection, "Study depth", load, onTerminalAdminError);
 
-  const report = loadState.status === "ready" && !props.isRangeLoading ? loadState.report : null;
+  const report = loadState.status === "ready" ? loadState.report : null;
   const reviewBars = useMemo(() => (report === null || report.cohortPeopleCount === 0
     ? null
     : buildReachBars(report.cells, report.cohortPeopleCount, studyDepthReviewThresholds, (cell) => cell.reviewCount)), [report]);
@@ -145,7 +130,7 @@ export function StudyDepthArea(
     ? null
     : buildStudyDepthMatrix(report.cells, report.cohortPeopleCount, matrixMode)), [matrixMode, report]);
   const chartNote = report === null
-    ? (loadState.status === "error" && !props.isRangeLoading ? null : "Loading study depth…")
+    ? (loadState.status === "error" ? null : "Loading study depth…")
     : report.cohortPeopleCount === 0
       ? `Nobody's first review falls inside this range at least ${maturityDays} days ago.`
       : null;
@@ -181,7 +166,6 @@ export function StudyDepthArea(
               type="button"
               data-testid={`study-depth-maturity-${option}`}
               aria-pressed={option === maturityDays}
-              disabled={props.isRangeLoading}
               onClick={() => selectControls({ ...controls, maturityDays: option })}
             >{option} days</button>
           ))}
@@ -195,10 +179,10 @@ export function StudyDepthArea(
         </p>
       ) : null}
 
-      {!props.isRangeLoading && loadState.status === "error" ? (
+      {loadState.status === "error" ? (
         <div className="report-state report-state-error">
           <strong>Study depth query failed.</strong><span>{loadState.message}</span>
-          <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+          <button className="filter-button" type="button" onClick={retry}>Retry</button>
         </div>
       ) : null}
 

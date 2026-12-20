@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useMemo, type JSX, type ReactNode } from "react";
 import * as d3 from "d3";
 import type { ChartNote } from "../../charts/chartNotes";
 import { breakdownUnknownValue } from "../../charts/stackedBreakdownChart";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsDateRange, SiteVisitorFilterState } from "../../filters/analyticsFilters";
+import { useReportRange } from "../levelOneMetrics/useReportRange";
 import { BreakdownSection } from "../levelOneMetrics/BreakdownSection";
 import type { BreakdownReportLoader } from "../levelOneMetrics/breakdownReport";
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
@@ -226,11 +227,6 @@ export function WhoSawUsBreakdownSection(props: Readonly<{
   );
 }
 
-type TopValuesLoadState<Row> =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; rows: ReadonlyArray<Row> }>;
-
 /** Loads a top-values table's rows and shows its loading and failed states. */
 function TopValuesLoad<Row>(props: Readonly<{
   config: AdminAppConfig;
@@ -243,20 +239,10 @@ function TopValuesLoad<Row>(props: Readonly<{
   loadRows: RowsLoader<Row>;
   renderTable: (rows: ReadonlyArray<Row>) => JSX.Element;
 }>): JSX.Element {
-  const [state, setState] = useState<TopValuesLoadState<Row>>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
-  useEffect(() => {
-    let cancelled = false;
-    setState({ status: "loading" });
-    const abortController = new AbortController();
-    void props.loadRows(props.config, props.dateRange, props.period, abortController.signal).then((rows) => {
-      if (!cancelled) setState({ status: "ready", rows });
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setState({ status: "error", message: error instanceof Error ? error.message : `Unexpected ${props.title} query error.` });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [props.config, props.dateRange, props.period, props.onTerminalAdminError, props.loadRows, props.title, revision]);
+  const { config, dateRange, period, title, loadRows, onTerminalAdminError } = props;
+  const load = useCallback((range: AnalyticsDateRange, signal: AbortSignal) =>
+    loadRows(config, range, period, signal), [config, loadRows, period]);
+  const { state, retry } = useReportRange(config, dateRange, title, load, onTerminalAdminError);
 
   return (
     <div className="who-saw-us-top-values" data-testid={props.testId}>
@@ -264,10 +250,10 @@ function TopValuesLoad<Row>(props: Readonly<{
       {state.status === "error" ? (
         <div className="report-state report-state-error">
           <strong>{props.title} query failed.</strong><span>{state.message}</span>
-          <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+          <button className="filter-button" type="button" onClick={retry}>Retry</button>
         </div>
       ) : null}
-      {state.status === "ready" ? <div className="funnel-group-table-shell">{props.renderTable(state.rows)}</div> : null}
+      {state.status === "ready" ? <div className="funnel-group-table-shell">{props.renderTable(state.report)}</div> : null}
     </div>
   );
 }
