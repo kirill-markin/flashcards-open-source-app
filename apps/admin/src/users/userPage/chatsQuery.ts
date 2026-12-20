@@ -5,7 +5,6 @@ import type { DataTableColumn, DataTableState } from "../../table/dataTableModel
 import {
   buildDistinctOptionsSql,
   buildNamedColumnsSql,
-  emptyEnumOptions,
   parseEnumOptionsResponse,
   parsePageTotal,
 } from "../../table/dataTableServerQuery";
@@ -230,9 +229,6 @@ function buildChatSessionsEnumOptionsSql(userId: string): string {
 }
 
 export type ChatSessionsEnumOptions = ReadonlyMap<string, ReadonlyArray<string>>;
-
-/** Every enum column with no options, which the table shows until `loadChatSessionsEnumOptions` answers. */
-export const emptyChatSessionsEnumOptions: ChatSessionsEnumOptions = emptyEnumOptions(chatEnumColumnIds);
 
 export async function loadChatSessionsEnumOptions(config: AdminAppConfig, userId: string, signal: AbortSignal): Promise<ChatSessionsEnumOptions> {
   const response = await runAdminQuery(config, buildChatSessionsEnumOptionsSql(userId), signal);

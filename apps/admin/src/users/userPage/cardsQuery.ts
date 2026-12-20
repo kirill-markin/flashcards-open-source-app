@@ -6,7 +6,6 @@ import type { DataTableColumn, DataTableState } from "../../table/dataTableModel
 import {
   buildDistinctOptionsSql,
   buildNamedColumnsSql,
-  emptyEnumOptions,
   parseEnumOptionsResponse,
   parsePageTotal,
 } from "../../table/dataTableServerQuery";
@@ -196,9 +195,6 @@ function buildCardsEnumOptionsSql(userId: string): string {
 }
 
 export type CardsEnumOptions = ReadonlyMap<string, ReadonlyArray<string>>;
-
-/** Every enum column with no options, which the table shows until `loadCardsEnumOptions` answers. */
-export const emptyCardsEnumOptions: CardsEnumOptions = emptyEnumOptions(cardEnumColumnIds);
 
 export async function loadCardsEnumOptions(config: AdminAppConfig, userId: string, signal: AbortSignal): Promise<CardsEnumOptions> {
   const response = await runAdminQuery(config, buildCardsEnumOptionsSql(userId), signal);

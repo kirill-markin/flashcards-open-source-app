@@ -34,8 +34,7 @@
   visibility: visible;
 }
 
-/* Only the rows dim while a page reloads; the filter row stays live so typing keeps its focus. */
-.data-table[aria-busy="true"] .data-table-grid tbody {
+.data-table[data-previous="true"] .data-table-grid tbody {
   opacity: 0.55;
 }
 
@@ -56,6 +55,11 @@
   border: 1px solid var(--panel-border);
   border-radius: 18px;
   background: var(--panel);
+}
+
+/* Short and empty tables still need room for the open picker inside the scroll container. */
+.data-table-scroll:has(.data-table-enum-filter[open]) {
+  min-height: min(380px, 75vh);
 }
 
 .data-table-grid {
@@ -197,6 +201,14 @@ select.data-table-filter-input {
   border: 1px solid var(--panel-border);
   border-radius: 10px;
   background: var(--tooltip-bg);
+}
+
+.data-table-enum-error {
+  display: grid;
+  gap: 6px;
+  max-width: 280px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .data-table-enum-option {
