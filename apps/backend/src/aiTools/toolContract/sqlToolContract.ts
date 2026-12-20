@@ -2,6 +2,7 @@ import { REVIEW_FLOW_INSTRUCTIONS } from "../../agent/reviewContract";
 import { supportedChatFileExtensions, supportedChatImageMediaTypes } from "../../chat/attachmentPolicy";
 import { maximumImageIngestionOriginalBytes } from "../../mediaAssets/validators";
 import { getConfiguredPublicAppOrigin } from "../../shared/publicUrls";
+import { REVIEW_EVENT_RATING_DESCRIPTION } from "../sqlDialect/schema";
 import { NIBOMO_APP_CLAUSE } from "./assistantContract";
 import { MAX_SQL_BATCH_STATEMENT_COUNT, MAX_SQL_RECORD_LIMIT } from "./sqlToolLimits";
 
@@ -188,6 +189,7 @@ const SQL_DIALECT_DESCRIPTION_LINES = Object.freeze([
   "Resource semantics: cards have no deck_id column and no deck membership.",
   "A deck is a saved tag filter whose tags column defines the filter, so the only association between a card and a deck is matching tags.",
   "Decks expose deck_id, name, tags, created_at, and updated_at, and have no description column.",
+  REVIEW_EVENT_RATING_DESCRIPTION,
   "Multiple supported statements may be separated with semicolons in one sql string.",
   `A batch may contain at most ${MAX_SQL_BATCH_STATEMENT_COUNT} statements.`,
   "Schema discovery (SHOW TABLES, DESCRIBE, SHOW COLUMNS) must be its own read call and must never share a semicolon-separated sql string with statements that depend on its result, because the whole batch is composed before any statement runs.",
