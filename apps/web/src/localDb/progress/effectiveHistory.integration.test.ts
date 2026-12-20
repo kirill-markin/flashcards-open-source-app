@@ -30,7 +30,7 @@ import { BroadcastChannel } from "node:worker_threads";
 import { webcrypto } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 import { defaultWorkspaceSchedulerConfig } from "../../../../backend/src/scheduling/workspaceConfig";
-import { ALL_CARDS_REVIEW_FILTER, buildReviewEvent, buildReviewEventAppendOperation } from "../../appData/domain";
+import { ALL_CARDS_REVIEW_FILTER, buildCardUpsertOperation, buildReviewEvent, buildReviewEventAppendOperation } from "../../appData/domain";
 import { canReuseReportedDay, progressHistorySource } from "../../appData/progress/snapshots/progressCancellations";
 import { loadPersistedProgressSeries, storePersistedProgressSeries, storePersistedProgressSummary } from "../../appData/progress/storage/progressStorage";
 import { putCard } from "../cards/cards";
@@ -1735,6 +1735,7 @@ it("keeps mounted additions through pruning, settlement and staggered expiries",
         expect(leaderboard.localViewerCounts).toMatchObject({ last_24_hours: rolling, last_3_days: total, all_time: total });
       });
       const firstSettledExpiry = Math.ceil(actions.length / 2);
+      const dispatchExpiry = Math.floor(firstSettledExpiry / 2);
       const checkExpiries = async (start: number, end: number) => {
         const reads = vi.spyOn(IDBObjectStore.prototype, "get");
         const scans = vi.spyOn(IDBIndex.prototype, "getAll");
@@ -1742,7 +1743,7 @@ it("keeps mounted additions through pruning, settlement and staggered expiries",
           for (let expired = start; expired <= end; expired++) {
             await act(async () => { await vi.advanceTimersByTimeAsync(firstExpiry + (expired - 1) * 1_000 - Date.now()); });
             await checkCounts(actions.length, actions.length - expired);
-            const refresh = expired === firstSettledExpiry;
+            const refresh = expired === dispatchExpiry || expired === firstSettledExpiry;
             expect(reads.mock.contexts.filter((store) => store.name === "reviewEvents")).toHaveLength(refresh ? actions.length : 0);
             expect(scans.mock.contexts.filter((index) => index.objectStore.name === "outbox")).toHaveLength(refresh ? 1 : 0);
             reads.mockClear();
@@ -1754,8 +1755,20 @@ it("keeps mounted additions through pruning, settlement and staggered expiries",
         }
       };
       await checkCounts(actions.length, actions.length);
-      await checkExpiries(1, firstSettledExpiry - 1);
+      const operation = buildCardUpsertOperation(card, undefined);
+      await putOutboxRecord({ workspaceId, operationId: operation.operationId, operation, createdAt: at, attemptCount: 0, lastError: "" });
+      await settleOutboxBatch(workspaceId, new Map([[operation.operationId, null]]), owner, () => {});
+      await checkExpiries(1, dispatchExpiry - 1);
       await checkBoth();
+      const { batch } = await claimOutboxPushBatch(workspaceId, 1, new Set(), owner, {
+        canClaimGuestDemoCleanup: false, canPushReviewModes: true,
+      }, () => {});
+      expect(batch[0].operationId).toBe(grade.entry.actionId);
+      await checkExpiries(dispatchExpiry, dispatchExpiry);
+      const failures = new Map([[grade.entry.actionId, "Network unavailable"]]);
+      await settleOutboxBatch(workspaceId, failures, owner, () => {});
+      await settleOutboxBatch(workspaceId, failures, owner, () => {});
+      await checkExpiries(dispatchExpiry + 1, firstSettledExpiry - 1);
       await Promise.all([read(3), read(4)]);
       await act(async () => {
         await settleStudyBatch(owner, new Map(actions.map((operationId, index) => [operationId, {

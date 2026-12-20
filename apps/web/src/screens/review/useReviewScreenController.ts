@@ -180,9 +180,6 @@ export function useReviewScreenController(
   const isAnswerVisible = presentationId !== null && answerId === presentationId;
   const isSubmitting = history.undoing || isPromotionPending || (submittingId !== null && (submittingId === presentationId || presentationId === null));
   const selectedCard = currentReviewCard(activeReviewQueue);
-  const pinned = isPractice ? actions.practice?.current?.pinnedActionId !== undefined : review.reviewPin !== undefined;
-  const extraPin = pinned && selectedCard !== null
-    && !isCardInReviewScope(selectedCard, resolvedReviewFilter, deckSummaries);
   useEffect(() => {
     if (!isPractice && isSessionVerified && session !== null && activeWorkspace !== null && selectedCard !== null && !isInitialReviewLoad) {
       completeCatalogImmediateStudy(session.userId, activeWorkspace.workspaceId, selectedCard.cardId);
@@ -825,6 +822,18 @@ export function useReviewScreenController(
     session?.userId,
   ]);
 
+  const extraReviewPinCount = Number(review.reviewPin !== undefined && scheduledCard !== undefined
+    && !isCardInReviewScope(scheduledCard, resolvedReviewFilter, deckSummaries));
+  const extraPinCount = isPractice
+    ? new Set([actions.practice?.current, actions.practice?.prepared].flatMap((item) =>
+      item?.pinnedActionId !== undefined && !isCardInReviewScope(item.card, resolvedReviewFilter, deckSummaries)
+        ? [item.card.cardId] : [],
+    )).size
+    : extraReviewPinCount;
+  const queueTotalCount = isInitialReviewLoad && reviewLoadingSnapshot !== null
+    ? reviewLoadingSnapshot.reviewCounts.totalCount
+    : reviewCounts.totalCount + extraPinCount;
+
   return {
     modeActions: {
       mode, timing, presentationId, canDefer, isPromotionPending, onLater: handleLater,
@@ -890,9 +899,7 @@ export function useReviewScreenController(
       onRetry: handleRetryReviewLoad,
       onOpenMoreActions: openMoreActions,
       onReviewQueueShortcutClick: handleReviewQueueShortcutClick,
-      reviewQueueTotalCount: isInitialReviewLoad && reviewLoadingSnapshot !== null
-        ? reviewLoadingSnapshot.reviewCounts.totalCount
-        : reviewCounts.totalCount + Number(extraPin),
+      reviewQueueTotalCount: review.isRestoredTimelinePending ? null : queueTotalCount,
       reviewLoadErrorMessage,
       reviewLeaderboardBadge,
       reviewProgressBadge,
@@ -975,9 +982,10 @@ export function useReviewScreenController(
       timeline: review.queueCards,
       activeQueue: review.activeReviewQueue,
       reviewPin: review.reviewPin,
-      isLoading: review.isInitialReviewLoad || review.hasPendingDeferralChecks,
+      isLoading: review.isInitialReviewLoad || review.isRestoredTimelinePending || review.hasPendingDeferralChecks,
+      loadError: review.isRestoredTimelinePending ? review.reviewLoadErrorMessage : "",
       // Later can bring the last off-page card into the pinned preview before the next snapshot.
-      hasMoreTimelineCards: review.hasTimelineContinuation && actions.reviewQueueCards.length < review.timelineCardCount + Number(extraPin),
+      hasMoreTimelineCards: review.hasTimelineContinuation && actions.reviewQueueCards.length < review.timelineCardCount + extraReviewPinCount,
       workspaceId: activeWorkspace?.workspaceId ?? null,
       owner: cloudSettings,
       filter: resolvedReviewFilter,

@@ -24,8 +24,8 @@ import com.flashcardsopensourceapp.data.local.model.progress.ProgressStreakLeade
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressStreakLeaderboardSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummaryScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummarySnapshot
+import com.flashcardsopensourceapp.data.local.model.progress.createRenderedProgressLeaderboard
 import com.flashcardsopensourceapp.data.local.model.progress.createRenderedProgressStreakLeaderboard
-import com.flashcardsopensourceapp.data.local.model.progress.projectProgressLeaderboard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatusSnapshot
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.ProgressLeaderboardCachedPayload
@@ -356,7 +356,7 @@ internal fun createProgressLeaderboardStoreState(
             scopeKey = inputs.scopeKey,
             cloudState = inputs.cloudState,
             leaderboard = leaderboard,
-            renderedLeaderboard = projectProgressLeaderboard(leaderboard) { counts.getValue(it.windowKey) },
+            renderedLeaderboard = createRenderedProgressLeaderboard(leaderboard, counts),
             payloadUpdatedAtMillis = inputs.serverBase?.updatedAtMillis,
             viewerLocalQualifiedCounts = counts,
             isRefreshDue = isProgressLeaderboardRefreshDue(leaderboard, now),

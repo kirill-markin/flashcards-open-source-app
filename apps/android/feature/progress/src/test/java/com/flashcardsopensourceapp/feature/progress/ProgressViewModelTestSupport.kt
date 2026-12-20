@@ -362,8 +362,7 @@ internal fun createProgressReviewScheduleSnapshot(): ProgressReviewScheduleSnaps
 internal fun createProgressLeaderboardSnapshot(): ProgressLeaderboardSnapshot {
     return createProgressLeaderboardSnapshot(
         cloudState = CloudAccountState.LINKED,
-        leaderboard = createCloudProgressLeaderboard(),
-        viewerLocalQualifiedCounts = emptyMap()
+        leaderboard = createCloudProgressLeaderboard()
     )
 }
 
@@ -374,7 +373,9 @@ internal fun createProgressLeaderboardSnapshot(
     return createProgressLeaderboardSnapshot(
         cloudState = cloudState,
         leaderboard = leaderboard,
-        viewerLocalQualifiedCounts = emptyMap()
+        viewerLocalQualifiedCounts = leaderboard?.windows.orEmpty().associate { window ->
+            window.windowKey to window.viewer.qualifiedReviewCount
+        }
     )
 }
 
@@ -383,8 +384,7 @@ internal fun createProgressLeaderboardSnapshot(
 ): ProgressLeaderboardSnapshot {
     return createProgressLeaderboardSnapshot(
         cloudState = CloudAccountState.LINKED,
-        leaderboard = leaderboard,
-        viewerLocalQualifiedCounts = emptyMap()
+        leaderboard = leaderboard
     )
 }
 

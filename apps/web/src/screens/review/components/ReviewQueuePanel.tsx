@@ -28,11 +28,11 @@ type ScheduledQueue = Readonly<{
 type PracticeQueue = Readonly<{
   mode: "practice";
   practice: PracticeSnapshot | null;
-  loadError: string;
   previewPractice: (limit: number) => Promise<PracticePreview | null>;
 }>;
 
 export type ReviewQueuePanelProps = (ScheduledQueue | PracticeQueue) & Readonly<{
+  loadError: string;
   scope: string;
   workspaceId: string | null;
   owner: CloudSettings | null;
@@ -76,13 +76,12 @@ async function firstReviewPage(
 export function ReviewQueuePanel(props: ReviewQueuePanelProps & Readonly<{
   surface: "standaloneQueue" | "studyOptionsQueue";
 }>): ReactElement {
-  const { mode, onClose, onOpenCard, surface } = props;
+  const { mode, loadError, onClose, onOpenCard, surface } = props;
   const { messages, t, formatCount, formatDateTime } = useI18n();
   const { indexedDbOpenRecoveryState, requireSyncCacheOwnerReload } = useAppErrorDialog();
   const closeLabel = t("reviewScreen.queue.close");
-  const practiceLoadError = mode === "practice" ? props.loadError : "";
   const source = mode === "practice"
-    ? props.loadError === "" ? props.practice : null
+    ? loadError === "" ? props.practice : null
     : props.isLoading ? null : props.timeline;
   const [projection, setProjection] = useState<QueueProjection | null>(null);
   const page = projection?.source === source ? projection : null;
@@ -210,9 +209,9 @@ export function ReviewQueuePanel(props: ReviewQueuePanelProps & Readonly<{
     else if (source !== null) refreshReviewPages();
   }, [mode, source]);
 
-  const cards = practiceLoadError !== "" ? [] : projection?.cards ?? (mode === "review" && !props.isLoading ? props.cards : []);
+  const cards = loadError !== "" ? [] : projection?.cards ?? (mode === "review" && !props.isLoading ? props.cards : []);
   const selectedCardId = mode === "review" ? props.activeQueue[0]?.cardId : props.practice?.current?.card.cardId;
-  const isLoading = practiceLoadError === "" && (page?.isLoading ?? (mode === "practice" || props.isLoading || projection !== null));
+  const isLoading = loadError === "" && (page?.isLoading ?? (mode === "practice" || props.isLoading || projection !== null));
   const canLoadMore = mode === "review" && (projection === null ? props.hasMoreTimelineCards : projection.nextCursor !== null);
   const canRetry = mode === "review" && page?.failed === true;
   const now = Date.now();
@@ -224,7 +223,8 @@ export function ReviewQueuePanel(props: ReviewQueuePanelProps & Readonly<{
           <h2 className="panel-subtitle" id="review-queue-title">{t("reviewScreen.queue.title")} · {t(`reviewScreen.mode.${mode}`)}</h2>
           <span className="review-queue-caption" role="status">
             {openingCardId !== null ? t("cardForm.loading")
-              : isLoading ? t("reviewScreen.queue.loading") : formatCount(cards.length, messages.common.countLabels.card)}
+              : isLoading ? t("reviewScreen.queue.loading")
+              : loadError === "" ? formatCount(cards.length, messages.common.countLabels.card) : null}
           </span>
         </div>
         <button
@@ -240,8 +240,8 @@ export function ReviewQueuePanel(props: ReviewQueuePanelProps & Readonly<{
       </div>
       <div className="review-queue-list" ref={queueList} tabIndex={0} aria-busy={isLoading} role="region" aria-labelledby="review-queue-title">
         <span id={editLabelId} hidden>{t("reviewEditor.title")}</span>
-        {practiceLoadError !== "" || page?.failed ? (
-          <p className="error-banner" role="alert">{practiceLoadError || t("appError.technicalError.message")}</p>
+        {loadError !== "" || page?.failed ? (
+          <p className="error-banner" role="alert">{loadError || t("appError.technicalError.message")}</p>
         ) : cards.length === 0 && !isLoading ? (
           <p className="subtitle">{t("reviewScreen.empty.queue")}</p>
         ) : null}

@@ -187,19 +187,10 @@ fun createRenderedProgressLeaderboard(
     leaderboard: CloudProgressLeaderboard?,
     viewerLocalQualifiedCounts: Map<ProgressLeaderboardWindowKey, Int>
 ): CloudProgressLeaderboard? {
-    return projectProgressLeaderboard(leaderboard) { window ->
-        maxOf(window.viewer.qualifiedReviewCount, viewerLocalQualifiedCounts[window.windowKey] ?: 0)
-    }
-}
-
-internal fun projectProgressLeaderboard(
-    leaderboard: CloudProgressLeaderboard?,
-    viewerCount: (CloudProgressLeaderboardWindow) -> Int
-): CloudProgressLeaderboard? {
     if (leaderboard == null || leaderboard.status != ProgressLeaderboardStatus.READY) return leaderboard
     return leaderboard.copy(
         windows = leaderboard.windows.map { window ->
-            window.toRenderedProgressLeaderboardWindow(viewerCount(window))
+            window.toRenderedProgressLeaderboardWindow(viewerLocalQualifiedCounts.getValue(window.windowKey))
         }
     )
 }

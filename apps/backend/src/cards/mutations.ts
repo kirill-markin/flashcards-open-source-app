@@ -670,14 +670,14 @@ export async function deleteMergedGuestDemoInExecutor(
     || card.clientUpdatedAt !== normalizeIsoTimestamp(expected.expectedClientUpdatedAt, "expectedClientUpdatedAt")
     || card.tags.length !== 1 || card.tags[0] !== "demo"
     || establishOnboardingDemoMetadata(card.metadata, card).onboardingDemo?.wasEdited === true
-    || !incomingLwwMetadataWins(normalizedMetadata, toCardSnapshotLwwMetadata(card, row.maintenance_snapshot_lww_at))) {
+    || !incomingLwwMetadataWins(normalizedMetadata, toCardSnapshotLwwMetadata(card, row.maintenance_snapshot_lww_at))
+    || row.study_fenced) {
     return null;
   }
 
   // Match guest transfer eligibility even when no action remains undoable.
   const history = await executor.query(
     `SELECT 1 WHERE EXISTS (SELECT 1 FROM content.study_actions WHERE workspace_id = $1 AND card_id = $2)
-        OR EXISTS (SELECT 1 FROM content.study_card_fences WHERE workspace_id = $1 AND card_id = $2)
         OR EXISTS (SELECT 1 FROM content.review_events AS event
           JOIN content.study_cancellations USING (workspace_id, review_event_id)
           WHERE event.workspace_id = $1 AND event.card_id = $2)`,

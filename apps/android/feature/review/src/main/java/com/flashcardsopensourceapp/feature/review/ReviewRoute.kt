@@ -684,7 +684,7 @@ fun ReviewRoute(
             val hasAnswer = uiState.isAnswerVisible || widgetAnswerRequestId != null
             val hasSecondaryActions = hasAnswer || screen.isLaterEnabled || onUndo != null
             val showReviewGuide = firstReviewOnboardingCompleted == false && screen.mode == AnalyticsReviewMode.REVIEW
-            val actionSpacing = if (showReviewGuide && hasSecondaryActions) 32.dp else reviewActionSpacing
+            val actionSpacing = if (showReviewGuide && hasSecondaryActions) 56.dp else reviewActionSpacing
             val contentHeight = maxHeight - innerPadding.calculateTopPadding() - innerPadding.calculateBottomPadding()
             val primaryHeight = if (hasAnswer) reviewRatingGridMinHeight else reviewShowAnswerButtonMinHeight
             val secondaryHeight = if (hasSecondaryActions) reviewStudyButtonMinHeight + actionSpacing else 0.dp
