@@ -180,6 +180,9 @@ const cardColumnDescriptors: ReadonlyArray<SqlColumnDescriptor> = Object.freeze(
   },
 ]);
 
+export const REVIEW_EVENT_RATING_DESCRIPTION =
+  "review_events.rating uses the integer scale 0=Again (failed recall), 1=Hard, 2=Good, 3=Easy. A rating of 0 never flags a manual or imported event.";
+
 const SQL_RESOURCE_DESCRIPTORS: Readonly<Record<SqlResourceName, SqlResourceDescriptor>> = Object.freeze({
   workspace: {
     resourceName: "workspace",
@@ -375,7 +378,7 @@ const SQL_RESOURCE_DESCRIPTORS: Readonly<Record<SqlResourceName, SqlResourceDesc
         readOnly: true,
         filterable: true,
         sortable: true,
-        description: "Submitted review rating.",
+        description: REVIEW_EVENT_RATING_DESCRIPTION,
       },
       {
         columnName: "reviewed_at_client",
