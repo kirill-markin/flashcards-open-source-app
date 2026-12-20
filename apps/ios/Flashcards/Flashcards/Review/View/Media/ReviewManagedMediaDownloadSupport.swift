@@ -3,9 +3,8 @@ import Foundation
 private let reviewManagedMediaDownloadMaxAttempts: Int = 3
 private let reviewManagedMediaDownloadRangeChunkSizeBytes: Int64 = 1_048_576
 private let reviewManagedMediaDownloadRetryDelayNanoseconds: UInt64 = 500_000_000
-private let reviewManagedMediaDownloadResponseBodyMaxBytes: Int = 2_048
 
-private struct ReviewManagedMediaDownloadRange: Sendable {
+struct ReviewManagedMediaDownloadRange: Codable, Equatable, Sendable {
     let startByte: Int64
     let endByte: Int64
     let totalSizeBytes: Int64
@@ -39,84 +38,113 @@ private struct ReviewManagedMediaContentRange: Sendable {
     }
 }
 
-private struct ReviewManagedMediaHTTPStatusError: LocalizedError, Sendable {
+struct ReviewManagedMediaHTTPStatusError: LocalizedError, Sendable {
     let mediaAssetId: String
     let rangeHeader: String
     let statusCode: Int
-    let responseBody: String
 
     var errorDescription: String? {
-        "Managed media ranged download failed with status \(self.statusCode) for mediaAssetId=\(self.mediaAssetId) range=\(self.rangeHeader) responseBody=\(self.responseBody)"
+        "Managed media ranged download failed with status \(self.statusCode) for mediaAssetId=\(self.mediaAssetId) range=\(self.rangeHeader)"
     }
 
-    init(mediaAssetId: String, rangeHeader: String, statusCode: Int, responseBody: String) {
+    init(mediaAssetId: String, rangeHeader: String, statusCode: Int) {
         self.mediaAssetId = mediaAssetId
         self.rangeHeader = rangeHeader
         self.statusCode = statusCode
-        self.responseBody = responseBody
     }
 }
 
-func downloadReviewManagedMediaBlobFileToCache(
-    downloadURL: URL,
-    databaseURL: URL,
-    mediaAsset: MediaAsset,
-    expectedSha256: String,
-    session: URLSession,
-    retryScope: IOSObservationScope
-) async throws -> URL {
-    let destinationURL = try reviewManagedMediaCacheFileURL(
-        databaseURL: databaseURL,
-        sha256: expectedSha256
-    )
-    let partialFileURL = try reviewManagedMediaPartialCacheFileURL(
-        databaseURL: databaseURL,
-        sha256: expectedSha256
-    )
-    let downloadedFileURL = try await downloadReviewManagedMediaBlob(
-        downloadURL: downloadURL,
-        partialFileURL: partialFileURL,
-        mediaAsset: mediaAsset,
-        session: session,
-        retryScope: retryScope
-    )
-
-    do {
-        try validateReviewManagedMediaBlob(
-            fileURL: downloadedFileURL,
-            mediaAsset: mediaAsset,
-            expectedSha256: expectedSha256
-        )
-    } catch {
-        try removeReviewManagedMediaPartialDownloadAfterFailure(
-            fileURL: downloadedFileURL,
-            mediaAssetId: mediaAsset.mediaAssetId,
-            failure: error,
-            reason: "validation_failed"
-        )
-    }
-
-    let publishedURL = try publishReviewManagedMediaPartialBlobFile(
-        partialFileURL: downloadedFileURL,
-        destinationURL: destinationURL,
-        mediaAssetId: mediaAsset.mediaAssetId
-    )
-    guard publishedURL.path == destinationURL.path else {
-        throw LocalStoreError.database(
-            "Managed media cache publish returned unexpected path for mediaAssetId=\(mediaAsset.mediaAssetId): expected \(destinationURL.path), received \(publishedURL.path)"
-        )
-    }
-
-    return publishedURL
+// A clean retry keeps its own suffix across URLSession relaunches, even for many ranges.
+func offlineMediaPartialURL(_ file: URL) -> URL {
+    let retry = file.appendingPathExtension("clean")
+    return FileManager.default.fileExists(atPath: retry.path) ? retry : file
 }
 
-private func downloadReviewManagedMediaBlob(
+struct DiscardedMediaPrefix: Error {}
+
+// Both transports share one serialized prefix per digest.
+actor OfflineMediaPartial {
+    private let original: URL
+    private lazy var file = offlineMediaPartialURL(original)
+    private var resumed: Bool?
+
+    init(databaseURL: URL, digest: String) throws {
+        original = try reviewManagedMediaPartialCacheFileURL(databaseURL: databaseURL, sha256: digest)
+    }
+
+    static func isComplete(file: URL, asset: MediaAsset) -> Bool {
+        if asset.sizeBytes == 0 { return true }
+        guard FileManager.default.fileExists(atPath: file.path) else { return false }
+        do {
+            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            return values.isRegularFile == true && values.fileSize == Int(exactly: asset.sizeBytes)
+        } catch {
+            offlineMediaLogger.warning("Partial lookup failed asset=\(asset.mediaAssetId) code=\((error as NSError).code)")
+            return false
+        }
+    }
+
+    func isComplete(asset: MediaAsset) -> Bool {
+        Self.isComplete(file: file, asset: asset)
+    }
+
+    func nextRange(asset: MediaAsset, chunkSize: Int64) throws -> ReviewManagedMediaDownloadRange? {
+        try Task.checkCancellation()
+        let offset = try prepareReviewManagedMediaPartialDownloadFile(
+            partialFileURL: file, mediaAssetId: asset.mediaAssetId, expectedSizeBytes: asset.sizeBytes
+        )
+        if resumed == nil { resumed = offset > 0 }
+        return try planNextReviewManagedMediaDownloadRange(
+            startByte: offset, totalSizeBytes: asset.sizeBytes, chunkSizeBytes: chunkSize, mediaAssetId: asset.mediaAssetId
+        )
+    }
+
+    func append(_ chunk: Data, range: ReviewManagedMediaDownloadRange, asset: MediaAsset) throws {
+        try Task.checkCancellation()
+        guard range.totalSizeBytes == asset.sizeBytes, range.sizeBytes == chunk.count,
+              range.endByte - range.startByte + 1 == range.sizeBytes, range.endByte < asset.sizeBytes else {
+            throw ReviewManagedMediaUnavailableReason.corrupt
+        }
+        if resumed == nil { resumed = range.startByte > 0 }
+        let handle = try openReviewManagedMediaPartialFileForWriting(partialFileURL: file, mediaAssetId: asset.mediaAssetId)
+        do {
+            guard try handle.seekToEnd() == range.startByte else { throw ReviewManagedMediaUnavailableReason.temporary }
+            try appendReviewManagedMediaPartialChunk(fileHandle: handle, chunk: chunk, mediaAssetId: asset.mediaAssetId)
+        } catch {
+            try closeReviewManagedMediaPartialFileAfterFailure(fileHandle: handle, mediaAssetId: asset.mediaAssetId, failure: error)
+        }
+        try closeReviewManagedMediaPartialFile(fileHandle: handle, mediaAssetId: asset.mediaAssetId)
+    }
+
+    func validate(asset: MediaAsset) throws -> URL {
+        try Task.checkCancellation()
+        do {
+            try validateReviewManagedMediaBlob(fileURL: file, mediaAsset: asset, expectedSha256: asset.sha256.lowercased())
+            return file
+        } catch LocalStoreError.validation(let message) {
+            try Task.checkCancellation()
+            if resumed != false && file.pathExtension != "clean" {
+                try FileManager.default.removeItem(at: file)
+                file = file.appendingPathExtension("clean")
+                resumed = false
+                offlineMediaLogger.warning("Discarded invalid resumed prefix asset=\(asset.mediaAssetId)")
+                throw DiscardedMediaPrefix()
+            }
+            try removeReviewManagedMediaPartialDownloadAfterFailure(
+                fileURL: file, mediaAssetId: asset.mediaAssetId,
+                failure: LocalStoreError.validation(message), reason: "validation_failed"
+            )
+        }
+    }
+}
+
+func downloadReviewManagedMediaBlob(
     downloadURL: URL,
-    partialFileURL: URL,
+    partial: OfflineMediaPartial,
     mediaAsset: MediaAsset,
     session: URLSession,
     retryScope: IOSObservationScope
-) async throws -> URL {
+) async throws {
     guard mediaAsset.sizeBytes >= 0 else {
         throw LocalStoreError.validation(
             "Managed media asset size must be non-negative for mediaAssetId=\(mediaAsset.mediaAssetId)"
@@ -128,7 +156,7 @@ private func downloadReviewManagedMediaBlob(
         do {
             return try await downloadReviewManagedMediaBlobAttempt(
                 downloadURL: downloadURL,
-                partialFileURL: partialFileURL,
+                partial: partial,
                 mediaAsset: mediaAsset,
                 session: session
             )
@@ -152,9 +180,12 @@ private func downloadReviewManagedMediaBlob(
                     apiBaseUrl: nil
                 )
             )
+        } catch let reason as ReviewManagedMediaUnavailableReason {
+            throw reason
         } catch let localError as LocalStoreError {
             throw localError
         } catch {
+            if mediaStorageFull(error) { throw ReviewManagedMediaUnavailableReason.space }
             let safeError = safeReviewManagedMediaDownloadError(
                 error: error,
                 mediaAssetId: mediaAsset.mediaAssetId
@@ -173,7 +204,7 @@ private func downloadReviewManagedMediaBlob(
                 attempt: attempt,
                 retryScope: retryScope,
                 transportDiagnostics: makeIOSNetworkTransportDiagnostics(
-                    error: error,
+                    error: safeError,
                     httpMethod: "GET",
                     endpointPath: downloadURL.path,
                     apiBaseUrl: nil
@@ -190,62 +221,16 @@ private func downloadReviewManagedMediaBlob(
 
 private func downloadReviewManagedMediaBlobAttempt(
     downloadURL: URL,
-    partialFileURL: URL,
+    partial: OfflineMediaPartial,
     mediaAsset: MediaAsset,
     session: URLSession
-) async throws -> URL {
+) async throws {
     try Task.checkCancellation()
-    let resumedSizeBytes = try prepareReviewManagedMediaPartialDownloadFile(
-        partialFileURL: partialFileURL,
-        mediaAssetId: mediaAsset.mediaAssetId,
-        expectedSizeBytes: mediaAsset.sizeBytes
-    )
-    guard resumedSizeBytes < mediaAsset.sizeBytes else {
-        return partialFileURL
-    }
-
-    let fileHandle = try openReviewManagedMediaPartialFileForWriting(
-        partialFileURL: partialFileURL,
-        mediaAssetId: mediaAsset.mediaAssetId
-    )
-    do {
-        var downloadedSizeBytes = resumedSizeBytes
-        try seekReviewManagedMediaPartialFileToEnd(
-            fileHandle: fileHandle,
-            mediaAssetId: mediaAsset.mediaAssetId
+    while let range = try await partial.nextRange(asset: mediaAsset, chunkSize: reviewManagedMediaDownloadRangeChunkSizeBytes) {
+        let chunk = try await downloadReviewManagedMediaRangeChunk(
+            downloadURL: downloadURL, mediaAssetId: mediaAsset.mediaAssetId, range: range, session: session
         )
-        while let range = try planNextReviewManagedMediaDownloadRange(
-            startByte: downloadedSizeBytes,
-            totalSizeBytes: mediaAsset.sizeBytes,
-            chunkSizeBytes: reviewManagedMediaDownloadRangeChunkSizeBytes,
-            mediaAssetId: mediaAsset.mediaAssetId
-        ) {
-            let chunk = try await downloadReviewManagedMediaRangeChunk(
-                downloadURL: downloadURL,
-                mediaAssetId: mediaAsset.mediaAssetId,
-                range: range,
-                session: session
-            )
-            try Task.checkCancellation()
-            try appendReviewManagedMediaPartialChunk(
-                fileHandle: fileHandle,
-                chunk: chunk,
-                mediaAssetId: mediaAsset.mediaAssetId
-            )
-            downloadedSizeBytes += Int64(chunk.count)
-        }
-
-        try closeReviewManagedMediaPartialFile(
-            fileHandle: fileHandle,
-            mediaAssetId: mediaAsset.mediaAssetId
-        )
-        return partialFileURL
-    } catch {
-        try closeReviewManagedMediaPartialFileAfterFailure(
-            fileHandle: fileHandle,
-            mediaAssetId: mediaAsset.mediaAssetId,
-            failure: error
-        )
+        try await partial.append(chunk, range: range, asset: mediaAsset)
     }
 }
 
@@ -298,6 +283,13 @@ private func downloadReviewManagedMediaRangeChunk(
         )
     }
 
+    try validateReviewMediaResponse(httpResponse: httpResponse, data: data, range: range, mediaAssetId: mediaAssetId)
+    return data
+}
+
+func validateReviewMediaResponse(
+    httpResponse: HTTPURLResponse, data: Data, range: ReviewManagedMediaDownloadRange, mediaAssetId: String
+) throws {
     if httpResponse.statusCode == 206 {
         try validateReviewManagedMediaPartialRangeResponse(
             httpResponse: httpResponse,
@@ -305,7 +297,7 @@ private func downloadReviewManagedMediaRangeChunk(
             range: range,
             mediaAssetId: mediaAssetId
         )
-        return data
+        return
     }
 
     if httpResponse.statusCode == 200 && range.isFullObjectRange {
@@ -314,7 +306,7 @@ private func downloadReviewManagedMediaRangeChunk(
             range: range,
             mediaAssetId: mediaAssetId
         )
-        return data
+        return
     }
 
     if httpResponse.statusCode >= 200 && httpResponse.statusCode < 300 {
@@ -326,8 +318,7 @@ private func downloadReviewManagedMediaRangeChunk(
     throw ReviewManagedMediaHTTPStatusError(
         mediaAssetId: mediaAssetId,
         rangeHeader: range.headerValue,
-        statusCode: httpResponse.statusCode,
-        responseBody: reviewManagedMediaDownloadResponseBodySummary(data: data)
+        statusCode: httpResponse.statusCode
     )
 }
 
@@ -452,14 +443,6 @@ private func parseReviewManagedMediaContentRange(
         endByte: endByte,
         totalSizeBytes: totalSizeBytes
     )
-}
-
-private func reviewManagedMediaDownloadResponseBodySummary(data: Data) -> String {
-    guard data.isEmpty == false else {
-        return ""
-    }
-
-    return String(decoding: data.prefix(reviewManagedMediaDownloadResponseBodyMaxBytes), as: UTF8.self)
 }
 
 private func safeReviewManagedMediaDownloadError(

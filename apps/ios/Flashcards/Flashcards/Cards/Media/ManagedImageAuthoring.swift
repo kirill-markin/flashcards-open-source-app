@@ -1,4 +1,8 @@
 import Foundation
+import os
+
+// Reserve through rollback, without holding a lock during the write or SQLite transaction.
+let provisionalMediaFiles = OSAllocatedUnfairLock(initialState: [URL: [CheckedContinuation<Void, Never>]]())
 
 struct ManagedImageAuthoringResult: Hashable, Sendable {
     let mediaAsset: MediaAsset
@@ -45,6 +49,17 @@ func authorManagedImage(
         databaseURL: database.databaseURL,
         sha256: preparedImage.sha256
     )
+    guard provisionalMediaFiles.withLock({ files in
+        guard files[cacheURL] == nil else { return false }
+        files[cacheURL] = []
+        return true
+    }) else {
+        throw LocalStoreError.database("Managed image authoring already in progress path=\(cacheURL.path)")
+    }
+    defer {
+        let readers = provisionalMediaFiles.withLock { $0.removeValue(forKey: cacheURL) }
+        for reader in readers ?? [] { reader.resume() }
+    }
     let cacheFileExistedBeforeWrite = FileManager.default.fileExists(atPath: cacheURL.path)
 
     try writeManagedImageBlobCacheFile(data: preparedImage.data, fileURL: cacheURL)

@@ -83,10 +83,14 @@ final class ReviewManagedMediaState {
         self.loadTask = Task { [weak self] in
             while Task.isCancelled == false {
                 let version = store.localReadVersion
+                let mediaRevision = store.offlineMedia.revision(for: request.mediaAssetId)
                 let result = await store.loadReviewManagedMedia(mediaAssetId: request.mediaAssetId)
                 guard let self, Task.isCancelled == false, self.generation == generation,
                       store.workspace?.workspaceId == request.workspaceId else { return }
                 guard version == store.localReadVersion else { continue }
+                if result.mediaURL == nil, mediaRevision != store.offlineMedia.revision(for: request.mediaAssetId) {
+                    continue
+                }
                 if self.loadResult?.mediaURL != result.mediaURL { self.resetResolvedMedia() }
                 self.loadResult = result
                 self.isLoading = false
