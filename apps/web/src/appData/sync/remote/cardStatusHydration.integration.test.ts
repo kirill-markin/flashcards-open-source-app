@@ -23,7 +23,7 @@ import { makeCard, makeDeck, workspaceId } from "../../../localDb/core/testSuppo
 import { calculatePendingProgressReviewScheduleCardTotalDelta, loadLocalProgressReviewSchedule } from "../../../localDb/reviews/reviewSchedule";
 import { applyProgressCancellations } from "../../../localDb/progress/effectiveHistory";
 import { commitStudyAction } from "../../../localDb/reviews/studyActions";
-import { bootstrapStudyBasis } from "../../../localDb/sync/studySync";
+import { bootstrapStudyBasis, settleStudyBatch } from "../../../localDb/sync/studySync";
 import { loadStudyState, requestStudyCancellations, topStudyAction } from "../../../localDb/reviews/studyState";
 import { loadReviewEventsForSql, loadReviewQueueSnapshot, putLocalReview } from "../../../localDb/reviews/reviews";
 import { applyPracticeHistorySyncPage, loadPracticeHistoryCheckpoint } from "../../../localDb/reviews/practiceHistory";
@@ -41,7 +41,7 @@ import { loadCloudSettings, putCloudSettings, runSyncCacheWrite, SyncCacheOwnerC
 import { loadPendingCardAddition, rememberCardAdditionReset } from "../../../localDb/sync/cardAdditionOnboarding";
 import {
   listOutboxRecords, listStatusReceipts, putOutboxRecord, queuePracticeAnswerInTransaction, queueReviewDeferralInTransaction,
-  requestWorkspaceOutboxRecords,
+  claimOutboxPushBatch, recheckOutboxBatchAfterSessionRefusal, recordOutboxSessionRefusal, requestWorkspaceOutboxRecords,
 } from "../../../localDb/sync/outbox";
 import type { Card, MediaAsset, ReviewDeferralPayload, SyncPushOperation } from "../../../types";
 import { ALL_CARDS_REVIEW_FILTER, buildCardUpsertOperation, CardSuspendedError } from "../../domain";
@@ -211,6 +211,115 @@ describe("card status hydration and sync", () => {
 
     const otherCard = { ...card, cardId: "ba9f1fb4-f27f-4606-9450-eb0932b99b80" };
     const practiceLater = { ...tap, kind: "practice_later", sessionId: answer.sessionId, delaySeconds: 30 } as const;
+
+    async function queueStudyDemo() {
+      const demo = { ...card, ...await buildDemoCardText(), tags: ["demo"] };
+      await putCard("guest-workspace", demo);
+      const capture = await captureGuestDemoCards("guest-workspace");
+      await putCard(workspaceId, demo);
+      await putCard(workspaceId, otherCard);
+      expect(await queueMergedGuestDemoCleanup(workspaceId, capture, createdAt)).toBe(true);
+      return (await listOutboxRecords(workspaceId))[0].operation;
+    }
+
+    const claimCleanup = (onlyOperationIds?: ReadonlySet<string>) => claimOutboxPushBatch(workspaceId, 1, new Set(), owner, {
+      canClaimGuestDemoCleanup: true, canPushReviewModes: true, onlyOperationIds,
+    }, owner.requireCurrentWorkspace);
+
+    it.each([
+      grade, { ...tap, kind: "review_later", delaySeconds: 30 }, practiceLater,
+      { ...practiceLater, kind: "practice_rating", rating: 2, timeZone: "UTC", shownEarly: false },
+    ] as const)("drops queued demo cleanup before the first claim with a pending $kind", async (action) => {
+      const cleanup = await queueStudyDemo();
+      const studied = await commitStudyAction(owner, action);
+      const [first, second] = await listOutboxRecords(workspaceId);
+      expect(first.operation).toEqual(cleanup);
+      expect(second.operationId).toBe(studied.entry.actionId);
+      expect((await claimCleanup()).batch.map(({ operation }) => operation)).toEqual([second.operation]);
+      expect((await listOutboxRecords(workspaceId)).map(({ operation }) => operation)).toEqual([second.operation]);
+      expect(await loadCardById(workspaceId, card.cardId)).toEqual(studied.card);
+    });
+
+    it.each(["supported", "unsupported", "interrupted", "untouched"])("defers demo cleanup during the edit probe (%s)", async (probe) => {
+      const cleanup = await queueStudyDemo();
+      const { entry } = await commitStudyAction(owner, { ...grade, card: otherCard });
+      const [, rating] = await listOutboxRecords(workspaceId);
+      await settleStudyBatch(owner, new Map([[entry.actionId, cardPushReceipt(rating.operation, "applied", 43)]]), owner.requireCurrentWorkspace);
+      await editFront(otherCard.cardId);
+      const [, edit] = await listOutboxRecords(workspaceId);
+      expect(edit.requiresStudySupport).toBe(true);
+
+      const sent: Array<SyncPushOperation> = [];
+      let probes = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        if (String(url).endsWith("/sync/pull")) {
+          const [pending] = await listOutboxRecords(workspaceId);
+          expect(pending.operation).toEqual(cleanup);
+          expect(pending.guestDemoCleanupDispatched).toBeUndefined();
+          probes += 1;
+          if (probe !== "untouched") await commitStudyAction(owner, practiceLater);
+          if (probe === "interrupted") return new Response(null, { status: 503 });
+          return createJsonResponse({
+            changes: [], nextHotChangeId: 42, hasMore: false, reviewDeferralsIncluded: true,
+            study: probe === "unsupported" ? undefined : {
+              version: 1, stack: [], cancellations: [], nextCancellationSequenceId: 0, cancellationsHaveMore: false,
+            },
+          });
+        }
+        expect(String(url)).toMatch(/\/sync\/push$/);
+        const { operations } = JSON.parse(String(init?.body)) as { operations: Array<SyncPushOperation> };
+        sent.push(...operations);
+        return createJsonResponse({ operations: operations.map((op) => cardPushReceipt(op, "applied", op.entityType === "card" ? 44 : null)) });
+      });
+      if (probe === "interrupted") {
+        await expect(pushOutbox(input)).rejects.toMatchObject({ statusCode: 503 });
+        expect(sent).toEqual([]);
+      } else if (probe === "unsupported") {
+        await expect(pushOutbox(input)).rejects.toThrow("Study sync unavailable");
+      } else {
+        await pushOutbox(input);
+      }
+      if (probe === "interrupted") await pushOutbox(input);
+      expect(probes).toBe(1);
+      const later = { entityType: "study_action", payload: { kind: "practice_later", cardId: card.cardId } };
+      if (probe === "untouched") expect(sent).toEqual([cleanup, edit.operation]);
+      else expect(sent).toMatchObject(probe === "unsupported" ? [later] : [edit.operation, later]);
+      expect((await listOutboxRecords(workspaceId)).map((row) => row.operation)).toEqual(probe === "unsupported" ? [edit.operation] : []);
+    });
+
+    it("protects the demo from a split cleanup retry when only its Undo is pending", async () => {
+      const cleanup = await queueStudyDemo();
+      const { entry } = await commitStudyAction(owner, practiceLater);
+      const [, action] = await listOutboxRecords(workspaceId);
+      await settleStudyBatch(owner, new Map([[entry.actionId, cardPushReceipt(action.operation, "applied", null)]]), owner.requireCurrentWorkspace);
+      await commitStudyAction(owner, { kind: "undo", tappedAtMillis: tap.tappedAtMillis, targetActionId: entry.actionId });
+      expect((await claimCleanup(new Set([cleanup.operationId]))).batch).toEqual([]);
+      expect(await listOutboxRecords(workspaceId)).toMatchObject([{ operation: { entityType: "study_undo", entityId: entry.actionId } }]);
+    });
+
+    it("allows demo cleanup for study on another card, owner or workspace", async () => {
+      const cleanup = await queueStudyDemo();
+      await commitStudyAction(owner, practiceLater);
+      const [, action] = await listOutboxRecords(workspaceId);
+      await putOutboxRecord({ ...action, workspaceId: "another-workspace" });
+      await putOutboxRecord({ ...action, reviewModeOwnerKey: "user:another-user" });
+      await commitStudyAction(owner, { ...practiceLater, card: otherCard });
+      expect((await claimCleanup()).batch).toMatchObject([{ operation: cleanup, guestDemoCleanupDispatched: "first_attempt" }]);
+    });
+
+    it.each(["refused", "unknown"])("handles pending demo study when the cleanup outcome is %s", async (outcome) => {
+      const cleanup = await queueStudyDemo();
+      const { batch } = await claimCleanup();
+      expect(batch).toMatchObject([{ operation: cleanup, guestDemoCleanupDispatched: "first_attempt" }]);
+      if (outcome === "refused") await recordOutboxSessionRefusal(workspaceId, batch, owner);
+      const { entry } = await commitStudyAction(owner, practiceLater);
+      if (outcome === "refused") {
+        expect(await recheckOutboxBatchAfterSessionRefusal(workspaceId, batch, owner, owner.requireCurrentWorkspace)).toEqual([]);
+        expect((await claimCleanup()).batch).toMatchObject([{ operationId: entry.actionId }]);
+      } else {
+        expect((await claimCleanup()).batch).toMatchObject([{ operation: cleanup, guestDemoCleanupDispatched: true }]);
+      }
+    });
 
     it("undoes an expired Later after undoing the following grade without reviving the hold", async () => {
       const later = await commitStudyAction(owner, { ...tap, kind: "review_later", delaySeconds: 30 });

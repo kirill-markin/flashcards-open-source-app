@@ -53,6 +53,7 @@ async function pushOutboxBatches(input: WorkspaceRemoteSyncInput, canClaimGuestD
   const unresolvedOperationIds = new Set<string>();
   let firstUnresolvedError: string | null = null;
   let hasCanonicalReceipt = false;
+  let probedOperationIds: ReadonlySet<string> | undefined;
   const reportedIssues: Array<ReviewModeSyncIssue> = [];
   let deferralSnapshot: Awaited<ReturnType<typeof ensureReviewDeferralSnapshot>> | undefined;
   const retryGroups: Array<ReadonlySet<string>> = [];
@@ -79,13 +80,16 @@ async function pushOutboxBatches(input: WorkspaceRemoteSyncInput, canClaimGuestD
 
   while (!input.hasFailed()) {
     const retryGroup = retryGroups.at(-1);
-    const { batch, needsReviewModeCheck, rejectedPracticeError } = await claimOutboxPushBatch(
+    const onlyOperationIds = probedOperationIds ?? retryGroup;
+    const { batch, needsReviewModeCheck, needsStudyEditCheck, rejectedPracticeError } = await claimOutboxPushBatch(
       input.workspaceId, 100, unresolvedOperationIds, input, {
         canClaimGuestDemoCleanup,
+        studyEditsSupported: probedOperationIds !== undefined,
         canPushReviewModes: deferralSnapshot === "current" || deferralSnapshot === "hydrated",
-        onlyOperationIds: retryGroup,
+        onlyOperationIds,
       }, requireCurrentSync,
     );
+    probedOperationIds = undefined;
     let identityBinding: ReturnType<typeof bindSessionIdentitySignal> | undefined;
     let sentBatch = batch;
     let dispatchAttempt = 0;
@@ -108,19 +112,12 @@ async function pushOutboxBatches(input: WorkspaceRemoteSyncInput, canClaimGuestD
         }
         continue;
       }
-      if (retryGroup !== undefined) retryGroups.pop();
-      if (batch.length === 0) {
-        if (retryGroup !== undefined) continue;
-        break;
-      }
-
-      // Legacy hosts reject study envelopes but silently strip contentOnly on isolated edits.
       const guarded = batch.filter((record) => record.requiresStudySupport);
-      const mixed = batch.some(({ operation }) => isStudyOperation(operation));
-      if (guarded.length > 0 && !mixed) {
+      if (needsStudyEditCheck) {
         const supported = await supportsStudyEdits(input);
         requireCurrentSync();
         if (!supported) {
+          if (retryGroup !== undefined) retryGroups.pop();
           const message = `Study sync unavailable for card edits in workspace ${input.workspaceId}`;
           firstUnresolvedError ??= message;
           for (const record of guarded) unresolvedOperationIds.add(record.operationId);
@@ -128,8 +125,19 @@ async function pushOutboxBatches(input: WorkspaceRemoteSyncInput, canClaimGuestD
           await settleOutboxBatch(input.workspaceId, errors, input, requireCurrentSync);
           continue;
         }
+        // A demo may have been studied during the probe. Reclaim only these operations against the full outbox.
+        if (batch.some((record) => record.operation.action === "delete_guest_demo" && record.guestDemoCleanupDispatched !== true)) {
+          probedOperationIds = new Set(batch.map(({ operationId }) => operationId));
+          continue;
+        }
+      }
+      if (retryGroup !== undefined) retryGroups.pop();
+      if (batch.length === 0) {
+        if (onlyOperationIds !== undefined) continue;
+        break;
       }
 
+      const mixed = batch.some(({ operation }) => isStudyOperation(operation));
       const needsRetryCheck = batch.some((record) =>
         record.guestDemoCleanupDispatched === "first_attempt" || isReviewModeOperation(record.operation) || isStudyOperation(record.operation));
       if (needsRetryCheck) identityBinding = bindSessionIdentitySignal(input.signal);

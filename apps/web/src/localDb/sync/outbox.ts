@@ -214,14 +214,20 @@ function isGuestDemoCleanupEligible(
   operation: GuestDemoCleanupOperation,
   card: StoredCard | undefined,
   records: ReadonlyArray<PersistedOutboxRecord>,
+  ownerKey: ReviewModeScope["ownerKey"],
 ): boolean {
   return card?.status === "active" && card.deletedAt === null
     && card.metadata.onboardingDemo?.wasEdited !== true
     && card.lastOperationId === operation.payload.expectedLastOperationId
     && card.clientUpdatedAt === operation.payload.expectedClientUpdatedAt
-    && !records.some((pending) => isCardUpsertOutboxRecord(pending)
-      && pending.operation.entityId === operation.entityId
-      && pending.operationId !== operation.payload.expectedLastOperationId);
+    && !records.some((pending) => {
+      // Study writes preserve the authored version and may be outside the batch being claimed.
+      if (isStudyOperation(pending.operation)) {
+        return pending.reviewModeOwnerKey === ownerKey && pending.studyCardId === operation.entityId && isPendingOutboxRecord(pending);
+      }
+      return isCardUpsertOutboxRecord(pending) && pending.operation.entityId === operation.entityId
+        && pending.operationId !== operation.payload.expectedLastOperationId;
+    });
 }
 
 export type CardUpsertOutboxRecord = PersistedOutboxRecord & Readonly<{
@@ -310,17 +316,20 @@ export async function claimOutboxPushBatch(
   options: Readonly<{
     canClaimGuestDemoCleanup: boolean;
     canPushReviewModes: boolean;
+    studyEditsSupported?: boolean;
     onlyOperationIds?: ReadonlySet<string>;
   }>,
   requireCurrentSync: () => void,
 ): Promise<Readonly<{
   batch: ReadonlyArray<PersistedOutboxRecord>;
   needsReviewModeCheck: boolean;
+  needsStudyEditCheck: boolean;
   rejectedPracticeError?: string;
 }>> {
   return closeDatabaseAfter(async (database) => {
     const batch: Array<PersistedOutboxRecord> = [];
     let needsReviewModeCheck = false;
+    let needsStudyEditCheck = false;
     let rejectedPracticeError: string | undefined;
     const { ownerKey } = reviewModeScope(workspaceId, owner);
     await runReadwrite(database, ["cards", "outbox", "meta"], (transaction, continueRequest) => {
@@ -368,16 +377,25 @@ export async function claimOutboxPushBatch(
           const request = cards.get([workspaceId, operation.entityId]) as IDBRequest<StoredCard | undefined>;
           continueRequest(request, (card) => {
             requireCurrentSync();
-            if (isGuestDemoCleanupEligible(operation, card, records)) {
-              const dispatched = { ...record, guestDemoCleanupDispatched: "first_attempt" } as const;
-              outbox.put(dispatched);
-              batch.push(dispatched);
+            if (isGuestDemoCleanupEligible(operation, card, records, ownerKey)) {
+              batch.push(record);
             } else {
               outbox.delete([workspaceId, record.operationId]);
             }
             addToBatch(records, index + 1);
           });
           return;
+        }
+
+        // Legacy hosts reject study envelopes but silently strip contentOnly on isolated edits.
+        needsStudyEditCheck = !options.studyEditsSupported && batch.some((record) => record.requiresStudySupport)
+          && !batch.some(({ operation }) => isStudyOperation(operation));
+        if (needsStudyEditCheck) return;
+        for (const [index, record] of batch.entries()) {
+          if (record.operation.action !== "delete_guest_demo" || record.guestDemoCleanupDispatched === true) continue;
+          const dispatched = { ...record, guestDemoCleanupDispatched: "first_attempt" } as const;
+          outbox.put(dispatched);
+          batch[index] = dispatched;
         }
       }
 
@@ -427,7 +445,7 @@ export async function claimOutboxPushBatch(
       });
       return null;
     });
-    return { batch, needsReviewModeCheck, rejectedPracticeError };
+    return { batch, needsReviewModeCheck, needsStudyEditCheck, rejectedPracticeError };
   });
 }
 
@@ -461,6 +479,7 @@ export async function recheckOutboxBatchAfterSessionRefusal(
 ): Promise<ReadonlyArray<PersistedOutboxRecord>> {
   return closeDatabaseAfter(async (database) => {
     const discarded = new Set<string>();
+    const { ownerKey } = reviewModeScope(workspaceId, owner);
     await runReadwrite(database, ["cards", "outbox", "meta"], (transaction, continueRequest) => {
       requireCurrentSync();
       const outbox = transaction.objectStore("outbox");
@@ -474,7 +493,7 @@ export async function recheckOutboxBatchAfterSessionRefusal(
         for (const { operation, guestDemoCleanupDispatched } of batch) {
           if (isReviewModeOperation(operation) || isStudyOperation(operation)) {
             const current = byId.get(operation.operationId);
-            if (current?.reviewModeOwnerKey !== reviewModeScope(workspaceId, owner).ownerKey || current.practiceAnswerRejected || current.studyAcknowledged
+            if (current?.reviewModeOwnerKey !== ownerKey || current.practiceAnswerRejected || current.studyAcknowledged
               || current.operation.entityType !== operation.entityType || current.operation.entityId !== operation.entityId) {
               discarded.add(operation.operationId);
             }
@@ -487,7 +506,7 @@ export async function recheckOutboxBatchAfterSessionRefusal(
           } else if (current.guestDemoCleanupDispatched === "refused") {
             continueRequest(cards.get([workspaceId, operation.entityId]) as IDBRequest<StoredCard | undefined>, (card) => {
               requireCurrentSync();
-              if (isGuestDemoCleanupEligible(operation, card, records)) {
+              if (isGuestDemoCleanupEligible(operation, card, records, ownerKey)) {
                 outbox.put({ ...current, guestDemoCleanupDispatched: "first_attempt" } satisfies PersistedOutboxRecord);
               } else {
                 outbox.delete([workspaceId, operation.operationId]);
