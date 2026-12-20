@@ -47,7 +47,7 @@ On [updated clients](architecture.md#study-actions-and-undo-v1), all four rating
 On local success, immediately show the card front in its original mode and filter, even from an empty queue or after a tag edit. Use current content and keep the answer hidden. Report an unavailable filter explicitly. Undo leaves edits, deletions, settings, media and unrelated actions alone.
 
 - **Review** restores the learner's previous hold if still live, otherwise clears it. Undoing a Review rating also restores all nine FSRS fields exactly as saved before the tap. Review Later leaves FSRS unchanged.
-- **Practice** restores the card's previous timer and turn in the same live session. For an action from another session or device, keep other cards' current timers. Practice Later [syncs](architecture.md#push) even though its timer stays local.
+- **Practice** restores the card's previous timer and turn in the same live session. For an action from another session or device, keep other cards' timers only if Undo leaves the active [Practice scope](#practice) unchanged. Practice Later [syncs](architecture.md#push) even though its timer stays local.
 
 Offline changes and counts can be provisional. The server rechecks the exact action ID at sync. If the target expires, changes or conflicts with newer progress, [reconcile the rejected action and its dependents](architecture.md#push) and show the reason. Never undo a substitute or overwrite newer progress.
 
