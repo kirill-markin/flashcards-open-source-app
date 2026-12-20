@@ -46,16 +46,38 @@ struct ReviewActionOwner: Hashable, Sendable {
     let apiBaseUrl: String
 }
 
-struct ReviewModeSubmission: Sendable {
-    enum Action: Sendable {
-        case deferReview(card: Card, occurredAt: Date, delaySeconds: Int)
-        case practice(LocalPracticeAttempt)
+struct StudySubmission: Sendable {
+    let owner: ReviewActionOwner
+    let actionId: UUID
+    let card: Card
+    let filter: ReviewFilter
+    let occurredAt: Date
+    let tap: StudyTap
+    let restoredCard: RestoredStudyCard?
+
+    var restoredByOperationId: UUID? { self.restoredCard?.operationId }
+
+    var operationId: String { self.actionId.uuidString.lowercased() }
+}
+
+extension StudyFilter {
+    init(_ filter: ReviewFilter) {
+        switch filter {
+        case .allCards: self = .allCards
+        case .deck(let id): self = .deck(deckId: id)
+        case .tags(let tags): self = .tags(tags: tags)
+        case .catalogImport(let id, let title): self = .catalogImport(importId: id.rawValue, title: title)
+        }
     }
 
-    let operationId = UUID().uuidString.lowercased()
-    let owner: ReviewActionOwner
-    let query: ResolvedReviewQuery
-    let action: Action
+    func reviewFilter() -> ReviewFilter {
+        switch self {
+        case .allCards: return .allCards
+        case .deck(let id): return .deck(deckId: id)
+        case .tags(let tags): return .tags(tags: tags)
+        case .catalogImport(let id, let title): return .catalogImport(importId: ReviewImportId(id), title: title)
+        }
+    }
 }
 #endif
 

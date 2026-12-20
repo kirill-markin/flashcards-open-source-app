@@ -1248,6 +1248,8 @@ const urCatalog: TranslationCatalog = {
     copyFailed: "کاپی نہیں ہو سکا۔",
     selectTextAriaLabel: "متن منتخب کریں اور کاپی کریں: {{side}}",
     actions: {
+      back: "واپس",
+      backAriaLabel: "واپس، جواب چھپائیں",
       browsePublicDecks: "عوامی ڈیک دیکھیں",
       createCard: "خود کارڈ بنائیں",
       createWithAi: "AI سے کارڈ بنائیں",
@@ -1257,6 +1259,8 @@ const urCatalog: TranslationCatalog = {
       retry: "دوبارہ کوشش کریں",
       revealAnswer: "جواب دکھائیں",
       reviewAllCards: "تمام کارڈ دہرائیں · {{count}} باقی",
+      undo: "کالعدم کریں",
+      undoAriaLabel: "مطالعے کی آخری کارروائی کالعدم کریں",
     },
     aiOpenAriaLabel: "AI چیٹ میں کارڈ کھولیں: {{side}}",
     repetitionBadgeAriaLabel: "تکرار: {{value}}",
@@ -1271,7 +1275,9 @@ const urCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "فارمولا دکھایا نہیں جا سکا۔",
       schedulerUnavailable: "ورک اسپیس کے شیڈولر کی ترتیبات لوڈ نہیں ہوئیں",
-      storageFull: "اس ڈیوائس پر کچھ ذخیرہ کرنے کی جگہ خالی کریں، پھر کارڈ کو دوبارہ ریٹ کریں۔",
+      storageFull: "اس ڈیوائس پر جگہ خالی کرکے دوبارہ کوشش کریں۔",
+      studyChanged: "کارڈ یا مطالعے کی پیش رفت بدل گئی ہے۔ سنک کرکے دوبارہ کوشش کریں۔",
+      undoConflict: "مطالعے کی پیش رفت بدلنے کی وجہ سے یہ کارروائی کالعدم نہیں کی جا سکی۔",
     },
     leaderboardShortcut: {
       ariaLabel: "درجہ بندی کھولیں",

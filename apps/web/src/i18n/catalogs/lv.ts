@@ -1248,6 +1248,8 @@ const lvCatalog: TranslationCatalog = {
     copyFailed: "Neizdevās nokopēt.",
     selectTextAriaLabel: "Atlasīt un kopēt tekstu: {{side}}",
     actions: {
+      back: "Atpakaļ",
+      backAriaLabel: "Atpakaļ, paslēpt atbildi",
       browsePublicDecks: "Pārlūkot publiskās kavas",
       createCard: "Izveidot kartīti manuāli",
       createWithAi: "Izveidot kartītes ar MI",
@@ -1257,6 +1259,8 @@ const lvCatalog: TranslationCatalog = {
       retry: "Mēģināt vēlreiz",
       revealAnswer: "Rādīt atbildi",
       reviewAllCards: "Atkārtot visas kartītes · {{count}} jāatkārto",
+      undo: "Atsaukt",
+      undoAriaLabel: "Atsaukt pēdējo mācību darbību",
     },
     aiOpenAriaLabel: "Atvērt kartīti MI sarunā ({{side}})",
     repetitionBadgeAriaLabel: "Atkārtojumi: {{value}}",
@@ -1271,7 +1275,9 @@ const lvCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Neizdevās attēlot formulu.",
       schedulerUnavailable: "Darbvietas plānotāja iestatījumi nav ielādēti",
-      storageFull: "Atbrīvo vietu šīs ierīces krātuvē un novērtē kartīti vēlreiz.",
+      storageFull: "Atbrīvojiet vietu ierīcē un mēģiniet vēlreiz.",
+      studyChanged: "Kartīte vai mācību progress ir mainījies. Sinhronizējiet un mēģiniet vēlreiz.",
+      undoConflict: "Šo darbību nevarēja atsaukt, jo mācību progress ir mainījies.",
     },
     leaderboardShortcut: {
       ariaLabel: "Atvērt līderu sarakstu",

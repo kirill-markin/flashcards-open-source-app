@@ -15,6 +15,9 @@ import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerK
 import com.flashcardsopensourceapp.data.local.database.migrations.createAppDatabaseMigrations
 import com.flashcardsopensourceapp.data.local.database.sync.PracticeHistoryCheckpoint
 import com.flashcardsopensourceapp.data.local.database.sync.ReviewDeferralSnapshot
+import com.flashcardsopensourceapp.data.local.model.cards.CardMetadata
+import com.flashcardsopensourceapp.data.local.model.cards.encodeCardMetadataJson
+import com.flashcardsopensourceapp.data.local.model.cards.makeDefaultCardSourceMetadata
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
@@ -28,7 +31,20 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private fun dropStudyInvalidationsForMigration(database: SupportSQLiteDatabase) {
+    database.execSQL("DROP INDEX index_outbox_entries_workspaceId_entityType_entityId")
+    database.execSQL("DROP TABLE study_pulls")
+    database.execSQL("DROP TABLE study_invalidations")
+}
+
 internal fun dropReviewModeTablesForMigration(database: SupportSQLiteDatabase) {
+    dropStudyInvalidationsForMigration(database)
+    database.execSQL("DROP TABLE catalog_review_cards")
+    database.execSQL("DROP TABLE progress_personal_reviews")
+    database.execSQL("DROP TABLE study_pending")
+    database.execSQL("DROP TABLE study_schedule_receipts")
+    database.execSQL("DROP TABLE study_cancellations")
+    database.execSQL("DROP TABLE study_state")
     database.execSQL("DROP TABLE review_deferrals")
     database.execSQL("DROP TABLE practice_answers")
     database.execSQL("DROP TABLE review_mode_sync_state")
@@ -58,7 +74,7 @@ class AppDatabaseMigration34To35Test {
         ownerKey = ownerKey, workspaceId = workspace.workspaceId, cardId = card.cardId,
         attemptId = "90bb87f2-e0f2-4c38-8207-0c94833f5abe", sessionId = "55e5553c-f2ec-4daf-a7b6-e4eb64fe32ab",
         rating = 0, answeredAtMillis = 86_402_000L, timeZone = "America/New_York", localDate = "1970-01-01",
-        answeredAtServerIso = null, practiceSequenceId = null, delaySeconds = 60, shownEarly = true
+        answeredAtServerIso = null, practiceSequenceId = null, progressAfterSequence = null, delaySeconds = 60, shownEarly = true
     )
 
     @After
@@ -109,6 +125,39 @@ class AppDatabaseMigration34To35Test {
             assertEquals(listOf(review), database.reviewLogDao().loadReviewLogs())
             assertEquals(listOf(outbox), database.outboxDao().loadAllOutboxEntries(workspace.workspaceId))
             assertEquals(sync, database.syncStateDao().loadSyncState(workspace.workspaceId))
+        }
+    }
+
+    @Test
+    fun version36UpgradeBackfillsAndMaintainsCatalogMembership() = runBlocking {
+        val source = makeDefaultCardSourceMetadata("1970-01-01T00:00:01.000Z")
+        fun imported(id: String) = card.copy(
+            metadataJson = encodeCardMetadataJson(CardMetadata(1, source.copy(importId = id)))
+        )
+        val ordinary = card.copy(cardId = "ordinary")
+        withDatabase { fixture ->
+            fixture.workspaceDao().insertWorkspace(workspace)
+            fixture.cardDao().insertCards(listOf(imported("first"), ordinary))
+            val sqlite = fixture.openHelper.writableDatabase
+            dropStudyInvalidationsForMigration(sqlite)
+            sqlite.execSQL("DROP TABLE catalog_review_cards")
+            sqlite.version = 36
+        }
+
+        withDatabase { database ->
+            val ids = listOf(card.cardId, ordinary.cardId)
+            suspend fun members(id: String) = database.reviewCountDao().heldImportCards(ids, id)
+            assertEquals(listOf(card.cardId), members("first"))
+            database.cardDao().updateCard(imported("second"))
+            assertEquals(emptyList<String>(), members("first"))
+            assertEquals(listOf(card.cardId), members("second"))
+            database.cardDao().updateCard(card)
+            assertEquals(emptyList<String>(), members("second"))
+            database.cardDao().updateCard(imported("third"))
+            assertEquals(listOf(card.cardId), members("third"))
+            database.cardDao().deleteCard(card.cardId)
+            assertEquals(emptyList<String>(), members("third"))
+            assertEquals(ordinary, database.cardDao().loadCard(ordinary.cardId))
         }
     }
 
@@ -191,8 +240,12 @@ class AppDatabaseMigration34To35Test {
 
     private fun assertEmptyStreams(database: AppDatabase) {
         val sqlite = database.openHelper.writableDatabase
-        assertEquals(35, sqlite.version)
-        for (table in listOf("review_deferrals", "practice_answers", "review_mode_sync_state")) {
+        assertEquals(38, sqlite.version)
+        for (table in listOf(
+            "review_deferrals", "practice_answers", "review_mode_sync_state",
+            "progress_personal_reviews", "study_pending", "study_pulls", "study_invalidations",
+            "study_schedule_receipts", "study_cancellations", "study_state"
+        )) {
             assertEquals(0L, readMigrationSingleLong(sqlite, "SELECT COUNT(*) FROM $table"))
         }
     }

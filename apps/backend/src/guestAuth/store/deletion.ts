@@ -13,6 +13,7 @@ export async function deleteGuestWorkspaceContentInExecutor(
   executor: DatabaseExecutor,
   guestUserId: string,
   guestWorkspaceId: string,
+  studyCardIds: ReadonlyArray<string>,
 ): Promise<void> {
   await applyWorkspaceDatabaseScopeInExecutor(executor, {
     userId: guestUserId,
@@ -20,17 +21,19 @@ export async function deleteGuestWorkspaceContentInExecutor(
   });
   await lockWorkspaceAccessLifecycleInExecutor(executor, guestUserId, guestWorkspaceId);
 
+  const exclusion = studyCardIds.length === 0 ? "" : " AND card_id <> ALL($2::uuid[])";
+  const parameters = studyCardIds.length === 0 ? [guestWorkspaceId] : [guestWorkspaceId, studyCardIds];
   await executor.query(
-    "DELETE FROM content.review_events WHERE workspace_id = $1",
-    [guestWorkspaceId],
+    "DELETE FROM content.review_events WHERE workspace_id = $1" + exclusion,
+    parameters,
   );
   await executor.query(
     "DELETE FROM content.decks WHERE workspace_id = $1",
     [guestWorkspaceId],
   );
   await executor.query(
-    "DELETE FROM content.cards WHERE workspace_id = $1",
-    [guestWorkspaceId],
+    "DELETE FROM content.cards WHERE workspace_id = $1" + exclusion,
+    parameters,
   );
   // Frees the globally unique media asset ids so the merge can re-register the
   // same logical rows in the target workspace. The referenced

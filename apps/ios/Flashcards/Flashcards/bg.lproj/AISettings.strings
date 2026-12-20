@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Възстановяване на локални данни";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Дръжте този екран отворен, докато приложението свързва отново локалните данни на това устройство с вашето възстановено работно пространство.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Неуспешно възстановяване на локални данни.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Работното пространство за възстановяване е променено. Данните ви са запазени на това устройство. Изпратете техническите подробности на поддръжката.";
+"settings.sync.schedulerDeliveryUnknown" = "Не можем да потвърдим дали настройките на графика са синхронизирани. Данните ви са запазени на това устройство. Изпратете техническите подробности на поддръжката.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Възстановете първоначалната сесия като гост, за да прехвърлите историята на ученето. Отговорите ви са запазени на това устройство.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Опитайте отново; локалните данни остават на това устройство.";
 "settings.account.cloudSignIn.technicalDetails" = "Технически детайли";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Копирайте технически подробности";

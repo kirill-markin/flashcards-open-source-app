@@ -94,6 +94,21 @@ struct WorkspaceForker {
             forkMappings: forkMappings
         )
 
+        let source = try ReviewModeScope(
+            workspaceId: sourceWorkspaceId, cloudSettings: workspaceSettingsStore.loadCloudSettings()
+        )
+        try core.execute(
+            sql: "UPDATE study_invalidations SET workspace_id = ? WHERE workspace_id = ? AND owner_id = ?",
+            values: [.text(destinationWorkspaceId)] + source.bindings
+        )
+        try core.execute(
+            sql: """
+            UPDATE study_local_actions SET workspace_id = :destination
+            WHERE workspace_id = ? AND (owner_id = ? OR action_id IN (
+                SELECT review_event_id FROM review_events WHERE workspace_id = :destination
+            ))
+            """, values: [.text(destinationWorkspaceId)] + source.bindings
+        )
         try self.shellStore.updateAccountWorkspaceReference(workspaceId: destinationWorkspaceId)
         try self.shellStore.deleteWorkspaceIfExists(workspaceId: sourceWorkspaceId)
         try self.shellStore.resetSyncState(workspaceId: destinationWorkspaceId)
@@ -513,6 +528,19 @@ struct WorkspaceForker {
             sourceReviewEventIds: sourceReviewEventIds
         )
 
+        // An accepted grade becomes plain history in the fork. Only provisional
+        // or excluded answers still need their original action identity.
+        let studyIds = Set(try core.query(
+            sql: "SELECT action_id FROM nonimportable_study_answers WHERE workspace_id = ?", values: [.text(sourceWorkspaceId)]
+        ) { DatabaseCore.columnText(statement: $0, index: 0) })
+        try core.execute(
+            sql: """
+            DELETE FROM study_local_actions
+            WHERE workspace_id = :workspace AND rejected = 0
+              AND action_id IN (SELECT review_event_id FROM review_events WHERE workspace_id = :workspace)
+              AND action_id NOT IN (SELECT action_id FROM nonimportable_study_answers WHERE workspace_id = :workspace)
+            """, values: [.text(sourceWorkspaceId)]
+        )
         for sourceReviewEvent in sourceReviewEvents {
             let destinationReviewEventId: String = try forkMappings.reviewEventIdsBySourceId.requireMappedId(
                 entityType: "review_event",
@@ -522,6 +550,14 @@ struct WorkspaceForker {
                 entityType: "card",
                 sourceId: sourceReviewEvent.sourceCardId
             )
+            if studyIds.contains(sourceReviewEvent.sourceReviewEventId) {
+                try core.execute(
+                    sql: "UPDATE review_events SET workspace_id = ?, card_id = ? WHERE workspace_id = ? AND review_event_id = ?",
+                    values: [.text(destinationWorkspaceId), .text(destinationCardId), .text(sourceWorkspaceId),
+                             .text(sourceReviewEvent.sourceReviewEventId)]
+                )
+                continue
+            }
             try self.core.execute(
                 sql: """
                 INSERT INTO review_events (

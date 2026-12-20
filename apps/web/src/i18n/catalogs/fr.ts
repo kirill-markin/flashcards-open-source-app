@@ -1248,6 +1248,8 @@ const frCatalog: TranslationCatalog = {
     copyFailed: "Échec de la copie.",
     selectTextAriaLabel: "Sélectionner et copier le texte : {{side}}",
     actions: {
+      back: "Retour",
+      backAriaLabel: "Retour, masquer la réponse",
       browsePublicDecks: "Parcourir les paquets publics",
       createCard: "Créer une carte manuellement",
       createWithAi: "Créer des cartes avec l’IA",
@@ -1257,6 +1259,8 @@ const frCatalog: TranslationCatalog = {
       retry: "Réessayer",
       revealAnswer: "Afficher la réponse",
       reviewAllCards: "Réviser toutes les cartes · {{count}} à réviser",
+      undo: "Annuler",
+      undoAriaLabel: "Annuler la dernière action d’étude",
     },
     aiOpenAriaLabel: "Ouvrir le {{side}} de la carte dans le chat IA",
     repetitionBadgeAriaLabel: "Répétitions : {{value}}",
@@ -1271,7 +1275,9 @@ const frCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "La formule n'a pas pu être affichée.",
       schedulerUnavailable: "Les paramètres du planificateur de l'espace de travail ne sont pas chargés",
-      storageFull: "Libérez de l’espace de stockage sur cet appareil, puis évaluez de nouveau la carte.",
+      storageFull: "Libérez de l’espace sur cet appareil et réessayez.",
+      studyChanged: "La carte ou votre progression a changé. Synchronisez et réessayez.",
+      undoConflict: "Impossible d’annuler cette action, car votre progression a changé.",
     },
     leaderboardShortcut: {
       ariaLabel: "Ouvrir le classement",

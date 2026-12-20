@@ -10,6 +10,8 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import java.time.Instant
 import java.time.ZoneId
+import java.time.zone.ZoneRulesException
+import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressRepositoryWarning
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -45,10 +47,7 @@ class LocalProgressCacheStore(
         incrementLocalDayCount(
             timeZone = timeZone,
             workspaceId = reviewLog.workspaceId,
-            localDate = toLocalDate(
-                reviewLog = reviewLog,
-                fallbackTimeZone = timeZone
-            ),
+            localDate = requireNotNull(toLocalDate(reviewLog, timeZone)),
             countDelta = createProgressRatingCountDelta(rating = reviewLog.rating)
         )
         database.progressLocalCacheDao().insertProgressReviewHistoryState(
@@ -121,7 +120,8 @@ class LocalProgressCacheStore(
         }
 
         val timeZone = timeProvider.currentZoneId().id
-        newReviewLogs.groupBy(ReviewLogEntity::workspaceId).forEach { (workspaceId, workspaceReviewLogs) ->
+        val effective = database.reviewLogDao().effectiveIds(newReviewLogs.map { it.reviewLogId }).toSet()
+        newReviewLogs.filter { it.reviewLogId in effective }.groupBy(ReviewLogEntity::workspaceId).forEach { (workspaceId, workspaceReviewLogs) ->
             val previousHistoryState = database.progressLocalCacheDao().loadProgressReviewHistoryState(workspaceId)
             val previousHistoryVersion = previousHistoryState?.historyVersion ?: 0L
             val nextHistoryVersion = previousHistoryVersion + 1L
@@ -131,11 +131,11 @@ class LocalProgressCacheStore(
                     reviewLog = reviewLog,
                     fallbackTimeZone = timeZone
                 )
-            }.forEach { (localDate, dateReviewLogs) ->
+            }.filterKeys { it != null }.forEach { (localDate, dateReviewLogs) ->
                 incrementLocalDayCount(
                     timeZone = timeZone,
                     workspaceId = workspaceId,
-                    localDate = localDate,
+                    localDate = requireNotNull(localDate),
                     countDelta = createProgressRatingCountDelta(reviewLogs = dateReviewLogs)
                 )
             }
@@ -205,6 +205,13 @@ class LocalProgressCacheStore(
         updatedAtMillis: Long
     ) {
         database.withTransaction {
+            // Room can deliver the two matching revisions in separate emissions.
+            val dao = database.progressLocalCacheDao()
+            val states = dao.loadProgressReviewHistoryStates()
+            if (states.isNotEmpty() && states.all {
+                    dao.loadProgressLocalCacheState(timeZone, it.workspaceId)?.historyVersion == it.historyVersion
+                }
+            ) return@withTransaction
             rebuildTimeZoneCacheInTransaction(
                 timeZone = timeZone,
                 updatedAtMillis = updatedAtMillis
@@ -216,7 +223,7 @@ class LocalProgressCacheStore(
         timeZone: String,
         updatedAtMillis: Long
     ) {
-        val reviewLogs = database.reviewLogDao().loadReviewLogs()
+        val reviewLogs = database.reviewLogDao().effectiveLogs()
         val reviewLogsByWorkspace = reviewLogs.groupBy(ReviewLogEntity::workspaceId)
         val historyStates = database.progressLocalCacheDao().loadProgressReviewHistoryStates()
         database.progressLocalCacheDao().deleteProgressLocalDayCounts(timeZone = timeZone)
@@ -237,7 +244,7 @@ class LocalProgressCacheStore(
                 nextHistoryVersion = database.progressLocalCacheDao().loadProgressReviewHistoryState(
                     workspaceId = workspaceId
                 )?.historyVersion ?: workspaceReviewLogs.size.toLong(),
-                rewriteHistoryState = false
+                rewriteHistoryState = true
             )
         }
     }
@@ -248,7 +255,7 @@ class LocalProgressCacheStore(
         updatedAtMillis: Long,
         incrementHistoryVersion: Boolean
     ) {
-        val reviewLogs = database.reviewLogDao().loadReviewLogs(workspaceId = workspaceId)
+        val reviewLogs = database.reviewLogDao().effectiveLogs(workspaceId)
         val previousHistoryState = database.progressLocalCacheDao().loadProgressReviewHistoryState(workspaceId)
         val nextHistoryVersion = when {
             reviewLogs.isEmpty() -> 0L
@@ -295,12 +302,12 @@ class LocalProgressCacheStore(
                 reviewLog = reviewLog,
                 fallbackTimeZone = timeZone
             )
-        }.map { (localDate, dateReviewLogs) ->
+        }.filterKeys { it != null }.map { (localDate, dateReviewLogs) ->
             val countDelta = createProgressRatingCountDelta(reviewLogs = dateReviewLogs)
             ProgressLocalDayCountEntity(
                 timeZone = timeZone,
                 workspaceId = workspaceId,
-                localDate = localDate,
+                localDate = requireNotNull(localDate),
                 reviewCount = countDelta.reviewCount,
                 againCount = countDelta.againCount,
                 hardCount = countDelta.hardCount,
@@ -371,6 +378,48 @@ class LocalProgressCacheStore(
     }
 }
 
+// Apply the change once, including when a push receipt and a later pull name the same target.
+internal suspend fun AppDatabase.changeReviewVisibility(
+    workspace: String, ids: List<String>, change: suspend () -> Unit
+) {
+    if (ids.isEmpty()) return change()
+    val logs = reviewLogDao()
+    val before = logs.effectiveIds(ids).toSet()
+    val originals = logs.loadReviewLogs(ids)
+    change()
+    val after = logs.effectiveIds(ids).toSet()
+    if (before == after) return
+    val cache = progressLocalCacheDao()
+    val state = cache.loadProgressReviewHistoryState(workspace) ?: return
+    val changed = originals.filter {
+        it.workspaceId == workspace && (it.reviewLogId in before) != (it.reviewLogId in after)
+    }
+    if (changed.isEmpty()) return
+    val next = state.copy(
+        historyVersion = state.historyVersion + 1,
+        reviewLogCount = state.reviewLogCount + after.size - before.size,
+        maxReviewedAtMillis = logs.latestEffectiveReview(workspace) ?: 0L
+    )
+    cache.insertProgressReviewHistoryState(next)
+    for (ready in cache.workspaceCaches(workspace).filter { it.historyVersion == state.historyVersion }) {
+        for (log in changed) {
+            val date = toLocalDate(log, ready.timeZone) ?: continue
+            val row = cache.loadProgressLocalDayCount(ready.timeZone, workspace, date)
+                ?: ProgressLocalDayCountEntity(ready.timeZone, workspace, date, 0, 0, 0, 0, 0)
+            val delta = if (log.reviewLogId in after) 1 else -1
+            val counts = createProgressRatingCountDelta(log.rating)
+            cache.insertProgressLocalDayCount(row.copy(
+                reviewCount = row.reviewCount + delta,
+                againCount = row.againCount + delta * counts.againCount,
+                hardCount = row.hardCount + delta * counts.hardCount,
+                goodCount = row.goodCount + delta * counts.goodCount,
+                easyCount = row.easyCount + delta * counts.easyCount
+            ))
+        }
+        cache.insertProgressLocalCacheState(ready.copy(historyVersion = next.historyVersion))
+    }
+}
+
 private data class ProgressRatingCountDelta(
     val reviewCount: Int,
     val againCount: Int,
@@ -404,22 +453,14 @@ private fun createProgressRatingCountDelta(
     )
 }
 
-private fun toLocalDate(
-    reviewLog: ReviewLogEntity,
-    fallbackTimeZone: String
-): String {
-    return toLocalDate(
-        reviewedAtMillis = reviewLog.reviewedAtMillis,
-        zoneId = ZoneId.of(reviewLog.reviewedTimeZone ?: fallbackTimeZone)
-    )
-}
+private fun toLocalDate(reviewLog: ReviewLogEntity, fallbackTimeZone: String): String? =
+    reviewLocalDate(reviewLog.reviewLogId, reviewLog.reviewedAtMillis, reviewLog.reviewedTimeZone ?: fallbackTimeZone)
 
-private fun toLocalDate(
-    reviewedAtMillis: Long,
-    zoneId: ZoneId
-): String {
-    return Instant.ofEpochMilli(reviewedAtMillis)
-        .atZone(zoneId)
-        .toLocalDate()
-        .toString()
+internal fun reviewLocalDate(id: String, millis: Long, zone: String): String? = try {
+    Instant.ofEpochMilli(millis).atZone(ZoneId.of(zone)).toLocalDate().toString()
+} catch (error: ZoneRulesException) {
+    logProgressRepositoryWarning(
+        "progress_review_date_requires_server", listOf("reviewEventId" to id, "reviewedTimeZone" to zone), error
+    )
+    null
 }

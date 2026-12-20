@@ -166,7 +166,9 @@ export async function writeCardUpdateInExecutor<Row extends CardRow>(
   executor: DatabaseExecutor,
   updateReturningCard: string,
   params: ReadonlyArray<SqlValue>,
-  invalidatingActor: Pick<CardMutationMetadata, "lastModifiedByReplicaId" | "lastOperationId"> | null,
+  invalidatingActor: (Pick<CardMutationMetadata, "lastModifiedByReplicaId" | "lastOperationId"> & {
+    studyReason?: "other_reviewer";
+  }) | null,
 ): Promise<Row | undefined> {
   if (invalidatingActor === null) {
     return (await executor.query<Row>(updateReturningCard, params)).rows[0];
@@ -174,10 +176,14 @@ export async function writeCardUpdateInExecutor<Row extends CardRow>(
   const result = await executor.query<Row>(
     `WITH invalidated_cards AS (
        ${updateReturningCard}, workspace_id, $${params.length + 1}::uuid AS replica_id,
-         $${params.length + 2}::text AS operation_id
+         $${params.length + 2}::text AS operation_id,
+         content.invalidate_study_actions(workspace_id, card_id,
+           CASE WHEN deleted_at IS NOT NULL OR status = 'suspended' THEN 'inactive'
+                ELSE $${params.length + 3}::text END)
      ), ${reviewDeferralInvalidationCtes}
      SELECT * FROM invalidated_cards`,
-    [...params, invalidatingActor.lastModifiedByReplicaId, invalidatingActor.lastOperationId],
+    [...params, invalidatingActor.lastModifiedByReplicaId, invalidatingActor.lastOperationId,
+      invalidatingActor.studyReason ?? "external_review"],
   );
   return result.rows[0];
 }
@@ -621,9 +627,6 @@ async function tombstoneCardInExecutor(
 
   const card = mapCard(row);
   const changeId = await recordCardSyncChange(executor, workspaceId, hotChangeWriteLock, card);
-  // The update above matches on deleted_at IS NULL, so a returned row is a card this statement
-  // found alive and left tombstoned. A card already gone returns nothing and raises the 404 above
-  // instead of reaching here, which is what keeps a repeated delete from counting twice.
   collectContentDeletion(executor, {
     entityType: "card",
     entityId: card.cardId,
@@ -670,6 +673,17 @@ export async function deleteMergedGuestDemoInExecutor(
     || !incomingLwwMetadataWins(normalizedMetadata, toCardSnapshotLwwMetadata(card, row.maintenance_snapshot_lww_at))) {
     return null;
   }
+
+  // Match guest transfer eligibility even when no action remains undoable.
+  const history = await executor.query(
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM content.study_actions WHERE workspace_id = $1 AND card_id = $2)
+        OR EXISTS (SELECT 1 FROM content.study_card_fences WHERE workspace_id = $1 AND card_id = $2)
+        OR EXISTS (SELECT 1 FROM content.review_events AS event
+          JOIN content.study_cancellations USING (workspace_id, review_event_id)
+          WHERE event.workspace_id = $1 AND event.card_id = $2)`,
+    [workspaceId, cardId],
+  );
+  if (history.rows.length > 0) return null;
 
   return tombstoneCardInExecutor(executor, workspaceId, hotChangeWriteLock, cardId, row, normalizedMetadata);
 }

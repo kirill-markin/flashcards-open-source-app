@@ -1136,7 +1136,7 @@ export function AppShell(): ReactElement {
       </div>
       {visibleGlobalErrorMessage !== "" || reviewModeSyncIssues.length > 0 ? (
         <div className="global-error-wrap">
-          <div ref={observeReviewModeBanner} className="global-error">
+          <div ref={observeReviewModeBanner} className="global-error" role="alert">
             {visibleGlobalErrorMessage}
             {reviewModeSyncIssues.map(({ kind, reason, message }) => (
               <details
@@ -1147,6 +1147,7 @@ export function AppShell(): ReactElement {
                 <summary>
                   {kind === "unsupported"
                     ? `${t("reviewScreen.actions.later")} / ${t("reviewScreen.mode.practice")} · ${t("common.unavailable")}`
+                    : kind === "study" ? `${t("reviewScreen.mode.review")} / ${t("reviewScreen.mode.practice")}`
                     : t(kind === "practice_answer" ? "reviewScreen.mode.practice" : "reviewScreen.actions.later")}
                   {" · "}{t("app.syncFailed")} · {t("appError.technicalError.detailsToggle")}
                 </summary>

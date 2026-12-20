@@ -1,3 +1,4 @@
+import type { StudyPullPage, StudyPushOperation } from "./studyActions";
 import type { EntitlementSnapshot } from "./entitlement";
 import type { MediaAsset, MediaAssetSnapshotPayload } from "./mediaAssets";
 import type { Card, CardMetadata, CardStatus, Deck, FsrsCardState, ReviewEvent, ReviewRating, WorkspaceSchedulerSettings } from "./study";
@@ -41,8 +42,8 @@ export type CardUpsertOperation = Readonly<{
   action: "upsert";
   clientUpdatedAt: string;
 }> & (
-  | Readonly<{ statusOnly?: never; payload: CardUpsertPayload }>
-  | Readonly<{ statusOnly: true; payload: CardUpsertPayload & Readonly<{ status: CardStatus }> }>
+  | Readonly<{ statusOnly?: never; contentOnly?: true; payload: CardUpsertPayload }>
+  | Readonly<{ statusOnly: true; contentOnly?: never; payload: CardUpsertPayload & Readonly<{ status: CardStatus }> }>
 );
 
 export type ReviewDeferralPayload = Readonly<{
@@ -60,6 +61,7 @@ export type ReviewDeferralPayload = Readonly<{
 }>;
 
 export type SyncPushOperation =
+  | StudyPushOperation
   | CardUpsertOperation
   | Readonly<{
     operationId: string;
@@ -220,6 +222,7 @@ export type SyncBootstrapPushResult = Readonly<{
 }>;
 
 export type SyncPullResult = Readonly<{
+  study?: StudyPullPage;
   entitlement?: EntitlementSnapshot;
   reviewDeferralsIncluded?: boolean;
   changes: ReadonlyArray<SyncChange>;

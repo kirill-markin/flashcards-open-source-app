@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "ローカルデータを復元中";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "アプリがこのデバイスのローカルデータを復元したワークスペースに再接続する間、この画面を開いたままにしてください。";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "ローカルデータの復元に失敗しました。";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "復元用のワークスペースが変更されました。データはこのデバイスに保存されています。技術的な詳細をサポートに送信してください。";
+"settings.sync.schedulerDeliveryUnknown" = "スケジューラの設定が同期されたか確認できません。データはこのデバイスに保存されています。技術的な詳細をサポートに送信してください。";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "学習履歴を移行するには、元のゲストセッションを復元してください。回答はこのデバイスに保存されています。";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "もう一度試してください。ローカルデータはこのデバイスに残っています。";
 "settings.account.cloudSignIn.technicalDetails" = "技術的な詳細";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "技術的な詳細をコピー";

@@ -36,12 +36,18 @@ export function listPostReviewPromptOrder(config: ReviewPromptConfig): ReadonlyA
   return config.order.filter((id): id is PostReviewPromptId => (postReviewPromptIds as ReadonlyArray<ReviewPromptId>).includes(id));
 }
 
-// The largest `minReviewDays` an enabled web prompt compares against.
-export function getReviewPromptDayLimit(config: ReviewPromptConfig): number {
-  return listPostReviewPromptOrder(config).reduce((limit, promptId) => {
+export function getReviewPromptLimits(config: ReviewPromptConfig): ReviewPromptCounters {
+  let totalReviews = 0;
+  let reviewsToday = 0;
+  let reviewDays = 0;
+  for (const promptId of listPostReviewPromptOrder(config)) {
     const settings = config.prompts[promptId];
-    return settings.enabled && settings.minReviewDays !== undefined ? Math.max(limit, settings.minReviewDays) : limit;
-  }, 0);
+    if (!settings.enabled) continue;
+    totalReviews = Math.max(totalReviews, settings.minTotalReviews ?? 0);
+    reviewsToday = Math.max(reviewsToday, settings.minReviewsToday ?? 0);
+    reviewDays = Math.max(reviewDays, settings.minReviewDays ?? 0);
+  }
+  return { totalReviews, reviewsToday, reviewDays };
 }
 
 export function hasReviewPromptCounterConditions(settings: ReviewPromptSettings): boolean {

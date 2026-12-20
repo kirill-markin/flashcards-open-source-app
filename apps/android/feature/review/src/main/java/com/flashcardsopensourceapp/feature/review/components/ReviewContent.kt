@@ -51,10 +51,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -75,8 +79,6 @@ import kotlinx.coroutines.flow.first
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 
-private val reviewShowAnswerContentBottomPadding = 120.dp
-private val reviewAnswerGridContentBottomPadding = 184.dp
 // Every card, tagged or not, gets the standard Material chip height so the card never shifts between them.
 private val reviewMetadataLineMinHeight = AssistChipDefaults.Height
 private val reviewTagChipSpacing = 6.dp
@@ -89,18 +91,6 @@ private val reviewCurrentCardSectionSpacing = 7.dp
 private enum class ReviewTextSelectionSide {
     FRONT,
     BACK
-}
-
-internal fun reviewContentBottomPadding(hasCurrentCard: Boolean, isAnswerVisible: Boolean, isLaterEnabled: Boolean): Dp {
-    if (hasCurrentCard.not()) {
-        return 16.dp
-    }
-
-    return if (isAnswerVisible || isLaterEnabled) {
-        reviewAnswerGridContentBottomPadding
-    } else {
-        reviewShowAnswerContentBottomPadding
-    }
 }
 
 @Composable
@@ -143,6 +133,8 @@ internal fun ReviewContent(
     val listState = key(presentationId) { rememberLazyListState() }
     var cardLayout by remember(presentationId, widgetAnswerRequestId) { mutableStateOf<LayoutCoordinates?>(null) }
     var answerLayout by remember(presentationId, widgetAnswerRequestId) { mutableStateOf<LayoutCoordinates?>(null) }
+    val inputMode = LocalInputModeManager.current
+    val frontFocusRequester = remember(presentationId) { FocusRequester() }
     val frontBringIntoViewRequester = remember(presentationId) { BringIntoViewRequester() }
     val backBringIntoViewRequester = remember(presentationId) { BringIntoViewRequester() }
     var textSelectionSide by remember(
@@ -175,6 +167,12 @@ internal fun ReviewContent(
             onWidgetAnswerPositioned(widgetAnswerRequestId)
         } else {
             when (relocation) {
+                ReviewRelocationTarget.RETURN_TO_FRONT -> {
+                    listState.scrollToItem(index = 0)
+                    if (!uiState.isLoading && currentCard != null && inputMode.inputMode == InputMode.Keyboard) {
+                        frontFocusRequester.requestFocus()
+                    }
+                }
                 ReviewRelocationTarget.FRONT -> frontBringIntoViewRequester.bringIntoView()
                 ReviewRelocationTarget.BACK -> backBringIntoViewRequester.bringIntoView()
                 null -> Unit
@@ -243,6 +241,7 @@ internal fun ReviewContent(
                         onSelectBackText = {
                             textSelectionSide = ReviewTextSelectionSide.BACK
                         },
+                        frontFocusRequester = frontFocusRequester,
                         frontBringIntoViewRequester = frontBringIntoViewRequester,
                         backBringIntoViewRequester = backBringIntoViewRequester,
                         modifier = if (widgetAnswerRequestId == null) Modifier else Modifier
@@ -296,6 +295,7 @@ private fun ReviewCardContent(
     tagsEndBleed: Dp,
     onSelectFrontText: () -> Unit,
     onSelectBackText: () -> Unit,
+    frontFocusRequester: FocusRequester,
     frontBringIntoViewRequester: BringIntoViewRequester,
     backBringIntoViewRequester: BringIntoViewRequester,
     modifier: Modifier,
@@ -335,6 +335,7 @@ private fun ReviewCardContent(
                     copyButtonTag = reviewCopyFrontTextButtonTag,
                     sectionModifier = Modifier,
                     labelModifier = Modifier
+                        .focusRequester(frontFocusRequester)
                         .bringIntoViewRequester(frontBringIntoViewRequester)
                         .testTag(reviewSelectFrontTextButtonTag),
                     onSelectText = onSelectFrontText,

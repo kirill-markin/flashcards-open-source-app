@@ -4,8 +4,8 @@ import androidx.room.withTransaction
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
-import com.flashcardsopensourceapp.data.local.database.entities.ProgressSeriesCacheEntity
-import com.flashcardsopensourceapp.data.local.database.entities.ProgressSummaryCacheEntity
+import com.flashcardsopensourceapp.data.local.database.progress.CancelledAnswer
+import com.flashcardsopensourceapp.data.local.database.review.PracticeProgressCounts
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.progress.CloudDailyReviewPoint
@@ -30,8 +30,6 @@ import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummaryScop
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummarySnapshot
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.reviewModeOwnerForWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
-import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSeriesOrNull
-import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSummaryOrNull
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressClockSnapshot
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressObservedInputs
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressPracticeInputs
@@ -45,17 +43,16 @@ internal data class ProgressPracticeRequest(
     val inputs: ProgressPracticeInputs,
     val settings: CloudSettings,
     val scope: ProgressSeriesScopeKey,
-    val summary: ProgressSummaryCacheEntity?,
-    val series: ProgressSeriesCacheEntity?
+    val lifetime: ProgressReportHistory,
+    val series: ProgressReportHistory
 )
 
 internal fun ProgressObservedInputs.practiceRequest(clock: ProgressClockSnapshot): ProgressPracticeRequest {
     val scope = createProgressSeriesScopeKey(cloudSettings, clock.today, clock.zoneId)
-    val summaryKey = serializeProgressSummaryScopeKey(createProgressSummaryScopeKey(cloudSettings, clock.today, clock.zoneId))
-    val seriesKey = serializeProgressSeriesScopeKey(scope)
+    val summary = latestSummary(createProgressSummaryScopeKey(cloudSettings, clock.today, clock.zoneId))?.second
+    val chart = latestSeries(scope)
     return ProgressPracticeRequest(
-        practice, cloudSettings, scope, summaryCaches.firstOrNull { it.scopeKey == summaryKey },
-        seriesCaches.firstOrNull { it.scopeKey == seriesKey }
+        practice, cloudSettings, scope, ProgressReportHistory(summary), ProgressReportHistory(chart)
     )
 }
 
@@ -64,25 +61,104 @@ internal suspend fun ProgressPracticeRequest.loadPracticeSnapshot(
     preferencesStore: CloudPreferencesStore
 ): ProgressPracticeSnapshot? {
     val identity = inputs.identity ?: return null
-    val lifetime = summary?.toCloudProgressSummaryOrNull(identity)?.practice
-    val period = series?.toCloudProgressSeriesOrNull(identity)?.practice
+    val cancellationCursors = inputs.versions.associate { it.workspaceId to it.cancellationCursor }
+    val behind = (lifetime.byWorkspace.keys + series.byWorkspace.keys).filterTo(mutableSetOf()) { id ->
+        (cancellationCursors[id] ?: 0L) < maxOf(lifetime.cancellation(id), series.cancellation(id))
+    }
     val cursors = inputs.versions.associate { it.workspaceId to it.lastPracticeSequenceId }
-    // Only a missing or legacy base needs a whole-history fallback.
-    val fallbackHydrated = !supportsServerRefresh(settings.cloudState) || (inputs.versions.all { it.hasHydratedPracticeHistory } &&
-        listOfNotNull(lifetime?.practiceHistoryWatermarks, period?.practiceHistoryWatermarks).all { marks ->
-            marks.all { (workspace, sequence) -> (cursors[workspace] ?: 0L) >= sequence }
-        })
+    val rawComplete = listOfNotNull(
+        lifetime.practice?.practiceHistoryWatermarks, series.practice?.practiceHistoryWatermarks
+    ).all { marks -> marks.all { (workspace, sequence) -> (cursors[workspace] ?: 0L) >= sequence } }
+    val fallbackHydrated = !supportsServerRefresh(settings.cloudState) ||
+        (rawComplete && inputs.versions.all { it.hasHydratedPracticeHistory })
     return database.withTransaction {
         if (!database.matchesProgressPracticeIdentity(settings, identity)) return@withTransaction null
-        ProgressPracticeSnapshot(
-            identity = identity,
-            scopeKey = scope,
-            lifetime = PracticeCards(database, preferencesStore, inputs, "0000-01-01", "9999-12-31").merge(lifetime, fallbackHydrated),
-            period = PracticeCards(database, preferencesStore, inputs, scope.from, scope.to).merge(
-                period ?: lifetime?.takeIf { it.totals.answerCount == 0 }, fallbackHydrated
-            )
+        val emptyLifetime = lifetime.practice?.totals?.answerCount == 0 && (series.practice == null ||
+            series.practice.practiceHistoryWatermarks?.all { (id, mark) ->
+                lifetime.cancellation(id) >= series.cancellation(id) &&
+                    (lifetime.practice.practiceHistoryWatermarks?.get(id) ?: -1L) >= mark
+            } == true)
+        val current = series.dates == scope.from..scope.to
+        val expired = if (current || emptyLifetime || (rawComplete && behind.isEmpty())) null else
+            expiredSeriesFloor(database, identity.ownerKey, behind, cancellationCursors)
+        val period = PracticeCards(database, preferencesStore, inputs, scope.from, scope.to)
+        // A positive lifetime base may need its own older prefix. Reuse the current period read for the newer one.
+        val periodCounts = if (expired == null) emptyMap() else inputs.versions.associate { state ->
+            val id = state.workspaceId
+            id to period.loadCounts(id, series.latestPractice(id, lifetime))
+        }
+        val range = period.merge(
+            if (emptyLifetime) lifetime.practice else series.practice.takeIf { current },
+            if (emptyLifetime) lifetime else series, lifetime, behind, fallbackHydrated, expired = null, periodCounts
         )
+        val all = PracticeCards(database, preferencesStore, inputs, lifetime.dates.start, lifetime.dates.endInclusive)
+            .merge(lifetime.practice, lifetime, series, behind, fallbackHydrated, expired, periodCounts)
+        val floors = listOfNotNull(all.totals, range.totals)
+        val bounded = if (floors.any { it.answerCount > 0 }) ProgressPracticeTotals(
+            floors.maxOf { it.answerCount }, floors.maxOf { it.distinctCardCount }
+        ) else all.totals
+        val result = if (bounded == all.totals) all else ProgressPracticePeriod(bounded, null, 0, isHistoryLoading = true)
+        ProgressPracticeSnapshot(identity, scope, result, range)
     }
+}
+
+// Expired dates still bound lifetime totals. Apply later losses without reading the old range again.
+private suspend fun ProgressPracticeRequest.expiredSeriesFloor(
+    database: AppDatabase, owner: String, behind: Set<String>, cursors: Map<String, Long>
+): ProgressPracticeTotals? {
+    val totals = series.practice?.totals ?: return null
+    val marks = series.practice.practiceHistoryWatermarks ?: return null
+    if (totals.answerCount == 0) return null
+    var answerLosses = 0L
+    var cardLosses = 0L
+    for (id in inputs.study.keys + behind) {
+        if (!series.mayIncludePractice(id)) continue
+        val cancelled = inputs.study[id]?.cancelled.orEmpty()
+        val cursor = maxOf(cursors[id] ?: 0L, series.cancellation(id))
+        val missing = lifetime.missingAfter(id, cursor, cancelled)
+        answerLosses += missing
+        cardLosses += missing
+        val mark = marks[id]
+        val lostCards = mutableSetOf<String>()
+        for (answer in cancelled) {
+            if (!answer.isPractice || (answer.localDate != null && answer.localDate !in series.dates)) continue
+            val unlocated = answer.throughSequence == null && answer.sequenceId != null &&
+                answer.sequenceId > series.cancellation(id)
+            if (!unlocated && !series.removes(answer)) continue
+            answerLosses++
+            val card = answer.practiceCardId
+            if (card == null) cardLosses++ else lostCards.add(card)
+        }
+        cardLosses += lostCards.count { card ->
+            mark == null || !database.reviewModeDao().hasCoveredCard(
+                owner, id, card, series.dates.start, series.dates.endInclusive, mark
+            )
+        }
+    }
+    if (answerLosses >= totals.answerCount) return null
+    val remaining = totals.answerCount - answerLosses.toInt()
+    return ProgressPracticeTotals(remaining, (totals.distinctCardCount - cardLosses.toInt()).coerceIn(1, remaining))
+}
+
+// An empty report covering the raw attempt proves its Undo is already in this cancellation prefix.
+private fun ProgressReportHistory.missingAfter(id: String, cursor: Long, cancellations: Collection<CancelledAnswer>): Long {
+    val latest = cancellation(id)
+    if (latest <= cursor) return 0L
+    val mark = practice?.practiceHistoryWatermarks?.get(id)
+    val known = cancellations.count { answer ->
+        val sequence = answer.sequenceId
+        if (sequence != null) return@count sequence > cursor && sequence <= latest
+        answer.isPractice && answer.afterCancellation >= cursor && answer.afterCancellation < latest &&
+            practice?.totals?.answerCount == 0 && mark != null && answer.throughSequence != null &&
+            answer.throughSequence <= mark && answer.localDate != null && answer.localDate in dates
+    }
+    return (latest - cursor - known).coerceAtLeast(0L)
+}
+
+// Every attempt outside the proven prefix and suffix could already account for one of the new cards.
+private fun PracticeProgressCounts.distinctAdditions(prefix: PracticeProgressCounts, additions: Int): Int {
+    val uncertain = answerCount - prefix.coveredAnswers - additions
+    return (distinctCardCount - prefix.coveredCards - uncertain).coerceAtLeast(0)
 }
 
 private data class PracticeCards(
@@ -96,22 +172,124 @@ private data class PracticeCards(
     private val owner = identity.ownerKey
     private val workspaceIds = identity.workspaceBindings.keys.toList()
 
-    suspend fun merge(base: ProgressPracticePayload?, hydrated: Boolean): ProgressPracticePeriod {
+    suspend fun loadCounts(id: String, prefix: ProgressPracticePayload?): PracticeProgressCounts =
+        database.reviewModeDao().loadPracticeProgressCounts(
+            owner, id, from, to, prefix?.practiceHistoryWatermarks?.get(id), prefix?.baseRowId
+        )
+
+    suspend fun merge(
+        base: ProgressPracticePayload?,
+        history: ProgressReportHistory,
+        other: ProgressReportHistory,
+        behind: Set<String>,
+        hydrated: Boolean,
+        expired: ProgressPracticeTotals?,
+        periodCounts: Map<String, PracticeProgressCounts>
+    ): ProgressPracticePeriod {
+        val staleWorkspaces = behind.filterTo(mutableSetOf()) { history.cancellation(it) < other.cancellation(it) }
+        val unobserved = staleWorkspaces.filterNot(inputs.study::containsKey).sumOf { id ->
+            minOf(other.cancellation(id) - history.cancellation(id), base?.practiceHistoryWatermarks?.get(id) ?: Long.MAX_VALUE)
+        }
+        var unresolved = 0L
+        var removedAnswers = unobserved
+        var removedCards = unobserved
         var localAnswers = 0
         var localCards = 0
         var coveredAnswers = 0
         var coveredCards = 0
         var newAnswers = 0
         var newCards = 0
+        var expiredAnswers = expired?.answerCount ?: 0
+        var expiredCards = expired?.distinctCardCount ?: 0
         var localPrefixComplete = true
         var hasUnfinishedNewerPage = false
         for (state in inputs.versions) {
-            val watermark = base?.practiceHistoryWatermarks?.get(state.workspaceId)
-            val counts = database.reviewModeDao().loadPracticeProgressCounts(
-                owner, state.workspaceId, from, to, watermark, base?.baseRowId
-            )
+            val id = state.workspaceId
+            val stale = id in staleWorkspaces
+            val latest = if (stale) other else history
+            val coveredThrough = base?.practiceHistoryWatermarks?.get(id)
+            val chartMark = if (expired == null) null else other.practice?.practiceHistoryWatermarks?.get(id)
+            val needsBase = base != null && coveredThrough != null && base.totals.answerCount > 0
+            val prefix = if (stale || base == null || (expired != null && !needsBase)) {
+                history.latestPractice(id, other)
+            } else history.practice
+            val watermark = prefix?.practiceHistoryWatermarks?.get(id)
+            val counts = periodCounts[id]?.takeIf { expired == null } ?: loadCounts(id, prefix)
+            val cancellations = inputs.study.getValue(id).cancelled
+            val distinctAdditions = counts.distinctAdditions(counts, counts.newAnswers)
+            if (chartMark != null && chartMark > 0L) {
+                val evidence = if (chartMark > (watermark ?: -1L)) periodCounts.getValue(id) else counts
+                val complete = state.lastPracticeSequenceId >= maxOf(chartMark, watermark ?: 0L)
+                val settled = complete && id !in behind
+                val additions = if (settled) evidence.answerCount - evidence.coveredAnswers else evidence.newAnswers
+                expiredAnswers += additions
+                // A dispatched Undo can hide a card locally while the chart still counts it.
+                if (complete && cancellations.none {
+                        it.isPractice && it.sequenceId == null && it.dispatched && it.afterCancellation < other.cancellation(id)
+                    }) {
+                    expiredCards += counts.distinctAdditions(evidence, additions)
+                }
+            }
+            if (coveredThrough != null) {
+                val removed = cancellations.filter { answer ->
+                    answer.isPractice && answer.localDate != null && answer.localDate in from..to && history.removes(answer)
+                }
+                removedAnswers += removed.size
+                removedCards += removed.mapNotNull { it.practiceCardId }.distinct().count {
+                    !database.reviewModeDao().hasCoveredCard(owner, id, it, from, to, coveredThrough)
+                }
+            }
+            val unseen = coveredThrough?.let { (it - state.lastPracticeSequenceId).coerceAtLeast(0L) }
+            val unlocated = if (unseen == 0L) 0 else cancellations.count {
+                it.isPractice && it.sequenceId != null && it.sequenceId > history.cancellation(id) &&
+                    (it.throughSequence == null || (coveredThrough == null && it.localDate != null && it.localDate in from..to))
+            }
+            unresolved += minOf(unlocated.toLong(), unseen ?: Long.MAX_VALUE)
+            if (id in behind) {
+                if (stale && base != null && coveredThrough != 0L) {
+                    val cursor = maxOf(state.cancellationCursor, history.cancellation(id))
+                    val missing = latest.missingAfter(id, cursor, cancellations)
+                    val covered = if (coveredThrough == null || coveredThrough == watermark) counts else loadCounts(id, base)
+                    // Charge each possible loss once across the older prefix and the intervening answers.
+                    val suffix = (counts.coveredAnswers - covered.coveredAnswers).coerceAtLeast(0)
+                    val suffixCards = if (unseen == 0L) (counts.coveredCards - covered.coveredCards).coerceAtLeast(0) else 0
+                    newAnswers += (suffix - missing).coerceAtLeast(0L).toInt()
+                    newCards += (suffixCards - missing).coerceAtLeast(0L).toInt()
+                    val remaining = unseen?.let { (it - unlocated).coerceAtLeast(0L) }
+                    fun prefixLoss(known: Int, added: Int): Long = if (remaining == null) missing else
+                        minOf((missing - added).coerceAtLeast(0L), known + remaining)
+                    removedAnswers += prefixLoss(covered.coveredAnswers, suffix)
+                    removedCards += prefixLoss(covered.coveredCards, suffixCards)
+                }
+                localPrefixComplete = false
+                val cursor = if (coveredThrough == 0L) maxOf(state.cancellationCursor, history.cancellation(id))
+                    else state.cancellationCursor
+                val missing = latest.missingAfter(id, cursor, cancellations)
+                val survivingAnswers = (counts.coveredAnswers - missing).coerceAtLeast(0L).toInt()
+                newAnswers += counts.newAnswers
+                localAnswers += counts.newAnswers + survivingAnswers
+                val surviving = (counts.coveredCards - missing).coerceAtLeast(0L).toInt()
+                val provenCards = maxOf(counts.newCards, surviving + distinctAdditions)
+                localCards += provenCards
+                if (chartMark == 0L) {
+                    expiredAnswers += counts.newAnswers + survivingAnswers
+                    expiredCards += provenCards
+                }
+                if (coveredThrough == 0L) {
+                    newAnswers += survivingAnswers
+                    newCards += provenCards
+                } else if (coveredThrough != null && watermark != null && watermark >= coveredThrough &&
+                    state.lastPracticeSequenceId >= watermark) {
+                    newCards += distinctAdditions
+                }
+                continue
+            }
             localAnswers += counts.answerCount
             localCards += counts.distinctCardCount
+            if (chartMark == 0L) {
+                expiredAnswers += counts.answerCount
+                expiredCards += counts.distinctCardCount
+            }
             coveredAnswers += counts.coveredAnswers
             coveredCards += counts.coveredCards
             if (watermark != null && state.lastPracticeSequenceId >= watermark) {
@@ -128,24 +306,30 @@ private data class PracticeCards(
 
         // The stream watermark is lifetime-wide. Only this period's prefix needs to
         // account for the server totals, even if another workspace has older history.
-        val local = ProgressPracticeTotals(localAnswers, localCards)
+        val local = ProgressPracticeTotals(maxOf(localAnswers, expiredAnswers), maxOf(localCards, expiredCards))
         if (base == null) {
-            val totals = local.takeIf { hydrated || localAnswers > 0 }
+            val complete = expired == null && hydrated && behind.isEmpty()
+            val totals = local.takeIf { complete || local.answerCount > 0 }
             return ProgressPracticePeriod(
-                totals, if (hydrated) this else null, if (hydrated) localCards else 0, isHistoryLoading = !hydrated
+                totals, if (complete) this else null, if (complete) localCards else 0, isHistoryLoading = !complete
             )
         }
-        val server = base.totals
-        if (coveredAnswers == server.answerCount && coveredCards == server.distinctCardCount) {
+        val answers = (base.totals.answerCount - removedAnswers - unresolved).coerceAtLeast(0L).toInt()
+        val cards = (base.totals.distinctCardCount - removedCards - unresolved).coerceAtLeast(0L).toInt()
+            .coerceIn(minOf(1, answers), answers)
+        if (expired == null && behind.isEmpty() && unresolved == 0L && coveredAnswers == answers && coveredCards == cards) {
             return ProgressPracticePeriod(local, this, localCards, isHistoryLoading = hasUnfinishedNewerPage)
         }
         // An unseen card may already be in the missing prefix. Only add distinct
         // cards for workspaces whose entire prefix is accounted for.
         val totals = ProgressPracticeTotals(
-            maxOf(server.answerCount + newAnswers, localAnswers),
-            maxOf(server.distinctCardCount + newCards, localCards)
+            maxOf(answers + newAnswers, local.answerCount),
+            maxOf(cards + newCards, local.distinctCardCount)
         )
-        val legacyComplete = base.practiceHistoryWatermarks == null && hydrated && totals == local
+        if (expired != null || ((unresolved > 0 || staleWorkspaces.isNotEmpty()) && base.totals.answerCount > 0)) {
+            return ProgressPracticePeriod(totals.takeIf { it.answerCount > 0 }, null, 0, isHistoryLoading = true)
+        }
+        val legacyComplete = behind.isEmpty() && base.practiceHistoryWatermarks == null && hydrated && totals == local
         val localDetails = localPrefixComplete && localCards > 0 && inputs.versions.all { it.hasHydratedPracticeHistory }
         return if (legacyComplete || localDetails) {
             ProgressPracticePeriod(totals, this, localCards, isHistoryLoading = totals != local)
@@ -190,12 +374,12 @@ internal fun ProgressSummarySnapshot.withPractice(
     val combined = localDates + seriesDates + summaryDates
     // New answers must not stand in for missing days of the cached streak.
     val replay = if (serverBase == null) {
-        seriesDates.any { it !in localDates }
+        inputs.checkpoint == null && seriesDates.any { it !in localDates }
     } else {
-        val covered = inputs.personalReviewDates + summaryDates +
+        val covered = summaryDates.toSet() +
             inputs.practice.coveredDates(serverBase.practice?.practiceHistoryWatermarks) +
             inputs.seriesServerBase?.datesCoveredBy(serverBase, seriesDates).orEmpty()
-        covered.size == serverBase.activeReviewDays && inputs.practice.activeDates.any { it < today && it !in covered }
+        covered.size == serverBase.activeReviewDays && localDates.any { it < today && it !in covered }
     }
     val summary = if (replay) {
         createLocalFallbackSummary(combined, inputs.today).copy(
@@ -205,11 +389,12 @@ internal fun ProgressSummarySnapshot.withPractice(
         )
     } else renderedSummary
     val totals = practice?.lifetime?.totals
-    val rendered = if (totals == null || totals == summary.practice?.totals) summary else summary.copy(
-        practice = ProgressPracticePayload(totals, serverBase?.practice?.practiceHistoryWatermarks)
+    val rendered = if (practice == null || totals == summary.practice?.totals) summary else summary.copy(
+        practice = totals?.let { ProgressPracticePayload(it, serverBase?.practice?.practiceHistoryWatermarks) }
     )
-    val overlay = serverBase != null && rendered != serverBase
+    val overlay = inputs.originalBase != null && rendered != inputs.originalBase
     return copy(
+        serverBase = inputs.originalBase,
         practiceIdentity = identity,
         renderedSummary = rendered,
         source = if (overlay) ProgressSnapshotSource.SERVER_BASE_WITH_LOCAL_OVERLAY else source,
@@ -218,6 +403,8 @@ internal fun ProgressSummarySnapshot.withPractice(
 }
 
 private fun CloudProgressSeries.datesCoveredBy(summary: CloudProgressSummary, activeDates: Set<String>): Set<String> {
+    val cancellations = summary.reviewHistoryWatermarks.associate { it.workspaceId to it.cancellationSequenceId }
+    if (reviewHistoryWatermarks.any { it.cancellationSequenceId != cancellations[it.workspaceId] }) return emptySet()
     val reviews = summary.reviewHistoryWatermarks.associate { it.workspaceId to it.reviewSequenceId }
     if (reviewHistoryWatermarks.any { it.reviewSequenceId > (reviews[it.workspaceId] ?: 0L) }) return emptySet()
     val marks = summary.practice?.practiceHistoryWatermarks
@@ -238,7 +425,7 @@ internal fun ProgressSeriesSnapshot.withPractice(
     val identity = inputs.practice.identity
     val practice = inputs.practiceSnapshot?.takeIf { it.scopeKey == scopeKey && it.identity == identity }
     val knownDates = serverBase?.let(::progressActiveDatesFromSeries).orEmpty()
-    val firstChange = inputs.practice.activeDates.filter {
+    val firstChange = localDates.filter {
         it >= scopeKey.from && it < scopeKey.to && it !in knownDates
     }.minOrNull()
     val days = if (serverBase != null && firstChange != null) {
@@ -250,13 +437,14 @@ internal fun ProgressSeriesSnapshot.withPractice(
     val totals = practice?.period?.totals
     val rendered = renderedSeries.copy(
         streakDays = days,
-        practice = if (totals == null || totals == renderedSeries.practice?.totals) renderedSeries.practice else {
-            ProgressPracticePayload(totals, serverBase?.practice?.practiceHistoryWatermarks)
+        practice = if (practice == null || totals == renderedSeries.practice?.totals) renderedSeries.practice else {
+            totals?.let { ProgressPracticePayload(it, serverBase?.practice?.practiceHistoryWatermarks) }
         }
     )
-    val overlay = serverBase != null && (days != serverBase.streakDays || rendered.practice != serverBase.practice)
+    val overlay = inputs.originalBase != null && hasProgressSeriesOverlay(inputs.originalBase, rendered)
     return copy(
         practice = practice,
+        serverBase = inputs.originalBase,
         practiceIdentity = identity,
         renderedSeries = rendered,
         source = if (overlay) ProgressSnapshotSource.SERVER_BASE_WITH_LOCAL_OVERLAY else source,

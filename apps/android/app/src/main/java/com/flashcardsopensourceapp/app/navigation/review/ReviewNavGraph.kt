@@ -446,6 +446,11 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         else reviewViewModel.onReviewCardDrawn(presentationId = id)
                     },
                     onRevealAnswer = reviewViewModel::revealAnswer,
+                    onHideAnswer = reviewViewModel::hideAnswer,
+                    onUndo = presentation.undoTarget?.let { target ->
+                        val id = screen.presentationId
+                        remember(reviewViewModel, target, id) { { reviewViewModel.undo(target, id) } }
+                    },
                     onLater = reviewViewModel::deferCard,
                     onRateCard = reviewViewModel::rateCard,
                     onDismissHardAnswerReminder = reviewViewModel::dismissHardAnswerReminder,

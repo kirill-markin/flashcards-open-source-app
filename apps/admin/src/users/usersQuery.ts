@@ -414,11 +414,11 @@ ${buildConnectionCountrySamplesSql(countrySampleRange, null)}
     SELECT user_id, sum(answer_count)::int AS answer_count
     FROM (
       SELECT reviewed_by_user_id AS user_id, count(*) AS answer_count
-      FROM content.review_events
+      FROM content.effective_review_events
       GROUP BY reviewed_by_user_id
       UNION ALL
       SELECT user_id, count(*) AS answer_count
-      FROM content.practice_answers
+      FROM analytics.effective_practice_answers
       GROUP BY user_id
     ) AS mode_counts
     GROUP BY user_id

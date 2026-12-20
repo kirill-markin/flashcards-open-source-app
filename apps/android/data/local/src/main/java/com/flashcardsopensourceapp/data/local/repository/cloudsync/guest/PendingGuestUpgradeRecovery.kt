@@ -132,7 +132,7 @@ internal suspend fun resumePendingGuestUpgradeRecoveryIfNeeded(
         }
         // Deletion precedes replay lookup. A missing completion cannot prove the guest survived.
         if (!verifyOriginalGuestAccount(source.guestSession, source.configuration, remoteService, resetCoordinator)) {
-            resetCoordinator.preserveUnverifiedGuestTransfer(source.guestSession, source)
+            resetCoordinator.preserveUnverifiedGuestTransfer(source.guestSession, source, syncLocalStore)
             throw BoundCloudAccountDeletedException(error)
         }
         withContext(NonCancellable + Dispatchers.IO) {

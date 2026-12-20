@@ -18,6 +18,8 @@ import { createPostCommitAnalyticsBudget } from "../../productAnalytics/serverFa
 import { runTransactionWithPostCommitDrain } from "../../productAnalytics/serverFacts/postCommitFactLifecycle";
 import { collectPracticeAnswer, emitCollectedPracticeAnswers } from "../../productAnalytics/serverFacts/practiceAnswers";
 import { runTransactionReportingReviewAnswers } from "../../productAnalytics/serverFacts/reviewAnswers";
+import { HttpError } from "../../shared/errors";
+import { processStudyOperation } from "../studyActions/push";
 import { upsertDeckSnapshotInExecutor } from "../../decks";
 import { normalizeIsoTimestamp } from "../conflicts/lww";
 import { ensureWorkspaceReplicaInExecutor } from "../identity/replica";
@@ -64,15 +66,21 @@ async function loadExistingAppliedOperations(
     return new Map();
   }
 
+  // Legacy operations must not reuse a study ID after the bounded receipt expires.
   const result = await executor.query<AppliedOperationRow>(
-    [
-      "SELECT DISTINCT ON (operation_id) operation_id, operation_type, entity_type, entity_id,",
-      "client_updated_at, resulting_hot_change_id",
-      "FROM sync.applied_operations_current",
-      "WHERE workspace_id = $1 AND replica_id = $2 AND operation_id = ANY($3::text[])",
-      "ORDER BY operation_id ASC, applied_at DESC",
-    ].join(" "),
-    [workspaceId, replicaId, [...operationIds]],
+    `(SELECT DISTINCT ON (operation_id) operation_id, operation_type, entity_type, entity_id,
+             client_updated_at, resulting_hot_change_id
+      FROM sync.applied_operations_current
+      WHERE workspace_id = $1 AND replica_id = $2 AND operation_id = ANY($3::text[])
+      ORDER BY operation_id ASC, applied_at DESC)
+     UNION ALL
+     SELECT action_id::text, 'append', 'study_action', action_id::text, occurred_at, resulting_hot_change_id
+     FROM content.study_actions WHERE workspace_id = $1 AND action_id = ANY($4::uuid[])
+     UNION ALL
+     SELECT undo_operation_id::text, 'append', 'study_undo', action_id::text, client_updated_at, resulting_hot_change_id
+     FROM content.study_cancellations WHERE workspace_id = $1 AND undo_operation_id = ANY($4::uuid[])`,
+    [workspaceId, replicaId, [...operationIds], operationIds.filter((id) =>
+      /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id))],
   );
 
   return new Map(result.rows.map((row) => [row.operation_id, row]));
@@ -130,6 +138,9 @@ async function replayAppliedOperation(
   operation: SyncPushOperation,
   receipt: AppliedOperationRow,
 ): Promise<SyncPushOperationResult> {
+  if (receipt.entity_type === "study_action" || receipt.entity_type === "study_undo") {
+    return rejectOperation(operation, "operationId belongs to a study operation");
+  }
   if (isPrivateOperation(operation.entityType) || isPrivateOperation(receipt.entity_type)) {
     if (receipt.operation_type !== operation.action || receipt.entity_type !== operation.entityType
       || receipt.entity_id !== operation.entityId
@@ -175,6 +186,17 @@ export async function processOperationInExecutor(
     onUserCardInserted: (createdAt: string) => void;
   }>,
 ): Promise<SyncPushOperationResult> {
+  if (operation.entityType === "study_action" || operation.entityType === "study_undo") {
+    if (!batch) throw new Error("Study operations require an authenticated sync push batch");
+    const result = await processStudyOperation({
+      executor, lock: batch.hotChangeWriteLock, replicaId,
+      operationId: operation.operationId, clientUpdatedAt: operation.clientUpdatedAt,
+    }, batch.userId, operation, batch.receipt);
+    if (result.status === "applied") {
+      await recordAppliedOperation(executor, workspaceId, replicaId, operation, result.resultingHotChangeId);
+    }
+    return result;
+  }
   if (operation.entityType === "practice_answer") {
     if (operation.entityId !== operation.payload.attemptId) {
       return rejectOperation(operation, "practice_answer entityId must match payload.attemptId");
@@ -230,6 +252,7 @@ export async function processOperationInExecutor(
         toCardSnapshotInput(operation.payload),
         metadata,
         {
+          contentOnly: operation.contentOnly,
           managedImageRestoreLedger: batch?.managedImageRestoreLedger,
           onUserCardInserted: batch?.onUserCardInserted,
         },
@@ -457,14 +480,16 @@ export async function processSyncPushOperationsInExecutor(
     }
 
     const receipt = existingAppliedOperations.get(operation.operationId);
-    const result = await processOperationInExecutor(
-      executor,
-      workspaceId,
-      replicaId,
-      operation,
-      resolveReviewedBy,
-      { userId, receipt, managedImageRestoreLedger, hotChangeWriteLock, onUserCardInserted },
-    );
+    let result: SyncPushOperationResult;
+    try {
+      result = await processOperationInExecutor(
+        executor, workspaceId, replicaId, operation, resolveReviewedBy,
+        { userId, receipt, managedImageRestoreLedger, hotChangeWriteLock, onUserCardInserted },
+      );
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.code !== "SYNC_CARD_MISSING") throw error;
+      result = rejectOperation(operation, error.message);
+    }
     if (receipt === undefined && result.status !== "rejected") {
       existingAppliedOperations.set(result.operationId, {
         operation_id: operation.operationId,

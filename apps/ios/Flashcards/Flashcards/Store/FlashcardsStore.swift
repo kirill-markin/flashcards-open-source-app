@@ -151,6 +151,10 @@ final class FlashcardsStore {
     }
     var pendingReviewCardIds: Set<String>
     var reviewSubmissionFailure: ReviewSubmissionFailure?
+    var pendingStudyTarget: StudyUndoTarget?
+    var studyHistoryVersion = 0
+    var studyRejections: (ReviewStudyScope, StudyRejections)?
+    @ObservationIgnored var restoredStudyCards: [AnalyticsReviewMode: RestoredStudyCard] = [:]
     /// Session-only buffer used to decide when to show the frequent-"Hard" reminder.
     @ObservationIgnored var reviewHardReminderRecentRatings: [ReviewRating]
     var isReviewHardReminderPresented: Bool
@@ -317,6 +321,11 @@ final class FlashcardsStore {
     @ObservationIgnored var remoteCardRefreshAwaitingWidget: (database: LocalDatabase, workspaceId: String, token: String)?
     #endif
     @ObservationIgnored var progressSnapshotPublishedClientRevision: Int?
+    @ObservationIgnored var progressCancellationCoverage: [String: Int64] = [:]
+    @ObservationIgnored var progressStudyState = ProgressStudyState()
+    @ObservationIgnored var progressMembershipObservation = 0
+    @ObservationIgnored var progressMembershipConfirmation: ProgressMembershipConfirmation?
+    @ObservationIgnored var progressStudyRefreshes: Set<StudyHistoryRefresh> = []
     @ObservationIgnored var progressObservedScopeKey: ProgressScopeKey?
     @ObservationIgnored var progressErrorState: ProgressErrorState
     @ObservationIgnored var progressSummaryInvalidatedScopeKeys: Set<ProgressSummaryScopeKey>

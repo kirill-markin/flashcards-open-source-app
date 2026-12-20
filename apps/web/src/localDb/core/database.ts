@@ -27,6 +27,12 @@ export type CanonicalCardStatus = Readonly<{
   deletedAt: string | null;
   hotChangeId: number;
   snapshotHotChangeId?: number;
+  undoEcho?: Readonly<{
+    ownerKey: ReviewModeScope["ownerKey"];
+    targetActionId: string;
+    presentations: ReadonlyArray<Readonly<{ operationId: string; revision: number }>>;
+    revision: number;
+  }>;
 }>;
 
 export type StoredCard = Readonly<{
@@ -66,7 +72,27 @@ export type ReviewModeScope = Readonly<{
   workspaceId: string;
 }>;
 
+// A private hot page can identify a grade before shared history supplies the raw event.
+export type ReviewProvenance = Readonly<{
+  source: "review_event" | "study_action";
+  ownerKey: ReviewModeScope["ownerKey"];
+  date: string;
+  at: number;
+  qualifiedAt?: number;
+  unresolvedTimeZone?: true;
+}>;
+
+export type StoredProgressReview = (ReviewEvent | (Pick<ReviewEvent, "workspaceId" | "reviewEventId" | "rating"> & {
+  personal: ReviewProvenance;
+})) & Readonly<{
+  personal?: ReviewProvenance;
+  minimumReviewSequenceId?: number;
+  provisionalStudy?: true;
+}>;
+
 export type StoredReviewDeferral = ReviewModeScope & HotSnapshotStamp & Readonly<{
+  provisionalStudy?: true;
+  restoredLaterActionId?: string;
   cardId: string;
   deferralId: string | null;
   deferredUntil: string | null;
@@ -131,6 +157,7 @@ export type ProgressDailyCountRecord = Readonly<{
 
 export type ProgressCacheStateRecord = Readonly<{
   key: "progress_cache_state";
+  effectiveOwnerKey?: ReviewModeScope["ownerKey"] | null;
   timeZone: string;
   needsRebuild: boolean;
   updatedAt: string;

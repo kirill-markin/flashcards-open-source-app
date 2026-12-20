@@ -1,3 +1,4 @@
+import { studyPullPageSchema, studyPushResultSchema, type StudyPullRequest } from "../types/studyActions";
 import type {
   ReviewDeferralPayload,
   ReviewEvent,
@@ -162,6 +163,9 @@ function parseSyncPushOperationResult(
   path: string,
 ): SyncPushResult["operations"][number] {
   const objectValue = parseObject(value, endpoint, path);
+  if (objectValue.entityType === "study_action" || objectValue.entityType === "study_undo") {
+    return studyPushResultSchema.parse(value);
+  }
   return {
     operationId: parseRequiredField(objectValue, "operationId", endpoint, path, parseString),
     entityType: parseRequiredField(objectValue, "entityType", endpoint, path, parseSyncPushResultEntityType),
@@ -213,9 +217,15 @@ export function parseSyncPushResultResponse(value: unknown, endpoint: string): S
   };
 }
 
-export function parseSyncPullResultResponse(value: unknown, endpoint: string): SyncPullResult {
+export function parseSyncPullResultResponse(
+  value: unknown,
+  endpoint: string,
+  request?: Readonly<{ study: StudyPullRequest; limit: number }>,
+): SyncPullResult {
   const objectValue = parseObject(value, endpoint, "");
   return {
+    ...(request === undefined || !Object.hasOwn(objectValue, "study") ? {}
+      : { study: studyPullPageSchema(request).parse(objectValue.study) }),
     changes: parseRequiredField(objectValue, "changes", endpoint, "", parseSyncChangeArray),
     nextHotChangeId: parseRequiredField(objectValue, "nextHotChangeId", endpoint, "", parseNumber),
     reviewDeferralsIncluded: parseOptionalField(objectValue, "reviewDeferralsIncluded", endpoint, "", parseBoolean),

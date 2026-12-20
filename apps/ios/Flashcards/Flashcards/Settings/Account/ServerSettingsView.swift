@@ -176,7 +176,7 @@ struct ServerSettingsView: View {
                 self.confirmationAction = nil
             }
             Button(self.confirmationButtonTitle, role: .destructive) {
-                self.commitConfirmationAction()
+                Task { await self.commitConfirmationAction() }
             }
         } message: {
             Text(
@@ -239,16 +239,20 @@ struct ServerSettingsView: View {
         }
     }
 
-    private func commitConfirmationAction() {
+    private func commitConfirmationAction() async {
+        guard !self.isSaving else { return }
+        self.isSaving = true
+        defer { self.isSaving = false }
+        let revision = self.store.cloudServerIdentityRevision
         do {
             switch self.confirmationAction {
             case .apply(let configuration):
-                try self.store.applyCustomCloudServer(configuration: configuration)
+                try await self.store.applyCustomCloudServer(configuration: configuration)
                 self.currentConfiguration = configuration
                 self.customOriginInput = configuration.customOrigin ?? ""
                 self.updatePreviewConfiguration()
             case .resetToOfficial:
-                try self.store.resetToOfficialCloudServer()
+                try await self.store.resetToOfficialCloudServer()
                 let officialConfiguration = try self.store.currentCloudServiceConfiguration()
                 self.currentConfiguration = officialConfiguration
                 self.customOriginInput = ""
@@ -259,6 +263,7 @@ struct ServerSettingsView: View {
 
             self.confirmationAction = nil
         } catch {
+            if revision != self.store.cloudServerIdentityRevision { self.loadCurrentConfiguration() }
             self.store.presentTechnicalError(error)
         }
     }

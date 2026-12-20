@@ -24,7 +24,9 @@ enum ReviewRevealPolicy: Hashable, Sendable {
         let version = "\(card.workspaceId)|\(card.cardId)|\(card.updatedAt)|\(card.lastOperationId)"
         switch self {
         case .review(let settings):
-            return "\(version)|review|\(settings?.updatedAt ?? "no-scheduler-settings")"
+            // Local grades and Undo preserve the content revision.
+            let schedule = "\(card.reps)|\(card.fsrsLastReviewedAt ?? "")|\(card.dueAt ?? "")"
+            return "\(version)|review|\(schedule)|\(settings?.updatedAt ?? "no-scheduler-settings")"
         case .practice(let delays):
             let seconds = ReviewRating.allCases.map { String(delays.seconds(for: .grade($0))) }
             return "\(version)|practice|\(seconds.joined(separator: ","))"

@@ -22,8 +22,39 @@ data class PracticeProgressCounts(
     val distinctCardCount: Int,
     val coveredAnswers: Int,
     val coveredCards: Int,
-    val newAnswers: Int
+    val newAnswers: Int,
+    val newCards: Int
 )
+
+data class PracticeProgressAnswer(
+    val attemptId: String,
+    val localDate: String,
+    val sequenceId: Long?,
+    val afterSequence: Long?
+)
+
+private const val unsentPractice = """EXISTS (
+    SELECT 1 FROM study_pending p WHERE p.operationId = a.attemptId AND p.ownerKey = a.ownerKey
+        AND p.workspaceId = a.workspaceId AND p.kind = 'practice_rating' AND p.dispatched = 0
+)"""
+
+private const val newPractice = """(practiceSequenceId > :watermark OR
+    (practiceSequenceId IS NULL AND answeredAtServerIso IS NULL AND
+        (progressAfterSequence >= :watermark OR (progressAfterSequence IS NULL AND rowid > :baseRowId) OR $unsentPractice)))"""
+
+private const val effectivePractice = """NOT EXISTS (
+    SELECT 1 FROM study_cancellations c WHERE c.ownerKey = a.ownerKey AND c.workspaceId = a.workspaceId
+        AND c.actionId = a.attemptId AND c.kind = 'practice_rating'
+)"""
+
+private const val practiceProgressAnswers = """
+    SELECT attemptId, localDate, practiceSequenceId AS sequenceId,
+        CASE WHEN answeredAtServerIso IS NULL THEN
+            CASE WHEN $unsentPractice THEN 9223372036854775807 ELSE progressAfterSequence END
+        END AS afterSequence
+    FROM practice_answers a
+    WHERE $effectivePractice AND ownerKey = :owner AND workspaceId = :workspace
+"""
 
 @Dao
 abstract class ReviewModeDao {
@@ -107,8 +138,8 @@ abstract class ReviewModeDao {
 
     @Query(
         """
-        SELECT rowid FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND rowid > :afterRowId
+        SELECT rowid FROM practice_answers a
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND rowid > :afterRowId AND NOT $unsentPractice
             AND practiceSequenceId IS NULL AND answeredAtServerIso IS NULL
             AND attemptId NOT IN (
                 SELECT entityId FROM outbox_entries
@@ -125,51 +156,52 @@ abstract class ReviewModeDao {
 
     @Query(
         """
-        SELECT localDate, MIN(practiceSequenceId) AS sequenceId FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId
+        SELECT localDate, MIN(practiceSequenceId) AS sequenceId FROM practice_answers a
+        WHERE $effectivePractice AND ownerKey = :ownerKey AND workspaceId = :workspaceId
         GROUP BY localDate
         """
     )
     abstract suspend fun loadPracticeDates(ownerKey: String, workspaceId: String): List<PracticeProgressDate>
 
-    @Query(
-        """
-        SELECT localDate, practiceSequenceId AS sequenceId FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND practiceSequenceId > :cursor
-        ORDER BY practiceSequenceId
-        """
-    )
-    abstract suspend fun loadConfirmedPracticeDatesAfter(
-        ownerKey: String, workspaceId: String, cursor: Long
-    ): List<PracticeProgressDate>
+    @Query("$practiceProgressAnswers AND practiceSequenceId IS NULL")
+    abstract suspend fun unsequencedPractice(owner: String, workspace: String): List<PracticeProgressAnswer>
 
-    @Query(
-        """
-        SELECT localDate FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND practiceSequenceId IS NULL
-            AND rowid > :afterRowId
-        """
-    )
-    abstract suspend fun loadLocalPracticeDatesAfter(ownerKey: String, workspaceId: String, afterRowId: Long): List<String>
+    @Query("$practiceProgressAnswers AND attemptId IN (:ids)")
+    abstract suspend fun changedPractice(
+        owner: String, workspace: String, ids: List<String>
+    ): List<PracticeProgressAnswer>
 
-    @Query(
-        """
-        SELECT EXISTS(SELECT 1 FROM practice_answers
-            WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND localDate = :date)
-        """
-    )
-    abstract suspend fun hasPracticeDate(ownerKey: String, workspaceId: String, date: String): Boolean
+    @Query("""
+        UPDATE practice_answers SET progressAfterSequence = :after
+        WHERE ownerKey = :owner AND workspaceId = :workspace AND attemptId IN (:ids)
+            AND progressAfterSequence IS NULL AND practiceSequenceId IS NULL AND answeredAtServerIso IS NULL
+    """)
+    abstract suspend fun dispatchPractice(owner: String, workspace: String, ids: List<String>, after: Long)
+
+    @Query("""
+        SELECT MIN(practiceSequenceId) FROM practice_answers a
+        WHERE $effectivePractice AND ownerKey = :owner AND workspaceId = :workspace AND localDate = :date
+    """)
+    abstract suspend fun firstPracticeSequence(owner: String, workspace: String, date: String): Long?
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM practice_answers a
+            WHERE $effectivePractice AND ownerKey = :owner AND workspaceId = :workspace AND cardId = :card
+                AND localDate BETWEEN :from AND :to AND practiceSequenceId <= :watermark)
+    """)
+    abstract suspend fun hasCoveredCard(
+        owner: String, workspace: String, card: String, from: String, to: String, watermark: Long
+    ): Boolean
 
     @Query(
         """
         SELECT COUNT(*) AS answerCount, COUNT(DISTINCT cardId) AS distinctCardCount,
             COUNT(CASE WHEN practiceSequenceId <= :watermark THEN 1 END) AS coveredAnswers,
             COUNT(DISTINCT CASE WHEN practiceSequenceId <= :watermark THEN cardId END) AS coveredCards,
-            COUNT(CASE WHEN practiceSequenceId > :watermark OR
-                (practiceSequenceId IS NULL AND answeredAtServerIso IS NULL AND rowid > :baseRowId)
-                THEN 1 END) AS newAnswers
-        FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId
+            COUNT(CASE WHEN $newPractice THEN 1 END) AS newAnswers,
+            COUNT(DISTINCT CASE WHEN $newPractice THEN cardId END) AS newCards
+        FROM practice_answers a
+        WHERE $effectivePractice AND ownerKey = :ownerKey AND workspaceId = :workspaceId
             AND localDate BETWEEN :from AND :to
         """
     )
@@ -182,7 +214,7 @@ abstract class ReviewModeDao {
         SELECT a.workspaceId, a.cardId, substr(c.frontText, 1, 200) AS frontText, COUNT(*) AS answerCount
         FROM practice_answers a
         LEFT JOIN cards c ON c.workspaceId = a.workspaceId AND c.cardId = a.cardId AND c.deletedAtMillis IS NULL
-        WHERE a.ownerKey = :ownerKey AND a.workspaceId IN (:workspaceIds)
+        WHERE $effectivePractice AND a.ownerKey = :ownerKey AND a.workspaceId IN (:workspaceIds)
             AND a.localDate BETWEEN :from AND :to
         GROUP BY a.workspaceId, a.cardId
         ORDER BY answerCount DESC, a.workspaceId, a.cardId
@@ -195,8 +227,8 @@ abstract class ReviewModeDao {
 
     @Query(
         """
-        SELECT * FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND practiceSequenceId > :afterSequenceId
+        SELECT * FROM practice_answers a
+        WHERE $effectivePractice AND ownerKey = :ownerKey AND workspaceId = :workspaceId AND practiceSequenceId > :afterSequenceId
         ORDER BY practiceSequenceId
         LIMIT :limit
         """
@@ -226,8 +258,8 @@ abstract class ReviewModeDao {
 
     @Query(
         """
-        SELECT * FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId
+        SELECT * FROM practice_answers a
+        WHERE $effectivePractice AND ownerKey = :ownerKey AND workspaceId = :workspaceId
         ORDER BY localDate DESC, answeredAtMillis DESC, attemptId DESC
         LIMIT :limit
         """
@@ -240,8 +272,8 @@ abstract class ReviewModeDao {
 
     @Query(
         """
-        SELECT * FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId
+        SELECT * FROM practice_answers a
+        WHERE $effectivePractice AND ownerKey = :ownerKey AND workspaceId = :workspaceId
             AND (localDate, answeredAtMillis, attemptId) < (:beforeLocalDate, :beforeMillis, :beforeAttemptId)
         ORDER BY localDate DESC, answeredAtMillis DESC, attemptId DESC
         LIMIT :limit
@@ -258,8 +290,8 @@ abstract class ReviewModeDao {
 
     @Query(
         """
-        SELECT * FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND localDate = :localDate
+        SELECT * FROM practice_answers a
+        WHERE $effectivePractice AND ownerKey = :ownerKey AND workspaceId = :workspaceId AND localDate = :localDate
             AND (answeredAtMillis, attemptId) < (:beforeMillis, :beforeAttemptId)
         ORDER BY answeredAtMillis DESC, attemptId DESC
         LIMIT :limit
@@ -276,8 +308,8 @@ abstract class ReviewModeDao {
 
     @Query(
         """
-        SELECT * FROM practice_answers
-        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND cardId = :cardId
+        SELECT * FROM practice_answers a
+        WHERE $effectivePractice AND ownerKey = :ownerKey AND workspaceId = :workspaceId AND cardId = :cardId
             AND (answeredAtMillis, attemptId) < (:beforeMillis, :beforeAttemptId)
         ORDER BY answeredAtMillis DESC, attemptId DESC
         LIMIT :limit
@@ -384,6 +416,8 @@ private fun PracticeAnswerEntity.withServerMetadataFrom(other: PracticeAnswerEnt
     return copy(
         localDate = if (confirming) other.localDate else localDate,
         answeredAtServerIso = answeredAtServerIso ?: other.answeredAtServerIso,
+        progressAfterSequence = if (practiceSequenceId != null || other.practiceSequenceId != null) null
+            else progressAfterSequence ?: other.progressAfterSequence,
         practiceSequenceId = practiceSequenceId ?: other.practiceSequenceId
     )
 }

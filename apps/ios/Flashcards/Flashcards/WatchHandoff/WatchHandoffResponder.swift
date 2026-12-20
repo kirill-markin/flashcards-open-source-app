@@ -50,8 +50,9 @@ final class WatchHandoffResponder: NSObject, WCSessionDelegate, Sendable {
         replyHandler: @escaping ([String: Any]) -> Void
     ) {
         let replyHandler = WatchHandoffReplyHandler(send: replyHandler)
+        let request: WatchHandoffRequest
         do {
-            _ = try decodeWatchHandoffRequest(message: message)
+            request = try decodeWatchHandoffRequest(message: message)
         } catch {
             recordWatchHandoffFailure(stage: "decode_request", error: error)
             replyHandler.sendFailure()
@@ -63,7 +64,7 @@ final class WatchHandoffResponder: NSObject, WCSessionDelegate, Sendable {
             let result: WatchHandoffReplyResult
             let replyMessage: [String: Any]
             do {
-                result = try await store.makeWatchHandoffReply()
+                result = try await store.makeWatchHandoffReply(request: request)
                 replyMessage = try makeWatchHandoffReplyMessage(reply: result.reply)
             } catch {
                 recordWatchHandoffFailure(stage: "build_reply", error: error)

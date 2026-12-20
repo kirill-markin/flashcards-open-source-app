@@ -1248,6 +1248,8 @@ const mlCatalog: TranslationCatalog = {
     copyFailed: "പകർത്താനായില്ല.",
     selectTextAriaLabel: "ടെക്സ്റ്റ് തിരഞ്ഞെടുത്ത് പകർത്തുക: {{side}}",
     actions: {
+      back: "തിരികെ",
+      backAriaLabel: "തിരികെ, ഉത്തരം മറയ്ക്കുക",
       browsePublicDecks: "പൊതുവായ ഡെക്കുകൾ കാണുക",
       createCard: "കാർഡ് സ്വയം സൃഷ്ടിക്കുക",
       createWithAi: "AI ഉപയോഗിച്ച് കാർഡുകൾ സൃഷ്ടിക്കുക",
@@ -1257,6 +1259,8 @@ const mlCatalog: TranslationCatalog = {
       retry: "വീണ്ടും ശ്രമിക്കുക",
       revealAnswer: "ഉത്തരം കാണിക്കുക",
       reviewAllCards: "എല്ലാ കാർഡുകളും ആവർത്തിക്കുക · {{count}} ബാക്കി",
+      undo: "പഴയപടിയാക്കുക",
+      undoAriaLabel: "അവസാന പഠന പ്രവർത്തനം പഴയപടിയാക്കുക",
     },
     aiOpenAriaLabel: "AI ചാറ്റിൽ കാർഡ് തുറക്കുക: {{side}}",
     repetitionBadgeAriaLabel: "ആവർത്തനങ്ങൾ: {{value}}",
@@ -1271,7 +1275,9 @@ const mlCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "സൂത്രവാക്യം പ്രദർശിപ്പിക്കാനായില്ല.",
       schedulerUnavailable: "വർക്ക്‌സ്‌പേസ് സമയക്രമ ക്രമീകരണങ്ങൾ ലോഡ് ചെയ്തിട്ടില്ല",
-      storageFull: "ഈ ഉപകരണത്തിൽ കുറച്ച് സംഭരണ ഇടം ഒഴിവാക്കിയ ശേഷം കാർഡ് വീണ്ടും വിലയിരുത്തുക.",
+      storageFull: "ഈ ഉപകരണത്തിൽ ഇടം ഒഴിവാക്കി വീണ്ടും ശ്രമിക്കുക.",
+      studyChanged: "കാർഡോ പഠന പുരോഗതിയോ മാറിയിരിക്കുന്നു. സമന്വയിപ്പിച്ച് വീണ്ടും ശ്രമിക്കുക.",
+      undoConflict: "പഠന പുരോഗതി മാറിയതിനാൽ ഈ പ്രവർത്തനം പഴയപടിയാക്കാനായില്ല.",
     },
     leaderboardShortcut: {
       ariaLabel: "ലീഡർബോർഡ് തുറക്കുക",

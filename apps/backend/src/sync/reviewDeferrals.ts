@@ -38,7 +38,7 @@ const activeCardSql = "cards.status = 'active' AND cards.deleted_at IS NULL";
 
 // Another member cannot clear the owner's row. Publish a strictly newer
 // tombstone for it, and reserve that same version when replacing a stale hold.
-const effectiveDeferralSql = `
+export const effectiveDeferralSql = `
   CROSS JOIN LATERAL (
     SELECT (${activeCardSql} AND ${reviewDeferralBasisSql("deferral")}) AS matches_basis,
            date_trunc('milliseconds', deferral.client_updated_at) + interval '1 millisecond' AS invalidated_at
@@ -58,7 +58,7 @@ export async function upsertReviewDeferralInExecutor(
   executor: DatabaseExecutor,
   lock: HotChangeWriteLock,
   replicaId: string,
-  operation: ReviewDeferralUpsert,
+  operation: ReviewDeferralUpsert & { studyAction?: true },
 ): Promise<ReviewDeferralMutation> {
   const { cardId, deferredUntil, fsrsLastReviewedAt, maintenanceRevision } = operation.payload;
   if (operation.entityId !== cardId) {
@@ -141,6 +141,9 @@ export async function upsertReviewDeferralInExecutor(
   const resultingHotChangeId = await insertSyncChange(
     executor, workspaceId, lock, "review_deferral", deferralId, "upsert", replicaId, operation.operationId, clientUpdatedAt,
   );
+  if (!operation.studyAction) {
+    await executor.query("SELECT content.invalidate_study_actions($1, $2, 'external_hold')", [workspaceId, cardId]);
+  }
   return { status: "applied", deferralId, resultingHotChangeId, error: null };
 }
 
@@ -154,7 +157,7 @@ const clearOwnerDeferralsSql = `
     FROM invalidated_cards AS card
     WHERE deferral.user_id = security.current_user_id() AND deferral.workspace_id = card.workspace_id
       AND deferral.card_id = card.card_id AND deferral.deleted_at IS NULL
-    RETURNING deferral.workspace_id, deferral.deferral_id, deferral.last_modified_by_replica_id,
+    RETURNING deferral.workspace_id, deferral.card_id, deferral.deferral_id, deferral.last_modified_by_replica_id,
               deferral.last_operation_id, deferral.client_updated_at
   ),
   owner_deferral_changes AS (
@@ -211,7 +214,8 @@ export async function clearReviewDeferralsInExecutor(
               $4::uuid AS replica_id, $5::text AS operation_id
        FROM unnest($2::uuid[]) AS ids(card_id)
      ), ${clearOwnerDeferralsSql}
-     SELECT count(*)::int AS cleared FROM cleared_deferrals`,
+     SELECT count(*)::int AS cleared, count(content.invalidate_study_actions(workspace_id, card_id, 'external_hold'))
+     FROM cleared_deferrals`,
     [lock.workspaceId, cardIds, normalizeIsoTimestamp(metadata.clientUpdatedAt, "clientUpdatedAt"),
       metadata.lastModifiedByReplicaId, metadata.lastOperationId],
   );

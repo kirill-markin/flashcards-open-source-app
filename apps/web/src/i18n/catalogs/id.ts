@@ -1248,6 +1248,8 @@ const idCatalog: TranslationCatalog = {
     copyFailed: "Gagal menyalin.",
     selectTextAriaLabel: "Pilih dan salin teks: {{side}}",
     actions: {
+      back: "Kembali",
+      backAriaLabel: "Kembali, sembunyikan jawaban",
       browsePublicDecks: "Jelajahi dek publik",
       createCard: "Buat kartu secara manual",
       createWithAi: "Buat kartu dengan AI",
@@ -1257,6 +1259,8 @@ const idCatalog: TranslationCatalog = {
       retry: "Coba lagi",
       revealAnswer: "Tampilkan jawaban",
       reviewAllCards: "Tinjau semua kartu · {{count}} siap ditinjau",
+      undo: "Urungkan",
+      undoAriaLabel: "Urungkan tindakan belajar terakhir",
     },
     aiOpenAriaLabel: "Buka sisi {{side}} kartu di obrolan AI",
     repetitionBadgeAriaLabel: "Pengulangan: {{value}}",
@@ -1271,7 +1275,9 @@ const idCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Rumus tidak dapat ditampilkan.",
       schedulerUnavailable: "Pengaturan penjadwal ruang kerja belum termuat",
-      storageFull: "Kosongkan ruang penyimpanan di perangkat ini, lalu beri nilai pada kartu lagi.",
+      storageFull: "Kosongkan ruang penyimpanan di perangkat ini dan coba lagi.",
+      studyChanged: "Kartu atau progres belajar berubah. Sinkronkan dan coba lagi.",
+      undoConflict: "Tindakan ini tidak dapat diurungkan karena progres belajar Anda berubah.",
     },
     leaderboardShortcut: {
       ariaLabel: "Buka papan peringkat",

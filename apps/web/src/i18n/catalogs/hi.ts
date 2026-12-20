@@ -1248,6 +1248,8 @@ const hiCatalog: TranslationCatalog = {
     copyFailed: "कॉपी नहीं हो सका।",
     selectTextAriaLabel: "टेक्स्ट चुनें और कॉपी करें: {{side}}",
     actions: {
+      back: "वापस",
+      backAriaLabel: "वापस, उत्तर छिपाएँ",
       browsePublicDecks: "सार्वजनिक डेक देखें",
       createCard: "खुद कार्ड बनाएँ",
       createWithAi: "AI से कार्ड बनाएँ",
@@ -1257,6 +1259,8 @@ const hiCatalog: TranslationCatalog = {
       retry: "फिर से कोशिश करें",
       revealAnswer: "उत्तर दिखाएं",
       reviewAllCards: "सभी कार्ड दोहराएँ · {{count}} बाकी",
+      undo: "पूर्ववत करें",
+      undoAriaLabel: "पढ़ाई की पिछली कार्रवाई पूर्ववत करें",
     },
     aiOpenAriaLabel: "AI चैट में कार्ड खोलें: {{side}}",
     repetitionBadgeAriaLabel: "रिव्यू: {{value}}",
@@ -1271,7 +1275,9 @@ const hiCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "फ़ॉर्मूला रेंडर नहीं किया जा सका।",
       schedulerUnavailable: "वर्कस्पेस शेड्यूलर सेटिंग्स लोड नहीं हुई हैं",
-      storageFull: "इस डिवाइस पर कुछ स्टोरेज खाली करें, फिर कार्ड को दोबारा रेट करें।",
+      storageFull: "इस डिवाइस पर जगह खाली करके फिर कोशिश करें।",
+      studyChanged: "कार्ड या पढ़ाई की प्रगति बदल गई है। सिंक करके फिर कोशिश करें।",
+      undoConflict: "पढ़ाई की प्रगति बदल गई है, इसलिए यह कार्रवाई पूर्ववत नहीं की जा सकी।",
     },
     leaderboardShortcut: {
       ariaLabel: "लीडरबोर्ड खोलें",

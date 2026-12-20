@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Đang khôi phục dữ liệu trên thiết bị";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Giữ màn hình này mở trong khi ứng dụng kết nối lại dữ liệu trên thiết bị này với không gian làm việc được khôi phục.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Khôi phục dữ liệu trên thiết bị thất bại.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Không gian làm việc dùng để khôi phục đã thay đổi. Dữ liệu của bạn được lưu trên thiết bị này. Hãy gửi thông tin kỹ thuật cho bộ phận hỗ trợ.";
+"settings.sync.schedulerDeliveryUnknown" = "Không thể xác minh cài đặt lập lịch đã được đồng bộ hay chưa. Dữ liệu của bạn được lưu trên thiết bị này. Hãy gửi thông tin kỹ thuật cho bộ phận hỗ trợ.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Khôi phục phiên khách ban đầu để chuyển lịch sử học tập. Câu trả lời của bạn đã được lưu trên thiết bị này.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Thử lại; dữ liệu trên thiết bị vẫn được giữ lại.";
 "settings.account.cloudSignIn.technicalDetails" = "Thông tin kỹ thuật";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Sao chép thông tin kỹ thuật";

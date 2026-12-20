@@ -63,6 +63,7 @@ struct CloudSyncRunner {
         let workspaceId = linkedSession.workspaceId
         let historyScope = try ReviewModeScope(workspaceId: workspaceId, cloudSettings: cloudSettings)
         let syncBasePath = "/workspaces/\(workspaceId)/sync"
+        var recoveredExpiredCursor = false
         var repairedPublicWorkspaceForkConflicts: Set<PublicWorkspaceForkRecoveryKey> = []
         var publicWorkspaceForkRepairEntityTypes: Set<SyncEntityType> = []
 
@@ -85,6 +86,22 @@ struct CloudSyncRunner {
                     databaseURL: self.database.databaseURL, transport: self.transport,
                     successfulSyncObserver: self.successfulSyncObserver
                 ))
+            } catch CloudSyncError.invalidResponse(let details, _)
+                where details.code == "SYNC_BOOTSTRAP_REQUIRED" && !recoveredExpiredCursor {
+                let scope = try database.reviewModeSyncScope(session: linkedSession, installationId: cloudSettings.installationId)
+                try database.withHotSyncTransaction(
+                    session: linkedSession, installationId: cloudSettings.installationId, scope: scope
+                ) { store in
+                    if let store {
+                        try database.core.execute(
+                            sql: "UPDATE study_state SET stack_generation = stack_generation + 1, cursor = 0 WHERE workspace_id = ? AND owner_id = ?",
+                            values: store.scope.bindings
+                        )
+                    }
+                    try database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: false)
+                    try database.setLastAppliedHotChangeId(workspaceId: workspaceId, changeId: 0)
+                }
+                recoveredExpiredCursor = true
             } catch {
                 do {
                     if let recovery = try self.repairPublicWorkspaceForkConflictIfNeeded(
@@ -206,9 +223,13 @@ struct CloudSyncRunner {
                 workspaceId: workspaceId,
                 installationId: installationId,
                 syncBasePath: syncBasePath,
-                deferringUserAdditions: adoptionFailure != nil
+                deferringUserAdditions: adoptionFailure != nil,
+                bootstrapSettings: initialHotStateSyncResult?.schedulerSettings
             )
         )
+        syncResult = syncResult.merging(try await repairStudyChanges(
+            linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath
+        ))
         let hotPullResult: CloudSyncResult
         if initialHotStateSyncResult?.requiresPostPushHotHydration == true {
             hotPullResult = try await self.pullHotChangesCompletingInitialHotStateHydration(

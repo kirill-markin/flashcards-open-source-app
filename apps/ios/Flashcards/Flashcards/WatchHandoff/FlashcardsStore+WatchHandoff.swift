@@ -90,7 +90,7 @@ private func makeWatchHandoffAccountState(
 extension FlashcardsStore {
     /// Builds the watch's reply from stored state only: it may run while the app is woken in the background,
     /// so it starts no sync and touches no UI state.
-    func makeWatchHandoffReply() async throws -> WatchHandoffReplyResult {
+    func makeWatchHandoffReply(request: WatchHandoffRequest) async throws -> WatchHandoffReplyResult {
         let accountState = try self.currentWatchHandoffAccountState()
         let account: WatchHandoffLinkedAccount
         switch accountState {
@@ -106,11 +106,15 @@ extension FlashcardsStore {
             throw WatchHandoffReplyBuildError.accountChangedDuringCredentialRefresh
         }
 
-        let reviewFilter = FlashcardsStore.loadSelectedReviewFilter(
+        var reviewFilter = FlashcardsStore.loadSelectedReviewFilter(
             userDefaults: self.userDefaults,
             decoder: self.decoder,
             workspaceId: account.workspaceId
         )
+        // Older v1 watches reject the entire account handoff on an unknown filter kind.
+        if case .catalogImport = reviewFilter, !request.supportsCatalogImport {
+            reviewFilter = .allCards
+        }
         return WatchHandoffReplyResult(
             reply: .signedIn(
                 WatchHandoffSignedInAccount(

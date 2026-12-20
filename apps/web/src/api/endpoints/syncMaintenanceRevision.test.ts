@@ -130,7 +130,9 @@ it("roundtrips a pulled card revision through local writes while preserving a pr
 
   const pull = await pullHotChanges(remoteInput);
   expect(pull.didApplyRemoteChanges).toBe(true);
-  expect(await loadCardById(workspaceId, cardId)).toEqual(maintained);
+  expect(await loadCardById(workspaceId, cardId)).toEqual({
+    ...stale.card, tags: maintained.tags, metadata: maintained.metadata,
+  });
   const rebased = await updateCardLocally({
     workspaceId,
     cardId,
@@ -172,6 +174,7 @@ it("roundtrips a pulled card revision through local writes while preserving a pr
   const queued = await listOutboxRecords(workspaceId);
   const review = queued.find(({ operation }) => operation.entityType === "review_event");
   if (review === undefined) throw new Error("Expected a queued review event");
+  expect(review.reviewDispatched).toBe(false);
   const missingOperationId = demo.card.lastOperationId;
   const retried = queued.filter(({ operationId }) => operationId === missingOperationId || operationId === review.operationId);
   fetchMock
@@ -185,6 +188,7 @@ it("roundtrips a pulled card revision through local writes while preserving a pr
   await expect(pushOutbox(remoteInput)).rejects.toThrow("Review could not be saved.");
   expect(await listOutboxRecords(workspaceId)).toEqual(retried.map((record) => ({
     ...record,
+    ...(record.operationId === review.operationId ? { reviewDispatched: true } : {}),
     attemptCount: 1,
     lastError: record.operationId === review.operationId
       ? `Sync push rejected operation ${review.operationId}: Review could not be saved.`

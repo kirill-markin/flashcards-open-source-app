@@ -1,4 +1,7 @@
 import { useEffect } from "react";
+import type { StudyTap, StudyUndo } from "../../../localDb/reviews/studyActions";
+import type { StudyStackEntry } from "../../../types/studyActions";
+import { formatDateAsLocalDate } from "../../../progress/progressDates";
 import {
   invalidateLocalProgress,
   invalidateLocalReviewSchedule,
@@ -11,14 +14,16 @@ export type DeferredProgressRefresh = Readonly<{
   didChangeServerProgress: boolean;
 }>;
 
-type CommittedPracticeRating = Readonly<{
+type CommittedRating = Readonly<{
   userId: string;
   installationId: string;
   workspaceId: string;
   localDate: string;
+  actionId: string;
+  undone: boolean;
 }>;
 
-type VisibleProgressRatingListener = (rating?: CommittedPracticeRating) => void;
+type VisibleProgressRatingListener = (rating?: CommittedRating) => void;
 
 export const progressDeferredRefreshDelayMs = 3_000;
 
@@ -51,11 +56,19 @@ let pendingDeferredProgressRefresh: DeferredProgressRefresh = noDeferredProgress
 let deferredProgressRefreshTimeoutId: number | null = null;
 let shownProgressScreenCount = 0;
 
-/*
- * A rating updates only the streak badge in memory; summary, charts and leaderboard rescans wait for
- * `scheduleDeferredProgressRefresh`: docs/fsrs-scheduling-logic.md#non-blocking-review
- */
-export function applyRatingToVisibleProgressBadges(rating?: CommittedPracticeRating): void {
+export function publishStudyBadgeChange(
+  owner: Pick<CommittedRating, "userId" | "installationId" | "workspaceId">,
+  entry: StudyStackEntry,
+  kind: StudyTap["kind"] | StudyUndo["kind"],
+): void {
+  if (!("rating" in entry.payload)) return;
+  applyRatingToVisibleProgressBadges({
+    ...owner, actionId: entry.actionId, undone: kind === "undo",
+    localDate: formatDateAsLocalDate(new Date(entry.occurredAt), entry.payload.timeZone),
+  });
+}
+
+export function applyRatingToVisibleProgressBadges(rating?: CommittedRating): void {
   for (const listener of visibleProgressRatingListeners) {
     listener(rating);
   }

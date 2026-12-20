@@ -1,4 +1,4 @@
-import { buildStudyAnswersCteSql } from "../../../../backend/src/reviewMetricsSql";
+import { buildPracticeAnsweredEventFilterSql, buildReviewAnsweredEventFilterSql, buildStudyAnswersCteSql } from "../../../../backend/src/reviewMetricsSql";
 import { runAdminQuery } from "../../adminApi";
 import type {
   AdminQueryResultSet,
@@ -132,12 +132,12 @@ export function buildReviewEventsByDateAvailableRangeSql(): string {
     "          (",
     "            SELECT MIN(resolved.occurred_at)",
     "            FROM analytics.product_events_resolved AS resolved",
-    "            WHERE resolved.event_name = 'review_answered'",
+    `            WHERE ${buildReviewAnsweredEventFilterSql("resolved")}`,
     "          ),",
     "          (",
     "            SELECT resolved.occurred_at",
     "            FROM analytics.product_events_resolved AS resolved",
-    "            WHERE resolved.event_name = 'practice_answered'",
+    `            WHERE ${buildPracticeAnsweredEventFilterSql("resolved")}`,
     "            ORDER BY resolved.occurred_at",
     "            LIMIT 1",
     "          ),",

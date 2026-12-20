@@ -33,7 +33,7 @@ import type {
   WorkspaceSchedulerSettings,
   WorkspaceSummary,
 } from "../../types";
-import { ALL_CARDS_REVIEW_FILTER, isReviewFilterEqual, markSelectedWorkspaces, normalizeReviewFilter } from "../domain";
+import { ALL_CARDS_REVIEW_FILTER, isReviewFilterEqual, makeTagsReviewFilter, markSelectedWorkspaces, normalizeReviewFilter } from "../domain";
 import type { AppDataContextValue, LocalReviewSchedule, Props, SessionLoadState } from "./types";
 import { RecentTagBadgeContext } from "./recentTagBadges";
 import { useProgressInvalidationRefresh } from "../progress/invalidation/progressInvalidation";
@@ -446,7 +446,7 @@ export function AppDataProvider(props: Props): ReactElement {
       ...currentState,
       selection: {
         workspaceId: activeWorkspaceId,
-        reviewFilter: normalizeReviewFilter(reviewFilter),
+        reviewFilter: reviewFilter.kind === "tags" ? makeTagsReviewFilter(reviewFilter.tags) : reviewFilter,
       },
     }));
   }, [activeWorkspaceId, selectedReviewFilterState]);
@@ -671,7 +671,7 @@ export function AppDataProvider(props: Props): ReactElement {
     deleteDeckItem: syncEngine.deleteDeckItem,
     selectReviewFilter,
     openReview,
-    submitReviewItem: syncEngine.submitReviewItem,
+    submitStudyItem: syncEngine.submitStudyItem,
   };
 
   return (

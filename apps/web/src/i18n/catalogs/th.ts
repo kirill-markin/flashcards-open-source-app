@@ -1248,6 +1248,8 @@ const thCatalog: TranslationCatalog = {
     copyFailed: "คัดลอกไม่สำเร็จ",
     selectTextAriaLabel: "เลือกและคัดลอกข้อความ: {{side}}",
     actions: {
+      back: "ย้อนกลับ",
+      backAriaLabel: "ย้อนกลับ, ซ่อนคำตอบ",
       browsePublicDecks: "เรียกดูสำรับสาธารณะ",
       createCard: "สร้างการ์ดด้วยตนเอง",
       createWithAi: "สร้างการ์ดด้วย AI",
@@ -1257,6 +1259,8 @@ const thCatalog: TranslationCatalog = {
       retry: "ลองใหม่",
       revealAnswer: "แสดงคำตอบ",
       reviewAllCards: "ทบทวนการ์ดทั้งหมด · ถึงกำหนด {{count}} ใบ",
+      undo: "เลิกทำ",
+      undoAriaLabel: "เลิกทำการดำเนินการล่าสุดในการเรียน",
     },
     aiOpenAriaLabel: "เปิด{{side}}ของการ์ดในแชท AI",
     repetitionBadgeAriaLabel: "ทบทวนแล้ว: {{value}} ครั้ง",
@@ -1271,7 +1275,9 @@ const thCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "แสดงผลสูตรไม่สำเร็จ",
       schedulerUnavailable: "ยังไม่ได้โหลดการตั้งค่าตัวจัดตารางทบทวนของพื้นที่ทำงาน",
-      storageFull: "เพิ่มพื้นที่ว่างในอุปกรณ์นี้ แล้วให้คะแนนการ์ดอีกครั้ง",
+      storageFull: "เพิ่มพื้นที่ว่างในอุปกรณ์นี้แล้วลองอีกครั้ง",
+      studyChanged: "การ์ดหรือความคืบหน้าในการเรียนเปลี่ยนไป โปรดซิงค์แล้วลองอีกครั้ง",
+      undoConflict: "เลิกทำรายการนี้ไม่ได้เนื่องจากความคืบหน้าในการเรียนของคุณเปลี่ยนไป",
     },
     leaderboardShortcut: {
       ariaLabel: "เปิดกระดานอันดับ",

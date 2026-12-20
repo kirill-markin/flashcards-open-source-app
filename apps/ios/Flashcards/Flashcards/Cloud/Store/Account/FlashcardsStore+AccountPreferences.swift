@@ -1289,7 +1289,7 @@ extension FlashcardsStore {
             switch session.authorization {
             case .bearer:
                 try self.throwIfLinkedWorkspaceUnavailableRecoveryRequired()
-                try self.resetLocalStateForCloudIdentityChange()
+                try self.resetAfterInvalidCredentials()
                 return
             case .guest:
                 throw LocalStoreError.validation("Guest cloud session resolved to a different account")

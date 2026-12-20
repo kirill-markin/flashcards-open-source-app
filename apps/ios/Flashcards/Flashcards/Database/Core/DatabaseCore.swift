@@ -217,18 +217,15 @@ final class DatabaseCore {
         }
     }
 
-    func resetForAccountDeletion() throws {
+    func resetForAccountDeletion(validate: () throws -> Void, clearIdentity: () throws -> Void) throws {
         let migrator = LocalDatabaseMigrator(core: self)
         try self.inTransaction {
+            try validate()
             try migrator.resetLocalSchema()
+            try migrator.createCurrentSchema()
+            _ = try LocalDatabaseBootstrapper(core: self).insertDefaultState()
+            try clearIdentity()
         }
-        try migrator.migrate()
-        _ = try LocalDatabaseBootstrapper(core: self).ensureDefaultState()
-        // `DatabaseCore` outlives the reset, so without this line the property would
-        // keep reporting a creation for the workspace this reset just wiped and
-        // recreated. Assigning `nil` keeps it meaning what it claims for the object's
-        // whole lifetime. Only the genuine first creation during initialization may
-        // leave it armed.
         self.createdDefaultWorkspaceId = nil
     }
 

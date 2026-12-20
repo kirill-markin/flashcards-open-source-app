@@ -14,9 +14,34 @@ extension FlashcardsStore {
      before the reload so the next screen already shows it.
      */
     func resetLocalStateForCloudIdentityChange() throws {
-        let database = try self.clearLocalStateForCloudIdentityChange()
+        let database = try self.clearLocalStateForCloudIdentityChange(reset: .explicitErase)
         database.seedOnboardingDemoCardAfterCloudIdentityResetReportingFailure()
         try self.reloadAfterCloudIdentityReset()
+    }
+
+    func resetForAccountReplacement() throws {
+        let database = try self.clearLocalStateForCloudIdentityChange(reset: .accountReplacement)
+        database.seedOnboardingDemoCardAfterCloudIdentityResetReportingFailure()
+        try self.reloadAfterCloudIdentityReset()
+    }
+
+    func resetAfterInvalidCredentials() throws {
+        self.cloudNativeSignIn.resetPendingSignIn()
+        do {
+            try self.resetForAccountReplacement()
+        } catch {
+            // A rejected replacement must not leave the mismatched bearer active for sync.
+            self.cloudRuntime.cancelForWorkspaceSwitch()
+            self.cloudRuntime.disconnectSession()
+            if let settings = self.cloudSettings, settings.cloudState == .linked,
+               try self.database?.workspaceSettingsStore.loadCloudSettings().installationId == settings.installationId {
+                try self.markCloudCredentialRecoveryRequired(
+                    reason: .linkedCredentialsMissing, cloudSettings: settings,
+                    configuration: self.currentCloudServiceConfiguration(), detectedAt: Date()
+                )
+            }
+            throw error
+        }
     }
 
     /// The same reset without the onboarding demo card: every UI-test launch scenario builds its own
@@ -25,45 +50,84 @@ extension FlashcardsStore {
         self.cloudNativeSignIn.resetPendingSignIn()
         try self.cloudNativeSignIn.forgetRememberedHint()
         self.eraseStylePreviewForCurrentIdentity()
-        _ = try self.clearLocalStateForCloudIdentityChange()
+        _ = try self.clearLocalStateForCloudIdentityChange(reset: .explicitErase)
         try self.reloadAfterCloudIdentityReset()
     }
 
-    private func clearLocalStateForCloudIdentityChange() throws -> LocalDatabase {
-        self.preservedGuestWorkspaceLink = nil
-        // The identity boundary logout and account deletion share. It rotates anonymous_id and
-        // discards whatever analytics events are still queued: they belong to the person leaving,
-        // and this function never suspends before the credentials are cleared below, so anything
-        // left behind would be posted later under a fresh guest session or the next account and
-        // would name the wrong user on an append-only table. The discarded count is reported
-        // through observability, not as an analytics_events_dropped reason.
-        Analytics.reset()
-        self.restoreSurfaceForPromptsClosedByCloudIdentityReset()
+    private enum IdentityReset {
+        case explicitErase
+        case accountReplacement
+    }
+
+    // Snapshot the Keychain records before clearing them. A partial delete or failed
+    // SQLite commit must leave the previous account usable on the original server.
+    func withRecoverableCredentialClear(_ transition: (() throws -> Void) throws -> Void) throws {
+        let resetConsent = try self.prepareAIConsentIdentityReset()
+        let guestStore = self.dependencies.guestCredentialStore
+        var credentials: StoredCloudCredentials?
+        let guest = try guestStore.loadGuestSession()
+        let creationKey = try guestStore.loadGuestSessionCreationIdempotencyKey()
+        let analyticsToken = try guestStore.loadAnalyticsOnlyGuestToken()
+        var clearing = false
+        do {
+            try transition {
+                credentials = try self.cloudRuntime.takeCredentialsForReset()
+                clearing = true
+                try guestStore.clearGuestSession()
+            }
+            resetConsent()
+        } catch {
+            let failure = error
+            if clearing {
+                do {
+                    if let credentials { try self.cloudRuntime.saveCredentials(credentials: credentials) }
+                    if let guest { try guestStore.saveGuestSession(session: guest) }
+                    if let creationKey { try guestStore.saveGuestSessionCreationIdempotencyKey(idempotencyKey: creationKey) }
+                    if let analyticsToken { try guestStore.saveAnalyticsOnlyGuestToken(guestToken: analyticsToken) }
+                } catch {
+                    throw LocalStoreError.validation("Identity change failed: \(failure.localizedDescription). Credential restoration failed: \(error.localizedDescription)")
+                }
+            }
+            throw failure
+        }
+    }
+
+    private func clearLocalStateForCloudIdentityChange(reset: IdentityReset) throws -> LocalDatabase {
         let database = try requireLocalDatabase(database: self.database)
         let previousStrictReminderNotificationScope = storedStrictReminderNotificationScope(userDefaults: self.userDefaults)
-
-        try self.resetAIConsentIdentity()
+        if reset == .accountReplacement {
+            try self.withRecoverableCredentialClear { clear in
+                try database.core.resetForAccountDeletion(validate: {
+                    let settings = try database.workspaceSettingsStore.loadCloudSettings()
+                    guard settings.installationId == self.cloudSettings?.installationId,
+                          settings.cloudState == self.cloudSettings?.cloudState,
+                          settings.linkedUserId == self.cloudSettings?.linkedUserId else {
+                        throw CancellationError()
+                    }
+                    try database.requireStudyWorkSynced()
+                }, clearIdentity: clear)
+            }
+        }
+        self.preservedGuestWorkspaceLink = nil
+        Analytics.reset()
+        self.restoreSurfaceForPromptsClosedByCloudIdentityReset()
+        if reset == .explicitErase {
+            let resetConsent = try self.prepareAIConsentIdentityReset()
+            resetConsent()
+        }
         self.reviewRuntime.cancelForAccountDeletion()
         self.cloudRuntime.cancelForAccountDeletion()
         let previousStrictRemindersReconciliationTask = self.cancelStrictRemindersReconciliation()
-        try self.cloudRuntime.clearCredentials()
-        // The identity the pressed-control sign-out reported is gone from here on, so its marker is
-        // released with it. Without this, a teardown that throws below — the reload, or the database
-        // reset — leaves the flag set on a device that has no credential any more, and the sign-in
-        // sheet's log out dismisses itself on its error path so no control is left to release it.
-        // The next person to sign in and out on this install would then be reported by nothing.
-        //
-        // Here rather than beside `Analytics.reset()` at the top, deliberately: the throws above
-        // this line — `requireLocalDatabase` in particular — leave the departing credential intact
-        // and the account screen inviting another press, and releasing the marker there would put a
-        // second `signed_out` row on the wire under that same credential, for one departure, on an
-        // append-only table. Past this point that duplicate cannot be written.
-        self.hasReportedPendingSignOut = false
-        try self.dependencies.guestCredentialStore.clearGuestSession()
-        // Cannot throw: the credential is already gone, so a failed Keychain delete must not stop the
-        // database reset below and leave the departing person's local data on the device.
-        self.resetOwnOpenAIKeyForCloudIdentityReset()
-        try database.resetForAccountDeletion()
+        if reset == .explicitErase {
+            try self.cloudRuntime.clearCredentials()
+            self.hasReportedPendingSignOut = false
+            try self.dependencies.guestCredentialStore.clearGuestSession()
+            self.resetOwnOpenAIKeyForCloudIdentityReset()
+            try database.resetForAccountDeletion()
+        } else {
+            self.hasReportedPendingSignOut = false
+            self.resetOwnOpenAIKeyForCloudIdentityReset()
+        }
         #if !targetEnvironment(macCatalyst)
         self.deleteWidgetSnapshotForCloudIdentityReset()
         self.clearLastReportedWidgetPlacementForCloudIdentityReset()
@@ -187,7 +251,7 @@ extension FlashcardsStore {
                 )
                 carriesOnboardingCompletion = false
             }
-            try self.resetLocalStateForCloudIdentityChange()
+            try self.resetForAccountReplacement()
             if carriesOnboardingCompletion {
                 do {
                     try requireLocalDatabase(database: self.database).seedCarriedFirstReviewOnboardingCompletion()
@@ -459,7 +523,7 @@ extension FlashcardsStore {
         }
 
         try self.throwIfLinkedWorkspaceUnavailableRecoveryRequired()
-        try self.resetLocalStateForCloudIdentityChange()
+        try self.resetAfterInvalidCredentials()
         return true
     }
 

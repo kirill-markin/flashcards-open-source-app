@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.model.sync
 
 import java.time.Instant
+import com.flashcardsopensourceapp.data.local.model.review.StudyEntry
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
@@ -26,6 +27,8 @@ enum class SyncEntityType : SyncEntityKind {
 
 enum class PersonalSyncEntityType(val wireValue: String) : SyncEntityKind {
     REVIEW_DEFERRAL("review_deferral"),
+    STUDY_ACTION("study_action"),
+    STUDY_UNDO("study_undo"),
     PRACTICE_ANSWER("practice_answer")
 }
 
@@ -429,7 +432,13 @@ data class MediaAssetSyncPayload(
 
 sealed interface SyncOperationPayload {
     data class Card(
-        val payload: CardSyncPayload
+        val payload: CardSyncPayload,
+        val contentOnly: Boolean
+    ) : SyncOperationPayload
+
+    data class Study(
+        val entry: StudyEntry,
+        val dependsOnOperationId: String?
     ) : SyncOperationPayload
 
     data class GuestDemoCleanup(

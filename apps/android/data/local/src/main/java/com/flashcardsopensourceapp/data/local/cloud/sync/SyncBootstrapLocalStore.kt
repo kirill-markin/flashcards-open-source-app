@@ -2,6 +2,17 @@ package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import android.util.Log
 import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.cloud.wire.outboxContentOnlyKey
+import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
+import com.flashcardsopensourceapp.data.local.model.cloud.parseIsoTimestamp
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
+import com.flashcardsopensourceapp.data.local.model.scheduling.makeDefaultWorkspaceSchedulerSettings
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.buildClientWorkspaceReplicaId
+import com.flashcardsopensourceapp.data.local.repository.workspace.toWorkspaceSchedulerSettingsEntity
+import com.flashcardsopensourceapp.data.local.model.review.StudyAction
+import com.flashcardsopensourceapp.data.local.model.review.withSchedule
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.reviewModeOwnerForWorkspace
+import com.flashcardsopensourceapp.data.local.cloud.BootstrapUpload
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.outboxCardAdditionOwnerKey
 import com.flashcardsopensourceapp.data.local.model.cards.CardCreationKind
@@ -60,7 +71,16 @@ internal const val bootstrapCardReplayKey = "_localBootstrapCardReplay"
 internal const val dispatchedCardReplayKey = "_localDispatchedCardReplay"
 internal const val dispatchedCardCreateKey = "_localDispatchedCardCreate"
 
-internal data class BootstrapPushBatch(val entries: JSONArray, val createOperationIds: List<String>)
+internal data class BootstrapPushBatch(
+    val entries: JSONArray,
+    val createOperationIds: List<String>,
+    val attempt: String,
+    val hasCardsOrDecks: Boolean
+)
+
+// A single saved nonce can identify any surviving row from this atomic bootstrap, even on a later page.
+internal fun bootstrapOperationId(attempt: String, type: SyncEntityType, id: String): String =
+    UUID.nameUUIDFromBytes("$attempt:${type.name}:$id".toByteArray()).toString()
 
 internal data class ReviewHistoryImportBatch(
     val events: JSONArray,
@@ -80,33 +100,78 @@ internal class SyncBootstrapLocalStore(
     private val hotStateLocalStore: SyncHotStateLocalStore,
     private val timeProvider: TimeProvider
 ) {
-    /**
-     * Media assets are registered remotely only through the media-assets upload
-     * API, and sync replication rejects `media_asset` writes outright, so the
-     * bootstrap entries here stay limited to cards, decks and workspace
-     * scheduler settings. Mirrors `loadHotBootstrapEntries` in
-     * `apps/ios/Flashcards/Flashcards/Database/LocalDatabase/Sync/LocalDatabase+Sync.swift`.
-     */
-    suspend fun buildBootstrapPushBatch(workspaceId: String, deferredGuideOwners: Set<String>): BootstrapPushBatch = database.withTransaction {
+    private suspend fun pendingStudy(workspaceId: String): List<OutboxEntryEntity> {
+        val dao = database.studyDao()
+        val count = dao.pendingCount(workspaceId)
+        if (count == 0) return emptyList()
+        val owner = preferencesStore.reviewModeOwnerForWorkspace(database, workspaceId)
+        val rows = dao.writes(owner, workspaceId)
+        check(rows.size == count) { "Cannot bootstrap '$workspaceId' with study writes from another owner." }
+        return rows
+    }
+
+    suspend fun buildBootstrapPushBatch(
+        workspaceId: String, deferredGuideOwners: Set<String>, remoteEntries: List<RemoteBootstrapEntry>, retryNonce: String?
+    ): BootstrapPushBatch = database.withTransaction {
+        database.studyDao().confirmedReviewCancellation(workspaceId)?.let { id ->
+            error("Cannot bootstrap an empty workspace '$workspaceId' without the cancellation of Review '$id'.")
+        }
+        val attempt = retryNonce ?: UUID.randomUUID().toString()
         val entries = JSONArray()
         val cards = database.cardDao().observeCardsWithRelations().first()
         val rows = database.outboxDao().loadAllOutboxEntries(workspaceId)
         val deferredCards = rows.guideCreateRows(deferredGuideOwners).mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
         val additions = findCardAdditions(rows, dispatchedCreateIds = null)
         val liveCreateOperationIds = mutableListOf<String>()
-        markBootstrapReplayTombstones(additions.replayTombstones)
+        markBootstrapReplay(additions.replayTombstones)
         val replayCardIds = additions.replayTombstones.mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
-        cards.map(::toCardSummary)
+        val study = pendingStudy(workspaceId)
+        val studyCards = study.mapTo(mutableSetOf()) { it.studyEntry().payload.cardId }
+        // Keep the original creation before all edits, holds, grades and deletions in the ordinary outbox.
+        val queuedCreates = rows.filter { row ->
+            row.entityType == "card" && row.operationType == "upsert" && row.entityId in studyCards &&
+                JSONObject(row.payloadJson).let {
+                    !it.optBoolean(outboxContentOnlyKey) && !isStatusOnlyCardOutboxPayload(it) &&
+                        it.optString("createdAt") == row.clientUpdatedAtIso && it.isNull("deletedAt")
+                }
+        }.mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
+        val bases = study.mapNotNull { row ->
+            val grade = row.studyEntry().payload as? StudyAction.ReviewRating ?: return@mapNotNull null
+            grade.cardId to row.gradeBasis()
+        }.asReversed().toMap()
+        val inactiveEdits = rows.filter { row ->
+            row.entityType == "card" && row.entityId in studyCards && JSONObject(row.payloadJson).let {
+                !it.isNull("deletedAt") || it.optString("status") == CardStatus.SUSPENDED.wireValue
+            }
+        }.groupBy(OutboxEntryEntity::entityId)
+        cards.map { row ->
+            val basis = bases[row.card.cardId]
+            val original = if (basis == null) row.card else row.card.withSchedule(basis)
+            // A bootstrap snapshot must not suspend or delete a card ahead of its queued study actions.
+            val card = if (original.cardId in studyCards && original.cardId !in queuedCreates &&
+                (original.status == CardStatus.SUSPENDED || original.deletedAtMillis != null)
+            ) {
+                val edits = inactiveEdits[original.cardId].orEmpty()
+                check(edits.isNotEmpty() && (original.deletedAtMillis == null ||
+                    edits.any { !JSONObject(it.payloadJson).isNull("deletedAt") })
+                ) { "Cannot verify the queued suspension or deletion of study card '${original.cardId}'." }
+                original.copy(
+                    status = CardStatus.ACTIVE, deletedAtMillis = null,
+                    updatedAtMillis = parseIsoTimestamp(edits.first().clientUpdatedAtIso) - 1
+                )
+            } else original
+            toCardSummary(row.copy(card = card))
+        }
             .filter { card -> card.workspaceId == workspaceId }
             .forEach { card ->
                 // Inserting a tombstone here would prevent the queued live insert from earning completion.
-                if (card.cardId in deferredCards ||
+                if (card.cardId in deferredCards || card.cardId in queuedCreates ||
                     (card.deletedAtMillis != null && card.cardId in replayCardIds)
                 ) return@forEach
                 entries.put(
                     buildCardBootstrapEntryJson(
                         card = card,
-                        lastOperationId = UUID.randomUUID().toString()
+                        lastOperationId = bootstrapOperationId(attempt, SyncEntityType.CARD, card.cardId)
                     ).apply {
                         val createOperationId = additions.pendingCreates[card.cardId]
                         if (createOperationId != null && card.deletedAtMillis == null &&
@@ -125,13 +190,21 @@ internal class SyncBootstrapLocalStore(
                 entries.put(
                     buildDeckBootstrapEntryJson(
                         deck = deck,
-                        lastOperationId = UUID.randomUUID().toString()
+                        lastOperationId = bootstrapOperationId(attempt, SyncEntityType.DECK, deck.deckId)
                     )
                 )
             }
 
+        // Settings alone leave the destination empty and cannot establish ownership.
+        val hasCardsOrDecks = entries.length() > 0
         val settings = database.workspaceSchedulerSettingsDao().loadWorkspaceSchedulerSettings(workspaceId = workspaceId)
-        if (settings != null) {
+        if (study.any { it.entityType == "study_action" && it.studyEntry().payload is StudyAction.ReviewRating }) {
+            val owner = preferencesStore.reviewModeOwnerForWorkspace(database, workspaceId)
+            val dao = database.outboxDao()
+            val replay = prepareGradeSettings(workspaceId, remoteEntries, dao.schedulerReplay(workspaceId, owner))
+            if (replay.rebased.isNotEmpty()) dao.updateOutboxEntries(replay.rebased)
+            replay.initial?.let { entries.put(it) }
+        } else if (settings != null) {
             entries.put(
                 buildWorkspaceSchedulerSettingsBootstrapEntryJson(
                     workspaceId = workspaceId,
@@ -141,7 +214,7 @@ internal class SyncBootstrapLocalStore(
             )
         }
 
-        BootstrapPushBatch(entries, liveCreateOperationIds)
+        BootstrapPushBatch(entries, liveCreateOperationIds, attempt, hasCardsOrDecks)
     }
 
     suspend fun hasPendingCardReplay(workspaceId: String): Boolean =
@@ -149,6 +222,13 @@ internal class SyncBootstrapLocalStore(
 
     suspend fun hasDispatchedCardReplay(workspaceId: String): Boolean =
         database.outboxDao().hasBootstrapCardReplay(workspaceId, "\"$dispatchedCardReplayKey\":true")
+
+    suspend fun hasPendingMediaUploads(workspaceId: String): Boolean =
+        pendingUploadMediaTransferStatuses.any { status ->
+            database.mediaTransferDao().loadNextMediaTransferAttemptAtMillis(
+                workspaceId, MediaTransferKind.UPLOAD.wireKey, status
+            ) != null
+        }
 
     /**
      * Queues a media-assets upload for every asset the workspace's active cards
@@ -266,12 +346,12 @@ internal class SyncBootstrapLocalStore(
         }
     }
 
-    private suspend fun markBootstrapReplayTombstones(tombstones: List<OutboxEntryEntity>) {
-        for (tombstone in tombstones) {
-            val payload = JSONObject(tombstone.payloadJson)
+    private suspend fun markBootstrapReplay(rows: List<OutboxEntryEntity>) {
+        for (row in rows) {
+            val payload = JSONObject(row.payloadJson)
             if (!payload.optBoolean(bootstrapCardReplayKey)) {
                 database.outboxDao().updateOutboxPayload(
-                    tombstone.outboxEntryId, payload.put(bootstrapCardReplayKey, true).toString()
+                    row.outboxEntryId, payload.put(bootstrapCardReplayKey, true).toString()
                 )
             }
         }
@@ -301,15 +381,19 @@ internal class SyncBootstrapLocalStore(
     }
 
     suspend fun buildReviewHistoryImportBatch(
-        workspaceId: String,
+        scope: ReviewSyncScope,
         confirmedCardIds: Set<String>,
         deferredGuideOwners: Set<String>,
         retryCardIds: Set<String>?
     ): ReviewHistoryImportBatch = database.withTransaction {
+        val workspaceId = scope.workspaceId
         val rows = database.outboxDao().loadAllOutboxEntries(workspaceId)
         val heldCards = rows.guideCreateRows(deferredGuideOwners).mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
+        val studyIds = pendingStudy(workspaceId).filter { it.entityType == "study_action" }
+            .mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
+        val logs = database.reviewLogDao().loadReviewLogs(workspaceId).filterNot { it.reviewLogId in studyIds }
         val batch = selectReviewHistoryImportBatch(
-            rows, database.reviewLogDao().loadReviewLogs(workspaceId), confirmedCardIds, heldCards, retryCardIds
+            rows, logs, confirmedCardIds, heldCards, retryCardIds
         )
         // The workspace can be replaced as soon as its last replay marker is acknowledged.
         // Persist ownership before excluding these events from the import.
@@ -321,6 +405,21 @@ internal class SyncBootstrapLocalStore(
                     row.outboxEntryId,
                     payload.put(bootstrapCardReplayKey, true).put(dispatchedCardReplayKey, true).toString()
                 )
+            }
+        }
+        // Pending grades are absent from history. Keep the first create ahead of them until its
+        // receipt proves ownership, without marking a held, unsent create as dispatched.
+        if (retryCardIds == null && batch.deferredCardIds.isEmpty() &&
+            preferencesStore.bootstrapUpload(scope.bootstrapScope()) != BootstrapUpload.Acknowledged
+        ) {
+            val first = rows.firstOrNull { row ->
+                row.entityType == "card" && row.operationType == "upsert" && JSONObject(row.payloadJson).let {
+                    !it.optBoolean(outboxContentOnlyKey) && !isStatusOnlyCardOutboxPayload(it) && it.isNull("deletedAt")
+                }
+            }
+            if (first != null) {
+                if (studyIds.isNotEmpty()) markBootstrapReplay(listOf(first))
+                return@withTransaction batch.copy(deferredCardIds = setOf(first.entityId))
             }
         }
         batch
@@ -425,6 +524,8 @@ internal fun selectReviewHistoryImportBatch(
         if (queuedAppend != null) {
             val (operationId, append) = queuedAppend
             val expected = buildReviewEventOutboxPayloadJson(reviewLog)
+            // Before migration 22→23 a null time zone was omitted. Push accepts both wire forms.
+            if (reviewLog.reviewedTimeZone == null && !append.has("reviewedTimeZone")) expected.remove("reviewedTimeZone")
             // Ordinary push owns exact appends and stamps their server receipt time.
             if (expected.keys().asSequence().all { append.opt(it) == expected.opt(it) }) {
                 replayOperationIds.add(operationId)
@@ -472,4 +573,57 @@ internal fun SyncEntityType.toPendingLocalHotEntityKey(entityId: String): Pendin
 
         SyncEntityType.REVIEW_EVENT -> null
     }
+}
+
+private data class GradeSettingsReplay(val initial: JSONObject?, val rebased: List<OutboxEntryEntity>)
+
+// An empty destination cannot have accepted grades. Nonempty retries must replay the
+// original operations even when the server already reflects a later settings edit.
+private fun prepareGradeSettings(
+    workspace: String, remoteEntries: List<RemoteBootstrapEntry>, replay: List<OutboxEntryEntity>
+): GradeSettingsReplay {
+    val remote = checkNotNull(remoteEntries.singleOrNull {
+        it.entityType == SyncEntityType.WORKSPACE_SCHEDULER_SETTINGS && it.entityId == workspace && it.action == "upsert"
+    }) { "Cannot verify scheduler settings before uploading offline grades to '$workspace'." }.payload
+    var effective = parseSchedulerSettings(workspace, remote, "bootstrap.settings")
+    // The system replica uses the same hash with the actor kind and key in place of installation ID.
+    val seed = remote.optString("lastOperationId") == "bootstrap-workspace-$workspace" &&
+        remote.optString("lastModifiedByReplicaId") == buildClientWorkspaceReplicaId(workspace, "workspace_seed:workspace-seed") &&
+        effective == toWorkspaceSchedulerSettingsEntity(makeDefaultWorkspaceSchedulerSettings(workspace, effective.updatedAtMillis))
+    check(replay.any { it.entityType == "study_action" }) { "Missing pending grades for '$workspace'." }
+    var bootstrap: JSONObject? = null
+    val changed = mutableListOf<OutboxEntryEntity>()
+    for ((index, row) in replay.withIndex()) {
+        val payload = JSONObject(row.payloadJson)
+        if (row.entityType == "workspace_scheduler_settings") {
+            val original = parseIsoTimestamp(row.clientUpdatedAtIso)
+            val version = if (seed) maxOf(original, effective.updatedAtMillis + 1) else original
+            if (version != original) {
+                changed.add(row.copy(clientUpdatedAtIso = formatIsoTimestamp(version)))
+            }
+            if (version >= effective.updatedAtMillis) {
+                val next = parseSchedulerSettings(
+                    workspace, payload.put("clientUpdatedAt", formatIsoTimestamp(version)), "outbox.settings"
+                )
+                check(version > effective.updatedAtMillis || next == effective) {
+                    "Ambiguous scheduler settings version for '${row.outboxEntryId}' in '$workspace'. Pending work retained."
+                }
+                effective = next
+            }
+            continue
+        }
+        val settings = checkNotNull(payload.optJSONObject(gradeSettingsKey)) {
+            "Missing scheduler settings for offline grade '${row.outboxEntryId}' in '$workspace'. Pending work retained."
+        }
+        val basis = parseSchedulerSettings(workspace, settings, "grade.settings")
+        if (basis.copy(updatedAtMillis = effective.updatedAtMillis) == effective) continue
+        check(index == 0 && (seed || basis.updatedAtMillis > effective.updatedAtMillis)) {
+            "Scheduler settings in '$workspace' conflict with offline grade '${row.outboxEntryId}'. Pending work retained."
+        }
+        effective = basis.copy(updatedAtMillis = maxOf(basis.updatedAtMillis, effective.updatedAtMillis + 1))
+        bootstrap = buildWorkspaceSchedulerSettingsBootstrapEntryJson(
+            workspace, effective, UUID.nameUUIDFromBytes("settings:${row.outboxEntryId}".toByteArray()).toString()
+        )
+    }
+    return GradeSettingsReplay(bootstrap, changed)
 }

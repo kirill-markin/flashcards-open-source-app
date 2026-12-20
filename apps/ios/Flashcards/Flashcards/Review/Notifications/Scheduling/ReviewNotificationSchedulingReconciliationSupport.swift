@@ -190,14 +190,16 @@ extension FlashcardsStore {
             pendingRequestLimit: reviewNotificationPendingRequestsLimit(
                 strictRemindersSettings: self.strictRemindersSettings
             ),
-            pendingReviewCardIds: self.pendingReviewCardIds
+            pendingReviewCardIds: self.pendingReviewCardIds,
+            restoredTagScope: self.restoredTagScope
         )
 
         func isCurrentSchedule() -> Bool {
             self.reviewNotificationsRescheduleGeneration == generation && !Task.isCancelled
-                && self.selectedReviewFilter == snapshot.reviewFilter
-                && self.reviewDueSourceVersion == sourceVersion
                 && self.reviewStudyScope?.hasSameWorkspaceOwner(as: owner) == true
+                && self.selectedReviewFilter == snapshot.reviewFilter
+                && self.restoredTagScope == snapshot.restoredTagScope
+                && self.reviewDueSourceVersion == sourceVersion
         }
 
         let loadResult: ScheduledReviewNotificationLoadResult

@@ -55,7 +55,7 @@ import {
   nowIso,
 } from "../../domain";
 import {
-  applyRatingToVisibleProgressBadges,
+  publishStudyBadgeChange,
   fullDeferredProgressRefresh,
   mergeDeferredProgressRefreshes,
   progressDeferredRefreshDelayMs,
@@ -66,9 +66,7 @@ import {
   invalidateLocalProgress,
   invalidateLocalReviewSchedule,
 } from "../../progress/invalidation/progressInvalidation";
-import {
-  getBrowserTimeZone,
-} from "../../../progress/progressDates";
+import { commitStudyAction, type StudyCommit, type StudyTap, type StudyUndo } from "../../../localDb/reviews/studyActions";
 import {
   requireCloudInstallationId,
 } from "../local/syncCloudSettings";
@@ -87,7 +85,6 @@ import {
   deleteDeckLocally,
   requireCard,
   requireDeck,
-  submitReviewLocally,
   updateCardLocally,
   updateDeckLocally,
 } from "../local/syncLocalMutations";
@@ -171,7 +168,7 @@ type SyncEngine = Readonly<{
   deleteCardItem: (cardId: string) => Promise<Card>;
   cleanUpMergedGuestDemoCards: (workspaceId: string, capture: GuestDemoCapture) => Promise<void>;
   deleteDeckItem: (deckId: string) => Promise<Deck>;
-  submitReviewItem: (cardId: string, rating: 0 | 1 | 2 | 3) => Promise<Card>;
+  submitStudyItem: (tap: StudyTap | StudyUndo) => Promise<StudyCommit>;
   seedLinkedWorkspace: (request: TestSeedRequest) => Promise<TestSeedResult>;
 }>;
 
@@ -205,13 +202,6 @@ const deckProgressRefresh: WorkspaceLocalDataChange = {
   didChangeCardTags: false,
   didChangeLocalProgress: false,
   didChangeReviewSchedule: false,
-  didChangeServerProgress: false,
-};
-
-const ratingProgressRefresh: WorkspaceLocalDataChange = {
-  didChangeCardTags: false,
-  didChangeLocalProgress: true,
-  didChangeReviewSchedule: true,
   didChangeServerProgress: false,
 };
 
@@ -921,6 +911,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
             const fresh = issues.filter((issue) => !reviewModeSyncIssues.some((reported) => matchesReviewModeSyncIssue(reported, issue)));
             if (fresh.length === 0) return;
             reviewModeSyncIssues.push(...fresh);
+            if (fresh.some((issue) => issue.kind === "study" && issue.reason === "rejected")) invalidateLocalProgress();
             updateWorkspaceReviewModeIssues(workspaceId, (previous) => [
               ...fresh,
               ...previous.filter((issue) => !fresh.some((reported) => matchesReviewModeSyncIssue(reported, issue))),
@@ -1681,67 +1672,74 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     if (verifiedSessionRef.current !== null && navigator.onLine) runSyncInBackground(runSyncForWorkspace(activeWorkspace));
   }, [activeWorkspace, indexedDbOpenRecoveryState, reviewOwner, runSyncForWorkspace]);
 
-  const submitReviewItem = useCallback(async function submitReviewItem(
-    cardId: string,
-    rating: 0 | 1 | 2 | 3,
-  ): Promise<Card> {
+  // Register each tap with the workspace lock immediately. Replica ID preparation is async,
+  // so serialize the transactions even when several prepared cards are rated in one burst.
+  const priorStudyWrite = useRef<Promise<void>>(Promise.resolve());
+  const submitStudyItem = useCallback(async function submitStudyItem(tap: StudyTap | StudyUndo): Promise<StudyCommit> {
     if (activeWorkspaceId === null || activeWorkspace === null || session === null || cloudSettings === null) {
       throw new Error("Workspace is unavailable");
     }
-
-    const reviewedTimeZone = getBrowserTimeZone();
+    const previous = priorStudyWrite.current;
     const syncGeneration = syncGenerationRef.current;
     const workspaceGeneration = workspaceSyncGenerationsRef.current.get(activeWorkspaceId) ?? 0;
-    const mutationResult = await runLocalWorkspaceMutation(async () => {
-      if (cloudSettings.linkedUserId !== session.userId
-        || (cloudSettings.cloudState === "guest") !== (session.browserGuestCapabilities?.isGuest === true)) {
+    const write = runLocalWorkspaceMutation(async () => {
+      await previous;
+      const guest = session.browserGuestCapabilities?.isGuest === true;
+      if (cloudSettings.linkedUserId !== session.userId || (cloudSettings.cloudState === "guest") !== guest) {
         throw new SyncCacheOwnerChangedError("Review requires the current local workspace owner.");
       }
-      const result = await submitReviewLocally(
-        {
-          workspaceId: activeWorkspaceId,
-          owner: cloudSettings,
-          requireCurrentWorkspace: () => {
-            requireWorkspaceSyncNotDiscarded(activeWorkspaceId, syncGeneration, workspaceGeneration);
-            if (reviewOwnerRef.current !== reviewOwner) throw createWorkspaceSyncDiscardedError(activeWorkspaceId);
-          },
-          cardId,
-          rating,
-          reviewedAtClient: nowIso(),
-          reviewedTimeZone,
+      const result = await commitStudyAction({
+        workspaceId: activeWorkspaceId, userId: session.userId, installationId: requireCloudInstallationId(cloudSettings),
+        guest, converting: !guest && readPendingGuestConversion()?.destinationUserId === session.userId,
+        requireCurrentWorkspace: () => {
+          requireWorkspaceSyncNotDiscarded(activeWorkspaceId, syncGeneration, workspaceGeneration);
+          if (reviewOwnerRef.current !== reviewOwner) throw createWorkspaceSyncDiscardedError(activeWorkspaceId);
         },
-        indexedDbOpenRecoveryState,
-      );
-      await onReviewSaved(session.userId);
+      }, tap);
+      if (tap.kind === "review_rating") await onReviewSaved(session.userId);
       return result;
-    }).catch((error: unknown): never => {
+    });
+    // The submitting screen receives the error. A failed write must not block other cards.
+    priorStudyWrite.current = write.then(() => undefined, () => undefined);
+    const result = await write.catch((error: unknown): never => {
       if (error instanceof SyncCacheOwnerChangedError && reviewOwnerRef.current === reviewOwner) {
         requireSyncCacheOwnerReload(error, () => captureAppOperationError(error, {
           feature: "review", operation: "review_submit", userId: session.userId, workspaceId: activeWorkspaceId,
-          installationId: cloudSettings.installationId, entityId: cardId,
+          installationId: cloudSettings.installationId, entityId: tap.kind === "undo" ? tap.targetActionId : tap.card.cardId,
         }));
       }
       throw error;
     });
     indexedDbOpenRecoveryState.throwIfFailed();
-    // A rating never triggers a whole-workspace reload: docs/fsrs-scheduling-logic.md#non-blocking-review
-    setLocalReviewSchedule((currentValue) => ({
-      reviewScheduleVersion: currentValue.reviewScheduleVersion + 1,
+    if (reviewOwnerRef.current !== reviewOwner) return result;
+    const { payload } = result.entry;
+    const practice = "sessionId" in payload;
+    const progress: WorkspaceLocalDataChange = {
+      progressOnly: practice, didChangeCardTags: false, didChangeLocalProgress: result.didChangeProgressHistory,
+      didChangeReviewSchedule: result.didChangeReviewSchedule, didChangeServerProgress: false,
+      reviewDeferralCardIds: payload.kind === "review_later" ? [payload.cardId] : undefined,
+    };
+    const dueCountDelta = tap.kind === "review_rating" ? -1
+      : tap.kind === "undo" && payload.kind === "review_rating" && Date.parse(payload.afterSchedule.dueAt) > tap.tappedAtMillis
+        ? 1 : 0;
+    setLocalReviewSchedule((value) => ({
+      reviewScheduleVersion: value.reviewScheduleVersion + Number(result.didChangeReviewSchedule),
       lastLocalReview: {
-        workspaceId: activeWorkspaceId,
-        reviewedCard: mutationResult.card,
-        localReviewSequence: mutationResult.localReviewSequence,
+        workspaceId: activeWorkspaceId, reviewedCard: result.card, dueCountDelta,
+        reviewDeferredUntilMillis: result.didChangeReviewSchedule ? result.deferredUntilMillis : undefined,
+        localReviewSequence: result.localReviewSequence,
       },
     }));
-    applyRatingToVisibleProgressBadges();
-    scheduleDeferredProgressRefresh(ratingProgressRefresh);
-    announceLocalWorkspaceChange(activeWorkspaceId, ratingProgressRefresh);
-    runSyncInBackground(runSyncForWorkspace(activeWorkspace));
-    return mutationResult.card;
+    publishStudyBadgeChange({
+      userId: session.userId, workspaceId: activeWorkspaceId, installationId: cloudSettings.installationId,
+    }, result.entry, tap.kind);
+    announceLocalWorkspaceChange(activeWorkspaceId, progress);
+    scheduleReviewSync(progress);
+    return result;
   }, [
     announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, cloudSettings, indexedDbOpenRecoveryState,
     onReviewSaved, requireSyncCacheOwnerReload, requireWorkspaceSyncNotDiscarded, reviewOwner, runLocalWorkspaceMutation,
-    runSyncForWorkspace, session, setLocalReviewSchedule,
+    scheduleReviewSync, session, setLocalReviewSchedule,
   ]);
 
   const seedLinkedWorkspace = useCallback(async function seedLinkedWorkspace(
@@ -1836,7 +1834,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     deleteCardItem,
     cleanUpMergedGuestDemoCards,
     deleteDeckItem,
-    submitReviewItem,
+    submitStudyItem,
     seedLinkedWorkspace,
   };
 }

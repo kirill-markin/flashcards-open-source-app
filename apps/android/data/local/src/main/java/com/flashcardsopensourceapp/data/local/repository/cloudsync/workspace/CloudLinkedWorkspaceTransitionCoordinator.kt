@@ -13,6 +13,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurat
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.media.managedMediaAssetIdsReferencedByCardText
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
@@ -24,6 +25,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudSyn
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudWorkspaceForkRecoveryMode
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.androidClientPlatform
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.drainSourceCardReplay
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.refreshWorkspaceForkSource
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runCloudSyncCore
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.syncBlockedExceptionFor
 import kotlinx.coroutines.CancellationException
@@ -44,7 +46,8 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
     suspend fun applyLinkedWorkspace(
         accountSnapshot: CloudAccountSnapshot,
         bearerToken: String,
-        selectedWorkspace: CloudWorkspaceSummary
+        selectedWorkspace: CloudWorkspaceSummary,
+        expectedEmpty: Boolean?
     ) {
         operationCoordinator.requireExclusiveOperation(operationName = "Linked workspace application")
         if (retainCurrentLinkedWorkspace(accountSnapshot = accountSnapshot, selectedWorkspace = selectedWorkspace)) {
@@ -55,12 +58,10 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
             bearerToken = bearerToken,
             selectedWorkspace = selectedWorkspace
         )
-        migrateLocalShellToLinkedWorkspace(
-            accountSnapshot = accountSnapshot,
-            selectedWorkspace = selectedWorkspace,
-            remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty,
-            bearerToken = bearerToken
-        )
+        check(expectedEmpty == null || remoteWorkspaceIsEmpty == expectedEmpty) {
+            "Workspace '${selectedWorkspace.workspaceId}' changed during selection. Refresh the workspace list and try again."
+        }
+        commitWorkspaceMigration(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty)
     }
 
     suspend fun applyRecoveredGuestWorkspace(
@@ -73,7 +74,9 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
             reason = "Workspace recovery is finishing. Wait before changing cards."
         ) {
             val previous = preferencesStore.currentCloudSettings()
-            prepareLinkedWorkspaceMigration(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty = true, bearerToken = null)
+            prepareLinkedWorkspaceMigration(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty = true) {
+                syncLocalStore.verifyMissingGuestReviewSource(recovery, selectedWorkspace.workspaceId)
+            }
             syncLocalStore.recoverMissingGuestWorkspace(recovery, accountSnapshot, selectedWorkspace)
             finalizeLinkedWorkspaceMigration(accountSnapshot, selectedWorkspace, previous)
         }
@@ -90,8 +93,7 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
         migrateLocalShellToLinkedWorkspace(
             accountSnapshot = accountSnapshot,
             selectedWorkspace = selectedWorkspace,
-            remoteWorkspaceIsEmpty = true,
-            bearerToken = null
+            remoteWorkspaceIsEmpty = true
         )
     }
 
@@ -107,28 +109,15 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
         migrateLocalShellToLinkedWorkspace(
             accountSnapshot = accountSnapshot,
             selectedWorkspace = selectedWorkspace,
-            remoteWorkspaceIsEmpty = false,
-            bearerToken = null
+            remoteWorkspaceIsEmpty = false
         )
     }
 
-    suspend fun applyLinkedWorkspaceAndSync(
+    suspend fun syncSelectedWorkspace(
         authenticatedSession: AuthenticatedCloudSession,
         selectedWorkspace: CloudWorkspaceSummary
     ) {
         operationCoordinator.requireExclusiveOperation(operationName = "Linked workspace transition")
-        val accountSnapshot = authenticatedSession.accountSnapshot
-        if (!retainCurrentLinkedWorkspace(accountSnapshot, selectedWorkspace)) {
-            val bearerToken = authenticatedSession.credentials.idToken
-            val remoteWorkspaceIsEmpty = resolveRemoteWorkspaceEmptiness(accountSnapshot.userId, bearerToken, selectedWorkspace)
-            preferencesStore.runWithLocalOutboxWritesBlocked(
-                reason = "Workspace switching is finishing. Wait before changing cards."
-            ) {
-                prepareLinkedWorkspaceMigration(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty, bearerToken)
-                syncLocalStore.commitLinkedWorkspaceSwitch(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty)
-                preferencesStore.saveAccountPreferences(accountSnapshot.preferences)
-            }
-        }
         requireTransitionInvariant(
             stage = "after prefs update",
             expectedWorkspaceId = selectedWorkspace.workspaceId
@@ -321,7 +310,7 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
         }
     }
 
-    private suspend fun retainCurrentLinkedWorkspace(
+    suspend fun retainCurrentLinkedWorkspace(
         accountSnapshot: CloudAccountSnapshot,
         selectedWorkspace: CloudWorkspaceSummary
     ): Boolean {
@@ -350,12 +339,21 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
     private suspend fun migrateLocalShellToLinkedWorkspace(
         accountSnapshot: CloudAccountSnapshot,
         selectedWorkspace: CloudWorkspaceSummary,
-        remoteWorkspaceIsEmpty: Boolean,
-        bearerToken: String?
+        remoteWorkspaceIsEmpty: Boolean
     ): Unit = preferencesStore.runWithLocalOutboxWritesBlocked(
         reason = "Workspace linking is finishing. Wait for account linking to complete before changing cards."
     ) {
-        prepareLinkedWorkspaceMigration(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty, bearerToken)
+        commitWorkspaceMigration(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty)
+    }
+
+    private suspend fun commitWorkspaceMigration(
+        accountSnapshot: CloudAccountSnapshot,
+        selectedWorkspace: CloudWorkspaceSummary,
+        remoteWorkspaceIsEmpty: Boolean
+    ) {
+        prepareLinkedWorkspaceMigration(
+            accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty, syncLocalStore::requireBootstrapComplete
+        )
         val previous = preferencesStore.currentCloudSettings()
         if (previous.cloudState == CloudAccountState.LINKED && previous.linkedUserId == accountSnapshot.userId) {
             syncLocalStore.commitLinkedWorkspaceSwitch(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty)
@@ -371,40 +369,26 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
     }
 
     private suspend fun prepareLinkedWorkspaceMigration(
-        accountSnapshot: CloudAccountSnapshot,
+        account: CloudAccountSnapshot,
         selectedWorkspace: CloudWorkspaceSummary,
         remoteWorkspaceIsEmpty: Boolean,
-        bearerToken: String?
+        verifySource: suspend (String) -> Unit
     ) {
-        val sourceWorkspace: WorkspaceEntity? = loadCurrentWorkspaceOrNull(
-            database = database,
-            preferencesStore = preferencesStore
-        )
-        val settings = preferencesStore.currentCloudSettings()
-        if (sourceWorkspace != null && sourceWorkspace.workspaceId != selectedWorkspace.workspaceId &&
-            (syncLocalStore.hasDispatchedCardReplay(sourceWorkspace.workspaceId) ||
-                (settings.cloudState == CloudAccountState.LINKED && syncLocalStore.hasReviewWorkspaceWritesToDrain(sourceWorkspace.workspaceId)))
-        ) {
-            check(bearerToken != null && settings.cloudState == CloudAccountState.LINKED &&
-                settings.linkedUserId == accountSnapshot.userId
-            ) { "Finish pending card replay in workspace '${sourceWorkspace.workspaceId}' before moving its local data." }
-            val apiBaseUrl = preferencesStore.currentServerConfiguration().apiBaseUrl
-            resetCoordinator.withAccountDeletionHandling(apiBaseUrl, accountSnapshot.userId) {
-                drainSourceCardReplay(
-                    settings, sourceWorkspace.workspaceId, CloudSyncSession(apiBaseUrl, "Bearer $bearerToken", accountSnapshot),
-                    appVersion, remoteService, preferencesStore, syncLocalStore
-                )
-            }
-        }
-        if (remoteWorkspaceIsEmpty && sourceWorkspace != null &&
-            sourceWorkspace.workspaceId != selectedWorkspace.workspaceId
-        ) {
+        val sourceWorkspace = loadCurrentWorkspaceOrNull(database, preferencesStore) ?: return
+        if (sourceWorkspace.workspaceId == selectedWorkspace.workspaceId) return
+        verifySource(sourceWorkspace.workspaceId)
+        check(!syncLocalStore.hasDispatchedCardReplay(sourceWorkspace.workspaceId) &&
+            (preferencesStore.currentCloudSettings().cloudState != CloudAccountState.LINKED ||
+                !syncLocalStore.hasReviewWorkspaceWritesToDrain(sourceWorkspace.workspaceId))
+        ) { "Finish syncing workspace '${sourceWorkspace.workspaceId}' before moving its local data." }
+        if (remoteWorkspaceIsEmpty) {
             preserveReferencedWorkspaceMediaAssets(
                 database = database,
                 sourceWorkspaceId = sourceWorkspace.workspaceId,
                 destinationWorkspaceId = selectedWorkspace.workspaceId,
                 loadReviewMediaAssetFile = loadReviewMediaAssetFile
             )
+            syncLocalStore.recordLocalBootstrap(selectedWorkspace.workspaceId, account.userId)
         }
     }
 
@@ -430,7 +414,57 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
         }
     }
 
-    private suspend fun resolveRemoteWorkspaceEmptiness(
+    suspend fun verifyStudyForkBeforeSelection(
+        session: AuthenticatedCloudSession,
+        selection: CloudWorkspaceLinkSelection
+    ): Boolean? {
+        val settings = preferencesStore.requirePersistedCloudSettings()
+        val linked = settings.cloudState == CloudAccountState.LINKED
+        val source = loadCurrentWorkspaceOrNull(database, preferencesStore)?.workspaceId
+        if (selection is CloudWorkspaceLinkSelection.Existing && selection.workspaceId == source) return null
+        check(!linked || source != null) { "Cannot verify the linked source workspace before switching." }
+        if (source == null) return true.takeIf { selection is CloudWorkspaceLinkSelection.CreateNew }
+        val account = session.accountSnapshot
+        check(session.configuration == preferencesStore.currentServerConfiguration() &&
+            (!linked || settings.linkedUserId == account.userId)
+        ) { "The server or account changed before checking workspace '$source'." }
+        val replay = syncLocalStore.hasDispatchedCardReplay(source)
+        if (!linked || !replay) syncLocalStore.requireBootstrapComplete(source)
+        check(linked || !replay) { "Finish pending card replay in workspace '$source' before moving its local data." }
+        val empty = when (selection) {
+            is CloudWorkspaceLinkSelection.CreateNew -> true
+            is CloudWorkspaceLinkSelection.Existing -> {
+                val destination = requireNotNull(account.workspaces.singleOrNull { it.workspaceId == selection.workspaceId }) {
+                    "Selected workspace '${selection.workspaceId}' is unavailable."
+                }
+                resolveRemoteWorkspaceEmptiness(account.userId, session.credentials.idToken, destination)
+            }
+        }
+        if (!linked) {
+            if (!empty) syncLocalStore.requireReplaceableOfflineWorkspace(source)
+        } else if (empty || replay || syncLocalStore.hasReviewWorkspaceWritesToDrain(source)) {
+            check(settings.activeWorkspaceId == source && settings.linkedWorkspaceId == source &&
+                account.workspaces.any { it.workspaceId == source }
+            ) { "Cannot verify access to source workspace '$source'. Refresh the workspace list and try again." }
+            val host = session.configuration.apiBaseUrl
+            val sync = CloudSyncSession(host, "Bearer ${session.credentials.idToken}", account)
+            resetCoordinator.withAccountDeletionHandling(host, account.userId) {
+                if (empty) {
+                    refreshWorkspaceForkSource(settings, source, sync, appVersion, remoteService, preferencesStore, syncLocalStore)
+                } else {
+                    drainSourceCardReplay(settings, source, sync, appVersion, remoteService, preferencesStore, syncLocalStore)
+                }
+            }
+            syncLocalStore.requireBootstrapComplete(source)
+            check(!syncLocalStore.hasReviewWorkspaceWritesToDrain(source)) {
+                "Finish syncing review actions in '$source' before switching workspaces."
+            }
+        }
+        if (empty) syncLocalStore.verifyStudyFork(source, account)
+        return empty
+    }
+
+    suspend fun resolveRemoteWorkspaceEmptiness(
         userId: String,
         bearerToken: String,
         selectedWorkspace: CloudWorkspaceSummary

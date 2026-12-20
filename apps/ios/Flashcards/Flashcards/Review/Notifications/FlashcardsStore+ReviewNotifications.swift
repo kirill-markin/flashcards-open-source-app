@@ -385,9 +385,28 @@ extension FlashcardsStore {
                 return
             }
             do {
-                self.selectReviewFilter(
-                    reviewFilter: try makeReviewFilter(persistedReviewFilter: persistedReviewFilter)
-                )
+                var filter = try makeReviewFilter(persistedReviewFilter: persistedReviewFilter)
+                if case .tags(let tags) = filter, case .tags(let selected) = self.selectedReviewFilter,
+                   Set(tags.map(normalizeTagKey)) == Set(selected.map(normalizeTagKey)) {
+                    filter = self.selectedReviewFilter
+                }
+                if persistedReviewFilter.isRestoredTagSelection == true, let query = filter.studyTagQuery {
+                    guard let scope = self.reviewStudyScope else {
+                        throw LocalStoreError.uninitialized("Study workspace unavailable for restored reminder")
+                    }
+                    let now = Date()
+                    self.extendCloudSyncFastPolling(now: now)
+                    self.addReviewDataRebuildBreadcrumb(reason: .filterChanged(filter))
+                    self.startResolvedReviewLoad(
+                        resolvedReviewQuery: query, requestedReviewFilter: filter,
+                        shownCardIntent: scope.filter == filter ? .keepShownCard : .startNewSession,
+                        workspaceId: scope.workspaceId, databaseURL: scope.databaseURL, now: now
+                    )
+                    self.reviewRuntime.restoredTagScope = self.reviewStudyScope
+                    self.reconcileReviewNotifications(trigger: .filterChanged, now: now)
+                } else {
+                    self.selectReviewFilter(reviewFilter: filter)
+                }
             } catch {
                 self.presentTechnicalError(error)
                 return

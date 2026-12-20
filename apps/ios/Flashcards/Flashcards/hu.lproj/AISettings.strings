@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Helyi adatok helyreállítása";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Hagyd nyitva ezt a képernyőt, amíg az alkalmazás újracsatlakoztatja az eszköz helyi adatait a helyreállított munkaterülethez.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Nem sikerült helyreállítani a helyi adatokat.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "A helyreállítási munkaterület megváltozott. Az adataid ezen az eszközön vannak mentve. Küldd el a technikai részleteket az ügyfélszolgálatnak.";
+"settings.sync.schedulerDeliveryUnknown" = "Nem tudjuk ellenőrizni, hogy megtörtént-e az ütemező beállításainak szinkronizálása. Az adataid ezen az eszközön vannak mentve. Küldd el a technikai részleteket az ügyfélszolgálatnak.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "A tanulási előzmények átviteléhez állítsd vissza az eredeti vendégmunkamenetet. A válaszaid ezen az eszközön vannak mentve.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Próbáld újra; a helyi adatok az eszközön maradnak.";
 "settings.account.cloudSignIn.technicalDetails" = "Technikai részletek";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Technikai részletek másolása";

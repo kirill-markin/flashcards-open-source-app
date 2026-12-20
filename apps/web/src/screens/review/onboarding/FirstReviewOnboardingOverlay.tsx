@@ -2,7 +2,9 @@ import { autoUpdate } from "@floating-ui/react-dom";
 import { useLayoutEffect, useRef, type ReactPortal, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useAccountAccentColor } from "../../../premium/accentColor";
-import { drawCardAdditionPencilGuide, drawPencilGuide, type PencilGuideBounds, type PencilGuideRect } from "./pencilDrawing";
+import {
+  controlMargin, drawCardAdditionPencilGuide, drawPencilGuide, type PencilGuideBounds, type PencilGuideRect,
+} from "./pencilDrawing";
 
 type Props = Readonly<{
   target: HTMLElement | null;
@@ -96,6 +98,7 @@ export function ReviewOnboardingOverlay(props: Props): ReactPortal {
           .filter((control) => control !== target).map((control) => control.getBoundingClientRect()),
       ].filter((rect) => rect.width > 0 && rect.height > 0);
       const controlBounds = controlRects.map(relativeRect);
+      const excludedControls = isCardAddition ? [relativeRect(bounds), ...controlBounds] : controlBounds;
       const contentSelector = isCardAddition ? ":scope > h2, :scope > p" : ".review-card-content";
       const contentBounds = measureContent(content, contentSelector).map((rect): PencilGuideRect => {
         let visibleTop = Math.max(contentClip.top, rect.top);
@@ -129,18 +132,19 @@ export function ReviewOnboardingOverlay(props: Props): ReactPortal {
           contentBounds,
           controlBounds,
         };
+        for (const control of excludedControls) {
+          context.beginPath();
+          context.rect(0, 0, width, height);
+          context.rect(control.left - controlMargin, control.top - controlMargin,
+            control.right - control.left + 2 * controlMargin, control.bottom - control.top + 2 * controlMargin);
+          context.clip("evenodd");
+        }
         if (isCardAddition) {
           const clip = { left: contentClip.left - left, top: contentClip.top - top,
             right: contentClip.right - left, bottom: contentClip.bottom - top };
           context.beginPath();
           context.rect(clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top);
           context.clip();
-          for (const control of [relativeRect(bounds), ...controlBounds]) {
-            context.beginPath();
-            context.rect(clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top);
-            context.rect(control.left - 2, control.top - 2, control.right - control.left + 4, control.bottom - control.top + 4);
-            context.clip("evenodd");
-          }
           drawCardAdditionPencilGuide(context, guideBounds, clip, displayedColor, frame);
         } else {
           drawPencilGuide(context, guideBounds, displayedColor, frame);

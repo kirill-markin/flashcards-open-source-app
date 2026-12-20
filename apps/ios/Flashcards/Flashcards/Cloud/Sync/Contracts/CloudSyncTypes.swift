@@ -8,6 +8,10 @@ enum SyncEntityType: String, Codable, Hashable {
     case reviewEvent = "review_event"
     case reviewDeferral = "review_deferral"
     case practiceAnswer = "practice_answer"
+    case studyAction = "study_action"
+    case studyUndo = "study_undo"
+
+    var isStudy: Bool { self == .studyAction || self == .studyUndo }
 }
 
 enum SyncAction: String, Codable, Hashable {
@@ -149,6 +153,24 @@ struct CloudSyncTrigger: Hashable, Sendable {
     }
 }
 
+struct StudyRejections: Hashable, Sendable {
+    let scope: ReviewModeScope
+    let issueIds: [String]
+    let message: String
+}
+
+struct StudyHistoryRefresh: Hashable, Sendable {
+    let scope: ReviewModeScope
+    let token: String
+}
+
+func mergedReviewModeIssue(_ first: String?, _ second: String?) -> String? {
+    guard let first else { return second }
+    guard let second, first != second else { return first }
+    var seen = Set<Substring>()
+    return (first + "\n" + second).split(separator: "\n").filter { seen.insert($0).inserted }.joined(separator: "\n")
+}
+
 struct CloudSyncResult: Hashable, Sendable {
     let appliedPullChangeCount: Int
     let reviewScheduleImpactingPullChangeCount: Int
@@ -167,6 +189,8 @@ struct CloudSyncResult: Hashable, Sendable {
     var deferredGuestContentFailure: GuestFirstCardAdditionAdoptionError? = nil
     var reviewModeSyncIssue: String? = nil
     var pendingHistory: ReviewHistoryPull? = nil
+    var studyHistoryRefresh: StudyHistoryRefresh? = nil
+    var studyRejections: StudyRejections? = nil
 
     static let noChanges = CloudSyncResult(
         appliedPullChangeCount: 0,
@@ -193,6 +217,8 @@ struct CloudSyncResult: Hashable, Sendable {
             || self.changedEntityTypes.contains(.workspaceSchedulerSettings)
             || self.changedEntityTypes.contains(.reviewEvent)
             || self.changedEntityTypes.contains(.reviewDeferral)
+            || self.changedEntityTypes.contains(.studyAction)
+            || self.changedEntityTypes.contains(.studyUndo)
     }
 
     var repairedLocalDeckId: Bool {
@@ -201,6 +227,7 @@ struct CloudSyncResult: Hashable, Sendable {
 
     var reviewProgressDataChanged: Bool {
         self.changedEntityTypes.contains(.reviewEvent)
+            || self.changedEntityTypes.contains(.studyUndo)
             || self.acknowledgedReviewEventOperationCount > 0
             || self.cleanedUpReviewEventOperationCount > 0
     }
@@ -232,8 +259,11 @@ struct CloudSyncResult: Hashable, Sendable {
             guestFirstCardAdditionAdoptionFailure: other.guestFirstCardAdditionAdoptionFailure
                 ?? self.guestFirstCardAdditionAdoptionFailure,
             deferredGuestContentFailure: other.deferredGuestContentFailure ?? self.deferredGuestContentFailure,
-            reviewModeSyncIssue: self.reviewModeSyncIssue ?? other.reviewModeSyncIssue,
-            pendingHistory: other.pendingHistory ?? self.pendingHistory
+            reviewModeSyncIssue: mergedReviewModeIssue(self.reviewModeSyncIssue, other.reviewModeSyncIssue),
+            pendingHistory: other.pendingHistory ?? self.pendingHistory,
+            studyHistoryRefresh: other.studyHistoryRefresh ?? self.studyHistoryRefresh,
+            // Every hot pull snapshots all still-undelivered issues, including earlier runs.
+            studyRejections: other.studyRejections ?? self.studyRejections
         )
     }
 }
@@ -707,6 +737,7 @@ enum SyncOperationPayload: Hashable {
     case reviewEvent(ReviewEventSyncPayload)
     case reviewDeferral(ReviewDeferralSyncPayload)
     case practiceAnswer(PracticeAnswerSyncPayload)
+    case study(PendingStudyWrite)
 }
 
 struct SyncOperation: Hashable {
@@ -717,6 +748,12 @@ struct SyncOperation: Hashable {
     let clientUpdatedAt: String
     let statusOnly: Bool
     let payload: SyncOperationPayload
+    var contentOnly = false
+    var undispatchedCardUpsert = false
+
+    var requiresSinglePushAttempt: Bool {
+        action == .deleteGuestDemo || entityType.isStudy || entityType == .workspaceSchedulerSettings || undispatchedCardUpsert
+    }
 }
 
 /// Mirrors one `/sync/push` operation result from `apps/backend/src/sync/contracts/types.ts`.
@@ -727,6 +764,23 @@ struct SyncOperationResult: Codable, Hashable {
     let status: String
     let resultingHotChangeId: Int64?
     let error: String?
+}
+
+extension SyncOperationResult {
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        operationId = try fields.decode(String.self, forKey: .operationId)
+        entityType = try fields.decode(SyncEntityType.self, forKey: .entityType)
+        entityId = try fields.decode(String.self, forKey: .entityId)
+        status = try fields.decode(String.self, forKey: .status)
+        if entityType.isStudy {
+            resultingHotChangeId = try fields.decode(Int64?.self, forKey: .resultingHotChangeId)
+            error = try fields.decode(String?.self, forKey: .error)
+        } else {
+            resultingHotChangeId = try fields.decodeIfPresent(Int64.self, forKey: .resultingHotChangeId)
+            error = try fields.decodeIfPresent(String.self, forKey: .error)
+        }
+    }
 }
 
 /// Mirrors the `/sync/push` response from `apps/backend/src/sync/contracts/types.ts`.
@@ -810,6 +864,7 @@ struct PersistedOutboxEntry: Hashable {
     let workspaceId: String
     let createdAt: String
     let attemptCount: Int
+    let hasUnprocessedDispatchHistory: Bool
     let lastError: String
     let reviewScheduleImpact: Bool
     let guestDemoCleanupDispatched: Bool

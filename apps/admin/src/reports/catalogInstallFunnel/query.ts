@@ -266,7 +266,7 @@ export function buildCatalogInstallFunnelSql(filters: AnalyticsFilterState): str
     "), study_answers AS MATERIALIZED (",
     "  SELECT answer.event_id, answer.actor_id, answer.occurred_at",
     "  FROM analytics.product_events_resolved AS answer",
-    `  WHERE ${buildStudyAnsweredEventsFilterSql("answer.event_name")}`,
+    `  WHERE ${buildStudyAnsweredEventsFilterSql("answer")}`,
     "    AND answer.trust_level IN ('server_derived', 'backfill_derived')",
     "    AND answer.actor_id = ANY (ARRAY(SELECT study_actor FROM actor_associations))",
     `    AND answer.occurred_at >= ${rangeStartSql}`,

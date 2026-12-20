@@ -1248,6 +1248,8 @@ const bgCatalog: TranslationCatalog = {
     copyFailed: "Копирането не бе успешно.",
     selectTextAriaLabel: "Избиране и копиране на текст: {{side}}",
     actions: {
+      back: "Назад",
+      backAriaLabel: "Назад, скрий отговора",
       browsePublicDecks: "Разглеждане на публични тестета",
       createCard: "Ръчно създаване на карта",
       createWithAi: "Създаване на карти с ИИ",
@@ -1257,6 +1259,8 @@ const bgCatalog: TranslationCatalog = {
       retry: "Опитайте отново",
       revealAnswer: "Покажи отговора",
       reviewAllCards: "Преговор на всички карти · {{count}} за преговор",
+      undo: "Отмени",
+      undoAriaLabel: "Отмени последното действие при учене",
     },
     aiOpenAriaLabel: "Отваряне на картата в ИИ чата ({{side}})",
     repetitionBadgeAriaLabel: "Повторения: {{value}}",
@@ -1271,7 +1275,9 @@ const bgCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Формулата не можа да бъде изобразена.",
       schedulerUnavailable: "Настройките на планировчика за работното пространство не са заредени",
-      storageFull: "Освободете място за съхранение на това устройство и оценете картата отново.",
+      storageFull: "Освободете място на устройството и опитайте отново.",
+      studyChanged: "Картата или напредъкът в ученето се промени. Синхронизирайте и опитайте отново.",
+      undoConflict: "Действието не може да се отмени, защото напредъкът в ученето се е променил.",
     },
     leaderboardShortcut: {
       ariaLabel: "Отваряне на класацията",

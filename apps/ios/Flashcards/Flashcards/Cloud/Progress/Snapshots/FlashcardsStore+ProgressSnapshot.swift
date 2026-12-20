@@ -7,14 +7,42 @@ extension FlashcardsStore {
         let localFallbackSummary: ProgressSummary
         let mergedActiveReviewDates: Set<String>
         let pendingLocalOverlayState: ProgressPendingLocalOverlayState
+        let reports: ProgressStudyReports
+        let additions: [ProgressReviewEventSource]
     }
 
     func prepareProgressScope(now: Date) throws -> ProgressScopeKey {
-        let scopeKey = try self.currentProgressScopeKey(now: now)
         let previousScopeKey = self.progressObservedScopeKey
 
-        let changedServer = self.progressReviewedAtClientCache.map { $0.key.serverRevision != self.cloudServerIdentityRevision } ?? false
-        if previousScopeKey != scopeKey || changedServer {
+        let changedServer = self.progressStudyState.serverRevision != self.cloudServerIdentityRevision
+        let database = try requireLocalDatabase(database: self.database)
+        let serverOrigin = changedServer
+            ? try loadCloudServerOverride(userDefaults: self.userDefaults, decoder: self.decoder)?.customOrigin
+            : self.progressStudyState.revisions["server"]
+        let (study, refreshes, workspaceIds) = try ProgressStudyState.read(
+            database: database, membership: self.progressStudyState.membership,
+            serverRevision: self.cloudServerIdentityRevision, serverOrigin: serverOrigin
+        )
+        let scopeKey = try self.currentProgressScopeKey(now: now, workspaceIds: workspaceIds)
+        let changedHistory = self.progressStudyState != study
+        if previousScopeKey != scopeKey || changedHistory {
+            if study.membership != self.progressStudyState.membership || changedServer
+                || previousScopeKey?.linkedUserId != scopeKey.linkedUserId {
+                self.applyProgressLeaderboardSnapshot(snapshot: nil)
+            }
+            var regradeSource: ReviewProgressBadgeSource?
+            if changedHistory {
+                let cache = self.progressReviewedAtClientCache?.practice
+                let source = self.reviewProgressBadgeSource ?? cache?.regradeSource
+                self.resetStudyProjections()
+                if let source, self.matchesPracticeIdentity(source.identity),
+                   let identity = self.makeProgressReviewedAtClientCacheKey(scopeKey: scopeKey).practiceIdentity,
+                   try source.identity == identity || source.identity.isYesterday(for: identity),
+                   try study.onlyUndidToday(since: self.progressStudyState, today: source.scopeKey.to) {
+                    regradeSource = source
+                }
+            }
+            self.progressStudyState = study
             let summaryBase = try self.loadPersistedProgressSummaryServerBase(
                 scopeKey: progressSummaryScopeKey(seriesScopeKey: scopeKey)
             )
@@ -22,11 +50,29 @@ extension FlashcardsStore {
             self.progressObservedScopeKey = scopeKey
             self.progressReviewedAtClientRevision += 1
             self.progressReviewScheduleLocalRevision += 1
-            self.progressSummaryServerBaseCache = summaryBase
-            self.progressSeriesServerBaseCache = seriesBase
-            self.progressReviewScheduleServerBaseCache = self.loadPersistedReviewScheduleServerBase(
+            let summaryCoverage = summaryBase?.serverBase.reviewHistoryWatermarks.cancellationCoverage ?? [:]
+            let seriesCoverage = seriesBase?.serverBase.reviewHistoryWatermarks.cancellationCoverage ?? [:]
+            var coverage = study.cursors.merging(summaryCoverage, uniquingKeysWith: max)
+            coverage.merge(seriesCoverage, uniquingKeysWith: max)
+            if let userId = scopeKey.linkedUserId {
+                coverage.merge(try database.observedProgressCoverage(userId: userId), uniquingKeysWith: max)
+            }
+            if let activity = try self.activeConfirmedActivity(database: database) {
+                coverage.merge(activity.coverage, uniquingKeysWith: max)
+            }
+            let scheduleBase = self.loadPersistedReviewScheduleServerBase(
                 scopeKey: reviewScheduleScopeKey(seriesScopeKey: scopeKey)
             )
+            let scheduleCoverage = scheduleBase?.serverBase.reviewHistoryWatermarks.cancellationCoverage ?? [:]
+            coverage.merge(scheduleCoverage, uniquingKeysWith: max)
+            coverage = coverage.filter { study.membership.includes($0.key) }
+            if coverage == self.progressCancellationCoverage, let regradeSource {
+                self.progressReviewedAtClientCache?.practice.regradeSource = regradeSource
+            }
+            self.progressCancellationCoverage = coverage
+            self.progressSummaryServerBaseCache = summaryCoverage == coverage ? summaryBase : nil
+            self.progressSeriesServerBaseCache = seriesCoverage == coverage ? seriesBase : nil
+            self.progressReviewScheduleServerBaseCache = scheduleCoverage == coverage ? scheduleBase : nil
             self.progressLeaderboardServerBaseCache = self.loadPersistedProgressLeaderboardServerBase(
                 scopeKey: self.currentProgressLeaderboardScopeKey(seriesScopeKey: scopeKey)
             )
@@ -34,7 +80,7 @@ extension FlashcardsStore {
                 scopeKey: self.currentProgressLeaderboardScopeKey(seriesScopeKey: scopeKey)
             )
             self.clearProgressErrorMessage()
-            if previousScopeKey != nil {
+            if previousScopeKey != nil || !study.pending.isEmpty {
                 self.invalidateProgress(
                     scopeKey: scopeKey,
                     summaryScopeKey: progressSummaryScopeKey(seriesScopeKey: scopeKey)
@@ -42,6 +88,7 @@ extension FlashcardsStore {
             }
         }
 
+        self.progressStudyRefreshes = refreshes
         return scopeKey
     }
 
@@ -152,6 +199,39 @@ extension FlashcardsStore {
         self.progressSnapshotPublishedClientRevision = self.progressReviewedAtClientRevision
     }
 
+    private func activeConfirmedActivity(database: LocalDatabase) throws -> ProgressConfirmedActivity? {
+        let settings = try database.workspaceSettingsStore.loadCloudSettings()
+        guard let ownerId = try database.workspaceSyncStateStore.progressPracticeOwnerId(settings: settings) else { return nil }
+        return try self.loadConfirmedActivity(ownerId: ownerId)
+    }
+
+    private func prepareStudyReports(
+        sources: ProgressReviewedAtClientSources, scope: ProgressScopeKey
+    ) throws -> ProgressStudyReports {
+        var reports = ProgressStudyReports(summary: self.progressSummaryServerBaseCache, series: self.progressSeriesServerBaseCache)
+        guard !sources.undos.isEmpty || reports.summary == nil || reports.series == nil else { return reports }
+        let activity = try self.activeConfirmedActivity(database: requireLocalDatabase(database: self.database))
+        let saved = activity?.coverage == self.progressCancellationCoverage ? activity : nil
+        reports.activity = saved
+        guard !sources.undos.isEmpty else { return reports }
+        // Yesterday's reports can prove which modes contributed to saved dates, but cannot render today's scope.
+        var evidence = reports
+        if evidence.summary == nil, let saved, let key = saved.summaryScope,
+           let prior = try self.loadPersistedProgressSummaryServerBase(scopeKey: key),
+           prior.practiceHistoryOwnerId == saved.practiceHistoryOwnerId,
+           prior.serverBase.reviewHistoryWatermarks.cancellationCoverage == saved.coverage {
+            evidence.summary = prior
+        }
+        if evidence.series == nil, let saved, let key = saved.seriesScope,
+           let prior = try self.loadPersistedProgressSeriesServerBase(scopeKey: key),
+           prior.practiceHistoryOwnerId == saved.practiceHistoryOwnerId,
+           prior.serverBase.reviewHistoryWatermarks.cancellationCoverage == saved.coverage {
+            evidence.series = prior
+        }
+        try reports.apply(sources, scope: scope, evidence: evidence)
+        return reports
+    }
+
     private func makeProgressSummaryRenderInputs(
         scopeKey: ProgressScopeKey,
         reviewedAtClientSources: ProgressReviewedAtClientSources
@@ -166,27 +246,44 @@ extension FlashcardsStore {
             timeZone: summaryScopeKey.timeZone
         )
         let mergedActiveReviewDates = localFallbackActiveDates.union(pendingLocalOverlayActiveDates)
-        self.prepareProgressPractice(scopeKey: scopeKey, pendingReviewDates: pendingLocalOverlayActiveDates)
-        let localFallbackSummary = try makeProgressSummary(
-            reviewDates: localFallbackActiveDates,
-            timeZone: summaryScopeKey.timeZone,
-            generatedAt: progressReferenceDate(
-                localDate: scopeKey.to,
-                timeZoneIdentifier: summaryScopeKey.timeZone
+        var reports = try self.prepareStudyReports(sources: reviewedAtClientSources, scope: scopeKey)
+        if reports.needsRefresh {
+            self.progressSummaryInvalidatedScopeKeys.insert(summaryScopeKey)
+            self.progressSeriesInvalidatedScopeKeys.insert(scopeKey)
+        }
+        let additions = reviewedAtClientSources.additions(to: reports.series?.serverBase)
+        try reviewedAtClientSources.includeEarlierStudy(in: &reports, additions: additions, scope: scopeKey)
+        self.prepareProgressPractice(scopeKey: scopeKey, pendingReviewDates: pendingLocalOverlayActiveDates, reports: reports)
+        let localFallbackSummary: ProgressSummary
+        if let replay = reports.undoActivity.summary {
+            localFallbackSummary = replay
+        } else if reports.summary == nil && !reports.removedDates.isEmpty {
+            let practiceDates = reviewedAtClientSources.practiceDays.values.flatMap { $0.map(\.date) }
+            localFallbackSummary = try provisionalProgressSummary(
+                active: mergedActiveReviewDates.union(practiceDates), today: scopeKey.to
             )
-        )
+        } else {
+            localFallbackSummary = try makeProgressSummary(
+                reviewDates: localFallbackActiveDates,
+                timeZone: summaryScopeKey.timeZone,
+                generatedAt: progressReferenceDate(
+                    localDate: scopeKey.to,
+                    timeZoneIdentifier: summaryScopeKey.timeZone
+                )
+            )
+        }
 
         return ProgressSummaryRenderInputs(
             scopeKey: summaryScopeKey,
             localFallbackSummary: localFallbackSummary,
             mergedActiveReviewDates: mergedActiveReviewDates,
-            pendingLocalOverlayState: reviewedAtClientSources.pendingLocalOverlayState
+            pendingLocalOverlayState: reviewedAtClientSources.pendingLocalOverlayState, reports: reports, additions: additions
         )
     }
 
     private func renderProgressSummary(inputs: ProgressSummaryRenderInputs) throws -> ProgressRenderedSummary {
         try makeProgressRenderedSummary(
-            serverBase: self.progressSummaryServerBaseCache,
+            serverBase: inputs.reports.summary,
             scopeKey: inputs.scopeKey,
             localFallbackSummary: inputs.localFallbackSummary,
             localFallbackActiveDates: inputs.mergedActiveReviewDates,
@@ -215,36 +312,81 @@ extension FlashcardsStore {
 
             let now = Date()
             let scopeKey = try self.prepareProgressScope(now: now)
+            guard self.progressStudyState.membership.includes(change.scope.workspaceId) else { return }
             self.invalidateProgressSummaryAndSeries(
                 scopeKey: scopeKey, summaryScopeKey: progressSummaryScopeKey(seriesScopeKey: scopeKey)
             )
+            self.progressReviewedAtClientRevision += 1
             self.progressSnapshotPublishedClientRevision = nil
             self.progressStreakLeaderboardPublishedClientRevision = nil
             self.scheduleDeferredProgressRefresh()
             let cache = self.progressReviewedAtClientCache?.practice
             cache?.load?.cancel()
             cache?.request = nil
-            // Both a local grade and a history page send this signal. The page need not contain today.
+            cache?.projection = nil
+            let study = self.progressStudyState
+            let coverage = self.progressCancellationCoverage
+            let workspaceId = change.scope.workspaceId
+            let behind = self.progressStudyState.cursors[workspaceId, default: 0] < self.progressCancellationCoverage[workspaceId, default: 0]
+            let day = change.localAttempt?.answeredLocalDate ?? scopeKey.to
             guard let identity = self.makeProgressReviewedAtClientCacheKey(scopeKey: scopeKey).practiceIdentity,
-                  cache?.answeredToday != identity,
-                  try await hasPracticeOnDate(databaseURL: databaseURL, scope: change.scope, localDate: scopeKey.to),
-                  self.matchesPracticeIdentity(identity), self.workspace?.workspaceId == change.scope.workspaceId,
-                  self.progressReviewedAtClientCache?.practice === cache, cache?.answeredToday != identity else { return }
-            let entry = self.progressReviewedAtClientCache
-            let personalBadge = cache?.projection?.summary != nil || entry?.sources.hasOnlyLocalReviews == true
-            let summary = try progressBadgeAfterPractice(
-                identity: identity, previousIdentity: entry?.key.practiceIdentity,
-                badge: personalBadge ? self.reviewProgressBadgeSource : nil,
-                serverSummary: self.progressSummaryServerBaseCache?.serverBase.summary
-            )
-            cache?.answeredToday = identity
-            self.applyReviewProgressBadgeSummary(summary: summary, scopeKey: scopeKey)
+                  day != scopeKey.to || cache?.answeredToday != identity,
+                  try await hasPracticeOnDate(
+                    databaseURL: databaseURL, change: change, localDate: day, behind: behind
+                  ),
+                  self.localDatabaseURL == databaseURL, self.workspace?.workspaceId == workspaceId else { return }
+            let currentScope = try self.prepareProgressScope(now: Date())
+            guard let current = self.makeProgressReviewedAtClientCacheKey(scopeKey: currentScope).practiceIdentity,
+                  try identity == current || identity.isYesterday(for: current) else { return }
+            let currentCache = self.progressReviewedAtClientCache?.practice
+            if currentCache !== cache || self.progressStudyState != study || self.progressCancellationCoverage != coverage {
+                // A receipt or midnight refresh can race the read. Recheck only the saved ID against fresh exclusions.
+                guard let attempt = change.localAttempt, let database = self.database,
+                      try hasEffectivePracticeAttempt(core: database.core, scope: change.scope, attempt: attempt) else { return }
+            }
+            if day != currentScope.to {
+                try self.applyPreviousDayReviewIfNeeded(day: day, scopeKey: currentScope)
+                return
+            }
+            guard currentCache?.answeredToday != current else { return }
+            let summary = try self.badgeAfterAnswerToday(scopeKey: currentScope)
+            currentCache?.answeredToday = current
+            self.applyReviewProgressBadgeSummary(summary: summary, scopeKey: currentScope)
         } catch {
             if !isRequestCancellationError(error: error) { self.presentTechnicalError(error) }
         }
     }
 
-    private func prepareProgressPractice(scopeKey: ProgressScopeKey, pendingReviewDates: Set<String>) {
+    func applyPreviousDayReviewIfNeeded(day: String, scopeKey: ProgressScopeKey) throws {
+        guard let identity = self.makeProgressReviewedAtClientCacheKey(scopeKey: scopeKey).practiceIdentity,
+              day == (try progressShiftLocalDateForStore(value: scopeKey.to, offsetDays: -1)) else {
+            if self.reviewProgressBadgeSource?.scopeKey != scopeKey {
+                self.reviewProgressBadgeSource = nil
+                self.applyReviewProgressBadgeState(badgeState: makeEmptyReviewProgressBadgeState())
+            }
+            return
+        }
+        let summary = try progressBadgeAfterYesterdayAnswer(
+            identity: identity, day: day, badge: self.reviewProgressBadgeSource,
+            regrade: self.progressReviewedAtClientCache?.practice.regradeSource
+        )
+        self.applyReviewProgressBadgeSummary(summary: summary, scopeKey: scopeKey)
+    }
+
+    func badgeAfterAnswerToday(scopeKey: ProgressScopeKey) throws -> ProgressSummary {
+        guard let identity = self.makeProgressReviewedAtClientCacheKey(scopeKey: scopeKey).practiceIdentity else {
+            throw LocalStoreError.uninitialized("Progress badge requires an active installation")
+        }
+        return try progressBadgeAfterAnswer(
+            identity: identity, badge: self.reviewProgressBadgeSource,
+            regrade: self.progressReviewedAtClientCache?.practice.regradeSource,
+            study: self.progressStudyState, serverSummary: self.progressSummaryServerBaseCache?.serverBase.summary
+        )
+    }
+
+    private func prepareProgressPractice(
+        scopeKey: ProgressScopeKey, pendingReviewDates: Set<String>, reports: ProgressStudyReports
+    ) {
         guard let entry = self.progressReviewedAtClientCache, let identity = entry.key.practiceIdentity,
               identity.scopeKey == scopeKey, let databaseURL = self.localDatabaseURL else { return }
         let cache = entry.practice
@@ -253,20 +395,23 @@ extension FlashcardsStore {
         }
         let request = ProgressPracticeRequest(
             identity: identity, reviewRevision: entry.key.revision,
-            summary: self.progressSummaryServerBaseCache, series: self.progressSeriesServerBaseCache
+            summary: reports.summary, lifetimeReport: self.progressSummaryServerBaseCache,
+            series: reports.series, removedDates: reports.removedDates, activity: reports.activity,
+            undoActivity: reports.undoActivity,
+            coverage: self.progressCancellationCoverage
         )
         guard cache.request != request else { return }
         cache.load?.cancel()
-        if cache.request?.summary != request.summary || cache.request?.series != request.series {
+        if cache.request?.summary != request.summary || cache.request?.series != request.series
+            || cache.request?.removedDates != request.removedDates || cache.request?.activity != request.activity
+            || cache.request?.undoActivity != request.undoActivity || cache.request?.lifetimeReport != request.lifetimeReport {
             cache.projection = nil
         }
         cache.request = request
         let reviewSources = entry.sources
         cache.load = Task { @MainActor [weak self, weak cache] in
             do {
-                let result = try await request.readProjection(databaseURL: databaseURL, reviewSources: reviewSources) { ownerId in
-                    try self?.loadConfirmedActivity(ownerId: ownerId)
-                }
+                let result = try await request.readProjection(databaseURL: databaseURL, reviewSources: reviewSources)
                 guard !Task.isCancelled, let self, let cache, cache.request == request,
                       self.progressReviewedAtClientCache?.practice === cache, self.matchesPracticeIdentity(identity),
                       self.progressReviewedAtClientRevision == request.reviewRevision else { return }
@@ -285,13 +430,13 @@ extension FlashcardsStore {
               let identity = entry.key.practiceIdentity, self.matchesPracticeIdentity(identity) else { return summary }
         let answeredToday = entry.practice.answeredToday == identity
         if answeredToday, entry.practice.projection?.summary == nil, self.progressSummaryServerBaseCache == nil,
-           let badge = self.reviewProgressBadgeSource, badge.scopeKey == scopeKey, badge.summary.hasReviewedToday {
+           let badge = self.reviewProgressBadgeSource, badge.identity == identity, badge.summary.hasReviewedToday {
             return badge.summary
         }
         let projected = entry.practice.projection?.summary ?? summary
         guard !projected.hasReviewedToday else { return projected }
         if !answeredToday {
-            guard let report = self.progressSummaryServerBaseCache,
+            guard let report = entry.practice.request?.summary,
                   try ProgressStreakCheckpoint(report: report).dates.contains(scopeKey.to) else { return projected }
         }
         return try progressSummaryByApplyingTodayReviewOverlay(serverBase: projected, referenceLocalDate: scopeKey.to)
@@ -343,11 +488,11 @@ extension FlashcardsStore {
             requestRange: progressRequestRange(scopeKey: scopeKey)
         )
         let pendingLocalOverlaySeries = try makeProgressSeriesFromReviewEvents(
-            reviewEvents: reviewedAtClientSources.pendingReviewEvents,
+            reviewEvents: summaryInputs.additions,
             requestRange: progressRequestRange(scopeKey: scopeKey)
         )
         let renderedSeries = try makeProgressRenderedSeries(
-            serverBase: self.progressSeriesServerBaseCache,
+            serverBase: summaryInputs.reports.series,
             scopeKey: scopeKey,
             localFallbackSeries: localFallbackSeries,
             pendingLocalOverlaySeries: pendingLocalOverlaySeries,
@@ -358,6 +503,10 @@ extension FlashcardsStore {
             renderedSummary: try self.renderProgressSummary(inputs: summaryInputs),
             renderedSeries: renderedSeries
         )
+    }
+
+    private func canUseLocalReviewSchedule(workspaceIds: [String]) -> Bool {
+        !workspaceIds.isEmpty && self.progressCancellationCoverage == self.progressStudyState.cursors
     }
 
     func publishReviewScheduleSnapshot(scopeKey: ReviewScheduleScopeKey) throws {
@@ -372,6 +521,10 @@ extension FlashcardsStore {
 
         let database = try requireLocalDatabase(database: self.database)
         let workspaceIds = try self.loadCanonicalProgressWorkspaceIds(database: database)
+        guard self.canUseLocalReviewSchedule(workspaceIds: workspaceIds) else {
+            self.applyReviewScheduleSnapshot(snapshot: nil)
+            return
+        }
         let localFallbackSchedule = try self.loadReviewScheduleLocalFallback(
             database: database,
             workspaceIds: workspaceIds
@@ -435,6 +588,11 @@ extension FlashcardsStore {
         workspaceIds: [String]
     ) throws -> ProgressReviewScheduleRenderedServerBase {
         let serverBaseSchedule = serverBase.serverBase
+        guard self.canUseLocalReviewSchedule(workspaceIds: workspaceIds) else {
+            return ProgressReviewScheduleRenderedServerBase(
+                renderedSchedule: serverBaseSchedule, sourceState: .serverBase, usesUserWideLocalOverlay: false
+            )
+        }
         let pendingLocalOverlayState = try self.computeReviewSchedulePendingLocalOverlayState(
             database: database,
             workspaceIds: workspaceIds
@@ -573,6 +731,13 @@ extension FlashcardsStore {
     ) throws {
         let snapshot = try self.makeCurrentProgressLeaderboardSnapshot(scopeKey: scopeKey, now: now)
         self.applyProgressLeaderboardSnapshot(snapshot: snapshot)
+        if snapshot.state == .awaitingServerData {
+            self.progressLeaderboardInvalidatedScopeKeys.insert(scopeKey)
+            if let key = self.progressObservedScopeKey,
+               self.progressReviewedAtClientCache?.sources.settledUndoEvents.contains(where: { $0.cancelledBy == nil }) == true {
+                self.progressSummaryInvalidatedScopeKeys.insert(progressSummaryScopeKey(seriesScopeKey: key))
+            }
+        }
         self.progressLeaderboardPublishedClientRevision = self.progressReviewedAtClientRevision
     }
 
@@ -590,7 +755,7 @@ extension FlashcardsStore {
             break
         }
 
-        guard let cachedServerBase = self.progressLeaderboardServerBaseCache,
+        guard var cachedServerBase = self.progressLeaderboardServerBaseCache,
               cachedServerBase.scopeKey == scopeKey else {
             return makeProgressLeaderboardPlaceholderSnapshot(
                 scopeKey: scopeKey,
@@ -599,11 +764,22 @@ extension FlashcardsStore {
         }
 
         let reviewedAtClientSources = try self.loadProgressReviewedAtClientSources()
+        var excludedIds = cachedServerBase.excludedReviewIds ?? []
+        if cachedServerBase.serverBase.status == .ready, !reviewedAtClientSources.undispatchedStudyOperations.isEmpty {
+            let database = try requireLocalDatabase(database: self.database)
+            let undispatched = try database.undispatchedLeaderboardReviews(scopeKey: scopeKey)
+            if !undispatched.isSubset(of: excludedIds) {
+                excludedIds.formUnion(undispatched)
+                cachedServerBase.excludedReviewIds = excludedIds
+                try self.persistProgressLeaderboardServerBase(serverBase: cachedServerBase)
+                self.progressLeaderboardServerBaseCache = cachedServerBase
+            }
+        }
         return try makeProgressLeaderboardSnapshot(
             leaderboard: cachedServerBase.serverBase,
             scopeKey: scopeKey,
-            canonicalQualifiedReviewEvents: reviewedAtClientSources.canonicalQualifiedReviewEvents,
-            pendingQualifiedReviewEvents: reviewedAtClientSources.pendingQualifiedReviewEvents,
+            canonicalQualifiedReviewEvents: reviewedAtClientSources.leaderboardEvents(excludedIds: excludedIds),
+            pendingQualifiedReviewEvents: [],
             now: now
         )
     }
@@ -668,6 +844,17 @@ extension FlashcardsStore {
             )
         }
 
+        if let payload = cachedServerBase.serverBase.readyPayload, let personalStreakDays,
+           let entry = self.progressReviewedAtClientCache, let request = entry.practice.request {
+            let removedDay = !request.removedDates.isEmpty
+            let hasNewReport = !request.coverage.isEmpty && request.summary != nil
+            if removedDay || hasNewReport {
+                try validateProgressStreakLeaderboard(leaderboard: cachedServerBase.serverBase)
+                return try makeProgressStreakLeaderboardSnapshot(
+                    readyPayload: payload, scopeKey: scopeKey, viewerDays: personalStreakDays
+                )
+            }
+        }
         return try makeProgressStreakLeaderboardSnapshot(
             leaderboard: cachedServerBase.serverBase,
             scopeKey: scopeKey,
@@ -799,7 +986,9 @@ extension FlashcardsStore {
     #endif
 
     func applyReviewProgressBadgeSummary(summary: ProgressSummary, scopeKey: ProgressScopeKey) {
-        self.reviewProgressBadgeSource = ReviewProgressBadgeSource(scopeKey: scopeKey, summary: summary)
+        self.reviewProgressBadgeSource = self.makeProgressReviewedAtClientCacheKey(scopeKey: scopeKey).practiceIdentity.map {
+            ReviewProgressBadgeSource(identity: $0, summary: summary)
+        }
         self.applyReviewProgressBadgeState(badgeState: makeReviewProgressBadgeState(summary: summary))
     }
 
@@ -815,18 +1004,15 @@ extension FlashcardsStore {
             self.widgetProgressSnapshot = snapshot
         }
         #endif
-        self.reviewProgressBadgeSource = snapshot.map { snapshot in
-            ReviewProgressBadgeSource(scopeKey: snapshot.scopeKey, summary: snapshot.summary)
-        }
-        if snapshot == nil {
+        if let snapshot {
+            self.applyReviewProgressBadgeSummary(summary: snapshot.summary, scopeKey: snapshot.scopeKey)
+        } else {
+            self.reviewProgressBadgeSource = nil
+            self.applyReviewProgressBadgeState(badgeState: makeEmptyReviewProgressBadgeState())
             self.applyReviewScheduleSnapshot(snapshot: nil)
             self.applyProgressLeaderboardSnapshot(snapshot: nil)
             self.applyProgressStreakLeaderboardSnapshot(snapshot: nil)
         }
-
-        self.applyReviewProgressBadgeState(
-            badgeState: makeReviewProgressBadgeState(progressSnapshot: snapshot)
-        )
     }
 
     func applyReviewScheduleSnapshot(snapshot: ReviewScheduleSnapshot?) {
@@ -870,6 +1056,10 @@ extension FlashcardsStore {
     /// Returns false when a rating, sync or scope change superseded the read and left the cache stale.
     func preloadProgressReviewedAtClientSourcesOffMain(now: Date) async throws -> Bool {
         let scopeKey = try self.prepareProgressScope(now: now)
+        return try await self.preloadProgressReviewedAtClientSourcesOffMain(scopeKey: scopeKey)
+    }
+
+    func preloadProgressReviewedAtClientSourcesOffMain(scopeKey: ProgressScopeKey) async throws -> Bool {
         let cacheKey = self.makeProgressReviewedAtClientCacheKey(scopeKey: scopeKey)
         if self.progressReviewedAtClientCache?.key == cacheKey {
             return true
@@ -880,7 +1070,8 @@ extension FlashcardsStore {
         let sources = try await loadProgressReviewedAtClientSourcesInBackground(
             databaseURL: database.databaseURL,
             workspaceIds: workspaceIds,
-            installationId: cacheKey.installationId
+            installationId: cacheKey.installationId,
+            cancellationCoverage: self.progressCancellationCoverage
         )
         // A rating or sync during the read bumped the revision and owns the next read.
         guard self.progressObservedScopeKey == scopeKey,
@@ -890,6 +1081,11 @@ extension FlashcardsStore {
 
         self.progressReviewedAtClientCache = self.makeProgressCacheEntry(key: cacheKey, sources: sources)
         return true
+    }
+
+    func hasCurrentProgressReviewedAtClientSources(scopeKey: ProgressScopeKey) -> Bool {
+        self.progressObservedScopeKey == scopeKey
+            && self.progressReviewedAtClientCache?.key == self.makeProgressReviewedAtClientCacheKey(scopeKey: scopeKey)
     }
 
     private func makeProgressReviewedAtClientCacheKey(scopeKey: ProgressScopeKey) -> ProgressReviewedAtClientCacheKey {
@@ -910,6 +1106,13 @@ extension FlashcardsStore {
             practice = previous.practice
         } else {
             practice = ProgressPracticeCache(store: self)
+            // Midnight can publish a fresh cache before yesterday's last save completes.
+            if let identity = key.practiceIdentity, let prior = previous?.key.practiceIdentity,
+               prior.sameOwner(as: identity), prior.scopeKey.to < identity.scopeKey.to {
+                practice.regradeSource = ReviewProgressBadgeSource.preferredCheckpoint(
+                    badge: self.reviewProgressBadgeSource, regrade: previous?.practice.regradeSource
+                ) { $0 == prior }
+            }
             if previous?.practice.answeredToday == key.practiceIdentity {
                 practice.answeredToday = key.practiceIdentity
             }
@@ -933,11 +1136,12 @@ extension FlashcardsStore {
 
         let entry = self.makeProgressCacheEntry(
             key: cacheKey,
-            sources: try readProgressReviewedAtClientSources(
-                database: database,
-                workspaceIds: workspaceIds,
-                installationId: cacheKey.installationId
-            )
+            sources: try database.core.inReadTransaction {
+                try readProgressReviewedAtClientSources(
+                    database: database, workspaceIds: workspaceIds, installationId: cacheKey.installationId,
+                    cancellationCoverage: self.progressCancellationCoverage
+                )
+            }
         )
         self.progressReviewedAtClientCache = entry
         return entry
@@ -1058,14 +1262,12 @@ extension FlashcardsStore {
         return .userWide
     }
 
-    private func currentProgressScopeKey(now: Date) throws -> ProgressScopeKey {
-        let database = try requireLocalDatabase(database: self.database)
+    private func currentProgressScopeKey(now: Date, workspaceIds: [String]) throws -> ProgressScopeKey {
         let requestRange = try makeProgressRequestRange(
             now: now,
             timeZone: .current,
             dayCount: recentProgressHistoryDayCount
         )
-        let workspaceIds = try self.loadCanonicalProgressWorkspaceIds(database: database)
 
         return ProgressScopeKey(
             cloudState: self.cloudSettings?.cloudState,
@@ -1078,118 +1280,232 @@ extension FlashcardsStore {
     }
 
     func loadCanonicalProgressWorkspaceIds(database: LocalDatabase) throws -> [String] {
-        let workspaceIds = try database.workspaceSettingsStore.loadCachedWorkspaces().map(\.workspaceId)
-        guard workspaceIds.isEmpty == false else {
-            throw LocalStoreError.database("Progress requires at least one cached workspace")
-        }
-
-        return workspaceIds
+        try self.progressStudyState.membership.workspaceIds(store: database.workspaceSettingsStore)
     }
 }
 
 /// The summary behind the Review streak badge, patched in memory per rating.
 struct ReviewProgressBadgeSource: Hashable, Sendable {
-    let scopeKey: ProgressScopeKey
+    let identity: ProgressPracticeIdentity
     let summary: ProgressSummary
+
+    var scopeKey: ProgressScopeKey { identity.scopeKey }
+
+    static func preferredCheckpoint(
+        badge: Self?, regrade: Self?, matches: (ProgressPracticeIdentity) -> Bool
+    ) -> Self? {
+        let sources = [badge, regrade].compactMap { $0 }.filter { matches($0.identity) }
+        return sources.first { !$0.summary.isProvisional } ?? sources.first
+    }
 }
 
-func progressBadgeAfterPractice(
-    identity: ProgressPracticeIdentity,
-    previousIdentity: ProgressPracticeIdentity?,
-    badge: ReviewProgressBadgeSource?,
-    serverSummary: ProgressSummary?
+private extension ProgressPracticeIdentity {
+    func sameOwner(as current: Self) -> Bool {
+        installationId == current.installationId && serverRevision == current.serverRevision
+            && scopeKey.cloudState == current.scopeKey.cloudState && scopeKey.linkedUserId == current.scopeKey.linkedUserId
+            && scopeKey.workspaceMembershipKey == current.scopeKey.workspaceMembershipKey
+    }
+
+    func isYesterday(for current: Self) throws -> Bool {
+        try sameOwner(as: current) && scopeKey.to == progressShiftLocalDateForStore(value: current.scopeKey.to, offsetDays: -1)
+    }
+}
+
+func progressBadgeAfterYesterdayAnswer(
+    identity: ProgressPracticeIdentity, day: String, badge: ReviewProgressBadgeSource?, regrade: ReviewProgressBadgeSource?
+) throws -> ProgressSummary {
+    let current = badge?.identity == identity ? badge?.summary : nil
+    let today = identity.scopeKey.to
+    let activeToday = current?.hasReviewedToday == true
+    let checkpoint = ReviewProgressBadgeSource.preferredCheckpoint(badge: badge, regrade: regrade) {
+        $0.scopeKey.to == day && $0.sameOwner(as: identity)
+    }
+    let earned: ProgressSummary
+    if let checkpoint {
+        earned = checkpoint.summary.hasReviewedToday ? checkpoint.summary
+            : try progressSummaryByApplyingTodayReviewOverlay(serverBase: checkpoint.summary, referenceLocalDate: day)
+    } else {
+        earned = try provisionalProgressSummary(active: [day], today: day)
+    }
+    let rolled = ProgressSummary(
+        currentStreakDays: earned.currentStreakDays, longestStreakDays: earned.longestStreakDays,
+        hasReviewedToday: false, lastReviewedOn: earned.lastReviewedOn, activeReviewDays: earned.activeReviewDays,
+        streakFreeze: earned.streakFreeze, isProvisional: earned.isProvisional
+    )
+    let result = activeToday
+        ? try progressSummaryByApplyingTodayReviewOverlay(serverBase: rolled, referenceLocalDate: today) : rolled
+    if var current, current.currentStreakDays > result.currentStreakDays
+        || (current.currentStreakDays == result.currentStreakDays && result.isProvisional) {
+        // A longer refreshed streak already counted yesterday, possibly as a freeze.
+        if current.lastReviewedOn != day { current.isProvisional = true }
+        return current
+    }
+    return result
+}
+
+func progressBadgeAfterAnswer(
+    identity: ProgressPracticeIdentity, badge: ReviewProgressBadgeSource?, regrade: ReviewProgressBadgeSource?,
+    study: ProgressStudyState, serverSummary: ProgressSummary?
 ) throws -> ProgressSummary {
     let scope = identity.scopeKey
     let today = scope.to
-    let current = previousIdentity == identity && badge?.scopeKey == scope ? badge?.summary : nil
-    if let base = current ?? serverSummary {
+    let current = badge?.identity == identity ? badge?.summary : nil
+    let checkpoint = regrade?.identity == identity ? regrade?.summary : nil
+    let effective = current?.isProvisional == true ? checkpoint ?? current : current ?? checkpoint
+    let base = effective ?? (study.pending.isEmpty ? serverSummary : nil)
+    if let base {
         return base.hasReviewedToday ? base
             : try progressSummaryByApplyingTodayReviewOverlay(serverBase: base, referenceLocalDate: today)
     }
-    if let previousIdentity, let badge, badge.scopeKey == previousIdentity.scopeKey,
-       previousIdentity.installationId == identity.installationId, previousIdentity.serverRevision == identity.serverRevision,
-       badge.scopeKey.cloudState == scope.cloudState, badge.scopeKey.linkedUserId == scope.linkedUserId,
-       badge.scopeKey.workspaceMembershipKey == scope.workspaceMembershipKey, badge.summary.hasReviewedToday,
-       badge.scopeKey.to == (try progressShiftLocalDateForStore(value: today, offsetDays: -1)) {
+    if let badge, badge.summary.hasReviewedToday, try badge.identity.isYesterday(for: identity) {
         return try progressSummaryByApplyingTodayReviewOverlay(serverBase: badge.summary, referenceLocalDate: today)
     }
-    return try makeProgressActivity(reviewDates: [today], today: today).summary
+    return try provisionalProgressSummary(active: [today], today: today)
 }
 
 func readProgressReviewedAtClientSources(
     database: LocalDatabase,
     workspaceIds: [String],
-    installationId: String?
+    installationId: String?,
+    cancellationCoverage: [String: Int64]
 ) throws -> ProgressReviewedAtClientSources {
-    var canonicalReviewEvents: [ProgressReviewEventSource] = []
-    var localReviewIndices = IndexSet()
-    var canonicalQualifiedReviewEvents: [ProgressQualifiedReviewEventSource] = []
+    var personal: [ProgressReviewEventSource] = []
+    var pending: [ProgressReviewEventSource] = []
+    var undos: [ProgressPendingUndo] = []
+    var staleWorkspaces = Set<String>()
+    var studyWorkspaces: [String: String] = [:]
+    var reviewEvidence: [String: ProgressReviewEvidence] = [:]
+    var absentThrough: [String: Int64] = [:]
+    var practiceDays: [String: [ProgressPracticeDay]] = [:]
+    var practiceOwners: [String: String] = [:]
+    var practiceCursors: [String: Int64] = [:]
+    var confirmedPractice: [String: [StudyStackEntry]] = [:]
+    var settledUndoEvents: [ProgressQualifiedReviewEventSource] = []
+    // A frozen ranking can still include a removed workspace, even after its shell and cursors are gone.
+    if let userId = try database.workspaceSettingsStore.loadCloudSettings().linkedUserId {
+        settledUndoEvents = try database.core.query(
+            sql: "SELECT retirement_confirmed_by FROM study_progress_membership WHERE owner_id = ?",
+            values: [.text(try ReviewModeScope.linkedOwnerId(userId: userId))]
+        ) { statement in
+            ProgressQualifiedReviewEventSource(
+                reviewEventId: nil, reviewedAtClient: nil, cancelled: true,
+                cancelledBy: DatabaseCore.columnOptionalInt64(statement: statement, index: 0)
+            )
+        }
+    }
+    let cached = Set(workspaceIds)
+    for (workspaceId, sequence) in cancellationCoverage where sequence > 0 && !cached.contains(workspaceId) {
+        try Task.checkCancellation()
+        let scope = try database.reviewModeScope(workspaceId: workspaceId)
+        let store = ReviewModeStore(core: database.core, scope: scope)
+        settledUndoEvents += try store.leaderboardCancellations(missingThrough: sequence)
+    }
     for workspaceId in workspaceIds {
-        for reviewEvent in try database.loadReviewEvents(workspaceId: workspaceId) {
-            // Only local writes carry this installation ID. Other replicas do not identify their author.
-            if reviewEvent.replicaId == installationId {
-                localReviewIndices.insert(canonicalReviewEvents.count)
-            }
-            canonicalReviewEvents.append(
-                ProgressReviewEventSource(
-                    reviewEventId: reviewEvent.reviewEventId,
-                    reviewedAtClient: reviewEvent.reviewedAtClient,
-                    reviewedTimeZone: reviewEvent.reviewedTimeZone,
-                    rating: reviewEvent.rating
+        try Task.checkCancellation()
+        let scope = try database.reviewModeScope(workspaceId: workspaceId)
+        let store = ReviewModeStore(core: database.core, scope: scope)
+        let excluded = try database.studyExcludedActionIds(scope: scope)
+        let checkpoint = try store.progressCancellationCheckpoint()
+        let missingThrough = cancellationCoverage[workspaceId].flatMap { $0 > checkpoint.cursor ? $0 : nil }
+        let behind = checkpoint.hasMore || missingThrough != nil
+        if behind { staleWorkspaces.insert(workspaceId) }
+        let stack = try store.confirmedStack()
+        let confirmed = Set(stack.map(\.actionId))
+        let evidence = try store.progressReviewEvidence()
+        let reviewCursor = try database.loadLastAppliedReviewSequenceId(workspaceId: workspaceId)
+        let practiceState = try database.workspaceSyncStateStore.loadReviewModeSyncState(scope: scope)
+        practiceOwners[workspaceId] = practiceState.practiceOwnerId
+        let practiceCursor = practiceState.lastAppliedPracticeSequenceId
+        if !behind { practiceCursors[workspaceId] = practiceCursor }
+        let local = Set(try database.core.query(
+            sql: "SELECT action_id FROM study_local_actions WHERE workspace_id = ? AND owner_id = ? AND rejected = 0",
+            values: scope.bindings
+        ) { DatabaseCore.columnText(statement: $0, index: 0) })
+        let undispatched = Set(try database.core.query(
+            sql: """
+            SELECT entity_id FROM outbox WHERE \(ReviewModeStore.pendingStudySQL) AND entity_type = 'study_action'
+              AND NOT EXISTS (SELECT 1 FROM study_progress_dispatch d WHERE d.operation_id = outbox.operation_id)
+            """, values: scope.bindings
+        ) { DatabaseCore.columnText(statement: $0, index: 0) })
+        for id in local.union(evidence.keys) { studyWorkspaces[id] = workspaceId }
+        for id in local where evidence[id]?.through == nil {
+            absentThrough[id] = undispatched.contains(id) && !confirmed.contains(id) && evidence[id] == nil
+                ? Int64.max : reviewCursor
+        }
+        reviewEvidence.merge(evidence) { _, latest in latest }
+        let pendingUndos = try store.pendingProgressUndos(confirmed: evidence, absentThrough: absentThrough, practiceCursor: practiceCursor)
+        undos += pendingUndos
+        var seen = Set<String>()
+        if let installationId {
+            let payloads = try database.loadPendingReviewEventPayloads(workspaceId: workspaceId, installationId: installationId)
+            for payload in payloads where !excluded.contains(payload.reviewEventId) {
+                guard let rating = ReviewRating(rawValue: payload.rating) else {
+                    throw LocalStoreError.validation("Invalid pending rating \(payload.rating) in \(workspaceId)")
+                }
+                let event = ProgressReviewEventSource(
+                    reviewEventId: payload.reviewEventId, reviewedAtClient: payload.reviewedAtClient,
+                    reviewedTimeZone: payload.reviewedTimeZone, rating: rating
                 )
-            )
-            if reviewEvent.rating != .again {
-                canonicalQualifiedReviewEvents.append(
-                    ProgressQualifiedReviewEventSource(
-                        reviewEventId: reviewEvent.reviewEventId,
-                        reviewedAtClient: reviewEvent.reviewedAtClient
-                    )
-                )
+                if !behind || (undispatched.contains(event.reviewEventId) && evidence[event.reviewEventId] == nil)
+                    || !local.contains(event.reviewEventId) {
+                    pending.append(event)
+                    personal.append(event)
+                    seen.insert(event.reviewEventId)
+                }
             }
+        }
+        settledUndoEvents += try store.leaderboardCancellations(missingThrough: missingThrough)
+        if checkpoint.hasMore {
+            // The next page can extend past every observed report.
+            settledUndoEvents.append(ProgressQualifiedReviewEventSource(
+                reviewEventId: nil, reviewedAtClient: nil, cancelled: true
+            ))
+        }
+        guard !behind else { continue }
+        // Shared history carries a replica but no reviewer. The private stack can precede its raw page.
+        for entry in stack where entry.payload.kind == .reviewRating && !excluded.contains(entry.actionId) {
+            if let event = entry.progressEvent, seen.insert(entry.actionId).inserted {
+                personal.append(event)
+                studyWorkspaces[entry.actionId] = workspaceId
+            }
+        }
+        confirmedPractice[workspaceId] = stack.filter {
+            $0.payload.kind == .practiceRating && !excluded.contains($0.actionId)
+        }
+        for event in try database.loadReviewEvents(workspaceId: workspaceId) {
+            let id = event.reviewEventId
+            guard event.replicaId == installationId || local.contains(id) || evidence[id] != nil else { continue }
+            guard !excluded.contains(id), seen.insert(id).inserted else { continue }
+            personal.append(ProgressReviewEventSource(
+                reviewEventId: event.reviewEventId, reviewedAtClient: event.reviewedAtClient,
+                reviewedTimeZone: event.reviewedTimeZone, rating: event.rating
+            ))
         }
     }
 
-    var pendingReviewEvents: [ProgressReviewEventSource] = []
-    var pendingQualifiedReviewEvents: [ProgressQualifiedReviewEventSource] = []
-    if let installationId {
+    if !undos.isEmpty {
+        let settings = try database.workspaceSettingsStore.loadCloudSettings()
+        let activeOwner = try database.workspaceSyncStateStore.progressPracticeOwnerId(settings: settings)
         for workspaceId in workspaceIds {
-            let pendingPayloads = try database.loadPendingReviewEventPayloads(
-                workspaceId: workspaceId,
-                installationId: installationId
-            )
-            for pendingPayload in pendingPayloads {
-                guard let pendingRating = ReviewRating(rawValue: pendingPayload.rating) else {
-                    throw LocalStoreError.validation(
-                        "Pending review event rating is invalid: \(pendingPayload.rating)"
-                    )
-                }
-
-                pendingReviewEvents.append(
-                    ProgressReviewEventSource(
-                        reviewEventId: pendingPayload.reviewEventId,
-                        reviewedAtClient: pendingPayload.reviewedAtClient,
-                        reviewedTimeZone: pendingPayload.reviewedTimeZone,
-                        rating: pendingRating
-                    )
-                )
-                if pendingRating != .again {
-                    pendingQualifiedReviewEvents.append(
-                        ProgressQualifiedReviewEventSource(
-                            reviewEventId: pendingPayload.reviewEventId,
-                            reviewedAtClient: pendingPayload.reviewedAtClient
-                        )
-                    )
-                }
+            guard practiceOwners[workspaceId] == activeOwner else {
+                practiceCursors[workspaceId] = nil
+                confirmedPractice[workspaceId] = nil
+                continue
             }
+            let scope = try database.reviewModeScope(workspaceId: workspaceId)
+            practiceDays[workspaceId] = try ReviewModeStore(core: database.core, scope: scope).progressPracticeDays(
+                cursor: practiceCursors[workspaceId, default: 0], behind: staleWorkspaces.contains(workspaceId)
+            )
         }
     }
-
     return ProgressReviewedAtClientSources(
-        canonicalReviewEvents: canonicalReviewEvents,
-        localReviewIndices: localReviewIndices,
-        pendingReviewEvents: pendingReviewEvents,
-        canonicalQualifiedReviewEvents: canonicalQualifiedReviewEvents,
-        pendingQualifiedReviewEvents: pendingQualifiedReviewEvents
+        canonicalReviewEvents: personal, pendingReviewEvents: pending,
+        canonicalQualifiedReviewEvents: personal.compactMap(\.qualified),
+        undos: undos, undispatchedStudyOperations: try database.undispatchedStudyOperations(),
+        staleWorkspaces: staleWorkspaces, studyWorkspaces: studyWorkspaces,
+        reviewEvidence: reviewEvidence, absentThrough: absentThrough, practiceDays: practiceDays,
+        practiceCursors: practiceCursors, confirmedPractice: confirmedPractice,
+        settledUndoEvents: settledUndoEvents
     )
 }
 

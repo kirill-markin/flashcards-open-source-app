@@ -92,12 +92,15 @@ extension FlashcardsStore {
         guard !self.aiConsent.hasPendingDecisions else { throw AIConsentError.required }
     }
 
-    func resetAIConsentIdentity() throws {
-        self.aiConsentRegistrationTask?.cancel()
-        self.aiConsentRegistrationTask = nil
-        self.cachedAIChatStore?.cancelStreaming()
-        self.cachedAIChatStore?.cancelDictation()
-        try self.aiConsent.resetIdentity()
+    func prepareAIConsentIdentityReset() throws -> () -> Void {
+        let reset = try self.aiConsent.prepareIdentityReset()
+        return {
+            self.aiConsentRegistrationTask?.cancel()
+            self.aiConsentRegistrationTask = nil
+            self.cachedAIChatStore?.cancelStreaming()
+            self.cachedAIChatStore?.cancelDictation()
+            reset()
+        }
     }
 
     private func knownAIConsentActor() throws -> AIConsentActor? {

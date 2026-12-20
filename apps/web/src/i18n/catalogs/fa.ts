@@ -1248,6 +1248,8 @@ const faCatalog: TranslationCatalog = {
     copyFailed: "کپی ناموفق بود.",
     selectTextAriaLabel: "انتخاب و کپی متن: {{side}}",
     actions: {
+      back: "بازگشت",
+      backAriaLabel: "بازگشت، پنهان کردن پاسخ",
       browsePublicDecks: "مرور دسته‌های عمومی",
       createCard: "ساخت دستی کارت",
       createWithAi: "ساخت کارت با هوش مصنوعی",
@@ -1257,6 +1259,8 @@ const faCatalog: TranslationCatalog = {
       retry: "تلاش دوباره",
       revealAnswer: "نمایش پاسخ",
       reviewAllCards: "مرور همهٔ کارت‌ها · {{count}} برای مرور",
+      undo: "واگرد",
+      undoAriaLabel: "واگرد آخرین اقدام در مطالعه",
     },
     aiOpenAriaLabel: "باز کردن {{side}} در گفت‌وگوی هوش مصنوعی",
     repetitionBadgeAriaLabel: "تکرارها: {{value}}",
@@ -1271,7 +1275,9 @@ const faCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "نمایش فرمول ممکن نشد.",
       schedulerUnavailable: "تنظیمات زمان‌بند فضای کاری بارگذاری نشده است",
-      storageFull: "در این دستگاه فضای ذخیره‌سازی آزاد کنید و سپس دوباره به کارت امتیاز دهید.",
+      storageFull: "در این دستگاه فضا خالی کنید و دوباره امتحان کنید.",
+      studyChanged: "کارت یا پیشرفت مطالعه تغییر کرده است. همگام‌سازی کنید و دوباره امتحان کنید.",
+      undoConflict: "به دلیل تغییر در پیشرفت مطالعه، این اقدام قابل بازگردانی نیست.",
     },
     leaderboardShortcut: {
       ariaLabel: "باز کردن جدول رتبه‌بندی",

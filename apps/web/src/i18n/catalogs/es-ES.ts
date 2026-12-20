@@ -1248,6 +1248,8 @@ const esEsCatalog: TranslationCatalog = {
     copyFailed: "Error al copiar.",
     selectTextAriaLabel: "Seleccionar y copiar texto: {{side}}",
     actions: {
+      back: "Volver",
+      backAriaLabel: "Volver, ocultar respuesta",
       browsePublicDecks: "Explorar mazos públicos",
       createCard: "Crear una tarjeta manualmente",
       createWithAi: "Crear tarjetas con IA",
@@ -1257,6 +1259,8 @@ const esEsCatalog: TranslationCatalog = {
       retry: "Reintentar",
       revealAnswer: "Mostrar respuesta",
       reviewAllCards: "Repasar todas las tarjetas · {{count}} por repasar",
+      undo: "Deshacer",
+      undoAriaLabel: "Deshacer la última acción de estudio",
     },
     aiOpenAriaLabel: "Abrir la tarjeta del {{side}} en el chat con IA",
     repetitionBadgeAriaLabel: "Repasos: {{value}}",
@@ -1271,7 +1275,9 @@ const esEsCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "No se pudo mostrar la fórmula.",
       schedulerUnavailable: "Los ajustes del programador del espacio de trabajo no están cargados",
-      storageFull: "Libera espacio de almacenamiento en este dispositivo y vuelve a calificar la tarjeta.",
+      storageFull: "Libera espacio en este dispositivo y vuelve a intentarlo.",
+      studyChanged: "Ha cambiado la tarjeta o tu progreso de estudio. Sincroniza y vuelve a intentarlo.",
+      undoConflict: "No se ha podido deshacer esta acción porque tu progreso de estudio ha cambiado.",
     },
     leaderboardShortcut: {
       ariaLabel: "Abrir clasificación",

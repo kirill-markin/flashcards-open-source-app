@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "正在恢复本地数据";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "请保持此屏幕打开，应用程序正在将此设备上的本地数据重新连接到已恢复的工作区。";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "本地数据恢复失败。";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "用于恢复数据的工作区已更改。你的数据已保存在此设备上。请将技术详情发送给支持团队。";
+"settings.sync.schedulerDeliveryUnknown" = "无法确认调度器设置是否已同步。你的数据已保存在此设备上。请将技术详情发送给支持团队。";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "请恢复原来的访客会话以转移学习记录。你的答案已保存在此设备上。";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "请重试；本地数据仍保留在此设备上。";
 "settings.account.cloudSignIn.technicalDetails" = "技术细节";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "复制技术细节";

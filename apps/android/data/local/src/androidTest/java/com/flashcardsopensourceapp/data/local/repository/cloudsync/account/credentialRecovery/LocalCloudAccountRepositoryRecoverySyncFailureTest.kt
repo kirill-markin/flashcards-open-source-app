@@ -112,6 +112,15 @@ class LocalCloudAccountRepositoryRecoverySyncFailureTest {
 
     @Test
     fun guestLocalRecoveryRetryUsesCreatedWorkspaceAfterInitialSyncFailure() = runBlocking {
+        verifyGuestRecoveryRetry(destinationFilled = false)
+    }
+
+    @Test
+    fun guestRecoveryKeepsUploadWhenDestinationFillsBeforeBootstrap() = runBlocking {
+        verifyGuestRecoveryRetry(destinationFilled = true)
+    }
+
+    private suspend fun verifyGuestRecoveryRetry(destinationFilled: Boolean) {
         val localWorkspaceId = environment.requireLocalWorkspaceId()
         val installationId = environment.cloudPreferencesStore.currentCloudSettings().installationId
         val cardId = environment.seedWorkspaceData(workspaceId = localWorkspaceId)
@@ -137,8 +146,8 @@ class LocalCloudAccountRepositoryRecoverySyncFailureTest {
             detectedAtMillis = 500L
         )
         val remoteGateway = FakeCloudRemoteGateway.forBootstrapPushScenario(
-            bootstrapRemoteIsEmptyResponses = listOf(true, true),
-            bootstrapPushErrors = listOf(IllegalStateException("Forced bootstrap failure"))
+            bootstrapRemoteIsEmptyResponses = listOf(true, !destinationFilled, true),
+            bootstrapPushErrors = if (destinationFilled) emptyList() else listOf(IllegalStateException("Forced bootstrap failure"))
         )
         val repository = environment.createCloudAccountRepository(remoteGateway = remoteGateway)
         environment.cloudPreferencesStore.saveCloudCredentialRecoveryState(recoveryState = recoveryState)
@@ -153,7 +162,12 @@ class LocalCloudAccountRepositoryRecoverySyncFailureTest {
             )
             throw AssertionError("Expected guest local recovery initial sync to fail.")
         } catch (error: IllegalStateException) {
-            assertEquals(true, error.message?.contains("Forced bootstrap failure") == true)
+            val expected = if (destinationFilled) "no longer empty" else "Forced bootstrap failure"
+            assertEquals(true, error.message?.contains(expected) == true)
+            if (destinationFilled) {
+                assertEquals(0, remoteGateway.bootstrapPushBodies.size)
+                assertEquals(0, remoteGateway.importReviewHistoryBodies.size)
+            }
         }
 
         val createdWorkspaceId = remoteGateway.createdWorkspaceId
@@ -176,8 +190,8 @@ class LocalCloudAccountRepositoryRecoverySyncFailureTest {
         assertEquals(1, remoteGateway.createWorkspaceCalls)
         assertEquals(0, remoteGateway.selectWorkspaceCalls)
         assertEquals(0, remoteGateway.completeGuestUpgradeCalls)
-        assertEquals(listOf(createdWorkspaceId, createdWorkspaceId), remoteGateway.bootstrapPullWorkspaceIds)
-        assertEquals(2, remoteGateway.bootstrapPushBodies.size)
+        assertEquals(listOf(createdWorkspaceId, createdWorkspaceId, createdWorkspaceId), remoteGateway.bootstrapPullWorkspaceIds)
+        assertEquals(if (destinationFilled) 1 else 2, remoteGateway.bootstrapPushBodies.size)
         assertEquals(1, remoteGateway.importReviewHistoryBodies.single().getJSONArray("reviewEvents").length())
         assertEquals(1, remoteGateway.pushBodies.single().getJSONArray("operations").length())
         assertNull(environment.cloudPreferencesStore.loadCloudCredentialRecoveryState())

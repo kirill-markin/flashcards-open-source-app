@@ -138,10 +138,12 @@ extension ProgressPracticeIdentity {
     @concurrent
     func practiceCards(databaseURL: URL, range: ClosedRange<String>?, offset: Int) async throws -> [ProgressPracticeCard] {
         try self.readHistory(databaseURL: databaseURL) { core, scopes in
-            guard let owner = scopes.first, scopes.allSatisfy({ $0.ownerId == owner.ownerId }) else {
-                throw LocalStoreError.database("Missing or inconsistent Practice owner")
+            guard let owner = scopes.first else { return [] }
+            guard scopes.allSatisfy({ $0.ownerId == owner.ownerId }) else {
+                throw LocalStoreError.database("Inconsistent Practice owner")
             }
-            var values: [SQLiteValue] = [.text(owner.ownerId)]
+            let workspaceIds = try core.encodeJsonString(value: scopes.map(\.workspaceId))
+            var values: [SQLiteValue] = [.text(owner.ownerId), .text(workspaceIds)]
             var period = ""
             if let range {
                 period = " AND answered_local_date BETWEEN ? AND ?"
@@ -153,8 +155,8 @@ extension ProgressPracticeIdentity {
                 SELECT p.workspace_id, w.name, p.card_id, substr(c.front_text, 1, 200), p.answers
                 FROM (
                     SELECT workspace_id, card_id, COUNT(*) AS answers
-                    FROM practice_answers
-                    WHERE owner_id = ? AND workspace_id IN (SELECT workspace_id FROM workspaces)\(period)
+                    FROM effective_practice_answers
+                    WHERE owner_id = ? AND workspace_id IN (SELECT value FROM json_each(?))\(period)
                     GROUP BY workspace_id, card_id
                     ORDER BY answers DESC, workspace_id, card_id LIMIT ? OFFSET ?
                 ) p

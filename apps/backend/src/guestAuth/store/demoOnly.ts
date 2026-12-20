@@ -11,7 +11,7 @@ export async function loadGuestDemoOnlyCardInExecutor(
   // Include tombstones: previously authored content must keep the transfer decision explicit.
   const cards = await loadGuestCardsInExecutor(executor, guestUserId, guestWorkspaceId);
   const card = cards[0];
-  if (cards.length !== 1 || card === undefined || card.deletedAt !== null
+  if (cards.length !== 1 || card === undefined || card.hasStudyHistory || card.deletedAt !== null
       || card.metadata.onboardingDemo === undefined
       || establishOnboardingDemoMetadata(card.metadata, card).onboardingDemo?.wasEdited !== false) {
     return null;

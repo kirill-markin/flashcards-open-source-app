@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "A recuperar dados locais";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Mantenha este ecrã aberto enquanto a aplicação volta a associar os dados locais deste dispositivo ao espaço de trabalho recuperado.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "A recuperação dos dados locais falhou.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "O espaço de trabalho de recuperação foi alterado. Os seus dados estão guardados neste dispositivo. Envie os detalhes técnicos à equipa de apoio.";
+"settings.sync.schedulerDeliveryUnknown" = "Não foi possível verificar se as definições do agendador foram sincronizadas. Os seus dados estão guardados neste dispositivo. Envie os detalhes técnicos à equipa de apoio.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Restaure a sessão de convidado original para transferir o histórico de estudo. As suas respostas estão guardadas neste dispositivo.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Tente novamente. Os dados locais continuam neste dispositivo.";
 "settings.account.cloudSignIn.technicalDetails" = "Detalhes técnicos";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Copiar detalhes técnicos";

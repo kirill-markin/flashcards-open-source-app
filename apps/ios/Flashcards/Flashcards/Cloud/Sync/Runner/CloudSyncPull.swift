@@ -56,7 +56,9 @@ extension CloudSyncRunner {
             installationId: installationId,
             syncBasePath: syncBasePath
         ) {
-            try self.database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: true)
+            // Deferred grades still need the next bootstrap's canonical scheduler before dispatch.
+            let pending = try self.database.hasPendingStudyRating(workspaceId: workspaceId)
+            try self.database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: !pending)
         }
     }
 
@@ -66,6 +68,7 @@ extension CloudSyncRunner {
             sql: """
             SELECT DISTINCT entity_type, entity_id FROM outbox
             WHERE workspace_id = ? AND operation_type = 'upsert' AND entity_type <> 'review_deferral'
+                AND NOT (entity_type = 'card' AND json_extract(payload_json, '$.contentOnly') IS 1)
             """,
             values: [.text(workspaceId)]
         ) { statement in
@@ -87,7 +90,7 @@ extension CloudSyncRunner {
         switch entityType {
         case .card, .deck, .mediaAsset, .workspaceSchedulerSettings:
             return PendingLocalHotEntityKey(entityType: entityType, entityId: entityId)
-        case .reviewDeferral, .practiceAnswer, .reviewEvent:
+        case .reviewDeferral, .practiceAnswer, .reviewEvent, .studyAction, .studyUndo:
             return nil
         }
     }
@@ -104,6 +107,30 @@ extension CloudSyncRunner {
         )
     }
 
+    static func loadHotPullPage(
+        linkedSession: CloudLinkedSession, installationId: String, syncBasePath: String,
+        transport: CloudSyncTransport, afterHotChangeId: Int64, study: StudyPullRequest?, limit: Int
+    ) async throws -> RemotePullResponseEnvelope {
+        try await transport.request(
+            apiBaseUrl: linkedSession.apiBaseUrl,
+            authorizationHeader: linkedSession.authorization.headerValue,
+            path: "\(syncBasePath)/pull",
+            method: "POST",
+            body: PullRequest(
+                installationId: installationId,
+                platform: "ios",
+                appVersion: transport.appVersion(),
+                osName: currentClientOsName(),
+                deviceType: currentClientDeviceType(),
+                isAutomation: AutomationRun.current.isAutomation,
+                isTestDistribution: TestDistribution.isTestDistribution,
+                afterHotChangeId: afterHotChangeId,
+                limit: limit,
+                includeMediaAssets: true, study: study
+            )
+        )
+    }
+
     private func pullHotPages(
         linkedSession: CloudLinkedSession,
         workspaceId: String,
@@ -117,29 +144,18 @@ extension CloudSyncRunner {
 
         while true {
             try Task.checkCancellation()
-            let pullEnvelope: RemotePullResponseEnvelope = try await self.transport.request(
-                apiBaseUrl: linkedSession.apiBaseUrl,
-                authorizationHeader: linkedSession.authorization.headerValue,
-                path: "\(syncBasePath)/pull",
-                method: "POST",
-                body: PullRequest(
-                    installationId: installationId,
-                    platform: "ios",
-                    appVersion: self.transport.appVersion(),
-                    osName: currentClientOsName(),
-                    deviceType: currentClientDeviceType(),
-                    isAutomation: AutomationRun.current.isAutomation,
-                    isTestDistribution: TestDistribution.isTestDistribution,
-                    afterHotChangeId: afterHotChangeId,
-                    limit: 200,
-                    includeMediaAssets: true
-                )
+            let study = try scope.map { try ReviewModeStore(core: database.core, scope: $0).studyRequest() }
+            let limit = 200
+            let pullEnvelope = try await Self.loadHotPullPage(
+                linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath,
+                transport: transport, afterHotChangeId: afterHotChangeId, study: study, limit: limit
             )
 
             guard pullEnvelope.nextHotChangeId >= afterHotChangeId,
                   !pullEnvelope.hasMore || pullEnvelope.nextHotChangeId > afterHotChangeId else {
                 throw LocalStoreError.validation("Invalid hot sync cursor \(pullEnvelope.nextHotChangeId) after \(afterHotChangeId)")
             }
+            let moreCancellations = study != nil && pullEnvelope.study?.cancellationsHaveMore == true
             var latestEntitlement: CloudEntitlement?
             switch pullEnvelope.entitlement {
             case .none:
@@ -176,22 +192,50 @@ extension CloudSyncRunner {
                     )
                     changes.record(applied, entityType: change.entityType)
                 }
+                if let reviewStore, let study, let response = pullEnvelope.study {
+                    if try reviewStore.applyStudyPage(response, request: study, limit: limit) {
+                        changes.record(SyncApplyResult(didApply: true, reviewScheduleImpact: false), entityType: .studyAction)
+                    }
+                }
+                if let reviewStore {
+                    try self.database.core.execute(
+                        sql: "DELETE FROM study_repairs WHERE workspace_id = ? AND owner_id = ? AND hot_id <= ?",
+                        values: reviewStore.scope.bindings + [.integer(pullEnvelope.nextHotChangeId)]
+                    )
+                }
+                let refresh = try reviewStore?.pendingStudyHistoryRefresh()
+                if refresh != nil && !moreCancellations && !pullEnvelope.hasMore {
+                    changes.record(SyncApplyResult(didApply: true, reviewScheduleImpact: false), entityType: .studyUndo)
+                }
                 var page = try changes.finish(database: self.database, workspaceId: workspaceId, entitlement: latestEntitlement)
+                page.studyHistoryRefresh = refresh
+                if !pullEnvelope.hasMore && !moreCancellations {
+                    page.studyRejections = try reviewStore?.pendingStudyRejections()
+                }
+                if let reviewStore, pullEnvelope.study == nil, try database.core.scalarInt(
+                    sql: """
+                    SELECT EXISTS(SELECT 1 FROM outbox WHERE \(ReviewModeStore.pendingStudySQL))
+                       OR EXISTS(SELECT 1 FROM study_state WHERE workspace_id = ? AND owner_id = ?)
+                       OR EXISTS(SELECT 1 FROM study_repairs WHERE workspace_id = ? AND owner_id = ?)
+                    """, values: reviewStore.scope.bindings + reviewStore.scope.bindings + reviewStore.scope.bindings
+                ) == 1 {
+                    page.reviewModeSyncIssue = "Study history unavailable for workspace \(workspaceId). Sync again before Undo."
+                }
                 if let reviewStore, pullEnvelope.reviewDeferralsIncluded != true {
                     try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(
                         scope: reviewStore.scope, changeId: nil
                     )
-                    page.reviewModeSyncIssue = reviewModeSyncUnavailable
+                    page.reviewModeSyncIssue = mergedReviewModeIssue(page.reviewModeSyncIssue, reviewModeSyncUnavailable)
                 }
                 try self.database.setLastAppliedHotChangeId(
                     workspaceId: workspaceId, changeId: pullEnvelope.nextHotChangeId
                 )
-                if !pullEnvelope.hasMore { try finish() }
+                if !pullEnvelope.hasMore && !moreCancellations { try finish() }
                 return page
             }
             result = result.merging(page)
             afterHotChangeId = pullEnvelope.nextHotChangeId
-            if !pullEnvelope.hasMore { return result }
+            if !pullEnvelope.hasMore && !moreCancellations { return result }
         }
     }
 }

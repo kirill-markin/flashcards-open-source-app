@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "ಸ್ಥಳೀಯ ಡೇಟಾ ಮರುಪಡೆಯಲಾಗುತ್ತಿದೆ";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "ಆ್ಯಪ್ ಈ ಸಾಧನದ ಸ್ಥಳೀಯ ಡೇಟಾವನ್ನು ಮರುಪಡೆದ ಕಾರ್ಯಸ್ಥಳಕ್ಕೆ ಮರುಸಂಪರ್ಕಿಸುವಾಗ ಈ ಪರದೆ ತೆರೆದಿಡಿ.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "ಸ್ಥಳೀಯ ಡೇಟಾ ಮರುಪಡೆಯುವಿಕೆ ವಿಫಲವಾಗಿದೆ.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "ಮರುಪಡೆಯುವಿಕೆಗಾಗಿ ಆಯ್ಕೆ ಮಾಡಿದ ಕಾರ್ಯಸ್ಥಳ ಬದಲಾಗಿದೆ. ನಿಮ್ಮ ಡೇಟಾ ಈ ಸಾಧನದಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ. ತಾಂತ್ರಿಕ ವಿವರಗಳನ್ನು ಬೆಂಬಲ ತಂಡಕ್ಕೆ ಕಳುಹಿಸಿ.";
+"settings.sync.schedulerDeliveryUnknown" = "ವೇಳಾಪಟ್ಟಿಯ ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಸಿಂಕ್ ಆಗಿವೆಯೇ ಎಂದು ಖಚಿತಪಡಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ನಿಮ್ಮ ಡೇಟಾ ಈ ಸಾಧನದಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ. ತಾಂತ್ರಿಕ ವಿವರಗಳನ್ನು ಬೆಂಬಲ ತಂಡಕ್ಕೆ ಕಳುಹಿಸಿ.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "ಅಧ್ಯಯನದ ಇತಿಹಾಸವನ್ನು ವರ್ಗಾಯಿಸಲು ಮೂಲ ಅತಿಥಿ ಸೆಶನ್ ಅನ್ನು ಮರುಸ್ಥಾಪಿಸಿ. ನಿಮ್ಮ ಉತ್ತರಗಳನ್ನು ಈ ಸಾಧನದಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ; ಸ್ಥಳೀಯ ಡೇಟಾ ಈ ಸಾಧನದಲ್ಲೇ ಉಳಿಯುತ್ತದೆ.";
 "settings.account.cloudSignIn.technicalDetails" = "ತಾಂತ್ರಿಕ ವಿವರಗಳು";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "ತಾಂತ್ರಿಕ ವಿವರಗಳನ್ನು ನಕಲಿಸಿ";

@@ -40,27 +40,25 @@ import {
   runReadwrite,
   type ContinueReadwriteRequest,
   type DatabaseStores,
-  type ProgressCacheStateRecord,
-  type ProgressDailyCountRecord,
+  type StoredProgressReview,
   type WorkspaceSyncStateRecord,
 } from "../core/database";
+import { invalidateLeaderboardEvidence } from "../progress/leaderboardRevision";
 import { loadDeckRecord } from "../cards/decks";
 import {
   loadLocalProgressDailyReviews,
   loadLocalProgressSummary,
   loadProgressCacheState,
   loadPendingProgressDailyReviews,
-  mapReviewedAtClientToLocalDate,
   markProgressCacheDirtyInTransaction,
-  addReviewRatingToProgressDailyCountRecord,
-  createEmptyProgressDailyCountRecord,
 } from "../progress/progress";
-import { progressCacheStateKey } from "../core/databaseSchema";
+import { updateReviewHistory } from "../progress/dailyCounts";
 import { decodeCursor, encodeCursor } from "../core/queryShared";
 import type { PersistedOutboxRecord } from "../sync/outbox";
 import { requestReviewDeferral, ReviewCardUnavailableError } from "./reviewModes";
 import {
   applicableDeferralUntilMillis,
+  canPresentReviewCard,
   iterateReviewCountCards,
   loadReviewDeferrals,
   loadWorkspaceReviewAvailability,
@@ -68,6 +66,7 @@ import {
   reviewDeferralUntilMillis,
   reviewScopeForSettings,
   type ReviewDeferrals,
+  type ReviewUndoPin,
   type WorkspaceReviewAvailability,
 } from "./reviewSchedule";
 
@@ -208,9 +207,12 @@ async function loadReviewQuery(
   workspaceId: string,
   reviewFilter: ReviewFilter,
   nowTimestamp: number,
+  preserveTags = false,
 ): Promise<ReviewQuery> {
   const [filter, deferrals, hotChangeId] = await Promise.all([
-    resolveReviewFilterFromIndexedDb(transaction, workspaceId, reviewFilter),
+    preserveTags && reviewFilter.kind === "tags"
+      ? { resolvedReviewFilter: reviewFilter, deck: null, allowedTagKeys: new Set(reviewFilter.tags.map(normalizeTagKey)) }
+      : resolveReviewFilterFromIndexedDb(transaction, workspaceId, reviewFilter),
     loadReviewDeferrals(transaction, workspaceId, nowTimestamp),
     new Promise<number>((resolve, reject) => {
       const request: IDBRequest<WorkspaceSyncStateRecord | undefined> = transaction.objectStore("workspaceSyncState").get(workspaceId);
@@ -590,8 +592,9 @@ async function loadReviewScheduleSummary(
   workspaceId: string,
   query: ReviewQuery,
   nowTimestamp: number,
-  onDueCard?: (card: Card) => void,
+  onPresentableCard?: (card: Card) => void,
   onDeferredCard?: (card: Card) => void,
+  reviewPin?: ReviewUndoPin,
 ): Promise<Pick<ReviewQueueSnapshot, "reviewCounts" | "nextDueAtMillis" | "nextDeferralExpiryAtMillis">> {
   let dueCount = 0;
   let totalCount = 0;
@@ -599,9 +602,13 @@ async function loadReviewScheduleSummary(
   let nextDeferralExpiryAtMillis: number | null = null;
 
   await iterateReviewCountCards(transaction, workspaceId, query.deferrals, nowTimestamp, (card, availableAt, deferredUntil) => {
-    if (!isCardEligibleForReview(card) || !matchesResolvedReviewFilter(card, query)) {
-      return;
+    if (!isCardEligibleForReview(card)) return;
+    const matches = matchesResolvedReviewFilter(card, query);
+    if (card.cardId === reviewPin?.cardId && (!matches || deferredUntil !== null)
+      && canPresentReviewCard(card, nowTimestamp, deferredUntil, query.deferrals.byCardId.get(card.cardId)?.lastOperationId, reviewPin)) {
+      onPresentableCard?.(card);
     }
+    if (!matches) return;
 
     totalCount += 1;
     if (deferredUntil !== null) {
@@ -613,7 +620,7 @@ async function loadReviewScheduleSummary(
     if (availableAt === null) return;
     if (availableAt <= nowTimestamp) {
       dueCount += 1;
-      onDueCard?.(card);
+      onPresentableCard?.(card);
     } else if (nextDueAtMillis === null || availableAt < nextDueAtMillis) {
       nextDueAtMillis = availableAt;
     }
@@ -720,9 +727,10 @@ function deleteWorkspaceReviewEvents(
 
 export async function loadReviewEventsForSql(workspaceId: string): Promise<ReadonlyArray<ReviewEvent>> {
   return closeDatabaseAfter(async (database) => {
-    const reviewEvents = await getAllFromStore<ReviewEvent>(database, "reviewEvents");
+    const reviewEvents = await getAllFromStore<StoredProgressReview>(database, "reviewEvents");
     return reviewEvents
-      .filter((reviewEvent) => reviewEvent.workspaceId === workspaceId)
+      .filter((event): event is StoredProgressReview & ReviewEvent => event.workspaceId === workspaceId && "reviewedAtClient" in event)
+      .map(({ personal, minimumReviewSequenceId, ...event }) => event)
       .sort((leftEvent, rightEvent) => rightEvent.reviewedAtServer.localeCompare(leftEvent.reviewedAtServer));
   });
 }
@@ -785,6 +793,20 @@ function readLocalReviewSequence(transaction: IDBTransaction, workspaceId: strin
   });
 }
 
+export function advanceLocalReviewSequence(
+  transaction: IDBTransaction,
+  next: ContinueReadwriteRequest,
+  workspaceId: string,
+  onSequence: (sequence: number) => void,
+): void {
+  const key = localReviewSequenceKey(workspaceId);
+  next(requestLocalReviewSequence(transaction, key), (record) => {
+    const sequence = (record?.sequence ?? 0) + 1;
+    transaction.objectStore("meta").put({ key, sequence } satisfies LocalReviewSequenceRecord);
+    onSequence(sequence);
+  });
+}
+
 export async function loadLocalReviewSequence(workspaceId: string): Promise<number> {
   return closeDatabaseAfter((database) => readLocalReviewSequence(database.transaction("meta", "readonly"), workspaceId));
 }
@@ -804,12 +826,14 @@ export async function loadReviewScreenSnapshot(
   queueLimit: number,
   timelineLimit: number,
   pinnedCardIds?: ReadonlySet<string>,
+  reviewPin?: ReviewUndoPin,
+  preserveTags = false,
 ): Promise<ReviewScreenSnapshot> {
   return retryReadonlyOnLostCursor("review_screen_snapshot", async (database) => {
     const nowTimestamp = Date.now();
     const transaction = database.transaction(reviewReadStores(reviewFilter), "readonly");
     const [query, localReviewSequence] = await Promise.all([
-      loadReviewQuery(transaction, workspaceId, reviewFilter, nowTimestamp),
+      loadReviewQuery(transaction, workspaceId, reviewFilter, nowTimestamp, preserveTags),
       readLocalReviewSequence(transaction, workspaceId),
     ]);
     const timelineQuery = reviewTimelineQuery(query, localReviewSequence);
@@ -826,7 +850,7 @@ export async function loadReviewScreenSnapshot(
       }, (card) => {
         deferredTimelineCardIds.add(card.cardId);
         if (isCardDue(card, nowTimestamp)) deferredDueCardIds.add(card.cardId);
-      }),
+      }, reviewPin),
     ]);
     const timelineCards = timelinePage.cards.slice(0, timelineLimit);
     const lastTimelineCard = timelineCards.at(-1);
@@ -882,7 +906,7 @@ export async function loadReviewQueueChunk(
     const nowTimestamp = Date.now();
     const previous = cursor === null ? null : decodeReviewQueueCursor(cursor);
     const transaction = database.transaction(reviewReadStores(reviewFilter), "readonly");
-    const query = await loadReviewQuery(transaction, workspaceId, reviewFilter, nowTimestamp);
+    const query = await loadReviewQuery(transaction, workspaceId, reviewFilter, nowTimestamp, true);
     const cursorState = previous?.revision === query.revision ? previous : null;
     const page = await loadReviewPage(
       iterateActiveReviewCardsInCanonicalOrder,
@@ -915,7 +939,7 @@ export async function loadReviewTimelinePage(
     const previous = cursor === null ? null : decodeReviewQueueCursor(cursor);
     const transaction = database.transaction(reviewReadStores(reviewFilter), "readonly");
     const [query, localReviewSequence] = await Promise.all([
-      loadReviewQuery(transaction, workspaceId, reviewFilter, nowTimestamp),
+      loadReviewQuery(transaction, workspaceId, reviewFilter, nowTimestamp, true),
       readLocalReviewSequence(transaction, workspaceId),
     ]);
     const timelineQuery = reviewTimelineQuery(query, localReviewSequence);
@@ -931,11 +955,13 @@ export async function replaceReviewEvents(workspaceId: string, reviewEvents: Rea
   await closeDatabaseAfterWrite(async (database) => {
     const progressCacheState = await loadProgressCacheState(database);
 
-    await runReadwrite(database, ["reviewEvents"], (transaction) => (
-      deleteWorkspaceReviewEvents(transaction.objectStore("reviewEvents"), workspaceId)
-    ));
+    await runReadwrite(database, ["reviewEvents", "meta"], (transaction) => {
+      invalidateLeaderboardEvidence(transaction, workspaceId);
+      return deleteWorkspaceReviewEvents(transaction.objectStore("reviewEvents"), workspaceId);
+    });
 
-    await runReadwrite(database, ["reviewEvents"], (transaction) => {
+    await runReadwrite(database, ["reviewEvents", "meta"], (transaction) => {
+      invalidateLeaderboardEvidence(transaction, workspaceId);
       const store = transaction.objectStore("reviewEvents");
       for (const reviewEvent of reviewEvents) {
         store.put(reviewEvent);
@@ -952,47 +978,16 @@ export async function replaceReviewEvents(workspaceId: string, reviewEvents: Rea
   });
 }
 
-export function putReviewEventInTransaction(transaction: IDBTransaction, reviewEvent: ReviewEvent): void {
-  transaction.objectStore("reviewEvents").put(reviewEvent);
-}
+const reviewEventWriteStores = ["reviewEvents", "meta", "progressDailyCounts", "studyCancellations"] as const;
 
-const reviewEventWriteStores = ["reviewEvents", "meta", "progressDailyCounts"] as const;
-
-function putReviewEventWithProgressInTransaction(
+export function putReviewEventWithProgressInTransaction(
   transaction: IDBTransaction,
   reviewEvent: ReviewEvent,
   continueRequest: ContinueReadwriteRequest,
 ): void {
-  const cacheStateRequest = transaction.objectStore("meta").get(progressCacheStateKey) as
-    IDBRequest<ProgressCacheStateRecord | undefined>;
-  continueRequest(cacheStateRequest, (cacheState) => {
-    if (cacheState === undefined) {
-      putReviewEventInTransaction(transaction, reviewEvent);
-      return;
-    }
-
-    const existingReviewRequest = transaction.objectStore("reviewEvents")
-      .getKey([reviewEvent.workspaceId, reviewEvent.reviewEventId]);
-    continueRequest(existingReviewRequest, (existingReviewKey) => {
-      putReviewEventInTransaction(transaction, reviewEvent);
-      if (cacheState.needsRebuild || existingReviewKey !== undefined) {
-        markProgressCacheDirtyInTransaction(transaction, cacheState.timeZone);
-        return;
-      }
-
-      const localDate = mapReviewedAtClientToLocalDate(
-        reviewEvent.reviewedAtClient,
-        reviewEvent.reviewedTimeZone ?? cacheState.timeZone,
-      );
-      const dailyCountsStore = transaction.objectStore("progressDailyCounts");
-      const dailyCountRequest = dailyCountsStore.get([reviewEvent.workspaceId, localDate]) as
-        IDBRequest<ProgressDailyCountRecord | undefined>;
-      continueRequest(dailyCountRequest, (existingDailyCount) => {
-        const dailyCount = existingDailyCount ?? createEmptyProgressDailyCountRecord(reviewEvent.workspaceId, localDate);
-        dailyCountsStore.put(addReviewRatingToProgressDailyCountRecord(dailyCount, reviewEvent.rating));
-      });
-    });
-  });
+  const changes = new Map([[reviewEvent.reviewEventId, reviewEvent]]);
+  updateReviewHistory(transaction, continueRequest, reviewEvent.workspaceId, changes,
+    (previous, event) => ({ ...previous, event }));
 }
 
 export async function putReviewEvent(reviewEvent: ReviewEvent): Promise<void> {
@@ -1039,11 +1034,7 @@ export async function putLocalReview(
             const outbox = transaction.objectStore("outbox");
             outbox.put(review.reviewEventOutboxRecord);
             outbox.put(review.cardOutboxRecord);
-            const key = localReviewSequenceKey(workspaceId);
-            continueRequest(requestLocalReviewSequence(transaction, key), (record) => {
-              const localReviewSequence = (record?.sequence ?? 0) + 1;
-              const nextRecord: LocalReviewSequenceRecord = { key, sequence: localReviewSequence };
-              transaction.objectStore("meta").put(nextRecord);
+            advanceLocalReviewSequence(transaction, continueRequest, workspaceId, (localReviewSequence) => {
               savedReview = { ...review, localReviewSequence };
             });
           };
@@ -1058,7 +1049,12 @@ export async function putLocalReview(
               if (until !== null && until > Date.parse(review.reviewEvent.reviewedAtClient)) {
                 throw new ReviewCardUnavailableError(`Card deferred before scheduled review: ${cardId}`);
               }
-              save(review);
+              save({
+                ...review,
+                reviewEventOutboxRecord: {
+                  ...review.reviewEventOutboxRecord, reviewModeOwnerKey: scope.ownerKey, reviewDispatched: false,
+                },
+              });
             });
           });
         });

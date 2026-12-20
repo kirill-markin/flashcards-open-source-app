@@ -21,7 +21,7 @@ import { toIsoString } from "../shared";
 import {
   deleteGuestWorkspaceIfOwnedBySoleMemberInExecutor,
   deleteUserSettingsInExecutor,
-  guestOwnsWorkspaceChatInstructionsInExecutor,
+  guestHasProtectedWorkspaceDataInExecutor,
   loadGuestWorkspaceIdOrNullInExecutor,
   tryLockGuestAccountWriterFenceInExecutor,
 } from "../store/index";
@@ -447,7 +447,7 @@ export async function reapWebGuestInExecutor(
 
   // A web guest workspace is empty by construction. Content here means an invariant broke
   // elsewhere, and that has to stay visible rather than be deleted along with the guest.
-  if (await guestOwnsWorkspaceChatInstructionsInExecutor(executor, candidate.guestUserId)
+  if (await guestHasProtectedWorkspaceDataInExecutor(executor, candidate.guestUserId)
       || await guestWorkspaceHasContentInExecutor(executor, candidate.guestUserId, guestWorkspaceId)) {
     return { outcome: "skipped", workspaceId: guestWorkspaceId, reason: "workspace_has_content" };
   }

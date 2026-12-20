@@ -39,19 +39,19 @@ import {
 // Single fixed key: the leaderboard payload is account-scoped, so one cache slot
 // is enough and lets settings clear it without knowing the active scope key.
 const progressLeaderboardStorageKey = "flashcards-progress-server-leaderboard";
-const progressServerLeaderboardVersion = 2;
+const progressServerLeaderboardVersion = 3;
 const progressStreakLeaderboardStorageKey = "flashcards-progress-server-streak-leaderboard";
-const progressServerStreakLeaderboardVersion = 1;
+const progressServerStreakLeaderboardVersion = 2;
 
 type PersistedProgressLeaderboard = Readonly<{
-  version: 2;
+  version: typeof progressServerLeaderboardVersion;
   scopeKey: ProgressScopeKey;
   savedAt: string;
   serverBase: ProgressLeaderboard;
 }>;
 
 type PersistedProgressStreakLeaderboard = Readonly<{
-  version: 1;
+  version: typeof progressServerStreakLeaderboardVersion;
   scopeKey: ProgressScopeKey;
   savedAt: string;
   serverBase: ProgressStreakLeaderboard;
@@ -458,7 +458,7 @@ function parsePersistedProgressLeaderboard(
   return {
     status: "hit",
     value: {
-      version: 2,
+      version: progressServerLeaderboardVersion,
       scopeKey: parsedValue.scopeKey,
       savedAt: parsedValue.savedAt,
       serverBase: {
@@ -580,7 +580,7 @@ function parsePersistedProgressStreakLeaderboard(
   return {
     status: "hit",
     value: {
-      version: 1,
+      version: progressServerStreakLeaderboardVersion,
       scopeKey: parsedValue.scopeKey,
       savedAt: parsedValue.savedAt,
       serverBase,
@@ -628,7 +628,7 @@ export function loadPersistedProgressStreakLeaderboard(scopeKey: ProgressScopeKe
 
 export function storePersistedProgressLeaderboard(scopeKey: ProgressScopeKey, serverBase: ProgressLeaderboard): void {
   const persistedValue: PersistedProgressLeaderboard = {
-    version: 2,
+    version: progressServerLeaderboardVersion,
     scopeKey,
     savedAt: new Date().toISOString(),
     serverBase,
@@ -642,7 +642,7 @@ export function storePersistedProgressStreakLeaderboard(
   serverBase: ProgressStreakLeaderboard,
 ): void {
   const persistedValue: PersistedProgressStreakLeaderboard = {
-    version: 1,
+    version: progressServerStreakLeaderboardVersion,
     scopeKey,
     savedAt: new Date().toISOString(),
     serverBase,

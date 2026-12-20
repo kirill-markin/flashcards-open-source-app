@@ -55,6 +55,13 @@
     <string name="review_select_text_content_description">Pilih teks bahagian %1$s</string>
     <string name="review_stop_speech">Hentikan bacaan bahagian %1$s</string>
     <string name="review_speak">Bacakan bahagian %1$s</string>
+    <string name="review_hide_answer">Kembali</string>
+    <string name="review_hide_answer_content_description">Sembunyikan jawapan dan kembali ke soalan</string>
+    <string name="review_undo">Buat asal</string>
+    <string name="review_undo_content_description">Buat asal penilaian atau tindakan Kemudian yang terakhir</string>
+    <string name="study_sync_unsupported">Pelayan ini tidak dapat menyegerakkan tindakan pembelajaran atau buat asal. Perubahan disimpan pada peranti ini.</string>
+    <string name="study_sync_rejected">Pelayan menolak beberapa tindakan pembelajaran. Baris gilir telah dikemas kini.</string>
+    <string name="review_undo_conflict">Tindakan pembelajaran terakhir telah berubah dan tidak boleh dibuat asal lagi.</string>
     <string name="review_later">Kemudian</string>
     <string name="review_later_content_description">Tunjukkan kad ini kemudian tanpa menilainya</string>
     <string name="review_show_answer">Tunjukkan jawapan</string>

@@ -69,7 +69,7 @@ test("loadUserProgressReviewScheduleInExecutor returns stable zero buckets for a
   assert.equal(progress.timeZone, "Europe/Madrid");
   assert.equal(progress.totalCards, 0);
   assert.deepEqual(progress.reviewHistoryWatermarks, [
-    { workspaceId: "workspace-1", reviewSequenceId: 0 },
+    { workspaceId: "workspace-1", reviewSequenceId: 0, cancellationSequenceId: 0 },
   ]);
   assert.match(progress.generatedAt, /^\d{4}-\d{2}-\d{2}T/);
 });
@@ -130,8 +130,8 @@ test("loadUserProgressReviewScheduleInExecutor merges bucket counts across works
   ]);
   assert.equal(progress.totalCards, 396);
   assert.deepEqual(progress.reviewHistoryWatermarks, [
-    { workspaceId: "workspace-1", reviewSequenceId: 8 },
-    { workspaceId: "workspace-2", reviewSequenceId: 80 },
+    { workspaceId: "workspace-1", reviewSequenceId: 8, cancellationSequenceId: 0 },
+    { workspaceId: "workspace-2", reviewSequenceId: 80, cancellationSequenceId: 0 },
   ]);
 
   const scheduleQueries = recordedQueries.filter((query) => (

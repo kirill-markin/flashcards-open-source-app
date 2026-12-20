@@ -6,6 +6,7 @@ enum PersistedReviewFilterKind: String, Codable {
     case effort
     case tag
     case tags
+    case catalogImport
 }
 
 struct PersistedReviewFilter: Codable, Hashable, Sendable {
@@ -14,6 +15,9 @@ struct PersistedReviewFilter: Codable, Hashable, Sendable {
     let effortLevel: String?
     let tag: String?
     let tags: [String]?
+    var importId: String?
+    var title: String?
+    var isRestoredTagSelection: Bool?
 }
 
 let selectedReviewFilterUserDefaultsKey: String = "selected-review-filter"
@@ -37,6 +41,11 @@ func makePersistedReviewFilter(reviewFilter: ReviewFilter) -> PersistedReviewFil
         return PersistedReviewFilter(kind: .allCards, deckId: nil, effortLevel: nil, tag: nil, tags: nil)
     case .deck(let deckId):
         return PersistedReviewFilter(kind: .deck, deckId: deckId, effortLevel: nil, tag: nil, tags: nil)
+    case .catalogImport(let importId, let title):
+        return PersistedReviewFilter(
+            kind: .catalogImport, deckId: nil, effortLevel: nil, tag: nil, tags: nil,
+            importId: importId.rawValue, title: title
+        )
     case .tags(let tags):
         return PersistedReviewFilter(
             kind: .tags,
@@ -58,6 +67,12 @@ func makeReviewFilter(persistedReviewFilter: PersistedReviewFilter) throws -> Re
         }
 
         return .deck(deckId: deckId)
+    case .catalogImport:
+        guard let importId = persistedReviewFilter.importId, let title = persistedReviewFilter.title,
+              StudyFilter.catalogImport(importId: importId, title: title).valid else {
+            throw LocalStoreError.validation("Persisted catalog review filter requires an import ID and title")
+        }
+        return .catalogImport(importId: ReviewImportId(importId), title: title)
     case .effort:
         guard let effortLevel = persistedReviewFilter.effortLevel else {
             throw LocalStoreError.validation("Persisted review filter is missing effortLevel")

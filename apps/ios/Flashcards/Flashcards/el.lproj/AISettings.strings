@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Ανάκτηση τοπικών δεδομένων";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Κρατήστε αυτήν την οθόνη ανοιχτή όσο η εφαρμογή επανασυνδέει τα τοπικά δεδομένα αυτής της συσκευής με τον ανακτημένο χώρο εργασίας σας.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Η ανάκτηση τοπικών δεδομένων απέτυχε.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Ο χώρος εργασίας για την ανάκτηση έχει αλλάξει. Τα δεδομένα σας είναι αποθηκευμένα σε αυτή τη συσκευή. Στείλτε τις τεχνικές λεπτομέρειες στην υποστήριξη.";
+"settings.sync.schedulerDeliveryUnknown" = "Δεν μπορούμε να επαληθεύσουμε αν συγχρονίστηκαν οι ρυθμίσεις προγραμματισμού. Τα δεδομένα σας είναι αποθηκευμένα σε αυτή τη συσκευή. Στείλτε τις τεχνικές λεπτομέρειες στην υποστήριξη.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Επαναφέρετε την αρχική συνεδρία επισκέπτη για να μεταφέρετε το ιστορικό μελέτης. Οι απαντήσεις σας είναι αποθηκευμένες σε αυτή τη συσκευή.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Δοκιμάστε ξανά· τα τοπικά δεδομένα παραμένουν σε αυτήν τη συσκευή.";
 "settings.account.cloudSignIn.technicalDetails" = "Τεχνικές λεπτομέρειες";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Αντιγραφή τεχνικών λεπτομερειών";

@@ -1256,6 +1256,8 @@ const msCatalog: TranslationCatalog = {
     copyFailed: "Gagal menyalin.",
     selectTextAriaLabel: "Pilih dan salin teks: {{side}}",
     actions: {
+      back: "Kembali",
+      backAriaLabel: "Kembali, sembunyikan jawapan",
       browsePublicDecks: "Layari dek awam",
       createCard: "Buat kad secara manual",
       createWithAi: "Buat kad dengan AI",
@@ -1265,6 +1267,8 @@ const msCatalog: TranslationCatalog = {
       retry: "Cuba lagi",
       revealAnswer: "Tunjukkan jawapan",
       reviewAllCards: "Ulang kaji semua kad · {{count}} untuk diulang kaji",
+      undo: "Buat asal",
+      undoAriaLabel: "Buat asal tindakan pembelajaran terakhir",
     },
     aiOpenAriaLabel: "Buka bahagian {{side}} kad dalam sembang AI",
     repetitionBadgeAriaLabel: "Ulangan: {{value}}",
@@ -1279,7 +1283,9 @@ const msCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Formula tidak dapat dipaparkan.",
       schedulerUnavailable: "Tetapan penjadual ruang kerja belum dimuatkan",
-      storageFull: "Kosongkan ruang storan pada peranti ini, kemudian nilai kad sekali lagi.",
+      storageFull: "Kosongkan ruang storan pada peranti ini dan cuba lagi.",
+      studyChanged: "Kad atau kemajuan pembelajaran telah berubah. Segerakkan dan cuba lagi.",
+      undoConflict: "Tindakan ini tidak dapat dibuat asal kerana kemajuan pembelajaran anda telah berubah.",
     },
     leaderboardShortcut: {
       ariaLabel: "Buka papan kedudukan",

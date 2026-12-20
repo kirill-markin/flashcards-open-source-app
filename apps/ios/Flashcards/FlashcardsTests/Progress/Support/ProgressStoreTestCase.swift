@@ -226,6 +226,7 @@ class ProgressStoreTestCase: XCTestCase {
             loadProgressSummaryError: loadProgressSummaryError,
             loadProgressSeriesError: loadProgressSeriesError
         )
+        cloudSyncService.reportWorkspaces = { try database.loadCachedWorkspaces() }
         let credentialStore = CloudCredentialStore(service: "tests-\(suiteName)-cloud-auth")
         let guestCredentialStore = GuestCloudCredentialStore(
             service: "tests-\(suiteName)-guest-auth",
@@ -285,7 +286,7 @@ class ProgressStoreTestCase: XCTestCase {
             createdAt: "2026-04-01T00:00:00Z"
         )
         store.cloudSettings = persistedCloudSettings
-        if cloudState == .guest {
+        if cloudState == .guest || cloudState == .linked {
             store.cloudRuntime.setActiveCloudSession(
                 linkedSession: CloudLinkedSession(
                     userId: guestSession.userId,
@@ -293,7 +294,7 @@ class ProgressStoreTestCase: XCTestCase {
                     email: nil,
                     configurationMode: guestSession.configurationMode,
                     apiBaseUrl: guestSession.apiBaseUrl,
-                    authorization: .guest(guestSession.guestToken)
+                    authorization: cloudState == .guest ? .guest(guestSession.guestToken) : .bearer("id-token-1")
                 )
             )
         }

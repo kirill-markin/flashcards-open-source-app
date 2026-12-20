@@ -40,10 +40,12 @@ export function useReviewLeaderboardBadge(): ReviewLeaderboardBadgeState {
     availableWorkspaces,
     cloudSettings,
     sessionVerificationState,
+    session,
   } = useAppData();
-  const { indexedDbOpenRecoveryState } = useAppErrorDialog();
+  const { indexedDbOpenRecoveryState, requireSyncCacheOwnerReload } = useAppErrorDialog();
   const { progressLocalVersion, progressServerInvalidationVersion } = useProgressInvalidationState();
   const { progressSourceState, refreshProgress } = useProgressSource({
+    personalReports: { session, requireSyncCacheOwnerReload },
     activeWorkspace,
     availableWorkspaces,
     cloudSettings,

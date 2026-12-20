@@ -1,5 +1,14 @@
 import Foundation
 
+struct CloudLinkCreation {
+    let userId: String
+    let apiBaseUrl: String
+    let serverRevision: UUID
+    let installationId: String
+    let selection: CloudWorkspaceLinkSelection
+    let workspace: CloudWorkspaceSummary
+}
+
 struct PreservedGuestWorkspaceLink: Equatable {
     let sourceWorkspaceId: String
     let targetWorkspaceId: String
@@ -303,6 +312,71 @@ extension FlashcardsStore {
         )
     }
 
+    private func preflightStudyLink(
+        localWorkspaceId: String, linkContext: CloudWorkspaceLinkContext, selection: CloudWorkspaceLinkSelection
+    ) async throws {
+        let database = try requireLocalDatabase(database: self.database)
+        let settings = try database.workspaceSettingsStore.loadCloudSettings()
+        if settings.cloudState == .linked && settings.linkedUserId == linkContext.userId { return }
+
+        if selection != .existing(workspaceId: localWorkspaceId) {
+            try database.requireOtherWorkspacesReplaceable(localWorkspaceId: localWorkspaceId)
+        }
+        guard try database.hasStudyLinkConstraints(workspaceId: localWorkspaceId) else { return }
+        if settings.linkedUserId != nil {
+            try database.requireNoPendingStudy(workspaceId: localWorkspaceId)
+        }
+        if case .existing(let id) = selection {
+            let service = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
+            let empty = try await service.isWorkspaceEmptyForBootstrap(
+                apiBaseUrl: linkContext.apiBaseUrl, authorizationHeader: "Bearer \(linkContext.credentials.idToken)",
+                workspaceId: id, installationId: settings.installationId
+            )
+            try Task.checkCancellation()
+            if !empty {
+                do {
+                    try database.requireReplaceableStudyWorkspace(workspaceId: localWorkspaceId)
+                } catch StudyTransferError.needsEmptyWorkspace {
+                    throw CloudBootstrapEligibilityError.remoteWorkspaceIsNotEmpty
+                }
+                return
+            }
+        }
+        if selection != .existing(workspaceId: localWorkspaceId) {
+            try database.requireTransferableStudyHistory(workspaceId: localWorkspaceId)
+        }
+    }
+
+    private func selectCloudLinkDestination(
+        linkContext: CloudWorkspaceLinkContext, selection: CloudWorkspaceLinkSelection, workspace: Workspace
+    ) async throws -> CloudWorkspaceSummary {
+        let installationId = try requireCloudSettings(cloudSettings: self.cloudSettings).installationId
+        let revision = self.cloudServerIdentityRevision
+        try Task.checkCancellation()
+        if let created = self.cloudSignInAttempt.createdWorkspace,
+           created.userId == linkContext.userId, created.apiBaseUrl == linkContext.apiBaseUrl,
+           created.serverRevision == revision, created.installationId == installationId,
+           created.selection == selection {
+            return created.workspace
+        }
+        let destination = try await self.cloudRuntime.selectOrCreateWorkspace(
+            linkContext: linkContext, selection: selection, localWorkspaceName: workspace.name
+        )
+        try Task.checkCancellation()
+        guard revision == self.cloudServerIdentityRevision, self.cloudSettings?.installationId == installationId else {
+            throw CancellationError()
+        }
+        if case .existing(let id) = selection {
+            guard id == destination.workspaceId else { throw CancellationError() }
+        } else {
+            self.cloudSignInAttempt.createdWorkspace = CloudLinkCreation(
+                userId: linkContext.userId, apiBaseUrl: linkContext.apiBaseUrl, serverRevision: revision,
+                installationId: installationId, selection: selection, workspace: destination
+            )
+        }
+        return destination
+    }
+
     func completeCloudLink(
         linkContext: CloudWorkspaceLinkContext,
         selection: CloudWorkspaceLinkSelection,
@@ -373,26 +447,44 @@ extension FlashcardsStore {
                 apiBaseUrl: linkContext.apiBaseUrl
             )
 
-            let linkedWorkspace = try await self.cloudRuntime.selectOrCreateWorkspace(
-                linkContext: linkContext,
-                selection: selection,
-                localWorkspaceName: workspace.name
+            let revision = self.cloudServerIdentityRevision
+            let installationId = try requireCloudSettings(cloudSettings: self.cloudSettings).installationId
+            try await self.preflightStudyLink(
+                localWorkspaceId: workspace.workspaceId, linkContext: linkContext, selection: selection
+            )
+            let linkedWorkspace = try await self.selectCloudLinkDestination(
+                linkContext: linkContext, selection: selection, workspace: workspace
             )
 
-            if try await self.shouldValidateEmptyRemoteWorkspaceBeforeBootstrap() {
+            let configuration = try self.currentCloudServiceConfiguration()
+            let settings = try requireLocalDatabase(database: self.database).workspaceSettingsStore.loadCloudSettings()
+            guard revision == self.cloudServerIdentityRevision, settings.installationId == installationId,
+                  equivalentStoredCloudApiBaseUrls(configuration: configuration).contains(linkContext.apiBaseUrl),
+                  settings.installationId == self.cloudSettings?.installationId else { throw CancellationError() }
+            let resumingLink = settings.cloudState == .linked && settings.linkedUserId == linkContext.userId
+                && self.cloudSettings?.cloudState == .linked && self.cloudSettings?.linkedUserId == linkContext.userId
+                && settings.linkedWorkspaceId == linkedWorkspace.workspaceId
+                && settings.activeWorkspaceId == linkedWorkspace.workspaceId
+                && self.workspace?.workspaceId == linkedWorkspace.workspaceId
+            if !resumingLink && self.shouldValidateEmptyRemoteWorkspaceBeforeBootstrap(configuration: configuration) {
                 let cloudSyncService = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
-                let cloudSettings = try requireCloudSettings(cloudSettings: self.cloudSettings)
                 let isWorkspaceEmpty = try await cloudSyncService.isWorkspaceEmptyForBootstrap(
                     apiBaseUrl: linkContext.apiBaseUrl,
                     authorizationHeader: "Bearer \(linkContext.credentials.idToken)",
                     workspaceId: linkedWorkspace.workspaceId,
-                    installationId: cloudSettings.installationId
+                    installationId: installationId
                 )
                 if isWorkspaceEmpty == false {
                     throw CloudBootstrapEligibilityError.remoteWorkspaceIsNotEmpty
                 }
             }
 
+            if selection != .existing(workspaceId: linkedWorkspace.workspaceId) {
+                try await self.preflightStudyLink(
+                    localWorkspaceId: workspace.workspaceId, linkContext: linkContext,
+                    selection: .existing(workspaceId: linkedWorkspace.workspaceId)
+                )
+            }
             // Everything below writes for `linkContext`'s identity, and the awaits above can have
             // resumed already when an erase or an account deletion cancels this task: the resumed
             // job runs straight after the synchronous reset, with cancellation set and nothing
@@ -400,8 +492,9 @@ extension FlashcardsStore {
             // those awaits and cannot re-gate them, so the cancel has to be re-read right here.
             // This one check also covers `finishCloudLink` below, which nothing suspends before.
             try Task.checkCancellation()
+            guard revision == self.cloudServerIdentityRevision, try self.currentCloudServiceConfiguration() == configuration,
+                  self.cloudSettings?.installationId == settings.installationId else { throw CancellationError() }
             try self.saveSignInCredentials(credentials: linkContext.credentials)
-            let configuration = try self.currentCloudServiceConfiguration()
             let linkedSession = CloudLinkedSession(
                 userId: linkContext.userId,
                 workspaceId: linkedWorkspace.workspaceId,
@@ -466,6 +559,7 @@ extension FlashcardsStore {
             // startup runs once per process: a sign-in later in the same session would otherwise wait
             // for the next cold launch to claim anything.
             self.resumeAnalyticsGuestIdentityLinkIfNeeded()
+            self.cloudSignInAttempt.createdWorkspace = nil
             return linkedWorkspace
         }
         self.triggerFirstReviewOnboardingPush()
@@ -535,7 +629,12 @@ extension FlashcardsStore {
 
             let linkedWorkspace: CloudWorkspaceSummary
             var credentials: StoredCloudCredentials
-            if let retryWorkspace = try self.guestLocalRecoveryRetryWorkspace(linkContext: linkContext) {
+            let retryWorkspace = try self.guestLocalRecoveryRetryWorkspace(linkContext: linkContext)
+            if retryWorkspace == nil {
+                let database = try requireLocalDatabase(database: self.database)
+                try database.requireGuestRecoveryStudyTransfer(localWorkspaceId: workspace.workspaceId)
+            }
+            if let retryWorkspace {
                 linkedWorkspace = retryWorkspace
                 credentials = try await self.guestLocalRecoveryCredentials(
                     linkContextCredentials: linkContext.credentials,
@@ -558,6 +657,9 @@ extension FlashcardsStore {
                     configuration: configuration,
                     forceRefresh: false
                 )
+                try Task.checkCancellation()
+                let database = try requireLocalDatabase(database: self.database)
+                try database.requireGuestRecoveryStudyTransfer(localWorkspaceId: workspace.workspaceId)
                 let workspaceCreation = try await self.createGuestLocalRecoveryWorkspace(
                     linkContext: linkContext,
                     configuration: configuration,
@@ -575,6 +677,12 @@ extension FlashcardsStore {
                     recoveryState: recoveryState,
                     workspace: linkedWorkspace
                 )
+            }
+
+            if retryWorkspace == nil {
+                try Task.checkCancellation()
+                let database = try requireLocalDatabase(database: self.database)
+                try database.requireGuestRecoveryStudyTransfer(localWorkspaceId: workspace.workspaceId)
             }
 
             // Every branch above reaches here through an await, so re-read the cancel before the
@@ -917,8 +1025,8 @@ extension FlashcardsStore {
         self.syncStatus = .syncing
         var didCompleteLocalLink = false
         do {
-            let remoteWorkspaceIsEmpty = try await self.isLinkedWorkspaceEmptyForCredentialRecoveryOrBootstrap(
-                linkedSession: linkedSession
+            let (remoteWorkspaceIsEmpty, destinationScheduler) = try await self.cloudLinkDestination(
+                context: context, linkedSession: linkedSession
             )
             let migrationKind = remoteWorkspaceIsEmpty ? "preserve_local_data" : "replace_local_shell"
             logCloudFlowPhase(
@@ -940,7 +1048,8 @@ extension FlashcardsStore {
             try context.database.migrateLocalWorkspaceToLinkedWorkspace(
                 localWorkspaceId: context.workspaceId,
                 linkedSession: linkedSession,
-                remoteWorkspaceIsEmpty: remoteWorkspaceIsEmpty
+                remoteWorkspaceIsEmpty: remoteWorkspaceIsEmpty,
+                destinationScheduler: destinationScheduler
             )
             if linkedSession.authorization.isGuest {
                 if remoteWorkspaceIsEmpty {
@@ -983,6 +1092,12 @@ extension FlashcardsStore {
                 workspaceId: linkedSession.workspaceId,
                 installationId: self.cloudSettings?.installationId
             )
+        } catch StudyTransferError.needsEmptyWorkspace {
+            self.syncStatus = .idle
+            if self.cloudCredentialRecoveryState?.reason == .guestSessionMissing {
+                throw StudySyncRecoveryError.guestDestinationChanged(workspaceId: linkedSession.workspaceId)
+            }
+            throw CloudBootstrapEligibilityError.remoteWorkspaceIsNotEmpty
         } catch {
             if isRequestCancellationError(error: error) {
                 self.syncStatus = .idle
@@ -1028,11 +1143,29 @@ extension FlashcardsStore {
         }
     }
 
-    private func isLinkedWorkspaceEmptyForCredentialRecoveryOrBootstrap(
-        linkedSession: CloudLinkedSession
-    ) async throws -> Bool {
-        if try self.shouldPreserveLocalDataForCloudCredentialRecovery(linkedSession: linkedSession) {
-            return true
+    private func cloudLinkDestination(
+        context: LocalMutationContext, linkedSession: CloudLinkedSession
+    ) async throws -> (empty: Bool, destinationScheduler: WorkspaceSchedulerSettings?) {
+        let preserve = try self.shouldPreserveLocalDataForCloudCredentialRecovery(linkedSession: linkedSession)
+        let recoveringGuest = preserve && self.cloudCredentialRecoveryState?.reason == .guestSessionMissing
+        let database = context.database
+        let settings = try database.workspaceSettingsStore.loadCloudSettings()
+        let needsScheduler = try recoveringGuest
+            ? database.hasPendingSchedulerReplay(workspaceId: context.workspaceId)
+            : settings.linkedUserId == nil && database.hasLegacySchedulerSettings(workspaceId: context.workspaceId)
+        if needsScheduler {
+            let service = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
+            let scheduler = try await service.loadEmptyWorkspaceScheduler(
+                session: linkedSession, installationId: settings.installationId
+            )
+            return (true, scheduler)
+        }
+        if preserve {
+            if recoveringGuest, try database.hasStudyLinkConstraints(workspaceId: context.workspaceId),
+               try await !self.isLinkedWorkspaceEmptyForBootstrap(linkedSession: linkedSession) {
+                throw StudyTransferError.needsEmptyWorkspace
+            }
+            return (true, nil)
         }
 
         let remoteWorkspaceIsEmpty = try await self.isLinkedWorkspaceEmptyForBootstrap(
@@ -1043,6 +1176,6 @@ extension FlashcardsStore {
         if isRetryBeforeInitialGuestLink && remoteWorkspaceIsEmpty == false {
             throw CloudBootstrapEligibilityError.remoteWorkspaceIsNotEmpty
         }
-        return remoteWorkspaceIsEmpty
+        return (remoteWorkspaceIsEmpty, nil)
     }
 }

@@ -1,7 +1,21 @@
 import Foundation
 
 extension ReviewQueueRuntime {
+    enum SourceChange {
+        case deferralsOnly
+        case content
+    }
+
     mutating func invalidateReviewSource() {
+        self.invalidateReviewSource(.content)
+    }
+
+    mutating func invalidateReviewSource(_ change: SourceChange) {
+        if change == .content { self.state.practiceSourceVersion += 1 }
+        #if !os(watchOS)
+        self.savedReviewRefresh?.cancel()
+        self.savedReviewRefresh = nil
+        #endif
         self.state.reviewSourceVersion += 1
         self.invalidateReviewReconciliation()
     }
@@ -65,6 +79,11 @@ extension ReviewQueueRuntime {
         self.cancelActiveReviewLoads()
         self.state.activeReviewProcessorTask?.cancel()
         self.state.activeReviewProcessorTask = nil
+        #if !os(watchOS)
+        self.savedReviewRefresh?.cancel()
+        self.savedReviewRefresh = nil
+        self.studyTasks.removeAll()
+        #endif
         self.state.pendingReviewRequests = []
         self.state.pendingReviewTransitions.removeAll()
         self.state.isReviewProcessorRunning = false

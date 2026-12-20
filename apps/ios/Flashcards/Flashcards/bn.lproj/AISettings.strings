@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "স্থানীয় তথ্য পুনরুদ্ধার";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "এই স্ক্রীনটি খোলা রাখুন যখন অ্যাপ এই ডিভাইসের স্থানীয় ডেটা আপনার পুনরুদ্ধার করা কর্মক্ষেত্রে পুনরায় সংযোগ করে।";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "স্থানীয় তথ্য পুনরুদ্ধার ব্যর্থ হয়েছে।";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "পুনরুদ্ধারের ওয়ার্কস্পেসটি বদলে গেছে। আপনার ডেটা এই ডিভাইসে সংরক্ষিত আছে। সহায়তা টিমকে প্রযুক্তিগত বিবরণ পাঠান।";
+"settings.sync.schedulerDeliveryUnknown" = "সময়সূচির সেটিংস সিঙ্ক হয়েছে কি না তা যাচাই করা যাচ্ছে না। আপনার ডেটা এই ডিভাইসে সংরক্ষিত আছে। সহায়তা টিমকে প্রযুক্তিগত বিবরণ পাঠান।";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "পড়াশোনার ইতিহাস স্থানান্তর করতে আগের অতিথি সেশনটি পুনরুদ্ধার করুন। আপনার উত্তরগুলো এই ডিভাইসে সংরক্ষিত আছে।";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "আবার চেষ্টা করুন; স্থানীয় ডেটা এই ডিভাইসে থাকে।";
 "settings.account.cloudSignIn.technicalDetails" = "প্রযুক্তিগত বিবরণ";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "প্রযুক্তিগত বিবরণ অনুলিপি করুন";

@@ -266,7 +266,7 @@ extension CardStore {
             sql: """
             SELECT EXISTS(
                 SELECT 1
-                FROM review_events
+                FROM personal_review_events
                 WHERE reviewed_at_client >= ? AND reviewed_at_client < ?
             )
             """,
@@ -282,7 +282,7 @@ extension CardStore {
             sql: """
             SELECT EXISTS(
                 SELECT 1
-                FROM review_events
+                FROM personal_review_events
                 WHERE reviewed_at_client < ?
             )
             """,
@@ -296,7 +296,7 @@ extension CardStore {
         try self.core.scalarInt(
             sql: """
             SELECT COUNT(*)
-            FROM review_events
+            FROM personal_review_events
             WHERE reviewed_at_client >= ? AND reviewed_at_client < ?
             """,
             values: [
@@ -311,7 +311,7 @@ extension CardStore {
     /// offset changes and each part is dated with its own offset.
     func loadAppWideReviewDayCount(timeZone: TimeZone, dayStartHour: Int) throws -> Int {
         let bounds = try self.core.query(
-            sql: "SELECT MIN(reviewed_at_client), MAX(reviewed_at_client) FROM review_events",
+            sql: "SELECT MIN(reviewed_at_client), MAX(reviewed_at_client) FROM personal_review_events",
             values: []
         ) { statement in
             (
@@ -338,7 +338,7 @@ extension CardStore {
             let periodLocalDates = try self.core.query(
                 sql: """
                 SELECT DISTINCT date(reviewed_at_client, ?, ?)
-                FROM review_events
+                FROM personal_review_events
                 WHERE reviewed_at_client >= ? AND reviewed_at_client < ?
                 """,
                 values: [

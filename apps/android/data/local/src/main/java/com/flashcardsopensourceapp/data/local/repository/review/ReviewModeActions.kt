@@ -149,7 +149,7 @@ internal fun ReviewActionScope.practiceAnswer(
     return PracticeAnswerEntity(
         ownerKey = owner.key,
         workspaceId = workspaceId,
-        attemptId = UUID.randomUUID().toString(),
+        attemptId = advance.actionId,
         cardId = advance.presentation.card.cardId,
         sessionId = advance.sessionId,
         rating = rating.ordinal,
@@ -158,6 +158,7 @@ internal fun ReviewActionScope.practiceAnswer(
         localDate = instant.atZone(zoneId).toLocalDate().toString(),
         answeredAtServerIso = null,
         practiceSequenceId = null,
+        progressAfterSequence = null,
         delaySeconds = advance.delaySeconds,
         shownEarly = advance.presentation.shownEarly
     )

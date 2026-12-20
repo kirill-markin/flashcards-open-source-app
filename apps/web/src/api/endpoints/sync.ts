@@ -6,6 +6,8 @@ import {
   parseSyncReviewHistoryImportResultResponse,
   parseSyncReviewHistoryPullResultResponse,
 } from "../../apiContracts/sync";
+import { bootstrapStudyBasis } from "../../localDb/sync/studySync";
+import type { StudyPullRequest } from "../../types/studyActions";
 import { isAutomationRun } from "../../automationRun";
 import { readBrowserDeviceType } from "../../browserDevice";
 import type {
@@ -79,6 +81,7 @@ export async function pullSyncChanges(
   includeMediaAssets: boolean,
   signal: AbortSignal,
   expectedUserId: string,
+  study?: StudyPullRequest,
 ): Promise<SyncPullResult> {
   return parseContractResponse(await requestJson(`/workspaces/${workspaceId}/sync/pull`, {
     method: "POST",
@@ -89,12 +92,14 @@ export async function pullSyncChanges(
       deviceType: readBrowserDeviceType(),
       isAutomation: isAutomationRun,
       afterHotChangeId,
+      study,
       limit,
       includeMediaAssets,
       includeReviewDeferrals: true,
     }),
     signal,
-  }, { ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId }), `POST /workspaces/${workspaceId}/sync/pull`, parseSyncPullResultResponse);
+  }, { ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId }), `POST /workspaces/${workspaceId}/sync/pull`,
+  (value, endpoint) => parseSyncPullResultResponse(value, endpoint, study === undefined ? undefined : { study, limit }));
 }
 
 export async function bootstrapPullSyncState(
@@ -147,7 +152,7 @@ export async function bootstrapPushSyncState(
       appVersion,
       deviceType: readBrowserDeviceType(),
       isAutomation: isAutomationRun,
-      entries,
+      entries: await bootstrapStudyBasis({ workspaceId, installationId, userId: expectedUserId, signal }, entries),
       includeMediaAssets,
     }),
     signal,
@@ -199,7 +204,7 @@ export async function importReviewHistorySync(
       appVersion,
       deviceType: readBrowserDeviceType(),
       isAutomation: isAutomationRun,
-      reviewEvents,
+      reviewEvents: reviewEvents.filter((event) => !("provisionalStudy" in event && event.provisionalStudy === true)),
     }),
     signal,
   }, allowAuthRecovery), `POST /workspaces/${workspaceId}/sync/review-history/import`, parseSyncReviewHistoryImportResultResponse);

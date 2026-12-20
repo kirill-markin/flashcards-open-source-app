@@ -690,9 +690,9 @@ extension FlashcardsStore {
                 detectedAt: detectedAt
             )
             try Task.checkCancellation()
-            let workspace: CloudWorkspaceSummary
+            let completion: GuestUpgradeCompleteEnvelope
             do {
-                workspace = try await self.dependencies.guestCloudAuthService.completeGuestUpgrade(
+                completion = try await self.dependencies.guestCloudAuthService.completeGuestUpgrade(
                     apiBaseUrl: inFlightState.common.apiBaseUrl,
                     bearerToken: credentials.idToken,
                     guestToken: guestSession.guestToken,
@@ -727,6 +727,12 @@ extension FlashcardsStore {
                 }
                 throw error
             }
+            let workspace = completion.workspace
+            if case .discardDemoOnly(let destination) = inFlightState.selection {
+                guard destination == workspace.workspaceId, destination != inFlightState.guestIdentity.workspaceId else {
+                    throw LocalStoreError.validation("Guest demo discard returned an unexpected destination workspace")
+                }
+            }
             let completionState = pendingGuestUpgradeCompletedState(
                 state: inFlightState,
                 workspace: workspace
@@ -753,7 +759,12 @@ extension FlashcardsStore {
                     authorization: .bearer(credentials.idToken)
                 ))
             )
-            try requireLocalDatabase(database: self.database).bindRejectedGuestPracticeAnswers(
+            let database = try requireLocalDatabase(database: self.database)
+            // The same destination can replay an ordinary merge. Only the receipt proves a drop.
+            if case .discardDemoOnly = inFlightState.selection, let dropped = completion.droppedEntities {
+                try database.recordDiscardedGuestDemo(guest: inFlightState.guestIdentity, droppedCardIds: dropped.cardIds)
+            }
+            try database.bindRejectedGuestPracticeAnswers(
                 guest: inFlightState.guestIdentity, linkedUserId: completionState.common.userId
             )
             try self.savePendingGuestUpgradeState(state: .completed(completionState))

@@ -1248,6 +1248,8 @@ const knCatalog: TranslationCatalog = {
     copyFailed: "ನಕಲಿಸಲಾಗಲಿಲ್ಲ.",
     selectTextAriaLabel: "ಪಠ್ಯವನ್ನು ಆಯ್ಕೆಮಾಡಿ ಮತ್ತು ನಕಲಿಸಿ: {{side}}",
     actions: {
+      back: "ಹಿಂದೆ",
+      backAriaLabel: "ಹಿಂದೆ, ಉತ್ತರವನ್ನು ಮರೆಮಾಡಿ",
       browsePublicDecks: "ಸಾರ್ವಜನಿಕ ಡೆಕ್‌ಗಳನ್ನು ನೋಡಿ",
       createCard: "ಕಾರ್ಡ್ ಅನ್ನು ಕೈಯಾರೆ ರಚಿಸಿ",
       createWithAi: "AI ಬಳಸಿ ಕಾರ್ಡ್‌ಗಳನ್ನು ರಚಿಸಿ",
@@ -1257,6 +1259,8 @@ const knCatalog: TranslationCatalog = {
       retry: "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
       revealAnswer: "ಉತ್ತರ ತೋರಿಸಿ",
       reviewAllCards: "ಎಲ್ಲ ಕಾರ್ಡ್‌ಗಳನ್ನು ಪುನರಾವರ್ತಿಸಿ · {{count}} ಬಾಕಿ",
+      undo: "ರದ್ದುಮಾಡಿ",
+      undoAriaLabel: "ಕೊನೆಯ ಅಧ್ಯಯನ ಕ್ರಿಯೆಯನ್ನು ರದ್ದುಮಾಡಿ",
     },
     aiOpenAriaLabel: "AI ಚಾಟ್‌ನಲ್ಲಿ ಕಾರ್ಡ್ ತೆರೆಯಿರಿ: {{side}}",
     repetitionBadgeAriaLabel: "ಪುನರಾವರ್ತನೆಗಳು: {{value}}",
@@ -1271,7 +1275,9 @@ const knCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "ಸೂತ್ರ ತೋರಿಸಲಾಗಲಿಲ್ಲ.",
       schedulerUnavailable: "ಕಾರ್ಯಸ್ಥಳದ ವೇಳಾಪಟ್ಟಿ ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಲೋಡ್ ಆಗಿಲ್ಲ",
-      storageFull: "ಈ ಸಾಧನದಲ್ಲಿ ಸ್ವಲ್ಪ ಸಂಗ್ರಹಣಾ ಸ್ಥಳವನ್ನು ಖಾಲಿ ಮಾಡಿ, ನಂತರ ಕಾರ್ಡ್‌ಗೆ ಮತ್ತೆ ರೇಟಿಂಗ್ ನೀಡಿ.",
+      storageFull: "ಈ ಸಾಧನದಲ್ಲಿ ಸ್ಥಳ ಖಾಲಿ ಮಾಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      studyChanged: "ಕಾರ್ಡ್ ಅಥವಾ ಕಲಿಕೆಯ ಪ್ರಗತಿ ಬದಲಾಗಿದೆ. ಸಿಂಕ್ ಮಾಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      undoConflict: "ಅಧ್ಯಯನದ ಪ್ರಗತಿ ಬದಲಾಗಿರುವುದರಿಂದ ಈ ಕ್ರಿಯೆಯನ್ನು ರದ್ದುಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
     },
     leaderboardShortcut: {
       ariaLabel: "ಶ್ರೇಯಾಂಕಪಟ್ಟಿ ತೆರೆಯಿರಿ",

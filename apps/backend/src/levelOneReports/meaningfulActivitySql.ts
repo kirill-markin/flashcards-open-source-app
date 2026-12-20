@@ -1,6 +1,7 @@
 import { buildTrustedActorRowsFilterSql } from "./filterSql";
 import {
   buildExcludedActorSqlLines,
+  buildPracticeAnsweredEventFilterSql,
   buildReviewAnsweredEventFilterSql,
   buildStudyAnsweredEventsFilterSql,
 } from "../reviewMetricsSql";
@@ -13,9 +14,9 @@ function buildAnswerRowsFromSql(eventFilterSql: string): string {
     AND ${buildTrustedActorRowsFilterSql("events.trust_level")}`;
 }
 
-export const reviewRowsFromSql = buildAnswerRowsFromSql(buildReviewAnsweredEventFilterSql("events.event_name"));
-export const practiceRowsFromSql = buildAnswerRowsFromSql("events.event_name = 'practice_answered'");
-export const studyRowsFromSql = buildAnswerRowsFromSql(buildStudyAnsweredEventsFilterSql("events.event_name"));
+export const reviewRowsFromSql = buildAnswerRowsFromSql(buildReviewAnsweredEventFilterSql("events"));
+export const practiceRowsFromSql = buildAnswerRowsFromSql(buildPracticeAnsweredEventFilterSql("events"));
+export const studyRowsFromSql = buildAnswerRowsFromSql(buildStudyAnsweredEventsFilterSql("events"));
 
 // First use must survive every selection, and today's answers are shown in progress.
 function buildAnswerActivityCtesSql(answerRowsFromSql: string): string {

@@ -99,6 +99,12 @@ internal class CloudMetadataPreferences(private val preferences: SharedPreferenc
     }
 }
 
+internal sealed interface BootstrapUpload {
+    data object Local : BootstrapUpload
+    data class Dispatched(val nonce: String, val ordinaryWrites: Set<String>) : BootstrapUpload
+    data object Acknowledged : BootstrapUpload
+}
+
 private data class RefreshedLinkCredentials(
     val configuration: CloudServiceConfiguration,
     val installationId: String,
@@ -370,6 +376,32 @@ class CloudPreferencesStore(
                 it.userId == userId && it.refreshedCredentials == previous
         }?.linkContextCredentials ?: previous
         refreshedLinkCredentials = RefreshedLinkCredentials(configuration, installationId, userId, original, refreshed)
+    }
+
+    internal fun bootstrapUpload(scope: String): BootstrapUpload? = metadataPreferences.withWriteLock {
+        when (val value = metadataPreferences.getString("bootstrap-attempt-$scope", null)) {
+            null -> null
+            "local" -> BootstrapUpload.Local
+            "acknowledged" -> BootstrapUpload.Acknowledged
+            else -> BootstrapUpload.Dispatched(
+                UUID.fromString(value).toString(), metadataPreferences.getStringSet("bootstrap-writes-$scope", null).orEmpty()
+            )
+        }
+    }
+
+    internal fun saveBootstrapUpload(scope: String, upload: BootstrapUpload?) {
+        val value = when (upload) {
+            null -> null
+            BootstrapUpload.Local -> "local"
+            BootstrapUpload.Acknowledged -> "acknowledged"
+            is BootstrapUpload.Dispatched -> upload.nonce
+        }
+        val writes = (upload as? BootstrapUpload.Dispatched)?.ordinaryWrites
+        check(metadataPreferences.edit().putString("bootstrap-attempt-$scope", value)
+            .putStringSet("bootstrap-writes-$scope", writes).commit()
+        ) {
+            "Cannot save bootstrap upload state. Check available device storage and retry."
+        }
     }
 
     fun clearCredentials() {

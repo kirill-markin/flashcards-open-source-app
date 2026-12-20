@@ -27,6 +27,7 @@ import {
 } from "../../productAnalytics/serverFacts/reviewAnswers";
 import {
   advanceReviewDeferralRevisionSql,
+  type SnapshotSchedule,
   nextAuthoritativeCardSnapshotVersion,
   nextCardCorrectionTimestamp,
 } from "../maintenanceSync";
@@ -60,7 +61,7 @@ type ReviewableCardForUpdateRow = ReviewableCardRow & Pick<
   CardMaintenanceRow, "client_updated_at" | "maintenance_snapshot_lww_at"
 >;
 
-type SyncedReviewCardRow = ReviewableCardForUpdateRow & Pick<CardMaintenanceRow,
+type SyncedReviewCardRow = ReviewableCardForUpdateRow & { fenced_at: TimestampValue | null } & Pick<CardMaintenanceRow,
   "maintenance_reset_at" | "deleted_at" | "last_modified_by_replica_id" | "last_operation_id"
 >;
 
@@ -69,7 +70,7 @@ type ProgressTimeZoneRow = Readonly<{
 }>;
 
 // Keep in sync with apps/ios/Flashcards/Flashcards/Review/Scheduling/FsrsScheduler.swift::makeReviewableCardScheduleState(card:).
-function toReviewableCardScheduleState(
+export function toReviewableCardScheduleState(
   card: ReviewableCardRow,
 ): ReviewableCardScheduleState {
   return {
@@ -156,6 +157,7 @@ export async function appendReviewEventSnapshotInExecutor(
   operationId: string,
   resolveReviewedBy: CurrentUserPublicProfileResolver,
   serverAnchor: ReviewAnsweredServerAnchor,
+  collect?: typeof collectReviewAnswer,
 ): Promise<ReviewEventAppendResult> {
   const insertResult = await executor.query<ReviewHistoryRow>(
     [
@@ -206,7 +208,7 @@ export async function appendReviewEventSnapshotInExecutor(
     // The same new review event, reported to product analytics on the same gate. Nothing is written
     // here: analytics is best effort and a review is not, so the answer is only collected, and the
     // transaction owner's drain emits it once this transaction has committed.
-    collectReviewAnswer(executor, {
+    (collect ?? collectReviewAnswer)(executor, {
       reviewEventId: insertedReviewEvent.reviewEventId,
       workspaceId: insertedReviewEvent.workspaceId,
       // The sync actor the row was stored against, read back from the insert like every other field
@@ -369,6 +371,7 @@ export async function loadSyncedReviewCardInExecutor(
     [
       "SELECT", REVIEWABLE_CARD_COLUMNS,
       ", deleted_at, client_updated_at, last_modified_by_replica_id, last_operation_id, maintenance_reset_at,",
+      "(SELECT fenced_at FROM content.study_card_fences WHERE workspace_id = $1 AND card_id = $2) AS fenced_at,",
       `${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL} AS maintenance_snapshot_lww_at`,
       "FROM content.cards WHERE workspace_id = $1 AND card_id = $2",
     ].join(" "),
@@ -384,13 +387,14 @@ export async function applySyncedReviewAfterResetInExecutor(
   card: SyncedReviewCardRow,
   review: Readonly<{ rating: ReviewRating; reviewedAtClient: string; replicaId: string; operationId: string }>,
 ): Promise<number | null> {
-  if (card.maintenance_reset_at === null || card.deleted_at !== null) {
+  if ((card.maintenance_reset_at === null && card.fenced_at === null) || card.deleted_at !== null) {
     return null;
   }
 
   // Older clients supply only device time. Count forward from the latest reset and review,
   // regardless of when the companion snapshot arrives. Older ratings remain in history.
-  if (review.reviewedAtClient <= toIsoString(card.maintenance_reset_at)
+  if ((card.maintenance_reset_at !== null && review.reviewedAtClient <= toIsoString(card.maintenance_reset_at))
+    || (card.fenced_at !== null && review.reviewedAtClient <= toIsoString(card.fenced_at))
     || (card.fsrs_last_reviewed_at !== null && review.reviewedAtClient <= toIsoString(card.fsrs_last_reviewed_at))) {
     return null;
   }
@@ -414,18 +418,18 @@ export async function applySyncedReviewAfterResetInExecutor(
   return updated.changeId;
 }
 
-async function writeReviewScheduleInExecutor(
+export async function writeReviewScheduleInExecutor(
   executor: DatabaseExecutor,
   hotChangeWriteLock: HotChangeWriteLock,
   previous: ReviewableCardRow,
-  schedule: ReviewSchedule,
+  schedule: ReviewSchedule | SnapshotSchedule,
   metadata: CardMutationMetadata,
   snapshotLwwAt: TimestampValue | null,
-  actor: Pick<CardMutationMetadata, "lastModifiedByReplicaId" | "lastOperationId">,
+  actor: Pick<CardMutationMetadata, "lastModifiedByReplicaId" | "lastOperationId"> & { studyReason?: "other_reviewer" },
 ): Promise<Readonly<{ card: ReviewResult["card"]; changeId: number }>> {
   const { workspaceId } = hotChangeWriteLock;
-  const reuseInstant = previous.fsrs_last_reviewed_at !== null
-    && schedule.fsrsLastReviewedAt <= toDate(previous.fsrs_last_reviewed_at);
+  const advanceRevision = actor.studyReason === "other_reviewer" || schedule.fsrsLastReviewedAt === null
+    || (previous.fsrs_last_reviewed_at !== null && toDate(schedule.fsrsLastReviewedAt) <= toDate(previous.fsrs_last_reviewed_at));
   const updatedCard = await writeCardUpdateInExecutor<CardRow>(
     executor,
     [
@@ -433,7 +437,7 @@ async function writeReviewScheduleInExecutor(
       "SET due_at = $1, reps = $2, lapses = $3, fsrs_card_state = $4, fsrs_step_index = $5,",
       "fsrs_stability = $6, fsrs_difficulty = $7, fsrs_last_reviewed_at = $8, fsrs_scheduled_days = $9,",
       "client_updated_at = $10, last_modified_by_replica_id = $11, last_operation_id = $12, updated_at = now(),",
-      reuseInstant ? advanceReviewDeferralRevisionSql : "",
+      advanceRevision ? advanceReviewDeferralRevisionSql : "",
       "maintenance_snapshot_lww_at = $15,",
       "maintenance_snapshot_published_at = CASE WHEN $15::timestamptz IS NULL THEN NULL ELSE $10::timestamptz END",
       "WHERE workspace_id = $13 AND card_id = $14",

@@ -2,32 +2,25 @@ import Foundation
 
 struct ProgressReviewedAtClientSources: Hashable, Sendable {
     let canonicalReviewEvents: [ProgressReviewEventSource]
-    let localReviewIndices: IndexSet
     let pendingReviewEvents: [ProgressReviewEventSource]
-    /// Canonical review events rated Hard, Good, or Easy; Again is excluded.
     let canonicalQualifiedReviewEvents: [ProgressQualifiedReviewEventSource]
-    /// Pending outbox review events rated Hard, Good, or Easy; Again is excluded.
-    let pendingQualifiedReviewEvents: [ProgressQualifiedReviewEventSource]
+    let undos: [ProgressPendingUndo]
+    let undispatchedStudyOperations: Set<String>
+    let staleWorkspaces: Set<String>
+    let studyWorkspaces: [String: String]
+    let reviewEvidence: [String: ProgressReviewEvidence]
+    let absentThrough: [String: Int64]
+    let practiceDays: [String: [ProgressPracticeDay]]
+    let practiceCursors: [String: Int64]
+    let confirmedPractice: [String: [StudyStackEntry]]
+    let settledUndoEvents: [ProgressQualifiedReviewEventSource]
 
     var pendingLocalOverlayState: ProgressPendingLocalOverlayState {
-        if self.pendingReviewEvents.isEmpty {
-            return .empty
-        }
-
-        return .present
-    }
-
-    var hasOnlyLocalReviews: Bool {
-        self.localReviewIndices.count == self.canonicalReviewEvents.count
+        self.pendingReviewEvents.isEmpty && self.undos.isEmpty ? .empty : .present
     }
 
     func personalReviewDates(timeZone: String) throws -> Set<String> {
-        var dates = try progressActiveDatesFromReviewEvents(reviewEvents: self.pendingReviewEvents, timeZone: timeZone)
-        for index in self.localReviewIndices {
-            try Task.checkCancellation()
-            dates.insert(try progressReviewEventLocalDate(reviewEvent: self.canonicalReviewEvents[index], fallbackTimeZone: timeZone))
-        }
-        return dates
+        try progressActiveDatesFromReviewEvents(reviewEvents: self.canonicalReviewEvents, timeZone: timeZone)
     }
 }
 
@@ -39,8 +32,13 @@ struct ProgressReviewEventSource: Hashable, Sendable {
 }
 
 struct ProgressQualifiedReviewEventSource: Hashable, Sendable {
-    let reviewEventId: String
-    let reviewedAtClient: String
+    // A missing cancellation page has no known IDs. A pulled ID may still lack its raw rating.
+    let reviewEventId: String?
+    let reviewedAtClient: String?
+    var studyAction = false
+    var excludedFromSnapshot = false
+    var cancelled = false
+    var cancelledBy: Int64?
 }
 
 enum ProgressPendingLocalOverlayState: Hashable, Sendable {
@@ -51,6 +49,7 @@ enum ProgressPendingLocalOverlayState: Hashable, Sendable {
 struct ProgressPracticeCounts {
     var answers = 0
     var cards = 0
+    var uncertain = false
     var additionalAnswers = 0
     var additionalCards = 0
 
@@ -58,12 +57,12 @@ struct ProgressPracticeCounts {
         ProgressPracticeTotals(answerCount: self.answers, distinctCardCount: self.cards)
     }
 
-    func totals(base: ProgressPracticePayload?) -> ProgressPracticeTotals {
+    func totals(base: ProgressPracticePayload?) -> ProgressPracticeTotals? {
         guard let totals = base?.practice else { return self.localTotals }
-        return ProgressPracticeTotals(
-            answerCount: max(self.answers, totals.answerCount + self.additionalAnswers),
-            distinctCardCount: max(self.cards, totals.distinctCardCount + self.additionalCards)
-        )
+        guard !uncertain else { return nil }
+        let answers = max(self.answers, totals.answerCount + self.additionalAnswers)
+        let cards = max(self.cards, totals.distinctCardCount + self.additionalCards, answers > 0 ? 1 : 0)
+        return ProgressPracticeTotals(answerCount: answers, distinctCardCount: min(answers, cards))
     }
 }
 
@@ -79,7 +78,7 @@ extension UserProgressSeries {
     }
 }
 
-private extension ProgressStreakCheckpoint {
+extension ProgressStreakCheckpoint {
     func advancedActivity(
         activeDates: Set<String>, today: String
     ) throws -> (summary: ProgressSummary, streakDays: [ProgressStreakDay]) {
@@ -232,44 +231,83 @@ func progressLeaderboardScopeKey(
     )
 }
 
-/// Live viewer overlay input: distinct qualified review events inside each rolling
-/// window anchored at the current device time. Canonical and pending events are
-/// deduplicated by review event id because locally submitted events exist in both.
-/// Every window is counted from one shared pass so each timestamp is parsed once.
 func progressLeaderboardQualifiedReviewCounts(
     canonicalQualifiedReviewEvents: [ProgressQualifiedReviewEventSource],
     pendingQualifiedReviewEvents: [ProgressQualifiedReviewEventSource],
-    now: Date
-) throws -> [LeaderboardWindowKey: Int] {
-    var reviewedAtDatesByReviewEventId: [String: Date] = [:]
-    for qualifiedReviewEvent in canonicalQualifiedReviewEvents + pendingQualifiedReviewEvents {
-        guard let reviewedAtDate = parseIsoTimestamp(value: qualifiedReviewEvent.reviewedAtClient) else {
-            throw LocalStoreError.validation(
-                "Leaderboard reviewedAtClient timestamp is invalid: \(qualifiedReviewEvent.reviewedAtClient)"
-            )
+    windows: [ProgressLeaderboardWindow], now: Date
+) throws -> [LeaderboardWindowKey: Int]? {
+    var events: [String: (date: Date?, source: ProgressQualifiedReviewEventSource)] = [:]
+    var gaps: [ProgressQualifiedReviewEventSource] = []
+    for event in canonicalQualifiedReviewEvents + pendingQualifiedReviewEvents {
+        let date = try event.reviewedAtClient.map { value in
+            guard let date = parseIsoTimestamp(value: value) else {
+                throw LocalStoreError.validation("Leaderboard reviewedAtClient timestamp is invalid: \(value)")
+            }
+            return date
         }
-
-        reviewedAtDatesByReviewEventId[qualifiedReviewEvent.reviewEventId] = reviewedAtDate
+        guard let id = event.reviewEventId else {
+            guard event.cancelled else { return nil }
+            gaps.append(event)
+            continue
+        }
+        if let prior = events[id] {
+            if prior.source.cancelled { continue }
+            if !event.cancelled {
+                guard prior.date == date else { return nil }
+                continue
+            }
+        }
+        events[id] = (date, event)
     }
 
     var qualifiedReviewCounts: [LeaderboardWindowKey: Int] = [:]
-    for windowKey in LeaderboardWindowKey.stableOrder {
-        let windowStart: Date?
-        if let rollingWindowHours = windowKey.rollingWindowHours {
-            windowStart = now.addingTimeInterval(-Double(rollingWindowHours) * 3600)
-        } else {
-            windowStart = nil
+    var bounds: [(window: ProgressLeaderboardWindow, start: Date, count: Int)] = []
+    for window in windows {
+        guard let cutoff = parseIsoTimestamp(value: window.asOfServerHour) else {
+            throw LocalStoreError.validation("Invalid leaderboard cutoff for \(window.snapshotId)")
         }
-
-        qualifiedReviewCounts[windowKey] = reviewedAtDatesByReviewEventId.values.count { reviewedAtDate in
-            guard let windowStart else {
-                return true
+        let generated = try progressReportTimestamp(window.snapshotGeneratedAt)
+        let duration = window.windowKey.rollingWindowHours.map { Double($0) * 3600 }
+        let frozenStart = duration.map { cutoff.addingTimeInterval(-$0) } ?? .distantPast
+        let liveStart = duration.map { now.addingTimeInterval(-$0) } ?? .distantPast
+        var live = 0
+        var possibleOverlap = 0
+        var uncertainUndo = gaps.contains { ($0.cancelledBy ?? Int64.max) >= generated }
+        for (date, source) in events.values {
+            if source.cancelled {
+                if source.excludedFromSnapshot || source.cancelledBy.map({ $0 < generated }) == true { continue }
+                if let date, date > cutoff || date <= frozenStart { continue }
+                uncertainUndo = true
+                continue
             }
-
-            return reviewedAtDate >= windowStart
+            guard let date else { return nil }
+            if date > liveStart { live += 1 }
+            if !source.excludedFromSnapshot && date > frozenStart && (!source.studyAction || date <= cutoff) {
+                possibleOverlap += 1
+            }
         }
+        let unmatched = window.viewer.qualifiedReviewCount - possibleOverlap
+        if unmatched > 0 {
+            if uncertainUndo {
+                if cutoff > liveStart { return nil }
+            } else {
+                bounds.append((window, frozenStart, unmatched))
+            }
+        }
+        qualifiedReviewCounts[window.windowKey] = live
     }
 
+    // Only a fully contained frozen interval proves extra credit. Nested counts can
+    // overlap each other, so take the strongest bound without summing them.
+    for window in windows {
+        let start = window.windowKey.rollingWindowHours.map { now.addingTimeInterval(-Double($0) * 3600) } ?? .distantPast
+        let extra = bounds.filter {
+            $0.start >= start && $0.window.viewer.publicProfileId == window.viewer.publicProfileId
+                && $0.window.asOfServerHour == window.asOfServerHour
+                && $0.window.snapshotGeneratedAt == window.snapshotGeneratedAt
+        }.map(\.count).max() ?? 0
+        qualifiedReviewCounts[window.windowKey, default: 0] += extra
+    }
     return qualifiedReviewCounts
 }
 
@@ -449,7 +487,8 @@ func progressSummaryByApplyingTodayReviewOverlay(
         hasReviewedToday: true,
         lastReviewedOn: referenceLocalDate,
         activeReviewDays: serverBase.activeReviewDays + 1,
-        streakFreeze: try progressStreakFreezeAfterEarningStreakDay(streakFreeze: serverBase.streakFreeze)
+        streakFreeze: try progressStreakFreezeAfterEarningStreakDay(streakFreeze: serverBase.streakFreeze),
+        isProvisional: serverBase.isProvisional
     )
 }
 
@@ -643,7 +682,7 @@ func progressActiveDatesFromReviewEvents(
     })
 }
 
-private func progressReviewEventLocalDate(
+func progressReviewEventLocalDate(
     reviewEvent: ProgressReviewEventSource,
     fallbackTimeZone: String
 ) throws -> String {
@@ -715,6 +754,56 @@ private func addProgressReviewRatingCounts(
     )
 }
 
+private extension ProgressReviewRatingCounts {
+    func includingEvidence(_ evidence: Self) -> Self {
+        Self(
+            againCount: max(againCount, evidence.againCount), hardCount: max(hardCount, evidence.hardCount),
+            goodCount: max(goodCount, evidence.goodCount), easyCount: max(easyCount, evidence.easyCount)
+        )
+    }
+}
+
+extension ProgressReviewedAtClientSources {
+    // An offline study session can span midnight. Only viewer-owned study actions can
+    // revise historical buckets. Ordinary workspace history has no reviewer metadata.
+    func includeEarlierStudy(
+        in reports: inout ProgressStudyReports, additions: [ProgressReviewEventSource], scope: ProgressScopeKey
+    ) throws {
+        guard let series = reports.series?.serverBase, !studyWorkspaces.isEmpty else { return }
+        let range = progressRequestRange(scopeKey: scope)
+        let study = canonicalReviewEvents.filter { studyWorkspaces[$0.reviewEventId] != nil }
+        let lowerBounds = try progressReviewRatingCountsByLocalDate(reviewEvents: study, requestRange: range)
+        let deltas = try progressReviewRatingCountsByLocalDate(
+            reviewEvents: additions.filter { studyWorkspaces[$0.reviewEventId] != nil }, requestRange: range
+        )
+        var days = Set<String>()
+        reports.series?.serverBase.dailyReviews = try series.dailyReviews.map { day in
+            guard day.date < scope.to, let evidence = lowerBounds[day.date] else { return day }
+            let original = try progressReviewRatingCounts(progressDay: day, sourceName: "study")
+            let counts = addProgressReviewRatingCounts(
+                left: original, right: deltas[day.date] ?? zeroProgressReviewRatingCounts()
+            ).includingEvidence(evidence)
+            days.insert(day.date)
+            return ProgressDay(
+                date: day.date, reviewCount: counts.reviewCount, againCount: counts.againCount,
+                hardCount: counts.hardCount, goodCount: counts.goodCount, easyCount: counts.easyCount
+            )
+        }
+        let knownDates = series.confirmedActivityDates
+        guard !days.isSubset(of: knownDates) else { return }
+        let dates = knownDates.union(days)
+        let activity = try makeProgressActivity(reviewDates: dates, today: scope.to)
+        reports.series?.serverBase.streakDays = makeProgressStreakDays(
+            range: series.streakDays.map(\.date), activeReviewDates: dates,
+            evaluatedStreakDays: activity.streakDays, today: scope.to
+        )
+        if let summary = reports.summary, summary.serverBase.summary.activeReviewDays == knownDates.count,
+           try makeProgressActivity(reviewDates: knownDates, today: scope.to).summary == summary.serverBase.summary {
+            reports.summary?.serverBase.summary = activity.summary
+        }
+    }
+}
+
 func mergeProgressSeries(
     serverBase: UserProgressSeries,
     pendingLocalOverlay: UserProgressSeries,
@@ -766,9 +855,7 @@ func mergeProgressSeries(
                 right: pendingCounts[progressDay.date] ?? zeroProgressReviewRatingCounts()
             )
             let localFallbackRatingCounts = localFallbackCounts[progressDay.date] ?? zeroProgressReviewRatingCounts()
-            ratingCounts = localFallbackRatingCounts.reviewCount > serverOverlayCounts.reviewCount
-                ? localFallbackRatingCounts
-                : serverOverlayCounts
+            ratingCounts = serverOverlayCounts.includingEvidence(localFallbackRatingCounts)
         } else {
             ratingCounts = serverRatingCounts
         }
@@ -816,32 +903,4 @@ private func makeMergedProgressSeriesStreakDays(
 
         return streakDay
     }
-}
-
-/// The first review of the day extends the streak, as the server will; the deferred refresh then
-/// recomputes the exact summary. See docs/fsrs-scheduling-logic.md#non-blocking-review.
-func progressSummaryAfterLocalRating(
-    summary: ProgressSummary,
-    scopeKey: ProgressScopeKey,
-    reviewedAtClient: String,
-    reviewedTimeZone: String?,
-    rating: ReviewRating
-) throws -> ProgressSummary {
-    let reviewedLocalDate = try progressReviewEventLocalDate(
-        reviewEvent: ProgressReviewEventSource(
-            reviewEventId: "local-progress-mutation",
-            reviewedAtClient: reviewedAtClient,
-            reviewedTimeZone: reviewedTimeZone,
-            rating: rating
-        ),
-        fallbackTimeZone: scopeKey.timeZone
-    )
-    guard reviewedLocalDate == scopeKey.to, summary.hasReviewedToday == false else {
-        return summary
-    }
-
-    return try progressSummaryByApplyingTodayReviewOverlay(
-        serverBase: summary,
-        referenceLocalDate: scopeKey.to
-    )
 }

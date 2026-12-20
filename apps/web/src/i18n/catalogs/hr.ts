@@ -1257,6 +1257,8 @@ const hrCatalog: TranslationCatalog = {
     copyFailed: "Kopiranje nije uspjelo.",
     selectTextAriaLabel: "Odaberi i kopiraj tekst: {{side}}",
     actions: {
+      back: "Natrag",
+      backAriaLabel: "Natrag, sakrij odgovor",
       browsePublicDecks: "Pregledaj javne špilove",
       createCard: "Ručno stvori karticu",
       createWithAi: "Stvori kartice uz AI",
@@ -1266,6 +1268,8 @@ const hrCatalog: TranslationCatalog = {
       retry: "Pokušaj ponovno",
       revealAnswer: "Prikaži odgovor",
       reviewAllCards: "Ponovi sve kartice · {{count}} za ponavljanje",
+      undo: "Poništi",
+      undoAriaLabel: "Poništi posljednju radnju tijekom učenja",
     },
     aiOpenAriaLabel: "Otvori karticu u AI razgovoru: {{side}}",
     repetitionBadgeAriaLabel: "Ponavljanja: {{value}}",
@@ -1280,7 +1284,9 @@ const hrCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Nije moguće prikazati formulu.",
       schedulerUnavailable: "Postavke planera radnog prostora nisu učitane",
-      storageFull: "Oslobodite prostor za pohranu na ovom uređaju, a zatim ponovno ocijenite karticu.",
+      storageFull: "Oslobodi prostor na uređaju i pokušaj ponovno.",
+      studyChanged: "Kartica ili napredak u učenju se promijenio. Sinkroniziraj i pokušaj ponovno.",
+      undoConflict: "Ovu radnju nije moguće poništiti jer se napredak u učenju promijenio.",
     },
     leaderboardShortcut: {
       ariaLabel: "Otvori ljestvicu",

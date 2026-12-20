@@ -38,11 +38,21 @@ struct PracticeSession: Sendable {
         fileprivate(set) var card: Card
         fileprivate(set) var returnAt: Date?
         fileprivate(set) var shownAt: Date?
+        fileprivate var turn: Int?
+        fileprivate var isRestored = false
 
         var wasEarly: Bool {
             guard let shownAt, let returnAt else { return false }
             return shownAt < returnAt
         }
+    }
+
+    struct TurnRecovery: Sendable {
+        let operationId: String
+        fileprivate let cardId: String
+        fileprivate var timer: PracticeReturn?
+        fileprivate let wasCurrent: Bool
+        fileprivate let wasReserved: Bool
     }
 
     struct Tap: Sendable {
@@ -126,6 +136,7 @@ struct PracticeSession: Sendable {
     private(set) var current: Presentation?
     private var reservedNext: Presentation?
     private(set) var isRevalidating = false
+    private(set) var recoveryRevision = 0
     private var generation = UUID()
     private var turn = 0
     private var refillThreshold = reviewQueueReplenishmentThreshold
@@ -208,6 +219,16 @@ struct PracticeSession: Sendable {
         }
     }
 
+    private func matchesSelection(_ card: Card) -> Bool {
+        switch self.resolvedReviewQuery.queryDefinition {
+        case .allCards: return true
+        case .catalogImport(let importId): return card.belongsToImport(importId)
+        case .deck(let definition): return matchesDeckFilterDefinition(filterDefinition: definition, card: card)
+        case .tag(let tags), .studyTags(let tags):
+            return cardMatchesResolvedReviewFilter(reviewFilter: .tags(tags: tags), decks: [], card: card)
+        }
+    }
+
     mutating func advance(presentationId: String, action: Action, delays: Delays, now: Date) -> Tap? {
         guard !self.isRevalidating, let current = self.current, current.id == presentationId else { return nil }
         // A sparse scan can still be looking for the next card. Consume this tap now.
@@ -217,9 +238,12 @@ struct PracticeSession: Sendable {
         let returnAt = now.addingTimeInterval(TimeInterval(delaySeconds))
         self.generation = UUID()
         self.turn += 1
-        if next?.card.cardId == current.card.cardId {
+        if current.isRestored && !self.matchesSelection(current.card) {
+            if next?.card.cardId == current.card.cardId { next = nil }
+        } else if next?.card.cardId == current.card.cardId {
             // Only one candidate. Its next presentation was prepared before the delay was known.
             next?.returnAt = returnAt
+            next?.turn = self.turn
         } else {
             let id = current.card.cardId
             self.timers.insert(PracticeReturn(returnAt: returnAt, turn: self.turn, cardId: id))
@@ -237,14 +261,108 @@ struct PracticeSession: Sendable {
         return Tap(presentation: current, action: action, occurredAt: now, delaySeconds: delaySeconds)
     }
 
+    func recovery(operationId: UUID, cardId: String) -> TurnRecovery {
+        let current = self.current?.card.cardId == cardId
+        let reserved = self.reservedNext?.card.cardId == cardId
+        let head = current ? self.current : reserved ? self.reservedNext : nil
+        let timer: PracticeReturn?
+        if let returnAt = head?.returnAt, let turn = head?.turn {
+            timer = PracticeReturn(returnAt: returnAt, turn: turn, cardId: cardId)
+        } else {
+            timer = self.timers.timer(cardId: cardId)
+        }
+        return TurnRecovery(
+            operationId: operationId.uuidString.lowercased(), cardId: cardId, timer: timer,
+            wasCurrent: current, wasReserved: reserved
+        )
+    }
+
+    mutating func reverseFailedTurn(_ operationId: String, turns: inout [TurnRecovery]) {
+        guard let index = turns.firstIndex(where: { $0.operationId == operationId }) else { return }
+        let failed = turns[index]
+        // A later tap owns the live timer, but its Undo must skip the unsaved turn.
+        if let next = turns.indices.dropFirst(index + 1).first(where: { turns[$0].cardId == failed.cardId }) {
+            turns[next].timer = failed.timer
+        }
+        self.reverseRejectedTurns(turns, rejected: [operationId])
+    }
+
+    // Only the rejected suffix for each card can still own its timer. Refill from the new source
+    // so that no cached text or selection membership is restored along with the deadline.
+    mutating func reverseRejectedTurns(_ turns: [TurnRecovery], rejected: Set<String>) {
+        self.recoveryRevision += 1
+        var recoveries: [String: TurnRecovery] = [:]
+        for turn in turns {
+            if rejected.contains(turn.operationId) {
+                if recoveries[turn.cardId] == nil { recoveries[turn.cardId] = turn }
+            } else {
+                recoveries[turn.cardId] = nil
+            }
+        }
+        for (id, recovery) in recoveries {
+            self.timers.remove(cardId: id)
+            if self.current?.card.cardId == id, recovery.wasCurrent {
+                self.current?.returnAt = recovery.timer?.returnAt
+                self.current?.turn = recovery.timer?.turn
+                self.current?.isRestored = false
+                continue
+            }
+            if self.current?.card.cardId == id { self.current = nil }
+            if let next = self.reservedNext, next.card.cardId == id, recovery.wasReserved {
+                self.reservedNext = Presentation(
+                    card: next.card, returnAt: recovery.timer?.returnAt, shownAt: nil, turn: recovery.timer?.turn
+                )
+                continue
+            }
+            if self.reservedNext?.card.cardId == id { self.reservedNext = nil }
+            if let timer = recovery.timer { self.timers.insert(timer) }
+        }
+        self.invalidateCandidates(resolvedReviewQuery: self.resolvedReviewQuery)
+    }
+
+    mutating func restore(_ change: StudyChange, savedTurns: [TurnRecovery], now: Date) {
+        let card = change.card
+        let prior = savedTurns.first {
+            change.entry.payload.sessionId == self.sessionId && $0.operationId == change.entry.actionId
+        }?.timer
+        self.generation = UUID()
+        self.timers.remove(cardId: card.cardId)
+        self.repeatCards.removeValue(forKey: card.cardId)
+        self.unseen.removeAll { $0.cardId == card.cardId }
+        // The displaced question becomes next. Put any third card back at its original priority.
+        if var displaced = self.current, displaced.card.cardId != card.cardId,
+           self.isRevalidating || !displaced.isRestored || self.matchesSelection(displaced.card) {
+            if let next = self.reservedNext, next.card.cardId != card.cardId,
+               next.card.cardId != displaced.card.cardId {
+                if let deadline = next.returnAt, let turn = next.turn {
+                    self.timers.insert(PracticeReturn(returnAt: deadline, turn: turn, cardId: next.card.cardId))
+                    self.repeatCards[next.card.cardId] = next.card
+                } else if !self.isRevalidating {
+                    self.unseen.insert(next.card, at: 0)
+                }
+            }
+            displaced.shownAt = nil
+            displaced.isRestored = false
+            self.reservedNext = displaced
+        } else if self.reservedNext?.card.cardId == card.cardId {
+            self.reservedNext = nil
+        }
+        self.current = Presentation(
+            card: card, returnAt: prior?.returnAt, shownAt: nil, turn: prior?.turn, isRestored: true
+        )
+        self.fillHead(now: now)
+    }
+
     private mutating func fillHead(now: Date) {
+        guard !self.isRevalidating else { return }
         if self.current == nil {
             self.current = self.takeNext(now: now)
         }
         if self.prepared == nil, let next = self.takeNext(now: now) {
             self.reservedNext = next
         }
-        if let current = self.current, self.reservedNext == nil, self.hasRemainingCandidates == false {
+        if let current = self.current, self.reservedNext == nil, self.hasRemainingCandidates == false,
+           !current.isRestored || self.matchesSelection(current.card) {
             self.reservedNext = Presentation(card: current.card, returnAt: nil, shownAt: nil)
         }
     }
@@ -254,7 +372,7 @@ struct PracticeSession: Sendable {
            first.returnAt <= now || (self.unseen.isEmpty && self.hasMoreUnseen == false) {
             guard let card = self.repeatCards.removeValue(forKey: first.cardId) else { return nil }
             self.timers.remove(first)
-            return Presentation(card: card, returnAt: first.returnAt, shownAt: nil)
+            return Presentation(card: card, returnAt: first.returnAt, shownAt: nil, turn: first.turn)
         }
         guard self.unseen.isEmpty == false else { return nil }
         return Presentation(card: self.unseen.removeFirst(), returnAt: nil, shownAt: nil)
@@ -341,7 +459,9 @@ extension PracticeSession {
         after: PracticeCardKey?,
         limit: Int
     ) throws -> (ids: [String], after: PracticeCardKey?, hasMore: Bool) {
-        let keys = try store.loadPracticeCardKeys(workspaceId: self.workspaceId, after: after, limit: limit + 1)
+        let keys = try store.loadPracticeCardKeys(
+            workspaceId: self.workspaceId, query: self.resolvedReviewQuery.queryDefinition, after: after, limit: limit + 1
+        )
         let scanned = keys.prefix(limit)
         let ids = scanned.map(\.cardId).filter { id in
             id != self.current?.card.cardId && id != self.reservedNext?.card.cardId && !self.timers.contains(cardId: id)
@@ -363,7 +483,13 @@ extension PracticeSession {
             after = batch.after
             hasMoreUnseen = batch.hasMore
         }
-        let cards = try self.readCards(store: store, ids: Array(reserved) + unseenIds)
+        var cards = try self.readCards(store: store, ids: Array(reserved) + unseenIds)
+        if let current, current.isRestored, cards[current.card.cardId] == nil,
+           let card = try store.loadPracticeCards(
+               workspaceId: self.workspaceId, reviewQueryDefinition: .allCards, cardIds: [current.card.cardId]
+           )[current.card.cardId], self.resolvedReviewQuery.reviewFilter.allowsRestoredCard(card) {
+            cards[current.card.cardId] = card
+        }
         let refreshedHead = head.compactMap { presentation -> Presentation? in
             guard let card = cards[presentation.card.cardId] else { return nil }
             var refreshed = presentation
@@ -430,23 +556,42 @@ private struct PracticeReturn: Comparable, Sendable {
 
 private struct PracticeTimers: Sendable {
     private var byTime = PracticeTimerIndex<PracticeReturn>.empty
-    private var byCardId = PracticeTimerIndex<String>.empty
+    private struct ByCard: Comparable, Sendable {
+        let entry: PracticeReturn
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.entry.cardId == rhs.entry.cardId }
+        static func < (lhs: Self, rhs: Self) -> Bool { lhs.entry.cardId < rhs.entry.cardId }
+    }
+
+    private var byCardId = PracticeTimerIndex<ByCard>.empty
     private(set) var count = 0
 
     var first: PracticeReturn? { self.byTime.first }
 
     func contains(cardId: String) -> Bool {
-        self.byCardId.contains(cardId)
+        self.timer(cardId: cardId) != nil
+    }
+
+    func timer(cardId: String) -> PracticeReturn? {
+        var node = self.byCardId
+        while case let .node(left, key, right, _) = node {
+            if key.entry.cardId == cardId { return key.entry }
+            node = cardId < key.entry.cardId ? left : right
+        }
+        return nil
+    }
+
+    mutating func remove(cardId: String) {
+        if let entry = self.timer(cardId: cardId) { self.remove(entry) }
     }
 
     mutating func insert(_ entry: PracticeReturn) {
-        self.byCardId = self.byCardId.inserting(entry.cardId)
+        self.byCardId = self.byCardId.inserting(ByCard(entry: entry))
         self.byTime = self.byTime.inserting(entry)
         self.count += 1
     }
 
     mutating func remove(_ entry: PracticeReturn) {
-        self.byCardId = self.byCardId.removing(entry.cardId)
+        self.byCardId = self.byCardId.removing(ByCard(entry: entry))
         self.byTime = self.byTime.removing(entry)
         self.count -= 1
     }
@@ -464,12 +609,6 @@ private indirect enum PracticeTimerIndex<Key: Comparable & Sendable>: Sendable {
     var first: Key? {
         guard case let .node(left, key, _, _) = self else { return nil }
         return left.first ?? key
-    }
-
-    func contains(_ key: Key) -> Bool {
-        guard case let .node(left, value, right, _) = self else { return false }
-        if key == value { return true }
-        return (key < value ? left : right).contains(key)
     }
 
     func ordered(startingAt first: Key?) -> some Sequence<Key> {

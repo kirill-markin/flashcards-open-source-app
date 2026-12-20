@@ -562,7 +562,6 @@ class LocalCloudAccountRepositoryGuestUpgradeMergeRequiredTest {
                 "pull",
                 "pull_review_history",
                 "bootstrap_pull",
-                "pull_review_history",
                 "pull",
                 "pull_review_history"
             ),

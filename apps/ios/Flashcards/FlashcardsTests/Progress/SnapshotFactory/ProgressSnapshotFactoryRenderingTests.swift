@@ -11,7 +11,7 @@ final class ProgressSnapshotFactoryRenderingTests: XCTestCase {
             rows: makeProgressSnapshotFactoryCompactRows(),
             rankingRows: makeProgressSnapshotFactoryRankingRows()
         )
-        let now = try XCTUnwrap(parseIsoTimestamp(value: "2026-06-10T15:00:00.000Z"))
+        let now = try XCTUnwrap(parseIsoTimestamp(value: leaderboard.windows[0].asOfServerHour))
 
         let snapshot = try makeProgressLeaderboardSnapshot(
             leaderboard: leaderboard,
@@ -63,7 +63,7 @@ final class ProgressSnapshotFactoryRenderingTests: XCTestCase {
             rows: makeProgressSnapshotFactoryCompactRows(),
             rankingRows: makeProgressSnapshotFactoryRankingRows()
         )
-        let now = try XCTUnwrap(parseIsoTimestamp(value: "2026-06-10T15:00:00.000Z"))
+        let now = try XCTUnwrap(parseIsoTimestamp(value: leaderboard.windows[0].asOfServerHour))
 
         let snapshot = try makeProgressLeaderboardSnapshot(
             leaderboard: leaderboard,
@@ -141,7 +141,7 @@ final class ProgressSnapshotFactoryRenderingTests: XCTestCase {
             rows: makeProgressSnapshotFactoryCompactRows(),
             rankingRows: friendRankingRows
         )
-        let now = try XCTUnwrap(parseIsoTimestamp(value: "2026-06-10T15:00:00.000Z"))
+        let now = try XCTUnwrap(parseIsoTimestamp(value: leaderboard.windows[0].asOfServerHour))
 
         let snapshot = try makeProgressLeaderboardSnapshot(
             leaderboard: leaderboard,

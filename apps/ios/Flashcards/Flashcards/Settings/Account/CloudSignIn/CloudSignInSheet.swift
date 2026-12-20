@@ -578,6 +578,7 @@ struct CloudSignInSheet: View {
         case .completeGuestLink(let linkContext, let selection):
             self.presentPostAuthSync(operation: .completeGuestLink(linkContext: linkContext, selection: selection))
         case .chooseWorkspace(let linkContext):
+            self.store.cloudSignInAttempt.createdWorkspace = nil
             self.store.cloudSignInAttempt.workspaceLinkContext = linkContext
         case .syncOnly:
             self.presentPostAuthSync(operation: .syncOnly)
@@ -693,7 +694,8 @@ struct CloudSignInSheet: View {
             )
             let retryAction: CloudPostAuthRetryAction
             // The server refuses the same non-empty workspace on every retry, so retry means picking another.
-            if case .remoteWorkspaceIsNotEmpty? = error as? CloudBootstrapEligibilityError,
+            let source = technicalErrorPresentationSource(error: error)
+            if case .remoteWorkspaceIsNotEmpty? = source as? CloudBootstrapEligibilityError,
                let linkContext = syncState.operation.linkContext {
                 retryAction = .chooseWorkspace(linkContext: linkContext)
             } else if self.store.cloudSignInAttempt.usesNativeSession {
@@ -706,10 +708,21 @@ struct CloudSignInSheet: View {
                 retryAction = failurePresentation.retryAction
             }
 
+            let message: String
+            if let recoveryError = source as? StudySyncRecoveryError {
+                message = recoveryError.localizedDescription
+            } else if source is StudyTransferError && self.store.cloudCredentialRecoveryState?.reason == .guestSessionMissing {
+                message = aiSettingsLocalized(
+                    "settings.account.cloudSignIn.guestLocalRecovery.studyHistory",
+                    "Restore the original guest session to transfer study history. Your answers are saved on this device."
+                )
+            } else {
+                message = failurePresentation.message ?? makeCloudPostAuthVisibleFailureMessage(error: source)
+            }
             self.store.cloudSignInAttempt.postAuthSyncState = nil
             self.presentPostAuthFailure(
                 title: failurePresentation.title,
-                message: failurePresentation.message ?? makeCloudPostAuthVisibleFailureMessage(error: error),
+                message: message,
                 technicalError: self.isNonTechnicalPostAuthFailure(error: error)
                     ? nil
                     : self.store.makeTechnicalErrorAction(

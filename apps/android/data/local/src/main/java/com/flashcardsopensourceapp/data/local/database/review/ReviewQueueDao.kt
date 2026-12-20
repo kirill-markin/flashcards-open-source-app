@@ -121,8 +121,39 @@ private const val practiceScope = """
         ))
 """
 
+internal const val importScope = """
+    FROM catalog_review_cards AS membership CROSS JOIN cards ON cards.cardId = membership.cardId
+    WHERE membership.importId = :importId AND cards.workspaceId = :workspaceId
+        AND cards.deletedAtMillis IS NULL AND cards.status = 'active'
+"""
+
 @Dao
 interface ReviewQueueDao {
+    @Query("""
+        SELECT cards.cardId, createdAtMillis $importScope
+            AND (:afterCreated IS NULL OR (createdAtMillis, cards.cardId) > (:afterCreated, :afterId))
+        ORDER BY createdAtMillis, cards.cardId LIMIT :limit
+    """)
+    suspend fun practiceImportKeys(
+        workspaceId: String, importId: String, afterCreated: Long?, afterId: String?, limit: Int
+    ): List<PracticeCardKey>
+
+    @Query("""
+        SELECT cards.cardId, dueAtMillis, createdAtMillis, updatedAtMillis $importScope
+            AND (CASE
+                WHEN dueAtMillis IS NULL THEN 'NEW'
+                WHEN dueAtMillis > :now THEN 'FUTURE'
+                WHEN fsrsLastReviewedAtMillis BETWEEN :cutoff AND :now THEN 'RECENT'
+                ELSE 'OTHER'
+            END) = :bucket
+            AND (COALESCE(dueAtMillis, 0), createdAtMillis, cards.cardId) > (:due, :created, :id)
+        ORDER BY dueAtMillis, createdAtMillis, cards.cardId LIMIT :limit
+    """)
+    suspend fun reviewImportKeys(
+        workspaceId: String, importId: String, bucket: String, now: Long, cutoff: Long,
+        due: Long, created: Long, id: String, limit: Int
+    ): List<ReviewQueueKey>
+
     @Query(
         """
         SELECT createdAtMillis, cardId

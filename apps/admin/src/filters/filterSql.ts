@@ -114,7 +114,7 @@ function buildMinimumEventCountFilterSql(
   }
 
   const eventFilterSql = minimumEventCount.eventType === "review_answered"
-    ? buildStudyAnsweredEventsFilterSql("threshold_events.event_name")
+    ? buildStudyAnsweredEventsFilterSql("threshold_events")
     : `threshold_events.event_name = ${escapeSqlStringLiteral(minimumEventCount.eventType)}`;
 
   return buildSubqueryMembershipSql(actorIdSqlExpression, [

@@ -26,10 +26,7 @@ class MediaUploadWorker(
         return try {
             application.appGraph.awaitStartup()
             val runResult: MediaUploadTransferRunResult = application.appGraph.mediaUploadTransferRepository.runDueUploads()
-            enqueueFollowUpMediaUploadWorkerIfNeeded(
-                context = applicationContext,
-                runResult = runResult
-            )
+            runResult.nextAttemptAtMillis?.let { appendMediaUploadWorker(applicationContext, it) }
             Result.success()
         } catch (error: CancellationException) {
             throw error
@@ -53,11 +50,8 @@ fun enqueueMediaUploadWorker(
     )
 }
 
-private fun enqueueFollowUpMediaUploadWorkerIfNeeded(
-    context: Context,
-    runResult: MediaUploadTransferRunResult
-) {
-    val nextAttemptAtMillis: Long = runResult.nextAttemptAtMillis ?: return
+// KEEP could drop the wake-up while the worker that deferred uploads is still finishing.
+internal fun appendMediaUploadWorker(context: Context, nextAttemptAtMillis: Long) {
     val delayMillis: Long = (nextAttemptAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
     WorkManager.getInstance(context).enqueueUniqueWork(
         mediaUploadWorkerName,

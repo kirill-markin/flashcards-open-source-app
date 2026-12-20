@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Yerel veriler kurtarılıyor";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Uygulama bu aygıttaki yerel verileri kurtarılan çalışma alanınıza yeniden bağlarken bu ekranı açık tutun.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Yerel veriler kurtarılamadı.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Kurtarma çalışma alanı değişti. Verileriniz bu aygıtta kayıtlı. Teknik ayrıntıları destek ekibine gönderin.";
+"settings.sync.schedulerDeliveryUnknown" = "Zamanlayıcı ayarlarının eşzamanlanıp eşzamanlanmadığını doğrulayamıyoruz. Verileriniz bu aygıtta kayıtlı. Teknik ayrıntıları destek ekibine gönderin.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Çalışma geçmişini aktarmak için ilk misafir oturumunu geri yükleyin. Yanıtlarınız bu cihazda kayıtlı.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Tekrar deneyin; yerel veriler bu aygıtta kalır.";
 "settings.account.cloudSignIn.technicalDetails" = "Teknik ayrıntılar";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Teknik ayrıntıları kopyala";

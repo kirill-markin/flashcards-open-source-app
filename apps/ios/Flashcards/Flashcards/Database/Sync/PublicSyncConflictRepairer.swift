@@ -25,7 +25,7 @@ struct PublicSyncConflictRepairer {
         )
 
         switch syncConflict.entityType {
-        case .reviewDeferral, .practiceAnswer:
+        case .reviewDeferral, .practiceAnswer, .studyAction, .studyUndo:
             throw LocalStoreError.validation("Private review operations cannot be assigned a replacement ID")
         case .card:
             try self.rewriteLocalCardIdForPublicSyncConflict(
@@ -80,7 +80,7 @@ struct PublicSyncConflictRepairer {
 
     private func publicSyncConflictEntityExists(entityType: SyncEntityType, entityId: String) throws -> Bool {
         switch entityType {
-        case .reviewDeferral, .practiceAnswer:
+        case .reviewDeferral, .practiceAnswer, .studyAction, .studyUndo:
             throw LocalStoreError.validation("Private review operations cannot be assigned a replacement ID")
         case .card:
             return try self.core.scalarInt(

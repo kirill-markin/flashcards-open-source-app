@@ -206,7 +206,7 @@ internal class CloudSignInCoordinator(
                 emailHint = (proof as? VerifiedGuestUpgradeProof.Email)?.hint,
                 requiresReauthentication = false
             )
-            withContext(Dispatchers.IO) { preferencesStore.saveGuestUpgradePreparation(replacement) }
+            saveVerifiedGuestPreparation(preparation, replacement)
             return continueGuestUpgradePreparation(replacement)
         }
 
@@ -353,7 +353,7 @@ internal class CloudSignInCoordinator(
                     preferencesStore.clearCredentials()
                 }
             } else {
-                resetCoordinator.preserveUnverifiedGuestTransfer(guest, unconfirmed)
+                resetCoordinator.preserveUnverifiedGuestTransfer(guest, unconfirmed, syncLocalStore)
             }
             throw BoundCloudAccountDeletedException(error)
         }
@@ -426,13 +426,23 @@ internal class CloudSignInCoordinator(
             (ready.account == null || ready.account == account)) {
             "The server returned a different account for the pending guest sign-in."
         }
-        withContext(Dispatchers.IO) {
-            preferencesStore.saveGuestUpgradePreparation(ready.copy(account = account))
-        }
+        saveVerifiedGuestPreparation(ready, ready.copy(account = account))
         if (result.mode == CloudGuestUpgradeMode.BOUND) {
             return boundSourceLinkContext(ready.credentials, snapshot, ready.sourceWorkspaceId, ready.sourceWorkspaceId)
         }
         return workspaceLinkContext(ready.credentials, snapshot, result)
+    }
+
+    private suspend fun saveVerifiedGuestPreparation(
+        previous: PendingGuestUpgradePreparation,
+        updated: PendingGuestUpgradePreparation
+    ) = withContext(NonCancellable + Dispatchers.IO) {
+        val wasPaused = preferencesStore.guestAwaitingMergeSelection(previous) == null
+        preferencesStore.saveGuestUpgradePreparation(updated)
+        // A paused worker exits without a retry, and preparation alone does not change cloud settings.
+        if (wasPaused && preferencesStore.guestAwaitingMergeSelection(updated) != null) {
+            syncLocalStore.resumeBootstrapMediaUploads(updated.sourceWorkspaceId)
+        }
     }
 
     private fun workspaceLinkContext(

@@ -153,6 +153,11 @@ function parseProgressReviewHistoryWatermark(
   const objectValue = parseObject(value, endpoint, path);
   return {
     workspaceId: parseRequiredField(objectValue, "workspaceId", endpoint, path, parseString),
+    ...(Object.hasOwn(objectValue, "cancellationSequenceId") ? {
+      cancellationSequenceId: parseRequiredField(
+        objectValue, "cancellationSequenceId", endpoint, path, parseProgressReviewHistoryWatermarkSequenceId,
+      ),
+    } : {}),
     reviewSequenceId: parseRequiredField(
       objectValue,
       "reviewSequenceId",

@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Lokale gegevens herstellen";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Houd dit scherm open terwijl de app lokale gegevens op dit apparaat opnieuw aan je herstelde werkruimte koppelt.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Herstel van lokale gegevens is mislukt.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "De werkruimte voor herstel is gewijzigd. Je gegevens zijn op dit apparaat opgeslagen. Stuur de technische details naar de supportafdeling.";
+"settings.sync.schedulerDeliveryUnknown" = "We kunnen niet controleren of de instellingen van de planner zijn gesynchroniseerd. Je gegevens zijn op dit apparaat opgeslagen. Stuur de technische details naar de supportafdeling.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Herstel de oorspronkelijke gastsessie om je leergeschiedenis over te zetten. Je antwoorden zijn op dit apparaat opgeslagen.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Probeer het opnieuw; lokale gegevens blijven op dit apparaat.";
 "settings.account.cloudSignIn.technicalDetails" = "Technische details";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Technische details kopiëren";

@@ -97,6 +97,7 @@ extension LocalDatabase {
                 card: updatedCard,
                 statusChange: nil,
                 statusOnly: false,
+                contentOnly: false,
                 previouslyReviewable: card.isReviewable,
                 isInitialCreate: false,
                 reviewScheduleImpact: true
@@ -121,7 +122,17 @@ extension LocalDatabase {
         try self.core.inTransaction {
             let cloudSettings = try self.workspaceSettingsStore.loadCloudSettings()
             let operationId = UUID().uuidString.lowercased()
-            let now = nowIsoTimestamp()
+            let previous = try self.workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: workspaceId)
+            let clientReplica = ReviewModeScope.replicaId(workspaceId: workspaceId, actor: cloudSettings.installationId)
+            var now = nowIsoTimestamp()
+            // A verified seed or our own earlier edit can be ahead of this device's clock.
+            if previous.lastModifiedByReplicaId == cloudSettings.installationId
+                || previous.lastModifiedByReplicaId == clientReplica || previous.isUntouchedSeed(workspaceId: workspaceId) {
+                let prior = try studyTimestamp(previous.clientUpdatedAt)
+                if try studyTimestamp(now) <= prior {
+                    now = formatIsoTimestamp(date: Date(timeIntervalSince1970: Double(prior + 1) / 1_000))
+                }
+            }
             let updatedSettings = try self.workspaceSettingsStore.updateWorkspaceSchedulerSettings(
                 workspaceId: workspaceId,
                 desiredRetention: desiredRetention,

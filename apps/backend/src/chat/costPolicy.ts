@@ -56,7 +56,7 @@ const SELECT_CHAT_COST_POLICY_SIGNALS_SQL = `
       timezone($3, review_events.reviewed_at_server)::date AS review_day,
       COUNT(review_events.review_event_id)::integer AS review_events_count
     FROM sync.workspace_replicas AS replicas
-    JOIN content.review_events AS review_events
+    JOIN content.effective_review_events AS review_events
       ON review_events.workspace_id = replicas.workspace_id
       AND review_events.replica_id = replicas.replica_id
       AND review_events.reviewed_at_server >= now() - ($4::integer * INTERVAL '1 day')

@@ -135,6 +135,15 @@ final class CloudCredentialStore: Sendable {
     }
 
     @MainActor
+    func takeCredentialsForReset() throws -> StoredCloudCredentials? {
+        try self.storageQueue.sync {
+            let credentials = try self.loadCredentials()
+            _ = try self.writeCredentials { try self.deleteCredentials() }
+            return credentials
+        }
+    }
+
+    @MainActor
     func clearCredentials() throws {
         _ = try self.storageQueue.sync {
             try self.writeCredentials {

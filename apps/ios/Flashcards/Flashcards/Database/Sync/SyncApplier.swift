@@ -106,11 +106,31 @@ struct SyncApplier {
                 throw LocalStoreError.validation("Invalid review_deferral scope or key \(entry.entityId) in workspace \(workspaceId)")
             }
             return try self.applyReviewDeferral(payload: payload, store: reviewStore)
-        case .card(let card):
+        case .card(let remote):
             let outboxStore = OutboxStore(core: self.core)
-            let existingCard = try cardStore.loadOptionalCardIncludingDeleted(workspaceId: workspaceId, cardId: card.cardId)
+            let existingCard = try cardStore.loadOptionalCardIncludingDeleted(workspaceId: workspaceId, cardId: remote.cardId)
+            let pendingContent = try core.scalarInt(
+                sql: """
+                SELECT EXISTS(SELECT 1 FROM outbox WHERE workspace_id = ? AND entity_type = 'card' AND entity_id = ?
+                    AND json_extract(payload_json, '$.contentOnly') = 1)
+                """, values: [.text(workspaceId), .text(remote.cardId)]
+            ) == 1
+            let pendingReview = try reviewStore?.hasPendingStudyGrade(cardId: remote.cardId) == true
+            let canonical = try reviewStore?.needsCanonicalCard(remote.cardId) == true
+            var card = remote
+            if let existingCard {
+                if pendingContent {
+                    card = pendingReview ? existingCard : try StudySchedule(card: remote).applying(
+                        to: existingCard, maintenanceRevision: remote.metadata.maintenanceRevision
+                    )
+                } else if pendingReview {
+                    card = try StudySchedule(card: existingCard).applying(
+                        to: remote, maintenanceRevision: remote.metadata.maintenanceRevision
+                    )
+                }
+            }
             let existingRevision = existingCard?.metadata.maintenanceRevision ?? 0
-            let incomingRevision = card.metadata.maintenanceRevision ?? 0
+            let incomingRevision = remote.metadata.maintenanceRevision ?? 0
             let ownEcho = existingCard.map { existing in
                 isOwnWriteEcho(
                     existingOperationId: existing.lastOperationId,
@@ -124,35 +144,55 @@ struct SyncApplier {
                 return .skipped
             }
             let pendingStatus = try outboxStore.pendingCardStatus(workspaceId: workspaceId, cardId: card.cardId)
-            let status = pendingStatus ?? card.status
+            let status = pendingStatus ?? remote.status
             try outboxStore.rebasePendingCardReviewEligibility(
                 workspaceId: workspaceId,
                 cardId: card.cardId,
-                isReviewable: card.isReviewable
+                isReviewable: remote.isReviewable
             )
-            if let existingCard, !ownEcho, compareLwwCard(left: existingCard, right: card) > 0 {
+            if let existingCard, !canonical, !ownEcho, compareLwwCard(left: existingCard, right: card) > 0 {
                 let statusResult = try self.updateReviewStatus(workspaceId: workspaceId, cardId: card.cardId, status: status)
-                guard incomingRevision > existingRevision,
-                      try reviewStore?.applyDeferralMaintenance(card: card) == true else { return statusResult }
+                guard incomingRevision > existingRevision, !pendingReview,
+                      try reviewStore?.applyDeferralMaintenance(card: remote) == true else { return statusResult }
                 return SyncApplyResult(didApply: true, reviewScheduleImpact: statusResult.reviewScheduleImpact)
             }
 
-            if incomingRevision >= existingRevision {
-                try reviewStore?.applyDeferralMaintenance(card: card)
+            if !pendingReview, incomingRevision >= existingRevision {
+                try reviewStore?.applyDeferralMaintenance(card: remote)
             }
             let reviewScheduleImpact = remoteCardReviewScheduleImpact(
                 existingCard: existingCard, remoteCard: card, effectiveStatus: status
             )
             let didApply = existingCard.map { existing in
-                existing.lastOperationId != card.lastOperationId
+                (!canonical && existing.lastOperationId != card.lastOperationId)
                     || reviewScheduleImpact
                     || existing.frontText != card.frontText
                     || existing.backText != card.backText
                     || existing.tags != card.tags
                     || existing.cardType != card.cardType
-                    || existing.metadata != card.metadata
+                    || existing.metadata.source != card.metadata.source
+                    || existing.metadata.creationKind != card.metadata.creationKind
+                    || existing.metadata.onboardingDemo != card.metadata.onboardingDemo
+                    || (!canonical && existing.metadata.maintenanceRevision != card.metadata.maintenanceRevision)
                     || existing.createdAt != card.createdAt
             } ?? true
+            if let existingCard {
+                // A new study tap observes the pulled schedule revision. Retained tags keep their
+                // original basis across further edits, including the gap between ACK and pull.
+                if pendingContent, existingRevision != incomingRevision, !pendingReview {
+                    try core.execute(
+                        sql: """
+                        INSERT INTO pending_card_tag_revisions(workspace_id, card_id, revision) VALUES (?, ?, ?)
+                        ON CONFLICT(workspace_id, card_id) DO NOTHING
+                        """, values: [.text(workspaceId), .text(existingCard.cardId), .integer(existingRevision)]
+                    )
+                } else if !pendingContent {
+                    try core.execute(
+                        sql: "DELETE FROM pending_card_tag_revisions WHERE workspace_id = ? AND card_id = ?",
+                        values: [.text(workspaceId), .text(existingCard.cardId)]
+                    )
+                }
+            }
             try self.upsertRemoteCard(workspaceId: workspaceId, card: card, status: status, existingCard: existingCard)
             return SyncApplyResult(didApply: didApply, reviewScheduleImpact: reviewScheduleImpact)
         case .deck(let deck):
@@ -230,6 +270,7 @@ struct SyncApplier {
         if let mapped = try store.loadDeferredCardId(deferralId: payload.deferralId), mapped != payload.cardId {
             throw LocalStoreError.validation("Review deferral \(payload.deferralId) changed card from \(mapped) to \(payload.cardId)")
         }
+        if try store.hasPendingStudyReview(cardId: payload.cardId) { return .skipped }
         let previous = try store.loadReviewDeferral(cardId: payload.cardId)
         if let previous, try self.core.scalarInt(
             sql: """
@@ -239,6 +280,10 @@ struct SyncApplier {
             values: [.text(previous.lastOperationId), .text(store.scope.workspaceId), .text(payload.cardId)]
         ) == 1 {
             return .skipped
+        }
+        if let previous, previous.lastModifiedByReplicaId == store.scope.installationId,
+           try store.needsCanonicalCard(payload.cardId) {
+            try store.removeProvisionalDeferral(cardId: payload.cardId, matchingOperationId: previous.lastOperationId)
         }
         let incoming = CloudSyncMapper.makeReviewDeferral(payload: payload)
         // Confirmation can make a pending new-card hold eligible after multiple
@@ -499,7 +544,7 @@ struct SyncApplier {
         )
     }
 
-    private func upsertRemoteWorkspaceSettings(
+    func upsertRemoteWorkspaceSettings(
         workspaceId: String,
         settings: WorkspaceSchedulerSettings,
         workspaceSettingsStore: WorkspaceSettingsStore
@@ -563,7 +608,7 @@ private func compareUtf8Strings(left: String, right: String) -> ComparisonResult
         : (left.utf8.lexicographicallyPrecedes(right.utf8) ? .orderedAscending : .orderedDescending)
 }
 
-private func compareLwwTuple(
+func compareLwwTuple(
     leftClientUpdatedAt: String,
     leftDeviceId: String,
     leftOperationId: String,

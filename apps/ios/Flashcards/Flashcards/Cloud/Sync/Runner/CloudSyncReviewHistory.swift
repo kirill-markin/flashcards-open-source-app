@@ -87,6 +87,7 @@ struct PracticeHistoryInvalidation: Sendable {
     let scope: ReviewModeScope
     let configurationMode: CloudServiceConfigurationMode
     let apiBaseUrl: String
+    let localAttempt: LocalPracticeAttempt?
 }
 
 extension CloudSyncRunner {
@@ -100,7 +101,7 @@ extension CloudSyncRunner {
         guard try self.database.hasPendingReviewHistoryImport(workspaceId: workspaceId) == false else {
             return
         }
-        guard try self.database.loadReviewEvents(workspaceId: workspaceId).isEmpty == false else {
+        guard try self.database.importableReviewEvents(workspaceId: workspaceId).isEmpty == false else {
             return
         }
 
@@ -121,7 +122,7 @@ extension CloudSyncRunner {
         syncBasePath: String,
         deferredCardIds: Set<String>
     ) async throws -> CloudSyncResult {
-        let reviewEvents = try self.database.loadReviewEvents(workspaceId: workspaceId)
+        let reviewEvents = try self.database.importableReviewEvents(workspaceId: workspaceId)
         // The workspace marker represents the initial import as a whole. Partial uploads would
         // leave it set and reimport acknowledged events on every sync.
         guard !reviewEvents.contains(where: { deferredCardIds.contains($0.cardId) }) else { return .noChanges }
@@ -202,6 +203,7 @@ extension CloudSyncRunner {
         let (osName, deviceType) = await MainActor.run { (currentClientOsName(), currentClientDeviceType()) }
         let initialCursor = try database.loadReviewHistoryCursor(scope: scope, session: linkedSession)
         var practiceOwnerId = initialCursor.practiceOwnerId
+        var rebound = CloudSyncResult.noChanges
         if let previousOwnerId = practiceOwnerId, !linkedSession.authorization.isGuest {
             // The local session can intentionally retain a source alias, including on Watch.
             let identity: CloudAccountIdentity = try await transport.request(
@@ -216,9 +218,15 @@ extension CloudSyncRunner {
             await MainActor.run { history.verifiedOwnerId = verifiedOwnerId }
             if practiceOwnerId != previousOwnerId {
                 await self.invalidatePracticeHistory(scope: scope, linkedSession: linkedSession)
+                rebound = try await refreshReboundStudyOwner(
+                    database: database, scope: scope, ownerId: verifiedOwnerId,
+                    linkedSession: linkedSession, transport: transport, syncBasePath: syncBasePath
+                )
+                if rebound.reviewDataChanged { try await publishReviews(rebound) }
             }
         }
         var appliedReviewEventCount = 0
+        var evidenceChanged = false
         var pullingReviews = await !history.reviewsExhausted
         var reportedUnsupportedPractice = false
 
@@ -263,6 +271,7 @@ extension CloudSyncRunner {
                     scope: scope, session: linkedSession, cursor: cursor, reviews: reviews, practice: practice
                 )
                 appliedReviewEventCount += changes.insertedReviewCount
+                evidenceChanged = evidenceChanged || changes.reviewEvidenceChanged
                 if changes.practiceHistoryChanged {
                     await self.invalidatePracticeHistory(scope: scope, linkedSession: linkedSession)
                 }
@@ -270,8 +279,8 @@ extension CloudSyncRunner {
                 if reviews != nil, !pullingReviews {
                     // A 401 during the remaining Practice pages resumes this same hot run.
                     await MainActor.run { history.reviewsExhausted = true }
-                    if appliedReviewEventCount > 0 {
-                        try await publishReviews(self.reviewHistoryResult(insertedCount: appliedReviewEventCount))
+                    if appliedReviewEventCount > 0 || evidenceChanged {
+                        try await publishReviews(self.reviewHistoryResult(insertedCount: appliedReviewEventCount, evidenceChanged: evidenceChanged))
                     }
                 }
                 guard pullingReviews || practice?.hasMore == true else { break }
@@ -279,18 +288,61 @@ extension CloudSyncRunner {
             }
         } catch {
             // Earlier review pages are already durable. A retry will start past them.
-            if pullingReviews, !Task.isCancelled, appliedReviewEventCount > 0 {
-                try await publishReviews(self.reviewHistoryResult(insertedCount: appliedReviewEventCount))
+            if pullingReviews, !Task.isCancelled, appliedReviewEventCount > 0 || evidenceChanged {
+                try await publishReviews(self.reviewHistoryResult(insertedCount: appliedReviewEventCount, evidenceChanged: evidenceChanged))
             }
             throw error
         }
         try Task.checkCancellation()
         history.successfulSyncObserver?(scope.installationId, scope.workspaceId)
-        return self.reviewHistoryResult(insertedCount: appliedReviewEventCount)
+        return rebound.merging(self.reviewHistoryResult(insertedCount: appliedReviewEventCount, evidenceChanged: evidenceChanged))
     }
 
-    private static func reviewHistoryResult(insertedCount: Int) -> CloudSyncResult {
-        guard insertedCount > 0 else { return .noChanges }
+    // Only the serialized hot runner may consume the ordinary changes on these pages.
+    private static func refreshReboundStudyOwner(
+        database: LocalDatabase, scope: ReviewModeScope, ownerId: String,
+        linkedSession: CloudLinkedSession, transport: CloudSyncTransport, syncBasePath: String
+    ) async throws -> CloudSyncResult {
+        guard try database.core.scalarInt(
+            sql: "SELECT EXISTS(SELECT 1 FROM study_state WHERE workspace_id = ? AND owner_id = ?)", values: scope.bindings
+        ) == 1 else { return .noChanges }
+        let hot = try database.loadLastAppliedHotChangeId(workspaceId: scope.workspaceId)
+        var changes = HotSyncPageChanges()
+        while true {
+            try Task.checkCancellation()
+            let request = try ReviewModeStore(core: database.core, scope: scope).studyRequest()
+            let envelope = try await loadHotPullPage(
+                linkedSession: linkedSession, installationId: scope.installationId, syncBasePath: syncBasePath,
+                transport: transport, afterHotChangeId: hot, study: request, limit: historyPageLimit
+            )
+            guard let page = envelope.study else {
+                throw LocalStoreError.validation("Missing study history for rebound owner \(ownerId) in \(scope.workspaceId)")
+            }
+            let result = try database.withHotSyncTransaction(
+                session: linkedSession, installationId: scope.installationId, scope: scope
+            ) { store -> CloudSyncResult? in
+                guard let store, try database.loadLastAppliedHotChangeId(workspaceId: scope.workspaceId) == hot,
+                      try database.workspaceSyncStateStore.loadReviewModeSyncState(scope: scope).practiceOwnerId == ownerId else {
+                    throw CancellationError()
+                }
+                if try store.applyStudyPage(page, request: request, limit: historyPageLimit) {
+                    changes.record(SyncApplyResult(didApply: true, reviewScheduleImpact: false), entityType: .studyAction)
+                }
+                guard !page.cancellationsHaveMore else { return nil }
+                let refresh = try store.pendingStudyHistoryRefresh()
+                if refresh != nil {
+                    changes.record(SyncApplyResult(didApply: true, reviewScheduleImpact: false), entityType: .studyUndo)
+                }
+                var result = try changes.finish(database: database, workspaceId: scope.workspaceId, entitlement: nil)
+                result.studyHistoryRefresh = refresh
+                return result
+            }
+            if let result { return result }
+        }
+    }
+
+    private static func reviewHistoryResult(insertedCount: Int, evidenceChanged: Bool) -> CloudSyncResult {
+        guard insertedCount > 0 || evidenceChanged else { return .noChanges }
         return CloudSyncResult(
             appliedPullChangeCount: insertedCount,
             reviewScheduleImpactingPullChangeCount: 0,
@@ -310,7 +362,8 @@ extension CloudSyncRunner {
     private static func invalidatePracticeHistory(scope: ReviewModeScope, linkedSession: CloudLinkedSession) {
         guard !Task.isCancelled else { return }
         let invalidation = PracticeHistoryInvalidation(
-            scope: scope, configurationMode: linkedSession.configurationMode, apiBaseUrl: linkedSession.apiBaseUrl
+            scope: scope, configurationMode: linkedSession.configurationMode, apiBaseUrl: linkedSession.apiBaseUrl,
+            localAttempt: nil
         )
         NotificationCenter.default.post(name: PracticeHistoryInvalidation.notificationName, object: invalidation)
     }

@@ -1257,6 +1257,8 @@ const csCatalog: TranslationCatalog = {
     copyFailed: "Kopírování selhalo.",
     selectTextAriaLabel: "Vybrat a zkopírovat text: {{side}}",
     actions: {
+      back: "Zpět",
+      backAriaLabel: "Zpět, skrýt odpověď",
       browsePublicDecks: "Procházet veřejné balíčky",
       createCard: "Vytvořit kartičku ručně",
       createWithAi: "Vytvořit kartičky pomocí AI",
@@ -1266,6 +1268,8 @@ const csCatalog: TranslationCatalog = {
       retry: "Zkusit znovu",
       revealAnswer: "Zobrazit odpověď",
       reviewAllCards: "Opakovat všechny kartičky · {{count}} k opakování",
+      undo: "Vrátit zpět",
+      undoAriaLabel: "Vrátit zpět poslední akci při učení",
     },
     aiOpenAriaLabel: "Otevřít stranu kartičky ({{side}}) v chatu s AI",
     repetitionBadgeAriaLabel: "Opakování: {{value}}",
@@ -1280,7 +1284,9 @@ const csCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Vzorec se nepodařilo vykreslit.",
       schedulerUnavailable: "Nastavení plánovače pracovního prostoru není načteno",
-      storageFull: "Uvolněte místo v úložišti tohoto zařízení a ohodnoťte kartu znovu.",
+      storageFull: "Uvolněte místo v tomto zařízení a zkuste to znovu.",
+      studyChanged: "Karta nebo postup učení se změnily. Proveďte synchronizaci a zkuste to znovu.",
+      undoConflict: "Tuto akci nelze vrátit zpět, protože se změnil postup v učení.",
     },
     leaderboardShortcut: {
       ariaLabel: "Otevřít žebříček",

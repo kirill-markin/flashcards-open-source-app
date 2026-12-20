@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -43,7 +45,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -139,6 +142,8 @@ fun ReviewRoute(
     onConsumeRelocationTarget: (String?, Boolean) -> ReviewRelocationTarget?,
     onPresentationDrawn: (String?) -> Unit,
     onRevealAnswer: (String) -> Boolean,
+    onHideAnswer: (String) -> Boolean,
+    onUndo: (() -> Unit)?,
     onLater: (String) -> Boolean,
     onRateCard: (String, ReviewRating, () -> Boolean) -> Boolean,
     onDismissHardAnswerReminder: () -> Unit,
@@ -676,34 +681,43 @@ fun ReviewRoute(
                     }
                 }
         ) {
-            val actionSpace = reviewContentBottomPadding(
-                hasCurrentCard = uiState.preparedCurrentCard != null,
-                isAnswerVisible = uiState.isAnswerVisible || widgetAnswerRequestId != null,
-                isLaterEnabled = screen.isLaterEnabled
-            )
+            val hasAnswer = uiState.isAnswerVisible || widgetAnswerRequestId != null
+            val hasSecondaryActions = hasAnswer || screen.isLaterEnabled || onUndo != null
+            val showReviewGuide = firstReviewOnboardingCompleted == false && screen.mode == AnalyticsReviewMode.REVIEW
+            val actionSpacing = if (showReviewGuide && hasSecondaryActions) 32.dp else reviewActionSpacing
             val contentHeight = maxHeight - innerPadding.calculateTopPadding() - innerPadding.calculateBottomPadding()
+            val primaryHeight = if (hasAnswer) reviewRatingGridMinHeight else reviewShowAnswerButtonMinHeight
+            val secondaryHeight = if (hasSecondaryActions) reviewStudyButtonMinHeight + actionSpacing else 0.dp
+            val fontScale = configuration.fontScale.coerceAtLeast(1f)
             val scrollActions = uiState.preparedCurrentCard != null &&
-                contentHeight < actionSpace + 160.dp * configuration.fontScale.coerceAtLeast(1f)
+                (contentHeight < (primaryHeight + secondaryHeight + 200.dp) * fontScale || maxWidth < 200.dp * fontScale)
             val actions: @Composable (Modifier) -> Unit = { modifier ->
-                if (!isLoading && uiState.preparedCurrentCard != null && presentationId != null) {
+                if (!uiState.isLoading && uiState.preparedCurrentCard != null && presentationId != null) {
                     key(presentationId) {
                         ReviewBottomActionOverlay(
-                            modifier = modifier,
+                            // The widget must position the answer in the same viewport as the revealed card.
+                            modifier = if (widgetAnswerRequestId == null) modifier else modifier
+                                .drawWithContent { }
+                                .clearAndSetSemantics { hideFromAccessibility() },
                             currentCard = uiState.preparedCurrentCard,
-                            isAnswerVisible = uiState.isAnswerVisible,
-                            isLaterEnabled = screen.isLaterEnabled,
+                            isAnswerVisible = hasAnswer,
+                            actionSpacing = actionSpacing,
+                            onUndo = onUndo,
+                            onLater = if (screen.isLaterEnabled) {
+                                { val _ = onLater(presentationId) }
+                            } else null,
+                            onHideAnswer = { val _ = onHideAnswer(presentationId) },
                             contentPadding = if (scrollActions) {
                                 PaddingValues(bottom = reviewBottomOverlayBottomPadding)
                             } else {
                                 PaddingValues(
                                     start = 16.dp,
-                                    top = 40.dp,
+                                    top = 24.dp,
                                     end = 16.dp,
-                                    bottom = innerPadding.calculateBottomPadding() + reviewBottomOverlayBottomPadding
+                                    bottom = reviewBottomOverlayBottomPadding
                                 )
                             },
                             onRevealAnswer = { val _ = onRevealAnswer(presentationId) },
-                            onLater = { val _ = onLater(presentationId) },
                             onGuideTargetPositioned = { coordinates ->
                                 guideTarget = coordinates
                                 updateGuideBounds()
@@ -715,94 +729,110 @@ fun ReviewRoute(
                     }
                 }
             }
-            ReviewContent(
-                uiState = if (isEmptyFilterPending) uiState.copy(isLoading = true, emptyState = null) else uiState,
-                mode = screen.mode,
-                presentationId = presentationId,
-                widgetAnswerRequestId = widgetAnswerRequestId,
-                isCurrentWidgetRevealRequest = isCurrentWidgetRevealRequest,
-                onWidgetAnswerPositioned = onWidgetAnswerPositioned,
-                activeSpeechSide = reviewSpeechController.activeSide,
-                onOpenCurrentCard = onOpenCurrentCard,
-                onOpenCurrentCardWithAi = onOpenCurrentCardWithAi,
-                onCreateCard = onCreateCard,
-                onCreateCardWithAi = onCreateCardWithAi,
-                cardAdditionGuideClearance = cardAdditionGuideClearance,
-                onAiButtonPositioned = { coordinates ->
-                    cardAdditionGuideTarget = coordinates
-                    updateCardAdditionGuideBounds()
-                },
-                onBrowsePublicDecks = onBrowsePublicDecks,
-                onSwitchToAllCards = {
-                    uiState.sessionWorkspaceId?.let { openingWorkspaceId ->
-                        applyReviewFilterSelection(
-                            openingWorkspaceId = openingWorkspaceId,
-                            openingSelection = uiState.requestedFilter,
-                            selection = ReviewFilter.AllCards
-                        )
-                    }
-                },
-                reviewImagePreparer = reviewImagePreparer,
-                reviewAudioPlayback = reviewAudioPlayback,
-                mediaFiles = ReviewMediaFiles(offlineMedia, onLoadManagedMediaFile, onLoadManagedMediaDownloadUrl),
-                onConsumeRelocationTarget = onConsumeRelocationTarget,
-                onToggleFrontSpeech = {
-                    uiState.preparedCurrentCard?.let { currentCard ->
-                        reviewAudioPlayback.stop()
-                        reviewSpeechController.toggleSpeech(
-                            side = ReviewSpeechSide.FRONT,
-                            speakableText = currentCard.frontSpeakableText,
-                            fallbackLanguageTag = reviewSpeechFallbackLanguageTag,
-                            onError = { message ->
-                                speechErrorMessage = message
-                            }
-                        )
-                    }
-                },
-                onToggleBackSpeech = {
-                    uiState.preparedCurrentCard?.let { currentCard ->
-                        reviewAudioPlayback.stop()
-                        reviewSpeechController.toggleSpeech(
-                            side = ReviewSpeechSide.BACK,
-                            speakableText = currentCard.backSpeakableText,
-                            fallbackLanguageTag = reviewSpeechFallbackLanguageTag,
-                            onError = { message ->
-                                speechErrorMessage = message
-                            }
-                        )
-                    }
-                },
-                onRequestTagFilter = { tag ->
-                    if (workspaceId != null && uiState.isLoading.not()) {
-                        tagFilterRequest = ReviewTagFilterRequest(
-                            workspaceId = workspaceId,
-                            openingFilter = uiState.requestedFilter,
-                            tag = tag,
-                            currentFilterLabel = reviewFilterScopeLabel(
-                                selectedFilter = uiState.selectedFilter,
-                                selectedFilterTitle = uiState.selectedFilterTitle,
-                                locale = currentResourceLocale(resources = context.resources)
-                            ),
-                            isTagAlreadySelected = isSingleTagReviewFilter(
-                                filter = uiState.selectedFilter,
-                                tag = tag
-                            )
-                        )
-                    }
-                },
-                onOpenTags = onOpenTagManagement,
-                inlineActions = if (scrollActions) actions else null,
-                modifier = Modifier.padding(
+            Column(
+                modifier = Modifier.fillMaxSize().padding(
                     top = innerPadding.calculateTopPadding(),
-                    bottom = innerPadding.calculateBottomPadding() + if (scrollActions) 0.dp else actionSpace
-                ),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    top = 10.dp,
-                    end = 16.dp,
-                    bottom = 0.dp
+                    bottom = innerPadding.calculateBottomPadding()
                 )
-            )
+            ) {
+                ReviewContent(
+                    uiState = if (isEmptyFilterPending) uiState.copy(isLoading = true, emptyState = null) else uiState,
+                    mode = screen.mode,
+                    presentationId = presentationId,
+                    widgetAnswerRequestId = widgetAnswerRequestId,
+                    isCurrentWidgetRevealRequest = isCurrentWidgetRevealRequest,
+                    onWidgetAnswerPositioned = onWidgetAnswerPositioned,
+                    activeSpeechSide = reviewSpeechController.activeSide,
+                    onOpenCurrentCard = onOpenCurrentCard,
+                    onOpenCurrentCardWithAi = onOpenCurrentCardWithAi,
+                    onCreateCard = onCreateCard,
+                    onCreateCardWithAi = onCreateCardWithAi,
+                    cardAdditionGuideClearance = cardAdditionGuideClearance,
+                    onAiButtonPositioned = { coordinates ->
+                        cardAdditionGuideTarget = coordinates
+                        updateCardAdditionGuideBounds()
+                    },
+                    onBrowsePublicDecks = onBrowsePublicDecks,
+                    onSwitchToAllCards = {
+                        uiState.sessionWorkspaceId?.let { openingWorkspaceId ->
+                            applyReviewFilterSelection(
+                                openingWorkspaceId = openingWorkspaceId,
+                                openingSelection = uiState.requestedFilter,
+                                selection = ReviewFilter.AllCards
+                            )
+                        }
+                    },
+                    reviewImagePreparer = reviewImagePreparer,
+                    reviewAudioPlayback = reviewAudioPlayback,
+                    mediaFiles = ReviewMediaFiles(offlineMedia, onLoadManagedMediaFile, onLoadManagedMediaDownloadUrl),
+                    onConsumeRelocationTarget = onConsumeRelocationTarget,
+                    onToggleFrontSpeech = {
+                        uiState.preparedCurrentCard?.let { currentCard ->
+                            reviewAudioPlayback.stop()
+                            reviewSpeechController.toggleSpeech(
+                                side = ReviewSpeechSide.FRONT,
+                                speakableText = currentCard.frontSpeakableText,
+                                fallbackLanguageTag = reviewSpeechFallbackLanguageTag,
+                                onError = { message ->
+                                    speechErrorMessage = message
+                                }
+                            )
+                        }
+                    },
+                    onToggleBackSpeech = {
+                        uiState.preparedCurrentCard?.let { currentCard ->
+                            reviewAudioPlayback.stop()
+                            reviewSpeechController.toggleSpeech(
+                                side = ReviewSpeechSide.BACK,
+                                speakableText = currentCard.backSpeakableText,
+                                fallbackLanguageTag = reviewSpeechFallbackLanguageTag,
+                                onError = { message ->
+                                    speechErrorMessage = message
+                                }
+                            )
+                        }
+                    },
+                    onRequestTagFilter = { tag ->
+                        if (workspaceId != null && uiState.isLoading.not()) {
+                            tagFilterRequest = ReviewTagFilterRequest(
+                                workspaceId = workspaceId,
+                                openingFilter = uiState.requestedFilter,
+                                tag = tag,
+                                currentFilterLabel = reviewFilterScopeLabel(
+                                    selectedFilter = uiState.selectedFilter,
+                                    selectedFilterTitle = uiState.selectedFilterTitle,
+                                    locale = currentResourceLocale(resources = context.resources)
+                                ),
+                                isTagAlreadySelected = isSingleTagReviewFilter(
+                                    filter = uiState.selectedFilter,
+                                    tag = tag
+                                )
+                            )
+                        }
+                    },
+                    onOpenTags = onOpenTagManagement,
+                    inlineActions = if (scrollActions) actions else null,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = if (uiState.preparedCurrentCard == null) 16.dp else 0.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = 10.dp,
+                        end = 16.dp,
+                        bottom = 0.dp
+                    )
+                )
+                if (!scrollActions) actions(Modifier)
+                if (onUndo != null && !isLoading && !isEmptyFilterPending &&
+                    uiState.preparedCurrentCard == null && uiState.emptyState != null
+                ) {
+                    ReviewFrontActions(
+                        onUndo = onUndo,
+                        onLater = null,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = reviewBottomOverlayBottomPadding)
+                    )
+                }
+            }
 
             if (widgetAnswerRequestId != null) {
                 Box(
@@ -815,11 +845,9 @@ fun ReviewRoute(
                 }
             }
 
-            if (!scrollActions) actions(Modifier.align(Alignment.BottomCenter))
-
             if (canDraw && isOnboardingSurfaceAvailable && screen.mode == AnalyticsReviewMode.REVIEW) {
                 val guide = when {
-                    firstReviewOnboardingCompleted == false && uiState.preparedCurrentCard != null &&
+                    showReviewGuide && uiState.preparedCurrentCard != null &&
                         guideTarget?.isAttached == true -> ReviewOnboardingGuide.FIRST_REVIEW
 
                     showsCardAdditionGuide && cardAdditionGuideTarget?.isAttached == true ->
@@ -835,10 +863,11 @@ fun ReviewRoute(
                 if (guide != null && bounds != null) {
                     val availableTop = with(LocalDensity.current) {
                         val contentTop = (innerPadding.calculateTopPadding() + 8.dp).toPx()
-                        if (guide == ReviewOnboardingGuide.FIRST_CARD_ADDITION) {
-                            maxOf(contentTop, bounds.top - cardAdditionGuideClearance.toPx())
-                        } else {
-                            contentTop
+                        when {
+                            guide == ReviewOnboardingGuide.FIRST_CARD_ADDITION ->
+                                maxOf(contentTop, bounds.top - cardAdditionGuideClearance.toPx())
+                            hasSecondaryActions -> maxOf(contentTop, bounds.top - actionSpacing.toPx())
+                            else -> contentTop
                         }
                     }
                     ReviewOnboardingOverlay(

@@ -157,15 +157,25 @@ final class AIConsentStore {
     }
 
     func resetIdentity() throws {
-        self.syncTask?.cancel()
-        self.syncTask = nil
-        self.syncActor = nil
-        self.isSaving = false
-        self.failureMessage = nil
-        self.isLocallyBlocked = true
+        let apply = try self.prepareIdentityReset()
+        apply()
+    }
+
+    // Encode before a guarded account transition. Publish only once SQLite commits.
+    func prepareIdentityReset() throws -> () -> Void {
         var ledger = self.ledger ?? AIConsentLedger(installationId: UUID(), identityId: UUID(), decisionSequence: 0, decisions: [])
         ledger.identityId = UUID()
-        try self.persist(ledger)
+        let data = try JSONEncoder().encode(ledger)
+        return {
+            self.syncTask?.cancel()
+            self.syncTask = nil
+            self.syncActor = nil
+            self.isSaving = false
+            self.failureMessage = nil
+            self.isLocallyBlocked = true
+            self.userDefaults.set(data, forKey: aiConsentStateUserDefaultsKey)
+            self.ledger = ledger
+        }
     }
 
     func eraseDeletedAccountReceipts(userId: String?) throws {

@@ -8,20 +8,19 @@ extension FlashcardsStore {
         return configuration
     }
 
-    func applyCustomCloudServer(configuration: CloudServiceConfiguration) throws {
+    func applyCustomCloudServer(configuration: CloudServiceConfiguration) async throws {
         if configuration.mode != .custom {
             throw LocalStoreError.validation("Custom server configuration is required")
         }
 
-        try self.switchCloudServer(override: CloudServerOverride(customOrigin: try requireCustomOrigin(configuration: configuration)))
+        try await self.switchCloudServer(override: CloudServerOverride(customOrigin: try requireCustomOrigin(configuration: configuration)))
     }
 
-    func resetToOfficialCloudServer() throws {
-        try self.switchCloudServer(override: nil)
+    func resetToOfficialCloudServer() async throws {
+        try await self.switchCloudServer(override: nil)
     }
 
-    func shouldValidateEmptyRemoteWorkspaceBeforeBootstrap() async throws -> Bool {
-        let configuration = try self.currentCloudServiceConfiguration()
+    func shouldValidateEmptyRemoteWorkspaceBeforeBootstrap(configuration: CloudServiceConfiguration) -> Bool {
         return configuration.mode == .custom
             && self.userDefaults.bool(forKey: pendingCloudServerBootstrapUserDefaultsKey)
             && self.cloudCredentialRecoveryState == nil
@@ -38,49 +37,65 @@ extension FlashcardsStore {
         )
     }
 
-    private func switchCloudServer(override: CloudServerOverride?) throws {
+    private func verifySourceHistory(snapshot: CloudServerDisconnectSnapshot, workspaceId: String) async throws {
+        guard !snapshot.checkpoints.isEmpty else { return }
+        let configuration = try self.currentCloudServiceConfiguration()
+        let settings = snapshot.settings
+        let unavailable = LocalStoreError.validation("Reconnect the original workspace to verify Review history before switching servers.")
+        guard let userId = settings.linkedUserId, !userId.isEmpty else { throw unavailable }
+        let authorization: CloudAuthorization
+        if settings.cloudState == .guest {
+            guard let guest = try self.dependencies.guestCredentialStore.loadGuestSession(),
+                  guest.userId == userId, guest.workspaceId == workspaceId,
+                  guest.configurationMode == configuration.mode, guest.apiBaseUrl == configuration.apiBaseUrl else {
+                throw unavailable
+            }
+            authorization = .guest(guest.guestToken)
+        } else {
+            authorization = .bearer(try await self.refreshCloudCredentials(forceRefresh: false).idToken)
+        }
+        let session = CloudLinkedSession(
+            userId: userId, workspaceId: workspaceId, email: settings.linkedEmail,
+            configurationMode: configuration.mode, apiBaseUrl: configuration.apiBaseUrl, authorization: authorization
+        )
+        let service = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
+        try await service.verifyReviewTransfer(session: session, snapshot: snapshot)
+        guard try self.currentCloudServiceConfiguration() == configuration else { throw CancellationError() }
+    }
+
+    private func switchCloudServer(override: CloudServerOverride?) async throws {
         let context = try requireLocalMutationContext(database: self.database, workspace: self.workspace)
 
-        // The second identity boundary: this disconnects the account and clears the guest session,
-        // and the next credential belongs to a different backend entirely. Queued analytics events
-        // were created against the server being left, so they are discarded here for the same reason
-        // they are on logout rather than posted to the new one under a new identity.
+        let encodedOverride = try override.map { try self.encoder.encode($0) }
+        let revision = self.cloudServerIdentityRevision
+        let snapshot = try context.database.prepareCloudServerDisconnect()
+        try await self.verifySourceHistory(snapshot: snapshot, workspaceId: context.workspaceId)
+        try Task.checkCancellation()
+        guard revision == self.cloudServerIdentityRevision, self.database === context.database,
+              self.cloudSettings?.installationId == snapshot.settings.installationId else { throw CancellationError() }
+        try self.withRecoverableCredentialClear { clear in
+            try context.database.disconnectCloudServerKeepingLocalWorkspace(
+                workspaceId: context.workspaceId, verified: snapshot, clearCredentials: clear
+            ) { disconnected in
+                self.userDefaults.set(encodedOverride, forKey: customCloudServerOverrideUserDefaultsKey)
+                self.bootstrapLoadStartSequence += 1
+                self.publishedBootstrapLoadSequence = self.bootstrapLoadStartSequence
+                self.cloudSettings = disconnected
+            }
+        }
+        self.cloudRuntime.cancelForAccountDeletion()
+        self.cloudServerIdentityRevision = UUID()
+        self.preservedGuestWorkspaceLink = nil
+        self.reviewRuntime.invalidateReviewSource()
+        self.clearCloudCredentialRecoveryState()
         Analytics.reset()
         #if !targetEnvironment(macCatalyst)
         self.clearLastReportedWidgetPlacementForCloudIdentityReset()
         #endif
-        try self.resetAIConsentIdentity()
-        self.cloudServerIdentityRevision = UUID()
-        self.cloudRuntime.cancelForAccountDeletion()
-        self.clearCloudCredentialRecoveryState()
-        try self.cloudRuntime.clearCredentials()
-        try self.dependencies.guestCredentialStore.clearGuestSession()
-        // The analytics answer survives the switch, because it is this person's privacy choice on
-        // this device, but its binding to the identity being left does not: the next identity lives
-        // on another backend entirely, and an answer is only ever handed to one that has none.
-        //
-        // Below the clears, like the other caller of this reset, so the debt is re-armed only once
-        // the credential it was made under is gone — a clear that throws must not leave it owed to
-        // a credential that already accepted the answer. The republish is what the other branch
-        // needs: a merely mirrored answer is dropped outright, and nothing else here restores the
-        // published switch, so without it the screen keeps showing a value stored nowhere and flips
-        // itself back at the next unrelated republish.
         ProductAnalyticsPreference.clearIdentityBindingForCloudIdentityReset(userDefaults: self.userDefaults)
         self.applyStoredProductAnalyticsPreference()
         self.clearProductAnalyticsPushFailureReportsForCloudIdentityReset()
         self.clearPendingGuestUpgradeStateAndUnblockMutations()
-        try context.database.disconnectCloudServerKeepingLocalWorkspace(workspaceId: context.workspaceId)
-
-        if let override {
-            try saveCloudServerOverride(
-                override: override,
-                userDefaults: self.userDefaults,
-                encoder: self.encoder
-            )
-        } else {
-            clearCloudServerOverride(userDefaults: self.userDefaults)
-        }
-
         if override == nil {
             self.userDefaults.removeObject(forKey: pendingCloudServerBootstrapUserDefaultsKey)
         } else {
@@ -90,6 +105,13 @@ extension FlashcardsStore {
         self.syncStatus = .idle
         self.lastSuccessfulCloudSyncAt = nil
         self.globalErrorMessage = ""
-        try self.reload()
+        do {
+            try self.reload()
+        } catch {
+            self.reloadCachedAccountPreferencesForCurrentIdentity()
+            self.reloadCachedCloudEntitlementForCurrentIdentity()
+            self.reloadFeedbackPromptStateForCurrentIdentity()
+            throw error
+        }
     }
 }

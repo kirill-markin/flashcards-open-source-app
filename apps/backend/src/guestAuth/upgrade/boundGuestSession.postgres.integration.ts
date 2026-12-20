@@ -5,11 +5,14 @@ import pg from "pg";
 import { unsafeTransaction } from "../../database/unsafe";
 import { applyWorkspaceDatabaseScopeInExecutor, transactionWithUserScope, transactionWithWorkspaceScope, type DatabaseExecutor, type SqlValue } from "../../database";
 import { createCards, getCard, updateCard, upsertCardSnapshotInExecutor, submitReview, type CardSnapshotInput } from "../../cards";
+import { apply, newSchedule, practiceRating, pull, push, review, studyAction, studyDevice, undo } from "../../testSupport/studyActions";
 import { parseSyncPushInput } from "../../sync/contracts/input";
 import { buildSystemWorkspaceReplicaId, ensureWorkspaceReplicaInExecutor } from "../../sync/identity/replica";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/replication/changes";
 import { processSyncPush } from "../../sync/replication/push";
+import { processSyncReviewHistoryPull } from "../../sync/replication/reviewHistory";
 import { clearReviewDeferralsInExecutor, upsertReviewDeferralInExecutor } from "../../sync/reviewDeferrals";
+import { studyScheduleSchema } from "../../sync/studyActions/contract";
 import { loadUserProgressSeries, loadUserProgressSummary } from "../../progress";
 import { createBrowserGuestSession, loadBrowserGuestSession } from "../browser/session";
 import { initializeGuestCardAdditionOnboarding } from "../firstCardAdditionOnboarding";
@@ -661,6 +664,140 @@ test("guest transfer excludes obsolete holds before rebasing and keeps tag-only 
     }
   });
 });
+
+for (const scenario of ["selected", "retained", "shared"] as const) {
+  test(`guest transfer after an expired Later and grade in a ${scenario} workspace`, async () => {
+    await withDemoUpgradeFixture(async ({ guest, ownerPool, subject, targetUserId, targetWorkspaceId, workspaceIds }) => {
+      const workspaceId = scenario === "selected" ? guest.workspaceId : await unsafeTransaction((executor) =>
+        createWorkspaceInExecutor(executor, guest.userId, { name: "Study history", cause: "explicit" }));
+      if (workspaceId !== guest.workspaceId) workspaceIds.push(workspaceId);
+      const source = { workspaceId, userId: guest.userId };
+      const target = { workspaceId: scenario === "selected" ? targetWorkspaceId : workspaceId, userId: targetUserId };
+      const device = studyDevice();
+      const destination = studyDevice();
+      const cardId = randomUUID();
+      const now = Date.now();
+      const at = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+      const expired = studyAction(at(-600), {
+        version: 1, kind: "review_later", cardId, filter: { kind: "allCards" },
+        maintenanceRevision: 0, fsrsLastReviewedAt: null, deferredUntil: at(-500),
+      });
+      const grade = review(cardId, at(-400), 2, newSchedule);
+      await apply(source, device, [{
+        entityType: "card", action: "upsert", operationId: randomUUID(), entityId: cardId, clientUpdatedAt: at(-700),
+        payload: { ...newSchedule, cardId, createdAt: at(-700), frontText: "A", backText: "B", tags: [], deletedAt: null },
+      }, expired, grade]);
+      const competing = studyAction(at(-300), {
+        ...expired.payload, maintenanceRevision: 1, fsrsLastReviewedAt: grade.clientUpdatedAt, deferredUntil: at(3600),
+      });
+      if (scenario === "shared") {
+        await ownerPool.query("INSERT INTO org.workspace_memberships(workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+          [workspaceId, targetUserId]);
+        await apply(target, destination, [competing]);
+      }
+      await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId }, UPGRADE_CAPABILITIES);
+      const page = await pull(target, destination, 0, 0, 20);
+      const hold = page.changes.find((row) => row.entityType === "review_deferral");
+      const schedule = async () => studyScheduleSchema.parse(await getCard(targetUserId, target.workspaceId, cardId));
+      if (scenario === "shared") {
+        assert.deepEqual(page.study.stack.map((row) => row.actionId), [competing.operationId]);
+        assert.equal(hold?.payload.lastOperationId, competing.operationId);
+        assert.equal(hold.payload.deferredUntil, competing.payload.deferredUntil);
+        const [rejected] = await push(target, destination, [undo(grade)]);
+        assert.equal(rejected.status, "rejected");
+        assert.match(rejected.error!, /invalidated by external_hold/);
+        assert.deepEqual(await schedule(), grade.payload.afterSchedule);
+        await apply(target, destination, [undo(competing)]);
+        return;
+      }
+      assert.deepEqual(page.study.stack.map((row) => row.actionId), [grade.operationId, expired.operationId]);
+      assert.equal(hold?.payload.lastOperationId, grade.operationId);
+      assert.equal(hold.payload.fsrsLastReviewedAt, null);
+      assert.equal(hold.payload.maintenanceRevision, 0);
+      assert.equal(hold.payload.deferredUntil, null);
+      await apply(target, destination, [undo(grade)]);
+      assert.deepEqual(await schedule(), newSchedule);
+      const restored = await pull(target, destination, page.nextHotChangeId, page.study.nextCancellationSequenceId, 20);
+      assert.deepEqual(restored.study.cancellations.map((row) => row.actionId), [grade.operationId]);
+      assert.equal(restored.changes.find((row) => row.entityType === "review_deferral")?.payload.deferredUntil, null);
+      assert.deepEqual(restored.study.stack.map((row) => [row.position, row.actionId]), [[2, expired.operationId]]);
+      await apply(target, destination, [undo(expired)]);
+      const final = await pull(target, destination, 0, 0, 20);
+      assert.deepEqual(final.study.stack, []);
+      assert.deepEqual(final.study.cancellations.map((row) => row.actionId), [grade.operationId, expired.operationId]);
+      assert.equal((await loadUserProgressSummary({ userId: targetUserId, timeZone: "UTC" })).summary.activeReviewDays, 0);
+    });
+  });
+}
+
+for (const scenario of ["stale clear", "stale hold", "current hold"] as const) {
+  test(`account transfer reconciles grades without a personal hold against a destination ${scenario}`, async () => {
+    await withDemoUpgradeFixture(async ({ guest, ownerPool, snapshot, subject, targetUserId, targetWorkspaceId, userIds }) => {
+      const { cardId } = snapshot;
+      const now = Date.now();
+      const at = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+      const later = studyAction(at(-700), {
+        version: 1, kind: "review_later", cardId, filter: { kind: "allCards" },
+        maintenanceRevision: 0, fsrsLastReviewedAt: null, deferredUntil: at(scenario === "stale clear" ? -600 : 3600),
+      });
+      const guestGrade = review(cardId, at(-500), 2, newSchedule);
+      await apply(guest, studyDevice(), scenario === "stale clear" ? [later, guestGrade] : [later]);
+      await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId }, UPGRADE_CAPABILITIES);
+
+      const target = { workspaceId: targetWorkspaceId, userId: targetUserId };
+      const member = { workspaceId: targetWorkspaceId, userId: randomUUID() };
+      userIds.push(member.userId);
+      await ownerPool.query("INSERT INTO org.user_settings(user_id) VALUES ($1)", [member.userId]);
+      await ownerPool.query("INSERT INTO org.workspace_memberships(workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [targetWorkspaceId, member.userId]);
+      const device = studyDevice();
+      const destination = studyDevice();
+      const schedule = async () => studyScheduleSchema.parse(await getCard(targetUserId, targetWorkspaceId, cardId));
+      const before = await schedule();
+      const revision = scenario === "stale clear" ? 1 : 0;
+      const practice = practiceRating(cardId, at(-400), 2);
+      const first = review(cardId, at(-300), 2, before);
+      const second = review(cardId, at(-200), 2, first.payload.afterSchedule);
+      await apply(member, device, [
+        practice, { ...first, payload: { ...first.payload, maintenanceRevision: revision } },
+        { ...second, payload: { ...second.payload, maintenanceRevision: revision + 1 } },
+      ]);
+      const competing = studyAction(at(-100), {
+        ...later.payload, maintenanceRevision: revision + 2, fsrsLastReviewedAt: second.clientUpdatedAt, deferredUntil: at(7200),
+      });
+      if (scenario === "current hold") await apply(target, destination, [competing]);
+      const prior = await pull(target, destination, 0, 0, 50);
+      const priorHold = prior.changes.find((row) => row.entityType === "review_deferral");
+      assert.ok(priorHold);
+      await ownerPool.query("SELECT community.transfer_account_community($1, $2)", [member.userId, targetUserId]);
+      const page = await pull(target, destination, 0, 0, 50);
+      const hold = page.changes.find((row) => row.entityType === "review_deferral");
+      assert.equal(hold?.entityId, priorHold.entityId);
+      if (scenario === "current hold") {
+        assert.deepEqual(page.study.stack.map((row) => row.actionId), [competing.operationId, practice.operationId]);
+        assert.equal(hold?.payload.lastOperationId, competing.operationId);
+        assert.equal(hold.payload.deferredUntil, competing.payload.deferredUntil);
+        const [rejected] = await push(target, destination, [undo(second)]);
+        assert.equal(rejected.status, "rejected");
+        assert.match(rejected.error!, /invalidated by external_hold/);
+        await apply(target, destination, [undo(competing), undo(practice)]);
+        assert.deepEqual(await schedule(), second.payload.afterSchedule);
+      } else {
+        assert.deepEqual(page.study.stack.map((row) => row.actionId), [second.operationId, first.operationId, practice.operationId]);
+        assert.equal(hold.payload.lastOperationId, second.operationId);
+        assert.equal(hold.payload.deferredUntil, null);
+        assert.ok(hold.payload.clientUpdatedAt > priorHold.payload.clientUpdatedAt);
+        await apply(target, destination, [undo(second)]);
+        assert.deepEqual(await schedule(), first.payload.afterSchedule);
+        await apply(target, destination, [undo(first), undo(practice)]);
+        assert.deepEqual(await schedule(), before);
+      }
+      const restored = await pull(target, destination, page.nextHotChangeId, page.study.nextCancellationSequenceId, 50);
+      assert.equal(restored.changes.find((row) => row.entityType === "review_deferral")?.payload.deferredUntil, null);
+      assert.deepEqual(restored.study.stack, []);
+    });
+  });
+}
 
 test("guest transfers compare holds and clears by current basis and original tap time", async () => {
   await withDemoUpgradeFixture(async (fixture) => {
@@ -1797,5 +1934,156 @@ test("revoked-session replay uses the original requested workspace and the durab
       completeBrowserGuestUpgrade(guest.guestToken, subject, { ...selection, workspaceId: resolvedId }, UPGRADE_CAPABILITIES),
       { code: "GUEST_UPGRADE_SELECTION_MISMATCH" },
     );
+  });
+});
+
+test("a studied demo requires transfer and replays its cancellations once beyond the destination cursor", async () => {
+  await withDemoUpgradeFixture(async ({ guest, subject, targetUserId, targetWorkspaceId, snapshot, ownerPool }) => {
+    const source = studyDevice();
+    const destination = studyDevice();
+    const target = { workspaceId: targetWorkspaceId, userId: targetUserId };
+    const at = new Date().toISOString();
+    const grade = review(snapshot.cardId, at, 3, newSchedule);
+    const attempt = practiceRating(snapshot.cardId, at, 2);
+    const kept = practiceRating(snapshot.cardId, at, 1);
+    const operations = [grade, attempt, undo(attempt), undo(grade), kept];
+    await apply(guest, source, operations);
+    assert.deepEqual(await prepareGuestUpgrade(guest.guestToken, subject, null), { mode: "merge_required" });
+    const selection = { type: "existing", workspaceId: targetWorkspaceId } as const;
+    await assert.rejects(completeGuestUpgrade(guest.guestToken, subject, { ...selection, discardDemoOnly: true },
+      UPGRADE_CAPABILITIES), { code: "GUEST_UPGRADE_DEMO_ONLY_NOT_ELIGIBLE" });
+    const targetCard = randomUUID();
+    const targetGrade = review(targetCard, at, 2, newSchedule);
+    await apply(target, destination, [{
+      entityType: "card", action: "upsert", operationId: randomUUID(), entityId: targetCard, clientUpdatedAt: at,
+      payload: { ...newSchedule, cardId: targetCard, createdAt: at, frontText: "A", backText: "B", tags: [], deletedAt: null },
+    }, targetGrade, undo(targetGrade)]);
+    const history = (afterReviewSequenceId: number) => processSyncReviewHistoryPull(targetWorkspaceId, targetUserId, {
+      ...destination, afterReviewSequenceId, limit: 20,
+    });
+    const hydrated = await history(0);
+    assert.deepEqual(hydrated.reviewEvents.map((row) => row.reviewEventId), [targetGrade.operationId]);
+    const before = await pull(target, destination, 0, 0, 20);
+    assert.deepEqual(before.study.cancellations.map((row) => row.actionId), [targetGrade.operationId]);
+    const merge = () => completeGuestUpgrade(guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
+    const result = await merge();
+    assert.equal(result.droppedEntities, undefined);
+    assert.equal((await merge()).outcome, "idempotent_replay");
+    assert.deepEqual((await push(target, source, operations)).map((row) => row.status), operations.map(() => "duplicate"));
+    const transferred = await history(hydrated.nextReviewSequenceId);
+    assert.ok(transferred.nextReviewSequenceId > hydrated.nextReviewSequenceId);
+    assert.deepEqual(transferred.reviewEvents.map((row) => [row.reviewEventId, row.cardId]), [[grade.operationId, snapshot.cardId]]);
+    const page = await pull(target, destination, before.nextHotChangeId, before.study.nextCancellationSequenceId, 20);
+    assert.ok(page.study.nextCancellationSequenceId > before.study.nextCancellationSequenceId);
+    assert.deepEqual(page.study.stack.map((entry) => entry.actionId), [kept.operationId]);
+    assert.deepEqual(page.study.cancellations.map((entry) => entry.actionId).sort(),
+      [attempt.operationId, grade.operationId].sort());
+    assert.deepEqual((await ownerPool.query(
+      "SELECT review_count, practice_count FROM progress.user_active_review_days WHERE reviewed_by_user_id=$1",
+      [targetUserId],
+    )).rows, [{ review_count: 0, practice_count: 1 }]);
+    await apply(target, destination, [undo(kept)]);
+    assert.equal((await loadUserProgressSummary({ userId: targetUserId, timeZone: "UTC" })).summary.activeReviewDays, 0);
+  });
+});
+
+test("conditional demo cleanup after transfer preserves study history outside the Undo stack", async () => {
+  await withDemoUpgradeFixture(async (fixture) => {
+    const { guest, ownerPool, replicaId, snapshot, subject, targetUserId, targetWorkspaceId } = fixture;
+    const legacy = snapshot.cardId;
+    await reviewDemoInFixture(fixture);
+    const expired = randomUUID();
+    const cancelled = randomUUID();
+    const invalidated = randomUUID();
+    const fenced = randomUUID();
+    const shared = randomUUID();
+    const protectedIds = [expired, cancelled, invalidated, fenced, shared];
+    await transactionWithWorkspaceScope(guest, async (executor) => {
+      for (const cardId of protectedIds) {
+        await upsertCardSnapshotInExecutor(executor, guest.workspaceId, { ...snapshot, cardId }, {
+          clientUpdatedAt: snapshot.createdAt, lastModifiedByReplicaId: replicaId, lastOperationId: randomUUID(),
+        });
+      }
+    });
+    const at = new Date().toISOString();
+    const later = (cardId: string, time: string) => studyAction(time, {
+      version: 1, kind: "practice_later", cardId, filter: { kind: "allCards" }, sessionId: randomUUID(), delaySeconds: 60,
+    });
+    const skipped = later(cancelled, at);
+    const grade = review(shared, at, 2, newSchedule);
+    await apply(guest, studyDevice(), [
+      later(expired, new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()), skipped, undo(skipped),
+      later(invalidated, at), review(fenced, at, 2, newSchedule), grade, undo(grade),
+    ]);
+    await transactionWithWorkspaceScope(guest, (executor) =>
+      executor.query("SELECT content.invalidate_study_actions($1, $2, 'reset')", [guest.workspaceId, invalidated]));
+    // Isolate each shared signal from the private ledger and from the other signal.
+    await ownerPool.query("DELETE FROM content.study_actions WHERE card_id IN ($1, $2)", [fenced, shared]);
+    await ownerPool.query("DELETE FROM content.study_card_fences WHERE card_id = $1", [shared]);
+
+    await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId },
+      UPGRADE_CAPABILITIES);
+    const target = { userId: targetUserId, workspaceId: targetWorkspaceId };
+    const device = studyDevice();
+    assert.deepEqual((await pull(target, device, 0, 0, 20)).study.stack, []);
+    const readCard = (id: string) => getCard(targetUserId, targetWorkspaceId, id);
+    const cards = await Promise.all([...protectedIds, legacy].map(readCard));
+    const cleanup = cards.map((card) => ({
+      entityType: "card", action: "delete_guest_demo", entityId: card.cardId, operationId: randomUUID(),
+      clientUpdatedAt: new Date(Date.parse(card.clientUpdatedAt) + 10_000).toISOString(),
+      payload: { expectedLastOperationId: card.lastOperationId, expectedClientUpdatedAt: card.clientUpdatedAt },
+    } as const));
+    const results = await push(target, device, cleanup);
+    assert.deepEqual(results.map((result) => result.status), [...protectedIds.map(() => "ignored"), "applied"]);
+    assert.ok(results.slice(0, -1).every((result) => result.resultingHotChangeId === null));
+    assert.ok(results.at(-1)?.resultingHotChangeId);
+    assert.deepEqual(await push(target, device, cleanup), results.map((result) => ({ ...result, status: "duplicate" })));
+    assert.deepEqual(await Promise.all(protectedIds.map(readCard)), cards.slice(0, -1));
+    await assert.rejects(readCard(legacy), { statusCode: 404 });
+    await transactionWithWorkspaceScope(target, async (executor) => {
+      const actions = await executor.query<{ card_id: string }>(
+        "SELECT card_id FROM content.study_actions WHERE workspace_id = $1", [targetWorkspaceId]);
+      assert.deepEqual(actions.rows.map((row) => row.card_id).sort(), [expired, cancelled, invalidated].sort());
+      assert.deepEqual((await executor.query("SELECT card_id FROM content.study_card_fences WHERE workspace_id = $1",
+        [targetWorkspaceId])).rows, [{ card_id: fenced }]);
+    });
+    const page = await pull(target, device, 0, 0, 20);
+    assert.deepEqual(page.study.cancellations.map((row) => row.actionId).sort(),
+      [skipped.operationId, grade.operationId].sort());
+
+    const member = await ensureCognitoUserProfile(randomUUID(), null);
+    assert.ok(member.selectedWorkspaceId);
+    fixture.userIds.push(member.userId);
+    fixture.workspaceIds.push(member.selectedWorkspaceId);
+    await ownerPool.query("INSERT INTO org.workspace_memberships(workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [targetWorkspaceId, member.userId]);
+    const memberScope = { userId: member.userId, workspaceId: targetWorkspaceId };
+    const memberPage = await pull(memberScope, studyDevice(), 0, 0, 20);
+    assert.deepEqual(memberPage.study.cancellations.map((row) => row.actionId), [grade.operationId]);
+    await transactionWithWorkspaceScope(memberScope, async (executor) => {
+      assert.equal((await executor.query("SELECT 1 FROM content.study_actions WHERE workspace_id = $1",
+        [targetWorkspaceId])).rowCount, 0);
+    });
+    const other = { userId: member.userId, workspaceId: member.selectedWorkspaceId };
+    assert.deepEqual((await pull(other, studyDevice(), 0, 0, 20)).study.cancellations, []);
+  });
+});
+
+test("guest transfer retains private history after physical card removal without exposing a restore", async () => {
+  await withDemoUpgradeFixture(async ({ guest, subject, targetUserId, targetWorkspaceId, snapshot, ownerPool }) => {
+    const at = new Date().toISOString();
+    const cancelled = practiceRating(snapshot.cardId, at, 0);
+    const kept = practiceRating(snapshot.cardId, at, 3);
+    await apply(guest, studyDevice(), [cancelled, undo(cancelled), kept]);
+    await ownerPool.query("DELETE FROM content.cards WHERE card_id=$1", [snapshot.cardId]);
+    await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId },
+      UPGRADE_CAPABILITIES);
+    const page = await pull({ userId: targetUserId, workspaceId: targetWorkspaceId }, studyDevice(), 0, 0, 20);
+    assert.deepEqual(page.study.stack, []);
+    assert.deepEqual(page.study.cancellations.map((entry) => entry.actionId), [cancelled.operationId]);
+    assert.deepEqual((await ownerPool.query(
+      "SELECT attempt_id FROM content.effective_practice_answers WHERE user_id=$1 AND workspace_id=$2",
+      [targetUserId, targetWorkspaceId],
+    )).rows, [{ attempt_id: kept.operationId }]);
   });
 });

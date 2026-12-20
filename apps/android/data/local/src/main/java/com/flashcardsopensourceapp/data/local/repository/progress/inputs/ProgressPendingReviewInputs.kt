@@ -1,10 +1,20 @@
 package com.flashcardsopensourceapp.data.local.repository.progress.inputs
 
+import com.flashcardsopensourceapp.data.local.cloud.wire.buildReviewEventOutboxPayloadJson
+import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
+import com.flashcardsopensourceapp.data.local.database.progress.CancelledAnswer
+import com.flashcardsopensourceapp.data.local.database.progress.PersonalReview
+import com.flashcardsopensourceapp.data.local.database.progress.PersonalReviewDay
+import com.flashcardsopensourceapp.data.local.database.review.PracticeProgressAnswer
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeIdentity
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.reviewLocalDate
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressRepositoryWarning
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressCancellationCache
+import com.flashcardsopensourceapp.data.local.repository.review.matchesReviewIdentity
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
@@ -15,13 +25,33 @@ internal data class PracticeProgressVersion(
     val practiceRevision: Long,
     val lastPracticeSequenceId: Long,
     val hasHydratedPracticeHistory: Boolean,
-    val lastLocalRowId: Long
+    val lastLocalRowId: Long,
+    val cancellationCursor: Long,
+    val reconciliationError: String?
 )
+
+internal data class ProgressStudyWorkspace(
+    val cancellationsById: Map<String, CancelledAnswer>,
+    val reviewDays: Map<String, PersonalReviewDay>,
+    val pendingReviews: Map<String, PersonalReview>,
+    val pendingPractice: Map<String, PracticeProgressAnswer>,
+    val pendingReviewGradeCount: Long
+) {
+    val cancelled: Collection<CancelledAnswer> get() = cancellationsById.values
+    val hasPendingReviewGrade: Boolean get() = pendingReviewGradeCount > 0L
+    val unsequencedReviews: Collection<PersonalReview> get() = pendingReviews.values
+
+    fun practiceDatesAfter(mark: Long): Set<String> = pendingPractice.values.mapNotNullTo(mutableSetOf()) { answer ->
+        answer.localDate.takeIf { answer.afterSequence != null && answer.afterSequence >= mark }
+    }
+}
 
 internal data class ProgressPracticeInputs(
     val identity: ProgressPracticeIdentity?,
     val versions: List<PracticeProgressVersion>,
-    val firstSequencesByDate: Map<String, Map<String, Long?>>
+    val firstSequencesByDate: Map<String, Map<String, Long?>>,
+    val study: Map<String, ProgressStudyWorkspace>,
+    val cancellationCache: ProgressCancellationCache
 ) {
     val activeDates: Set<String> = firstSequencesByDate.values.flatMapTo(mutableSetOf()) { it.keys }
 
@@ -45,6 +75,38 @@ internal data class ProgressPendingReviewFingerprintEntry(
     val workspaceId: String,
     val outboxEntryId: String
 )
+
+// A legacy append has no owner marker. Require the exact local submission and installation
+// while both the pending write and its original log are still present.
+internal suspend fun AppDatabase.rememberPendingReviews(owner: String, workspace: String, settings: CloudSettings) {
+    if (appLocalSettingsDao().loadSettings()?.matchesReviewIdentity(settings) != true) return
+    val entries = outboxDao().loadPendingReviewEventOutboxEntries(workspace)
+        .filter { it.installationId == settings.installationId }
+    if (entries.isEmpty()) return
+    val logs = entries.map { it.entityId }.chunked(500).flatMap { ids ->
+        val attributed = progressLocalCacheDao().attributedReviews(workspace, ids).toSet()
+        reviewLogDao().loadReviewLogs(ids.filterNot(attributed::contains))
+    }
+        .associateBy { it.reviewLogId }
+    for (row in entries) {
+        val log = logs[row.entityId] ?: continue
+        val zone = log.reviewedTimeZone ?: continue
+        if (log.workspaceId != workspace || log.replicaId != settings.installationId ||
+            log.reviewedAtServerIso != row.clientUpdatedAtIso || log.reviewLogId == log.clientEventId
+        ) continue
+        val payload = JSONObject(row.payloadJson)
+        val expected = buildReviewEventOutboxPayloadJson(log)
+        if (row.clientUpdatedAtIso != expected.getString("reviewedAtClient") ||
+            !expected.keys().asSequence().all { payload.opt(it) == expected.opt(it) }
+        ) continue
+        studyDao().ensureScope(owner, workspace)
+        progressLocalCacheDao().rememberReview(PersonalReview(
+            owner, workspace, log.reviewLogId, log.reviewedAtMillis,
+            reviewLocalDate(log.reviewLogId, log.reviewedAtMillis, zone), log.rating,
+            afterSequence = 0L, throughSequence = null, dispatched = true
+        ))
+    }
+}
 
 internal fun createProgressPendingReviewFingerprintEntries(
     pendingReviewOutboxEntries: List<OutboxEntryEntity>,

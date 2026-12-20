@@ -3,6 +3,7 @@ package com.flashcardsopensourceapp.data.local.repository.progress.snapshots
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressLocalDayCountEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressReviewScheduleCardDueEntity
+import com.flashcardsopensourceapp.data.local.database.progress.PersonalReview
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressLeaderboard
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressReviewSchedule
@@ -13,28 +14,28 @@ import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboard
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeSnapshot
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewHistoryWatermark
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSeriesScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSeriesSnapshot
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressStreakEvidence
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressStreakLeaderboardScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressStreakLeaderboardSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummaryScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummarySnapshot
-import com.flashcardsopensourceapp.data.local.model.progress.createRenderedProgressLeaderboard
 import com.flashcardsopensourceapp.data.local.model.progress.createRenderedProgressStreakLeaderboard
+import com.flashcardsopensourceapp.data.local.model.progress.projectProgressLeaderboard
+import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatusSnapshot
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.ProgressLeaderboardCachedPayload
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.ProgressRankingTotal
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.ProgressStreakLeaderboardCachedPayload
-import com.flashcardsopensourceapp.data.local.repository.progress.cache.isLegacyProgressHistory
-import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSeriesOrNull
-import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSummaryOrNull
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.rankingWatermarks
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressObservedInputs
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressPendingReviewLocalDate
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressPracticeInputs
-import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressQualifiedReviewActivity
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressRepositoryWarning
-import com.flashcardsopensourceapp.data.local.repository.progress.runtime.supportsServerRefresh
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -48,6 +49,9 @@ internal data class ProgressSummaryStoreInputs(
     val personalReviewDates: Set<String>,
     val isLocalCacheReady: Boolean,
     val serverBase: CloudProgressSummary?,
+    val originalBase: CloudProgressSummary?,
+    val checkpoint: CloudProgressSummary?,
+    val streakEvidence: ProgressStreakEvidence,
     val seriesScopeKey: ProgressSeriesScopeKey,
     val seriesServerBase: CloudProgressSeries?,
     val pendingReviewLocalDates: List<ProgressPendingReviewLocalDate>,
@@ -66,6 +70,7 @@ internal data class ProgressSeriesStoreInputs(
     val personalReviewDates: Set<String>,
     val isLocalCacheReady: Boolean,
     val serverBase: CloudProgressSeries?,
+    val originalBase: CloudProgressSeries?,
     val pendingReviewLocalDates: List<ProgressPendingReviewLocalDate>,
     val reviewHistoryFingerprint: String,
     val syncStatus: SyncStatusSnapshot
@@ -86,15 +91,109 @@ internal data class ProgressReviewScheduleStoreInputs(
     val zoneId: ZoneId
 )
 
-internal data class ProgressLeaderboardStoreInputs(
-    val scopeKey: ProgressLeaderboardScopeKey,
-    val cloudState: CloudAccountState,
-    val workspaceIds: List<String>,
-    val serverBase: ProgressLeaderboardCachedPayload?,
-    val qualifiedReviewActivity: ProgressQualifiedReviewActivity,
-    val didLastRemoteLoadFail: Boolean,
-    val currentTimeMillis: Long
+internal data class ProgressLeaderboardBound(
+    val key: ProgressLeaderboardWindowKey,
+    val viewerId: String,
+    val total: ProgressRankingTotal,
+    val start: Long?,
+    val cutoff: Long,
+    val additionalCount: Int
 )
+
+internal class ProgressLeaderboardStoreInputs(
+    val scopeKey: ProgressLeaderboardScopeKey,
+    private val observed: ProgressObservedInputs,
+    val serverBase: ProgressLeaderboardCachedPayload?,
+    previous: ProgressLeaderboardStoreInputs?,
+    val didLastRemoteLoadFail: Boolean
+) {
+    val cloudState = observed.cloudSettings.cloudState
+    val identity = observed.practice.identity
+    val qualifiedTimes: List<Long>
+    val bounds: List<ProgressLeaderboardBound>
+    private val watermarks: Map<String, ProgressReviewHistoryWatermark> = if (
+        previous?.scopeKey == scopeKey && previous.identity == identity &&
+        previous.observed.summaryCaches === observed.summaryCaches && previous.observed.seriesCaches === observed.seriesCaches
+    ) previous.watermarks else observed.rankingWatermarks(scopeKey.scopeId)
+
+    init {
+        val cursors = observed.practice.versions.associate { it.workspaceId to it.cancellationCursor }
+        val gaps = watermarks.filter { (workspace, mark) ->
+            mark.reviewSequenceId > 0L && (cursors[workspace] ?: 0L) < requireNotNull(mark.cancellationSequenceId)
+        }
+        // Each missing cancellation can cover at most one raw Review.
+        val possibleMissingReviewUndos = gaps.entries.sumOf { (workspace, mark) ->
+            minOf(mark.reviewSequenceId, requireNotNull(mark.cancellationSequenceId) - (cursors[workspace] ?: 0L),
+                Int.MAX_VALUE.toLong())
+        }
+        val workspaces = observed.workspaces.mapTo(mutableSetOf()) { it.workspaceId }
+        val cancelled = observed.heavyInputs.cancelledReviewsByOwner[identity?.ownerKey].orEmpty()
+            .filter { it.workspaceId in workspaces && it.rating != ReviewRating.AGAIN }
+            .associateBy(PersonalReview::actionId)
+        val active = observed.personalReviews(gaps.mapValues { it.value.reviewSequenceId }).filter {
+            it.workspaceId in workspaces && it.rating != ReviewRating.AGAIN && it.actionId !in cancelled
+        }
+        qualifiedTimes = active.map(PersonalReview::reviewedAtMillis).sorted()
+        bounds = if (serverBase == null) {
+            emptyList()
+        } else {
+            observed.rankingBounds(workspaces, active, cancelled, serverBase, possibleMissingReviewUndos)
+        }
+    }
+}
+
+private fun ProgressObservedInputs.rankingBounds(
+    workspaces: Set<String>,
+    active: List<PersonalReview>,
+    cancelledReviews: Map<String, PersonalReview>,
+    base: ProgressLeaderboardCachedPayload,
+    possibleMissingReviewUndos: Long
+): List<ProgressLeaderboardBound> {
+    // Light and heavy Room observations can arrive in either order.
+    val owner = practice.identity?.ownerKey
+    val cancelled = practice.study.values.flatMap { it.cancelled }
+        .filter { !it.isPractice && it.reviewRating != ReviewRating.AGAIN && it.workspaceId in workspaces }
+        .mapTo(mutableSetOf()) { it.actionId }
+    val known = if (cancelled.all { it in cancelledReviews }) cancelledReviews else {
+        cancelledReviews + heavyInputs.reviewsByOwner[owner].orEmpty()
+            .filter { it.actionId in cancelled && it.workspaceId in workspaces }
+            .associateBy(PersonalReview::actionId)
+    }
+    val unresolved = cancelled - known.keys
+    val limits = mutableListOf<ProgressLeaderboardBound>()
+    val retained = base.earlier.values.maxOfOrNull { it.size } ?: 0
+    return buildList {
+        // Process the published windows before the previous generation and its retained predecessor.
+        for (index in 0..retained) {
+            val generation = mutableListOf<ProgressLeaderboardBound>()
+            for (window in base.leaderboard.windows) {
+                val key = window.windowKey
+                val viewer = window.viewer.publicProfileId
+                val total = if (index == 0) base.total(window) else base.earlier[key]?.getOrNull(index - 1) ?: continue
+                val cutoff = parseProgressLeaderboardInstantMillisOrNull(total.cutoff) ?: continue
+                val start = key.rollingWindowHours?.let { cutoff - it * 3_600_000L }
+                fun couldOverlap(row: PersonalReview): Boolean = row.dispatched && row.actionId !in total.excludedIds &&
+                    row.reviewedAtMillis <= cutoff && (start == null || row.reviewedAtMillis > start)
+
+                // Reserve possible local overlap once. A newer count can already reflect the Undo.
+                val remaining = total.count - active.count(::couldOverlap)
+                val bound = ProgressLeaderboardBound(key, viewer, total, start, cutoff, remaining)
+                generation.add(bound)
+                val additional = remaining - possibleMissingReviewUndos - known.values.count(::couldOverlap) -
+                    unresolved.count { it !in total.excludedIds }
+                if (additional <= 0) continue
+                // A clipped total would regain its original value when the containing window ages out.
+                val contradicted = limits.any { limit ->
+                    limit.viewerId == viewer && limit.cutoff >= cutoff &&
+                        (limit.start == null || (start != null && limit.start <= start)) &&
+                        limit.additionalCount < additional
+                }
+                if (!contradicted) add(bound.copy(additionalCount = additional.toInt()))
+            }
+            limits.addAll(generation)
+        }
+    }
+}
 
 internal data class ProgressStreakLeaderboardStoreInputs(
     val scopeKey: ProgressStreakLeaderboardScopeKey,
@@ -106,10 +205,13 @@ internal data class ProgressStreakLeaderboardStoreInputs(
 )
 
 internal data class ProgressLeaderboardStoreState(
-    val scopeKey: ProgressLeaderboardScopeKey,
-    val cloudState: CloudAccountState,
-    val snapshot: ProgressLeaderboardSnapshot
-)
+    val inputs: ProgressLeaderboardStoreInputs,
+    val snapshot: ProgressLeaderboardSnapshot,
+    val nextChangeAtMillis: Long?
+) {
+    val scopeKey get() = inputs.scopeKey
+    val cloudState get() = inputs.cloudState
+}
 
 internal data class ProgressStreakLeaderboardStoreState(
     val scopeKey: ProgressStreakLeaderboardScopeKey,
@@ -144,54 +246,6 @@ internal data class ProgressReviewScheduleStoreState(
     val syncStatus: SyncStatusSnapshot
 )
 
-internal fun ProgressObservedInputs.personalReviewDates(
-    summary: CloudProgressSummary?, scope: ProgressSummaryScopeKey
-): Set<String> {
-    val identity = practice.identity
-    if (summary != null || identity == null || !supportsServerRefresh(cloudSettings.cloudState)) {
-        return verifiedLocalReviewDates(summary, scope.timeZone)
-    }
-
-    // At offline midnight only the viewer's dates carry over. The reports themselves
-    // still require an exact date match, and legacy cache arrays have no owner binding.
-    val todayKey = serializeProgressSummaryScopeKey(scope)
-    val priorSummary = summaryCaches.asSequence()
-        .filter { it.scopeId == scope.scopeId && it.timeZone == scope.timeZone && it.scopeKey < todayKey }
-        .filterNot { isLegacyProgressHistory(it.reviewHistoryWatermarksJson) }
-        .firstNotNullOfOrNull { it.toCloudProgressSummaryOrNull(identity) }
-    val priorSeries = seriesCaches.asSequence()
-        .filter { it.scopeId == scope.scopeId && it.timeZone == scope.timeZone && it.toLocalDate < scope.referenceLocalDate }
-        .filterNot { isLegacyProgressHistory(it.reviewHistoryWatermarksJson) }
-        .firstNotNullOfOrNull { it.toCloudProgressSeriesOrNull(identity) }
-    return verifiedLocalReviewDates(priorSummary, scope.timeZone) +
-        listOfNotNull(priorSummary?.lastReviewedOn) +
-        priorSeries?.let(::progressActiveDatesFromSeries).orEmpty()
-}
-
-private fun ProgressObservedInputs.verifiedLocalReviewDates(
-    summary: CloudProgressSummary?, timeZone: String
-): Set<String> {
-    val workspaceIds = workspaces.map { it.workspaceId }.toSet()
-    val days = localDayCounts.filter { it.timeZone == timeZone && it.workspaceId in workspaceIds && it.reviewCount > 0 }
-    // Replicated review logs include every member. A complete workspace history is
-    // personal only when it accounts for exactly the viewer's lifetime review count.
-    if (supportsServerRefresh(cloudSettings.cloudState) || syncStates.any { it.lastReviewSequenceId > 0L }) {
-        val total = summary?.insights?.totalReviews ?: return emptySet()
-        if (total == 0 || pendingReviewOutboxEntries.isNotEmpty() || days.sumOf { it.reviewCount } != total ||
-            reviewHistoryStates.filter { it.workspaceId in workspaceIds }.sumOf { it.reviewLogCount } != total
-        ) return emptySet()
-        val watermarks = summary.reviewHistoryWatermarks.associate { it.workspaceId to it.reviewSequenceId }
-        if (watermarks.any { (workspace, sequence) -> sequence > 0 && workspace !in workspaceIds }) return emptySet()
-        for (workspace in workspaceIds) {
-            val state = syncStates.firstOrNull { it.workspaceId == workspace } ?: return emptySet()
-            if (!state.hasHydratedReviewHistory || state.pendingReviewHistoryImport ||
-                state.lastReviewSequenceId != watermarks[workspace]
-            ) return emptySet()
-        }
-    }
-    return days.mapTo(mutableSetOf()) { it.localDate }
-}
-
 internal fun createProgressSummaryStoreState(
     inputs: ProgressSummaryStoreInputs
 ): ProgressSummaryStoreState {
@@ -211,12 +265,14 @@ internal fun createProgressSummaryStoreState(
         snapshot = if (inputs.isLocalCacheReady) {
             createProgressSummarySnapshot(
                 scopeKey = inputs.scopeKey,
-                localFallback = createLocalFallbackSummary(localFallbackActiveDates, inputs.today),
+                localFallback = inputs.checkpoint?.let {
+                    mergeProgressSummary(it, localFallbackActiveDates, seriesContext, inputs.scopeKey.referenceLocalDate)
+                } ?: createLocalFallbackSummary(localFallbackActiveDates, inputs.today),
                 localFallbackActiveDates = localFallbackActiveDates,
                 serverBase = inputs.serverBase,
                 renderedSeriesContext = seriesContext,
                 cloudState = inputs.cloudState
-            ).withPractice(inputs, localFallbackActiveDates, seriesContext)
+            ).withPractice(inputs, localFallbackActiveDates, seriesContext).copy(streakEvidence = inputs.streakEvidence)
         } else {
             null
         },
@@ -256,33 +312,57 @@ internal fun createProgressReviewScheduleStoreState(
     )
 }
 
+private fun List<Long>.firstAfter(time: Long): Int {
+    val index = binarySearch { if (it <= time) -1 else 1 }
+    return -index - 1
+}
+
 internal fun createProgressLeaderboardStoreState(
-    inputs: ProgressLeaderboardStoreInputs
+    inputs: ProgressLeaderboardStoreInputs,
+    now: Long
 ): ProgressLeaderboardStoreState {
-    val viewerLocalQualifiedCounts = computeProgressLeaderboardViewerLocalQualifiedCounts(
-        qualifiedReviewActivity = inputs.qualifiedReviewActivity,
-        workspaceIds = inputs.workspaceIds,
-        currentTimeMillis = inputs.currentTimeMillis
-    )
+    val leaderboard = inputs.serverBase?.leaderboard
+    val times = inputs.qualifiedTimes
+    val end = times.firstAfter(now)
+    var nextChange = times.getOrNull(end)
+    val counts = ProgressLeaderboardWindowKey.orderedEntries.associateWith { key ->
+        val duration = key.rollingWindowHours?.times(3_600_000L)
+        val start = duration?.let { times.firstAfter(now - it) } ?: 0
+        if (duration != null && start < end) {
+            nextChange = minOf(nextChange ?: Long.MAX_VALUE, times[start] + duration)
+        }
+        val viewer = leaderboard?.windows?.firstOrNull { it.windowKey == key }?.viewer?.publicProfileId
+        var additional = 0
+        for (bound in inputs.bounds) {
+            if (bound.viewerId != viewer) continue
+            if (bound.cutoff > now) {
+                nextChange = minOf(nextChange ?: Long.MAX_VALUE, bound.cutoff)
+                continue
+            }
+            if (duration != null) {
+                val lower = bound.start ?: continue
+                if (lower < now - duration) continue
+                // Both lower endpoints are open. Containment ends one millisecond after equality.
+                nextChange = minOf(nextChange ?: Long.MAX_VALUE, lower + duration + 1)
+            }
+            // Nested snapshots can cover the same grades.
+            additional = maxOf(additional, bound.additionalCount)
+        }
+        end - start + additional
+    }
     return ProgressLeaderboardStoreState(
-        scopeKey = inputs.scopeKey,
-        cloudState = inputs.cloudState,
+        inputs = inputs,
         snapshot = ProgressLeaderboardSnapshot(
             scopeKey = inputs.scopeKey,
             cloudState = inputs.cloudState,
-            leaderboard = inputs.serverBase?.leaderboard,
-            renderedLeaderboard = createRenderedProgressLeaderboard(
-                leaderboard = inputs.serverBase?.leaderboard,
-                viewerLocalQualifiedCounts = viewerLocalQualifiedCounts
-            ),
+            leaderboard = leaderboard,
+            renderedLeaderboard = projectProgressLeaderboard(leaderboard) { counts.getValue(it.windowKey) },
             payloadUpdatedAtMillis = inputs.serverBase?.updatedAtMillis,
-            viewerLocalQualifiedCounts = viewerLocalQualifiedCounts,
-            isRefreshDue = isProgressLeaderboardRefreshDue(
-                leaderboard = inputs.serverBase?.leaderboard,
-                currentTimeMillis = inputs.currentTimeMillis
-            ),
+            viewerLocalQualifiedCounts = counts,
+            isRefreshDue = isProgressLeaderboardRefreshDue(leaderboard, now),
             didLastRemoteLoadFail = inputs.didLastRemoteLoadFail
-        )
+        ),
+        nextChangeAtMillis = nextChange
     )
 }
 
@@ -312,34 +392,6 @@ internal fun createProgressStreakLeaderboardStoreState(
     )
 }
 
-// Rolling windows are measured in whole hours backward from the device clock; the
-// unbounded all-time window uses the full qualified count. Only the viewer row count
-// is ever overlaid with these values, server snapshot ranks stay authoritative.
-internal fun computeProgressLeaderboardViewerLocalQualifiedCounts(
-    qualifiedReviewActivity: ProgressQualifiedReviewActivity,
-    workspaceIds: List<String>,
-    currentTimeMillis: Long
-): Map<ProgressLeaderboardWindowKey, Int> {
-    val workspaceIdSet = workspaceIds.toSet()
-    val totalQualifiedCount = qualifiedReviewActivity.workspaceCounts
-        .filter { entry -> workspaceIdSet.contains(entry.workspaceId) }
-        .sumOf { entry -> entry.qualifiedReviewCount }
-    val recentQualifiedTimes = qualifiedReviewActivity.recentReviewTimes
-        .filter { entry -> workspaceIdSet.contains(entry.workspaceId) }
-
-    return ProgressLeaderboardWindowKey.orderedEntries.associateWith { windowKey ->
-        val rollingWindowHours = windowKey.rollingWindowHours
-        if (rollingWindowHours == null) {
-            totalQualifiedCount
-        } else {
-            val windowStartMillis = currentTimeMillis - rollingWindowHours * 60L * 60L * 1000L
-            recentQualifiedTimes.count { entry ->
-                entry.reviewedAtMillis > windowStartMillis && entry.reviewedAtMillis <= currentTimeMillis
-            }
-        }
-    }
-}
-
 // A payload without windows (guest, opted-out, or snapshot-unavailable responses)
 // stays refreshable so the next Progress visit can pick up a changed account state.
 internal fun isProgressLeaderboardRefreshDue(
@@ -360,13 +412,13 @@ internal fun isProgressLeaderboardRefreshDue(
     return currentTimeMillis >= nextRefreshAfterMillis
 }
 
-private fun parseProgressLeaderboardInstantMillisOrNull(rawInstant: String): Long? {
+internal fun parseProgressLeaderboardInstantMillisOrNull(rawInstant: String): Long? {
     return runCatching {
         Instant.parse(rawInstant).toEpochMilli()
     }.getOrElse { error ->
         logProgressRepositoryWarning(
-            event = "progress_leaderboard_next_refresh_after_invalid",
-            fields = listOf("nextRefreshAfter" to rawInstant),
+            event = "progress_leaderboard_instant_invalid",
+            fields = listOf("instant" to rawInstant),
             error = error
         )
         null

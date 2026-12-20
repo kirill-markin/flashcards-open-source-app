@@ -60,7 +60,8 @@ internal suspend fun CloudPreferencesStore.requireMissingGuestSource(
 ) {
     val settings = requirePersistedCloudSettings()
     val configuration = currentServerConfiguration()
-    check(recovery == loadCloudCredentialRecoveryState() &&
+    val saved = loadCloudCredentialRecoveryState()
+    check((recovery == saved || saved == null && settings.cloudState == CloudAccountState.GUEST) &&
         recovery.reason == CloudCredentialRecoveryReason.GUEST_SESSION_MISSING &&
         recovery.previousCloudState == CloudAccountState.GUEST && recovery.installationId == settings.installationId &&
         isSameCloudService(recovery.configurationMode, recovery.apiBaseUrl, configuration.mode, configuration.apiBaseUrl) &&
@@ -77,14 +78,17 @@ internal suspend fun CloudPreferencesStore.missingGuestReviewOwners(
     requireMissingGuestSource(recovery, workspaceId)
     val settings = currentCloudSettings()
     val configuration = currentServerConfiguration()
-    check(settings.cloudState == CloudAccountState.DISCONNECTED && settings.linkedUserId == null &&
+    val disconnecting = settings.cloudState == CloudAccountState.GUEST &&
+        (settings.linkedUserId == null || settings.linkedUserId == recovery.linkedUserId) &&
+        settings.linkedWorkspaceId == recovery.linkedWorkspaceId && settings.activeWorkspaceId == recovery.activeWorkspaceId
+    check(disconnecting || settings.cloudState == CloudAccountState.DISCONNECTED && settings.linkedUserId == null &&
         settings.linkedWorkspaceId == null && settings.activeWorkspaceId == workspaceId
-    ) { "Guest recovery requires the original disconnected workspace." }
+    ) { "Guest recovery requires the original guest or disconnected workspace." }
     val guest = settings.copy(linkedUserId = recovery.linkedUserId)
     return buildSet {
         for (host in setOf(recovery.apiBaseUrl, configuration.apiBaseUrl)) {
             add(reviewModeOwnerKey(guest, host))
-            add(reviewModeOwnerKey(settings, host))
+            if (!disconnecting) add(reviewModeOwnerKey(settings, host))
         }
     }
 }

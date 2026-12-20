@@ -18,7 +18,7 @@ import {
 import { ReviewCardHeadTags, ReviewCardTagsLink } from "./ReviewCardHeadTags";
 import { ReviewEmptyPane, type ReviewEmptyPaneProps } from "./ReviewEmptyPane";
 import { ReviewShortcutHint } from "./ReviewShortcutHint";
-import { ReviewEyeIcon, ReviewRatingIcon } from "./ReviewIcons";
+import { ReviewBackIcon, ReviewEyeIcon, ReviewRatingIcon } from "./ReviewIcons";
 import { reviewRatingShortcutKeys } from "../input/reviewShortcutKeys";
 import type { ReviewShortcutPointerEnterHandler } from "../input/useReviewKeyboardShortcuts";
 import type { ReviewButtonOption } from "./reviewRatingOptions";
@@ -39,6 +39,13 @@ const REVIEW_SCROLL_INTO_VIEW_OPTIONS = {
   container: "nearest",
   inline: "nearest",
 } as const satisfies ScrollIntoViewOptions & { container: "nearest" };
+
+type ReviewUndoAction = Readonly<{
+  targetId: string | undefined;
+  pending: boolean;
+  disabled: boolean;
+  onUndo: () => Promise<void>;
+}>;
 
 export type ReviewPaneProps = Readonly<{
   canDefer: boolean;
@@ -61,6 +68,8 @@ export type ReviewPaneProps = Readonly<{
   onRequestTagFilter: (tag: string) => void;
   onRequestTextSelection: (side: ReviewSpeechSide) => void;
   onRevealAnswer: () => void;
+  onHideAnswer: () => void;
+  undoAction: ReviewUndoAction | null;
   onReview: (card: Card, rating: ReviewRating) => Promise<void>;
   onShortcutButtonPointerEnter: ReviewShortcutPointerEnterHandler;
   onToggleSpeech: (side: ReviewSpeechSide, sourceText: string) => void;
@@ -101,6 +110,8 @@ type ReviewActiveCardPaneProps = Readonly<{
   onRequestTagFilter: (tag: string) => void;
   onRequestTextSelection: (side: ReviewSpeechSide) => void;
   onRevealAnswer: () => void;
+  onHideAnswer: () => void;
+  undoButton: ReactElement | null;
   onReview: (card: Card, rating: ReviewRating) => Promise<void>;
   onShortcutButtonPointerEnter: ReviewShortcutPointerEnterHandler;
   onToggleSpeech: (side: ReviewSpeechSide, sourceText: string) => void;
@@ -256,6 +267,29 @@ function ReviewRatingButtonColumn(props: ReviewRatingButtonColumnProps): ReactEl
   );
 }
 
+function ReviewUndoButton(props: Readonly<{
+  action: ReviewUndoAction;
+  onShortcutButtonPointerEnter: ReviewShortcutPointerEnterHandler;
+}>): ReactElement {
+  const { t } = useI18n();
+  const { action, onShortcutButtonPointerEnter } = props;
+
+  return (
+    <button
+      type="button"
+      className="ghost-btn review-study-btn"
+      aria-label={t("reviewScreen.actions.undoAriaLabel")}
+      aria-busy={action.pending}
+      disabled={action.disabled}
+      onClick={() => void action.onUndo()}
+      onPointerEnter={onShortcutButtonPointerEnter}
+      data-testid="review-undo"
+    >
+      {action.pending ? t("common.loading") : t("reviewScreen.actions.undo")}
+    </button>
+  );
+}
+
 function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
   const {
     canDefer,
@@ -274,6 +308,8 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
     onRequestTagFilter,
     onRequestTextSelection,
     onRevealAnswer,
+    onHideAnswer,
+    undoButton,
     onReview,
     onShortcutButtonPointerEnter,
     onToggleSpeech,
@@ -297,8 +333,13 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
   const controlsRef = useRef<HTMLDivElement>(null);
   const frontTargetRef = useRef<HTMLDivElement>(null);
   const backTargetRef = useRef<HTMLDivElement>(null);
-  const previousPresentationIdRef = useRef<string | null>(null);
-  const wasAnswerVisibleRef = useRef(false);
+  const wasAnswerVisibleRef = useRef(isAnswerVisible);
+  const manualScrollRef = useRef<{
+    presentationId: string;
+    isAnswerVisible: boolean;
+    top: number;
+    answer: { offset: number; visibleHeight: number } | null;
+  } | null>(null);
   const shortcutTarget: ReviewCardShortcutTarget = { copyButtonRef: activeSideCopyButtonRef };
 
   function openSelectedCardEditor(trigger: HTMLButtonElement): void {
@@ -306,33 +347,96 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
   }
 
   useLayoutEffect(() => {
-    const didCardChange = previousPresentationIdRef.current !== presentationId;
-    const didRevealAnswer = !didCardChange && !wasAnswerVisibleRef.current && isAnswerVisible;
+    const stack = contentRef.current;
+    // Activity reconnects this layout effect before the ancestor's surfaceRef.
+    const pane = stack?.parentElement ?? null;
+    const dock = controlsRef.current;
+    const front = frontTargetRef.current;
+    const target = isAnswerVisible ? backTargetRef.current : front;
+    if (pane === null || stack === null || dock === null || front === null || target === null) return;
 
-    previousPresentationIdRef.current = presentationId;
+    const updateScrollContainer = (): HTMLElement => {
+      const style = getComputedStyle(pane);
+      const available = pane.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.rowGap);
+      const canPinDock = dock.getBoundingClientRect().height + parseFloat(getComputedStyle(stack).minHeight) <= available;
+      stack.toggleAttribute("data-scrollable", canPinDock);
+      return canPinDock ? stack : pane;
+    };
+
+    let scroller = updateScrollContainer();
+    const saved = manualScrollRef.current;
+    let manual = saved?.presentationId === presentationId && saved.isAnswerVisible === isAnswerVisible
+      ? saved
+      : null;
+
+    const restoreScroll = (): void => {
+      if (manual === null) {
+        target.scrollIntoView(REVIEW_SCROLL_INTO_VIEW_OPTIONS);
+      } else if (manual.answer === null) {
+        scroller.scrollTop = manual.top;
+      } else {
+        const { offset, visibleHeight } = manual.answer;
+        const viewport = scroller.getBoundingClientRect();
+        const answer = target.getBoundingClientRect();
+        // Keep the reading offset unless reflow would hide the previously visible answer.
+        const heightToKeep = Math.min(visibleHeight, answer.height);
+        const nextOffset = offset > 0
+          ? Math.min(offset, Math.max(0, viewport.height - heightToKeep))
+          : Math.max(offset, heightToKeep - answer.height);
+        scroller.scrollTop += answer.top - viewport.top - nextOffset;
+      }
+    };
+    restoreScroll();
+    const didChangeSide = wasAnswerVisibleRef.current !== isAnswerVisible;
     wasAnswerVisibleRef.current = isAnswerVisible;
-
-    if (didCardChange) {
-      frontTargetRef.current?.scrollIntoView(REVIEW_SCROLL_INTO_VIEW_OPTIONS);
-      return;
+    const active = document.activeElement;
+    if (didChangeSide && (active === document.body || active === pane || active === front)) {
+      target.focus({ preventScroll: true });
     }
+    if (typeof ResizeObserver === "undefined") return;
 
-    if (didRevealAnswer) {
-      backTargetRef.current?.scrollIntoView(REVIEW_SCROLL_INTO_VIEW_OPTIONS);
-    }
+    let top = scroller.scrollTop;
+    const rememberScroll = (event: Event): void => {
+      if (event.target !== scroller || scroller.scrollTop === top) return;
+      top = scroller.scrollTop;
+      const viewport = scroller.getBoundingClientRect();
+      const bounds = target.getBoundingClientRect();
+      const visibleHeight = Math.min(bounds.bottom, viewport.bottom) - Math.max(bounds.top, viewport.top);
+      const answer = isAnswerVisible && visibleHeight > 0
+        ? { offset: bounds.top - viewport.top, visibleHeight }
+        : null;
+      manual = { presentationId, isAnswerVisible, top, answer };
+    };
+    const observer = new ResizeObserver(() => {
+      const previous = scroller;
+      scroller = updateScrollContainer();
+      if (isAnswerVisible || (manual !== null && scroller !== previous)) restoreScroll();
+      top = scroller.scrollTop;
+    });
+    observer.observe(pane);
+    observer.observe(dock, { box: "border-box" });
+    observer.observe(front);
+    pane.addEventListener("scroll", rememberScroll);
+    stack.addEventListener("scroll", rememberScroll);
+    return () => {
+      manualScrollRef.current = manual;
+      observer.disconnect();
+      pane.removeEventListener("scroll", rememberScroll);
+      stack.removeEventListener("scroll", rememberScroll);
+    };
   }, [isAnswerVisible, presentationId]);
 
   return (
     <>
-      <div className="review-pane-head" ref={headerRef}>
-        <ReviewCardHeadTags
-          key={selectedCard.cardId}
-          onRequestTagFilter={onRequestTagFilter}
-          tags={selectedCard.tags}
-        />
-      </div>
       <div className="review-card-stack" ref={contentRef}>
-        <div className="review-card-scroll-target" ref={frontTargetRef}>
+        <div className="review-pane-head" ref={headerRef}>
+          <ReviewCardHeadTags
+            key={selectedCard.cardId}
+            onRequestTagFilter={onRequestTagFilter}
+            tags={selectedCard.tags}
+          />
+        </div>
+        <div className="review-card-scroll-target" tabIndex={-1} ref={frontTargetRef}>
           <ReviewCardSide
             label={frontSideLabel}
             aiButtonAriaLabel={null}
@@ -362,7 +466,7 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
         </div>
 
         {isAnswerVisible ? (
-          <div className="review-card-scroll-target" ref={backTargetRef}>
+          <div className="review-card-scroll-target" tabIndex={-1} ref={backTargetRef}>
             <ReviewCardSide
               label={backSideLabel}
               aiButtonAriaLabel={t("reviewScreen.aiOpenAriaLabel", {
@@ -396,18 +500,36 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
         {reviewRatingErrorMessage === "" ? null : (
           <p className="error-banner" role="alert">{reviewRatingErrorMessage}</p>
         )}
-        {showLater && !isAnswerVisible ? (
+        {isAnswerVisible ? (
           <button
             type="button"
-            className="ghost-btn review-later-btn"
-            aria-label={t("reviewScreen.actions.laterAriaLabel")}
-            disabled={!canDefer}
-            onClick={() => void onLater()}
+            className="ghost-btn review-study-btn"
+            aria-label={t("reviewScreen.actions.backAriaLabel")}
+            disabled={isSubmitting}
+            onClick={onHideAnswer}
             onPointerEnter={onShortcutButtonPointerEnter}
-            data-testid="review-later"
+            data-testid="review-back"
           >
-            {t("reviewScreen.actions.later")}
+            <ReviewBackIcon />
+            <span>{t("reviewScreen.actions.back")}</span>
           </button>
+        ) : showLater || undoButton !== null ? (
+          <div className="review-study-actions">
+            {undoButton}
+            {showLater ? (
+              <button
+                type="button"
+                className="ghost-btn review-study-btn review-later-btn"
+                aria-label={t("reviewScreen.actions.laterAriaLabel")}
+                disabled={!canDefer}
+                onClick={() => void onLater()}
+                onPointerEnter={onShortcutButtonPointerEnter}
+                data-testid="review-later"
+              >
+                {t("reviewScreen.actions.later")}
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {isAnswerVisible ? (
           reviewButtonErrorMessage !== "" ? (
@@ -469,6 +591,7 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
 
 export function ReviewPane(props: ReviewPaneProps): ReactElement {
   const surfaceRef = useRef<HTMLElement>(null);
+  const emptyControlsRef = useRef<HTMLDivElement>(null);
   const {
     canDefer,
     showLater,
@@ -490,6 +613,8 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
     onRequestTagFilter,
     onRequestTextSelection,
     onRevealAnswer,
+    onHideAnswer,
+    undoAction,
     onReview,
     onShortcutButtonPointerEnter,
     onToggleSpeech,
@@ -503,6 +628,9 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
     selectedFrontSpeakableText,
     workspaceId,
   } = props;
+  const undoButton = undoAction === null ? null : (
+    <ReviewUndoButton key={undoAction.targetId} action={undoAction} onShortcutButtonPointerEnter={onShortcutButtonPointerEnter} />
+  );
   const reviewPaneState = resolveReviewPaneState(isInitialReviewLoad, selectedCard);
   const reviewPaneEmptyReason = resolveReviewPaneEmptyReason(isInitialReviewLoad, selectedCard, emptyPaneProps.hasCards && !emptyPaneProps.isPractice);
 
@@ -539,7 +667,18 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
           workspaceId={workspaceId}
         />
       ) : null}
-      {reviewPaneState === "empty" && hasLoadedReviewData ? <ReviewEmptyPane {...emptyPaneProps} surfaceRef={surfaceRef} /> : null}
+      {reviewPaneState === "empty" && hasLoadedReviewData ? (
+        <>
+          <ReviewEmptyPane
+            {...emptyPaneProps}
+            surfaceRef={surfaceRef}
+            controlsRef={undoButton === null ? undefined : emptyControlsRef}
+          />
+          {undoButton !== null ? (
+            <div className="review-actions-dock" ref={emptyControlsRef}>{undoButton}</div>
+          ) : null}
+        </>
+      ) : null}
       {reviewPaneState === "card" && selectedCard !== null && presentationId !== null ? (
         <ReviewActiveCardPane
           canDefer={canDefer}
@@ -558,6 +697,8 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
           onRequestTagFilter={onRequestTagFilter}
           onRequestTextSelection={onRequestTextSelection}
           onRevealAnswer={onRevealAnswer}
+          onHideAnswer={onHideAnswer}
+          undoButton={undoButton}
           onReview={onReview}
           onShortcutButtonPointerEnter={onShortcutButtonPointerEnter}
           onToggleSpeech={onToggleSpeech}

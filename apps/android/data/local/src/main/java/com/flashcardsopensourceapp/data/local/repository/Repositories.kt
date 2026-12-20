@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.repository
 
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
+import com.flashcardsopensourceapp.data.local.model.review.StudySettlement
 import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataSummary
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructions
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructionsScope
@@ -83,9 +84,13 @@ import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewSched
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSeriesSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressStreakLeaderboardSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummarySnapshot
+import com.flashcardsopensourceapp.data.local.model.review.StudyEntry
+import com.flashcardsopensourceapp.data.local.model.review.StudyRestore
+import com.flashcardsopensourceapp.data.local.model.review.StudyFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewCard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
+import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptConfig
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptCounters
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilterOptions
 import com.flashcardsopensourceapp.data.local.model.review.WorkspaceReviewDueCount
@@ -166,13 +171,36 @@ data class ReviewTimelinePins(
 )
 
 interface ReviewRepository {
+    fun observeStudySettlements(scope: ReviewActionScope): Flow<StudySettlement>
+    fun observeStudyUnsupported(scope: ReviewActionScope): Flow<Boolean>
+    fun observeStudyTop(scope: ReviewActionScope): Flow<StudyEntry?>
+
+    suspend fun recordStudyReview(
+        scope: ReviewActionScope, filter: StudyFilter, card: ReviewCard, rating: ReviewRating, tappedAtMillis: Long,
+        restored: StudyRestore?
+    ): String
+
+    suspend fun deferStudyReview(
+        scope: ReviewActionScope, filter: StudyFilter, card: ReviewCard, tappedAtMillis: Long, delaySeconds: Int,
+        restored: StudyRestore?
+    ): String
+
+    suspend fun recordStudyPractice(
+        scope: ReviewActionScope, filter: StudyFilter, advance: PracticeAdvance, rating: ReviewRating?
+    ): String
+
+    suspend fun undoStudy(scope: ReviewActionScope, targetActionId: String, tappedAtMillis: Long): StudyRestore
+
     fun observeReviewOwner(): Flow<ReviewOwner>
     fun observeReviewActionScope(workspaceIds: Flow<String?>): Flow<Result<ReviewActionScope?>>
     fun isCurrentReviewScope(scope: ReviewActionScope): Boolean
     fun observeReviewTiming(): Flow<ReviewTimingPreferences>
     fun currentReviewTiming(): ReviewTimingPreferences
 
-    fun observePracticeSession(scope: ReviewActionScope, selectedFilter: Flow<ReviewFilter>): Flow<PracticeSession>
+    fun newPracticeSession(scope: ReviewActionScope, selectedFilter: ReviewFilter): PracticeSession
+    fun observePracticeSession(
+        scope: ReviewActionScope, selectedFilter: Flow<ReviewFilter>, initial: PracticeSession
+    ): Flow<PracticeSession>
 
     suspend fun deferReviewCard(
         scope: ReviewActionScope,
@@ -239,7 +267,7 @@ interface ReviewRepository {
         pins: ReviewTimelinePins?
     ): ReviewTimelinePage
 
-    suspend fun loadReviewPromptCounters(nowMillis: Long, zoneId: ZoneId): ReviewPromptCounters
+    suspend fun loadReviewPromptCounters(nowMillis: Long, zoneId: ZoneId, config: ReviewPromptConfig): ReviewPromptCounters
 
     /** The card while it is due and in [selectedFilter] in the current workspace; pending ratings are the caller's to exclude. */
     suspend fun loadActiveReviewCard(selectedFilter: ReviewFilter, cardId: String): ReviewCard?

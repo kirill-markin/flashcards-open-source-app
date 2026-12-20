@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.account
 
 import android.util.Log
+import androidx.room.withTransaction
 import com.flashcardsopensourceapp.data.local.model.sync.preservingLocalAccountIdentity
 import java.io.File
 
@@ -781,11 +782,11 @@ class LocalCloudAccountRepository(
         val updatedProfile = progressRemoteReader.updateCommunityLeaderboardParticipation(
             leaderboardParticipationEnabled = leaderboardParticipationEnabled
         )
-        // A participation change flips the leaderboard payload server-side immediately,
-        // while the cached payload would stay rendered until its hourly nextRefreshAfter.
-        // Dropping the cache makes the next Progress visit refetch the correct status.
-        database.progressRemoteCacheDao().deleteAllProgressLeaderboardCaches()
-        database.progressRemoteCacheDao().deleteAllProgressStreakLeaderboardCaches()
+        database.withTransaction {
+            database.leaderboardParticipationRevision.incrementAndGet()
+            database.progressRemoteCacheDao().deleteAllProgressLeaderboardCaches()
+            database.progressRemoteCacheDao().deleteAllProgressStreakLeaderboardCaches()
+        }
         return updatedProfile
     }
 

@@ -125,6 +125,12 @@ extension FlashcardsStore {
         try self.cloudRuntime.checkSyncGeneration(originalSyncGeneration)
         try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: originalSession)
         if currentWorkspaceId == selectedWorkspace.workspaceId {
+            let database = try requireLocalDatabase(database: self.database)
+            let membership = try ProgressWorkspaceMembership.read(core: database.core, userId: originalSession.userId)
+            if membership.retired.contains(selectedWorkspace.workspaceId) {
+                try database.switchActiveWorkspace(workspace: selectedWorkspace, linkedSession: originalSession)
+                self.handleProgressContextDidChange(now: Date())
+            }
             return
         }
 

@@ -145,15 +145,3 @@ data class ProgressReviewScheduleCardDueEntity(
     val workspaceId: String,
     val dueAtMillis: Long?
 )
-
-// Query projections over review_logs for the leaderboard viewer projection. Qualified
-// reviews are Hard/Good/Easy; Again never counts.
-data class ProgressQualifiedReviewWorkspaceCountEntity(
-    val workspaceId: String,
-    val qualifiedReviewCount: Int
-)
-
-data class ProgressQualifiedReviewTimeEntity(
-    val workspaceId: String,
-    val reviewedAtMillis: Long
-)

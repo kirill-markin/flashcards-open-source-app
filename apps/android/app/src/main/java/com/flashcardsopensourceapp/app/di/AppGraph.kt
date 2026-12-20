@@ -17,6 +17,7 @@ import com.flashcardsopensourceapp.data.local.repository.billing.LocalPaywallRep
 import com.flashcardsopensourceapp.app.AutoSyncController
 import com.flashcardsopensourceapp.app.appicon.syncLauncherAppIcon
 import com.flashcardsopensourceapp.app.TestTechnicalErrorDialogPreviewController
+import com.flashcardsopensourceapp.app.appendMediaUploadWorker
 import com.flashcardsopensourceapp.app.enqueueMediaUploadWorker
 import com.flashcardsopensourceapp.app.scheduleMediaDownloads
 import com.flashcardsopensourceapp.app.navigation.AppPackageInfo
@@ -93,6 +94,7 @@ import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.core.buildAppDatabase
 import com.flashcardsopensourceapp.data.local.database.core.closeAppDatabase
+import com.flashcardsopensourceapp.data.local.database.review.hasWorkspaceReviewLogsBetween
 import com.flashcardsopensourceapp.data.local.network.OkHttpSignedPutUploader
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsStore
 import com.flashcardsopensourceapp.data.local.notifications.SharedPreferencesReviewNotificationsStore
@@ -395,7 +397,7 @@ class AppGraph(
         notificationsMasterEnabledProvider = {
             reviewNotificationsStore.loadSettings().isEnabled
         },
-        reviewLogDao = database.reviewLogDao(),
+        hasWorkspaceReviewLogsBetween = database::hasWorkspaceReviewLogsBetween,
         scheduler = strictRemindersScheduler,
         notificationDeliveryGate = notificationDeliveryGate,
         currentWorkspaceIdProvider = {
@@ -848,6 +850,7 @@ class AppGraph(
                 analyticsClient::applyProductAnalyticsConsent
             )
         }
+        syncLocalStore.bindBootstrapMediaUploads { appendMediaUploadWorker(applicationContext, 0L) }
         syncLocalStore.bindGuestMerge(stylePreview::onGuestMerged)
         localCloudAccountRepository.bindStylePreferencesSaved(stylePreview::onStylePreferencesSaved)
         analyticsNetworkMonitor.startObservingConnectivityRestored(

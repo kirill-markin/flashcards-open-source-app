@@ -127,7 +127,7 @@ export function createProgressSummaryResponse(): ProgressSummaryResponse {
     },
     generatedAt: "2026-04-17T10:11:12.000Z",
     reviewHistoryWatermarks: [
-      { workspaceId: "workspace-1", reviewSequenceId: 42 },
+      { workspaceId: "workspace-1", reviewSequenceId: 42, cancellationSequenceId: 0 },
     ],
   };
 }
@@ -165,7 +165,7 @@ export function createProgressSeries(): ProgressSeries {
     ],
     generatedAt: "2026-04-17T10:11:12.000Z",
     reviewHistoryWatermarks: [
-      { workspaceId: "workspace-1", reviewSequenceId: 42 },
+      { workspaceId: "workspace-1", reviewSequenceId: 42, cancellationSequenceId: 0 },
     ],
   };
 }
@@ -186,7 +186,7 @@ export function createProgressReviewSchedule(): ProgressReviewSchedule {
       { key: "later", count: 16 },
     ],
     reviewHistoryWatermarks: [
-      { workspaceId: "workspace-1", reviewSequenceId: 42 },
+      { workspaceId: "workspace-1", reviewSequenceId: 42, cancellationSequenceId: 0 },
     ],
   };
 }

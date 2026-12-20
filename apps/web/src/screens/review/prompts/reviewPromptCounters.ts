@@ -86,14 +86,11 @@ function recentReviewDays(workspaceIds: ReadonlyArray<string>, timeZone: string,
   }, limit);
 }
 
-/**
- * `reviewDays` stops at `reviewDayLimit`, the largest `minReviewDays` any active prompt compares
- * against, so it is exact for every such comparison.
- */
+// Each counter can stop at the largest threshold compared by an enabled prompt.
 export async function loadReviewPromptCounters(
   workspaceIds: ReadonlyArray<string>,
   now: Date,
-  reviewDayLimit: number,
+  limits: ReviewPromptCounters,
 ): Promise<ReviewPromptCounters> {
   const dateContext = buildProgressDateContext(now);
   const browserFormatter = createWallClockFormatter(dateContext.timeZone);
@@ -104,18 +101,19 @@ export async function loadReviewPromptCounters(
       timeZone: dateContext.timeZone,
       from: "0001-01-01",
       to: dateContext.today,
-    }),
+    }, limits.totalReviews),
     countLocalReviewEventsReviewedBetween(
       workspaceIds,
       resolveReviewPromptDayStart(today, browserFormatter),
       resolveReviewPromptDayStart(shiftLocalDate(today, 1), browserFormatter),
+      limits.reviewsToday,
     ),
-    recentReviewDays(workspaceIds, dateContext.timeZone, reviewDayLimit),
+    recentReviewDays(workspaceIds, dateContext.timeZone, limits.reviewDays),
   ]);
 
   return {
     totalReviews: dailyReviews.reduce((total, point) => total + point.reviewCount, 0),
     reviewsToday,
-    reviewDays: Math.min(reviewDayLimit, reviewDays.size),
+    reviewDays: Math.min(limits.reviewDays, reviewDays.size),
   };
 }

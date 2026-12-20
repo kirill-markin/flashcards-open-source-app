@@ -103,7 +103,7 @@ test("loadUserProgressSeriesInExecutor returns a zero-filled series for an empty
       { date: "2026-04-13", state: "missed" },
     ],
     reviewHistoryWatermarks: [
-      { workspaceId: "workspace-1", reviewSequenceId: 0 },
+      { workspaceId: "workspace-1", reviewSequenceId: 0, cancellationSequenceId: 0 },
     ],
     practice: { answerCount: 0, distinctCardCount: 0 },
     practiceHistoryWatermarks: [
@@ -243,8 +243,8 @@ test("loadUserProgressSeriesInExecutor fills gaps and merges rating breakdowns a
     mixedRatingDay.againCount + mixedRatingDay.hardCount + mixedRatingDay.goodCount + mixedRatingDay.easyCount,
   );
   assert.deepEqual(progress.reviewHistoryWatermarks, [
-    { workspaceId: "workspace-1", reviewSequenceId: 4 },
-    { workspaceId: "workspace-2", reviewSequenceId: 3 },
+    { workspaceId: "workspace-1", reviewSequenceId: 4, cancellationSequenceId: 0 },
+    { workspaceId: "workspace-2", reviewSequenceId: 3, cancellationSequenceId: 0 },
   ]);
 });
 
@@ -323,7 +323,7 @@ test("loadUserProgressSeriesInExecutor buckets review counts by canonical review
     materializationQueryMatch.index < reviewQueryMatch.index,
     "Expected active review day materialization before daily review count loading",
   );
-  assert.match(materializationQuery.text, /INSERT INTO progress\.user_active_review_days/);
+  assert.match(materializationQuery.text, /progress\.refresh_current_study_day/);
   assert.match(materializationQuery.text, /WHERE review_events\.reviewed_by_user_id = \$1/);
   assert.match(materializationQuery.text, /AND review_events\.workspace_id = \$3/);
   assert.doesNotMatch(materializationQuery.text, /review_events\.rating/);
@@ -334,7 +334,7 @@ test("loadUserProgressSeriesInExecutor buckets review counts by canonical review
   ]);
 
   const activeDayQuery = recordedQueries.find((query) => (
-    query.text.includes("FROM progress.user_active_review_days AS active_days")
+    query.text.includes("ORDER BY active_days.local_date ASC")
   ));
   if (activeDayQuery === undefined) {
     assert.fail("Expected an active review day read query to be recorded");
@@ -566,7 +566,7 @@ test("loadUserProgressSeriesInExecutor applies user scope for memberships and wo
 
   const materializationQueries = recordedQueries.filter((query) => (
     query.text.includes("WITH target_review_events AS")
-    && query.text.includes("INSERT INTO progress.user_active_review_days")
+    && query.text.includes("progress.refresh_current_study_day")
   ));
   assert.equal(materializationQueries.length, 2);
   assert.ok(materializationQueries.every((query) => (
@@ -579,7 +579,7 @@ test("loadUserProgressSeriesInExecutor applies user scope for memberships and wo
   ]);
 
   const activeDayQueries = recordedQueries.filter((query) => (
-    query.text.includes("FROM progress.user_active_review_days AS active_days")
+    query.text.includes("ORDER BY active_days.local_date ASC")
   ));
   assert.equal(activeDayQueries.length, 1);
   assert.deepEqual(activeDayQueries[0]?.params, ["user-1"]);

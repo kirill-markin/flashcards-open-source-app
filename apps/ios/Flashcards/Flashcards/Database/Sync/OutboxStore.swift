@@ -7,6 +7,7 @@ struct PendingUserAddition {
 }
 
 private struct CardOutboxPayload: Codable {
+    let dispatched: Bool
     let cardId: String
     let frontText: String
     let backText: String
@@ -15,6 +16,7 @@ private struct CardOutboxPayload: Codable {
     let tags: [String]
     let status: CardStatus?
     let statusOnly: Bool?
+    let contentOnly: Bool?
     let previouslyReviewable: Bool
     let dueAt: String?
     let createdAt: String
@@ -30,7 +32,9 @@ private struct CardOutboxPayload: Codable {
 }
 
 private struct CardOutboxIntent: Decodable {
+    let dispatched: Bool?
     let statusOnly: Bool?
+    let contentOnly: Bool?
 }
 
 private struct LegacyCardOutboxPayload: Decodable {
@@ -65,7 +69,8 @@ private struct DeckOutboxPayload: Codable {
     let deletedAt: String?
 }
 
-private struct WorkspaceSchedulerSettingsOutboxPayload: Codable {
+private struct WorkspaceSchedulerSettingsOutboxPayload: Encodable {
+    let dispatched = false
     let algorithm: String
     let desiredRetention: Double
     let learningStepsMinutes: [Int]
@@ -118,7 +123,18 @@ struct DeletedOutboxEntriesSummary: Hashable {
 struct OutboxStore {
     let core: DatabaseCore
 
-    private static let contentPredicate = "entity_type NOT IN ('review_deferral', 'practice_answer')"
+    // A crash can leave a claim with no recorded failure. Only study writes have
+    // always claimed before transport, so legacy settings need an explicit marker.
+    static let unprocessedDispatchHistory = """
+        ((attempt_count = 0 AND json_type(payload_json, '$.unprocessedAttempts') IS NULL
+            AND (json_type(payload_json, '$.dispatched') IS 'false'
+                OR (entity_type IN ('study_action', 'study_undo') AND json_type(payload_json, '$.dispatched') IS NULL)))
+         OR (attempt_count > 0 AND json_type(payload_json, '$.dispatched') IS 'false'
+            AND json_type(payload_json, '$.unprocessedAttempts') IS 'integer'
+            AND json_extract(payload_json, '$.unprocessedAttempts') = attempt_count))
+        """
+
+    private static let contentPredicate = "entity_type NOT IN ('review_deferral', 'practice_answer', 'study_action', 'study_undo')"
 
     // Local receipt only. Never infer a terminal outcome from an error message or retry count.
     static let rejectedPracticePredicate = "entity_type = 'practice_answer' AND operation_type = 'rejected'"
@@ -126,7 +142,8 @@ struct OutboxStore {
     // An installation can serve several owners. Match the private row for delivery and unlink alike.
     private static let ownedReviewOperationPredicate = """
         installation_id = ? AND (
-            (entity_type = 'review_deferral' AND EXISTS (
+            (entity_type IN ('study_action', 'study_undo') AND json_extract(payload_json, '$.ownerId') = :owner)
+            OR (entity_type = 'review_deferral' AND EXISTS (
                 SELECT 1 FROM review_deferrals d WHERE d.workspace_id = outbox.workspace_id
                     AND d.owner_id = :owner AND d.card_id = outbox.entity_id
                     AND d.last_operation_id = outbox.operation_id
@@ -163,19 +180,40 @@ struct OutboxStore {
         var deliveryPredicate = ""
         if case .push(let scope) = selection {
             deliveryPredicate = "AND (\(Self.contentPredicate) OR (\(Self.ownedReviewOperationPredicate)))"
+            // Do not deliver a later Undo ahead of a deferred creation or let an edit
+            // bypass its pending study write on a server without private sync.
+            if scope == nil || !excludingCardIds.isEmpty {
+                deliveryPredicate += """
+                 AND entity_type NOT IN ('study_action', 'study_undo')
+                 AND NOT (entity_type = 'workspace_scheduler_settings' AND EXISTS (
+                     SELECT 1 FROM outbox pending WHERE pending.workspace_id = outbox.workspace_id
+                     AND pending.entity_type = 'study_action' AND pending.rowid < outbox.rowid
+                     AND json_extract(pending.payload_json, '$.entry.payload.kind') = 'review_rating'
+                 ))
+                 AND NOT (entity_type = 'card' AND EXISTS (
+                     SELECT 1 FROM outbox pending WHERE pending.workspace_id = outbox.workspace_id
+                     AND pending.entity_type IN ('study_action', 'study_undo') AND pending.rowid < outbox.rowid
+                     AND json_extract(pending.payload_json, '$.entry.payload.cardId') = outbox.entity_id
+                 ))
+                """
+            }
             values.append(scope.map { .text($0.installationId) } ?? .null)
             values.append(scope.map { .text($0.ownerId) } ?? .null)
         }
         return try self.core.query(
             sql: """
             SELECT operation_id, workspace_id, entity_type, entity_id, operation_type, payload_json, client_updated_at,
-                created_at, attempt_count, last_error, review_schedule_impact, guest_demo_cleanup_dispatched
+                created_at, attempt_count, last_error, review_schedule_impact, guest_demo_cleanup_dispatched,
+                CASE WHEN entity_type IN ('study_action', 'study_undo', 'workspace_scheduler_settings')
+                    THEN \(Self.unprocessedDispatchHistory) ELSE 0 END
             FROM outbox
             WHERE workspace_id = ? AND NOT (\(Self.rejectedPracticePredicate)) AND NOT EXISTS (
                 SELECT 1 FROM json_each(?) WHERE value = CASE entity_type
                     WHEN 'card' THEN entity_id
                     WHEN 'review_deferral' THEN entity_id
                     WHEN 'practice_answer' THEN json_extract(payload_json, '$.cardId')
+                    WHEN 'study_action' THEN json_extract(payload_json, '$.entry.payload.cardId')
+                    WHEN 'study_undo' THEN json_extract(payload_json, '$.entry.payload.cardId')
                     WHEN 'review_event' THEN json_extract(payload_json, '$.cardId')
                 END
             )
@@ -205,6 +243,7 @@ struct OutboxStore {
                 workspaceId: DatabaseCore.columnText(statement: statement, index: 1),
                 createdAt: DatabaseCore.columnText(statement: statement, index: 7),
                 attemptCount: Int(DatabaseCore.columnInt64(statement: statement, index: 8)),
+                hasUnprocessedDispatchHistory: DatabaseCore.columnInt64(statement: statement, index: 12) == 1,
                 lastError: DatabaseCore.columnOptionalText(statement: statement, index: 9) ?? "",
                 reviewScheduleImpact: DatabaseCore.columnInt64(statement: statement, index: 10) != 0,
                 guestDemoCleanupDispatched: DatabaseCore.columnInt64(statement: statement, index: 11) != 0,
@@ -235,11 +274,25 @@ struct OutboxStore {
         workspaceId: String, limit: Int, deferringUserAdditionsForInstallationId: String?,
         reviewScope: ReviewModeScope?
     ) throws -> [PersistedOutboxEntry] {
+        var replay: BootstrapSchedulerReplay?
+        return try claimNextPushBatch(
+            workspaceId: workspaceId, limit: limit,
+            deferringUserAdditionsForInstallationId: deferringUserAdditionsForInstallationId, reviewScope: reviewScope,
+            verifiedScope: reviewScope, replay: &replay
+        )
+    }
+
+    func claimNextPushBatch(
+        workspaceId: String, limit: Int, deferringUserAdditionsForInstallationId: String?,
+        reviewScope: ReviewModeScope?, verifiedScope: ReviewModeScope?, replay: inout BootstrapSchedulerReplay?
+    ) throws -> [PersistedOutboxEntry] {
         while true {
             let (entries, claimed) = try self.core.inTransaction {
-                if let reviewScope {
+                guard reviewScope == nil || reviewScope == verifiedScope else { throw CancellationError() }
+                if let verifiedScope {
                     let settings = try WorkspaceSettingsStore(core: self.core).loadCloudSettings()
-                    guard try ReviewModeScope(workspaceId: workspaceId, cloudSettings: settings) == reviewScope else {
+                    guard (settings.activeWorkspaceId ?? settings.linkedWorkspaceId) == workspaceId,
+                          try ReviewModeScope(workspaceId: workspaceId, cloudSettings: settings) == verifiedScope else {
                         throw CancellationError()
                     }
                 }
@@ -248,10 +301,35 @@ struct OutboxStore {
                         workspaceId: workspaceId, installationId: installationId, operationIds: nil
                     ).map(\.cardId))
                 } ?? []
-                let entries = try self.loadOutboxEntries(
-                    workspaceId: workspaceId, limit: limit, excludingCardIds: deferredCardIds,
-                    selection: .push(reviewScope)
-                )
+                var entries: [PersistedOutboxEntry]
+                while true {
+                    entries = try self.loadOutboxEntries(
+                        workspaceId: workspaceId, limit: limit, excludingCardIds: deferredCardIds,
+                        selection: .push(reviewScope)
+                    )
+                    // Folding can bring another creation into this batch. Reload after either mutation.
+                    if let verifiedScope, try foldInitialCardStatuses(scope: verifiedScope, candidates: entries) { continue }
+                    if let clock = replay?.seedClock {
+                        let edits = entries.filter { $0.operation.entityType == .workspaceSchedulerSettings }
+                            .map { (id: $0.operationId, stamp: $0.operation.clientUpdatedAt) }
+                        if try orderSeededSchedulerEdits(workspaceId: workspaceId, edits: edits, after: clock) { continue }
+                    }
+                    break
+                }
+                // Recover uncertain receipts before checking any newly queued grades.
+                if replay != nil, let lastRetry = entries.lastIndex(where: { entry in
+                    if case .study(let write) = entry.operation.payload { return write.dispatched == true }
+                    return false
+                }), let nextGrade = entries[(lastRetry + 1)...].firstIndex(where: { entry in
+                    if case .study(let write) = entry.operation.payload {
+                        return entry.operation.entityType == .studyAction && write.entry.payload.kind == .reviewRating
+                    }
+                    return false
+                }) {
+                    entries.removeSubrange(nextGrade...)
+                }
+                try replay?.validate(entries)
+                try markDispatched(workspaceId: workspaceId, entries: entries)
                 let claimed = try entries.filter { entry in
                     guard case .guestDemoCleanup(let payload) = entry.operation.payload,
                           !entry.guestDemoCleanupDispatched else {
@@ -273,12 +351,131 @@ struct OutboxStore {
                     )
                     return true
                 }
+                // A lost response leaves the original UUID in the outbox even after server acceptance.
+                let dispatched = claimed.filter { $0.operation.entityType.isStudy }.map(\.operationId)
+                if !dispatched.isEmpty {
+                    try self.core.execute(
+                        sql: "INSERT OR IGNORE INTO study_progress_dispatch SELECT value FROM json_each(?)",
+                        values: [.text(try self.core.encodeJsonString(value: dispatched))]
+                    )
+                }
                 return (entries, claimed)
             }
             if entries.isEmpty || !claimed.isEmpty {
                 return claimed
             }
         }
+    }
+
+    func markDispatched(workspaceId: String, entries: [PersistedOutboxEntry]) throws {
+        try core.requireReviewModeTransaction()
+        let ids = entries.filter {
+            $0.operation.entityType.isStudy || $0.operation.entityType == .workspaceSchedulerSettings
+                || ($0.operation.entityType == .card && $0.operation.action == .upsert)
+        }.map(\.operationId)
+        guard !ids.isEmpty else { return }
+        try core.execute(
+            sql: """
+            UPDATE outbox SET payload_json = json_set(payload_json, '$.dispatched', json('true'))
+            WHERE workspace_id = ? AND operation_id IN (SELECT value FROM json_each(?))
+              AND json_extract(payload_json, '$.dispatched') IS NOT 1
+            """, values: [.text(workspaceId), .text(try core.encodeJsonString(value: ids))]
+        )
+    }
+
+    func releaseUnprocessedClaims(workspaceId: String, entries: [PersistedOutboxEntry]) throws -> Bool {
+        try core.requireReviewModeTransaction()
+        let unprocessed = entries.filter(\.hasUnprocessedDispatchHistory)
+        let ids = entries.filter(\.operation.undispatchedCardUpsert).map(\.operationId) + unprocessed.map(\.operationId)
+        if !ids.isEmpty {
+            // The failure recorded in this transaction still counts toward diagnostics.
+            try core.execute(
+                sql: """
+                UPDATE outbox SET payload_json = json_set(payload_json,
+                    '$.dispatched', json('false'), '$.unprocessedAttempts', attempt_count + 1)
+                WHERE workspace_id = ? AND operation_id IN (SELECT value FROM json_each(?))
+                  AND attempt_count = COALESCE(json_extract(payload_json, '$.unprocessedAttempts'), 0)
+                """, values: [.text(workspaceId), .text(try core.encodeJsonString(value: ids))]
+            )
+        }
+        return unprocessed.contains { entry in
+            guard case .study(let write) = entry.operation.payload else { return false }
+            return entry.operation.entityType == .studyAction && write.entry.payload.kind == .reviewRating
+        }
+    }
+
+    // A transient suspension would advance the server revision before the first tap.
+    // Only new-format card rows explicitly prove they were never sent, even after a crash.
+    private func foldInitialCardStatuses(scope: ReviewModeScope, candidates: [PersistedOutboxEntry]) throws -> Bool {
+        try core.requireReviewModeTransaction()
+        let cardIds = Set(candidates.compactMap { entry -> String? in
+            let op = entry.operation
+            guard op.entityType == .card, op.action == .upsert, !op.statusOnly, !op.contentOnly else { return nil }
+            return op.entityId
+        })
+        guard !cardIds.isEmpty else { return false }
+        // Separate owner ranges keep the foreign-tap check on the pending-study index.
+        let earlierTap = """
+        SELECT 1 FROM outbox prior
+        WHERE prior.workspace_id = :workspace AND prior.entity_type IN ('study_action', 'study_undo')
+          AND prior.rowid < t.rowid AND json_extract(prior.payload_json, '$.entry.payload.cardId') = first_tap.card_id
+          AND json_extract(prior.payload_json, '$.ownerId')
+        """
+        let edits = try core.query(
+            sql: """
+            WITH first_tap AS (
+                SELECT value AS card_id, (
+                    SELECT MIN(rowid) FROM outbox
+                    WHERE workspace_id = :workspace AND entity_type IN ('study_action', 'study_undo')
+                      AND json_extract(payload_json, '$.ownerId') = :owner
+                      AND json_extract(payload_json, '$.entry.payload.cardId') = value
+                ) AS tap FROM json_each(:cards)
+            ), before_tap AS MATERIALIZED (
+                SELECT c.rowid AS position, c.entity_id, c.operation_id, c.is_initial_create,
+                    json_extract(c.payload_json, '$.status') AS status,
+                    c.is_initial_create = 1 AND json_type(c.payload_json, '$.metadata.onboardingDemo') IS 'object' AS demo_create,
+                    json_extract(c.payload_json, '$.statusOnly') IS 1 AS status_only,
+                    c.installation_id = :installation AND c.operation_type = 'upsert'
+                      AND c.attempt_count = COALESCE(json_extract(c.payload_json, '$.unprocessedAttempts'), 0)
+                      AND json_type(c.payload_json, '$.dispatched') IS 'false'
+                      AND json_extract(c.payload_json, '$.deletedAt') IS NULL AS safe
+                FROM first_tap JOIN outbox t ON t.rowid = first_tap.tap
+                JOIN outbox c ON c.workspace_id = :workspace AND c.entity_type = 'card'
+                  AND c.entity_id = first_tap.card_id AND c.rowid < first_tap.tap
+                WHERE t.entity_type = 'study_action' AND t.installation_id = :installation
+                  AND json_extract(t.payload_json, '$.dispatched') IS NOT 1 AND t.attempt_count = 0
+                  AND NOT EXISTS (
+                      \(earlierTap) < :owner UNION ALL \(earlierTap) > :owner UNION ALL \(earlierTap) IS NULL
+                  )
+            )
+            SELECT operation_id, status_only, demo_create FROM before_tap
+            WHERE (status IS NOT NULL OR demo_create) AND entity_id IN (
+                SELECT entity_id FROM before_tap GROUP BY entity_id
+                HAVING SUM(is_initial_create) = 1 AND MIN(position) = MIN(CASE WHEN is_initial_create THEN position END)
+                  AND MIN(safe) = 1
+                  AND MAX(CASE WHEN status = 'active' THEN position END) > MAX(CASE WHEN status = 'suspended' THEN position END)
+            )
+            """, values: scope.bindings + [.text(try core.encodeJsonString(value: cardIds)), .text(scope.installationId)]
+        ) { statement in
+            (DatabaseCore.columnText(statement: statement, index: 0),
+             DatabaseCore.columnInt64(statement: statement, index: 1) != 0,
+             DatabaseCore.columnInt64(statement: statement, index: 2))
+        }
+        for (id, statusOnly, demoCreate) in edits {
+            if statusOnly {
+                try deleteOutboxEntries(operationIds: [id])
+            } else {
+                try core.execute(
+                    sql: """
+                    UPDATE outbox SET payload_json = json_remove(
+                        CASE WHEN ? THEN json_set(payload_json, '$.metadata.onboardingDemo.wasEdited', json('true'))
+                             ELSE payload_json END, '$.status'
+                    ), review_schedule_impact = is_initial_create WHERE operation_id = ?
+                    """, values: [.integer(demoCreate), .text(id)]
+                )
+            }
+        }
+        return !edits.isEmpty
     }
 
     func nextCardMutationTimestamp(card: Card, proposed: String) throws -> String {
@@ -306,7 +503,8 @@ struct OutboxStore {
             guard !cardIds.isEmpty else { return }
             let entries = try self.core.query(
                 sql: """
-                SELECT entity_id, operation_id, client_updated_at FROM outbox
+                SELECT entity_id, operation_id, client_updated_at, attempt_count > 0 OR json_extract(payload_json, '$.dispatched') IS 1
+                FROM outbox
                 WHERE workspace_id = ? AND entity_type = 'card' AND operation_type = 'upsert'
                     AND entity_id IN (SELECT value FROM json_each(?))
                 ORDER BY rowid ASC
@@ -316,13 +514,14 @@ struct OutboxStore {
                 (
                     cardId: DatabaseCore.columnText(statement: statement, index: 0),
                     operationId: DatabaseCore.columnText(statement: statement, index: 1),
-                    version: DatabaseCore.columnText(statement: statement, index: 2)
+                    version: DatabaseCore.columnText(statement: statement, index: 2),
+                    dispatched: DatabaseCore.columnInt64(statement: statement, index: 3) != 0
                 )
             }
             // Repair the full chain before a batch or bootstrap can retire its initial create.
             var lastVersions: [String: String] = [:]
             for entry in entries {
-                let version = try lastVersions[entry.cardId].map {
+                let version = try entry.dispatched ? entry.version : lastVersions[entry.cardId].map {
                     try cardMutationTimestamp(proposed: entry.version, after: $0)
                 } ?? entry.version
                 lastVersions[entry.cardId] = version
@@ -428,7 +627,7 @@ struct OutboxStore {
                 FROM outbox
                 WHERE workspace_id = ?
                     AND installation_id = ?
-                    AND entity_type = 'card'
+                    AND entity_type IN ('card', 'study_action', 'study_undo')
                     AND review_schedule_impact = 1
                 LIMIT 1
             )
@@ -698,6 +897,7 @@ struct OutboxStore {
         card: Card,
         statusChange: CardStatus?,
         statusOnly: Bool,
+        contentOnly: Bool,
         previouslyReviewable: Bool,
         isInitialCreate: Bool,
         reviewScheduleImpact: Bool
@@ -706,16 +906,41 @@ struct OutboxStore {
         try self.assertCardMaintenanceAllowsSnapshotWrites(workspaceId: workspaceId)
         #endif
         try self.cancelGuestDemoCleanup(workspaceId: workspaceId, cardId: card.cardId)
+        if previouslyReviewable && !card.isReviewable {
+            // A subsequent local reactivation must not restore older Undo targets.
+            try core.execute(
+                sql: """
+                INSERT OR IGNORE INTO study_invalidations(workspace_id, owner_id, action_id, operation_id)
+                SELECT workspace_id, json_extract(payload_json, '$.ownerId'), entity_id, :operation FROM outbox
+                WHERE workspace_id = :workspace AND entity_type = 'study_action'
+                    AND json_extract(payload_json, '$.entry.payload.cardId') = :card
+                UNION ALL
+                SELECT s.workspace_id, s.owner_id, json_extract(e.value, '$.actionId'), :operation
+                FROM study_state s, json_each(s.stack_json) e
+                WHERE s.workspace_id = :workspace AND json_extract(e.value, '$.payload.cardId') = :card
+                """, values: [.text(operationId), .text(workspaceId), .text(card.cardId)]
+            )
+        }
+        var metadata = card.metadata
+        if !isInitialCreate, let revision = try core.query(
+            sql: "SELECT revision FROM pending_card_tag_revisions WHERE workspace_id = ? AND card_id = ?",
+            values: [.text(workspaceId), .text(card.cardId)],
+            map: { DatabaseCore.columnInt64(statement: $0, index: 0) }
+        ).first {
+            metadata = metadata.withMaintenanceRevision(revision == 0 ? nil : revision)
+        }
         let payloadJson = try self.core.encodeJsonString(
             value: CardOutboxPayload(
+                dispatched: false,
                 cardId: card.cardId,
                 frontText: card.frontText,
                 backText: card.backText,
                 cardType: card.cardType,
-                metadata: card.metadata,
+                metadata: metadata,
                 tags: card.tags,
                 status: statusChange,
                 statusOnly: statusOnly ? true : nil,
+                contentOnly: contentOnly ? true : nil,
                 previouslyReviewable: previouslyReviewable,
                 dueAt: card.dueAt,
                 createdAt: card.createdAt,
@@ -937,7 +1162,7 @@ struct OutboxStore {
         )
     }
 
-    private func enqueueOutboxOperation(
+    func enqueueOutboxOperation(
         workspaceId: String,
         installationId: String,
         operationId: String,
@@ -949,6 +1174,7 @@ struct OutboxStore {
         isInitialCreate: Bool,
         reviewScheduleImpact: Bool
     ) throws {
+        try core.requireStableCloudServer()
         try self.core.execute(
             sql: """
             INSERT INTO outbox (
@@ -996,6 +1222,18 @@ struct OutboxStore {
         let payloadData = Data(payloadJson.utf8)
 
         switch entityType {
+        case .studyAction, .studyUndo:
+            let write = try self.core.decoder.decode(PendingStudyWrite.self, from: payloadData)
+            guard action == .append, entityId == write.entry.actionId,
+                  (entityType == .studyAction) == (operationId == entityId),
+                  entityType == .studyUndo || clientUpdatedAt == write.entry.occurredAt else {
+                throw LocalStoreError.database("Inconsistent study operation \(operationId)")
+            }
+            try write.entry.validate()
+            return SyncOperation(
+                operationId: operationId, entityType: entityType, entityId: entityId, action: action,
+                clientUpdatedAt: clientUpdatedAt, statusOnly: false, payload: .study(write)
+            )
         case .reviewDeferral:
             let payload = try self.core.decoder.decode(ReviewDeferralSyncPayload.self, from: payloadData)
             guard action == .upsert, payload.cardId == entityId else {
@@ -1041,7 +1279,9 @@ struct OutboxStore {
                         cardId: entityId,
                         payloadData: payloadData
                     )
-                )
+                ),
+                contentOnly: intent.contentOnly == true,
+                undispatchedCardUpsert: action == .upsert && intent.dispatched == false
             )
         case .deck:
             return SyncOperation(

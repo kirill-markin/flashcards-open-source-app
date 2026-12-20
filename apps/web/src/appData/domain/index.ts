@@ -850,7 +850,7 @@ export function buildReviewEvent(
 export function buildCardUpsertOperation(
   card: Card,
   status: Card["status"] | undefined,
-): Extract<CardUpsertOperation, { statusOnly?: never }> {
+): Extract<CardUpsertOperation, { statusOnly?: never }> & Readonly<{ contentOnly?: never }> {
   return {
     operationId: card.lastOperationId,
     entityType: "card",

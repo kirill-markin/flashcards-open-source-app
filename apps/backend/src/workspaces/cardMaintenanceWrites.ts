@@ -84,7 +84,9 @@ export async function resetCardsProgressInExecutor(
        SELECT workspace_id, 'card', card_id::text, 'upsert', replica_id, operation_id, client_updated_at
        FROM invalidated_cards ORDER BY card_id
      )
-     SELECT count(*)::int AS reset_count FROM invalidated_cards WHERE card_id = ANY($3::uuid[])`,
+     SELECT count(*) FILTER (WHERE card_id = ANY($3::uuid[]))::int AS reset_count,
+            count(content.invalidate_study_actions(workspace_id, card_id, 'reset'))
+     FROM invalidated_cards`,
     [resetAt, replicaId, resettableCards.map((card) => card.card_id), workspaceId, newCardIds],
   );
   if (reset.rows[0]?.reset_count !== resettableCards.length) {

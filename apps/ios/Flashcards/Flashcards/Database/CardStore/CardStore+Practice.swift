@@ -9,10 +9,29 @@ extension CardStore {
     // Limit raw workspace keys before filtering so even a sparse selection has a bounded scan.
     func loadPracticeCardKeys(
         workspaceId: String,
+        query: ReviewQueryDefinition,
         after: PracticeCardKey?,
         limit: Int
     ) throws -> [PracticeCardKey] {
         precondition(limit > 0)
+        if case .catalogImport = query {
+            let filter = try self.makeReviewQuerySQL(reviewQueryDefinition: query)
+            let cursor = after == nil ? "" : " AND (created_at, card_id) > (?, ?)"
+            let values: [SQLiteValue] = after.map { [.text($0.createdAt), .text($0.cardId)] } ?? []
+            return try self.core.query(
+                sql: """
+                SELECT created_at, card_id FROM cards INDEXED BY idx_cards_workspace_import_created
+                WHERE workspace_id = ? AND \(cardStoreReviewableSQL)\(filter.clause)\(cursor)
+                ORDER BY created_at, card_id LIMIT ?
+                """,
+                values: [.text(workspaceId)] + filter.values + values + [.integer(Int64(limit))]
+            ) { statement in
+                PracticeCardKey(
+                    createdAt: DatabaseCore.columnText(statement: statement, index: 0),
+                    cardId: DatabaseCore.columnText(statement: statement, index: 1)
+                )
+            }
+        }
         var keys: [PracticeCardKey] = []
         if let after {
             keys = try self.loadPracticeTimestampKeys(

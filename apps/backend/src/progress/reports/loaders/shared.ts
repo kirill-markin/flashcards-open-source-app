@@ -10,6 +10,7 @@ import type {
 type ReviewHistoryWatermarkRow = Readonly<{
   workspace_id: string;
   review_sequence_id: string | number;
+  cancellation_sequence_id: string | number;
 }>;
 
 type WorkspacePracticeRow = Readonly<{
@@ -47,7 +48,7 @@ function parseSequenceId(value: string | number): number {
 function normalizeSequenceId(
   value: string | number,
   workspaceId: string,
-  field: "review_sequence" | "practice_sequence",
+  field: "review_sequence" | "practice_sequence" | "cancellation_sequence",
 ): number {
   const normalizedValue = parseSequenceId(value);
   if (!Number.isSafeInteger(normalizedValue) || normalizedValue < 0) {
@@ -68,6 +69,7 @@ function mapReviewHistoryWatermarkRow(row: ReviewHistoryWatermarkRow): ProgressR
   return {
     workspaceId,
     reviewSequenceId: normalizeSequenceId(row.review_sequence_id, workspaceId, "review_sequence"),
+    cancellationSequenceId: normalizeSequenceId(row.cancellation_sequence_id, workspaceId, "cancellation_sequence"),
   };
 }
 
@@ -118,12 +120,16 @@ export async function loadReviewHistoryWatermarksInExecutor(
       ")",
       "SELECT",
       "requested_workspaces.workspace_id::text AS workspace_id,",
-      // The scalar MAX can use the workspace review-sequence index directly.
+      // Raw replication cursors never move backwards when the latest answer is undone.
       "COALESCE((",
       "SELECT MAX(review_events.review_sequence)",
       "FROM content.review_events AS review_events",
       "WHERE review_events.workspace_id = requested_workspaces.workspace_id",
-      "), 0) AS review_sequence_id",
+      "), 0) AS review_sequence_id,",
+      "COALESCE((",
+      "SELECT MAX(cancellation_sequence) FROM content.study_cancellations",
+      "WHERE workspace_id = requested_workspaces.workspace_id",
+      "), 0) AS cancellation_sequence_id",
       "FROM requested_workspaces",
       "ORDER BY requested_workspaces.workspace_id ASC",
     ].join(" "),
@@ -142,14 +148,11 @@ export async function loadWorkspacePracticeProgressInExecutor(
 ): Promise<WorkspacePracticeProgress> {
   // The cursor covers the entire private stream, even for an empty date range.
   const result = await executor.query<WorkspacePracticeRow>(
-    `SELECT COUNT(*) FILTER (WHERE in_period) AS answer_count,
-            COUNT(DISTINCT card_id) FILTER (WHERE in_period) AS distinct_card_count,
-            COALESCE(MAX(practice_sequence), 0) AS practice_sequence_id
-     FROM (
-       SELECT card_id, practice_sequence, local_date <@ daterange($3, $4, '[]') AS in_period
-       FROM content.practice_answers
-       WHERE user_id = $1 AND workspace_id = $2
-     ) AS answers`,
+    `SELECT COUNT(*) AS answer_count, COUNT(DISTINCT card_id) AS distinct_card_count,
+            COALESCE((SELECT MAX(practice_sequence) FROM content.practice_answers
+                      WHERE user_id = $1 AND workspace_id = $2), 0) AS practice_sequence_id
+     FROM content.effective_practice_answers
+     WHERE user_id = $1 AND workspace_id = $2 AND local_date <@ daterange($3, $4, '[]')`,
     [userId, workspaceId, period?.from ?? null, period?.to ?? null],
   );
   const row = result.rows[0];

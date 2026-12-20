@@ -43,6 +43,7 @@ import {
   ensureWorkspaceReplicaInExecutor,
 } from "../../sync/identity/replica";
 import { SYNC_WORKSPACE_FORK_REQUIRED } from "../../sync/conflicts/fork";
+import { studyScheduleSchema } from "../../sync/studyActions/contract";
 import {
   deleteGuestWorkspaceContentInExecutor,
   type GuestCardRecord,
@@ -834,24 +835,6 @@ async function maybeApplyGuestSchedulerInExecutor(
   );
 }
 
-/**
- * Merges already-synced guest cloud workspace state into the selected
- * destination workspace and returns the durable replica alias metadata that
- * must be recorded before the live guest rows are deleted.
- *
- * Cards, decks, review events, and media assets keep their existing ids by
- * default. The source content rows are deleted first inside the same
- * transaction to free the global ids, then cards/decks/media assets reuse
- * normal snapshot LWW behavior in the target workspace and review events reuse
- * append-only insert-or-no-op behavior. Media assets move as workspace-scoped
- * registry rows only: they keep pointing at the same deduplicated
- * `content.media_blobs` row, so no object storage bytes are copied. The backend
- * does not create card/deck/review/media id aliases or consume pending
- * client-local outbox rows. If an impossible global-id conflict still resolves
- * to a true third workspace, the guest entity is dropped only for clients that
- * declared dropped-entity reconciliation support; older clients receive a typed
- * error.
- */
 export async function mergeGuestWorkspaceIntoTargetInExecutor(
   executor: DatabaseExecutor,
   params: Readonly<{
@@ -888,7 +871,24 @@ export async function mergeGuestWorkspaceIntoTargetInExecutor(
   const targetScheduler = await loadWorkspaceSchedulerInExecutor(executor, params.targetUserId, params.targetWorkspaceId);
   const droppedEntities = createGuestMergeDroppedEntitiesAccumulator();
 
-  await deleteGuestWorkspaceContentInExecutor(executor, params.guestUserId, params.guestWorkspaceId);
+  // Deleting these cards would cascade into the ledger. The verified transfer moves
+  // them and their raw events in place once the replica aliases are durable.
+  const studyCardIds = new Set<string>();
+  for (const card of guestCards) {
+    if (!card.hasStudyHistory) {
+      continue;
+    }
+    const schedule = studyScheduleSchema.safeParse(createCardSnapshotInput(card));
+    if (!schedule.success) {
+      const issue = schedule.error.issues[0];
+      throw new HttpError(409,
+        `Cannot transfer guest card ${card.cardId} with study history. Invalid FSRS ${issue.path.join(".") || "schedule"}: ${issue.message}`,
+        "GUEST_UPGRADE_INVALID_STUDY_SCHEDULE");
+    }
+    studyCardIds.add(card.cardId);
+  }
+
+  await deleteGuestWorkspaceContentInExecutor(executor, params.guestUserId, params.guestWorkspaceId, [...studyCardIds]);
 
   const replicaIdMap = await recreateGuestReplicasInExecutor(
     executor,
@@ -912,7 +912,7 @@ export async function mergeGuestWorkspaceIntoTargetInExecutor(
     params.targetUserId,
     params.targetWorkspaceId,
     params.guestWorkspaceId,
-    guestCards,
+    guestCards.filter((card) => !card.hasStudyHistory),
     replicaIdMap,
     params.supportsDroppedEntities,
     droppedEntities,
@@ -932,7 +932,7 @@ export async function mergeGuestWorkspaceIntoTargetInExecutor(
     params.targetUserId,
     params.targetWorkspaceId,
     params.guestWorkspaceId,
-    guestReviewEvents,
+    guestReviewEvents.filter((event) => !studyCardIds.has(event.cardId)),
     replicaIdMap,
     mergedCardIds,
     params.supportsDroppedEntities,
@@ -1006,7 +1006,7 @@ export async function discardGuestDemoOnlyInExecutor(
   const replicaIdMap = await recreateGuestReplicasInExecutor(
     executor, replicas, params.targetUserId, params.targetWorkspaceId,
   );
-  await deleteGuestWorkspaceContentInExecutor(executor, params.guestUserId, params.guestWorkspaceId);
+  await deleteGuestWorkspaceContentInExecutor(executor, params.guestUserId, params.guestWorkspaceId, []);
   return {
     history: {
       upgradeId: randomUUID().toLowerCase(),

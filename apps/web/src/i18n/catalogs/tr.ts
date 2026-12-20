@@ -1248,6 +1248,8 @@ const trCatalog: TranslationCatalog = {
     copyFailed: "Kopyalanamadı.",
     selectTextAriaLabel: "Metni seç ve kopyala: {{side}}",
     actions: {
+      back: "Geri",
+      backAriaLabel: "Geri, yanıtı gizle",
       browsePublicDecks: "Herkese açık destelere göz at",
       createCard: "Elle kart oluştur",
       createWithAi: "AI ile kartlar oluştur",
@@ -1257,6 +1259,8 @@ const trCatalog: TranslationCatalog = {
       retry: "Yeniden dene",
       revealAnswer: "Yanıtı göster",
       reviewAllCards: "Tüm kartları tekrar et · {{count}} kart hazır",
+      undo: "Geri al",
+      undoAriaLabel: "Son çalışma işlemini geri al",
     },
     aiOpenAriaLabel: "{{side}} kartını AI sohbetinde aç",
     repetitionBadgeAriaLabel: "Tekrar sayısı: {{value}}",
@@ -1271,7 +1275,9 @@ const trCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Formül görüntülenemedi.",
       schedulerUnavailable: "Çalışma alanı planlayıcı ayarları yüklenmedi",
-      storageFull: "Bu cihazda depolama alanı açın, ardından kartı tekrar değerlendirin.",
+      storageFull: "Bu cihazda yer aç ve tekrar dene.",
+      studyChanged: "Kart veya çalışma ilerlemen değişti. Eşitle ve tekrar dene.",
+      undoConflict: "Çalışma ilerlemen değiştiği için bu işlem geri alınamadı.",
     },
     leaderboardShortcut: {
       ariaLabel: "Sıralama tablosunu aç",

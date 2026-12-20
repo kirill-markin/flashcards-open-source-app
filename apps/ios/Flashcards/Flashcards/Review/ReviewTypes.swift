@@ -62,10 +62,22 @@ enum ReviewRating: Int, CaseIterable, Codable, Hashable, Identifiable, Sendable 
     }
 }
 
+// Import IDs use SQLite binary equality, including canonically equivalent Unicode spellings.
+struct ReviewImportId: Hashable, Sendable {
+    let utf8: Data
+
+    init(_ value: String) {
+        self.utf8 = Data(value.utf8)
+    }
+
+    var rawValue: String { String(decoding: self.utf8, as: UTF8.self) }
+}
+
 enum ReviewFilter: Hashable, Identifiable, Sendable {
     case allCards
     case deck(deckId: String)
     case tags(tags: [String])
+    case catalogImport(importId: ReviewImportId, title: String)
 
     var id: String {
         switch self {
@@ -73,6 +85,8 @@ enum ReviewFilter: Hashable, Identifiable, Sendable {
             return "system-all-cards"
         case .deck(let deckId):
             return "deck:\(deckId)"
+        case .catalogImport(let importId, _):
+            return "catalogImport:\(importId.utf8.base64EncodedString())"
         case .tags(let tags):
             return "tags:\(tags.map(normalizeTagKey).joined(separator: "\u{1F}"))"
         }
@@ -132,6 +146,8 @@ enum ReviewQueryDefinition: Hashable, Sendable {
     case allCards
     case deck(filterDefinition: DeckFilterDefinition)
     case tag(exactTagNames: [String])
+    case studyTags([String])
+    case catalogImport(importId: ReviewImportId)
 }
 
 struct ReviewTimelinePage: Hashable, Sendable {

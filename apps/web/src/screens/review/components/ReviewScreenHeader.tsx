@@ -62,10 +62,12 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
   const reviewProgressBadgeTodayStatus = reviewProgressBadge.hasReviewedToday
     ? t("reviewScreen.progressBadge.reviewedToday")
     : t("reviewScreen.progressBadge.notReviewedToday");
-  const reviewProgressBadgeAriaLabel = t("reviewScreen.progressBadge.reviewAriaLabel", {
-    streak: formatPluralMessage(reviewProgressBadge.streakDays, messages.reviewScreen.progressBadge.streakDayCount),
-    todayStatus: reviewProgressBadgeTodayStatus,
-  });
+  const reviewProgressBadgeAriaLabel = reviewProgressBadge.unavailable
+    ? t("progressScreen.streakTitle")
+    : t("reviewScreen.progressBadge.reviewAriaLabel", {
+      streak: formatPluralMessage(reviewProgressBadge.streakDays, messages.reviewScreen.progressBadge.streakDayCount),
+      todayStatus: reviewProgressBadgeTodayStatus,
+    });
   const leaderboardShortcutRankLabel = reviewLeaderboardBadge.rank === null
     ? null
     : t("progressScreen.leaderboard.rankLabel", { rank: formatNumber(reviewLeaderboardBadge.rank) });
@@ -120,7 +122,9 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
                 aria-disabled={reviewProgressBadge.isInteractive ? undefined : "true"}
               >
                 <ReviewProgressBadgeIcon />
-                <span className="review-progress-badge-value">{formatReviewProgressBadgeValue(reviewProgressBadge.streakDays)}</span>
+                {reviewProgressBadge.unavailable ? null : (
+                  <span className="review-progress-badge-value">{formatReviewProgressBadgeValue(reviewProgressBadge.streakDays)}</span>
+                )}
               </Link>
               <button
                 ref={moreTrigger}

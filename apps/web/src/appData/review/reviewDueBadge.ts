@@ -11,7 +11,6 @@ import { subscribeToReviewDeferralChanges } from "../sync/engine/otherTabWorkspa
 import type { LocalReview } from "../context/types";
 import {
   delayUntilNextDueMillis,
-  dueCountAfterLocalReview,
   earlierReviewTime,
   reviewDeferralCountPatch,
   nextDueAtMillisAfterLocalReview,
@@ -235,15 +234,27 @@ export function useReviewDueBadgeCount(): number {
         return null;
       }
 
+      const { reviewedCard, reviewDeferredUntilMillis } = lastLocalReview;
+      let deferredDueCardIds = currentSummary.deferredDueCardIds;
+      let delta = lastLocalReview.dueCountDelta ?? -1;
+      let nextDueAtMillis = delta === 0 ? currentSummary.nextDueAtMillis
+        : nextDueAtMillisAfterLocalReview(currentSummary.nextDueAtMillis, reviewedCard, nowTimestamp);
+      // The schedule delta alone counts the restored card even when its previous hold is still live.
+      if (reviewDeferredUntilMillis !== undefined
+        && (reviewDeferredUntilMillis !== null || deferredDueCardIds?.has(reviewedCard.cardId))) {
+        const ids = new Set(deferredDueCardIds);
+        if (ids.delete(reviewedCard.cardId)) delta += 1;
+        if (reviewDeferredUntilMillis !== null && reviewDeferredUntilMillis > nowTimestamp) {
+          ids.add(reviewedCard.cardId);
+          delta -= 1;
+          nextDueAtMillis = earlierReviewTime(nextDueAtMillis, reviewDeferredUntilMillis);
+        }
+        deferredDueCardIds = ids;
+      }
       return {
-        ...currentSummary,
+        ...currentSummary, deferredDueCardIds, nextDueAtMillis,
         localReviewSequence: lastLocalReview.localReviewSequence,
-        dueCount: dueCountAfterLocalReview(currentSummary.dueCount),
-        nextDueAtMillis: nextDueAtMillisAfterLocalReview(
-          currentSummary.nextDueAtMillis,
-          lastLocalReview.reviewedCard,
-          nowTimestamp,
-        ),
+        dueCount: Math.max(0, currentSummary.dueCount + delta),
       };
     });
   }, [activeSummary, activeWorkspaceId, ownerKey, lastLocalReview]);

@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "ਸਥਾਨਕ ਡਾਟਾ ਮੁੜ ਪ੍ਰਾਪਤ ਹੋ ਰਿਹਾ ਹੈ";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "ਜਦੋਂ ਤੱਕ ਐਪ ਇਸ ਡਿਵਾਈਸ ਦੇ ਸਥਾਨਕ ਡਾਟੇ ਨੂੰ ਮੁੜ ਪ੍ਰਾਪਤ ਵਰਕਸਪੇਸ ਨਾਲ ਜੋੜਦੀ ਹੈ, ਇਹ ਸਕ੍ਰੀਨ ਖੁੱਲ੍ਹੀ ਰੱਖੋ।";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "ਸਥਾਨਕ ਡਾਟਾ ਮੁੜ ਪ੍ਰਾਪਤ ਨਹੀਂ ਹੋ ਸਕਿਆ।";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "ਰਿਕਵਰੀ ਲਈ ਵਰਕਸਪੇਸ ਬਦਲ ਗਿਆ ਹੈ। ਤੁਹਾਡਾ ਡਾਟਾ ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਸੁਰੱਖਿਅਤ ਹੈ। ਤਕਨੀਕੀ ਵੇਰਵੇ ਸਹਾਇਤਾ ਟੀਮ ਨੂੰ ਭੇਜੋ।";
+"settings.sync.schedulerDeliveryUnknown" = "ਅਸੀਂ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕਰ ਸਕਦੇ ਕਿ ਸ਼ਡਿਊਲਰ ਦੀਆਂ ਸੈਟਿੰਗਾਂ ਸਿੰਕ ਹੋਈਆਂ ਹਨ ਜਾਂ ਨਹੀਂ। ਤੁਹਾਡਾ ਡਾਟਾ ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਸੁਰੱਖਿਅਤ ਹੈ। ਤਕਨੀਕੀ ਵੇਰਵੇ ਸਹਾਇਤਾ ਟੀਮ ਨੂੰ ਭੇਜੋ।";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "ਪੜ੍ਹਾਈ ਦਾ ਇਤਿਹਾਸ ਟ੍ਰਾਂਸਫ਼ਰ ਕਰਨ ਲਈ ਮੂਲ ਮਹਿਮਾਨ ਸੈਸ਼ਨ ਬਹਾਲ ਕਰੋ। ਤੁਹਾਡੇ ਜਵਾਬ ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਸੁਰੱਖਿਅਤ ਹਨ।";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ; ਸਥਾਨਕ ਡਾਟਾ ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਰਹਿੰਦਾ ਹੈ।";
 "settings.account.cloudSignIn.technicalDetails" = "ਤਕਨੀਕੀ ਵੇਰਵੇ";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "ਤਕਨੀਕੀ ਵੇਰਵੇ ਕਾਪੀ ਕਰੋ";

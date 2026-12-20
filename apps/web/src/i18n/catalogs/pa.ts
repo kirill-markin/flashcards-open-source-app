@@ -1248,6 +1248,8 @@ const paCatalog: TranslationCatalog = {
     copyFailed: "ਕਾਪੀ ਅਸਫਲ ਰਹੀ.",
     selectTextAriaLabel: "ਲਿਖਤ ਚੁਣੋ ਅਤੇ ਕਾਪੀ ਕਰੋ: {{side}}",
     actions: {
+      back: "ਵਾਪਸ",
+      backAriaLabel: "ਵਾਪਸ, ਜਵਾਬ ਲੁਕਾਓ",
       browsePublicDecks: "ਜਨਤਕ ਡੈੱਕ ਵੇਖੋ",
       createCard: "ਖ਼ੁਦ ਕਾਰਡ ਬਣਾਓ",
       createWithAi: "AI ਨਾਲ ਕਾਰਡ ਬਣਾਓ",
@@ -1257,6 +1259,8 @@ const paCatalog: TranslationCatalog = {
       retry: "ਮੁੜ ਕੋਸ਼ਿਸ਼",
       revealAnswer: "ਜਵਾਬ ਦਿਖਾਓ",
       reviewAllCards: "ਸਾਰੇ ਕਾਰਡ ਦੁਹਰਾਓ · {{count}} ਬਾਕੀ",
+      undo: "ਵਾਪਸ ਲਓ",
+      undoAriaLabel: "ਪੜ੍ਹਾਈ ਦੀ ਪਿਛਲੀ ਕਾਰਵਾਈ ਵਾਪਸ ਲਓ",
     },
     aiOpenAriaLabel: "AI ਚੈਟ ਵਿੱਚ ਕਾਰਡ ਖੋਲ੍ਹੋ: {{side}}",
     repetitionBadgeAriaLabel: "ਦੁਹਰਾਈਆਂ: {{value}}",
@@ -1271,7 +1275,9 @@ const paCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "ਫਾਰਮੂਲਾ ਦਿਖਾਇਆ ਨਹੀਂ ਜਾ ਸਕਿਆ.",
       schedulerUnavailable: "ਵਰਕਸਪੇਸ ਦੀਆਂ ਸਮਾਂ-ਸਾਰਣੀ ਸੈਟਿੰਗਾਂ ਲੋਡ ਨਹੀਂ ਹੋਈਆਂ",
-      storageFull: "ਇਸ ਡਿਵਾਈਸ ’ਤੇ ਕੁਝ ਸਟੋਰੇਜ ਖਾਲੀ ਕਰੋ, ਫਿਰ ਕਾਰਡ ਨੂੰ ਦੁਬਾਰਾ ਰੇਟ ਕਰੋ।",
+      storageFull: "ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਥਾਂ ਖਾਲੀ ਕਰਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+      studyChanged: "ਕਾਰਡ ਜਾਂ ਪੜ੍ਹਾਈ ਦੀ ਪ੍ਰਗਤੀ ਬਦਲ ਗਈ ਹੈ। ਸਿੰਕ ਕਰਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+      undoConflict: "ਪੜ੍ਹਾਈ ਦੀ ਪ੍ਰਗਤੀ ਬਦਲ ਗਈ ਹੈ, ਇਸ ਲਈ ਇਹ ਕਾਰਵਾਈ ਵਾਪਸ ਨਹੀਂ ਲਈ ਜਾ ਸਕੀ।",
     },
     leaderboardShortcut: {
       ariaLabel: "ਦਰਜਾਬੰਦੀ ਖੋਲ੍ਹੋ",

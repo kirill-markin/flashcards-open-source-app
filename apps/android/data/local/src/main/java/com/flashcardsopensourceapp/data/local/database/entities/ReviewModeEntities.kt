@@ -106,6 +106,7 @@ data class PracticeAnswerEntity(
     val localDate: String,
     val answeredAtServerIso: String?,
     val practiceSequenceId: Long?,
+    val progressAfterSequence: Long?,
     val delaySeconds: Int,
     val shownEarly: Boolean
 ) {

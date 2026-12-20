@@ -31,6 +31,7 @@ export type ReviewScheduleCountRow = Readonly<{
 type ReviewHistoryWatermarkRow = Readonly<{
   workspace_id: string;
   review_sequence_id: string | number;
+  cancellation_sequence_id: number;
 }>;
 
 type PracticeProgressRow = Readonly<{
@@ -315,7 +316,7 @@ export function createProgressExecutor(
 
       if (
         text.includes("WITH target_review_events AS")
-        && text.includes("INSERT INTO progress.user_active_review_days")
+        && text.includes("progress.refresh_current_study_day")
       ) {
         const userId = typeof params[0] === "string" ? params[0] : String(params[0]);
         const workspaceId = typeof params[2] === "string" ? params[2] : String(params[2]);
@@ -371,6 +372,7 @@ export function createProgressExecutor(
           return {
             workspace_id: workspaceId,
             review_sequence_id: reviewSequenceId,
+            cancellation_sequence_id: 0,
           };
         }).sort((left, right) => left.workspace_id.localeCompare(right.workspace_id));
 
@@ -393,7 +395,7 @@ export function createProgressExecutor(
       }
 
       if (
-        text.includes("FROM content.review_events AS review_events")
+        text.includes("FROM content.effective_review_events AS review_events")
         && text.includes("COUNT(*)::int AS review_count")
       ) {
         assertDailyReviewCountQueryUsesCanonicalLocalDate(text);

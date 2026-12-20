@@ -99,7 +99,7 @@ export type CatalogDeckOption = Readonly<{
 function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): string {
   const fromLiteral = escapeSqlStringLiteral(dateRange.from);
   const toLiteral = escapeSqlStringLiteral(dateRange.to);
-  const optionStudyAnswersSql = buildStudyAnsweredEventsFilterSql("option_events.event_name");
+  const optionStudyAnswersSql = buildStudyAnsweredEventsFilterSql("option_events");
 
   return [
     "WITH",
@@ -121,6 +121,7 @@ function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): stri
     "option_events AS (",
     "  SELECT",
     "    resolved.actor_id::text AS actor_id,",
+    "    resolved.event_id,",
     "    resolved.event_name,",
     "    (resolved.occurred_at AT TIME ZONE 'UTC')::date AS event_date,",
     "    resolved.event_properties ->> 'package_slug' AS package_slug,",
@@ -129,7 +130,7 @@ function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): stri
     "  LEFT JOIN user_emails ON user_emails.user_key = resolved.actor_id::text",
     "  WHERE resolved.actor_id IS NOT NULL",
     "    AND (",
-    `      ${buildStudyAnsweredEventsFilterSql("resolved.event_name")}`,
+    `      ${buildStudyAnsweredEventsFilterSql("resolved")}`,
     "      OR resolved.event_name IN ('app_opened', 'catalog_deck_installed', 'friend_invitation_created', 'friendship_created')",
     "    )",
     "    AND resolved.occurred_at < (",

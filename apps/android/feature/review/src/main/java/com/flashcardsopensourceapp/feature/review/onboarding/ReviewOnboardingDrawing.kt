@@ -2,7 +2,6 @@ package com.flashcardsopensourceapp.feature.review.onboarding
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -14,6 +13,11 @@ internal const val pencilShadowRadius = 3.5f
 // Includes the widest pressure, drift, and nib vertex at any tangent angle.
 private const val pencilBrushRadius = 6.6f
 private const val pencilEnvelopeRadius = pencilBrushRadius + pencilContrastRadius
+
+private const val arrowHeight = 94f
+private const val arrowTopInset = 8f
+// Beyond the outline's 6 dp curve, both ink edges and the full tail fit without clamping.
+internal const val maxArrowClearance = 6f + 2f * pencilEnvelopeRadius + arrowHeight + arrowTopInset
 
 internal data class PencilMark(val path: Path, val opacity: Float, val strokeWidth: Float?)
 
@@ -121,7 +125,7 @@ private fun centeredOutline(target: Rect, padding: Float, frame: Int): List<Offs
 internal fun reviewOnboardingDrawing(
     guide: ReviewOnboardingGuide,
     target: Rect,
-    viewport: Size,
+    viewportWidth: Float,
     availableTop: Float,
     frame: Int
 ): List<PencilMark> {
@@ -133,13 +137,13 @@ internal fun reviewOnboardingDrawing(
     val ringTop = outline.filter { kotlin.math.abs(it.x - tipX - wobble) < 10f }.minOf { it.y }
     // The apex sits on the ring's outer ink edge, so the tip's dabs land on the ring and never on the card above it.
     val apex = Offset(tipX + wobble, ringTop - pencilEnvelopeRadius)
-    val room = (apex.y - availableTop - 8f).coerceAtLeast(0f)
+    val room = (apex.y - availableTop - arrowTopInset).coerceAtLeast(0f)
     val outlineMarks = pencilStroke(outline, random) { 1f }
     if (room < 18f) return outlineMarks
     val arrowScale = (room / 60f).coerceAtMost(1f)
     val finalControl = apex - Offset(0f, 33f * arrowScale)
-    val tailY = (apex.y - 94f).coerceAtLeast(availableTop + pencilEnvelopeRadius + 8f)
-    val tailX = min(viewport.width - 25f, tipX + (if (wide) 53f else 96f) * arrowScale)
+    val tailY = (apex.y - arrowHeight).coerceAtLeast(availableTop + pencilEnvelopeRadius + arrowTopInset)
+    val tailX = min(viewportWidth - 25f, tipX + (if (wide) 53f else 96f) * arrowScale)
     val bendX = (tipX - (if (wide) 28f else 16f) * arrowScale).coerceAtLeast(15f)
     val headLength = 26f * arrowScale
     val legA = apex + Offset(-headLength * sin(.61f), -headLength * cos(.61f))

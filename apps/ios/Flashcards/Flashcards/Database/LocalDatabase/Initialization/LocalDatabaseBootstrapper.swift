@@ -21,14 +21,16 @@ struct LocalDatabaseBootstrapper {
             return nil
         }
 
-        return try self.core.inTransaction {
-            let installationId = try self.ensureAppLocalSettingsRow()
-            let defaultWorkspace = try self.ensureDefaultWorkspaceRow(installationId: installationId)
-            try self.ensureActiveWorkspaceReference(defaultWorkspaceId: defaultWorkspace.workspaceId)
-            try self.ensureSyncStateRow(workspaceId: defaultWorkspace.workspaceId)
-            try self.ensureUserSettingsRow(workspaceId: defaultWorkspace.workspaceId)
-            return defaultWorkspace.wasCreated ? defaultWorkspace.workspaceId : nil
-        }
+        return try self.core.inTransaction { try self.insertDefaultState() }
+    }
+
+    func insertDefaultState() throws -> String? {
+        let installationId = try self.ensureAppLocalSettingsRow()
+        let defaultWorkspace = try self.ensureDefaultWorkspaceRow(installationId: installationId)
+        try self.ensureActiveWorkspaceReference(defaultWorkspaceId: defaultWorkspace.workspaceId)
+        try self.ensureSyncStateRow(workspaceId: defaultWorkspace.workspaceId)
+        try self.ensureUserSettingsRow(workspaceId: defaultWorkspace.workspaceId)
+        return defaultWorkspace.wasCreated ? defaultWorkspace.workspaceId : nil
     }
 
     private func defaultStateNeedsInitialization() throws -> Bool {

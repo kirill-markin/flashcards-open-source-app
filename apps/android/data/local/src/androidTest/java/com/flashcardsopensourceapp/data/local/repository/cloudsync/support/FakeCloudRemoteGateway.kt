@@ -59,6 +59,7 @@ import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageIm
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageImportConfirmResult
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageImportPreview
 import kotlinx.coroutines.CompletableDeferred
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -405,6 +406,13 @@ internal class FakeCloudRemoteGateway private constructor(
     val bootstrapPushBodies = mutableListOf<JSONObject>()
     val importReviewHistoryBodies = mutableListOf<JSONObject>()
     val createdWorkspaceId: String = createdWorkspace.workspaceId
+
+    private var studyForkSource: String? = null
+
+    fun registerStudyForkSource(workspaceId: String) {
+        registerLinkedWorkspace(workspaceId)
+        studyForkSource = workspaceId
+    }
 
     fun setProgressLeaderboardResponse(response: CloudProgressLeaderboard): Unit {
         progressLeaderboardResponse = response
@@ -870,6 +878,13 @@ internal class FakeCloudRemoteGateway private constructor(
     ): RemotePullResponse {
         syncRequestEvents += "pull"
         pullBodies += JSONObject(body.toString())
+        if (workspaceId == studyForkSource) {
+            val request = body.getJSONObject("study")
+            val study = JSONObject().put("version", 1).put("stack", JSONArray()).put("cancellations", JSONArray())
+                .put("nextCancellationSequenceId", request.getLong("afterCancellationSequenceId"))
+                .put("cancellationsHaveMore", false)
+            return RemotePullResponse(emptyList(), body.getLong("afterHotChangeId"), false, null, true, study, null)
+        }
         return RemotePullResponse(changes = emptyList(), nextHotChangeId = 0L, hasMore = false, entitlement = null)
     }
 
@@ -906,7 +921,7 @@ internal class FakeCloudRemoteGateway private constructor(
             throw error
         }
         return RemoteBootstrapPushResponse(
-            appliedEntriesCount = 0,
+            appliedEntriesCount = body.getJSONArray("entries").length(),
             bootstrapHotChangeId = 0L
         )
     }

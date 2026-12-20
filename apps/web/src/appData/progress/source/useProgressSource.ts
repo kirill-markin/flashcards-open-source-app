@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useReducer,
   useRef,
@@ -43,7 +44,9 @@ import { useProgressLeaderboardSourcePipeline } from "./pipelines/leaderboardSou
 import { useProgressReviewScheduleSourcePipeline } from "./pipelines/reviewScheduleSource";
 import { useProgressSeriesSourcePipeline } from "./pipelines/seriesSource";
 import {
+  loadReportedProgress,
   privateProgressKey,
+  subscribeToLeaderboardCoverage,
   useProgressReportOwner,
   useProgressSummarySourcePipeline,
   type PersonalProgressInput,
@@ -71,6 +74,31 @@ type UseProgressSourceResult = Readonly<{
   reportOwner: ProgressReportOwner | null | undefined;
   refreshProgress: () => Promise<void>;
 }>;
+
+function useSiblingCancellationCursors(scope: ProgressScopeKey | null) {
+  const [published, setPublished] = useState<Readonly<{
+    scope: ProgressScopeKey;
+    cursors: ReadonlyMap<string, number>;
+  }> | null>(null);
+  useEffect(() => {
+    if (!scope) return;
+    return subscribeToLeaderboardCoverage((key, marks) => {
+      if (key !== scope) return;
+      setPublished((previous) => {
+        const cursors = new Map(previous?.scope === scope ? previous.cursors : []);
+        let changed = false;
+        for (const { workspaceId, cancellationSequenceId } of marks) {
+          if (cancellationSequenceId !== undefined && cancellationSequenceId > (cursors.get(workspaceId) ?? 0)) {
+            cursors.set(workspaceId, cancellationSequenceId);
+            changed = true;
+          }
+        }
+        return changed ? { scope, cursors } : previous;
+      });
+    });
+  }, [scope]);
+  return published?.scope === scope ? published.cursors : undefined;
+}
 
 export function useProgressSource(params: UseProgressSourceParams): UseProgressSourceResult {
   const {
@@ -118,8 +146,9 @@ export function useProgressSource(params: UseProgressSourceParams): UseProgressS
   );
   const summaryKey = resolveProgressSummaryScopeKey(includeSummary, accessibleWorkspaceIds, summaryInput);
   const seriesKey = resolveProgressSeriesScopeKey(includeSeries, accessibleWorkspaceIds, seriesInput);
+  const leaderboardKey = resolveProgressLeaderboardScopeKey(includeLeaderboard, accessibleWorkspaceIds);
   const reportOwner = useProgressReportOwner(
-    params, params.personalReports, indexedDbOpenRecoveryState, summaryKey ?? seriesKey,
+    params, params.personalReports, indexedDbOpenRecoveryState, summaryKey ?? seriesKey ?? leaderboardKey,
   );
   const summaryScopeKey = privateProgressKey(summaryKey, reportOwner);
   const seriesScopeKey = privateProgressKey(seriesKey, reportOwner);
@@ -128,7 +157,7 @@ export function useProgressSource(params: UseProgressSourceParams): UseProgressS
     accessibleWorkspaceIds,
     reviewScheduleInput,
   );
-  const leaderboardScopeKey = resolveProgressLeaderboardScopeKey(includeLeaderboard, accessibleWorkspaceIds);
+  const leaderboardScopeKey = privateProgressKey(leaderboardKey, reportOwner);
   const canLoadServerBase = canLoadProgressServerBase(sessionVerificationState, cloudSettings);
   const summaryRefreshKey = resolveProgressRefreshKey(
     summaryScopeKey,
@@ -210,6 +239,18 @@ export function useProgressSource(params: UseProgressSourceParams): UseProgressS
     refreshKey: reviewScheduleRefreshKey,
     scopeKey: reviewScheduleScopeKey,
   });
+  const summary = progressSourceState.summary.serverBase;
+  const series = progressSourceState.series.serverBase;
+  const leaderboard = progressSourceState.leaderboard.serverBase;
+  const siblingCursors = useSiblingCancellationCursors(canLoadServerBase && leaderboardScopeKey && reportOwner
+    && !includeSummary && !includeSeries
+    ? privateProgressKey(resolveProgressSummaryScopeKey(true, accessibleWorkspaceIds, summaryInput), reportOwner)
+    : null);
+  const coverage = useMemo(() => {
+    if (!canLoadServerBase || !leaderboardScopeKey || !reportOwner) return;
+    const cached = loadReportedProgress(accessibleWorkspaceIds, reportOwner.key, summaryInput, summary, series).coverage;
+    return cached.map((row) => ({ ...row, latest: Math.max(row.latest, siblingCursors?.get(row.workspaceId) ?? 0) }));
+  }, [accessibleWorkspaceIds, canLoadServerBase, leaderboardScopeKey, progressLocalVersion, reportOwner, series, siblingCursors, summary, summaryInput]);
   const {
     refreshProgressLeaderboard,
     refreshProgressStreakLeaderboard,
@@ -217,6 +258,10 @@ export function useProgressSource(params: UseProgressSourceParams): UseProgressS
     accessibleWorkspaceIds,
     activeWorkspaceId,
     autoRefreshEnabled: leaderboardAutoRefreshEnabled,
+    reportOwner,
+    windows: leaderboard?.status === "ready" && progressSourceState.leaderboard.scopeKey === leaderboardScopeKey
+      ? leaderboard.windows : undefined,
+    coverage,
     canLoadServerBase,
     canLoadServerBaseRef,
     canExposeTechnicalErrors,
@@ -339,6 +384,7 @@ export function useProgressSource(params: UseProgressSourceParams): UseProgressS
   // Effects reset the reducer after render. Hide the previous account's data on the transition frame.
   const changingScope = reportOwner !== undefined && (
     summaryScopeKey !== progressSourceState.summary.scopeKey || seriesScopeKey !== progressSourceState.series.scopeKey
+    || leaderboardScopeKey !== progressSourceState.leaderboard.scopeKey
   );
   return {
     progressSourceState: changingScope ? createInitialProgressSourceState() : progressSourceState,

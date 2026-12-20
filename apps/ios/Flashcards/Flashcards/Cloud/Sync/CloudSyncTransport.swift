@@ -531,9 +531,9 @@ struct CloudSyncTransport {
             return true
         }
         if requestPath.hasSuffix("/sync/push") {
-            // The outbox owns cleanup dispatch and replay.
+            // A retry could hide an ambiguous first delivery behind a definitive rejection.
             return (body as? PushRequest)?.operations.contains {
-                $0.operation.action == .deleteGuestDemo
+                $0.operation.requiresSinglePushAttempt
             } != true
         }
         if requestPath.hasSuffix("/sync/pull") {

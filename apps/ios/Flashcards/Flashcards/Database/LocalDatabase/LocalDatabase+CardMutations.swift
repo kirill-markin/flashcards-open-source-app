@@ -350,6 +350,7 @@ extension LocalDatabase {
             card: persistedCard,
             statusChange: statusChange,
             statusOnly: statusOnly,
+            contentOnly: !isInitialCreate && !statusOnly,
             previouslyReviewable: previousCard?.isReviewable == true,
             isInitialCreate: isInitialCreate,
             reviewScheduleImpact: isInitialCreate || statusChange != nil
@@ -386,6 +387,7 @@ extension LocalDatabase {
             card: deletedCard,
             statusChange: nil,
             statusOnly: false,
+            contentOnly: true,
             previouslyReviewable: previousCard.isReviewable,
             isInitialCreate: false,
             reviewScheduleImpact: true

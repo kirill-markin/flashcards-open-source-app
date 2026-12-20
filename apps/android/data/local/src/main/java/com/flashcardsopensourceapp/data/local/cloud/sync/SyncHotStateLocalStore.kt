@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.cloud.wire.outboxContentOnlyKey
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardTagEntity
@@ -78,17 +79,18 @@ internal class SyncHotStateLocalStore(
                 val acknowledgements = acknowledgedStatusOperations[entry.entityId].orEmpty()
                 val cardOperations = pendingCardOperations[entry.entityId].orEmpty()
                 val reconcilesStatus = entry.entityType == SyncEntityType.CARD &&
-                    (acknowledgements.isNotEmpty() || cardOperations.any { it.status != null })
+                    (entry.entityId in acknowledgedStatusOperations || cardOperations.isNotEmpty())
                 if (reconcilesStatus) {
                     reconcileCardStatusInTransaction(
                         workspaceId = workspaceId,
                         cardId = entry.entityId,
                         payload = entry.payload,
                         fieldPath = payloadPath,
+                        reviewOwner = reviewOwner,
                         acknowledgedOperationIds = acknowledgements,
                         cardOperations = cardOperations
                     )
-                    if (acknowledgements.isNotEmpty()) observedStatusCardIds.add(entry.entityId)
+                    if (entry.entityId in acknowledgedStatusOperations) observedStatusCardIds.add(entry.entityId)
                 } else if (entry.toPendingLocalHotEntityKey() !in pendingRows) {
                     applyHotPayloadInTransaction(
                         workspaceId = workspaceId,
@@ -114,6 +116,7 @@ internal class SyncHotStateLocalStore(
                     cardId = cardId,
                     payload = null,
                     fieldPath = "bootstrap",
+                    reviewOwner = null,
                     acknowledgedOperationIds = acknowledgements,
                     cardOperations = loadPendingCardOperations(workspaceId = workspaceId, cardIds = listOf(cardId))[cardId].orEmpty()
                 )
@@ -135,6 +138,7 @@ internal class SyncHotStateLocalStore(
                 PendingCardOperation(
                     operationId = entry.outboxEntryId,
                     statusOnly = statusOnly,
+                    contentOnly = payload.optBoolean(outboxContentOnlyKey),
                     status = parseOptionalCardStatus(payload, "outbox.card")
                 )
             }
@@ -145,13 +149,14 @@ internal class SyncHotStateLocalStore(
         cardId: String,
         payload: JSONObject?,
         fieldPath: String,
+        reviewOwner: String?,
         acknowledgedOperationIds: Set<String>,
         cardOperations: List<PendingCardOperation>
     ) {
         val pendingOperations = cardOperations.filterNot { it.operationId in acknowledgedOperationIds }
         // A later snapshot owns the local row until it is pushed. Retain the acknowledgement
         // in the outbox so a retry still reconciles the card if the later snapshot loses.
-        if (pendingOperations.any { it.statusOnly.not() }) return
+        if (pendingOperations.any { !it.statusOnly && !it.contentOnly }) return
 
         if (payload == null) {
             val card = database.cardDao().loadCard(cardId = cardId)
@@ -164,7 +169,9 @@ internal class SyncHotStateLocalStore(
                 workspaceId = workspaceId,
                 payload = payload,
                 fieldPath = fieldPath,
-                pendingStatus = pendingOperations.lastOrNull()?.status
+                reviewOwner = reviewOwner,
+                pendingOperations = pendingOperations,
+                reconciledCardId = cardId
             )
         }
         outboxLocalStore.deleteOutboxEntries(operationIds = acknowledgedOperationIds.toList())
@@ -192,7 +199,9 @@ internal class SyncHotStateLocalStore(
                 workspaceId = workspaceId,
                 payload = payload,
                 fieldPath = fieldPath,
-                pendingStatus = null
+                reviewOwner = reviewOwner,
+                pendingOperations = emptyList(),
+                reconciledCardId = null
             )
             SyncEntityType.DECK -> applyRemoteDeck(workspaceId = workspaceId, payload = payload, fieldPath = fieldPath)
             SyncEntityType.WORKSPACE_SCHEDULER_SETTINGS -> applyRemoteSettings(
@@ -214,7 +223,8 @@ internal class SyncHotStateLocalStore(
     internal suspend fun applyReviewDeferralInTransaction(incoming: ReviewDeferralEntity) {
         val dao = database.reviewModeDao()
         val stored = dao.loadDeferral(incoming.ownerKey, incoming.workspaceId, incoming.cardId)
-        if (stored != null) {
+        if (database.studyDao().hold(incoming.ownerKey, incoming.workspaceId, incoming.cardId) != null) return
+        if (stored != null && stored.lastModifiedByReplicaId != localStudyReplica) {
             val sameOperation = stored.lastOperationId == incoming.lastOperationId &&
                 stored.lastModifiedByReplicaId == incoming.lastModifiedByReplicaId
             if (!sameOperation && outboxLocalStore.pendingDeferralTime(stored) != null) return
@@ -231,14 +241,20 @@ internal class SyncHotStateLocalStore(
         workspaceId: String,
         payload: JSONObject,
         fieldPath: String,
-        pendingStatus: CardStatus?
+        reviewOwner: String?,
+        pendingOperations: List<PendingCardOperation>,
+        reconciledCardId: String?
     ) {
+        val pendingStatus = pendingOperations.lastOrNull { it.status != null }?.status
         val createdAt: String = payload.requireCloudString("createdAt", "$fieldPath.createdAt")
         val cardId = payload.requireCloudString("cardId", "$fieldPath.cardId")
+        check(reconciledCardId == null || reconciledCardId == cardId) {
+            "Expected canonical card '$reconciledCardId', received '$cardId' at $fieldPath."
+        }
         val existingCard = database.cardDao().loadCard(cardId = cardId)
         val metadata = parseCardPayloadMetadata(payloadJson = payload, createdAt = createdAt, fieldPath = fieldPath)
         val tags = decodeRemoteCardTags(payload = payload, fieldPath = fieldPath)
-        val canonicalCard = CardEntity(
+        val remoteCard = CardEntity(
             cardId = cardId,
             workspaceId = workspaceId,
             frontText = payload.requireCloudString("frontText", "$fieldPath.frontText"),
@@ -267,8 +283,26 @@ internal class SyncHotStateLocalStore(
                 ?: existingCard?.status ?: CardStatus.ACTIVE,
             lastSyncedOperationId = payload.optCloudStringOrNull("lastOperationId", "$fieldPath.lastOperationId")
         )
+        val grade = reviewOwner?.let { owner ->
+            database.studyDao().retireScheduleReceipt(
+                owner, workspaceId, outboxLocalStore.installationId, cardId, metadata.maintenanceRevision ?: 0L
+            )
+            database.studyDao().schedule(owner, workspaceId, cardId)
+        }
+        val canonicalCard = if (grade == null) remoteCard else remoteCard.overlayStudySchedule(grade).copy(
+            updatedAtMillis = existingCard?.updatedAtMillis ?: remoteCard.updatedAtMillis
+        )
+        if (pendingOperations.any { it.contentOnly } && existingCard != null && canonicalCard.deletedAtMillis == null) {
+            database.cardDao().updateCard(canonicalCard.copy(
+                frontText = existingCard.frontText, backText = existingCard.backText, cardType = existingCard.cardType,
+                updatedAtMillis = existingCard.updatedAtMillis, deletedAtMillis = existingCard.deletedAtMillis,
+                status = pendingStatus ?: canonicalCard.status
+            ))
+            return
+        }
         // Pull can still contain the earlier live snapshot after the tombstone was acknowledged.
         if (existingCard?.workspaceId == workspaceId && existingCard.deletedAtMillis != null &&
+            reconciledCardId == null &&
             canonicalCard.deletedAtMillis == null && existingCard.updatedAtMillis > canonicalCard.updatedAtMillis
         ) return
 
@@ -321,23 +355,9 @@ internal class SyncHotStateLocalStore(
     }
 
     private suspend fun applyRemoteSettings(workspaceId: String, payload: JSONObject, fieldPath: String) {
+        if (database.outboxDao().pendingSettingsVersion(workspaceId) != null) return
         database.workspaceSchedulerSettingsDao().insertWorkspaceSchedulerSettings(
-            settings = WorkspaceSchedulerSettingsEntity(
-                workspaceId = workspaceId,
-                algorithm = payload.requireCloudString("algorithm", "$fieldPath.algorithm"),
-                desiredRetention = payload.requireCloudDouble("desiredRetention", "$fieldPath.desiredRetention"),
-                learningStepsMinutesJson = encodeSchedulerStepListJson(
-                    payload.requireCloudArray("learningStepsMinutes", "$fieldPath.learningStepsMinutes")
-                        .toCloudIntList("$fieldPath.learningStepsMinutes")
-                ),
-                relearningStepsMinutesJson = encodeSchedulerStepListJson(
-                    payload.requireCloudArray("relearningStepsMinutes", "$fieldPath.relearningStepsMinutes")
-                        .toCloudIntList("$fieldPath.relearningStepsMinutes")
-                ),
-                maximumIntervalDays = payload.requireCloudInt("maximumIntervalDays", "$fieldPath.maximumIntervalDays"),
-                enableFuzz = payload.requireCloudBoolean("enableFuzz", "$fieldPath.enableFuzz"),
-                updatedAtMillis = payload.requireCloudIsoTimestampMillis("clientUpdatedAt", "$fieldPath.clientUpdatedAt")
-            )
+            parseSchedulerSettings(workspaceId, payload, fieldPath)
         )
     }
 
@@ -483,5 +503,25 @@ private fun compareUtf8(left: String, right: String): Int {
 private data class PendingCardOperation(
     val operationId: String,
     val statusOnly: Boolean,
+    val contentOnly: Boolean,
     val status: CardStatus?
+)
+
+internal fun parseSchedulerSettings(
+    workspaceId: String, payload: JSONObject, fieldPath: String
+): WorkspaceSchedulerSettingsEntity = WorkspaceSchedulerSettingsEntity(
+    workspaceId = workspaceId,
+    algorithm = payload.requireCloudString("algorithm", "$fieldPath.algorithm"),
+    desiredRetention = payload.requireCloudDouble("desiredRetention", "$fieldPath.desiredRetention"),
+    learningStepsMinutesJson = encodeSchedulerStepListJson(
+        payload.requireCloudArray("learningStepsMinutes", "$fieldPath.learningStepsMinutes")
+            .toCloudIntList("$fieldPath.learningStepsMinutes")
+    ),
+    relearningStepsMinutesJson = encodeSchedulerStepListJson(
+        payload.requireCloudArray("relearningStepsMinutes", "$fieldPath.relearningStepsMinutes")
+            .toCloudIntList("$fieldPath.relearningStepsMinutes")
+    ),
+    maximumIntervalDays = payload.requireCloudInt("maximumIntervalDays", "$fieldPath.maximumIntervalDays"),
+    enableFuzz = payload.requireCloudBoolean("enableFuzz", "$fieldPath.enableFuzz"),
+    updatedAtMillis = payload.requireCloudIsoTimestampMillis("clientUpdatedAt", "$fieldPath.clientUpdatedAt")
 )

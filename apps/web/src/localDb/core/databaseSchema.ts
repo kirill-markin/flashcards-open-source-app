@@ -9,13 +9,15 @@ export type DatabaseStores =
   | "reviewEvents"
   | "reviewDeferrals"
   | "practiceAnswers"
+  | "studyState"
+  | "studyCancellations"
   | "workspaceSettings"
   | "workspaceSyncState"
   | "outbox"
   | "meta";
 
 export const databaseName = "flashcards-web-sync";
-export const databaseVersion = 20;
+export const databaseVersion = 22;
 export const progressCacheStateKey = "progress_cache_state";
 
 export const version4DatabaseStoreNames: ReadonlyArray<DatabaseStores> = [

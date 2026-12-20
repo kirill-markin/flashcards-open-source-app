@@ -15,7 +15,6 @@ import {
   LEADERBOARD_SNAPSHOT_METRIC_VERSION,
   LEADERBOARD_WINDOW_KEYS,
   assertLeaderboardWindowKey,
-  isLeaderboardWindowKey,
   resolveBestLeaderboardPlacement,
   truncateToServerHour,
   type LeaderboardWindowKey,
@@ -216,18 +215,24 @@ type ViewerPerspectiveRanking = Readonly<{
   viewerCount: number;
 }>;
 
-type LeaderboardSnapshotHeaderRow = Readonly<{
+type LeaderboardSnapshot = Readonly<{
+  header: LeaderboardSnapshotHeader;
+  entries: Array<LeaderboardSnapshotEntry>;
+}>;
+
+type LeaderboardSnapshotRow = Readonly<{
   window_key: string;
   snapshot_id: string;
   generated_at: Date | string;
   as_of_server_hour: Date | string;
-}>;
-
-type LeaderboardSnapshotEntryRow = Readonly<{
-  snapshot_id: string;
+}> & Readonly<{
   public_profile_id: string;
   qualified_review_count: number | string;
   base_sort_position: number | string;
+} | {
+  public_profile_id: null;
+  qualified_review_count: null;
+  base_sort_position: null;
 }>;
 
 type LeaderboardFriendDisplayNameRow = Readonly<{
@@ -502,68 +507,68 @@ function buildLeaderboardWindow(
   };
 }
 
-async function readLatestLeaderboardSnapshotHeadersInExecutor(
+async function readLatestLeaderboardSnapshotsInExecutor(
   executor: DatabaseExecutor,
-): Promise<ReadonlyArray<LeaderboardSnapshotHeader>> {
-  const result = await executor.query<LeaderboardSnapshotHeaderRow>(
+): Promise<ReadonlyArray<LeaderboardSnapshot> | null> {
+  // Same-hour refreshes reuse snapshot IDs. At READ COMMITTED the generation
+  // timestamp and its entries must come from the same statement.
+  const result = await executor.query<LeaderboardSnapshotRow>(
     [
+      "WITH latest_snapshots AS (",
       "SELECT DISTINCT ON (snapshots.window_key)",
-      "snapshots.window_key AS window_key,",
-      "snapshots.snapshot_id::text AS snapshot_id,",
-      "snapshots.generated_at AS generated_at,",
-      "snapshots.as_of_server_hour AS as_of_server_hour",
+      "snapshots.window_key, snapshots.snapshot_id, snapshots.generated_at, snapshots.as_of_server_hour",
       "FROM community.leaderboard_snapshots AS snapshots",
-      "WHERE snapshots.metric_version = $1",
+      "WHERE snapshots.metric_version = $1 AND snapshots.window_key = ANY($2::text[])",
       "ORDER BY snapshots.window_key, snapshots.as_of_server_hour DESC",
-    ].join(" "),
-    [LEADERBOARD_SNAPSHOT_METRIC_VERSION],
-  );
-
-  return result.rows
-    .filter((row) => isLeaderboardWindowKey(row.window_key))
-    .map((row) => ({
-      windowKey: assertLeaderboardWindowKey(row.window_key),
-      snapshotId: row.snapshot_id,
-      generatedAt: normalizeTimestamp(row.generated_at),
-      asOfServerHour: normalizeTimestamp(row.as_of_server_hour),
-    }));
-}
-
-async function readLeaderboardSnapshotEntriesInExecutor(
-  executor: DatabaseExecutor,
-  snapshotIds: ReadonlyArray<string>,
-): Promise<ReadonlyMap<string, ReadonlyArray<LeaderboardSnapshotEntry>>> {
-  const entriesBySnapshotId = new Map<string, Array<LeaderboardSnapshotEntry>>();
-  if (snapshotIds.length === 0) {
-    return entriesBySnapshotId;
-  }
-
-  const result = await executor.query<LeaderboardSnapshotEntryRow>(
-    [
-      "SELECT",
-      "entries.snapshot_id::text AS snapshot_id,",
-      "entries.public_profile_id::text AS public_profile_id,",
-      "entries.qualified_review_count AS qualified_review_count,",
-      "entries.base_sort_position AS base_sort_position",
-      "FROM community.leaderboard_snapshot_entries AS entries",
-      "WHERE entries.snapshot_id = ANY($1::uuid[])",
+      ")",
+      "SELECT latest_snapshots.*, entries.public_profile_id, entries.qualified_review_count, entries.base_sort_position",
+      "FROM latest_snapshots",
+      "LEFT JOIN community.leaderboard_snapshot_entries AS entries",
+      "ON entries.snapshot_id = latest_snapshots.snapshot_id",
       "AND community.public_profile_participates(entries.public_profile_id)",
-      "ORDER BY entries.snapshot_id, entries.base_sort_position ASC",
+      "WHERE (SELECT count(*) FROM latest_snapshots) = cardinality($2::text[])",
+      "ORDER BY latest_snapshots.window_key, entries.base_sort_position ASC",
     ].join(" "),
-    [snapshotIds],
+    [LEADERBOARD_SNAPSHOT_METRIC_VERSION, LEADERBOARD_WINDOW_KEYS],
   );
 
+  const snapshots = new Map<LeaderboardWindowKey, LeaderboardSnapshot>();
   for (const row of result.rows) {
-    const list = entriesBySnapshotId.get(row.snapshot_id) ?? [];
-    list.push({
-      publicProfileId: row.public_profile_id,
-      qualifiedReviewCount: normalizeNonNegativeInteger(row.qualified_review_count, "qualified_review_count"),
-      baseSortPosition: normalizeNonNegativeInteger(row.base_sort_position, "base_sort_position"),
-    });
-    entriesBySnapshotId.set(row.snapshot_id, list);
+    const windowKey = assertLeaderboardWindowKey(row.window_key);
+    let snapshot = snapshots.get(windowKey);
+    if (snapshot === undefined) {
+      snapshot = {
+        header: {
+          windowKey,
+          snapshotId: row.snapshot_id,
+          generatedAt: normalizeTimestamp(row.generated_at),
+          asOfServerHour: normalizeTimestamp(row.as_of_server_hour),
+        },
+        entries: [],
+      };
+      snapshots.set(windowKey, snapshot);
+    }
+
+    if (row.public_profile_id !== null) {
+      snapshot.entries.push({
+        publicProfileId: row.public_profile_id,
+        qualifiedReviewCount: normalizeNonNegativeInteger(row.qualified_review_count, "qualified_review_count"),
+        baseSortPosition: normalizeNonNegativeInteger(row.base_sort_position, "base_sort_position"),
+      });
+    }
   }
 
-  return entriesBySnapshotId;
+  const ordered: Array<LeaderboardSnapshot> = [];
+  for (const windowKey of LEADERBOARD_WINDOW_KEYS) {
+    const snapshot = snapshots.get(windowKey);
+    if (snapshot === undefined) {
+      return null;
+    }
+
+    ordered.push(snapshot);
+  }
+
+  return ordered;
 }
 
 async function readViewerFriendDisplayNamesInExecutor(
@@ -591,33 +596,6 @@ async function readViewerFriendDisplayNamesInExecutor(
   return friendDisplayNamesByPublicProfileId;
 }
 
-function indexSnapshotHeadersByWindowKey(
-  headers: ReadonlyArray<LeaderboardSnapshotHeader>,
-): ReadonlyMap<LeaderboardWindowKey, LeaderboardSnapshotHeader> {
-  const headersByWindowKey = new Map<LeaderboardWindowKey, LeaderboardSnapshotHeader>();
-  for (const header of headers) {
-    headersByWindowKey.set(header.windowKey, header);
-  }
-
-  return headersByWindowKey;
-}
-
-function collectCompleteSnapshotHeaders(
-  headersByWindowKey: ReadonlyMap<LeaderboardWindowKey, LeaderboardSnapshotHeader>,
-): ReadonlyArray<LeaderboardSnapshotHeader> | null {
-  const orderedHeaders: Array<LeaderboardSnapshotHeader> = [];
-  for (const windowKey of LEADERBOARD_WINDOW_KEYS) {
-    const header = headersByWindowKey.get(windowKey);
-    if (header === undefined) {
-      return null;
-    }
-
-    orderedHeaders.push(header);
-  }
-
-  return orderedHeaders;
-}
-
 export async function loadProgressLeaderboardInExecutor(
   executor: DatabaseExecutor,
   request: ProgressLeaderboardRequest,
@@ -633,23 +611,18 @@ export async function loadProgressLeaderboardInExecutor(
     return buildNonReadyProgressLeaderboard("participation_disabled", request.localeHint);
   }
 
-  const snapshotHeaders = await readLatestLeaderboardSnapshotHeadersInExecutor(executor);
-  const completeHeaders = collectCompleteSnapshotHeaders(indexSnapshotHeadersByWindowKey(snapshotHeaders));
-  if (completeHeaders === null) {
+  const snapshots = await readLatestLeaderboardSnapshotsInExecutor(executor);
+  if (snapshots === null) {
     return buildNonReadyProgressLeaderboard("snapshot_unavailable", request.localeHint);
   }
 
   const friendDisplayNamesByPublicProfileId = await readViewerFriendDisplayNamesInExecutor(executor);
-  const entriesBySnapshotId = await readLeaderboardSnapshotEntriesInExecutor(
-    executor,
-    completeHeaders.map((header) => header.snapshotId),
-  );
   const wordPools = getAnonymousDisplayNameWordPools(request.localeHint);
   const resolveName = (publicProfileId: string): string => createAnonymousDisplayName(publicProfileId, wordPools);
 
-  const windows = completeHeaders.map((header) => buildLeaderboardWindow(
+  const windows = snapshots.map(({ header, entries }) => buildLeaderboardWindow(
     header,
-    entriesBySnapshotId.get(header.snapshotId) ?? [],
+    entries,
     viewerProfile.publicProfileId,
     resolveName,
     friendDisplayNamesByPublicProfileId,
@@ -679,11 +652,8 @@ export async function loadProgressLeaderboard(
     return buildNonReadyProgressLeaderboard("linked_account_required", request.localeHint);
   }
 
-  // Default (READ COMMITTED) isolation: this read also ensures the viewer's public
-  // profile, an idempotent INSERT ... ON CONFLICT DO NOTHING that READ COMMITTED
-  // absorbs without a serialization error, matching how /me/community/profile
-  // ensures profiles. The leaderboard data is hourly snapshots whose entries are
-  // replaced atomically, so it needs no stronger cross-statement isolation.
+  // READ COMMITTED lets concurrent profile creation use ON CONFLICT DO NOTHING
+  // without a serialization failure.
   return unsafeTransaction(
     async (executor) => loadProgressLeaderboardInExecutor(executor, request, new Date()),
   );

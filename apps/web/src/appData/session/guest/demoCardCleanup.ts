@@ -3,6 +3,9 @@ import { createBrowserUuidV4 } from "../../../browserUuid";
 import { loadCardsIncludingDeleted, readNonDeletedStoredCard, requestStoredCard } from "../../../localDb/cards/cards";
 import { closeDatabaseAfter, runReadwrite } from "../../../localDb/core/database";
 import type { PersistedOutboxRecord } from "../../../localDb/sync/outbox";
+import { reviewModeScope } from "../../../localDb/reviews/reviewModes";
+import { requestStudyState } from "../../../localDb/reviews/studyState";
+import { readReviewRequest } from "../../../localDb/reviews/reviewSchedule";
 import type { Card } from "../../../types";
 
 export type GuestDemoCapture = Readonly<{
@@ -16,11 +19,16 @@ function isUntouchedDemo(card: Card, seed: Readonly<{ frontText: string; backTex
     && card.frontText === seed.frontText && card.backText === seed.backText;
 }
 
-export async function captureGuestDemoCards(workspaceId: string): Promise<GuestDemoCapture> {
+export async function captureGuestDemoCards(workspaceId: string, guestUserId?: string): Promise<GuestDemoCapture> {
   const [cards, seed] = await Promise.all([loadCardsIncludingDeleted(workspaceId), buildDemoCardText()]);
+  const history = guestUserId === undefined ? undefined : await closeDatabaseAfter((database) => readReviewRequest(
+    requestStudyState(database.transaction("studyState", "readonly"), reviewModeScope(workspaceId, { userId: guestUserId })),
+    "Failed to verify guest study history before demo cleanup",
+  ));
+  const studied = new Set(history?.stack.map(({ payload }) => payload.cardId));
   return {
     guestCardIds: new Set(cards.map((card) => card.cardId)),
-    demoCardIds: cards.filter((card) => isUntouchedDemo(card, seed)).map((card) => card.cardId),
+    demoCardIds: cards.filter((card) => !studied.has(card.cardId) && isUntouchedDemo(card, seed)).map((card) => card.cardId),
   };
 }
 

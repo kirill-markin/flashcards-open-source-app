@@ -1,11 +1,14 @@
 import { bootstrapPullSyncState } from "../../../api";
 import { webAppVersion } from "../../../clientIdentity";
+import { StudySyncChangedError } from "../../../localDb/sync/studySync";
+import { loadStudyState } from "../../../localDb/reviews/studyState";
 import { loadActiveCardCount } from "../../../localDb/cards/cards";
 import {
   applyCanonicalHydrationPage,
   applyHotSyncPage,
   hasReviewDeferralSnapshot,
   loadLastAppliedHotChangeId,
+  loadReviewDeferralSnapshot,
   loadWorkspaceSyncState,
 } from "../../../localDb/cards/workspace";
 import type { CanonicalReceiptRecovery } from "../../../localDb/cards/workspace/cardStatusSync";
@@ -70,6 +73,9 @@ export async function ensureReviewDeferralSnapshot(input: WorkspaceRemoteSyncInp
 export async function pullReviewDeferralSnapshot(input: WorkspaceRemoteSyncInput): Promise<DeferralHydration> {
   let cursor: string | null = null;
   let watermark: number | null = null;
+  let studyGeneration = (await loadStudyState(input)).generation;
+  let deferralGeneration = (await loadReviewDeferralSnapshot(input.workspaceId, input))?.generation ?? 0;
+  let restarted = false;
   while (true) {
     input.signal.throwIfAborted();
     input.indexedDbOpenRecoveryState.throwIfFailed();
@@ -91,8 +97,19 @@ export async function pullReviewDeferralSnapshot(input: WorkspaceRemoteSyncInput
     const applied = await applyHotSyncPage(input.workspaceId, page.entries, {
       owner: input, lastAppliedHotChangeId: watermark, observedHotChangeId: page.observedHotChangeId,
       markHotStateHydrated: false, advanceCursor: false,
-      reviewDeferralSnapshot: page.hasMore ? undefined : "complete",
+      reviewDeferralSnapshot: page.hasMore ? undefined : "complete", bootstrapStudyGeneration: studyGeneration, deferralGeneration,
+    }).catch((error: unknown) => {
+      if (!(error instanceof StudySyncChangedError) || restarted) throw error;
+      return null;
     });
+    if (applied === null) {
+      restarted = true;
+      cursor = null;
+      watermark = null;
+      studyGeneration = (await loadStudyState(input)).generation;
+      deferralGeneration = (await loadReviewDeferralSnapshot(input.workspaceId, input))?.generation ?? 0;
+      continue;
+    }
     publishReviewDeferralChanges(input, applied.changedDeferralCardIds);
     if (!page.hasMore) return "hydrated";
     cursor = page.nextCursor;
@@ -343,6 +360,8 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
       };
     }
     input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+    // A previous push can have retired rejected writes just before the browser closed.
+    if ((await loadStudyState(input)).needsBootstrap) return rebootstrapHotState(input);
     if (syncStateBefore.hasHydratedCardStatuses !== true) {
       return hydrateCanonicalHotRows(input, null);
     }
@@ -446,6 +465,10 @@ async function pullBootstrapHotState(
       });
     }
 
+    let studyGeneration = (await loadStudyState(input)).generation;
+    let deferralGeneration = (await loadReviewDeferralSnapshot(input.workspaceId, input))?.generation ?? 0;
+    let restarted = false;
+    const originalReceipts = new Map(recoveryReceipts);
     while (true) {
       if (input.hasFailed()) {
         return {
@@ -502,11 +525,24 @@ async function pullBootstrapHotState(
           lastAppliedHotChangeId: bootstrapResult.bootstrapHotChangeId,
           observedHotChangeId: bootstrapResult.observedHotChangeId,
           markHotStateHydrated: !bootstrapResult.hasMore,
+          bootstrapStudyGeneration: studyGeneration, deferralGeneration,
           reviewDeferralSnapshot: bootstrapResult.hasMore ? undefined : includedReviewDeferrals ? "complete" : "unsupported",
           ...(bootstrapResult.hasMore ? { advanceCursor: false } : {}),
           ...(recoveryReceipts === null ? {} : { expiredCursorRecovery: recoveryReceipts }),
         },
-      );
+      ).catch((error: unknown) => {
+        if (!(error instanceof StudySyncChangedError) || restarted) throw error;
+        return null;
+      });
+      if (appliedPage === null) {
+        restarted = true;
+        bootstrapCursor = null;
+        includedReviewDeferrals = true;
+        if (recoveryReceipts !== null) recoveryReceipts = new Map(originalReceipts);
+        studyGeneration = (await loadStudyState(input)).generation;
+        deferralGeneration = (await loadReviewDeferralSnapshot(input.workspaceId, input))?.generation ?? 0;
+        continue;
+      }
       if (input.hasFailed()) {
         return {
           didChangeProgressHistory: false,

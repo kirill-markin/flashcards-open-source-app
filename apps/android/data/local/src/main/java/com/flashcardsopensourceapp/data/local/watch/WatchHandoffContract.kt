@@ -12,6 +12,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 /*
@@ -82,21 +83,21 @@ private data class WatchHandoffReplyPayload(
     val account: WatchHandoffSignedInAccount?
 )
 
-/** The review filter travels as the same JSON object `ReviewPreferencesStore` persists. */
+/** Older v1 watches read All cards and ignore the exact catalog selection. */
 internal object PersistedReviewFilterSerializer : KSerializer<ReviewFilter> {
     override val descriptor: SerialDescriptor = JsonObject.serializer().descriptor
 
     override fun serialize(encoder: Encoder, value: ReviewFilter) {
-        encoder.encodeSerializableValue(
-            JsonObject.serializer(),
-            watchHandoffJson.parseToJsonElement(encodePersistedReviewFilter(reviewFilter = value)).jsonObject
-        )
+        val filter = watchHandoffJson.parseToJsonElement(encodePersistedReviewFilter(value)).jsonObject
+        val wire = if (value is ReviewFilter.CatalogImport) {
+            JsonObject(mapOf("kind" to JsonPrimitive("allCards"), "catalogImport" to filter))
+        } else filter
+        encoder.encodeSerializableValue(JsonObject.serializer(), wire)
     }
 
     override fun deserialize(decoder: Decoder): ReviewFilter {
-        return decodePersistedReviewFilter(
-            rawValue = decoder.decodeSerializableValue(JsonObject.serializer()).toString()
-        )
+        val wire = decoder.decodeSerializableValue(JsonObject.serializer())
+        return decodePersistedReviewFilter((wire["catalogImport"] ?: wire).toString())
     }
 }
 

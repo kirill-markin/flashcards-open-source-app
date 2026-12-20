@@ -32,7 +32,6 @@ import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNotificationKind
-import com.flashcardsopensourceapp.data.local.database.review.ReviewLogDao
 import com.flashcardsopensourceapp.data.local.notifications.ScheduledStrictReminderPayload
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersStore
@@ -183,7 +182,7 @@ class AndroidStrictRemindersScheduler(
 class StrictRemindersManager(
     private val strictRemindersStore: StrictRemindersStore,
     private val notificationsMasterEnabledProvider: () -> Boolean,
-    private val reviewLogDao: ReviewLogDao,
+    private val hasWorkspaceReviewLogsBetween: suspend (workspaceId: String, startMillis: Long, endMillis: Long) -> Boolean,
     private val scheduler: StrictRemindersScheduler,
     private val notificationDeliveryGate: NotificationDeliveryGate,
     private val currentWorkspaceIdProvider: suspend () -> String?,
@@ -750,10 +749,10 @@ class StrictRemindersManager(
             localDate = currentLocalDate,
             zoneId = zoneId
         )
-        val hasReviewLogsInCurrentLocalDate = reviewLogDao.hasWorkspaceReviewLogsBetween(
-            workspaceId = workspaceId,
-            startMillis = currentLocalDateWindow.startMillis,
-            endMillis = currentLocalDateWindow.endMillis
+        val hasReviewLogsInCurrentLocalDate = hasWorkspaceReviewLogsBetween(
+            workspaceId,
+            currentLocalDateWindow.startMillis,
+            currentLocalDateWindow.endMillis
         )
         val resolvedCompletedReviewAtMillis = resolveStrictReminderCompletedReviewAtMillis(
             currentLocalDate = currentLocalDate,

@@ -1248,6 +1248,8 @@ const taCatalog: TranslationCatalog = {
     copyFailed: "நகலெடுக்க முடியவில்லை.",
     selectTextAriaLabel: "உரையைத் தேர்ந்தெடுத்து நகலெடுக்கவும்: {{side}}",
     actions: {
+      back: "பின்செல்",
+      backAriaLabel: "பின்செல், பதிலை மறை",
       browsePublicDecks: "பொதுத் தொகுப்புகளைப் பார்",
       createCard: "அட்டையை நீங்களே உருவாக்குங்கள்",
       createWithAi: "AI மூலம் அட்டைகளை உருவாக்கு",
@@ -1257,6 +1259,8 @@ const taCatalog: TranslationCatalog = {
       retry: "மீண்டும் முயல்",
       revealAnswer: "பதிலைக் காட்டு",
       reviewAllCards: "எல்லா அட்டைகளையும் மீள்பயிற்சி செய் · {{count}} நிலுவையில்",
+      undo: "செயல்தவிர்",
+      undoAriaLabel: "கடைசி கற்றல் செயலைச் செயல்தவிர்",
     },
     aiOpenAriaLabel: "AI அரட்டையில் அட்டையைத் திற: {{side}}",
     repetitionBadgeAriaLabel: "பயிற்சி முறைகள்: {{value}}",
@@ -1271,7 +1275,9 @@ const taCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "சூத்திரத்தைக் காட்ட முடியவில்லை.",
       schedulerUnavailable: "பணியிட அட்டவணையாளர் அமைப்புகள் ஏற்றப்படவில்லை",
-      storageFull: "இந்தச் சாதனத்தில் சிறிது சேமிப்பிடத்தைக் காலி செய்த பின், அட்டையை மீண்டும் மதிப்பிடுங்கள்.",
+      storageFull: "இந்தச் சாதனத்தில் இடத்தை விடுவித்து மீண்டும் முயலவும்.",
+      studyChanged: "அட்டை அல்லது படிப்பு முன்னேற்றம் மாறிவிட்டது. ஒத்திசைத்து மீண்டும் முயலவும்.",
+      undoConflict: "கற்றல் முன்னேற்றம் மாறியதால் இந்தச் செயலைத் தவிர்க்க முடியவில்லை.",
     },
     leaderboardShortcut: {
       ariaLabel: "தரவரிசையைத் திற",

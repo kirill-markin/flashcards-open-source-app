@@ -16,7 +16,7 @@ type PracticePage = Readonly<{
 
 export type PracticeCandidates = Readonly<{
   loadPage: (after: PracticeCursor | null, limit: number, exclude: (cardId: string) => boolean) => Promise<PracticePage>;
-  loadCards: (cardIds: ReadonlyArray<string>) => Promise<ReadonlyMap<string, Card>>;
+  loadCards: (cardIds: ReadonlyArray<string>, pinnedIds?: ReadonlyArray<string>) => Promise<ReadonlyMap<string, Card>>;
 }>;
 
 type Candidate = Pick<StoredCard, "deletedAt" | "status" | "tags" | "metadata">;
@@ -109,7 +109,7 @@ export function createPracticeCandidates(
     });
   }
 
-  async function loadCards(cardIds: ReadonlyArray<string>): Promise<ReadonlyMap<string, Card>> {
+  async function loadCards(cardIds: ReadonlyArray<string>, pinnedIds?: ReadonlyArray<string>): Promise<ReadonlyMap<string, Card>> {
     return closeDatabaseAfter(async (database) => {
       const { transaction, accepts } = await openRead(database);
       const store = transaction.objectStore("cards");
@@ -118,7 +118,8 @@ export function createPracticeCandidates(
       ));
       const cards = new Map<string, Card>();
       for (const record of records) {
-        const card = record !== undefined && accepts(record) ? readNonDeletedStoredCard(record) : null;
+        const card = record !== undefined && (accepts(record) || (pinnedIds?.includes(record.cardId) && isCardEligibleForReview(record)))
+          ? readNonDeletedStoredCard(record) : null;
         if (card !== null) cards.set(card.cardId, card);
       }
       return cards;

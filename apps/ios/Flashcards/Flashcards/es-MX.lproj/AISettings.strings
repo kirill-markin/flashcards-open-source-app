@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Recuperando datos locales";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Manten esta pantalla abierta mientras la app vuelve a conectar los datos locales de este dispositivo con tu espacio de trabajo recuperado.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Fallo la recuperacion de datos locales.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "El espacio de trabajo de recuperación cambió. Tus datos están guardados en este dispositivo. Envía los detalles técnicos al equipo de soporte.";
+"settings.sync.schedulerDeliveryUnknown" = "No podemos verificar si se sincronizó la configuración del planificador. Tus datos están guardados en este dispositivo. Envía los detalles técnicos al equipo de soporte.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Restaura la sesión de invitado original para transferir tu historial de estudio. Tus respuestas están guardadas en este dispositivo.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Intentalo de nuevo; los datos locales permanecen en este dispositivo.";
 "settings.account.cloudSignIn.technicalDetails" = "Detalles tecnicos";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Copiar detalles tecnicos";

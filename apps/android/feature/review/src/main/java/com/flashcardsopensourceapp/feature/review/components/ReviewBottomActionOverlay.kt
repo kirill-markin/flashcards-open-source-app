@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
@@ -22,11 +24,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
@@ -36,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsOrange
 import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
@@ -43,8 +48,11 @@ import com.flashcardsopensourceapp.core.ui.theme.displayedAccentColor
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 
 internal val reviewBottomOverlayBottomPadding = 12.dp
-private val reviewShowAnswerButtonMinHeight = 64.dp
+internal val reviewActionSpacing = 12.dp
+internal val reviewStudyButtonMinHeight = 48.dp
+internal val reviewShowAnswerButtonMinHeight = 64.dp
 private val reviewRatingButtonMinHeight = 68.dp
+internal val reviewRatingGridMinHeight = reviewRatingButtonMinHeight * 2 + reviewActionSpacing
 private val reviewRatingShape = RoundedCornerShape(14.dp)
 private val reviewRatingOuterCorner = CornerSize(32.dp)
 
@@ -53,10 +61,12 @@ internal fun ReviewBottomActionOverlay(
     modifier: Modifier,
     currentCard: PreparedReviewCardPresentation,
     isAnswerVisible: Boolean,
-    isLaterEnabled: Boolean,
+    actionSpacing: Dp,
+    onUndo: (() -> Unit)?,
+    onLater: (() -> Unit)?,
+    onHideAnswer: () -> Unit,
     contentPadding: PaddingValues,
     onRevealAnswer: () -> Unit,
-    onLater: () -> Unit,
     onGuideTargetPositioned: (LayoutCoordinates) -> Unit,
     onRate: (ReviewRating) -> Unit
 ) {
@@ -82,13 +92,20 @@ internal fun ReviewBottomActionOverlay(
             )
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(actionSpacing),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(contentPadding)
         ) {
             if (isAnswerVisible) {
+                ReviewStudyButton(
+                    label = stringResource(R.string.review_hide_answer),
+                    description = stringResource(R.string.review_hide_answer_content_description),
+                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                    onClick = onHideAnswer,
+                    modifier = Modifier.align(Alignment.Start).testTag(reviewHideAnswerButtonTag)
+                )
                 ReviewAnswerButtonGrid(
                     answerOptions = currentCard.answerOptions,
                     buttonColors = buttonColors,
@@ -96,19 +113,8 @@ internal fun ReviewBottomActionOverlay(
                     onRate = onRate
                 )
             } else {
-                if (isLaterEnabled) {
-                    val laterDescription = stringResource(R.string.review_later_content_description)
-                    TextButton(
-                        onClick = onLater,
-                        modifier = Modifier
-                            .align(Alignment.Start)
-                            .heightIn(min = 48.dp)
-                            .testTag(reviewLaterButtonTag)
-                            .semantics { contentDescription = laterDescription }
-                    ) {
-                        Icon(Icons.Outlined.Schedule, contentDescription = null)
-                        Text(stringResource(R.string.review_later), modifier = Modifier.padding(start = 8.dp))
-                    }
+                if (onUndo != null || onLater != null) {
+                    ReviewFrontActions(onUndo = onUndo, onLater = onLater, modifier = Modifier)
                 }
                 Button(
                     onClick = onRevealAnswer,
@@ -141,6 +147,56 @@ internal fun ReviewBottomActionOverlay(
 }
 
 @Composable
+internal fun ReviewFrontActions(
+    onUndo: (() -> Unit)?,
+    onLater: (() -> Unit)?,
+    modifier: Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = if (onUndo == null) Arrangement.End else Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Replacing the target must cancel any press still in progress.
+        if (onUndo != null) key(onUndo) {
+            ReviewStudyButton(
+                label = stringResource(R.string.review_undo),
+                description = stringResource(R.string.review_undo_content_description),
+                icon = Icons.AutoMirrored.Outlined.Undo,
+                onClick = onUndo,
+                modifier = Modifier.weight(1f, fill = false).testTag(reviewUndoButtonTag)
+            )
+        }
+        if (onLater != null) {
+            ReviewStudyButton(
+                label = stringResource(R.string.review_later),
+                description = stringResource(R.string.review_later_content_description),
+                icon = Icons.Outlined.Schedule,
+                onClick = onLater,
+                modifier = Modifier.weight(1f, fill = false).testTag(reviewLaterButtonTag)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReviewStudyButton(
+    label: String,
+    description: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = reviewStudyButtonMinHeight).semantics { contentDescription = description }
+    ) {
+        Icon(icon, contentDescription = null)
+        Text(label, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+@Composable
 private fun ReviewAnswerButtonGrid(
     answerOptions: List<PreparedReviewAnswerOption>,
     buttonColors: ButtonColors,
@@ -148,12 +204,12 @@ private fun ReviewAnswerButtonGrid(
     onRate: (ReviewRating) -> Unit
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(reviewActionSpacing),
         modifier = Modifier.fillMaxWidth()
     ) {
         answerOptions.chunked(size = 2).forEach { rowOptions ->
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(reviewActionSpacing),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 rowOptions.forEach { option ->

@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Endurheimti staðbundin gögn";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Haltu þessum skjá opnum á meðan forritið endurtengir staðbundin gögn tækisins við endurheimta vinnusvæðið.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Endurheimt staðbundinna gagna mistókst.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Vinnusvæðið fyrir endurheimt hefur breyst. Gögnin þín eru vistuð í þessu tæki. Sendu tæknilegar upplýsingar til þjónustuversins.";
+"settings.sync.schedulerDeliveryUnknown" = "Við getum ekki staðfest hvort stillingar tímaáætlunar hafi verið samstilltar. Gögnin þín eru vistuð í þessu tæki. Sendu tæknilegar upplýsingar til þjónustuversins.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Endurheimtu upphaflegu gestalotuna til að flytja námsferilinn. Svörin þín eru vistuð í þessu tæki.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Reyndu aftur; staðbundin gögn verða áfram á þessu tæki.";
 "settings.account.cloudSignIn.technicalDetails" = "Tæknilegar upplýsingar";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Afrita tæknilegar upplýsingar";

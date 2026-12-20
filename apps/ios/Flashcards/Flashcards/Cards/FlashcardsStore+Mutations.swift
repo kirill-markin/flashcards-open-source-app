@@ -173,6 +173,7 @@ extension FlashcardsStore {
         let context = try self.requireLocalOutboxMutationContext()
         let now = Date()
         _ = try context.database.deleteCard(workspaceId: context.workspaceId, cardId: cardId)
+        self.studyHistoryVersion += 1
         self.reviewRuntime.invalidateReviewSource()
         self.handleReviewScheduleLocalCardStateDidChange(now: now)
         try self.rebuildReviewData(reason: .localCardsChanged, now: now)
@@ -248,10 +249,21 @@ extension FlashcardsStore {
         try requireLocalDatabase(database: self.database).outboxStore
             .assertCardMaintenanceAllowsSnapshotWrites(workspaceId: workspaceId)
         let currentReviewState = self.currentReviewPublishedState()
-        let reviewContext = makeReviewSubmissionContext(
-            selectedReviewFilter: currentReviewState.selectedReviewFilter,
-            decks: self.decks,
-            cards: self.cards
+        let owner = self.dependencies.reviewSubmissionExecutor is any ReviewModeSubmissionExecuting
+            ? try self.reviewActionOwner() : nil
+        guard let scope = self.reviewStudyScope,
+              let card = self.presentedReviewCard, card.cardId == cardId else {
+            throw LocalStoreError.validation("Card \(cardId) is no longer the current Review question")
+        }
+        let query = try self.reviewRuntime.state.resolvedReviewQuery
+            ?? requireLocalDatabase(database: self.database).loadResolvedReviewQuery(
+                workspaceId: workspaceId, reviewFilter: scope.filter
+            )
+        guard query.reviewFilter == scope.filter else {
+            throw LocalStoreError.validation("Study filter changed for card \(cardId)")
+        }
+        let reviewContext = ReviewSubmissionContext(
+            selectedReviewFilter: scope.filter, reviewQueryDefinition: query.queryDefinition
         )
         let nextReviewState = try self.reviewRuntime.enqueueReviewSubmission(
             publishedState: currentReviewState,
@@ -261,9 +273,22 @@ extension FlashcardsStore {
             reviewContext: reviewContext,
             schedulerSettings: self.schedulerSettings
         )
+        guard let request = self.reviewRuntime.dequeuePendingReviewRequest(),
+              let actionId = UUID(uuidString: request.id),
+              let now = parseIsoTimestamp(value: request.reviewedAtClient) else {
+            throw LocalStoreError.validation("Invalid Review submission for card \(cardId)")
+        }
+        let study = owner.map {
+            self.studySubmission(
+                owner: $0, actionId: actionId, card: card, scope: scope, occurredAt: now,
+                tap: .reviewRating(rating, timeZone: request.reviewedTimeZone)
+            )
+        }
         self.applyReviewPublishedState(reviewState: nextReviewState)
-        self.startReviewQueueChunkLoadIfNeeded(now: Date())
-        self.startReviewProcessorIfNeeded()
+        self.startReviewQueueChunkLoadIfNeeded(now: now, preparedQuery: query)
+        self.enqueueStudySubmission(id: request.id, cardId: cardId, scope: scope) {
+            await self.processReviewSubmissionRequest(request: request, study: study)
+        }
     }
 
     func isReviewPending(cardId: String) -> Bool {
@@ -298,7 +323,8 @@ extension FlashcardsStore {
 
     func loadAIReviewHistory(limit: Int, cardId: String?) throws -> [ReviewEvent] {
         let context = try requireLocalMutationContext(database: self.database, workspace: self.workspace)
-        let events = try context.database.loadReviewEvents(workspaceId: context.workspaceId)
+        let scope = try context.database.reviewModeScope(workspaceId: context.workspaceId)
+        let events = try context.database.loadEffectiveReviewEvents(scope: scope)
         let filteredEvents = cardId == nil
             ? events
             : events.filter { event in

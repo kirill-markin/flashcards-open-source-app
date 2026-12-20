@@ -46,6 +46,7 @@ struct PullRequest: Encodable {
     let limit: Int
     let includeMediaAssets: Bool
     let includeReviewDeferrals = true
+    var study: StudyPullRequest?
 }
 
 /// Wire contract for `POST /sync/bootstrap` pull pages.
@@ -187,7 +188,7 @@ struct SyncOperationEnvelope: Encodable {
         case entityId
         case action
         case clientUpdatedAt
-        case statusOnly
+        case statusOnly, contentOnly, dependsOnOperationId
         case payload
     }
 
@@ -200,7 +201,15 @@ struct SyncOperationEnvelope: Encodable {
         try container.encode(self.operation.clientUpdatedAt, forKey: .clientUpdatedAt)
 
         switch self.operation.payload {
+        case .study(let write):
+            try container.encode(write.dependsOnOperationId, forKey: .dependsOnOperationId)
+            if self.operation.entityType == .studyUndo {
+                try container.encode(StudyUndoPayload(targetActionId: write.entry.actionId), forKey: .payload)
+            } else {
+                try container.encode(write.entry.payload, forKey: .payload)
+            }
         case .card(let payload):
+            if self.operation.contentOnly { try container.encode(true, forKey: .contentOnly) }
             if self.operation.statusOnly && self.operation.action == .upsert {
                 try container.encode(true, forKey: .statusOnly)
             }
@@ -684,7 +693,7 @@ struct RemoteSyncBootstrapEntryEnvelope: Decodable {
             )
         case .reviewDeferral:
             self.payload = .reviewDeferral(try container.decode(RemoteReviewDeferralChangePayload.self, forKey: .payload))
-        case .reviewEvent, .practiceAnswer:
+        case .reviewEvent, .practiceAnswer, .studyAction, .studyUndo:
             throw LocalStoreError.validation("Hot-state sync payload unexpectedly contained \(self.entityType.rawValue)")
         }
     }
@@ -725,7 +734,7 @@ struct RemoteSyncChangeEnvelope: Decodable {
             )
         case .reviewDeferral:
             self.payload = .reviewDeferral(try container.decode(RemoteReviewDeferralChangePayload.self, forKey: .payload))
-        case .reviewEvent, .practiceAnswer:
+        case .reviewEvent, .practiceAnswer, .studyAction, .studyUndo:
             throw LocalStoreError.validation("Hot-state sync payload unexpectedly contained \(self.entityType.rawValue)")
         }
     }
@@ -734,6 +743,7 @@ struct RemoteSyncChangeEnvelope: Decodable {
 /// Decodes `/sync/pull` responses shaped by `apps/backend/src/sync/contracts/types.ts`, plus the
 /// `entitlement` field `apps/backend/src/routes/sync/index.ts` adds.
 struct RemotePullResponseEnvelope: Decodable {
+    let study: StudyPullPage?
     let changes: [RemoteSyncChangeEnvelope]
     let nextHotChangeId: Int64
     let hasMore: Bool
@@ -744,7 +754,7 @@ struct RemotePullResponseEnvelope: Decodable {
     let entitlement: Result<CloudEntitlement, Error>?
 
     enum CodingKeys: String, CodingKey {
-        case changes
+        case changes, study
         case nextHotChangeId
         case hasMore
         case reviewDeferralsIncluded
@@ -753,6 +763,7 @@ struct RemotePullResponseEnvelope: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.study = try container.decodeIfPresent(StudyPullPage.self, forKey: .study)
         self.changes = try container.decode([RemoteSyncChangeEnvelope].self, forKey: .changes)
         self.nextHotChangeId = try container.decode(Int64.self, forKey: .nextHotChangeId)
         self.hasMore = try container.decode(Bool.self, forKey: .hasMore)

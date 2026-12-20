@@ -17,8 +17,14 @@ export type ReviewEmptyPaneProps = Readonly<{
   showFirstCardAdditionOnboarding: boolean;
 }>;
 
-export function ReviewEmptyPane(props: ReviewEmptyPaneProps & Readonly<{ surfaceRef: RefObject<HTMLElement | null> }>): ReactElement {
-  const { allCardsDueCount, filterTitle, hasCards, isPractice, nextDueAtMillis, onSwitchToAllCards, showFirstCardAdditionOnboarding, surfaceRef } = props;
+export function ReviewEmptyPane(props: ReviewEmptyPaneProps & Readonly<{
+  surfaceRef: RefObject<HTMLElement | null>;
+  controlsRef?: RefObject<HTMLDivElement | null>;
+}>): ReactElement {
+  const {
+    allCardsDueCount, filterTitle, hasCards, isPractice, nextDueAtMillis, onSwitchToAllCards,
+    showFirstCardAdditionOnboarding, surfaceRef, controlsRef,
+  } = props;
   const contentRef = useRef<HTMLDivElement>(null);
   const [aiLink, setAiLink] = useState<HTMLAnchorElement | null>(null);
   const { formatDateTime, formatNumber, locale, t } = useI18n();
@@ -66,7 +72,13 @@ export function ReviewEmptyPane(props: ReviewEmptyPaneProps & Readonly<{ surface
         </Link>
       </div>
       {showFirstCardAdditionOnboarding && aiLink !== null ? (
-        <ReviewOnboardingOverlay target={aiLink} surfaceRef={surfaceRef} contentRef={contentRef} stage="create-with-ai" />
+        <ReviewOnboardingOverlay
+          target={aiLink}
+          surfaceRef={surfaceRef}
+          contentRef={contentRef}
+          controlsRef={controlsRef}
+          stage="create-with-ai"
+        />
       ) : null}
     </div>
   );

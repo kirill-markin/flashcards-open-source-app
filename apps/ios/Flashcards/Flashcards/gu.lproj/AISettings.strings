@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "સ્થાનિક ડેટાની પુનઃપ્રાપ્તિ થઈ રહી છે";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "ઍપ આ ઉપકરણનો સ્થાનિક ડેટા તમારા પુનઃપ્રાપ્ત કાર્યક્ષેત્ર સાથે ફરી જોડે ત્યાં સુધી આ સ્ક્રીન ખુલ્લી રાખો.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "સ્થાનિક ડેટાની પુનઃપ્રાપ્તિ નિષ્ફળ થઈ.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "પુનઃપ્રાપ્તિ માટેનું કાર્યસ્થળ બદલાયું છે. તમારો ડેટા આ ઉપકરણ પર સાચવેલો છે. ટેક્નિકલ વિગતો સહાય ટીમને મોકલો.";
+"settings.sync.schedulerDeliveryUnknown" = "સમયપત્રકનાં સેટિંગ સિંક થયાં છે કે નહીં તેની ખાતરી કરી શકાતી નથી. તમારો ડેટા આ ઉપકરણ પર સાચવેલો છે. ટેક્નિકલ વિગતો સહાય ટીમને મોકલો.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "અભ્યાસનો ઇતિહાસ ટ્રાન્સફર કરવા માટે મૂળ ગેસ્ટ સત્ર પુનઃસ્થાપિત કરો. તમારા જવાબો આ ડિવાઇસ પર સાચવેલા છે.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "ફરી પ્રયાસ કરો; સ્થાનિક ડેટા આ ઉપકરણ પર રહે છે.";
 "settings.account.cloudSignIn.technicalDetails" = "ટેક્નિકલ વિગતો";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "ટેક્નિકલ વિગતો કૉપી કરો";

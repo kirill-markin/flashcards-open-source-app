@@ -141,6 +141,11 @@ struct WorkspaceOutboxRewriter {
         let rows: [WorkspaceForkOutboxRow] = try self.loadWorkspaceForkOutboxRows(workspaceId: workspaceId)
         for row in rows {
             switch row.entityType {
+            case .studyAction, .studyUndo:
+                let write = try core.decoder.decode(PendingStudyWrite.self, from: Data(row.payloadJson.utf8))
+                if write.entry.payload.cardId == sourceCardId {
+                    throw LocalStoreError.validation("Cannot reassign card \(sourceCardId) with pending study operation \(row.operationId)")
+                }
             case .card, .reviewDeferral:
                 try self.rewriteCardOutboxRowForPublicSyncConflict(
                     row: row,
@@ -165,6 +170,12 @@ struct WorkspaceOutboxRewriter {
         replacementDeckId: String
     ) throws {
         let rows: [WorkspaceForkOutboxRow] = try self.loadWorkspaceForkOutboxRows(workspaceId: workspaceId)
+        for row in rows where row.entityType.isStudy {
+            let write = try core.decoder.decode(PendingStudyWrite.self, from: Data(row.payloadJson.utf8))
+            if write.entry.payload.filter == .deck(deckId: sourceDeckId) {
+                throw LocalStoreError.validation("Cannot reassign deck \(sourceDeckId) with pending study operation \(row.operationId)")
+            }
+        }
         for row in rows {
             guard row.entityType == .deck else {
                 continue
@@ -228,7 +239,7 @@ struct WorkspaceOutboxRewriter {
         switch row.entityType {
         case .card, .reviewDeferral:
             return try forkMappings.cardIdsBySourceId.requireMappedId(entityType: "card", sourceId: row.entityId)
-        case .practiceAnswer:
+        case .practiceAnswer, .studyAction, .studyUndo:
             return row.entityId
         case .deck:
             return try forkMappings.deckIdsBySourceId.requireMappedId(entityType: "deck", sourceId: row.entityId)
@@ -258,6 +269,19 @@ struct WorkspaceOutboxRewriter {
         )
 
         switch row.entityType {
+        case .studyAction, .studyUndo:
+            var write = try core.decoder.decode(PendingStudyWrite.self, from: Data(row.payloadJson.utf8))
+            write.entry.payload.cardId = try forkMappings.cardIdsBySourceId.requireMappedId(
+                entityType: "card", sourceId: write.entry.payload.cardId
+            )
+            if write.entry.payload.kind.isReview { write.entry.payload.maintenanceRevision = 0 }
+            if case .deck(let deckId) = write.entry.payload.filter {
+                write.entry.payload.filter = .deck(deckId: try forkMappings.deckIdsBySourceId.requireMappedId(
+                    entityType: "deck", sourceId: deckId
+                ))
+            }
+            try write.entry.validate()
+            return try core.encodeJsonString(value: write)
         case .reviewDeferral, .practiceAnswer:
             let sourceCardId = try payload.requireString(fieldName: "cardId", context: row.operationId)
             payload["cardId"] = .string(

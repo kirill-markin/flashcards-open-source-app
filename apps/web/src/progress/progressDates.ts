@@ -1,4 +1,5 @@
 import type {
+  PersonalProgressReview,
   ProgressReviewScheduleInput,
   ProgressSeriesInput,
   ProgressSummaryInput,
@@ -404,6 +405,16 @@ export function shiftLocalDate(value: string, offsetDays: number): string {
   const nextDate = parseLocalDate(value);
   nextDate.setUTCDate(nextDate.getUTCDate() + offsetDays);
   return nextDate.toISOString().slice(0, 10);
+}
+
+export function possibleReviewDates(review: PersonalProgressReview): ReadonlyArray<string> {
+  if (!review.unresolvedTimeZone) return [review.date];
+  // Old clients omitted the zone. UTC−12 to UTC+14 can span three local dates.
+  const first = new Date(review.occurredAt - 12 * 3_600_000).toISOString().slice(0, 10);
+  const last = new Date(review.occurredAt + 14 * 3_600_000).toISOString().slice(0, 10);
+  const dates: Array<string> = [];
+  for (let date = first; date <= last; date = shiftLocalDate(date, 1)) dates.push(date);
+  return dates;
 }
 
 export function buildProgressSummaryInputForDateContext(

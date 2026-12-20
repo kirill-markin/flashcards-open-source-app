@@ -627,7 +627,11 @@ private fun JSONObject.requireProgressReviewHistoryWatermarks(
                             "$fieldPath.reviewHistoryWatermarks[$index].reviewSequenceId"
                         ),
                         fieldPath = "$fieldPath.reviewHistoryWatermarks[$index].reviewSequenceId"
-                    )
+                    ),
+                    cancellationSequenceId = if (watermark.has("cancellationSequenceId")) {
+                        val path = "$fieldPath.reviewHistoryWatermarks[$index].cancellationSequenceId"
+                        requireNonNegativeReviewHistorySequenceId(watermark.requireCloudLong("cancellationSequenceId", path), path)
+                    } else null
                 )
             )
         }
@@ -638,8 +642,8 @@ private fun requireNonNegativeReviewHistorySequenceId(
     value: Long,
     fieldPath: String
 ): Long {
-    if (value < 0L) {
-        throw CloudContractMismatchException("$fieldPath must not be negative.")
+    if (value !in 0L..9_007_199_254_740_991L) {
+        throw CloudContractMismatchException("$fieldPath must be a non-negative safe integer.")
     }
 
     return value

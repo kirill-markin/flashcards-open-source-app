@@ -1,13 +1,14 @@
 package com.flashcardsopensourceapp.data.local.repository.progress.orchestration
 
+import androidx.room.withTransaction
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
-import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardSnapshot
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
-import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.findProgressLeaderboardServerBase
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.leaderboardPayload
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.maxRankingExclusions
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.serializeProgressLeaderboardScopeKey
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCacheEntity
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressClockSnapshot
@@ -21,14 +22,42 @@ import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.Prog
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressLeaderboardStoreState
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createProgressLeaderboardScopeKey
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createProgressLeaderboardStoreState
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.isProgressLeaderboardRefreshDue
+import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 
-// Compact community leaderboard pipeline. Unlike the other progress surfaces there is
-// no local fallback: the server snapshot provides participant ranking and anonymous
-// names, while the device projects only the current viewer from local review counts.
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun Flow<ProgressLeaderboardStoreState?>.rollingSnapshots(
+    timeProvider: TimeProvider
+): Flow<ProgressLeaderboardSnapshot?> {
+    return transformLatest { initial ->
+        if (initial == null) {
+            emit(null)
+            return@transformLatest
+        }
+        val inputs = initial.inputs
+        while (true) {
+            val clock = createProgressClockSnapshot(timeProvider)
+            val current = createProgressLeaderboardStoreState(inputs, clock.currentTimeMillis)
+            val midnight = clock.today.plusDays(1).atStartOfDay(clock.zoneId).toInstant().toEpochMilli()
+            val next = minOf(current.nextChangeAtMillis ?: midnight, midnight)
+            emit(current.snapshot)
+            delay(next - timeProvider.currentTimeMillis())
+        }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+}
+
 internal class ProgressLeaderboardOrchestration(
     private val database: AppDatabase,
     private val cloudAccountRepository: CloudAccountRepository,
@@ -36,25 +65,31 @@ internal class ProgressLeaderboardOrchestration(
     private val observability: AppObservability,
     private val observationVersions: ProgressObservationVersions
 ) {
-    private val snapshotMutable = MutableStateFlow<ProgressLeaderboardSnapshot?>(null)
-    private val latestInputsMutable = MutableStateFlow<ProgressObservedInputs?>(null)
+    private val state = MutableStateFlow<ProgressLeaderboardStoreState?>(null)
     private val failedRemoteLoadScopeKeyMutable = MutableStateFlow<String?>(null)
     private val refreshCoordinator = ProgressRefreshCoordinator()
+    private val clockRevision = MutableStateFlow(0L)
 
     fun observeSnapshot(): Flow<ProgressLeaderboardSnapshot?> {
-        return snapshotMutable.asStateFlow()
+        return state.combine(clockRevision) { current, _ -> current }.rollingSnapshots(timeProvider)
+            .combine(failedRemoteLoadScopeKeyMutable) { snapshot, failedScope ->
+                snapshot?.copy(didLastRemoteLoadFail = serializeProgressLeaderboardScopeKey(snapshot.scopeKey) == failedScope)
+            }
+    }
+
+    fun refreshClock() {
+        clockRevision.update { it + 1 }
     }
 
     fun handleInputs(
         inputs: ProgressObservedInputs,
         clockSnapshot: ProgressClockSnapshot
     ): ProgressLeaderboardStoreState {
-        latestInputsMutable.value = inputs
         val currentStoreState = createStoreState(
             inputs = inputs,
             clockSnapshot = clockSnapshot
         )
-        publishSnapshotIfChanged(snapshot = currentStoreState.snapshot)
+        state.value = currentStoreState
         return currentStoreState
     }
 
@@ -76,15 +111,14 @@ internal class ProgressLeaderboardOrchestration(
     private suspend fun refreshFromCurrentStoreState(
         forceRemoteLoad: Boolean
     ) {
-        val storeState = currentStoreState() ?: return
-        publishSnapshotIfChanged(snapshot = storeState.snapshot)
+        val storeState = state.value ?: return
+        refreshClock()
         if (storeState.cloudState != CloudAccountState.LINKED) {
             return
         }
         if (
             forceRemoteLoad.not() &&
-            storeState.snapshot.leaderboard != null &&
-            storeState.snapshot.isRefreshDue.not()
+            !isProgressLeaderboardRefreshDue(storeState.snapshot.leaderboard, timeProvider.currentTimeMillis())
         ) {
             return
         }
@@ -109,7 +143,7 @@ internal class ProgressLeaderboardOrchestration(
             }
 
             refreshCoordinator.completeRefreshIteration(scopeKey = serializedScopeKey) ?: return
-            val latestStoreState = currentStoreState()
+            val latestStoreState = state.value
             if (latestStoreState == null) {
                 refreshCoordinator.endRefresh(scopeKey = serializedScopeKey)
                 return
@@ -130,13 +164,13 @@ internal class ProgressLeaderboardOrchestration(
         refreshStoreState: ProgressLeaderboardStoreState
     ) {
         val serializedScopeKey = serializeProgressLeaderboardScopeKey(scopeKey = refreshStoreState.scopeKey)
+        val participationRevision = database.leaderboardParticipationRevision.get()
         val remoteLeaderboard = try {
             cloudAccountRepository.loadProgressLeaderboard()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             failedRemoteLoadScopeKeyMutable.value = serializedScopeKey
-            publishLatestSnapshot()
             if (shouldSuppressRemoteLoadWarning(refreshStoreState = refreshStoreState)) {
                 return
             }
@@ -152,17 +186,42 @@ internal class ProgressLeaderboardOrchestration(
             return
         }
 
-        val latestStoreState = currentStoreState() ?: return
+        val latestStoreState = state.value ?: return
         if (latestStoreState.scopeKey != refreshStoreState.scopeKey) {
             return
         }
 
-        database.progressRemoteCacheDao().insertProgressLeaderboardCache(
-            entry = remoteLeaderboard.toCacheEntity(
+        // A grade still undispatched after the response cannot be in that generation.
+        val identity = latestStoreState.inputs.identity
+        if (identity != refreshStoreState.inputs.identity) return
+        val undispatched = buildSet {
+            if (identity != null) for (workspace in identity.workspaceBindings.keys) {
+                val remaining = maxRankingExclusions - size
+                if (remaining == 0) break
+                addAll(database.progressLocalCacheDao().undispatchedReviewIds(identity.ownerKey, workspace, remaining))
+            }
+        }
+        val strongest = latestStoreState.inputs.bounds.groupBy { it.key }.mapValues { (_, bounds) ->
+            bounds.maxBy { it.additionalCount }.total
+        }
+        val dao = database.progressRemoteCacheDao()
+        val previous = dao.loadProgressLeaderboardCache(serializedScopeKey)
+        val entry = withContext(Dispatchers.Default) {
+            remoteLeaderboard.toCacheEntity(
                 scopeKey = latestStoreState.scopeKey,
-                updatedAtMillis = timeProvider.currentTimeMillis()
+                updatedAtMillis = timeProvider.currentTimeMillis(),
+                previous = previous?.leaderboardPayload(),
+                undispatched = undispatched,
+                strongest = strongest
             )
-        )
+        }
+        database.withTransaction {
+            if (database.leaderboardParticipationRevision.get() != participationRevision) return@withTransaction
+            if (dao.loadProgressLeaderboardCache(serializedScopeKey) != previous) return@withTransaction
+            val current = state.value
+            if (current?.scopeKey != latestStoreState.scopeKey || current.inputs.identity != identity) return@withTransaction
+            dao.insertProgressLeaderboardCache(entry)
+        }
         if (failedRemoteLoadScopeKeyMutable.value == serializedScopeKey) {
             failedRemoteLoadScopeKeyMutable.value = null
         }
@@ -171,35 +230,12 @@ internal class ProgressLeaderboardOrchestration(
     private fun shouldSuppressRemoteLoadWarning(
         refreshStoreState: ProgressLeaderboardStoreState
     ): Boolean {
-        val latestStoreState = currentStoreState() ?: return true
+        val latestStoreState = state.value ?: return true
         if (latestStoreState.scopeKey != refreshStoreState.scopeKey) {
             return true
         }
 
         return latestStoreState.cloudState != CloudAccountState.LINKED
-    }
-
-    private fun publishLatestSnapshot() {
-        val storeState = currentStoreState() ?: return
-        publishSnapshotIfChanged(snapshot = storeState.snapshot)
-    }
-
-    private fun publishSnapshotIfChanged(
-        snapshot: ProgressLeaderboardSnapshot?
-    ) {
-        if (snapshotMutable.value == snapshot) {
-            return
-        }
-
-        snapshotMutable.value = snapshot
-    }
-
-    private fun currentStoreState(): ProgressLeaderboardStoreState? {
-        val latestInputs = latestInputsMutable.value ?: return null
-        return createStoreState(
-            inputs = latestInputs,
-            clockSnapshot = createProgressClockSnapshot(timeProvider = timeProvider)
-        )
     }
 
     private fun createStoreState(
@@ -210,17 +246,16 @@ internal class ProgressLeaderboardOrchestration(
         return createProgressLeaderboardStoreState(
             inputs = ProgressLeaderboardStoreInputs(
                 scopeKey = scopeKey,
-                cloudState = inputs.cloudSettings.cloudState,
-                workspaceIds = inputs.workspaces.map(WorkspaceEntity::workspaceId),
+                observed = inputs,
                 serverBase = findProgressLeaderboardServerBase(
                     leaderboardCaches = inputs.leaderboardCaches,
                     scopeKey = scopeKey
                 ),
-                qualifiedReviewActivity = inputs.heavyInputs.qualifiedReviewActivity,
+                previous = state.value?.inputs,
                 didLastRemoteLoadFail = failedRemoteLoadScopeKeyMutable.value ==
-                    serializeProgressLeaderboardScopeKey(scopeKey = scopeKey),
-                currentTimeMillis = clockSnapshot.currentTimeMillis
-            )
+                    serializeProgressLeaderboardScopeKey(scopeKey = scopeKey)
+            ),
+            now = clockSnapshot.currentTimeMillis
         )
     }
 }

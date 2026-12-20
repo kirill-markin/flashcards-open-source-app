@@ -18,6 +18,7 @@ type GuestSnapshot = Readonly<{
   cards: ReadonlyArray<Readonly<{ cardId: string; deletedAt: string | null; tags: ReadonlyArray<string>; reps: number }>>;
   reviewIds: ReadonlyArray<string>;
   outboxCount: number;
+  study: ReadonlyArray<Readonly<{ workspaceId: string; stack: ReadonlyArray<{ actionId: string }> }>>;
 }>;
 
 async function guestOwner(page: Page): Promise<BrowserGuestOwner> {
@@ -43,17 +44,18 @@ async function snapshot(page: Page): Promise<GuestSnapshot> {
         request.onsuccess = () => resolve(request.result as ReadonlyArray<T>);
         request.onerror = () => reject(new Error("Guest smoke database read failed"));
       });
-      const [cards, reviews, outbox] = await Promise.all([
+      const [cards, reviews, outbox, study] = await Promise.all([
         read<{ cardId: string; deletedAt: string | null; tags: ReadonlyArray<string>; reps: number }>("cards"),
         read<{ reviewEventId: string }>("reviewEvents"), read<{ operationId: string }>("outbox"),
+        read<GuestSnapshot["study"][number]>("studyState"),
       ]);
       return { cards: cards.map(({ cardId, deletedAt, tags, reps }) => ({ cardId, deletedAt, tags, reps })),
-        reviewIds: reviews.map((review) => review.reviewEventId), outboxCount: outbox.length };
+        reviewIds: reviews.map((review) => review.reviewEventId), outboxCount: outbox.length, study };
     } finally { database.close(); }
   }, databaseName);
 }
 
-async function reviewGuestDemo(session: LiveSmokeSession): Promise<Readonly<{ workspaceId: string; demoId: string }>> {
+async function openGuestDemo(session: LiveSmokeSession): Promise<Readonly<{ workspaceId: string; demoId: string }>> {
   const { page, diagnostics, baseUrl } = session;
   await trackedGoto(page, diagnostics, "open the app as a fresh guest", baseUrl, externalUiTimeoutMs);
   await expect(page.getByTestId("guest-sign-in")).toBeVisible({ timeout: externalUiTimeoutMs });
@@ -61,6 +63,13 @@ async function reviewGuestDemo(session: LiveSmokeSession): Promise<Readonly<{ wo
   if (!workspaceId) throw new Error("Guest workspace id is unavailable");
   await expect.poll(async () => (await snapshot(page)).cards.length, { timeout: externalUiTimeoutMs }).toBe(1);
   const demoId = (await snapshot(page)).cards[0]!.cardId;
+  await expect.poll(async () => (await snapshot(page)).outboxCount, { timeout: externalUiTimeoutMs }).toBe(0);
+  return { workspaceId, demoId };
+}
+
+async function reviewGuestDemo(session: LiveSmokeSession): Promise<Readonly<{ workspaceId: string; demoId: string }>> {
+  const { page, diagnostics } = session;
+  const { workspaceId, demoId } = await openGuestDemo(session);
   await diagnostics.runAction("reveal the guest demo with Space without submitting a rating", async () => {
     const reviewPane = page.getByTestId("review-pane");
     await expect(page.getByTestId("review-reveal-answer")).toBeVisible();
@@ -92,9 +101,9 @@ async function reviewGuestDemo(session: LiveSmokeSession): Promise<Readonly<{ wo
   return { workspaceId, demoId };
 }
 
-async function createGuestCard(session: LiveSmokeSession): Promise<Readonly<{ workspaceId: string; demoId: string; cardId: string }>> {
+async function createGuestCard(session: LiveSmokeSession, demo: Awaited<ReturnType<typeof openGuestDemo>>): Promise<Readonly<{ workspaceId: string; demoId: string; cardId: string }>> {
   const { page, diagnostics, baseUrl } = session;
-  const { workspaceId, demoId } = await reviewGuestDemo(session);
+  const { workspaceId, demoId } = demo;
   await trackedGoto(page, diagnostics, "open guest cards", baseUrl + buildWorkspaceRoute(workspaceId, cardsRoute), externalUiTimeoutMs);
   await trackedClick(diagnostics, "create a real guest card", page.getByTestId("cards-new-card"));
   await trackedFill(diagnostics, "enter the guest card question", page.getByTestId("card-form-front-text"), "Guest smoke question");
@@ -152,7 +161,7 @@ async function waitForRegisteredDestination(page: Page): Promise<void> {
 
 export async function runGuestConversionFlow(session: LiveSmokeSession): Promise<void> {
   const { page, diagnostics, baseUrl } = session;
-  const guest = await createGuestCard(session);
+  const guest = await createGuestCard(session, await reviewGuestDemo(session));
   const before = await snapshot(page);
   await diagnostics.runAction("reload the guest without losing cards or reviews", async () => { await page.reload(); });
   await expect(page.getByTestId("guest-sign-in")).toBeVisible({ timeout: externalUiTimeoutMs });
@@ -233,7 +242,7 @@ export async function runGuestConversionFlow(session: LiveSmokeSession): Promise
     const guestPage = await context.newPage();
     const guestSession: LiveSmokeSession = { ...session, context, page: guestPage, diagnostics: createLiveSmokeDiagnostics(guestPage) };
     try {
-      const merging = await createGuestCard(guestSession);
+      const merging = await createGuestCard(guestSession, await openGuestDemo(guestSession));
       if (resume) {
         await guestPage.route(upgradeCompleteRoute, async (route) => {
           await route.fetch();
@@ -256,12 +265,13 @@ export async function runGuestConversionFlow(session: LiveSmokeSession): Promise
       expect(merged.cards.find((card) => card.cardId === merging.cardId)?.deletedAt).toBeNull();
       expect(merged.cards.find((card) => card.cardId === merging.demoId)?.deletedAt === null).toBe(resume);
       expect(merged.cards.find((card) => card.cardId === guest.demoId)?.deletedAt).toBeNull();
-      expect(merged.cards.find((card) => card.cardId === merging.demoId)?.reps).toBe(1);
-      expect(merged.reviewIds.length).toBe(resume ? 3 : 2);
+      expect(merged.cards.find((card) => card.cardId === merging.demoId)?.reps).toBe(0);
+      expect(merged.reviewIds).toEqual(registeredBefore.reviewIds);
       registeredBefore = merged;
     } finally { await context.close(); }
   }
-  for (const recovery of ["none", "retry", "reload"] as const) {
+  const scenarios = ["none", "retry", "reload"] as const;
+  for (const { recovery, rated } of scenarios.flatMap((recovery) => [{ recovery, rated: true }, { recovery, rated: false }])) {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: liveSmokeBrowserLocale });
     await addGuestChallengeBypass(context);
     await context.addInitScript(() => {
@@ -276,11 +286,11 @@ export async function runGuestConversionFlow(session: LiveSmokeSession): Promise
     const guestPage = await context.newPage();
     const guestSession: LiveSmokeSession = { ...session, context, page: guestPage, diagnostics: createLiveSmokeDiagnostics(guestPage) };
     try {
-      const demoOnly = await reviewGuestDemo(guestSession);
+      const demoOnly = rated ? await reviewGuestDemo(guestSession) : await openGuestDemo(guestSession);
       const demoBefore = await snapshot(guestPage);
       expect(demoBefore.cards.map((card) => card.cardId)).toEqual([demoOnly.demoId]);
-      expect(demoBefore.reviewIds).toHaveLength(1);
-      const selection = { type: "existing", workspaceId: destinationId, discardDemoOnly: true };
+      expect(demoBefore.reviewIds).toHaveLength(rated ? 1 : 0);
+      const selection = { type: "existing", workspaceId: destinationId, ...(!rated && { discardDemoOnly: true }) };
       let loseCompletion = recovery !== "none";
       let completionCount = 0;
       await guestPage.route(upgradeCompleteRoute, async (route) => {
@@ -295,15 +305,20 @@ export async function runGuestConversionFlow(session: LiveSmokeSession): Promise
         expect(response.status()).toBe(200);
         const result = await response.json() as BrowserGuestUpgradeResult;
         expect(result.workspace.workspaceId).toBe(destinationId);
-        expect(result.droppedEntities?.cardIds).toEqual([demoOnly.demoId]);
-        expect(result.droppedEntities?.reviewEventIds.slice().sort()).toEqual(demoBefore.reviewIds.slice().sort());
+        expect(result.droppedEntities?.cardIds ?? []).toEqual(rated ? [] : [demoOnly.demoId]);
+        expect(result.droppedEntities?.reviewEventIds ?? []).toEqual([]);
         completionCount += 1;
         if (loseCompletion) await route.abort("failed");
         else await route.fulfill({ response });
       });
       await authenticateGuest(guestSession);
-      await expect(guestPage.getByTestId("guest-destinations")).toHaveCount(0);
-      expect(await guestPage.evaluate(() => document.documentElement.dataset.guestTransferChooserSeen)).toBeUndefined();
+      if (rated && accountShowsDestinations) {
+        await trackedClick(guestSession.diagnostics, "transfer the reviewed demo to the owned workspace",
+          guestPage.locator(`[data-testid="guest-destination"][data-workspace-id="${destinationId}"]`));
+      } else {
+        await expect(guestPage.getByTestId("guest-destinations")).toHaveCount(0);
+        expect(await guestPage.evaluate(() => document.documentElement.dataset.guestTransferChooserSeen)).toBeUndefined();
+      }
       if (recovery !== "none") {
         await expect(guestPage.getByTestId("guest-conversion-error")).toBeVisible({ timeout: externalUiTimeoutMs });
         expect((await guestOwner(guestPage)).pending?.selection).toEqual(selection);
@@ -318,16 +333,25 @@ export async function runGuestConversionFlow(session: LiveSmokeSession): Promise
       await waitForRegisteredDestination(guestPage);
       expect(completionCount).toBeGreaterThanOrEqual(recovery === "none" ? 1 : 2);
       await expect(guestPage.getByTestId("topbar-active-workspace")).toHaveAttribute("data-workspace-id", destinationId);
-      expect(await guestPage.evaluate(() => document.documentElement.dataset.guestTransferChooserSeen)).toBeUndefined();
-      const completed = await snapshot(guestPage);
-      expect(completed.cards.slice().sort((left, right) => left.cardId.localeCompare(right.cardId)))
-        .toEqual(registeredBefore.cards.slice().sort((left, right) => left.cardId.localeCompare(right.cardId)));
-      expect(completed.reviewIds.slice().sort()).toEqual(registeredBefore.reviewIds.slice().sort());
-      expect(completed.outboxCount).toBe(0);
-      await guestSession.diagnostics.runAction("reload the registered account after demo disposal", async () => { await guestPage.reload(); });
+      if (!rated) expect(await guestPage.evaluate(() => document.documentElement.dataset.guestTransferChooserSeen)).toBeUndefined();
+      const expectedCards = [...registeredBefore.cards, ...(rated ? demoBefore.cards : [])];
+      const expectedReviews = [...registeredBefore.reviewIds, ...demoBefore.reviewIds].sort();
+      async function checkDestination(): Promise<GuestSnapshot> {
+        const saved = await snapshot(guestPage);
+        expect(saved.cards.slice().sort((left, right) => left.cardId.localeCompare(right.cardId)))
+          .toEqual(expectedCards.slice().sort((left, right) => left.cardId.localeCompare(right.cardId)));
+        expect(saved.reviewIds.slice().sort()).toEqual(expectedReviews);
+        expect(saved.outboxCount).toBe(0);
+        if (rated) {
+          await expect.poll(async () => (await snapshot(guestPage)).study.find((state) =>
+            state.workspaceId === destinationId)?.stack[0]?.actionId, { timeout: externalUiTimeoutMs }).toBe(demoBefore.reviewIds[0]);
+        }
+        return saved;
+      }
+      await checkDestination();
+      await guestSession.diagnostics.runAction("reload the registered account after demo conversion", async () => { await guestPage.reload(); });
       await waitForRegisteredDestination(guestPage);
-      expect((await snapshot(guestPage)).cards.some((card) => card.cardId === demoOnly.demoId)).toBe(false);
-      expect((await snapshot(guestPage)).reviewIds.some((id) => demoBefore.reviewIds.includes(id))).toBe(false);
+      registeredBefore = await checkDestination();
     } finally { await context.close(); }
   }
   await trackedGoto(page, diagnostics, "return to the converted workspace", baseUrl + buildWorkspaceRoute(destinationId, reviewRoute), externalUiTimeoutMs);

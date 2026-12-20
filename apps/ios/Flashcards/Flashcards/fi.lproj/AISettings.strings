@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Palautetaan paikallisia tietoja";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Pidä tämä näkymä auki, kun sovellus yhdistää laitteen paikalliset tiedot palautettuun työtilaasi.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Paikallisten tietojen palautus epäonnistui.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Palautukseen käytettävä työtila on muuttunut. Tietosi on tallennettu tälle laitteelle. Lähetä tekniset tiedot tukeen.";
+"settings.sync.schedulerDeliveryUnknown" = "Emme voi varmistaa, synkronoitiinko ajastimen asetukset. Tietosi on tallennettu tälle laitteelle. Lähetä tekniset tiedot tukeen.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Palauta alkuperäinen vierasistunto, jotta voit siirtää opiskeluhistorian. Vastauksesi on tallennettu tälle laitteelle.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Yritä uudelleen; paikalliset tiedot pysyvät tällä laitteella.";
 "settings.account.cloudSignIn.technicalDetails" = "Tekniset tiedot";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopioi tekniset tiedot";

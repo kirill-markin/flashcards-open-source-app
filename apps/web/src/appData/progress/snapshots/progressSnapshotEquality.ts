@@ -128,6 +128,7 @@ export function areProgressReviewHistoryWatermarksEqual(
     if (
       leftWatermark?.workspaceId !== rightWatermark?.workspaceId
       || leftWatermark?.reviewSequenceId !== rightWatermark?.reviewSequenceId
+      || leftWatermark?.cancellationSequenceId !== rightWatermark?.cancellationSequenceId
     ) {
       return false;
     }
@@ -155,6 +156,12 @@ function areProgressInsightsEqual(left: ProgressInsights | null, right: Progress
   return left === right || JSON.stringify(left) === JSON.stringify(right);
 }
 
+function arePracticeReportsEqual(left: ProgressSeries | ProgressSummaryPayload, right: ProgressSeries | ProgressSummaryPayload): boolean {
+  return left.practice?.answerCount === right.practice?.answerCount
+    && left.practice?.distinctCardCount === right.practice?.distinctCardCount
+    && JSON.stringify(left.practiceHistoryWatermarks) === JSON.stringify(right.practiceHistoryWatermarks);
+}
+
 function areProgressSummaryPayloadsEqual(
   left: ProgressSummaryPayload | null,
   right: ProgressSummaryPayload | null,
@@ -170,6 +177,7 @@ function areProgressSummaryPayloadsEqual(
   return left.timeZone === right.timeZone
     && left.generatedAt === right.generatedAt
     && areProgressReviewHistoryWatermarksEqual(left.reviewHistoryWatermarks, right.reviewHistoryWatermarks)
+    && arePracticeReportsEqual(left, right)
     && areProgressSummariesEqual(left.summary, right.summary)
     && areProgressInsightsEqual(left.insights, right.insights);
 }
@@ -187,6 +195,8 @@ function areProgressSummarySnapshotsEqual(
   }
 
   return areProgressSummaryPayloadsEqual(left, right)
+    && left.localStreakDays === right.localStreakDays
+    && left.localStreakIncrease === right.localStreakIncrease
     && left.source === right.source
     && left.isApproximate === right.isApproximate;
 }
@@ -222,6 +232,7 @@ function areProgressSeriesEqual(left: ProgressSeries | null, right: ProgressSeri
     && left.to === right.to
     && left.generatedAt === right.generatedAt
     && areProgressReviewHistoryWatermarksEqual(left.reviewHistoryWatermarks, right.reviewHistoryWatermarks)
+    && arePracticeReportsEqual(left, right)
     && areDailyReviewsEqual(left.dailyReviews, right.dailyReviews)
     && areStreakDaysEqual(left.streakDays, right.streakDays);
 }
@@ -457,7 +468,11 @@ function areProgressLeaderboardLocalViewerCountsEqual(
     return false;
   }
 
-  return progressLeaderboardWindowKeys.every((windowKey) => left[windowKey] === right[windowKey]);
+  if (left.nextExpiryAt !== right.nextExpiryAt) return false;
+  return progressLeaderboardWindowKeys.every((key) => left[key] === right[key]
+    && left.additions?.[key]?.generation === right.additions?.[key]?.generation
+    && left.additions?.[key]?.expired === right.additions?.[key]?.expired
+    && left.additions?.[key]?.count === right.additions?.[key]?.count);
 }
 
 function areProgressStreakLeaderboardMetricsEqual(

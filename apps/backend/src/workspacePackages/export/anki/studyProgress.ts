@@ -40,7 +40,7 @@ export async function loadAnkiStudyProgressInExecutor(
       "(e.reviewed_at_client IS NOT DISTINCT FROM c.fsrs_last_reviewed_at) AS matches_last_review,",
       "(c.fsrs_last_reviewed_at IS NOT NULL AND e.reviewed_at_client <= c.fsrs_last_reviewed_at",
       "AND (c.maintenance_reset_at IS NULL OR e.reviewed_at_client > c.maintenance_reset_at)) AS in_current_run",
-      "FROM content.review_events e JOIN content.cards c USING (workspace_id, card_id)",
+      "FROM content.effective_review_events e JOIN content.cards c USING (workspace_id, card_id)",
       "WHERE e.workspace_id = $1 AND e.card_id = ANY($2::uuid[])",
       "ORDER BY e.reviewed_at_client, e.review_sequence",
     ].join(" "),

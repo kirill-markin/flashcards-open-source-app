@@ -22,6 +22,7 @@ data class ReviewPresentationState internal constructor(
     internal val next: ReviewPresentationSlot?,
     val alternateCurrentCard: PreparedReviewCardPresentation?,
     val alternateNextCard: PreparedReviewCardPresentation?,
+    val undoTarget: StudyUndoTarget?,
     internal val reserve: List<PreparedReviewCardPresentation>
 ) {
     val presentationId: String? get() = current?.key
@@ -75,6 +76,7 @@ internal fun makeReviewPresentation(
     val alternate = prewarming?.takeUnless { it == mode }
     return ReviewPresentationState(
         uiState = state,
+        undoTarget = null,
         mode = mode,
         isLaterEnabled = laterEnabled,
         current = current,
@@ -98,18 +100,24 @@ internal fun makeReviewPresentation(
     )
 }
 
+/** Only Room can confirm that a restored queue has no successor. */
+internal fun ObservedReviewSessionState.remainingForPresentation(draft: ReviewDraftState): Int? =
+    displayedReviewRemainingCount(this, draft)?.coerceAtLeast(0)?.takeIf {
+        it > 0 || readiness == ReviewQueueReadiness.READY
+    }
+
 internal fun ReviewUiState.promoteReviewCard(
     current: PreparedReviewCardPresentation?,
     next: PreparedReviewCardPresentation?,
-    remaining: Int
+    remaining: Int?
 ): ReviewUiState {
     return copy(
-        isLoading = current == null && remaining > 0,
+        isLoading = current == null && remaining != 0,
         preparedCurrentCard = current,
         currentCardIdForEditing = current?.card?.cardId,
         preparedNextCard = next,
         isAnswerVisible = false,
-        remainingCount = remaining,
+        remainingCount = remaining ?: 0,
         widgetPresentation = widgetPresentation?.copy(cardId = null),
         emptyState = if (current == null && remaining == 0) ReviewEmptyState(
             isWorkspaceEmpty = false,
@@ -227,11 +235,11 @@ internal fun mapToReviewUiState(
         ))
     }
     val preparedNextCard = successors.firstOrNull()?.let { reserve[it.cardId] }
-    val remainingCount = displayedReviewRemainingCount(observed = observedSession, draft = state)
+    val remainingCount = observedSession.remainingForPresentation(state)
     val sessionWorkspaceId = observedSession.result.workspaceId
     val isRequestedFilterSessionPending = observedSession.requestedFilter != state.requestedFilter
-    val isLoading = sessionSnapshot.isLoading || (currentPreparedCard == null && remainingCount > 0)
-    val emptyState = if (!isLoading && currentPreparedCard == null && remainingCount <= 0) {
+    val isLoading = sessionSnapshot.isLoading || (currentPreparedCard == null && remainingCount != 0)
+    val emptyState = if (!isLoading && currentPreparedCard == null && remainingCount == 0) {
         val allCardsDueCount = observedSession.result.recoveryDueCount.takeIf {
             observedSession.isSettledFilteredEmpty(draft = state)
         } ?: 0
@@ -267,7 +275,7 @@ internal fun mapToReviewUiState(
             selectedFilter = sessionSnapshot.selectedFilter,
             deckTitle = sessionSnapshot.selectedFilterTitle
         ),
-        remainingCount = remainingCount,
+        remainingCount = remainingCount ?: 0,
         totalCount = sessionSnapshot.totalCount,
         reviewTimelineCount = observedSession.result.timelineCount,
         reviewedInSessionCount = state.reviewedInSessionCount,

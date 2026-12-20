@@ -43,7 +43,8 @@ data class ReviewEmptyState(
 
 enum class ReviewRelocationTarget {
     FRONT,
-    BACK
+    BACK,
+    RETURN_TO_FRONT
 }
 
 enum class NotificationPermissionPromptContinueAction {

@@ -6,6 +6,7 @@ struct ReviewSubmissionRollbackValidationContext: Hashable {
     let decks: [Deck]
     let schedulerSettings: WorkspaceSchedulerSettings?
     let now: Date
+    var resolvedQuery: ResolvedReviewQuery?
 }
 
 extension ReviewQueueRuntime {
@@ -322,7 +323,9 @@ extension ReviewQueueRuntime {
         guard request.reviewSessionSignature.schedulerSettingsUpdatedAt == currentSchedulerSettingsUpdatedAt else {
             return true
         }
-        let currentReviewContext = makeReviewSubmissionContext(
+        let currentReviewContext = validationContext.resolvedQuery.map {
+            ReviewSubmissionContext(selectedReviewFilter: $0.reviewFilter, reviewQueryDefinition: $0.queryDefinition)
+        } ?? makeReviewSubmissionContext(
             selectedReviewFilter: publishedState.selectedReviewFilter,
             decks: validationContext.decks,
             cards: validationContext.cards
@@ -459,17 +462,17 @@ private func makeTagOrderIndependentReviewSubmissionContext(context: ReviewSubmi
 
     let selectedReviewFilter: ReviewFilter
     switch context.selectedReviewFilter {
-    case .allCards, .deck:
+    case .allCards, .deck, .catalogImport:
         selectedReviewFilter = context.selectedReviewFilter
     case .tags(let tags):
         selectedReviewFilter = .tags(tags: sortedTagKeys(tagNames: tags))
     }
 
     switch context.reviewQueryDefinition {
-    case .allCards:
+    case .allCards, .catalogImport:
         return ReviewSubmissionContext(
             selectedReviewFilter: selectedReviewFilter,
-            reviewQueryDefinition: .allCards
+            reviewQueryDefinition: context.reviewQueryDefinition
         )
     case .deck(let filterDefinition):
         return ReviewSubmissionContext(
@@ -481,10 +484,10 @@ private func makeTagOrderIndependentReviewSubmissionContext(context: ReviewSubmi
                 )
             )
         )
-    case .tag(let exactTagNames):
+    case .tag(let names), .studyTags(let names):
         return ReviewSubmissionContext(
             selectedReviewFilter: selectedReviewFilter,
-            reviewQueryDefinition: .tag(exactTagNames: sortedTagKeys(tagNames: exactTagNames))
+            reviewQueryDefinition: .tag(exactTagNames: sortedTagKeys(tagNames: names))
         )
     }
 }

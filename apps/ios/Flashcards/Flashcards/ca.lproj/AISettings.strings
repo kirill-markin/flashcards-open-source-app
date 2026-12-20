@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Recuperació de dades locals";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Mantén aquesta pantalla oberta mentre l’aplicació torna a connectar les dades locals d'aquest dispositiu a l'espai de treball recuperat.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "La recuperació de dades locals ha fallat.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "L’espai de treball de recuperació ha canviat. Les dades estan desades en aquest dispositiu. Envia els detalls tècnics al servei d’assistència.";
+"settings.sync.schedulerDeliveryUnknown" = "No podem verificar si s’ha sincronitzat la configuració del planificador. Les dades estan desades en aquest dispositiu. Envia els detalls tècnics al servei d’assistència.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Restaura la sessió de convidat original per transferir l’historial d’estudi. Les respostes es conserven en aquest dispositiu.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Torna-ho a provar; les dades locals es mantenen en aquest dispositiu.";
 "settings.account.cloudSignIn.technicalDetails" = "Detalls tècnics";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Copia els detalls tècnics";

@@ -249,10 +249,17 @@ function projectProgressStreakLeaderboard(
   leaderboard: ProgressStreakLeaderboardReadySnapshot,
   currentSummary: ProgressSummarySnapshot,
 ): ProgressStreakLeaderboardReadySnapshot {
-  const viewerStreakDays = Math.max(
-    leaderboard.viewer.streakDays,
-    currentSummary.summary.currentStreakDays,
-  );
+  const summaryAt = Date.parse(currentSummary.generatedAt ?? "");
+  const rankingAt = Date.parse(leaderboard.snapshotGeneratedAt ?? "");
+  const reported = currentSummary.summary.currentStreakDays;
+  const ranked = leaderboard.viewer.streakDays;
+  // Carry only the local increase if the daily snapshot superseded the personal report.
+  const increase = currentSummary.localStreakIncrease ?? 0;
+  const projected = summaryAt > rankingAt ? reported
+    : rankingAt > summaryAt && currentSummary.serverOwner !== undefined
+      ? Math.max(ranked, Math.min(reported, ranked + increase))
+      : Math.max(ranked, reported);
+  const viewerStreakDays = Math.max(projected, currentSummary.localStreakDays ?? 0);
 
   if (viewerStreakDays === leaderboard.viewer.streakDays) {
     return leaderboard;

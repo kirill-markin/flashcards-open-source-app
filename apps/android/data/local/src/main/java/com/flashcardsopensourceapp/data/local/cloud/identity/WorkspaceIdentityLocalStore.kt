@@ -11,6 +11,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.MediaTransferQue
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
+import com.flashcardsopensourceapp.data.local.database.progress.PersonalReview
 import com.flashcardsopensourceapp.data.local.database.sync.archivedDeferralWorkspaceKey
 import com.flashcardsopensourceapp.data.local.database.sync.deferralRejectedKey
 import com.flashcardsopensourceapp.data.local.database.sync.deferralReplayKey
@@ -26,9 +27,12 @@ import com.flashcardsopensourceapp.data.local.cloud.sync.reviewScopeMarker
 import com.flashcardsopensourceapp.data.local.cloud.wire.decodeOutboxOperation
 import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewHistoryChangedEvent
 import com.flashcardsopensourceapp.data.local.cloud.sync.emptySyncStateEntity
+import com.flashcardsopensourceapp.data.local.cloud.sync.verifyIndependentStudyFork
 import com.flashcardsopensourceapp.data.local.cloud.wire.toRemoteValue
 import com.flashcardsopensourceapp.data.local.model.cards.cardMaintenanceRevisionKey
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.parseIsoTimestamp
 import com.flashcardsopensourceapp.data.local.model.media.rewriteManagedMediaAssetReferences
@@ -38,6 +42,8 @@ import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.model.sync.SyncOperationPayload
 import com.flashcardsopensourceapp.data.local.model.scheduling.encodeSchedulerStepListJson
 import com.flashcardsopensourceapp.data.local.model.scheduling.makeDefaultWorkspaceSchedulerSettings
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.missingGuestReviewOwners
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.reviewModeOwnerForWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.buildClientWorkspaceReplicaId
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
@@ -144,7 +150,8 @@ internal class WorkspaceIdentityLocalStore(
             forkWorkspaceIdentityInTransaction(
                 currentLocalWorkspaceId = currentLocalWorkspaceId,
                 sourceWorkspaceId = sourceWorkspaceId,
-                destinationWorkspace = destinationWorkspace
+                destinationWorkspace = destinationWorkspace,
+                linkedAccount = null
             )
         }
         return requireNotNull(
@@ -159,7 +166,7 @@ internal class WorkspaceIdentityLocalStore(
         remoteWorkspaceIsEmpty: Boolean
     ): WorkspaceEntity {
         val migration = database.withTransaction {
-            migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty)
+            migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty, linkedAccount = null)
         }
         publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty)
         return migration.workspace
@@ -176,7 +183,7 @@ internal class WorkspaceIdentityLocalStore(
                 val retained = if (source != null && source != workspace.workspaceId) {
                     archiveReviewDiagnostics(settings, source, deleting = false)
                 } else emptyList()
-                val result = migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty)
+                val result = migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty, accountSnapshot)
                 restoreReviewDiagnostics(retained, settings, workspace.workspaceId)
                 result
             }
@@ -265,7 +272,8 @@ internal class WorkspaceIdentityLocalStore(
 
     suspend fun migrateLocalShellToLinkedWorkspaceInTransaction(
         workspace: CloudWorkspaceSummary,
-        remoteWorkspaceIsEmpty: Boolean
+        remoteWorkspaceIsEmpty: Boolean,
+        linkedAccount: CloudAccountSnapshot?
     ): LinkedWorkspaceShellMigration {
         val currentWorkspaceId = currentWorkspaceIdOrNull()
         val reusesCurrentWorkspace = currentWorkspaceId == workspace.workspaceId
@@ -295,7 +303,8 @@ internal class WorkspaceIdentityLocalStore(
             forkWorkspaceIdentityInTransaction(
                 currentLocalWorkspaceId = sourceWorkspaceId,
                 sourceWorkspaceId = sourceWorkspaceId,
-                destinationWorkspace = workspace
+                destinationWorkspace = workspace,
+                linkedAccount = linkedAccount
             )
         } else {
             replaceLocalShellForNonEmptyRemoteWorkspaceInTransaction(workspace = workspace)
@@ -437,10 +446,26 @@ internal class WorkspaceIdentityLocalStore(
         )
     }
 
+    suspend fun verifyReviewFork(source: String, linkedAccount: CloudAccountSnapshot?) {
+        val dao = database.studyDao()
+        if (linkedAccount == null) return database.verifyIndependentStudyFork(source)
+        val settings = preferencesStore.requirePersistedCloudSettings()
+        check(settings.cloudState == CloudAccountState.LINKED &&
+            settings.linkedUserId == linkedAccount.userId && settings.linkedWorkspaceId == source &&
+            settings.activeWorkspaceId == source && linkedAccount.workspaces.any { it.workspaceId == source } &&
+            dao.pendingCount(source) == 0 &&
+            dao.state(reviewModeOwnerKey(settings, preferencesStore.currentServerConfiguration().apiBaseUrl), source)
+                ?.let { it.stackReceivedAtMillis != null && !it.replayCancellations && it.refreshCardsJson == null } == true
+        ) {
+            "Cannot fork '$source'. Sync and verify access to the original workspace first."
+        }
+    }
+
     private suspend fun forkWorkspaceIdentityInTransaction(
         currentLocalWorkspaceId: String,
         sourceWorkspaceId: String,
-        destinationWorkspace: CloudWorkspaceSummary
+        destinationWorkspace: CloudWorkspaceSummary,
+        linkedAccount: CloudAccountSnapshot?
     ) {
         val currentLocalWorkspace = requireNotNull(
             database.workspaceDao().loadWorkspaceById(workspaceId = currentLocalWorkspaceId)
@@ -452,7 +477,10 @@ internal class WorkspaceIdentityLocalStore(
         ) {
             "Finish pending card replay in workspace '$currentLocalWorkspaceId' before moving its local data."
         }
+        verifyReviewFork(currentLocalWorkspaceId, linkedAccount)
         val snapshot = loadWorkspaceForkSnapshot(workspaceId = currentLocalWorkspaceId)
+        val personal = personalReviewsForFork(currentLocalWorkspaceId)
+        val pendingGradeIds = database.studyDao().pendingGradeIds(currentLocalWorkspaceId).toSet()
         val forkMappings = buildWorkspaceForkIdMappings(
             sourceWorkspaceId = sourceWorkspaceId,
             destinationWorkspaceId = destinationWorkspace.workspaceId,
@@ -566,12 +594,30 @@ internal class WorkspaceIdentityLocalStore(
             }
         }
         if (snapshot.reviewLogs.isNotEmpty()) {
+            // The provisional log, its personal attribution and its operation must keep one ID.
+            fun destinationId(id: String): String = if (id in pendingGradeIds) id
+                else forkMappings.reviewEventIdsBySourceId.requireMappedId("review_event", id)
+            val study = database.studyDao()
+            if (!destinationMatchesCurrentWorkspace) {
+                for (owner in personal.map { it.ownerKey }.distinct()) study.ensureScope(owner, destinationWorkspace.workspaceId)
+            }
+            for (review in personal) {
+                if (review.actionId !in forkMappings.reviewEventIdsBySourceId) continue
+                val id = destinationId(review.actionId)
+                if (!destinationMatchesCurrentWorkspace) {
+                    // History sequence bounds belong to the source workspace.
+                    database.progressLocalCacheDao().rememberReview(review.copy(
+                        workspaceId = destinationWorkspace.workspaceId, actionId = id, afterSequence = 0L, throughSequence = null
+                    ))
+                } else if (id != review.actionId) {
+                    study.reidentifyPersonalReview(currentLocalWorkspaceId, review.actionId, id)
+                }
+            }
             val reviewLogsToInsert = snapshot.reviewLogs.mapNotNull { reviewLog ->
-                val rewrittenReviewEventId = forkMappings.reviewEventIdsBySourceId.requireMappedId(
-                    entityType = "review_event",
-                    sourceId = reviewLog.reviewLogId
-                )
-                if (destinationMatchesCurrentWorkspace && rewrittenReviewEventId == reviewLog.reviewLogId) {
+                val rewrittenReviewEventId = destinationId(reviewLog.reviewLogId)
+                if (destinationMatchesCurrentWorkspace && rewrittenReviewEventId == reviewLog.reviewLogId &&
+                    forkMappings.cardIdsBySourceId[reviewLog.cardId] == reviewLog.cardId
+                ) {
                     return@mapNotNull null
                 }
                 reviewLog.copy(
@@ -693,24 +739,43 @@ internal class WorkspaceIdentityLocalStore(
                 resetVolatileWorkspaceSelectionsAfterLocalEntityReId(workspaceId = destinationWorkspace.workspaceId)
             }
         } else {
+            database.studyDao().moveOutbox(currentLocalWorkspaceId, destinationWorkspace.workspaceId)
             database.workspaceDao().deleteWorkspace(workspaceId = currentLocalWorkspaceId)
             database.syncStateDao().deleteSyncState(workspaceId = currentLocalWorkspaceId)
         }
 
-        replaceSyncStateWithEmptyProgress(workspaceId = destinationWorkspace.workspaceId)
+        // Preserve the upload intent through sign-in retries, even before the first bootstrap request.
+        val needsUpload = snapshot.cards.isNotEmpty() || snapshot.decks.any { it.deletedAtMillis == null }
+        database.syncStateDao().insertSyncState(
+            emptySyncStateEntity(destinationWorkspace.workspaceId).copy(pendingReviewHistoryImport = needsUpload)
+        )
+    }
+
+    private suspend fun personalReviewsForFork(source: String): List<PersonalReview> {
+        val reviews = database.studyDao().personalReviewsForFork(source)
+        if (reviews.isEmpty()) return emptyList()
+        val recovery = preferencesStore.loadCloudCredentialRecoveryState()
+        val owners = if (recovery?.reason == CloudCredentialRecoveryReason.GUEST_SESSION_MISSING) {
+            preferencesStore.missingGuestReviewOwners(recovery, source)
+        } else setOf(preferencesStore.reviewModeOwnerForWorkspace(database, source))
+        return reviews.filter { it.ownerKey in owners }
     }
 
     private suspend fun loadWorkspaceForkSnapshot(workspaceId: String): WorkspaceForkSnapshot {
         val cards = database.cardDao().loadCards(workspaceId = workspaceId)
+        // The linked source keeps the raw ledger. History import can only copy effective answers.
+        val cancelled = database.studyDao().confirmedReviewCancellationIds(workspaceId).toSet()
         return WorkspaceForkSnapshot(
             cards = cards,
             decks = database.deckDao().loadDecks(workspaceId = workspaceId),
             tags = database.tagDao().loadTags(workspaceId = workspaceId),
             cardTags = database.tagDao().loadCardTags(workspaceId = workspaceId),
-            reviewLogs = database.reviewLogDao().loadReviewLogs(workspaceId = workspaceId),
+            reviewLogs = database.reviewLogDao().loadReviewLogs(workspaceId).filterNot { it.reviewLogId in cancelled },
             mediaAssets = database.mediaAssetDao().loadMediaAssets(workspaceId = workspaceId),
             mediaTransfers = database.mediaTransferDao().loadMediaTransfersForWorkspace(workspaceId = workspaceId),
-            outboxEntries = database.outboxDao().loadAllOutboxEntries(workspaceId = workspaceId),
+            outboxEntries = database.outboxDao().loadAllOutboxEntries(workspaceId).filterNot {
+                it.entityType == "review_event" && it.entityId in cancelled
+            },
             schedulerSettings = database.workspaceSchedulerSettingsDao()
                 .loadWorkspaceSchedulerSettings(workspaceId = workspaceId)
         )
@@ -803,6 +868,7 @@ internal class WorkspaceIdentityLocalStore(
             oldEntityId = reviewEventId,
             newEntityId = newReviewEventId
         )
+        database.studyDao().reidentifyPersonalReview(workspaceId, reviewEventId, newReviewEventId)
         database.reviewLogDao().deleteReviewLogs(reviewLogIds = listOf(reviewEventId))
         resetVolatileWorkspaceSelectionsAfterLocalEntityReId(workspaceId = workspaceId)
         return newReviewEventId
@@ -862,12 +928,6 @@ internal class WorkspaceIdentityLocalStore(
             }
         }
         throw IllegalStateException("Unable to generate a fresh local review_event id after 10 attempts.")
-    }
-
-    private suspend fun replaceSyncStateWithEmptyProgress(workspaceId: String) {
-        database.syncStateDao().insertSyncState(
-            syncState = emptySyncStateEntity(workspaceId = workspaceId)
-        )
     }
 
     /**

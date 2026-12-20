@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Vietiniai duomenys atkuriami";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Palikite šį ekraną atidarytą, kol programėlė vėl susies šio įrenginio vietinius duomenis su atkurta darbo sritimi.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Vietinių duomenų atkūrimas nepavyko.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Atkūrimo darbo sritis pasikeitė. Jūsų duomenys išsaugoti šiame įrenginyje. Nusiųskite techninę informaciją pagalbos komandai.";
+"settings.sync.schedulerDeliveryUnknown" = "Negalime patikrinti, ar planavimo nuostatos sinchronizuotos. Jūsų duomenys išsaugoti šiame įrenginyje. Nusiųskite techninę informaciją pagalbos komandai.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Norėdami perkelti mokymosi istoriją, atkurkite pradinį svečio seansą. Jūsų atsakymai išsaugoti šiame įrenginyje.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Bandykite dar kartą; vietiniai duomenys lieka šiame įrenginyje.";
 "settings.account.cloudSignIn.technicalDetails" = "Techninė informacija";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopijuoti techninę informaciją";

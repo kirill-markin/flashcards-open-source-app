@@ -1,3 +1,4 @@
+import { buildReviewAnsweredEventFilterSql } from "../../../../backend/src/reviewMetricsSql";
 import { runAdminQuery, type AdminQueryRow } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
@@ -94,7 +95,7 @@ export function buildFreeChatCtes(endExclusive: string): string {
 
 function buildPersonCtes(filters: AnalyticsFilterState, rangeStart: string, rangeEnd: string): string {
   const platform = (key: string): string => buildEventPlatformsFilterSql(`COALESCE(${key}, 'unattributed')`, filters.eventPlatforms);
-  const isReview = "event.event_name IN ('review_card_revealed', 'review_answered')";
+  const isReview = `(event.event_name = 'review_card_revealed' OR ${buildReviewAnsweredEventFilterSql("event")})`;
   const returnWindow = `activity.occurred_at BETWEEN person.occurred_at + INTERVAL '1 day' AND person.occurred_at + ${stepWindow}`;
   const launch = `event.event_name IN ('app_opened', 'screen_viewed') AND event.origin <> 'backfill'
       AND event.occurred_at >= ${rangeStart}

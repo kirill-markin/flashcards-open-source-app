@@ -1248,6 +1248,8 @@ const deCatalog: TranslationCatalog = {
     copyFailed: "Kopieren fehlgeschlagen.",
     selectTextAriaLabel: "Text auswählen und kopieren: {{side}}",
     actions: {
+      back: "Zurück",
+      backAriaLabel: "Zurück, Antwort ausblenden",
       browsePublicDecks: "Öffentliche Stapel durchsuchen",
       createCard: "Karte manuell erstellen",
       createWithAi: "Karten mit KI erstellen",
@@ -1257,6 +1259,8 @@ const deCatalog: TranslationCatalog = {
       retry: "Erneut versuchen",
       revealAnswer: "Antwort anzeigen",
       reviewAllCards: "Alle Karten wiederholen · {{count}} fällig",
+      undo: "Rückgängig",
+      undoAriaLabel: "Letzte Lernaktion rückgängig machen",
     },
     aiOpenAriaLabel: "{{side}}-Seite der Karte im AI-Chat öffnen",
     repetitionBadgeAriaLabel: "Wiederholungen: {{value}}",
@@ -1271,7 +1275,9 @@ const deCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Die Formel konnte nicht dargestellt werden.",
       schedulerUnavailable: "Die Planer-Einstellungen des Arbeitsbereichs sind nicht geladen",
-      storageFull: "Gib Speicherplatz auf diesem Gerät frei und bewerte die Karte erneut.",
+      storageFull: "Gib Speicherplatz auf diesem Gerät frei und versuche es erneut.",
+      studyChanged: "Die Karte oder dein Lernfortschritt hat sich geändert. Synchronisiere und versuche es erneut.",
+      undoConflict: "Diese Aktion konnte nicht rückgängig gemacht werden, weil sich dein Lernfortschritt geändert hat.",
     },
     leaderboardShortcut: {
       ariaLabel: "Bestenliste öffnen",

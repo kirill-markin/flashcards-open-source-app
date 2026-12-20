@@ -8,6 +8,7 @@ import { useAppData } from "../../context/provider";
 import { useAppErrorDialog } from "../../../appError/AppErrorContext";
 
 const EMPTY_REVIEW_PROGRESS_BADGE_STATE: ReviewProgressBadgeState = {
+  unavailable: true,
   streakDays: 0,
   hasReviewedToday: false,
   streakFreeze: createDefaultStreakFreeze(),

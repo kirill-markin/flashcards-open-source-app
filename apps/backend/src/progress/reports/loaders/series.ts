@@ -216,7 +216,7 @@ async function loadDailyReviewCountRowsInExecutor(
       "timezone(COALESCE(review_events.reviewed_time_zone, $3), review_events.reviewed_at_client)::date",
       ") AS review_date,",
       "review_events.rating",
-      "FROM content.review_events AS review_events",
+      "FROM content.effective_review_events AS review_events",
       "WHERE review_events.workspace_id = $1",
       "AND review_events.reviewed_by_user_id = $2",
       "AND review_events.reviewed_at_client >= (($4::date - 3)::timestamp AT TIME ZONE $3)",

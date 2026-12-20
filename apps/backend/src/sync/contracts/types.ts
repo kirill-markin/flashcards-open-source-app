@@ -1,3 +1,4 @@
+import type { StudyPullPage } from "../studyActions/contract";
 import type {
   Card,
   ReviewEvent,
@@ -156,6 +157,7 @@ export type SyncPushResult = Readonly<{
 }>;
 
 export type SyncPullResult = Readonly<{
+  study?: StudyPullPage;
   changes: ReadonlyArray<Readonly<SyncBootstrapEntry & { changeId: number }>>;
   reviewDeferralsIncluded?: true;
   nextHotChangeId: number;

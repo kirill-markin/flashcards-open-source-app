@@ -366,7 +366,9 @@ test("private Practice credits one local streak day across workspaces without sc
     assert.deepEqual(summary.practice, { answerCount: 103, distinctCardCount: 2 });
     assert.deepEqual(summary.practiceHistoryWatermarks, watermarks);
     assert.deepEqual(summary.reviewHistoryWatermarks, workspaceIds.map((id) => ({
-      workspaceId: id, reviewSequenceId: id === member.workspaceId ? review.nextReviewSequenceId : 0,
+      workspaceId: id,
+      reviewSequenceId: id === member.workspaceId ? review.nextReviewSequenceId : 0,
+      cancellationSequenceId: 0,
     })));
     assert.equal(summary.insights.totalReviews, 1);
     assert.equal(summary.summary.activeReviewDays, 3);

@@ -40,6 +40,10 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewFilterOptions
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryInputs
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryResult
+import com.flashcardsopensourceapp.data.local.model.review.StudyAction
+import com.flashcardsopensourceapp.data.local.model.review.StudyRestore
+import com.flashcardsopensourceapp.data.local.model.review.reviewFilter
+import com.flashcardsopensourceapp.data.local.model.review.studyFilter
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsStore
@@ -74,6 +78,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -88,6 +93,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -147,11 +154,13 @@ class ReviewViewModel(
             presentedCardId = state.presentedCard?.cardId,
             preparedNextCardId = state.preparedNextCardId,
             nowMillis = nowMillis,
-            ratingRevision = state.ratingRevision
+            ratingRevision = state.ratingRevision,
+            restored = state.restored
         )
     }.distinctUntilChanged()
 
     private val loadingSession = ObservedReviewSessionState(
+        readiness = ReviewQueueReadiness.PENDING,
         requestedFilter = ReviewFilter.AllCards,
         result = ReviewSessionQueryResult(
             workspaceId = null,
@@ -173,7 +182,9 @@ class ReviewViewModel(
                     selectedFilter = rebuild.requestedFilter,
                     queryInputs = reviewSessionQueryInputs
                 ).filter { result -> result.workspaceId == rebuild.workspaceId }
-                    .map { result -> rebuild to ObservedReviewSessionState(rebuild.requestedFilter, result) }
+                    .map { result ->
+                        rebuild to ObservedReviewSessionState(rebuild.requestedFilter, result, ReviewQueueReadiness.READY)
+                    }
             }.flowOn(Dispatchers.Default).collect { (rebuild, observed) ->
                 if (rebuild != reviewDataRebuild.value) return@collect
                 if (activeScope?.let { !reviewRepository.isCurrentReviewScope(it) } == true) return@collect
@@ -282,6 +293,11 @@ class ReviewViewModel(
     private var lastShownPracticeId: String? = null
     private var lastActionId: String? = null
     private var ratingInProgress: String? = null
+    private val studyWrites = Mutex()
+    private var undoTarget: StudyUndoTarget? = null
+    private var undoInProgress = false
+    private var topObservation: Job? = null
+    private var studyObservation: Job? = null
 
     private val presentation = MutableStateFlow(
         makeReviewPresentation(null, scheduledUi, mode, null, null, timing.reviewLaterEnabled, null, scheduledReserve)
@@ -343,7 +359,7 @@ class ReviewViewModel(
     }
 
     private fun publishPresentation() {
-        presentation.value = makeReviewPresentation(
+        val next = makeReviewPresentation(
             previous = presentation.value,
             scheduled = scheduledUi,
             mode = mode,
@@ -353,6 +369,203 @@ class ReviewViewModel(
             revealedPracticeId = revealedPracticeId,
             scheduledReserve = scheduledReserve
         )
+        presentation.value = if (undoInProgress) {
+            next.copy(uiState = next.uiState.copy(
+                isLoading = true, preparedCurrentCard = null, preparedNextCard = null, emptyState = null,
+                isAnswerVisible = false, currentCardIdForEditing = null
+            ), current = null, next = null)
+        } else next.copy(undoTarget = undoTarget)
+    }
+
+    private fun observeStudyHistory(scope: ReviewActionScope?) {
+        studyObservation?.cancel()
+        topObservation?.cancel()
+        if (scope == null) return
+        observeTop(scope)
+        studyObservation = viewModelScope.launch {
+            launch {
+                reviewRepository.observeStudyUnsupported(scope).collect { unsupported ->
+                    if (unsupported && canReportSaveFailure(scope)) {
+                        messageController.showMessage(textProvider.studySyncUnsupported)
+                    }
+                }
+            }
+            reviewRepository.observeStudySettlements(scope).collect { result ->
+                studyWrites.withLock {
+                    if (activeScope != scope || !reviewRepository.isCurrentReviewScope(scope)) return@withLock
+                    practiceSession?.let { session ->
+                        if (session.settle(result.accepted, result.rejected.keys)) refreshPracticeAfterRejection(session)
+                    }
+                    if (result.rejected.isNotEmpty()) {
+                        val pin = draftState.value.restored
+                        if (pin != null && pin.undoOperationId in result.rejected) {
+                            clearRejectedPin()
+                        }
+                        showReviewError(textProvider.studySyncRejected, IllegalStateException(
+                            "Study operations rejected in workspace ${scope.workspaceId}: ${result.rejected}"
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clearRejectedPin() {
+        draftState.update {
+            it.copy(
+                restored = null, presentedCard = null, revealedCardId = null, optimisticPreparedCurrentCard = null,
+                ratingRevision = it.ratingRevision + 1
+            )
+        }
+        scheduledUi = scheduledUi.copy(
+            isLoading = true, preparedCurrentCard = null, preparedNextCard = null, isAnswerVisible = false
+        )
+        publishPresentation()
+    }
+
+    private fun observeTop(scope: ReviewActionScope) {
+        topObservation?.cancel()
+        topObservation = viewModelScope.launch {
+            reviewRepository.observeStudyTop(scope).catch { error ->
+                if (canReportSaveFailure(scope)) showReviewError(textProvider.reviewQueueCouldNotBeLoaded, error)
+                emit(null)
+            }.collect { top ->
+                if (!isActive || activeScope != scope || !reviewRepository.isCurrentReviewScope(scope)) return@collect
+                if (top?.actionId != undoTarget?.actionId) {
+                    undoTarget = top?.let { StudyUndoTarget(it.actionId) }
+                    publishPresentation()
+                }
+            }
+        }
+    }
+
+    private fun beginStudyWrite(): StudyUndoTarget {
+        topObservation?.cancel()
+        return StudyUndoTarget(null).also { undoTarget = it }
+    }
+
+    private suspend fun saveStudyAction(scope: ReviewActionScope, target: StudyUndoTarget, save: suspend () -> String) {
+        withContext(NonCancellable) {
+            studyWrites.withLock {
+                try {
+                    target.actionId = withContext(Dispatchers.IO) { save() }
+                } finally {
+                    if (target === undoTarget && activeScope == scope && !undoInProgress) {
+                        if (target.actionId == null) {
+                            undoTarget = null
+                            publishPresentation()
+                        }
+                        observeTop(scope)
+                    }
+                }
+            }
+        }
+    }
+
+    fun undo(target: StudyUndoTarget, presentationId: String?) {
+        val scope = activeScope ?: return
+        val shown = presentation.value
+        if (undoInProgress || shown.presentationId != presentationId || shown.uiState.isAnswerVisible ||
+            shown.uiState.isLoading || prewarming != null || isReviewSurfaceBusy || isFilterSheetVisible.value ||
+            isReviewPromptVisible() || reviewScreenStoppedAtMillis != null || !reviewRepository.isCurrentReviewScope(scope)
+        ) return
+        if (target !== undoTarget) {
+            messageController.showMessage(textProvider.reviewUndoConflict)
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val workspace = workspaceGeneration
+        val selection = reviewFilterGeneration
+        undoInProgress = true
+        topObservation?.cancel()
+        resetInput()
+        publishPresentation()
+        viewModelScope.launch {
+            try {
+                studyWrites.withLock {
+                    val id = checkNotNull(target.actionId) { "The last study action was not saved." }
+                    if (workspace != workspaceGeneration || selection != reviewFilterGeneration) return@withLock
+                    val result = withContext(NonCancellable + Dispatchers.IO) {
+                        reviewRepository.undoStudy(scope, id, now)
+                    }
+                    if (workspace == workspaceGeneration && selection == reviewFilterGeneration &&
+                        reviewRepository.isCurrentReviewScope(scope)
+                    ) restoreStudyFront(scope, result, now)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (canReportSaveFailure(scope)) showReviewError(textProvider.reviewUndoConflict, error)
+            } finally {
+                if (workspace == workspaceGeneration) {
+                    undoInProgress = false
+                    undoTarget = null
+                    observeTop(scope)
+                    publishPresentation()
+                }
+            }
+        }
+    }
+
+    private fun restoreStudyFront(scope: ReviewActionScope, result: StudyRestore, now: Long) {
+        val payload = result.entry.payload
+        val filter = payload.filter.reviewFilter()
+        val prior = draftState.value
+        val sameSelection = prior.requestedFilter.sameStudySelection(filter)
+        val sameQueue = sameSelection && reviewSessionState.value.sessionSnapshot.selectedFilter.sameStudySelection(filter)
+        val practice = payload is StudyAction.PracticeRating || payload is StudyAction.PracticeLater
+        if (!practice || !sameSelection) endPractice(
+            if (sameSelection) AnalyticsPracticeEndReason.MODE_CHANGED else AnalyticsPracticeEndReason.SCOPE_CHANGED
+        )
+        mode = if (practice) AnalyticsReviewMode.PRACTICE else AnalyticsReviewMode.REVIEW
+        reviewFilterGeneration++
+        ownedReviewSubmissions = emptyMap()
+        lastObservedReviewSessionSignature = null
+        val changed = filter != prior.requestedFilter
+        val state = applyReviewFilterChange(prior, filter).copy(
+            ratingRevision = prior.ratingRevision + 1L,
+            reviewedInSessionCount = (prior.reviewedInSessionCount - if (payload is StudyAction.ReviewRating) 1 else 0)
+                .coerceAtLeast(0),
+            widgetPresentation = null,
+            restored = result.takeUnless { practice },
+            presentedCard = if (practice) prior.presentedCard?.takeIf { sameQueue && prior.restored == null } else result.card,
+            preparedNextCardId = prior.preparedNextCardId?.takeIf { practice && sameQueue }
+        )
+        reviewSessionNowMillis.value = now
+        if (practice) {
+            draftState.value = state
+            if (!sameQueue) {
+                reviewSessionState.value = loadingSession.copy(requestedFilter = filter)
+                scheduledReserve = emptyMap()
+                scheduledUi = initialReviewUiState(textProvider).copy(
+                    requestedFilter = filter, selectedFilter = filter, sessionWorkspaceId = scope.workspaceId,
+                    selectedFilterTitle = textProvider.filterTitle(filter, result.deckName)
+                )
+            }
+            revealedPracticeId = null
+            startPractice()
+            val session = checkNotNull(practiceSession)
+            val window = session.restore(result)
+            preparedPractice = practiceWindowFor(window)
+            practicePreviewRevision.value++
+            preparePractice(session, window)
+            refillPractice(session)
+        } else {
+            val seed = reviewSessionState.value.withRestoredFront(result, prior, state, scope.workspaceId, now)
+            draftState.value = state.copy(preparedNextCardId = seed.sessionSnapshot.preparedNextCard?.cardId)
+            reviewSessionState.value = seed
+            scheduledUi = scheduledUi.copy(
+                isLoading = true, preparedCurrentCard = null, preparedNextCard = null, emptyState = null,
+                requestedFilter = filter, selectedFilter = filter, isAnswerVisible = false,
+                selectedFilterTitle = textProvider.filterTitle(filter, result.deckName)
+            )
+        }
+        if (changed) {
+            rebuildReviewSession(ReviewDataRebuildReason.FILTER_CHANGED)
+            persistSelectedReviewFilter(filter)
+        }
+        onReviewNotificationsChanged(ReviewNotificationsReconcileTrigger.REVIEW_RECORDED)
     }
 
     fun prewarmReviewMode(selection: AnalyticsReviewMode) {
@@ -405,6 +618,8 @@ class ReviewViewModel(
         val scope = activeScope ?: return
         if (practiceObservation?.isActive == true) return
         practiceLoadError = null
+        val initial = practiceSession ?: reviewRepository.newPracticeSession(scope, draftState.value.requestedFilter)
+        practiceSession = initial
         practiceObservation = viewModelScope.launch {
             val mediaUpdates = launch {
                 reviewMediaAssetsState.drop(1).collect {
@@ -412,14 +627,8 @@ class ReviewViewModel(
                 }
             }
             try {
-                reviewRepository.observePracticeSession(scope, draftState.map { it.requestedFilter }).collect { session ->
+                reviewRepository.observePracticeSession(scope, draftState.map { it.requestedFilter }, initial).collect { session ->
                     if (!isActive || scope != activeScope || !reviewRepository.isCurrentReviewScope(scope)) return@collect
-                    if (practiceSession !== session) {
-                        practiceSession?.end()
-                        practiceSession = session
-                        preparedPractice = null
-                        revealedPracticeId = null
-                    }
                     refillPractice(session)
                 }
             } catch (error: CancellationException) {
@@ -728,7 +937,7 @@ class ReviewViewModel(
         val shown = presentation.value
         val state = shown.uiState
         val card = state.preparedCurrentCard?.card ?: return false
-        if (shown.presentationId != presentationId || presentationId == lastActionId || presentationId == ratingInProgress ||
+        if (undoInProgress || shown.presentationId != presentationId || presentationId == lastActionId || presentationId == ratingInProgress ||
             state.isLoading ||
             state.requestedFilter != draftState.value.requestedFilter || !reviewRepository.isCurrentReviewScope(scope) ||
             prewarming != null || isReviewSurfaceBusy || isFilterSheetVisible.value ||
@@ -770,6 +979,17 @@ class ReviewViewModel(
         return true
     }
 
+    fun hideAnswer(presentationId: String): Boolean {
+        if (!presentation.value.uiState.isAnswerVisible || !acceptsInput(presentationId)) return false
+        if (mode == AnalyticsReviewMode.PRACTICE) {
+            revealedPracticeId = null
+        } else {
+            clearReviewAnswer()
+        }
+        publishPresentation()
+        return true
+    }
+
     fun consumeReviewRelocationTarget(
         presentedCardId: String?,
         isAnswerVisible: Boolean
@@ -792,8 +1012,9 @@ class ReviewViewModel(
         }
 
         if (!isAnswerVisible) {
+            if (handledAnswerPresentationId == null) return null
             handledAnswerPresentationId = null
-            return null
+            return ReviewRelocationTarget.RETURN_TO_FRONT
         }
         if (presentationId == null || handledAnswerPresentationId == presentationId) return null
         handledAnswerPresentationId = presentationId
@@ -1123,29 +1344,10 @@ class ReviewViewModel(
         val session = practiceSession ?: return false
         val previous = preparedPractice ?: return false
         val current = previous.window.current ?: return false
-        val filter = draftState.value.requestedFilter
-        val zoneId = ZoneId.systemDefault()
         val advance = session.grade(current.presentationId, rating, reviewRepository.currentReviewTiming().practiceTiming())
             ?: return false
-        val scope = checkNotNull(activeScope)
-        val generation = analytics.reviewTimingGeneration()
         startNextCardSpan(presentationId, playReaction())
-        promotePractice(session, presentationId, advance)
-        viewModelScope.launch {
-            try {
-                withContext(NonCancellable + Dispatchers.IO) {
-                    reviewRepository.recordPracticeAnswer(scope, filter, advance, rating, zoneId)
-                }
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (!canReportSaveFailure(scope)) return@launch
-                rejectPractice(session, presentationId, advance, previous, error)
-                if (canReportSaveFailure(scope)) {
-                    reportActionFailure(AnalyticsReviewAction.PracticeAnswer, generation, error)
-                    showReviewError(textProvider.reviewCouldNotBeSaved, error)
-                }
-            }
-        }
+        submitPractice(session, presentationId, advance, rating)
         return true
     }
 
@@ -1162,50 +1364,57 @@ class ReviewViewModel(
         val advance = session.later(current.presentationId, preferences.practiceTiming()) ?: return false
         reportPracticeShown(presentationId)
         pendingReviewNextCardVisible = null
-        promotePractice(session, presentationId, advance)
-        analytics.track(AnalyticsEvent.ReviewDeferred(AnalyticsReviewMode.PRACTICE, advance.delaySeconds))
+        submitPractice(session, presentationId, advance, null)
         return true
     }
 
-    private fun promotePractice(session: PracticeSession, presentationId: String, advance: PracticeAdvance) {
+    private fun submitPractice(
+        session: PracticeSession, presentationId: String, advance: PracticeAdvance, rating: ReviewRating?
+    ) {
+        val scope = checkNotNull(activeScope)
+        val filter = draftState.value.requestedFilter
+        val generation = analytics.reviewTimingGeneration()
+        val target = beginStudyWrite()
         lastActionId = presentationId
         revealedPracticeId = null
         preparedPractice = checkNotNull(preparedPractice).promote(advance.window)
         publishPresentation()
         preparePractice(session, advance.window)
         refillPractice(session)
-    }
-
-    private suspend fun rejectPractice(
-        session: PracticeSession,
-        presentationId: String,
-        advance: PracticeAdvance,
-        previous: PreparedPracticeWindow,
-        error: Exception
-    ) {
-        val scope = activeScope ?: return
-        if (session === practiceSession && presentationId == lastActionId) {
-            val restored = try {
-                session.rejectAdvance(advance)
-            } catch (lookupError: Exception) {
-                currentCoroutineContext().ensureActive()
-                error.addSuppressed(lookupError)
-                null
-            }
-            if (session === practiceSession && presentationId == lastActionId && reviewRepository.isCurrentReviewScope(scope)) {
-                pendingReviewNextCardVisible = null
-                val window = session.window()
-                preparedPractice = practiceWindowFor(window, previous.takeIf { restored != null })
-                if (restored != null) {
-                    revealedPracticeId = advance.presentation.presentationId.takeIf {
-                        window.current?.card == advance.presentation.card
-                    }
+        viewModelScope.launch {
+            try {
+                saveStudyAction(scope, target) {
+                    reviewRepository.recordStudyPractice(scope, filter.studyFilter(), advance, rating)
                 }
-                publishPresentation()
-                preparePractice(session, window)
-                refillPractice(session)
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (!canReportSaveFailure(scope)) return@launch
+                val restoreTurn = presentationId == lastActionId && error !is CardUnavailableException
+                if (session === practiceSession && session.rejectTurn(advance, restoreTurn)) {
+                    if (session.window().current == advance.presentation && rating != null) {
+                        revealedPracticeId = advance.presentation.presentationId
+                    }
+                    refreshPracticeAfterRejection(session)
+                }
+                val action = if (rating == null) AnalyticsReviewAction.DeferCard(AnalyticsReviewMode.PRACTICE)
+                    else AnalyticsReviewAction.PracticeAnswer
+                reportActionFailure(action, generation, error)
+                showReviewError(textProvider.reviewCouldNotBeSaved, error)
+                return@launch
+            }
+            if (rating == null && canReportSaveFailure(scope)) {
+                analytics.track(AnalyticsEvent.ReviewDeferred(AnalyticsReviewMode.PRACTICE, advance.delaySeconds))
             }
         }
+    }
+
+    private fun refreshPracticeAfterRejection(session: PracticeSession) {
+        val window = session.window()
+        preparedPractice = practiceWindowFor(window)
+        practicePreviewRevision.value++
+        publishPresentation()
+        preparePractice(session, window)
+        refillPractice(session)
     }
 
     private fun submitScheduled(presentationId: String, action: ScheduledReviewAction): Boolean {
@@ -1221,10 +1430,12 @@ class ReviewViewModel(
             workspaceGeneration = workspaceGeneration,
             context = captureReviewSubmissionSessionContext(),
             prepared = prepared,
+            restored = draft.restored,
             tappedAtMillis = System.currentTimeMillis(),
             action = action,
             analyticsGeneration = analytics.reviewTimingGeneration()
         )
+        val target = beginStudyWrite()
         lastActionId = presentationId
         if (action is ScheduledReviewAction.Grade) {
             startNextCardSpan(presentationId, action.reactionPlayed)
@@ -1258,7 +1469,7 @@ class ReviewViewModel(
         scheduledUi = displayed.promoteReviewCard(
             current = ready,
             next = next?.let { scheduledReserve[it.cardId] },
-            remaining = displayedReviewRemainingCount(observed, advanced).coerceAtLeast(0)
+            remaining = observed.remainingForPresentation(advanced)
         )
         publishPresentation()
         if (action is ScheduledReviewAction.Later && submission.tappedAtMillis < reviewSessionNowMillis.value) {
@@ -1266,7 +1477,7 @@ class ReviewViewModel(
             scheduleNextDueRefresh(null)
             reviewSessionNowMillis.value = submission.tappedAtMillis
         }
-        viewModelScope.launch { saveScheduled(submission) }
+        viewModelScope.launch { saveScheduled(submission, target) }
         return true
     }
 
@@ -1277,29 +1488,27 @@ class ReviewViewModel(
         submission.workspaceGeneration == workspaceGeneration && submission.scope == activeScope &&
             reviewRepository.isCurrentReviewScope(submission.scope)
 
-    private suspend fun saveScheduled(submission: ScheduledReviewSubmission) {
+    private suspend fun saveScheduled(submission: ScheduledReviewSubmission, target: StudyUndoTarget) {
         val action = submission.action
         val pending = submission.pending
         try {
-            when (action) {
-                is ScheduledReviewAction.Grade -> reviewRepository.recordReview(
-                    scope = submission.scope,
-                    selectedFilter = submission.context.selectedFilter,
-                    card = submission.prepared.card,
-                    rating = action.rating,
-                    reviewedAtMillis = submission.tappedAtMillis
-                )
-                is ScheduledReviewAction.Later -> withContext(NonCancellable + Dispatchers.IO) {
-                    reviewRepository.deferReviewCard(
-                        submission.scope, submission.context.selectedFilter, submission.prepared.card,
-                        submission.tappedAtMillis, action.delaySeconds
+            saveStudyAction(submission.scope, target) {
+                val filter = submission.restored?.entry?.payload?.filter ?: submission.context.selectedFilter.studyFilter()
+                when (action) {
+                    is ScheduledReviewAction.Grade -> reviewRepository.recordStudyReview(
+                        submission.scope, filter, submission.prepared.card, action.rating,
+                        submission.tappedAtMillis, submission.restored
+                    )
+                    is ScheduledReviewAction.Later -> reviewRepository.deferStudyReview(
+                        submission.scope, filter, submission.prepared.card,
+                        submission.tappedAtMillis, action.delaySeconds, submission.restored
                     )
                 }
             }
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (!canReportSaveFailure(submission.scope)) return
-            rejectScheduled(submission)
+            rejectScheduled(submission, error)
             if (canReportSaveFailure(submission.scope)) {
                 when (action) {
                     is ScheduledReviewAction.Grade -> analytics.track(
@@ -1346,17 +1555,18 @@ class ReviewViewModel(
                 it.presentedCard?.cardId == draftState.value.presentedCard?.cardId
             } == true
 
-    private suspend fun rejectScheduled(submission: ScheduledReviewSubmission) {
+    private suspend fun rejectScheduled(submission: ScheduledReviewSubmission, error: Exception) {
         if (!isCurrentWorkspace(submission)) return
         val pending = submission.pending
-        val lookup = if (ownsScheduledTransition(submission)) {
+        val unavailable = submission.restored != null && error is CardUnavailableException
+        val lookup = if (!unavailable && ownsScheduledTransition(submission)) {
             resolveFailedReviewSubmissionRollback(
                 submittedContext = submission.context,
                 currentContextBeforeLookup = captureReviewSubmissionSessionContext(),
                 cardId = pending.cardId,
                 loadRollbackCard = { filter, cardId ->
                     if (isCurrentWorkspace(submission) && ownsScheduledTransition(submission)) {
-                        reviewRepository.loadActiveReviewCard(filter, cardId)
+                        if (submission.restored != null) submission.prepared.card else reviewRepository.loadActiveReviewCard(filter, cardId)
                     } else null
                 },
                 captureCurrentContext = ::captureReviewSubmissionSessionContext
@@ -1373,11 +1583,12 @@ class ReviewViewModel(
             state, verified?.currentContext ?: submission.context, context, restore, pending, state.errorMessage
         )
         if (restore == null) {
-            draftState.value = failed
+            draftState.value = if (unavailable) failed.copy(ratingRevision = failed.ratingRevision + 1) else failed
         } else {
             val ready = submission.prepared.takeIf { it.card == restore }
             val reveal = ready != null && submission.action is ScheduledReviewAction.Grade
             val restored = failed.copy(
+                restored = submission.restored,
                 optimisticPreparedCurrentCard = ready,
                 revealedCardId = restore.cardId.takeIf { reveal }
             )
@@ -1387,7 +1598,7 @@ class ReviewViewModel(
             scheduledUi = scheduledUi.promoteReviewCard(
                 current = ready,
                 next = next,
-                remaining = displayedReviewRemainingCount(reviewSessionState.value, restored).coerceAtLeast(1)
+                remaining = reviewSessionState.value.remainingForPresentation(restored)
             ).copy(isAnswerVisible = reveal)
             publishPresentation()
         }
@@ -1507,9 +1718,11 @@ class ReviewViewModel(
         val promptActionId = lastActionId
         val ratingRevision = draftState.value.ratingRevision
         try {
+            val config = reviewPromptConfigStore.loadActiveConfig()
             showFirstEligibleReviewPrompt(
-                config = reviewPromptConfigStore.loadActiveConfig(),
+                config = config,
                 counters = reviewRepository.loadReviewPromptCounters(
+                    config = config,
                     nowMillis = nowMillis,
                     zoneId = ZoneId.systemDefault()
                 ),
@@ -1537,7 +1750,7 @@ class ReviewViewModel(
     }
 
     private fun canPresentReviewPrompt(): Boolean {
-        return mode == AnalyticsReviewMode.REVIEW && prewarming == null &&
+        return !undoInProgress && mode == AnalyticsReviewMode.REVIEW && prewarming == null &&
             isReviewPromptVisible().not() &&
             isReviewSurfaceBusy.not() &&
             isAppPresentationAvailable() &&
@@ -1698,6 +1911,9 @@ class ReviewViewModel(
                 }
 
                 activeScope = workspace
+                undoInProgress = false
+                undoTarget = null
+                observeStudyHistory(workspace)
                 mode = AnalyticsReviewMode.REVIEW
                 prewarming = null
                 reviewAfterRatingWork = emptyMap()
@@ -1806,7 +2022,16 @@ class ReviewViewModel(
         }
         lastObservedReviewSessionSignature = nextObservedSignature
 
-        draftState.update { it.reconcileReviewPins(sessionSnapshot) }
+        val invalidated = currentState.restored != null && queryInputs.restored == null
+        draftState.update {
+            val reconciled = it.reconcileReviewPins(sessionSnapshot)
+            if (invalidated) reconciled.copy(
+                restored = null, revealedCardId = null, ratingRevision = it.ratingRevision + 1
+            ) else reconciled
+        }
+        if (invalidated) {
+            showReviewError(textProvider.reviewUndoConflict, CardUnavailableException(currentState.restored.card.cardId))
+        }
     }
 
     private fun handleAutoSyncRequested(request: AutoSyncRequest) {

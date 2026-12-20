@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Obnova místních dat";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Nechte tuto obrazovku otevřenou, zatímco aplikace znovu připojuje místní data v tomto zařízení k obnovenému pracovnímu prostoru.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Obnova místních dat selhala.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Pracovní prostor pro obnovení se změnil. Vaše data jsou uložená na tomto zařízení. Pošlete technické podrobnosti podpoře.";
+"settings.sync.schedulerDeliveryUnknown" = "Nelze ověřit, zda se nastavení plánovače synchronizovalo. Vaše data jsou uložená na tomto zařízení. Pošlete technické podrobnosti podpoře.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Chcete-li přenést historii učení, obnovte původní relaci hosta. Vaše odpovědi jsou uložené na tomto zařízení.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Zkuste to znovu; místní data zůstávají v tomto zařízení.";
 "settings.account.cloudSignIn.technicalDetails" = "Technické podrobnosti";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopírovat technické podrobnosti";

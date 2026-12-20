@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "در حال بازیابی داده‌های محلی";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "تا زمانی که برنامه داده‌های محلی این دستگاه را به فضای کاری بازیابی‌شده متصل می‌کند، این صفحه را باز نگه دارید.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "بازیابی داده‌های محلی ناموفق بود.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "فضای کاری بازیابی تغییر کرده است. داده‌های شما در این دستگاه ذخیره شده‌اند. جزئیات فنی را برای پشتیبانی بفرستید.";
+"settings.sync.schedulerDeliveryUnknown" = "نمی‌توانیم تأیید کنیم که تنظیمات زمان‌بندی همگام‌سازی شده‌اند یا نه. داده‌های شما در این دستگاه ذخیره شده‌اند. جزئیات فنی را برای پشتیبانی بفرستید.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "برای انتقال سابقهٔ مطالعه، نشست مهمان اولیه را بازیابی کنید. پاسخ‌های شما در این دستگاه ذخیره شده‌اند.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "دوباره امتحان کنید؛ داده‌های محلی در این دستگاه می‌مانند.";
 "settings.account.cloudSignIn.technicalDetails" = "جزئیات فنی";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "کپی جزئیات فنی";

@@ -6,12 +6,7 @@ import java.time.ZoneId
 
 private const val millisPerDay: Long = 24L * 60L * 60L * 1_000L
 
-/**
- * Review log timestamps are counted per quarter hour. Every time zone offset in use is a whole
- * number of quarter hours, so one bucket never spans two local dates.
- */
-const val reviewPromptTimeBucketMillis: Long = 15L * 60L * 1_000L
-
+// Each counter saturates at the highest enabled threshold in the evaluated config.
 data class ReviewPromptCounters(
     val totalReviews: Int,
     val reviewsToday: Int,
@@ -38,12 +33,6 @@ fun reviewPromptDayOf(epochMillis: Long, zoneId: ZoneId): LocalDate {
 
 fun reviewPromptDayStartMillis(day: LocalDate, zoneId: ZoneId): Long {
     return day.atTime(reviewPromptDayStartHour, 0).atZone(zoneId).toInstant().toEpochMilli()
-}
-
-fun countReviewPromptDays(timeBuckets: List<Long>, zoneId: ZoneId): Int {
-    return timeBuckets.map { bucket ->
-        reviewPromptDayOf(epochMillis = bucket * reviewPromptTimeBucketMillis, zoneId = zoneId)
-    }.distinct().size
 }
 
 fun passesReviewPromptConditions(settings: ReviewPromptSettings, counters: ReviewPromptCounters): Boolean {

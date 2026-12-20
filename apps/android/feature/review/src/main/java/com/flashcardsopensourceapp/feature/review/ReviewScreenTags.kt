@@ -1,6 +1,8 @@
 package com.flashcardsopensourceapp.feature.review
 
 const val reviewShowAnswerButtonTag: String = "review_show_answer_button"
+const val reviewHideAnswerButtonTag: String = "review_hide_answer_button"
+const val reviewUndoButtonTag: String = "review_undo_button"
 const val reviewLaterButtonTag: String = "review_later_button"
 const val reviewModeTitleTag: String = "review_mode_title"
 const val reviewOptionsButtonTag: String = "review_options_button"

@@ -11,7 +11,7 @@ import { insertProductAnalyticsIdentityLinkInExecutor } from "../../productAnaly
 import { HttpError } from "../../shared/errors";
 import {
   guestOwnsUpgradeTransferableDataInExecutor,
-  guestOwnsWorkspaceChatInstructionsInExecutor,
+  guestHasProtectedWorkspaceDataInExecutor,
   loadGuestSessionRecordWithUserSettingsLockInExecutor,
   loadGuestSessionRecordInExecutor,
   loadGuestWorkspaceIdInExecutor,
@@ -160,7 +160,7 @@ export async function linkGuestAnalyticsIdentityInExecutor(
   // moves that data onto the account. Revoking its session here would leave the rows behind a user
   // no credential can reach any more, and no path recovers them. Web guests and analytics-only
   // mobile guests own nothing, so this costs nothing on the paths that call this route.
-  if (await guestOwnsWorkspaceChatInstructionsInExecutor(executor, guestSession.userId)) {
+  if (await guestHasProtectedWorkspaceDataInExecutor(executor, guestSession.userId)) {
     throw createGuestOwnsTransferableDataError();
   }
   const guestWorkspaceId = await loadGuestWorkspaceIdInExecutor(executor, guestSession.userId);

@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "స్థానిక డేటా పునరుద్ధరిస్తోంది";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "యాప్ ఈ పరికరంలోని స్థానిక డేటాను మీ పునరుద్ధరించిన వర్క్‌స్పేస్‌కు మళ్లీ అనుసంధానిస్తున్నప్పుడు ఈ స్క్రీన్‌ను తెరిచి ఉంచండి.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "స్థానిక డేటా పునరుద్ధరణ విఫలమైంది.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "రికవరీ కోసం ఎంచుకున్న వర్క్‌స్పేస్ మారింది. మీ డేటా ఈ పరికరంలో సేవ్ అయింది. సాంకేతిక వివరాలను సపోర్ట్ టీమ్‌కు పంపండి.";
+"settings.sync.schedulerDeliveryUnknown" = "షెడ్యూలర్ సెట్టింగ్‌లు సింక్ అయ్యాయో లేదో నిర్ధారించలేకపోతున్నాము. మీ డేటా ఈ పరికరంలో సేవ్ అయింది. సాంకేతిక వివరాలను సపోర్ట్ టీమ్‌కు పంపండి.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "అధ్యయన చరిత్రను బదిలీ చేయడానికి అసలు అతిథి సెషన్‌ను పునరుద్ధరించండి. మీ సమాధానాలు ఈ పరికరంలో సేవ్ అయ్యాయి.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "మళ్లీ ప్రయత్నించండి; స్థానిక డేటా ఈ పరికరంలోనే ఉంటుంది.";
 "settings.account.cloudSignIn.technicalDetails" = "సాంకేతిక వివరాలు";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "సాంకేతిక వివరాలను కాపీ చేయి";

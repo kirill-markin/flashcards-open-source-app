@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "הנתונים המקומיים משוחזרים";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "יש להשאיר את המסך פתוח בזמן שהאפליקציה מחברת מחדש את הנתונים המקומיים במכשיר הזה לסביבת העבודה המשוחזרת שלך.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "שחזור הנתונים המקומיים נכשל.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "סביבת העבודה לשחזור השתנתה. הנתונים שלך שמורים במכשיר הזה. יש לשלוח את הפרטים הטכניים לתמיכה.";
+"settings.sync.schedulerDeliveryUnknown" = "לא ניתן לוודא אם הגדרות התזמון סונכרנו. הנתונים שלך שמורים במכשיר הזה. יש לשלוח את הפרטים הטכניים לתמיכה.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "כדי להעביר את היסטוריית הלימוד, יש לשחזר את הפעלת האורח המקורית. התשובות שלך שמורות במכשיר הזה.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "אפשר לנסות שוב; הנתונים המקומיים נשארים במכשיר הזה.";
 "settings.account.cloudSignIn.technicalDetails" = "פרטים טכניים";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "העתקת פרטים טכניים";

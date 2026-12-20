@@ -1257,6 +1257,8 @@ export const ruCatalog = {
     copyFailed: "Не удалось скопировать.",
     selectTextAriaLabel: "Выделить и скопировать текст: {{side}}",
     actions: {
+      back: "Назад",
+      backAriaLabel: "Назад, скрыть ответ",
       browsePublicDecks: "Посмотреть публичные колоды",
       createCard: "Создать карточку вручную",
       createWithAi: "Создать карточки с AI",
@@ -1266,6 +1268,8 @@ export const ruCatalog = {
       retry: "Повторить",
       revealAnswer: "Показать ответ",
       reviewAllCards: "Повторять все карточки · {{count}} к повторению",
+      undo: "Отменить",
+      undoAriaLabel: "Отменить последнее действие при изучении карточек",
     },
     aiOpenAriaLabel: "Открыть {{side}} карточки в AI-чате",
     repetitionBadgeAriaLabel: "Повторы: {{value}}",
@@ -1280,7 +1284,9 @@ export const ruCatalog = {
     errors: {
       mathRenderFailed: "Не удалось отобразить формулу.",
       schedulerUnavailable: "Настройки планировщика рабочего пространства не загружены",
-      storageFull: "Освободите место на этом устройстве, затем снова оцените карточку.",
+      storageFull: "Освободите место на устройстве и попробуйте снова.",
+      studyChanged: "Карточка или прогресс в обучении изменились. Синхронизируйте данные и попробуйте снова.",
+      undoConflict: "Не удалось отменить действие, так как прогресс в обучении изменился.",
     },
     leaderboardShortcut: {
       ariaLabel: "Открыть таблицу лидеров",

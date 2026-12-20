@@ -13,15 +13,14 @@ import { transactionWithWorkspaceScopeReportingContentWrites } from "../productA
 import { createPostCommitAnalyticsBudget } from "../productAnalytics/serverFacts/postCommitBudget";
 import { emitCollectedPracticeAnswers } from "../productAnalytics/serverFacts/practiceAnswers";
 import { loadUserActiveReviewLocalDatesInExecutor } from "../progress/activeReviewDays/activeReviewDays";
-import { withPostgresIntegrationFixture, type PostgresIntegrationFixture } from "../testSupport/postgresIntegration";
-import { createWorkspaceForUser, resetWorkspaceProgressConfirmationText, resetWorkspaceProgressForUser } from "../workspaces";
+import { push, withPushWorkspace } from "../testSupport/studyActions";
+import { withPostgresIntegrationFixture } from "../testSupport/postgresIntegration";
+import { resetWorkspaceProgressConfirmationText, resetWorkspaceProgressForUser } from "../workspaces";
 import {
   parseSyncPullInput,
-  parseSyncPushInput,
   parseSyncReviewHistoryImportInput,
   parseSyncReviewHistoryPullInput,
   type PracticeAnswerInput,
-  type SyncPushInput,
   type SyncPushOperation,
   type SyncReviewHistoryPullInput,
 } from "./contracts/input";
@@ -30,7 +29,7 @@ import { ensureSystemWorkspaceReplica, ensureWorkspaceReplicaInExecutor } from "
 import { appendPracticeAnswerInExecutor, type PracticeAnswerAppendResult } from "./practiceAnswers";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "./replication/changes";
 import { processSyncPull } from "./replication/hotPull";
-import { processSyncPush, processSyncPushOperationsInExecutor } from "./replication/push";
+import { processSyncPushOperationsInExecutor } from "./replication/push";
 import { processSyncReviewHistoryImport, processSyncReviewHistoryPull } from "./replication/reviewHistory";
 
 const insertDeferral = `
@@ -450,35 +449,6 @@ test("practice allocation is serialized until commit and a rollback leaves neith
     assert.deepEqual(next.practiceAnswers?.map((row) => row.attemptId), [second.attemptId]);
   });
 });
-
-// Analytics stores UUID actors. Keep the fixture's original workspace for cross-scope references.
-async function withPushWorkspace(
-  run: (scope: WorkspaceDatabaseScope, other: PostgresIntegrationFixture) => Promise<void>,
-): Promise<void> {
-  await withPostgresIntegrationFixture(async (other) => {
-    const userId = randomUUID();
-    const { workspaceId } = await createWorkspaceForUser(userId, "Offline review");
-    try {
-      await run({ userId, workspaceId }, other);
-    } finally {
-      await other.ownerPool.query("DELETE FROM analytics.product_events WHERE workspace_id = $1", [workspaceId]);
-      await other.ownerPool.query("DELETE FROM org.workspaces WHERE workspace_id = $1", [workspaceId]);
-      await other.ownerPool.query("DELETE FROM sync.installations WHERE user_id IN ($1, $2)", [userId, other.userId]);
-      await other.ownerPool.query("DELETE FROM org.user_settings WHERE user_id = $1", [userId]);
-    }
-  });
-}
-
-async function push(
-  scope: WorkspaceDatabaseScope,
-  device: Omit<SyncPushInput, "operations">,
-  operations: ReadonlyArray<SyncPushOperation>,
-): Promise<ReadonlyArray<SyncPushOperationResult>> {
-  const input = parseSyncPushInput({ ...device, operations });
-  const result = await processSyncPush(scope.workspaceId, scope.userId, input);
-  assert.deepEqual(Object.keys(result), ["operations"]);
-  return result.operations;
-}
 
 function cardOperation(cardId: string, createdAt: string) {
   return {

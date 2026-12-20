@@ -120,15 +120,20 @@ first-link path only one side's content ends up in the linked workspace:
 
 ### Guest upgrade
 
-The native and browser guest-upgrade endpoints share an additive demo-only protocol. Existing
-clients retain the explicit transfer and post-merge cleanup described below.
+For an existing account, protected [study history](architecture.md#study-actions-and-undo-v1)
+prevents automatic disposal of the demo. The client uses ordinary merge selection. On a fresh
+upgrade, web and iOS automatically select the sole available workspace.
 
-For a guest whose entire stored content is one active, unchanged provenance-backed onboarding demo,
-preparation returns `mode: "merge_required"` and optional `demoOnlyDestinationWorkspaceId`. Reviews
-and scheduler state do not count as edits. Tombstones, other cards, decks, media, chat/history or
-other material workspace content prevent qualification; missing, invalid or edited provenance never
-authorizes disposal. The destination is the account's selected accessible visible workspace, or
-its earliest visible existing workspace. This shortcut never creates a workspace.
+The server checks for a study action (including Later), a schedule fence or a cancelled shared
+Review event for that card. Protection survives Undo, expiry, invalidation and eviction from the stack.
+Legacy reviews and scheduler state alone do not disqualify a demo.
+
+The [demo-only shortcut](../apps/backend/src/guestAuth/store/demoOnly.ts) requires one active,
+unchanged provenance-backed onboarding demo and no protected history. Tombstones, other cards,
+decks, media, chat history or other material workspace content prevent qualification.
+For an eligible merge, preparation returns `mode: "merge_required"` and
+`demoOnlyDestinationWorkspaceId`. The destination is the account's selected accessible
+visible workspace, or its earliest visible existing workspace. This shortcut never creates a workspace.
 
 A client supporting this path must finish guest sync and drain its outbox, persist
 `selection: { type: "existing", workspaceId: demoOnlyDestinationWorkspaceId, discardDemoOnly: true }`
@@ -140,8 +145,8 @@ transfers. It preserves the destination scheduler even when the guest's settings
 The destination may be empty. A `bound` new-account upgrade retains its demo and reviews.
 
 `GUEST_UPGRADE_DEMO_ONLY_NOT_ELIGIBLE` (409) means content changed: preserve guest data, prepare
-again and obtain an explicit transfer choice. Never turn this refusal into an automatic ordinary
-merge. `GUEST_UPGRADE_GUEST_BUSY` (409) means another guest writer is active: finish guest sync and
+again and require the user to choose a destination even if only one workspace is available.
+`GUEST_UPGRADE_GUEST_BUSY` (409) means another guest writer is active: finish guest sync and
 retry the saved selection. Missing drain or reconciliation support is refused with the existing
 `GUEST_UPGRADE_GUEST_SYNC_NOT_DRAINED` or `GUEST_UPGRADE_DROPPED_ENTITIES_UNSUPPORTED` errors.
 
@@ -154,24 +159,18 @@ require a proved identity of the same canonical account, and browser or opt-in n
 refuses a changed destination with `GUEST_UPGRADE_SELECTION_MISMATCH`. If the saved destination
 is unavailable, surface recovery failure and preserve local data instead of choosing another one.
 
-#### Legacy explicit transfer
+#### Ordinary merge and conditional cleanup
 
-Guest upgrade merges the already-synced guest workspace into the destination workspace instead of
-choosing a side (see [docs/sync-identity-model.md](sync-identity-model.md)), so neither path above
-applies, and the guest device seeded its card before it knew about any account. The web and mobile clients resolve this
-by upgrade mode:
+An [ordinary merge](sync-identity-model.md#entity-id-rules) keeps guest card IDs. On a fresh
+merge, clients consider cleanup only if the destination has a card outside the captured guest
+IDs, including a tombstone. An empty destination keeps the demo.
 
-- `bound` (new account): the card stays; the guest user is the account, so no other copy of the
-  card can exist.
-- `merge_required` (existing account): after the merge, the client deletes the guest's untouched demo
-  card when the selected destination workspace holds any card, tombstones included, whose id is not
-  one of the guest's card ids. Guest upgrade keeps card ids, so such a card belongs to the account
-  that existed before. A destination with no card of its own keeps the card, including a workspace
-  created by "Create new workspace" or an existing empty one, even though the account is not new;
-  this is accepted. Untouched means active, tagged exactly `demo`, with front and back equal to the
-  current app language's seed text; review history does not count as touching it. Web queues a
-  conditional delete against the exact card version checked locally. Sync acknowledges a failed
-  condition without creating a tombstone. Released clients still send an ordinary delete.
+Web, iOS and Android queue `delete_guest_demo` for the exact version of an active, unedited
+candidate tagged only `demo` whose text matches the current language's seed. Web also excludes
+cards in the guest's local Undo stack before transfer. Under the workspace lock the
+[server](../apps/backend/src/cards/mutations.ts) checks the transferred card again, including
+the [study history guard](#guest-upgrade) even when the local stack was empty. A failed
+condition returns `ignored` without a tombstone. A successful cleanup tombstones the card.
 
 Implementations:
 [iOS](../apps/ios/Flashcards/Flashcards/Cloud/Guest/FlashcardsStore+GuestUpgradeDemoCardCleanup.swift),
@@ -196,8 +195,9 @@ tag-based cleanup or unlinking logic.
 
 The catalog install context reports empty workspaces and those containing only one active,
 unchanged provenance-backed demo as eligible for an explicit `immediateOnboarding` import.
-Reviews and scheduling state do not count as edits. Tombstones, authored or edited cards, missing
-or invalid provenance, and other material workspace content require the ordinary import flow.
+Catalog eligibility is separate from guest cleanup. Study actions and scheduling state do
+not count as edits. Tombstones, authored or edited cards, missing or invalid provenance,
+and other material workspace content require the ordinary import flow.
 
 The server revalidates eligibility under the workspace sync lock after checking durable replay.
 It imports the catalog cards and tombstones only the confirmed unchanged demo atomically through
@@ -214,10 +214,9 @@ eligibility refusal returns to the ordinary import controls without discarding c
 
 ## Deletion
 
-User deletion and legacy post-merge cleanup are ordinary card deletions producing tombstones.
-The tombstone prevents re-seeding into that workspace, and a card a later mobile reset seeds is discarded or
-cleaned up on the way back into that workspace, within the guest-upgrade limits above. Linking into a
-different, empty workspace of the same account keeps it, as described above.
+An explicit user deletion can tombstone a studied demo. The conditional cleanup guard does
+not apply to ordinary deletes, including any sent by older clients. A tombstone prevents
+re-seeding into that workspace.
 
 Demo-only completion removes the source workspace and uses durable dropped-entity IDs for local
 reconciliation; it creates no card or review rows in the existing destination.

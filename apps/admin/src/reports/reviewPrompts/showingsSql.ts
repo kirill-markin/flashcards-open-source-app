@@ -163,7 +163,7 @@ export function buildPromptRowsCtes(filters: AnalyticsFilterState): string {
     event.event_properties ->> 'rating' AS rating, merged.account_id
   FROM analytics.product_events_resolved AS event
   LEFT JOIN merged_guests AS merged ON merged.guest_id = event.actor_id::text
-  WHERE (event.event_name = 'app_opened' OR ${buildStudyAnsweredEventsFilterSql("event.event_name")})
+  WHERE (event.event_name = 'app_opened' OR ${buildStudyAnsweredEventsFilterSql("event")})
     AND event.actor_id IS NOT NULL
     AND ${buildTrustedActorRowsFilterSql("event.trust_level")}
     AND event.occurred_at >= ${rangeStart}
@@ -188,7 +188,7 @@ export function buildPromptRowsCtes(filters: AnalyticsFilterState): string {
     ) AS answer_rank
   FROM showings_base AS showing
   JOIN activity_rows AS activity ON activity.actor_id = showing.actor_id
-    AND ${buildStudyAnsweredEventsFilterSql("activity.event_name")}
+    AND ${buildStudyAnsweredEventsFilterSql("activity")}
     AND activity.occurred_at > showing.shown_at
     AND activity.occurred_at <= showing.acted_window_ends_at
   WHERE showing.prompt_id = ${buildPromptIdSql("hard-reminder")}

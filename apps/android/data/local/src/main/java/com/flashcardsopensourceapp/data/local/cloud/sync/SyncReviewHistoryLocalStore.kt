@@ -114,6 +114,32 @@ internal class SyncReviewHistoryLocalStore(
     private val localProgressCacheStore: LocalProgressCacheStore,
     private val reviewHistoryChangePublisher: ReviewHistoryChangePublisher
 ) {
+    suspend fun applyPageInTransaction(
+        ownerKey: String,
+        workspaceId: String,
+        afterReviewSequenceId: Long,
+        page: RemoteReviewHistoryPullResponse
+    ) {
+        require(page.reviewEvents.all { it.workspaceId == workspaceId }) {
+            "Review history contains events outside workspace '$workspaceId'."
+        }
+        if (page.reviewEvents.isEmpty()) return
+        applyReviewHistory(page.reviewEvents)
+
+        // Sequences are ordered but not contiguous. Only the last row has an exact cursor.
+        val cache = database.progressLocalCacheDao()
+        val personal = page.reviewEvents.map { it.reviewEventId }.chunked(500).flatMap {
+            cache.personalIds(ownerKey, workspaceId, it)
+        }.toSet()
+        val last = page.reviewEvents.lastIndex
+        page.reviewEvents.forEachIndexed { index, event ->
+            if (event.reviewEventId !in personal) return@forEachIndexed
+            val through = page.nextReviewSequenceId - (last - index)
+            val after = if (index == last) through - 1 else afterReviewSequenceId + index
+            cache.confirmReview(ownerKey, workspaceId, event.reviewEventId, after, through)
+        }
+    }
+
     suspend fun applyReviewHistory(events: List<RemoteReviewHistoryEvent>) {
         if (events.isEmpty()) {
             return
@@ -223,13 +249,11 @@ internal class SyncHistoryPageStore(
     }
 
     suspend fun applyPage(
-        syncLocalStore: SyncLocalStore,
+        reviewHistory: SyncReviewHistoryLocalStore,
         cursor: PracticeHistoryCursor?,
+        afterReviewSequenceId: Long,
         page: RemoteReviewHistoryPullResponse
     ) {
-        require(page.reviewEvents.all { it.workspaceId == workspaceId }) {
-            "Review history contains events outside workspace '$workspaceId'."
-        }
         requireCurrentOwner()
         val practiceHistory = page.practiceHistory?.takeIf { cursor?.afterPracticeSequenceId != null }
         val answers = practiceHistory?.practiceAnswers.orEmpty().map { it.toEntity(ownerKey) }
@@ -250,6 +274,7 @@ internal class SyncHistoryPageStore(
             if (answers.isNotEmpty()) {
                 database.reviewModeDao().savePracticeAnswers(ownerKey, workspaceId, answers)
             }
+            reviewHistory.applyPageInTransaction(ownerKey, workspaceId, afterReviewSequenceId, page)
             stateStore.saveHistoryCheckpointsInTransaction(
                 workspaceId = workspaceId,
                 checkpoint = cursor?.checkpoint,
@@ -257,7 +282,6 @@ internal class SyncHistoryPageStore(
                 nextReviewSequenceId = page.nextReviewSequenceId,
                 hasMoreReviews = page.hasMore
             )
-            if (page.reviewEvents.isNotEmpty()) syncLocalStore.applyReviewHistory(page.reviewEvents)
             requireCurrentOwner()
         }
     }
@@ -275,6 +299,7 @@ private fun PracticeHistoryAnswer.toEntity(ownerKey: String): PracticeAnswerEnti
     localDate = localDate,
     answeredAtServerIso = answeredAtServer,
     practiceSequenceId = practiceSequenceId,
+    progressAfterSequence = null,
     delaySeconds = delaySeconds,
     shownEarly = shownEarly
 )

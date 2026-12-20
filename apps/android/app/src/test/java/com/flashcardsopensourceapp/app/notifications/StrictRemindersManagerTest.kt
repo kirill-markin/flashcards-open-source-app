@@ -9,8 +9,6 @@ import com.flashcardsopensourceapp.core.observability.AndroidWorkInfoStateCounts
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.CloudObservationIdentity
 import com.flashcardsopensourceapp.core.observability.analytics.NoOpAnalytics
-import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
-import com.flashcardsopensourceapp.data.local.database.review.ReviewLogDao
 import com.flashcardsopensourceapp.data.local.notifications.ScheduledStrictReminderPayload
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersSettings
@@ -20,8 +18,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -39,7 +35,7 @@ class StrictRemindersManagerTest {
         val manager = StrictRemindersManager(
             strictRemindersStore = store,
             notificationsMasterEnabledProvider = { true },
-            reviewLogDao = FakeReviewLogDao(hasReviewLogsBetween = false),
+            hasWorkspaceReviewLogsBetween = { _, _, _ -> false },
             scheduler = scheduler,
             notificationDeliveryGate = NotificationDeliveryGate(),
             currentWorkspaceIdProvider = { testWorkspaceId },
@@ -84,7 +80,7 @@ class StrictRemindersManagerTest {
         val manager = StrictRemindersManager(
             strictRemindersStore = store,
             notificationsMasterEnabledProvider = { true },
-            reviewLogDao = FakeReviewLogDao(hasReviewLogsBetween = true),
+            hasWorkspaceReviewLogsBetween = { _, _, _ -> true },
             scheduler = scheduler,
             notificationDeliveryGate = NotificationDeliveryGate(),
             currentWorkspaceIdProvider = { testWorkspaceId },
@@ -143,7 +139,7 @@ class StrictRemindersManagerTest {
         val manager = StrictRemindersManager(
             strictRemindersStore = store,
             notificationsMasterEnabledProvider = { true },
-            reviewLogDao = FakeReviewLogDao(hasReviewLogsBetween = false),
+            hasWorkspaceReviewLogsBetween = { _, _, _ -> false },
             scheduler = scheduler,
             notificationDeliveryGate = NotificationDeliveryGate(),
             currentWorkspaceIdProvider = { testWorkspaceId },
@@ -202,7 +198,7 @@ class StrictRemindersManagerTest {
         val manager = StrictRemindersManager(
             strictRemindersStore = store,
             notificationsMasterEnabledProvider = { true },
-            reviewLogDao = FakeReviewLogDao(hasReviewLogsBetween = false),
+            hasWorkspaceReviewLogsBetween = { _, _, _ -> false },
             scheduler = scheduler,
             notificationDeliveryGate = NotificationDeliveryGate(),
             currentWorkspaceIdProvider = { testWorkspaceId },
@@ -234,7 +230,7 @@ class StrictRemindersManagerTest {
         val manager = StrictRemindersManager(
             strictRemindersStore = store,
             notificationsMasterEnabledProvider = { true },
-            reviewLogDao = FakeReviewLogDao(hasReviewLogsBetween = false),
+            hasWorkspaceReviewLogsBetween = { _, _, _ -> false },
             scheduler = scheduler,
             notificationDeliveryGate = NotificationDeliveryGate(),
             currentWorkspaceIdProvider = { testWorkspaceId },
@@ -397,86 +393,6 @@ private class FakeAppObservability : AppObservability {
     }
 
     override fun captureException(event: AndroidExceptionIssueEvent) {
-    }
-}
-
-private class FakeReviewLogDao(
-    private val hasReviewLogsBetween: Boolean
-) : ReviewLogDao {
-    override suspend fun insertReviewLog(reviewLog: ReviewLogEntity) {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override fun observeReviewLogs(): Flow<List<ReviewLogEntity>> {
-        return flowOf(emptyList())
-    }
-
-    override suspend fun countReviewLogs(): Int {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun countReviewLogs(workspaceId: String): Int {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun countReviewLogsBetween(workspaceId: String, startMillis: Long, endMillis: Long): Int {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun hasWorkspaceReviewLogsBetween(
-        workspaceId: String,
-        startMillis: Long,
-        endMillis: Long
-    ): Boolean {
-        return hasReviewLogsBetween
-    }
-
-    override suspend fun hasReviewLogsBefore(workspaceId: String, beforeMillis: Long): Boolean {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun loadDistinctReviewTimeBuckets(bucketMillis: Long): List<Long> {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun countReviewLogsBetween(startMillis: Long, endMillis: Long): Int {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun loadReviewLogs(): List<ReviewLogEntity> {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun loadReviewLogs(reviewLogIds: List<String>): List<ReviewLogEntity> {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun loadReviewLog(reviewLogId: String): ReviewLogEntity? {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun loadReviewLogs(workspaceId: String): List<ReviewLogEntity> {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun insertReviewLogs(reviewLogs: List<ReviewLogEntity>) {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun reassignReviewLogsToCard(workspaceId: String, oldCardId: String, newCardId: String) {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun deleteReviewLogs(reviewLogIds: List<String>) {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun deleteAllReviewLogs() {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
-    }
-
-    override suspend fun reassignWorkspace(oldWorkspaceId: String, newWorkspaceId: String) {
-        throw UnsupportedOperationException("Unused in strict reminders manager tests.")
     }
 }
 

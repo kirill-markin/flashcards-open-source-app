@@ -64,6 +64,21 @@ interface ReviewCountDao {
         limit: Int
     ): List<ReviewDeferralCandidate>
 
+    @Query("SELECT cardId FROM catalog_review_cards WHERE cardId IN (:ids) AND importId = :importId")
+    suspend fun heldImportCards(ids: List<String>, importId: String): List<String>
+
+    @Query("""
+        SELECT COUNT(*) $importScope
+    """)
+    fun observeImportCount(workspaceId: String, importId: String): Flow<Int>
+
+    @Query("""
+        SELECT COUNT(CASE WHEN dueAtMillis IS NULL OR dueAtMillis <= :now THEN 1 END) AS dueCount,
+            MIN(CASE WHEN dueAtMillis > :now THEN dueAtMillis END) AS nextDueAtMillis
+        $importScope
+    """)
+    fun observeImportDueCount(workspaceId: String, importId: String, now: Long): Flow<ReviewDueBadgeCountRow>
+
     @Query(reviewHeldTagsSql)
     suspend fun loadHeldIdsByAnyTags(workspaceId: String, heldIds: List<String>, tagNames: List<String>): List<String>
 

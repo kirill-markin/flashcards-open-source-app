@@ -144,6 +144,8 @@ protocol CloudSyncServing {
         bearerToken: String,
         connectionId: String
     ) async throws -> (AgentApiKeyConnection, String)
+    func verifyReviewTransfer(session: CloudLinkedSession, snapshot: CloudServerDisconnectSnapshot) async throws
+    func loadEmptyWorkspaceScheduler(session: CloudLinkedSession, installationId: String) async throws -> WorkspaceSchedulerSettings
     func isWorkspaceEmptyForBootstrap(
         apiBaseUrl: String,
         authorizationHeader: String,
@@ -221,6 +223,14 @@ protocol CloudSyncServing {
 
 @MainActor
 extension CloudSyncServing {
+    func loadEmptyWorkspaceScheduler(session: CloudLinkedSession, installationId: String) async throws -> WorkspaceSchedulerSettings {
+        throw LocalStoreError.validation("This service cannot verify the destination scheduler for guest recovery.")
+    }
+
+    func verifyReviewTransfer(session: CloudLinkedSession, snapshot: CloudServerDisconnectSnapshot) async throws {
+        throw LocalStoreError.validation("This service cannot verify Review cancellations before a server change.")
+    }
+
     func loadCardMaintenancePreview(
         session: CloudLinkedSession,
         scope: CardMaintenanceScope
@@ -466,6 +476,7 @@ protocol CredentialStoring: Sendable {
     ) async throws -> UUID
     func saveCredentials(credentials: StoredCloudCredentials) throws
     func clearCredentials() throws
+    func takeCredentialsForReset() throws -> StoredCloudCredentials?
 }
 
 @MainActor
@@ -513,7 +524,7 @@ protocol GuestCloudAuthServing {
         selection: CloudGuestUpgradeSelection,
         supportsDroppedEntities: Bool,
         guestWorkspaceSyncedAndOutboxDrained: Bool
-    ) async throws -> CloudWorkspaceSummary
+    ) async throws -> GuestUpgradeCompleteEnvelope
 }
 
 @MainActor

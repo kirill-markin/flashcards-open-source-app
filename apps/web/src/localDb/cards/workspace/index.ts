@@ -1,4 +1,5 @@
 import type {
+  Card,
   ReviewEvent,
   SyncBootstrapEntry,
   SyncBootstrapPullResult,
@@ -22,28 +23,36 @@ import {
   type StoredCard,
   type StoredDeck,
   type StoredMediaAsset,
+  type StoredProgressReview,
   type WorkspaceSettingsRecord,
   type WorkspaceSyncStateRecord,
 } from "../../core/database";
 import { putDeckInTransaction } from "../decks";
-import { loadProgressCacheState, markProgressCacheDirtyInTransaction } from "../../progress/progress";
-import { putReviewEventInTransaction } from "../../reviews/reviews";
 import {
+  afterReviewModeMutationsInTransaction,
+  didChangeActiveReviewDeferral,
   putReviewDeferralSnapshotInTransaction,
   requestReviewDeferralSnapshot,
+  type ReviewDeferralSnapshot,
   reviewModeScope,
   upsertReviewDeferralsInTransaction,
 } from "../../reviews/reviewModes";
 import { putMediaAssetInTransaction } from "../../mediaAssets";
 import { doesCardMutationAffectReviewSchedule, isCardEligibleForReview, normalizeTag, normalizeTagKey } from "../../../appData/domain";
-import { deriveDueAtMillis } from "../../../appData/domain/dueAt";
-import { forgetDeferralSnapshotInTransaction, requestWorkspaceOutboxRecords, type PersistedOutboxRecord } from "../../sync/outbox";
+import {
+  forgetDeferralSnapshotInTransaction, isPendingCardInactivation, requestWorkspaceOutboxRecords, type PersistedOutboxRecord,
+} from "../../sync/outbox";
+import { updateReviewHistory } from "../../progress/dailyCounts";
+import { replicatedReviewProvenance } from "../../progress/effectiveHistory";
+import { indexPendingStudySchedules } from "../../reviews/studyState";
+import { applyStudyPage, resetStudyCursor, StudySyncChangedError, type StudyPullUpdate } from "../../sync/studySync";
 import { runSyncCacheWrite, type SyncCacheOwner } from "../../sync/cloudSettings";
 import {
   canonicalCardStatus,
   indexPendingCardWrites,
   overlayPendingCardStatus,
   overlayPendingCardWrites,
+  reconcileDeferralRecovery,
   reconcileMissingCardStatusReceipts,
   reconcilePendingCardWrites,
   visibleCardStatus,
@@ -59,10 +68,14 @@ type HotSyncStateUpdate = Readonly<{
   advanceCursor?: false;
   owner?: SyncCacheOwner;
   reviewDeferralSnapshot?: "complete" | "unsupported";
+  study?: StudyPullUpdate;
+  bootstrapStudyGeneration?: number;
+  deferralGeneration?: number;
   expiredCursorRecovery?: CardStatusReceiptRecovery | "resume";
 }>;
 
 type ReviewHistorySyncStateUpdate = Readonly<{
+  afterReviewSequenceId?: number;
   lastAppliedReviewSequenceId: number;
   markReviewHistoryHydrated: boolean;
   owner?: SyncCacheOwner;
@@ -164,7 +177,7 @@ function putWorkspaceSyncStateInTransaction(
 }
 
 function createReviewSyncStoreNames(): ReadonlyArray<DatabaseStores> {
-  return ["reviewEvents", "workspaceSyncState", "meta"];
+  return ["reviewEvents", "workspaceSyncState", "meta", "studyCancellations", "progressDailyCounts"];
 }
 
 export async function loadWorkspaceSettings(workspaceId: string): Promise<WorkspaceSchedulerSettings | null> {
@@ -189,11 +202,14 @@ export async function hasHydratedHotState(workspaceId: string): Promise<boolean>
   return (await loadWorkspaceSyncState(workspaceId))?.hasHydratedHotState ?? false;
 }
 
-export async function hasReviewDeferralSnapshot(workspaceId: string, owner: SyncCacheOwner): Promise<boolean> {
+export async function loadReviewDeferralSnapshot(workspaceId: string, owner: SyncCacheOwner): Promise<ReviewDeferralSnapshot | undefined> {
   const scope = reviewModeScope(workspaceId, owner);
-  const snapshot = await closeDatabaseAfter((database) => runReadonly(database, "meta", (store) =>
+  return closeDatabaseAfter((database) => runReadonly(database, "meta", (store) =>
     requestReviewDeferralSnapshot(store.transaction, scope)));
-  return snapshot !== undefined;
+}
+
+export async function hasReviewDeferralSnapshot(workspaceId: string, owner: SyncCacheOwner): Promise<boolean> {
+  return (await loadReviewDeferralSnapshot(workspaceId, owner))?.bootstrapHotChangeId != null;
 }
 
 export async function hasHydratedReviewHistory(workspaceId: string): Promise<boolean> {
@@ -269,6 +285,16 @@ function didChangeSyncWriteStamp(stored: SyncWriteStamp | null, next: SyncWriteS
     || stored.metadata?.maintenanceRevision !== next.metadata?.maintenanceRevision;
 }
 
+function sameStudyPresentation(previous: Card, next: Card): boolean {
+  return previous.frontText === next.frontText && previous.backText === next.backText
+    && previous.cardType === next.cardType && previous.createdAt === next.createdAt
+    && previous.deletedAt === next.deletedAt && previous.status === next.status
+    && JSON.stringify(previous.tags) === JSON.stringify(next.tags)
+    && previous.metadata.creationKind === next.metadata.creationKind
+    && JSON.stringify(previous.metadata.source) === JSON.stringify(next.metadata.source)
+    && JSON.stringify(previous.metadata.onboardingDemo) === JSON.stringify(next.metadata.onboardingDemo);
+}
+
 function applyReviewDeferralEntry(
   transaction: IDBTransaction,
   next: ContinueReadwriteRequest,
@@ -277,23 +303,20 @@ function applyReviewDeferralEntry(
   entry: Extract<SyncBootstrapEntry, { entityType: "review_deferral" }>,
   lastSyncHotChangeId: number,
   now: number,
+  invalidatedOperations: ReadonlyMap<string, string>,
   onChange: (cardId: string) => void,
 ): void {
   const { payload } = entry;
   if (owner === undefined || payload.workspaceId !== workspaceId || payload.deferralId !== entry.entityId) {
     throw new Error(`Invalid owner, workspace or opaque ID for review deferral ${entry.entityId}`);
   }
+  // Only suppress the hold actually cleared locally. Another device may already have reactivated and deferred the card.
+  if (payload.deletedAt === null && invalidatedOperations.get(payload.lastOperationId) === payload.cardId) return;
   const scope = reviewModeScope(workspaceId, owner);
   upsertReviewDeferralsInTransaction(transaction, next, scope, [{ ...payload, lastSyncHotChangeId }], {
     owner,
     onApplied: (stored, current) => {
-      const wasActive = (stored?.activeUntilMillis ?? 0) > now;
-      const isActive = (current.activeUntilMillis ?? 0) > now;
-      if (wasActive !== isActive || (isActive && (stored?.activeUntilMillis !== current.activeUntilMillis
-          || stored.maintenanceRevision !== current.maintenanceRevision
-          || deriveDueAtMillis(stored.fsrsLastReviewedAt) !== deriveDueAtMillis(current.fsrsLastReviewedAt)))) {
-        onChange(current.cardId);
-      }
+      if (didChangeActiveReviewDeferral(stored, current, now)) onChange(current.cardId);
     },
   });
 }
@@ -307,6 +330,7 @@ export async function applyHotSyncPage(
   didChangeReviewSchedule: boolean;
   appliedEntries: ReadonlyArray<SyncBootstrapEntry>;
   changedDeferralCardIds: ReadonlyArray<string>;
+  didChangeStudy: boolean;
   cardStatusChanges: CardStatusChanges;
 }>> {
   return closeDatabaseAfter(async (database) => {
@@ -315,14 +339,25 @@ export async function applyHotSyncPage(
     const appliedEntries: Array<SyncBootstrapEntry> = [];
     const changedDeferralCardIds = new Set<string>();
     const now = Date.now();
+    let didChangeStudy = false;
     let didChangeCardStatus = false;
     let didReconcileStatusSchedule = false;
     const observedHotChangeId = syncStateUpdate.observedHotChangeId ?? syncStateUpdate.lastAppliedHotChangeId;
     const { expiredCursorRecovery } = syncStateUpdate;
     const recoveryReceipts = expiredCursorRecovery === "resume" ? undefined : expiredCursorRecovery;
     await runSyncCacheWrite(database,
-      ["cards", "cardTags", "decks", "mediaAssets", "workspaceSettings", "outbox", "workspaceSyncState", "reviewDeferrals"],
+      ["cards", "cardTags", "decks", "mediaAssets", "workspaceSettings", "outbox", "workspaceSyncState", "reviewDeferrals",
+        "studyState", "studyCancellations", "reviewEvents", "progressDailyCounts"],
       syncStateUpdate.owner, (transaction, continueRequest) => {
+      if (syncStateUpdate.owner) {
+        const scope = reviewModeScope(workspaceId, syncStateUpdate.owner);
+        if (syncStateUpdate.markHotStateHydrated) {
+          resetStudyCursor(transaction, continueRequest, scope, syncStateUpdate.bootstrapStudyGeneration ?? 0);
+        }
+        if (syncStateUpdate.study) {
+          applyStudyPage(transaction, continueRequest, scope, syncStateUpdate.study, () => { didChangeStudy = true; });
+        }
+      }
       function entryObservation(entry: SyncBootstrapEntry | SyncChange): number {
         return syncStateUpdate.observedHotChangeId ?? ("changeId" in entry ? entry.changeId : observedHotChangeId);
       }
@@ -334,8 +369,56 @@ export async function applyHotSyncPage(
         const cards = transaction.objectStore("cards");
         const outbox = transaction.objectStore("outbox");
         const cardEntries = pageEntries.filter((entry) => entry.entityType === "card");
-        if (cardEntries.length !== 0 || missingReceipts.length !== 0) {
+        const deferrals = pageEntries.filter((entry) => entry.entityType === "review_deferral");
+        const appliedCardIds = new Set<string>();
+        function onReleased(cardId: string): void {
+          didChangeStudy = true;
+          changedDeferralCardIds.add(cardId);
+        }
+        function reconcilePage(): void {
+          if (!syncStateUpdate.owner) return;
+          const scope = reviewModeScope(workspaceId, syncStateUpdate.owner);
+          if (syncStateUpdate.reviewDeferralSnapshot === "complete") {
+            reconcileDeferralRecovery(transaction, continueRequest, scope, {
+              kind: "snapshot", onReleased,
+              studyGeneration: syncStateUpdate.markHotStateHydrated ? undefined : syncStateUpdate.bootstrapStudyGeneration,
+            });
+            return;
+          }
+          if (syncStateUpdate.deferralGeneration !== undefined || syncStateUpdate.reviewDeferralSnapshot === "unsupported"
+            || syncStateUpdate.study?.final === false) return;
+          const holdOperations = new Map(deferrals.map(({ payload }) => [payload.cardId, payload.lastOperationId]));
+          const observation = { kind: "page", cardIds: appliedCardIds, holdOperations, onReleased } as const;
+          if (syncStateUpdate.study?.final) {
+            // The matching card can be on an earlier page, even when the last page is empty.
+            continueRequest(requestReviewDeferralSnapshot(transaction, scope), (snapshot) => {
+              reconcileDeferralRecovery(transaction, continueRequest, scope,
+                snapshot?.bootstrapHotChangeId != null ? { kind: "snapshot", onReleased } : observation);
+            });
+          } else if (cardEntries.length || deferrals.length) {
+            reconcileDeferralRecovery(transaction, continueRequest, scope, observation);
+          }
+        }
+        if (cardEntries.length !== 0 || deferrals.length !== 0 || missingReceipts.length !== 0) {
           continueRequest(requestWorkspaceOutboxRecords(outbox, workspaceId), (records) => {
+            const ownerKey = syncStateUpdate.owner && reviewModeScope(workspaceId, syncStateUpdate.owner).ownerKey;
+            const invalidatedOperations = new Map<string, string>();
+            for (const record of records) {
+              const previous = record.previousDeferral;
+              if (previous && previous.ownerKey === ownerKey && isPendingCardInactivation(record)) {
+                invalidatedOperations.set(previous.lastOperationId, previous.cardId);
+              }
+            }
+            for (const entry of deferrals) {
+              applyReviewDeferralEntry(transaction, continueRequest, workspaceId, syncStateUpdate.owner, entry,
+                entryObservation(entry), now, invalidatedOperations, (cardId) => changedDeferralCardIds.add(cardId));
+            }
+            const schedules = indexPendingStudySchedules(records, syncStateUpdate.owner);
+            const grades = new Map(records.filter((row) => row.studyAcknowledged && row.reviewModeOwnerKey === ownerKey
+              && row.studyEntry?.payload.kind === "review_rating").map((row) => [row.studyCardId, row]));
+            const pendingGradeUndos = new Set(records.filter((row) => !row.studyAcknowledged && row.reviewModeOwnerKey === ownerKey
+              && row.studyEntry?.payload.kind === "review_rating" && row.operation.entityType === "study_undo")
+              .map((row) => row.operation.entityId));
             const writesByCardId = indexPendingCardWrites(records);
             for (const entry of cardEntries) {
               const remote = entry.payload;
@@ -349,24 +432,47 @@ export async function applyHotSyncPage(
                 const canonical = { ...canonicalStatus, snapshotHotChangeId: incoming.hotChangeId };
                 const writes = writesByCardId.get(remote.cardId) ?? [];
                 const preservePendingSnapshots = expiredCursorRecovery !== undefined
-                  || writes.some((write) => write.recoverySnapshotPending === true);
+                  || writes.some((write) => write.recoverySnapshotPending || write.requiresStudySupport || write.operation.contentOnly);
                 const pending = reconcilePendingCardWrites(
                   outbox, writes, canonical, recoveryReceipts?.get(remote.cardId), preservePendingSnapshots, incoming.hotChangeId,
                 );
-                const next = preservePendingSnapshots
+                const visible = preservePendingSnapshots
                   ? overlayPendingCardWrites(remote, stored, canonical, pending)
                   : overlayPendingCardStatus(remote, canonical, pending.latestStatusWrite);
-                const didChangeSchedule = doesCardMutationAffectReviewSchedule(readNonDeletedStoredCard(stored), next);
+                const next = { ...visible, ...schedules.get(remote.cardId) };
+                const previous = readNonDeletedStoredCard(stored);
+                const didChangeSchedule = doesCardMutationAffectReviewSchedule(previous, next);
+                const grade = grades.get(remote.cardId);
+                // A reset of a new card can preserve lastOperationId while advancing its maintenance revision.
+                const studyEcho = grade !== undefined && "changeId" in entry && entry.changeId === grade.studyHotChangeId;
                 const didChangeStatus = stored !== undefined && (stored.status ?? "active") !== next.status;
                 const didChangeEligibility = stored !== undefined
                   && isCardEligibleForReview(stored) !== isCardEligibleForReview(next);
-                const didChangeStamp = didChangeSyncWriteStamp(stored ?? null, next);
+                const didChangeStamp = studyEcho && previous !== null
+                  ? didChangeSchedule || !sameStudyPresentation(previous, next)
+                  : didChangeSyncWriteStamp(stored ?? null, next);
                 didChangeReviewSchedule ||= didChangeSchedule || pending.didChangeReviewSchedule;
                 didApplyRemoteChanges ||= didChangeStamp;
                 didChangeCardStatus ||= didChangeStatus || didChangeEligibility || (pending.didRetireStatusReceipt && didChangeStamp);
                 didReconcileStatusSchedule ||= pending.didChangeReviewSchedule || didChangeEligibility
                   || (didChangeStatus && didChangeSchedule);
-                putCardInTransaction(transaction, workspaceId, next, next.status, canonical, continueRequest);
+                let undoEcho: CanonicalCardStatus["undoEcho"];
+                if (studyEcho && !didChangeStamp && previous && ownerKey) {
+                  const targetActionId = grade.operation.entityId;
+                  const undo = grade.operation.entityType === "study_undo";
+                  if (undo ? !schedules.has(remote.cardId) : pendingGradeUndos.has(targetActionId)) {
+                    const revision = previous.metadata.maintenanceRevision ?? 0;
+                    const first = previousStatus?.undoEcho;
+                    const prior = undo && first?.ownerKey === ownerKey && first.targetActionId === targetActionId
+                      && first.revision === revision ? first.presentations : [];
+                    undoEcho = {
+                      ownerKey, targetActionId, revision: next.metadata.maintenanceRevision ?? 0,
+                      presentations: [...prior, { operationId: previous.lastOperationId, revision }],
+                    };
+                  }
+                }
+                appliedCardIds.add(remote.cardId);
+                putCardInTransaction(transaction, workspaceId, next, next.status, { ...canonical, undoEcho }, continueRequest);
                 appliedEntries.push(entry);
               });
             }
@@ -383,17 +489,15 @@ export async function applyHotSyncPage(
                 didChangeCardStatus ||= changes.didApplyRemoteChanges;
               });
             }
+            afterReviewModeMutationsInTransaction(transaction, reconcilePage);
           });
+        } else {
+          reconcilePage();
         }
 
         for (const entry of pageEntries) {
-          if (entry.entityType === "card") continue;
+          if (entry.entityType === "card" || entry.entityType === "review_deferral") continue;
           const lastSyncHotChangeId = entryObservation(entry);
-          if (entry.entityType === "review_deferral") {
-            applyReviewDeferralEntry(transaction, continueRequest, workspaceId, syncStateUpdate.owner, entry,
-              lastSyncHotChangeId, now, (cardId) => changedDeferralCardIds.add(cardId));
-            continue;
-          }
           continueRequest(requestStoredHotSnapshot(transaction, workspaceId, entry), (storedRecord) => {
             const stored = readStoredHotSnapshot(entry, storedRecord);
             if ((stored?.lastSyncHotChangeId ?? -1) > lastSyncHotChangeId) return;
@@ -443,7 +547,15 @@ export async function applyHotSyncPage(
           if (syncStateUpdate.owner === undefined) throw new Error("A deferral snapshot requires a verified owner");
           const scope = reviewModeScope(workspaceId, syncStateUpdate.owner);
           if (syncStateUpdate.reviewDeferralSnapshot === "complete") {
-            putReviewDeferralSnapshotInTransaction(transaction, scope, { bootstrapHotChangeId: syncStateUpdate.lastAppliedHotChangeId });
+            continueRequest(requestReviewDeferralSnapshot(transaction, scope), (snapshot) => {
+              const generation = snapshot?.generation ?? 0;
+              if (syncStateUpdate.deferralGeneration !== undefined && syncStateUpdate.deferralGeneration !== generation) {
+                throw new StudySyncChangedError(`Review deferral snapshot superseded for workspace ${workspaceId}. Retry sync.`);
+              }
+              putReviewDeferralSnapshotInTransaction(transaction, scope, {
+                bootstrapHotChangeId: syncStateUpdate.lastAppliedHotChangeId, generation,
+              });
+            });
           } else {
             forgetDeferralSnapshotInTransaction(transaction, continueRequest, scope);
           }
@@ -467,7 +579,7 @@ export async function applyHotSyncPage(
     });
     return {
       didApplyRemoteChanges, didChangeReviewSchedule,
-      appliedEntries, changedDeferralCardIds: [...changedDeferralCardIds],
+      appliedEntries, didChangeStudy, changedDeferralCardIds: [...changedDeferralCardIds],
       cardStatusChanges: { didApplyRemoteChanges: didChangeCardStatus, didChangeReviewSchedule: didReconcileStatusSchedule },
     };
   });
@@ -483,7 +595,9 @@ export async function applyCanonicalHydrationPage(
   return closeDatabaseAfter(async (database) => {
     let didApplyRemoteChanges = false;
     let didChangeReviewSchedule = false;
-    await runSyncCacheWrite(database, ["cards", "cardTags", "decks", "outbox", "workspaceSyncState"], owner, (transaction, continueRequest) => {
+    await runSyncCacheWrite(database, [
+      "cards", "cardTags", "decks", "outbox", "workspaceSyncState", "studyState", "reviewDeferrals",
+    ], owner, (transaction, continueRequest) => {
       const cards = transaction.objectStore("cards");
       const outbox = transaction.objectStore("outbox");
       const cardsById = new Map(page.entries.filter((entry) => entry.entityType === "card")
@@ -498,6 +612,7 @@ export async function applyCanonicalHydrationPage(
 
       if (cardIds.length !== 0 || deckIds.length !== 0) {
         continueRequest(requestWorkspaceOutboxRecords(outbox, workspaceId), (records) => {
+          const schedules = indexPendingStudySchedules(records, owner);
           const writesByCardId = indexPendingCardWrites(records);
           for (const deckId of deckIds) {
             const receiptIds = recoveryReceipts?.decks.get(deckId);
@@ -528,6 +643,7 @@ export async function applyCanonicalHydrationPage(
             });
           }
 
+          const appliedCardIds = new Set<string>();
           for (const cardId of cardIds) {
             const writes = writesByCardId.get(cardId) ?? [];
             const receiptIds = recoveryReceipts?.cards.get(cardId);
@@ -547,7 +663,7 @@ export async function applyCanonicalHydrationPage(
                 ? priorCanonical
                 : { ...canonicalCardStatus(remote, observedHotChangeId), snapshotHotChangeId: priorCanonical?.snapshotHotChangeId };
               const hasFreshSnapshot = remote !== undefined && (priorCanonical?.hotChangeId ?? -1) <= observedHotChangeId;
-              const preservePendingSnapshots = writes.some((write) => write.recoverySnapshotPending === true)
+              const preservePendingSnapshots = writes.some((write) => write.recoverySnapshotPending === true || write.operation.contentOnly === true)
                 || writes.some((write) => write.statusReceipt?.snapshot === true && receiptIds?.has(write.operationId));
               const settledReceiptIds = hasFreshSnapshot ? receiptIds : new Set(writes
                 .filter((write) => write.statusReceipt?.snapshot !== true && receiptIds?.has(write.operationId))
@@ -561,7 +677,8 @@ export async function applyCanonicalHydrationPage(
               const previous = readNonDeletedStoredCard(stored);
               if (remote !== undefined && hasFreshSnapshot && pending.didRetireStatusReceipt
                 && (preservePendingSnapshots || pending.remainingRecords.every(({ operation }) => operation.statusOnly === true))) {
-                const next = overlayPendingCardWrites(remote, stored, canonical, pending);
+                const next = { ...overlayPendingCardWrites(remote, stored, canonical, pending), ...schedules.get(cardId) };
+                appliedCardIds.add(cardId);
                 putCardInTransaction(transaction, workspaceId, next, next.status,
                   { ...canonical, snapshotHotChangeId: observedHotChangeId }, continueRequest);
                 didApplyRemoteChanges ||= didChangeSyncWriteStamp(stored, next);
@@ -577,6 +694,11 @@ export async function applyCanonicalHydrationPage(
                 didApplyRemoteChanges ||= didChangeVisibleStatus;
                 didChangeReviewSchedule ||= didChangeVisibleStatus;
               }
+            });
+          }
+          if (recoveryReceipts !== null && cardIds.length > 0) {
+            reconcileDeferralRecovery(transaction, continueRequest, reviewModeScope(workspaceId, owner), {
+              kind: "page", cardIds: appliedCardIds, holdOperations: new Map(), onReleased: () => { didApplyRemoteChanges = true; },
             });
           }
         });
@@ -602,18 +724,30 @@ export async function applyReviewHistorySyncPage(
   syncStateUpdate: ReviewHistorySyncStateUpdate,
 ): Promise<void> {
   await closeDatabaseAfter(async (database) => {
-    const progressCacheState = await loadProgressCacheState(database);
-
     await runSyncCacheWrite(database, createReviewSyncStoreNames(), syncStateUpdate.owner, (transaction, continueRequest) => {
-      for (const reviewEvent of reviewEvents) {
+      const changes = new Map<string, ReviewEvent & { minimumReviewSequenceId: number }>();
+      for (const [index, reviewEvent] of reviewEvents.entries()) {
         if (reviewEvent.workspaceId !== workspaceId) {
           throw new Error(`Review event sync payload workspace mismatch: ${reviewEvent.workspaceId}`);
         }
 
-        putReviewEventInTransaction(transaction, reviewEvent);
+        // The wire cursor identifies the last row exactly. Earlier rows can have gaps.
+        const minimumReviewSequenceId = index === reviewEvents.length - 1
+          ? syncStateUpdate.lastAppliedReviewSequenceId
+          : (syncStateUpdate.afterReviewSequenceId ?? 0) + index + 1;
+        changes.set(reviewEvent.reviewEventId, { ...reviewEvent, minimumReviewSequenceId });
       }
-
-      markProgressCacheDirtyInTransaction(transaction, progressCacheState?.timeZone ?? null);
+      updateReviewHistory(transaction, continueRequest, workspaceId, changes, ({ event, cancellation }, review) => {
+        const personal = replicatedReviewProvenance(event, review);
+        return {
+          cancellation,
+          event: {
+            ...review,
+            ...(personal && { personal }),
+            minimumReviewSequenceId: Math.max(event?.minimumReviewSequenceId ?? 0, review.minimumReviewSequenceId),
+          } satisfies StoredProgressReview,
+        };
+      });
       const syncState = transaction.objectStore("workspaceSyncState");
       continueRequest(syncState.get(workspaceId) as IDBRequest<WorkspaceSyncStateRecord | undefined>, (current) => {
         putWorkspaceSyncStateInTransaction(transaction, buildReviewHistorySyncStateRecord(workspaceId, current, {

@@ -1,3 +1,6 @@
+import { requestReviewDeferral } from "../../reviews/reviewModes";
+import { requestReviewSettings, reviewScopeForSettings } from "../../reviews/reviewSchedule";
+import { requestStudyState, type StudyState } from "../../reviews/studyState";
 import { normalizeCardMetadata } from "../../../appData/domain/cardMetadata";
 import type {
   Card,
@@ -24,7 +27,7 @@ import {
 } from "../../core/database";
 import { encodeCursor, decodeCursor } from "../../core/queryShared";
 import { runSyncCacheWrite, type SyncCacheOwner } from "../../sync/cloudSettings";
-import type { PersistedOutboxRecord } from "../../sync/outbox";
+import { enqueueCardOrStudyWrite, isPendingCardInactivation, type PersistedOutboxRecord } from "../../sync/outbox";
 
 type CardCursorIndexName =
   | "workspaceId_createdAt_cardId"
@@ -1023,7 +1026,7 @@ export async function putCardWithOutboxRecord(
   await closeDatabaseAfterWrite((database) => (
     runSyncCacheWrite(database, ["cards", "cardTags", "outbox"], owner, (transaction, continueRequest) => {
       putCardInTransaction(transaction, record.workspaceId, card, card.status, undefined, continueRequest);
-      transaction.objectStore("outbox").put(record);
+      enqueueCardOrStudyWrite(transaction, continueRequest, record);
     })
   ));
 }
@@ -1043,7 +1046,7 @@ export async function updateCardWithOutboxRecord(
 ): Promise<CardEditWrite & Readonly<{ previousTags: Card["tags"] }>> {
   return closeDatabaseAfter(async (database) => {
     let savedWrite: (CardEditWrite & Readonly<{ previousTags: Card["tags"] }>) | undefined;
-    await runReadwrite(database, ["cards", "cardTags", "outbox"], (transaction, continueRequest) => {
+    await runReadwrite(database, ["cards", "cardTags", "outbox", "meta", "studyState", "reviewDeferrals"], (transaction, continueRequest) => {
       continueRequest(requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), (storedCard) => {
         const existingCard = readNonDeletedStoredCard(storedCard);
         if (storedCard === undefined || existingCard === null) {
@@ -1051,10 +1054,46 @@ export async function updateCardWithOutboxRecord(
         }
 
         const write = buildWrite(existingCard);
-        const { card, record } = write;
+        const { card } = write;
+        const record = card.tags === existingCard.tags ? write.record : { ...write.record, previousTags: existingCard.tags };
         const status = record.operation.payload.status ?? storedCard.status;
         putCardInTransaction(transaction, workspaceId, card, status, storedCard.canonicalStatus, continueRequest);
-        transaction.objectStore("outbox").put(record);
+        continueRequest(requestReviewSettings(transaction), (settings) => {
+          if (!settings) throw new Error(`Card edit lost its local owner: ${cardId}`);
+          const scope = reviewScopeForSettings(workspaceId, settings.settings);
+          const prefix = [scope.ownerKey, workspaceId, cardId];
+          const invalidated = isPendingCardInactivation(record) ? requestReviewDeferral(transaction, scope, cardId) : undefined;
+          const study: IDBRequest<Array<PersistedOutboxRecord>> = transaction.objectStore("outbox").index("studyByCard")
+            .getAll(IDBKeyRange.bound(prefix, [...prefix, []]));
+          continueRequest(study, (writes) => {
+            const pending = invalidated?.result?.deletedAt === null ? { ...record, previousDeferral: invalidated.result } : record;
+            const first = writes.find((row) => row.studyEntry?.payload.kind === "review_rating");
+            const payload = first?.studyEntry?.payload;
+            if (first && payload?.kind === "review_rating") {
+              // Keep provisional FSRS fields out of snapshots, even across a lost push reply and server downgrade.
+              const basis = first.operation.entityType === "study_undo" ? payload.afterSchedule : payload.beforeSchedule;
+              const operation = record.operation;
+              const snapshot = { ...operation.payload, ...basis };
+              enqueueCardOrStudyWrite(transaction, continueRequest, {
+                ...pending, requiresStudySupport: true, operation: operation.statusOnly
+                  ? { ...operation, payload: { ...snapshot, status: operation.payload.status } }
+                  : { ...operation, payload: snapshot },
+              });
+            } else {
+              enqueueCardOrStudyWrite(transaction, continueRequest, pending);
+            }
+          });
+          if (invalidated) {
+            transaction.objectStore("reviewDeferrals").delete(prefix);
+            continueRequest(requestStudyState(transaction, scope), (state) => {
+              if (!state) return;
+              const stack = state.stack.filter((entry) => entry.payload.cardId !== cardId);
+              if (stack.length !== state.stack.length) transaction.objectStore("studyState").put({
+                ...state, stack, generation: state.generation + 1,
+              } satisfies StudyState);
+            });
+          }
+        });
         savedWrite = { ...write, previousTags: existingCard.tags };
       });
       return null;

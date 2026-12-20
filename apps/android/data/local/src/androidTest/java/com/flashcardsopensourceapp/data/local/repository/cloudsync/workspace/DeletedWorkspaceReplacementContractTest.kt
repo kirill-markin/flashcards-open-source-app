@@ -313,6 +313,7 @@ class DeletedWorkspaceReplacementContractTest {
         withTimeout(10_000) {
             seedReviewedCard()
             val remote = switchGateway(setOf(replacementId), remoteIsEmpty = true)
+            remote.registerStudyForkSource(deletedWorkspaceId)
             val database = environment.database
             rejectReplacementSettingsWrite()
             val repository = environment.createCloudAccountRepository(remote)
@@ -329,7 +330,7 @@ class DeletedWorkspaceReplacementContractTest {
             assertEquals(listOf(deletedWorkspaceId), database.workspaceDao().loadWorkspaces().map { it.workspaceId })
             assertEquals(deletedWorkspaceId, database.cardDao().loadCard(cardId)?.workspaceId)
             assertEquals(1, database.reviewLogDao().countReviewLogs())
-            assertEquals(listOf(replacementId), remote.bootstrapPullWorkspaceIds)
+            assertEquals(listOf(replacementId, replacementId), remote.bootstrapPullWorkspaceIds)
         }
     }
 
@@ -391,7 +392,7 @@ class DeletedWorkspaceReplacementContractTest {
             assertEquals(replacementId, workspace.workspaceId)
             assertPersistedSelection(replacementId)
             assertEquals(setOf(deletedWorkspaceId) to replacementId, historyEvent.await())
-            assertEquals(listOf(replacementId, replacementId), remote.bootstrapPullWorkspaceIds)
+            assertEquals(listOf(replacementId, replacementId, replacementId), remote.bootstrapPullWorkspaceIds)
 
             val changedServerSelection = switchGateway(setOf(otherId), remoteIsEmpty = false)
             environment.cloudPreferencesStore.hydrateCloudSettingsFromDatabase()

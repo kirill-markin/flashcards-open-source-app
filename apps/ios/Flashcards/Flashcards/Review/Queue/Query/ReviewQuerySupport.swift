@@ -170,8 +170,8 @@ func resolveReviewFilter(
     storedTagNames: [String]
 ) -> ReviewFilter {
     switch reviewFilter {
-    case .allCards:
-        return .allCards
+    case .allCards, .catalogImport:
+        return reviewFilter
     case .deck(let deckId):
         if decks.contains(where: { deck in
             deck.deckId == deckId
@@ -194,6 +194,8 @@ func cardsMatchingReviewFilter(reviewFilter: ReviewFilter, decks: [Deck], cards:
     switch resolvedReviewFilter {
     case .allCards:
         return deriveActiveCards(cards: cards)
+    case .catalogImport(let importId, _):
+        return cards.filter { $0.deletedAt == nil && $0.belongsToImport(importId) }
     case .deck(let deckId):
         guard let deck = decks.first(where: { candidateDeck in
             candidateDeck.deckId == deckId
@@ -218,6 +220,8 @@ func reviewFilterTitle(reviewFilter: ReviewFilter, decks: [Deck], cards: [Card])
     switch resolvedReviewFilter {
     case .allCards:
         return allCardsDeckLabel
+    case .catalogImport(_, let title):
+        return title
     case .deck(let deckId):
         guard let deck = decks.first(where: { candidateDeck in
             candidateDeck.deckId == deckId
@@ -237,7 +241,7 @@ func shouldShowSwitchToAllCardsReviewAction(reviewFilter: ReviewFilter, decks: [
     switch resolvedReviewFilter {
     case .allCards:
         return false
-    case .deck, .tags:
+    case .deck, .tags, .catalogImport:
         return true
     }
 }
@@ -249,6 +253,20 @@ func makeReviewQueue(reviewFilter: ReviewFilter, decks: [Deck], cards: [Card], n
     )
 }
 
+extension Card {
+    func belongsToImport(_ importId: ReviewImportId) -> Bool {
+        self.metadata.source?.importId?.utf8.elementsEqual(importId.utf8) == true
+    }
+}
+
+extension ReviewFilter {
+    // Undo can pin a retagged card outside a deck or tag selection. Import identity must still match.
+    func allowsRestoredCard(_ card: Card) -> Bool {
+        guard case .catalogImport(let importId, _) = self else { return true }
+        return card.belongsToImport(importId)
+    }
+}
+
 func cardMatchesResolvedReviewFilter(reviewFilter: ReviewFilter, decks: [Deck], card: Card) -> Bool {
     guard card.isReviewable else {
         return false
@@ -257,6 +275,8 @@ func cardMatchesResolvedReviewFilter(reviewFilter: ReviewFilter, decks: [Deck], 
     switch reviewFilter {
     case .allCards:
         return true
+    case .catalogImport(let importId, _):
+        return card.belongsToImport(importId)
     case .deck(let deckId):
         guard let deck = decks.first(where: { candidateDeck in
             candidateDeck.deckId == deckId
@@ -403,6 +423,8 @@ func resolveReviewQuery(
     )
 
     switch resolvedReviewFilter {
+    case .catalogImport(let importId, _):
+        return ResolvedReviewQuery(reviewFilter: resolvedReviewFilter, queryDefinition: .catalogImport(importId: importId))
     case .allCards:
         return ResolvedReviewQuery(
             reviewFilter: resolvedReviewFilter,

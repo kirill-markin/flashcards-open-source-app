@@ -1248,6 +1248,8 @@ const svCatalog: TranslationCatalog = {
     copyFailed: "Kopieringen misslyckades.",
     selectTextAriaLabel: "Markera och kopiera text: {{side}}",
     actions: {
+      back: "Tillbaka",
+      backAriaLabel: "Tillbaka, dölj svaret",
       browsePublicDecks: "Bläddra bland offentliga kortlekar",
       createCard: "Skapa kort manuellt",
       createWithAi: "Skapa kort med AI",
@@ -1257,6 +1259,8 @@ const svCatalog: TranslationCatalog = {
       retry: "Försök igen",
       revealAnswer: "Visa svar",
       reviewAllCards: "Repetera alla kort · {{count}} att repetera",
+      undo: "Ångra",
+      undoAriaLabel: "Ångra den senaste studieåtgärden",
     },
     aiOpenAriaLabel: "Öppna kortets sida ({{side}}) i AI-chatten",
     repetitionBadgeAriaLabel: "Repetitioner: {{value}}",
@@ -1271,7 +1275,9 @@ const svCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Formeln kunde inte renderas.",
       schedulerUnavailable: "Arbetsytans schemainställningar är inte inlästa",
-      storageFull: "Frigör lagringsutrymme på den här enheten och betygsätt kortet igen.",
+      storageFull: "Frigör utrymme på enheten och försök igen.",
+      studyChanged: "Kortet eller dina studieframsteg har ändrats. Synkronisera och försök igen.",
+      undoConflict: "Det gick inte att ångra åtgärden eftersom dina studieframsteg har ändrats.",
     },
     leaderboardShortcut: {
       ariaLabel: "Öppna topplistan",

@@ -35,6 +35,15 @@ class ReviewTextProvider(
     val reviewUpdatedOnAnotherDeviceMessage: String
         get() = resources.getString(R.string.review_updated_on_another_device)
 
+    val studySyncUnsupported: String
+        get() = resources.getString(R.string.study_sync_unsupported)
+
+    val studySyncRejected: String
+        get() = resources.getString(R.string.study_sync_rejected)
+
+    val reviewUndoConflict: String
+        get() = resources.getString(R.string.review_undo_conflict)
+
     val technicalErrorTitle: String
         get() = resources.getString(R.string.review_technical_error_title)
 
@@ -125,6 +134,7 @@ class ReviewTextProvider(
     ): String {
         return when (selectedFilter) {
             ReviewFilter.AllCards -> allCardsTitle()
+            is ReviewFilter.CatalogImport -> selectedFilter.title
             is ReviewFilter.Deck -> deckTitle
 
             is ReviewFilter.Tags -> when (selectedFilter.tags.size) {

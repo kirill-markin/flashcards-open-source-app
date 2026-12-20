@@ -86,7 +86,7 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
   FROM analytics.product_events_resolved AS answer
   LEFT JOIN merged_guests AS merged ON merged.guest_id = answer.actor_id::text
   LEFT JOIN answer_zones AS zones USING (event_id)
-  WHERE ${buildStudyAnsweredEventsFilterSql("answer.event_name")}
+  WHERE ${buildStudyAnsweredEventsFilterSql("answer")}
     AND answer.actor_id IS NOT NULL AND ${buildTrustedActorRowsFilterSql("answer.trust_level")}
     AND answer.occurred_at < ${rangeEnd} AND answer.occurred_at <= now()
 ), study_days AS (

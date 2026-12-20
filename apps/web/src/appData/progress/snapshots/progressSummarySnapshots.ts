@@ -234,7 +234,7 @@ export function buildRenderedSummary(
     );
 
     const local = localFallback?.localPractice;
-    const practice = mergePracticeProgress(serverBase, local);
+    const practice = mergePracticeProgress(serverBase, local, localFallback?.practice);
     let summary = merged.summary;
     if (local !== undefined && localFallbackActiveDates.some((date) => date < referenceLocalDate)) {
       // Replaying history can fill yesterday's gap. Recompute only when we can account for the server days.

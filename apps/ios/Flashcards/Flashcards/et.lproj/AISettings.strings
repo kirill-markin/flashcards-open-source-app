@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Kohalike andmete taastamine";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Hoia see kuva avatuna, kuni rakendus ühendab selle seadme kohalikud andmed uuesti taastatud tööruumiga.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Kohalike andmete taastamine ebaõnnestus.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Taastamiseks mõeldud tööruum on muutunud. Sinu andmed on selles seadmes alles. Saada tehnilised üksikasjad kasutajatoele.";
+"settings.sync.schedulerDeliveryUnknown" = "Ajastaja seadete sünkroonimist ei saa kinnitada. Sinu andmed on selles seadmes alles. Saada tehnilised üksikasjad kasutajatoele.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Õpiajaloo ülekandmiseks taasta algne külalisseanss. Sinu vastused on sellesse seadmesse salvestatud.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Proovi uuesti; kohalikud andmed jäävad sellesse seadmesse.";
 "settings.account.cloudSignIn.technicalDetails" = "Tehnilised üksikasjad";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopeeri tehnilised üksikasjad";

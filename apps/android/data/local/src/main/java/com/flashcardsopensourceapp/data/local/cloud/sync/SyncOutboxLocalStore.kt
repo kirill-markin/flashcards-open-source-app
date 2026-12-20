@@ -1,6 +1,12 @@
 package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.progressBeforeDispatch
+import com.flashcardsopensourceapp.data.local.repository.progress.inputs.progressPracticeOwner
+import com.flashcardsopensourceapp.data.local.repository.progress.inputs.rememberPendingReviews
+import com.flashcardsopensourceapp.data.local.cloud.wire.outboxContentOnlyKey
+import com.flashcardsopensourceapp.data.local.model.review.StudyAction
+import com.flashcardsopensourceapp.data.local.model.review.withSchedule
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.outboxCardAdditionOwnerKey
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePushAcknowledgement
@@ -22,6 +28,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntit
 import com.flashcardsopensourceapp.data.local.database.entities.PracticeAnswerEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
+import com.flashcardsopensourceapp.data.local.database.review.StudyInvalidation
 import com.flashcardsopensourceapp.data.local.database.sync.archivedDeferralWorkspaceKey
 import com.flashcardsopensourceapp.data.local.database.sync.archivedPracticeWorkspaceKey
 import com.flashcardsopensourceapp.data.local.database.sync.deferralRejectedKey
@@ -62,6 +69,7 @@ private const val guestDemoCleanupFirstDispatch = "first_dispatch"
 private const val guestDemoCleanupReplay = "replay"
 private const val reviewScopeKey = "_localReviewScope"
 private const val archivedPracticeDateKey = "_localPracticeDate"
+private const val archivedPracticeProgressKey = "_localPracticeProgressAfterSequence"
 
 internal fun reviewScopeMarker(ownerKey: String): String =
     "\"$reviewScopeKey\":\"${sha256Hex(ownerKey.toByteArray())}\""
@@ -90,6 +98,7 @@ internal data class DeferralReceipt(
 
 internal data class PendingReviewWrites(
     val owner: String,
+    val installationOwned: Boolean,
     val workspaceId: String,
     val entries: List<OutboxEntryEntity>,
     val answers: Map<String, PracticeAnswerEntity>,
@@ -102,6 +111,8 @@ internal class SyncOutboxLocalStore(
     private val preferencesStore: CloudPreferencesStore,
     private val timeProvider: TimeProvider
 ) {
+    val installationId: String get() = preferencesStore.currentCloudSettings().installationId
+
     suspend fun nextCardMutationTime(card: CardEntity, eventTimeMillis: Long): Long {
         val queuedVersion = database.outboxDao().loadCardOutboxMutationTimes(card.workspaceId, card.cardId)
             .maxOfOrNull(::parseIsoTimestamp)
@@ -115,22 +126,29 @@ internal class SyncOutboxLocalStore(
         affectsReviewSchedule: Boolean,
         status: CardStatus?,
         statusOnly: Boolean,
+        contentOnly: Boolean,
         reviewScheduleCardDelta: Int?,
         cardAdditionOwner: String?
     ) {
+        // An older host may ignore edit markers. Never embed a provisional schedule in a shared edit.
+        val pending = if (contentOnly || statusOnly) database.studyDao().firstGrade(card.workspaceId, card.cardId) else null
+        val snapshot = if (pending == null) card else card.withSchedule(pending.gradeBasis())
+        val operationId = UUID.randomUUID().toString()
         insertOutboxEntry(
-            operationId = UUID.randomUUID().toString(),
+            operationId = operationId,
             workspaceId = card.workspaceId,
             entityType = SyncEntityType.CARD,
             entityId = card.cardId,
             action = SyncAction.UPSERT,
             clientUpdatedAtIso = formatIsoTimestamp(card.updatedAtMillis),
             payloadJson = buildCardOutboxPayloadJson(
-                card = card,
+                card = snapshot,
                 tags = tags,
                 status = status,
                 reviewScheduleCardDelta = reviewScheduleCardDelta
             ).apply {
+                require(!statusOnly || !contentOnly) { "Conflicting card edit markers for '${card.cardId}'." }
+                if (contentOnly) put(outboxContentOnlyKey, true)
                 cardAdditionOwner?.let { put(outboxCardAdditionOwnerKey, it) }
                 if (card.deletedAtMillis != null && database.outboxDao()
                         .loadCardOutboxEntries(card.workspaceId, listOf(card.cardId))
@@ -148,6 +166,9 @@ internal class SyncOutboxLocalStore(
             }.toString(),
             affectsReviewSchedule = affectsReviewSchedule
         )
+        if ((contentOnly || statusOnly) && (status == CardStatus.SUSPENDED || card.deletedAtMillis != null)) {
+            database.studyDao().invalidate(StudyInvalidation(operationId, refused = false))
+        }
     }
 
     suspend fun enqueueGuestDemoCleanup(
@@ -186,13 +207,18 @@ internal class SyncOutboxLocalStore(
     }
 
     suspend fun enqueueWorkspaceSchedulerSettingsUpsert(settings: WorkspaceSchedulerSettingsEntity) {
+        val previous = database.outboxDao().pendingSettingsVersion(settings.workspaceId)?.let(::parseIsoTimestamp)
+        val version = if (previous == null) settings.updatedAtMillis else maxOf(settings.updatedAtMillis, previous + 1)
+        if (version != settings.updatedAtMillis) {
+            database.workspaceSchedulerSettingsDao().updateWorkspaceSchedulerSettings(settings.copy(updatedAtMillis = version))
+        }
         insertOutboxEntry(
             operationId = UUID.randomUUID().toString(),
             workspaceId = settings.workspaceId,
             entityType = SyncEntityType.WORKSPACE_SCHEDULER_SETTINGS,
             entityId = settings.workspaceId,
             action = SyncAction.UPSERT,
-            clientUpdatedAtIso = formatIsoTimestamp(settings.updatedAtMillis),
+            clientUpdatedAtIso = formatIsoTimestamp(version),
             payloadJson = buildWorkspaceSchedulerSettingsOutboxPayloadJson(settings = settings).toString(),
             affectsReviewSchedule = false
         )
@@ -337,7 +363,7 @@ internal class SyncOutboxLocalStore(
             entityId = answer.attemptId,
             action = SyncAction.APPEND,
             clientUpdatedAtIso = payload.answeredAtClient,
-            payloadJson = payload.toPayloadJson().forReviewOwner(answer.ownerKey).toString(),
+            payloadJson = payload.toPayloadJson().forReviewOwner(answer.ownerKey).put(studyDispatchKey, false).toString(),
             affectsReviewSchedule = false
         )
     }
@@ -366,6 +392,7 @@ internal class SyncOutboxLocalStore(
                 }
                 check(answer.cardId == payload.getString("cardId") && answer.attemptId == payload.getString("attemptId"))
                 payload.put(archivedPracticeWorkspaceKey, source).put(archivedPracticeDateKey, answer.localDate)
+                answer.progressAfterSequence?.let { payload.put(archivedPracticeProgressKey, it) }
             }
             row.copy(payloadJson = payload.toString())
         }
@@ -390,10 +417,13 @@ internal class SyncOutboxLocalStore(
                     cardId = attempt.cardId, sessionId = attempt.sessionId, rating = attempt.rating,
                     answeredAtMillis = parseIsoTimestamp(attempt.answeredAtClient), timeZone = attempt.timeZone,
                     localDate = payload.getString(archivedPracticeDateKey), answeredAtServerIso = null,
-                    practiceSequenceId = null, delaySeconds = attempt.delaySeconds, shownEarly = attempt.shownEarly
+                    practiceSequenceId = null,
+                    progressAfterSequence = if (payload.has(archivedPracticeProgressKey)) payload.getLong(archivedPracticeProgressKey) else null,
+                    delaySeconds = attempt.delaySeconds, shownEarly = attempt.shownEarly
                 )
                 payload.remove(archivedPracticeWorkspaceKey)
                 payload.remove(archivedPracticeDateKey)
+                payload.remove(archivedPracticeProgressKey)
             }
             database.outboxDao().insertOutboxEntry(row.copy(workspaceId = destination, payloadJson = payload.toString()))
         }
@@ -408,6 +438,20 @@ internal class SyncOutboxLocalStore(
         val deferrals = mutableMapOf<String, ReviewDeferralEntity>()
         for (row in entries) {
             when (row.entityType) {
+                "study_action", "study_undo" -> {
+                    val entry = row.studyEntry()
+                    val cardId = entry.payload.cardId
+                    check(entry.actionId == row.entityId && cardId == JSONObject(row.payloadJson).getString("cardId")) {
+                        "Invalid study identity for '${row.outboxEntryId}' in '$workspaceId'."
+                    }
+                    if (row.entityType == "study_action" && entry.payload is StudyAction.PracticeRating) {
+                        answers[row.entityId] = checkNotNull(review.loadPracticeAnswer(owner, workspaceId, row.entityId)) {
+                            "Missing provisional Practice attempt '${row.entityId}' in '$workspaceId'."
+                        }
+                    }
+                    database.cardDao().loadCard(cardId)?.let { cards[cardId] = it }
+                    review.loadDeferral(owner, workspaceId, cardId)?.let { deferrals[cardId] = it }
+                }
                 "practice_answer" -> {
                     val payload = JSONObject(row.payloadJson)
                     if (payload.has(archivedPracticeWorkspaceKey)) continue
@@ -431,13 +475,16 @@ internal class SyncOutboxLocalStore(
                 }
             }
         }
-        return PendingReviewWrites(owner, workspaceId, entries, answers, deferrals, cards)
+        val offline = preferencesStore.currentCloudSettings().copy(cloudState = CloudAccountState.DISCONNECTED, linkedUserId = null)
+        val installationOwned = owner == reviewModeOwnerKey(offline, preferencesStore.currentServerConfiguration().apiBaseUrl)
+        return PendingReviewWrites(owner, installationOwned, workspaceId, entries, answers, deferrals, cards)
     }
 
     suspend fun remapReviewWrites(
         source: PendingReviewWrites,
         owner: String,
         workspaceId: String,
+        destinationDeckId: (String) -> String,
         destinationCardId: (String) -> String
     ) {
         val dao = database.outboxDao()
@@ -463,10 +510,15 @@ internal class SyncOutboxLocalStore(
             }
             val oldId = payload.getString("cardId")
             val newId = destinationCardId(oldId)
+            if (row.entityType == "study_action" || row.entityType == "study_undo") {
+                database.moveStudyWrite(source, row, owner, workspaceId, newId, destinationDeckId)
+                continue
+            }
             if (sameWorkspace && oldId == newId && source.owner == owner) continue
             payload.put("cardId", newId).forReviewOwner(owner)
             val entityId = if (row.entityType == "practice_answer") {
                 val answer = source.answers.getValue(row.entityId)
+                if (source.installationOwned && !payload.has(studyDispatchKey)) payload.put(studyDispatchKey, false)
                 if (sameWorkspace && owner == source.owner) {
                     dao.removePracticeAnswerForRemap(owner, workspaceId, row.entityId)
                 }
@@ -541,7 +593,7 @@ internal class SyncOutboxLocalStore(
             }
             val deferredCards = rows.orEmpty().guideCreateRows(deferredGuideOwners)
                 .mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
-            val eligibleRows = rows?.filterNot { row -> row.referencedCardId() in deferredCards }
+            val eligibleRows = rows?.withoutDeferredGuideWrites(deferredCards)
             while (entries.size < outboxBatchLimit) {
                 val limit = outboxBatchLimit - entries.size + excludedIds.size
                 val candidates = (eligibleRows?.take(limit)
@@ -558,6 +610,8 @@ internal class SyncOutboxLocalStore(
                         if (dispatch == guestDemoCleanupReady || (dispatch.isEmpty() && row.attemptCount == 0)) {
                             if (!isGuestDemoCleanupCurrent(entry, expectedVersion)) {
                                 deleteOutboxEntries(listOf(entry.operationId))
+                                // The deferred-guide snapshot still contains the deleted row on refill.
+                                if (eligibleRows != null) excludedIds.add(entry.operationId)
                                 continue
                             }
                             outboxDao.updateOutboxPayload(
@@ -571,9 +625,39 @@ internal class SyncOutboxLocalStore(
                             )
                         }
                     }
+                    if (expectedVersion is SyncOperationPayload.Study || expectedVersion is SyncOperationPayload.PracticeAnswer) {
+                        val payload = JSONObject(row.payloadJson)
+                        if (!payload.optBoolean(studyDispatchKey)) {
+                            outboxDao.updateOutboxPayload(entry.operationId, payload.put(studyDispatchKey, true).toString())
+                        }
+                    }
                     entries.add(entry)
                     excludedIds.add(entry.operationId)
                 }
+            }
+            val actions = entries.filter { it.operation.entityType == PersonalSyncEntityType.STUDY_ACTION }
+                .map { it.operation.entityId }
+            val legacyReviews = entries.filter { it.operation.entityType == SyncEntityType.REVIEW_EVENT }
+                .map { it.operation.entityId }
+            val legacyPractice = entries.filter {
+                it.operation.entityType == PersonalSyncEntityType.PRACTICE_ANSWER
+            }.map { it.operation.entityId }
+            val undos = entries.filter { it.operation.entityType == PersonalSyncEntityType.STUDY_UNDO }.map { it.operationId }
+            val settings = preferencesStore.currentCloudSettings()
+            val owner = reviewOwner ?: if (legacyReviews.isEmpty()) null else preferencesStore.progressPracticeOwner(
+                settings, preferencesStore.currentServerConfiguration().apiBaseUrl
+            )
+            if (owner != null && (actions.isNotEmpty() || legacyReviews.isNotEmpty() || legacyPractice.isNotEmpty() || undos.isNotEmpty())) {
+                if (legacyReviews.isNotEmpty()) database.rememberPendingReviews(owner, workspaceId, settings)
+                val bounds = database.progressBeforeDispatch(owner, workspaceId)
+                if (actions.isNotEmpty() || legacyReviews.isNotEmpty()) {
+                    database.progressLocalCacheDao().dispatchReviews(owner, workspaceId, actions + legacyReviews, bounds.reviews)
+                }
+                if (actions.isNotEmpty() || legacyPractice.isNotEmpty()) {
+                    database.reviewModeDao().dispatchPractice(owner, workspaceId, actions + legacyPractice, bounds.practice)
+                }
+                if (actions.isNotEmpty() || undos.isNotEmpty()) database.studyDao().dispatch(actions + undos)
+                if (undos.isNotEmpty()) database.studyDao().dispatchUndos(workspaceId, undos, bounds.cancellations)
             }
             ClaimedOutboxBatch(
                 entries = entries,
@@ -612,8 +696,7 @@ internal class SyncOutboxLocalStore(
         val card = database.cardDao().loadCard(cardId = entry.operation.entityId) ?: return false
         if (card.workspaceId != entry.workspaceId || card.guestDemoCleanupVersion() != expectedVersion) return false
 
-        return database.outboxDao().loadCardOutboxEntries(entry.workspaceId, listOf(card.cardId))
-            .none { operation -> operation.operationType == SyncAction.UPSERT.toRemoteValue() }
+        return !database.outboxDao().hasGuestDemoCleanupConflict(entry.workspaceId, card.cardId)
     }
 
     suspend fun loadPendingReviewEventPayloads(workspaceId: String): List<ReviewEventSyncPayload> {
@@ -659,7 +742,7 @@ internal class SyncOutboxLocalStore(
             .toSet()
     }
 
-    private suspend fun insertOutboxEntry(
+    internal suspend fun insertOutboxEntry(
         operationId: String,
         workspaceId: String,
         entityType: SyncEntityKind,
@@ -728,8 +811,27 @@ internal fun List<OutboxEntryEntity>.guideCreateRows(owners: Set<String>): List<
     }
 }
 
+private fun List<OutboxEntryEntity>.withoutDeferredGuideWrites(guideCards: Set<String>): List<OutboxEntryEntity> {
+    if (guideCards.isEmpty()) return this
+    val deferredCards = guideCards.toMutableSet()
+    var studyBlocked = false
+    var settingsBlocked = false
+    return filterNot { row ->
+        val cardId = row.referencedCardId()
+        val study = row.entityType == "study_action" || row.entityType == "study_undo"
+        if (study && (studyBlocked || cardId in deferredCards)) {
+            studyBlocked = true
+            deferredCards.add(requireNotNull(cardId))
+            if (row.entityType == "study_action" && row.studyEntry().payload is StudyAction.ReviewRating) {
+                settingsBlocked = true
+            }
+        }
+        cardId in deferredCards || (settingsBlocked && row.entityType == "workspace_scheduler_settings")
+    }
+}
+
 private fun OutboxEntryEntity.referencedCardId(): String? = when (entityType) {
     "card", "review_deferral" -> entityId
-    "review_event", "practice_answer" -> JSONObject(payloadJson).getString("cardId")
+    "review_event", "practice_answer", "study_action", "study_undo" -> JSONObject(payloadJson).getString("cardId")
     else -> null
 }

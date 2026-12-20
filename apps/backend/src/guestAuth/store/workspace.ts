@@ -79,7 +79,7 @@ export async function loadGuestOwnedWorkspaceIdsInExecutor(
 }
 
 // The caller holds the guest writer fence so a scoped save cannot pass the probe before retirement.
-export async function guestOwnsWorkspaceChatInstructionsInExecutor(
+export async function guestHasProtectedWorkspaceDataInExecutor(
   executor: DatabaseExecutor,
   guestUserId: string,
 ): Promise<boolean> {
@@ -87,9 +87,13 @@ export async function guestOwnsWorkspaceChatInstructionsInExecutor(
   await lockWorkspaceMembershipLifecyclesInExecutor(executor, workspaceIds);
   for (const workspaceId of workspaceIds) {
     await applyWorkspaceDatabaseScopeInExecutor(executor, { userId: guestUserId, workspaceId });
-    if (await loadWorkspaceChatInstructionsWithExecutor(executor, workspaceId) !== null) {
-      return true;
-    }
+    if (await loadWorkspaceChatInstructionsWithExecutor(executor, workspaceId) !== null) return true;
+    const history = await executor.query(
+      `SELECT 1 FROM content.study_actions WHERE workspace_id = $1
+       UNION ALL SELECT 1 FROM content.study_cancellations WHERE workspace_id = $1 LIMIT 1`,
+      [workspaceId],
+    );
+    if (history.rows.length > 0) return true;
   }
   return false;
 }

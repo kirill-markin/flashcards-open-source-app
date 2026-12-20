@@ -1248,6 +1248,8 @@ const teCatalog: TranslationCatalog = {
     copyFailed: "కాపీ విఫలమైంది.",
     selectTextAriaLabel: "వచనాన్ని ఎంచుకుని కాపీ చేయండి: {{side}}",
     actions: {
+      back: "వెనుకకు",
+      backAriaLabel: "వెనుకకు, సమాధానాన్ని దాచు",
       browsePublicDecks: "పబ్లిక్ డెక్‌లను చూడండి",
       createCard: "కార్డును మీరే సృష్టించండి",
       createWithAi: "AIతో కార్డులను సృష్టించు",
@@ -1257,6 +1259,8 @@ const teCatalog: TranslationCatalog = {
       retry: "మళ్లీ ప్రయత్నించు",
       revealAnswer: "సమాధానం చూపు",
       reviewAllCards: "అన్ని కార్డులను పునశ్చరణ చేయండి · {{count}} పెండింగ్‌లో",
+      undo: "రద్దు చేయి",
+      undoAriaLabel: "చదువుతున్నప్పుడు చేసిన చివరి చర్యను రద్దు చేయి",
     },
     aiOpenAriaLabel: "AI చాట్‌లో కార్డును తెరువు: {{side}}",
     repetitionBadgeAriaLabel: "పునశ్చరణ సార్లు: {{value}}",
@@ -1271,7 +1275,9 @@ const teCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "సూత్రాన్ని చూపించలేకపోయాము.",
       schedulerUnavailable: "వర్క్‌స్పేస్ షెడ్యూలర్ సెట్టింగ్‌లు లోడ్ కాలేదు",
-      storageFull: "ఈ పరికరంలో కొంత నిల్వ స్థలాన్ని ఖాళీ చేసి, కార్డుకు మళ్లీ రేటింగ్ ఇవ్వండి.",
+      storageFull: "ఈ పరికరంలో స్థలాన్ని ఖాళీ చేసి మళ్లీ ప్రయత్నించండి.",
+      studyChanged: "కార్డ్ లేదా అధ్యయన పురోగతి మారింది. సింక్ చేసి మళ్లీ ప్రయత్నించండి.",
+      undoConflict: "అధ్యయన పురోగతి మారినందున ఈ చర్యను రద్దు చేయడం సాధ్యం కాలేదు.",
     },
     leaderboardShortcut: {
       ariaLabel: "లీడర్‌బోర్డ్ తెరువు",

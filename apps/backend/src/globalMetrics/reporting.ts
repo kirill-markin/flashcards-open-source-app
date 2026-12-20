@@ -164,7 +164,7 @@ const excludedActorWhereSqlFragments = [
 //
 // `analytics.product_events_resolved` carries no index qual for `actor_id`, so this is
 // deliberately a correlated `NOT EXISTS` that the planner turns into an anti-join over the
-// marked rows alone: the outer side here is a real join of `content.review_events` and
+// marked rows alone: the outer side here is a real join of `content.effective_review_events` and
 // `sync.workspace_replicas` with column statistics behind it, unlike the statistics-free CTE
 // scans behind the admin package's funnel cohorts, which is why that package writes the same
 // arm inside one uncorrelated, hashed `NOT IN` set on every one of its call sites instead. `db/migrations/0146_product_events_automated_client_index.sql`
@@ -186,7 +186,7 @@ function buildGlobalMetricsSnapshotHistoricalStartDateSql(): string {
   return [
     "SELECT",
     "  to_char(MIN((review_events.reviewed_at_server AT TIME ZONE 'UTC')::date), 'YYYY-MM-DD') AS historical_start_date",
-    "FROM content.review_events AS review_events",
+    "FROM content.effective_review_events AS review_events",
     "INNER JOIN sync.workspace_replicas AS workspace_replicas",
     "  ON workspace_replicas.replica_id = review_events.replica_id",
     ...accountEmailExclusionSqlFragments.joinFragments,
@@ -206,7 +206,7 @@ function buildGlobalMetricsSnapshotTotalsSql(): string {
     "  COUNT(*) FILTER (WHERE workspace_replicas.platform = 'web')::int AS web_review_events,",
     "  COUNT(*) FILTER (WHERE workspace_replicas.platform = 'android')::int AS android_review_events,",
     "  COUNT(*) FILTER (WHERE workspace_replicas.platform = 'ios')::int AS ios_review_events",
-    "FROM content.review_events AS review_events",
+    "FROM content.effective_review_events AS review_events",
     "INNER JOIN sync.workspace_replicas AS workspace_replicas",
     "  ON workspace_replicas.replica_id = review_events.replica_id",
     ...accountEmailExclusionSqlFragments.joinFragments,
@@ -224,7 +224,7 @@ function buildGlobalMetricsSnapshotDaysSql(): string {
     "  SELECT",
     "    workspace_replicas.user_id,",
     "    MIN((review_events.reviewed_at_server AT TIME ZONE 'UTC')::date) AS first_review_date",
-    "  FROM content.review_events AS review_events",
+    "  FROM content.effective_review_events AS review_events",
     "  INNER JOIN sync.workspace_replicas AS workspace_replicas",
     "    ON workspace_replicas.replica_id = review_events.replica_id",
     ...accountEmailExclusionSqlFragments.joinFragments,
@@ -243,7 +243,7 @@ function buildGlobalMetricsSnapshotDaysSql(): string {
     "    COUNT(*) FILTER (WHERE workspace_replicas.platform = 'web')::int AS web_review_events,",
     "    COUNT(*) FILTER (WHERE workspace_replicas.platform = 'android')::int AS android_review_events,",
     "    COUNT(*) FILTER (WHERE workspace_replicas.platform = 'ios')::int AS ios_review_events",
-    "  FROM content.review_events AS review_events",
+    "  FROM content.effective_review_events AS review_events",
     "  INNER JOIN sync.workspace_replicas AS workspace_replicas",
     "    ON workspace_replicas.replica_id = review_events.replica_id",
     ...accountEmailExclusionSqlFragments.joinFragments,

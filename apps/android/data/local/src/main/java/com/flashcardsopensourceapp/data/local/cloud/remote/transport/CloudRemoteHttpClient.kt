@@ -40,6 +40,8 @@ internal enum class CloudHttpMethod(
     PATCH(requestMethod = "PATCH")
 }
 
+internal data class CloudJsonHttpResponse(val body: JSONObject, val deviceAheadMillis: Long?)
+
 internal data class CloudBinaryHttpResponse(
     val bodyBytes: ByteArray,
     val contentType: String?,
@@ -99,7 +101,7 @@ internal class CloudJsonHttpClient(
             method = CloudHttpMethod.GET,
             authorizationHeader = authorizationHeader,
             body = null
-        )
+        ).body
     }
 
     suspend fun postJson(
@@ -107,7 +109,14 @@ internal class CloudJsonHttpClient(
         path: String,
         authorizationHeader: String?,
         body: JSONObject?
-    ): JSONObject {
+    ): JSONObject = postJsonResponse(baseUrl, path, authorizationHeader, body).body
+
+    suspend fun postJsonResponse(
+        baseUrl: String,
+        path: String,
+        authorizationHeader: String?,
+        body: JSONObject?
+    ): CloudJsonHttpResponse {
         return executeJsonRequest(
             baseUrl = baseUrl,
             path = path,
@@ -136,7 +145,7 @@ internal class CloudJsonHttpClient(
             path = path,
             method = CloudHttpMethod.POST,
             retryEligible = false
-        )
+        ).body
     }
 
     suspend fun postJsonForBytes(
@@ -192,7 +201,7 @@ internal class CloudJsonHttpClient(
             path = path,
             method = CloudHttpMethod.POST,
             retryEligible = false
-        )
+        ).body
     }
 
     suspend fun postMultipartZipForJson(
@@ -240,7 +249,7 @@ internal class CloudJsonHttpClient(
             path = path,
             method = CloudHttpMethod.POST,
             retryEligible = false
-        )
+        ).body
     }
 
     suspend fun patchJson(
@@ -255,7 +264,7 @@ internal class CloudJsonHttpClient(
             method = CloudHttpMethod.PATCH,
             authorizationHeader = authorizationHeader,
             body = body
-        )
+        ).body
     }
 
     private suspend fun executeJsonRequest(
@@ -264,7 +273,7 @@ internal class CloudJsonHttpClient(
         method: CloudHttpMethod,
         authorizationHeader: String?,
         body: JSONObject?
-    ): JSONObject {
+    ): CloudJsonHttpResponse {
         return executeBuiltJsonRequest(
             request = buildCloudRequest(
                 baseUrl = baseUrl,
@@ -289,7 +298,7 @@ internal class CloudJsonHttpClient(
         path: String,
         method: CloudHttpMethod,
         retryEligible: Boolean
-    ): JSONObject {
+    ): CloudJsonHttpResponse {
         val headerRefusal = AtomicReference<CloudRemoteException?>()
         return try {
             executeBuiltJsonRequestOnIo(request, path, method, retryEligible, headerRefusal)
@@ -312,9 +321,9 @@ internal class CloudJsonHttpClient(
         method: CloudHttpMethod,
         retryEligible: Boolean,
         headerRefusal: AtomicReference<CloudRemoteException?>
-    ): JSONObject = withContext(Dispatchers.IO) {
+    ): CloudJsonHttpResponse = withContext(Dispatchers.IO) {
         var attemptNumber = 1
-        var completedResponse: JSONObject? = null
+        var completedResponse: CloudJsonHttpResponse? = null
 
         while (completedResponse == null) {
             val connectionObservation = CloudHttpConnectionObservation()
@@ -335,7 +344,7 @@ internal class CloudJsonHttpClient(
                 }
             }
             var retryDelayMs: Long? = null
-            var successfulResponse: JSONObject? = null
+            var successfulResponse: CloudJsonHttpResponse? = null
             var ioPhase: String = cloudHttpIoAwaitingResponseHeadersPhase
             var receivedStatusCode: Int? = null
             var receivedRequestId: String? = null
@@ -447,11 +456,11 @@ internal class CloudJsonHttpClient(
                         }
                     } else {
                         try {
-                            successfulResponse = if (responseBody.isBlank()) {
-                                JSONObject()
-                            } else {
-                                JSONObject(responseBody)
-                            }
+                            val json = if (responseBody.isBlank()) JSONObject() else JSONObject(responseBody)
+                            val serverDate = response.headers.getDate("Date")
+                            successfulResponse = CloudJsonHttpResponse(
+                                json, serverDate?.let { response.receivedResponseAtMillis - it.time }
+                            )
                         } catch (error: JSONException) {
                             if (isExpectedCloudHealthValidationFailure(path = path, method = method.requestMethod)) {
                                 throw CloudHealthValidationException(

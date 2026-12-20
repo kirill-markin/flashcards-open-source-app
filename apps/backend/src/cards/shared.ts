@@ -131,6 +131,7 @@ export async function loadCardRowForMutation(
 }
 
 export type CardSnapshotRow = CardMaintenanceRow & Readonly<{
+  study_fenced: boolean;
   status_lww: CardMutationMetadata | null;
 }>;
 
@@ -143,6 +144,7 @@ export async function loadCardSnapshotRowForMutation(
     [
       "SELECT", CARD_COLUMNS,
       ", status_lww, maintenance_revision, maintenance_reset_at, maintenance_tag_removals,",
+      "EXISTS (SELECT 1 FROM content.study_card_fences WHERE workspace_id = $1 AND card_id = $2) AS study_fenced,",
       `${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL} AS maintenance_snapshot_lww_at`,
       "FROM content.cards WHERE workspace_id = $1 AND card_id = $2 FOR UPDATE",
     ].join(" "),

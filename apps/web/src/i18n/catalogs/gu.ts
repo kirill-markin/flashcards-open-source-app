@@ -1248,6 +1248,8 @@ const guCatalog: TranslationCatalog = {
     copyFailed: "કૉપી થયું નહીં.",
     selectTextAriaLabel: "લખાણ પસંદ કરો અને કૉપિ કરો: {{side}}",
     actions: {
+      back: "પાછા",
+      backAriaLabel: "પાછા, જવાબ છુપાવો",
       browsePublicDecks: "જાહેર ડેક જુઓ",
       createCard: "જાતે કાર્ડ બનાવો",
       createWithAi: "AI વડે કાર્ડ બનાવો",
@@ -1257,6 +1259,8 @@ const guCatalog: TranslationCatalog = {
       retry: "ફરી પ્રયાસ કરો",
       revealAnswer: "જવાબ બતાવો",
       reviewAllCards: "બધા કાર્ડનું પુનરાવર્તન કરો · {{count}} બાકી",
+      undo: "પૂર્વવત્ કરો",
+      undoAriaLabel: "અભ્યાસની છેલ્લી ક્રિયા પૂર્વવત્ કરો",
     },
     aiOpenAriaLabel: "AI ચૅટમાં કાર્ડ ખોલો: {{side}}",
     repetitionBadgeAriaLabel: "પુનરાવર્તનો: {{value}}",
@@ -1271,7 +1275,9 @@ const guCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "સૂત્ર દર્શાવી શકાયું નહીં.",
       schedulerUnavailable: "કાર્યક્ષેત્રની સમયનિયોજન સેટિંગ્સ લોડ થઈ નથી",
-      storageFull: "આ ડિવાઇસમાં થોડી સ્ટોરેજ જગ્યા ખાલી કરો, પછી કાર્ડને ફરી રેટિંગ આપો.",
+      storageFull: "આ ઉપકરણ પર જગ્યા ખાલી કરીને ફરી પ્રયાસ કરો.",
+      studyChanged: "કાર્ડ અથવા અભ્યાસની પ્રગતિ બદલાઈ છે. સિંક કરીને ફરી પ્રયાસ કરો.",
+      undoConflict: "અભ્યાસની પ્રગતિ બદલાઈ હોવાથી આ ક્રિયા પૂર્વવત્ કરી શકાઈ નથી.",
     },
     leaderboardShortcut: {
       ariaLabel: "ક્રમાંક યાદી ખોલો",

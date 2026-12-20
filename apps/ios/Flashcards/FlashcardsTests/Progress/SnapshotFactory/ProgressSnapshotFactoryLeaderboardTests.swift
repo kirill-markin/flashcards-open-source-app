@@ -431,11 +431,12 @@ final class ProgressSnapshotFactoryLeaderboardTests: XCTestCase {
         let badgeState = makeReviewLeaderboardBadgeState(progressLeaderboardSnapshot: snapshot)
 
         XCTAssertEqual(.last3Days, readyState.defaultWindowKey)
-        XCTAssertEqual(42, last24HoursWindow.viewerRank)
-        XCTAssertEqual(3, last3DaysWindow.viewerRank)
+        XCTAssertEqual(128, last24HoursWindow.viewerRank)
+        XCTAssertEqual(47, last3DaysWindow.viewerQualifiedReviewCount)
+        XCTAssertEqual(2, last3DaysWindow.viewerRank)
         XCTAssertEqual(
             ReviewLeaderboardBadgeState(
-                rank: 3,
+                rank: 2,
                 windowKey: .last3Days,
                 isInteractive: true
             ),
@@ -443,7 +444,7 @@ final class ProgressSnapshotFactoryLeaderboardTests: XCTestCase {
         )
     }
 
-    func testLiveOverlayNeverLowersServerViewerCount() throws {
+    func testLiveOverlayKeepsOnlyFullyContainedServerCounts() throws {
         let leaderboard = makeReadyProgressLeaderboardForTests(
             defaultWindowKey: .last24Hours,
             participantCount: 128,
@@ -473,8 +474,8 @@ final class ProgressSnapshotFactoryLeaderboardTests: XCTestCase {
         }
 
         for window in readyState.windows {
-            XCTAssertEqual(7, window.viewerQualifiedReviewCount)
-            XCTAssertEqual(42, window.viewerRank)
+            XCTAssertEqual(window.windowKey == .last24Hours ? 2 : 7, window.viewerQualifiedReviewCount)
+            XCTAssertEqual(window.windowKey == .last24Hours ? 43 : 42, window.viewerRank)
         }
     }
 }
