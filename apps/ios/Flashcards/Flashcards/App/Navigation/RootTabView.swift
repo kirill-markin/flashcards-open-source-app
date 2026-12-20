@@ -1373,6 +1373,8 @@ struct RootTabView: View {
             LeaderboardParticipationSettingsView()
         case .productAnalytics:
             ProductAnalyticsSettingsView()
+        case .offlineMedia:
+            OfflineMediaSettingsView()
         case .language:
             LanguageSettingsView()
         case .feedback:

@@ -10,14 +10,13 @@ final class ReviewManagedMediaState {
     private(set) var isLoading = true
     private(set) var decodedImage: UIImage?
     private(set) var decodedImageURL: URL?
-    private(set) var failedImageURL: URL?
     private(set) var placeholderAspectRatio: CGFloat?
-    private(set) var remoteImage: Image?
-    private(set) var remoteImageFailed = false
+    @ObservationIgnored private var playerObservation: NSKeyValueObservation?
     private(set) var player: AVPlayer?
     private(set) var activePresentationID: UUID?
     @ObservationIgnored private var presentations: [UUID] = []
     @ObservationIgnored private var fullScreenPresentationID: UUID?
+    @ObservationIgnored private var resolvedVersion: Int?
     @ObservationIgnored private var request: ReviewManagedMediaTaskID?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var loadTask: Task<Void, Never>?
@@ -66,18 +65,27 @@ final class ReviewManagedMediaState {
         }
     }
 
+    func retry(request: ReviewManagedMediaTaskID, store: FlashcardsStore) {
+        self.resolvedVersion = nil
+        if self.loadResult?.unavailableReason == .space { store.offlineMedia.downloadAll() }
+        self.load(request: request, store: store)
+    }
+
     func load(request: ReviewManagedMediaTaskID, store: FlashcardsStore) {
-        // Available media never reloads for the same request; unavailable media retries on each call.
-        if self.request == request,
-           self.loadTask != nil || self.loadResult?.mediaURL != nil { return }
+        // TextKit can remount a failed attachment as its height changes.
+        if self.request == request {
+            if self.loadTask != nil || self.loadResult?.mediaURL != nil { return }
+            if self.resolvedVersion == store.localReadVersion + store.offlineMedia.revision(for: request.mediaAssetId) { return }
+        }
         self.loadTask?.cancel()
         if self.request != request {
+            self.resolvedVersion = nil
             self.loadResult = nil
-            self.isLoading = true
             self.resetResolvedMedia()
         }
         self.request = request
         guard request.state == .ready else { return }
+        self.isLoading = true
         let generation = UUID()
         self.generation = generation
         self.loadTask = Task { [weak self] in
@@ -92,62 +100,74 @@ final class ReviewManagedMediaState {
                     continue
                 }
                 if self.loadResult?.mediaURL != result.mediaURL { self.resetResolvedMedia() }
+                self.resolvedVersion = version + store.offlineMedia.revision(for: request.mediaAssetId)
                 self.loadResult = result
                 self.isLoading = false
-                self.preparePlayer(result: result)
+                self.preparePlayer(result: result, downloads: store.offlineMedia)
                 self.loadTask = nil
                 return
             }
         }
     }
 
-    func retainRemoteImage(_ image: Image, mediaURL: URL) {
-        guard self.loadResult?.mediaURL == mediaURL else { return }
-        self.remoteImage = image
-    }
-
-    func retainRemoteFailure(mediaURL: URL) {
-        guard self.loadResult?.mediaURL == mediaURL else { return }
-        self.remoteImageFailed = true
-    }
-
     /// Runs in the showing view's `task(id:)`, so the decode lives exactly as long as a view displays this URL.
-    func loadFileImage(mediaURL: URL) async {
-        guard self.decodedImageURL != mediaURL, self.failedImageURL != mediaURL else { return }
+    func loadFileImage(mediaURL: URL, downloads: OfflineMediaDownloads) async {
+        guard self.decodedImageURL != mediaURL else { return }
         let pixelSize = await readReviewManagedImagePixelSize(mediaURL: mediaURL)
         guard Task.isCancelled == false, self.loadResult?.mediaURL == mediaURL else { return }
         self.placeholderAspectRatio = pixelSize.flatMap(reviewManagedImageAspectRatio(size:))
         let image = await decodeReviewManagedFileImage(mediaURL: mediaURL)
-        guard Task.isCancelled == false, self.loadResult?.mediaURL == mediaURL else { return }
+        guard !Task.isCancelled, self.loadResult?.mediaURL == mediaURL, let asset = self.loadResult?.mediaAsset else { return }
         if let image {
+            downloads.reportDecodeSuccess(asset: asset)
             self.decodedImage = image
             self.decodedImageURL = mediaURL
-            self.failedImageURL = nil
         } else {
-            self.decodedImage = nil
-            self.decodedImageURL = nil
-            self.failedImageURL = mediaURL
+            downloads.reportDecodeFailure(asset: asset)
+            self.reportUnreadableFile()
         }
+    }
+
+    private func reportUnreadableFile() {
+        self.resetResolvedMedia()
+        self.loadResult = ReviewManagedMediaLoadResult(
+            mediaAsset: self.loadResult?.mediaAsset, mediaURL: nil, unavailableReason: .corrupt
+        )
     }
 
     private func resetResolvedMedia() {
         self.decodedImage = nil
         self.decodedImageURL = nil
-        self.failedImageURL = nil
         self.placeholderAspectRatio = nil
-        self.remoteImage = nil
-        self.remoteImageFailed = false
+        self.playerObservation = nil
         self.player?.pause()
         self.player = nil
     }
 
-    private func preparePlayer(result: ReviewManagedMediaLoadResult) {
+    private func preparePlayer(result: ReviewManagedMediaLoadResult, downloads: OfflineMediaDownloads) {
         let mimeType = result.mediaAsset?.mimeType.lowercased() ?? ""
-        if let url = result.mediaURL, mimeType.hasPrefix("audio/") || mimeType.hasPrefix("video/") {
+        if let url = result.mediaURL, let mediaAsset = result.mediaAsset,
+           mimeType.hasPrefix("audio/") || mimeType.hasPrefix("video/") {
             if self.player == nil {
                 // Cache files have no extension, so AVFoundation needs the MIME type to open them.
-                let options: [String: Any] = url.isFileURL ? [AVURLAssetOverrideMIMETypeKey: mimeType] : [:]
-                self.player = AVPlayer(playerItem: AVPlayerItem(asset: AVURLAsset(url: url, options: options)))
+                let asset = AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: mimeType])
+                let item = AVPlayerItem(asset: asset)
+                self.player = AVPlayer(playerItem: item)
+                self.playerObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+                    Task { @MainActor [weak self, weak item] in
+                        guard let self, let item, self.player?.currentItem === item else { return }
+                        if item.status == .failed {
+                            if let error = item.error as? AVError,
+                               [.decodeFailed, .invalidSourceMedia, .fileFormatNotRecognized, .fileFailedToParse,
+                                .decoderNotFound].contains(error.code) {
+                                downloads.reportDecodeFailure(asset: mediaAsset)
+                            }
+                            self.reportUnreadableFile()
+                        } else if item.status == .readyToPlay {
+                            downloads.reportDecodeSuccess(asset: mediaAsset)
+                        }
+                    }
+                }
             }
         } else {
             self.player?.pause()

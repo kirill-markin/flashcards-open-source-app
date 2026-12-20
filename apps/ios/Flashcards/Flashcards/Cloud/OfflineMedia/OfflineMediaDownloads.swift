@@ -1,9 +1,10 @@
+import Combine
 import Foundation
 import Network
 import Observation
 
 enum OfflineMediaPhase: Equatable {
-    case checking, ready, downloading, waitingForWiFi, offline, syncing, failed, space
+    case checking, ready, downloading, waitingForWiFi, constrained, accountBlocked, offline, syncing, failed, space
 }
 
 struct OfflineMediaStatus: Equatable {
@@ -11,11 +12,18 @@ struct OfflineMediaStatus: Equatable {
     var totalCount = 0
     var availableCount = 0
     var availableBytes: Int64 = 0
+    var scanFailed = false
+    var hasDownloadableFiles = false
+    var generationFailedCount = 0
+    var blockedCount = 0
+    var unreadableCount = 0
+    var usableCount: Int { availableCount - unreadableCount }
     var failedCount = 0
     var pendingCount = 0
     var unregisteredCount = 0
     var missingCount = 0
     var corruptCount = 0
+    var temporaryCount = 0
 }
 
 private enum MediaNetwork {
@@ -60,6 +68,7 @@ final class OfflineMediaDownloads {
     private(set) var allowsCellular = false
     private(set) var status = OfflineMediaStatus()
     private(set) var refreshRevision = 0
+    private let completedAssets = PassthroughSubject<String, Never>()
     private var completionRevision: [String: Int] = [:]
     @ObservationIgnored private weak var store: FlashcardsStore?
     @ObservationIgnored private let monitor = NWPathMonitor()
@@ -70,8 +79,11 @@ final class OfflineMediaDownloads {
     @ObservationIgnored private var workspaceId: String?
     @ObservationIgnored private var inventory = OfflineMediaInventory()
     @ObservationIgnored private var scan: Task<Void, Never>?
+    @ObservationIgnored private var unreadableKey: String?
+    @ObservationIgnored private var unreadableDigests = Set<String>()
     @ObservationIgnored private var scanFailed = false
     @ObservationIgnored private var completedWhileScanning: [MediaAsset] = []
+    @ObservationIgnored private var notifiedAliases: [String: Set<String>] = [:]
     @ObservationIgnored private var remaining = Set<String>()
     @ObservationIgnored private var failures: [String: MediaFailure] = [:]
     @ObservationIgnored private var attempts: [String: Attempt] = [:]
@@ -102,12 +114,22 @@ final class OfflineMediaDownloads {
         refreshRevision + (completionRevision[mediaAssetId] ?? 0)
     }
 
+    func completions(for ids: Set<String>) -> AnyPublisher<String, Never> {
+        completedAssets.filter(ids.contains).eraseToAnyPublisher()
+    }
+
+    private func signalCompletion(_ id: String) {
+        completionRevision[id, default: 0] += 1
+        completedAssets.send(id)
+    }
+
     private var allowed: Bool {
         network == .wifi || (allowsCellular && network == .cellular)
     }
 
     func start(store: FlashcardsStore) {
         guard store.database != nil else {
+            status.scanFailed = true
             status.phase = .failed
             return
         }
@@ -221,6 +243,7 @@ final class OfflineMediaDownloads {
         bootstrap = nil
         let completion = wakeCompletion
         wakeCompletion = nil
+        updateStatus()
         completion?()
     }
 
@@ -232,6 +255,7 @@ final class OfflineMediaDownloads {
 
     func contextChanged() {
         guard let store else { return }
+        loadDecodeFailures(store: store)
         let current = store.mediaOwner
         if owner != current {
             cancelOwnerWork()
@@ -249,6 +273,7 @@ final class OfflineMediaDownloads {
             return current
         }
         acceptsRestoredTasks = false
+        notifiedAliases.removeAll()
         restoration = .idle
         bootstrap?.cancel()
         bootstrap = nil
@@ -300,11 +325,13 @@ final class OfflineMediaDownloads {
             refreshRevision += 1
             status = OfflineMediaStatus()
         }
+        loadDecodeFailures(store: store)
         scanFailed = false
         guard let workspaceId else {
             status.phase = .syncing
             return
         }
+        status.scanFailed = false
         status.phase = .checking
         scan = Task(priority: .utility) {
             do {
@@ -344,6 +371,22 @@ final class OfflineMediaDownloads {
             inventory.completePartials.insert(digest)
         }
         for asset in completedWhileScanning { inventory.record(asset: asset) }
+        // Discovery can be superseded. Only announce aliases once this scan confirms their file.
+        for (digest, notified) in notifiedAliases {
+            if inventory.unchecked.contains(digest) || inventory.corrupt.contains(digest) { continue }
+            notifiedAliases[digest] = nil
+            guard inventory.available[digest] != nil else { continue }
+            for alias in inventory.candidates[digest] ?? [] where !notified.contains(alias.mediaAssetId) {
+                signalCompletion(alias.mediaAssetId)
+            }
+        }
+        let retained = unreadableDigests.filter {
+            inventory.available[$0] != nil || inventory.unchecked.contains($0) || inventory.corrupt.contains($0)
+        }
+        if retained != unreadableDigests {
+            unreadableDigests = retained
+            saveDecodeFailures()
+        }
         digests.removeAll(keepingCapacity: true)
         for (digest, assets) in inventory.candidates {
             for asset in assets { digests[asset.mediaAssetId] = digest }
@@ -375,6 +418,36 @@ final class OfflineMediaDownloads {
             if let digest = digests[id] { attempts[digest]?.download?.priority = URLSessionTask.highPriority }
         }
         pump()
+    }
+
+    private func loadDecodeFailures(store: FlashcardsStore) {
+        let key = workspaceId.flatMap { workspace in
+            store.cloudSettings.map { "offlineMedia.unreadable.\($0.installationId).\(workspace)" }
+        }
+        guard key != unreadableKey else { return }
+        unreadableKey = key
+        unreadableDigests = Set(key.flatMap { store.userDefaults.stringArray(forKey: $0) } ?? [])
+    }
+
+    private func saveDecodeFailures() {
+        guard let unreadableKey else { return }
+        if unreadableDigests.isEmpty { store?.userDefaults.removeObject(forKey: unreadableKey) }
+        else { store?.userDefaults.set(Array(unreadableDigests), forKey: unreadableKey) }
+    }
+
+    // A verified file can still use an unsupported codec. Keep its bytes, but withhold readiness.
+    func reportDecodeFailure(asset: MediaAsset) {
+        guard !Task.isCancelled, asset.workspaceId == workspaceId,
+              unreadableDigests.insert(asset.sha256.lowercased()).inserted else { return }
+        saveDecodeFailures()
+        updateStatus()
+    }
+
+    func reportDecodeSuccess(asset: MediaAsset) {
+        guard !Task.isCancelled, asset.workspaceId == workspaceId,
+              unreadableDigests.remove(asset.sha256.lowercased()) != nil else { return }
+        saveDecodeFailures()
+        updateStatus()
     }
 
     func invalidateCachedFile(asset: MediaAsset) {
@@ -473,6 +546,7 @@ final class OfflineMediaDownloads {
             }
         }
         interactive[digest] = (id, task)
+        updateStatus()
         let result = await task.result
         guard interactive[digest]?.id == id else { throw CancellationError() }
         interactive[digest] = nil
@@ -502,8 +576,8 @@ final class OfflineMediaDownloads {
         if value == .other { cancelAttempts() }
         if value != .offline {
             failures = failures.filter { $0.value.reason != .offline && $0.value.reason != .temporary }
-            refreshRevision += 1
         }
+        refreshRevision += 1
         pump()
     }
 
@@ -710,11 +784,14 @@ final class OfflineMediaDownloads {
     }
 
     private func recordSuccess(_ asset: MediaAsset) {
+        let digest = asset.sha256.lowercased()
         if scan != nil {
             completedWhileScanning.append(asset)
-            completionRevision[asset.mediaAssetId, default: 0] += 1
+            if !checkingCache || notifiedAliases[digest] != nil {
+                notifiedAliases[digest, default: []].insert(asset.mediaAssetId)
+            }
         }
-        let digest = asset.sha256.lowercased()
+        signalCompletion(asset.mediaAssetId)
         partials[digest] = nil
         unavailable[digest] = nil
         workingAlias[digest] = nil
@@ -727,8 +804,9 @@ final class OfflineMediaDownloads {
         failures[digest] = nil
         status.availableCount += 1
         status.availableBytes += asset.sizeBytes
-        for alias in inventory.candidates[digest] ?? [] where scan == nil || alias.mediaAssetId != asset.mediaAssetId {
-            completionRevision[alias.mediaAssetId, default: 0] += 1
+        for alias in inventory.candidates[digest] ?? [] where alias.mediaAssetId != asset.mediaAssetId {
+            notifiedAliases[digest]?.insert(alias.mediaAssetId)
+            signalCompletion(alias.mediaAssetId)
         }
     }
 
@@ -750,20 +828,38 @@ final class OfflineMediaDownloads {
     }
 
     private func updateStatus() {
-        let corrupt = inventory.corrupt.union(inventory.protectedFiles)
-            .union(failures.filter { $0.value.reason == .corrupt }.keys)
-        status.corruptCount = corrupt.count + inventory.invalid.count
-        status.missingCount = failures.values.filter { $0.reason == .missing }.count
-        status.failedCount = corrupt.union(failures.keys).count + inventory.generationFailed.count + inventory.invalid.count
+        status.scanFailed = scanFailed
+        let hasOwner = owner != nil && owner == store?.mediaOwner && owner?.workspaceId == workspaceId
+        let canTransfer = allowed && (store?.cloudRuntime.activeCloudSession() != nil
+            || (restoration == .reconnect && bootstrap == nil))
+        status.hasDownloadableFiles = hasOwner && canTransfer && !remaining.isEmpty
+        status.generationFailedCount = inventory.generationFailed.count
+        let protected = inventory.protectedFiles.subtracting(inventory.unchecked)
+        status.unreadableCount = unreadableDigests.count { inventory.available[$0] != nil }
+        status.blockedCount = protected.count + inventory.invalid.count + status.unreadableCount
+        let failed = failures.filter { remaining.contains($0.key) }
+        status.failedCount = failed.count
+        status.missingCount = failed.values.count { $0.reason == .missing }
+        status.corruptCount = inventory.corrupt.subtracting(protected).subtracting(failed.keys).count
+            + failed.values.count { $0.reason == .corrupt }
+        status.temporaryCount = failed.values.count {
+            $0.reason == .temporary || $0.reason == .cacheOrDownloadUnavailable || ($0.reason == .offline && !isOffline)
+        }
+        status.unregisteredCount = inventory.unregistered.count + failed.values.count { $0.reason == .missingRegistry }
         if outOfSpace { status.phase = .space }
         else if scanFailed { status.phase = .failed }
         else if scan != nil || restoring { status.phase = .checking }
         else if workspaceId == nil { status.phase = .syncing }
-        else if status.availableCount == status.totalCount { status.phase = .ready }
+        else if status.usableCount == status.totalCount { status.phase = .ready }
+        else if !remaining.isEmpty && !hasOwner { status.phase = .accountBlocked }
         else if !remaining.isEmpty && isOffline { status.phase = .offline }
+        else if !remaining.isEmpty && network == .constrained { status.phase = .constrained }
         else if !remaining.isEmpty && !allowed { status.phase = .waitingForWiFi }
-        else if !attempts.isEmpty { status.phase = .downloading }
-        else if status.failedCount > 0 { status.phase = .failed }
+        else if !attempts.isEmpty || !interactive.isEmpty { status.phase = .downloading }
+        else if !remaining.isEmpty && bootstrap != nil { status.phase = .syncing }
+        else if !remaining.isEmpty && !canTransfer { status.phase = .accountBlocked }
+        else if status.failedCount > 0 || status.corruptCount > 0 || status.generationFailedCount > 0
+            || status.blockedCount > 0 { status.phase = .failed }
         else { status.phase = .syncing }
     }
 }

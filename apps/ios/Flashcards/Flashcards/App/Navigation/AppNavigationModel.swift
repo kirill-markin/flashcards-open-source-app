@@ -103,6 +103,8 @@ func makeSettingsNavigationPath(destination: SettingsNavigationDestination) -> [
         return [.leaderboardParticipation]
     case .productAnalytics:
         return [.productAnalytics]
+    case .offlineMedia:
+        return [.offlineMedia]
     case .language:
         return [.language]
     case .feedback:

@@ -115,12 +115,12 @@ struct ReviewManagedMediaView: View {
                       let mediaURL = loadResult.mediaURL {
                 readyView(mediaAsset: mediaAsset, mediaURL: mediaURL)
             } else {
-                unavailableView(unavailableReason: loadResult?.unavailableReason)
+                unavailableView(reason: loadResult?.unavailableReason ?? .temporary)
             }
         }
         .task(id: taskID) { self.retainedState.load(request: self.taskID, store: self.store) }
-        .onChange(of: unavailableMediaRefreshVersion) { previousVersion, version in
-            guard previousVersion != nil, version != nil else { return }
+        .onChange(of: unavailableMediaRefreshVersion) { _, version in
+            guard version != nil else { return }
             self.retainedState.load(request: self.taskID, store: self.store)
         }
     }
@@ -273,7 +273,7 @@ struct ReviewManagedMediaView: View {
                     .clipShape(RoundedRectangle(cornerRadius: reviewManagedMediaCornerRadius))
                     .accessibilityLabel(displayLabel(mediaAsset: mediaAsset, category: .video))
             case .attachment:
-                Link(destination: mediaURL) {
+                ShareLink(item: mediaURL) {
                     Label(displayLabel(mediaAsset: mediaAsset, category: .attachment), systemImage: "paperclip")
                         .font(.subheadline.weight(.medium))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -286,43 +286,19 @@ struct ReviewManagedMediaView: View {
 
     @ViewBuilder
     private func imageView(mediaAsset: MediaAsset, mediaURL: URL) -> some View {
-        let accessibilityLabel = mediaDescription(mediaAsset: mediaAsset)
-
-        if mediaURL.isFileURL {
-            Group {
-                if let image = self.retainedState.decodedImage, self.retainedState.decodedImageURL == mediaURL {
-                    self.reviewManagedImageView(image: Image(uiImage: image), accessibilityLabel: accessibilityLabel, aspectRatio: reviewManagedImageAspectRatio(size: image.size))
-                } else if self.retainedState.failedImageURL == mediaURL {
-                    unavailableView(unavailableReason: .cacheOrDownloadUnavailable)
-                } else {
-                    imageLoadingView(aspectRatio: self.retainedState.placeholderAspectRatio ?? reviewManagedImagePlaceholderAspectRatio)
-                }
+        Group {
+            if let image = retainedState.decodedImage, retainedState.decodedImageURL == mediaURL {
+                reviewManagedImageView(
+                    image: Image(uiImage: image),
+                    accessibilityLabel: mediaDescription(mediaAsset: mediaAsset),
+                    aspectRatio: reviewManagedImageAspectRatio(size: image.size)
+                )
+            } else {
+                imageLoadingView(aspectRatio: retainedState.placeholderAspectRatio ?? reviewManagedImagePlaceholderAspectRatio)
             }
-            .task(id: mediaURL) {
-                await self.retainedState.loadFileImage(mediaURL: mediaURL)
-            }
-        } else if let image = self.retainedState.remoteImage {
-            reviewManagedImageView(image: image, accessibilityLabel: accessibilityLabel, aspectRatio: nil)
-        } else if self.retainedState.remoteImageFailed {
-            unavailableView(unavailableReason: .cacheOrDownloadUnavailable)
-        } else {
-            AsyncImage(url: mediaURL) { phase in
-                Group {
-                    switch phase {
-                    case .empty: imageLoadingView(aspectRatio: reviewManagedImagePlaceholderAspectRatio)
-                    case .success(let image):
-                        reviewManagedImageView(image: image, accessibilityLabel: accessibilityLabel, aspectRatio: nil)
-                    case .failure: unavailableView(unavailableReason: .cacheOrDownloadUnavailable)
-                    @unknown default: unavailableView(unavailableReason: .cacheOrDownloadUnavailable)
-                    }
-                }
-                .onChange(of: phase.image, initial: true) { _, image in
-                    if let image { self.retainedState.retainRemoteImage(image, mediaURL: mediaURL) }
-                }
-                .onChange(of: phase.error != nil, initial: true) { _, failed in
-                    if failed { self.retainedState.retainRemoteFailure(mediaURL: mediaURL) }
-                }
-            }
+        }
+        .task(id: mediaURL) {
+            await retainedState.loadFileImage(mediaURL: mediaURL, downloads: store.offlineMedia)
         }
     }
 
@@ -356,13 +332,24 @@ struct ReviewManagedMediaView: View {
         }
     }
 
-    private func unavailableView(unavailableReason: ReviewManagedMediaUnavailableReason?) -> some View {
-        Label(unavailableLabel(unavailableReason: unavailableReason), systemImage: "exclamationmark.triangle")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(mediaBackgroundStyle, in: RoundedRectangle(cornerRadius: reviewManagedMediaCornerRadius))
+    private func unavailableView(reason: ReviewManagedMediaUnavailableReason) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(reason.message, systemImage: reason == .offline ? "wifi.slash" : "exclamationmark.triangle")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if reason != .missingRegistry {
+                Button(aiSettingsLocalized("offlineMedia.retry", "Retry")) {
+                    retainedState.retry(request: taskID, store: store)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityHint(reference.label ?? "")
+                .accessibilityIdentifier("review.media.retry")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(mediaBackgroundStyle, in: RoundedRectangle(cornerRadius: reviewManagedMediaCornerRadius))
     }
 
     private var mediaBackgroundStyle: AnyShapeStyle {
@@ -396,15 +383,6 @@ struct ReviewManagedMediaView: View {
             return String(localized: "Video attachment", table: reviewManagedMediaStringsTableName)
         case .attachment:
             return String(localized: "Attachment", table: reviewManagedMediaStringsTableName)
-        }
-    }
-
-    private func unavailableLabel(unavailableReason: ReviewManagedMediaUnavailableReason?) -> String {
-        switch unavailableReason {
-        case .some(.missingRegistry):
-            return String(localized: "Media still syncing", table: reviewManagedMediaStringsTableName)
-        case .cacheOrDownloadUnavailable, .offline, .temporary, .corrupt, .missing, .space, nil:
-            return String(localized: "Media unavailable", table: reviewManagedMediaStringsTableName)
         }
     }
 }
