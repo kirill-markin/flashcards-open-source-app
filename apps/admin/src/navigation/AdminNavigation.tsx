@@ -1,5 +1,15 @@
 import type { JSX } from "react";
-import { analyticsAreaLabels, analyticsAreas, chartAnnotationsPath, eventsPath, getAnalyticsAreaPath, usersPath, type AnalyticsArea } from "../routing";
+import { FunnelsLink } from "../reports/funnels/FunnelsLink";
+import {
+  analyticsAreaLabels,
+  analyticsAreas,
+  chartAnnotationsPath,
+  eventsPath,
+  getAnalyticsAreaPath,
+  isFunnelArea,
+  usersPath,
+  type AnalyticsArea,
+} from "../routing";
 import { AdminLink } from "./AdminLink";
 
 export type AdminNavigationPage = AnalyticsArea | "users" | "events" | "chart-annotations";
@@ -7,14 +17,14 @@ export type AdminNavigationPage = AnalyticsArea | "users" | "events" | "chart-an
 const analyticsAreaTestIds: Readonly<Record<AnalyticsArea, string | undefined>> = {
   "level-1-metrics": "analytics-level-1-metrics-tab",
   general: undefined,
-  journeys: undefined,
+  "payment-paths": "analytics-payment-paths-tab",
+  journeys: "analytics-journeys-tab",
   "review-prompts": "analytics-review-prompts-tab",
   "study-depth": "analytics-study-depth-tab",
   audience: "analytics-audience-tab",
   "ai-usage": "analytics-ai-usage-tab",
 };
 
-/** The tab row shared by admin pages. */
 export function AdminNavigation(props: Readonly<{
   activePage: AdminNavigationPage;
   /** Appended to the Level 1 metrics tab's link: a Details page's selection, or empty. */
@@ -23,16 +33,20 @@ export function AdminNavigation(props: Readonly<{
 }>): JSX.Element {
   return (
     <nav className="analytics-navigation" aria-label="Admin sections">
-      {analyticsAreas.map((area) => (
-        <AdminLink
-          key={area}
-          testId={analyticsAreaTestIds[area]}
-          className={props.activePage === area ? "active" : ""}
-          path={area === "level-1-metrics" ? `${getAnalyticsAreaPath(area)}${props.levelOneMetricsSearch}` : getAnalyticsAreaPath(area)}
-          ariaCurrent={props.activePage === area ? "page" : undefined}
-          onNavigate={props.onNavigate}
-        >{analyticsAreaLabels[area]}</AdminLink>
-      ))}
+      {analyticsAreas.map((area) => {
+        const Link = isFunnelArea(props.activePage) && isFunnelArea(area) ? FunnelsLink : AdminLink;
+        const search = area === "level-1-metrics" ? props.levelOneMetricsSearch : "";
+        return (
+          <Link
+            key={area}
+            testId={analyticsAreaTestIds[area]}
+            className={props.activePage === area ? "active" : ""}
+            path={`${getAnalyticsAreaPath(area)}${search}`}
+            ariaCurrent={props.activePage === area ? "page" : undefined}
+            onNavigate={props.onNavigate}
+          >{analyticsAreaLabels[area]}</Link>
+        );
+      })}
       <AdminLink
         testId="admin-users-tab"
         className={props.activePage === "users" ? "active" : ""}

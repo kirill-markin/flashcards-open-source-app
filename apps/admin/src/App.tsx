@@ -59,6 +59,8 @@ import {
 import {
   eventsPath,
   getAdminRoutePath,
+  getFunnelDetailsArea,
+  isFunnelArea,
   parseAdminRoute,
   usersPath,
   type AdminRoute,
@@ -182,17 +184,12 @@ function buildUnionRange(
   };
 }
 
-/**
- * The area whose shared filter bar the route renders, or `null` for a route without one. Every
- * analytics area but Level 1 metrics, and every Journeys and review prompt Details page, renders the
- * shared filter bar and carries its selection in the URL. Level 1 metrics and its Details pages own
- * their range and its available range, so entering them loads nothing here.
- */
 function getAnalyticsFilterArea(route: AdminRoute): AnalyticsArea | null {
   switch (route.kind) {
     case "analyticsArea":
       return route.area === "level-1-metrics" ? null : route.area;
     case "funnelDetails":
+      return getFunnelDetailsArea(route.funnelId);
     case "retentionDetails":
       return "journeys";
     case "reviewPromptDetails":
@@ -202,30 +199,16 @@ function getAnalyticsFilterArea(route: AdminRoute): AnalyticsArea | null {
   }
 }
 
-/**
- * The query string of one area: the shared filter selection, plus whatever parameters that area owns.
- *
- * An area-specific parameter is carried over from the URL the browser is on rather than held in this
- * component, because the control that owns it lives inside the area and writes it there directly.
- * Every one of them is added on its own route only, so none can leak into another area's links: the
- * filter writer starts from a fresh `URLSearchParams` each time, which is what drops them again on
- * the way out.
- *
- * The Journeys anchors are validated on the way through, each against that funnel's own steps. The
- * Retention Details Group by, the Study-vs-AI controls and the Study depth maturity are validated by
- * their own parsers, which fall back to the default for anything outside their closed option lists.
- */
 function buildAreaSearchParams(
   route: AdminRoute,
   filterSearchParams: URLSearchParams,
   currentSearchParams: URLSearchParams,
 ): URLSearchParams {
-  // A Journeys Details page carries every funnel's anchor, so its back link returns to the Journeys
-  // area with the query string it left; the Retention Details page adds its own Group by.
+  // Both funnel tabs and their Details links share anchors so a round trip keeps every selected step.
   if (
     route.kind === "funnelDetails"
     || route.kind === "retentionDetails"
-    || (route.kind === "analyticsArea" && route.area === "journeys")
+    || (route.kind === "analyticsArea" && isFunnelArea(route.area))
   ) {
     const anchoredSearchParams = funnelAnchors.reduce(
       (nextSearchParams, anchor) => withFunnelAnchorSearchParams(
@@ -417,7 +400,7 @@ export default function App(): JSX.Element {
 
   // `path` may carry a query string, which is pushed with it but never read as part of the route.
   const navigateToPath = useCallback((path: string): void => {
-    if (path !== window.location.pathname) {
+    if (path !== window.location.pathname && path !== window.location.pathname + window.location.search) {
       window.history.pushState(null, "", path);
     }
 

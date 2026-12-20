@@ -28,7 +28,7 @@ import { BrowserChecksSection } from "../reports/browserChecks/BrowserChecksSect
 import type { BrowserChecksReport } from "../reports/browserChecks/query";
 import { CatalogInstallsSection } from "../reports/catalogInstalls/CatalogInstallsSection";
 import { FunnelDetailsHeader } from "../reports/funnels/FunnelDetailsHeader";
-import { FunnelsArea, type JourneysPage } from "../reports/funnels/FunnelsArea";
+import { FunnelsArea, type FunnelPage } from "../reports/funnels/FunnelsArea";
 import type { GeneralReportView } from "../reports/generalReportView";
 import { HomeScreenWidgetsSection } from "../reports/homeScreenWidgets/HomeScreenWidgetsSection";
 import type { HomeScreenWidgetsReport } from "../reports/homeScreenWidgets/query";
@@ -44,7 +44,7 @@ import { ReviewPromptsArea } from "../reports/reviewPrompts/ReviewPromptsArea";
 import { SocialConnectionsSection } from "../reports/socialConnections/SocialConnectionsSection";
 import { StudyDepthArea } from "../reports/studyDepth/StudyDepthArea";
 import { WhoSawUsDatasetPage } from "../reports/whoSawUs/WhoSawUsDatasetPage";
-import type { AdminRoute, AnalyticsArea } from "../routing";
+import { getFunnelDetailsArea, isFunnelArea, type AdminRoute, type AnalyticsArea } from "../routing";
 import { getStableUserColorDomain, getUserColorScale } from "./userColors";
 
 export type AdminReportsData = Readonly<{
@@ -90,8 +90,7 @@ async function loadNoAppVersionOptions(): Promise<ReadonlyArray<string>> {
 
 type AnalyticsReportSectionsProps = Readonly<{
   activeArea: AnalyticsArea;
-  /** The Journeys page the route opens, or `null` off the Journeys tab. */
-  journeysPage: JourneysPage | null;
+  funnelPage: FunnelPage | null;
   /** The prompt whose Details page the Review prompts area shows, or `null` for its table. */
   reviewPromptDetail: ReviewPromptId | null;
   config: AdminAppConfig;
@@ -285,10 +284,10 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         onTerminalAdminError={props.onTerminalAdminError}
       /> : null}
 
-      {props.journeysPage !== null ? <FunnelsArea
+      {props.funnelPage !== null ? <FunnelsArea
         config={props.config}
         filters={props.filters}
-        page={props.journeysPage}
+        page={props.funnelPage}
         isReportLoading={props.isSelectionSettling}
         onNavigate={props.onNavigate}
         onTerminalAdminError={props.onTerminalAdminError}
@@ -361,6 +360,7 @@ function getActiveArea(route: AdminDashboardRoute): AnalyticsArea {
     case "analyticsArea":
       return route.area;
     case "funnelDetails":
+      return getFunnelDetailsArea(route.funnelId);
     case "retentionDetails":
       return "journeys";
     case "reviewPromptDetails":
@@ -372,14 +372,13 @@ function getActiveArea(route: AdminDashboardRoute): AnalyticsArea {
   }
 }
 
-function getJourneysPage(route: AdminDashboardRoute): JourneysPage | null {
+function getFunnelPage(route: AdminDashboardRoute): FunnelPage | null {
   switch (route.kind) {
     case "analyticsArea":
-      return route.area === "journeys" ? { kind: "cards" } : null;
+      return isFunnelArea(route.area) ? { kind: "cards", area: route.area } : null;
     case "funnelDetails":
-      return { kind: "funnelDetails", funnelId: route.funnelId };
     case "retentionDetails":
-      return { kind: "retentionDetails" };
+      return route;
     case "levelOneMetricDetails":
     case "whoSawUsDataset":
     case "appStoreProductPages":
@@ -411,7 +410,7 @@ export function AdminDashboard(
   }>,
 ): JSX.Element {
   const activeArea = getActiveArea(props.route);
-  const journeysPage = getJourneysPage(props.route);
+  const funnelPage = getFunnelPage(props.route);
   const reviewPromptDetail = props.route.kind === "reviewPromptDetails" ? props.route.promptId : null;
   const usesGeneralReports = activeArea === "general";
   // The range the numbers on screen were produced with, which lags the selection while a reload runs.
@@ -491,9 +490,9 @@ export function AdminDashboard(
         ? renderNavigation("")
         : null}
 
-      {journeysPage === null || journeysPage.kind === "cards"
+      {funnelPage === null || funnelPage.kind === "cards"
         ? null
-        : <FunnelDetailsHeader page={journeysPage} onNavigate={props.onNavigate} />}
+        : <FunnelDetailsHeader page={funnelPage} onNavigate={props.onNavigate} />}
       {reviewPromptDetail === null ? null : <ReviewPromptDetailsHeader promptId={reviewPromptDetail} onNavigate={props.onNavigate} />}
 
       {props.route.kind === "analyticsArea" && props.route.area === "level-1-metrics" ? (
@@ -530,7 +529,7 @@ export function AdminDashboard(
       {activeArea !== "level-1-metrics" && props.filters !== null && props.defaultRange !== null ? (
         <AnalyticsReportSections
           activeArea={activeArea}
-          journeysPage={journeysPage}
+          funnelPage={funnelPage}
           reviewPromptDetail={reviewPromptDetail}
           config={props.config}
           reportState={props.reportState}
