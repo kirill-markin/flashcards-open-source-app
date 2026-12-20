@@ -12,6 +12,7 @@ import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/rep
 import { processSyncPush } from "../../sync/replication/push";
 import { processSyncReviewHistoryPull } from "../../sync/replication/reviewHistory";
 import { clearReviewDeferralsInExecutor, upsertReviewDeferralInExecutor } from "../../sync/reviewDeferrals";
+import { studyScheduleSchema } from "../../sync/studyActions/contract";
 import { loadUserProgressSeries, loadUserProgressSummary } from "../../progress";
 import { createBrowserGuestSession, loadBrowserGuestSession } from "../browser/session";
 import { initializeGuestCardAdditionOnboarding } from "../firstCardAdditionOnboarding";
@@ -663,6 +664,140 @@ test("guest transfer excludes obsolete holds before rebasing and keeps tag-only 
     }
   });
 });
+
+for (const scenario of ["selected", "retained", "shared"] as const) {
+  test(`guest transfer after an expired Later and grade in a ${scenario} workspace`, async () => {
+    await withDemoUpgradeFixture(async ({ guest, ownerPool, subject, targetUserId, targetWorkspaceId, workspaceIds }) => {
+      const workspaceId = scenario === "selected" ? guest.workspaceId : await unsafeTransaction((executor) =>
+        createWorkspaceInExecutor(executor, guest.userId, { name: "Study history", cause: "explicit" }));
+      if (workspaceId !== guest.workspaceId) workspaceIds.push(workspaceId);
+      const source = { workspaceId, userId: guest.userId };
+      const target = { workspaceId: scenario === "selected" ? targetWorkspaceId : workspaceId, userId: targetUserId };
+      const device = studyDevice();
+      const destination = studyDevice();
+      const cardId = randomUUID();
+      const now = Date.now();
+      const at = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+      const expired = studyAction(at(-600), {
+        version: 1, kind: "review_later", cardId, filter: { kind: "allCards" },
+        maintenanceRevision: 0, fsrsLastReviewedAt: null, deferredUntil: at(-500),
+      });
+      const grade = review(cardId, at(-400), 2, newSchedule);
+      await apply(source, device, [{
+        entityType: "card", action: "upsert", operationId: randomUUID(), entityId: cardId, clientUpdatedAt: at(-700),
+        payload: { ...newSchedule, cardId, createdAt: at(-700), frontText: "A", backText: "B", tags: [], deletedAt: null },
+      }, expired, grade]);
+      const competing = studyAction(at(-300), {
+        ...expired.payload, maintenanceRevision: 1, fsrsLastReviewedAt: grade.clientUpdatedAt, deferredUntil: at(3600),
+      });
+      if (scenario === "shared") {
+        await ownerPool.query("INSERT INTO org.workspace_memberships(workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+          [workspaceId, targetUserId]);
+        await apply(target, destination, [competing]);
+      }
+      await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId }, UPGRADE_CAPABILITIES);
+      const page = await pull(target, destination, 0, 0, 20);
+      const hold = page.changes.find((row) => row.entityType === "review_deferral");
+      const schedule = async () => studyScheduleSchema.parse(await getCard(targetUserId, target.workspaceId, cardId));
+      if (scenario === "shared") {
+        assert.deepEqual(page.study.stack.map((row) => row.actionId), [competing.operationId]);
+        assert.equal(hold?.payload.lastOperationId, competing.operationId);
+        assert.equal(hold.payload.deferredUntil, competing.payload.deferredUntil);
+        const [rejected] = await push(target, destination, [undo(grade)]);
+        assert.equal(rejected.status, "rejected");
+        assert.match(rejected.error!, /invalidated by external_hold/);
+        assert.deepEqual(await schedule(), grade.payload.afterSchedule);
+        await apply(target, destination, [undo(competing)]);
+        return;
+      }
+      assert.deepEqual(page.study.stack.map((row) => row.actionId), [grade.operationId, expired.operationId]);
+      assert.equal(hold?.payload.lastOperationId, grade.operationId);
+      assert.equal(hold.payload.fsrsLastReviewedAt, null);
+      assert.equal(hold.payload.maintenanceRevision, 0);
+      assert.equal(hold.payload.deferredUntil, null);
+      await apply(target, destination, [undo(grade)]);
+      assert.deepEqual(await schedule(), newSchedule);
+      const restored = await pull(target, destination, page.nextHotChangeId, page.study.nextCancellationSequenceId, 20);
+      assert.deepEqual(restored.study.cancellations.map((row) => row.actionId), [grade.operationId]);
+      assert.equal(restored.changes.find((row) => row.entityType === "review_deferral")?.payload.deferredUntil, null);
+      assert.deepEqual(restored.study.stack.map((row) => [row.position, row.actionId]), [[2, expired.operationId]]);
+      await apply(target, destination, [undo(expired)]);
+      const final = await pull(target, destination, 0, 0, 20);
+      assert.deepEqual(final.study.stack, []);
+      assert.deepEqual(final.study.cancellations.map((row) => row.actionId), [grade.operationId, expired.operationId]);
+      assert.equal((await loadUserProgressSummary({ userId: targetUserId, timeZone: "UTC" })).summary.activeReviewDays, 0);
+    });
+  });
+}
+
+for (const scenario of ["stale clear", "stale hold", "current hold"] as const) {
+  test(`account transfer reconciles grades without a personal hold against a destination ${scenario}`, async () => {
+    await withDemoUpgradeFixture(async ({ guest, ownerPool, snapshot, subject, targetUserId, targetWorkspaceId, userIds }) => {
+      const { cardId } = snapshot;
+      const now = Date.now();
+      const at = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+      const later = studyAction(at(-700), {
+        version: 1, kind: "review_later", cardId, filter: { kind: "allCards" },
+        maintenanceRevision: 0, fsrsLastReviewedAt: null, deferredUntil: at(scenario === "stale clear" ? -600 : 3600),
+      });
+      const guestGrade = review(cardId, at(-500), 2, newSchedule);
+      await apply(guest, studyDevice(), scenario === "stale clear" ? [later, guestGrade] : [later]);
+      await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId }, UPGRADE_CAPABILITIES);
+
+      const target = { workspaceId: targetWorkspaceId, userId: targetUserId };
+      const member = { workspaceId: targetWorkspaceId, userId: randomUUID() };
+      userIds.push(member.userId);
+      await ownerPool.query("INSERT INTO org.user_settings(user_id) VALUES ($1)", [member.userId]);
+      await ownerPool.query("INSERT INTO org.workspace_memberships(workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [targetWorkspaceId, member.userId]);
+      const device = studyDevice();
+      const destination = studyDevice();
+      const schedule = async () => studyScheduleSchema.parse(await getCard(targetUserId, targetWorkspaceId, cardId));
+      const before = await schedule();
+      const revision = scenario === "stale clear" ? 1 : 0;
+      const practice = practiceRating(cardId, at(-400), 2);
+      const first = review(cardId, at(-300), 2, before);
+      const second = review(cardId, at(-200), 2, first.payload.afterSchedule);
+      await apply(member, device, [
+        practice, { ...first, payload: { ...first.payload, maintenanceRevision: revision } },
+        { ...second, payload: { ...second.payload, maintenanceRevision: revision + 1 } },
+      ]);
+      const competing = studyAction(at(-100), {
+        ...later.payload, maintenanceRevision: revision + 2, fsrsLastReviewedAt: second.clientUpdatedAt, deferredUntil: at(7200),
+      });
+      if (scenario === "current hold") await apply(target, destination, [competing]);
+      const prior = await pull(target, destination, 0, 0, 50);
+      const priorHold = prior.changes.find((row) => row.entityType === "review_deferral");
+      assert.ok(priorHold);
+      await ownerPool.query("SELECT community.transfer_account_community($1, $2)", [member.userId, targetUserId]);
+      const page = await pull(target, destination, 0, 0, 50);
+      const hold = page.changes.find((row) => row.entityType === "review_deferral");
+      assert.equal(hold?.entityId, priorHold.entityId);
+      if (scenario === "current hold") {
+        assert.deepEqual(page.study.stack.map((row) => row.actionId), [competing.operationId, practice.operationId]);
+        assert.equal(hold?.payload.lastOperationId, competing.operationId);
+        assert.equal(hold.payload.deferredUntil, competing.payload.deferredUntil);
+        const [rejected] = await push(target, destination, [undo(second)]);
+        assert.equal(rejected.status, "rejected");
+        assert.match(rejected.error!, /invalidated by external_hold/);
+        await apply(target, destination, [undo(competing), undo(practice)]);
+        assert.deepEqual(await schedule(), second.payload.afterSchedule);
+      } else {
+        assert.deepEqual(page.study.stack.map((row) => row.actionId), [second.operationId, first.operationId, practice.operationId]);
+        assert.equal(hold.payload.lastOperationId, second.operationId);
+        assert.equal(hold.payload.deferredUntil, null);
+        assert.ok(hold.payload.clientUpdatedAt > priorHold.payload.clientUpdatedAt);
+        await apply(target, destination, [undo(second)]);
+        assert.deepEqual(await schedule(), first.payload.afterSchedule);
+        await apply(target, destination, [undo(first), undo(practice)]);
+        assert.deepEqual(await schedule(), before);
+      }
+      const restored = await pull(target, destination, page.nextHotChangeId, page.study.nextCancellationSequenceId, 50);
+      assert.equal(restored.changes.find((row) => row.entityType === "review_deferral")?.payload.deferredUntil, null);
+      assert.deepEqual(restored.study.stack, []);
+    });
+  });
+}
 
 test("guest transfers compare holds and clears by current basis and original tap time", async () => {
   await withDemoUpgradeFixture(async (fixture) => {

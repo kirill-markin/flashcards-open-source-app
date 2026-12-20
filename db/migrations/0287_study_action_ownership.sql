@@ -121,6 +121,27 @@ BEGIN
     DELETE FROM sync.hot_changes AS change USING moved
     WHERE change.workspace_id = moved.workspace_id AND change.entity_type = 'review_deferral'
       AND change.entity_id = moved.deferral_id::TEXT
+  ), grades AS (
+    SELECT DISTINCT ON (action.workspace_id, action.card_id) action.*
+    FROM unnest(retained_workspaces) AS workspace(id)
+    CROSS JOIN LATERAL (
+      SELECT * FROM content.study_actions WHERE user_id = source_user_id AND workspace_id = workspace.id
+      ORDER BY action_sequence DESC LIMIT 20
+    ) AS action
+    WHERE action.kind = 'review_rating' AND action.invalidated_at IS NULL
+      AND action.occurred_at > statement_timestamp() - interval '24 hours'
+      AND NOT EXISTS (SELECT 1 FROM content.study_cancellations WHERE action_id = action.action_id)
+    ORDER BY action.workspace_id, action.card_id, action.action_sequence DESC
+  ), source_holds AS (
+    SELECT * FROM moved
+    UNION ALL
+    -- A grade without a personal row still clears a stale destination hold.
+    SELECT grade.user_id, grade.workspace_id, grade.card_id, NULL, NULL,
+      (grade.payload->'beforeSchedule'->>'fsrsLastReviewedAt')::timestamptz, grade.result_revision - 1,
+      grade.occurred_at, grade.replica_id, grade.action_id::text, statement_timestamp(), statement_timestamp()
+    FROM grades AS grade JOIN content.review_deferrals AS target USING (workspace_id, card_id)
+    WHERE target.user_id = target_user_id AND grade.result_deferral_operation_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM moved WHERE workspace_id = grade.workspace_id AND card_id = grade.card_id)
   ), candidates AS (
     -- Both owners' holds and clears compete only on the current scheduling basis.
     SELECT hold.*, COALESCE(latest.client_updated_at, hold.client_updated_at) AS authored_at,
@@ -130,9 +151,9 @@ BEGIN
        AND (card.maintenance_reset_at IS NULL OR (card.maintenance_reset_at < hold.client_updated_at
          AND (card.review_deferral_invalidated_revision > 0 OR card.maintenance_reset_at < hold.updated_at)))) AS matches_basis
     FROM (
-      SELECT * FROM moved
+      SELECT * FROM source_holds
       UNION ALL
-      SELECT target.* FROM moved JOIN content.review_deferrals AS target USING (workspace_id, card_id)
+      SELECT target.* FROM source_holds JOIN content.review_deferrals AS target USING (workspace_id, card_id)
       WHERE target.user_id = target_user_id
     ) AS hold
     JOIN content.cards AS card USING (workspace_id, card_id)
@@ -150,16 +171,27 @@ BEGIN
     FROM candidates AS source LEFT JOIN candidates AS target
       ON target.workspace_id = source.workspace_id AND target.card_id = source.card_id
         AND target.user_id = target_user_id
-    WHERE source.user_id = source_user_id AND source.matches_basis
-      AND (target.deferral_id IS NULL OR NOT target.matches_basis OR
+    WHERE source.user_id = source_user_id AND (
+      (source.matches_basis AND (target.deferral_id IS NULL OR NOT target.matches_basis OR
         (source.authored_at, source.last_modified_by_replica_id, source.last_operation_id COLLATE "C")
-          > (target.authored_at, target.last_modified_by_replica_id, target.last_operation_id COLLATE "C"))
+          > (target.authored_at, target.last_modified_by_replica_id, target.last_operation_id COLLATE "C")))
+      -- A grade's clear retains its previous basis. Preserve it for Undo only
+      -- when there is no current destination hold or clear to displace.
+      OR (source.deleted_at IS NOT NULL AND target.matches_basis IS NOT TRUE AND EXISTS (
+        SELECT 1 FROM grades WHERE workspace_id = source.workspace_id AND card_id = source.card_id
+      ))
+    )
+  ), bound_grades AS (
+    -- Bind only the newest grade to its published clear. Its predecessor stays null for the next Undo.
+    UPDATE content.study_actions AS action SET result_deferral_operation_id = winners.last_operation_id
+    FROM winners JOIN grades USING (workspace_id, card_id)
+    WHERE winners.deferral_id IS NULL AND action.action_id = grades.action_id
   ), lost_lineage AS (
     -- Only the winning owner's chain can restore holds on the merged card.
     UPDATE content.study_actions AS action
       SET invalidated_at = statement_timestamp(), invalidation_reason = 'external_hold'
-    FROM moved LEFT JOIN winners USING (workspace_id, card_id)
-    WHERE action.workspace_id = moved.workspace_id AND action.card_id = moved.card_id
+    FROM source_holds AS source LEFT JOIN winners USING (workspace_id, card_id)
+    WHERE action.workspace_id = source.workspace_id AND action.card_id = source.card_id
       AND action.user_id = CASE WHEN winners.card_id IS NULL THEN source_user_id ELSE target_user_id END
       AND action.kind IN ('review_later', 'review_rating') AND action.invalidated_at IS NULL
       AND action.occurred_at > statement_timestamp() - interval '24 hours'
