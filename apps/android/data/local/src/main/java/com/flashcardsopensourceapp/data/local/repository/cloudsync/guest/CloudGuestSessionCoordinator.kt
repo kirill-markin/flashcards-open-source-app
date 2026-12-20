@@ -129,6 +129,10 @@ class CloudGuestSessionCoordinator(
             !preferencesStore.hasOfflineCardAdditionGuideEvidence(workspaceId)
         ) return null
 
+        if (hasReviewActions && interruptedCloudGuest?.workspaceId != workspaceId) {
+            syncLocalStore.verifyOfflineStudyFork(workspaceId)
+        }
+
         fun requireCurrentInstallation() {
             check(preferencesStore.currentCloudSettings() == settings &&
                 preferencesStore.currentServerConfiguration() == configuration &&
@@ -518,7 +522,7 @@ class CloudGuestSessionCoordinator(
                 if (guestSessionStore.loadSession(guest.workspaceId, configuration) == null) saveGuestSession(guest)
                 restoreGuestIdentity(database, preferencesStore, guest)
             } else {
-                resetCoordinator.preserveUnverifiedGuestTransfer(guest, null)
+                resetCoordinator.preserveUnverifiedGuestTransfer(guest, null, syncLocalStore)
             }
         }
     }
@@ -614,7 +618,7 @@ class CloudGuestSessionCoordinator(
             return null
         }
         if (recoveryState.reason == CloudCredentialRecoveryReason.GUEST_SESSION_MISSING) {
-            resetCoordinator.resumeMissingGuestDisconnection(recoveryState)
+            resetCoordinator.resumeMissingGuestDisconnection(recoveryState, syncLocalStore)
         }
         withContext(Dispatchers.IO) {
             preferencesStore.loadPendingGuestUpgrade()
@@ -806,6 +810,7 @@ class CloudGuestSessionCoordinator(
             if (remoteWorkspaceIsEmpty && sourceWorkspace != null &&
                 sourceWorkspace.workspaceId != session.workspaceId
             ) {
+                syncLocalStore.verifyOfflineStudyFork(sourceWorkspace.workspaceId)
                 preserveReferencedWorkspaceMediaAssets(
                     database = database,
                     sourceWorkspaceId = sourceWorkspace.workspaceId,
@@ -819,6 +824,9 @@ class CloudGuestSessionCoordinator(
                 preferencesStore.loadCloudCredentialRecoveryState() == null && preferencesStore.loadGuestUpgradeCheckpoint() == null
             ) { "The original workspace changed before activating the guest." }
             requireStoredGuestSession(session)
+            if (remoteWorkspaceIsEmpty && sourceWorkspace?.workspaceId != session.workspaceId) {
+                syncLocalStore.recordLocalBootstrap(session.workspaceId, session.userId)
+            }
             val resultingWorkspace = syncLocalStore.migrateLocalShellToLinkedWorkspace(
                 workspace = workspaceSummary,
                 remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty

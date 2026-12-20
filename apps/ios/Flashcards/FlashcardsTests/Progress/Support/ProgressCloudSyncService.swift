@@ -76,6 +76,8 @@ enum ProgressCloudOperation: Equatable {
 
 @MainActor
 final class ProgressCloudSyncService: CloudSyncServing {
+    var reportWorkspaces: (() throws -> [Workspace])?
+    var accountResponse: (() async throws -> CloudAccountSnapshot)?
     var serverSummary: UserProgressSummary
     var serverSeries: UserProgressSeries
     var serverReviewSchedule: UserReviewSchedule
@@ -191,9 +193,18 @@ final class ProgressCloudSyncService: CloudSyncServing {
     }
 
     func fetchCloudAccount(apiBaseUrl: String, bearerToken: String) async throws -> CloudAccountSnapshot {
-        _ = apiBaseUrl
-        _ = bearerToken
-        fatalError("Not used in progress tests.")
+        guard let accountResponse else {
+            throw LocalStoreError.validation("Configure accountResponse for Progress membership confirmation")
+        }
+        return try await accountResponse()
+    }
+
+    private func fixtureWatermarks(_ marks: [ProgressReviewHistoryWatermark]) throws -> [ProgressReviewHistoryWatermark]? {
+        guard let reportWorkspaces, marks.count == 1, let mark = marks.first,
+              mark.workspaceId == "workspace-1", mark.cancellationSequenceId == 0 else { return nil }
+        return try reportWorkspaces().map {
+            ProgressReviewHistoryWatermark(workspaceId: $0.workspaceId, reviewSequenceId: mark.reviewSequenceId)
+        }
     }
 
     func loadProgressSummary(
@@ -212,7 +223,13 @@ final class ProgressCloudSyncService: CloudSyncServing {
             throw loadProgressSummaryError
         }
 
-        return self.serverSummary
+        let report = self.serverSummary
+        guard report.practicePayload == nil,
+              let marks = try fixtureWatermarks(report.reviewHistoryWatermarks) else { return report }
+        return UserProgressSummary(
+            timeZone: report.timeZone, summary: report.summary, insights: report.insights,
+            generatedAt: report.generatedAt, reviewHistoryWatermarks: marks
+        )
     }
 
     func loadProgressSeries(
@@ -235,7 +252,14 @@ final class ProgressCloudSyncService: CloudSyncServing {
             throw loadProgressSeriesError
         }
 
-        return self.serverSeries
+        let report = self.serverSeries
+        guard report.practicePayload == nil,
+              let marks = try fixtureWatermarks(report.reviewHistoryWatermarks) else { return report }
+        return UserProgressSeries(
+            timeZone: report.timeZone, from: report.from, to: report.to, dailyReviews: report.dailyReviews,
+            streakDays: report.streakDays, summary: report.summary, generatedAt: report.generatedAt,
+            reviewHistoryWatermarks: marks
+        )
     }
 
     func loadProgressReviewSchedule(
@@ -254,7 +278,12 @@ final class ProgressCloudSyncService: CloudSyncServing {
             throw loadProgressReviewScheduleError
         }
 
-        return self.serverReviewSchedule
+        let report = self.serverReviewSchedule
+        guard let marks = try fixtureWatermarks(report.reviewHistoryWatermarks) else { return report }
+        return UserReviewSchedule(
+            timeZone: report.timeZone, generatedAt: report.generatedAt, reviewHistoryWatermarks: marks,
+            totalCards: report.totalCards, buckets: report.buckets
+        )
     }
 
     // Leaderboard calls are tracked with dedicated counters and intentionally do

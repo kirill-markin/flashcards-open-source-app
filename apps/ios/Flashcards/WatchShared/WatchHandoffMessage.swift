@@ -39,18 +39,22 @@ enum WatchHandoffContractError: LocalizedError {
 
 struct WatchHandoffRequest: Codable, Hashable, Sendable {
     let contractVersion: Int
+    let supportsCatalogImport: Bool
 
     private enum CodingKeys: String, CodingKey {
         case contractVersion
+        case supportsCatalogImport
     }
 
     init(contractVersion: Int) {
         self.contractVersion = contractVersion
+        self.supportsCatalogImport = true
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.contractVersion = try decodeSupportedWatchHandoffContractVersion(container: container, key: .contractVersion)
+        self.supportsCatalogImport = try container.decodeIfPresent(Bool.self, forKey: .supportsCatalogImport) ?? false
     }
 }
 

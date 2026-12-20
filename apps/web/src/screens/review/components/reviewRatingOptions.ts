@@ -16,7 +16,7 @@ export type ReviewButtonOption = Readonly<{
 
 const reviewAnswerOptions: ReadonlyArray<ReviewRating> = [0, 2, 1, 3];
 
-function reviewRatingTitle(rating: ReviewRating, t: Translate): string {
+export function reviewRatingTitle(rating: ReviewRating, t: Translate): string {
   if (rating === 0) {
     return t("reviewScreen.ratings.again");
   }

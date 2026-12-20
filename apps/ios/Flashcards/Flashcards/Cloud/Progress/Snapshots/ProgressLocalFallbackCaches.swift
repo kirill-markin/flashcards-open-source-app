@@ -24,12 +24,19 @@ struct ProgressReviewedAtClientCacheEntry: Sendable {
 @MainActor
 final class ProgressPracticeCache {
     let observation: AnyCancellable
+    let undoObservation: AnyCancellable
     var request: ProgressPracticeRequest?
     var projection: ProgressPracticeProjection?
     var load: Task<Void, Never>?
     var answeredToday: ProgressPracticeIdentity?
+    var regradeSource: ReviewProgressBadgeSource?
 
     init(store: FlashcardsStore) {
+        self.undoObservation = NotificationCenter.default.publisher(for: LocalStudyUndo.notificationName)
+            .compactMap { $0.object as? LocalStudyUndo }
+            .sink { [weak store] change in
+                Task { @MainActor in store?.progressStudyDidUndo(change) }
+            }
         self.observation = NotificationCenter.default.publisher(for: PracticeHistoryInvalidation.notificationName)
             .compactMap { $0.object as? PracticeHistoryInvalidation }
             .sink { [weak store] change in
@@ -42,7 +49,12 @@ struct ProgressPracticeRequest: Equatable, Sendable {
     let identity: ProgressPracticeIdentity
     let reviewRevision: Int
     let summary: PersistedProgressSummaryServerBase?
+    let lifetimeReport: PersistedProgressSummaryServerBase?
     let series: PersistedProgressSeriesServerBase?
+    let removedDates: Set<String>
+    let activity: ProgressConfirmedActivity?
+    let undoActivity: ProgressUndoActivity
+    let coverage: [String: Int64]
 }
 
 extension ProgressPracticeIdentity {
@@ -54,7 +66,8 @@ extension ProgressPracticeIdentity {
         let result = try core.inReadTransaction {
             let settingsStore = WorkspaceSettingsStore(core: core)
             let settings = try settingsStore.loadCloudSettings()
-            let workspaceIds = try settingsStore.loadCachedWorkspaces().map(\.workspaceId)
+            let membership = try ProgressWorkspaceMembership.read(core: core, userId: settings.linkedUserId)
+            let workspaceIds = try membership.workspaceIds(store: settingsStore)
             guard settings.installationId == self.installationId,
                   settings.cloudState == self.scopeKey.cloudState, settings.linkedUserId == self.scopeKey.linkedUserId,
                   makeProgressWorkspaceMembershipKey(workspaceIds: workspaceIds) == self.scopeKey.workspaceMembershipKey else {
@@ -68,11 +81,20 @@ extension ProgressPracticeIdentity {
     }
 }
 
+extension WorkspaceSyncStateStore {
+    // The active checkpoint identifies the account stream even if its history is retired.
+    // Other workspaces may still have pre-merge checkpoints.
+    func progressPracticeOwnerId(settings: CloudSettings) throws -> String? {
+        guard let workspaceId = settings.activeWorkspaceId ?? settings.linkedWorkspaceId else { return nil }
+        let scope = try ReviewModeScope(workspaceId: workspaceId, cloudSettings: settings)
+        return try loadReviewModeSyncState(scope: scope).practiceOwnerId
+    }
+}
+
 extension ProgressPracticeRequest {
     @concurrent
     func readProjection(
-        databaseURL: URL, reviewSources: ProgressReviewedAtClientSources,
-        loadConfirmedActivity: @MainActor @Sendable (String) throws -> ProgressConfirmedActivity?
+        databaseURL: URL, reviewSources: ProgressReviewedAtClientSources
     ) async throws -> ProgressPracticeProjection {
         let scope = self.identity.scopeKey
         var dates = Set<String>()
@@ -83,12 +105,7 @@ extension ProgressPracticeRequest {
             let sync = WorkspaceSyncStateStore(core: core)
             let histories = try scopes.map { (scope: $0, state: try sync.loadReviewModeSyncState(scope: $0)) }
             let settings = try WorkspaceSettingsStore(core: core).loadCloudSettings()
-            let activeWorkspaceId = settings.activeWorkspaceId ?? settings.linkedWorkspaceId
-            guard let active = histories.first(where: { $0.scope.workspaceId == activeWorkspaceId }) else {
-                throw CancellationError()
-            }
-            // Reports belong to the active account. Other workspaces can still have pre-merge checkpoints.
-            let ownerId = active.state.practiceOwnerId
+            guard let ownerId = try sync.progressPracticeOwnerId(settings: settings) else { throw CancellationError() }
             let serverSummary = self.summary.flatMap {
                 $0.practiceHistoryOwnerId == ownerId && $0.scopeKey == progressSummaryScopeKey(seriesScopeKey: scope)
                     ? $0 : nil
@@ -96,7 +113,11 @@ extension ProgressPracticeRequest {
             let serverSeries = self.series.flatMap {
                 $0.practiceHistoryOwnerId == ownerId && $0.scopeKey == scope ? $0.serverBase : nil
             }
-            let lifetimeBase = serverSummary?.serverBase.practicePayload
+            // Withholding an unreplayable streak does not invalidate independent Practice counts.
+            let lifetimeBase = self.lifetimeReport.flatMap {
+                $0.practiceHistoryOwnerId == ownerId && $0.scopeKey == progressSummaryScopeKey(seriesScopeKey: scope)
+                    ? $0.serverBase.practicePayload : nil
+            }
             let periodBase = serverSeries?.practicePayload
             let marks = (lifetimeBase?.practiceHistoryWatermarks ?? []) + (periodBase?.practiceHistoryWatermarks ?? [])
             let requiredWorkspaces = Set(marks.filter { $0.practiceSequenceId > 0 }.map(\.workspaceId))
@@ -111,7 +132,7 @@ extension ProgressPracticeRequest {
                 guard state.practiceOwnerId == ownerId else {
                     // A zero watermark needs no pull, but detail must not expose rows from an older binding.
                     complete = try complete && latest == 0 && core.scalarInt(
-                        sql: "SELECT EXISTS(SELECT 1 FROM practice_answers WHERE workspace_id = ? AND owner_id = ?)",
+                        sql: "SELECT EXISTS(SELECT 1 FROM effective_practice_answers WHERE workspace_id = ? AND owner_id = ?)",
                         values: owner.bindings
                     ) == 0
                     continue
@@ -124,22 +145,37 @@ extension ProgressPracticeRequest {
                     }
                 }
                 let store = ReviewModeStore(core: core, scope: owner)
-                try lifetime.include(store: store, range: nil, cursor: cursor, watermark: lifetimeMark)
-                try period.include(store: store, range: scope.from...scope.to, cursor: cursor, watermark: periodMark)
-                let days = try core.query(
-                    sql: """
-                    SELECT answered_local_date, MIN(practice_sequence_id) FROM practice_answers
-                    WHERE workspace_id = ? AND owner_id = ? GROUP BY answered_local_date
-                    """,
-                    values: owner.bindings
-                ) { statement in
-                    (DatabaseCore.columnText(statement: statement, index: 0),
-                     DatabaseCore.columnOptionalInt64(statement: statement, index: 1))
-                }
-                for (date, firstSequence) in days {
+                let behind = reviewSources.staleWorkspaces.contains(owner.workspaceId)
+                if behind { complete = false }
+                let pendingFilter = behind ? pendingPracticeFilter : ""
+                let undos = reviewSources.undos.filter { $0.workspaceId == owner.workspaceId && $0.kind == .practiceRating }
+                var missing: [String: (card: String, date: String)] = [:]
+                for entry in reviewSources.confirmedPractice[owner.workspaceId] ?? [] {
+                    guard let event = entry.progressEvent,
+                          try core.scalarInt(
+                            sql: "SELECT EXISTS(SELECT 1 FROM practice_answers WHERE workspace_id = ? AND owner_id = ? AND attempt_id = ?)",
+                            values: owner.bindings + [.text(entry.actionId)]
+                          ) == 0 else { continue }
+                    let date = try progressReviewEventLocalDate(reviewEvent: event, fallbackTimeZone: scope.timeZone)
+                    missing[entry.actionId] = (entry.payload.cardId, date)
                     dates.insert(date)
-                    if let firstSequence, let lifetimeMark, firstSequence <= min(cursor, lifetimeMark.practiceSequenceId) {
-                        reportedDates.insert(date)
+                    complete = false
+                }
+                try lifetime.include(
+                    store: store, range: nil, cursor: cursor, watermark: lifetimeMark, pendingFilter: pendingFilter,
+                    undos: undos, report: lifetimeBase, missing: missing
+                )
+                try period.include(
+                    store: store, range: scope.from...scope.to, cursor: cursor, watermark: periodMark, pendingFilter: pendingFilter,
+                    undos: undos, report: periodBase, missing: missing
+                )
+                // Undo replay and Practice projection must use the same owner-scoped history snapshot.
+                let days = try reviewSources.practiceDays[owner.workspaceId]
+                    ?? store.progressPracticeDays(cursor: cursor, behind: behind)
+                for day in days {
+                    dates.insert(day.date)
+                    if !self.removedDates.contains(day.date), day.isReported(through: lifetimeMark) {
+                        reportedDates.insert(day.date)
                     }
                 }
             }
@@ -155,16 +191,33 @@ extension ProgressPracticeRequest {
             return (snapshot, ownerId, serverSummary, serverSeries)
         }
         let unreportedPracticeDates = dates.subtracting(reportedDates)
-        let activity = serverSeries == nil || serverSummary == nil ? try await loadConfirmedActivity(ownerId) : nil
-        if serverSeries == nil, let activity { reportedDates.formUnion(activity.dates) }
+        let activity = self.activity?.practiceHistoryOwnerId == ownerId ? self.activity : nil
+        if serverSummary != nil || activity != nil {
+            if let replay = undoActivity.summary {
+                return ProgressPracticeProjection(practice: practice, summary: replay, states: undoActivity.states)
+            }
+            reportedDates.formUnion(undoActivity.states.keys)
+        }
+        if serverSeries == nil, let activity { reportedDates.formUnion(activity.dates.subtracting(self.removedDates)) }
         let current = try serverSummary.map(ProgressStreakCheckpoint.init)
-        guard !reviewSources.hasOnlyLocalReviews || (current?.referenceDate != scope.to && serverSeries != nil)
+        guard (current?.referenceDate != scope.to && serverSeries != nil)
                 || !reportedDates.isEmpty || !dates.isEmpty
                 || (practice.lifetime?.answerCount ?? 0) > 0 || (practice.period?.answerCount ?? 0) > 0 else {
             return ProgressPracticeProjection(practice: practice, summary: nil, states: [:])
         }
         if let current { reportedDates.formUnion(current.dates) }
         let reviewDates = try reviewSources.personalReviewDates(timeZone: scope.timeZone)
+        if !self.removedDates.isEmpty && current == nil {
+            // A bounded suffix proves activity, but cannot establish a lifetime streak or freeze balance.
+            let active = reportedDates.union(serverSeries?.confirmedActivityDates ?? []).subtracting(self.removedDates)
+                .union(dates).union(reviewDates)
+            let states = Dictionary(uniqueKeysWithValues: active.filter { (scope.from...scope.to).contains($0) }.map {
+                ($0, ProgressStreakDayState.reviewed)
+            })
+            return ProgressPracticeProjection(
+                practice: practice, summary: try provisionalProgressSummary(active: active, today: scope.to), states: states
+            )
+        }
         return try makeProgressPracticeProjection(
             practice: practice, practiceDates: unreportedPracticeDates, reportedDates: reportedDates,
             reviewDates: reviewDates, checkpoint: current ?? activity?.checkpoint, serverSeries: serverSeries
@@ -172,54 +225,160 @@ extension ProgressPracticeRequest {
     }
 }
 
+// Only consecutive proven dates can extend the streak without knowing the freeze balance.
+func provisionalProgressSummary(active: Set<String>, today: String) throws -> ProgressSummary {
+    var consecutive = Set<String>()
+    if active.contains(today) { consecutive.insert(today) }
+    var day = try progressShiftLocalDateForStore(value: today, offsetDays: -1)
+    while active.contains(day) {
+        consecutive.insert(day)
+        day = try progressShiftLocalDateForStore(value: day, offsetDays: -1)
+    }
+    var summary = try makeProgressActivity(reviewDates: consecutive, today: today).summary
+    summary.isProvisional = true
+    return summary
+}
+
 @concurrent
-func hasPracticeOnDate(databaseURL: URL, scope: ReviewModeScope, localDate: String) async throws -> Bool {
+func hasPracticeOnDate(
+    databaseURL: URL, change: PracticeHistoryInvalidation, localDate: String, behind: Bool
+) async throws -> Bool {
     let core = try DatabaseCore(readOnlyDatabaseURL: databaseURL)
-    let exists = try core.scalarInt(
-        sql: """
-        SELECT EXISTS(SELECT 1 FROM practice_answers WHERE workspace_id = ? AND owner_id = ? AND answered_local_date = ?)
-        """,
-        values: scope.bindings + [.text(localDate)]
-    )
+    let exists: Bool
+    if let attempt = change.localAttempt {
+        exists = try hasEffectivePracticeAttempt(core: core, scope: change.scope, attempt: attempt)
+    } else {
+        exists = try core.scalarInt(
+            sql: """
+            SELECT EXISTS(SELECT 1 FROM effective_practice_answers WHERE workspace_id = ? AND owner_id = ?
+                AND answered_local_date = ?\(behind ? pendingPracticeFilter : ""))
+            """,
+            values: change.scope.bindings + [.text(localDate)]
+        ) == 1
+    }
     try core.close()
-    return exists == 1
+    return exists
+}
+
+// Sync may have claimed this attempt already. Only its exact ID bypasses the dispatch check.
+func hasEffectivePracticeAttempt(core: DatabaseCore, scope: ReviewModeScope, attempt: LocalPracticeAttempt) throws -> Bool {
+    try core.scalarInt(
+        sql: """
+        SELECT EXISTS(SELECT 1 FROM effective_practice_answers WHERE workspace_id = ? AND owner_id = ?
+            AND answered_local_date = ? AND attempt_id = ?)
+        """,
+        values: scope.bindings + [.text(attempt.answeredLocalDate), .text(attempt.attemptId.uuidString.lowercased())]
+    ) == 1
+}
+
+private let pendingPracticeFilter = """
+     AND EXISTS (SELECT 1 FROM outbox o WHERE o.workspace_id = effective_practice_answers.workspace_id
+                 AND o.entity_id = effective_practice_answers.attempt_id AND o.entity_type IN ('practice_answer', 'study_action')
+                 AND effective_practice_answers.practice_sequence_id IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM study_progress_dispatch d WHERE d.operation_id = o.operation_id))
+    """
+
+struct ProgressPracticeDay: Hashable, Sendable {
+    let date: String
+    let firstSequence: Int64?
+
+    func isReported(through mark: ProgressPracticeHistoryWatermark?) -> Bool {
+        guard let firstSequence, let mark else { return false }
+        return firstSequence <= mark.practiceSequenceId
+    }
+}
+
+extension ReviewModeStore {
+    func progressPracticeDays(cursor: Int64, behind: Bool) throws -> [ProgressPracticeDay] {
+        try core.query(
+            sql: """
+            SELECT answered_local_date, MIN(practice_sequence_id) FROM effective_practice_answers
+            WHERE workspace_id = ? AND owner_id = ?\(behind ? pendingPracticeFilter : "") GROUP BY answered_local_date
+            """,
+            values: scope.bindings
+        ) { statement in
+            let first = DatabaseCore.columnOptionalInt64(statement: statement, index: 1)
+            return ProgressPracticeDay(
+                date: DatabaseCore.columnText(statement: statement, index: 0),
+                firstSequence: first.flatMap { $0 <= cursor ? $0 : nil }
+            )
+        }
+    }
 }
 
 private extension ProgressPracticeCounts {
     mutating func include(
-        store: ReviewModeStore, range: ClosedRange<String>?, cursor: Int64, watermark: ProgressPracticeHistoryWatermark?
+        store: ReviewModeStore, range: ClosedRange<String>?, cursor: Int64, watermark: ProgressPracticeHistoryWatermark?,
+        pendingFilter: String, undos: [ProgressPendingUndo], report: ProgressPracticePayload?,
+        missing: [String: (card: String, date: String)]
     ) throws {
-        // A receipt removes the outbox entry before the UUID acquires a sequence. Only a pulled prefix
-        // proves which unsequenced attempts and cards are absent from this particular server total.
-        let covered = watermark.flatMap { $0.practiceSequenceId <= cursor ? $0.practiceSequenceId : nil }
-        var values = [covered.map(SQLiteValue.integer) ?? .null] + store.scope.bindings
-        var period = ""
-        if let range {
-            period = " AND answered_local_date BETWEEN ? AND ?"
-            values += [.text(range.lowerBound), .text(range.upperBound)]
-        }
+        let mark = watermark?.practiceSequenceId
+        let covered = mark == 0 || (pendingFilter.isEmpty && (mark.map { $0 <= cursor } ?? false))
+        let period = range == nil ? "" : " AND answered_local_date BETWEEN ? AND ?"
+        let bounds: [SQLiteValue] = range.map { [.text($0.lowerBound), .text($0.upperBound)] } ?? []
         let rows = try store.core.query(
             sql: """
-            SELECT COUNT(*), COUNT(DISTINCT card_id), COUNT(*) FILTER (WHERE included),
-                   COUNT(DISTINCT card_id) FILTER (WHERE included)
-            FROM (SELECT card_id, practice_sequence_id <= ? AS included FROM practice_answers
-                  WHERE workspace_id = ? AND owner_id = ?\(period))
+            SELECT card_id, COUNT(*),
+                   COUNT(*) FILTER (WHERE practice_sequence_id <= :mark),
+                   COUNT(*) FILTER (WHERE practice_sequence_id > :mark OR (practice_sequence_id IS NULL AND
+                       (:covered OR EXISTS (
+                           SELECT 1 FROM outbox o WHERE o.operation_id = effective_practice_answers.attempt_id
+                           AND o.entity_type = 'study_action' AND NOT EXISTS (
+                               SELECT 1 FROM study_progress_dispatch d WHERE d.operation_id = o.operation_id
+                           )
+                       ))))
+            FROM effective_practice_answers
+            WHERE workspace_id = ? AND owner_id = ?\(period)\(pendingFilter)
+            GROUP BY card_id
             """,
-            values: values
+            values: [mark.map(SQLiteValue.integer) ?? .null, .integer(covered ? 1 : 0)] + store.scope.bindings + bounds
         ) { statement in
-            (
-                answers: Int(DatabaseCore.columnInt64(statement: statement, index: 0)),
-                cards: Int(DatabaseCore.columnInt64(statement: statement, index: 1)),
-                coveredAnswers: Int(DatabaseCore.columnInt64(statement: statement, index: 2)),
-                coveredCards: Int(DatabaseCore.columnInt64(statement: statement, index: 3))
-            )
+            (card: DatabaseCore.columnText(statement: statement, index: 0),
+             answers: Int(DatabaseCore.columnInt64(statement: statement, index: 1)),
+             included: Int(DatabaseCore.columnInt64(statement: statement, index: 2)),
+             added: Int(DatabaseCore.columnInt64(statement: statement, index: 3)))
         }
-        guard let counts = rows.first else { throw LocalStoreError.database("Missing Practice totals") }
-        self.answers += counts.answers
-        self.cards += counts.cards
-        if covered != nil {
-            self.additionalAnswers += counts.answers - counts.coveredAnswers
-            self.additionalCards += counts.cards - counts.coveredCards
+        var cards = Set(rows.map(\.card))
+        var added = Set<String>()
+        let retained = Set(rows.compactMap { $0.included > 0 ? $0.card : nil })
+        for row in rows {
+            answers += row.answers
+            additionalAnswers += row.added
+            if row.added > 0 { added.insert(row.card) }
+            if row.answers != row.included + row.added { uncertain = true }
+        }
+        for item in missing.values where range?.contains(item.date) != false {
+            cards.insert(item.card)
+            answers += 1
+            if covered {
+                additionalAnswers += 1
+                added.insert(item.card)
+            } else {
+                uncertain = true
+            }
+        }
+        self.cards += cards.count
+        guard report != nil else { return }
+        var removed = Set<String>()
+        for undo in undos {
+            let date = try progressReviewEventLocalDate(reviewEvent: undo.event, fallbackTimeZone: "UTC")
+            guard range?.contains(date) != false else { continue }
+            switch undo.inclusion(marks: [], practice: report) {
+            case .absent: continue
+            case .unknown: uncertain = true
+            case .present:
+                if !pendingFilter.isEmpty { uncertain = true; continue }
+                additionalAnswers -= 1
+                removed.insert(undo.cardId)
+            }
+        }
+        // A missing attempt in a partial prefix cannot prove a card is new or has lost its last answer.
+        let newCards = added.subtracting(retained).subtracting(removed)
+        let lostCards = removed.subtracting(retained).subtracting(added)
+        if covered || report?.practice.answerCount == 0 {
+            additionalCards += newCards.count - lostCards.count
+        } else if !newCards.isEmpty || !lostCards.isEmpty {
+            uncertain = true
         }
     }
 }

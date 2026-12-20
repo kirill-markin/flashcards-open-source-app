@@ -139,6 +139,7 @@ extension FlashcardsStore {
         do {
             let scopeKey = try self.prepareProgressScope(now: now)
             try self.publishReviewProgressBadgeAndWidgetProgressState(scopeKey: scopeKey)
+            try self.finishPublishedStudyRefreshes()
 
             let summaryScopeKey = progressSummaryScopeKey(seriesScopeKey: scopeKey)
             let leaderboardScopeKey = self.currentProgressLeaderboardScopeKey(seriesScopeKey: scopeKey)
@@ -508,9 +509,10 @@ extension FlashcardsStore {
             guard self.isCurrentProgressPostSyncContext else {
                 return
             }
-            if self.progressObservedScopeKey == scopeKey {
+            if self.hasCurrentProgressReviewedAtClientSources(scopeKey: scopeKey) {
                 try self.publishProgressSnapshot(scopeKey: scopeKey)
                 self.publishReviewScheduleSnapshotIsolatingErrors(scopeKey: scheduleScopeKey)
+                self.publishProgressLeaderboardSnapshotIsolatingErrors(scopeKey: leaderboardScopeKey, now: now)
                 self.publishProgressStreakLeaderboardSnapshotIsolatingErrors(
                     scopeKey: leaderboardScopeKey,
                     seriesScopeKey: scopeKey,
@@ -648,8 +650,10 @@ extension FlashcardsStore {
             )
             _ = await (refreshSummary, refreshSeries, refreshReviewSchedule, refreshLeaderboard, refreshStreakLeaderboard)
 
-            if self.progressObservedScopeKey == scopeKey {
+            if self.hasCurrentProgressReviewedAtClientSources(scopeKey: scopeKey) {
                 try self.publishProgressSnapshot(scopeKey: scopeKey)
+                self.publishReviewScheduleSnapshotIsolatingErrors(scopeKey: scheduleScopeKey)
+                self.publishProgressLeaderboardSnapshotIsolatingErrors(scopeKey: leaderboardScopeKey, now: now)
                 self.publishProgressStreakLeaderboardSnapshotIsolatingErrors(
                     scopeKey: leaderboardScopeKey,
                     seriesScopeKey: scopeKey,
@@ -853,22 +857,19 @@ extension FlashcardsStore {
         reviewedTimeZone: String?,
         rating: ReviewRating
     ) throws {
-        guard let badgeSource = self.reviewProgressBadgeSource,
-              badgeSource.scopeKey == scopeKey else {
-            // Nothing is rendered for this scope yet: the first rating after a date or account change.
-            try self.publishReviewProgressBadgeState(scopeKey: scopeKey)
+        let day = try progressReviewEventLocalDate(
+            reviewEvent: ProgressReviewEventSource(
+                reviewEventId: "local-progress-mutation", reviewedAtClient: reviewedAtClient,
+                reviewedTimeZone: reviewedTimeZone, rating: rating
+            ),
+            fallbackTimeZone: scopeKey.timeZone
+        )
+        guard day == scopeKey.to else {
+            try self.applyPreviousDayReviewIfNeeded(day: day, scopeKey: scopeKey)
             return
         }
-
         self.applyReviewProgressBadgeSummary(
-            summary: try progressSummaryAfterLocalRating(
-                summary: badgeSource.summary,
-                scopeKey: scopeKey,
-                reviewedAtClient: reviewedAtClient,
-                reviewedTimeZone: reviewedTimeZone,
-                rating: rating
-            ),
-            scopeKey: scopeKey
+            summary: try self.badgeAfterAnswerToday(scopeKey: scopeKey), scopeKey: scopeKey
         )
     }
 
@@ -1007,7 +1008,7 @@ extension FlashcardsStore {
             if !isProgressVisible {
                 try self.observeProgressReviewScheduleChanges(scopeKey: scheduleScopeKey)
             }
-            let reviewProgressDataChanged = syncResult.reviewProgressDataChanged
+            let reviewProgressDataChanged = syncResult.reviewProgressDataChanged || syncResult.changedEntityTypes.contains(.studyAction)
             let hasUnrefreshedScheduleChanges = self.hasUnrefreshedProgressReviewScheduleChanges(scopeKey: scheduleScopeKey)
             guard reviewProgressDataChanged || hasUnrefreshedScheduleChanges else {
                 return
@@ -1016,9 +1017,11 @@ extension FlashcardsStore {
             if reviewProgressDataChanged {
                 self.progressReviewedAtClientRevision += 1
                 self.invalidateProgressSummaryAndSeries(scopeKey: scopeKey, summaryScopeKey: summaryScopeKey)
-                if isProgressVisible
-                    && (self.progressSummaryServerBaseCache == nil || self.progressSeriesServerBaseCache == nil) {
+                if isProgressVisible {
                     try self.publishProgressSnapshot(scopeKey: scopeKey)
+                }
+                if let refresh = syncResult.studyHistoryRefresh {
+                    try self.finishProgressStudyRefresh(refresh)
                 }
             }
 
@@ -1103,6 +1106,7 @@ extension FlashcardsStore {
         } else {
             _ = try self.prepareProgressSnapshot(now: now)
         }
+        try self.finishPublishedStudyRefreshes()
     }
 
     private func refreshVisibleProgressIfNeeded(now: Date) async {

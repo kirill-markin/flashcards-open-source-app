@@ -2,12 +2,12 @@ import { normalizeTagKey } from "../shared/tagKey";
 import { authoredTagsChanged, toDate, toNumber } from "./shared";
 import type { Card, CardMaintenanceRow, CardSnapshotInput, TimestampValue } from "./types";
 
-const scheduleFields = [
+export const scheduleFields = [
   "dueAt", "reps", "lapses", "fsrsCardState", "fsrsStepIndex", "fsrsStability", "fsrsDifficulty",
   "fsrsLastReviewedAt", "fsrsScheduledDays",
 ] as const;
 
-type SnapshotSchedule = Pick<CardSnapshotInput, typeof scheduleFields[number]>;
+export type SnapshotSchedule = Pick<CardSnapshotInput, typeof scheduleFields[number]>;
 
 export const advanceReviewDeferralRevisionSql =
   "maintenance_revision = maintenance_revision + 1, review_deferral_invalidated_revision = maintenance_revision + 1,";
@@ -21,12 +21,9 @@ export function mergeMaintenanceIntoCardSnapshot(
   card: Card,
   snapshot: CardSnapshotInput,
   reportedRevision: number,
+  schedule: SnapshotSchedule,
 ): Readonly<{ tags: ReadonlyArray<string>; schedule: SnapshotSchedule; needsCorrection: boolean }> {
   const currentRevision = toNumber(row.maintenance_revision);
-  if (currentRevision === 0 && row.maintenance_reset_at === null) {
-    return { tags: snapshot.tags, schedule: snapshot, needsCorrection: false };
-  }
-
   const observedRevision = reportedRevision <= currentRevision ? reportedRevision : 0;
   const protectedTags = new Set(Object.keys(row.maintenance_tag_removals).filter(
     (key) => row.maintenance_tag_removals[key] > observedRevision,
@@ -38,7 +35,6 @@ export function mergeMaintenanceIntoCardSnapshot(
       ...card.tags.filter((tag) => protectedTags.has(normalizeTagKey(tag))),
     ];
   const tagsChanged = authoredTagsChanged(snapshot.tags, mergedTags);
-  const schedule = row.maintenance_reset_at === null ? snapshot : card;
 
   return {
     tags: tagsChanged ? mergedTags : snapshot.tags,

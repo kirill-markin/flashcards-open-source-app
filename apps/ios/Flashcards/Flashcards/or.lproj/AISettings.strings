@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "ଡିଭାଇସ୍‌ର ତଥ୍ୟ ପୁନରୁଦ୍ଧାର ହେଉଛି";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "ଆପ୍ ଏହି ଡିଭାଇସ୍‌ର ତଥ୍ୟକୁ ପୁନରୁଦ୍ଧାର କାର୍ଯ୍ୟକ୍ଷେତ୍ର ସହ ଯୋଡ଼ିବା ଯାଏଁ ଏହି ପରଦା ଖୋଲା ରଖନ୍ତୁ।";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "ଡିଭାଇସ୍‌ର ତଥ୍ୟ ପୁନରୁଦ୍ଧାର ବିଫଳ ହେଲା।";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "ପୁନରୁଦ୍ଧାର ପାଇଁ ଥିବା କାର୍ଯ୍ୟକ୍ଷେତ୍ର ବଦଳିଛି। ଆପଣଙ୍କ ଡାଟା ଏହି ଡିଭାଇସରେ ସଞ୍ଚିତ ଅଛି। ବୈଷୟିକ ବିବରଣୀ ସହାୟତା ଦଳକୁ ପଠାନ୍ତୁ।";
+"settings.sync.schedulerDeliveryUnknown" = "ସମୟସୂଚୀ ସେଟିଂସ୍ ସିଙ୍କ୍ ହୋଇଛି କି ନାହିଁ ଯାଞ୍ଚ କରିହେଉନାହିଁ। ଆପଣଙ୍କ ଡାଟା ଏହି ଡିଭାଇସରେ ସଞ୍ଚିତ ଅଛି। ବୈଷୟିକ ବିବରଣୀ ସହାୟତା ଦଳକୁ ପଠାନ୍ତୁ।";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "ଅଧ୍ୟୟନ ଇତିହାସ ସ୍ଥାନାନ୍ତର କରିବାକୁ ମୂଳ ଅତିଥି ସେସନ୍ ପୁନରୁଦ୍ଧାର କରନ୍ତୁ। ଆପଣଙ୍କ ଉତ୍ତରଗୁଡ଼ିକ ଏହି ଡିଭାଇସରେ ସଞ୍ଚିତ ଅଛି।";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ। ତଥ୍ୟ ଏହି ଡିଭାଇସ୍‌ରେ ରହିଛି।";
 "settings.account.cloudSignIn.technicalDetails" = "ଟେକ୍ନିକାଲ୍ ବିବରଣୀ";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "ଟେକ୍ନିକାଲ୍ ବିବରଣୀ କପି କରନ୍ତୁ";

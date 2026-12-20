@@ -52,7 +52,7 @@ test("loadUserProgressSummaryInExecutor returns zero summary metrics for an empt
     },
     generatedAt: progress.generatedAt,
     reviewHistoryWatermarks: [
-      { workspaceId: "workspace-1", reviewSequenceId: 0 },
+      { workspaceId: "workspace-1", reviewSequenceId: 0, cancellationSequenceId: 0 },
     ],
     practice: { answerCount: 0, distinctCardCount: 0 },
     practiceHistoryWatermarks: [
@@ -230,8 +230,8 @@ test("loadUserProgressSummaryInExecutor reads user-wide active review dates with
     streakFreeze: createFullStreakFreeze(),
   });
   assert.deepEqual(progress.reviewHistoryWatermarks, [
-    { workspaceId: "workspace-1", reviewSequenceId: 3 },
-    { workspaceId: "workspace-2", reviewSequenceId: 2 },
+    { workspaceId: "workspace-1", reviewSequenceId: 3, cancellationSequenceId: 0 },
+    { workspaceId: "workspace-2", reviewSequenceId: 2, cancellationSequenceId: 0 },
   ]);
 });
 
@@ -273,7 +273,7 @@ test("loadUserProgressSummaryInExecutor remembers timezone and reads materialize
 
   const materializationQueries = recordedQueries.filter((query) => (
     query.text.includes("WITH target_review_events AS")
-    && query.text.includes("INSERT INTO progress.user_active_review_days")
+    && query.text.includes("progress.refresh_current_study_day")
   ));
   assert.equal(materializationQueries.length, 0);
 
@@ -320,7 +320,7 @@ test("loadUserProgressSummaryInExecutor applies user scope while reading user-wi
 
   const materializationQueries = recordedQueries.filter((query) => (
     query.text.includes("WITH target_review_events AS")
-    && query.text.includes("INSERT INTO progress.user_active_review_days")
+    && query.text.includes("progress.refresh_current_study_day")
   ));
   assert.equal(materializationQueries.length, 0);
 

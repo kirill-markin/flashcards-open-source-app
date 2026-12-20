@@ -23,6 +23,7 @@ import type {
   SyncReviewHistoryPullResult,
   TimestampValue,
 } from "../contracts/types";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "./changes";
 
 function toNumber(value: string | number | null): number | null {
   if (value === null) {
@@ -77,6 +78,8 @@ export async function processSyncReviewHistoryImportInExecutor(
   replicaId: string,
   input: SyncReviewHistoryImportInput,
 ): Promise<SyncReviewHistoryImportResult> {
+  // Serialize sequence allocation through commit so a history cursor cannot skip an uncommitted review.
+  await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
   let importedCount = 0;
   let duplicateCount = 0;
   // Resolve the importing user's public profile at most once for the whole import.

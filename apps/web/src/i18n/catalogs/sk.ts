@@ -1257,6 +1257,8 @@ const skCatalog: TranslationCatalog = {
     copyFailed: "Kopírovanie zlyhalo.",
     selectTextAriaLabel: "Vybrať a skopírovať text: {{side}}",
     actions: {
+      back: "Späť",
+      backAriaLabel: "Späť, skryť odpoveď",
       browsePublicDecks: "Prehliadať verejné balíčky",
       createCard: "Vytvoriť kartu ručne",
       createWithAi: "Vytvoriť karty pomocou AI",
@@ -1266,6 +1268,8 @@ const skCatalog: TranslationCatalog = {
       retry: "Skúsiť znova",
       revealAnswer: "Zobraziť odpoveď",
       reviewAllCards: "Opakovať všetky karty · {{count}} na opakovanie",
+      undo: "Vrátiť späť",
+      undoAriaLabel: "Vrátiť späť poslednú akciu pri učení",
     },
     aiOpenAriaLabel: "Otvoriť kartu ({{side}}) v AI chate",
     repetitionBadgeAriaLabel: "Opakovania: {{value}}",
@@ -1280,7 +1284,9 @@ const skCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Vzorec sa nepodarilo zobraziť.",
       schedulerUnavailable: "Nastavenia plánovača pracovného priestoru nie sú načítané",
-      storageFull: "Uvoľnite miesto v úložisku tohto zariadenia a znova ohodnoťte kartičku.",
+      storageFull: "Uvoľnite miesto v zariadení a skúste to znova.",
+      studyChanged: "Karta alebo pokrok v učení sa zmenili. Synchronizujte údaje a skúste to znova.",
+      undoConflict: "Túto akciu sa nepodarilo vrátiť späť, pretože sa zmenil pokrok v učení.",
     },
     leaderboardShortcut: {
       ariaLabel: "Otvoriť rebríček",

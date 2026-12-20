@@ -16,10 +16,10 @@ import {
 } from "./progressStorageRuntime";
 
 const progressReviewScheduleStorageKeyPrefix = "flashcards-progress-server-review-schedule";
-const progressServerReviewScheduleVersion = 2;
+const progressServerReviewScheduleVersion = 3;
 
 type PersistedProgressReviewSchedule = Readonly<{
-  version: 2;
+  version: typeof progressServerReviewScheduleVersion;
   scopeKey: ProgressScopeKey;
   savedAt: string;
   serverBase: ProgressReviewSchedule;
@@ -118,7 +118,7 @@ function parsePersistedProgressReviewSchedule(
   return {
     status: "hit",
     value: {
-      version: 2,
+      version: progressServerReviewScheduleVersion,
       scopeKey: parsedValue.scopeKey,
       savedAt: parsedValue.savedAt,
       serverBase,
@@ -171,7 +171,7 @@ export function storePersistedProgressReviewSchedule(
   assertProgressReviewScheduleTimeZone(serverBase, expectedTimeZone);
 
   const persistedValue: PersistedProgressReviewSchedule = {
-    version: 2,
+    version: progressServerReviewScheduleVersion,
     scopeKey,
     savedAt: new Date().toISOString(),
     serverBase,

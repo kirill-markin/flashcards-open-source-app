@@ -170,7 +170,7 @@ describe("progress API endpoints", () => {
         timeZone: "Europe/Madrid",
         generatedAt: "2026-04-18T09:15:00.000Z",
         reviewHistoryWatermarks: [
-          { workspaceId: "workspace-1", reviewSequenceId: 42 },
+          { workspaceId: "workspace-1", reviewSequenceId: 42, cancellationSequenceId: 7 },
         ],
         summary: createProgressSummaryValue(1, true, "2026-04-03", 2),
       }), {
@@ -188,7 +188,7 @@ describe("progress API endpoints", () => {
       timeZone: "Europe/Madrid",
       generatedAt: "2026-04-18T09:15:00.000Z",
       reviewHistoryWatermarks: [
-        { workspaceId: "workspace-1", reviewSequenceId: 42 },
+        { workspaceId: "workspace-1", reviewSequenceId: 42, cancellationSequenceId: 7 },
       ],
       summary: createProgressSummaryValue(1, true, "2026-04-03", 2),
       insights: null,

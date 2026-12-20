@@ -1256,6 +1256,8 @@ const ptPtCatalog: TranslationCatalog = {
     copyFailed: "Não foi possível copiar.",
     selectTextAriaLabel: "Selecionar e copiar texto: {{side}}",
     actions: {
+      back: "Voltar",
+      backAriaLabel: "Voltar, ocultar resposta",
       browsePublicDecks: "Explorar baralhos públicos",
       createCard: "Criar um cartão manualmente",
       createWithAi: "Criar cartões com IA",
@@ -1265,6 +1267,8 @@ const ptPtCatalog: TranslationCatalog = {
       retry: "Tentar novamente",
       revealAnswer: "Mostrar resposta",
       reviewAllCards: "Rever todos os cartões · {{count}} por rever",
+      undo: "Desfazer",
+      undoAriaLabel: "Desfazer a última ação de estudo",
     },
     aiOpenAriaLabel: "Abrir no chat com IA ({{side}} do cartão)",
     repetitionBadgeAriaLabel: "Repetições: {{value}}",
@@ -1279,7 +1283,9 @@ const ptPtCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Não foi possível apresentar a fórmula.",
       schedulerUnavailable: "As definições do agendador do espaço de trabalho ainda não foram carregadas",
-      storageFull: "Liberte espaço de armazenamento neste dispositivo e volte a avaliar o cartão.",
+      storageFull: "Liberta espaço neste dispositivo e tenta novamente.",
+      studyChanged: "O cartão ou o teu progresso no estudo mudou. Sincroniza e tenta novamente.",
+      undoConflict: "Não foi possível desfazer esta ação porque o progresso no estudo mudou.",
     },
     leaderboardShortcut: {
       ariaLabel: "Abrir as classificações",

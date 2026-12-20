@@ -9,19 +9,38 @@ private enum HotBootstrapProjection {
 struct InitialHotStateSyncResult: Hashable {
     let syncResult: CloudSyncResult
     let requiresPostPushHotHydration: Bool
+    let schedulerSettings: WorkspaceSchedulerSettings?
 }
 
 extension CloudSyncRunner {
-    /// Bootstraps the blocking mutable current state first.
-    ///
-    /// Every request to `\(syncBasePath)/bootstrap` must use the same explicit
-    /// nullable `cursor` contract documented in `BootstrapPullRequest` above and
-    /// accepted by `apps/backend/src/sync/contracts/input.ts`. Keep this flow aligned with
-    /// `apps/backend/src/sync/contracts/input.ts` `syncBootstrapPullInputSchema`.
-    ///
-    /// If the remote workspace is empty, the local workspace becomes the source
-    /// of truth through bootstrap push/import instead of replaying the entire
-    /// outbox through normal sync/push.
+    private func bootstrapSchedulerSettings(
+        page: RemoteBootstrapPullResponseEnvelope, workspaceId: String
+    ) throws -> WorkspaceSchedulerSettings? {
+        guard let entry = page.entries.first, entry.entityType == .workspaceSchedulerSettings else {
+            if try database.hasPendingStudyRating(workspaceId: workspaceId) {
+                throw LocalStoreError.validation("Missing canonical scheduler settings for workspace \(workspaceId)")
+            }
+            return nil
+        }
+        guard entry.entityId == workspaceId, case .workspaceSchedulerSettings(let payload) = entry.payload else {
+            throw LocalStoreError.validation("Invalid scheduler settings entry \(entry.entityId) in workspace \(workspaceId)")
+        }
+        return CloudSyncMapper.makeWorkspaceSchedulerSettings(payload: payload)
+    }
+
+    func loadCanonicalScheduler(
+        linkedSession: CloudLinkedSession, installationId: String, syncBasePath: String
+    ) async throws -> WorkspaceSchedulerSettings {
+        let page = try await loadHotBootstrapPage(
+            linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath,
+            cursor: nil, projection: .all
+        )
+        guard let settings = try bootstrapSchedulerSettings(page: page, workspaceId: linkedSession.workspaceId) else {
+            throw LocalStoreError.validation("Missing scheduler settings after bootstrap of \(linkedSession.workspaceId)")
+        }
+        return settings
+    }
+
     func performInitialHotStateSync(
         linkedSession: CloudLinkedSession,
         workspaceId: String,
@@ -38,21 +57,21 @@ extension CloudSyncRunner {
             projection: .all
         )
 
+        try database.withHotSyncTransaction(session: linkedSession, installationId: installationId, scope: scope) { store in
+            guard let store else { return }
+            try database.core.execute(
+                sql: "UPDATE study_state SET stack_generation = stack_generation + 1, cursor = 0 WHERE workspace_id = ? AND owner_id = ?",
+                values: store.scope.bindings
+            )
+            try database.core.execute(
+                sql: "UPDATE study_repairs SET hot_id = NULL WHERE workspace_id = ? AND owner_id = ?",
+                values: store.scope.bindings
+            )
+        }
         if firstPage.remoteIsEmpty {
-            guard try self.database.reviewModeSyncScope(session: linkedSession, installationId: installationId) == scope else {
-                throw CancellationError()
-            }
-            return InitialHotStateSyncResult(
-                syncResult: try await self.bootstrapEmptyRemoteWorkspace(
-                    firstPage: firstPage,
-                    scope: scope,
-                    linkedSession: linkedSession,
-                    workspaceId: workspaceId,
-                    installationId: installationId,
-                    syncBasePath: syncBasePath,
-                    deferringUserAdditions: deferringUserAdditions
-                ),
-                requiresPostPushHotHydration: false
+            return try await bootstrapEmptyRemoteWorkspace(
+                firstPage: firstPage, scope: scope, linkedSession: linkedSession, workspaceId: workspaceId,
+                installationId: installationId, syncBasePath: syncBasePath, deferringUserAdditions: deferringUserAdditions
             )
         }
 
@@ -80,6 +99,7 @@ extension CloudSyncRunner {
         var includedDeferrals = true
         var pendingLocalHotEntityKeys = Set<PendingLocalHotEntityKey>()
         var appliedBootstrapHotEntityKeys = Set<PendingLocalHotEntityKey>()
+        let scheduler = try bootstrapSchedulerSettings(page: firstPage, workspaceId: workspaceId)
         var requiresPostPushHotHydration = false
 
         while true {
@@ -90,6 +110,10 @@ extension CloudSyncRunner {
             let page = try self.database.withHotSyncTransaction(
                 session: linkedSession, installationId: installationId, scope: scope
             ) { reviewStore in
+                if cursor == nil, let scheduler, let reviewStore,
+                   try database.hasPendingSchedulerSettings(workspaceId: workspaceId) {
+                    _ = try database.prepareSeededScheduler(scope: reviewStore.scope, remote: scheduler)
+                }
                 let latestPending = try self.loadPendingLocalHotEntityKeys(workspaceId: workspaceId)
                 if !latestPending.isDisjoint(with: appliedBootstrapHotEntityKeys) {
                     requiresPostPushHotHydration = true
@@ -105,6 +129,13 @@ extension CloudSyncRunner {
                     let key = self.makePendingLocalHotEntityKey(entityType: entry.entityType, entityId: entry.entityId)
                     if let key, pendingLocalHotEntityKeys.contains(key) {
                         requiresPostPushHotHydration = true
+                        continue
+                    }
+                    if entry.entityType == .workspaceSchedulerSettings, let scheduler {
+                        if try database.applyBootstrapSchedulerIfClean(workspaceId: workspaceId, canonical: scheduler) {
+                            changes.record(SyncApplyResult(didApply: true, reviewScheduleImpact: false), entityType: entry.entityType)
+                            appliedBootstrapHotEntityKeys.insert(PendingLocalHotEntityKey(entityType: entry.entityType, entityId: workspaceId))
+                        }
                         continue
                     }
                     let applied = try self.database.syncApplier.applySyncBootstrapEntry(
@@ -135,7 +166,8 @@ extension CloudSyncRunner {
             result = result.merging(page)
             if !currentPage.hasMore {
                 return InitialHotStateSyncResult(
-                    syncResult: result, requiresPostPushHotHydration: requiresPostPushHotHydration
+                    syncResult: result, requiresPostPushHotHydration: requiresPostPushHotHydration,
+                    schedulerSettings: scheduler
                 )
             }
             guard let nextCursor = currentPage.nextCursor, !nextCursor.isEmpty, nextCursor != cursor else {
@@ -388,10 +420,8 @@ extension CloudSyncRunner {
             workspaceId: workspaceId,
             changeId: bootstrapHotChangeId
         )
-        try self.database.setHasHydratedHotState(
-            workspaceId: workspaceId,
-            hasHydratedHotState: true
-        )
+        if try database.hasPendingStudyRating(workspaceId: workspaceId) { return true }
+        try database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: true)
         return false
     }
 
@@ -403,28 +433,62 @@ extension CloudSyncRunner {
         installationId: String,
         syncBasePath: String,
         deferringUserAdditions: Bool
-    ) async throws -> CloudSyncResult {
-        try self.database.prepareReferencedMediaAssetUploadsForHotBootstrap(workspaceId: workspaceId)
-        let (snapshot, hasReviewHistory) = try self.database.core.inReadTransaction {
-            let snapshot = try self.database.loadHotBootstrapPushSnapshot(
+    ) async throws -> InitialHotStateSyncResult {
+        try database.prepareReferencedMediaAssetUploadsForHotBootstrap(workspaceId: workspaceId)
+        let remote = try bootstrapSchedulerSettings(page: firstPage, workspaceId: workspaceId)
+        let (snapshot, baseline) = try database.withHotSyncTransaction(
+            session: linkedSession, installationId: installationId, scope: scope
+        ) { store in
+            let baseline: WorkspaceSchedulerSettings?
+            if let remote, let store {
+                baseline = try database.prepareSeededScheduler(scope: store.scope, remote: remote)
+                // Order edits during upload after the local baseline being sent to the seed.
+                if let baseline,
+                   try database.workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: workspaceId)
+                    .lastOperationId == baseline.lastOperationId {
+                    _ = try database.applyBootstrapSchedulerIfClean(workspaceId: workspaceId, canonical: baseline)
+                }
+            } else if remote == nil {
+                baseline = try database.workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: workspaceId)
+            } else {
+                baseline = nil
+            }
+            let snapshot = try database.loadHotBootstrapPushSnapshot(
                 workspaceId: workspaceId, installationId: installationId, deferringUserAdditions: deferringUserAdditions
             )
-            let hasReviewHistory = try !self.database.loadReviewEvents(workspaceId: workspaceId).isEmpty
-            return (snapshot, hasReviewHistory)
+            if try database.core.scalarInt(
+                sql: """
+                SELECT EXISTS(SELECT 1 FROM review_events WHERE workspace_id = :workspace AND review_event_id NOT IN (
+                    SELECT action_id FROM nonimportable_study_answers WHERE workspace_id = :workspace))
+                """, values: [.text(workspaceId)]
+            ) == 1 {
+                try database.setPendingReviewHistoryImport(workspaceId: workspaceId, pendingReviewHistoryImport: true)
+            }
+            if !snapshot.schedulerReplay.isEmpty {
+                guard let remote, let store else {
+                    throw LocalStoreError.validation("Missing scheduler settings or owner before bootstrap of \(workspaceId)")
+                }
+                var replay = try BootstrapSchedulerReplay(scope: store.scope, canonical: baseline ?? remote)
+                try replay.validate(snapshot.schedulerReplay)
+            }
+            try database.outboxStore.markDispatched(workspaceId: workspaceId, entries: snapshot.coveredOutboxEntries)
+            return (snapshot, baseline)
+        }
+        var entries = snapshot.entries
+        if let baseline {
+            entries.append(SyncBootstrapEntryEnvelope(
+                entry: SyncBootstrapEntry(
+                    entityType: .workspaceSchedulerSettings, entityId: workspaceId,
+                    action: .upsert, payload: .workspaceSchedulerSettings(baseline)
+                ), pendingUserAddition: false
+            ))
         }
         let coveredOutboxEntries = snapshot.coveredOutboxEntries
         let coveredReviewEventCount = coveredOutboxEntries.filter { $0.operation.entityType == .reviewEvent }.count
         let coveredScheduleImpactCount = coveredOutboxEntries.filter(\.reviewScheduleImpact).count
 
-        if hasReviewHistory {
-            try self.database.setPendingReviewHistoryImport(
-                workspaceId: workspaceId,
-                pendingReviewHistoryImport: true
-            )
-        }
-
-        var bootstrapHotChangeId: Int64 = 0
-        if snapshot.entries.isEmpty == false {
+        var bootstrapHotChangeId = firstPage.bootstrapHotChangeId
+        if entries.isEmpty == false {
             let response: RemoteBootstrapPushResponseEnvelope = try await self.transport.request(
                 apiBaseUrl: linkedSession.apiBaseUrl,
                 authorizationHeader: linkedSession.authorization.headerValue,
@@ -440,24 +504,46 @@ extension CloudSyncRunner {
                     isAutomation: AutomationRun.current.isAutomation,
                     isTestDistribution: TestDistribution.isTestDistribution,
                     includeMediaAssets: true,
-                    entries: snapshot.entries
+                    entries: entries
                 )
             )
-            guard let responseHotChangeId = response.bootstrapHotChangeId else {
-                throw LocalStoreError.validation("Bootstrap push response is missing bootstrapHotChangeId")
+            guard response.appliedEntriesCount == entries.count, let responseHotChangeId = response.bootstrapHotChangeId,
+                  responseHotChangeId >= firstPage.bootstrapHotChangeId else {
+                throw LocalStoreError.validation("Incomplete bootstrap response for \(entries.count) entries in \(workspaceId)")
             }
 
             bootstrapHotChangeId = responseHotChangeId
         }
 
-        let unavailable = try self.database.withHotSyncTransaction(
+        // A successful snapshot does not report which settings won. Read them
+        // before retiring any writes or sending grades against that version.
+        let confirmed: WorkspaceSchedulerSettings?
+        if remote != nil && !entries.isEmpty {
+            confirmed = try await loadCanonicalScheduler(
+                linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath
+            )
+        } else {
+            confirmed = remote
+        }
+        var changedEntityTypes = Set(entries.map(\.entry.entityType))
+        let (unavailable, requiresHydration) = try self.database.withHotSyncTransaction(
             session: linkedSession, installationId: installationId, scope: scope
         ) { store in
+            if try database.hasPendingStudyRating(workspaceId: workspaceId) {
+                guard let confirmed, let store, !snapshot.schedulerReplay.isEmpty else {
+                    throw LocalStoreError.validation("Offline grade added during bootstrap of \(workspaceId). Retry sync.")
+                }
+                var replay = try BootstrapSchedulerReplay(scope: store.scope, canonical: confirmed)
+                try replay.validate(snapshot.schedulerReplay)
+            }
             let acknowledgedOperationIds = coveredOutboxEntries.map(\.operationId)
             try self.database.acknowledgeFirstCardAddition(
                 operationIds: acknowledgedOperationIds, userId: linkedSession.userId
             )
             try self.database.deleteOutboxEntries(operationIds: acknowledgedOperationIds)
+            if let confirmed, try database.applyBootstrapSchedulerIfClean(workspaceId: workspaceId, canonical: confirmed) {
+                changedEntityTypes.insert(.workspaceSchedulerSettings)
+            }
             if coveredScheduleImpactCount > 0 {
                 try self.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: workspaceId)
             }
@@ -465,23 +551,19 @@ extension CloudSyncRunner {
                 workspaceId: workspaceId,
                 changeId: bootstrapHotChangeId
             )
-            try self.database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: true)
+            let requiresHydration = try !snapshot.schedulerReplay.isEmpty || database.hasPendingSchedulerSettings(workspaceId: workspaceId)
+            try self.database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: !requiresHydration)
             if let store {
                 let included = firstPage.reviewDeferralsIncluded == true
                 try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(
                     scope: store.scope, changeId: included ? firstPage.bootstrapHotChangeId : nil
                 )
-                return !included
+                return (!included, requiresHydration)
             }
-            return false
+            return (false, requiresHydration)
         }
 
-        var changedEntityTypes = Set<SyncEntityType>()
-        if snapshot.entries.isEmpty == false {
-            changedEntityTypes.formUnion(snapshot.entries.map(\.entry.entityType))
-        }
-
-        return CloudSyncResult(
+        let result = CloudSyncResult(
             appliedPullChangeCount: 0,
             reviewScheduleImpactingPullChangeCount: 0,
             changedEntityTypes: changedEntityTypes,
@@ -495,5 +577,105 @@ extension CloudSyncRunner {
             entitlement: nil,
             reviewModeSyncIssue: unavailable ? reviewModeSyncUnavailable : nil
         )
+        return InitialHotStateSyncResult(
+            syncResult: result, requiresPostPushHotHydration: requiresHydration, schedulerSettings: confirmed
+        )
+    }
+}
+
+extension CloudSyncRunner {
+    // A rejection (or a duplicate behind our cursor) has no future hot change to wait for.
+    func repairStudyChanges(
+        linkedSession: CloudLinkedSession, installationId: String, syncBasePath: String
+    ) async throws -> CloudSyncResult {
+        guard let scope = try database.reviewModeSyncScope(session: linkedSession, installationId: installationId) else {
+            return .noChanges
+        }
+        let repairs = try database.core.query(
+            sql: """
+            SELECT card_id, reason, predecessor FROM study_repairs
+            WHERE workspace_id = ? AND owner_id = ? AND hot_id IS NULL ORDER BY card_id
+            """,
+            values: scope.bindings
+        ) { statement in
+            (
+                id: DatabaseCore.columnText(statement: statement, index: 0),
+                reason: DatabaseCore.columnOptionalText(statement: statement, index: 1),
+                predecessor: DatabaseCore.columnOptionalText(statement: statement, index: 2)
+            )
+        }
+        guard !repairs.isEmpty else { return .noChanges }
+        let ids = Set(repairs.map(\.id))
+        let messages = repairs.compactMap(\.reason)
+        let needsHolds = !messages.isEmpty || repairs.contains { $0.predecessor != nil }
+        var cards = [String: SyncBootstrapEntry]()
+        var holds = [String: SyncBootstrapEntry]()
+        var cursor: String?
+        var watermark: Int64?
+        repeat {
+            try Task.checkCancellation()
+            let page = try await loadHotBootstrapPage(
+                linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath,
+                cursor: cursor, projection: .all
+            )
+            guard !needsHolds || page.reviewDeferralsIncluded == true,
+                  watermark == nil || watermark == page.bootstrapHotChangeId else {
+                throw LocalStoreError.validation("Incomplete study repair snapshot for \(ids.sorted()): \(messages)")
+            }
+            watermark = page.bootstrapHotChangeId
+            for entry in page.entries {
+                switch entry.payload {
+                case .card(let card) where ids.contains(card.cardId):
+                    cards[card.cardId] = CloudSyncMapper.makeSyncBootstrapEntry(workspaceId: scope.workspaceId, entry: entry)
+                case .reviewDeferral(let hold) where ids.contains(hold.cardId):
+                    holds[hold.cardId] = CloudSyncMapper.makeSyncBootstrapEntry(workspaceId: scope.workspaceId, entry: entry)
+                default: break
+                }
+            }
+            if !page.hasMore { break }
+            guard let next = page.nextCursor, !next.isEmpty, next != cursor else {
+                throw LocalStoreError.validation("Study repair cursor stalled for workspace \(scope.workspaceId)")
+            }
+            cursor = next
+        } while true
+
+        return try database.withHotSyncTransaction(
+            session: linkedSession, installationId: installationId, scope: scope
+        ) { store in
+            guard let store else { throw CancellationError() }
+            var changes = HotSyncPageChanges()
+            for id in ids {
+                guard let card = cards[id] else {
+                    throw LocalStoreError.validation("Missing canonical study card \(id) in \(scope.workspaceId): \(messages)")
+                }
+                let applied = try database.syncApplier.applySyncBootstrapEntry(
+                    workspaceId: scope.workspaceId, entry: card, reviewStore: store
+                )
+                changes.record(applied, entityType: .card)
+                guard needsHolds else { continue }
+                if let hold = holds[id] {
+                    let result = try database.syncApplier.applySyncBootstrapEntry(
+                        workspaceId: scope.workspaceId, entry: hold, reviewStore: store
+                    )
+                    changes.record(result, entityType: .reviewDeferral)
+                } else if try !store.hasPendingStudyReview(cardId: id) {
+                    let removed = try database.core.execute(
+                        sql: """
+                        DELETE FROM review_deferrals WHERE workspace_id = ? AND owner_id = ? AND card_id = ?
+                          AND NOT EXISTS (SELECT 1 FROM outbox WHERE operation_id = review_deferrals.last_operation_id)
+                        """, values: scope.bindings + [.text(id)]
+                    )
+                    if removed > 0 {
+                        changes.record(SyncApplyResult(didApply: true, reviewScheduleImpact: false), entityType: .reviewDeferral)
+                    }
+                }
+            }
+            try store.completeStudyRepairs(repairs)
+            if !messages.isEmpty {
+                changes.record(SyncApplyResult(didApply: true, reviewScheduleImpact: true), entityType: .card)
+                changes.record(SyncApplyResult(didApply: true, reviewScheduleImpact: false), entityType: .studyUndo)
+            }
+            return try changes.finish(database: database, workspaceId: scope.workspaceId, entitlement: nil)
+        }
     }
 }

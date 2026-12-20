@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Відновлення локальних даних";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Тримайте цей екран відкритим, поки застосунок підключає локальні дані пристрою до відновленого простору.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Не вдалося відновити локальні дані.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Робочий простір для відновлення змінився. Ваші дані збережено на цьому пристрої. Надішліть технічні відомості службі підтримки.";
+"settings.sync.schedulerDeliveryUnknown" = "Не вдалося перевірити, чи синхронізовано налаштування планувальника. Ваші дані збережено на цьому пристрої. Надішліть технічні відомості службі підтримки.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Щоб перенести історію навчання, відновіть початковий гостьовий сеанс. Ваші відповіді збережено на цьому пристрої.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Спробуйте ще раз; локальні дані залишаються на пристрої.";
 "settings.account.cloudSignIn.technicalDetails" = "Технічні відомості";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Скопіювати технічні відомості";

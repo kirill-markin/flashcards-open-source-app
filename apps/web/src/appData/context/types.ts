@@ -1,3 +1,4 @@
+import type { StudyCommit, StudyTap, StudyUndo } from "../../localDb/reviews/studyActions";
 import type { ReactNode } from "react";
 import type {
   AccountPreferences,
@@ -27,6 +28,7 @@ export type SessionLoadState = "loading" | "ready" | "redirecting" | "selecting_
 export type LocalReview = Readonly<{
   workspaceId: string;
   reviewedCard: Card;
+  dueCountDelta?: number;
   localReviewSequence: number;
 }>;
 
@@ -94,7 +96,7 @@ export type AppDataContextValue = Readonly<{
   deleteDeckItem: (deckId: string) => Promise<Deck>;
   selectReviewFilter: (reviewFilter: ReviewFilter) => void;
   openReview: (reviewFilter: ReviewFilter) => void;
-  submitReviewItem: (cardId: string, rating: 0 | 1 | 2 | 3) => Promise<Card>;
+  submitStudyItem: (tap: StudyTap | StudyUndo) => Promise<StudyCommit>;
 }>;
 
 export type Props = Readonly<{

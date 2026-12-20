@@ -9,8 +9,10 @@ import {
   transactionWithWorkspaceScope, type DatabaseExecutor,
 } from "../database";
 import { lockWorkspaceAccessLifecycleInExecutor } from "../workspaces/accessLocks";
+import { apply, newSchedule, practiceRating, pull, push, review, studyAction, studyDevice, undo } from "../testSupport/studyActions";
 import { parseSyncPullInput } from "../sync/contracts/input";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../sync/replication/changes";
+import { processSyncReviewHistoryImport } from "../sync/replication/reviewHistory";
 import { processSyncPull } from "../sync/replication/hotPull";
 import { upsertReviewDeferralInExecutor } from "../sync/reviewDeferrals";
 import { ensureSystemWorkspaceReplica } from "../sync/identity/replica";
@@ -1012,5 +1014,94 @@ test("a concurrent identical commit returns the persisted receipt after the subj
     await Promise.all([owner.query("ROLLBACK"), contender.query("ROLLBACK")]);
     if (fixture !== undefined) await remove(owner, fixture);
     await Promise.all([owner.end(), contender.end(), observer.end()]);
+  }
+});
+
+test("proved union keeps the winning hold and shared cancellations survive the author's erasure", async () => {
+  const owner = connection();
+  const runtime = connection();
+  let fixture: Fixture | undefined;
+  const a = studyDevice();
+  const b = studyDevice();
+  const observer = studyDevice();
+  try {
+    await Promise.all([owner.connect(), runtime.connect()]);
+    await owner.query("SET statement_timeout='10s'");
+    fixture = await seed(owner);
+    const { card, source, target, friend, workspaceIds: [, , workspaceId] } = fixture;
+    const from = { userId: source, workspaceId };
+    const to = { userId: target, workspaceId };
+    const member = { userId: friend, workspaceId };
+    const now = Date.now();
+    const at = new Date(now - 30_000).toISOString();
+    const retainedId = randomUUID();
+    await processSyncReviewHistoryImport(workspaceId, source, {
+      ...a, reviewEvents: [{
+        reviewEventId: retainedId, clientEventId: randomUUID(), cardId: card, workspaceId, rating: 1,
+        reviewedAtClient: at, reviewedAtServer: at, reviewedTimeZone: "UTC",
+      }],
+    });
+    const grade = review(card, at, 2, newSchedule);
+    const practice = practiceRating(card, at, 3);
+    const active = practiceRating(card, at, 0);
+    await apply(from, a, [grade, practice]);
+    const hidden = await pull(member, observer, 0, 0, 20);
+    assert.deepEqual(hidden.study.stack, []);
+    assert.equal((await push(member, observer, [undo(practice)]))[0].status, "rejected");
+    const before = await preview(owner, fixture);
+    await apply(from, b, [undo(practice), undo(grade), active]);
+    await assert.rejects(combine(owner, fixture, before), { code: "P0A01" });
+    const hold = (offset: number) => studyAction(new Date(now + offset).toISOString(), {
+      kind: "review_later", version: 1, filter: { kind: "allCards" }, cardId: card,
+      maintenanceRevision: 2, fsrsLastReviewedAt: null, deferredUntil: new Date(now + offset + 3600000).toISOString(),
+    });
+    const lost = hold(-2000);
+    const winner = hold(-1000);
+    await apply(from, a, [lost]);
+    const destination = studyDevice();
+    await apply(to, destination, [winner]);
+    const initial = await pull(to, destination, 0, 0, 20);
+    assert.deepEqual(initial.study.cancellations.map((row) => row.actionId), [grade.operationId]);
+    const verified = await preview(owner, fixture);
+    const result = await combine(owner, fixture, verified);
+    assert.deepEqual(await combine(owner, fixture, verified), result);
+    const transferred = await pull(to, destination, initial.nextHotChangeId, initial.study.nextCancellationSequenceId, 20);
+    assert.deepEqual(transferred.study.stack.map((row) => row.actionId), [winner.operationId, active.operationId]);
+    assert.deepEqual(transferred.study.cancellations.map((row) => row.actionId).sort(),
+      [practice.operationId, grade.operationId].sort());
+    assert.deepEqual((await owner.query(
+      "SELECT review_count, practice_count FROM progress.user_active_review_days WHERE reviewed_by_user_id=$1", [target],
+    )).rows, [{ review_count: 1, practice_count: 1 }]);
+    assert.deepEqual((await queryWithWorkspaceScope(member,
+      "SELECT review_event_id, reviewed_by_user_id FROM content.effective_review_events WHERE workspace_id=$1", [workspaceId],
+    )).rows, [{ review_event_id: retainedId, reviewed_by_user_id: target }]);
+    await apply(to, destination, [undo(winner), undo(active)]);
+    assert.deepEqual((await owner.query(
+      "SELECT review_count, practice_count FROM progress.user_active_review_days WHERE reviewed_by_user_id=$1", [target],
+    )).rows, [{ review_count: 1, practice_count: 0 }]);
+
+    await runtime.query("SET ROLE backend_app");
+    await runtime.query("BEGIN");
+    await runtime.query("SELECT auth.lock_account_lifecycle($1)", [target]);
+    await applyUserDatabaseScopeInExecutor(executor(runtime), to);
+    await runtime.query("INSERT INTO auth.deleted_accounts(user_id_sha256) VALUES ($1)", [hash(target)]);
+    await deleteRealAccountDataInExecutor(executor(runtime), target);
+    await runtime.query("COMMIT");
+    assert.deepEqual((await queryWithWorkspaceScope(member,
+      "SELECT review_event_id FROM content.effective_review_events WHERE workspace_id=$1", [workspaceId],
+    )).rows, [{ review_event_id: retainedId }]);
+    const shared = await pull(member, observer, 0, 0, 20);
+    assert.deepEqual(shared.study.cancellations.map((row) => row.actionId), [grade.operationId]);
+    assert.deepEqual((await owner.query(`SELECT
+      (SELECT count(*)::int FROM content.review_events WHERE workspace_id=$1) AS raw,
+      (SELECT count(*)::int FROM content.effective_review_events WHERE workspace_id=$1) AS effective,
+      (SELECT count(*)::int FROM content.study_actions WHERE workspace_id=$1) AS actions,
+      (SELECT count(*)::int FROM content.study_cancellations WHERE workspace_id=$1) AS cancellations,
+      (SELECT count(*)::int FROM sync.applied_operations_current WHERE workspace_id=$1) AS receipts`,
+    [workspaceId])).rows, [{ raw: 2, effective: 1, actions: 0, cancellations: 1, receipts: 0 }]);
+  } finally {
+    await runtime.query("ROLLBACK");
+    if (fixture !== undefined) await remove(owner, fixture);
+    await Promise.all([owner.end(), runtime.end()]);
   }
 });

@@ -5,10 +5,12 @@ import pg from "pg";
 import { unsafeTransaction } from "../../database/unsafe";
 import { applyWorkspaceDatabaseScopeInExecutor, transactionWithUserScope, transactionWithWorkspaceScope, type DatabaseExecutor, type SqlValue } from "../../database";
 import { createCards, getCard, updateCard, upsertCardSnapshotInExecutor, submitReview, type CardSnapshotInput } from "../../cards";
+import { apply, newSchedule, practiceRating, pull, push, review, studyAction, studyDevice, undo } from "../../testSupport/studyActions";
 import { parseSyncPushInput } from "../../sync/contracts/input";
 import { buildSystemWorkspaceReplicaId, ensureWorkspaceReplicaInExecutor } from "../../sync/identity/replica";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/replication/changes";
 import { processSyncPush } from "../../sync/replication/push";
+import { processSyncReviewHistoryPull } from "../../sync/replication/reviewHistory";
 import { clearReviewDeferralsInExecutor, upsertReviewDeferralInExecutor } from "../../sync/reviewDeferrals";
 import { loadUserProgressSeries, loadUserProgressSummary } from "../../progress";
 import { createBrowserGuestSession, loadBrowserGuestSession } from "../browser/session";
@@ -1797,5 +1799,156 @@ test("revoked-session replay uses the original requested workspace and the durab
       completeBrowserGuestUpgrade(guest.guestToken, subject, { ...selection, workspaceId: resolvedId }, UPGRADE_CAPABILITIES),
       { code: "GUEST_UPGRADE_SELECTION_MISMATCH" },
     );
+  });
+});
+
+test("a studied demo requires transfer and replays its cancellations once beyond the destination cursor", async () => {
+  await withDemoUpgradeFixture(async ({ guest, subject, targetUserId, targetWorkspaceId, snapshot, ownerPool }) => {
+    const source = studyDevice();
+    const destination = studyDevice();
+    const target = { workspaceId: targetWorkspaceId, userId: targetUserId };
+    const at = new Date().toISOString();
+    const grade = review(snapshot.cardId, at, 3, newSchedule);
+    const attempt = practiceRating(snapshot.cardId, at, 2);
+    const kept = practiceRating(snapshot.cardId, at, 1);
+    const operations = [grade, attempt, undo(attempt), undo(grade), kept];
+    await apply(guest, source, operations);
+    assert.deepEqual(await prepareGuestUpgrade(guest.guestToken, subject, null), { mode: "merge_required" });
+    const selection = { type: "existing", workspaceId: targetWorkspaceId } as const;
+    await assert.rejects(completeGuestUpgrade(guest.guestToken, subject, { ...selection, discardDemoOnly: true },
+      UPGRADE_CAPABILITIES), { code: "GUEST_UPGRADE_DEMO_ONLY_NOT_ELIGIBLE" });
+    const targetCard = randomUUID();
+    const targetGrade = review(targetCard, at, 2, newSchedule);
+    await apply(target, destination, [{
+      entityType: "card", action: "upsert", operationId: randomUUID(), entityId: targetCard, clientUpdatedAt: at,
+      payload: { ...newSchedule, cardId: targetCard, createdAt: at, frontText: "A", backText: "B", tags: [], deletedAt: null },
+    }, targetGrade, undo(targetGrade)]);
+    const history = (afterReviewSequenceId: number) => processSyncReviewHistoryPull(targetWorkspaceId, targetUserId, {
+      ...destination, afterReviewSequenceId, limit: 20,
+    });
+    const hydrated = await history(0);
+    assert.deepEqual(hydrated.reviewEvents.map((row) => row.reviewEventId), [targetGrade.operationId]);
+    const before = await pull(target, destination, 0, 0, 20);
+    assert.deepEqual(before.study.cancellations.map((row) => row.actionId), [targetGrade.operationId]);
+    const merge = () => completeGuestUpgrade(guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
+    const result = await merge();
+    assert.equal(result.droppedEntities, undefined);
+    assert.equal((await merge()).outcome, "idempotent_replay");
+    assert.deepEqual((await push(target, source, operations)).map((row) => row.status), operations.map(() => "duplicate"));
+    const transferred = await history(hydrated.nextReviewSequenceId);
+    assert.ok(transferred.nextReviewSequenceId > hydrated.nextReviewSequenceId);
+    assert.deepEqual(transferred.reviewEvents.map((row) => [row.reviewEventId, row.cardId]), [[grade.operationId, snapshot.cardId]]);
+    const page = await pull(target, destination, before.nextHotChangeId, before.study.nextCancellationSequenceId, 20);
+    assert.ok(page.study.nextCancellationSequenceId > before.study.nextCancellationSequenceId);
+    assert.deepEqual(page.study.stack.map((entry) => entry.actionId), [kept.operationId]);
+    assert.deepEqual(page.study.cancellations.map((entry) => entry.actionId).sort(),
+      [attempt.operationId, grade.operationId].sort());
+    assert.deepEqual((await ownerPool.query(
+      "SELECT review_count, practice_count FROM progress.user_active_review_days WHERE reviewed_by_user_id=$1",
+      [targetUserId],
+    )).rows, [{ review_count: 0, practice_count: 1 }]);
+    await apply(target, destination, [undo(kept)]);
+    assert.equal((await loadUserProgressSummary({ userId: targetUserId, timeZone: "UTC" })).summary.activeReviewDays, 0);
+  });
+});
+
+test("conditional demo cleanup after transfer preserves study history outside the Undo stack", async () => {
+  await withDemoUpgradeFixture(async (fixture) => {
+    const { guest, ownerPool, replicaId, snapshot, subject, targetUserId, targetWorkspaceId } = fixture;
+    const legacy = snapshot.cardId;
+    await reviewDemoInFixture(fixture);
+    const expired = randomUUID();
+    const cancelled = randomUUID();
+    const invalidated = randomUUID();
+    const fenced = randomUUID();
+    const shared = randomUUID();
+    const protectedIds = [expired, cancelled, invalidated, fenced, shared];
+    await transactionWithWorkspaceScope(guest, async (executor) => {
+      for (const cardId of protectedIds) {
+        await upsertCardSnapshotInExecutor(executor, guest.workspaceId, { ...snapshot, cardId }, {
+          clientUpdatedAt: snapshot.createdAt, lastModifiedByReplicaId: replicaId, lastOperationId: randomUUID(),
+        });
+      }
+    });
+    const at = new Date().toISOString();
+    const later = (cardId: string, time: string) => studyAction(time, {
+      version: 1, kind: "practice_later", cardId, filter: { kind: "allCards" }, sessionId: randomUUID(), delaySeconds: 60,
+    });
+    const skipped = later(cancelled, at);
+    const grade = review(shared, at, 2, newSchedule);
+    await apply(guest, studyDevice(), [
+      later(expired, new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()), skipped, undo(skipped),
+      later(invalidated, at), review(fenced, at, 2, newSchedule), grade, undo(grade),
+    ]);
+    await transactionWithWorkspaceScope(guest, (executor) =>
+      executor.query("SELECT content.invalidate_study_actions($1, $2, 'reset')", [guest.workspaceId, invalidated]));
+    // Isolate each shared signal from the private ledger and from the other signal.
+    await ownerPool.query("DELETE FROM content.study_actions WHERE card_id IN ($1, $2)", [fenced, shared]);
+    await ownerPool.query("DELETE FROM content.study_card_fences WHERE card_id = $1", [shared]);
+
+    await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId },
+      UPGRADE_CAPABILITIES);
+    const target = { userId: targetUserId, workspaceId: targetWorkspaceId };
+    const device = studyDevice();
+    assert.deepEqual((await pull(target, device, 0, 0, 20)).study.stack, []);
+    const readCard = (id: string) => getCard(targetUserId, targetWorkspaceId, id);
+    const cards = await Promise.all([...protectedIds, legacy].map(readCard));
+    const cleanup = cards.map((card) => ({
+      entityType: "card", action: "delete_guest_demo", entityId: card.cardId, operationId: randomUUID(),
+      clientUpdatedAt: new Date(Date.parse(card.clientUpdatedAt) + 10_000).toISOString(),
+      payload: { expectedLastOperationId: card.lastOperationId, expectedClientUpdatedAt: card.clientUpdatedAt },
+    } as const));
+    const results = await push(target, device, cleanup);
+    assert.deepEqual(results.map((result) => result.status), [...protectedIds.map(() => "ignored"), "applied"]);
+    assert.ok(results.slice(0, -1).every((result) => result.resultingHotChangeId === null));
+    assert.ok(results.at(-1)?.resultingHotChangeId);
+    assert.deepEqual(await push(target, device, cleanup), results.map((result) => ({ ...result, status: "duplicate" })));
+    assert.deepEqual(await Promise.all(protectedIds.map(readCard)), cards.slice(0, -1));
+    await assert.rejects(readCard(legacy), { statusCode: 404 });
+    await transactionWithWorkspaceScope(target, async (executor) => {
+      const actions = await executor.query<{ card_id: string }>(
+        "SELECT card_id FROM content.study_actions WHERE workspace_id = $1", [targetWorkspaceId]);
+      assert.deepEqual(actions.rows.map((row) => row.card_id).sort(), [expired, cancelled, invalidated].sort());
+      assert.deepEqual((await executor.query("SELECT card_id FROM content.study_card_fences WHERE workspace_id = $1",
+        [targetWorkspaceId])).rows, [{ card_id: fenced }]);
+    });
+    const page = await pull(target, device, 0, 0, 20);
+    assert.deepEqual(page.study.cancellations.map((row) => row.actionId).sort(),
+      [skipped.operationId, grade.operationId].sort());
+
+    const member = await ensureCognitoUserProfile(randomUUID(), null);
+    assert.ok(member.selectedWorkspaceId);
+    fixture.userIds.push(member.userId);
+    fixture.workspaceIds.push(member.selectedWorkspaceId);
+    await ownerPool.query("INSERT INTO org.workspace_memberships(workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [targetWorkspaceId, member.userId]);
+    const memberScope = { userId: member.userId, workspaceId: targetWorkspaceId };
+    const memberPage = await pull(memberScope, studyDevice(), 0, 0, 20);
+    assert.deepEqual(memberPage.study.cancellations.map((row) => row.actionId), [grade.operationId]);
+    await transactionWithWorkspaceScope(memberScope, async (executor) => {
+      assert.equal((await executor.query("SELECT 1 FROM content.study_actions WHERE workspace_id = $1",
+        [targetWorkspaceId])).rowCount, 0);
+    });
+    const other = { userId: member.userId, workspaceId: member.selectedWorkspaceId };
+    assert.deepEqual((await pull(other, studyDevice(), 0, 0, 20)).study.cancellations, []);
+  });
+});
+
+test("guest transfer retains private history after physical card removal without exposing a restore", async () => {
+  await withDemoUpgradeFixture(async ({ guest, subject, targetUserId, targetWorkspaceId, snapshot, ownerPool }) => {
+    const at = new Date().toISOString();
+    const cancelled = practiceRating(snapshot.cardId, at, 0);
+    const kept = practiceRating(snapshot.cardId, at, 3);
+    await apply(guest, studyDevice(), [cancelled, undo(cancelled), kept]);
+    await ownerPool.query("DELETE FROM content.cards WHERE card_id=$1", [snapshot.cardId]);
+    await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId },
+      UPGRADE_CAPABILITIES);
+    const page = await pull({ userId: targetUserId, workspaceId: targetWorkspaceId }, studyDevice(), 0, 0, 20);
+    assert.deepEqual(page.study.stack, []);
+    assert.deepEqual(page.study.cancellations.map((entry) => entry.actionId), [cancelled.operationId]);
+    assert.deepEqual((await ownerPool.query(
+      "SELECT attempt_id FROM content.effective_practice_answers WHERE user_id=$1 AND workspace_id=$2",
+      [targetUserId, targetWorkspaceId],
+    )).rows, [{ attempt_id: kept.operationId }]);
   });
 });

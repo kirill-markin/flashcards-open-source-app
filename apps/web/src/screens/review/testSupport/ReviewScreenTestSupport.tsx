@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { act, StrictMode, useEffect, type ReactElement } from "react";
 import ReactDOM from "react-dom/client";
 import { MemoryRouter } from "react-router";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, vi, type Mock } from "vitest";
 import { I18nProvider } from "../../../i18n";
 import { AppErrorDialogProvider } from "../../../appError/AppErrorContext";
 import { createDefaultStreakFreeze } from "../../../progress/streakFreeze";
@@ -124,7 +124,10 @@ type Mutable<Type> = {
 
 export { reviewReactionLottieLoadAnimationMock };
 
-type ReviewScreenAppData = Mutable<AppDataContextValue>;
+type ReviewScreenAppData = Omit<Mutable<AppDataContextValue>, "submitStudyItem"> & {
+  submitStudyItem: (tap: Parameters<AppDataContextValue["submitStudyItem"]>[0]) => Promise<{ card: Card; top: null }>;
+  submitReviewItem: Mock<(cardId: string, rating: 0 | 1 | 2 | 3) => Promise<Card>>;
+};
 
 export type ReviewScreenTestState = {
   appData: ReviewScreenAppData;
@@ -222,7 +225,7 @@ function ReviewScreenDataHarnessContent(props: ReviewScreenDataHarnessProps): Re
     selectReviewFilter: state.appData.selectReviewFilter,
     selectedReviewFilter: state.appData.selectedReviewFilter,
     setErrorMessage: state.appData.setErrorMessage,
-    submitReviewItem: state.appData.submitReviewItem,
+    submitReviewItem: (card, rating) => state.appData.submitReviewItem(card.cardId, rating),
     syncAppliedRemoteChangesVersion: state.appData.syncAppliedRemoteChangesVersion,
     userId: state.appData.session?.userId ?? null,
   });
@@ -320,6 +323,10 @@ function createAppData(state: ReviewScreenTestState): ReviewScreenAppData {
     deleteDeckItem: vi.fn(async (_deckId: string): Promise<Deck> => throwNotUsed("deleteDeckItem")),
     selectReviewFilter: vi.fn(),
     openReview: vi.fn(),
+    submitStudyItem: async (tap) => {
+      if (tap.kind !== "review_rating") return throwNotUsed("submitStudyItem");
+      return { card: await appData.submitReviewItem(tap.card.cardId, tap.rating), top: null };
+    },
     submitReviewItem: vi.fn(async (_cardId: string, _rating: 0 | 1 | 2 | 3): Promise<Card> => throwNotUsed("submitReviewItem")),
   };
 

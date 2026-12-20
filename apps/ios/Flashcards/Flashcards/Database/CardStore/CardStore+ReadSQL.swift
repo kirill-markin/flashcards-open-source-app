@@ -27,6 +27,7 @@ let cardStoreSelectColumnsSQL: String = """
     status
 """
 
+let cardImportIdSQL = "json_extract(metadata_json, '$.source.importId')"
 let cardStoreActiveReviewNewEligibilitySQL = "due_at IS NULL"
 let cardStoreActiveReviewScheduledDueEligibilitySQL = """
 due_at IS NOT NULL
@@ -123,7 +124,8 @@ struct ReviewReadScope {
                 WHERE \(deferrals.clause)
             )
             """,
-            values: filter.values + deferrals.values
+            values: filter.values + deferrals.values,
+            queueIndexes: filter.queueIndexes
         )
     }
 
@@ -143,7 +145,7 @@ struct ReviewReadScope {
     func upcomingDates(matching filter: ReviewQuerySQL, limit: Int) -> ReviewQuerySQL {
         var sql = """
         SELECT due_at_millis AS available_at
-        FROM cards INDEXED BY idx_cards_workspace_due_millis_active
+        FROM cards INDEXED BY \(filter.queueIndexes?.due ?? "idx_cards_workspace_due_millis_active")
         WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND due_at IS NOT NULL AND due_at_millis > ?\(filter.clause)
         """
         var values = [SQLiteValue.text(self.workspaceId), .integer(self.nowMillis)] + filter.values
@@ -231,7 +233,14 @@ private func makeActiveReviewQueueBucketOrderSQL(bucket: ActiveReviewQueueSQLBuc
     }
 }
 
-private func makeActiveReviewQueueBucketTableSQL(bucket: ActiveReviewQueueSQLBucket) -> String {
+private func makeActiveReviewQueueBucketTableSQL(bucket: ActiveReviewQueueSQLBucket, query: ReviewQuerySQL) -> String {
+    if let indexes = query.queueIndexes {
+        switch bucket {
+        case .recentDue: return "cards INDEXED BY \(indexes.recentDue)"
+        case .oldDue: return "cards INDEXED BY \(indexes.due)"
+        case .new: return "cards INDEXED BY \(indexes.new)"
+        }
+    }
     switch bucket {
     case .recentDue:
         return "cards INDEXED BY idx_cards_workspace_fsrs_last_reviewed_millis_due_active"
@@ -263,6 +272,16 @@ extension CardStore {
         switch reviewQueryDefinition {
         case .allCards:
             return ReviewQuerySQL(clause: "", values: [])
+        case .catalogImport(let importId):
+            return ReviewQuerySQL(
+                clause: " AND \(cardImportIdSQL) = ?",
+                values: [.text(importId.rawValue)],
+                queueIndexes: (
+                    recentDue: "idx_cards_workspace_import_recent_due",
+                    due: "idx_cards_workspace_import_due",
+                    new: "idx_cards_workspace_import_new"
+                )
+            )
         case .tag(let exactTagNames):
             if exactTagNames.isEmpty {
                 return ReviewQuerySQL(clause: " AND 0 = 1", values: [])
@@ -493,7 +512,7 @@ extension CardStore {
             excludedCardIdsClause: excludedCardIdsClause,
             excludedCardValues: excludedCardValues,
             bucketSQL: bucketSQL,
-            tableSQL: makeActiveReviewQueueBucketTableSQL(bucket: bucket),
+            tableSQL: makeActiveReviewQueueBucketTableSQL(bucket: bucket, query: querySQL),
             orderSQL: makeActiveReviewQueueBucketOrderSQL(bucket: bucket),
             limit: limit
         )

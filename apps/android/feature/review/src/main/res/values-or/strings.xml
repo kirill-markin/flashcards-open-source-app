@@ -56,6 +56,13 @@
     <string name="review_select_text_content_description">%1$s ଲେଖା ବାଛନ୍ତୁ</string>
     <string name="review_stop_speech">%1$s ପଢ଼ି ଶୁଣାଇବା ବନ୍ଦ କରନ୍ତୁ</string>
     <string name="review_speak">%1$s ପଢ଼ି ଶୁଣାନ୍ତୁ</string>
+    <string name="review_hide_answer">ପଛକୁ</string>
+    <string name="review_hide_answer_content_description">ଉତ୍ତର ଲୁଚାଇ ପ୍ରଶ୍ନକୁ ଫେରନ୍ତୁ</string>
+    <string name="review_undo">ପୂର୍ବବତ୍ କରନ୍ତୁ</string>
+    <string name="review_undo_content_description">ଶେଷ ରେଟିଂ ବା ‘ପରେ’ କାର୍ଯ୍ୟକୁ ପୂର୍ବବତ୍ କରନ୍ତୁ</string>
+    <string name="study_sync_unsupported">ଏହି ସର୍ଭର ଅଧ୍ୟୟନ କାର୍ଯ୍ୟ କିମ୍ବା ପୂର୍ବବତ୍ କାର୍ଯ୍ୟକୁ ସିଙ୍କ୍ କରିପାରିବ ନାହିଁ। ପରିବର୍ତ୍ତନଗୁଡ଼ିକ ଏହି ଡିଭାଇସରେ ସଞ୍ଚୟ ହୋଇଛି।</string>
+    <string name="study_sync_rejected">ସର୍ଭର କିଛି ଅଧ୍ୟୟନ କାର୍ଯ୍ୟକୁ ପ୍ରତ୍ୟାଖ୍ୟାନ କରିଛି। ଧାଡ଼ି ଅପଡେଟ୍ ହୋଇଛି।</string>
+    <string name="review_undo_conflict">ଶେଷ ଅଧ୍ୟୟନ କାର୍ଯ୍ୟ ବଦଳିଯାଇଥିବାରୁ ଏହାକୁ ଆଉ ପୂର୍ବବତ୍ କରିହେବ ନାହିଁ।</string>
     <string name="review_later">ପରେ</string>
     <string name="review_later_content_description">ରେଟିଂ ନ ଦେଇ ଏହି କାର୍ଡ ପରେ ଦେଖାନ୍ତୁ</string>
     <string name="review_show_answer">ଉତ୍ତର ଦେଖାନ୍ତୁ</string>

@@ -1247,6 +1247,8 @@ const enCatalog = {
     copyFailed: "Copy failed.",
     selectTextAriaLabel: "Select and copy text: {{side}}",
     actions: {
+      back: "Back",
+      backAriaLabel: "Back, hide answer",
       browsePublicDecks: "Browse public decks",
       createCard: "Create card manually",
       createWithAi: "Create cards with AI",
@@ -1256,6 +1258,8 @@ const enCatalog = {
       retry: "Retry",
       revealAnswer: "Show answer",
       reviewAllCards: "Review all cards · {{count}} due",
+      undo: "Undo",
+      undoAriaLabel: "Undo last study action",
     },
     aiOpenAriaLabel: "Open {{side}} card in AI chat",
     repetitionBadgeAriaLabel: "Repetitions: {{value}}",
@@ -1270,7 +1274,9 @@ const enCatalog = {
     errors: {
       mathRenderFailed: "The formula could not be rendered.",
       schedulerUnavailable: "Workspace scheduler settings are not loaded",
-      storageFull: "Free up storage space on this device, then rate the card again.",
+      storageFull: "Free up storage space on this device and try again.",
+      studyChanged: "The card or study progress changed. Sync and try again.",
+      undoConflict: "Couldn’t undo this action because your study progress changed.",
     },
     leaderboardShortcut: {
       ariaLabel: "Open leaderboard",

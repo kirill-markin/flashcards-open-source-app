@@ -83,8 +83,12 @@ data class PersistedReviewFilter(
     val deckId: String?,
     val effortLevel: String?,
     val tag: String?,
-    val tags: List<String>?
-)
+    val tags: List<String>?,
+    val catalog: ReviewFilter.CatalogImport?
+) {
+    constructor(kind: String, deckId: String?, effortLevel: String?, tag: String?, tags: List<String>?) :
+        this(kind, deckId, effortLevel, tag, tags, null)
+}
 
 data class ScheduledReviewNotificationPayload(
     val workspaceId: String,
@@ -408,6 +412,7 @@ fun makePersistedReviewFilter(reviewFilter: ReviewFilter): PersistedReviewFilter
             tags = null
         )
 
+        is ReviewFilter.CatalogImport -> PersistedReviewFilter("catalogImport", null, null, null, null, reviewFilter)
         is ReviewFilter.Deck -> PersistedReviewFilter(
             kind = reviewFilterDeckKind,
             deckId = reviewFilter.deckId,
@@ -417,7 +422,7 @@ fun makePersistedReviewFilter(reviewFilter: ReviewFilter): PersistedReviewFilter
         )
 
         is ReviewFilter.Tags -> PersistedReviewFilter(
-            kind = reviewFilterTagsKind,
+            kind = if (reviewFilter.preserveSelection) "studyTags" else reviewFilterTagsKind,
             deckId = null,
             effortLevel = null,
             tag = null,
@@ -429,6 +434,8 @@ fun makePersistedReviewFilter(reviewFilter: ReviewFilter): PersistedReviewFilter
 fun decodePersistedReviewFilter(filter: PersistedReviewFilter): ReviewFilter {
     return when (filter.kind) {
         reviewFilterAllCardsKind -> ReviewFilter.AllCards
+        "catalogImport" -> requireNotNull(filter.catalog)
+        "studyTags" -> ReviewFilter.Tags(requireNotNull(filter.tags), preserveSelection = true)
         reviewFilterDeckKind -> {
             val deckId = requireNotNull(filter.deckId) {
                 "Persisted review filter is missing deckId."
@@ -938,6 +945,10 @@ private fun decodeReportedScheduledNotifications(rawValue: String): Map<String, 
 private fun encodePersistedReviewFilter(filter: PersistedReviewFilter): JSONObject {
     return JSONObject().apply {
         put(reviewFilterKindKey, filter.kind)
+        filter.catalog?.let {
+            put("importId", it.importId)
+            put("title", it.title)
+        }
         if (filter.deckId != null) {
             put(reviewFilterDeckIdKey, filter.deckId)
         }
@@ -956,6 +967,9 @@ private fun encodePersistedReviewFilter(filter: PersistedReviewFilter): JSONObje
 private fun decodePersistedReviewFilterPayload(payload: JSONObject): PersistedReviewFilter {
     val filter = PersistedReviewFilter(
         kind = payload.getString(reviewFilterKindKey),
+        catalog = if (payload.getString(reviewFilterKindKey) == "catalogImport") {
+            ReviewFilter.CatalogImport(payload.getString("importId"), payload.getString("title"))
+        } else null,
         deckId = payload.optString(reviewFilterDeckIdKey).takeIf { it.isNotBlank() },
         effortLevel = payload.optString(reviewFilterEffortLevelKey).takeIf { it.isNotBlank() },
         tag = payload.optString(reviewFilterTagKey).takeIf { it.isNotBlank() },

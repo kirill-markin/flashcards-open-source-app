@@ -2,7 +2,8 @@ import { normalizeCardMetadata, normalizeCardType } from "../../appData/domain/c
 import { deriveDueAtBucketMillis, deriveDueAtMillis, parseDueAtMillis } from "../../appData/domain/dueAt";
 import { appendLegacyEffortTag } from "../../legacyEffort";
 import type { Card, Deck, LegacyEffortLevel, SyncPushOperation } from "../../types";
-import type { ProgressCacheStateRecord, StoredCard } from "./database";
+import type { CloudSettingsRecord, ProgressCacheStateRecord, StoredCard, StoredProgressReview } from "./database";
+import type { PersistedOutboxRecord } from "../sync/outbox";
 import {
   createCardTagsStore,
   createCardsDueAtBucketMillisIndex,
@@ -483,6 +484,42 @@ function upgradeToVersion20(database: IDBDatabase): void {
   createPracticeAnswersStore(database);
 }
 
+function bindLegacyPendingReviews(transaction: IDBTransaction): void {
+  const owner: IDBRequest<CloudSettingsRecord | undefined> = transaction.objectStore("meta").get("cloud_settings");
+  owner.onsuccess = () => {
+    const settings = owner.result?.settings;
+    if (!settings?.linkedUserId?.trim() || !settings.installationId?.trim()
+      || (settings.cloudState !== "linked" && settings.cloudState !== "linking-ready" && settings.cloudState !== "guest")) return;
+    const { installationId } = settings;
+    const reviewModeOwnerKey = `user:${settings.linkedUserId}` as const;
+    const request = transaction.objectStore("outbox").openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const record = cursor.value as PersistedOutboxRecord;
+      const { operation, workspaceId } = record;
+      if (operation.entityType !== "review_event" || record.reviewModeOwnerKey !== undefined
+        || (settings.cloudState === "guest" && workspaceId !== settings.linkedWorkspaceId)) return cursor.continue();
+      // A local append stores the installation ID in the raw event. Shared history alone cannot prove ownership.
+      const { reviewEventId, clientEventId } = operation.payload;
+      if (!reviewEventId?.trim() || !clientEventId?.trim() || operation.entityId !== reviewEventId
+        || operation.operationId !== record.operationId) return cursor.continue();
+      const event: IDBRequest<StoredProgressReview | undefined> = transaction.objectStore("reviewEvents").get([workspaceId, reviewEventId]);
+      event.onsuccess = () => {
+        const review = event.result;
+        if (review && "replicaId" in review && !review.provisionalStudy
+          && review.replicaId === installationId && review.clientEventId === clientEventId
+          && review.cardId === operation.payload.cardId && review.rating === operation.payload.rating
+          && review.reviewedAtClient === operation.payload.reviewedAtClient
+          && (!review.personal || review.personal.ownerKey === reviewModeOwnerKey)) {
+          cursor.update({ ...record, reviewModeOwnerKey } satisfies PersistedOutboxRecord);
+        }
+        cursor.continue();
+      };
+    };
+  };
+}
+
 export function upgradeDatabase(
   database: IDBDatabase,
   oldVersion: number,
@@ -551,5 +588,24 @@ export function upgradeDatabase(
 
   if (shouldRunVersionUpgrade(oldVersion, newVersion, 20)) {
     upgradeToVersion20(database);
+  }
+
+  if (shouldRunVersionUpgrade(oldVersion, newVersion, 21)) {
+    const scope = ["ownerKey", "workspaceId"];
+    database.createObjectStore("studyState", { keyPath: scope });
+    database.createObjectStore("studyCancellations", { keyPath: [...scope, "actionId"] });
+    requireUpgradeTransaction(transaction).objectStore("outbox").createIndex(
+      "studyByCard", ["reviewModeOwnerKey", "workspaceId", "studyCardId", "createdAt"],
+    );
+  }
+
+  if (shouldRunVersionUpgrade(oldVersion, newVersion, 22)) {
+    const upgrade = requireUpgradeTransaction(transaction);
+    bindLegacyPendingReviews(upgrade);
+    const reviews = upgrade.objectStore("reviewEvents");
+    reviews.createIndex("personalReviewDay", [
+      "personal.ownerKey", "workspaceId", "personal.source", "personal.date", "personal.at", "reviewEventId",
+    ]);
+    reviews.createIndex("personalQualifiedReview", ["personal.ownerKey", "workspaceId", "personal.qualifiedAt", "reviewEventId"]);
   }
 }

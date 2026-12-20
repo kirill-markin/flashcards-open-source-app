@@ -2,7 +2,9 @@ package com.flashcardsopensourceapp.data.local.repository.media
 
 import androidx.room.withTransaction
 import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
+import com.flashcardsopensourceapp.data.local.cloud.BootstrapUpload
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.sync.bootstrapScope
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.remote.transport.calculateCloudHttpTransientRetryDelayMs
@@ -99,6 +101,16 @@ class LocalMediaUploadTransferRepository(
             val cloudSession: MediaUploadCloudSession = loadMediaUploadCloudSessionOrNull(
                 workspaceId = workspace.workspaceId
             ) ?: return@runExclusive MediaUploadTransferRunResult(processedCount = 0, nextAttemptAtMillis = null)
+
+            // Registering even one asset makes an empty bootstrap target nonempty.
+            if (database.syncStateDao().loadSyncState(workspace.workspaceId)?.pendingReviewHistoryImport == true) {
+                val scope = bootstrapScope(
+                    cloudSession.apiBaseUrl, cloudSession.cloudSettings.installationId, workspace.workspaceId, cloudSession.userId
+                )
+                if (preferencesStore.bootstrapUpload(scope) != BootstrapUpload.Acknowledged) {
+                    return@runExclusive MediaUploadTransferRunResult(processedCount = 0, nextAttemptAtMillis = null)
+                }
+            }
 
             recoverInProgressUploads(workspaceId = workspace.workspaceId)
 
@@ -421,6 +433,7 @@ class LocalMediaUploadTransferRepository(
                 val authenticatedSession: AuthenticatedCloudSession = sessionProvider.authenticatedSession()
                 MediaUploadCloudSession(
                     apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+                    userId = authenticatedSession.accountSnapshot.userId,
                     authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
                     cloudSettings = cloudSettings
                 )
@@ -438,7 +451,8 @@ class LocalMediaUploadTransferRepository(
                         "but the stored guest session points to '${guestSession.workspaceId}'."
                 }
                 MediaUploadCloudSession(
-                    apiBaseUrl = guestSession.apiBaseUrl,
+                    apiBaseUrl = configuration.apiBaseUrl,
+                    userId = guestSession.userId,
                     authorizationHeader = "Guest ${guestSession.guestToken}",
                     cloudSettings = cloudSettings
                 )
@@ -470,6 +484,7 @@ class LocalMediaUploadTransferRepository(
 }
 
 private data class MediaUploadCloudSession(
+    val userId: String,
     val apiBaseUrl: String,
     val authorizationHeader: String,
     val cloudSettings: CloudSettings

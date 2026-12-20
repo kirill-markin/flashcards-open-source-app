@@ -11,7 +11,6 @@ import { subscribeToReviewDeferralChanges } from "../sync/engine/otherTabWorkspa
 import type { LocalReview } from "../context/types";
 import {
   delayUntilNextDueMillis,
-  dueCountAfterLocalReview,
   earlierReviewTime,
   reviewDeferralCountPatch,
   nextDueAtMillisAfterLocalReview,
@@ -238,8 +237,8 @@ export function useReviewDueBadgeCount(): number {
       return {
         ...currentSummary,
         localReviewSequence: lastLocalReview.localReviewSequence,
-        dueCount: dueCountAfterLocalReview(currentSummary.dueCount),
-        nextDueAtMillis: nextDueAtMillisAfterLocalReview(
+        dueCount: Math.max(0, currentSummary.dueCount + (lastLocalReview.dueCountDelta ?? -1)),
+        nextDueAtMillis: lastLocalReview.dueCountDelta === 0 ? currentSummary.nextDueAtMillis : nextDueAtMillisAfterLocalReview(
           currentSummary.nextDueAtMillis,
           lastLocalReview.reviewedCard,
           nowTimestamp,

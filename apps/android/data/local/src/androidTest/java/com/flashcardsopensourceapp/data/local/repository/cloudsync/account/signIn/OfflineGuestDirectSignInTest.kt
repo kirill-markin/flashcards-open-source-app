@@ -419,6 +419,7 @@ class OfflineGuestDirectSignInTest {
         assertEquals(refreshed, context.credentials)
         assertEquals(scenario.guest.userId, context.userId)
         assertEquals(CloudGuestUpgradeMode.BOUND, context.guestUpgradeMode)
+        assertTrue(preferences.shouldPauseGuestNetwork())
         assertEquals(2, scenario.base.prepareGuestUpgradeCalls)
         assertEquals(1, scenario.requests.count { it == "registered account" })
         assertEquals(listOf(OfflineCardAdditionGuideIntent(false, cutoff)), scenario.intents)
@@ -1132,6 +1133,46 @@ class OfflineGuestDirectSignInTest {
     }
 
     @Test
+    fun reauthenticatingConfirmedMergeWakesQueuedPhotoOnceWithoutSettingsChange() = runBlocking {
+        val scenario = SignInScenario(CloudGuestUpgradeMode.MERGE_REQUIRED, supportsGuide = true)
+        val challenge = createOtpChallenge("user@example.com")
+        scenario.verifiedEmailCredentials = nativeTestCredentials("merge-subject", "original-proof")
+        scenario.repository.verifyEmailCodeSession(challenge, "12345678", {}, {})
+        val confirmed = requireNotNull(preferences.loadGuestUpgradePreparation())
+        assertEquals(CloudGuestUpgradeMode.MERGE_REQUIRED, confirmed.account?.mode)
+        val settings = preferences.currentCloudSettings()
+        val mediaRoot = File(environment.context.cacheDir, "merge-reauth-${UUID.randomUUID()}")
+        check(mediaRoot.mkdirs())
+        try {
+            authorTestPhoto(mediaRoot)
+            preferences.saveGuestUpgradePreparation(confirmed.copy(
+                credentials = confirmed.credentials.copy(idTokenExpiresAtMillis = 0)
+            ))
+            scenario.refreshRejection = CloudRemoteException("Refresh revoked.", 401, null, "REFRESH_TOKEN_FAILED", null, null, false)
+            val restarted = environment.createRestartedCloudAccountRuntime(scenario.remote)
+            var resumptions = 0
+            restarted.syncLocalStore.bindBootstrapMediaUploads { resumptions++ }
+            val account = restarted.repository
+            val revoked = runCatching { account.resumeEmailGuestUpgrade() }.exceptionOrNull()
+            assertTrue(revoked is BoundCloudSignInReauthenticationRequiredException)
+            assertTrue(restarted.cloudPreferencesStore.shouldPauseGuestNetwork())
+            assertEquals(0, resumptions)
+
+            scenario.verifiedEmailCredentials = nativeTestCredentials("merge-subject", "fresh-proof")
+            val lost = IllegalStateException("Prepare response lost after credential replacement")
+            scenario.loseNextPrepareResponse = lost
+            assertEquals(lost, runCatching { account.verifyEmailCodeSession(challenge, "12345678", {}, {}) }.exceptionOrNull())
+            assertEquals(settings, restarted.cloudPreferencesStore.currentCloudSettings())
+            assertFalse(restarted.cloudPreferencesStore.shouldPauseGuestNetwork())
+            assertEquals(1, resumptions)
+            assertEquals(CloudGuestUpgradeMode.MERGE_REQUIRED, account.resumeEmailGuestUpgrade()?.guestUpgradeMode)
+            assertEquals(1, resumptions)
+        } finally {
+            mediaRoot.deleteRecursively()
+        }
+    }
+
+    @Test
     fun confirmedSocialMergeWaitsForReferencedPhotoAndRetryCompletesAfterWorker() = runBlocking {
         val scenario = SignInScenario(CloudGuestUpgradeMode.MERGE_REQUIRED, supportsGuide = true)
         val mediaRoot = File(environment.context.cacheDir, "guest-merge-${UUID.randomUUID()}")
@@ -1160,7 +1201,32 @@ class OfflineGuestDirectSignInTest {
             val social = scenario.createSocialRepository(account)
             val attempt = social.beginGoogleLogin().localId
             social.submitGoogleCredential(attempt, "verified-by-fake")
-            val context = social.prepareSignIn(attempt, {}, {})
+            val lost = IllegalStateException("Prepare response lost")
+            scenario.loseNextPrepareResponse = lost
+            assertEquals(lost, runCatching { social.prepareSignIn(attempt, {}, {}) }.exceptionOrNull())
+            val paused = preferences.currentCloudSettings()
+            assertTrue(preferences.shouldPauseGuestNetwork())
+            val uploads = LocalMediaUploadTransferRepository(
+                environment.database, preferences, scenario.remote, environment.operationCoordinator,
+                environment.resetCoordinator, environment.guestAiSessionStore, mediaRoot,
+                object : SignedPutUploader {
+                    override suspend fun uploadSignedPut(url: String, headers: Map<String, String>, body: RequestBody) =
+                        error("The fake server already holds this blob and only needs the guest asset registration.")
+                },
+                SystemTimeProvider
+            )
+            val held = uploads.runDueUploads()
+            assertEquals(0, held.processedCount)
+            assertNull(held.nextAttemptAtMillis)
+            assertEquals(0, transferDao.loadMediaTransfer(photo.transferId)?.attemptCount)
+
+            val restarted = environment.createRestartedCloudAccountRuntime(scenario.remote)
+            var resumptions = 0
+            restarted.syncLocalStore.bindBootstrapMediaUploads { resumptions++ }
+            val context = scenario.createSocialRepository(restarted.repository).prepareSignIn(attempt, {}, {})
+            assertEquals(paused, restarted.cloudPreferencesStore.currentCloudSettings())
+            assertFalse(restarted.cloudPreferencesStore.shouldPauseGuestNetwork())
+            assertEquals(1, resumptions)
             assertEquals(CloudGuestUpgradeMode.MERGE_REQUIRED, context.guestUpgradeMode)
             val guestWorkspaceId = scenario.guest.workspaceId
             val card = environment.database.cardDao().loadCards(guestWorkspaceId).single()
@@ -1181,15 +1247,6 @@ class OfflineGuestDirectSignInTest {
             assertEquals(guestWorkspaceId, preferences.currentCloudSettings().activeWorkspaceId)
             assertEquals(MediaTransferStatus.QUEUED.wireKey, transferDao.loadMediaTransfer(photo.transferId)?.status)
 
-            val uploads = LocalMediaUploadTransferRepository(
-                environment.database, preferences, scenario.remote, environment.operationCoordinator,
-                environment.resetCoordinator, environment.guestAiSessionStore, mediaRoot,
-                object : SignedPutUploader {
-                    override suspend fun uploadSignedPut(url: String, headers: Map<String, String>, body: RequestBody) =
-                        error("The fake server already holds this blob and only needs the guest asset registration.")
-                },
-                SystemTimeProvider
-            )
             assertEquals(1, uploads.runDueUploads().processedCount)
             assertEquals(MediaTransferStatus.SUCCEEDED.wireKey, transferDao.loadMediaTransfer(photo.transferId)?.status)
             assertEquals(MediaTransferStatus.QUEUED.wireKey, transferDao.loadMediaTransfer(unused.transferId)?.status)

@@ -49,7 +49,6 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.Authe
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudSyncSession
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.drainSourceCardReplay
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.scheduleFirstCardAdditionRefresh
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSourceRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.boundSourceLinkContext
@@ -139,26 +138,24 @@ internal class CloudWorkspaceLinkCoordinator(
                 recoveryState = recoveryState,
                 selection = selection
             )
-            val selectedWorkspace = if (retainedWorkspace == null) {
-                resolveWorkspaceSelection(linkContext, authenticatedSession, selection)
-            } else {
-                selectRetainedCompletionWorkspace(authenticatedSession, retainedWorkspace)
+            val validatedSelection = validateWorkspaceSelection(linkContext, selection)
+            if (retainedWorkspace != null && selection is CloudWorkspaceLinkSelection.Existing) {
+                require(retainedWorkspace.workspaceId == selection.workspaceId) {
+                    "The saved workspace differs from the original selection. Start sign-in again."
+                }
             }
-            onWorkspaceSelected(selectedWorkspace)
             if (linkContext.postAuthRoute == CloudWorkspacePostAuthRoute.LINKED_CREDENTIAL_RESTORE) {
+                val selectedWorkspace = selectWorkspace(authenticatedSession, validatedSelection)
+                onWorkspaceSelected(selectedWorkspace)
                 return@runExclusive completeLinkedCredentialRecoveryCloudLink(
                     authenticatedSession = authenticatedSession,
                     selectedWorkspace = selectedWorkspace
                 )
             }
-            if (linkContext.guestUpgradeMode != null) {
-                clearGuestSessionsIfNeeded()
+            val selectedWorkspace = selectAndApplyWorkspace(authenticatedSession, validatedSelection, retainedWorkspace) { workspace ->
+                onWorkspaceSelected(workspace)
             }
-            transitionCoordinator.applyLinkedWorkspace(
-                accountSnapshot = authenticatedSession.accountSnapshot,
-                bearerToken = authenticatedSession.credentials.idToken,
-                selectedWorkspace = selectedWorkspace
-            )
+            if (linkContext.guestUpgradeMode != null) clearGuestSessionsIfNeeded()
             withContext(Dispatchers.IO) {
                 preferencesStore.saveCredentials(authenticatedSession.credentials)
             }
@@ -508,6 +505,17 @@ internal class CloudWorkspaceLinkCoordinator(
         transitionCoordinator.retainConnectedAccount(session.accountSnapshot, selectedWorkspaceId)
     }
 
+    private data class LinkedCreation(
+        val request: CloudWorkspaceLinkSelection.CreateNew,
+        val configuration: CloudServiceConfiguration,
+        val installationId: String,
+        val userId: String,
+        val sourceId: String,
+        val workspace: CloudWorkspaceSummary
+    )
+
+    private var linkedCreation: LinkedCreation? = null
+
     suspend fun completeLinkedWorkspaceTransition(
         selection: CloudWorkspaceLinkSelection
     ): CloudWorkspaceSummary {
@@ -517,35 +525,26 @@ internal class CloudWorkspaceLinkCoordinator(
                 return@runExclusive resumedGuestUpgrade
             }
             val authenticatedSession: AuthenticatedCloudSession = sessionProvider.authenticatedSession()
-            val settings = preferencesStore.currentCloudSettings()
-            val sourceWorkspaceId = settings.activeWorkspaceId ?: settings.linkedWorkspaceId
-            val selectedWorkspace = preferencesStore.runWithLocalOutboxWritesBlocked(
-                reason = "Workspace switching is finishing. Wait before changing cards."
-            ) {
-                if (sourceWorkspaceId != null &&
-                    (selection !is CloudWorkspaceLinkSelection.Existing || selection.workspaceId != sourceWorkspaceId)
-                ) {
-                    resetCoordinator.withAccountDeletionHandling(
-                        authenticatedSession.configuration.apiBaseUrl, authenticatedSession.accountSnapshot.userId
-                    ) {
-                        drainSourceCardReplay(
-                            cloudSettings = settings,
-                            workspaceId = sourceWorkspaceId,
-                            syncSession = CloudSyncSession(
-                                apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                                authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
-                                accountSnapshot = authenticatedSession.accountSnapshot
-                            ),
-                            appVersion = appVersion,
-                            remoteService = remoteService,
-                            preferencesStore = preferencesStore,
-                            syncLocalStore = syncLocalStore
-                        )
-                    }
-                }
-                selectWorkspace(authenticatedSession, selection)
+            val settings = preferencesStore.requirePersistedCloudSettings()
+            val source = requireNotNull(settings.activeWorkspaceId)
+            val userId = authenticatedSession.accountSnapshot.userId
+            check(settings.cloudState == CloudAccountState.LINKED && settings.linkedUserId == userId &&
+                settings.linkedWorkspaceId == source && authenticatedSession.configuration == preferencesStore.currentServerConfiguration()
+            ) { "Sign in to the original account before switching workspaces." }
+            // Settings keeps the exact request on Retry. A fresh request may intentionally reuse the same name.
+            val creation = linkedCreation?.takeIf { it.request === selection }
+            if (creation != null) {
+                check(creation.configuration == authenticatedSession.configuration && creation.userId == userId &&
+                    creation.installationId == settings.installationId &&
+                    (source == creation.sourceId || source == creation.workspace.workspaceId)
+                ) { "The account or source workspace changed. Start a new workspace request." }
             }
-            transitionCoordinator.applyLinkedWorkspaceAndSync(
+            val selectedWorkspace = selectAndApplyWorkspace(authenticatedSession, selection, creation?.workspace) { workspace ->
+                if (selection is CloudWorkspaceLinkSelection.CreateNew && creation == null) {
+                    linkedCreation = LinkedCreation(selection, authenticatedSession.configuration, settings.installationId, userId, source, workspace)
+                }
+            }
+            transitionCoordinator.syncSelectedWorkspace(
                 authenticatedSession = authenticatedSession,
                 selectedWorkspace = selectedWorkspace
             )
@@ -626,17 +625,29 @@ internal class CloudWorkspaceLinkCoordinator(
         }
     }
 
-    private suspend fun resolveWorkspaceSelection(
-        linkContext: CloudWorkspaceLinkContext,
-        authenticatedSession: AuthenticatedCloudSession,
-        selection: CloudWorkspaceLinkSelection
-    ): CloudWorkspaceSummary {
-        val validatedSelection: CloudWorkspaceLinkSelection = validateWorkspaceSelection(
-            linkContext = linkContext,
-            selection = selection
-        )
-
-        return selectWorkspace(authenticatedSession, validatedSelection)
+    private suspend fun selectAndApplyWorkspace(
+        session: AuthenticatedCloudSession,
+        selection: CloudWorkspaceLinkSelection,
+        retainedWorkspace: CloudWorkspaceSummary?,
+        onWorkspaceSelected: suspend (CloudWorkspaceSummary) -> Unit
+    ): CloudWorkspaceSummary = preferencesStore.runWithLocalOutboxWritesBlocked(
+        reason = "Workspace switching is finishing. Wait before changing cards."
+    ) {
+        if (retainedWorkspace != null && transitionCoordinator.retainCurrentLinkedWorkspace(
+                session.accountSnapshot, retainedWorkspace
+            )
+        ) {
+            onWorkspaceSelected(retainedWorkspace)
+            return@runWithLocalOutboxWritesBlocked retainedWorkspace
+        }
+        val destination = if (selection is CloudWorkspaceLinkSelection.CreateNew && retainedWorkspace != null) {
+            requireEmptyRetainedWorkspace(session, retainedWorkspace)
+        } else selection
+        val expectedEmpty = transitionCoordinator.verifyStudyForkBeforeSelection(session, selection)
+        val selected = selectWorkspace(session, destination)
+        onWorkspaceSelected(selected)
+        transitionCoordinator.applyLinkedWorkspace(session.accountSnapshot, session.credentials.idToken, selected, expectedEmpty)
+        selected
     }
 
     private suspend fun selectWorkspace(
@@ -664,16 +675,21 @@ internal class CloudWorkspaceLinkCoordinator(
         }
     }
 
-    private suspend fun selectRetainedCompletionWorkspace(
+    private suspend fun requireEmptyRetainedWorkspace(
         authenticatedSession: AuthenticatedCloudSession,
         workspace: CloudWorkspaceSummary
-    ): CloudWorkspaceSummary {
+    ): CloudWorkspaceLinkSelection.Existing {
         require(authenticatedSession.accountSnapshot.workspaces.any { candidate ->
             candidate.workspaceId == workspace.workspaceId
         }) {
             "The retained sign-in completion workspace is unavailable for this account. Start sign-in again."
         }
-        return selectWorkspace(authenticatedSession, CloudWorkspaceLinkSelection.Existing(workspace.workspaceId))
+        check(transitionCoordinator.resolveRemoteWorkspaceEmptiness(
+            authenticatedSession.accountSnapshot.userId, authenticatedSession.credentials.idToken, workspace
+        )) {
+            "Saved workspace '${workspace.workspaceId}' is no longer empty. Start sign-in again to use a new workspace."
+        }
+        return CloudWorkspaceLinkSelection.Existing(workspace.workspaceId)
     }
 
     private suspend fun completeGuestLocalRecoveryCloudLink(
@@ -690,7 +706,7 @@ internal class CloudWorkspaceLinkCoordinator(
             recoveryState = recoveryState,
             selection = selection
         )
-        resetCoordinator.resumeMissingGuestDisconnection(recoveryState)
+        resetCoordinator.resumeMissingGuestDisconnection(recoveryState, syncLocalStore)
         val authenticatedSession: AuthenticatedCloudSession = sessionProvider.authenticatedSession(
             linkContext = linkContext
         )
@@ -725,26 +741,26 @@ internal class CloudWorkspaceLinkCoordinator(
         check(authenticatedSession.configuration == preferencesStore.currentServerConfiguration()) {
             "The server changed during guest recovery. Start sign-in again."
         }
-        syncLocalStore.verifyMissingGuestReviewSource(recoveryState)
+        syncLocalStore.verifyMissingGuestReviewSource(recoveryState, retainedWorkspace?.workspaceId)
         val selectedWorkspace: CloudWorkspaceSummary = retainedWorkspace?.let { workspace ->
-            selectRetainedCompletionWorkspace(
-                authenticatedSession = authenticatedSession,
-                workspace = workspace
-            )
+            selectWorkspace(authenticatedSession, requireEmptyRetainedWorkspace(authenticatedSession, workspace))
         } ?: remoteService.createWorkspace(
             apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
             bearerToken = authenticatedSession.credentials.idToken,
             name = "Personal"
         )
         onWorkspaceSelected(selectedWorkspace)
-        withContext(Dispatchers.IO) {
-            preferencesStore.saveCredentials(authenticatedSession.credentials)
-        }
+        check(transitionCoordinator.resolveRemoteWorkspaceEmptiness(
+            authenticatedSession.accountSnapshot.userId, authenticatedSession.credentials.idToken, selectedWorkspace
+        )) { "Guest recovery workspace '${selectedWorkspace.workspaceId}' is no longer empty. Start sign-in again." }
         transitionCoordinator.applyRecoveredGuestWorkspace(
             recovery = recoveryState,
             accountSnapshot = authenticatedSession.accountSnapshot,
             selectedWorkspace = selectedWorkspace
         )
+        withContext(Dispatchers.IO) {
+            preferencesStore.saveCredentials(authenticatedSession.credentials)
+        }
         transitionCoordinator.requireTransitionInvariant(
             stage = "after guest local recovery prefs update",
             expectedWorkspaceId = selectedWorkspace.workspaceId

@@ -4,11 +4,11 @@ import {
   type IndexedDbOpenRecoveryState,
 } from "../../../../appError/AppErrorContext";
 import { loadProgressSeries } from "../../../../api";
-import { readCachedPractice, type ProgressReportOwner } from "./summarySource";
+import { buildProgressSummaryScopeKey } from "../../state/progressScope";
+import { privateProgressKey, publishProgressHistory, readCachedPractice, type ProgressReportOwner } from "./summarySource";
 import {
   loadLocalProgressActiveDates,
   loadLocalProgressDailyReviews,
-  loadPendingProgressActiveDates,
   loadPendingProgressDailyReviews,
 } from "../../../../localDb/progress/progress";
 import type {
@@ -122,30 +122,25 @@ export function useProgressSeriesSourcePipeline(
   }, [canLoadServerBase, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, owner, scopeKey]);
 
   useEffect(() => {
-    if (scopeKey === null || indexedDbOpenRecoveryState.hasFailed()) {
+    if (reportOwner || scopeKey === null || indexedDbOpenRecoveryState.hasFailed()) {
       return;
     }
 
     const currentSequence = localLoadSequenceRef.current + 1;
     localLoadSequenceRef.current = currentSequence;
 
-    void Promise.all([
+    const localRead = Promise.all([
       runRecoveryGuardedProgressLocalRead(
-        () => loadLocalProgressDailyReviews(accessibleWorkspaceIds, input),
-        indexedDbOpenRecoveryState,
+        () => loadLocalProgressDailyReviews(accessibleWorkspaceIds, input), indexedDbOpenRecoveryState,
       ),
       runRecoveryGuardedProgressLocalRead(
-        () => reportOwner
-          ? loadPendingProgressActiveDates(accessibleWorkspaceIds, input.timeZone)
-          : loadLocalProgressActiveDates(accessibleWorkspaceIds, input.timeZone),
-        indexedDbOpenRecoveryState,
+        () => loadLocalProgressActiveDates(accessibleWorkspaceIds, input.timeZone), indexedDbOpenRecoveryState,
       ),
       runRecoveryGuardedProgressLocalRead(
-        () => loadPendingProgressDailyReviews(accessibleWorkspaceIds, input),
-        indexedDbOpenRecoveryState,
+        () => loadPendingProgressDailyReviews(accessibleWorkspaceIds, input), indexedDbOpenRecoveryState,
       ),
-    ]).then(async ([localDailyReviews, localActiveDates, pendingLocalDailyReviews]) => {
-      await reportOwner?.requireCurrent();
+    ]);
+    void localRead.then(([localDailyReviews, localActiveDates, pendingLocalDailyReviews]) => {
       if (
         indexedDbOpenRecoveryState.hasFailed()
         || currentScopeKeyRef.current !== scopeKey
@@ -175,7 +170,6 @@ export function useProgressSeriesSourcePipeline(
         return;
       }
 
-      if (reportOwner?.handleOwnerChange(error)) return;
       const technicalError = normalizeProgressSourceError(error);
       const wasCaptured = canExposeTechnicalErrors
         && captureProgressLocalLoadError(technicalError, {
@@ -263,6 +257,13 @@ export function useProgressSeriesSourcePipeline(
                 serverBase: createProgressSeriesSnapshot({ ...serverSeries, serverOwner: owner }, "server", false),
                 canRenderServerBase: canLoadServerBaseRef.current,
               });
+              if (reportOwner) {
+                const summaryKey = buildProgressSummaryScopeKey(accessibleWorkspaceIds, {
+                  timeZone: refreshInput.timeZone, today: refreshInput.to,
+                });
+                const scope = privateProgressKey(summaryKey, reportOwner);
+                if (scope !== null) publishProgressHistory(reportOwner.key, scope, serverSeries);
+              }
             }
           } catch (error: unknown) {
             if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
@@ -308,7 +309,7 @@ export function useProgressSeriesSourcePipeline(
 
     serverRefreshPromisesRef.current.set(targetScopeKey, refreshPromise);
     return refreshPromise;
-  }, [activeWorkspaceId, canExposeTechnicalErrors, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, installationId, owner, reportOwner]);
+  }, [accessibleWorkspaceIds, activeWorkspaceId, canExposeTechnicalErrors, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, installationId, owner, reportOwner]);
 
   useEffect(() => {
     if (scopeKey === null || refreshKey === null || indexedDbOpenRecoveryState.hasFailed()) {

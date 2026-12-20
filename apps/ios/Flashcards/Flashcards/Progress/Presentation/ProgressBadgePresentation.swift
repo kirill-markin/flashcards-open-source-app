@@ -56,6 +56,7 @@ func makeReviewProgressBadgePresentation(badgeState: ReviewProgressBadgeState) -
 }
 
 func formatReviewProgressBadgeValue(badgeState: ReviewProgressBadgeState) -> String {
+    if badgeState == makeEmptyReviewProgressBadgeState() { return "–" }
     if badgeState.streakDays > reviewProgressBadgeOverflowThreshold {
         return "\(reviewProgressBadgeOverflowThreshold)+"
     }
@@ -64,6 +65,9 @@ func formatReviewProgressBadgeValue(badgeState: ReviewProgressBadgeState) -> Str
 }
 
 func formatReviewProgressBadgeAccessibilityLabel(badgeState: ReviewProgressBadgeState) -> String {
+    if badgeState == makeEmptyReviewProgressBadgeState() {
+        return String(localized: "progress.screen.streak.section_title", defaultValue: "Streak", table: "Foundation")
+    }
     if badgeState.hasReviewedToday {
         return String(
             localized: "review.progress_badge.accessibility.reviewed_today \(badgeState.streakDays)",
@@ -91,21 +95,14 @@ func formatReviewProgressFreezeBankValue(badgeState: ReviewProgressBadgeState) -
     "\(badgeState.streakFreezeAvailableCredits)/\(badgeState.streakFreezeCapacity)"
 }
 
-func makeReviewProgressBadgeState(progressSnapshot: ProgressSnapshot?) -> ReviewProgressBadgeState {
-    guard let progressSnapshot else {
-        return makeEmptyReviewProgressBadgeState()
-    }
-
-    return makeReviewProgressBadgeState(summary: progressSnapshot.summary)
-}
-
 func makeReviewProgressBadgeState(summary: ProgressSummary) -> ReviewProgressBadgeState {
-    ReviewProgressBadgeState(
+    if summary.isProvisional && summary.currentStreakDays == 0 { return makeEmptyReviewProgressBadgeState() }
+    return ReviewProgressBadgeState(
         streakDays: summary.currentStreakDays,
         hasReviewedToday: summary.hasReviewedToday,
         streakFreezeAvailableCredits: summary.streakFreeze.availableCredits,
         streakFreezeCapacity: summary.streakFreeze.capacity,
-        showsStreakFreezeBank: true,
+        showsStreakFreezeBank: !summary.isProvisional,
         isInteractive: true
     )
 }

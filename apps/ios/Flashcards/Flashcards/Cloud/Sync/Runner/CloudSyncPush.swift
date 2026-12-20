@@ -49,10 +49,23 @@ extension CloudSyncRunner {
         syncBasePath: String,
         deferringUserAdditions: Bool
     ) async throws -> CloudSyncResult {
+        try await pushOutboxBatches(
+            linkedSession: linkedSession, workspaceId: workspaceId, installationId: installationId,
+            syncBasePath: syncBasePath, deferringUserAdditions: deferringUserAdditions, bootstrapSettings: nil
+        )
+    }
+
+    func pushOutboxBatches(
+        linkedSession: CloudLinkedSession, workspaceId: String, installationId: String, syncBasePath: String,
+        deferringUserAdditions: Bool, bootstrapSettings: WorkspaceSchedulerSettings?
+    ) async throws -> CloudSyncResult {
         var acknowledgedOperationCount = 0
         var acknowledgedReviewEventOperationCount = 0
         var acknowledgedReviewScheduleImpactingOperationCount = 0
         let scope = try self.database.reviewModeSyncScope(session: linkedSession, installationId: installationId)
+        var replay = try scope.flatMap { scope in
+            try bootstrapSettings.map { try BootstrapSchedulerReplay(scope: scope, canonical: $0) }
+        }
         var deliveryScope = scope
         if let scope, try self.database.workspaceSyncStateStore.loadReviewModeSyncState(scope: scope)
             .reviewDeferralsSnapshotChangeId == nil {
@@ -60,6 +73,7 @@ extension CloudSyncRunner {
         }
         var reviewModeIssue: String?
         var removedDeferral = false
+        var appliedSettings = false
         var needsDeferralSnapshot = false
 
         while true {
@@ -67,13 +81,16 @@ extension CloudSyncRunner {
             let outboxEntries = try self.database.outboxStore.claimNextPushBatch(
                 workspaceId: workspaceId, limit: 100,
                 deferringUserAdditionsForInstallationId: deferringUserAdditions ? installationId : nil,
-                reviewScope: deliveryScope
+                reviewScope: deliveryScope, verifiedScope: scope, replay: &replay
             )
             if outboxEntries.isEmpty {
+                var changed = Set<SyncEntityType>()
+                if removedDeferral { changed.insert(.reviewDeferral) }
+                if appliedSettings { changed.insert(.workspaceSchedulerSettings) }
                 let result = CloudSyncResult(
                     appliedPullChangeCount: 0,
                     reviewScheduleImpactingPullChangeCount: 0,
-                    changedEntityTypes: removedDeferral ? [.reviewDeferral] : [],
+                    changedEntityTypes: changed,
                     localIdRepairEntityTypes: [],
                     acknowledgedOperationCount: acknowledgedOperationCount,
                     acknowledgedReviewEventOperationCount: acknowledgedReviewEventOperationCount,
@@ -91,7 +108,8 @@ extension CloudSyncRunner {
             }
 
             let containsPrivateOperations = outboxEntries.contains { entry in
-                entry.operation.entityType == .reviewDeferral || entry.operation.entityType == .practiceAnswer
+                entry.operation.entityType.isStudy || entry.operation.entityType == .reviewDeferral
+                    || entry.operation.entityType == .practiceAnswer
             }
             if containsPrivateOperations {
                 guard let deliveryScope,
@@ -135,11 +153,18 @@ extension CloudSyncRunner {
                 try self.database.withHotSyncTransaction(
                     session: linkedSession, installationId: installationId, scope: scope
                 ) { _ in
-                    // Push authenticates before processing, and cleanup batches bypass transport retries.
-                    if (error as? CloudSyncError)?.statusCode == 401 || unsupportedBatch {
+                    // A final rejection cannot rule out delivery on an earlier transport attempt.
+                    if (error as? CloudSyncError)?.statusCode == 401 || unsupportedBatch,
+                       outboxEntries.contains(where: { $0.operation.requiresSinglePushAttempt }) {
                         try self.database.outboxStore.releaseGuestDemoCleanupClaims(
                             operationIds: newlyClaimedCleanupIds
                         )
+                        let needsScheduler = try self.database.outboxStore.releaseUnprocessedClaims(
+                            workspaceId: workspaceId, entries: outboxEntries
+                        )
+                        if needsScheduler {
+                            try self.database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: false)
+                        }
                     }
                     if unsupportedBatch, let scope {
                         try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(scope: scope, changeId: nil)
@@ -153,7 +178,10 @@ extension CloudSyncRunner {
                     // A host can roll back after a successful snapshot. Keep the failed
                     // payloads queued, but let unrelated writes through in this run.
                     deliveryScope = nil
-                    reviewModeIssue = "Review Later and Practice sync failed. \(error.localizedDescription)"
+                    let issue = outboxEntries.contains(where: { $0.operation.entityType.isStudy })
+                        ? "Server rejected study sync. Pending actions remain on this device. \(error.localizedDescription)"
+                        : "Review Later and Practice sync failed. \(error.localizedDescription)"
+                    reviewModeIssue = mergedReviewModeIssue(reviewModeIssue, issue)
                     continue
                 }
                 throw error
@@ -172,7 +200,10 @@ extension CloudSyncRunner {
             }
             let rejectedDeferrals = rejectedResults.filter { $0.entityType == .reviewDeferral }
             let rejectedPractice = rejectedResults.filter { $0.entityType == .practiceAnswer }
-            let retryableResults = rejectedResults.filter { $0.entityType != .reviewDeferral && $0.entityType != .practiceAnswer }
+            let rejectedStudy = rejectedResults.filter { $0.entityType.isStudy }
+            let retryableResults = rejectedResults.filter {
+                !$0.entityType.isStudy && $0.entityType != .reviewDeferral && $0.entityType != .practiceAnswer
+            }
             if !retryableResults.isEmpty || !rejectedPractice.isEmpty {
                 let rejectedOperationIds = retryableResults.map(\.operationId)
                 try self.database.withHotSyncTransaction(
@@ -194,7 +225,7 @@ extension CloudSyncRunner {
                 }
             }
 
-            if !acknowledgedResults.isEmpty || !rejectedDeferrals.isEmpty {
+            if !acknowledgedResults.isEmpty || !rejectedDeferrals.isEmpty || !rejectedStudy.isEmpty {
                 let acknowledgedOperationIdSet = Set(acknowledgedResults.map(\.operationId))
                 let canonicalStatusOperationIds = Set(acknowledgedResults
                     .filter { $0.status == "duplicate" || $0.status == "ignored" }.map(\.operationId))
@@ -212,9 +243,23 @@ extension CloudSyncRunner {
                     installationId: installationId,
                     syncBasePath: syncBasePath
                 )
+                let confirmed: WorkspaceSchedulerSettings?
+                if replay != nil, acknowledgedResults.contains(where: {
+                    $0.entityType == .workspaceSchedulerSettings && ($0.status == "ignored" || $0.status == "duplicate")
+                }) {
+                    confirmed = try await loadCanonicalScheduler(
+                        linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath
+                    )
+                    if let scope, let confirmed {
+                        replay = try BootstrapSchedulerReplay(scope: scope, canonical: confirmed)
+                    }
+                } else {
+                    confirmed = nil
+                }
                 let acknowledgedReviewEventCount = outboxEntries.filter { entry in
-                    acknowledgedOperationIdSet.contains(entry.operationId)
-                        && entry.operation.entityType == .reviewEvent
+                    guard acknowledgedOperationIdSet.contains(entry.operationId) else { return false }
+                    if case .study(let write) = entry.operation.payload { return write.entry.payload.rating != nil }
+                    return entry.operation.entityType == .reviewEvent
                 }.count
                 let acknowledgedReviewScheduleImpactingCount = outboxEntries.filter { entry in
                     acknowledgedOperationIdSet.contains(entry.operationId) && entry.reviewScheduleImpact
@@ -228,6 +273,13 @@ extension CloudSyncRunner {
                         removedDeferral = removedDeferral || reconciled.removed
                         needsDeferralSnapshot = needsDeferralSnapshot || reconciled.needsSnapshot
                     }
+                    if let store, outboxEntries.contains(where: { $0.operation.entityType.isStudy || $0.operation.contentOnly }) {
+                        // Repair reports the durable reasons from every batch, including interrupted runs.
+                        try store.reconcileStudyReceipts(
+                            entries: outboxEntries, results: pushResponse.operations,
+                            cursor: self.database.loadLastAppliedHotChangeId(workspaceId: workspaceId)
+                        )
+                    }
                     try self.database.acknowledgeFirstCardAddition(
                         operationIds: acknowledgedResults.map(\.operationId), userId: linkedSession.userId
                     )
@@ -237,6 +289,9 @@ extension CloudSyncRunner {
                         results: acknowledgedResults,
                         canonicalEligibility: canonicalEligibility
                     )
+                    if let confirmed, try database.applyBootstrapSchedulerIfClean(workspaceId: workspaceId, canonical: confirmed) {
+                        appliedSettings = true
+                    }
                     if acknowledgedReviewScheduleImpactingCount > 0 {
                         try self.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: workspaceId)
                     }
@@ -246,12 +301,14 @@ extension CloudSyncRunner {
                 acknowledgedReviewScheduleImpactingOperationCount += acknowledgedReviewScheduleImpactingCount
             }
 
-            let rejectionMessage = rejectedResults.map(\.rejectionMessage).joined(separator: "; ")
             if !retryableResults.isEmpty {
+                let rejectionMessage = rejectedResults.map(\.rejectionMessage).joined(separator: "; ")
                 throw LocalStoreError.validation("Cloud sync rejected one or more operations: \(rejectionMessage)")
             }
-            if !rejectedResults.isEmpty {
-                reviewModeIssue = "Cloud sync rejected a review action. \(rejectionMessage)"
+            for rejection in rejectedDeferrals + rejectedPractice {
+                reviewModeIssue = mergedReviewModeIssue(
+                    reviewModeIssue, "Cloud sync rejected a review action. \(rejection.rejectionMessage)"
+                )
             }
         }
     }
@@ -340,6 +397,15 @@ private extension SyncOperationResult {
 private func validatePushReceipts(_ results: [SyncOperationResult], entries: [PersistedOutboxEntry]) throws {
     var pending = Dictionary(uniqueKeysWithValues: entries.map { ($0.operationId, $0.operation) })
     for result in results {
+        if result.entityType.isStudy {
+            let accepted = ["applied", "duplicate"].contains(result.status) && result.error == nil
+                && (1...9_007_199_254_740_991).contains(result.resultingHotChangeId ?? 1)
+            let rejected = result.status == "rejected" && result.resultingHotChangeId == nil
+                && result.error?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            guard accepted || rejected else {
+                throw LocalStoreError.validation("Invalid study receipt \(result.status) for \(result.operationId)")
+            }
+        }
         guard let operation = pending.removeValue(forKey: result.operationId),
               operation.entityType == result.entityType, operation.entityId == result.entityId,
               ["applied", "duplicate", "ignored", "rejected"].contains(result.status) else {

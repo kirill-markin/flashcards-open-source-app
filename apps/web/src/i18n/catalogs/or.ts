@@ -1256,6 +1256,8 @@ const orCatalog: TranslationCatalog = {
     copyFailed: "କପି ହୋଇପାରିଲା ନାହିଁ।",
     selectTextAriaLabel: "ଲେଖା ବାଛି କପି କରନ୍ତୁ: {{side}}",
     actions: {
+      back: "ପଛକୁ",
+      backAriaLabel: "ପଛକୁ, ଉତ୍ତର ଲୁଚାନ୍ତୁ",
       browsePublicDecks: "ସାର୍ବଜନୀନ ଡେକ୍ ଦେଖନ୍ତୁ",
       createCard: "ନିଜେ କାର୍ଡ ତିଆରି କରନ୍ତୁ",
       createWithAi: "AI ସହ କାର୍ଡ ତିଆରି କରନ୍ତୁ",
@@ -1265,6 +1267,8 @@ const orCatalog: TranslationCatalog = {
       retry: "ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ",
       revealAnswer: "ଉତ୍ତର ଦେଖାନ୍ତୁ",
       reviewAllCards: "ସବୁ କାର୍ଡ ପୁନରାବୃତ୍ତି କରନ୍ତୁ · {{count}} ବାକି",
+      undo: "ପୂର୍ବବତ୍ କରନ୍ତୁ",
+      undoAriaLabel: "ଅଧ୍ୟୟନର ଶେଷ କାର୍ଯ୍ୟ ପୂର୍ବବତ୍ କରନ୍ତୁ",
     },
     aiOpenAriaLabel: "AI ଚାଟ୍‌ରେ କାର୍ଡର {{side}} ଖୋଲନ୍ତୁ",
     repetitionBadgeAriaLabel: "ପୁନରାବୃତ୍ତି ସଂଖ୍ୟା: {{value}}",
@@ -1279,7 +1283,9 @@ const orCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "ସୂତ୍ର ଦେଖାଇହେଲା ନାହିଁ।",
       schedulerUnavailable: "କାର୍ଯ୍ୟକ୍ଷେତ୍ରର ସମୟସୂଚୀ ସେଟିଂସ୍ ଲୋଡ୍ ହୋଇନାହିଁ",
-      storageFull: "ଏହି ଡିଭାଇସ୍‌ରେ ଜାଗା ଖାଲି କରି କାର୍ଡକୁ ପୁଣି ମୂଲ୍ୟାୟନ ଦିଅନ୍ତୁ।",
+      storageFull: "ଏହି ଡିଭାଇସରେ ସ୍ଥାନ ଖାଲି କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+      studyChanged: "କାର୍ଡ କିମ୍ବା ଅଧ୍ୟୟନର ଅଗ୍ରଗତି ବଦଳିଛି। ସିଙ୍କ୍ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+      undoConflict: "ଅଧ୍ୟୟନର ପ୍ରଗତି ବଦଳିଥିବାରୁ ଏହି କାର୍ଯ୍ୟ ପୂର୍ବବତ୍ କରିହେଲା ନାହିଁ।",
     },
     leaderboardShortcut: {
       ariaLabel: "ର୍ୟାଙ୍କ୍ ତାଲିକା ଖୋଲନ୍ତୁ",

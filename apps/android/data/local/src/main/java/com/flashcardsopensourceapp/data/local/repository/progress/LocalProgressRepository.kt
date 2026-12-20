@@ -60,8 +60,8 @@ private val progressDeferredRefreshDelay: Duration = 3.seconds
 
 /**
  * Keeps whole-history Progress work off the rating path; see
- * docs/fsrs-scheduling-logic.md#non-blocking-review. A rating patches the badges in memory, and
- * the heavy inputs plus the charts built from them recompute only while Progress is visible, at
+ * docs/fsrs-scheduling-logic.md#non-blocking-review. Room publishes badge changes immediately.
+ * The heavy inputs plus the charts built from them recompute only while Progress is visible, at
  * start, and [progressDeferredRefreshDelay] after the last rating.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -128,6 +128,7 @@ class LocalProgressRepository(
         observationVersions = observationVersions
     )
     private val streakLeaderboardOrchestration = ProgressStreakLeaderboardOrchestration(
+        currentSummary = summaryOrchestration.observeSnapshot(),
         database = database,
         cloudAccountRepository = cloudAccountRepository,
         timeProvider = timeProvider,
@@ -221,6 +222,8 @@ class LocalProgressRepository(
     }
 
     override suspend fun refreshSummaryIfInvalidated() {
+        // The time-change receiver requests only the summary while Review is visible.
+        leaderboardOrchestration.refreshClock()
         summaryOrchestration.refreshIfInvalidated()
     }
 
@@ -310,6 +313,12 @@ class LocalProgressRepository(
         val inputs = observed.copy(practiceSnapshot = practiceSnapshot)
         val previous = lastInputs
         lastInputs = inputs
+        if (!visible && previous != null && (
+            previous.practice.study != inputs.practice.study ||
+                previous.summaryCaches != inputs.summaryCaches || previous.seriesCaches != inputs.seriesCaches
+        )) {
+            scheduleDeferredProgressRefresh()
+        }
         val summaryHandledInputs = summaryOrchestration.handleInputs(
             inputs = inputs,
             clockSnapshot = clockSnapshot
@@ -326,16 +335,14 @@ class LocalProgressRepository(
         }
         // The leaderboard republishes its snapshot here for the viewer projection;
         // remote refreshes stay gated on nextRefreshAfter, not on sync completion.
-        leaderboardOrchestration.handleInputs(
-            inputs = inputs,
-            clockSnapshot = clockSnapshot
-        )
+        if (shouldRecomputeCharts || previous.cloudSettings != inputs.cloudSettings ||
+            previous.leaderboardCaches != inputs.leaderboardCaches || previous.practice.identity != inputs.practice.identity
+        ) {
+            leaderboardOrchestration.handleInputs(inputs, clockSnapshot)
+        }
         streakLeaderboardOrchestration.handleInputs(
             inputs = inputs,
-            clockSnapshot = clockSnapshot,
-            viewerCurrentStreakDays = summaryHandledInputs.currentStoreState.snapshot
-                ?.renderedSummary
-                ?.currentStreakDays
+            clockSnapshot = clockSnapshot
         )
 
         // Charts walk every card and the series range, so a change that brought no new heavy

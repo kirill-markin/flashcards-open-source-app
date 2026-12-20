@@ -32,7 +32,7 @@ extension LocalDatabase {
     }
 
     func loadReviewEventCount() throws -> Int {
-        try self.core.scalarInt(sql: "SELECT COUNT(*) FROM review_events", values: [])
+        try self.core.scalarInt(sql: "SELECT COUNT(*) FROM personal_review_events", values: [])
     }
 
     func hasReviewEvent(workspaceId: String, start: Date, end: Date) throws -> Bool {
@@ -40,7 +40,7 @@ extension LocalDatabase {
             sql: """
             SELECT EXISTS(
                 SELECT 1
-                FROM review_events
+                FROM effective_review_events
                 WHERE workspace_id = ? AND reviewed_at_client >= ? AND reviewed_at_client < ?
             )
             """,
@@ -61,6 +61,8 @@ extension LocalDatabase {
         reviewFilter: ReviewFilter
     ) throws -> ResolvedReviewQuery {
         switch reviewFilter {
+        case .catalogImport(let importId, _):
+            return ResolvedReviewQuery(reviewFilter: reviewFilter, queryDefinition: .catalogImport(importId: importId))
         case .allCards:
             return ResolvedReviewQuery(
                 reviewFilter: .allCards,

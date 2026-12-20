@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "กำลังกู้คืนข้อมูลในเครื่อง";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "เปิดหน้าจอนี้ไว้ขณะ แอป เชื่อมต่อข้อมูลในอุปกรณ์นี้กับพื้นที่ทำงานที่กู้คืน";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "กู้คืนข้อมูลในเครื่องไม่สำเร็จ";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "พื้นที่ทำงานสำหรับกู้คืนข้อมูลมีการเปลี่ยนแปลง ข้อมูลของคุณบันทึกไว้ในอุปกรณ์นี้แล้ว โปรดส่งรายละเอียดทางเทคนิคให้ทีมสนับสนุน";
+"settings.sync.schedulerDeliveryUnknown" = "เราไม่สามารถตรวจสอบได้ว่าการตั้งค่าตัวจัดตารางเวลาซิงค์แล้วหรือไม่ ข้อมูลของคุณบันทึกไว้ในอุปกรณ์นี้แล้ว โปรดส่งรายละเอียดทางเทคนิคให้ทีมสนับสนุน";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "กู้คืนเซสชันผู้เยี่ยมชมเดิมเพื่อโอนประวัติการเรียน คำตอบของคุณบันทึกไว้ในอุปกรณ์นี้แล้ว";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "ลองอีกครั้ง ข้อมูลในเครื่องจะยังอยู่บนอุปกรณ์นี้";
 "settings.account.cloudSignIn.technicalDetails" = "รายละเอียดทางเทคนิค";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "คัดลอกรายละเอียดทางเทคนิค";

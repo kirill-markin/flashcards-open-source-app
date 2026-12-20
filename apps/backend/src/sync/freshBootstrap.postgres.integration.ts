@@ -266,6 +266,8 @@ test("hot pull reads bounded changes and canonical payloads from the same Postgr
       await writer.query("COMMIT");
 
       await writer.query("BEGIN");
+      // Share the fixture account's advisory lock with the pull so another suite's blocked read cannot release us.
+      await writer.query("SELECT auth.assert_account_write_scope($1)", [userId]);
       await writer.query("LOCK TABLE content.cards IN ACCESS EXCLUSIVE MODE");
       const read = processSyncPull(workspaceId, userId, {
         ...reader, afterHotChangeId: activeChangeId - 1, limit: 1, includeMediaAssets: true,
@@ -275,8 +277,15 @@ test("hot pull reads bounded changes and canonical payloads from the same Postgr
         const deadline = Date.now() + 3000;
         let isReadingCard = false;
         while (!isReadingCard && Date.now() < deadline) {
-          const { rows } = await ownerPool.query<{ waiting: boolean }>(
-            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = 'content.cards'::regclass AND mode = 'AccessShareLock' AND NOT granted) AS waiting",
+          const { rows } = await writer.query<{ waiting: boolean }>(
+            `SELECT EXISTS (
+               SELECT 1 FROM pg_locks AS fixture
+               JOIN pg_locks AS reader USING (locktype, database, classid, objid, objsubid)
+               JOIN pg_locks AS cards ON cards.pid = reader.pid
+               WHERE fixture.pid = pg_backend_pid() AND fixture.locktype = 'advisory'
+                 AND reader.granted AND cards.relation = 'content.cards'::regclass
+                 AND cards.mode = 'AccessShareLock' AND NOT cards.granted
+             ) AS waiting`,
           );
           isReadingCard = rows[0]?.waiting === true;
           if (!isReadingCard) await delay(10);

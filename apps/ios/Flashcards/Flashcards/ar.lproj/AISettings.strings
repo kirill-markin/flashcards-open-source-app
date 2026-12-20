@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "استرداد البيانات المحلية";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "اترك هذه الشاشة مفتوحة بينما يعيد التطبيق ربط البيانات المحلية على هذا الجهاز بمساحة العمل المستردة.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "فشل استرداد البيانات المحلية.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "تغيّرت مساحة عمل الاسترداد. بياناتك محفوظة على هذا الجهاز. أرسل التفاصيل التقنية إلى فريق الدعم.";
+"settings.sync.schedulerDeliveryUnknown" = "تعذّر التحقق من مزامنة إعدادات الجدولة. بياناتك محفوظة على هذا الجهاز. أرسل التفاصيل التقنية إلى فريق الدعم.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "استعد جلسة الضيف الأصلية لنقل سجل الدراسة. إجاباتك محفوظة على هذا الجهاز.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "حاول مرة أخرى؛ تظل البيانات المحلية على هذا الجهاز.";
 "settings.account.cloudSignIn.technicalDetails" = "التفاصيل الفنية";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "نسخ التفاصيل الفنية";

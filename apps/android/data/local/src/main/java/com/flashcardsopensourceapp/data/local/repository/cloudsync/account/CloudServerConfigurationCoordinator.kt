@@ -31,8 +31,7 @@ internal class CloudServerConfigurationCoordinator(
             if (targetsSameServer(current = preferencesStore.currentServerConfiguration(), requested = configuration)) {
                 return@runExclusive
             }
-            preferencesStore.applyCustomServer(configuration)
-            resetCoordinator.resetLocalStateForCloudIdentityChange()
+            resetCoordinator.changeServer { preferencesStore.applyCustomServer(configuration) }
         }
     }
 
@@ -41,8 +40,7 @@ internal class CloudServerConfigurationCoordinator(
             if (preferencesStore.currentServerConfiguration().mode == CloudServiceConfigurationMode.OFFICIAL) {
                 return@runExclusive
             }
-            preferencesStore.resetToOfficialServer()
-            resetCoordinator.resetLocalStateForCloudIdentityChange()
+            resetCoordinator.changeServer(preferencesStore::resetToOfficialServer)
         }
     }
 }

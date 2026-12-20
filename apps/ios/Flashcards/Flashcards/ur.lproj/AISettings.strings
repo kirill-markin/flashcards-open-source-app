@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "مقامی ڈیٹا بحال ہو رہا ہے";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "ایپ کے اس آلے کے مقامی ڈیٹا کو بحال شدہ ورک اسپیس سے دوبارہ جوڑنے تک یہ اسکرین کھلی رکھیں۔";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "مقامی ڈیٹا کی بحالی ناکام رہی۔";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "بازیابی کے لیے ورک اسپیس تبدیل ہو گئی ہے۔ آپ کا ڈیٹا اس آلے پر محفوظ ہے۔ تکنیکی تفصیلات سپورٹ ٹیم کو بھیجیں۔";
+"settings.sync.schedulerDeliveryUnknown" = "ہم تصدیق نہیں کر سکتے کہ شیڈیولر کی ترتیبات سنک ہوئی ہیں یا نہیں۔ آپ کا ڈیٹا اس آلے پر محفوظ ہے۔ تکنیکی تفصیلات سپورٹ ٹیم کو بھیجیں۔";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "مطالعے کی سرگزشت منتقل کرنے کے لیے اصل مہمان سیشن بحال کریں۔ آپ کے جوابات اس ڈیوائس پر محفوظ ہیں۔";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "دوبارہ کوشش کریں؛ مقامی ڈیٹا اس آلے پر رہتا ہے۔";
 "settings.account.cloudSignIn.technicalDetails" = "تکنیکی تفصیلات";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "تکنیکی تفصیلات کاپی کریں";

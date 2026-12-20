@@ -2,6 +2,29 @@ import CryptoKit
 import Foundation
 import os
 
+struct CloudServerDisconnectSnapshot: Equatable, Sendable {
+    struct Checkpoint: Equatable, Sendable {
+        let hotChangeId: Int64
+        let reviewSequenceId: Int64
+    }
+
+    let settings: CloudSettings
+    let checkpoints: [String: Checkpoint]
+    let connectionChanges: Int
+    let dataVersion: Int
+}
+
+private let switchingCloudServers = OSAllocatedUnfairLock(initialState: Set<URL>())
+
+extension DatabaseCore {
+    func requireStableCloudServer() throws {
+        let url = databaseURL.standardizedFileURL
+        if switchingCloudServers.withLock({ $0.contains(url) }) {
+            throw LocalStoreError.validation("Cloud server change in progress. Retry after switching servers.")
+        }
+    }
+}
+
 private let latestDeferralOwnerRequests = OSAllocatedUnfairLock(initialState: [String: ContinuousClock.Instant]())
 private let referencedMediaAssetCacheValidationChunkSizeBytes: Int = 1_048_576
 
@@ -13,14 +36,15 @@ private struct ReferencedMediaAssetCacheFileValidation: Hashable {
 struct HotBootstrapPushSnapshot {
     let entries: [SyncBootstrapEntryEnvelope]
     let coveredOutboxEntries: [PersistedOutboxEntry]
+    let schedulerReplay: [PersistedOutboxEntry]
 }
 
 let reviewDeferralRefreshTokenPrefix = "review_deferral:"
 
 extension ReviewModeScope {
-    // Mirrors buildSystemWorkspaceReplicaId in sync/identity/replica.ts.
-    private func maintenanceReplicaId(actorKey: String) -> String {
-        let seed = "\(self.workspaceId):workspace_reset:\(actorKey)"
+    // Mirrors sync/identity/replica.ts, including the installation-derived LWW tie-break.
+    static func replicaId(workspaceId: String, actor: String) -> String {
+        let seed = "\(workspaceId):\(actor)"
         var bytes = Array(SHA256.hash(data: Data(seed.utf8)).prefix(16))
         bytes[6] = (bytes[6] & 0x0f) | 0x50
         bytes[8] = (bytes[8] & 0x3f) | 0x80
@@ -30,14 +54,196 @@ extension ReviewModeScope {
         )).uuidString.lowercased()
     }
 
-    var resetProgressReplicaId: String { self.maintenanceReplicaId(actorKey: "reset-progress") }
-    var removeTagReplicaId: String { self.maintenanceReplicaId(actorKey: "remove-tag") }
+    var resetProgressReplicaId: String { Self.replicaId(workspaceId: workspaceId, actor: "workspace_reset:reset-progress") }
+    var removeTagReplicaId: String { Self.replicaId(workspaceId: workspaceId, actor: "workspace_reset:remove-tag") }
+
+    var clientReplicaId: String { Self.replicaId(workspaceId: workspaceId, actor: installationId) }
 
     var deferralBasisBindings: [SQLiteValue] {
         [
             .text(self.resetProgressReplicaId), .text(self.installationId),
             .text(self.installationId), .text(self.removeTagReplicaId)
         ]
+    }
+}
+
+extension WorkspaceSchedulerSettings {
+    func isUntouchedSeed(workspaceId: String) -> Bool {
+        let defaults = defaultSchedulerSettingsConfig
+        return lastOperationId == "bootstrap-workspace-\(workspaceId)"
+            && lastModifiedByReplicaId == ReviewModeScope.replicaId(workspaceId: workspaceId, actor: "workspace_seed:workspace-seed")
+            && algorithm == defaults.algorithm && desiredRetention == defaults.desiredRetention
+            && learningStepsMinutes == defaults.learningStepsMinutes && relearningStepsMinutes == defaults.relearningStepsMinutes
+            && maximumIntervalDays == defaults.maximumIntervalDays && enableFuzz == defaults.enableFuzz
+    }
+}
+
+struct BootstrapSchedulerReplay {
+    private let replicaId: String
+    private(set) var seedClock: Int64?
+    private var winner: WorkspaceSchedulerSettingsSyncPayload
+    private var stamp: String
+    private var replica: String
+    private var operationId: String
+
+    init(scope: ReviewModeScope, canonical: WorkspaceSchedulerSettings) throws {
+        let millis = try studyTimestamp(canonical.clientUpdatedAt)
+        seedClock = canonical.isUntouchedSeed(workspaceId: scope.workspaceId) ? millis : nil
+        replicaId = scope.clientReplicaId
+        winner = WorkspaceSchedulerSettingsSyncPayload(settings: canonical)
+        stamp = canonical.clientUpdatedAt
+        replica = canonical.lastModifiedByReplicaId
+        operationId = canonical.lastOperationId
+    }
+
+    mutating func validate(_ entries: [PersistedOutboxEntry]) throws {
+        for entry in entries {
+            let op = entry.operation
+            switch op.payload {
+            case .workspaceSchedulerSettings(let settings):
+                let millis = try studyTimestamp(op.clientUpdatedAt)
+                if compareLwwTuple(
+                    leftClientUpdatedAt: op.clientUpdatedAt, leftDeviceId: replicaId, leftOperationId: op.operationId,
+                    rightClientUpdatedAt: stamp, rightDeviceId: replica, rightOperationId: operationId
+                ) > 0 {
+                    if seedClock != nil { seedClock = millis }
+                    winner = settings
+                    stamp = op.clientUpdatedAt
+                    replica = replicaId
+                    operationId = op.operationId
+                }
+            case .study(let write) where op.entityType == .studyAction && write.entry.payload.kind == .reviewRating:
+                // A later settings change can already be canonical when the response was lost.
+                // Only the server can distinguish exact replay from a new conflicting grade.
+                guard write.dispatched != true else { continue }
+                guard let settings = write.schedulerSettings else {
+                    throw LocalStoreError.validation("Missing scheduler basis for grade \(op.operationId)")
+                }
+                guard WorkspaceSchedulerSettingsSyncPayload(settings: settings) == winner else {
+                    throw LocalStoreError.validation(
+                        "Offline grade \(op.operationId) in \(entry.workspaceId) conflicts with scheduler settings \(operationId) at \(stamp). Local changes remain queued."
+                    )
+                }
+            default: break
+            }
+        }
+    }
+}
+
+extension LocalDatabase {
+    // A newly created local shell has a device timestamp, but no settings edit.
+    func applyBootstrapSchedulerIfClean(workspaceId: String, canonical: WorkspaceSchedulerSettings) throws -> Bool {
+        try core.requireReviewModeTransaction()
+        guard try !hasPendingSchedulerSettings(workspaceId: workspaceId) else { return false }
+        let local = try workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: workspaceId)
+        try syncApplier.upsertRemoteWorkspaceSettings(
+            workspaceId: workspaceId, settings: canonical, workspaceSettingsStore: workspaceSettingsStore
+        )
+        return WorkspaceSchedulerSettingsSyncPayload(settings: local) != WorkspaceSchedulerSettingsSyncPayload(settings: canonical)
+    }
+
+    func hasPendingSchedulerSettings(workspaceId: String) throws -> Bool {
+        try core.scalarInt(
+            sql: "SELECT EXISTS(SELECT 1 FROM outbox WHERE workspace_id = ? AND entity_type = 'workspace_scheduler_settings')",
+            values: [.text(workspaceId)]
+        ) == 1
+    }
+
+    func hasPendingStudyRating(workspaceId: String) throws -> Bool {
+        try core.scalarInt(
+            sql: """
+            SELECT EXISTS (SELECT 1 FROM outbox WHERE workspace_id = ? AND entity_type = 'study_action'
+                AND json_extract(payload_json, '$.entry.payload.kind') = 'review_rating')
+            """, values: [.text(workspaceId)]
+        ) == 1
+    }
+
+    func prepareSeededScheduler(scope: ReviewModeScope, remote: WorkspaceSchedulerSettings) throws -> WorkspaceSchedulerSettings? {
+        try prepareSeededScheduler(localWorkspaceId: scope.workspaceId, scope: scope, remote: remote)
+    }
+
+    // Only the system-created default has no user intent. Give older offline edits the
+    // smallest winning versions, once, in outbox order. Never move a tap or a possibly delivered edit.
+    func prepareSeededScheduler(
+        localWorkspaceId: String, scope: ReviewModeScope, remote: WorkspaceSchedulerSettings
+    ) throws -> WorkspaceSchedulerSettings? {
+        guard remote.isUntouchedSeed(workspaceId: scope.workspaceId) else { return nil }
+        try core.requireReviewModeTransaction()
+        var clock = try studyTimestamp(remote.clientUpdatedAt)
+        // A transferred workspace can have an acknowledged configuration before
+        // its first queued grade. Only that baseline belongs in the snapshot.
+        let first = try core.query(
+            sql: """
+            SELECT entity_type, payload_json FROM outbox WHERE workspace_id = ?
+            AND (entity_type = 'workspace_scheduler_settings' OR
+                 (entity_type = 'study_action' AND json_extract(payload_json, '$.entry.payload.kind') = 'review_rating'))
+            ORDER BY rowid LIMIT 1
+            """, values: [.text(localWorkspaceId)]
+        ) { (DatabaseCore.columnText(statement: $0, index: 0), DatabaseCore.columnText(statement: $0, index: 1)) }.first
+        let baseline: WorkspaceSchedulerSettings?
+        if let first {
+            if first.0 == SyncEntityType.studyAction.rawValue {
+                let write = try core.decoder.decode(PendingStudyWrite.self, from: Data(first.1.utf8))
+                baseline = write.dispatched == true ? nil : write.schedulerSettings
+            } else {
+                baseline = nil
+            }
+        } else {
+            baseline = try workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: localWorkspaceId)
+        }
+        var snapshot: WorkspaceSchedulerSettings?
+        if let baseline, WorkspaceSchedulerSettingsSyncPayload(settings: baseline) != WorkspaceSchedulerSettingsSyncPayload(settings: remote) {
+            clock += 1
+            snapshot = WorkspaceSchedulerSettings(
+                algorithm: baseline.algorithm, desiredRetention: baseline.desiredRetention,
+                learningStepsMinutes: baseline.learningStepsMinutes, relearningStepsMinutes: baseline.relearningStepsMinutes,
+                maximumIntervalDays: baseline.maximumIntervalDays, enableFuzz: baseline.enableFuzz,
+                clientUpdatedAt: formatIsoTimestamp(date: Date(timeIntervalSince1970: Double(clock) / 1_000)),
+                lastModifiedByReplicaId: scope.clientReplicaId, lastOperationId: baseline.lastOperationId, updatedAt: baseline.updatedAt
+            )
+        }
+        let edits = try core.query(
+            sql: """
+            SELECT operation_id, client_updated_at
+            FROM outbox WHERE workspace_id = ? AND entity_type = 'workspace_scheduler_settings' ORDER BY rowid
+            """, values: [.text(localWorkspaceId)]
+        ) { statement in
+            (id: DatabaseCore.columnText(statement: statement, index: 0),
+             stamp: DatabaseCore.columnText(statement: statement, index: 1))
+        }
+        _ = try outboxStore.orderSeededSchedulerEdits(workspaceId: localWorkspaceId, edits: edits, after: clock)
+        return snapshot
+    }
+}
+
+extension OutboxStore {
+    func orderSeededSchedulerEdits(workspaceId: String, edits: [(id: String, stamp: String)], after floor: Int64) throws -> Bool {
+        try core.requireReviewModeTransaction()
+        var clock = floor
+        var changed = false
+        for edit in edits {
+            let millis = try studyTimestamp(edit.stamp)
+            if millis > clock {
+                clock = millis
+                continue
+            }
+            let stamp = formatIsoTimestamp(date: Date(timeIntervalSince1970: Double(clock + 1) / 1_000))
+            guard try core.execute(
+                sql: """
+                UPDATE outbox SET client_updated_at = ? WHERE operation_id = ? AND workspace_id = ?
+                  AND entity_type = 'workspace_scheduler_settings' AND \(Self.unprocessedDispatchHistory)
+                """, values: [.text(stamp), .text(edit.id), .text(workspaceId)]
+            ) == 1 else {
+                throw StudySyncRecoveryError.unverifiedSchedulerDelivery(operationId: edit.id, workspaceId: workspaceId)
+            }
+            clock += 1
+            changed = true
+            try core.execute(
+                sql: "UPDATE workspaces SET fsrs_client_updated_at = ? WHERE workspace_id = ? AND fsrs_last_operation_id = ?",
+                values: [.text(stamp), .text(workspaceId), .text(edit.id)]
+            )
+        }
+        return changed
     }
 }
 
@@ -128,6 +334,7 @@ extension LocalDatabase {
               signature != UserDefaults.standard.data(forKey: appliedKey) else { return }
         try self.withHotSyncTransaction(session: session, installationId: installationId, scope: scope) { _ in
             try self.workspaceSyncStateStore.invalidateDeferralSnapshotsForOwner(scope: scope)
+            try self.core.execute(sql: "UPDATE study_state SET stack_generation = stack_generation + 1, cursor = 0, stack_json = '[]' WHERE owner_id = ?", values: [.text(scope.ownerId)])
         }
         UserDefaults.standard.set(signature, forKey: appliedKey)
     }
@@ -179,34 +386,129 @@ extension LocalDatabase {
         try self.outboxStore.deleteAllOutboxEntries(workspaceId: workspaceId)
     }
 
-    func disconnectCloudServerKeepingLocalWorkspace(workspaceId: String) throws {
-        try self.core.inTransaction {
-            let settings = try self.workspaceSettingsStore.loadCloudSettings()
-            if settings.cloudState == .linked || settings.cloudState == .guest,
-               settings.linkedUserId?.isEmpty == false {
-                for workspace in try self.workspaceSettingsStore.loadCachedWorkspaces() {
-                    let scope = try ReviewModeScope(workspaceId: workspace.workspaceId, cloudSettings: settings)
-                    try self.outboxStore.deleteReviewModeOperations(scope: scope)
-                    try ReviewModeStore(core: self.core, scope: scope).clearReviewModes()
+    func prepareCloudServerDisconnect() throws -> CloudServerDisconnectSnapshot {
+        try core.inTransaction {
+            let settings = try workspaceSettingsStore.loadCloudSettings()
+            var checkpoints = [String: CloudServerDisconnectSnapshot.Checkpoint]()
+            let linked = settings.cloudState == .linked || settings.cloudState == .guest
+            if linked && settings.linkedUserId?.isEmpty != false {
+                try requireNoUnownedStudyData()
+            }
+            for workspace in try workspaceSettingsStore.loadCachedWorkspaces() {
+                let id = workspace.workspaceId
+                try requireNoPendingStudy(workspaceId: id)
+                try requireImportableStudyState(workspaceId: id)
+                if linked, let operation = try core.scalarOptionalText(
+                    sql: """
+                    SELECT (SELECT operation_id FROM outbox WHERE workspace_id = ?
+                        AND entity_type IN ('practice_answer', 'review_deferral') LIMIT 1)
+                    """, values: [.text(id)]
+                ) {
+                    throw StudyTransferError.incompatibleHistory(workspaceId: id, reason: "Unresolved private review operation \(operation)")
+                }
+                // Hot sync can publish a graded card before the first history page arrives.
+                if linked, settings.linkedUserId?.isEmpty == false,
+                   try core.scalarInt(
+                       sql: """
+                       SELECT EXISTS(SELECT 1 FROM cards WHERE workspace_id = :workspace)
+                           OR EXISTS(SELECT 1 FROM review_events WHERE workspace_id = :workspace)
+                       """, values: [.text(id)]
+                   ) == 1 {
+                    let rows = try core.query(
+                        sql: """
+                        SELECT last_applied_hot_change_id, last_applied_review_sequence_id FROM sync_state
+                        WHERE workspace_id = ? AND has_hydrated_hot_state = 1 AND has_hydrated_review_history = 1
+                            AND pending_review_history_import = 0 AND needs_card_status_hydration = 0
+                        """, values: [.text(id)]
+                    ) { statement in
+                        CloudServerDisconnectSnapshot.Checkpoint(
+                            hotChangeId: DatabaseCore.columnInt64(statement: statement, index: 0),
+                            reviewSequenceId: DatabaseCore.columnInt64(statement: statement, index: 1)
+                        )
+                    }
+                    guard let checkpoint = rows.first else {
+                        throw StudyTransferError.incompatibleHistory(workspaceId: id, reason: "Finish syncing cards and Review history before switching servers")
+                    }
+                    checkpoints[id] = checkpoint
                 }
             }
-            // Content is bootstrapped from local rows. Only the outbox retains private operation IDs.
-            try self.outboxStore.deleteContentOperations(workspaceId: workspaceId)
-            #if !os(watchOS)
-            if let pending = try self.outboxStore.pendingCardMaintenanceRefresh(workspaceId: workspaceId) {
-                try self.outboxStore.finishCardMaintenanceRefresh(workspaceId: workspaceId, token: pending.token)
-            }
-            #endif
-
-            try self.workspaceSettingsStore.updateCloudSettings(
-                cloudState: .disconnected,
-                linkedUserId: nil,
-                linkedWorkspaceId: nil,
-                activeWorkspaceId: workspaceId,
-                linkedEmail: nil
+            return CloudServerDisconnectSnapshot(
+                settings: settings, checkpoints: checkpoints,
+                connectionChanges: try core.scalarInt(sql: "SELECT total_changes()", values: []),
+                dataVersion: try core.scalarInt(sql: "PRAGMA data_version", values: [])
             )
-            try self.workspaceSyncStateStore.resetCheckpointsForDisconnect(workspaceId: workspaceId)
         }
+    }
+
+    private func requireNoUnownedStudyData() throws {
+        guard try core.scalarInt(
+            sql: """
+            SELECT EXISTS (SELECT 1 FROM review_events)
+                OR EXISTS (SELECT 1 FROM cards WHERE fsrs_card_state != 'new' OR reps != 0 OR lapses != 0
+                    OR due_at IS NOT NULL OR fsrs_last_reviewed_at IS NOT NULL OR fsrs_step_index IS NOT NULL
+                    OR fsrs_stability IS NOT NULL OR fsrs_difficulty IS NOT NULL OR fsrs_scheduled_days IS NOT NULL)
+                OR EXISTS (SELECT 1 FROM practice_answers)
+                OR EXISTS (SELECT 1 FROM review_deferrals)
+                OR EXISTS (SELECT 1 FROM review_mode_sync_state)
+                OR EXISTS (SELECT 1 FROM study_state)
+                OR EXISTS (SELECT 1 FROM study_invalidations)
+                OR EXISTS (SELECT 1 FROM study_cancellations)
+                OR EXISTS (SELECT 1 FROM study_local_actions)
+                OR EXISTS (SELECT 1 FROM study_rejections)
+                OR EXISTS (SELECT 1 FROM study_repairs)
+                OR EXISTS (SELECT 1 FROM outbox WHERE entity_type IN ('study_action','study_undo','practice_answer','review_deferral','review_event'))
+            """, values: []
+        ) == 0 else {
+            throw LocalStoreError.validation("Sign in to the original account before switching servers. This device cannot verify the owner of its study data.")
+        }
+    }
+
+    func disconnectCloudServerKeepingLocalWorkspace(
+        workspaceId: String, verified: CloudServerDisconnectSnapshot,
+        clearCredentials: () throws -> Void, publishServer: (CloudSettings) -> Void
+    ) throws {
+        let url = core.databaseURL.standardizedFileURL
+        guard switchingCloudServers.withLock({ $0.insert(url).inserted }) else { throw CancellationError() }
+        defer { switchingCloudServers.withLock { _ = $0.remove(url) } }
+        let disconnected = try core.inTransaction {
+            // BEGIN IMMEDIATE closes the gap after the network read. Check writes on
+            // this connection and commits from other WAL connections independently.
+            guard try core.scalarInt(sql: "SELECT total_changes()", values: []) == verified.connectionChanges,
+                  try core.scalarInt(sql: "PRAGMA data_version", values: []) == verified.dataVersion,
+                  try workspaceSettingsStore.loadCloudSettings() == verified.settings,
+                  try workspaceSettingsStore.loadWorkspace().workspaceId == workspaceId else {
+                throw LocalStoreError.validation("Local data changed during server verification. Finish syncing and try switching again.")
+            }
+            let settings = verified.settings
+            try core.execute(sql: "DELETE FROM study_progress_membership", values: [])
+            try core.execute(sql: "DELETE FROM study_progress_observations", values: [])
+            for workspace in try workspaceSettingsStore.loadCachedWorkspaces() {
+                let id = workspace.workspaceId
+                if settings.linkedUserId?.isEmpty == false && (settings.cloudState == .linked || settings.cloudState == .guest) {
+                    let scope = try ReviewModeScope(workspaceId: id, cloudSettings: settings)
+                    // Retain rejected raw Review events and their exclusions together.
+                    try bindSharedReviewHistory(workspaceId: id, ownerId: "local:\(settings.installationId)")
+                    try outboxStore.deleteReviewModeOperations(scope: scope)
+                    try ReviewModeStore(core: core, scope: scope).clearReviewModes()
+                }
+                try outboxStore.deleteContentOperations(workspaceId: id)
+                try core.execute(sql: "DELETE FROM pending_card_tag_revisions WHERE workspace_id = ?", values: [.text(id)])
+                #if !os(watchOS)
+                if let pending = try outboxStore.pendingCardMaintenanceRefresh(workspaceId: id) {
+                    try outboxStore.finishCardMaintenanceRefresh(workspaceId: id, token: pending.token)
+                }
+                #endif
+                try workspaceSyncStateStore.resetCheckpointsForDisconnect(workspaceId: id)
+            }
+            try workspaceSettingsStore.updateCloudSettings(
+                cloudState: .disconnected, linkedUserId: nil, linkedWorkspaceId: nil,
+                activeWorkspaceId: workspaceId, linkedEmail: nil
+            )
+            let updated = try workspaceSettingsStore.loadCloudSettings()
+            try clearCredentials()
+            return updated
+        }
+        publishServer(disconnected)
     }
 
     func deleteStaleReviewEventOutboxEntries(workspaceId: String) throws -> DeletedOutboxEntriesSummary {
@@ -279,6 +581,30 @@ extension LocalDatabase {
         try self.cardStore.loadReviewEvents(workspaceId: workspaceId)
     }
 
+    func importableReviewEvents(workspaceId: String) throws -> [ReviewEvent] {
+        try core.inReadTransaction {
+            let studyIds = Set(try core.query(
+                sql: "SELECT action_id FROM nonimportable_study_answers WHERE workspace_id = ?", values: [.text(workspaceId)]
+            ) { DatabaseCore.columnText(statement: $0, index: 0) })
+            return try loadReviewEvents(workspaceId: workspaceId).filter { !studyIds.contains($0.reviewEventId) }
+        }
+    }
+
+    func studyExcludedActionIds(scope: ReviewModeScope) throws -> Set<String> {
+        guard try reviewModeScope(workspaceId: scope.workspaceId) == scope else { throw CancellationError() }
+        return Set(try core.query(
+            sql: "SELECT action_id FROM study_exclusions WHERE workspace_id = ? AND owner_id = ?",
+            values: scope.bindings
+        ) { DatabaseCore.columnText(statement: $0, index: 0) })
+    }
+
+    func loadEffectiveReviewEvents(scope: ReviewModeScope) throws -> [ReviewEvent] {
+        try core.inReadTransaction {
+            let excluded = try studyExcludedActionIds(scope: scope)
+            return try loadReviewEvents(workspaceId: scope.workspaceId).filter { !excluded.contains($0.reviewEventId) }
+        }
+    }
+
     func loadPendingReviewEventPayloads(
         workspaceId: String,
         installationId: String
@@ -289,7 +615,21 @@ extension LocalDatabase {
         )
 
         var pendingReviewEvents: [ReviewEventSyncPayload] = []
+        let pendingStudyRatings = outboxEntries.contains { $0.operation.entityType == .studyAction }
+        let scope = try pendingStudyRatings ? reviewModeScope(workspaceId: workspaceId) : nil
+        let excluded = try scope.map { try studyExcludedActionIds(scope: $0) } ?? []
         for outboxEntry in outboxEntries {
+            if case .study(let write) = outboxEntry.operation.payload, let scope,
+               scope.installationId == installationId, write.ownerId == scope.ownerId,
+               outboxEntry.operation.entityType == .studyAction, write.entry.payload.kind == .reviewRating,
+               let rating = write.entry.payload.rating, !excluded.contains(write.entry.actionId) {
+                pendingReviewEvents.append(ReviewEventSyncPayload(
+                    reviewEventId: write.entry.actionId, cardId: write.entry.payload.cardId,
+                    installationId: installationId, clientEventId: write.entry.actionId, rating: rating.rawValue,
+                    reviewedAtClient: write.entry.occurredAt, reviewedTimeZone: write.entry.payload.timeZone
+                ))
+                continue
+            }
             guard outboxEntry.operation.entityType == .reviewEvent else {
                 continue
             }
@@ -353,7 +693,6 @@ extension LocalDatabase {
         try self.core.scalarText(sql: "PRAGMA journal_mode;", values: [])
     }
 
-    /// Exports the current mutable workspace winners for empty-remote bootstrap.
     func loadHotBootstrapPushSnapshot(
         workspaceId: String, installationId: String, deferringUserAdditions: Bool
     ) throws -> HotBootstrapPushSnapshot {
@@ -361,17 +700,77 @@ extension LocalDatabase {
             workspaceId: workspaceId, installationId: installationId, operationIds: nil
         )
         let pendingUserAdditionIds = Set(pendingUserAdditions.map(\.cardId))
-        let localCards = try self.cardStore.loadCardsIncludingDeleted(workspaceId: workspaceId)
+        let outbox = try loadOutboxEntries(workspaceId: workspaceId, limit: Int.max)
+        let owner = try outbox.contains { $0.operation.entityType.isStudy } ? reviewModeScope(workspaceId: workspaceId) : nil
+        var basis = [String: StudySchedule]()
+        var versions = [String: StudyCardVersion]()
+        var hasGrades = false
+        var replay = Set<String>()
+        for item in outbox {
+            let op = item.operation
+            if op.entityType == .card && versions[op.entityId] != nil {
+                replay.insert(op.operationId)
+            }
+            guard case .study(let write) = op.payload else { continue }
+            guard let owner, write.ownerId == owner.ownerId, owner.installationId == installationId else {
+                throw LocalStoreError.validation("Study owner changed before bootstrap of workspace \(workspaceId)")
+            }
+            let p = write.entry.payload
+            if versions[p.cardId] == nil { versions[p.cardId] = write.cardVersion }
+            if op.entityType == .studyAction, p.kind == .reviewRating { hasGrades = true }
+            if basis[p.cardId] == nil {
+                basis[p.cardId] = item.operation.entityType == .studyUndo ? p.afterSchedule : p.beforeSchedule
+            }
+        }
+        let tagRevisions = try core.query(
+            sql: "SELECT card_id, revision FROM pending_card_tag_revisions WHERE workspace_id = ?",
+            values: [.text(workspaceId)]
+        ) { (DatabaseCore.columnText(statement: $0, index: 0), DatabaseCore.columnInt64(statement: $0, index: 1)) }
+        let authored = Dictionary(uniqueKeysWithValues: tagRevisions)
+        let localCards = try cardStore.loadCardsIncludingDeleted(workspaceId: workspaceId).map { card in
+            let version = versions[card.cardId]
+            let authoredRevision = authored[card.cardId]
+            guard version != nil || authoredRevision != nil else { return card }
+            let revision = authoredRevision ?? card.metadata.maintenanceRevision
+            let schedule = try basis[card.cardId] ?? StudySchedule(card: card)
+            return Card(
+                cardId: card.cardId, workspaceId: workspaceId, frontText: card.frontText, backText: card.backText,
+                cardType: card.cardType, metadata: card.metadata.withMaintenanceRevision(revision == 0 ? nil : revision),
+                tags: card.tags, status: version == nil ? card.status : .active,
+                dueAt: schedule.dueAt, createdAt: card.createdAt, reps: schedule.reps, lapses: schedule.lapses,
+                fsrsCardState: schedule.fsrsCardState, fsrsStepIndex: schedule.fsrsStepIndex,
+                fsrsStability: schedule.fsrsStability, fsrsDifficulty: schedule.fsrsDifficulty,
+                fsrsLastReviewedAt: schedule.fsrsLastReviewedAt, fsrsScheduledDays: schedule.fsrsScheduledDays,
+                clientUpdatedAt: version?.clientUpdatedAt ?? card.clientUpdatedAt,
+                lastModifiedByReplicaId: card.lastModifiedByReplicaId, lastOperationId: version?.lastOperationId ?? card.lastOperationId,
+                updatedAt: version?.updatedAt ?? card.updatedAt, deletedAt: version == nil ? card.deletedAt : nil
+            )
+        }
+        // Start with the rare discards instead of scanning the workspace's entire Review history.
+        let discardedParents = Set(try core.query(
+            sql: """
+            SELECT r.card_id FROM discarded_guest_demo_reviews
+            CROSS JOIN review_events r USING (review_event_id) WHERE r.workspace_id = ?
+            """, values: [.text(workspaceId)]
+        ) { DatabaseCore.columnText(statement: $0, index: 0) })
         let userAddedCardIds = Set(localCards.filter { card in
             pendingUserAdditionIds.contains(card.cardId)
                 && card.metadata.creationKind == .userAdded
                 && card.metadata.onboardingDemo == nil
         }.map(\.cardId))
         // Inserting a tombstone first would consume the insert that proves the live creation.
-        let replayedCardIds = deferringUserAdditions ? pendingUserAdditionIds : Set(localCards.filter { card in
+        var replayedCardIds = deferringUserAdditions ? pendingUserAdditionIds : Set(localCards.filter { card in
             userAddedCardIds.contains(card.cardId) && card.deletedAt != nil
         }.map(\.cardId))
-        let cards = localCards.filter { !replayedCardIds.contains($0.cardId) }.map { card in
+        // Replay creates before grades, edits and deletes, using the original creation payload.
+        let creates = try core.query(
+            sql: "SELECT entity_id FROM outbox WHERE workspace_id = ? AND entity_type = 'card' AND is_initial_create = 1",
+            values: [.text(workspaceId)]
+        ) { DatabaseCore.columnText(statement: $0, index: 0) }
+        replayedCardIds.formUnion(Set(versions.keys).intersection(creates))
+        let cards = localCards.filter { card in
+            !replayedCardIds.contains(card.cardId) && (card.deletedAt == nil || !discardedParents.contains(card.cardId))
+        }.map { card in
             SyncBootstrapEntryEnvelope(
                 entry: SyncBootstrapEntry(entityType: .card, entityId: card.cardId, action: .upsert, payload: .card(card)),
                 pendingUserAddition: userAddedCardIds.contains(card.cardId)
@@ -383,17 +782,10 @@ extension LocalDatabase {
                 pendingUserAddition: false
             )
         }
-        let schedulerSettings = try self.workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: workspaceId)
-        let schedulerEntry = SyncBootstrapEntryEnvelope(
-            entry: SyncBootstrapEntry(
-                entityType: .workspaceSchedulerSettings, entityId: workspaceId,
-                action: .upsert, payload: .workspaceSchedulerSettings(schedulerSettings)
-            ),
-            pendingUserAddition: false
-        )
-        let coveredOutboxEntries = try self.loadOutboxEntries(workspaceId: workspaceId, limit: Int.max).filter { entry in
+        let coveredOutboxEntries = outbox.filter { entry in
+            if replay.contains(entry.operationId) { return false }
             switch entry.operation.payload {
-            case .reviewDeferral, .practiceAnswer:
+            case .reviewDeferral, .practiceAnswer, .study, .guestDemoCleanup, .workspaceSchedulerSettings:
                 return false
             case .card:
                 return !replayedCardIds.contains(entry.operation.entityId)
@@ -407,15 +799,24 @@ extension LocalDatabase {
 
         // Media assets are registered remotely only through the upload API.
         return HotBootstrapPushSnapshot(
-            entries: cards + decks + [schedulerEntry],
-            coveredOutboxEntries: coveredOutboxEntries
+            entries: cards + decks,
+            coveredOutboxEntries: coveredOutboxEntries,
+            schedulerReplay: hasGrades ? outbox.filter {
+                $0.operation.entityType == .workspaceSchedulerSettings || $0.operation.entityType == .studyAction
+            } : []
         )
     }
 
     @discardableResult
     func prepareReferencedMediaAssetUploadsForHotBootstrap(workspaceId: String) throws -> [MediaTransferQueueEntry] {
+        let studyCards = Set(try core.query(
+            sql: """
+            SELECT json_extract(payload_json, '$.entry.payload.cardId') FROM outbox
+            WHERE workspace_id = ? AND entity_type IN ('study_action', 'study_undo')
+            """, values: [.text(workspaceId)]
+        ) { DatabaseCore.columnText(statement: $0, index: 0) })
         let activeCards = try self.cardStore.loadCardsIncludingDeleted(workspaceId: workspaceId).filter { card in
-            card.deletedAt == nil
+            card.deletedAt == nil || studyCards.contains(card.cardId)
         }
         let referencedMediaAssetIds = managedMediaAssetIdsReferencedByCards(cards: activeCards)
         guard referencedMediaAssetIds.isEmpty == false else {

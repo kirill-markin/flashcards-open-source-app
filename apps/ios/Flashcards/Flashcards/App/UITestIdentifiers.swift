@@ -295,6 +295,8 @@ enum UITestIdentifier {
     static let reviewLaterSettingsRow: String = "review.options.laterSettings"
     static let reviewPracticeSettingsRow: String = "review.options.practiceSettings"
     static let reviewQueueButton: String = "review.queueButton"
+    static let reviewBackButton: String = "review.backButton"
+    static let reviewUndoButton: String = "review.undoButton"
     static let reviewLaterButton: String = "review.laterButton"
     static let reviewShowAnswerButton: String = "review.showAnswerButton"
     static let reviewFrontCopyButton: String = "review.frontCopyButton"

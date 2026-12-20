@@ -1248,6 +1248,8 @@ const itCatalog: TranslationCatalog = {
     copyFailed: "Copia non riuscita.",
     selectTextAriaLabel: "Seleziona e copia il testo: {{side}}",
     actions: {
+      back: "Indietro",
+      backAriaLabel: "Indietro, nascondi la risposta",
       browsePublicDecks: "Esplora i mazzi pubblici",
       createCard: "Crea una carta manualmente",
       createWithAi: "Crea carte con l’IA",
@@ -1257,6 +1259,8 @@ const itCatalog: TranslationCatalog = {
       retry: "Riprova",
       revealAnswer: "Mostra risposta",
       reviewAllCards: "Ripassa tutte le carte · {{count}} da ripassare",
+      undo: "Annulla",
+      undoAriaLabel: "Annulla l’ultima azione di studio",
     },
     aiOpenAriaLabel: "Apri il {{side}} della carta nella chat AI",
     repetitionBadgeAriaLabel: "Ripetizioni: {{value}}",
@@ -1271,7 +1275,9 @@ const itCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Impossibile visualizzare la formula.",
       schedulerUnavailable: "Le impostazioni del pianificatore dell’area di lavoro non sono state caricate",
-      storageFull: "Libera spazio di archiviazione su questo dispositivo, poi valuta di nuovo la scheda.",
+      storageFull: "Libera spazio sul dispositivo e riprova.",
+      studyChanged: "La carta o i progressi nello studio sono cambiati. Sincronizza e riprova.",
+      undoConflict: "Impossibile annullare questa azione perché i tuoi progressi sono cambiati.",
     },
     leaderboardShortcut: {
       ariaLabel: "Apri la classifica",

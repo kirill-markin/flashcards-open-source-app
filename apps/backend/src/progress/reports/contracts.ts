@@ -67,6 +67,7 @@ export type ProgressSummary = Readonly<{
 export type ProgressReviewHistoryWatermark = Readonly<{
   workspaceId: string;
   reviewSequenceId: number;
+  cancellationSequenceId: number;
 }>;
 
 export type ProgressReviewHistoryWatermarkPayload = Readonly<{

@@ -1,3 +1,4 @@
+import { HttpError } from "../shared/errors";
 import type { DatabaseExecutor } from "../database";
 import {
   collectContentAuthoringUpdate,
@@ -218,6 +219,7 @@ export async function insertImportedCardInExecutor(
 }
 
 export type CardSnapshotUpsertOptions = Readonly<{
+  contentOnly?: true;
   managedImageRestoreLedger?: ManagedImageRestoreLedger;
   onUserCardInserted?: (createdAt: string) => void;
   transferredVersion?: Readonly<{
@@ -244,6 +246,9 @@ export async function upsertCardSnapshotInExecutor(
   let existingRow = await loadCardSnapshotRowForMutation(executor, workspaceId, normalizedInput.cardId);
 
   if (existingRow === undefined) {
+    if (options?.contentOnly) {
+      throw new HttpError(409, `contentOnly requires existing card ${input.cardId}`, "SYNC_CARD_MISSING");
+    }
     const insertedRow = await insertCardRowForSnapshotInExecutor(
       executor,
       workspaceId,
@@ -336,8 +341,10 @@ export async function upsertCardSnapshotInExecutor(
     options?.managedImageRestoreLedger,
   );
 
+  const keepSchedule = options?.contentOnly === true || existingRow.study_fenced || existingRow.maintenance_reset_at !== null;
   const { tags, schedule, needsCorrection } = mergeMaintenanceIntoCardSnapshot(
     existingRow, existingCard, normalizedInput, input.metadata?.maintenanceRevision ?? 0,
+    keepSchedule ? existingCard : normalizedInput,
   );
   const scheduleChanged = cardScheduleChanged(existingCard, schedule);
   // A forward grade has a new review instant. Resetting or reusing an older
@@ -360,9 +367,9 @@ export async function upsertCardSnapshotInExecutor(
     executor,
     [
       "UPDATE content.cards",
-      "SET front_text = $1, back_text = $2, card_type = $3, metadata = $4::jsonb, tags = $5, effort_level = 'fast', due_at = $6, reps = $7, lapses = $8,",
+      "SET front_text = $1, back_text = $2, card_type = $3, metadata = $4::jsonb, tags = $5, effort_level = 'fast', due_at = CASE WHEN $24 THEN due_at ELSE $6 END, reps = $7, lapses = $8,",
       "fsrs_card_state = $9, fsrs_step_index = $10, fsrs_stability = $11, fsrs_difficulty = $12,",
-      "fsrs_last_reviewed_at = $13, fsrs_scheduled_days = $14, deleted_at = $15, client_updated_at = $16,",
+      "fsrs_last_reviewed_at = CASE WHEN $24 THEN fsrs_last_reviewed_at ELSE $13 END, fsrs_scheduled_days = $14, deleted_at = $15, client_updated_at = $16,",
       "last_modified_by_replica_id = $17, last_operation_id = $18, updated_at = now(),",
       "status = COALESCE($22, status), status_lww = COALESCE($23::jsonb, status_lww),",
       advanceRevision ? advanceReviewDeferralRevisionSql : "",
@@ -405,6 +412,7 @@ export async function upsertCardSnapshotInExecutor(
       maintenanceSnapshotLwwAt,
       explicitStatus ?? null,
       explicitStatus === undefined || statusMetadata === null ? null : JSON.stringify(statusMetadata),
+      keepSchedule,
     ],
     advanceRevision || scheduleChanged ? normalizedMetadata : null,
   );

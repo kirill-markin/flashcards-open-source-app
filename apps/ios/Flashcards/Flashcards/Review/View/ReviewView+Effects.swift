@@ -17,8 +17,9 @@ extension ReviewView {
         let config = self.store.activeReviewPromptConfig
         let counters: ReviewPromptCounters
         do {
-            counters = try self.store.loadReviewPromptCounters(now: now)
+            counters = try await self.store.loadReviewPromptCounters(now: now)
         } catch {
+            if isRequestCancellationError(error: error) { return }
             self.store.captureReviewPromptFailure(error: error, stage: "load_counters")
             return
         }

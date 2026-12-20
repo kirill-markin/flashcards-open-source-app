@@ -133,13 +133,20 @@ export function buildExcludedActorSqlLines(
   ];
 }
 
-export function buildReviewAnsweredEventFilterSql(eventNameSqlExpression: string): string {
-  return `${eventNameSqlExpression} = 'review_answered'`;
+function buildEffectiveAnswerFilterSql(alias: string): string {
+  return `NOT EXISTS (SELECT 1 FROM analytics.cancelled_study_events AS cancelled WHERE cancelled.event_id = ${alias}.event_id)`;
 }
 
-// Both event names describe committed answers, including Review facts reconstructed from persisted reviews.
-export function buildStudyAnsweredEventsFilterSql(eventNameSqlExpression: string): string {
-  return `${eventNameSqlExpression} IN ('review_answered', 'practice_answered')`;
+export function buildReviewAnsweredEventFilterSql(alias: string): string {
+  return `(${alias}.event_name = 'review_answered' AND ${buildEffectiveAnswerFilterSql(alias)})`;
+}
+
+export function buildPracticeAnsweredEventFilterSql(alias: string): string {
+  return `(${alias}.event_name = 'practice_answered' AND ${buildEffectiveAnswerFilterSql(alias)})`;
+}
+
+export function buildStudyAnsweredEventsFilterSql(alias: string): string {
+  return `(${alias}.event_name IN ('review_answered', 'practice_answered') AND ${buildEffectiveAnswerFilterSql(alias)})`;
 }
 
 function buildAnswerHistoryCtesSql(
@@ -175,7 +182,7 @@ export function buildReviewAnswersCteSql(
   actorSelectionSql: string,
 ): string {
   return buildAnswerHistoryCtesSql("review", endExclusiveSql, actorSelectionSql, [
-    buildReviewAnsweredEventFilterSql("resolved.event_name"),
+    buildReviewAnsweredEventFilterSql("resolved"),
   ]);
 }
 
@@ -184,7 +191,7 @@ export function buildStudyAnswersCteSql(
   actorSelectionSql: string,
 ): string {
   return buildAnswerHistoryCtesSql("study", endExclusiveSql, actorSelectionSql, [
-    buildStudyAnsweredEventsFilterSql("resolved.event_name"),
+    buildStudyAnsweredEventsFilterSql("resolved"),
     buildTrustedActorRowsFilterSql("resolved.trust_level"),
   ]);
 }

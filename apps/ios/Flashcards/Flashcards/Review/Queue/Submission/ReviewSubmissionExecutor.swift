@@ -6,15 +6,27 @@ protocol ReviewSubmissionExecuting: Sendable {
 
 #if !os(watchOS)
 protocol ReviewModeSubmissionExecuting: ReviewSubmissionExecuting {
-    func submitReviewModeAction(_ request: ReviewModeSubmission) async throws
+    func recordStudy(_ request: StudySubmission) async throws -> StudyChange
+    func undoStudy(owner: ReviewActionOwner, target: String, now: Date) async throws -> StudyChange
 }
 
 extension ReviewSubmissionExecutor: ReviewModeSubmissionExecuting {
-    func submitReviewModeAction(_ request: ReviewModeSubmission) async throws {
+    func recordStudy(_ request: StudySubmission) async throws -> StudyChange {
         try Task.checkCancellation()
         try self.outboxMutationGate.beginReviewSubmission()
         defer { self.outboxMutationGate.finishReviewSubmission() }
-        try self.resolvedDatabase().submitReviewModeAction(request)
+        return try self.resolvedDatabase().recordStudyAction(
+            owner: request.owner, actionId: request.actionId, cardSnapshot: request.card,
+            filter: StudyFilter(request.filter), occurredAt: request.occurredAt, tap: request.tap,
+            restoredByOperationId: request.restoredByOperationId
+        )
+    }
+
+    func undoStudy(owner: ReviewActionOwner, target: String, now: Date) async throws -> StudyChange {
+        try Task.checkCancellation()
+        try self.outboxMutationGate.beginReviewSubmission()
+        defer { self.outboxMutationGate.finishReviewSubmission() }
+        return try self.resolvedDatabase().undoStudyAction(owner: owner, targetActionId: target, now: now)
     }
 }
 #endif

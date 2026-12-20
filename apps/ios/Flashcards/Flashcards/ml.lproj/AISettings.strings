@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "പ്രാദേശിക ഡാറ്റ വീണ്ടെടുക്കുന്നു";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "ആപ്പ് ഈ ഉപകരണത്തിലെ പ്രാദേശിക ഡാറ്റ വീണ്ടെടുത്ത വർക്ക്‌സ്‌പേസുമായി ബന്ധിപ്പിക്കുമ്പോൾ ഈ സ്ക്രീൻ തുറന്നുവയ്ക്കുക.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "പ്രാദേശിക ഡാറ്റ വീണ്ടെടുക്കൽ പരാജയപ്പെട്ടു.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "വീണ്ടെടുക്കാനുള്ള വർക്ക്‌സ്‌പെയ്‌സിൽ മാറ്റം വന്നു. നിങ്ങളുടെ ഡാറ്റ ഈ ഉപകരണത്തിൽ സൂക്ഷിച്ചിട്ടുണ്ട്. സാങ്കേതിക വിവരങ്ങൾ പിന്തുണാ ടീമിന് അയയ്ക്കുക.";
+"settings.sync.schedulerDeliveryUnknown" = "ഷെഡ്യൂളർ ക്രമീകരണങ്ങൾ സമന്വയിപ്പിച്ചോ എന്ന് സ്ഥിരീകരിക്കാനാകുന്നില്ല. നിങ്ങളുടെ ഡാറ്റ ഈ ഉപകരണത്തിൽ സൂക്ഷിച്ചിട്ടുണ്ട്. സാങ്കേതിക വിവരങ്ങൾ പിന്തുണാ ടീമിന് അയയ്ക്കുക.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "പഠന ചരിത്രം കൈമാറാൻ ആദ്യത്തെ അതിഥി സെഷൻ പുനഃസ്ഥാപിക്കുക. നിങ്ങളുടെ ഉത്തരങ്ങൾ ഈ ഉപകരണത്തിൽ സൂക്ഷിച്ചിട്ടുണ്ട്.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "വീണ്ടും ശ്രമിക്കുക; പ്രാദേശിക ഡാറ്റ ഈ ഉപകരണത്തിൽ തുടരും.";
 "settings.account.cloudSignIn.technicalDetails" = "സാങ്കേതിക വിവരങ്ങൾ";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "സാങ്കേതിക വിവരങ്ങൾ പകർത്തുക";

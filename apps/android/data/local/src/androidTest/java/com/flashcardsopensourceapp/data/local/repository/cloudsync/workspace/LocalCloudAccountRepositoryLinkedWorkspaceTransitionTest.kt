@@ -14,7 +14,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePullResponse
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteReviewHistoryEvent
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteReviewHistoryPullResponse
 import com.flashcardsopensourceapp.data.local.cloud.identity.syncWorkspaceForkRequiredErrorCode
 import com.flashcardsopensourceapp.data.local.model.cards.CardImportText
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -576,12 +579,52 @@ class LocalCloudAccountRepositoryLinkedWorkspaceTransitionTest {
             createdWorkspace = createdWorkspace,
             bootstrapRemoteIsEmpty = true
         )
-        val repository = environment.createCloudAccountRepository(remoteGateway = remoteGateway)
-
         environment.prepareLinkedCloudIdentity(localWorkspaceId = initialLocalWorkspaceId)
+        remoteGateway.registerStudyForkSource(initialLocalWorkspaceId)
+        val cardId = environment.seedWorkspaceData(initialLocalWorkspaceId)
+        val active = "c18585bf-dee5-436a-bfcf-8c76c89c3435"
+        val cancelled = "3a77c30f-63f7-4389-b44a-10b99d3b49bd"
+        val state = environment.createSyncLocalStore().ensureSyncState(initialLocalWorkspaceId)
+        environment.database.syncStateDao().insertSyncState(state.copy(lastReviewSequenceId = 2L))
+        var historyReceived = false
+        val repository = environment.createCloudAccountRepository(remoteGateway = object : CloudRemoteGateway by remoteGateway {
+            override suspend fun pullReviewHistory(
+                apiBaseUrl: String, authorizationHeader: String, workspaceId: String, body: JSONObject
+            ): RemoteReviewHistoryPullResponse {
+                if (workspaceId != initialLocalWorkspaceId) {
+                    return remoteGateway.pullReviewHistory(apiBaseUrl, authorizationHeader, workspaceId, body)
+                }
+                assertEquals(0L, body.getLong("afterReviewSequenceId"))
+                historyReceived = true
+                val date = "2026-04-02T15:50:57.000Z"
+                val events = listOf(active, cancelled).map {
+                    RemoteReviewHistoryEvent(it, workspaceId, cardId, "another-device", it, 3, date, date, "UTC")
+                }
+                return RemoteReviewHistoryPullResponse(events, 2L, false)
+            }
+
+            override suspend fun pull(
+                apiBaseUrl: String, authorizationHeader: String, workspaceId: String, body: JSONObject
+            ): RemotePullResponse {
+                val response = remoteGateway.pull(apiBaseUrl, authorizationHeader, workspaceId, body)
+                if (workspaceId == initialLocalWorkspaceId && historyReceived &&
+                    body.getJSONObject("study").getLong("afterCancellationSequenceId") == 0L
+                ) {
+                    val cancellation = JSONObject().put("actionId", cancelled).put("kind", "review_rating").put("sequenceId", 1)
+                    requireNotNull(response.study).put("cancellations", JSONArray().put(cancellation))
+                        .put("nextCancellationSequenceId", 1)
+                }
+                return response
+            }
+        })
 
         val linkedWorkspace = repository.completeLinkedWorkspaceTransition(CloudWorkspaceLinkSelection.CreateNew(name = "Spanish"))
 
+        val events = remoteGateway.importReviewHistoryBodies.single().getJSONArray("reviewEvents")
+        assertEquals(
+            setOf("event-$initialLocalWorkspaceId", active),
+            List(events.length()) { events.getJSONObject(it).getString("clientEventId") }.toSet()
+        )
         assertEquals(createdWorkspace.workspaceId, linkedWorkspace.workspaceId)
         assertEquals("Spanish", linkedWorkspace.name)
         assertEquals(createdWorkspace.workspaceId, environment.cloudPreferencesStore.currentCloudSettings().activeWorkspaceId)
@@ -602,16 +645,73 @@ class LocalCloudAccountRepositoryLinkedWorkspaceTransitionTest {
             createdWorkspace = createdWorkspace,
             bootstrapRemoteIsEmpty = true
         )
-        val repository = environment.createCloudAccountRepository(remoteGateway = remoteGateway)
+        var probes = 0
+        var interruptedSync = false
+        val repository = environment.createCloudAccountRepository(object : CloudRemoteGateway by remoteGateway {
+            override suspend fun bootstrapPull(
+                apiBaseUrl: String, authorizationHeader: String, workspaceId: String, body: JSONObject
+            ): RemoteBootstrapPullResponse {
+                if (workspaceId == createdWorkspace.workspaceId) {
+                    if (++probes == 1) throw IOException("Probe interrupted")
+                    if (!interruptedSync && body.getInt("limit") > 1) {
+                        interruptedSync = true
+                        throw IOException("Upload interrupted")
+                    }
+                }
+                return remoteGateway.bootstrapPull(apiBaseUrl, authorizationHeader, workspaceId, body)
+            }
+        })
 
         environment.prepareLinkedCloudIdentity(localWorkspaceId = initialLocalWorkspaceId)
-        repository.completeLinkedWorkspaceTransition(CloudWorkspaceLinkSelection.CreateNew(name = "Spanish"))
+        remoteGateway.registerStudyForkSource(initialLocalWorkspaceId)
+        environment.seedWorkspaceData(initialLocalWorkspaceId)
+        val request = CloudWorkspaceLinkSelection.CreateNew(name = "Spanish")
+        val failure = runCatching { repository.completeLinkedWorkspaceTransition(request) }.exceptionOrNull()
+        assertEquals("Probe interrupted", failure?.message)
+        val interrupted = runCatching { repository.completeLinkedWorkspaceTransition(request) }.exceptionOrNull()
+        assertEquals("Upload interrupted", interrupted?.cause?.message)
+        val selections = remoteGateway.selectWorkspaceCalls
+        val blocked = runCatching {
+            repository.completeLinkedWorkspaceTransition(CloudWorkspaceLinkSelection.Existing(initialLocalWorkspaceId))
+        }.exceptionOrNull()
+        assertTrue(blocked?.message.orEmpty().contains("pending upload"))
+        assertEquals(selections, remoteGateway.selectWorkspaceCalls)
+        assertEquals(1, environment.database.cardDao().loadCards(createdWorkspace.workspaceId).size)
+        repository.completeLinkedWorkspaceTransition(request)
+        assertEquals(1, remoteGateway.createWorkspaceCalls)
 
         val renamedWorkspace = repository.renameCurrentWorkspace(name = "Renamed Workspace")
 
         assertEquals(createdWorkspace.workspaceId, remoteGateway.renameWorkspaceIds.single())
         assertEquals("Renamed Workspace", renamedWorkspace.name)
         assertEquals("Renamed Workspace", environment.database.workspaceDao().loadAnyWorkspace()?.name)
+    }
+
+    @Test
+    fun retainedCreateNewRejectsOccupiedWorkspaceBeforeSelectionAndKeepsOfflineEdits() = runBlocking {
+        val source = environment.requireLocalWorkspaceId()
+        val cardId = environment.seedWorkspaceData(source)
+        val card = requireNotNull(environment.database.cardDao().loadCard(cardId))
+        environment.createSyncLocalStore().enqueueCardUpsert(card, tags = emptyList(), affectsReviewSchedule = true)
+        val edits = environment.database.outboxDao().loadAllOutboxEntries(source)
+        assertTrue(edits.isNotEmpty())
+        val gateway = FakeCloudRemoteGateway.forBootstrapPushScenario(listOf(false), emptyList())
+        val repository = environment.createCloudAccountRepository(gateway)
+        val context = repository.verifyCode(createOtpChallenge(email = "user@example.com"), "123456", onVerified = {})
+        val destination = context.workspaces.single()
+        val failure = runCatching {
+            repository.completeSocialCloudLink(
+                context, CloudWorkspaceLinkSelection.CreateNew(name = null), "saved-attempt", destination
+            ) { throw AssertionError("Occupied workspace selected during sign-in retry.") }
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException && failure.message.orEmpty().contains("no longer empty"))
+        assertEquals(0, gateway.selectWorkspaceCalls)
+        assertEquals(0, gateway.createWorkspaceCalls)
+        assertEquals(source, environment.requireLocalWorkspaceId())
+        assertEquals(card, environment.database.cardDao().loadCard(cardId))
+        assertEquals(1, environment.database.reviewLogDao().countReviewLogs(source))
+        assertEquals(edits, environment.database.outboxDao().loadAllOutboxEntries(source))
+        assertNull(environment.cloudPreferencesStore.loadCredentials())
     }
 
     @Test
@@ -648,7 +748,8 @@ class LocalCloudAccountRepositoryLinkedWorkspaceTransitionTest {
         assertEquals(linkedWorkspace.workspaceId, environment.database.workspaceDao().loadAnyWorkspace()?.workspaceId)
         assertNotNull(environment.cloudPreferencesStore.loadCredentials())
         assertEquals(linkedWorkspace.workspaceId, remoteGateway.renameWorkspaceIds.single())
-        assertEquals(true, remoteGateway.bootstrapPullBodies.single().getBoolean("includeMediaAssets"))
+        assertEquals(listOf(linkedWorkspace.workspaceId, linkedWorkspace.workspaceId), remoteGateway.bootstrapPullWorkspaceIds)
+        assertTrue(remoteGateway.bootstrapPullBodies.all { it.getBoolean("includeMediaAssets") })
         assertEquals("Renamed Linked Workspace", renamedWorkspace.name)
     }
 
@@ -670,6 +771,7 @@ class LocalCloudAccountRepositoryLinkedWorkspaceTransitionTest {
             "Cloud sync bootstrap push is blocked for workspace 'workspace-remote': backend did not provide public sync conflict details for automatic local id recovery. Reference: request-transition-bootstrap-1"
 
         environment.prepareLinkedCloudIdentity(localWorkspaceId = initialLocalWorkspaceId)
+        remoteGateway.registerStudyForkSource(initialLocalWorkspaceId)
 
         try {
             repository.completeLinkedWorkspaceTransition(
@@ -711,7 +813,7 @@ class LocalCloudAccountRepositoryLinkedWorkspaceTransitionTest {
         val syncRepository = environment.createSyncRepository(remoteGateway = remoteGateway)
 
         environment.prepareLinkedCloudIdentity(localWorkspaceId = initialLocalWorkspaceId)
-        remoteGateway.registerLinkedWorkspace(workspaceId = initialLocalWorkspaceId)
+        remoteGateway.registerStudyForkSource(initialLocalWorkspaceId)
 
         val syncJob = launch {
             syncRepository.syncNow()

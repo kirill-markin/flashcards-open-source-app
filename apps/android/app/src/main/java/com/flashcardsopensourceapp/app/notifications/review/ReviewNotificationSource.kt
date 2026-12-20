@@ -6,6 +6,7 @@ import com.flashcardsopensourceapp.core.ui.content.makeMarkdownPlainText
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.review.loadTopActiveReviewCard
+import com.flashcardsopensourceapp.data.local.database.review.loadTopCatalogReviewCard
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.cards.decodeDeckFilterDefinitionJson
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTagKey
@@ -39,7 +40,7 @@ internal suspend fun resolveReviewNotificationSource(
             deckId = selectedReviewFilter.deckId
         )
 
-        ReviewFilter.AllCards,
+        ReviewFilter.AllCards, is ReviewFilter.CatalogImport,
         is ReviewFilter.Tags -> null
     }
     val plannedFilter = resolveReviewNotificationFilterPlan(
@@ -58,7 +59,10 @@ internal suspend fun resolveReviewNotificationSource(
         workspaceId = workspaceId,
         queryReviewFilter = filterPlan.queryReviewFilter
     )
-    val card = queryTagNames?.let { tagNames ->
+    val catalog = filterPlan.queryReviewFilter as? ReviewFilter.CatalogImport
+    val card = if (catalog != null) {
+        loadTopCatalogReviewCard(database, preferencesStore, workspaceId, nowMillis, catalog)
+    } else queryTagNames?.let { tagNames ->
         loadTopActiveReviewCard(
             database = database,
             preferencesStore = preferencesStore,
@@ -90,7 +94,7 @@ private suspend fun loadReviewNotificationQueryTagNames(
     queryReviewFilter: ReviewFilter
 ): List<String>? {
     return when (queryReviewFilter) {
-        ReviewFilter.AllCards -> emptyList()
+        ReviewFilter.AllCards, is ReviewFilter.CatalogImport -> emptyList()
 
         is ReviewFilter.Deck -> {
             // The deck may change after planning. Its second read affects only card selection.
@@ -158,7 +162,12 @@ internal fun resolveReviewNotificationFilterPlan(
             queryReviewFilter = ReviewFilter.AllCards,
             payloadReviewFilter = ReviewFilter.AllCards
         )
+        is ReviewFilter.CatalogImport -> ReviewNotificationFilterPlan.Schedule(selectedReviewFilter, selectedReviewFilter)
         is ReviewFilter.Tags -> {
+            if (selectedReviewFilter.preserveSelection) {
+                return if (selectedReviewFilter.tags.isEmpty()) ReviewNotificationFilterPlan.SuppressScheduledPayloads
+                else ReviewNotificationFilterPlan.Schedule(selectedReviewFilter, selectedReviewFilter)
+            }
             when (
                 val resolvedReviewFilter = resolveReviewTagFilter(
                     selectedTagNames = selectedReviewFilter.tags,
@@ -178,7 +187,7 @@ internal fun resolveReviewNotificationFilterPlan(
                     queryReviewFilter = ReviewFilter.AllCards,
                     payloadReviewFilter = ReviewFilter.AllCards
                 )
-                is ReviewFilter.Deck -> error("Tag filter resolution cannot produce a deck filter.")
+                is ReviewFilter.CatalogImport, is ReviewFilter.Deck -> error("Tag filter resolution cannot produce a deck filter.")
             }
         }
 

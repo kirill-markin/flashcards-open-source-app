@@ -118,8 +118,11 @@ data class CloudProgressStreakFreeze(
 
 data class ProgressReviewHistoryWatermark(
     val workspaceId: String,
-    val reviewSequenceId: Long
-)
+    val reviewSequenceId: Long,
+    val cancellationSequenceId: Long?
+) {
+    constructor(workspaceId: String, reviewSequenceId: Long) : this(workspaceId, reviewSequenceId, null)
+}
 
 data class ProgressPracticeTotals(
     val answerCount: Int,

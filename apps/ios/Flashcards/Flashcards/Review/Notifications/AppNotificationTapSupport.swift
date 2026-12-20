@@ -2,6 +2,8 @@ import Foundation
 
 let appNotificationTapTypeUserInfoKey: String = "appNotificationTapType"
 let reviewNotificationFilterKindUserInfoKey: String = "reviewFilterKind"
+let reviewNotificationFilterImportIdUserInfoKey: String = "reviewFilterImportId"
+let reviewNotificationFilterTitleUserInfoKey: String = "reviewFilterTitle"
 let reviewNotificationFilterDeckIdUserInfoKey: String = "reviewFilterDeckId"
 let reviewNotificationFilterEffortLevelUserInfoKey: String = "reviewFilterEffortLevel"
 let reviewNotificationFilterTagUserInfoKey: String = "reviewFilterTag"
@@ -60,6 +62,12 @@ func buildAppNotificationUserInfo(notificationType: AppNotificationTapType) -> [
 func buildReviewNotificationUserInfo(reviewFilter: PersistedReviewFilter) -> [AnyHashable: Any] {
     var userInfo = buildAppNotificationUserInfo(notificationType: .reviewReminder)
     userInfo[reviewNotificationFilterKindUserInfoKey] = reviewFilter.kind.rawValue
+    if let importId = reviewFilter.importId {
+        userInfo[reviewNotificationFilterImportIdUserInfoKey] = importId
+    }
+    if let title = reviewFilter.title {
+        userInfo[reviewNotificationFilterTitleUserInfoKey] = title
+    }
     if let deckId = reviewFilter.deckId {
         userInfo[reviewNotificationFilterDeckIdUserInfoKey] = deckId
     }
@@ -426,7 +434,9 @@ func parseAppNotificationTapRequest(
             deckId: userInfo[reviewNotificationFilterDeckIdUserInfoKey] as? String,
             effortLevel: userInfo[reviewNotificationFilterEffortLevelUserInfoKey] as? String,
             tag: userInfo[reviewNotificationFilterTagUserInfoKey] as? String,
-            tags: userInfo[reviewNotificationFilterTagsUserInfoKey] as? [String]
+            tags: userInfo[reviewNotificationFilterTagsUserInfoKey] as? [String],
+            importId: userInfo[reviewNotificationFilterImportIdUserInfoKey] as? String,
+            title: userInfo[reviewNotificationFilterTitleUserInfoKey] as? String
         )
         do {
             _ = try makeReviewFilter(persistedReviewFilter: reviewFilter)

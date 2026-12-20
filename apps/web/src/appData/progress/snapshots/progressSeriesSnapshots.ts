@@ -1,16 +1,19 @@
 import type {
   DailyReviewPoint,
   LocalPracticeProgress,
+  PersonalProgressReview,
   ProgressChartData,
   ProgressPracticePayload,
   ProgressPracticeSnapshot,
   ProgressSeries,
   ProgressSeriesInput,
   ProgressSeriesSnapshot,
+  ProgressSummaryPayload,
   StreakDay,
   StreakDayState,
 } from "../../../types";
-import { shiftLocalDate } from "../../../progress/progressDates";
+import { ratingKeys } from "./progressCancellations";
+import { possibleReviewDates, shiftLocalDate } from "../../../progress/progressDates";
 import {
   evaluateProgressStreakFreeze,
 } from "../../../progress/streakFreeze";
@@ -69,6 +72,60 @@ function addDailyReviewPoints(left: DailyReviewPoint, right: DailyReviewPoint): 
     goodCount: left.goodCount + right.goodCount,
     easyCount: left.easyCount + right.easyCount,
   };
+}
+
+export function personalReviewDays(
+  reported: ReadonlyArray<DailyReviewPoint>,
+  series: ProgressSeries | null,
+  reviews: ReadonlyArray<PersonalProgressReview>,
+  singleDaySummary?: ProgressSummaryPayload,
+): ReadonlyArray<DailyReviewPoint> {
+  const days = buildDailyReviewPointMap(reported);
+  const remaining = new Map(days);
+  const seriesThrough = new Map(series?.reviewHistoryWatermarks.map((mark) => [mark.workspaceId, mark.reviewSequenceId]));
+  const summaryThrough = new Map(singleDaySummary?.reviewHistoryWatermarks.map((mark) => [mark.workspaceId, mark.reviewSequenceId]));
+  const summaryDate = singleDaySummary?.summary.lastReviewedOn;
+  const summaryInSeries = series && summaryDate && summaryDate >= series.from && summaryDate <= series.to;
+  const reportedCount = summaryDate ? days.get(summaryDate)?.reviewCount ?? 0 : 0;
+  let summaryCount = (singleDaySummary?.insights?.totalReviews ?? 0) - reportedCount;
+  const nextSeries = new Map<string, number>();
+  const nextSummary = new Map<string, number>();
+
+  // Reserve known dates first. Unechoed legacy grades start after the replicated prefix.
+  const ordered = [...reviews].sort((a, b) => {
+    if (a.unresolvedTimeZone !== b.unresolvedTimeZone) return a.unresolvedTimeZone ? 1 : -1;
+    return a.minimumAnswerSequenceId - b.minimumAnswerSequenceId || a.occurredAt - b.occurredAt;
+  });
+  for (const review of ordered) {
+    const { workspaceId, rating, minimumAnswerSequenceId, unsubmitted } = review;
+    const key = ratingKeys[rating];
+    const candidates = possibleReviewDates(review);
+    const through = seriesThrough.get(workspaceId);
+    const position = Math.max(minimumAnswerSequenceId, nextSeries.get(workspaceId) ?? 1);
+    if (!unsubmitted && series && (through === undefined || position <= through)) {
+      const match = candidates.map((date) => remaining.get(date)).find((day) => day && day[key] > 0);
+      if (match) {
+        remaining.set(match.date, { ...match, [key]: match[key] - 1 });
+        nextSeries.set(workspaceId, position + 1);
+        continue;
+      }
+    }
+
+    // A summary has no rating buckets. Never reuse positions already covered by the series.
+    let date = review.date;
+    const after = summaryInSeries ? through : 0;
+    if (!unsubmitted && summaryDate && summaryCount > 0 && after !== undefined && candidates.includes(summaryDate)) {
+      const next = Math.max(after + 1, minimumAnswerSequenceId, nextSummary.get(workspaceId) ?? 1);
+      if (next <= (summaryThrough.get(workspaceId) ?? 0)) {
+        nextSummary.set(workspaceId, next + 1);
+        summaryCount -= 1;
+        date = summaryDate;
+      }
+    }
+    const day = days.get(date) ?? createEmptyDailyReviewPoint(date);
+    days.set(date, { ...day, [key]: day[key] + 1, reviewCount: day.reviewCount + 1 });
+  }
+  return [...days.values()];
 }
 
 function expandProgressDailyReviews(
@@ -205,6 +262,7 @@ export function coversPracticeHistory(
 export function mergePracticeProgress(
   base: Partial<ProgressPracticePayload> | null,
   local: LocalPracticeProgress | undefined,
+  ...minimums: ReadonlyArray<ProgressPracticePayload["practice"] | undefined>
 ): ProgressPracticeSnapshot & Pick<Partial<ProgressPracticePayload>, "practice"> {
   if (local === undefined) return {};
   if (local.totals === null) return { localPractice: local };
@@ -213,14 +271,17 @@ export function mergePracticeProgress(
   let distinctCardCount = base?.practice?.distinctCardCount ?? 0;
   for (const { workspaceId, additions } of local.workspaces) {
     const required = base?.practiceHistoryWatermarks?.find((row) => row.workspaceId === workspaceId)?.practiceSequenceId;
-    if (additions !== null && additions.afterSequenceId === required) {
+    if (additions === null || required === undefined) continue;
+    if (additions.afterSequenceId === required) {
       answerCount += additions.answerCount;
       distinctCardCount += additions.distinctCardCount;
+    } else {
+      answerCount += additions.dateDisjointAnswerCount;
     }
   }
   const practice = {
-    answerCount: Math.max(answerCount, local.totals.answerCount),
-    distinctCardCount: Math.max(distinctCardCount, local.totals.distinctCardCount),
+    answerCount: Math.max(answerCount, local.totals.answerCount, ...minimums.map((minimum) => minimum?.answerCount ?? 0)),
+    distinctCardCount: Math.max(distinctCardCount, local.totals.distinctCardCount, ...minimums.map((minimum) => minimum?.distinctCardCount ?? 0)),
   };
   return {
     practice,
@@ -372,7 +433,7 @@ export function buildRenderedSeries(
       localFallback,
       localFallbackActiveDates,
     );
-    const practice = mergePracticeProgress(serverBase, localFallback?.localPractice);
+    const practice = mergePracticeProgress(serverBase, localFallback?.localPractice, localFallback?.practice);
     return createProgressSeriesSnapshot(
       { ...mergeResult.series, ...practice },
       "server",

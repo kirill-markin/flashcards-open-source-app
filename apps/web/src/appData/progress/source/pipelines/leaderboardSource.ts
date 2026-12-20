@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   type IndexedDbOpenRecoveryState,
@@ -9,9 +9,10 @@ import {
   loadProgressStreakLeaderboard,
 } from "../../../../api";
 import {
-  loadLocalLeaderboardViewerCounts,
+  loadLocalLeaderboardViewerCounts, type MountedLeaderboardEvidence,
 } from "../../../../localDb/progress/progress";
 import type {
+  ProgressCancellationCoverage,
   ProgressLeaderboard,
   ProgressScopeKey,
   ProgressStreakLeaderboard,
@@ -36,6 +37,7 @@ import {
   type ProgressScopeKeyRef,
   type ProgressSourceDispatch,
 } from "./progressSourcePipelineHelpers";
+import type { ProgressReportOwner } from "./summarySource";
 
 export type RefreshProgressLeaderboard = (
   targetScopeKey: ProgressScopeKey,
@@ -63,6 +65,9 @@ type ProgressLeaderboardSourcePipelineParams = Readonly<{
   accessibleWorkspaceIds: ReadonlyArray<string>;
   activeWorkspaceId: string | null;
   autoRefreshEnabled: boolean;
+  windows: ProgressLeaderboard["windows"] | undefined;
+  coverage: ReadonlyArray<ProgressCancellationCoverage> | undefined;
+  reportOwner: ProgressReportOwner | null | undefined;
   canLoadServerBase: boolean;
   canLoadServerBaseRef: ProgressCanLoadServerBaseRef;
   canExposeTechnicalErrors: boolean;
@@ -113,6 +118,9 @@ export function useProgressLeaderboardSourcePipeline(
     accessibleWorkspaceIds,
     activeWorkspaceId,
     autoRefreshEnabled,
+    windows,
+    coverage,
+    reportOwner,
     canLoadServerBase,
     canLoadServerBaseRef,
     canExposeTechnicalErrors,
@@ -125,7 +133,8 @@ export function useProgressLeaderboardSourcePipeline(
     refreshKey,
     scopeKey,
   } = params;
-  const localLoadSequenceRef = useRef<number>(0);
+  const [expiryVersion, setExpiryVersion] = useState(0);
+  const mountedEvidence = useRef<MountedLeaderboardEvidence | undefined>(undefined);
   const serverRefreshPromisesRef = useRef<Map<ProgressScopeKey, Promise<void>>>(new Map());
   const requestedRefreshRequestsRef = useRef<Map<ProgressScopeKey, ProgressLeaderboardRefreshRequest>>(new Map());
   const streakServerRefreshPromisesRef = useRef<Map<ProgressScopeKey, Promise<void>>>(new Map());
@@ -168,32 +177,35 @@ export function useProgressLeaderboardSourcePipeline(
   }, [canLoadServerBase, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, scopeKey]);
 
   useEffect(() => {
-    if (scopeKey === null || indexedDbOpenRecoveryState.hasFailed()) {
+    if (scopeKey === null || indexedDbOpenRecoveryState.hasFailed() || !canLoadServerBase) {
+      mountedEvidence.current = undefined;
       return;
     }
 
-    // The viewer counts only overlay a rendered server snapshot, so skip the
-    // review-event scan entirely while the session cannot load one; the effect
-    // re-runs when `canLoadServerBase` flips after sign-in.
-    if (canLoadServerBase === false) {
-      return;
-    }
-
-    const currentSequence = localLoadSequenceRef.current + 1;
-    localLoadSequenceRef.current = currentSequence;
+    let active = true;
+    let expiryTimer: number | undefined;
 
     void runRecoveryGuardedProgressLocalRead(
-      () => loadLocalLeaderboardViewerCounts(accessibleWorkspaceIds, new Date()),
+      () => loadLocalLeaderboardViewerCounts(accessibleWorkspaceIds, new Date(), windows, reportOwner ?? undefined, coverage, {
+        revision: JSON.stringify([scopeKey, reportOwner?.key, progressLocalVersion, manualRefreshVersion]),
+        previous: mountedEvidence.current,
+      }),
       indexedDbOpenRecoveryState,
-    ).then((localViewerCounts) => {
+    ).then(async ({ evidence, ...localViewerCounts }) => {
+      await reportOwner?.requireCurrent();
       if (
         indexedDbOpenRecoveryState.hasFailed()
         || currentScopeKeyRef.current !== scopeKey
-        || localLoadSequenceRef.current !== currentSequence
+        || !active
       ) {
         return;
       }
 
+      mountedEvidence.current = evidence;
+      if (localViewerCounts.nextExpiryAt !== undefined) {
+        const delay = Math.min(2_147_483_647, Math.max(0, localViewerCounts.nextExpiryAt - Date.now()));
+        expiryTimer = window.setTimeout(() => setExpiryVersion((version) => version + 1), delay);
+      }
       dispatch({
         type: "leaderboard_local_load_succeeded",
         scopeKey,
@@ -207,11 +219,12 @@ export function useProgressLeaderboardSourcePipeline(
 
       if (
         currentScopeKeyRef.current !== scopeKey
-        || localLoadSequenceRef.current !== currentSequence
+        || !active
       ) {
         return;
       }
 
+      if (reportOwner?.handleOwnerChange(error)) return;
       const technicalError = normalizeProgressSourceError(error);
       const wasCaptured = canExposeTechnicalErrors
         && captureProgressLocalLoadError(technicalError, {
@@ -228,8 +241,13 @@ export function useProgressLeaderboardSourcePipeline(
         canRenderServerBase: canLoadServerBaseRef.current,
       });
     });
+    return () => {
+      active = false;
+      window.clearTimeout(expiryTimer);
+    };
   }, [
     accessibleWorkspaceIds,
+    expiryVersion,
     canLoadServerBase,
     canLoadServerBaseRef,
     canExposeTechnicalErrors,
@@ -237,6 +255,9 @@ export function useProgressLeaderboardSourcePipeline(
     dispatch,
     indexedDbOpenRecoveryState,
     manualRefreshVersion,
+    windows,
+    coverage,
+    reportOwner,
     progressLocalVersion,
     scopeKey,
   ]);
@@ -292,7 +313,8 @@ export function useProgressLeaderboardSourcePipeline(
           }
 
           try {
-            const serverLeaderboard = await loadProgressLeaderboard();
+            const serverLeaderboard = await loadProgressLeaderboard(reportOwner ?? undefined);
+            await reportOwner?.requireCurrent();
             if (indexedDbOpenRecoveryState.hasFailed()) {
               return;
             }
@@ -325,6 +347,7 @@ export function useProgressLeaderboardSourcePipeline(
               && canLoadServerBaseRef.current
               && isCurrentRefreshRequest
             ) {
+              if (reportOwner?.handleOwnerChange(error)) return;
               const technicalError = normalizeProgressSourceError(error);
               const wasCaptured = canExposeTechnicalErrors
                 && captureProgressServerLoadError(technicalError, {
@@ -356,7 +379,7 @@ export function useProgressLeaderboardSourcePipeline(
 
     serverRefreshPromisesRef.current.set(targetScopeKey, refreshPromise);
     return refreshPromise;
-  }, [activeWorkspaceId, canExposeTechnicalErrors, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, installationId]);
+  }, [activeWorkspaceId, canExposeTechnicalErrors, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, installationId, reportOwner]);
 
   const refreshProgressStreakLeaderboard = useCallback<RefreshProgressStreakLeaderboard>(async function refreshProgressStreakLeaderboard(
     targetScopeKey: ProgressScopeKey,
@@ -409,7 +432,8 @@ export function useProgressLeaderboardSourcePipeline(
           }
 
           try {
-            const serverLeaderboard = await loadProgressStreakLeaderboard();
+            const serverLeaderboard = await loadProgressStreakLeaderboard(reportOwner ?? undefined);
+            await reportOwner?.requireCurrent();
             if (indexedDbOpenRecoveryState.hasFailed()) {
               return;
             }
@@ -442,6 +466,7 @@ export function useProgressLeaderboardSourcePipeline(
               && canLoadServerBaseRef.current
               && isCurrentRefreshRequest
             ) {
+              if (reportOwner?.handleOwnerChange(error)) return;
               const technicalError = normalizeProgressSourceError(error);
               const wasCaptured = canExposeTechnicalErrors
                 && captureProgressServerLoadError(technicalError, {
@@ -473,7 +498,7 @@ export function useProgressLeaderboardSourcePipeline(
 
     streakServerRefreshPromisesRef.current.set(targetScopeKey, refreshPromise);
     return refreshPromise;
-  }, [activeWorkspaceId, canExposeTechnicalErrors, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, installationId]);
+  }, [activeWorkspaceId, canExposeTechnicalErrors, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, installationId, reportOwner]);
 
   useEffect(() => {
     if (autoRefreshEnabled === false) {

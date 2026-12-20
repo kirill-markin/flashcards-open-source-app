@@ -2,21 +2,26 @@ package com.flashcardsopensourceapp.data.local.repository.cloudsync.sync
 
 import android.util.Log
 
+import com.flashcardsopensourceapp.data.local.cloud.BootstrapUpload
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.DeferralReceipt
+import com.flashcardsopensourceapp.data.local.cloud.sync.bootstrapOperationId
 import com.flashcardsopensourceapp.data.local.cloud.sync.OutboxPushScope
 import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewSyncScope
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.initializeBoundGuestCardAdditionGuide
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.buildClientWorkspaceReplicaId
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.PendingLocalHotEntityKey
 import com.flashcardsopensourceapp.data.local.cloud.sync.outboxBatchLimit
+import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
 import com.flashcardsopensourceapp.data.local.cloud.wire.buildGuestDemoCleanupPayloadJson
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableDouble
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableInt
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
 import com.flashcardsopensourceapp.data.local.cloud.wire.toRemoteValue
 import com.flashcardsopensourceapp.data.local.cloud.wire.toPayloadJson
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapEntry
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePushAcknowledgement
 import com.flashcardsopensourceapp.data.local.cloud.sync.PracticeHistoryCursor
@@ -44,6 +49,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import com.flashcardsopensourceapp.data.local.cloud.wire.parseStudyPage
+import com.flashcardsopensourceapp.data.local.model.review.studyJson
+import kotlinx.serialization.encodeToString
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,6 +59,8 @@ private const val syncPullPageLimit: Int = 200
 private const val bootstrapPageLimit: Int = 200
 private const val maxWorkspaceForkRecoveriesPerSync: Int = 10
 internal const val androidClientPlatform: String = "android"
+
+class StudySyncConflictException(message: String) : IllegalStateException(message)
 
 internal enum class PracticeHistorySync { PULL, DEFER }
 
@@ -138,7 +148,7 @@ internal suspend fun runCloudSyncCore(
                 initialRecoveryState = workspaceForkRecoveryState,
                 workspaceForkRecoveryMode = workspaceForkRecoveryMode,
                 deferredGuideOwners = deferredGuideOwners,
-                historyPageStore = historyPageStore
+                caller = BootstrapCaller.FULL_SYNC
             )
             var lastHotCursor = bootstrapState.lastHotCursor
             var lastReviewSequenceId = bootstrapState.lastReviewSequenceId
@@ -184,7 +194,7 @@ internal suspend fun runCloudSyncCore(
             ) {
                 refreshReviewDeferrals(reviewScope, syncSession, appVersion, remoteService, syncLocalStore)
             }
-            lastHotCursor = try {
+            val pullResult = try {
                 pullAndReconcileHotState(
                     cloudSettings = cloudSettings,
                     workspaceId = workspaceId,
@@ -204,6 +214,7 @@ internal suspend fun runCloudSyncCore(
                 pushFailure?.let(error::addSuppressed)
                 throw error
             }
+            lastHotCursor = pullResult.cursor
             pushFailure?.let { throw it }
             if (bootstrapState.hasSkippedBootstrapHotRows) {
                 hasHydratedHotState = true
@@ -234,7 +245,8 @@ internal suspend fun runCloudSyncCore(
             }
             // Pull skipped changes to held cards again once their local writes can be pushed.
             val committedHotCursor = if (pendingGuestChanges == null) lastHotCursor else bootstrapState.lastHotCursor
-            val unsupportedServer = pushResult.reviewUploadFailure != null || !syncLocalStore.hasDeferralSnapshot(reviewScope)
+            val unsupportedServer = pullResult.studyUnavailable || pushResult.reviewUploadFailure != null ||
+                !syncLocalStore.hasDeferralSnapshot(reviewScope)
             if (unsupportedServer) Log.w("ReviewSync", "event=unsupported_review_sync workspaceId=$workspaceId")
             syncLocalStore.reportReviewSyncWarning(reviewScope, unsupportedServer)
             syncLocalStore.recordSyncResult(
@@ -279,7 +291,7 @@ private data class OutboxPushResult(
     val hasHydratedReviewHistory: Boolean
 )
 
-internal suspend fun drainSourceCardReplay(
+internal suspend fun refreshWorkspaceForkSource(
     cloudSettings: CloudSettings,
     workspaceId: String,
     syncSession: CloudSyncSession,
@@ -288,6 +300,59 @@ internal suspend fun drainSourceCardReplay(
     preferencesStore: CloudPreferencesStore,
     syncLocalStore: SyncLocalStore
 ) {
+    syncLocalStore.loadBlockedSyncMessage(workspaceId, cloudSettings.installationId)?.let {
+        throw CloudSyncBlockedException(it, null)
+    }
+    val scope = syncSession.reviewScope(workspaceId, cloudSettings.installationId)
+    val replayed = drainSourceCardReplay(
+        cloudSettings, workspaceId, syncSession, appVersion, remoteService, preferencesStore, syncLocalStore
+    )
+    syncLocalStore.requireBootstrapComplete(workspaceId)
+    syncLocalStore.prepareReviewSync(scope)
+    val state = syncLocalStore.ensureSyncState(workspaceId)
+    val acknowledged = syncLocalStore.retainedCardReceipts(workspaceId).toMutableMap()
+    for ((card, ids) in replayed) acknowledged[card] = acknowledged[card].orEmpty() + ids
+    suspend fun refresh(cursor: Long, operations: Map<String, Set<String>>): Long {
+        val result = pullAndReconcileHotState(
+            cloudSettings, workspaceId, scope, syncSession, appVersion, remoteService, syncLocalStore,
+            startingCursor = cursor, probeDeferrals = false, acknowledgedStatusOperations = operations,
+            preservePendingRows = true
+        )
+        check(result.studyComplete && !syncLocalStore.hasPendingStudy(workspaceId)) {
+            "Cannot copy '$workspaceId' until the server confirms its study history and pending changes."
+        }
+        return result.cursor
+    }
+    val cursor = refresh(if (state.hasHydratedHotState) state.lastSyncCursor?.toLongOrNull() ?: 0L else 0L, acknowledged)
+    pullAndApplyReviewHistoryBatch(
+        cloudSettings, workspaceId, syncSession, appVersion, remoteService, syncLocalStore,
+        // Older imports stored a server watermark that could cover reviews never applied here.
+        startingReviewSequenceId = 0L, historyPageStore = null, startingPracticeCursor = null
+    )
+    val snapshots = syncLocalStore.pendingFullCardSnapshots(workspaceId)
+    if (snapshots.isNotEmpty()) {
+        val conflict = findBootstrapEntry(cloudSettings, workspaceId, syncSession, appVersion, remoteService, null) {
+            it.entityType == SyncEntityType.CARD && it.entityId in snapshots
+        }
+        check(conflict == null) {
+            "Sync the pending full snapshot of card '${conflict?.entityId}' in '$workspaceId' before copying it."
+        }
+    }
+    // History and cancellations are separate streams. Cover the last history page and refuse a moving snapshot.
+    check(refresh(cursor, emptyMap()) == cursor && syncLocalStore.retainedCardReceipts(workspaceId).isEmpty()) {
+        "Source workspace '$workspaceId' changed while copying review history. Sync it and try again."
+    }
+}
+
+internal suspend fun drainSourceCardReplay(
+    cloudSettings: CloudSettings,
+    workspaceId: String,
+    syncSession: CloudSyncSession,
+    appVersion: String,
+    remoteService: CloudRemoteGateway,
+    preferencesStore: CloudPreferencesStore,
+    syncLocalStore: SyncLocalStore
+): Map<String, Set<String>> {
     if (syncLocalStore.hasReviewWorkspaceWritesToDrain(workspaceId)) {
         runCloudSyncCore(
             cloudSettings, workspaceId, syncSession, appVersion, remoteService, preferencesStore, syncLocalStore,
@@ -297,13 +362,13 @@ internal suspend fun drainSourceCardReplay(
             "Finish syncing local changes before switching workspaces."
         }
     }
-    if (!syncLocalStore.hasDispatchedCardReplay(workspaceId)) return
+    if (!syncLocalStore.hasDispatchedCardReplay(workspaceId)) return emptyMap()
     val syncState = syncLocalStore.ensureSyncState(workspaceId)
     val bootstrapState = if (!syncState.hasHydratedHotState || syncState.pendingReviewHistoryImport) {
         runBootstrapHydrationWithForkRecovery(
             cloudSettings, workspaceId, syncSession, appVersion, remoteService, syncLocalStore,
             WorkspaceForkRecoveryState(recoveredConflicts = emptySet()), CloudWorkspaceForkRecoveryMode.DISABLED,
-            deferredGuideOwners = emptySet(), historyPageStore = null
+            deferredGuideOwners = emptySet(), caller = BootstrapCaller.SOURCE_REPLAY
         )
     } else null
     val result = pushOutboxBatches(
@@ -315,6 +380,18 @@ internal suspend fun drainSourceCardReplay(
     check(result.hasHydratedReviewHistory && !syncLocalStore.hasDispatchedCardReplay(workspaceId)) {
         "Cloud sync could not finish pending card and review replay in workspace '$workspaceId'."
     }
+    return result.acknowledgedStatuses
+}
+
+private fun bootstrapWriteKey(type: SyncEntityType, entityId: String, operationId: String): String =
+    JSONArray(listOf(type.name, entityId, operationId)).toString()
+
+private fun PersistedOutboxEntry.bootstrapWriteKeyOrNull(): String? {
+    val type = operation.entityType
+    if (type !is SyncEntityType || (type != SyncEntityType.CARD && type != SyncEntityType.DECK) ||
+        operation.statusOnly || operation.payload is SyncOperationPayload.GuestDemoCleanup
+    ) return null
+    return bootstrapWriteKey(type, operation.entityId, operationId)
 }
 
 private suspend fun pushOutboxBatches(
@@ -358,17 +435,27 @@ private suspend fun pushOutboxBatches(
         val cardAdditionIds = outboxEntries.filter { entry ->
             guideAccount != null && preferencesStore.ownsPendingCardAddition(entry.cardAdditionOwner)
         }.mapTo(mutableSetOf(), PersistedOutboxEntry::operationId)
+        val pendingScope = pendingHistoryImport?.let { syncSession.reviewScope(workspaceId, cloudSettings.installationId) }
+        val dispatchNonce: String?
         val pushResponse = try {
+            val request = buildPushRequest(
+                installationId = cloudSettings.installationId,
+                outboxEntries = outboxEntries,
+                cardAdditionIds = cardAdditionIds,
+                appVersion = appVersion
+            )
+            dispatchNonce = if (pendingScope != null &&
+                outboxEntries.any { it.operation.entityType != SyncEntityType.WORKSPACE_SCHEDULER_SETTINGS }
+            ) {
+                syncLocalStore.recordBootstrapOutboxDispatch(
+                    pendingScope, outboxEntries.mapNotNullTo(mutableSetOf(), PersistedOutboxEntry::bootstrapWriteKeyOrNull)
+                )
+            } else null
             remoteService.push(
                 apiBaseUrl = syncSession.apiBaseUrl,
                 authorizationHeader = syncSession.authorizationHeader,
                 workspaceId = workspaceId,
-                body = buildPushRequest(
-                    installationId = cloudSettings.installationId,
-                    outboxEntries = outboxEntries,
-                    cardAdditionIds = cardAdditionIds,
-                    appVersion = appVersion
-                )
+                body = request
             )
         } catch (error: Exception) {
             val refusal = (if (error is CancellationException) error.cause else error) as? CloudRemoteException
@@ -391,7 +478,7 @@ private suspend fun pushOutboxBatches(
                 val personal = outboxEntries.filter { it.operation.entityType is PersonalSyncEntityType }
                 if (personal.isNotEmpty()) {
                     // A host can roll back between hydration and upload. Replay the shared rows separately.
-                    reviewUploadFailure = "Review Later and Practice sync is unavailable. Pending actions stay on this device. " +
+                    reviewUploadFailure = "Study sync is unavailable. Pending actions stay on this device. " +
                         refusal.message.orEmpty()
                     syncLocalStore.markOutboxEntriesFailed(personal.map(PersistedOutboxEntry::operationId), reviewUploadFailure)
                     syncLocalStore.invalidateDeferralSnapshot(uploadScope)
@@ -420,10 +507,17 @@ private suspend fun pushOutboxBatches(
             Log.w("ReviewSync", "event=practice_rejected operationId=$operationId attemptId=$attemptId reason=$reason")
             "$attemptId — $reason"
         }
+        val rejectedStudy = pushResponse.rejectedStudy.filter { (id, result) ->
+            val operation = submittedById[id]?.operation
+            operation?.payload is SyncOperationPayload.Study && operation.entityType.toRemoteValue() == result.entityType &&
+                operation.entityId == result.entityId
+        }.mapValues { it.value.error }
         val rejected = superseded.keys.intersect(pushResponse.operationFailures.keys)
         val acknowledgements = pushResponse.operations.filter { result ->
             val submitted = submittedById[result.operationId]?.operation ?: return@filter false
+            val study = submitted.payload as? SyncOperationPayload.Study
             result.operationId !in pushResponse.operationFailures &&
+                (study == null || result.status != RemotePushAcknowledgement.IGNORED) &&
                 (submitted.entityType !is PersonalSyncEntityType || (result.entityType != null && result.entityId != null)) &&
                 (result.entityType == null || result.entityType == submitted.entityType.toRemoteValue()) &&
                 (result.entityId == null || result.entityId == submitted.entityId)
@@ -441,10 +535,36 @@ private suspend fun pushOutboxBatches(
             DeferralReceipt(operationId, cardId, acknowledgements[operationId]?.status, reason)
         }
         val (acknowledged, unacknowledged) = outboxEntries.filterNot {
-            it.operationId in rejected || it.operationId in refusedPractice
+            it.operationId in rejected || it.operationId in refusedPractice || it.operationId in rejectedStudy
         }.partition { entry -> entry.operationId in acknowledgements }
-        val (acknowledgedStatuses, acknowledgedOther) = acknowledged.partition { entry ->
-            (entry.operation.payload as? SyncOperationPayload.Card)?.payload?.status != null
+        // Rejections have no server receipt. Commit them and their dependents before any further network I/O.
+        val (studyReceipts, otherReceipts) = acknowledged.partition { it.operation.payload is SyncOperationPayload.Study }
+        if (studyReceipts.isNotEmpty() || rejectedStudy.isNotEmpty()) {
+            syncLocalStore.acknowledgeStudyPush(
+                scope = requireNotNull(uploadScope),
+                acceptedIds = studyReceipts.map(PersistedOutboxEntry::operationId),
+                failures = rejectedStudy,
+                refresh = studyReceipts.any { entry ->
+                    val hotId = acknowledgements.getValue(entry.operationId).resultingHotChangeId
+                    hotId != null && hotId <= (bootstrapState?.lastHotCursor ?: 0L)
+                }
+            )
+        }
+        if (dispatchNonce != null) {
+            val parents = otherReceipts.filter { it.bootstrapWriteKeyOrNull() != null }
+            if (parents.isNotEmpty()) {
+                // Duplicate and ignored receipts can refer to a different winner. Verify the snapshot on retry.
+                check(parents.any { entry ->
+                    val receipt = acknowledgements.getValue(entry.operationId)
+                    receipt.status == RemotePushAcknowledgement.APPLIED && (receipt.resultingHotChangeId ?: 0L) > 0L &&
+                        receipt.entityType == entry.operation.entityType.toRemoteValue() && receipt.entityId == entry.operation.entityId
+                }) { "Cannot confirm the first upload to '$workspaceId'. Retry sync to verify the remote workspace." }
+                syncLocalStore.acknowledgeBootstrap(requireNotNull(pendingScope), dispatchNonce)
+            }
+        }
+        val (acknowledgedStatuses, acknowledgedOther) = otherReceipts.partition { entry ->
+            val card = entry.operation.payload as? SyncOperationPayload.Card
+            card != null && (card.payload.status != null || card.contentOnly)
         }
         for (entry in acknowledgedStatuses) {
             acknowledgedStatusOperations.getOrPut(entry.operation.entityId, ::mutableSetOf).add(entry.operationId)
@@ -463,13 +583,32 @@ private suspend fun pushOutboxBatches(
                 // Keep the replay prefix retryable if the import fails after the server accepts the cards.
                 val imported = importReviewHistoryWithForkRecovery(
                     cloudSettings, workspaceId, syncSession, appVersion, remoteService, syncLocalStore,
-                    historyImport.lastReviewSequenceId, historyImport.workspaceForkRecoveryState, workspaceForkRecoveryMode,
+                    historyImport.workspaceForkRecoveryState, workspaceForkRecoveryMode,
                     deferredGuideOwners, confirmedCardIds, historyImport.deferredCardIds
                 )
                 pendingHistoryImport = imported.takeIf { it.deferredCardIds.isNotEmpty() }
             }
         }
+        // A losing write creates no hot change, and duplicate receipts can name an old winner.
+        // Keep the writes retryable until the first bootstrap row and the receipts commit together.
+        val settingsReceipt = acknowledgedOther.lastOrNull {
+            it.operation.entityType == SyncEntityType.WORKSPACE_SCHEDULER_SETTINGS
+        }
+        val canonicalSettings = if (settingsReceipt != null &&
+            acknowledgements.getValue(settingsReceipt.operationId).status != RemotePushAcknowledgement.APPLIED
+        ) {
+            val page = remoteService.bootstrapPull(
+                apiBaseUrl = syncSession.apiBaseUrl,
+                authorizationHeader = syncSession.authorizationHeader,
+                workspaceId = workspaceId,
+                body = buildInitialBootstrapPullRequest(cloudSettings.installationId, appVersion, limit = 1)
+            )
+            checkNotNull(page.entries.singleOrNull {
+                it.entityType == SyncEntityType.WORKSPACE_SCHEDULER_SETTINGS && it.entityId == workspaceId && it.action == "upsert"
+            }) { "Missing canonical scheduler settings for '$workspaceId' after '${settingsReceipt.operationId}'." }
+        } else null
         syncLocalStore.acknowledgeOutboxPush(
+            canonicalSettings = canonicalSettings,
             workspaceId = workspaceId,
             operationIds = acknowledgedOther.map(PersistedOutboxEntry::operationId),
             acknowledgedAdditions = acknowledged.filter { it.operationId in cardAdditionIds },
@@ -537,6 +676,8 @@ private suspend fun pushOutboxBatches(
     )
 }
 
+private data class HotPullResult(val cursor: Long, val studyUnavailable: Boolean, val studyComplete: Boolean)
+
 private suspend fun pullAndReconcileHotState(
     cloudSettings: CloudSettings,
     workspaceId: String,
@@ -549,13 +690,28 @@ private suspend fun pullAndReconcileHotState(
     probeDeferrals: Boolean,
     acknowledgedStatusOperations: Map<String, Set<String>>,
     preservePendingRows: Boolean
-): Long {
+): HotPullResult {
     val unreconciledStatuses = acknowledgedStatusOperations.toMutableMap()
     var lastHotCursor = startingCursor
     var hasMoreHotChanges = true
     var refreshedExpiredCursor = false
     var needsDeferralProbe = probeDeferrals
+    val initialStudyState = syncLocalStore.studyState(reviewScope)
+    val refreshCards = initialStudyState?.refreshCardsJson?.let { studyJson.decodeFromString<Set<String>>(it) }.orEmpty()
+    val needsStudyRefresh = refreshCards.isNotEmpty()
+    if (needsStudyRefresh) {
+        for (id in refreshCards) unreconciledStatuses.putIfAbsent(id, emptySet())
+        lastHotCursor = refreshCanonicalHotStateFromBootstrap(
+            cloudSettings, workspaceId, reviewScope, syncSession, appVersion, remoteService, syncLocalStore,
+            unreconciledStatuses, refreshAllHotState = true
+        )
+        syncLocalStore.resetStudyCursor(reviewScope)
+        needsDeferralProbe = false
+    }
+    var studyUnavailable = false
+    var studyComplete = true
     while (hasMoreHotChanges) {
+        val afterCancellation = syncLocalStore.studyCursor(reviewScope)
         val pullResponse = try {
             remoteService.pull(
                 apiBaseUrl = syncSession.apiBaseUrl,
@@ -566,6 +722,7 @@ private suspend fun pullAndReconcileHotState(
                     .put("platform", androidClientPlatform)
                     .put("appVersion", appVersion)
                     .put("afterHotChangeId", lastHotCursor)
+                    .put("study", JSONObject().put("version", 1).put("afterCancellationSequenceId", afterCancellation))
                     .put("limit", syncPullPageLimit)
                     .put("includeMediaAssets", true)
                     .put("includeReviewDeferrals", true)
@@ -585,9 +742,18 @@ private suspend fun pullAndReconcileHotState(
                 unreconciledStatuses = unreconciledStatuses,
                 refreshAllHotState = true
             )
+            syncLocalStore.resetStudyCursor(reviewScope)
             refreshedExpiredCursor = true
             needsDeferralProbe = false
             continue
+        }
+        val study = pullResponse.study?.let { parseStudyPage(it, afterCancellation, syncPullPageLimit) }
+        check(study == null || pullResponse.reviewDeferralsIncluded) {
+            "Study pull omitted Review holds for '$workspaceId' after $lastHotCursor."
+        }
+        if (study == null) studyComplete = false
+        if (study == null && (syncLocalStore.studyState(reviewScope) != null || syncLocalStore.hasPendingStudy(workspaceId))) {
+            studyUnavailable = true
         }
         if (needsDeferralProbe && pullResponse.reviewDeferralsIncluded) {
             needsDeferralProbe = false
@@ -603,8 +769,11 @@ private suspend fun pullAndReconcileHotState(
             scope = reviewScope,
             changes = pullResponse.changes,
             acknowledgedStatusOperations = unreconciledStatuses,
-            preservePendingRows = preservePendingRows,
+            preservePendingRows = preservePendingRows || studyUnavailable,
             nextHotChangeId = nextCursor.takeUnless { preservePendingRows },
+            study = study,
+            deviceAheadMillis = pullResponse.deviceAheadMillis,
+            afterCancellation = afterCancellation,
             reviewDeferralsIncluded = pullResponse.reviewDeferralsIncluded
         )
         unreconciledStatuses.keys.removeAll(observedStatusCards)
@@ -612,7 +781,7 @@ private suspend fun pullAndReconcileHotState(
             syncLocalStore.saveEntitlement(entitlement = entitlement)
         }
         lastHotCursor = nextCursor
-        hasMoreHotChanges = pullResponse.hasMore
+        hasMoreHotChanges = pullResponse.hasMore || study?.cancellationsHaveMore == true
     }
 
     if (unreconciledStatuses.isNotEmpty()) {
@@ -629,7 +798,14 @@ private suspend fun pullAndReconcileHotState(
         )
     }
 
-    return lastHotCursor
+    if (needsStudyRefresh && !studyUnavailable) {
+        check(syncLocalStore.hasDeferralSnapshot(reviewScope)) {
+            "Missing canonical Review holds while reconciling study actions in '$workspaceId'."
+        }
+        val reason = syncLocalStore.finishStudyRefresh(reviewScope)
+        if (reason != null) throw StudySyncConflictException(reason)
+    }
+    return HotPullResult(lastHotCursor, studyUnavailable, studyComplete)
 }
 
 private fun RemoteBootstrapPullResponse.nextPageCursor(previous: String?, workspaceId: String): String? {
@@ -638,6 +814,33 @@ private fun RemoteBootstrapPullResponse.nextPageCursor(previous: String?, worksp
         "Cloud bootstrap for workspace '$workspaceId' did not return a new cursor."
     }
     return nextCursor
+}
+
+// Check the snapshot before applying even its first page. Keep memory bounded for large workspaces.
+private suspend fun findBootstrapEntry(
+    settings: CloudSettings,
+    workspaceId: String,
+    session: CloudSyncSession,
+    appVersion: String,
+    remote: CloudRemoteGateway,
+    firstPage: RemoteBootstrapPullResponse?,
+    matches: (RemoteBootstrapEntry) -> Boolean
+): RemoteBootstrapEntry? {
+    var page = firstPage ?: remote.bootstrapPull(
+        session.apiBaseUrl, session.authorizationHeader, workspaceId,
+        buildInitialBootstrapPullRequest(settings.installationId, appVersion, bootstrapPageLimit)
+    )
+    val watermark = page.bootstrapHotChangeId
+    var cursor: String? = null
+    while (true) {
+        page.entries.firstOrNull(matches)?.let { return it }
+        cursor = page.nextPageCursor(cursor, workspaceId) ?: return null
+        page = remote.bootstrapPull(
+            session.apiBaseUrl, session.authorizationHeader, workspaceId,
+            buildPagedBootstrapPullRequest(settings.installationId, appVersion, cursor, bootstrapPageLimit)
+        )
+        check(page.bootstrapHotChangeId == watermark) { "Bootstrap changed while verifying workspace '$workspaceId'." }
+    }
 }
 
 private suspend fun refreshReviewDeferrals(
@@ -757,6 +960,8 @@ internal enum class CloudWorkspaceForkRecoveryMode {
     DISABLED
 }
 
+private enum class BootstrapCaller { FULL_SYNC, SOURCE_REPLAY }
+
 private data class BootstrapHydrationState(
     val lastHotCursor: Long,
     val lastReviewSequenceId: Long,
@@ -768,7 +973,6 @@ private data class BootstrapHydrationState(
 )
 
 private data class ReviewHistoryImportState(
-    val lastReviewSequenceId: Long,
     val deferredCardIds: Set<String>,
     val workspaceForkRecoveryState: WorkspaceForkRecoveryState
 )
@@ -819,7 +1023,7 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
     initialRecoveryState: WorkspaceForkRecoveryState,
     workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode,
     deferredGuideOwners: Set<String>,
-    historyPageStore: SyncHistoryPageStore?
+    caller: BootstrapCaller
 ): BootstrapHydrationState {
     var recoveryState = initialRecoveryState
 
@@ -832,11 +1036,12 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
         val confirmedCardIds = mutableSetOf<String>()
         var hasPendingReviewHistoryImport = syncState.pendingReviewHistoryImport
         var skippedBootstrapHotRows = false
-        var bootstrapResponse: RemoteBootstrapPullResponse? = null
-
-        if (hasHydratedHotState.not()) {
-            val reviewScope = syncSession.reviewScope(workspaceId, cloudSettings.installationId)
-            bootstrapResponse = remoteService.bootstrapPull(
+        val reviewScope = syncSession.reviewScope(workspaceId, cloudSettings.installationId)
+        val upload = if (hasPendingReviewHistoryImport) syncLocalStore.bootstrapUpload(reviewScope) else null
+        // Guest setup can defer the first create and its history past hot hydration.
+        val needsOwnershipCheck = hasPendingReviewHistoryImport && upload != BootstrapUpload.Acknowledged
+        val bootstrapResponse = if (!hasHydratedHotState || needsOwnershipCheck) {
+            remoteService.bootstrapPull(
                 apiBaseUrl = syncSession.apiBaseUrl,
                 authorizationHeader = syncSession.authorizationHeader,
                 workspaceId = workspaceId,
@@ -846,7 +1051,33 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                     limit = bootstrapPageLimit
                 )
             )
+        } else null
 
+        if (needsOwnershipCheck && bootstrapResponse?.remoteIsEmpty == false) {
+            check(upload is BootstrapUpload.Dispatched) {
+                "Workspace '$workspaceId' is no longer empty. No matching upload was recorded. Local data was kept."
+            }
+            val replica = buildClientWorkspaceReplicaId(workspaceId, cloudSettings.installationId)
+            val matched = findBootstrapEntry(
+                cloudSettings, workspaceId, syncSession, appVersion, remoteService, bootstrapResponse
+            ) { entry ->
+                val type = entry.entityType
+                val id = entry.payload.opt("lastOperationId") as? String
+                type is SyncEntityType && (type == SyncEntityType.CARD || type == SyncEntityType.DECK) &&
+                    entry.action == "upsert" && id != null &&
+                    (id == bootstrapOperationId(upload.nonce, type, entry.entityId) ||
+                        (entry.payload.opt("lastModifiedByReplicaId") == replica &&
+                            entry.payload.opt(if (type == SyncEntityType.CARD) "cardId" else "deckId") == entry.entityId &&
+                            bootstrapWriteKey(type, entry.entityId, id) in upload.ordinaryWrites))
+            }
+            check(matched != null) {
+                "Workspace '$workspaceId' is no longer empty and does not match the pending upload. Local data was kept."
+            }
+            syncLocalStore.acknowledgeBootstrap(reviewScope, upload.nonce)
+        }
+
+        if (!hasHydratedHotState) {
+            checkNotNull(bootstrapResponse)
             if (bootstrapResponse.remoteIsEmpty) {
                 if (bootstrapResponse.reviewDeferralsIncluded && bootstrapResponse.hasMore) {
                     refreshReviewDeferrals(reviewScope, syncSession, appVersion, remoteService, syncLocalStore)
@@ -857,16 +1088,15 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                         bootstrapResponse.bootstrapHotChangeId
                     )
                 }
-                // Bootstrap entries never carry media assets, so queue the
-                // media-assets uploads the local cards still reference first.
                 syncLocalStore.prepareReferencedMediaAssetUploads(workspaceId = workspaceId)
-                val bootstrapBatch = syncLocalStore.buildBootstrapPushBatch(workspaceId, deferredGuideOwners)
+                val bootstrapBatch = syncLocalStore.buildBootstrapPushBatch(
+                    reviewScope, deferredGuideOwners, bootstrapResponse.entries
+                )
                 val bootstrapEntries = bootstrapBatch.entries
                 if (bootstrapEntries.length() > 0) {
                     try {
-                        syncLocalStore.markReviewHistoryImportPending(workspaceId = workspaceId)
                         hasPendingReviewHistoryImport = true
-                        syncLocalStore.recordDispatchedBootstrapCreates(workspaceId, bootstrapBatch.createOperationIds)
+                        syncLocalStore.recordBootstrapDispatch(reviewScope, bootstrapBatch)
                         val bootstrapPushResponse = remoteService.bootstrapPush(
                             apiBaseUrl = syncSession.apiBaseUrl,
                             authorizationHeader = syncSession.authorizationHeader,
@@ -879,6 +1109,15 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                                 .put("includeMediaAssets", true)
                                 .put("entries", bootstrapEntries)
                         )
+                        if (bootstrapPushResponse.appliedEntriesCount != bootstrapEntries.length()) {
+                            throw CloudContractMismatchException(
+                                "Bootstrap for '$workspaceId' reported ${bootstrapPushResponse.appliedEntriesCount} " +
+                                    "applied entries for ${bootstrapEntries.length()} submitted. Local data was kept."
+                            )
+                        }
+                        if (bootstrapBatch.hasCardsOrDecks) {
+                            syncLocalStore.acknowledgeBootstrap(reviewScope, bootstrapBatch.attempt)
+                        }
                         lastHotCursor = bootstrapPushResponse.bootstrapHotChangeId ?: lastHotCursor
                         for (index in 0 until bootstrapEntries.length()) {
                             val entry = bootstrapEntries.getJSONObject(index)
@@ -902,6 +1141,8 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                         }
                         throw error
                     }
+                } else if (!syncState.hasHydratedReviewHistory || hasPendingReviewHistoryImport) {
+                    syncLocalStore.markReviewHistoryImportPending(reviewScope)
                 }
             } else {
                 val preBootstrapHotCursor = lastHotCursor
@@ -936,7 +1177,9 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                             .mapTo(confirmedCardIds) { it.entityId }
                     }
                     includesDeferrals = includesDeferrals && nextPage.reviewDeferralsIncluded
-                    check(!includesDeferrals || nextPage.bootstrapHotChangeId == latestBootstrapHotCursor) {
+                    check((!hasPendingReviewHistoryImport && !includesDeferrals) ||
+                        nextPage.bootstrapHotChangeId == latestBootstrapHotCursor
+                    ) {
                         "Cloud bootstrap changed its snapshot for workspace '$workspaceId'."
                     }
                     latestBootstrapHotCursor = nextPage.bootstrapHotChangeId
@@ -965,7 +1208,6 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
 
         if (!syncState.hasHydratedReviewHistory || hasPendingReviewHistoryImport) {
             if (hasPendingReviewHistoryImport || bootstrapResponse?.remoteIsEmpty == true) {
-                if (!hasPendingReviewHistoryImport) syncLocalStore.markReviewHistoryImportPending(workspaceId)
                 val importState = importReviewHistoryWithForkRecovery(
                     cloudSettings = cloudSettings,
                     workspaceId = workspaceId,
@@ -973,7 +1215,6 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                     appVersion = appVersion,
                     remoteService = remoteService,
                     syncLocalStore = syncLocalStore,
-                    startingReviewSequenceId = lastReviewSequenceId,
                     initialRecoveryState = recoveryState,
                     workspaceForkRecoveryMode = workspaceForkRecoveryMode,
                     deferredGuideOwners = deferredGuideOwners,
@@ -981,10 +1222,9 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                     retryCardIds = null
                 )
                 pendingHistoryImport = importState.takeIf { it.deferredCardIds.isNotEmpty() }
-                lastReviewSequenceId = importState.lastReviewSequenceId
                 recoveryState = importState.workspaceForkRecoveryState
-            } else if (historyPageStore == null) {
-                // Regular sync drains both histories after hot pull. Source replay can end at bootstrap.
+            } else if (caller == BootstrapCaller.SOURCE_REPLAY) {
+                // Full sync needs the personal stack from hot pull to attribute shared history. Replay can end here.
                 lastReviewSequenceId = pullAndApplyReviewHistoryBatch(
                     cloudSettings = cloudSettings,
                     workspaceId = workspaceId,
@@ -1018,21 +1258,21 @@ private suspend fun importReviewHistoryWithForkRecovery(
     appVersion: String,
     remoteService: CloudRemoteGateway,
     syncLocalStore: SyncLocalStore,
-    startingReviewSequenceId: Long,
     initialRecoveryState: WorkspaceForkRecoveryState,
     workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode,
     deferredGuideOwners: Set<String>,
     confirmedCardIds: Set<String>,
     retryCardIds: Set<String>?
 ): ReviewHistoryImportState {
-    var lastReviewSequenceId = startingReviewSequenceId
     var recoveryState = initialRecoveryState
 
+    val scope = syncSession.reviewScope(workspaceId, cloudSettings.installationId)
     while (true) {
-        val batch = syncLocalStore.buildReviewHistoryImportBatch(workspaceId, confirmedCardIds, deferredGuideOwners, retryCardIds)
+        val batch = syncLocalStore.buildReviewHistoryImportBatch(scope, confirmedCardIds, deferredGuideOwners, retryCardIds)
         try {
             if (batch.events.length() > 0) {
-                val importResponse = remoteService.importReviewHistory(
+                syncLocalStore.clearLocalBootstrapBeforeDispatch(scope)
+                remoteService.importReviewHistory(
                     apiBaseUrl = syncSession.apiBaseUrl,
                     authorizationHeader = syncSession.authorizationHeader,
                     workspaceId = workspaceId,
@@ -1042,10 +1282,11 @@ private suspend fun importReviewHistoryWithForkRecovery(
                         .put("appVersion", appVersion)
                         .put("reviewEvents", batch.events)
                 )
-                lastReviewSequenceId = importResponse.nextReviewSequenceId ?: lastReviewSequenceId
             }
-            if (batch.deferredCardIds.isEmpty()) syncLocalStore.markReviewHistoryImportComplete(workspaceId)
-            return ReviewHistoryImportState(lastReviewSequenceId, batch.deferredCardIds, recoveryState)
+            if (batch.deferredCardIds.isEmpty()) {
+                syncLocalStore.markReviewHistoryImportComplete(scope)
+            }
+            return ReviewHistoryImportState(batch.deferredCardIds, recoveryState)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -1107,9 +1348,13 @@ private suspend fun pullAndApplyReviewHistoryBatch(
         syncLocalStore.beginReviewHistoryChangeBatch()
         try {
             if (historyPageStore != null) {
-                historyPageStore.applyPage(syncLocalStore, practiceCursor, page)
+                historyPageStore.applyPage(
+                    syncLocalStore.reviewHistoryLocalStore, practiceCursor, lastReviewSequenceId, page
+                )
             } else {
-                syncLocalStore.applyReviewHistory(page.reviewEvents)
+                syncLocalStore.applyTransitionReviewHistory(
+                    syncSession.reviewScope(workspaceId, cloudSettings.installationId), lastReviewSequenceId, page
+                )
             }
         } catch (error: Exception) {
             syncLocalStore.discardReviewHistoryChangeBatch()
@@ -1310,8 +1555,19 @@ private fun buildPushRequest(
                             .put("entityId", entry.operation.entityId)
                             .put("action", entry.operation.action.toRemoteValue())
                             .put("clientUpdatedAt", entry.operation.clientUpdatedAt)
-                            .apply { if (entry.operation.statusOnly) put("statusOnly", true) }
-                            .put("payload", buildOperationPayload(entry.operation.payload, entry.operationId in cardAdditionIds))
+                            .apply {
+                                val payload = entry.operation.payload
+                                if (entry.operation.statusOnly) put("statusOnly", true)
+                                if (payload is SyncOperationPayload.Card && payload.contentOnly) put("contentOnly", true)
+                                if (payload is SyncOperationPayload.Study) {
+                                    putNullableString("dependsOnOperationId", payload.dependsOnOperationId)
+                                }
+                                if (entry.operation.entityType == PersonalSyncEntityType.STUDY_UNDO) {
+                                    put("payload", JSONObject().put("version", 1).put("targetActionId", entry.operation.entityId))
+                                } else {
+                                    put("payload", buildOperationPayload(payload, entry.operationId in cardAdditionIds))
+                                }
+                            }
                     )
                 }
             }
@@ -1344,6 +1600,7 @@ private fun buildOperationPayload(payload: SyncOperationPayload, isUserAddition:
             .putNullableInt("fsrsScheduledDays", payload.payload.fsrsScheduledDays)
             .putNullableString("deletedAt", payload.payload.deletedAt)
 
+        is SyncOperationPayload.Study -> JSONObject(studyJson.encodeToString(payload.entry.payload))
         is SyncOperationPayload.GuestDemoCleanup -> buildGuestDemoCleanupPayloadJson(payload)
         is SyncOperationPayload.ReviewDeferral -> payload.toPayloadJson()
         is SyncOperationPayload.PracticeAnswer -> payload.toPayloadJson()

@@ -253,7 +253,7 @@ export async function loadWorkspaceLastActivityAtInExecutor(
   const result = await executor.query<WorkspaceLastActivityRow>(
     [
       "SELECT GREATEST(",
-      "(SELECT MAX(re.reviewed_at_server) FROM content.review_events re WHERE re.workspace_id = $1),",
+      "(SELECT MAX(re.reviewed_at_server) FROM content.effective_review_events re WHERE re.workspace_id = $1),",
       "(SELECT MAX(c.updated_at) FROM content.cards c WHERE c.workspace_id = $1 AND c.deleted_at IS NULL)",
       ") AS last_activity_at",
     ].join(" "),

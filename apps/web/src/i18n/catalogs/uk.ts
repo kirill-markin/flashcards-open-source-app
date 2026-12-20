@@ -1257,6 +1257,8 @@ const ukCatalog: TranslationCatalog = {
     copyFailed: "Не вдалося скопіювати.",
     selectTextAriaLabel: "Виділити й скопіювати текст: {{side}}",
     actions: {
+      back: "Назад",
+      backAriaLabel: "Назад, приховати відповідь",
       browsePublicDecks: "Переглянути публічні колоди",
       createCard: "Створити картку вручну",
       createWithAi: "Створити картки з AI",
@@ -1266,6 +1268,8 @@ const ukCatalog: TranslationCatalog = {
       retry: "Повторити",
       revealAnswer: "Показати відповідь",
       reviewAllCards: "Повторити всі картки · {{count}} до повторення",
+      undo: "Скасувати",
+      undoAriaLabel: "Скасувати останню дію під час навчання",
     },
     aiOpenAriaLabel: "Відкрити картку в AI-чаті: {{side}}",
     repetitionBadgeAriaLabel: "Повторів: {{value}}",
@@ -1280,7 +1284,9 @@ const ukCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Не вдалося відобразити формулу.",
       schedulerUnavailable: "Налаштування планувальника робочого простору не завантажено",
-      storageFull: "Звільніть місце на цьому пристрої, а потім знову оцініть картку.",
+      storageFull: "Звільніть місце на пристрої та спробуйте ще раз.",
+      studyChanged: "Картка або прогрес у навчанні змінилися. Синхронізуйте дані та спробуйте ще раз.",
+      undoConflict: "Не вдалося скасувати цю дію, оскільки прогрес у навчанні змінився.",
     },
     leaderboardShortcut: {
       ariaLabel: "Відкрити таблицю лідерів",

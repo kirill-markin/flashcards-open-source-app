@@ -6,7 +6,6 @@ import java.time.ZoneOffset
 
 enum class ProgressLeaderboardWindowKey(
     val wireKey: String,
-    // Rolling window length in hours; null for the unbounded all-time window.
     val rollingWindowHours: Int?
 ) {
     LAST_24_HOURS("last_24_hours", 24),
@@ -174,16 +173,12 @@ data class ProgressLeaderboardScopeKey(
 data class ProgressLeaderboardSnapshot(
     val scopeKey: ProgressLeaderboardScopeKey,
     val cloudState: CloudAccountState,
-    // Last successfully fetched payload for this scope.
     val leaderboard: CloudProgressLeaderboard?,
     // Server payload projected with locally observed viewer reviews for display.
     val renderedLeaderboard: CloudProgressLeaderboard?,
     val payloadUpdatedAtMillis: Long?,
-    // Locally computed qualified review counts (rating != again) per rolling window,
-    // used to project only the current viewer row.
+    // Live personal bounds can be lower than a frozen ranking once the period moves.
     val viewerLocalQualifiedCounts: Map<ProgressLeaderboardWindowKey, Int>,
-    // True once the device clock passed the payload's earliest nextRefreshAfter, so a
-    // still-rendered cached payload means the refresh could not happen (e.g. offline).
     val isRefreshDue: Boolean,
     val didLastRemoteLoadFail: Boolean
 )
@@ -192,31 +187,31 @@ fun createRenderedProgressLeaderboard(
     leaderboard: CloudProgressLeaderboard?,
     viewerLocalQualifiedCounts: Map<ProgressLeaderboardWindowKey, Int>
 ): CloudProgressLeaderboard? {
-    if (leaderboard == null || leaderboard.status != ProgressLeaderboardStatus.READY) {
-        return leaderboard
+    return projectProgressLeaderboard(leaderboard) { window ->
+        maxOf(window.viewer.qualifiedReviewCount, viewerLocalQualifiedCounts[window.windowKey] ?: 0)
     }
+}
 
+internal fun projectProgressLeaderboard(
+    leaderboard: CloudProgressLeaderboard?,
+    viewerCount: (CloudProgressLeaderboardWindow) -> Int
+): CloudProgressLeaderboard? {
+    if (leaderboard == null || leaderboard.status != ProgressLeaderboardStatus.READY) return leaderboard
     return leaderboard.copy(
         windows = leaderboard.windows.map { window ->
-            window.toRenderedProgressLeaderboardWindow(
-                viewerLocalQualifiedCounts = viewerLocalQualifiedCounts
-            )
+            window.toRenderedProgressLeaderboardWindow(viewerCount(window))
         }
     )
 }
 
 private fun CloudProgressLeaderboardWindow.toRenderedProgressLeaderboardWindow(
-    viewerLocalQualifiedCounts: Map<ProgressLeaderboardWindowKey, Int>
+    viewerCount: Int
 ): CloudProgressLeaderboardWindow {
     val viewerRankingRow = requireNotNull(
         rankingRows.firstOrNull { row -> row.kind == CloudProgressLeaderboardRankingRowKind.VIEWER }
     ) {
         "Leaderboard rankingRows for window '${windowKey.wireKey}' must include viewer '${viewer.publicProfileId}'."
     }
-    val viewerCount = maxOf(
-        viewer.qualifiedReviewCount,
-        viewerLocalQualifiedCounts[windowKey] ?: 0
-    )
     val participantRows = rankingRows.filter { row ->
         row.kind != CloudProgressLeaderboardRankingRowKind.VIEWER
     }
@@ -495,10 +490,7 @@ private fun CloudProgressStreakLeaderboard.Ready.toRenderedProgressStreakLeaderb
     ) {
         "Streak leaderboard rankingRows must include viewer '${viewer.publicProfileId}'."
     }
-    val viewerStreakDays = maxOf(
-        viewer.streakDays,
-        viewerCurrentStreakDays ?: 0
-    )
+    val viewerStreakDays = viewerCurrentStreakDays ?: viewer.streakDays
     val participantRows = rankingRows.filter { row ->
         row.kind != CloudProgressLeaderboardRankingRowKind.VIEWER
     }

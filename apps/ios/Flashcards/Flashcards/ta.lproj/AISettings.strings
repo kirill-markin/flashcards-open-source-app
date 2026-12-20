@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "உள்ளூர் தரவை மீட்டெடுக்கிறது";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "இந்தச் சாதனத்தின் உள்ளூர் தரவை மீட்டெடுத்த பணியிடத்துடன் செயலி மீண்டும் இணைக்கும்போது இந்தத் திரையைத் திறந்து வைத்திருக்கவும்.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "உள்ளூர் தரவு மீட்பு தோல்வியடைந்தது.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "மீட்டெடுப்புக்கான பணியிடம் மாறியுள்ளது. உங்கள் தரவு இந்தச் சாதனத்தில் சேமிக்கப்பட்டுள்ளது. தொழில்நுட்ப விவரங்களை ஆதரவுக் குழுவுக்கு அனுப்பவும்.";
+"settings.sync.schedulerDeliveryUnknown" = "அட்டவணை அமைப்புகள் ஒத்திசைக்கப்பட்டதா என்பதைச் சரிபார்க்க முடியவில்லை. உங்கள் தரவு இந்தச் சாதனத்தில் சேமிக்கப்பட்டுள்ளது. தொழில்நுட்ப விவரங்களை ஆதரவுக் குழுவுக்கு அனுப்பவும்.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "கற்றல் வரலாற்றை மாற்ற, அசல் விருந்தினர் அமர்வை மீட்டெடுக்கவும். உங்கள் பதில்கள் இந்தச் சாதனத்தில் சேமிக்கப்பட்டுள்ளன.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "மீண்டும் முயலவும்; உள்ளூர் தரவு இந்தச் சாதனத்தில் இருக்கும்.";
 "settings.account.cloudSignIn.technicalDetails" = "தொழில்நுட்ப விவரங்கள்";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "தொழில்நுட்ப விவரங்களை நகலெடு";

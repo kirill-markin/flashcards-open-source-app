@@ -1248,6 +1248,8 @@ const viCatalog: TranslationCatalog = {
     copyFailed: "Sao chép thất bại.",
     selectTextAriaLabel: "Chọn và sao chép văn bản: {{side}}",
     actions: {
+      back: "Quay lại",
+      backAriaLabel: "Quay lại, ẩn đáp án",
       browsePublicDecks: "Duyệt các bộ thẻ công khai",
       createCard: "Tạo thẻ thủ công",
       createWithAi: "Tạo thẻ bằng AI",
@@ -1257,6 +1259,8 @@ const viCatalog: TranslationCatalog = {
       retry: "Thử lại",
       revealAnswer: "Hiện đáp án",
       reviewAllCards: "Ôn tập tất cả thẻ · {{count}} thẻ đến hạn",
+      undo: "Hoàn tác",
+      undoAriaLabel: "Hoàn tác thao tác học gần nhất",
     },
     aiOpenAriaLabel: "Mở {{side}} của thẻ trong trò chuyện AI",
     repetitionBadgeAriaLabel: "Số lần lặp: {{value}}",
@@ -1271,7 +1275,9 @@ const viCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Không hiển thị được công thức.",
       schedulerUnavailable: "Chưa tải được cài đặt lập lịch của không gian làm việc",
-      storageFull: "Giải phóng dung lượng lưu trữ trên thiết bị này, rồi đánh giá lại thẻ.",
+      storageFull: "Hãy giải phóng dung lượng trên thiết bị này rồi thử lại.",
+      studyChanged: "Thẻ hoặc tiến độ học đã thay đổi. Hãy đồng bộ rồi thử lại.",
+      undoConflict: "Không thể hoàn tác thao tác này vì tiến độ học đã thay đổi.",
     },
     leaderboardShortcut: {
       ariaLabel: "Mở bảng xếp hạng",

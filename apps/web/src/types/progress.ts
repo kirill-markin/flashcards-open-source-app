@@ -1,3 +1,5 @@
+import type { ReviewRating } from "./study";
+
 export type ProgressSeriesInput = Readonly<{
   timeZone: string;
   from: string;
@@ -61,6 +63,7 @@ export type ProgressSummary = Readonly<{
 export type ProgressReviewHistoryWatermark = Readonly<{
   workspaceId: string;
   reviewSequenceId: number;
+  cancellationSequenceId?: number;
 }>;
 
 export type ProgressPracticeHistoryWatermark = Readonly<{
@@ -98,15 +101,57 @@ export type ProgressPracticeCardEntry = Readonly<{
   answerCount: number | null;
 }>;
 
+export type ProgressCancellationCoverage = Readonly<{
+  workspaceId: string;
+  oldest: number;
+  latest: number;
+}>;
+
+export type PersonalProgressReview = Readonly<{
+  workspaceId: string;
+  actionId: string;
+  date: string;
+  rating: ReviewRating;
+  occurredAt: number;
+  pending: boolean;
+  unsubmitted: boolean;
+  unresolvedTimeZone?: true;
+  minimumAnswerSequenceId: number;
+}>;
+
+export type ProgressCancellationState = Readonly<{
+  workspaceId: string;
+  cancellationSequenceId: number;
+  lastReviewCancellation: number;
+  reportedThrough: number;
+  changes: ReadonlyArray<Readonly<{
+    actionId: string;
+    sequenceId: number;
+    minimumAnswerSequenceId: number;
+    mode: "review" | "practice";
+    cardId: string | null;
+    date: string | null;
+    rating: ReviewRating | null;
+  }>>;
+}>;
+
+type PracticeAdditions = ProgressPracticeTotals & Readonly<{
+  afterSequenceId: number;
+  dateDisjointAnswerCount: number;
+}>;
+
 export type LocalPracticeProgress = Readonly<{
   owner: ProgressPracticeOwner;
   revision: string;
   activeDates: ReadonlyArray<string>;
   totals: ProgressPracticeTotals | null;
   cards: ReadonlyArray<ProgressPracticeCardEntry>;
-  workspaces: ReadonlyArray<ProgressPracticeHistoryWatermark & Readonly<{
+  workspaces: ReadonlyArray<ProgressPracticeHistoryWatermark & ProgressCancellationState & Readonly<{
     hydrated: boolean | null;
-    additions: (ProgressPracticeTotals & Readonly<{ afterSequenceId: number }>) | null;
+    reportPrefix?: Readonly<{ answerCount: number; cardIds: ReadonlyArray<string> }>;
+    additions: PracticeAdditions | null;
+    summaryAdditions?: PracticeAdditions;
+    seriesAdditions?: PracticeAdditions;
   }>>;
 }>;
 
@@ -117,6 +162,7 @@ export type ProgressPracticeSnapshot = Readonly<{
 }>;
 
 export type ReviewProgressBadgeState = Readonly<{
+  unavailable?: boolean;
   streakDays: number;
   hasReviewedToday: boolean;
   streakFreeze: StreakFreeze;
@@ -191,6 +237,8 @@ export type ProgressReviewSchedule = Readonly<{
 }>;
 
 export type ProgressSummarySnapshot = ProgressSummaryPayload & ProgressPracticeSnapshot & Readonly<{
+  localStreakDays?: number;
+  localStreakIncrease?: number;
   reportedActiveDates?: ReadonlyArray<string>;
   source: "server" | "local_only";
   isApproximate: boolean;
@@ -300,8 +348,17 @@ export type ProgressLeaderboard = Readonly<{
   windows: ReadonlyArray<ProgressLeaderboardWindow>;
 }>;
 
-/** Locally counted qualified reviews (rating !== 0) per rolling window, used only to overlay the viewer row count. */
-export type ProgressLeaderboardLocalViewerCounts = Readonly<Record<ProgressLeaderboardWindowKey, number>>;
+export type LeaderboardGeneration = Pick<ProgressLeaderboardWindow, "windowKey" | "asOfServerHour" | "snapshotGeneratedAt" | "snapshotId">;
+
+export function leaderboardGenerationKey(window: LeaderboardGeneration): string {
+  return JSON.stringify([window.windowKey, window.asOfServerHour, window.snapshotId, window.snapshotGeneratedAt]);
+}
+
+type LeaderboardWindowCounts = Readonly<Record<ProgressLeaderboardWindowKey, number>>;
+export type ProgressLeaderboardLocalViewerCounts = LeaderboardWindowCounts & Readonly<{
+  nextExpiryAt?: number;
+  additions?: Readonly<Partial<Record<ProgressLeaderboardWindowKey, Readonly<{ generation: string; count: number; expired: boolean }>>>>;
+}>;
 
 export type ProgressLeaderboardSnapshot = ProgressLeaderboard & Readonly<{
   source: "server";

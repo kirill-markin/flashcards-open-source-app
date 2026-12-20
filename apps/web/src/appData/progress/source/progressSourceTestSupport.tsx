@@ -636,7 +636,7 @@ export function storePersistedProgressSummaryForTest(
   serverBase: ProgressSummaryPayload,
 ): void {
   window.localStorage.setItem(`flashcards-progress-server-summary:${scopeKey}`, JSON.stringify({
-    version: 4,
+    version: 5,
     scopeKey,
     savedAt: "2026-04-18T09:00:00.000Z",
     serverBase,
@@ -648,7 +648,7 @@ export function storePersistedProgressSeriesForTest(
   serverBase: ProgressSeries,
 ): void {
   window.localStorage.setItem(`flashcards-progress-server-series:${scopeKey}`, JSON.stringify({
-    version: 3,
+    version: 4,
     scopeKey,
     savedAt: "2026-04-18T09:00:00.000Z",
     serverBase,
@@ -660,7 +660,7 @@ export function storePersistedProgressReviewScheduleForTest(
   serverBase: ProgressReviewSchedule,
 ): void {
   window.localStorage.setItem(`flashcards-progress-server-review-schedule:${scopeKey}`, JSON.stringify({
-    version: 2,
+    version: 3,
     scopeKey,
     savedAt: "2026-04-18T09:00:00.000Z",
     serverBase,
@@ -672,7 +672,7 @@ export function storePersistedProgressLeaderboardForTest(
   serverBase: ProgressLeaderboard,
 ): void {
   window.localStorage.setItem("flashcards-progress-server-leaderboard", JSON.stringify({
-    version: 2,
+    version: 3,
     scopeKey,
     savedAt: "2026-04-18T09:00:00.000Z",
     serverBase,
@@ -684,7 +684,7 @@ export function storePersistedProgressStreakLeaderboardForTest(
   serverBase: ProgressStreakLeaderboard,
 ): void {
   window.localStorage.setItem("flashcards-progress-server-streak-leaderboard", JSON.stringify({
-    version: 1,
+    version: 2,
     scopeKey,
     savedAt: "2026-04-18T09:00:00.000Z",
     serverBase,

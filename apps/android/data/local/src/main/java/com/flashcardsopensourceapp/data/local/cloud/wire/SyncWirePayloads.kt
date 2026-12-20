@@ -19,6 +19,7 @@ import com.flashcardsopensourceapp.data.local.model.cards.buildCardMetadataJsonO
 import com.flashcardsopensourceapp.data.local.model.cards.cardMaintenanceRevisionKey
 import com.flashcardsopensourceapp.data.local.model.scheduling.FsrsCardState
 import com.flashcardsopensourceapp.data.local.model.sync.MediaAssetSyncPayload
+import com.flashcardsopensourceapp.data.local.cloud.sync.studyEntry
 import com.flashcardsopensourceapp.data.local.model.sync.PersonalSyncEntityType
 import com.flashcardsopensourceapp.data.local.model.sync.PracticeHistoryAnswer
 import com.flashcardsopensourceapp.data.local.model.sync.PracticeHistoryPage
@@ -44,12 +45,16 @@ import com.flashcardsopensourceapp.data.local.model.cards.normalizeTags
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
+import java.time.zone.ZoneRulesException
 import java.time.ZoneOffset
 import java.util.UUID
+import com.flashcardsopensourceapp.data.local.model.review.StudyPage
+import com.flashcardsopensourceapp.data.local.model.review.studyJson
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val outboxCardStatusOnlyKey: String = "statusOnly"
+internal const val outboxContentOnlyKey: String = "_localContentOnly"
 
 private const val legacyFastEffortWireValue: String = "fast"
 private const val legacyMediumEffortTag: String = "medium"
@@ -278,6 +283,11 @@ internal fun decodeOutboxOperation(entry: OutboxEntryEntity): SyncOperation {
         return decodePersonalOutboxOperation(entry, personalType, action, payloadJson)
     }
     val entityType = parseSyncEntityType(entry.entityType)
+    if (payloadJson.has(outboxContentOnlyKey)) {
+        require(entityType == SyncEntityType.CARD && action == SyncAction.UPSERT &&
+            payloadJson.requireCloudBoolean(outboxContentOnlyKey, "outbox.card.contentOnly") && !payloadJson.has(outboxCardStatusOnlyKey)
+        ) { "Invalid content-only marker on outbox operation '${entry.outboxEntryId}'." }
+    }
     if (action == SyncAction.DELETE_GUEST_DEMO) {
         require(entityType == SyncEntityType.CARD) {
             "Guest demo cleanup outbox entry '${entry.outboxEntryId}' must target a card."
@@ -335,7 +345,8 @@ internal fun decodeOutboxOperation(entry: OutboxEntryEntity): SyncOperation {
                     ),
                     fsrsScheduledDays = payloadJson.optCloudIntOrNull("fsrsScheduledDays", "outbox.card.fsrsScheduledDays"),
                     deletedAt = payloadJson.requireCloudNullableString("deletedAt", "outbox.card.deletedAt")
-                )
+                ),
+                contentOnly = payloadJson.optBoolean(outboxContentOnlyKey)
             )
 
             SyncEntityType.DECK -> SyncOperationPayload.Deck(
@@ -485,6 +496,16 @@ private fun decodePersonalOutboxOperation(
     val cardId = json.requireCloudString("cardId", "$path.cardId")
     val updatedAt = Instant.parse(entry.clientUpdatedAtIso)
     val payload = when (entityType) {
+        PersonalSyncEntityType.STUDY_ACTION, PersonalSyncEntityType.STUDY_UNDO -> {
+            val target = entry.studyEntry()
+            val undo = entityType == PersonalSyncEntityType.STUDY_UNDO
+            require(action == SyncAction.APPEND && cardId == target.payload.cardId && target.actionId == entry.entityId &&
+                undo == (entry.outboxEntryId != target.actionId) && (undo || target.occurredAt == entry.clientUpdatedAtIso)
+            ) { "Invalid study outbox operation '${entry.outboxEntryId}'." }
+            SyncOperationPayload.Study(
+                target, json.requireCloudNullableString("dependsOnOperationId", "$path.dependsOnOperationId")
+            )
+        }
         PersonalSyncEntityType.REVIEW_DEFERRAL -> {
             val deadline = json.requireCloudString("deferredUntil", "$path.deferredUntil")
             val reviewedAt = json.requireCloudNullableString("fsrsLastReviewedAt", "$path.fsrsLastReviewedAt")
@@ -519,12 +540,21 @@ private fun decodePersonalOutboxOperation(
     return SyncOperation(entry.outboxEntryId, entityType, entry.entityId, action, entry.clientUpdatedAtIso, false, payload)
 }
 
+private val historyRegion = Regex(
+    "(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)(?:/[A-Za-z][A-Za-z_-]*)+"
+)
+
 internal fun parseOptionalReviewTimeZone(rawValue: String?, fieldPath: String): String? {
     if (rawValue == null) {
         return null
     }
     try {
         ZoneId.of(rawValue)
+    } catch (error: ZoneRulesException) {
+        // The server can have a newer IANA database. Keep region names, never substitute a device zone.
+        if (!historyRegion.matches(rawValue)) {
+            throw CloudContractMismatchException("Invalid time zone '$rawValue' for $fieldPath.", error)
+        }
     } catch (error: DateTimeException) {
         throw CloudContractMismatchException(
             "Cloud contract mismatch for $fieldPath: expected a valid time zone id, got invalid string \"$rawValue\"",
@@ -742,4 +772,49 @@ internal fun toCardSummary(card: CardWithRelations): CardSummary {
         deletedAtMillis = card.card.deletedAtMillis,
         status = card.card.status
     )
+}
+
+private fun validateStudyStackTypes(stack: JSONArray) {
+    require(stack.length() <= 20) { "Study stack exceeds 20 entries." }
+    for (index in 0 until stack.length()) {
+        val path = "study.stack[$index]"
+        val entry = stack.requireCloudObject(index, path)
+        entry.requireCloudInt("position", "$path.position")
+        val payload = entry.requireCloudObject("payload", "$path.payload")
+        payload.requireCloudInt("version", "$path.payload.version")
+        val kind = payload.requireCloudString("kind", "$path.payload.kind")
+        when (kind) {
+            "review_rating", "review_later" -> payload.requireCloudLong("maintenanceRevision", "$path.payload.maintenanceRevision")
+            "practice_rating", "practice_later" -> payload.requireCloudInt("delaySeconds", "$path.payload.delaySeconds")
+        }
+        if (kind == "review_rating" || kind == "practice_rating") payload.requireCloudInt("rating", "$path.payload.rating")
+        if (kind == "practice_rating") payload.requireCloudBoolean("shownEarly", "$path.payload.shownEarly")
+        if (kind != "review_rating") continue
+        for (key in listOf("beforeSchedule", "afterSchedule")) {
+            val prefix = "$path.payload.$key"
+            val schedule = payload.requireCloudObject(key, prefix)
+            schedule.requireCloudInt("reps", "$prefix.reps")
+            schedule.requireCloudInt("lapses", "$prefix.lapses")
+            schedule.requireCloudNullableInt("fsrsStepIndex", "$prefix.fsrsStepIndex")
+            schedule.requireCloudNullableInt("fsrsScheduledDays", "$prefix.fsrsScheduledDays")
+            for (field in listOf("fsrsStability", "fsrsDifficulty")) {
+                if (!schedule.isNull(field)) schedule.requireCloudDouble(field, "$prefix.$field")
+            }
+        }
+    }
+}
+
+internal fun parseStudyPage(json: JSONObject, after: Long, limit: Int): StudyPage {
+    // Kotlin serialization accepts quoted numbers and booleans.
+    validateStudyStackTypes(json.requireCloudArray("stack", "study.stack"))
+    json.requireCloudInt("version", "study.version")
+    json.requireCloudLong("nextCancellationSequenceId", "study.nextCancellationSequenceId")
+    json.requireCloudBoolean("cancellationsHaveMore", "study.cancellationsHaveMore")
+    val cancellations = json.requireCloudArray("cancellations", "study.cancellations")
+    require(cancellations.length() <= minOf(500, limit)) { "Study page exceeds $limit cancellations after $after." }
+    for (index in 0 until cancellations.length()) {
+        val path = "study.cancellations[$index]"
+        cancellations.requireCloudObject(index, path).requireCloudLong("sequenceId", "$path.sequenceId")
+    }
+    return studyJson.decodeFromString<StudyPage>(json.toString()).also { it.validate(after, limit) }
 }

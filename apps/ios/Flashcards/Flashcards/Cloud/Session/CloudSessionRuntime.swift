@@ -161,6 +161,16 @@ final class CloudSessionRuntime {
         try self.credentialStore.saveCredentials(credentials: credentials)
     }
 
+    func takeCredentialsForReset() throws -> StoredCloudCredentials? {
+        // A refresh may have rotated the token remotely before its replacement reaches Keychain.
+        guard self.state.activeCloudCredentialRefresh == nil else {
+            throw LocalStoreError.validation("Credentials are refreshing. Retry the account or server change after refresh finishes.")
+        }
+        self.cancelReviewHistory()
+        self.invalidateCloudCredentialRefresh()
+        return try self.credentialStore.takeCredentialsForReset()
+    }
+
     func clearCredentials() throws {
         self.cancelReviewHistory()
         self.invalidateCloudCredentialRefresh()

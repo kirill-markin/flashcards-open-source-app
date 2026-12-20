@@ -235,12 +235,16 @@ private func progressSummaryUITestValue(snapshot: ProgressSnapshot) -> String {
     let summary = snapshot.summary
     var components: [String] = [
         "currentStreakDays=\(summary.currentStreakDays)",
-        "longestStreakDays=\(summary.longestStreakDays)",
-        "hasReviewedToday=\(summary.hasReviewedToday ? "true" : "false")",
-        "activeReviewDays=\(summary.activeReviewDays)",
-        "streakFreezeAvailableCredits=\(summary.streakFreeze.availableCredits)",
-        "streakFreezeCapacity=\(summary.streakFreeze.capacity)"
+        "hasReviewedToday=\(summary.hasReviewedToday ? "true" : "false")"
     ]
+    if !summary.isProvisional {
+        components += [
+            "longestStreakDays=\(summary.longestStreakDays)",
+            "activeReviewDays=\(summary.activeReviewDays)",
+            "streakFreezeAvailableCredits=\(summary.streakFreeze.availableCredits)",
+            "streakFreezeCapacity=\(summary.streakFreeze.capacity)"
+        ]
+    }
     if AutomationRun.current.isUITestLaunch, snapshot.seriesSourceState == .localOnly {
         let totals = snapshot.chartData.chartDays.reduce(into: (good: 0, easy: 0)) { totals, day in
             totals.good += day.goodCount

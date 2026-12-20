@@ -364,7 +364,7 @@ internal class ProgressReviewScheduleOrchestration(
         val hasPendingScheduleImpactingCardChanges = hasPendingProgressReviewScheduleCardChanges(
             pendingCardUpsertOutboxEntries = inputs.pendingCardUpsertOutboxEntries,
             workspaceIds = workspaceIds
-        )
+        ) || inputs.practice.study.values.any { it.hasPendingReviewGrade }
         return ProgressReviewScheduleStoreInputs(
             scopeKey = scopeKey,
             cloudState = inputs.cloudSettings.cloudState,

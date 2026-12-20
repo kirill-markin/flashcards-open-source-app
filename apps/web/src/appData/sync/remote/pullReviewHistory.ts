@@ -1,4 +1,4 @@
-import { pullReviewHistorySync } from "../../../api";
+import { pullReviewHistorySync, pullSyncChanges } from "../../../api";
 import { bindSessionIdentitySignal, getCachedSessionAccountId } from "../../../api/transport/transport";
 import { waitForTransportDelay } from "../../../api/transport/transportSignals";
 import { webAppVersion } from "../../../clientIdentity";
@@ -8,7 +8,10 @@ import {
   loadPracticeHistoryCheckpoint,
 } from "../../../localDb/reviews/practiceHistory";
 import { bindReviewModeSyncAccount, loadCloudSettings, SyncCacheOwnerChangedError } from "../../../localDb/sync/cloudSettings";
-import type { ProgressPracticeHistoryWatermark, SessionInfo, SyncReviewHistoryPullResult } from "../../../types";
+import { loadStudyState } from "../../../localDb/reviews/studyState";
+import { applyProgressCancellations, withCancellationWriter } from "../../../localDb/progress/effectiveHistory";
+import type { ProgressHistoryMark } from "../../progress/source/pipelines/summarySource";
+import type { SessionInfo, SyncReviewHistoryPullResult } from "../../../types";
 import { scheduleDeferredProgressRefresh } from "../../progress/invalidation/deferredProgressRefresh";
 import { verifiedSyncAccount } from "../../session/cloud/workspaceSessionCloud";
 import { readBrowserGuestVerificationGeneration, requireBrowserGuestVerificationGeneration } from "../../session/guest/browserGuestSession";
@@ -37,7 +40,7 @@ async function pullHistoryPage(
   return page;
 }
 
-type PracticeHistoryTarget = ProgressPracticeHistoryWatermark & Readonly<{ signal: AbortSignal }>;
+type PracticeHistoryTarget = ProgressHistoryMark & Readonly<{ signal: AbortSignal }>;
 
 export async function backfillPracticeHistory(
   session: SessionInfo,
@@ -75,6 +78,28 @@ export async function backfillPracticeHistory(
         if (guest) requireBrowserGuestSyncReady(userId);
         if (syncAccount.canonicalAccountId !== userId) {
           await bindReviewModeSyncAccount(scope, syncAccount, requireCurrent);
+        }
+        if (target.cancellationSequenceId > 0) {
+          let cursor = (await loadStudyState(scope)).cursor;
+          let more = cursor < target.cancellationSequenceId;
+          while (more) {
+            requireCurrent();
+            const afterCancellationSequenceId = cursor;
+            // The active sync owns hot changes, stack reconciliation and outbox receipts.
+            const { study } = await pullSyncChanges(
+              workspaceId, installationId, "web", webAppVersion, Number.MAX_SAFE_INTEGER,
+              syncIncrementalPageSize, false, scope.signal, userId,
+              { version: 1, afterCancellationSequenceId },
+            );
+            requireCurrent();
+            if (!study || (!study.cancellationsHaveMore && study.nextCancellationSequenceId < target.cancellationSequenceId)) {
+              throw new Error(`Cancellation history for ${workspaceId} ended before sequence ${target.cancellationSequenceId}`);
+            }
+            cursor = await withCancellationWriter(scope, () =>
+              applyProgressCancellations(scope, afterCancellationSequenceId, study, requireCurrent));
+            changed.add(target);
+            more = cursor < target.cancellationSequenceId || (study.cancellationsHaveMore && cursor <= study.nextCancellationSequenceId);
+          }
         }
         let checkpoint = await loadPracticeHistoryCheckpoint(scope);
         requireCurrent();
@@ -170,6 +195,7 @@ export async function pullReviewHistory(input: WorkspaceRemoteSyncInput): Promis
       if (page.reviewEvents.length > 0 || !reviewHistoryHydrated || page.nextReviewSequenceId !== afterReviewSequenceId) {
         await applyReviewHistorySyncPage(input.workspaceId, page.reviewEvents, {
           owner: input,
+          afterReviewSequenceId,
           lastAppliedReviewSequenceId: page.nextReviewSequenceId,
           markReviewHistoryHydrated: !reviewHistoryHydrated && !page.hasMore,
         });
@@ -201,7 +227,9 @@ export async function pullReviewHistory(input: WorkspaceRemoteSyncInput): Promis
       await waitForTransportDelay(0, input.signal);
     }
   } finally {
-    if (didChangePractice && !input.hasFailed() && !input.signal.aborted) {
+    if ((didChangeReviews || didChangePractice) && !input.hasFailed() && !input.signal.aborted) {
+      await loadCloudSettings(input);
+      requireCurrentSync();
       const refresh = {
         didChangeLocalProgress: true,
         didChangeReviewSchedule: false,

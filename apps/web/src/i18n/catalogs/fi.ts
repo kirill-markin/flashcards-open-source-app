@@ -1248,6 +1248,8 @@ const fiCatalog: TranslationCatalog = {
     copyFailed: "Kopiointi epäonnistui.",
     selectTextAriaLabel: "Valitse ja kopioi teksti: {{side}}",
     actions: {
+      back: "Takaisin",
+      backAriaLabel: "Takaisin, piilota vastaus",
       browsePublicDecks: "Selaa julkisia pakkoja",
       createCard: "Luo kortti käsin",
       createWithAi: "Luo kortteja tekoälyllä",
@@ -1257,6 +1259,8 @@ const fiCatalog: TranslationCatalog = {
       retry: "Yritä uudelleen",
       revealAnswer: "Näytä vastaus",
       reviewAllCards: "Kertaa kaikki kortit · {{count}} kerrattavaa",
+      undo: "Kumoa",
+      undoAriaLabel: "Kumoa viimeisin opiskelutoiminto",
     },
     aiOpenAriaLabel: "Avaa kortin puoli ({{side}}) tekoälykeskustelussa",
     repetitionBadgeAriaLabel: "Toistot: {{value}}",
@@ -1271,7 +1275,9 @@ const fiCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Kaavaa ei voitu näyttää.",
       schedulerUnavailable: "Työtilan ajastimen asetuksia ei ole ladattu",
-      storageFull: "Vapauta tallennustilaa tällä laitteella ja arvioi kortti uudelleen.",
+      storageFull: "Vapauta tilaa laitteella ja yritä uudelleen.",
+      studyChanged: "Kortti tai opiskelun edistyminen on muuttunut. Synkronoi ja yritä uudelleen.",
+      undoConflict: "Toimintoa ei voitu kumota, koska opiskelun edistyminen on muuttunut.",
     },
     leaderboardShortcut: {
       ariaLabel: "Avaa tulostaulukko",

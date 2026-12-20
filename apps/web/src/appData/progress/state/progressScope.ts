@@ -89,8 +89,6 @@ export function resolveProgressReviewScheduleScopeKey(
   return buildProgressReviewScheduleScopeKey(accessibleWorkspaceIds, input);
 }
 
-// The leaderboard payload is account-scoped, so the scope key only needs the
-// accessible workspace list as an account proxy; time zone and date are irrelevant.
 export function buildProgressLeaderboardScopeKey(
   workspaceIds: ReadonlyArray<string>,
 ): ProgressScopeKey {

@@ -82,7 +82,7 @@ class SharedPreferencesReviewPreferencesStore(
     }
 
     override fun saveSelectedReviewFilter(workspaceId: String, reviewFilter: ReviewFilter) {
-        preferences.edit(commit = true) {
+        preferences.edit(commit = false) {
             putString(
                 makeSelectedReviewFilterKey(workspaceId = workspaceId),
                 encodePersistedReviewFilter(reviewFilter = reviewFilter)
@@ -129,6 +129,11 @@ internal fun encodePersistedReviewFilter(reviewFilter: ReviewFilter): String {
             payload.put(persistedReviewFilterKindKey, persistedReviewFilterAllCardsKind)
         }
 
+        is ReviewFilter.CatalogImport -> {
+            payload.put(persistedReviewFilterKindKey, "catalogImport")
+            payload.put("importId", reviewFilter.importId)
+            payload.put("title", reviewFilter.title)
+        }
         is ReviewFilter.Deck -> {
             payload.put(persistedReviewFilterKindKey, persistedReviewFilterDeckKind)
             payload.put(persistedReviewFilterDeckIdKey, reviewFilter.deckId)
@@ -137,6 +142,7 @@ internal fun encodePersistedReviewFilter(reviewFilter: ReviewFilter): String {
         is ReviewFilter.Tags -> {
             payload.put(persistedReviewFilterKindKey, persistedReviewFilterTagsKind)
             payload.put(persistedReviewFilterTagsKey, JSONArray(reviewFilter.tags))
+            if (reviewFilter.preserveSelection) payload.put("preserveSelection", true)
         }
     }
 
@@ -147,6 +153,7 @@ internal fun decodePersistedReviewFilter(rawValue: String): ReviewFilter {
     val payload = JSONObject(rawValue)
     return when (payload.getString(persistedReviewFilterKindKey)) {
         persistedReviewFilterAllCardsKind -> ReviewFilter.AllCards
+        "catalogImport" -> ReviewFilter.CatalogImport(payload.getString("importId"), payload.getString("title"))
         persistedReviewFilterDeckKind -> {
             val deckId = payload.optString(persistedReviewFilterDeckIdKey).trim()
             require(deckId.isNotEmpty()) {
@@ -177,7 +184,7 @@ internal fun decodePersistedReviewFilter(rawValue: String): ReviewFilter {
                 tagNames = (0 until tagsPayload.length()).map { index ->
                     tagsPayload.getString(index)
                 }
-            )
+            ).copy(preserveSelection = payload.optBoolean("preserveSelection"))
         }
 
         else -> {

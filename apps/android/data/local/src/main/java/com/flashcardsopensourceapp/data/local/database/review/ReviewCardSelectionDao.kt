@@ -8,7 +8,11 @@ import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.model.cards.decodeCardMetadataJson
+import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewScope
+import com.flashcardsopensourceapp.data.local.repository.review.readReview
 import com.flashcardsopensourceapp.data.local.repository.review.resolveReviewActionScope
+import com.flashcardsopensourceapp.data.local.repository.review.reviewTimelinePredicate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
@@ -85,6 +89,7 @@ private val reviewKeyOrder = compareBy<ReviewQueueKey>({ it.dueAtMillis }, { it.
 internal fun ReviewQueueDao.reviewKeys(
     workspaceId: String,
     nowMillis: Long,
+    importId: String?,
     tagNames: List<String>,
     holds: Map<String, ReviewHold>,
     buckets: List<ReviewBucket>,
@@ -104,13 +109,14 @@ internal fun ReviewQueueDao.reviewKeys(
                 position.bucket == bucket && (start == null || reviewKeyOrder.compare(key, start) > 0)
             }
         }.sortedWith(reviewKeyOrder)
+        // The recent index and catalog membership join sort the entire range on each read.
+        val sortsRange = importId != null || bucket == ReviewBucket.RECENT
         var passed = 0
         while (true) {
-            // Only the recent index must sort a whole time range. Cross its held prefix in one pass.
-            val padding = if (bucket == ReviewBucket.RECENT) held.size - passed else 0
+            val padding = if (sortsRange) held.size - passed else 0
             val pageSize = minOf(remaining, reviewKeyPageSize) + padding
             // After hitting a hold, skip a bounded cluster without asking SQLite for a distant extra match.
-            val excluded = if (passed > 0 && bucket != ReviewBucket.RECENT) {
+            val excluded = if (passed > 0 && !sortsRange) {
                 held.subList(passed, minOf(held.size, passed + reviewKeyPageSize)).map { it.cardId }
             } else emptyList()
             val due = cursor?.dueAtMillis ?: Long.MIN_VALUE
@@ -118,7 +124,12 @@ internal fun ReviewQueueDao.reviewKeys(
             val id = cursor?.cardId.orEmpty()
             var page = emptyList<ReviewQueueKey>()
             for (tags in tagBatches) {
-                val batch = when (bucket) {
+                val batch = if (importId != null) {
+                    reviewImportKeys(
+                        workspaceId, importId, bucket.name, nowMillis, cutoff,
+                        if (bucket == ReviewBucket.NEW) 0L else due, created, id, pageSize
+                    )
+                } else when (bucket) {
                     ReviewBucket.RECENT -> loadRecentReviewKeys(
                         workspaceId, tags.isEmpty(), tags, cutoff, nowMillis, due, created, id, pageSize
                     )
@@ -295,6 +306,16 @@ interface ReviewCardSelectionDao {
     ): CardEntity?
 }
 
+suspend fun loadTopCatalogReviewCard(
+    database: AppDatabase, preferencesStore: CloudPreferencesStore, workspaceId: String,
+    nowMillis: Long, catalog: ReviewFilter.CatalogImport
+): CardEntity? = database.withTransaction {
+    val owner = preferencesStore.resolveReviewActionScope(database, workspaceId).owner.key
+    val read = database.readReview(ReviewScope(owner, workspaceId), nowMillis)
+        .filtered(database.reviewTimelinePredicate(workspaceId, catalog))
+    read.activeCards(1).firstOrNull()?.card
+}
+
 suspend fun loadTopActiveReviewCard(
     database: AppDatabase,
     preferencesStore: CloudPreferencesStore,
@@ -310,7 +331,7 @@ suspend fun loadTopActiveReviewCard(
         return@withTransaction loadTopActiveReviewCard(database.reviewCardSelectionDao(), workspaceId, nowMillis, tagNames)
     }
     val first = database.reviewQueueDao().reviewKeys(
-        workspaceId, nowMillis, tagNames, holds, activeReviewBuckets, after = null, limit = 1
+        workspaceId, nowMillis, null, tagNames, holds, activeReviewBuckets, after = null, limit = 1
     ).firstOrNull() ?: return@withTransaction null
     database.cardDao().loadCard(first.key.cardId)
 }

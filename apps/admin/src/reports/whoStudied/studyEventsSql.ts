@@ -1,3 +1,4 @@
+import { buildPracticeAnsweredEventFilterSql, buildReviewAnsweredEventFilterSql } from "../../../../backend/src/reviewMetricsSql";
 import type { ProductEventDeviceType, ReviewEventPlatform } from "../../adminApi";
 import { breakdownUnknownValue } from "../../charts/stackedBreakdownChart";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
@@ -31,8 +32,8 @@ const predicates = {
     practice: "events.event_name = 'practice_card_revealed'",
   },
   ratings: {
-    review: "events.event_name = 'review_answered'",
-    practice: "events.event_name = 'practice_answered'",
+    review: buildReviewAnsweredEventFilterSql("events"),
+    practice: buildPracticeAnsweredEventFilterSql("events"),
   },
 } as const;
 

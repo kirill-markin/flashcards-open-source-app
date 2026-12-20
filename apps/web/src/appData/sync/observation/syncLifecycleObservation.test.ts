@@ -442,6 +442,7 @@ describe("sync lifecycle observation", () => {
       true,
       expect.any(AbortSignal),
       "user-1",
+      { version: 1, afterCancellationSequenceId: 0 },
     );
     expect(apiMocks.pullReviewHistorySyncMock).toHaveBeenCalledWith(
       "workspace-1",

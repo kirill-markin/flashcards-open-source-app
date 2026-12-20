@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Inarejesha data ya kifaa";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Acha skrini hii wazi wakati programu inaunganisha upya data ya kifaa hiki na nafasi yako ya kazi iliyorejeshwa.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Urejeshaji wa data ya kifaa umeshindwa.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Nafasi ya kazi ya kurejesha data imebadilika. Data yako imehifadhiwa kwenye kifaa hiki. Tuma maelezo ya kiufundi kwa timu ya usaidizi.";
+"settings.sync.schedulerDeliveryUnknown" = "Hatuwezi kuthibitisha ikiwa mipangilio ya ratiba imesawazishwa. Data yako imehifadhiwa kwenye kifaa hiki. Tuma maelezo ya kiufundi kwa timu ya usaidizi.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Rejesha kipindi cha awali cha mgeni ili kuhamisha historia ya masomo. Majibu yako yamehifadhiwa kwenye kifaa hiki.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Jaribu tena; data ya kifaa hubaki kwenye kifaa hiki.";
 "settings.account.cloudSignIn.technicalDetails" = "Maelezo ya kiufundi";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Nakili maelezo ya kiufundi";

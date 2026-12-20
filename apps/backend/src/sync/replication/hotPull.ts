@@ -1,3 +1,4 @@
+import { loadStudyPage } from "../studyActions/pull";
 import type { CardMaintenanceRow, CardRow } from "../../cards/types";
 import { CARD_COLUMNS, mapCard } from "../../cards/shared";
 import type { Card } from "../../cards";
@@ -410,6 +411,7 @@ export async function processSyncPull(
 
     return {
       changes,
+      ...(input.study === undefined ? {} : { study: await loadStudyPage(executor, workspaceId, input.study, input.limit) }),
       ...(input.includeReviewDeferrals === true ? { reviewDeferralsIncluded: true as const } : {}),
       nextHotChangeId,
       observedHotChangeId,

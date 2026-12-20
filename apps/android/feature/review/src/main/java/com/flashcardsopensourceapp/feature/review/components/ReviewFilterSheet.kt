@@ -261,7 +261,7 @@ private fun ReviewFilterOptionRow(
 // Only an explicit tag selection ticks tag rows; All cards and decks tick none.
 internal fun selectedReviewTagKeys(selectedFilter: ReviewFilter): Set<String> {
     return when (selectedFilter) {
-        ReviewFilter.AllCards, is ReviewFilter.Deck -> emptySet()
+        ReviewFilter.AllCards, is ReviewFilter.CatalogImport, is ReviewFilter.Deck -> emptySet()
         is ReviewFilter.Tags -> selectedFilter.tags.map { tagName ->
             normalizeTagKey(tag = tagName)
         }.toSet()

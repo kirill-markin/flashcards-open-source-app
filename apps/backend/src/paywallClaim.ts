@@ -106,21 +106,21 @@ const studyWindowSql = `
 // candidate per end. Only a server-confirmed opening can waive the second day.
 const personalStudyDaysSql = `
   WITH candidates AS (
-    (SELECT reviewed_at_client AS answered_at FROM content.review_events
+    (SELECT reviewed_at_client AS answered_at FROM content.effective_review_events
      WHERE workspace_id = $1 AND reviewed_by_user_id = $2
        AND reviewed_at_client >= $3::TIMESTAMPTZ AND reviewed_at_client < $4::TIMESTAMPTZ
      ORDER BY reviewed_at_client DESC LIMIT 1)
     UNION ALL
-    (SELECT answered_at_client FROM content.practice_answers
+    (SELECT answered_at_client FROM content.effective_practice_answers
      WHERE workspace_id = $1 AND user_id = $2
        AND answered_at_client >= $3::TIMESTAMPTZ AND answered_at_client < $4::TIMESTAMPTZ
      ORDER BY answered_at_client DESC LIMIT 1)
     UNION ALL
-    (SELECT reviewed_at_client FROM content.review_events
+    (SELECT reviewed_at_client FROM content.effective_review_events
      WHERE $5::BOOLEAN AND workspace_id = $1 AND reviewed_by_user_id = $2 AND reviewed_at_client < $4::TIMESTAMPTZ
      ORDER BY reviewed_at_client LIMIT 1)
     UNION ALL
-    (SELECT answered_at_client FROM content.practice_answers
+    (SELECT answered_at_client FROM content.effective_practice_answers
      WHERE $5::BOOLEAN AND workspace_id = $1 AND user_id = $2 AND answered_at_client < $4::TIMESTAMPTZ
      ORDER BY answered_at_client LIMIT 1)
   )

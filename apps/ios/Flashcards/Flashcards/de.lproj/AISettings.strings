@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Lokale Daten werden wiederhergestellt";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Lass diesen Bildschirm geöffnet, während die App lokale Daten auf diesem Gerät wieder mit dem wiederhergestellten Arbeitsbereich verbindet.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Lokale Datenwiederherstellung fehlgeschlagen.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Der Arbeitsbereich für die Wiederherstellung hat sich geändert. Deine Daten sind auf diesem Gerät gespeichert. Sende die technischen Details an den Support.";
+"settings.sync.schedulerDeliveryUnknown" = "Wir können nicht feststellen, ob die Einstellungen des Zeitplaners synchronisiert wurden. Deine Daten sind auf diesem Gerät gespeichert. Sende die technischen Details an den Support.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Stelle die ursprüngliche Gastsitzung wieder her, um deinen Lernverlauf zu übertragen. Deine Antworten sind auf diesem Gerät gespeichert.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Versuche es erneut; lokale Daten bleiben auf diesem Gerät.";
 "settings.account.cloudSignIn.technicalDetails" = "Technische Details";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Technische Details kopieren";

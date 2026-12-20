@@ -68,8 +68,13 @@ private struct GuestUpgradeCompleteRequest: Encodable {
     let supportsDroppedEntities: Bool
 }
 
-private struct GuestUpgradeCompleteEnvelope: Decodable {
+struct GuestUpgradeCompleteEnvelope: Decodable {
+    struct DroppedEntities: Decodable {
+        let cardIds: [String]
+    }
+
     let workspace: CloudWorkspaceSummary
+    let droppedEntities: DroppedEntities?
 }
 
 @MainActor
@@ -233,7 +238,7 @@ final class GuestCloudAuthService {
         selection: CloudGuestUpgradeSelection,
         supportsDroppedEntities: Bool,
         guestWorkspaceSyncedAndOutboxDrained: Bool
-    ) async throws -> CloudWorkspaceSummary {
+    ) async throws -> GuestUpgradeCompleteEnvelope {
         let requestSelection: GuestUpgradeCompleteRequest.Selection
         switch selection {
         case .existing(let workspaceId):
@@ -266,7 +271,7 @@ final class GuestCloudAuthService {
             )
         }
 
-        let response: GuestUpgradeCompleteEnvelope = try await self.request(
+        return try await self.request(
             apiBaseUrl: apiBaseUrl,
             authorizationHeader: "Bearer \(bearerToken)",
             path: "/guest-auth/upgrade/complete",
@@ -278,7 +283,6 @@ final class GuestCloudAuthService {
                 supportsDroppedEntities: supportsDroppedEntities,
             )
         )
-        return response.workspace
     }
 
     private func makeUrl(apiBaseUrl: String, path: String) throws -> URL {

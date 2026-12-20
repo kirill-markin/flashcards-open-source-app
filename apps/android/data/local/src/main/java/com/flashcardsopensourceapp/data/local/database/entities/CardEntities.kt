@@ -86,6 +86,16 @@ data class CardEntity(
 )
 
 @Entity(
+    tableName = "catalog_review_cards",
+    foreignKeys = [ForeignKey(
+        entity = CardEntity::class, parentColumns = ["cardId"], childColumns = ["cardId"],
+        onDelete = ForeignKey.CASCADE
+    )],
+    indices = [Index("importId")]
+)
+data class CatalogReviewCard(@PrimaryKey val cardId: String, val importId: String)
+
+@Entity(
     tableName = "tags",
     foreignKeys = [
         ForeignKey(

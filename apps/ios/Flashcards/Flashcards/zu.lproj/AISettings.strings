@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Kubuyiselwa idatha yasendaweni";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Gcina lesi sikrini sivulekile ngenkathi uhlelo luphinde luxhuma idatha yasendaweni yale divayisi endaweni yakho yokusebenza ebuyiselwe.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Ukubuyiselwa kwedatha yasendaweni kuhlulekile.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Indawo yokusebenza yokubuyisela idatha ishintshile. Idatha yakho igcinwe kule divayisi. Thumela imininingwane yobuchwepheshe ethimbeni losekelo.";
+"settings.sync.schedulerDeliveryUnknown" = "Asikwazi ukuqinisekisa ukuthi izilungiselelo zesihleli zivumelanisiwe yini. Idatha yakho igcinwe kule divayisi. Thumela imininingwane yobuchwepheshe ethimbeni losekelo.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Buyisela iseshini yokuqala yesivakashi ukuze udlulise umlando wokufunda. Izimpendulo zakho zigcinwe kule divayisi.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Zama futhi; idatha yasendaweni ihlala kule divayisi.";
 "settings.account.cloudSignIn.technicalDetails" = "Imininingwane yobuchwepheshe";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopisha imininingwane yobuchwepheshe";

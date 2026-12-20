@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Восстановление локальных данных";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Оставьте этот экран открытым, пока приложение повторно подключает локальные данные на этом устройстве к восстановленному рабочему пространству.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Не удалось восстановить локальные данные.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Рабочее пространство для восстановления изменилось. Ваши данные сохранены на этом устройстве. Отправьте технические подробности в поддержку.";
+"settings.sync.schedulerDeliveryUnknown" = "Не удалось проверить, синхронизированы ли настройки планировщика. Ваши данные сохранены на этом устройстве. Отправьте технические подробности в поддержку.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Чтобы перенести историю занятий, восстановите исходный гостевой сеанс. Ваши ответы сохранены на этом устройстве.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Попробуйте еще раз; локальные данные остаются на этом устройстве.";
 "settings.account.cloudSignIn.technicalDetails" = "Технические подробности";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Копировать технические подробности";

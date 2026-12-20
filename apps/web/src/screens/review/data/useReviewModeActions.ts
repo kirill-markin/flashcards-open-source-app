@@ -1,16 +1,12 @@
 import { useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from "react";
 import { track } from "../../../analytics";
 import type { AnalyticsPracticeEndReason, AnalyticsReviewActionFailureReason, AnalyticsReviewMode } from "../../../analytics/events";
+import { isCardEligibleForReview } from "../../../appData/domain";
 import type { AppDataContextValue } from "../../../appData/context/types";
-import { applyRatingToVisibleProgressBadges } from "../../../appData/progress/invalidation/deferredProgressRefresh";
-import { buildProgressDateContext } from "../../../progress/progressDates";
+import { getBrowserTimeZone } from "../../../progress/progressDates";
 import { selectReviewTimingPreferences } from "../../../appData/session/reviewTimingPreferences";
-import {
-  announceReviewDeferralsToOtherTabs,
-  announceWorkspaceLocalDataChangeToOtherTabs,
-} from "../../../appData/sync/engine/otherTabWorkspaceChanges";
 import { WorkspaceMaintenancePendingError } from "../../../appData/sync/engine/workspaceMaintenanceLock";
-import { saveReviewModeTapLocally, type ReviewModeTap } from "../../../appData/sync/local/syncLocalMutations";
+import { studyActionError, type useStudyHistory } from "./useStudyHistory";
 import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
 import { markIndexedDbOpenRecoveryFailureAndCheckActive, useAppErrorDialog } from "../../../appError/AppErrorContext";
 import { createBrowserUuidV4 } from "../../../browserUuid";
@@ -50,6 +46,10 @@ type PracticeView = Readonly<{
   loadError: string;
 }>;
 
+function newPracticeRun(scope: string, source: PracticeCandidates): PracticeRun {
+  return { scope, source, session: createPracticeSession(source, Date.now), generation: 0, sessionId: createBrowserUuidV4(), lastShown: null };
+}
+
 function endPractice(run: PracticeRun, reason: AnalyticsPracticeEndReason): void {
   if (run.lastShown !== null) track({ name: "practice_ended", screen: "review", reason });
   run.lastShown = null;
@@ -63,12 +63,11 @@ function failureReason(error: unknown): AnalyticsReviewActionFailureReason {
   return "storage_error";
 }
 
-const practiceProgress = {
-  progressOnly: true, didChangeCardTags: false, didChangeLocalProgress: true,
-  didChangeReviewSchedule: false, didChangeServerProgress: false,
-} as const;
-
-export function useReviewModeActions(data: AppDataContextValue, review: UseReviewScreenDataResult) {
+export function useReviewModeActions(
+  data: AppDataContextValue,
+  review: UseReviewScreenDataResult,
+  history: ReturnType<typeof useStudyHistory>,
+) {
   const { indexedDbOpenRecoveryState: recovery, requireSyncCacheOwnerReload, showTechnicalError } = useAppErrorDialog();
   const { t } = useI18n();
   const workspaceId = data.activeWorkspace?.workspaceId ?? null;
@@ -145,11 +144,10 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
       || userId === null || data.cloudSettings?.linkedUserId !== userId
       || runRef.current !== null || recovery.hasFailed()) return;
     const source = createPracticeCandidates(workspaceId, filter, data.cloudSettings);
-    const session = createPracticeSession(source, Date.now);
-    const run = { scope, source, session, generation: 0, sessionId: createBrowserUuidV4(), lastShown: null };
+    const run = newPracticeRun(scope, source);
     runRef.current = run;
-    publish(run, session.snapshot());
-    void fill(run, session.refill());
+    publish(run, run.session.snapshot());
+    void fill(run, run.session.refill());
   }
 
   function commitMode(selected: ReviewMode): void {
@@ -178,7 +176,10 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
   function observeEditedCard(card: Card): Card {
     const run = runRef.current;
     if (run !== null && run.scope === scope && !isCardInReviewScope(card, filter, decks)) {
-      refreshPractice(run, new Set([card.cardId]));
+      const { current, prepared } = run.session.snapshot();
+      const keepPin = isCardEligibleForReview(card) && [current, prepared].some((item) =>
+        item?.pinnedActionId !== undefined && item.card.cardId === card.cardId);
+      refreshPractice(run, keepPin ? new Set() : new Set([card.cardId]));
     }
     return card;
   }
@@ -199,6 +200,13 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
       if (modeRef.current === "practice") prepareMode("practice");
     }
   }, [scope]);
+
+  useLayoutEffect(() => {
+    const run = runRef.current;
+    if (run?.scope === scope && history.practice && run.session.reconcileUndos(history.practice)) {
+      refreshPractice(run, new Set());
+    }
+  }, [scope, history.practice]);
 
   const sourceVersion = JSON.stringify([data.localReadVersion, data.syncAppliedRemoteChangesVersion, filter,
     filter.kind === "deck" ? decks.find((deck) => deck.deckId === filter.deckId)?.filterDefinition : null]);
@@ -233,16 +241,7 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
     return () => document.removeEventListener("visibilitychange", shown);
   }, [isPractice, scope, current, practice?.isEmpty]);
 
-  async function saveTap(tap: ReviewModeTap): Promise<void> {
-    try {
-      await saveReviewModeTapLocally(data, filter, tap, recovery);
-    } catch (error) {
-      handleOwnerChange(error, tap.card.cardId);
-      throw error;
-    }
-  }
-
-  async function reportPracticeFailure(error: unknown, cardId: string): Promise<void> {
+  async function reportPracticeFailure(error: unknown, cardId: string, action: PracticeAction): Promise<void> {
     // A mode change ends the run, but the failed write still belongs to this workspace.
     if (ownerRef.current !== owner || recovery.hasFailed()) return;
     try {
@@ -256,32 +255,40 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
       data.setErrorMessage(t("appError.technicalError.message"));
       return;
     }
-    track({ name: "review_action_failed", screen: "review", mode: "practice", action: "practice_answer", reason: failureReason(error) });
-    if (error instanceof IndexedDbStorageFullError) data.setErrorMessage(t("reviewScreen.errors.storageFull"));
-    else if (error instanceof ReviewCardUnavailableError) data.setErrorMessage(t("reviewEditor.errors.cardNotFound"));
-    else if (error instanceof BrowserGuestSessionInvalidatedError) data.setErrorMessage(t("app.sessionRestoringActionLocked"));
+    track({ name: "review_action_failed", screen: "review", mode: "practice", action: action === "later" ? "defer" : "practice_answer", reason: failureReason(error) });
+    const message = studyActionError(error, action, t);
+    if (message !== null) data.setErrorMessage(message);
     else if (!showTechnicalError(error, {
       feature: "review", operation: "review_submit", userId, workspaceId,
       installationId: data.cloudSettings?.installationId ?? null, entityId: cardId,
     })) data.setErrorMessage(t("appError.technicalError.message"));
   }
 
-  function afterCommit(cardId: string, localDate: string | null): void {
-    if (userId === null || workspaceId === null) return;
-    try {
-      if (isPractice) {
-        if (localDate !== null && data.cloudSettings !== null) {
-          applyRatingToVisibleProgressBadges({ userId, workspaceId, installationId: data.cloudSettings.installationId, localDate });
-        }
-        announceWorkspaceLocalDataChangeToOtherTabs(userId, workspaceId, practiceProgress);
-      } else {
-        review.notifyLocalDeferral(cardId);
-        announceReviewDeferralsToOtherTabs(userId, workspaceId, [cardId]);
+  async function undo(): Promise<boolean> {
+    if (scope === null || scope !== scopeRef.current || modeRef.current !== mode || workspaceId === null) return false;
+    const result = await history.undo();
+    if (result === null || ownerRef.current !== owner) return false;
+    const { entry, card } = result;
+    const nextSession = review.restoreStudy(result);
+    if ("sessionId" in entry.payload) {
+      const nextScope = JSON.stringify([owner, nextSession]);
+      scopeRef.current = nextScope;
+      let run = runRef.current;
+      if (run === null || run.scope !== nextScope) {
+        if (run !== null) endPractice(run, "scope_changed");
+        const source = createPracticeCandidates(workspaceId, entry.payload.filter, data.cloudSettings);
+        run = newPracticeRun(nextScope, source);
+        runRef.current = run;
       }
-    } catch (error) {
-      console.warn("Review mode change notification failed", { workspaceId, cardId, error });
+      const restored = run.session.restore(card, entry.actionId, result.undoTargetConfirmed);
+      publish(run, restored);
+      void fill(run, run.session.refill());
+      modeRef.current = "practice";
+      setMode("practice");
+    } else {
+      applyMode("review");
     }
-    data.scheduleReviewSync(isPractice ? practiceProgress : null);
+    return true;
   }
 
   async function submit(card: Card, action: PracticeAction): Promise<ReviewSubmissionOutcome> {
@@ -295,14 +302,16 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
         deferredUntilMillis: tappedAtMillis + delaySeconds * 1000,
         save: async () => {
           try {
-            await saveTap({ mode: "review", card, tappedAtMillis, delaySeconds });
+            await history.save({
+              kind: "review_later", card, filter, tappedAtMillis, delaySeconds, pinnedActionId: review.pinnedActionId,
+            });
           } catch (error) {
             if (scopeRef.current === scope) {
               track({ name: "review_action_failed", screen: "review", mode, action: "defer", reason: failureReason(error) });
             }
             throw error;
           }
-          afterCommit(card.cardId, null);
+          review.notifyLocalDeferral(card.cardId);
           if (scopeRef.current === scope) track({ name: "review_deferred", screen: "review", mode, delaySeconds });
         },
       });
@@ -310,28 +319,27 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
 
     const run = runRef.current;
     if (run === null || current === null || current.card.cardId !== card.cardId) return "stale";
-    const transition = run.session.advance(current.presentationId, action, timing);
+    const repeatInScope = current.pinnedActionId === undefined || isCardInReviewScope(current.card, filter, decks);
+    const transition = run.session.advance(current.presentationId, action, timing, repeatInScope);
     if (transition === null) return "stale";
     const { next, tappedAtMillis, delaySeconds, shown } = transition;
     publish(run, next);
     if (next.needsRefill && !next.isPromotionPending) void fill(run, run.session.refill());
-    if (action === "later") {
-      track({ name: "review_deferred", screen: "review", mode, delaySeconds });
-      return "saved";
-    }
     data.setErrorMessage("");
-    const localDate = buildProgressDateContext(new Date(tappedAtMillis)).today;
+    const base = {
+      card: shown.card, filter, tappedAtMillis, delaySeconds, sessionId: run.sessionId, pinnedActionId: shown.pinnedActionId,
+    };
     try {
-      await saveTap({
-        mode: "practice", card: shown.card, tappedAtMillis, delaySeconds, rating: action,
-        sessionId: run.sessionId, shownEarly: shown.shownEarly,
-      });
+      const result = await history.save(action === "later"
+        ? { ...base, kind: "practice_later" }
+        : { ...base, kind: "practice_rating", rating: action, timeZone: getBrowserTimeZone(), shownEarly: shown.shownEarly });
+      transition.remember(result.entry.actionId);
     } catch (error) {
       if (markIndexedDbOpenRecoveryFailureAndCheckActive(recovery, error)) return "cancelled";
       if (error instanceof ReviewCardUnavailableError && isCurrentRun(run)) {
         refreshPractice(run, new Set([card.cardId]));
       }
-      await reportPracticeFailure(error, card.cardId);
+      await reportPracticeFailure(error, card.cardId, action);
       if (!isCurrentRun(run)) return "stale";
       try {
         const restored = await transition.rollback();
@@ -349,7 +357,7 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
       }
       return "failed";
     }
-    afterCommit(card.cardId, localDate);
+    if (action === "later") track({ name: "review_deferred", screen: "review", mode, delaySeconds });
     return runRef.current === run ? "saved" : "stale";
   }
 
@@ -371,7 +379,7 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
   }
 
   return {
-    mode, prepareMode, commitMode, previewPractice, activeQueue, submit, timing, isPromotionPending,
+    mode, prepareMode, commitMode, previewPractice, activeQueue, submit, undo, timing, isPromotionPending,
     startScheduledReview: () => applyMode("review"),
     observeEditedCard, retry, practice, practiceLoadError: scopedView?.loadError ?? review.reviewLoadErrorMessage,
     reviewQueueCards: reviewQueuePreview(review.queueCards, review.activeReviewQueue),

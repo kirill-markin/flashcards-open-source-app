@@ -14,6 +14,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.AppLocalSettings
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideRefreshEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardTagEntity
+import com.flashcardsopensourceapp.data.local.database.entities.CatalogReviewCard
 import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaBlobCacheEntity
@@ -38,6 +39,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedul
 import com.flashcardsopensourceapp.data.local.database.migrations.createAppDatabaseMigrations
 import com.flashcardsopensourceapp.data.local.database.media.MediaAssetDao
 import com.flashcardsopensourceapp.data.local.database.media.MediaTransferDao
+import com.flashcardsopensourceapp.data.local.database.progress.PersonalReview
 import com.flashcardsopensourceapp.data.local.database.progress.ProgressCardDao
 import com.flashcardsopensourceapp.data.local.database.progress.ProgressLocalCacheDao
 import com.flashcardsopensourceapp.data.local.database.progress.ProgressRemoteCacheDao
@@ -46,8 +48,14 @@ import com.flashcardsopensourceapp.data.local.database.review.ReviewCountDao
 import com.flashcardsopensourceapp.data.local.database.review.ReviewLogDao
 import com.flashcardsopensourceapp.data.local.database.review.ReviewModeDao
 import com.flashcardsopensourceapp.data.local.database.review.ReviewQueueDao
+import com.flashcardsopensourceapp.data.local.database.review.StudyDao
+import com.flashcardsopensourceapp.data.local.database.review.StudyState
+import com.flashcardsopensourceapp.data.local.database.review.StudyScheduleReceipt
+import com.flashcardsopensourceapp.data.local.database.review.StudyCancellationRow
+import com.flashcardsopensourceapp.data.local.database.review.PendingStudyRow
 import com.flashcardsopensourceapp.data.local.database.sync.OutboxDao
 import com.flashcardsopensourceapp.data.local.database.sync.SyncStateDao
+import java.util.concurrent.atomic.AtomicLong
 
 private const val appDatabaseName: String = "flashcards-android.db"
 
@@ -61,9 +69,15 @@ private const val appDatabaseName: String = "flashcards-android.db"
         MediaBlobCacheEntity::class,
         MediaTransferQueueEntity::class,
         CardEntity::class,
+        CatalogReviewCard::class,
         TagEntity::class,
         CardTagEntity::class,
         ReviewLogEntity::class,
+        PersonalReview::class,
+        StudyState::class,
+        StudyScheduleReceipt::class,
+        StudyCancellationRow::class,
+        PendingStudyRow::class,
         ReviewModeSyncStateEntity::class,
         ReviewDeferralEntity::class,
         PracticeAnswerEntity::class,
@@ -79,11 +93,14 @@ private const val appDatabaseName: String = "flashcards-android.db"
         ProgressReviewHistoryStateEntity::class,
         ProgressLocalCacheStateEntity::class
     ],
-    version = 35,
+    version = 37,
     exportSchema = false
 )
 @TypeConverters(DatabaseTypeConverters::class)
 abstract class AppDatabase : RoomDatabase() {
+    // Deleting an absent row must also invalidate ranking requests already in flight.
+    internal val leaderboardParticipationRevision = AtomicLong()
+
     abstract fun appLocalSettingsDao(): AppLocalSettingsDao
     abstract fun workspaceDao(): WorkspaceDao
     abstract fun workspaceSchedulerSettingsDao(): WorkspaceSchedulerSettingsDao
@@ -97,6 +114,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun progressCardDao(): ProgressCardDao
     abstract fun tagDao(): TagDao
     abstract fun reviewLogDao(): ReviewLogDao
+    abstract fun studyDao(): StudyDao
     abstract fun reviewModeDao(): ReviewModeDao
     abstract fun outboxDao(): OutboxDao
     abstract fun syncStateDao(): SyncStateDao

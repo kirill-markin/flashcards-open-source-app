@@ -1248,6 +1248,8 @@ const caCatalog: TranslationCatalog = {
     copyFailed: "No s'ha pogut copiar.",
     selectTextAriaLabel: "Selecciona i copia el text: {{side}}",
     actions: {
+      back: "Enrere",
+      backAriaLabel: "Enrere, amaga la resposta",
       browsePublicDecks: "Explora les baralles públiques",
       createCard: "Crea una targeta manualment",
       createWithAi: "Crea targetes amb IA",
@@ -1257,6 +1259,8 @@ const caCatalog: TranslationCatalog = {
       retry: "Torna-ho a provar",
       revealAnswer: "Mostra la resposta",
       reviewAllCards: "Repassa totes les targetes · {{count}} per repassar",
+      undo: "Desfés",
+      undoAriaLabel: "Desfés la darrera acció d’estudi",
     },
     aiOpenAriaLabel: "Obre la cara de la targeta ({{side}}) al xat d'IA",
     repetitionBadgeAriaLabel: "Repeticions: {{value}}",
@@ -1271,7 +1275,9 @@ const caCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "No s'ha pogut representar la fórmula.",
       schedulerUnavailable: "La configuració del programador de l'espai de treball no s'ha carregat",
-      storageFull: "Allibera espai d’emmagatzematge en aquest dispositiu i torna a valorar la targeta.",
+      storageFull: "Allibera espai en aquest dispositiu i torna-ho a provar.",
+      studyChanged: "Ha canviat la targeta o el progrés d’estudi. Sincronitza i torna-ho a provar.",
+      undoConflict: "No s’ha pogut desfer aquesta acció perquè el progrés d’estudi ha canviat.",
     },
     leaderboardShortcut: {
       ariaLabel: "Obre la classificació",

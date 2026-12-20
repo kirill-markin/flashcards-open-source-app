@@ -141,7 +141,11 @@ internal class ProgressReviewHistorySyncCheckpoint {
         val practiceBehind = history.practiceVersions.any { version ->
             version.lastPracticeSequenceId > ((acknowledgedPractice ?: cachedPracticeWatermarks)?.get(version.workspaceId) ?: 0L)
         }
-        val behind = syncState.lastReviewSequenceId > (acknowledged ?: cached) || practiceBehind
+        val cancellationBehind = history.practiceVersions.any { version ->
+            val watermark = cachedWatermarks?.firstOrNull { it.workspaceId == version.workspaceId }
+            version.cancellationCursor > (watermark?.cancellationSequenceId ?: 0L)
+        }
+        val behind = syncState.lastReviewSequenceId > (acknowledged ?: cached) || practiceBehind || cancellationBehind
         val latePage = successful && previous != null && practiceBehind && history.practiceVersions.any { version ->
             val prior = previous.history.practiceVersions.firstOrNull { it.workspaceId == version.workspaceId }
             version.lastPracticeSequenceId > (prior?.lastPracticeSequenceId ?: 0L)
@@ -153,7 +157,11 @@ internal class ProgressReviewHistorySyncCheckpoint {
             acknowledgedSequenceId = acknowledged,
             acknowledgedPracticeSequences = acknowledgedPractice
         )
-        return latePage || newSuccess && (behind || pending)
+        val lateUndo = successful && cancellationBehind && history.practiceVersions.any { version ->
+            val prior = previous?.history?.practiceVersions?.firstOrNull { it.workspaceId == version.workspaceId }
+            prior != null && version.cancellationCursor > prior.cancellationCursor
+        }
+        return latePage || lateUndo || newSuccess && (behind || pending)
     }
 
     @Synchronized

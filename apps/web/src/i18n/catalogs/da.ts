@@ -1248,6 +1248,8 @@ const daCatalog: TranslationCatalog = {
     copyFailed: "Kopiering mislykkedes.",
     selectTextAriaLabel: "Markér og kopiér tekst: {{side}}",
     actions: {
+      back: "Tilbage",
+      backAriaLabel: "Tilbage, skjul svaret",
       browsePublicDecks: "Gennemse offentlige kortsæt",
       createCard: "Opret kort manuelt",
       createWithAi: "Opret kort med AI",
@@ -1257,6 +1259,8 @@ const daCatalog: TranslationCatalog = {
       retry: "Prøv igen",
       revealAnswer: "Vis svar",
       reviewAllCards: "Gennemgå alle kort · {{count}} klar til repetition",
+      undo: "Fortryd",
+      undoAriaLabel: "Fortryd den seneste handling under øvelsen",
     },
     aiOpenAriaLabel: "Åbn kortets side ({{side}}) i AI-chatten",
     repetitionBadgeAriaLabel: "Gentagelser: {{value}}",
@@ -1271,7 +1275,9 @@ const daCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Formlen kunne ikke vises.",
       schedulerUnavailable: "Arbejdsområdets planlæggerindstillinger er ikke indlæst",
-      storageFull: "Frigør lagerplads på denne enhed, og bedøm kortet igen.",
+      storageFull: "Frigør plads på enheden, og prøv igen.",
+      studyChanged: "Kortet eller dine studiefremskridt har ændret sig. Synkroniser, og prøv igen.",
+      undoConflict: "Handlingen kunne ikke fortrydes, fordi dine fremskridt har ændret sig.",
     },
     leaderboardShortcut: {
       ariaLabel: "Åbn ranglisten",

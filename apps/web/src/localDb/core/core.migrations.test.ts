@@ -4,6 +4,10 @@ import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { buildReviewEvent, buildReviewEventAppendOperation } from "../../appData/domain";
 import { malformedDueAtBucketMillis, nullDueAtBucketMillis, parseDueAtMillis } from "../../appData/domain/dueAt";
+import { buildLocalFallbackSeries, personalReviewDays } from "../../appData/progress/snapshots/progressSeriesSnapshots";
+import { buildProgressDateContext } from "../../progress/progressDates";
+import { applyReviewHistorySyncPage } from "../cards/workspace";
+import { settleOutboxBatch } from "../cards/workspace/cardStatusSync";
 import { clearWebSyncCache } from "./cache";
 import { upgradeDatabase } from "./databaseMigrations";
 import {
@@ -14,11 +18,14 @@ import {
   readIndexedDbOpenLifecycleSnapshotForDiagnostics,
   readLastIndexedDbOpenLifecycleSnapshot,
   runReadwrite,
+  type CloudSettingsRecord,
   type DatabaseStores,
   type StoredCard,
   type WorkspaceSyncStateRecord,
 } from "./database";
-import { listOutboxRecords, type PersistedOutboxRecord } from "../sync/outbox";
+import { loadLocalLeaderboardViewerCounts, loadLocalPracticeProgress, loadPendingProgressDailyReviews } from "../progress/progress";
+import { putCloudSettings } from "../sync/cloudSettings";
+import { claimOutboxPushBatch, listOutboxRecords, type PersistedOutboxRecord } from "../sync/outbox";
 import {
   clearReviewModeScopeInTransaction,
   invalidateReviewDeferralInTransaction,
@@ -59,7 +66,7 @@ type LegacyStoredCard = Omit<
 }>;
 
 const webSyncDatabaseName = "flashcards-web-sync";
-const currentWebSyncDatabaseVersion = 20;
+const currentWebSyncDatabaseVersion = 22;
 const legacyNullDueAtBucketMillis = -1;
 const legacyMalformedDueAtBucketMillis = -2;
 
@@ -319,11 +326,11 @@ async function seedLegacyVersion11Database(
   });
 }
 
-function openVersion19Database(): Promise<IDBDatabase> {
+function openPreviousDatabase(version: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(webSyncDatabaseName, 19);
+    const request = indexedDB.open(webSyncDatabaseName, version);
     request.onerror = () => reject(request.error);
-    request.onupgradeneeded = (event) => upgradeDatabase(request.result, event.oldVersion, 19, request.transaction);
+    request.onupgradeneeded = (event) => upgradeDatabase(request.result, event.oldVersion, version, request.transaction);
     request.onsuccess = () => resolve(request.result);
   });
 }
@@ -503,7 +510,7 @@ describe("localDb core migrations", () => {
     await clearWebSyncCache();
   });
 
-  it("creates the managed media cache and transfer queue stores without changing outbox", async () => {
+  it("creates the managed media cache, transfer queue and outbox indexes", async () => {
     await clearWebSyncCache();
 
     const storeNames = await loadObjectStoreNamesForTest();
@@ -520,11 +527,13 @@ describe("localDb core migrations", () => {
       "workspaceId_mediaAssetId",
       "sha256",
     ]));
-    expect(outboxIndexNames).toEqual(["workspaceId_createdAt"]);
+    expect(outboxIndexNames).toEqual(["studyByCard", "workspaceId_createdAt"]);
     await clearWebSyncCache();
   });
 
-  it.each([0, 19])("keeps personal review data independent across upgrade from v%i and reopen", async (version) => {
+  it.each([
+    [0, null], [14, "replica"], [19, "replica"], [20, "replica"], [21, "replica"], [21, "other"], [21, null],
+  ] as const)("keeps personal review data independent across upgrade from v%i and reopen with installation %s", async (version, installationId) => {
     await clearWebSyncCache();
     const now = "2026-03-10T12:00:00.000Z";
     const cardId = "card-1";
@@ -532,9 +541,14 @@ describe("localDb core migrations", () => {
       ...makeCard({ cardId, frontText: "Question", backText: "Answer", tags: [], dueAt: null, createdAt: now }),
       workspaceId, dueAtMillis: null, dueAtBucketMillis: nullDueAtBucketMillis, fsrsLastReviewedAtMillis: null,
     };
-    const review = buildReviewEvent(workspaceId, cardId, "replica", 2, now, "UTC", "review", "client-event");
+    const browser = buildProgressDateContext(new Date(now));
+    const capturedZone = version === 14 || version === 20 ? undefined : "UTC";
+    const serverZone = capturedZone ?? (browser.today === "2026-03-10" ? "Pacific/Kiritimati" : "UTC");
+    const serverDate = serverZone === "UTC" ? "2026-03-10" : "2026-03-11";
+    const review = buildReviewEvent(workspaceId, cardId, "replica", 2, now, capturedZone, "review", "client-event");
     const pending: PersistedOutboxRecord = {
-      workspaceId, operationId: review.reviewEventId, createdAt: now, attemptCount: 2, lastError: "offline",
+      workspaceId, operationId: review.reviewEventId, createdAt: now,
+      attemptCount: version === 21 ? 0 : 2, lastError: version === 21 ? "" : "offline",
       operation: buildReviewEventAppendOperation(review),
     };
     const sync: WorkspaceSyncStateRecord = {
@@ -542,12 +556,21 @@ describe("localDb core migrations", () => {
       hasHydratedHotState: true, hasHydratedReviewHistory: true, hasHydratedCardStatuses: true,
       hotStateHydratedAt: now, reviewHistoryHydratedAt: now, updatedAt: now,
     };
-    if (version === 19) {
-      const previous = await openVersion19Database();
+    if (version !== 0) {
+      const previous = await openPreviousDatabase(version);
       try {
-        expect([...previous.objectStoreNames]).not.toContain("reviewDeferrals");
-        expect([...previous.objectStoreNames]).not.toContain("practiceAnswers");
-        await runReadwrite(previous, ["cards", "reviewEvents", "workspaceSyncState", "outbox"], (transaction) => {
+        expect(previous.objectStoreNames.contains("reviewDeferrals")).toBe(version >= 20);
+        expect(previous.objectStoreNames.contains("practiceAnswers")).toBe(version >= 20);
+        expect(previous.objectStoreNames.contains("studyState")).toBe(version >= 21);
+        await runReadwrite(previous, ["cards", "reviewEvents", "workspaceSyncState", "outbox", "meta"], (transaction) => {
+          if (installationId) transaction.objectStore("meta").add({
+            key: "cloud_settings",
+            settings: {
+              installationId, cloudState: version === 21 ? "linking-ready" : "linked",
+              linkedUserId: "owner", linkedWorkspaceId: workspaceId,
+              linkedEmail: null, onboardingCompleted: true, updatedAt: now,
+            },
+          } satisfies CloudSettingsRecord);
           transaction.objectStore("cards").add(card);
           transaction.objectStore("reviewEvents").add(review);
           transaction.objectStore("workspaceSyncState").add(sync);
@@ -558,7 +581,7 @@ describe("localDb core migrations", () => {
       }
     }
 
-    const stores = ["reviewDeferrals", "practiceAnswers", "meta"] as const;
+    const stores = ["reviewDeferrals", "practiceAnswers", "meta", "studyState", "studyCancellations"] as const;
     const scope = reviewModeScope(workspaceId, { userId: "owner" });
     const offline = reviewModeScope(workspaceId, { replicaId: "owner" });
     const otherWorkspace = reviewModeScope("workspace-2", { userId: "owner" });
@@ -662,11 +685,81 @@ describe("localDb core migrations", () => {
       return null;
     }));
     await closeDatabaseAfter(async (database) => {
-      expect(await getAllFromStore(database, "cards")).toEqual(version === 19 ? [card] : []);
-      expect(await getAllFromStore(database, "reviewEvents")).toEqual(version === 19 ? [review] : []);
-      expect(await getAllFromStore(database, "workspaceSyncState")).toEqual(version === 19 ? [sync] : []);
-      expect(await getAllFromStore(database, "outbox")).toEqual(version === 19 ? [pending] : []);
+      expect(await getAllFromStore(database, "cards")).toEqual(version !== 0 ? [card] : []);
+      expect(await getAllFromStore(database, "reviewEvents")).toEqual(version !== 0 ? [review] : []);
+      expect(await getAllFromStore(database, "workspaceSyncState")).toEqual(version !== 0 ? [sync] : []);
+      const expected = installationId === "replica" ? { ...pending, reviewModeOwnerKey: scope.ownerKey } : pending;
+      expect(await getAllFromStore(database, "outbox")).toEqual(version !== 0 ? [expected] : []);
     });
+    if (installationId) {
+      const expected = { userId: "owner", installationId };
+      await putCloudSettings({
+        installationId, cloudState: "linked", linkedUserId: expected.userId, linkedWorkspaceId: workspaceId,
+        linkedEmail: null, onboardingCompleted: true, updatedAt: now,
+      });
+      const period = { from: "2026-03-10", to: "2026-03-11", timeZone: browser.timeZone };
+      const localDate = capturedZone ? serverDate : browser.today;
+      const owned = installationId === review.replicaId;
+      const progress = await loadLocalPracticeProgress([workspaceId], expected, period);
+      expect(progress.reviewDates).toEqual(owned ? [localDate] : []);
+      expect(progress.reviews.map((row) => row.actionId)).toEqual(owned ? [review.reviewEventId] : []);
+      expect(await loadPendingProgressDailyReviews([workspaceId], period)).toHaveLength(owned ? 1 : 0);
+      expect((await loadLocalLeaderboardViewerCounts([workspaceId], new Date(now), undefined, expected)).all_time).toBe(owned ? 1 : 0);
+      const interrupted = () => loadLocalPracticeProgress([workspaceId], expected, period, {
+        coverage: [{ workspaceId, oldest: 0, latest: 2 }], lifetime: undefined, period: undefined,
+      });
+      expect((await interrupted()).reviewDates).toEqual(owned ? [localDate] : []);
+      function checkDays(rows: typeof progress.reviews, date: string): void {
+        const day = { date, reviewCount: 1, againCount: 0, hardCount: 0, goodCount: 1, easyCount: 0 };
+        const covered = { ...day, date: serverDate };
+        const report = (reviewSequenceId: number, point: typeof day) => ({
+          ...buildLocalFallbackSeries(period, [point], [point.date]),
+          reviewHistoryWatermarks: [{ workspaceId, reviewSequenceId, cancellationSequenceId: 2 }],
+        });
+        expect(personalReviewDays([day], report(81, day), rows)).toEqual(owned ? [{ ...day, reviewCount: 2, goodCount: 2 }] : [day]);
+        expect(personalReviewDays([covered], report(82, covered), rows)).toEqual([covered]);
+      }
+      expect(progress.reviews[0]?.unresolvedTimeZone).toBe(owned && !capturedZone ? true : undefined);
+      checkDays(progress.reviews, localDate);
+      const { batch } = await claimOutboxPushBatch(workspaceId, 10, new Set(), expected, {
+        canClaimGuestDemoCleanup: false, canPushReviewModes: true,
+      }, () => {});
+      expect(batch).toMatchObject([{ operationId: pending.operationId, reviewDispatched: true }]);
+      const echo = () => applyReviewHistorySyncPage(workspaceId, [{
+        ...review, replicaId: "server-replica", reviewedTimeZone: serverZone,
+      }], {
+        owner: expected, lastAppliedReviewSequenceId: 82, markReviewHistoryHydrated: true,
+      });
+      if (version === 20) await echo();
+      const reviews = (await interrupted()).reviews;
+      expect(reviews).toMatchObject(owned ? [{ actionId: review.reviewEventId, pending: true, unsubmitted: false }] : []);
+      const expectedDate = version === 20 ? serverDate : localDate;
+      checkDays(reviews, expectedDate);
+      const outcomes = new Map([[pending.operationId, null]]);
+      await expect(settleOutboxBatch(workspaceId, outcomes, { ...expected, userId: "another-user" }, () => {}))
+        .rejects.toThrow(/ownership/);
+      expect(await listOutboxRecords(workspaceId)).toEqual(batch);
+      await settleOutboxBatch(workspaceId, outcomes, expected, () => {});
+      expect(await listOutboxRecords(workspaceId)).toEqual([]);
+      const settled = await interrupted();
+      expect(settled.reviews).toEqual(reviews.map((row) => ({ ...row, pending: false })));
+      checkDays(settled.reviews, expectedDate);
+      await echo();
+      const reopened = await interrupted();
+      expect(reopened.reviews).toMatchObject(owned
+        ? [{ actionId: review.reviewEventId, pending: false, minimumAnswerSequenceId: 82 }] : []);
+      expect((await loadLocalPracticeProgress([workspaceId], expected, period)).reviews).toEqual(reopened.reviews);
+      expect(reopened.reviewDates).toEqual(owned ? [serverDate] : []);
+      expect(reopened.reviews[0]?.unresolvedTimeZone).toBeUndefined();
+      checkDays(reopened.reviews, serverDate);
+      await putCloudSettings({
+        installationId, cloudState: "linked", linkedUserId: "another-user", linkedWorkspaceId: workspaceId,
+        linkedEmail: null, onboardingCompleted: true, updatedAt: now,
+      });
+      const other = { userId: "another-user", installationId };
+      expect((await loadLocalPracticeProgress([workspaceId], other, period)).reviews).toEqual([]);
+      expect((await loadLocalLeaderboardViewerCounts([workspaceId], new Date(now), undefined, other)).all_time).toBe(0);
+    }
     await clearWebSyncCache();
   });
 

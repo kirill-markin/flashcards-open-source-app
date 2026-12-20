@@ -51,6 +51,20 @@ data class LocalSyncDiagnosticsOutboxProblemRow(
 
 @Dao
 interface OutboxDao {
+    @Query("""
+        SELECT o.* FROM outbox_entries o LEFT JOIN study_pending p ON p.operationId = o.outboxEntryId
+        WHERE o.workspaceId = :workspace AND (o.entityType = 'workspace_scheduler_settings'
+            OR (o.entityType = 'study_action' AND p.kind = 'review_rating' AND p.ownerKey = :owner))
+        ORDER BY o.rowid
+    """)
+    suspend fun schedulerReplay(workspace: String, owner: String): List<OutboxEntryEntity>
+
+    @Query("""
+        SELECT clientUpdatedAtIso FROM outbox_entries WHERE workspaceId = :workspace
+            AND entityType = 'workspace_scheduler_settings' ORDER BY rowid DESC LIMIT 1
+    """)
+    suspend fun pendingSettingsVersion(workspace: String): String?
+
     @Query("SELECT * FROM card_addition_guide_refresh")
     suspend fun loadCardAdditionGuideRefreshes(): List<CardAdditionGuideRefreshEntity>
 
@@ -95,7 +109,7 @@ interface OutboxDao {
 
     @Query("""
         SELECT COUNT(*) FROM outbox_entries WHERE (:workspaceId IS NULL OR workspaceId = :workspaceId)
-            AND entityType NOT IN ('review_deferral', 'practice_answer')
+            AND entityType NOT IN ('review_deferral', 'practice_answer', 'study_action', 'study_undo')
     """)
     suspend fun countSharedOutboxEntries(workspaceId: String?): Int
 
@@ -106,9 +120,20 @@ interface OutboxDao {
     @Query("""
         SELECT * FROM outbox_entries
         WHERE workspaceId = :workspaceId
-          AND (entityType NOT IN ('review_deferral', 'practice_answer')
+          AND (entityType NOT IN ('review_deferral', 'practice_answer', 'study_action', 'study_undo')
             OR (installationId = :installationId AND instr(payloadJson, :reviewScope) > 0))
           AND NOT $localOnlyPersonal
+          AND NOT (:reviewScope IS NULL AND entityType IN ('card', 'review_event', 'workspace_scheduler_settings')
+            AND EXISTS (
+                SELECT 1 FROM study_pending p JOIN outbox_entries earlier ON earlier.outboxEntryId = p.operationId
+                WHERE p.workspaceId = :workspaceId AND earlier.rowid < outbox_entries.rowid AND (
+                    (outbox_entries.entityType = 'card' AND p.cardId = outbox_entries.entityId)
+                    OR (outbox_entries.entityType = 'review_event'
+                        AND instr(outbox_entries.payloadJson, '"cardId":"' || p.cardId || '"') > 0)
+                    OR (outbox_entries.entityType = 'workspace_scheduler_settings'
+                        AND earlier.entityType = 'study_action' AND p.kind = 'review_rating')
+                )
+            ))
           AND (:serializedMarker IS NULL OR rowid <= (
             SELECT rowid FROM outbox_entries
             WHERE workspaceId = :workspaceId
@@ -176,7 +201,7 @@ interface OutboxDao {
     // Transfers include warnings and unsent work. Replay receipts belong to the original workspace and replica.
     @Query("""
         SELECT * FROM outbox_entries
-        WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer')
+        WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer', 'study_action', 'study_undo')
             AND instr(payloadJson, :reviewScope) > 0 AND NOT $replayedDeferral
         ORDER BY rowid
     """)
@@ -184,20 +209,20 @@ interface OutboxDao {
 
     @Query("""
         SELECT EXISTS(SELECT 1 FROM outbox_entries
-            WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer')
+            WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer', 'study_action', 'study_undo')
                 AND installationId = :installationId AND instr(payloadJson, :reviewScope) > 0 AND NOT $localOnlyPersonal)
     """)
     suspend fun hasPersonalOutbox(workspaceId: String, installationId: String, reviewScope: String): Boolean
 
     @Query("""
         SELECT COUNT(*) FROM outbox_entries
-        WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer') AND NOT $replayedDeferral
+        WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer', 'study_action', 'study_undo') AND NOT $replayedDeferral
     """)
     suspend fun countPersonalOutbox(workspaceId: String): Int
 
     @Query("""
         SELECT EXISTS(SELECT 1 FROM outbox_entries
-            WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer') AND NOT $localOnlyPersonal)
+            WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer', 'study_action', 'study_undo') AND NOT $localOnlyPersonal)
     """)
     suspend fun hasPersonalOutbox(workspaceId: String): Boolean
 
@@ -220,7 +245,7 @@ interface OutboxDao {
 
     @Query("""
         DELETE FROM outbox_entries
-        WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer')
+        WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer', 'study_action', 'study_undo')
             AND instr(payloadJson, :reviewScope) > 0
     """)
     suspend fun deletePersonalOutbox(workspaceId: String, reviewScope: String)
@@ -308,7 +333,7 @@ interface OutboxDao {
     // Workspace snapshots, forks and history imports have no personal owner. Private rows require a scoped read.
     @Query("""
         SELECT * FROM outbox_entries WHERE workspaceId = :workspaceId
-            AND entityType NOT IN ('review_deferral', 'practice_answer')
+            AND entityType NOT IN ('review_deferral', 'practice_answer', 'study_action', 'study_undo')
         ORDER BY rowid ASC
     """)
     suspend fun loadAllOutboxEntries(workspaceId: String): List<OutboxEntryEntity>

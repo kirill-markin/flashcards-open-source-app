@@ -373,8 +373,7 @@ type GuestReviewDeferral = Readonly<{
   deleted_at: string | null;
 }>;
 
-// Deleting the selected guest workspace's cards cascades to its holds. Check the original
-// scheduling basis before the merge recreates those cards with fresh maintenance revisions.
+// Check the original scheduling basis before the merge recreates ordinary cards.
 async function loadGuestReviewDeferralsInExecutor(
   executor: DatabaseExecutor,
   userId: string,
@@ -467,7 +466,7 @@ async function resolveGuestUpgradeTargetInExecutor(
   // Take any earlier shared metadata locks first. A newly created destination is still private.
   if (selection.type === "existing") {
     for (const workspaceId of ownedWorkspaceIds) {
-      if (workspaceId === guestWorkspaceId || workspaceId >= selection.workspaceId) continue;
+      if (workspaceId >= selection.workspaceId) continue;
       await applyWorkspaceDatabaseScopeInExecutor(executor, { userId: guestUserId, workspaceId });
       await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
     }
@@ -893,7 +892,6 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
   // session is gone. Remove only after those clients are explicitly out of
   // support.
   await recordGuestUpgradeHistoryInExecutor(executor, guestUpgradeMerge.history);
-  await restoreGuestReviewDeferralsInExecutor(executor, guestUpgradeMerge.history, holds);
   await applyUserDatabaseScopeInExecutor(executor, { userId: guestUpgradeResolution.targetUserId });
   await transferGuestAiConsentInExecutor(executor, guestSession.userId, guestUpgradeResolution.targetUserId);
 
@@ -979,6 +977,8 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
     guestUpgradeMerge.history.upgradeId,
     guestUpgradeMerge.history.sourceGuestSessionSecretHash,
   );
+
+  await restoreGuestReviewDeferralsInExecutor(executor, guestUpgradeMerge.history, holds);
 
   await carryGuestCardAdditionOnboardingToAccountInExecutor(
     executor,

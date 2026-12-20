@@ -102,9 +102,18 @@ export type PencilGuideBounds = Readonly<{
 
 const strokeInset = 14;
 const compactStrokeInset = 8.5;
-const ringStrokeWidth = 6.5;
+export const controlMargin = 2;
 
-function centerLoop(outline: ReadonlyArray<Point>, bounds: PencilGuideBounds): ReadonlyArray<Point> {
+function ringClearance(bounds: PencilGuideBounds): number {
+  const { left, top, width, height, surfaceWidth, surfaceHeight } = bounds;
+  const right = left + width;
+  const bottom = top + height;
+  const gaps = bounds.controlBounds.map((rect) =>
+    Math.max(left - rect.right, rect.left - right, top - rect.bottom, rect.top - bottom) - controlMargin);
+  return Math.max(0, Math.min(left, top, surfaceWidth - right, surfaceHeight - bottom, ...gaps));
+}
+
+function centerLoop(outline: ReadonlyArray<Point>, bounds: PencilGuideBounds, maxPadding: number): ReadonlyArray<Point> {
   const minX = Math.min(...outline.map((point) => point[0]));
   const maxX = Math.max(...outline.map((point) => point[0]));
   const minY = Math.min(...outline.map((point) => point[1]));
@@ -113,16 +122,19 @@ function centerLoop(outline: ReadonlyArray<Point>, bounds: PencilGuideBounds): R
   const outlineCenterY = (minY + maxY) / 2;
   const centerX = bounds.left + bounds.width / 2;
   const centerY = bounds.top + bounds.height / 2;
+  // Include the freehand bow and frame offsets in the space reserved for the outline.
+  const scaleX = Math.min(1, (bounds.width + 2 * maxPadding) / (maxX - minX));
+  const scaleY = Math.min(1, (bounds.height + 2 * maxPadding) / (maxY - minY));
   return outline.map(([x, y]): Point => [
-    centerX + x - outlineCenterX,
-    centerY + y - outlineCenterY,
+    centerX + (x - outlineCenterX) * scaleX,
+    centerY + (y - outlineCenterY) * scaleY,
   ]);
 }
 
 // The ring stroke covers every point within half its width of the outline, so its top edge above x
 // is the lowest of those circles' tops.
-function ringOuterTop(outline: ReadonlyArray<Point>, x: number): number {
-  const reach = ringStrokeWidth / 2;
+function ringOuterTop(outline: ReadonlyArray<Point>, x: number, ringWidth: number): number {
+  const reach = ringWidth / 2;
   return Math.min(...outline.filter((point) => Math.abs(point[0] - x) <= reach)
     .map((point) => point[1] - Math.sqrt(reach ** 2 - (point[0] - x) ** 2)));
 }
@@ -161,20 +173,27 @@ function standardArrow(apex: Point, direction: number, scale: number, tailOffset
   };
 }
 
-function chooseArrowRoute(bounds: PencilGuideBounds, outline: ReadonlyArray<Point>, tailOffset: number, wobble: number): ArrowRoute | null {
+function chooseArrowRoute(
+  bounds: PencilGuideBounds,
+  outline: ReadonlyArray<Point>,
+  ringWidth: number,
+  tailOffset: number,
+  wobble: number,
+): ArrowRoute | null {
   const clip = { left: 0, top: 0, right: bounds.surfaceWidth, bottom: bounds.surfaceHeight };
   for (const scale of [1, .8, .6, .45, .3]) {
     for (const fraction of [.63, .28, .78]) {
       const tipX = bounds.left + bounds.width * fraction + wobble;
-      const apex: Point = [tipX, ringOuterTop(outline, tipX)];
+      const apex: Point = [tipX, ringOuterTop(outline, tipX, ringWidth)];
       for (const direction of [1, -1]) {
         const route = standardArrow(apex, direction, scale, tailOffset, wobble);
         if (arrowFits(route, bounds, clip)) return route;
       }
     }
   }
+  const nearbyContent = [...bounds.contentBounds, ...bounds.controlBounds]
+    .filter((rect) => rect.top < bounds.top && rect.bottom > bounds.top - 140);
   for (const side of [-1, 1]) {
-    const nearbyContent = bounds.contentBounds.filter((rect) => rect.top < bounds.top && rect.bottom > bounds.top - 140);
     const contentEdge = side === -1
       ? Math.min(bounds.left + bounds.width, ...nearbyContent.map((rect) => rect.left))
       : Math.max(bounds.left, ...nearbyContent.map((rect) => rect.right));
@@ -185,7 +204,7 @@ function chooseArrowRoute(bounds: PencilGuideBounds, outline: ReadonlyArray<Poin
     const headReach = 13 * Math.sin(.18);
     if (laneRight - laneLeft < (compactStrokeInset + headReach) * 2) continue;
     const tipX = (laneLeft + laneRight) / 2;
-    const apex: Point = [tipX, ringOuterTop(outline, tipX)];
+    const apex: Point = [tipX, ringOuterTop(outline, tipX, ringWidth)];
     for (const length of [64, 48, 36]) {
       const route: ArrowRoute = {
         apex,
@@ -209,15 +228,19 @@ export function drawPencilGuide(
   frame: number,
 ): void {
   const { left, top, width, height, radius } = bounds;
-  const padding = 16;
+  const clearance = ringClearance(bounds);
+  const padding = Math.min(16, clearance / 2);
+  const ringWidth = Math.max(2, Math.min(6.5, padding));
   const random = seededRandom(frame === 0 ? 7823 : 48191);
   const wobble = frame === 0 ? 0 : 1.5;
   context.fillStyle = accent;
   context.strokeStyle = accent;
-  const outline = centerLoop(oblongOutline(left - padding, top - padding, width + padding * 2, height + padding * 2, radius + padding, frame, 1), bounds);
-  pencilStroke(context, outline, random, ringStrokeWidth, () => 1);
+  const loop = oblongOutline(left - padding, top - padding, width + padding * 2, height + padding * 2,
+    radius + padding, frame, padding / 16);
+  const outline = centerLoop(loop, bounds, Math.max(0, clearance - ringWidth));
+  pencilStroke(context, outline, random, ringWidth, () => 1);
   const tailOffset = width > height * 2 ? 53 : 96;
-  const route = chooseArrowRoute(bounds, outline, tailOffset, wobble);
+  const route = chooseArrowRoute(bounds, outline, ringWidth, tailOffset, wobble);
   if (route === null) return;
   drawArrow(context, route, random);
 }

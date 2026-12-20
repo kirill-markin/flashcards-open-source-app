@@ -12,7 +12,8 @@ import com.flashcardsopensourceapp.data.local.cloud.DeletedAccountDisconnection
 import com.flashcardsopensourceapp.data.local.cloud.GuestUpgradeCheckpoint
 import com.flashcardsopensourceapp.data.local.cloud.PendingGuestUpgradePreparation
 import com.flashcardsopensourceapp.data.local.cloud.PendingGuestUpgradeState
-import com.flashcardsopensourceapp.data.local.cloud.sync.reviewScopeMarker
+import com.flashcardsopensourceapp.data.local.cloud.sync.retireReviewOwner
+import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isRemoteAccountDeletedError
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
@@ -26,7 +27,6 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecover
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.requireMissingGuestSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -72,54 +72,106 @@ class CloudIdentityResetCoordinator(
     }
 
     /** The credential authenticates an account other than the linked one: an owner change, so a completed onboarding carries. */
-    suspend fun resetLocalStateForLinkedAccountMismatch() {
-        resetLocalIdentity(cloudPreferencesStore::clearCredentials, carriesCompletedOnboarding = true)
+    suspend fun resetLocalStateForLinkedAccountMismatch() = withContext(NonCancellable + Dispatchers.IO) {
+        cloudPreferencesStore.clearCredentials()
+        resetLocalIdentity({
+            val blocker = identityReplacementBlocker() ?: if (database.outboxDao().countOutboxEntries() > 0) {
+                "Sync the remaining offline changes before replacing this account."
+            } else null
+            if (blocker != null) {
+                val settings = cloudPreferencesStore.requirePersistedCloudSettings()
+                if (settings.cloudState == CloudAccountState.LINKED) {
+                    val configuration = cloudPreferencesStore.currentServerConfiguration()
+                    cloudPreferencesStore.saveCloudCredentialRecoveryState(
+                        CloudCredentialRecoveryState(
+                            reason = CloudCredentialRecoveryReason.LINKED_CREDENTIALS_MISSING,
+                            previousCloudState = settings.cloudState,
+                            installationId = settings.installationId,
+                            linkedUserId = settings.linkedUserId,
+                            linkedWorkspaceId = settings.linkedWorkspaceId,
+                            activeWorkspaceId = settings.activeWorkspaceId,
+                            linkedEmail = settings.linkedEmail,
+                            configurationMode = configuration.mode,
+                            apiBaseUrl = configuration.apiBaseUrl,
+                            detectedAtMillis = System.currentTimeMillis()
+                        )
+                    )
+                    disconnectCloudIdentityPreservingLocalStateLocked()
+                }
+                error("Account mismatch. Sign in with the original account. $blocker")
+            }
+        }, carriesCompletedOnboarding = true)
     }
 
     suspend fun resetLocalStateForSignOut() {
         resetLocalIdentity(cloudPreferencesStore::clearCredentialsRetainingSignInHint, carriesCompletedOnboarding = false)
     }
 
-    private suspend fun resetLocalIdentity(clearSession: () -> Unit, carriesCompletedOnboarding: Boolean) {
+    private suspend fun identityReplacementBlocker(): String? {
+        for (workspace in database.workspaceDao().loadWorkspaces()) {
+            val id = workspace.workspaceId
+            if (database.syncStateDao().loadSyncState(id)?.pendingReviewHistoryImport == true ||
+                database.outboxDao().hasPersonalOutbox(id)
+            ) return "Finish syncing workspace '$id' before replacing this account or server."
+            if (database.outboxDao().countPersonalOutbox(id) > 0) {
+                return "Rejected Practice or Later records in '$id' cannot transfer. Review them on the original account."
+            }
+        }
+        return null
+    }
+
+    internal suspend fun changeServer(change: () -> Unit) {
+        resetLocalIdentity({
+            identityReplacementBlocker()?.let { error(it) }
+            change()
+            cloudPreferencesStore.clearCredentials()
+        }, carriesCompletedOnboarding = false)
+    }
+
+    private suspend fun resetLocalIdentity(
+        clearSession: suspend () -> Unit, carriesCompletedOnboarding: Boolean
+    ) {
         withContext(Dispatchers.IO) {
             resetMutex.withLock {
-                val carriedOnboarding = carriesCompletedOnboarding &&
-                    cloudPreferencesStore.currentAccountPreferences().firstReviewOnboardingCompleted == true
-                clearSession()
-                cloudPreferencesStore.clearCloudCredentialRecoveryState()
-                cloudPreferencesStore.clearAccountPreferences()
-                aiChatPreferencesStore.clearConsent()
-                aiChatStagedAttachmentStore.deleteAll()
-                aiChatHistoryStore.clearAllState()
-                guestAiSessionStore.clearAllSessions()
-                ownOpenAiKeyStore.clear()
-                onCloudIdentityReset()
-                database.clearAllTables()
-                val activeWorkspaceId = ensureLocalWorkspaceShell(
-                    database = database,
-                    currentTimeMillis = System.currentTimeMillis()
-                ).workspaceId
-                cloudPreferencesStore.regenerateInstallationId()
-                cloudPreferencesStore.updateCloudSettings(
-                    cloudState = CloudAccountState.DISCONNECTED,
-                    linkedUserId = null,
-                    linkedWorkspaceId = null,
-                    linkedEmail = null,
-                    activeWorkspaceId = activeWorkspaceId
-                )
-                if (carriedOnboarding) {
-                    // Pending, so the next owner's changeOwner carries it and the push writes true; no analytics event.
-                    try {
-                        cloudPreferencesStore.saveFirstReviewOnboardingCompletedForOwner(
-                            completed = true,
-                            owner = cloudPreferencesStore.firstReviewOnboardingOwner()
-                        )
-                    } catch (error: Exception) {
-                        onFirstReviewOnboardingPersistenceFailed(error)
+                cloudPreferencesStore.withDeletedIdentityWritesBlocked {
+                    val carriedOnboarding = carriesCompletedOnboarding &&
+                        cloudPreferencesStore.currentAccountPreferences().firstReviewOnboardingCompleted == true
+                    clearSession()
+                    cloudPreferencesStore.clearCloudCredentialRecoveryState()
+                    cloudPreferencesStore.clearAccountPreferences()
+                    aiChatPreferencesStore.clearConsent()
+                    aiChatStagedAttachmentStore.deleteAll()
+                    aiChatHistoryStore.clearAllState()
+                    guestAiSessionStore.clearAllSessions()
+                    ownOpenAiKeyStore.clear()
+                    onCloudIdentityReset()
+                    database.clearAllTables()
+                    val activeWorkspaceId = ensureLocalWorkspaceShell(
+                        database = database,
+                        currentTimeMillis = System.currentTimeMillis()
+                    ).workspaceId
+                    cloudPreferencesStore.regenerateInstallationId()
+                    cloudPreferencesStore.updateCloudSettings(
+                        cloudState = CloudAccountState.DISCONNECTED,
+                        linkedUserId = null,
+                        linkedWorkspaceId = null,
+                        linkedEmail = null,
+                        activeWorkspaceId = activeWorkspaceId
+                    )
+                    if (carriedOnboarding) {
+                        // Pending, so the next owner's changeOwner carries it and the push writes true; no analytics event.
+                        try {
+                            cloudPreferencesStore.saveFirstReviewOnboardingCompletedForOwner(
+                                completed = true,
+                                owner = cloudPreferencesStore.firstReviewOnboardingOwner()
+                            )
+                        } catch (error: Exception) {
+                            onFirstReviewOnboardingPersistenceFailed(error)
+                        }
                     }
+                    cloudPreferencesStore.clearAccountDeletionState()
                 }
-                cloudPreferencesStore.clearAccountDeletionState()
-                onLocalWorkspaceRecreated(activeWorkspaceId)
+                onLocalWorkspaceRecreated(requireNotNull(cloudPreferencesStore.currentCloudSettings().activeWorkspaceId))
             }
         }
     }
@@ -188,7 +240,9 @@ class CloudIdentityResetCoordinator(
         }
     }
 
-    internal suspend fun preserveUnverifiedGuestTransfer(guest: StoredGuestAiSession, pending: GuestUpgradeCheckpoint?) {
+    internal suspend fun preserveUnverifiedGuestTransfer(
+        guest: StoredGuestAiSession, pending: GuestUpgradeCheckpoint?, syncLocalStore: SyncLocalStore
+    ) {
         withContext(NonCancellable + Dispatchers.IO) {
             val settings = cloudPreferencesStore.requirePersistedCloudSettings()
             val configuration = cloudPreferencesStore.currentServerConfiguration()
@@ -210,8 +264,7 @@ class CloudIdentityResetCoordinator(
                 apiBaseUrl = configuration.apiBaseUrl,
                 detectedAtMillis = System.currentTimeMillis()
             )
-            cloudPreferencesStore.saveCloudCredentialRecoveryState(recovery)
-            resumeMissingGuestDisconnection(recovery)
+            resumeMissingGuestDisconnection(recovery, syncLocalStore, expectedGuest = guest)
         }
     }
 
@@ -242,29 +295,33 @@ class CloudIdentityResetCoordinator(
         }
     }
 
-    internal suspend fun resumeMissingGuestDisconnection(recovery: CloudCredentialRecoveryState) {
+    internal suspend fun resumeMissingGuestDisconnection(
+        recovery: CloudCredentialRecoveryState,
+        syncLocalStore: SyncLocalStore,
+        expectedGuest: StoredGuestAiSession? = null
+    ) {
         withContext(NonCancellable + Dispatchers.IO) {
             resetMutex.withLock {
-                val settings = cloudPreferencesStore.requirePersistedCloudSettings()
-                if (settings.cloudState != CloudAccountState.GUEST) return@withLock
-                val source = requireNotNull(database.workspaceDao().loadWorkspaces().singleOrNull()).workspaceId
-                cloudPreferencesStore.requireMissingGuestSource(recovery, source)
-                check((settings.linkedUserId == null || settings.linkedUserId == recovery.linkedUserId) &&
-                    settings.linkedWorkspaceId == recovery.linkedWorkspaceId &&
-                    settings.activeWorkspaceId == recovery.activeWorkspaceId && cloudPreferencesStore.loadCredentials() == null
-                ) { "The original guest session changed during local recovery." }
-                // The recovery marker can outlive either credential store if disconnection was interrupted.
-                val guest = guestForDisconnection(settings, source, cloudPreferencesStore.loadGuestUpgradeCheckpoint())
-                if (guest != null) {
-                    check(!guest.isAnalyticsOnly && guest.workspaceId == source && guest.userId == recovery.linkedUserId) {
+                cloudPreferencesStore.withDeletedIdentityWritesBlocked {
+                    val settings = cloudPreferencesStore.requirePersistedCloudSettings()
+                    if (expectedGuest == null && settings.cloudState != CloudAccountState.GUEST) return@withDeletedIdentityWritesBlocked
+                    check(settings.cloudState == CloudAccountState.GUEST) { "Guest identity changed before recovery." }
+                    val source = requireNotNull(database.workspaceDao().loadWorkspaces().singleOrNull()).workspaceId
+                    syncLocalStore.verifyMissingGuestReviewSource(recovery, retainedId = null)
+                    // On resume the recovery marker can outlive either credential store.
+                    val guest = guestForDisconnection(settings, source, cloudPreferencesStore.loadGuestUpgradeCheckpoint())
+                    val saved = cloudPreferencesStore.loadCloudCredentialRecoveryState()
+                    val matches = if (expectedGuest == null) saved == recovery else saved == null && guest == expectedGuest
+                    check(matches && cloudPreferencesStore.loadCredentials() == null &&
+                        (guest == null || !guest.isAnalyticsOnly && guest.workspaceId == source && guest.userId == recovery.linkedUserId)
+                    ) { "The original guest session changed during local recovery." }
+                    if (expectedGuest != null) cloudPreferencesStore.saveCloudCredentialRecoveryState(recovery)
+                    if (guest != null) guestAiSessionStore.clearMatchingSession(guest)
+                    check(guestAiSessionStore.loadAnySession(cloudPreferencesStore.currentServerConfiguration()) == null) {
                         "The stored guest changed during local recovery."
                     }
-                    guestAiSessionStore.clearMatchingSession(guest)
+                    disconnectCloudIdentityPreservingLocalStateLocked()
                 }
-                check(guestAiSessionStore.loadAnySession(cloudPreferencesStore.currentServerConfiguration()) == null) {
-                    "The stored guest changed during local recovery."
-                }
-                disconnectCloudIdentityPreservingLocalStateLocked()
             }
         }
     }
@@ -330,10 +387,12 @@ class CloudIdentityResetCoordinator(
                             cloudPreferencesStore.currentServerConfiguration().apiBaseUrl == apiBaseUrl
                         ) { "Account, installation or server changed before processing account deletion." }
                         val owner = reviewModeOwnerKey(settings.copy(linkedUserId = userId), apiBaseUrl)
+                        val local = reviewModeOwnerKey(
+                            settings.copy(cloudState = CloudAccountState.DISCONNECTED, linkedUserId = null), apiBaseUrl
+                        )
                         val workspaces = database.workspaceDao().loadWorkspaces()
                         for (workspace in workspaces) {
-                            database.outboxDao().deletePersonalOutbox(workspace.workspaceId, reviewScopeMarker(owner))
-                            database.syncStateDao().deleteReviewModeScope(owner, workspace.workspaceId)
+                            database.retireReviewOwner(owner, local, workspace.workspaceId)
                         }
                         workspaces
                     }

@@ -16,7 +16,7 @@ export type RemoteSyncFlags = Readonly<{
 }>;
 
 export type ReviewModeSyncIssue = Readonly<{
-  kind: "review_deferral" | "practice_answer" | "unsupported";
+  kind: "study" | "review_deferral" | "practice_answer" | "unsupported";
   reason: "saved" | "rejected" | "missing_receipt" | "invalid_input" | "unsupported";
   message: string;
 }>;

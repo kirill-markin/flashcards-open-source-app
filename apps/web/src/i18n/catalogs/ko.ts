@@ -1248,6 +1248,8 @@ const koCatalog: TranslationCatalog = {
     copyFailed: "복사하지 못했습니다.",
     selectTextAriaLabel: "텍스트 선택 및 복사: {{side}}",
     actions: {
+      back: "뒤로",
+      backAriaLabel: "뒤로, 답 숨기기",
       browsePublicDecks: "공개 덱 둘러보기",
       createCard: "직접 카드 만들기",
       createWithAi: "AI로 카드 만들기",
@@ -1257,6 +1259,8 @@ const koCatalog: TranslationCatalog = {
       retry: "다시 시도",
       revealAnswer: "답 보기",
       reviewAllCards: "모든 카드 복습 · 복습할 카드 {{count}}장",
+      undo: "실행 취소",
+      undoAriaLabel: "마지막 학습 작업 실행 취소",
     },
     aiOpenAriaLabel: "{{side}} 카드를 AI 채팅에서 열기",
     repetitionBadgeAriaLabel: "반복 횟수: {{value}}",
@@ -1271,7 +1275,9 @@ const koCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "수식을 표시하지 못했습니다.",
       schedulerUnavailable: "워크스페이스 스케줄러 설정을 불러오지 못했습니다",
-      storageFull: "이 기기의 저장 공간을 확보한 뒤 카드를 다시 평가하세요.",
+      storageFull: "이 기기의 저장 공간을 확보한 후 다시 시도하세요.",
+      studyChanged: "카드 또는 학습 진행 상황이 변경되었습니다. 동기화한 후 다시 시도하세요.",
+      undoConflict: "학습 진행 상황이 변경되어 이 작업을 취소할 수 없습니다.",
     },
     leaderboardShortcut: {
       ariaLabel: "리더보드 열기",

@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Gjenoppretter lokale data";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Hold denne skjermen åpen mens appen kobler lokale data på denne enheten til det gjenopprettede arbeidsområdet ditt igjen.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Gjenoppretting av lokale data mislyktes.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Arbeidsområdet for gjenoppretting er endret. Dataene dine er lagret på denne enheten. Send de tekniske detaljene til brukerstøtten.";
+"settings.sync.schedulerDeliveryUnknown" = "Vi kan ikke bekrefte om innstillingene for planlegging er synkronisert. Dataene dine er lagret på denne enheten. Send de tekniske detaljene til brukerstøtten.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Gjenopprett den opprinnelige gjesteøkten for å overføre læringshistorikken. Svarene dine er lagret på denne enheten.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Prøv igjen. Lokale data forblir på denne enheten.";
 "settings.account.cloudSignIn.technicalDetails" = "Tekniske detaljer";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopier tekniske detaljer";

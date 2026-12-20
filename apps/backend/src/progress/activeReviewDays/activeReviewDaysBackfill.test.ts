@@ -268,7 +268,7 @@ test("loadActiveReviewDaysBackfillCandidatePageInExecutor selects known-timezone
   assert.deepEqual(keyPageQuery.params, [null, null, 25]);
 
   assert.match(gapQuery.text, /WITH candidate_keys\(user_id, workspace_id, progress_time_zone\) AS \(VALUES/);
-  assert.match(gapQuery.text, /INNER JOIN content\.review_events AS review_events/);
+  assert.match(gapQuery.text, /INNER JOIN content\.effective_review_events AS review_events/);
   assert.match(gapQuery.text, /review_events\.reviewed_by_user_id = candidate_keys\.user_id/);
   assert.match(gapQuery.text, /review_events\.workspace_id = candidate_keys\.workspace_id/);
   assert.match(gapQuery.text, /LEFT JOIN progress\.user_active_review_days AS active_days/);

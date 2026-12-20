@@ -359,7 +359,8 @@ func defaultReviewTimelinePageLoader(
 func loadProgressReviewedAtClientSourcesInBackground(
     databaseURL: URL,
     workspaceIds: [String],
-    installationId: String?
+    installationId: String?,
+    cancellationCoverage: [String: Int64]
 ) async throws -> ProgressReviewedAtClientSources {
     try await Task.detached(priority: .utility) {
         try Task.checkCancellation()
@@ -368,7 +369,8 @@ func loadProgressReviewedAtClientSourcesInBackground(
                 try readProgressReviewedAtClientSources(
                     database: database,
                     workspaceIds: workspaceIds,
-                    installationId: installationId
+                    installationId: installationId,
+                    cancellationCoverage: cancellationCoverage
                 )
             }
         }

@@ -7,8 +7,8 @@ import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntit
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressLeaderboardCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressLocalCacheStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressLocalDayCountEntity
-import com.flashcardsopensourceapp.data.local.database.entities.ProgressQualifiedReviewTimeEntity
-import com.flashcardsopensourceapp.data.local.database.entities.ProgressQualifiedReviewWorkspaceCountEntity
+import com.flashcardsopensourceapp.data.local.database.progress.PersonalReview
+import com.flashcardsopensourceapp.data.local.database.progress.PersonalReviewDay
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressReviewHistoryStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressReviewScheduleCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressReviewScheduleCardDueEntity
@@ -18,14 +18,15 @@ import com.flashcardsopensourceapp.data.local.database.entities.ProgressSummaryC
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
+import com.flashcardsopensourceapp.data.local.database.review.ensurePromptIndex
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
-import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeIdentity
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatusSnapshot
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.verifiedUpgradeGuestIdOrNull
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressCancellationCache
 import com.flashcardsopensourceapp.data.local.repository.review.matchesReviewIdentity
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,27 +37,15 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
-// Hour-resolution data for the leaderboard viewer projection. Recent qualified review
-// times cover every bounded rolling window; total counts back the all-time window.
-internal data class ProgressQualifiedReviewActivity(
-    val workspaceCounts: List<ProgressQualifiedReviewWorkspaceCountEntity>,
-    val recentReviewTimes: List<ProgressQualifiedReviewTimeEntity>
-)
-
-// One day above the longest bounded leaderboard window so the recent-times flow,
-// whose lower bound is fixed when observation starts, always covers a full rolling
-// 30-day window measured from any later device time.
-internal val progressLeaderboardRecentQualifiedReviewLookbackMillis: Long =
-    (requireNotNull(ProgressLeaderboardWindowKey.LAST_30_DAYS.rollingWindowHours) + 24L) * 60L * 60L * 1000L
-
-// The two whole-history reads: every card's due date and the qualified review-log aggregation.
+// The two whole-history reads: every card's due date and personal Review history.
 // They stay off the rating path: LocalProgressRepository collects them only while Progress is
 // visible, at start, and once after scheduleDeferredProgressRefresh. Each delivery is a new
 // instance, which is how the repository tells new heavy inputs from a light-only change.
 // See docs/fsrs-scheduling-logic.md#non-blocking-review.
 internal data class ProgressHeavyInputs(
     val reviewScheduleCards: List<ProgressReviewScheduleCardDueEntity>,
-    val qualifiedReviewActivity: ProgressQualifiedReviewActivity
+    val reviewsByOwner: Map<String, List<PersonalReview>>,
+    val cancelledReviewsByOwner: Map<String, List<PersonalReview>>
 )
 
 internal data class ProgressObservedInputs(
@@ -126,30 +115,20 @@ internal fun observeProgressHeavyInputs(
     timeProvider: TimeProvider
 ): Flow<ProgressHeavyInputs> {
     val localCacheDao = database.progressLocalCacheDao()
-    val qualifiedReviewActivityFlow = combine(
-        localCacheDao.observeProgressQualifiedReviewWorkspaceCounts(),
-        localCacheDao.observeProgressQualifiedReviewTimes(
-            minReviewedAtMillis = timeProvider.currentTimeMillis() -
-                progressLeaderboardRecentQualifiedReviewLookbackMillis
-        )
-    ) { workspaceCounts, recentReviewTimes ->
-        ProgressQualifiedReviewActivity(
-            workspaceCounts = workspaceCounts,
-            recentReviewTimes = recentReviewTimes
-        )
-    }
     return combine(
         database.progressCardDao().observeProgressReviewScheduleCardDueDates(),
-        qualifiedReviewActivityFlow
-    ) { reviewScheduleCards, qualifiedReviewActivity ->
+        localCacheDao.observePersonalReviews()
+    ) { cards, reviews ->
+        val (cancelled, active) = reviews.partition { it.cancelled }
         ProgressHeavyInputs(
-            reviewScheduleCards = reviewScheduleCards,
-            qualifiedReviewActivity = qualifiedReviewActivity
+            cards,
+            active.groupBy({ it.review.ownerKey }, { it.review }),
+            cancelled.groupBy({ it.review.ownerKey }, { it.review })
         )
     }
 }
 
-private suspend fun CloudPreferencesStore.progressPracticeOwner(settings: CloudSettings, apiBaseUrl: String): String? {
+internal suspend fun CloudPreferencesStore.progressPracticeOwner(settings: CloudSettings, apiBaseUrl: String): String? {
     if (apiBaseUrl.isBlank() || settings.linkedUserId?.isBlank() == true) return null
     val owner = when {
         settings.cloudState == CloudAccountState.GUEST && settings.linkedUserId == null -> {
@@ -182,52 +161,112 @@ internal suspend fun AppDatabase.matchesProgressPracticeIdentity(
 
 private suspend fun AppDatabase.readPracticeProgress(
     owner: String,
+    settings: CloudSettings,
     workspaceIds: List<String>,
     previous: ProgressPracticeInputs?
 ): ProgressPracticeInputs = withTransaction {
     val identity = loadProgressPracticeIdentity(owner, workspaceIds)
-    val prior = previous?.takeIf { it.identity == identity }
+    val newWriter = ensureAnswerTracking()
+    if (newWriter || previous == null) openHelper.writableDatabase.ensurePromptIndex()
+    val changes = drainAnswerChanges(owner)
+    val prior = previous?.takeIf {
+        !newWriter && it.identity == identity && workspaceIds.none { id -> changes[id]?.scopeDeleted == true }
+    }
+    if (prior == null) workspaceIds.forEach { rememberPendingReviews(owner, it, settings) }
     val dao = reviewModeDao()
     val versions = workspaceIds.map { workspace ->
         val state = syncStateDao().loadReviewModeSyncState(owner, workspace)
+        val study = studyDao().state(owner, workspace)
         PracticeProgressVersion(
             workspace, state?.practiceRevision ?: 0L, state?.lastPracticeSequenceId ?: 0L,
-            state?.hasHydratedPracticeHistory == true, dao.latestLocalPracticeRowId(owner, workspace) ?: 0L
+            state?.hasHydratedPracticeHistory == true, dao.latestLocalPracticeRowId(owner, workspace) ?: 0L,
+            study?.cancellationCursor ?: 0L, study?.reconciliationError
         )
     }
-    if (prior != null && prior.versions == versions) return@withTransaction prior
-
-    val dates = versions.associate { version ->
+    val cache = progressLocalCacheDao()
+    val dates = mutableMapOf<String, Map<String, Long?>>()
+    val study = versions.associate { version ->
         val workspace = version.workspaceId
         val old = prior?.versions?.firstOrNull { it.workspaceId == workspace }
-        val previousDates = prior?.firstSequencesByDate?.get(workspace)
-        val next = if (old == null || previousDates == null || version.practiceRevision < old.practiceRevision ||
-            version.lastPracticeSequenceId < old.lastPracticeSequenceId
-        ) {
-            dao.loadPracticeDates(owner, workspace).associate { it.localDate to it.sequenceId }
-        } else {
-            val days = previousDates.toMutableMap()
-            if (version.lastPracticeSequenceId > old.lastPracticeSequenceId) {
-                for (day in dao.loadConfirmedPracticeDatesAfter(owner, workspace, old.lastPracticeSequenceId)) {
-                    if (days[day.localDate] == null) days[day.localDate] = day.sequenceId
-                }
-                // A server confirmation can move an unconfirmed date across midnight.
-                for ((date, sequence) in previousDates) {
-                    if (sequence == null && days[date] == null && !dao.hasPracticeDate(owner, workspace, date)) {
-                        days.remove(date)
-                    }
-                }
-            }
-            if (version.lastLocalRowId > old.lastLocalRowId) {
-                for (date in dao.loadLocalPracticeDatesAfter(owner, workspace, old.lastLocalRowId)) {
-                    days.putIfAbsent(date, null)
-                }
-            }
-            days
+        val previousStudy = prior?.study?.get(workspace)?.takeIf {
+            old != null && old.reconciliationError == version.reconciliationError &&
+                version.practiceRevision >= old.practiceRevision && version.lastPracticeSequenceId >= old.lastPracticeSequenceId
         }
-        workspace to next
+        val delta = changes[workspace]
+        val changed = delta?.ids.orEmpty()
+        if (previousStudy == null) {
+            dates[workspace] = dao.loadPracticeDates(owner, workspace).associate { it.localDate to it.sequenceId }
+            return@associate workspace to ProgressStudyWorkspace(
+                cache.cancelledAnswers(owner, workspace).associateBy { it.actionId },
+                cache.reviewDays(owner, workspace).associateBy { it.localDate },
+                cache.unsequencedReviews(owner, workspace).associateBy { it.actionId },
+                dao.unsequencedPractice(owner, workspace).associateBy { it.attemptId },
+                studyDao().pendingReviewGradeCount(owner, workspace)
+            )
+        }
+        val previousDates = prior.firstSequencesByDate.getValue(workspace)
+        if (changed.isEmpty()) {
+            dates[workspace] = previousDates
+            return@associate workspace to previousStudy
+        }
+        val batches = changed.chunked(500)
+        val cancelled = previousStudy.cancellationsById.withChanges(
+            changed, batches.flatMap { cache.cancelledAnswers(owner, workspace, it) }.associateBy { it.actionId }
+        )
+        val reviews = batches.flatMap { cache.changedReviews(owner, workspace, it) }
+        val practice = batches.flatMap { dao.changedPractice(owner, workspace, it) }
+        val pendingReviews = previousStudy.pendingReviews.withChanges(
+            changed, reviews.filter { it.throughSequence == null }.associateBy { it.actionId }
+        )
+        val pendingPractice = previousStudy.pendingPractice.withChanges(
+            changed, practice.filter { it.sequenceId == null }.associateBy { it.attemptId }
+        )
+        val reviewDays = previousStudy.reviewDays.toMutableMap()
+        for (review in reviews) {
+            val date = review.localDate ?: continue
+            val through = review.throughSequence ?: continue
+            val day = reviewDays[date]
+            reviewDays[date] = PersonalReviewDay(
+                date, maxOf(day?.afterSequence ?: 0L, review.afterSequence), maxOf(day?.throughSequence ?: 0L, through)
+            )
+        }
+        // Keep confirmed minima. Pending dates are rebuilt only from surviving attempts,
+        // including a confirmation that moves an answer across midnight.
+        val days = previousDates.filterValues { it != null }.toMutableMap()
+        for (answer in practice) {
+            val sequence = answer.sequenceId ?: continue
+            days[answer.localDate] = minOf(days[answer.localDate] ?: sequence, sequence)
+        }
+        val cancelledReviews = mutableSetOf<String>()
+        val cancelledPractice = mutableSetOf<String>()
+        for (id in changed) {
+            val answer = cancelled[id] ?: continue
+            val date = answer.localDate ?: continue
+            if (answer.throughSequence == null || previousStudy.cancellationsById[id] != null) continue
+            if (answer.isPractice) cancelledPractice.add(date) else cancelledReviews.add(date)
+        }
+        for (date in cancelledReviews) {
+            val day = cache.reviewDay(owner, workspace, date)
+            if (day == null) reviewDays.remove(date) else reviewDays[date] = day
+        }
+        for (date in cancelledPractice) {
+            val first = dao.firstPracticeSequence(owner, workspace, date)
+            if (first == null) days.remove(date) else days[date] = first
+        }
+        for (answer in pendingPractice.values) days.putIfAbsent(answer.localDate, null)
+        dates[workspace] = days
+        workspace to ProgressStudyWorkspace(
+            cancelled, reviewDays, pendingReviews, pendingPractice,
+            previousStudy.pendingReviewGradeCount + (delta?.pendingReviewDelta ?: 0L)
+        )
     }
-    ProgressPracticeInputs(identity, versions, dates)
+    if (prior != null && prior.versions == versions && prior.study == study && prior.firstSequencesByDate == dates) {
+        return@withTransaction prior
+    }
+    val cancellationCache = prior?.cancellationCache?.takeIf {
+        study.all { (id, current) -> prior.study[id]?.cancellationsById === current.cancellationsById }
+    } ?: ProgressCancellationCache(study.values.map { it.cancelled })
+    ProgressPracticeInputs(identity, versions, dates, study, cancellationCache)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -244,11 +283,15 @@ private fun observeProgressOwners(
     }.distinctUntilChanged().flatMapLatest { (settings, workspaces, owner) ->
         val workspaceIds = workspaces.map(WorkspaceEntity::workspaceId)
         if (owner == null || workspaceIds.isEmpty()) {
-            return@flatMapLatest flowOf(ProgressOwnerInputs(settings, workspaces, ProgressPracticeInputs(null, emptyList(), emptyMap())))
+            val empty = ProgressPracticeInputs(null, emptyList(), emptyMap(), emptyMap(), ProgressCancellationCache(emptyList()))
+            return@flatMapLatest flowOf(ProgressOwnerInputs(settings, workspaces, empty))
         }
         var previous: ProgressPracticeInputs? = null
-        database.invalidationTracker.createFlow("review_mode_sync_state").map {
-            val practice = database.readPracticeProgress(owner, workspaceIds, previous)
+        database.invalidationTracker.createFlow(
+            "review_mode_sync_state", "study_state", "study_pending", "study_cancellations", "progress_personal_reviews",
+            "practice_answers"
+        ).map {
+            val practice = database.readPracticeProgress(owner, settings, workspaceIds, previous)
             previous = practice
             ProgressOwnerInputs(settings, workspaces, practice)
         }.distinctUntilChanged()

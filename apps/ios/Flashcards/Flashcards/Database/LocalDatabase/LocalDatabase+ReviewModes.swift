@@ -108,84 +108,15 @@ extension LocalDatabase {
         _ body: (ReviewModeStore) throws -> Result
     ) throws -> Result {
         try self.core.inTransaction {
+            // BEGIN IMMEDIATE excludes another switch until commit. Check the publication
+            // gap before reading the server even when the installation owner is unchanged.
+            try self.core.requireStableCloudServer()
             guard try self.reviewModeScope(workspaceId: scope.workspaceId) == scope else {
                 throw LocalStoreError.validation("Review owner changed for workspace \(scope.workspaceId)")
             }
             return try body(ReviewModeStore(core: self.core, scope: scope))
         }
     }
-
-    #if !os(watchOS)
-    func submitReviewModeAction(_ request: ReviewModeSubmission) throws {
-        let scope = request.owner.scope
-        try self.withReviewModeTransaction(scope: scope) { store in
-            let configuration = try loadCloudServiceConfiguration()
-            guard configuration.mode == request.owner.configurationMode,
-                  equivalentStoredCloudApiBaseUrls(configuration: configuration).contains(request.owner.apiBaseUrl),
-                  try self.workspaceSettingsStore.loadWorkspace().workspaceId == scope.workspaceId else {
-                throw LocalStoreError.validation("Review account or workspace changed before saving the action")
-            }
-            switch request.action {
-            case .deferReview(let card, let occurredAt, let delaySeconds):
-                guard ReviewTimingPreferences.validSeconds.contains(delaySeconds) else {
-                    throw LocalStoreError.validation("Invalid Review Later delay \(delaySeconds)")
-                }
-                guard card.workspaceId == scope.workspaceId,
-                      try self.loadEligibleReviewCards(
-                        workspaceId: scope.workspaceId, cardIds: [card.cardId],
-                        reviewQueryDefinition: request.query.queryDefinition, now: occurredAt
-                      )[card.cardId] != nil else {
-                    throw LocalStoreError.validation("Card \(card.cardId) is no longer available for Review")
-                }
-                let reviewedAt = try card.fsrsLastReviewedAt.map { value in
-                    guard let millis = parseStrictIsoTimestampEpochMillis(value: value) else {
-                        throw LocalStoreError.validation("Invalid last review time for card \(card.cardId): \(value)")
-                    }
-                    return millis
-                }
-                let tappedAt = epochMillis(date: occurredAt)
-                let deferral = LocalReviewDeferral(
-                    cardId: card.cardId, deferralId: nil,
-                    deferredUntilMillis: tappedAt + Int64(delaySeconds) * 1_000,
-                    clientUpdatedAtMillis: tappedAt, lastModifiedByReplicaId: scope.installationId,
-                    lastOperationId: request.operationId, fsrsLastReviewedAtMillis: reviewedAt,
-                    maintenanceRevision: card.metadata.maintenanceRevision ?? 0, deletedAtMillis: nil
-                )
-                // A server clear can carry a pending card operation's ID. Only a new tap needs an unused ID.
-                guard try self.core.scalarInt(
-                    sql: "SELECT EXISTS (SELECT 1 FROM outbox WHERE operation_id = ?)",
-                    values: [.text(deferral.lastOperationId)]
-                ) == 0 else {
-                    throw LocalStoreError.validation("Deferral operation \(deferral.lastOperationId) already belongs to a pending write")
-                }
-                // Eligibility above rules out a live hold. A prior publication (even a
-                // tombstone) can sort after the real tap when the clock was corrected.
-                let inactive = try store.loadReviewDeferral(cardId: card.cardId)
-                guard try store.upsertReviewDeferral(deferral, replacingInactiveOperation: inactive?.lastOperationId) else {
-                    throw LocalStoreError.validation("Review deferral for card \(card.cardId) was superseded")
-                }
-                try self.outboxStore.enqueueReviewDeferralUpsertOperation(scope: scope, deferral: deferral)
-                guard try store.hasMatchingDeferralBasis(cardId: card.cardId) else {
-                    throw LocalStoreError.validation("Review schedule changed for card \(card.cardId)")
-                }
-            case .practice(let attempt):
-                guard try self.cardStore.loadPracticeCards(
-                    workspaceId: scope.workspaceId, reviewQueryDefinition: request.query.queryDefinition,
-                    cardIds: [attempt.cardId]
-                )[attempt.cardId] != nil else {
-                    throw LocalStoreError.validation("Card \(attempt.cardId) is no longer available for Practice")
-                }
-                let answer = LocalPracticeAnswer(attempt: attempt, answeredAtServerMillis: nil, practiceSequenceId: nil)
-                guard try store.upsertPracticeAnswer(answer) == .inserted else {
-                    throw LocalStoreError.validation("Practice attempt \(attempt.attemptId) was already recorded")
-                }
-                try self.outboxStore.enqueuePracticeAnswerAppendOperation(
-                    scope: scope, operationId: request.operationId, attempt: attempt
-                )
-            }
-        }
-    }
-    #endif
 
     // The fork deletes both workspace shells. A deferred FK keeps the local rows in this
     // transaction until the new shell exists and prevents a partial move from committing.
@@ -206,7 +137,10 @@ extension LocalDatabase {
         ) { statement in
             DatabaseCore.columnText(statement: statement, index: 0)
         }
-        guard !cardIds.isEmpty else { return nil }
+        let hasStudy = try core.scalarInt(
+            sql: "SELECT EXISTS(SELECT 1 FROM outbox WHERE \(ReviewModeStore.pendingStudySQL))", values: scope.bindings
+        ) == 1
+        guard !cardIds.isEmpty || hasStudy else { return nil }
         let stagingId = UUID().uuidString.lowercased()
         let store = ReviewModeStore(core: self.core, scope: scope)
         for cardId in cardIds {
@@ -233,6 +167,19 @@ extension LocalDatabase {
             WHERE workspace_id = ? AND owner_id = ?
             """,
             values: values
+        )
+        let destination: [SQLiteValue] = [.text(ownerId), .text(session.workspaceId), .text(source.ownerId)]
+        try core.execute(
+            sql: """
+            UPDATE outbox SET payload_json = json_set(payload_json, '$.ownerId', ?)
+            WHERE \(ReviewModeStore.pendingStudySQL) AND installation_id = ?
+            """, values: destination + [.text(source.installationId)]
+        )
+        try core.execute(
+            sql: "UPDATE study_local_actions SET owner_id = ? WHERE workspace_id = ? AND owner_id = ?", values: destination
+        )
+        try core.execute(
+            sql: "UPDATE study_invalidations SET owner_id = ? WHERE workspace_id = ? AND owner_id = ?", values: destination
         )
         try self.workspaceSyncStateStore.deleteReviewModeSyncState(scope: source)
     }
@@ -497,7 +444,7 @@ struct ReviewModeStore {
         guard limit > 0 else {
             throw LocalStoreError.validation("Practice history page size must be positive")
         }
-        var sql = Self.practiceAnswerSQL
+        var sql = Self.effectivePracticeAnswerSQL
         var values = self.scope.bindings
         if let cardId {
             sql += " AND card_id = ?"
@@ -513,10 +460,11 @@ struct ReviewModeStore {
         return try self.core.query(sql: sql, values: values, map: Self.mapPracticeAnswer)
     }
 
-    private static let practiceAnswerSQL = """
+    private static let effectivePracticeAnswerSQL = "\(practiceColumns) FROM effective_practice_answers WHERE workspace_id = ? AND owner_id = ?"
+    private static let practiceAnswerSQL = "\(practiceColumns) FROM practice_answers WHERE workspace_id = ? AND owner_id = ?"
+    private static let practiceColumns = """
         SELECT attempt_id, card_id, session_id, rating, answered_at_client_millis, time_zone, answered_local_date,
             delay_seconds, shown_early, answered_at_server_millis, practice_sequence_id
-        FROM practice_answers WHERE workspace_id = ? AND owner_id = ?
         """
 
     private static func mapPracticeAnswer(statement: OpaquePointer) throws -> LocalPracticeAnswer {
@@ -546,6 +494,12 @@ struct ReviewModeStore {
 
     func clearReviewModes() throws {
         try self.core.requireReviewModeTransaction()
+        try core.execute(sql: "DELETE FROM study_state WHERE workspace_id = ? AND owner_id = ?", values: scope.bindings)
+        try core.execute(sql: "DELETE FROM study_rejections WHERE workspace_id = ? AND owner_id = ?", values: scope.bindings)
+        try core.execute(sql: "DELETE FROM study_invalidations WHERE workspace_id = ? AND owner_id = ?", values: scope.bindings)
+        try core.execute(sql: "DELETE FROM study_local_actions WHERE workspace_id = ? AND owner_id = ?", values: scope.bindings)
+        try core.execute(sql: "DELETE FROM study_repairs WHERE workspace_id = ? AND owner_id = ?", values: scope.bindings)
+        try core.execute(sql: "DELETE FROM study_cancellations WHERE workspace_id = ? AND owner_id = ?", values: scope.bindings)
         try self.core.execute(sql: "DELETE FROM review_deferrals WHERE workspace_id = ? AND owner_id = ?", values: self.scope.bindings)
         try self.core.execute(sql: "DELETE FROM practice_answers WHERE workspace_id = ? AND owner_id = ?", values: self.scope.bindings)
         try WorkspaceSyncStateStore(core: self.core).deleteReviewModeSyncState(scope: self.scope)

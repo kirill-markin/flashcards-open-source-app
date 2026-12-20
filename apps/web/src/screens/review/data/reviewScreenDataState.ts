@@ -24,6 +24,7 @@ import type {
 export type ReviewDataRebuildReason =
   | "initialLoad"
   | "filterChanged"
+  | "filterRestored"
   | "workspaceChanged"
   | "localCardsChanged"
   | "syncAppliedRemoteChanges"

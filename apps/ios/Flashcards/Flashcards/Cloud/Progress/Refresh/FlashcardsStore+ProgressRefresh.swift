@@ -8,6 +8,20 @@ private let progressReviewScheduleRefreshEndpointPath: String = "/me/progress/re
 private let progressLeaderboardRefreshEndpointPath: String = "/me/progress/leaderboard"
 private let progressStreakLeaderboardRefreshEndpointPath: String = "/me/progress/leaderboards/streak"
 
+struct ProgressMembershipConfirmation {
+    let generation: UUID
+    let revision: String?
+    let userId: String
+    let apiBaseUrl: String
+    let task: Task<Set<String>, Error>
+}
+
+struct ProgressReportMembership {
+    let membership: ProgressWorkspaceMembership
+    let retired: Set<String>
+    let observation: Int
+}
+
 enum ProgressPostSyncContext {
     @TaskLocal static var generation: UUID?
 }
@@ -25,14 +39,11 @@ extension FlashcardsStore {
         linkedSession: CloudLinkedSession,
         operation: @MainActor (CloudLinkedSession) async throws -> Result
     ) async throws -> Result {
-        if let generation = ProgressPostSyncContext.generation {
-            return try await self.withCurrentCloudSession(
-                linkedSession: linkedSession,
-                syncGeneration: generation,
-                operation: operation
-            )
-        }
-        return try await self.withCloudSessionPreservingStableContext(linkedSession: linkedSession, operation: operation)
+        try await self.withCurrentCloudSession(
+            linkedSession: linkedSession,
+            syncGeneration: ProgressPostSyncContext.generation ?? self.cloudRuntime.syncGeneration,
+            operation: operation
+        )
     }
 
     func shouldPresentProgressRefreshTechnicalError(error: Error) -> Bool {
@@ -92,6 +103,65 @@ extension FlashcardsStore {
         self.presentTechnicalError(markTechnicalErrorObserved(error: error))
     }
 
+    private func confirmedProgressWorkspaceIds(
+        linkedSession: CloudLinkedSession, revision: String?, generation: UUID
+    ) async throws -> Set<String> {
+        if let request = self.progressMembershipConfirmation,
+           request.generation == generation, request.revision == revision,
+           request.userId == linkedSession.userId, request.apiBaseUrl == linkedSession.apiBaseUrl {
+            return try await request.task.value
+        }
+        let task = Task { @MainActor in
+            let service = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
+            let account = try await self.withCurrentCloudSession(
+                linkedSession: linkedSession, syncGeneration: generation
+            ) { session in
+                try await service.fetchCloudAccount(
+                    apiBaseUrl: session.apiBaseUrl, authorizationHeader: session.authorizationHeaderValue
+                )
+            }
+            guard account.userId == linkedSession.userId else { throw CancellationError() }
+            return Set(account.workspaces.map(\.workspaceId))
+        }
+        self.progressMembershipConfirmation = ProgressMembershipConfirmation(
+            generation: generation, revision: revision, userId: linkedSession.userId,
+            apiBaseUrl: linkedSession.apiBaseUrl, task: task
+        )
+        defer {
+            if self.progressMembershipConfirmation?.task == task { self.progressMembershipConfirmation = nil }
+        }
+        return try await task.value
+    }
+
+    private func confirmedProgressMembership(
+        marks: [ProgressReviewHistoryWatermark], linkedSession: CloudLinkedSession,
+        membership: ProgressWorkspaceMembership
+    ) async throws -> ProgressReportMembership {
+        guard self.isCurrentProgressPostSyncContext, linkedSession.userId == self.progressObservedScopeKey?.linkedUserId,
+              membership == self.progressStudyState.membership, let database else { throw CancellationError() }
+        let reported = Set(marks.map(\.workspaceId))
+        let cached = try self.loadCanonicalProgressWorkspaceIds(database: database)
+        let missing = Set(cached).union(self.progressCancellationCoverage.keys).subtracting(reported)
+        let observation = self.progressMembershipObservation
+        guard !missing.isEmpty || !membership.retired.isDisjoint(with: reported) else {
+            return ProgressReportMembership(membership: membership, retired: membership.retired, observation: observation)
+        }
+
+        // Only a complete, authenticated membership list can distinguish loss of access
+        // from a delayed report. Hidden workspaces still count.
+        let generation = self.cloudRuntime.syncGeneration
+        let confirmed = try await self.confirmedProgressWorkspaceIds(
+            linkedSession: linkedSession, revision: membership.revision, generation: generation
+        )
+        try self.cloudRuntime.checkSyncGeneration(generation)
+        try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: linkedSession)
+        guard confirmed == reported, self.database === database,
+              try self.loadCanonicalProgressWorkspaceIds(database: database) == cached else { throw CancellationError() }
+        return ProgressReportMembership(
+            membership: membership, retired: membership.retired.union(missing).subtracting(reported), observation: observation
+        )
+    }
+
     func refreshProgressSummaryServerBase(
         scopeKey: ProgressSummaryScopeKey,
         linkedSession: CloudLinkedSession
@@ -123,9 +193,14 @@ extension FlashcardsStore {
 
         do {
             let practiceHistoryOwnerId = try self.progressPracticeHistoryOwnerId(for: linkedSession)
+            let membership = self.progressStudyState.membership
+            let priorCoverage = self.progressCancellationCoverage
             let serverBase = try await self.loadProgressSummaryServerBaseWithSessionRecovery(
                 scopeKey: scopeKey,
                 linkedSession: linkedSession
+            )
+            let reportMembership = try await self.confirmedProgressMembership(
+                marks: serverBase.reviewHistoryWatermarks, linkedSession: linkedSession, membership: membership
             )
 
             guard self.isCurrentProgressPostSyncContext,
@@ -133,6 +208,10 @@ extension FlashcardsStore {
                 return
             }
 
+            try self.observeProgressCoverage(
+                serverBase.reviewHistoryWatermarks, generatedAt: serverBase.generatedAt, priorCoverage: priorCoverage,
+                reportMembership: reportMembership
+            )
             let persistedServerBase = PersistedProgressSummaryServerBase(
                 scopeKey: scopeKey,
                 serverBase: serverBase,
@@ -144,14 +223,16 @@ extension FlashcardsStore {
             self.progressSummaryInvalidatedScopeKeys.remove(scopeKey)
             self.clearProgressSummaryRefreshErrorMessage()
 
-            guard let observedScopeKey = self.progressObservedScopeKey,
+            try await self.preloadObservedProgress()
+            guard self.isCurrentProgressSummaryRefresh(scopeKey: scopeKey, refreshToken: refreshToken),
+                  let observedScopeKey = self.progressObservedScopeKey,
                   progressSummaryScopeKey(seriesScopeKey: observedScopeKey) == scopeKey else {
                 return
             }
 
             try self.publishReviewProgressBadgeAndWidgetProgressState(scopeKey: observedScopeKey)
-            guard self.progressSnapshot != nil,
-                  self.progressSeriesInvalidatedScopeKeys.contains(observedScopeKey) == false else {
+            guard self.currentVisibleTab == .progress || (self.progressSnapshot != nil
+                && self.progressSeriesInvalidatedScopeKeys.contains(observedScopeKey) == false) else {
                 return
             }
 
@@ -214,9 +295,14 @@ extension FlashcardsStore {
 
         do {
             let practiceHistoryOwnerId = try self.progressPracticeHistoryOwnerId(for: linkedSession)
+            let membership = self.progressStudyState.membership
+            let priorCoverage = self.progressCancellationCoverage
             let serverBase = try await self.loadProgressSeriesServerBaseWithSessionRecovery(
                 scopeKey: scopeKey,
                 linkedSession: linkedSession
+            )
+            let reportMembership = try await self.confirmedProgressMembership(
+                marks: serverBase.reviewHistoryWatermarks, linkedSession: linkedSession, membership: membership
             )
 
             guard self.isCurrentProgressPostSyncContext,
@@ -224,6 +310,10 @@ extension FlashcardsStore {
                 return
             }
 
+            try self.observeProgressCoverage(
+                serverBase.reviewHistoryWatermarks, generatedAt: serverBase.generatedAt, priorCoverage: priorCoverage,
+                reportMembership: reportMembership
+            )
             let persistedServerBase = PersistedProgressSeriesServerBase(
                 scopeKey: scopeKey,
                 serverBase: serverBase,
@@ -234,6 +324,9 @@ extension FlashcardsStore {
             self.progressSeriesServerBaseCache = persistedServerBase
             self.progressSeriesInvalidatedScopeKeys.remove(scopeKey)
             self.clearProgressSeriesRefreshErrorMessage()
+            try await self.preloadObservedProgress()
+            guard self.isCurrentProgressSeriesRefresh(scopeKey: scopeKey, refreshToken: refreshToken),
+                  self.progressObservedScopeKey == scopeKey else { return }
             try self.publishProgressSnapshot(scopeKey: scopeKey)
         } catch {
             if isRequestCancellationError(error: error) {
@@ -297,23 +390,42 @@ extension FlashcardsStore {
             let changeTokens = try database.workspaceSyncStateStore.loadReviewScheduleChangeTokens(
                 workspaceIds: workspaceIds
             )
+            let membership = self.progressStudyState.membership
+            let priorCoverage = self.progressCancellationCoverage
             let serverBase = try await self.loadProgressReviewScheduleServerBaseWithSessionRecovery(
                 scopeKey: scopeKey,
                 linkedSession: linkedSession
+            )
+            let reportMembership = try await self.confirmedProgressMembership(
+                marks: serverBase.reviewHistoryWatermarks, linkedSession: linkedSession, membership: membership
             )
 
             guard self.isCurrentProgressPostSyncContext,
                   self.isCurrentProgressReviewScheduleRefresh(scopeKey: scopeKey, refreshToken: refreshToken),
                   self.database === database,
-                  try self.loadCanonicalProgressWorkspaceIds(database: database) == workspaceIds,
-                  try self.acceptFreshProgressReviewScheduleServerBase(
-                      scopeKey: scopeKey,
-                      serverBaseSchedule: serverBase,
-                      storedAt: nowIsoTimestamp(),
-                      database: database,
-                      workspaceIds: workspaceIds,
-                      changeTokens: changeTokens
-                  ) else {
+                  try self.loadCanonicalProgressWorkspaceIds(database: database) == workspaceIds else {
+                return
+            }
+            let priorRevision = self.progressReviewedAtClientRevision
+            try self.observeProgressCoverage(
+                serverBase.reviewHistoryWatermarks, generatedAt: serverBase.generatedAt, priorCoverage: priorCoverage,
+                reportMembership: reportMembership
+            )
+            if priorRevision != self.progressReviewedAtClientRevision {
+                self.scheduleDeferredProgressRefresh()
+                try await self.preloadObservedProgress()
+                guard self.isCurrentProgressReviewScheduleRefresh(scopeKey: scopeKey, refreshToken: refreshToken),
+                      self.database === database,
+                      try self.loadCanonicalProgressWorkspaceIds(database: database) == workspaceIds else { return }
+            }
+            guard try self.acceptFreshProgressReviewScheduleServerBase(
+                scopeKey: scopeKey,
+                serverBaseSchedule: serverBase,
+                storedAt: nowIsoTimestamp(),
+                database: database,
+                workspaceIds: workspaceIds,
+                changeTokens: changeTokens
+            ) else {
                 return
             }
             self.clearProgressReviewScheduleRefreshErrorMessage()
@@ -381,27 +493,45 @@ extension FlashcardsStore {
         }
 
         do {
+            let membership = self.progressStudyState.membership
             let serverBase = try await self.loadProgressLeaderboardServerBaseWithSessionRecovery(
                 linkedSession: linkedSession
             )
 
             guard self.isCurrentProgressPostSyncContext,
-                  self.isCurrentProgressLeaderboardRefresh(scopeKey: scopeKey, refreshToken: refreshToken) else {
+                  self.isCurrentProgressLeaderboardRefresh(scopeKey: scopeKey, refreshToken: refreshToken),
+                  let observed = self.progressObservedScopeKey, linkedSession.userId == scopeKey.linkedUserId,
+                  self.currentProgressLeaderboardScopeKey(seriesScopeKey: observed) == scopeKey,
+                  membership == self.progressStudyState.membership, let database,
+                  try ProgressWorkspaceMembership.currentRevision(
+                      core: database.core, userId: linkedSession.userId
+                  ) == membership.revision else {
                 return
             }
 
-            let persistedServerBase = PersistedProgressLeaderboardServerBase(
+            var persistedServerBase = PersistedProgressLeaderboardServerBase(
                 scopeKey: scopeKey,
                 serverBase: serverBase,
                 storedAt: nowIsoTimestamp()
             )
+            if let cached = self.progressLeaderboardServerBaseCache, cached.scopeKey == scopeKey {
+                persistedServerBase.excludedReviewIds = cached.retainedExclusions(for: serverBase)
+            }
+            // Capture undispatched IDs before a concurrent push can settle during the history preload.
+            if serverBase.status == .ready {
+                let excluded = try database.undispatchedLeaderboardReviews(scopeKey: scopeKey)
+                persistedServerBase.excludedReviewIds = excluded.union(persistedServerBase.excludedReviewIds ?? [])
+            }
             try self.persistProgressLeaderboardServerBase(serverBase: persistedServerBase)
             self.progressLeaderboardServerBaseCache = persistedServerBase
             self.progressLeaderboardInvalidatedScopeKeys.remove(scopeKey)
             self.clearProgressLeaderboardRefreshErrorMessage()
 
             guard let observedScopeKey = self.progressObservedScopeKey,
-                  self.currentProgressLeaderboardScopeKey(seriesScopeKey: observedScopeKey) == scopeKey else {
+                  self.currentProgressLeaderboardScopeKey(seriesScopeKey: observedScopeKey) == scopeKey,
+                  try await self.preloadProgressReviewedAtClientSourcesOffMain(scopeKey: observedScopeKey),
+                  self.isCurrentProgressPostSyncContext,
+                  self.isCurrentProgressLeaderboardRefresh(scopeKey: scopeKey, refreshToken: refreshToken) else {
                 return
             }
 
@@ -483,7 +613,10 @@ extension FlashcardsStore {
             self.clearProgressStreakLeaderboardRefreshErrorMessage()
 
             guard let observedScopeKey = self.progressObservedScopeKey,
-                  self.currentProgressLeaderboardScopeKey(seriesScopeKey: observedScopeKey) == scopeKey else {
+                  self.currentProgressLeaderboardScopeKey(seriesScopeKey: observedScopeKey) == scopeKey,
+                  try await self.preloadProgressReviewedAtClientSourcesOffMain(scopeKey: observedScopeKey),
+                  self.isCurrentProgressPostSyncContext,
+                  self.isCurrentProgressStreakLeaderboardRefresh(scopeKey: scopeKey, refreshToken: refreshToken) else {
                 return
             }
 

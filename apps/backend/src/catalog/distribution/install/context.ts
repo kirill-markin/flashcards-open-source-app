@@ -81,7 +81,7 @@ export async function loadCatalogPackageInstallContextInExecutor(
     await applyWorkspaceDatabaseScopeInExecutor(executor, { userId, workspaceId: workspace.workspace_id });
     const cardCount = await loadActiveCardCountInExecutor(executor, workspace.workspace_id);
     const reviews = await executor.query<Readonly<{ last_reviewed_at: TimestampValue | null }>>(
-      "SELECT MAX(reviewed_at_client) AS last_reviewed_at FROM content.review_events WHERE workspace_id = $1",
+      "SELECT MAX(reviewed_at_client) AS last_reviewed_at FROM content.effective_review_events WHERE workspace_id = $1",
       [workspace.workspace_id],
     );
     const review = reviews.rows[0];

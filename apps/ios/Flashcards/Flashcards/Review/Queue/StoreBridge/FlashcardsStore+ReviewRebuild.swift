@@ -61,6 +61,7 @@ enum ReviewShownCardIntent: Equatable {
     case startNewSession
     /// A widget tap starts a new session on a card validated in the resolved scope.
     case startNewSessionShowingCard(Card)
+    case restoreStudyCard(Card, Card?)
     /// The shown card stays while it still belongs to the resolved scope.
     case keepShownCard
 }
@@ -138,9 +139,7 @@ extension FlashcardsStore {
             return
         }
         if let ratedCard {
-            self.cards = self.cards.map { card in
-                card.cardId == ratedCard.cardId ? ratedCard : card
-            }
+            self.replaceStudyCard(ratedCard)
         } else {
             self.reviewDueSourceVersion += 1
             self.cards = self.cards.filter { card in
@@ -316,10 +315,16 @@ extension FlashcardsStore {
             self.restartReviewLoadKeepingShownCard(now: now)
             return
         }
+        // The seed can drain before the saved rating's background window arrives.
+        let hasMore = self.reviewRuntime.state.hasMoreReviewQueueCards
         let settledReviewState = self.reviewRuntime.settleInvalidatedReviewLoads(
             publishedState: self.currentReviewPublishedState()
         )
+        self.reviewRuntime.state.hasMoreReviewQueueCards = hasMore
         self.applyReviewPublishedState(reviewState: settledReviewState)
+        if hasMore, self.presentedReviewCard == nil {
+            self.startReviewQueueChunkLoadIfNeeded(now: now, preparedQuery: self.reviewRuntime.state.resolvedReviewQuery)
+        }
     }
 
     private func startBackgroundReviewDataRebuild(reason: ReviewDataRebuildReason, now: Date) {

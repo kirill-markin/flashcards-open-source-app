@@ -91,6 +91,7 @@ struct WorkspaceSyncStateStore {
         guard try self.loadReviewModeSyncState(scope: scope).practiceOwnerId == previousOwnerId else {
             throw CancellationError()
         }
+        try core.execute(sql: "UPDATE study_state SET stack_generation = stack_generation + 1, cursor = 0 WHERE workspace_id = ? AND owner_id = ?", values: scope.bindings)
         let newKey = scope.syncStateOwnerId(practiceOwnerId: ownerId)
         let updated = try self.core.execute(
             sql: """

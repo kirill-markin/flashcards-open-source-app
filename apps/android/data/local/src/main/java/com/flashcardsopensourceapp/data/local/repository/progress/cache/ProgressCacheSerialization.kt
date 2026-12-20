@@ -17,6 +17,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.ProgressStreakLe
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressSummaryCacheEntity
 import com.flashcardsopensourceapp.data.local.model.progress.CloudDailyReviewPoint
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressLeaderboard
+import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressLeaderboardWindow
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressReviewSchedule
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressReviewScheduleBucket
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSeries
@@ -26,6 +27,7 @@ import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressStreak
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressStreakLeaderboard
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummary
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardScopeKey
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeIdentity
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticePayload
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewHistoryWatermark
@@ -150,10 +152,55 @@ internal fun CloudProgressLeaderboard.toCacheEntity(
     scopeKey: ProgressLeaderboardScopeKey,
     updatedAtMillis: Long
 ): ProgressLeaderboardCacheEntity {
+    return toCacheEntity(scopeKey, updatedAtMillis, null, emptySet(), emptyMap())
+}
+
+internal fun CloudProgressLeaderboard.toCacheEntity(
+    scopeKey: ProgressLeaderboardScopeKey,
+    updatedAtMillis: Long,
+    previous: ProgressLeaderboardCachedPayload?,
+    undispatched: Set<String>,
+    strongest: Map<ProgressLeaderboardWindowKey, ProgressRankingTotal>
+): ProgressLeaderboardCacheEntity {
+    val payload = serializeCloudProgressLeaderboard(leaderboard = this)
+    val exclusions = JSONObject()
+    val earlier = JSONObject()
+    for (window in windows) {
+        val key = window.windowKey
+        val old = previous?.leaderboard?.takeIf { it.metric.metricVersion == metric.metricVersion }
+            ?.windows?.singleOrNull { it.windowKey == key && it.viewer.publicProfileId == window.viewer.publicProfileId }
+        // The server can replace an hourly snapshot in place. A first dispatch
+        // after this exact generation proves exclusion even after the ACK.
+        val sameGeneration = old != null && old.snapshotId == window.snapshotId &&
+            old.snapshotGeneratedAt == window.snapshotGeneratedAt && old.asOfServerHour == window.asOfServerHour &&
+            old.viewer.qualifiedReviewCount == window.viewer.qualifiedReviewCount
+        val ids = buildSet {
+            if (sameGeneration) addAll(previous.excludedIds[key].orEmpty())
+            for (id in undispatched) {
+                if (size >= maxRankingExclusions) break
+                add(id)
+            }
+        }
+        if (ids.isNotEmpty()) exclusions.put(key.wireKey, JSONArray(ids))
+
+        if (old == null) continue
+        val prior = previous.earlier[key].orEmpty()
+        // Keep the immediate predecessor and the strongest independent evidence.
+        val retained = if (sameGeneration) prior else {
+            val best = strongest[key]?.takeIf { it in prior }
+            listOfNotNull(previous.total(old), best).distinct()
+        }
+        if (retained.isNotEmpty()) earlier.put(key.wireKey, JSONArray(retained.map { total ->
+            JSONObject().put("cutoff", total.cutoff).put("count", total.count)
+                .put("excludedReviewIds", JSONArray(total.excludedIds))
+        }))
+    }
+    if (exclusions.length() > 0) payload.put("excludedReviewIds", exclusions)
+    if (earlier.length() > 0) payload.put("earlierTotals", earlier)
     return ProgressLeaderboardCacheEntity(
         scopeKey = serializeProgressLeaderboardScopeKey(scopeKey = scopeKey),
         scopeId = scopeKey.scopeId,
-        payloadJson = serializeCloudProgressLeaderboard(leaderboard = this).toString(),
+        payloadJson = payload.toString(),
         updatedAtMillis = updatedAtMillis
     )
 }
@@ -188,21 +235,23 @@ internal fun findProgressLeaderboardServerBase(
 ): ProgressLeaderboardCachedPayload? {
     return leaderboardCaches.asSequence()
         .filter { entry -> entry.scopeId == scopeKey.scopeId }
-        .mapNotNull { entry ->
-            entry.toCloudProgressLeaderboardOrNull()?.let { leaderboard ->
-                ProgressLeaderboardCachedPayload(
-                    leaderboard = leaderboard,
-                    updatedAtMillis = entry.updatedAtMillis
-                )
-            }
-        }
-        .firstOrNull()
+        .firstNotNullOfOrNull { it.leaderboardPayload() }
 }
+
+// Excess offline writes can safely remain uncertain. Keep the Room row bounded across retries.
+internal const val maxRankingExclusions = 1024
+
+internal data class ProgressRankingTotal(val cutoff: String, val count: Int, val excludedIds: Set<String>)
 
 internal data class ProgressLeaderboardCachedPayload(
     val leaderboard: CloudProgressLeaderboard,
-    val updatedAtMillis: Long
-)
+    val updatedAtMillis: Long,
+    val excludedIds: Map<ProgressLeaderboardWindowKey, Set<String>>,
+    val earlier: Map<ProgressLeaderboardWindowKey, List<ProgressRankingTotal>>
+) {
+    fun total(window: CloudProgressLeaderboardWindow): ProgressRankingTotal =
+        ProgressRankingTotal(window.asOfServerHour, window.viewer.qualifiedReviewCount, excludedIds[window.windowKey].orEmpty())
+}
 
 internal fun findProgressStreakLeaderboardServerBase(
     leaderboardCaches: List<ProgressStreakLeaderboardCacheEntity>,
@@ -226,12 +275,51 @@ internal data class ProgressStreakLeaderboardCachedPayload(
     val updatedAtMillis: Long
 )
 
-internal fun ProgressLeaderboardCacheEntity.toCloudProgressLeaderboardOrNull(): CloudProgressLeaderboard? {
+internal fun CloudProgressStreakLeaderboard.Ready.generationKey(): String =
+    listOf(metric.metricVersion, snapshotId, snapshotGeneratedAt, asOfUtcDate, viewer.publicProfileId, viewer.streakDays.toString())
+        .joinToString("|")
+
+// A personal request that started with this ranking already in hand can supersede
+// it even when the response has already incorporated Undo and no overlay remains.
+internal fun ProgressObservedInputs.recordObservedStreak(history: String, scopeId: String): String {
+    val ranking = findProgressStreakLeaderboardServerBase(streakLeaderboardCaches, ProgressStreakLeaderboardScopeKey(scopeId))
+        ?.leaderboard as? CloudProgressStreakLeaderboard.Ready ?: return history
+    return JSONObject(history).put("observedStreak", ranking.generationKey()).toString()
+}
+
+internal fun observedStreak(history: String): String? =
+    if (isLegacyProgressHistory(history)) null else JSONObject(history).opt("observedStreak") as? String
+
+internal fun ProgressLeaderboardCacheEntity.toCloudProgressLeaderboardOrNull(): CloudProgressLeaderboard? =
+    leaderboardPayload()?.leaderboard
+
+private fun JSONArray?.rankingExclusions(): Set<String> {
+    if (this == null) return emptySet()
+    return buildSet {
+        for (index in 0 until minOf(length(), maxRankingExclusions)) add(getString(index))
+    }
+}
+
+internal fun ProgressLeaderboardCacheEntity.leaderboardPayload(): ProgressLeaderboardCachedPayload? {
     return runCatching {
-        parseCloudProgressLeaderboard(
-            payload = JSONObject(payloadJson),
-            fieldPath = "progressLeaderboardCache"
-        )
+        val payload = JSONObject(payloadJson)
+        val leaderboard = parseCloudProgressLeaderboard(payload, "progressLeaderboardCache")
+        val exclusions = payload.optJSONObject("excludedReviewIds")
+        val ids = leaderboard.windows.associate { window ->
+            window.windowKey to exclusions?.optJSONArray(window.windowKey.wireKey).rankingExclusions()
+        }
+        val earlier = buildMap {
+            val totals = payload.optJSONObject("earlierTotals")
+            for (window in leaderboard.windows) {
+                val rows = totals?.optJSONArray(window.windowKey.wireKey) ?: continue
+                put(window.windowKey, List(minOf(2, rows.length())) { index ->
+                    val total = rows.getJSONObject(index)
+                    ProgressRankingTotal(total.getString("cutoff"), total.getInt("count"),
+                        total.optJSONArray("excludedReviewIds").rankingExclusions())
+                })
+            }
+        }
+        ProgressLeaderboardCachedPayload(leaderboard, updatedAtMillis, ids, earlier)
     }.getOrElse { error ->
         logProgressRepositoryWarning(
             event = "progress_leaderboard_cache_skipped",
@@ -619,6 +707,7 @@ private fun serializeProgressHistory(
     val reviewJson = serializeProgressReviewHistoryWatermarks(reviews)
     if (practice == null && identity == null) return reviewJson
     val history = JSONObject()
+        .put("version", 2)
         .put("ownerKey", identity?.ownerKey)
         .put("practiceHistoryBindings", identity?.let { scope ->
             JSONObject().apply {
@@ -641,14 +730,65 @@ private fun serializeProgressHistory(
     return history.toString()
 }
 
-internal fun isLegacyProgressHistory(rawJson: String): Boolean = rawJson.trimStart().startsWith("[")
+internal data class ProgressDispatchBounds(val reviews: Long, val practice: Long, val cancellations: Long)
+
+// Only a report already persisted at first dispatch proves that the write is outside its prefix.
+internal suspend fun AppDatabase.progressBeforeDispatch(owner: String, workspace: String): ProgressDispatchBounds {
+    var reviews = syncStateDao().loadSyncState(workspace)?.lastReviewSequenceId ?: 0L
+    var practice = syncStateDao().loadReviewModeSyncState(owner, workspace)?.lastPracticeSequenceId ?: 0L
+    var cancellations = studyDao().state(owner, workspace)?.cancellationCursor ?: 0L
+    for (json in progressLocalCacheDao().latestReportHistories()) {
+        if (isLegacyProgressHistory(json)) continue
+        runCatching {
+            val history = JSONObject(json)
+            if (history.opt("version") != 2 || history.opt("ownerKey") != owner) return@runCatching
+            val mark = parseProgressReviewHistoryWatermarks(history.getJSONArray("reviewHistoryWatermarks").toString())
+                .singleOrNull { it.workspaceId == workspace }
+            val practiceMark = history.parseProgressPractice("progressHistoryCache")?.practiceHistoryWatermarks?.get(workspace)
+            reviews = maxOf(reviews, mark?.reviewSequenceId ?: 0L)
+            practice = maxOf(practice, practiceMark ?: 0L)
+            cancellations = maxOf(cancellations, mark?.cancellationSequenceId ?: 0L)
+        }.onFailure { error ->
+            logProgressRepositoryWarning("progress_dispatch_history_invalid", listOf("workspaceId" to workspace), error)
+        }
+    }
+    return ProgressDispatchBounds(reviews, practice, cancellations)
+}
+
+private fun isLegacyProgressHistory(rawJson: String): Boolean = rawJson.trimStart().startsWith("[")
+
+// Calendar reports share account-wide sequence numbers. At the same cancellation
+// cursor the smallest Review prefix is the tightest bound on affected grades.
+internal fun ProgressObservedInputs.rankingWatermarks(scopeId: String): Map<String, ProgressReviewHistoryWatermark> {
+    val identity = practice.identity ?: return emptyMap()
+    val summaries = summaryCaches.asSequence().filter { it.scopeId == scopeId }.map { it.reviewHistoryWatermarksJson }
+    val series = seriesCaches.asSequence().filter { it.scopeId == scopeId }.map { it.reviewHistoryWatermarksJson }
+    return buildMap {
+        for (history in summaries + series) {
+            val marks = runCatching { parseProgressHistory(history, identity)?.reviews }.getOrElse { error ->
+                logProgressRepositoryWarning("progress_ranking_history_invalid", listOf("scopeId" to scopeId), error)
+                null
+            } ?: continue
+            for (mark in marks) {
+                val end = mark.cancellationSequenceId ?: continue
+                val previous = get(mark.workspaceId)
+                val previousEnd = previous?.cancellationSequenceId ?: 0L
+                if (end > previousEnd || (end == previousEnd && previous != null &&
+                        mark.reviewSequenceId < previous.reviewSequenceId)) {
+                    put(mark.workspaceId, mark)
+                }
+            }
+        }
+    }
+}
 
 private fun parseProgressHistory(rawJson: String, identity: ProgressPracticeIdentity?): ProgressCachedHistory? {
     if (isLegacyProgressHistory(rawJson)) {
+        if (identity != null) return null
         return ProgressCachedHistory(parseProgressReviewHistoryWatermarks(rawJson), null)
     }
     val history = JSONObject(rawJson)
-    if (history.opt("ownerKey") != identity?.ownerKey) return null
+    if (history.opt("version") != 2 || history.opt("ownerKey") != identity?.ownerKey) return null
     if (identity != null) {
         val bindings = history.optJSONObject("practiceHistoryBindings") ?: return null
         if (bindings.length() != identity.workspaceBindings.size || identity.workspaceBindings.any { (workspace, account) ->
@@ -673,6 +813,7 @@ private fun serializeProgressReviewHistoryWatermarks(
                 JSONObject()
                     .put("workspaceId", watermark.workspaceId)
                     .put("reviewSequenceId", watermark.reviewSequenceId)
+                    .put("cancellationSequenceId", watermark.cancellationSequenceId)
             )
         }
     }.toString()
@@ -692,24 +833,25 @@ private fun parseProgressReviewHistoryWatermarks(
             add(
                 ProgressReviewHistoryWatermark(
                     workspaceId = workspaceId,
-                    reviewSequenceId = parseProgressReviewHistorySequenceId(
-                        watermark = watermark
-                    )
+                    reviewSequenceId = parseProgressReviewHistorySequenceId(watermark, "reviewSequenceId"),
+                    cancellationSequenceId = if (watermark.has("cancellationSequenceId")) {
+                        parseProgressReviewHistorySequenceId(watermark, "cancellationSequenceId")
+                    } else null
                 )
             )
         }
     }
 }
 
-private fun parseProgressReviewHistorySequenceId(watermark: JSONObject): Long {
-    val value = watermark.get("reviewSequenceId") as? Number
+private fun parseProgressReviewHistorySequenceId(watermark: JSONObject, field: String): Long {
+    val value = watermark.get(field) as? Number
     if (value == null) {
-        throw IllegalArgumentException("Progress review-history watermark reviewSequenceId must be an integer.")
+        throw IllegalArgumentException("Progress review-history watermark $field must be an integer.")
     }
 
     val longValue = value.toLong()
-    if (value.toDouble() != longValue.toDouble() || longValue < 0L) {
-        throw IllegalArgumentException("Progress review-history watermark reviewSequenceId must be non-negative.")
+    if (value.toDouble() != longValue.toDouble() || longValue !in 0L..9_007_199_254_740_991L) {
+        throw IllegalArgumentException("Progress review-history watermark $field must be a non-negative safe integer.")
     }
 
     return longValue

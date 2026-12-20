@@ -36,7 +36,6 @@ struct ReviewFilterPopover: View {
         self.tagSummaries.map(\.tag)
     }
 
-    /// Only a tag selection ticks tag rows; All cards and decks tick their own row alone.
     private var selectedTagKeys: Set<String> {
         guard case .tags(let tags) = self.reviewFilter else {
             return []
@@ -61,6 +60,20 @@ struct ReviewFilterPopover: View {
             LazyVStack(spacing: 0) {
                 self.allCardsButton
                     .id("all-cards")
+
+                if case .catalogImport(_, let title) = self.reviewFilter {
+                    self.selectionButton(
+                        title: title,
+                        isSelected: true,
+                        badgeTitle: nil,
+                        accessibilityIdentifier: self.reviewFilter.id,
+                        action: {
+                            self.reviewFilter = .allCards
+                            self.onSingleChoice()
+                        }
+                    )
+                    .id(self.reviewFilter.id)
+                }
 
                 ForEach(self.sortedDecks, id: \.deckId) { deck in
                     self.deckButton(deck: deck)
@@ -180,10 +193,9 @@ struct ReviewFilterPopover: View {
         .accessibilityIdentifier(accessibilityIdentifier)
     }
 
-    /// Toggles within a tag selection; from All cards or a deck, starts a selection of only this tag.
     private func toggleTag(tag: String) {
         switch self.reviewFilter {
-        case .allCards, .deck:
+        case .allCards, .deck, .catalogImport:
             self.reviewFilter = makeReviewTagsFilter(tags: [tag])
         case .tags(let tags):
             self.reviewFilter = reviewTagsFilterByTogglingTag(

@@ -30,9 +30,14 @@ extension FlashcardsStore {
         // Practice owns a separate presentation. Only pin the store's scheduled Review card.
         let presentedReviewCardId = self.presentedReviewCard?.cardId
         let pendingReviewCardIds = self.pendingReviewCardIds
-        let streakDays = makeWidgetSnapshotStreakDays(badgeState: self.reviewProgressBadgeState)
+        let dueDayCalendar = makeProgressStoreCalendar(timeZone: .current)
+        let today = progressLocalDateStringForStore(date: now, calendar: dueDayCalendar)
+        let badgeScope = self.reviewProgressBadgeSource?.scopeKey
+        let streakDays = badgeScope?.to == today
+            ? makeWidgetSnapshotStreakDays(badgeState: self.reviewProgressBadgeState) : nil
         let widgetProgressSnapshot = makeStreakConsistentWidgetProgressSnapshot(
             widgetProgressSnapshot: self.widgetProgressSnapshot,
+            badgeScope: badgeScope,
             streakDays: streakDays
         )
         let progress = widgetProgressSnapshot.map { snapshot in
@@ -44,7 +49,6 @@ extension FlashcardsStore {
                 == self.progressReviewScheduleLocalRevision,
             widgetProgressSnapshot: widgetProgressSnapshot
         )
-        let dueDayCalendar = makeProgressStoreCalendar(timeZone: .current)
         let upcomingDueDayBoundaries = makeWidgetSnapshotUpcomingDueDayBoundaries(now: now, calendar: dueDayCalendar)
         do {
             let databaseRead = try await loadWidgetSnapshotDatabaseReadInBackground(
@@ -169,9 +173,11 @@ private func makeWidgetSnapshotStreakDays(badgeState: ReviewProgressBadgeState) 
 /// omitted, with the schedule that depends on it, rather than shown beside it.
 private func makeStreakConsistentWidgetProgressSnapshot(
     widgetProgressSnapshot: ProgressSnapshot?,
+    badgeScope: ProgressScopeKey?,
     streakDays: Int?
 ) -> ProgressSnapshot? {
-    guard let widgetProgressSnapshot,
+    guard let widgetProgressSnapshot, widgetProgressSnapshot.scopeKey == badgeScope,
+          !widgetProgressSnapshot.summary.isProvisional,
           widgetProgressSnapshot.summary.currentStreakDays == streakDays else {
         return nil
     }

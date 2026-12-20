@@ -1,4 +1,5 @@
 import type {
+  ProgressSummary,
   StreakDay,
   StreakDayState,
   StreakFreeze,
@@ -354,6 +355,91 @@ export function addReviewedDayToStreakFreeze(streakFreeze: StreakFreeze): Streak
   );
 }
 
+function applyReviewedDays(
+  initial: StreakComputationState,
+  dates: ReadonlyArray<string>,
+  statesByDate: Map<string, StreakDayState>,
+): StreakComputationState {
+  return dates.reduce<StreakComputationState>(
+    (state, reviewDate) => addReviewedDay(
+      addNonReviewedDaysBeforeReview(state, reviewDate, streakFreezePolicy, statesByDate),
+      reviewDate,
+      streakFreezePolicy,
+      statesByDate,
+    ),
+    initial,
+  );
+}
+
+export function reportedYesterdayFrozen(summary: ProgressSummary, yesterday: string): boolean {
+  if (!summary.hasReviewedToday) return summary.lastReviewedOn !== null && summary.lastReviewedOn < yesterday;
+  const completed = summary.currentStreakDays - 1;
+  if (completed < 2) return false;
+  // The run starts on a reviewed day. If it is the only earlier answer, yesterday was frozen.
+  if (summary.activeReviewDays === 2) return true;
+  const { capacity, balanceUnits, unitsPerCredit, earnedUnitsPerStreakDay } = summary.streakFreeze;
+  // In a short run two spends cannot earn back a credit. One spend followed by just
+  // yesterday's and today's earnings places that spend on yesterday.
+  return earnedUnitsPerStreakDay > 0 && (completed - 2) * earnedUnitsPerStreakDay < unitsPerCredit
+    && balanceUnits === (capacity - 1) * unitsPerCredit + 2 * earnedUnitsPerStreakDay;
+}
+
+// A partial local history can omit the start of the current streak. Rewind only its known suffix.
+export function projectReportedStreak(
+  summary: ProgressSummary,
+  yesterdayChange: "reviewed" | "removed" | null,
+  hasReviewedToday: boolean,
+): Pick<StreakFreezeEvaluation, "currentStreakDays" | "streakFreeze"> {
+  const { streakFreeze: freeze } = summary;
+  const { capacity, unitsPerCredit, earnedUnitsPerStreakDay } = freeze;
+  const lostYesterday = yesterdayChange === "removed";
+  const rewind = Number(summary.hasReviewedToday) + Number(lostYesterday);
+  let currentStreakDays = summary.currentStreakDays - rewind;
+  let balanceUnits = freeze.balanceUnits;
+  // At capacity, a short streak cannot have spent and replenished even one credit.
+  // For longer streaks only the lower bound before the capped earnings is certain.
+  if (balanceUnits < capacity * unitsPerCredit || (summary.currentStreakDays - 1) * earnedUnitsPerStreakDay >= unitsPerCredit) {
+    balanceUnits = Math.max(0, balanceUnits - rewind * earnedUnitsPerStreakDay);
+  }
+  if (yesterdayChange === "reviewed") {
+    balanceUnits += unitsPerCredit;
+  } else if (lostYesterday && currentStreakDays > 0 && balanceUnits >= unitsPerCredit) {
+    balanceUnits += earnedUnitsPerStreakDay - unitsPerCredit;
+    currentStreakDays++;
+  } else if (currentStreakDays <= 0 || lostYesterday) {
+    balanceUnits = getInitialBalanceUnits(streakFreezePolicy);
+    currentStreakDays = 0;
+  }
+  if (hasReviewedToday) {
+    balanceUnits += earnedUnitsPerStreakDay;
+    currentStreakDays++;
+  }
+  return {
+    currentStreakDays,
+    streakFreeze: createStreakFreezeFromFields(balanceUnits, capacity, unitsPerCredit, earnedUnitsPerStreakDay),
+  };
+}
+
+// Evaluate older history once. A live badge only replays dates covered by the Undo stack.
+export function prepareStreakBadge(
+  sortedDates: ReadonlyArray<string>,
+  firstMutableDate: string,
+  today: string,
+): (activeDates: ReadonlyArray<string>) => Pick<StreakFreezeEvaluation, "currentStreakDays" | "streakFreeze"> {
+  const prior = sortedDates.filter((date) => date < firstMutableDate);
+  const recent = sortedDates.filter((date) => date >= firstMutableDate && date <= today);
+  const states = new Map<string, StreakDayState>();
+  const reviewed = applyReviewedDays(createInitialState(streakFreezePolicy), prior, states);
+  const initial = addNonReviewedDaysBeforeReview(reviewed, firstMutableDate, streakFreezePolicy, states);
+  return (activeDates) => {
+    const dates = [...new Set([...recent, ...activeDates])].sort();
+    const days = new Map<string, StreakDayState>();
+    const after = applyReviewedDays(initial, dates, days);
+    const final = addTrailingDaysThroughToday(after, today, streakFreezePolicy, days);
+    return { currentStreakDays: final.currentStreakDays, streakFreeze: createStreakFreeze(final.balanceUnits, streakFreezePolicy) };
+  };
+}
+
 export function evaluateProgressStreakFreeze(
   sortedActiveReviewLocalDates: ReadonlyArray<string>,
   today: string,
@@ -364,15 +450,7 @@ export function evaluateProgressStreakFreeze(
 
   const statesByDate = new Map<string, StreakDayState>();
   const activeReviewLocalDatesThroughToday = sortedActiveReviewLocalDates.filter((reviewDate) => reviewDate <= today);
-  const stateAfterReviews = activeReviewLocalDatesThroughToday.reduce<StreakComputationState>(
-    (state, reviewDate) => addReviewedDay(
-      addNonReviewedDaysBeforeReview(state, reviewDate, streakFreezePolicy, statesByDate),
-      reviewDate,
-      streakFreezePolicy,
-      statesByDate,
-    ),
-    createInitialState(streakFreezePolicy),
-  );
+  const stateAfterReviews = applyReviewedDays(createInitialState(streakFreezePolicy), activeReviewLocalDatesThroughToday, statesByDate);
   const finalState = addTrailingDaysThroughToday(stateAfterReviews, today, streakFreezePolicy, statesByDate);
 
   return {

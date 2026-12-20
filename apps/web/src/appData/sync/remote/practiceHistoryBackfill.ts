@@ -1,7 +1,6 @@
 import { useEffectEvent, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
 import { markIndexedDbOpenRecoveryFailureAndCheckActive, type IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
 import { buildProgressDateContext } from "../../../progress/progressDates";
-import type { ProgressPracticeHistoryWatermark } from "../../../types";
 import type { AppDataContextValue } from "../../context/types";
 import { progressDeferredRefreshDelayMs } from "../../progress/invalidation/deferredProgressRefresh";
 import {
@@ -11,6 +10,7 @@ import {
   useProgressReportOwner,
   type PersonalProgressInput,
   type ProgressReportOwner,
+  type ProgressHistoryMark,
 } from "../../progress/source/pipelines/summarySource";
 import {
   buildProgressSummaryScopeKey,
@@ -47,10 +47,10 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
     if (!session) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, current.signal]);
-    const inactiveMarks = new Map<string, number | undefined>(
+    const inactiveMarks = new Map<string, ProgressHistoryMark | undefined>(
       workspaceIds.filter((id) => id !== activeId).map((id) => [id, undefined]),
     );
-    const pending = new Map<string, { practiceSequenceId: number; controller: AbortController }>();
+    const pending = new Map<string, { mark: ProgressHistoryMark; controller: AbortController }>();
     let running = false;
     let lastDiscoveryAt: number | null = null;
 
@@ -64,12 +64,14 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
       running = true;
       try {
         while (pending.size > 0 && !signal.aborted && navigator.onLine) {
-          const targets = Array.from(pending, ([workspaceId, entry]) => ({
-            workspaceId, practiceSequenceId: entry.practiceSequenceId, signal: entry.controller.signal,
+          const targets = Array.from(pending.values(), (entry) => ({
+            ...entry.mark, signal: entry.controller.signal,
           }));
           await backfillPracticeHistory(session, current.installationId, targets, signal);
           for (const target of targets) {
-            if (!target.signal.aborted && pending.get(target.workspaceId)?.practiceSequenceId === target.practiceSequenceId) {
+            const mark = pending.get(target.workspaceId)?.mark;
+            if (!target.signal.aborted && mark?.practiceSequenceId === target.practiceSequenceId
+              && mark.cancellationSequenceId === target.cancellationSequenceId) {
               pending.delete(target.workspaceId);
             }
           }
@@ -81,19 +83,26 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
     const pullPending = (): void => {
       if (!running && pending.size > 0 && !signal.aborted && navigator.onLine) void drain().catch(reportFailure);
     };
-    const reconcile = (marks: ReadonlyArray<ProgressPracticeHistoryWatermark>): boolean => {
-      const reported = new Map(marks.map(({ workspaceId, practiceSequenceId }) => [workspaceId, practiceSequenceId]));
+    const reconcile = (marks: ReadonlyArray<ProgressHistoryMark>): boolean => {
+      const reported = new Map(marks.map((mark) => [mark.workspaceId, mark]));
       let changed = false;
       for (const [workspaceId, previous] of inactiveMarks) {
-        const next = reported.get(workspaceId);
-        if (next === previous) continue;
+        const mark = reported.get(workspaceId);
+        // Summary and series requests may finish in either order.
+        const next = mark && {
+          workspaceId,
+          practiceSequenceId: Math.max(mark.practiceSequenceId, previous?.practiceSequenceId ?? 0),
+          cancellationSequenceId: Math.max(mark.cancellationSequenceId, previous?.cancellationSequenceId ?? 0),
+        };
+        if (next?.practiceSequenceId === previous?.practiceSequenceId
+          && next?.cancellationSequenceId === previous?.cancellationSequenceId) continue;
         inactiveMarks.set(workspaceId, next);
         const entry = pending.get(workspaceId);
         if (next === undefined) {
           entry?.controller.abort();
           pending.delete(workspaceId);
         } else {
-          pending.set(workspaceId, { practiceSequenceId: next, controller: entry?.controller ?? new AbortController() });
+          pending.set(workspaceId, { mark: next, controller: entry?.controller ?? new AbortController() });
         }
         changed = true;
       }
@@ -121,8 +130,7 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
       else pullPending();
     };
     const unsubscribe = subscribeToPracticeReports((ownerKey, marks, verifiedSummaryScope) => {
-      // Rendered summaries and series can still include workspaces missing from the latest verified report.
-      if (signal.aborted || current.key !== ownerKey || verifiedSummaryScope === undefined) return;
+      if (signal.aborted || current.key !== ownerKey) return;
       if (currentSummaryScope() !== verifiedSummaryScope) return;
       lastDiscoveryAt = performance.now();
       if (reconcile(marks)) pullPending();

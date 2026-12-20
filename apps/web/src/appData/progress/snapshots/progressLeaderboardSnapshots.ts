@@ -8,7 +8,7 @@ import type {
   ProgressLeaderboardWindow,
   ProgressLeaderboardWindowKey,
 } from "../../../types";
-import { progressLeaderboardWindowKeys } from "../../../types";
+import { leaderboardGenerationKey, progressLeaderboardWindowKeys } from "../../../types";
 
 type ProgressLeaderboardRanklessRankingRow = Readonly<{
   kind: ProgressLeaderboardRankingRow["kind"];
@@ -240,10 +240,10 @@ function projectProgressLeaderboardWindow(
   window: ProgressLeaderboardWindow,
   localViewerCounts: ProgressLeaderboardLocalViewerCounts,
 ): ProgressLeaderboardWindow {
-  const viewerCount = Math.max(
-    window.viewer.qualifiedReviewCount,
-    localViewerCounts[window.windowKey],
-  );
+  const additions = localViewerCounts.additions?.[window.windowKey];
+  const current = additions?.generation === leaderboardGenerationKey(window) ? additions : undefined;
+  const projected = (current?.expired ? 0 : window.viewer.qualifiedReviewCount) + (current?.count ?? 0);
+  const viewerCount = Math.max(localViewerCounts[window.windowKey], projected);
 
   if (viewerCount === window.viewer.qualifiedReviewCount) {
     return window;

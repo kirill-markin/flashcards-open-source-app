@@ -269,6 +269,20 @@ describe("ReviewScreen filter controls", () => {
     expect(window.location.hash).toBe("");
   });
 
+  it("keeps the streak shortcut available without reporting a zero until progress loads", async () => {
+    const state = getState();
+    const empty = state.reviewProgressBadge;
+    state.reviewProgressBadge = { ...empty, unavailable: true };
+    await renderReviewScreen();
+    const badge = getContainer().querySelector("[data-testid='review-progress-badge']");
+    expect(badge?.getAttribute("aria-label")).toBe("Streak");
+    expect(badge?.querySelector(".review-progress-badge-value")).toBeNull();
+    state.reviewProgressBadge = empty;
+    await rerenderReviewScreen();
+    expect(badge?.querySelector(".review-progress-badge-value")?.textContent).toBe("0");
+    expect(badge?.getAttribute("aria-label")).toContain("0 days");
+  });
+
   it("renders the review leaderboard rank when the cached leaderboard snapshot has a placement", async () => {
     const state = getState();
     const card = createCard({

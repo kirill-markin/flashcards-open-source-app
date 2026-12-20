@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { studyCardEditMarkerSchema, studyPullRequestSchema, studyPushOperationSchema } from "../studyActions/contract";
 import { normalizeOnboardingDemo } from "../../cards/onboardingDemo";
 import { cardStatusSchema } from "../../cards/status";
 import { HttpError } from "../../shared/errors";
@@ -228,6 +229,7 @@ const cardSnapshotInputSchema = cardSnapshotSchema.extend({
   cardType: cardTypeSchema.optional(),
   status: cardStatusSchema.optional(),
   statusOnly: z.never().optional(),
+  contentOnly: z.never().optional(),
   metadata: cardMetadataSchema.optional(),
   // TODO(old-mobile-cutoff): Remove legacy effort input during final sync wire-drop cleanup.
   effortLevel: effortLevelSchema.optional(),
@@ -241,6 +243,7 @@ export const cardPayloadSchema = cardSnapshotSchema.extend({
 });
 
 const deckSnapshotSchema = z.object({
+  contentOnly: z.never().optional(),
   deckId: z.string().min(1),
   name: z.string().min(1),
   filterDefinition: deckFilterDefinitionSchema,
@@ -261,6 +264,7 @@ export const deckPayloadSchema = deckSnapshotSchema.extend({
 });
 
 const mediaAssetSnapshotSchema = z.object({
+  contentOnly: z.never().optional(),
   mediaAssetId: z.string().min(1),
   workspaceId: z.string().min(1),
   mimeType: z.string().regex(mediaAssetMimeTypePattern),
@@ -298,6 +302,7 @@ export const reviewDeferralPayloadSchema = z.union([
 export type ReviewDeferralPayload = Readonly<z.infer<typeof reviewDeferralPayloadSchema>>;
 
 const workspaceSchedulerSettingsSnapshotSchema = z.object({
+  contentOnly: z.never().optional(),
   algorithm: z.literal("fsrs-6"),
   desiredRetention: z.number().gt(0).lt(1),
   learningStepsMinutes: z.array(z.number().int().positive()).min(1),
@@ -314,6 +319,7 @@ export const workspaceSchedulerSettingsPayloadSchema = workspaceSchedulerSetting
 });
 
 const reviewEventPushPayloadSchema = z.object({
+  contentOnly: z.never().optional(),
   reviewEventId: z.string().min(1),
   cardId: z.string().min(1),
   clientEventId: z.string().min(1),
@@ -355,6 +361,7 @@ const mediaAssetBootstrapPushPayloadSchema = mediaAssetSnapshotSchema.extend({
 const syncWriteEntitySchema = z.object({
   entityId: z.string().min(1),
   statusOnly: z.never().optional(),
+  contentOnly: z.never().optional(),
 });
 
 const baseOperationSchema = syncWriteEntitySchema.extend({
@@ -366,15 +373,23 @@ const cardSnapshotOperationSchema = baseOperationSchema.extend({
   entityType: z.literal("card"),
   action: z.literal("upsert"),
   statusOnly: z.undefined().optional(),
+  contentOnly: z.undefined().optional(),
   payload: cardSnapshotInputSchema,
 });
 
-const cardOperationSchema = z.discriminatedUnion("statusOnly", [
-  cardSnapshotOperationSchema,
+const cardOperationSchema = z.discriminatedUnion("contentOnly", [
+  z.discriminatedUnion("statusOnly", [
+    cardSnapshotOperationSchema,
+    cardSnapshotOperationSchema.extend({
+      entityId: z.guid(),
+      statusOnly: z.literal(true),
+      payload: cardSnapshotInputSchema.extend({ cardId: z.guid(), status: cardStatusSchema, deletedAt: z.null() }),
+    }),
+  ]),
   cardSnapshotOperationSchema.extend({
+    ...studyCardEditMarkerSchema.shape,
     entityId: z.guid(),
-    statusOnly: z.literal(true),
-    payload: cardSnapshotInputSchema.extend({ cardId: z.guid(), status: cardStatusSchema, deletedAt: z.null() }),
+    payload: cardSnapshotInputSchema.extend({ cardId: z.guid() }),
   }),
 ]);
 
@@ -382,6 +397,7 @@ const guestDemoCleanupOperationSchema = baseOperationSchema.extend({
   entityType: z.literal("card"),
   action: z.literal("delete_guest_demo"),
   payload: z.object({
+    contentOnly: z.never().optional(),
     expectedLastOperationId: z.string().min(1),
     expectedClientUpdatedAt: z.string().datetime(),
   }),
@@ -457,12 +473,16 @@ const practiceAnswerOperationSchema = reviewModeOperationSchema.extend({
 
 // Only a row with an addressable outbox identity can receive its own terminal rejection.
 const reviewModePushOperationSchema = z.looseObject({
-  entityType: z.enum(["review_deferral", "practice_answer"]),
+  entityType: z.enum(["review_deferral", "practice_answer", "study_action", "study_undo"]),
   operationId: z.string().regex(/\S/),
   entityId: z.string().regex(/\S/),
 }).transform((operation) => {
   const { operationId, entityType, entityId } = operation;
-  const schema = entityType === "practice_answer" ? practiceAnswerOperationSchema : reviewDeferralOperationSchema;
+  const schema = entityType === "practice_answer" ? practiceAnswerOperationSchema
+    : entityType === "review_deferral" ? reviewDeferralOperationSchema : studyPushOperationSchema;
+  if (typeof operation.payload === "object" && operation.payload !== null && "contentOnly" in operation.payload) {
+    return { operationId, entityType, entityId, validationError: "contentOnly cannot appear inside payload" };
+  }
   const parsed = schema.safeParse(operation);
   if (parsed.success) return parsed.data;
 
@@ -483,6 +503,7 @@ const syncPushInputBaseSchema = z.object({
   installationId: installationIdSchema,
   platform: platformSchema,
   statusOnly: z.never().optional(),
+  contentOnly: z.never().optional(),
   appVersion: z.string().min(1).nullable().optional(),
   osName: osNameSchema,
   deviceType: deviceTypeSchema,
@@ -526,6 +547,7 @@ const syncPullInputSchema = z.object({
   deviceType: deviceTypeSchema,
   isAutomation: automationDeclarationSchema,
   isTestDistribution: testDistributionDeclarationSchema,
+  study: studyPullRequestSchema.optional(),
   afterHotChangeId: z.number().int().nonnegative(),
   limit: z.number().int().positive().max(syncIncrementalPullLimit),
   includeMediaAssets: z.boolean().optional(),
@@ -556,6 +578,7 @@ const syncBootstrapPushInputSchema = z.object({
   installationId: installationIdSchema,
   platform: platformSchema,
   statusOnly: z.never().optional(),
+  contentOnly: z.never().optional(),
   appVersion: z.string().min(1).nullable().optional(),
   osName: osNameSchema,
   deviceType: deviceTypeSchema,

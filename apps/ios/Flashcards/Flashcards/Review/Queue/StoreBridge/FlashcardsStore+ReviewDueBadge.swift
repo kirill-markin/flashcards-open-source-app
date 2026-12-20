@@ -67,9 +67,8 @@ extension FlashcardsStore {
             let filter = self.selectedReviewFilter
             let reviewDueSourceVersion = self.reviewDueSourceVersion
             let reviewScheduleVersion = self.reviewScheduleVersion
-            let resolvedReviewQuery = try database.loadResolvedReviewQuery(
-                workspaceId: workspaceId,
-                reviewFilter: filter
+            let resolvedReviewQuery = try self.resolveStudySelection(
+                database: database, workspaceId: workspaceId, filter: filter
             )
             guard isMissingDeckReviewFilterFallback(
                 requestedReviewFilter: filter,

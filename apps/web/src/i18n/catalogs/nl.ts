@@ -1248,6 +1248,8 @@ const nlCatalog: TranslationCatalog = {
     copyFailed: "Kopiëren mislukt.",
     selectTextAriaLabel: "Tekst selecteren en kopiëren: {{side}}",
     actions: {
+      back: "Terug",
+      backAriaLabel: "Terug, antwoord verbergen",
       browsePublicDecks: "Openbare kaartensets bekijken",
       createCard: "Handmatig een kaart maken",
       createWithAi: "Kaarten maken met AI",
@@ -1257,6 +1259,8 @@ const nlCatalog: TranslationCatalog = {
       retry: "Opnieuw proberen",
       revealAnswer: "Antwoord tonen",
       reviewAllCards: "Alle kaarten herhalen · {{count}} te herhalen",
+      undo: "Ongedaan maken",
+      undoAriaLabel: "Laatste leeractie ongedaan maken",
     },
     aiOpenAriaLabel: "{{side}} van de kaart openen in de AI-chat",
     repetitionBadgeAriaLabel: "Herhalingen: {{value}}",
@@ -1271,7 +1275,9 @@ const nlCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "De formule kon niet worden weergegeven.",
       schedulerUnavailable: "Plannerinstellingen van de werkruimte zijn niet geladen",
-      storageFull: "Maak opslagruimte vrij op dit apparaat en beoordeel de kaart opnieuw.",
+      storageFull: "Maak ruimte vrij op dit apparaat en probeer het opnieuw.",
+      studyChanged: "De kaart of je studievoortgang is gewijzigd. Synchroniseer en probeer het opnieuw.",
+      undoConflict: "Deze actie kon niet ongedaan worden gemaakt omdat je leervoortgang is gewijzigd.",
     },
     leaderboardShortcut: {
       ariaLabel: "Ranglijst openen",

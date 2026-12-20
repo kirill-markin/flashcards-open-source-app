@@ -70,7 +70,7 @@ class AppDatabaseMigration30To31Test {
 
         val database = openDatabase(context = context)
         try {
-            assertEquals(35, database.openHelper.writableDatabase.version)
+            assertEquals(37, database.openHelper.writableDatabase.version)
             val transferDao = database.mediaTransferDao()
             val dueUploads = transferDao.loadDueMediaTransfersByKind(
                 workspaceId = workspaceId,

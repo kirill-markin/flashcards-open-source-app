@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Se recuperează datele locale";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Ține acest ecran deschis cât timp aplicația reconectează datele locale de pe acest dispozitiv la spațiul de lucru recuperat.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Recuperarea datelor locale a eșuat.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Spațiul de lucru pentru recuperare s-a schimbat. Datele tale sunt salvate pe acest dispozitiv. Trimite detaliile tehnice echipei de asistență.";
+"settings.sync.schedulerDeliveryUnknown" = "Nu putem verifica dacă setările de planificare au fost sincronizate. Datele tale sunt salvate pe acest dispozitiv. Trimite detaliile tehnice echipei de asistență.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Restabilește sesiunea inițială de invitat pentru a transfera istoricul de studiu. Răspunsurile tale sunt salvate pe acest dispozitiv.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Încearcă din nou; datele locale rămân pe acest dispozitiv.";
 "settings.account.cloudSignIn.technicalDetails" = "Detalii tehnice";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Copiază detaliile tehnice";

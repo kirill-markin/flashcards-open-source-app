@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "स्थानिक डेटा पुनर्प्राप्त करत आहे";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "अ‍ॅप या उपकरणावरील स्थानिक डेटा तुमच्या पुनर्प्राप्त कार्यक्षेत्राशी पुन्हा जोडत असताना ही स्क्रीन उघडी ठेवा.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "स्थानिक डेटा पुनर्प्राप्ती अयशस्वी झाली.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "पुनर्प्राप्तीसाठीचे कार्यक्षेत्र बदलले आहे. तुमचा डेटा या डिव्हाइसवर जतन केला आहे. तांत्रिक तपशील सहाय्य टीमला पाठवा.";
+"settings.sync.schedulerDeliveryUnknown" = "शेड्युलरची सेटिंग्ज सिंक झाली आहेत की नाही हे पडताळता येत नाही. तुमचा डेटा या डिव्हाइसवर जतन केला आहे. तांत्रिक तपशील सहाय्य टीमला पाठवा.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "अभ्यासाचा इतिहास हस्तांतरित करण्यासाठी मूळ अतिथी सत्र पुनर्संचयित करा. तुमची उत्तरे या डिव्हाइसवर जतन केली आहेत.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "पुन्हा प्रयत्न करा; स्थानिक डेटा या उपकरणावर राहतो.";
 "settings.account.cloudSignIn.technicalDetails" = "तांत्रिक तपशील";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "तांत्रिक तपशील कॉपी करा";

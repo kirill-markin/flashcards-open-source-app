@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Återställer lokala data";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Håll skärmen öppen medan appen återansluter lokala data på den här enheten till din återställda arbetsyta.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Återställning av lokala data misslyckades.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Arbetsytan för återställning har ändrats. Dina data finns sparade på den här enheten. Skicka den tekniska informationen till supporten.";
+"settings.sync.schedulerDeliveryUnknown" = "Vi kan inte bekräfta om schemaläggarens inställningar har synkroniserats. Dina data finns sparade på den här enheten. Skicka den tekniska informationen till supporten.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Återställ den ursprungliga gästsessionen för att överföra din studiehistorik. Dina svar är sparade på den här enheten.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Försök igen. Lokala data finns kvar på den här enheten.";
 "settings.account.cloudSignIn.technicalDetails" = "Tekniska uppgifter";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopiera tekniska uppgifter";

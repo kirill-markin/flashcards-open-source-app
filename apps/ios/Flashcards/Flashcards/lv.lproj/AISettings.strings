@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Atkopj vietējos datus";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Turiet šo ekrānu atvērtu, kamēr lietotne atkārtoti saista šīs ierīces vietējos datus ar atkopto darbvietu.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Vietējo datu atkopšana neizdevās.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Atkopšanas darbvieta ir mainījusies. Jūsu dati ir saglabāti šajā ierīcē. Nosūtiet tehnisko informāciju atbalsta komandai.";
+"settings.sync.schedulerDeliveryUnknown" = "Nevaram pārbaudīt, vai plānotāja iestatījumi ir sinhronizēti. Jūsu dati ir saglabāti šajā ierīcē. Nosūtiet tehnisko informāciju atbalsta komandai.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Lai pārsūtītu mācību vēsturi, atjaunojiet sākotnējo viesa sesiju. Atbildes ir saglabātas šajā ierīcē.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Mēģiniet vēlreiz; vietējie dati paliek šajā ierīcē.";
 "settings.account.cloudSignIn.technicalDetails" = "Tehniskā informācija";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopēt tehnisko informāciju";

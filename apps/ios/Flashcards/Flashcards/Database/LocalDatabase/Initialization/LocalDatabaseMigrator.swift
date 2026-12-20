@@ -40,8 +40,7 @@ struct LocalDatabaseMigrator {
 
         if schemaVersion == 0 {
             try self.core.inTransaction {
-                try self.runBaseSchemaMigrationSQL()
-                try self.setSchemaVersion(version: LocalDatabaseSchema.currentVersion)
+                try self.createCurrentSchema()
             }
             return
         }
@@ -143,6 +142,13 @@ struct LocalDatabaseMigrator {
                     try self.setSchemaVersion(version: schemaVersion)
                 }
                 continue
+            case 33:
+                schemaVersion = 34
+                try self.core.inTransaction {
+                    try self.core.executeScript(sql: LocalDatabaseSchema.studySQL, errorContext: "Failed to create study history")
+                    try self.setSchemaVersion(version: schemaVersion)
+                }
+                continue
             default:
                 throw LocalStoreError.database("Unsupported local schema version: \(schemaVersion)")
             }
@@ -155,6 +161,11 @@ struct LocalDatabaseMigrator {
         if startingSchemaVersion < 7 {
             try self.rebuildCardTagsReadModel()
         }
+    }
+
+    func createCurrentSchema() throws {
+        try self.runBaseSchemaMigrationSQL()
+        try self.setSchemaVersion(version: LocalDatabaseSchema.currentVersion)
     }
 
     func resetLocalSchema() throws {

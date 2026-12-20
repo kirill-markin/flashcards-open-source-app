@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.data.local.repository.cloudsync.sync
 
 import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPushResponse
@@ -13,11 +14,13 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteReviewHist
 import com.flashcardsopensourceapp.data.local.cloud.sync.dispatchedCardCreateKey
 import com.flashcardsopensourceapp.data.local.cloud.sync.dispatchedCardReplayKey
 import com.flashcardsopensourceapp.data.local.cloud.sync.outboxBatchLimit
+import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
 import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDeckFilterDefinitionJson
 import com.flashcardsopensourceapp.data.local.model.cards.CardImportText
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
@@ -64,6 +67,45 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
     @After
     fun tearDown() {
         environment.close()
+    }
+
+    private fun resumeBootstrap(
+        baseGateway: FakeCloudRemoteGateway,
+        resumedGateway: FakeCloudRemoteGateway,
+        remoteEdit: String?
+    ): CloudRemoteGateway {
+        val entries = baseGateway.bootstrapPushBodies.single().getJSONArray("entries")
+        val cards = List(entries.length(), entries::getJSONObject).filter { it.getString("entityType") == "card" }.map {
+            val payload = JSONObject(it.getJSONObject("payload").toString())
+            if (remoteEdit != null) {
+                payload.put("frontText", remoteEdit).put("clientUpdatedAt", formatIsoTimestamp(500L))
+                    .put("lastOperationId", "7fd8e387-65fd-42cc-9d51-47f125256edf")
+            }
+            RemoteBootstrapEntry(SyncEntityType.CARD, it.getString("entityId"), "upsert", payload)
+        }
+        val settings = List(entries.length(), entries::getJSONObject).single {
+            it.getString("entityType") == "workspace_scheduler_settings"
+        }
+        return object : CloudRemoteGateway by resumedGateway {
+            override suspend fun bootstrapPull(
+                apiBaseUrl: String, authorizationHeader: String, workspaceId: String, body: JSONObject
+            ): RemoteBootstrapPullResponse {
+                val page = resumedGateway.bootstrapPull(apiBaseUrl, authorizationHeader, workspaceId, body)
+                if (body.isNull("cursor")) {
+                    val first = RemoteBootstrapEntry(
+                        SyncEntityType.WORKSPACE_SCHEDULER_SETTINGS, workspaceId, "upsert", settings.getJSONObject("payload")
+                    )
+                    return page.copy(entries = listOf(first), nextCursor = "cards", hasMore = true)
+                }
+                assertEquals("cards", body.getString("cursor"))
+                return page.copy(entries = cards)
+            }
+
+            override suspend fun importReviewHistory(
+                apiBaseUrl: String, authorizationHeader: String, workspaceId: String, body: JSONObject
+            ): RemoteReviewHistoryImportResponse =
+                resumedGateway.importReviewHistory(apiBaseUrl, authorizationHeader, workspaceId, body).copy(nextReviewSequenceId = 42L)
+        }
     }
 
     @Test
@@ -119,6 +161,13 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
             environment.database.cardDao().loadCards(workspaceId).single { it.frontText == "Live card" }
         }
         val dao = environment.database.outboxDao()
+        if (scenario == CardReplayScenario.COLD_RETRY) {
+            // Migration 22→23 left the nullable log column empty and the original append unchanged.
+            val append = dao.loadAllOutboxEntries(workspaceId).single { it.entityId == queuedReview.reviewLogId }
+            val legacy = JSONObject(append.payloadJson)
+            assertEquals(JSONObject.NULL, legacy.remove("reviewedTimeZone"))
+            dao.updateOutboxPayload(append.outboxEntryId, legacy.toString())
+        }
         // Simulate enqueue wall time moving backward after the create, without rewriting wire timestamps.
         environment.database.openHelper.writableDatabase.execSQL(
             "UPDATE outbox_entries SET createdAtMillis = 1 WHERE entityId = ? OR " +
@@ -135,7 +184,8 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
         val base = if (scenario == CardReplayScenario.HYDRATED_SWITCH) {
             FakeCloudRemoteGateway.forCreatedWorkspace(target, bootstrapRemoteIsEmpty = true)
         } else FakeCloudRemoteGateway.forBootstrapPushScenario(listOf(true, false), emptyList())
-        base.registerLinkedWorkspace(workspaceId)
+        if (scenario == CardReplayScenario.HYDRATED_SWITCH) base.registerStudyForkSource(workspaceId)
+        else base.registerLinkedWorkspace(workspaceId)
         val serverHistory = mutableListOf<RemoteSyncChange>()
         val replay = mutableListOf<JSONObject>()
         val serverReviews = mutableSetOf<String>()
@@ -179,6 +229,7 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
                 }
                 val expectedSize = when (attempts) {
                     1 -> outboxBatchLimit
+                    3 -> 3
                     4 -> 1
                     else -> 2
                 }
@@ -207,13 +258,25 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
             ): RemotePullResponse {
                 if (workspaceId == target.workspaceId) return RemotePullResponse(emptyList(), 500, false, null)
                 pulls++
-                val expectedOperations = if (scenario == CardReplayScenario.COLD_RETRY) outbox else outbox.dropLast(1)
+                if (scenario == CardReplayScenario.HYDRATED_SWITCH) {
+                    assertFalse(serverHistory.last { it.entityId == discarded.cardId }.payload.isNull("deletedAt"))
+                    val canonical = serverHistory.associateBy { it.entityId }.values
+                        .filter { it.changeId > body.getLong("afterHotChangeId") }.sortedBy { it.changeId }
+                    return base.pull(apiBaseUrl, authorizationHeader, workspaceId, body).copy(
+                        changes = canonical, nextHotChangeId = serverHistory.last().changeId
+                    )
+                }
+                val expectedOperations = if (scenario == CardReplayScenario.COLD_RETRY) {
+                    outbox.take(outboxBatchLimit) + outbox.first() + outbox.drop(outboxBatchLimit)
+                } else outbox.dropLast(1)
                 assertEquals(expectedOperations.map { it.outboxEntryId }, sent)
                 assertFalse(syncLocalStore.hasPendingBootstrapCardReplay(workspaceId))
                 assertNotNull(environment.database.cardDao().loadCard(discarded.cardId)?.deletedAtMillis)
                 val discardedHistory = serverHistory.filter { it.entityId == discarded.cardId }
                 return if (pulls == 1) {
-                    RemotePullResponse(listOf(discardedHistory.first()), discardedHistory.first().changeId, true, null)
+                    val old = serverHistory.last { it.entityId == oldCardId }
+                    val firstPage = listOf(old, discardedHistory.first()).filter { it.changeId <= discardedHistory.first().changeId }
+                    RemotePullResponse(firstPage, discardedHistory.first().changeId, true, null)
                 } else {
                     val remainder = serverHistory.filter { it.changeId > discardedHistory.first().changeId }
                     if (scenario == CardReplayScenario.HYDRATED_SYNC) {
@@ -243,7 +306,8 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
             }
             assertEquals(0, pulls)
             assertTrue(syncLocalStore.hasPendingBootstrapCardReplay(workspaceId))
-            assertEquals(outbox.drop(outboxBatchLimit).map { it.outboxEntryId }, dao.loadAllOutboxEntries(workspaceId).map { it.outboxEntryId })
+            val retained = outbox.take(1) + outbox.drop(outboxBatchLimit)
+            assertEquals(retained.map { it.outboxEntryId }, dao.loadAllOutboxEntries(workspaceId).map { it.outboxEntryId })
             assertEquals(scenario == CardReplayScenario.HYDRATED_SWITCH,
                 requireNotNull(environment.database.syncStateDao().loadSyncState(workspaceId)).hasHydratedHotState)
             assertNotNull(environment.database.cardDao().loadCard(discarded.cardId)?.deletedAtMillis)
@@ -298,7 +362,7 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
         assertFalse(serverHistory.last { it.entityId == discarded.cardId }.payload.isNull("deletedAt"))
         assertEquals(setOf(queuedReview.reviewLogId), serverReviews)
         val finalWorkspace = if (scenario == CardReplayScenario.HYDRATED_SWITCH) target.workspaceId else workspaceId
-        assertEquals(if (scenario == CardReplayScenario.HYDRATED_SWITCH) 0 else 2, pulls)
+        assertEquals(2, pulls)
         assertEquals(if (scenario == CardReplayScenario.HYDRATED_SYNC) 1 else 0, dao.countOutboxEntriesForWorkspace(finalWorkspace))
         val finalCard = environment.database.cardDao().loadCards(finalWorkspace).single { it.frontText == discarded.frontText }
         assertNotNull(finalCard.deletedAtMillis)
@@ -700,11 +764,9 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
         assertEquals(formatIsoTimestamp(historicalReview.reviewedAtMillis), importedHistory.getString("reviewedAtClient"))
         assertEquals(historicalReview.reviewedAtServerIso, importedHistory.getString("reviewedAtServer"))
         val remaining = database.outboxDao().loadAllOutboxEntries(workspaceId)
-        // The source-only path leaves acknowledged status writes for normal pull reconciliation.
-        assertTrue(remaining.all {
-            entryPoint == ColdReplayEntryPoint.SOURCE_DRAIN &&
-                it.entityType == "card" && !JSONObject(it.payloadJson).isNull("status")
-        })
+        if (entryPoint == ColdReplayEntryPoint.SOURCE_DRAIN) {
+            assertEquals(listOf(firstCard.cardId), remaining.map { it.entityId })
+        } else assertTrue(remaining.isEmpty())
         assertFalse(runtime.syncLocalStore.hasDispatchedCardReplay(workspaceId))
         assertFalse(requireNotNull(database.syncStateDao().loadSyncState(workspaceId)).pendingReviewHistoryImport)
     }
@@ -739,11 +801,12 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
         val created = environment.database.cardDao().loadCards(workspaceId).single { it.frontText == "Created in source" }
         val create = environment.database.outboxDao().loadAllOutboxEntries(workspaceId).single()
         val target = createCloudWorkspaceSummary("workspace-new", "Remote", 200L, true)
-        val base = FakeCloudRemoteGateway.forCreatedWorkspace(target, bootstrapRemoteIsEmpty = bootstrap)
-        base.registerLinkedWorkspace(workspaceId)
+        val base = FakeCloudRemoteGateway.forCreatedWorkspace(target, bootstrapRemoteIsEmpty = true)
+        if (coldForkConflict) base.registerLinkedWorkspace(workspaceId) else base.registerStudyForkSource(workspaceId)
         var lostResponse = false
         var sawConflict = false
         var cleanedSource = false
+        var canonicalDelete: RemoteSyncChange? = null
         var committedSourceCards = emptyList<RemoteBootstrapEntry>()
         val oldReview = environment.database.reviewLogDao().loadReviewLogs().single()
         val review = oldReview.copy(reviewLogId = "late-review", clientEventId = "late-event", cardId = created.cardId)
@@ -816,8 +879,26 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
                 assertEquals(formatIsoTimestamp(created.createdAtMillis), replayedCreate.getString("createdAt"))
                 assertFalse(replayedCreate.has(dispatchedCardCreateKey))
                 assertFalse(replayedDelete.has(dispatchedCardReplayKey))
+                val operation = entries.getJSONObject(2)
+                canonicalDelete = RemoteSyncChange(
+                    101, SyncEntityType.CARD, cardId, "upsert", JSONObject(replayedDelete.toString())
+                        .put("clientUpdatedAt", operation.getString("clientUpdatedAt"))
+                        .put("lastOperationId", operation.getString("operationId"))
+                )
                 cleanedSource = true
                 return base.push(apiBaseUrl, authorizationHeader, workspaceId, body)
+            }
+
+            override suspend fun pull(
+                apiBaseUrl: String, authorizationHeader: String, workspaceId: String, body: JSONObject
+            ): RemotePullResponse {
+                val response = base.pull(apiBaseUrl, authorizationHeader, workspaceId, body)
+                if (workspaceId != created.workspaceId) return response
+                val change = requireNotNull(canonicalDelete)
+                return response.copy(
+                    changes = listOf(change).filter { it.changeId > body.getLong("afterHotChangeId") },
+                    nextHotChangeId = change.changeId
+                )
             }
 
             override suspend fun createWorkspace(
@@ -912,14 +993,23 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
         assertEquals(1, baseGateway.bootstrapPushBodies.size)
         assertTrue(baseGateway.importReviewHistoryBodies.isEmpty())
 
+        val verified = FakeCloudRemoteGateway.forReviewHistoryImportScenario(
+            listOf(false), listOf(IOException("Interrupted after matching the second page"))
+        )
+        verified.registerLinkedWorkspace(workspaceId)
+        val retry = environment.createSyncRepository(resumeBootstrap(baseGateway, verified, remoteEdit = null))
+        assertEquals("Interrupted after matching the second page", runCatching { retry.syncNow() }.exceptionOrNull()?.message)
+        assertEquals(1, verified.importReviewHistoryBodies.size)
+
         val resumedGateway = FakeCloudRemoteGateway.forReviewHistoryImportScenario(
             bootstrapRemoteIsEmptyResponses = listOf(false),
             importReviewHistoryErrors = emptyList()
         )
         resumedGateway.registerLinkedWorkspace(workspaceId = workspaceId)
-        val resumedRepository = environment.createSyncRepository(remoteGateway = resumedGateway)
+        val resumedRepository = environment.createSyncRepository(resumeBootstrap(baseGateway, resumedGateway, "Remote edit"))
 
         resumedRepository.syncNow()
+        assertEquals("Remote edit", environment.database.cardDao().loadCards(workspaceId).single().frontText)
 
         val importedReviewEvent = resumedGateway.importReviewHistoryBodies.single()
             .getJSONArray("reviewEvents")
@@ -932,17 +1022,73 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
         assertEquals("card-$workspaceId", importedReviewEvent.getString("cardId"))
         assertFalse(completedSyncState.pendingReviewHistoryImport)
         assertTrue(completedSyncState.hasHydratedReviewHistory)
-        assertEquals(listOf(workspaceId), resumedGateway.bootstrapPullWorkspaceIds)
+        assertEquals(setOf(workspaceId), resumedGateway.bootstrapPullWorkspaceIds.toSet())
+        assertEquals("cards", resumedGateway.bootstrapPullBodies.last().getString("cursor"))
+        assertEquals(0L, resumedGateway.pullReviewHistoryBodies.single().getLong("afterReviewSequenceId"))
         assertTrue(resumedGateway.bootstrapPushBodies.isEmpty())
         assertEquals(
             listOf(
-                "bootstrap_pull",
                 "import_review_history",
                 "pull",
                 "pull_review_history"
             ),
-            resumedGateway.syncRequestEvents
+            resumedGateway.syncRequestEvents.dropWhile { it == "bootstrap_pull" }
         )
+    }
+
+    @Test
+    fun delayedFirstBootstrapWinsAfterEmptyRetryProbe() = runBlocking {
+        val workspace = environment.requireLocalWorkspaceId()
+        environment.seedWorkspaceData(workspace)
+        environment.prepareLinkedCloudIdentity(workspace)
+        val first = FakeCloudRemoteGateway.forBootstrapPushScenario(listOf(true), listOf(CancellationException("Delayed")))
+        first.registerLinkedWorkspace(workspace)
+        val original = environment.createSyncRepository(first)
+        assertTrue(runCatching { original.syncNow() }.exceptionOrNull() is CancellationException)
+
+        val occupied = CloudRemoteException("No longer empty", 409, null, "SYNC_BOOTSTRAP_NOT_EMPTY", null, null, false)
+        val second = FakeCloudRemoteGateway.forBootstrapPushScenario(listOf(true), listOf(occupied))
+        second.registerLinkedWorkspace(workspace)
+        val retry = environment.createSyncRepository(second)
+        assertEquals(occupied, runCatching { retry.syncNow() }.exceptionOrNull())
+        assertTrue(second.importReviewHistoryBodies.isEmpty())
+        verifyUnconfirmedBootstrapRetry(workspace, first)
+    }
+
+    @Test
+    fun inconsistentBootstrapCountRequiresMatchingRemoteOperationBeforeHistoryImport() = runBlocking {
+        val workspace = environment.requireLocalWorkspaceId()
+        environment.seedWorkspaceData(workspace)
+        environment.prepareLinkedCloudIdentity(workspace)
+        val base = FakeCloudRemoteGateway.forBootstrapPushScenario(listOf(true), emptyList())
+        base.registerLinkedWorkspace(workspace)
+        val gateway = object : CloudRemoteGateway by base {
+            override suspend fun bootstrapPush(
+                apiBaseUrl: String, authorizationHeader: String, workspaceId: String, body: JSONObject
+            ): RemoteBootstrapPushResponse = base.bootstrapPush(apiBaseUrl, authorizationHeader, workspaceId, body)
+                .copy(appliedEntriesCount = 0)
+        }
+        val failure = runCatching { environment.createSyncRepository(gateway).syncNow() }.exceptionOrNull()
+        assertTrue(failure is CloudContractMismatchException)
+        assertTrue(base.importReviewHistoryBodies.isEmpty())
+        verifyUnconfirmedBootstrapRetry(workspace, base)
+    }
+
+    private suspend fun verifyUnconfirmedBootstrapRetry(workspace: String, first: FakeCloudRemoteGateway) {
+        val unrelated = FakeCloudRemoteGateway.forReviewHistoryImportScenario(listOf(false), emptyList())
+        unrelated.registerLinkedWorkspace(workspace)
+        val unverified = environment.createSyncRepository(resumeBootstrap(first, unrelated, "Unverified card"))
+        val failure = runCatching { unverified.syncNow() }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException && failure.message.orEmpty().contains("does not match"))
+        assertTrue(unrelated.importReviewHistoryBodies.isEmpty())
+        assertEquals("Question", environment.database.cardDao().loadCards(workspace).single().frontText)
+
+        val committed = FakeCloudRemoteGateway.forReviewHistoryImportScenario(listOf(false), emptyList())
+        committed.registerLinkedWorkspace(workspace)
+        environment.createSyncRepository(resumeBootstrap(first, committed, remoteEdit = null)).syncNow()
+        assertEquals(1, committed.importReviewHistoryBodies.size)
+        assertTrue(committed.bootstrapPushBodies.isEmpty())
+        assertFalse(requireNotNull(environment.database.syncStateDao().loadSyncState(workspace)).pendingReviewHistoryImport)
     }
 
     @Test
@@ -1039,14 +1185,40 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
         assertEquals(1, baseGateway.bootstrapPushBodies.size)
         assertTrue(baseGateway.importReviewHistoryBodies.isEmpty())
 
+        val preferences = environment.cloudPreferencesStore
+        suspend fun requireIsolatedUpload(user: String, workspace: String) {
+            val other = FakeCloudRemoteGateway.forReviewHistoryImportScenario(listOf(false), emptyList())
+            preferences.updateCloudSettings(CloudAccountState.LINKED, user, workspace, null, workspace)
+            val failure = runCatching {
+                runCloudSyncCore(
+                    preferences.currentCloudSettings(), workspace,
+                    CloudSyncSession(preferences.currentServerConfiguration().apiBaseUrl, "Bearer other", user),
+                    "1.0.0", resumeBootstrap(baseGateway, other, "Unrelated edit"), preferences,
+                    environment.createSyncLocalStore(), CloudWorkspaceForkRecoveryMode.DISABLED
+                )
+            }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException && failure.message.orEmpty().contains("no longer empty"))
+            assertTrue(other.importReviewHistoryBodies.isEmpty())
+            assertEquals("Question", environment.database.cardDao().loadCards(workspaceId).single().frontText)
+        }
+        requireIsolatedUpload("other-user", workspaceId)
+        val replacement = "replacement-workspace"
+        environment.createWorkspaceShell(replacement, 200L)
+        environment.database.syncStateDao().insertSyncState(interruptedSyncState.copy(workspaceId = replacement))
+        requireIsolatedUpload("user-1", replacement)
+        environment.database.syncStateDao().deleteSyncState(replacement)
+        environment.database.workspaceDao().deleteWorkspace(replacement)
+        environment.prepareLinkedCloudIdentity(workspaceId)
+
         val resumedGateway = FakeCloudRemoteGateway.forReviewHistoryImportScenario(
             bootstrapRemoteIsEmptyResponses = listOf(false),
             importReviewHistoryErrors = emptyList()
         )
         resumedGateway.registerLinkedWorkspace(workspaceId = workspaceId)
-        val resumedRepository = environment.createSyncRepository(remoteGateway = resumedGateway)
+        val resumedRepository = environment.createSyncRepository(resumeBootstrap(baseGateway, resumedGateway, "Remote edit"))
 
         resumedRepository.syncNow()
+        assertEquals("Remote edit", environment.database.cardDao().loadCards(workspaceId).single().frontText)
 
         val importedReviewEvent = resumedGateway.importReviewHistoryBodies.single()
             .getJSONArray("reviewEvents")
@@ -1059,16 +1231,17 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
         assertEquals("card-$workspaceId", importedReviewEvent.getString("cardId"))
         assertFalse(completedSyncState.pendingReviewHistoryImport)
         assertTrue(completedSyncState.hasHydratedReviewHistory)
-        assertEquals(listOf(workspaceId), resumedGateway.bootstrapPullWorkspaceIds)
+        assertEquals(setOf(workspaceId), resumedGateway.bootstrapPullWorkspaceIds.toSet())
+        assertEquals("cards", resumedGateway.bootstrapPullBodies.last().getString("cursor"))
+        assertEquals(0L, resumedGateway.pullReviewHistoryBodies.single().getLong("afterReviewSequenceId"))
         assertTrue(resumedGateway.bootstrapPushBodies.isEmpty())
         assertEquals(
             listOf(
-                "bootstrap_pull",
                 "import_review_history",
                 "pull",
                 "pull_review_history"
             ),
-            resumedGateway.syncRequestEvents
+            resumedGateway.syncRequestEvents.dropWhile { it == "bootstrap_pull" }
         )
     }
 

@@ -91,7 +91,7 @@ ${personFilter.actorIdsSqlLines.join("\n")}
     (COUNT(*) FILTER (WHERE answer_time_zones.time_zone IS NULL))::int AS no_time_zone_review_count
   FROM analytics.product_events_resolved AS answer
   LEFT JOIN answer_time_zones USING (event_name, event_id)
-  WHERE ${buildStudyAnsweredEventsFilterSql("answer.event_name")}
+  WHERE ${buildStudyAnsweredEventsFilterSql("answer")}
     AND answer.actor_id IS NOT NULL
     AND answer.occurred_at <= now()
     AND ${buildEventPlatformsFilterSql("COALESCE(answer.platform, 'unattributed')", filters.eventPlatforms)}

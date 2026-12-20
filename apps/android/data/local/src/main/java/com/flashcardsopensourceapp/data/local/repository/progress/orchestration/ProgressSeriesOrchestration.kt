@@ -10,13 +10,11 @@ import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.ProgressLocalCacheReadinessCoordinator
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.persistProgressBase
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.recordObservedStreak
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCacheEntity
-import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSeriesOrNull
-import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSummaryOrNull
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressClockSnapshot
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.createProgressClockSnapshot
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.createProgressPendingReviewFingerprintEntries
-import com.flashcardsopensourceapp.data.local.repository.progress.inputs.createProgressPendingReviewLocalDates
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.ProgressBackgroundLauncher
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.ProgressObservationVersions
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.ProgressRefreshCoordinator
@@ -34,9 +32,12 @@ import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.crea
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createProgressSummaryScopeKey
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createReviewHistoryFingerprint
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.isProgressLocalCacheReady
-import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.personalReviewDates
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.effectiveProgress
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.outsideReport
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.personalReviews
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.personalDayCounts
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.reviewOverlay
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.serializeProgressSeriesScopeKey
-import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.serializeProgressSummaryScopeKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -315,12 +316,13 @@ internal class ProgressSeriesOrchestration(
             val persisted = database.persistProgressBase(
                 request, identity, latestSnapshot.serverBase?.practice, remoteSeries.practice
             ) { practice ->
+                val entry = remoteSeries.copy(practice = practice).toCacheEntity(
+                    scopeKey = latestStoreState.scopeKey,
+                    updatedAtMillis = timeProvider.currentTimeMillis(),
+                    identity = identity
+                )
                 database.progressRemoteCacheDao().insertProgressSeriesCache(
-                    entry = remoteSeries.copy(practice = practice).toCacheEntity(
-                        scopeKey = latestStoreState.scopeKey,
-                        updatedAtMillis = timeProvider.currentTimeMillis(),
-                        identity = identity
-                    )
+                    entry.copy(reviewHistoryWatermarksJson = request.recordObservedStreak(entry.reviewHistoryWatermarksJson, entry.scopeId))
                 )
             }
             if (!persisted) return@persistRemoteRefresh
@@ -377,34 +379,28 @@ internal class ProgressSeriesOrchestration(
             timeZone = scopeKey.timeZone
         )
         val summaryKey = createProgressSummaryScopeKey(inputs.cloudSettings, clockSnapshot.today, clockSnapshot.zoneId)
-        val summary = inputs.summaryCaches.firstOrNull {
-            it.scopeKey == serializeProgressSummaryScopeKey(summaryKey)
-        }?.toCloudProgressSummaryOrNull(inputs.practice.identity)
+        val effective = inputs.effectiveProgress(summaryKey, scopeKey)
+        val summary = effective.summary
+        val personal = inputs.personalReviews(effective.behind).filter { it.localDate in effective.reviewDates }
+        val sharedHistory = supportsServerRefresh(inputs.cloudSettings.cloudState) || inputs.syncStates.any { it.lastReviewSequenceId > 0L }
         val committedDates = handled.committedReviewDates.takeIf {
             handled.currentStoreState.scopeKey.canCarryReviewDatesTo(summaryKey)
         }.orEmpty()
         return ProgressSeriesStoreInputs(
             scopeKey = scopeKey,
             cloudState = inputs.cloudSettings.cloudState,
-            practice = inputs.practice,
+            practice = effective.practice,
             practiceSnapshot = inputs.practiceSnapshot,
             workspaceIds = workspaceIds,
-            localDayCounts = inputs.localDayCounts,
-            personalReviewDates = inputs.personalReviewDates(summary, summaryKey) + committedDates +
+            localDayCounts = if (sharedHistory) {
+                personal.outsideReport(effective.series).personalDayCounts(scopeKey.timeZone)
+            } else inputs.localDayCounts,
+            personalReviewDates = effective.reviewDates + committedDates +
                 listOfNotNull(summary?.lastReviewedOn, scopeKey.to.takeIf { summary?.hasReviewedToday == true }),
             isLocalCacheReady = isLocalCacheReady,
-            serverBase = inputs.seriesCaches.firstOrNull { entry ->
-                entry.scopeKey == serializeProgressSeriesScopeKey(scopeKey = scopeKey)
-            }?.toCloudProgressSeriesOrNull(inputs.practice.identity),
-            pendingReviewLocalDates = if (isLocalCacheReady) {
-                createProgressPendingReviewLocalDates(
-                    pendingReviewOutboxEntries = inputs.pendingReviewOutboxEntries,
-                    workspaceIds = workspaceIds,
-                    timeZone = scopeKey.timeZone
-                )
-            } else {
-                emptyList()
-            },
+            serverBase = effective.series,
+            originalBase = effective.originalSeries,
+            pendingReviewLocalDates = effective.series?.let { personal.reviewOverlay(it) }.orEmpty(),
             reviewHistoryFingerprint = createReviewHistoryFingerprint(
                 reviewHistoryStates = inputs.reviewHistoryStates,
                 pendingReviewEntries = pendingReviewFingerprintEntries,

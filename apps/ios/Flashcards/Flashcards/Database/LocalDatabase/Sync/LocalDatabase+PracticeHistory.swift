@@ -15,6 +15,7 @@ struct PracticeHistoryPage: Sendable {
 
 struct ReviewHistoryPageChanges: Sendable {
     let insertedReviewCount: Int
+    let reviewEvidenceChanged: Bool
     let practiceHistoryChanged: Bool
 }
 
@@ -108,6 +109,7 @@ extension LocalDatabase {
             }
 
             var insertedReviewCount = 0
+            var reviewEvidenceChanged = false
             if let reviews {
                 for event in reviews.reviewEvents {
                     try Task.checkCancellation()
@@ -116,6 +118,7 @@ extension LocalDatabase {
                     }
                 }
                 if reviews.nextReviewSequenceId != cursor.reviewSequenceId {
+                    reviewEvidenceChanged = try store.recordProgressPage(reviews, after: cursor.reviewSequenceId)
                     try self.setLastAppliedReviewSequenceId(
                         workspaceId: scope.workspaceId, reviewSequenceId: reviews.nextReviewSequenceId
                     )
@@ -128,7 +131,8 @@ extension LocalDatabase {
             let practiceHistoryChanged = try self.applyPracticeHistoryPage(store: store, cursor: cursor, page: practice)
             try Task.checkCancellation()
             return ReviewHistoryPageChanges(
-                insertedReviewCount: insertedReviewCount, practiceHistoryChanged: practiceHistoryChanged
+                insertedReviewCount: insertedReviewCount, reviewEvidenceChanged: reviewEvidenceChanged,
+                practiceHistoryChanged: practiceHistoryChanged
             )
         }
     }
@@ -153,5 +157,41 @@ extension LocalDatabase {
             scope: store.scope, sequenceId: nextSequenceId, hasHydrated: hasHydrated
         )
         return true
+    }
+}
+
+private extension ReviewModeStore {
+    func recordProgressPage(_ page: SyncReviewHistoryPullResponse, after: Int64) throws -> Bool {
+        guard page.nextReviewSequenceId - after >= Int64(page.reviewEvents.count) else {
+            throw LocalStoreError.validation("Invalid Review sequence interval after \(after) for \(scope.workspaceId)")
+        }
+        try core.execute(
+            sql: "INSERT OR IGNORE INTO study_state(workspace_id, owner_id) VALUES (?, ?)", values: scope.bindings
+        )
+        // Global sequences can have gaps. Every workspace watermark past the cursor
+        // includes the first row, even when only the last row has an exact sequence.
+        let count = page.reviewEvents.count
+        let changed = try core.execute(
+            sql: """
+            INSERT INTO study_progress_reviews(
+                workspace_id, owner_id, action_id, after_sequence, through_sequence, first_after_cursor
+            )
+            SELECT :workspace, :owner, json_extract(e.value, '$.reviewEventId'),
+                   CASE WHEN e.key = :last THEN :high - 1 ELSE :low + e.key END,
+                   :high - (:last - e.key), CASE WHEN e.key = 0 AND :last > 0 THEN :low END
+            FROM json_each(:events) e
+            WHERE EXISTS (SELECT 1 FROM review_events r WHERE r.workspace_id = :workspace AND r.replica_id = :installation
+                AND r.review_event_id = json_extract(e.value, '$.reviewEventId'))
+               OR EXISTS (SELECT 1 FROM study_local_actions a WHERE a.workspace_id = :workspace AND a.owner_id = :owner
+                AND a.action_id = json_extract(e.value, '$.reviewEventId') AND a.rejected = 0)
+               OR EXISTS (SELECT 1 FROM study_progress_reviews p WHERE p.workspace_id = :workspace AND p.owner_id = :owner
+                AND p.action_id = json_extract(e.value, '$.reviewEventId'))
+            ON CONFLICT(workspace_id, owner_id, action_id) DO UPDATE SET
+                after_sequence = excluded.after_sequence, through_sequence = excluded.through_sequence,
+                first_after_cursor = excluded.first_after_cursor
+            """, values: scope.bindings + [.integer(Int64(count - 1)), .integer(page.nextReviewSequenceId),
+                .integer(after), .text(try core.encodeJsonString(value: page.reviewEvents)), .text(scope.installationId)]
+        )
+        return changed > 0
     }
 }

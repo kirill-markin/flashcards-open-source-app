@@ -67,7 +67,7 @@ extension ProgressSnapshot {
                 updated.streakState = .reviewed
             } else if let state = projection?.states[day.localDate] {
                 updated.streakState = state
-            } else if projection?.summary != nil, day.streakState == .reviewed {
+            } else if projection?.summary?.isProvisional == false, day.streakState == .reviewed {
                 // A workspace review alone does not establish personal activity. Keep known freezes.
                 updated.streakState = day.isToday ? .pending : .missed
             }
@@ -140,11 +140,13 @@ func makeProgressLeaderboardSnapshot(
         break
     }
 
-    let localQualifiedReviewCounts = try progressLeaderboardQualifiedReviewCounts(
+    guard let localQualifiedReviewCounts = try progressLeaderboardQualifiedReviewCounts(
         canonicalQualifiedReviewEvents: canonicalQualifiedReviewEvents,
         pendingQualifiedReviewEvents: pendingQualifiedReviewEvents,
-        now: now
-    )
+        windows: leaderboard.windows, now: now
+    ) else {
+        return makeProgressLeaderboardPlaceholderSnapshot(scopeKey: scopeKey, state: .awaitingServerData)
+    }
     let windowStates = try leaderboard.windows.map { window in
         try makeProgressLeaderboardWindowState(
             window: window,
@@ -186,7 +188,7 @@ func makeProgressStreakLeaderboardSnapshot(
         return try makeProgressStreakLeaderboardSnapshot(
             readyPayload: readyPayload,
             scopeKey: scopeKey,
-            personalStreakDays: personalStreakDays
+            viewerDays: max(readyPayload.viewer.streakDays, personalStreakDays ?? 0)
         )
     }
 
@@ -200,15 +202,11 @@ func makeProgressStreakLeaderboardSnapshot(
     )
 }
 
-private func makeProgressStreakLeaderboardSnapshot(
+func makeProgressStreakLeaderboardSnapshot(
     readyPayload: ProgressStreakLeaderboardReadyPayload,
     scopeKey: ProgressLeaderboardScopeKey,
-    personalStreakDays: Int?
+    viewerDays overlaidViewerStreakDays: Int
 ) throws -> ProgressStreakLeaderboardSnapshot {
-    let overlaidViewerStreakDays = max(
-        readyPayload.viewer.streakDays,
-        personalStreakDays ?? readyPayload.viewer.streakDays
-    )
     let projectedRankingRows = try makeProjectedProgressStreakLeaderboardRankingRows(
         readyPayload: readyPayload,
         viewerStreakDays: overlaidViewerStreakDays
@@ -280,7 +278,7 @@ private func makeProgressLeaderboardWindowState(
         )
     }
 
-    let overlaidViewerCount = max(window.viewer.qualifiedReviewCount, localQualifiedReviewCount)
+    let overlaidViewerCount = localQualifiedReviewCount
     let projectedRankingRows = try makeProjectedProgressLeaderboardRankingRows(
         window: window,
         viewerQualifiedReviewCount: overlaidViewerCount

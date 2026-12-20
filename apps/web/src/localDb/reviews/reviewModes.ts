@@ -26,7 +26,7 @@ export type PracticeHistoryCheckpoint = Readonly<{
   lastAppliedPracticeSequenceId: number;
   hasHydratedPracticeHistory: boolean;
 }>;
-export type ReviewDeferralSnapshot = Readonly<{ bootstrapHotChangeId: number }>;
+export type ReviewDeferralSnapshot = Readonly<{ bootstrapHotChangeId: number | null; generation?: number }>;
 
 export function reviewModeScope(
   workspaceId: string,
@@ -99,6 +99,13 @@ function enqueueMutation(transaction: IDBTransaction, mutation: ReviewModeMutati
   mutation(next);
 }
 
+export function afterReviewModeMutationsInTransaction(transaction: IDBTransaction, callback: () => void): void {
+  enqueueMutation(transaction, (done) => {
+    callback();
+    done();
+  });
+}
+
 type SyncedReviewDeferral = StoredReviewDeferral & Readonly<{ syncAccountId?: string }>;
 
 function replacesRetiredDeferral(
@@ -138,7 +145,8 @@ export function upsertReviewDeferralsInTransaction(
     continueRequest(requestReviewDeferral(transaction, scope, row.cardId), (stored) => {
       function apply(pending?: PersistedOutboxRecord): void {
         // Compare server versions with each other. An unacknowledged tap has its own clock.
-        const previous = pending === undefined ? stored : pending.confirmedDeferral;
+        const previous = pending !== undefined ? pending.confirmedDeferral
+          : sync !== undefined && stored?.provisionalStudy ? undefined : stored;
         const retired = replacesRetiredDeferral(previous, row, sync?.owner);
         if (!retired && row.lastSyncHotChangeId !== undefined && (previous?.lastSyncHotChangeId ?? -1) > row.lastSyncHotChangeId) {
           return writeNext(index + 1, done);
@@ -175,7 +183,11 @@ export function upsertReviewDeferralsInTransaction(
       if (sync === undefined || stored === undefined || stored.lastSyncHotChangeId !== undefined) return apply();
       const request: IDBRequest<PersistedOutboxRecord | undefined> = transaction.objectStore("outbox")
         .get([scope.workspaceId, stored.lastOperationId]);
-      continueRequest(request, (record) => apply(isPendingReviewDeferral(record, scope, row.cardId) ? record : undefined));
+      continueRequest(request, (record) => {
+        if (stored.provisionalStudy && record?.reviewModeOwnerKey === scope.ownerKey
+          && record.studyCardId === row.cardId && !record.studyAcknowledged) return writeNext(index + 1, done);
+        apply(isPendingReviewDeferral(record, scope, row.cardId) ? record : undefined);
+      });
     });
   }
   enqueueMutation(transaction, (done) => writeNext(0, done));
@@ -393,6 +405,8 @@ export function clearReviewModeScopeInTransaction(transaction: IDBTransaction, s
   enqueueMutation(transaction, (done) => {
     transaction.objectStore("reviewDeferrals").delete(range);
     transaction.objectStore("practiceAnswers").delete(range);
+    transaction.objectStore("studyState").delete(prefix);
+    transaction.objectStore("studyCancellations").delete(range);
     done();
   });
   transaction.objectStore("meta").delete(practiceHistoryKey(scope));

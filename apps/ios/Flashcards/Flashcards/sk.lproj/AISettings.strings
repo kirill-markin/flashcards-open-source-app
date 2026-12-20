@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Obnovujú sa miestne údaje";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Nechajte túto obrazovku otvorenú, kým aplikácia znova pripojí miestne údaje na tomto zariadení k obnovenému pracovnému priestoru.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Obnova miestnych údajov zlyhala.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Pracovný priestor na obnovenie sa zmenil. Vaše údaje sú uložené v tomto zariadení. Pošlite technické podrobnosti podpore.";
+"settings.sync.schedulerDeliveryUnknown" = "Nedá sa overiť, či sa nastavenia plánovača synchronizovali. Vaše údaje sú uložené v tomto zariadení. Pošlite technické podrobnosti podpore.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Ak chcete preniesť históriu učenia, obnovte pôvodnú reláciu hosťa. Vaše odpovede sú uložené v tomto zariadení.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Skúste to znova; miestne údaje zostanú na tomto zariadení.";
 "settings.account.cloudSignIn.technicalDetails" = "Technické podrobnosti";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopírovať technické podrobnosti";

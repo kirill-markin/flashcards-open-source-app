@@ -1248,6 +1248,8 @@ const zuCatalog: TranslationCatalog = {
     copyFailed: "Ukukopisha kuhlulekile.",
     selectTextAriaLabel: "Khetha futhi ukopishe umbhalo: {{side}}",
     actions: {
+      back: "Emuva",
+      backAriaLabel: "Emuva, fihla impendulo",
       browsePublicDecks: "Bheka amaqoqo amakhadi asesidlangalaleni",
       createCard: "Dala ikhadi ngokwakho",
       createWithAi: "Dala amakhadi nge-AI",
@@ -1257,6 +1259,8 @@ const zuCatalog: TranslationCatalog = {
       retry: "Zama futhi",
       revealAnswer: "Bonisa impendulo",
       reviewAllCards: "Buyekeza wonke amakhadi · {{count}} okumele abuyekezwe",
+      undo: "Hlehlisa",
+      undoAriaLabel: "Hlehlisa isenzo sokugcina sokufunda",
     },
     aiOpenAriaLabel: "Vula ikhadi engxoxweni ye-AI ({{side}})",
     repetitionBadgeAriaLabel: "Ukuphindwa: {{value}}",
@@ -1271,7 +1275,9 @@ const zuCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Ifomula ayiboniswanga.",
       schedulerUnavailable: "Izilungiselelo zesihleli sendawo yokusebenza azilayishiwe",
-      storageFull: "Khulula isikhala sokulondoloza kule divayisi, bese ulinganisa ikhadi futhi.",
+      storageFull: "Khulula isikhala kule divayisi bese uzama futhi.",
+      studyChanged: "Ikhadi noma inqubekelaphambili yokufunda ishintshile. Vumelanisa bese uzama futhi.",
+      undoConflict: "Lesi senzo asikwazanga ukuhlehliswa ngoba inqubekelaphambili yakho yokufunda ishintshile.",
     },
     leaderboardShortcut: {
       ariaLabel: "Vula ibhodi labahamba phambili",

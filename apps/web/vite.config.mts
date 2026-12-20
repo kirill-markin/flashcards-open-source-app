@@ -83,6 +83,7 @@ export default defineConfig(({ command }) => {
   const shouldUploadSentrySourceMaps = sentrySourceMapUploadConfig !== undefined;
 
   return {
+    resolve: { dedupe: ["zod"] },
     plugins: [
       react(),
       ...(sentrySourceMapUploadConfig !== undefined

@@ -1248,6 +1248,8 @@ const elCatalog: TranslationCatalog = {
     copyFailed: "Η αντιγραφή απέτυχε.",
     selectTextAriaLabel: "Επιλογή και αντιγραφή κειμένου: {{side}}",
     actions: {
+      back: "Πίσω",
+      backAriaLabel: "Πίσω, απόκρυψη απάντησης",
       browsePublicDecks: "Περιήγηση σε δημόσιες τράπουλες",
       createCard: "Χειροκίνητη δημιουργία κάρτας",
       createWithAi: "Δημιουργία καρτών με ΤΝ",
@@ -1257,6 +1259,8 @@ const elCatalog: TranslationCatalog = {
       retry: "Δοκιμή ξανά",
       revealAnswer: "Εμφάνιση απάντησης",
       reviewAllCards: "Επανάληψη όλων των καρτών · {{count}} για επανάληψη",
+      undo: "Αναίρεση",
+      undoAriaLabel: "Αναίρεση της τελευταίας ενέργειας μελέτης",
     },
     aiOpenAriaLabel: "Άνοιγμα της κάρτας στη συνομιλία ΤΝ ({{side}})",
     repetitionBadgeAriaLabel: "Επαναλήψεις: {{value}}",
@@ -1271,7 +1275,9 @@ const elCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Δεν ήταν δυνατή η απόδοση του τύπου.",
       schedulerUnavailable: "Οι ρυθμίσεις προγραμματιστή του χώρου εργασίας δεν έχουν φορτωθεί",
-      storageFull: "Ελευθερώστε χώρο αποθήκευσης σε αυτή τη συσκευή και βαθμολογήστε ξανά την κάρτα.",
+      storageFull: "Ελευθέρωσε χώρο στη συσκευή και δοκίμασε ξανά.",
+      studyChanged: "Η κάρτα ή η πρόοδος μελέτης άλλαξε. Κάνε συγχρονισμό και δοκίμασε ξανά.",
+      undoConflict: "Δεν ήταν δυνατή η αναίρεση αυτής της ενέργειας επειδή άλλαξε η πρόοδος μελέτης.",
     },
     leaderboardShortcut: {
       ariaLabel: "Άνοιγμα κατάταξης",

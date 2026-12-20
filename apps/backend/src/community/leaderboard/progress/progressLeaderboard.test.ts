@@ -97,17 +97,6 @@ function createEntriesForWindow(
   return { [snapshotIdForWindow(windowKey)]: entries };
 }
 
-function isStringArray(value: SqlValue | undefined): value is ReadonlyArray<string> {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-/**
- * In-memory fake of the request-scoped executor exercised by the leaderboard read.
- * It reproduces the scope handshake, the viewer profile read, the viewer's latest
- * countable review, the latest-snapshot-per-window header read, and the entry read,
- * and throws on any query the loader is not expected to issue so privacy
- * short-circuits (guest, opt-out, missing snapshots) are observable.
- */
 function createLeaderboardExecutor(
   fixture: LeaderboardExecutorFixture,
 ): Readonly<{ executor: DatabaseExecutor; recordedQueries: ReadonlyArray<RecordedQuery> }> {
@@ -179,25 +168,14 @@ function createLeaderboardExecutor(
 
       if (
         text.includes("FROM community.leaderboard_snapshots")
-        && text.includes("DISTINCT ON (snapshots.window_key)")
+        && text.includes("community.leaderboard_snapshot_entries")
       ) {
-        return createQueryResult(fixture.headers) as unknown as pg.QueryResult<Row>;
-      }
-
-      if (text.includes("FROM community.leaderboard_snapshot_entries")) {
-        const snapshotIds = params[0];
-        if (!isStringArray(snapshotIds)) {
-          throw new Error("entry read requires a snapshot id array parameter");
-        }
-
-        const rows = snapshotIds.flatMap((snapshotId) =>
-          (fixture.entriesBySnapshotId[snapshotId] ?? []).map((entry) => ({
-            snapshot_id: snapshotId,
-            public_profile_id: entry.public_profile_id,
-            qualified_review_count: entry.qualified_review_count,
-            base_sort_position: entry.base_sort_position,
-          })),
-        );
+        assert.deepEqual(params, ["qualified_reviews_v1", LEADERBOARD_WINDOW_KEYS]);
+        const rows = fixture.headers.flatMap((header) => {
+          const entries = fixture.entriesBySnapshotId[header.snapshot_id] ?? [];
+          const empty = { public_profile_id: null, qualified_review_count: null, base_sort_position: null };
+          return (entries.length === 0 ? [empty] : entries).map((entry) => ({ ...header, ...entry }));
+        });
 
         return createQueryResult(rows) as unknown as pg.QueryResult<Row>;
       }
@@ -283,7 +261,7 @@ test("opted-out viewers receive participation_disabled without reading any other
   assert.equal(includesQuery(recordedQueries, "community.leaderboard_snapshot_entries"), false);
 });
 
-test("missing snapshots yield snapshot_unavailable without reading entries", async () => {
+test("missing snapshots yield snapshot_unavailable without reading friend labels", async () => {
   const { executor, recordedQueries } = createLeaderboardExecutor({
     viewerUserId: VIEWER_USER_ID,
     viewerProfile: { publicProfileId: VIEWER_PROFILE_ID, leaderboardParticipationEnabled: true },
@@ -301,7 +279,7 @@ test("missing snapshots yield snapshot_unavailable without reading entries", asy
 
   assert.equal(leaderboard.status, "snapshot_unavailable");
   assert.deepEqual(leaderboard.windows, []);
-  assert.equal(includesQuery(recordedQueries, "community.leaderboard_snapshot_entries"), false);
+  assert.equal(includesQuery(recordedQueries, "community.read_current_user_leaderboard_friend_labels"), false);
 });
 
 test("ready response without friendships preserves the old row shape", async () => {
@@ -599,7 +577,6 @@ test("equal counts rank the viewer below other users with the same count", async
   );
 
   const window = findWindow(leaderboard, "last_24_hours");
-  // Viewer ties three users at count 5 but is placed below the two other equal-count users.
   assert.equal(window.viewer.rank, 3);
   assert.equal(window.viewer.qualifiedReviewCount, 5);
   const rows = participantRows(window.rows);
@@ -740,7 +717,6 @@ test("compact rows show the top three, gaps, the viewer group, and the last-plac
     "neighbor:10",
   ]);
 
-  // The top three rows always precede the first hidden-rank gap row.
   assert.equal(window.rows[0]?.kind, "top");
   assert.equal(window.rows[3]?.kind, "gap");
   assert.equal(window.rows[7]?.kind, "gap");
@@ -851,7 +827,6 @@ test("anonymous names change with locale while ids, counts, and ranks stay stabl
   assert.notEqual(englishTopName, "");
   assert.notEqual(russianTopName, "");
   assert.notEqual(englishTopName, russianTopName);
-  // Metric copy is localized too, but the metric version key stays stable.
   assert.equal(englishLeaderboard.metric.metricVersion, russianLeaderboard.metric.metricVersion);
   assert.notEqual(englishLeaderboard.metric.title, russianLeaderboard.metric.title);
 });

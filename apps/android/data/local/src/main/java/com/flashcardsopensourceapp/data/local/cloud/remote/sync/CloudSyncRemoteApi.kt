@@ -5,6 +5,7 @@ import com.flashcardsopensourceapp.core.observability.ClientDeviceType
 import com.flashcardsopensourceapp.core.observability.androidClientOsName
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.transport.CloudJsonHttpClient
+import com.flashcardsopensourceapp.data.local.cloud.remote.transport.CloudJsonHttpResponse
 import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
 import com.flashcardsopensourceapp.data.local.cloud.wire.logUnreadableCloudEntitlement
 import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudBooleanOrNull
@@ -30,6 +31,7 @@ import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityKind
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import org.json.JSONArray
+import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudNullableLong
 import org.json.JSONObject
 
 /*
@@ -60,8 +62,15 @@ data class RemotePullResponse(
     val hasMore: Boolean,
     /** Null when the backend could not resolve it or it was unreadable, which means unknown, never free. */
     val entitlement: CloudEntitlement?,
-    val reviewDeferralsIncluded: Boolean
+    val reviewDeferralsIncluded: Boolean,
+    val study: JSONObject?,
+    val deviceAheadMillis: Long?
 ) {
+    constructor(
+        changes: List<RemoteSyncChange>, nextHotChangeId: Long, hasMore: Boolean, entitlement: CloudEntitlement?,
+        reviewDeferralsIncluded: Boolean
+    ) : this(changes, nextHotChangeId, hasMore, entitlement, reviewDeferralsIncluded, null, null)
+
     constructor(changes: List<RemoteSyncChange>, nextHotChangeId: Long, hasMore: Boolean, entitlement: CloudEntitlement?) :
         this(changes, nextHotChangeId, hasMore, entitlement, false)
 }
@@ -134,12 +143,20 @@ data class RemotePushOperationResult(
     constructor(operationId: String, resultingHotChangeId: Long?) : this(operationId, resultingHotChangeId, null, null)
 }
 
+data class RejectedStudyOperation(val entityType: String, val entityId: String, val error: String)
+
 data class RemotePushResponse(
     val operations: List<RemotePushOperationResult>,
     val operationFailures: Map<String, String>,
     val supersededDeferrals: Map<String, String>,
-    val rejectedPracticeAnswers: Map<String, String>
+    val rejectedPracticeAnswers: Map<String, String>,
+    val rejectedStudy: Map<String, RejectedStudyOperation>
 ) {
+    constructor(
+        operations: List<RemotePushOperationResult>, operationFailures: Map<String, String>,
+        supersededDeferrals: Map<String, String>, rejectedPracticeAnswers: Map<String, String>
+    ) : this(operations, operationFailures, supersededDeferrals, rejectedPracticeAnswers, emptyMap())
+
     constructor(operations: List<RemotePushOperationResult>, operationFailures: Map<String, String>) :
         this(operations, operationFailures, emptyMap(), emptyMap())
 
@@ -178,13 +195,15 @@ internal class CloudSyncRemoteApi(
         workspaceId: String,
         body: JSONObject
     ): RemotePullResponse {
-        val response = postHotPage(apiBaseUrl, "/workspaces/$workspaceId/sync/pull", authorizationHeader, body)
-
+        val page = postHotPage(apiBaseUrl, "/workspaces/$workspaceId/sync/pull", authorizationHeader, body)
+        val response = page.body
         return RemotePullResponse(
+            deviceAheadMillis = page.deviceAheadMillis,
             changes = parseHotChanges(response.requireCloudArray("changes", "pull.changes")),
             nextHotChangeId = response.requireCloudLong("nextHotChangeId", "pull.nextHotChangeId"),
             hasMore = response.requireCloudBoolean("hasMore", "pull.hasMore"),
             entitlement = parsePullEntitlementOrNull(response = response),
+            study = if (response.has("study")) response.requireCloudObject("study", "pull.study") else null,
             reviewDeferralsIncluded = response.optCloudBooleanOrNull(
                 "reviewDeferralsIncluded", "pull.reviewDeferralsIncluded"
             ) == true
@@ -209,7 +228,7 @@ internal class CloudSyncRemoteApi(
         workspaceId: String,
         body: JSONObject
     ): RemoteBootstrapPullResponse {
-        val response = postHotPage(apiBaseUrl, "/workspaces/$workspaceId/sync/bootstrap", authorizationHeader, body)
+        val response = postHotPage(apiBaseUrl, "/workspaces/$workspaceId/sync/bootstrap", authorizationHeader, body).body
 
         return RemoteBootstrapPullResponse(
             entries = parseBootstrapEntries(response.requireCloudArray("entries", "bootstrap.entries")),
@@ -228,19 +247,20 @@ internal class CloudSyncRemoteApi(
         path: String,
         authorizationHeader: String,
         body: JSONObject
-    ): JSONObject {
+    ): CloudJsonHttpResponse {
         val request = withInstallationDeclarations(body)
         return try {
-            httpClient.postJson(apiBaseUrl, path, authorizationHeader, request)
+            httpClient.postJsonResponse(apiBaseUrl, path, authorizationHeader, request)
         } catch (error: CloudRemoteException) {
             if (error.statusCode != 400 || error.errorCode != "SYNC_INVALID_INPUT" ||
                 !request.optBoolean("includeReviewDeferrals")
             ) throw error
             // Strict legacy hosts reject unknown keys. A legacy page cannot complete the private snapshot.
             Log.w("ReviewSync", "event=retry_legacy_hot_page path=$path", error)
+            request.remove("study")
             request.remove("includeReviewDeferrals")
             request.remove("reviewDeferralsOnly")
-            httpClient.postJson(apiBaseUrl, path, authorizationHeader, request)
+            httpClient.postJsonResponse(apiBaseUrl, path, authorizationHeader, request)
         }
     }
 
@@ -282,7 +302,7 @@ internal class CloudSyncRemoteApi(
         val next = response.requireCloudLong("nextReviewSequenceId", "reviewHistoryPull.nextReviewSequenceId")
         val hasMore = response.requireCloudBoolean("hasMore", "reviewHistoryPull.hasMore")
         if (rows.length() > limit || next !in previous..9_007_199_254_740_991L ||
-            (rows.length() == 0 && (hasMore || next != previous)) || (rows.length() > 0 && next == previous)
+            (rows.length() == 0 && (hasMore || next != previous)) || next - previous < rows.length()
         ) {
             throw CloudContractMismatchException("Invalid review history page after $previous for workspace '$workspaceId'.")
         }
@@ -345,11 +365,28 @@ internal fun parseRemotePushResponse(response: JSONObject): RemotePushResponse {
     val failures = mutableMapOf<String, String>()
     val supersededDeferrals = mutableMapOf<String, String>()
     val rejectedPracticeAnswers = mutableMapOf<String, String>()
+    val studyFailures = mutableMapOf<String, RejectedStudyOperation>()
+    val seen = mutableSetOf<String>()
     for (index in 0 until operations.length()) {
         val fieldPath = "push.operations[$index]"
         val entry = operations.requireCloudObject(index, fieldPath)
         val operationId = entry.requireCloudString("operationId", "$fieldPath.operationId")
         val status = entry.requireCloudString("status", "$fieldPath.status")
+        require(seen.add(operationId)) { "Duplicate receipt for '$operationId'." }
+        val type = entry.optString("entityType")
+        if (type == "study_action" || type == "study_undo") {
+            val entityId = entry.requireCloudString("entityId", "$fieldPath.entityId")
+            val error = entry.requireCloudNullableString("error", "$fieldPath.error")
+            val hotId = entry.requireCloudNullableLong("resultingHotChangeId", "$fieldPath.resultingHotChangeId")
+            if (status == "rejected") {
+                require(!error.isNullOrBlank() && hotId == null) { "Malformed study rejection for '$operationId'." }
+                studyFailures[operationId] = RejectedStudyOperation(type, entityId, error)
+            } else {
+                require(status in setOf("applied", "duplicate") && error == null &&
+                    (hotId == null || hotId in 1..9007199254740991L)
+                ) { "Invalid study receipt for '$operationId', status '$status'." }
+            }
+        }
         val acknowledgement = when (status) {
             "applied" -> RemotePushAcknowledgement.APPLIED
             "ignored" -> RemotePushAcknowledgement.IGNORED
@@ -379,7 +416,7 @@ internal fun parseRemotePushResponse(response: JSONObject): RemotePushResponse {
             failures[operationId] = reason ?: "Cloud returned status '$status'."
         }
     }
-    return RemotePushResponse(acknowledgements, failures, supersededDeferrals, rejectedPracticeAnswers)
+    return RemotePushResponse(acknowledgements, failures, supersededDeferrals, rejectedPracticeAnswers, studyFailures)
 }
 
 private fun parseHotChanges(changes: JSONArray): List<RemoteSyncChange> {

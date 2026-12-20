@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.repository.progress.snapshots
 
+import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummary
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressStreakDay
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressStreakDayState
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressStreakFreeze
@@ -134,6 +135,36 @@ internal fun createProgressStreakDaysForRange(
             state = state
         )
     }
+}
+
+internal fun CloudProgressSummary.advanceCheckpoint(
+    reference: LocalDate, today: LocalDate, active: Set<String>
+): CloudProgressSummary {
+    val policy = progressStreakFreezePolicy
+    val states = mutableMapOf<String, CloudProgressStreakDayState>()
+    var state = ProgressStreakComputationState(
+        streakFreeze.balanceUnits, currentStreakDays, longestStreakDays, currentStreakDays > 0, null
+    )
+    var days = activeReviewDays
+    var last = lastReviewedOn
+    var date = reference
+    while (date < today) {
+        if (date != reference || !hasReviewedToday) {
+            if (date.toString() in active) {
+                state = addReviewedStreakDay(state, date, policy, states)
+                last = date.toString()
+                days++
+            } else {
+                state = addNonReviewedCompletedStreakDay(state, date, policy, states)
+            }
+        }
+        date = date.plusDays(1)
+    }
+    return copy(
+        currentStreakDays = state.currentStreakDays, longestStreakDays = state.longestStreakDays,
+        activeReviewDays = days, hasReviewedToday = false, lastReviewedOn = last,
+        streakFreeze = createProgressStreakFreeze(state.balanceUnits, policy), insights = null
+    )
 }
 
 internal fun createInitialProgressStreakFreeze(): CloudProgressStreakFreeze {

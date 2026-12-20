@@ -82,6 +82,7 @@ struct CloudSignInAttemptState {
     var postAuthGuestLocalRecoveryPreparationState: CloudPostAuthGuestLocalRecoveryPreparationState?
     var postAuthSyncState: CloudPostAuthSyncState?
     var workspaceLinkContext: CloudWorkspaceLinkContext?
+    var createdWorkspace: CloudLinkCreation?
     var postAuthRecoveryNeededState: CloudPostAuthRecoveryNeededState?
     var postAuthFailureState: CloudPostAuthFailureState?
     var authErrorPresentation: CloudAuthInlineErrorPresentation?

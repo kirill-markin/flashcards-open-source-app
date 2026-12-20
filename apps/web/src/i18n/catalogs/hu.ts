@@ -1248,6 +1248,8 @@ const huCatalog: TranslationCatalog = {
     copyFailed: "A másolás nem sikerült.",
     selectTextAriaLabel: "Szöveg kijelölése és másolása: {{side}}",
     actions: {
+      back: "Vissza",
+      backAriaLabel: "Vissza, válasz elrejtése",
       browsePublicDecks: "Nyilvános paklik böngészése",
       createCard: "Kártya létrehozása kézzel",
       createWithAi: "Kártyák létrehozása AI-val",
@@ -1257,6 +1259,8 @@ const huCatalog: TranslationCatalog = {
       retry: "Újrapróbálás",
       revealAnswer: "Válasz megjelenítése",
       reviewAllCards: "Összes kártya átismétlése · {{count}} esedékes",
+      undo: "Visszavonás",
+      undoAriaLabel: "Az utolsó tanulási művelet visszavonása",
     },
     aiOpenAriaLabel: "Kártyaoldal megnyitása AI-csevegésben ({{side}})",
     repetitionBadgeAriaLabel: "Ismétlések: {{value}}",
@@ -1271,7 +1275,9 @@ const huCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Nem sikerült megjeleníteni a képletet.",
       schedulerUnavailable: "A munkaterület ütemezési beállításai nincsenek betöltve",
-      storageFull: "Szabadíts fel tárhelyet ezen az eszközön, majd értékeld újra a kártyát.",
+      storageFull: "Szabadíts fel helyet az eszközön, és próbáld újra.",
+      studyChanged: "A kártya vagy a tanulási előrehaladás megváltozott. Szinkronizálj, és próbáld újra.",
+      undoConflict: "A művelet nem vonható vissza, mert megváltozott a tanulás állapota.",
     },
     leaderboardShortcut: {
       ariaLabel: "Ranglista megnyitása",

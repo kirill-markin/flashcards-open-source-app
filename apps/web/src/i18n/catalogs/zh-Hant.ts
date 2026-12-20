@@ -1256,6 +1256,8 @@ export const zhHantCatalog = {
     copyFailed: "複製失敗。",
     selectTextAriaLabel: "選擇並複製文字：{{side}}",
     actions: {
+      back: "返回",
+      backAriaLabel: "返回，隱藏答案",
       browsePublicDecks: "瀏覽公開牌組",
       createCard: "手動建立卡片",
       createWithAi: "使用 AI 建立卡片",
@@ -1265,6 +1267,8 @@ export const zhHantCatalog = {
       retry: "重試",
       revealAnswer: "顯示答案",
       reviewAllCards: "複習所有卡片 · {{count}} 張待複習",
+      undo: "復原",
+      undoAriaLabel: "復原上一次學習操作",
     },
     aiOpenAriaLabel: "在 AI 聊天中開啟卡片{{side}}",
     repetitionBadgeAriaLabel: "複習次數：{{value}}",
@@ -1279,7 +1283,9 @@ export const zhHantCatalog = {
     errors: {
       mathRenderFailed: "無法呈現公式。",
       schedulerUnavailable: "工作區複習排程設定尚未載入",
-      storageFull: "請釋出此裝置的儲存空間，再為這張卡片評分。",
+      storageFull: "請釋放此裝置上的儲存空間後再試。",
+      studyChanged: "卡片或學習進度已變更。請同步後再試。",
+      undoConflict: "學習進度已變更，無法復原此操作。",
     },
     leaderboardShortcut: {
       ariaLabel: "開啟排行榜",

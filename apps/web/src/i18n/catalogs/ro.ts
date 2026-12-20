@@ -1257,6 +1257,8 @@ const roCatalog: TranslationCatalog = {
     copyFailed: "Copierea a eșuat.",
     selectTextAriaLabel: "Selectează și copiază textul: {{side}}",
     actions: {
+      back: "Înapoi",
+      backAriaLabel: "Înapoi, ascunde răspunsul",
       browsePublicDecks: "Explorează pachetele publice",
       createCard: "Creează o fișă manual",
       createWithAi: "Creează fișe cu AI",
@@ -1266,6 +1268,8 @@ const roCatalog: TranslationCatalog = {
       retry: "Reîncearcă",
       revealAnswer: "Arată răspunsul",
       reviewAllCards: "Recapitulează toate fișele · {{count}} de recapitulat",
+      undo: "Anulează",
+      undoAriaLabel: "Anulează ultima acțiune de studiu",
     },
     aiOpenAriaLabel: "Deschide fișa în chatul AI ({{side}})",
     repetitionBadgeAriaLabel: "Repetări: {{value}}",
@@ -1280,7 +1284,9 @@ const roCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Formula nu a putut fi afișată.",
       schedulerUnavailable: "Setările programării pentru spațiul de lucru nu sunt încărcate",
-      storageFull: "Eliberează spațiu de stocare pe acest dispozitiv, apoi evaluează din nou cardul.",
+      storageFull: "Eliberează spațiu pe dispozitiv și încearcă din nou.",
+      studyChanged: "Cardul sau progresul de studiu s-a schimbat. Sincronizează și încearcă din nou.",
+      undoConflict: "Acțiunea nu a putut fi anulată deoarece progresul la învățare s-a schimbat.",
     },
     leaderboardShortcut: {
       ariaLabel: "Deschide clasamentul",

@@ -88,8 +88,9 @@ internal fun openReviewFilterSheetTransaction(
 private fun serializeReviewFilter(reviewFilter: ReviewFilter): List<String> {
     return when (reviewFilter) {
         ReviewFilter.AllCards -> listOf(reviewFilterAllCardsType)
+        is ReviewFilter.CatalogImport -> listOf("catalogImport", reviewFilter.importId, reviewFilter.title)
         is ReviewFilter.Deck -> listOf(reviewFilterDeckType, reviewFilter.deckId)
-        is ReviewFilter.Tags -> listOf(reviewFilterTagsType) + reviewFilter.tags
+        is ReviewFilter.Tags -> listOf(if (reviewFilter.preserveSelection) "studyTags" else reviewFilterTagsType) + reviewFilter.tags
     }
 }
 
@@ -103,6 +104,8 @@ private fun deserializeReviewFilter(savedFilter: List<String>): ReviewFilter {
             }
             ReviewFilter.AllCards
         }
+        "catalogImport" -> ReviewFilter.CatalogImport(savedFilter[1], savedFilter[2])
+        "studyTags" -> ReviewFilter.Tags(savedFilter.drop(1), preserveSelection = true)
         reviewFilterDeckType -> {
             require(savedFilter.size == 2 && savedFilter[1].isNotEmpty()) {
                 "Saved deck review filter must contain exactly one non-empty deck ID."

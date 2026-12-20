@@ -821,7 +821,8 @@ export async function hasPendingProgressReviewScheduleCardChanges(
   }
 
   const outboxRecords = await listOutboxRecordsForWorkspaces(workspaceIds);
-  return outboxRecords.some(isScheduleRelevantCardOutboxRecord);
+  return outboxRecords.some((record) => isScheduleRelevantCardOutboxRecord(record)
+    || record.studyEntry?.payload.kind === "review_rating");
 }
 
 export async function calculatePendingProgressReviewScheduleCardTotalDelta(

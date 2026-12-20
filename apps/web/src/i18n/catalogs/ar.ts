@@ -1248,6 +1248,8 @@ const arCatalog: TranslationCatalog = {
     copyFailed: "فشل النسخ.",
     selectTextAriaLabel: "تحديد النص ونسخه: {{side}}",
     actions: {
+      back: "رجوع",
+      backAriaLabel: "رجوع، إخفاء الإجابة",
       browsePublicDecks: "تصفّح الرزم العامة",
       createCard: "أنشئ بطاقة يدويًا",
       createWithAi: "أنشئ بطاقات بالذكاء الاصطناعي",
@@ -1257,6 +1259,8 @@ const arCatalog: TranslationCatalog = {
       retry: "إعادة المحاولة",
       revealAnswer: "إظهار الإجابة",
       reviewAllCards: "راجع كل البطاقات · {{count}} للمراجعة",
+      undo: "تراجع",
+      undoAriaLabel: "تراجع عن آخر إجراء دراسي",
     },
     aiOpenAriaLabel: "افتح جانب {{side}} من البطاقة في دردشة الذكاء الاصطناعي",
     repetitionBadgeAriaLabel: "المراجعات: {{value}}",
@@ -1271,7 +1275,9 @@ const arCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "تعذر عرض الصيغة.",
       schedulerUnavailable: "لم يتم تحميل إعدادات جدولة مساحة العمل",
-      storageFull: "حرّر بعض مساحة التخزين على هذا الجهاز، ثم قيّم البطاقة مرة أخرى.",
+      storageFull: "حرّر مساحة على هذا الجهاز وحاول مرة أخرى.",
+      studyChanged: "تغيّرت البطاقة أو تقدّمك في الدراسة. زامِن البيانات وحاول مرة أخرى.",
+      undoConflict: "تعذّر التراجع عن هذا الإجراء لأن تقدّمك في الدراسة قد تغيّر.",
     },
     leaderboardShortcut: {
       ariaLabel: "فتح لوحة المتصدرين",

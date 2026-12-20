@@ -13,6 +13,7 @@ private struct ReviewQueuePreviewSource: Hashable {
     let dueCutoff: Date?
     let pendingCardIds: Set<String>
     let practiceSessionId: String?
+    let restoredOperationId: UUID?
     let currentCardId: String?
     let preparedCardId: String?
 }
@@ -58,6 +59,7 @@ struct ReviewQueuePreviewScreen: View {
             dueCutoff: self.mode == .review ? self.store.appliedReviewDueCutoff : nil,
             pendingCardIds: self.mode == .review ? self.store.pendingReviewCardIds : [],
             practiceSessionId: session?.sessionId,
+            restoredOperationId: self.store.restoredReviewCard?.operationId,
             currentCardId: currentReviewCard(reviewQueue: queue)?.cardId ?? session?.current?.card.cardId,
             preparedCardId: nextReviewCard(reviewQueue: queue)?.cardId
         )
@@ -286,10 +288,16 @@ private func loadReviewPreviewPage(
             cursor = nil
             hasSeparator = false
             let ids = [source.currentCardId, source.preparedCardId].compactMap { $0 }
-            let pins = try database.loadEligibleReviewCards(
+            var pins = try database.loadEligibleReviewCards(
                 workspaceId: scope.workspaceId, cardIds: Set(ids).subtracting(source.pendingCardIds),
                 reviewQueryDefinition: query, now: now
             )
+            if let operationId = source.restoredOperationId, let id = source.currentCardId,
+               !source.pendingCardIds.contains(id) {
+                pins[id] = try database.loadRestoredReviewCard(
+                    workspaceId: scope.workspaceId, cardId: id, filter: scope.filter, operationId: operationId, now: now
+                )
+            }
             pinnedCardIds = Set(pins.keys)
             items = ids.compactMap { pins[$0] }.map { .card($0, isCurrent: $0.cardId == source.currentCardId) }
         }

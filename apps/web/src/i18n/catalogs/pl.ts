@@ -1257,6 +1257,8 @@ const plCatalog: TranslationCatalog = {
     copyFailed: "Nie udało się skopiować.",
     selectTextAriaLabel: "Zaznacz i skopiuj tekst: {{side}}",
     actions: {
+      back: "Wstecz",
+      backAriaLabel: "Wstecz, ukryj odpowiedź",
       browsePublicDecks: "Przeglądaj publiczne talie",
       createCard: "Utwórz kartę ręcznie",
       createWithAi: "Twórz karty z AI",
@@ -1266,6 +1268,8 @@ const plCatalog: TranslationCatalog = {
       retry: "Ponów",
       revealAnswer: "Pokaż odpowiedź",
       reviewAllCards: "Powtórz wszystkie karty · {{count}} do powtórki",
+      undo: "Cofnij",
+      undoAriaLabel: "Cofnij ostatnią czynność podczas nauki",
     },
     aiOpenAriaLabel: "Otwórz stronę karty ({{side}}) w czacie AI",
     repetitionBadgeAriaLabel: "Powtórzenia: {{value}}",
@@ -1280,7 +1284,9 @@ const plCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Nie udało się wyświetlić wzoru.",
       schedulerUnavailable: "Ustawienia harmonogramu przestrzeni roboczej nie są wczytane",
-      storageFull: "Zwolnij miejsce na tym urządzeniu, a następnie oceń fiszkę ponownie.",
+      storageFull: "Zwolnij miejsce na tym urządzeniu i spróbuj ponownie.",
+      studyChanged: "Karta lub postępy w nauce uległy zmianie. Zsynchronizuj dane i spróbuj ponownie.",
+      undoConflict: "Nie udało się cofnąć tej czynności, ponieważ zmienił się postęp w nauce.",
     },
     leaderboardShortcut: {
       ariaLabel: "Otwórz ranking",

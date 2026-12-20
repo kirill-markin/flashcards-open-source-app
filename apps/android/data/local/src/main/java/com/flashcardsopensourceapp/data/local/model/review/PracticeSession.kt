@@ -6,9 +6,8 @@ import com.flashcardsopensourceapp.data.local.repository.cards.toCardSummary
 import com.flashcardsopensourceapp.data.local.repository.review.ReviewQueuePredicate
 import com.flashcardsopensourceapp.data.local.repository.review.ReviewTagPredicate
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
-import java.util.PriorityQueue
+import java.util.TreeSet
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -69,7 +68,8 @@ data class PracticeWindow(
 
 class PracticeAdvance internal constructor(
     val sessionId: String,
-    internal val turn: Long,
+    val actionId: String,
+    internal val restored: StudyRestore?,
     val presentation: PracticePresentation,
     val tappedAtMillis: Long,
     val delaySeconds: Int,
@@ -79,6 +79,14 @@ class PracticeAdvance internal constructor(
 internal data class PracticeReturn(val cardId: String, val returnAtMillis: Long, val turn: Long)
 
 private val practiceReturnOrder = compareBy<PracticeReturn>({ it.returnAtMillis }, { it.turn }, { it.cardId })
+
+private data class PracticeChange(
+    val cardId: String,
+    val before: PracticeReturn?,
+    val previous: String?,
+    val undo: Boolean,
+    val rebased: Boolean = false
+)
 
 private data class FirstPass(
     val after: PracticeCardKey?,
@@ -95,17 +103,23 @@ class PracticeSession internal constructor(
     private val timeProvider: TimeProvider
 ) {
     val sessionId: String = UUID.randomUUID().toString()
-    private var pages = PracticePages(dao, workspaceId, predicate.tagPredicate)
+    private var pages = PracticePages(dao, workspaceId, predicate)
     private var generation = 0L
     private var ended = false
     private var turn = 0L
-    private val returns = PriorityQueue<PracticeReturn>(practiceReturnOrder)
-    private val scheduled = ConcurrentHashMap<String, PracticeReturn>()
+    private val returns = TreeSet(practiceReturnOrder)
+    private val scheduled = mutableMapOf<String, PracticeReturn>()
     private var firstPass = pages.initialPass
     private var refreshFirstPass = false
     private var warmCards = emptyMap<String, ReviewCard>()
     private var current: PracticePresentation? = null
     private var prepared: PracticePresentation? = null
+    private var restored: StudyRestore? = null
+    private var bound = false
+    private var pinInSelection = false
+    private val pending = mutableMapOf<String, PracticeChange>()
+    private val latest = mutableMapOf<String, String>()
+    private val confirmed = linkedMapOf<String, PracticeChange>()
 
     @Synchronized
     fun window(): PracticeWindow = PracticeWindow(
@@ -116,16 +130,16 @@ class PracticeSession internal constructor(
     )
 
     private fun hasCandidates(): Boolean =
-        refreshFirstPass || returns.isNotEmpty() || firstPass.pending.isNotEmpty() || !firstPass.exhausted
+        !bound || refreshFirstPass || returns.isNotEmpty() || firstPass.pending.isNotEmpty() || !firstPass.exhausted
 
     /** Rebind the same selection after membership changes, retaining its timers and eligible pins. */
     @Synchronized
     internal fun invalidateCards(predicate: ReviewQueuePredicate) {
         generation++
-        pages = PracticePages(dao, workspaceId, predicate.tagPredicate)
+        pages = PracticePages(dao, workspaceId, predicate)
         // Keep the last warm pass usable until its replacement arrives. Only a tap owns a turn.
         refreshFirstPass = true
-        if (pages.initialPass.exhausted) resetCandidates()
+        bound = true
     }
 
     @Synchronized
@@ -133,6 +147,10 @@ class PracticeSession internal constructor(
         ended = true
         generation++
         resetCandidates()
+        pending.clear()
+        latest.clear()
+        confirmed.clear()
+        restored = null
     }
 
     private fun resetCandidates() {
@@ -156,66 +174,135 @@ class PracticeSession internal constructor(
         val shown = current?.takeIf { it.presentationId == presentationId } ?: return null
         val now = timeProvider.currentTimeMillis()
         generation++
-        schedule(PracticeReturn(shown.card.cardId, now + delaySeconds * 1_000L, ++turn))
+        val id = shown.card.cardId
+        val actionId = UUID.randomUUID().toString()
+        val pin = restored
+        pending[actionId] = PracticeChange(id, shown.timer, latest.put(id, actionId), undo = false)
+        schedule(PracticeReturn(id, now + delaySeconds * 1_000L, ++turn))
+        if (pin != null && !pinInSelection) warmCards = warmCards - id
+        restored = null
         current = null
         fillFromMemory(now)
-        return PracticeAdvance(sessionId, turn, shown, now, delaySeconds, window())
+        return PracticeAdvance(sessionId, actionId, pin, shown, now, delaySeconds, window())
     }
 
-    /** Null means no restoration. Check [window] because an ineligible card may have left either slot. */
-    suspend fun rejectAdvance(advance: PracticeAdvance): PracticeWindow? {
-        val id = advance.presentation.card.cardId
-        while (true) {
-            val (revision, source, ids) = synchronized(this) {
-                if (!canReject(advance)) return null
-                val pins = listOfNotNull(id, current?.card?.cardId, prepared?.card?.cardId)
-                Triple(generation, pages, (warmCards.keys + pins).toList())
-            }
-            val cards = withContext(Dispatchers.IO) { source.cards(ids) }
-            synchronized(this) {
-                if (!canReject(advance)) return null
-                // A refill can supply the successor without another tap. Retry against its new pins.
-                if (revision == generation) return applyRejection(advance.presentation, ids, cards)
-            }
+    private fun detach(id: String): PracticeReturn? {
+        val timer = scheduled.remove(id)?.also { returns.remove(it) }
+        val shown = current?.takeIf { it.card.cardId == id }
+        val next = prepared?.takeIf { it.card.cardId == id }
+        if (shown != null) {
+            current = null
+            restored = null
         }
+        if (next != null) prepared = null
+        firstPass = firstPass.copy(pending = firstPass.pending - id)
+        return timer ?: shown?.timer ?: next?.timer
     }
 
-    private fun canReject(advance: PracticeAdvance): Boolean {
-        if (ended || advance.sessionId != sessionId || advance.turn != turn) return false
-
-        val id = advance.presentation.card.cardId
-        return current?.card?.cardId == id || prepared?.card?.cardId == id || scheduled.containsKey(id)
+    private fun displace(card: PracticePresentation) {
+        if (card.timer != null) schedule(card.timer)
+        else firstPass = firstPass.copy(pending = listOf(card.card.cardId) + firstPass.pending)
     }
 
-    private fun applyRejection(
-        presentation: PracticePresentation,
-        ids: List<String>,
-        cards: Map<String, ReviewCard>
-    ): PracticeWindow? {
+    @Synchronized
+    fun restore(result: StudyRestore): PracticeWindow {
+        check(!ended) { "Cannot restore Practice in a finished session." }
         generation++
-        turn++
-        val id = presentation.card.cardId
-        scheduled.remove(id)?.let { returns.remove(it) }
-        current = current?.takeUnless { it.card.cardId == id }
-        prepared = prepared?.takeUnless { it.card.cardId == id }
-        refreshCandidates(firstPass, ids, cards)
-        val restored = presentation.withActiveCard(cards)
-        if (restored == null) {
-            fillFromMemory(timeProvider.currentTimeMillis())
-            return null
-        }
-        val displaced = prepared
-        if (current != null && displaced != null) {
-            if (displaced.timer != null) {
-                schedule(displaced.timer)
+        val id = result.card.cardId
+        val target = result.entry.actionId
+        val previous = pending[target] ?: confirmed[target]
+        val displacedTimer = detach(id)
+        val timer = if (previous != null) previous.before else displacedTimer
+        val operation = result.undoOperationId
+        pending[operation] = PracticeChange(id, displacedTimer, latest.put(id, operation), undo = true)
+        val shown = current
+        if (shown != null) {
+            if (restored != null && !pinInSelection) {
+                warmCards = warmCards - shown.card.cardId
+                shown.timer?.let(::schedule)
+                refreshFirstPass = true
             } else {
-                firstPass = firstPass.copy(pending = listOf(displaced.card.cardId) + firstPass.pending)
+                prepared?.let(::displace)
+                prepared = shown.copy(shownEarly = false)
             }
         }
-        prepared = current?.copy(shownEarly = false) ?: prepared
-        current = restored
+        restored = result
+        pinInSelection = result.inSelection
+        warmCards = warmCards + (id to result.card)
+        current = PracticePresentation(
+            UUID.randomUUID().toString(), result.card, timer,
+            timer != null && timer.returnAtMillis > timeProvider.currentTimeMillis()
+        )
         fillFromMemory(timeProvider.currentTimeMillis())
         return window()
+    }
+
+    @Synchronized
+    fun rejectTurn(advance: PracticeAdvance, restoreTurn: Boolean): Boolean {
+        val change = pending[advance.actionId] ?: return false
+        if (!settle(emptyList(), setOf(advance.actionId))) return false
+        if (restoreTurn && !change.rebased) restoreFailedTurn(advance)
+        return true
+    }
+
+    private fun restoreFailedTurn(advance: PracticeAdvance) {
+        if (ended || advance.sessionId != sessionId) return
+        val shown = advance.presentation
+        val id = shown.card.cardId
+        generation++
+        detach(id)
+        current?.let {
+            prepared?.let(::displace)
+            prepared = it.copy(shownEarly = false)
+        }
+        warmCards = warmCards + (id to shown.card)
+        current = shown
+        restored = advance.restored
+        pinInSelection = advance.restored?.inSelection == true
+        fillFromMemory(timeProvider.currentTimeMillis())
+    }
+
+    @Synchronized
+    fun settle(accepted: List<String>, rejected: Set<String>): Boolean {
+        for (operation in accepted) {
+            val change = pending.remove(operation) ?: continue
+            latest.remove(change.cardId, operation)
+            if (!change.undo) {
+                confirmed[operation] = change
+                if (confirmed.size > 20) confirmed.remove(confirmed.keys.first())
+            }
+        }
+        if (rejected.isEmpty()) return false
+        var changed = false
+        var mayHaveUnseen = false
+        // Walk dependents backwards. A regrade can have moved the provisional pin into either slot or the timer queue.
+        for (operation in pending.keys.filter(rejected::contains).asReversed()) {
+            val change = pending.remove(operation) ?: continue
+            val id = change.cardId
+            if (latest[id] != operation) {
+                val successor = pending.entries.firstOrNull { it.value.previous == operation }
+                successor?.setValue(successor.value.copy(before = change.before, previous = change.previous, rebased = true))
+                continue
+            }
+            latest.remove(id)
+            change.previous?.takeIf(pending::containsKey)?.let { latest[id] = it }
+            detach(id)
+            warmCards = warmCards - id
+            if (change.before == null) mayHaveUnseen = true else schedule(change.before)
+            refreshFirstPass = true
+            generation++
+            changed = true
+        }
+        if (changed) {
+            val now = timeProvider.currentTimeMillis()
+            // A rejected turn can put an unseen card ahead of a prepared early repeat.
+            prepared?.timer?.takeIf { mayHaveUnseen && it.returnAtMillis > now }?.let {
+                prepared = null
+                schedule(it)
+            }
+            fillFromMemory(now)
+        }
+        return changed
     }
 
     private fun schedule(timer: PracticeReturn) {
@@ -228,7 +315,7 @@ class PracticeSession internal constructor(
     /** Null means that a newer read, a tap or an exit superseded this read. */
     suspend fun refill(): PracticeWindow? = withContext(Dispatchers.IO) {
         val (request, source) = synchronized(this@PracticeSession) {
-            if (ended) return@withContext null
+            if (ended || !bound) return@withContext null
             ++generation to pages
         }
         var revision = request
@@ -242,20 +329,25 @@ class PracticeSession internal constructor(
             } else {
                 null
             }
-            val (nextPass, ids) = synchronized(this@PracticeSession) {
+            val (nextPass, ids, pin) = synchronized(this@PracticeSession) {
                 if (revision != generation) return@withContext null
                 val next = if (keys == null) pass else appendKeys(pass, keys)
                 val pins = listOfNotNull(current?.card?.cardId, prepared?.card?.cardId)
-                val batch = List(minOf(returns.size, practiceContentBatchSize)) { returns.remove() }
-                returns.addAll(batch)
-                next to (pins + batch.map { it.cardId } + next.pending.take(practiceContentBatchSize))
+                val batch = returns.take(practiceContentBatchSize)
+                Triple(next, pins + batch.map { it.cardId } + next.pending.take(practiceContentBatchSize), restored)
             }
-            val cards = source.cards(ids)
+            val selected = source.cards(ids)
+            val pinnedId = pin?.card?.cardId
+            val cards = if (pinnedId != null && pinnedId !in selected && selectedFilter !is ReviewFilter.CatalogImport) {
+                selected + source.activeCard(pinnedId)
+            } else selected
             val refillAgain = synchronized(this@PracticeSession) {
                 if (revision != generation) return@withContext null
                 revision = ++generation
                 refreshFirstPass = false
+                pinInSelection = pinnedId != null && pinnedId in selected
                 refreshCandidates(nextPass, ids, cards)
+                if (current == null) restored = null
                 fillFromMemory(timeProvider.currentTimeMillis())
                 prepared == null && hasCandidates()
             }
@@ -267,7 +359,7 @@ class PracticeSession internal constructor(
         warmCards = cards
         current = current?.withActiveCard(cards)
         prepared = prepared?.withActiveCard(cards)
-        while (returns.peek()?.cardId?.let { it in ids && it !in cards } == true) removeFirstReturn()
+        while (returns.firstOrNull()?.cardId?.let { it in ids && it !in cards } == true) removeFirstReturn()
         firstPass = pass.copy(pending = pass.pending.filterNot { it in ids && it !in cards })
     }
 
@@ -291,10 +383,9 @@ class PracticeSession internal constructor(
     }
 
     private fun takeNext(nowMillis: Long): PracticePresentation? {
-        val first = returns.peek()
-        val timer = first?.takeIf {
-            it.returnAtMillis <= nowMillis || (firstPass.exhausted && firstPass.pending.isEmpty())
-        }
+        val first = returns.firstOrNull()
+        val noUnseen = bound && !refreshFirstPass && firstPass.exhausted && firstPass.pending.isEmpty()
+        val timer = first?.takeIf { it.returnAtMillis <= nowMillis || noUnseen }
         val id = timer?.cardId ?: firstPass.pending.firstOrNull() ?: return null
         val card = warmCards[id] ?: return null
         if (timer != null) {
@@ -306,7 +397,7 @@ class PracticeSession internal constructor(
     }
 
     private fun removeFirstReturn() {
-        scheduled.remove(returns.remove().cardId)
+        scheduled.remove(checkNotNull(returns.pollFirst()).cardId)
     }
 
     @Synchronized
@@ -319,6 +410,7 @@ class PracticeSession internal constructor(
     inner class PracticePreview internal constructor() {
         private val revision = generation
         private val source = pages
+        private val pinnedId = restored?.card?.cardId
         private val now = timeProvider.currentTimeMillis()
         private var position = PreviewPosition(
             pins = listOfNotNull(current, prepared).map { PreviewEntry(it.card.cardId, it.returnAtMillis) },
@@ -371,7 +463,9 @@ class PracticeSession internal constructor(
                         cursor = cursor.copy(pass = pass.copy(pending = pass.pending.drop(entries.size)))
                     }
                 }
-                val cards = source.cards(entries.map { it.cardId })
+                val cards = if (pins && pinnedId != null && selectedFilter !is ReviewFilter.CatalogImport) {
+                    source.cards(entries.map { it.cardId }) + source.activeCard(pinnedId)
+                } else source.cards(entries.map { it.cardId })
                 for (entry in entries) {
                     val card = cards[entry.cardId] ?: continue
                     val waiting = !pins && entry.returnAtMillis != null && entry.returnAtMillis > now
@@ -389,19 +483,10 @@ class PracticeSession internal constructor(
         }
     }
 
-    // Scan the ID index on IO without locking taps or copying the live heap. A tap invalidates the cursor.
-    private fun previewReturns(after: PracticeReturn?): List<PracticeReturn> {
-        val batch = PriorityQueue<PracticeReturn>(practiceReturnOrder.reversed())
-        for (timer in scheduled.values) {
-            if (after != null && practiceReturnOrder.compare(timer, after) <= 0) continue
-            if (batch.size == practiceKeyPageSize) {
-                if (practiceReturnOrder.compare(timer, batch.element()) >= 0) continue
-                batch.remove()
-            }
-            batch.add(timer)
-        }
-        return batch.sortedWith(practiceReturnOrder)
-    }
+    @Synchronized
+    private fun previewReturns(after: PracticeReturn?): List<PracticeReturn> =
+        (if (after == null) returns else returns.tailSet(after, false)).take(practiceKeyPageSize)
+
 }
 
 private data class PreviewEntry(val cardId: String, val returnAtMillis: Long?)
@@ -417,9 +502,9 @@ private data class PreviewPosition(
 private class PracticePages(
     private val dao: ReviewQueueDao,
     private val workspaceId: String,
-    predicate: ReviewTagPredicate
+    private val filter: ReviewQueuePredicate
 ) {
-    private val tagBatches: List<List<String>> = when (predicate) {
+    private val tagBatches: List<List<String>> = when (val predicate = filter.tagPredicate) {
         ReviewTagPredicate.MatchNone -> emptyList()
         ReviewTagPredicate.None -> listOf(emptyList())
         is ReviewTagPredicate.ExactTagNames -> predicate.tagNames.chunked(practiceTagBatchSize)
@@ -428,6 +513,9 @@ private class PracticePages(
     val initialPass = FirstPass(after = null, pending = emptyList(), exhausted = tagBatches.isEmpty())
 
     suspend fun keys(after: PracticeCardKey?): List<PracticeCardKey> {
+        filter.importId?.let {
+            return dao.practiceImportKeys(workspaceId, it, after?.createdAtMillis, after?.cardId, practiceKeyPageSize)
+        }
         var page = emptyList<PracticeCardKey>()
         for (tags in tagBatches) {
             val rows = dao.loadPracticeCardKeys(
@@ -445,6 +533,11 @@ private class PracticePages(
         return page
     }
 
+    suspend fun activeCard(id: String): Map<String, ReviewCard> =
+        dao.loadPracticeCards(workspaceId, true, emptyList(), listOf(id)).associate {
+            id to toReviewCard(toCardSummary(it))
+        }
+
     suspend fun cards(ids: List<String>): Map<String, ReviewCard> {
         if (ids.isEmpty()) return emptyMap()
         val cards = mutableMapOf<String, ReviewCard>()
@@ -456,7 +549,10 @@ private class PracticePages(
                 cardIds = ids
             )
             for (row in rows) {
-                cards[row.card.cardId] = toReviewCard(toCardSummary(row))
+                val card = toCardSummary(row)
+                if (filter.importId == null || card.metadata.source?.importId == filter.importId) {
+                    cards[row.card.cardId] = toReviewCard(card)
+                }
             }
         }
         return cards

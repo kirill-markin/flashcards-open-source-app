@@ -1257,6 +1257,8 @@ const ltCatalog: TranslationCatalog = {
     copyFailed: "Nepavyko nukopijuoti.",
     selectTextAriaLabel: "Pažymėti ir kopijuoti tekstą: {{side}}",
     actions: {
+      back: "Atgal",
+      backAriaLabel: "Atgal, slėpti atsakymą",
       browsePublicDecks: "Naršyti viešas kalades",
       createCard: "Sukurti kortelę rankiniu būdu",
       createWithAi: "Kurti korteles su DI",
@@ -1266,6 +1268,8 @@ const ltCatalog: TranslationCatalog = {
       retry: "Bandyti dar kartą",
       revealAnswer: "Rodyti atsakymą",
       reviewAllCards: "Kartoti visas korteles · {{count}} kartoti",
+      undo: "Atšaukti",
+      undoAriaLabel: "Atšaukti paskutinį mokymosi veiksmą",
     },
     aiOpenAriaLabel: "Atidaryti kortelę DI pokalbyje: {{side}}",
     repetitionBadgeAriaLabel: "Pakartojimai: {{value}}",
@@ -1280,7 +1284,9 @@ const ltCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Nepavyko atvaizduoti formulės.",
       schedulerUnavailable: "Darbo srities planuoklio nustatymai neįkelti",
-      storageFull: "Atlaisvinkite vietos šio įrenginio saugykloje ir įvertinkite kortelę dar kartą.",
+      storageFull: "Atlaisvinkite vietos šiame įrenginyje ir bandykite dar kartą.",
+      studyChanged: "Kortelė arba mokymosi pažanga pasikeitė. Sinchronizuokite ir bandykite dar kartą.",
+      undoConflict: "Šio veiksmo nepavyko atšaukti, nes pasikeitė mokymosi pažanga.",
     },
     leaderboardShortcut: {
       ariaLabel: "Atidaryti lyderių lentelę",

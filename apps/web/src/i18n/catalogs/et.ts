@@ -1248,6 +1248,8 @@ const etCatalog: TranslationCatalog = {
     copyFailed: "Kopeerimine ebaõnnestus.",
     selectTextAriaLabel: "Vali ja kopeeri tekst: {{side}}",
     actions: {
+      back: "Tagasi",
+      backAriaLabel: "Tagasi, peida vastus",
       browsePublicDecks: "Sirvi avalikke kaardipakke",
       createCard: "Loo kaart käsitsi",
       createWithAi: "Loo kaarte tehisintellektiga",
@@ -1257,6 +1259,8 @@ const etCatalog: TranslationCatalog = {
       retry: "Proovi uuesti",
       revealAnswer: "Näita vastust",
       reviewAllCards: "Korda kõiki kaarte · {{count}} korrata",
+      undo: "Võta tagasi",
+      undoAriaLabel: "Võta tagasi viimane õppimistoiming",
     },
     aiOpenAriaLabel: "Ava kaart tehisintellekti vestluses ({{side}})",
     repetitionBadgeAriaLabel: "Kordamiskorrad: {{value}}",
@@ -1271,7 +1275,9 @@ const etCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Valemit ei saanud kuvada.",
       schedulerUnavailable: "Tööruumi ajastaja seaded pole laaditud",
-      storageFull: "Vabasta selles seadmes salvestusruumi ja hinda kaarti uuesti.",
+      storageFull: "Vabasta seadmes ruumi ja proovi uuesti.",
+      studyChanged: "Kaart või õpiedu on muutunud. Sünkrooni ja proovi uuesti.",
+      undoConflict: "Seda toimingut ei saanud tagasi võtta, sest õppimise edenemine on muutunud.",
     },
     leaderboardShortcut: {
       ariaLabel: "Ava edetabel",

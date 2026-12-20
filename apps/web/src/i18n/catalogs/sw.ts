@@ -1248,6 +1248,8 @@ const swCatalog: TranslationCatalog = {
     copyFailed: "Kunakili kumeshindwa.",
     selectTextAriaLabel: "Chagua na unakili maandishi: {{side}}",
     actions: {
+      back: "Rudi",
+      backAriaLabel: "Rudi, ficha jibu",
       browsePublicDecks: "Vinjari mafungu ya kadi ya umma",
       createCard: "Unda kadi mwenyewe",
       createWithAi: "Unda kadi kwa AI",
@@ -1257,6 +1259,8 @@ const swCatalog: TranslationCatalog = {
       retry: "Jaribu tena",
       revealAnswer: "Onyesha jibu",
       reviewAllCards: "Rudia kadi zote · {{count}} za kurudia",
+      undo: "Tendua",
+      undoAriaLabel: "Tendua hatua ya mwisho ya kujifunza",
     },
     aiOpenAriaLabel: "Fungua kadi kwenye gumzo la AI: {{side}}",
     repetitionBadgeAriaLabel: "Mara: {{value}}",
@@ -1271,7 +1275,9 @@ const swCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Fomula haikuweza kuonyeshwa.",
       schedulerUnavailable: "Mipangilio ya kipanga ratiba ya nafasi ya kazi haijapakiwa",
-      storageFull: "Ongeza nafasi iliyo wazi kwenye hifadhi ya kifaa hiki, kisha kadi ukadirie tena.",
+      storageFull: "Tengeneza nafasi kwenye kifaa hiki na ujaribu tena.",
+      studyChanged: "Kadi au maendeleo ya masomo yamebadilika. Sawazisha na ujaribu tena.",
+      undoConflict: "Hatua hii haikuweza kutenduliwa kwa sababu maendeleo yako ya kujifunza yamebadilika.",
     },
     leaderboardShortcut: {
       ariaLabel: "Fungua ubao wa viwango",

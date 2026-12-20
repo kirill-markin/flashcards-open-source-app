@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Oporavak lokalnih podataka";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Ostavite ovaj zaslon otvoren dok aplikacija ponovno povezuje lokalne podatke na ovom uređaju s vašim oporavljenim radnim prostorom.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Oporavak lokalnih podataka nije uspio.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Radni prostor za oporavak se promijenio. Vaši su podaci spremljeni na ovom uređaju. Pošaljite tehničke pojedinosti podršci.";
+"settings.sync.schedulerDeliveryUnknown" = "Ne možemo potvrditi jesu li postavke rasporeda sinkronizirane. Vaši su podaci spremljeni na ovom uređaju. Pošaljite tehničke pojedinosti podršci.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Za prijenos povijesti učenja vratite izvornu sesiju gosta. Vaši odgovori spremljeni su na ovom uređaju.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Pokušajte ponovno; lokalni podaci ostaju na ovom uređaju.";
 "settings.account.cloudSignIn.technicalDetails" = "Tehničke pojedinosti";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Kopiraj tehničke pojedinosti";

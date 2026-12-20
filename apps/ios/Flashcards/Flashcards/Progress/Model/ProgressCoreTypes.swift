@@ -33,6 +33,11 @@ struct ProgressSummary: Codable, Hashable, Sendable {
     let lastReviewedOn: String?
     let activeReviewDays: Int
     let streakFreeze: ProgressStreakFreeze
+    var isProvisional = false
+
+    enum CodingKeys: String, CodingKey {
+        case currentStreakDays, longestStreakDays, hasReviewedToday, lastReviewedOn, activeReviewDays, streakFreeze
+    }
 }
 
 struct ProgressStreakFreeze: Codable, Hashable, Sendable {
@@ -64,10 +69,12 @@ struct ProgressStreakDay: Codable, Hashable, Identifiable, Sendable {
 struct ProgressReviewHistoryWatermark: Codable, Hashable, Sendable {
     let workspaceId: String
     let reviewSequenceId: Int64
+    private(set) var cancellationSequenceId: Int64 = 0
 
     enum CodingKeys: String, CodingKey {
         case workspaceId
         case reviewSequenceId
+        case cancellationSequenceId
     }
 
     init(
@@ -93,6 +100,15 @@ struct ProgressReviewHistoryWatermark: Codable, Hashable, Sendable {
             workspaceId: try container.decode(String.self, forKey: .workspaceId),
             reviewSequenceId: reviewSequenceId
         )
+        if container.contains(.cancellationSequenceId) {
+            self.cancellationSequenceId = try container.decode(Int64.self, forKey: .cancellationSequenceId)
+            guard (0...9_007_199_254_740_991).contains(self.cancellationSequenceId) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .cancellationSequenceId, in: container,
+                    debugDescription: "Invalid cancellation sequence for workspace \(self.workspaceId)"
+                )
+            }
+        }
     }
 }
 
@@ -104,7 +120,11 @@ private func decodeProgressReviewHistoryWatermarksIfAvailable<Key: CodingKey>(
         return []
     }
 
-    return try container.decode([ProgressReviewHistoryWatermark].self, forKey: key)
+    let marks = try container.decode([ProgressReviewHistoryWatermark].self, forKey: key)
+    guard Set(marks.map(\.workspaceId)).count == marks.count else {
+        throw DecodingError.dataCorruptedError(forKey: key, in: container, debugDescription: "Duplicate Review workspace")
+    }
+    return marks
 }
 
 struct ProgressPracticeTotals: Codable, Hashable, Sendable {
@@ -180,8 +200,8 @@ struct ProgressInsights: Codable, Hashable, Sendable {
 
 struct UserProgressSummary: Codable, Hashable, Sendable {
     let timeZone: String?
-    let summary: ProgressSummary
-    let insights: ProgressInsights?
+    var summary: ProgressSummary
+    var insights: ProgressInsights?
     let generatedAt: String?
     let reviewHistoryWatermarks: [ProgressReviewHistoryWatermark]
     private(set) var practicePayload: ProgressPracticePayload?
@@ -266,8 +286,8 @@ struct UserProgressSeries: Codable, Hashable, Sendable {
     let timeZone: String
     let from: String
     let to: String
-    let dailyReviews: [ProgressDay]
-    let streakDays: [ProgressStreakDay]
+    var dailyReviews: [ProgressDay]
+    var streakDays: [ProgressStreakDay]
     let summary: ProgressSummary?
     let generatedAt: String?
     let reviewHistoryWatermarks: [ProgressReviewHistoryWatermark]

@@ -54,6 +54,7 @@ private fun sortCardsForReviewQueue(cards: List<CardSummary>, nowMillis: Long): 
 fun matchesReviewFilter(filter: ReviewFilter, decks: List<DeckSummary>, card: CardSummary): Boolean {
     return when (filter) {
         ReviewFilter.AllCards -> true
+        is ReviewFilter.CatalogImport -> card.metadata.source?.importId == filter.importId
         is ReviewFilter.Deck -> {
             val matchingDeck = decks.firstOrNull { deck ->
                 deck.deckId == filter.deckId
@@ -97,6 +98,7 @@ fun resolveReviewFilterFromTagNames(
 ): ReviewFilter {
     return when (selectedFilter) {
         ReviewFilter.AllCards -> ReviewFilter.AllCards
+        is ReviewFilter.CatalogImport -> selectedFilter
         is ReviewFilter.Deck -> {
             val matchingDeck = decks.firstOrNull { deck ->
                 deck.deckId == selectedFilter.deckId
@@ -109,7 +111,7 @@ fun resolveReviewFilterFromTagNames(
             }
         }
 
-        is ReviewFilter.Tags -> resolveReviewTagFilter(
+        is ReviewFilter.Tags -> if (selectedFilter.preserveSelection) selectedFilter else resolveReviewTagFilter(
             selectedTagNames = selectedFilter.tags,
             availableTagNames = tagNames
         )
@@ -154,6 +156,7 @@ fun reviewFilterTitle(
 ): String {
     return when (selectedFilter) {
         ReviewFilter.AllCards -> "All cards"
+        is ReviewFilter.CatalogImport -> selectedFilter.title
         is ReviewFilter.Deck -> decks.firstOrNull { deck ->
             deck.deckId == selectedFilter.deckId
         }?.name ?: "All cards"

@@ -111,3 +111,31 @@
     padding: 12px;
   }
 }
+
+.review-pane {
+  container: review-pane / size;
+}
+
+.review-pane[data-review-pane-state="card"] {
+  scroll-padding-bottom: 0;
+}
+
+.review-pane[data-review-pane-state="card"] > .review-actions-dock {
+  position: relative;
+  flex: none;
+}
+
+.review-card-stack > .review-pane-head {
+  min-width: 0;
+}
+
+.review-pane[data-review-pane-state="card"] > .review-card-stack {
+  grid-auto-rows: max-content;
+  min-height: 10rem;
+  flex-shrink: 0;
+}
+
+.review-pane[data-review-pane-state="card"] > .review-card-stack[data-scrollable] {
+  flex-shrink: 1;
+  overflow-y: auto;
+}

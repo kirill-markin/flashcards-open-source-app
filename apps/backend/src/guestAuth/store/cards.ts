@@ -14,6 +14,7 @@ import type { FsrsCardState } from "../../scheduling";
 import type { LegacyEffortLevel } from "../../sync/contracts/legacyEffort";
 
 type CardRow = Readonly<{
+  has_study_history: boolean;
   card_id: string;
   front_text: string;
   back_text: string;
@@ -42,6 +43,7 @@ type CardRow = Readonly<{
 }>;
 
 export type GuestCardRecord = Readonly<{
+  hasStudyHistory: boolean;
   cardId: string;
   frontText: string;
   backText: string;
@@ -72,6 +74,7 @@ function mapGuestCardRecord(row: CardRow): GuestCardRecord {
   const legacyEffortLevel = row.effort_level as LegacyEffortLevel;
 
   return {
+    hasStudyHistory: row.has_study_history,
     cardId: row.card_id,
     frontText: row.front_text,
     backText: row.back_text,
@@ -112,6 +115,10 @@ export async function loadGuestCardsInExecutor(
   const result = await executor.query<CardRow>(
     [
       "SELECT",
+      "(card_id IN (SELECT card_id FROM content.study_actions WHERE workspace_id = $1)",
+      "OR card_id IN (SELECT card_id FROM content.study_card_fences WHERE workspace_id = $1)",
+      "OR card_id IN (SELECT event.card_id FROM content.study_cancellations AS cancellation",
+      "JOIN content.review_events AS event USING (review_event_id) WHERE cancellation.workspace_id = $1)) AS has_study_history,",
       "card_id, front_text, back_text, card_type, metadata, tags, effort_level, due_at, created_at, reps, lapses,",
       "fsrs_card_state, fsrs_step_index, fsrs_stability, fsrs_difficulty, fsrs_last_reviewed_at, fsrs_scheduled_days,",
       "client_updated_at, last_modified_by_replica_id, last_operation_id, updated_at, deleted_at, status, status_lww,",

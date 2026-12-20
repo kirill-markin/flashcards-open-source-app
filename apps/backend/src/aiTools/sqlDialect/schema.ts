@@ -332,7 +332,7 @@ const SQL_RESOURCE_DESCRIPTORS: Readonly<Record<SqlResourceName, SqlResourceDesc
   },
   review_events: {
     resourceName: "review_events",
-    description: "Immutable review event rows.",
+    description: "Saved Review ratings excluding undone answers.",
     writable: false,
     columns: [
       {

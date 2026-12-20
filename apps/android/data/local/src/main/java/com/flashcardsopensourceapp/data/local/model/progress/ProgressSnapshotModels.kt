@@ -60,6 +60,16 @@ data class ProgressPracticeSnapshot(
     val period: ProgressPracticePeriod
 )
 
+data class ProgressStreakCorrection(val localDate: String, val daysBeforeCorrection: Int)
+
+data class ProgressStreakEvidence(
+    val corrections: List<ProgressStreakCorrection>,
+    val summaryRanking: String?,
+    val seriesRanking: String?,
+    val seriesStreakDays: Int?,
+    val seriesSupersedesSummary: Boolean
+)
+
 data class ProgressSummarySnapshot(
     val scopeKey: ProgressSummaryScopeKey,
     val renderedSummary: CloudProgressSummary,
@@ -67,12 +77,13 @@ data class ProgressSummarySnapshot(
     val serverBase: CloudProgressSummary?,
     val source: ProgressSnapshotSource,
     val isApproximate: Boolean,
-    val practiceIdentity: ProgressPracticeIdentity?
+    val practiceIdentity: ProgressPracticeIdentity?,
+    val streakEvidence: ProgressStreakEvidence?
 ) {
     constructor(
         scopeKey: ProgressSummaryScopeKey, renderedSummary: CloudProgressSummary, localFallback: CloudProgressSummary,
         serverBase: CloudProgressSummary?, source: ProgressSnapshotSource, isApproximate: Boolean
-    ) : this(scopeKey, renderedSummary, localFallback, serverBase, source, isApproximate, null)
+    ) : this(scopeKey, renderedSummary, localFallback, serverBase, source, isApproximate, null, null)
 }
 
 data class ProgressSeriesSnapshot(

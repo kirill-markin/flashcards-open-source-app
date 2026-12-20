@@ -1248,6 +1248,8 @@ const heCatalog: TranslationCatalog = {
     copyFailed: "ההעתקה נכשלה.",
     selectTextAriaLabel: "בחירה והעתקה של טקסט: {{side}}",
     actions: {
+      back: "חזרה",
+      backAriaLabel: "חזרה, הסתרת התשובה",
       browsePublicDecks: "עיון בחפיסות ציבוריות",
       createCard: "יצירת כרטיס ידנית",
       createWithAi: "יצירת כרטיסים עם AI",
@@ -1257,6 +1259,8 @@ const heCatalog: TranslationCatalog = {
       retry: "נסה שוב",
       revealAnswer: "הצגת התשובה",
       reviewAllCards: "חזרה על כל הכרטיסים · {{count}} לחזרה",
+      undo: "ביטול",
+      undoAriaLabel: "ביטול פעולת הלימוד האחרונה",
     },
     aiOpenAriaLabel: "פתח את {{side}} של הכרטיס בצ'אט AI",
     repetitionBadgeAriaLabel: "חזרות: {{value}}",
@@ -1271,7 +1275,9 @@ const heCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "לא ניתן היה להציג את הנוסחה.",
       schedulerUnavailable: "הגדרות המתזמן של סביבת העבודה לא נטענו",
-      storageFull: "פנו שטח אחסון במכשיר הזה, ואז דרגו שוב את הכרטיס.",
+      storageFull: "יש לפנות מקום במכשיר ולנסות שוב.",
+      studyChanged: "הכרטיס או התקדמות הלימוד השתנו. יש לסנכרן ולנסות שוב.",
+      undoConflict: "לא ניתן לבטל את הפעולה כי חלה התקדמות בלימוד מאז ביצועה.",
     },
     leaderboardShortcut: {
       ariaLabel: "פתיחת טבלת המובילים",

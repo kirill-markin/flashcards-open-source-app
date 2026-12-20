@@ -1,7 +1,7 @@
 import Foundation
 
 enum LocalDatabaseSchema {
-    static let currentVersion: Int = 33
+    static let currentVersion: Int = 34
     static let cardStatusColumnSQL = "TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))"
     static let cardStatusHydrationColumnSQL = "INTEGER NOT NULL DEFAULT 0 CHECK (needs_card_status_hydration IN (0, 1))"
     static let guestDemoCleanupDispatchedColumnSQL = "INTEGER NOT NULL DEFAULT 0 CHECK (guest_demo_cleanup_dispatched IN (0, 1))"
@@ -25,6 +25,148 @@ enum LocalDatabaseSchema {
             snapshot_sequence INTEGER NOT NULL DEFAULT 0,
             applied_snapshot_sequence INTEGER NOT NULL DEFAULT 0
         );
+        """
+
+    static let studySQL = """
+        CREATE TABLE IF NOT EXISTS main.study_state (
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+            owner_id TEXT NOT NULL,
+            cursor INTEGER NOT NULL DEFAULT 0,
+            cancellations_have_more INTEGER NOT NULL DEFAULT 0 CHECK (cancellations_have_more IN (0, 1)),
+            stack_json TEXT NOT NULL DEFAULT '[]',
+            stack_generation INTEGER NOT NULL DEFAULT 0,
+            refresh_token TEXT,
+            PRIMARY KEY (workspace_id, owner_id)
+        );
+        CREATE TABLE IF NOT EXISTS main.study_progress_revisions (
+            workspace_id TEXT NOT NULL,
+            owner_id TEXT NOT NULL,
+            revision TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, owner_id),
+            FOREIGN KEY (workspace_id, owner_id) REFERENCES study_state(workspace_id, owner_id)
+                ON UPDATE CASCADE ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS main.study_progress_reviews (
+            workspace_id TEXT NOT NULL,
+            owner_id TEXT NOT NULL,
+            action_id TEXT NOT NULL,
+            after_sequence INTEGER,
+            through_sequence INTEGER,
+            first_after_cursor INTEGER,
+            PRIMARY KEY (workspace_id, owner_id, action_id),
+            FOREIGN KEY (workspace_id, owner_id) REFERENCES study_state(workspace_id, owner_id)
+                ON UPDATE CASCADE ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS main.study_progress_dispatch (
+            operation_id TEXT PRIMARY KEY REFERENCES outbox(operation_id) ON DELETE CASCADE
+        );
+        -- Reports cover workspaces that have no local shell or study_state row.
+        CREATE TABLE IF NOT EXISTS main.study_progress_observations (
+            workspace_id TEXT NOT NULL,
+            owner_id TEXT NOT NULL,
+            cancellation_sequence INTEGER NOT NULL,
+            first_seen INTEGER,
+            PRIMARY KEY (owner_id, workspace_id, cancellation_sequence)
+        );
+        CREATE TABLE IF NOT EXISTS main.study_progress_membership (
+            owner_id TEXT PRIMARY KEY NOT NULL,
+            revision TEXT NOT NULL,
+            retired_json TEXT NOT NULL,
+            retirement_confirmed_by INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS main.idx_progress_undo ON outbox(workspace_id, json_extract(payload_json, '$.ownerId'))
+            WHERE entity_type = 'study_undo' AND json_extract(payload_json, '$.entry.payload.rating') IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS main.study_invalidations (
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+            owner_id TEXT NOT NULL,
+            action_id TEXT NOT NULL,
+            operation_id TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, owner_id, action_id, operation_id)
+        );
+        CREATE TABLE IF NOT EXISTS main.study_cancellations (
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+            owner_id TEXT NOT NULL,
+            action_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            cancellation_sequence INTEGER,
+            PRIMARY KEY (workspace_id, owner_id, action_id)
+        );
+        CREATE TABLE IF NOT EXISTS main.study_local_actions (
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+            owner_id TEXT NOT NULL,
+            action_id TEXT NOT NULL,
+            rejected INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (workspace_id, action_id)
+        );
+        CREATE TABLE IF NOT EXISTS main.discarded_guest_demo_reviews (
+            review_event_id TEXT PRIMARY KEY NOT NULL REFERENCES review_events(review_event_id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS main.study_rejections (
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+            owner_id TEXT NOT NULL,
+            issue_id TEXT NOT NULL,
+            message TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, owner_id, issue_id)
+        );
+        CREATE TABLE IF NOT EXISTS main.pending_card_tag_revisions (
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+            card_id TEXT NOT NULL REFERENCES cards(card_id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL,
+            PRIMARY KEY (workspace_id, card_id)
+        );
+        CREATE TABLE IF NOT EXISTS main.study_repairs (
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+            owner_id TEXT NOT NULL,
+            card_id TEXT NOT NULL,
+            reason TEXT,
+            hot_id INTEGER,
+            predecessor TEXT,
+            PRIMARY KEY (workspace_id, owner_id, card_id)
+        );
+        CREATE INDEX IF NOT EXISTS main.idx_pending_study_card ON outbox(
+            workspace_id, json_extract(payload_json, '$.ownerId'), json_extract(payload_json, '$.entry.payload.cardId')
+        ) WHERE entity_type IN ('study_action', 'study_undo');
+        CREATE INDEX IF NOT EXISTS main.idx_study_undo_target ON outbox(workspace_id, entity_id)
+            WHERE entity_type = 'study_undo';
+        CREATE INDEX IF NOT EXISTS main.idx_study_stack ON outbox(workspace_id, json_extract(payload_json, '$.ownerId'))
+            WHERE entity_type = 'study_action';
+        CREATE INDEX IF NOT EXISTS main.idx_study_rejected ON study_local_actions(workspace_id, owner_id, action_id)
+            WHERE rejected = 1;
+        CREATE VIEW IF NOT EXISTS main.nonimportable_study_answers AS
+            SELECT workspace_id, entity_id AS action_id FROM outbox WHERE entity_type IN ('study_action', 'study_undo')
+            UNION ALL
+            SELECT workspace_id, action_id FROM study_local_actions WHERE rejected = 1
+            UNION ALL
+            SELECT workspace_id, action_id FROM study_cancellations WHERE kind = 'review_rating';
+        CREATE VIEW IF NOT EXISTS main.study_exclusions AS
+            SELECT workspace_id, owner_id, action_id FROM study_cancellations
+            UNION ALL
+            SELECT workspace_id, json_extract(payload_json, '$.ownerId'), entity_id FROM outbox
+            WHERE entity_type = 'study_undo'
+            UNION ALL
+            SELECT workspace_id, owner_id, action_id FROM study_local_actions WHERE rejected = 1;
+        CREATE VIEW IF NOT EXISTS main.effective_practice_answers AS
+            SELECT a.* FROM practice_answers a
+            WHERE NOT EXISTS (SELECT 1 FROM study_exclusions x
+                WHERE x.workspace_id = a.workspace_id AND x.owner_id = a.owner_id AND x.action_id = a.attempt_id);
+        CREATE VIEW IF NOT EXISTS main.study_current_owner AS
+            SELECT installation_id, CASE WHEN cloud_state IN ('linked', 'guest')
+                THEN 'user:' || linked_user_id ELSE 'local:' || installation_id END AS owner_id
+            FROM app_local_settings WHERE settings_id = 1;
+        CREATE VIEW IF NOT EXISTS main.effective_review_events AS
+            SELECT r.* FROM review_events r
+            WHERE NOT EXISTS (SELECT 1 FROM study_exclusions x
+                WHERE x.workspace_id = r.workspace_id AND x.action_id = r.review_event_id
+                  AND x.owner_id = (SELECT owner_id FROM study_current_owner));
+        CREATE VIEW IF NOT EXISTS main.personal_review_events AS
+            SELECT r.* FROM effective_review_events r CROSS JOIN study_current_owner o
+            WHERE r.replica_id = o.installation_id OR EXISTS (
+                SELECT 1 FROM study_progress_reviews p WHERE p.workspace_id = r.workspace_id
+                    AND p.owner_id = o.owner_id AND p.action_id = r.review_event_id
+            ) OR EXISTS (
+                SELECT 1 FROM study_local_actions a WHERE a.workspace_id = r.workspace_id
+                    AND a.owner_id = o.owner_id AND a.action_id = r.review_event_id
+            );
         """
 
     static let reviewModesSQL = """
@@ -277,6 +419,7 @@ enum LocalDatabaseSchema {
         \(cardAdditionOnboardingTableSQL)
 
         \(reviewModesSQL)
+        \(studySQL)
 
         CREATE TABLE IF NOT EXISTS app_local_settings (
             settings_id INTEGER PRIMARY KEY CHECK (settings_id = 1),
@@ -297,6 +440,23 @@ enum LocalDatabaseSchema {
             ON cards(workspace_id, updated_at DESC, card_id ASC);
 
         \(reviewIndexesSQL)
+
+        CREATE INDEX IF NOT EXISTS main.idx_cards_workspace_import_due
+            ON cards(workspace_id, \(cardImportIdSQL), due_at_millis, created_at, card_id)
+            WHERE \(cardStoreReviewableSQL) AND \(cardImportIdSQL) IS NOT NULL;
+
+        CREATE INDEX IF NOT EXISTS main.idx_cards_workspace_import_recent_due
+            ON cards(workspace_id, \(cardImportIdSQL), fsrs_last_reviewed_at_millis, due_at_millis, created_at, card_id)
+            WHERE \(cardStoreReviewableSQL) AND \(cardImportIdSQL) IS NOT NULL
+                AND due_at_millis IS NOT NULL AND fsrs_last_reviewed_at_millis IS NOT NULL;
+
+        CREATE INDEX IF NOT EXISTS main.idx_cards_workspace_import_new
+            ON cards(workspace_id, \(cardImportIdSQL), created_at, card_id)
+            WHERE \(cardStoreReviewableSQL) AND \(cardImportIdSQL) IS NOT NULL AND due_at IS NULL;
+
+        CREATE INDEX IF NOT EXISTS main.idx_cards_workspace_import_created
+            ON cards(workspace_id, \(cardImportIdSQL), created_at, card_id)
+            WHERE \(cardStoreReviewableSQL) AND \(cardImportIdSQL) IS NOT NULL;
 
         CREATE INDEX IF NOT EXISTS idx_cards_workspace_fsrs_last_reviewed_at
             ON cards(workspace_id, fsrs_last_reviewed_at DESC)
@@ -365,11 +525,30 @@ enum LocalDatabaseSchema {
         """
 
     static let resetSQL: String = """
+    DROP VIEW IF EXISTS main.nonimportable_study_answers;
+    DROP VIEW IF EXISTS main.effective_practice_answers;
+    DROP VIEW IF EXISTS main.personal_review_events;
+    DROP VIEW IF EXISTS main.effective_review_events;
+    DROP VIEW IF EXISTS main.study_current_owner;
+    DROP VIEW IF EXISTS main.study_exclusions;
+    DROP TABLE IF EXISTS main.study_progress_dispatch;
+    DROP TABLE IF EXISTS main.study_progress_membership;
+    DROP TABLE IF EXISTS main.study_progress_observations;
+    DROP TABLE IF EXISTS main.study_progress_reviews;
+    DROP TABLE IF EXISTS main.study_progress_revisions;
     DROP TABLE IF EXISTS outbox;
     DROP TABLE IF EXISTS media_transfer_queue;
     DROP TABLE IF EXISTS media_blob_cache;
     DROP TABLE IF EXISTS sync_state;
     DROP TABLE IF EXISTS main.review_mode_sync_state;
+    DROP TABLE IF EXISTS main.pending_card_tag_revisions;
+    DROP TABLE IF EXISTS main.discarded_guest_demo_reviews;
+    DROP TABLE IF EXISTS main.study_rejections;
+    DROP TABLE IF EXISTS main.study_repairs;
+    DROP TABLE IF EXISTS main.study_local_actions;
+    DROP TABLE IF EXISTS main.study_invalidations;
+    DROP TABLE IF EXISTS main.study_cancellations;
+    DROP TABLE IF EXISTS main.study_state;
     DROP TABLE IF EXISTS main.practice_answers;
     DROP TABLE IF EXISTS main.review_deferrals;
     DROP TABLE IF EXISTS pending_card_maintenance_refresh;

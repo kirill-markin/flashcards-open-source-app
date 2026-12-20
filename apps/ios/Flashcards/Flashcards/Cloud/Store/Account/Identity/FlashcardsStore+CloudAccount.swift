@@ -26,10 +26,7 @@ extension FlashcardsStore {
      * the account screen's *Log out* and the one inside the sign-in sheet.
      *
      * It reports `signed_out(user_initiated)` and drains the queue here, before the teardown, while
-     * the departing person's credential is still live — that is the whole difference from
-     * `logoutCloudAccount`, which the sync reconciler also calls when it finds a linked state with
-     * no stored session at all. That path is nobody's press: it has no control to show a wait on,
-     * and it loses its queued events, which the `signed_out` catalog entry states.
+     * the departing person's credential is still live.
      *
      * The suspension is here and never inside `resetLocalStateForCloudIdentityChange`. That function
      * checks preconditions and then clears credentials, and a suspension between the two would let a
@@ -519,7 +516,7 @@ extension FlashcardsStore {
             // Same already-captured error as the branch above: the restore path boxed it in
             // `ObservedTechnicalError`, so this classification has to look through the box.
             if self.isCloudAuthorizationError(technicalErrorPresentationSource(error: error)) {
-                try self.logoutCloudAccount()
+                try self.resetAfterInvalidCredentials()
             }
 
             throw error
@@ -541,7 +538,7 @@ extension FlashcardsStore {
             }
 
             if self.isCloudAuthorizationError(error) {
-                try self.logoutCloudAccount()
+                try self.resetAfterInvalidCredentials()
             }
 
             throw error
@@ -610,7 +607,7 @@ extension FlashcardsStore {
                 }
 
                 if self.isCloudAuthorizationError(error) {
-                    try self.logoutCloudAccount()
+                    try self.resetAfterInvalidCredentials()
                 }
             }
 

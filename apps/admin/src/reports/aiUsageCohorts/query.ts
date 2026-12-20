@@ -178,7 +178,7 @@ ${buildPeriodValuesSql(periods)}
 ), study_answers AS MATERIALIZED (
   SELECT events.actor_id::text AS actor_id, events.occurred_at
   FROM analytics.product_events_resolved AS events
-  WHERE ${buildStudyAnsweredEventsFilterSql("events.event_name")}
+  WHERE ${buildStudyAnsweredEventsFilterSql("events")}
     AND events.actor_id IS NOT NULL
     AND events.occurred_at >= ${periodsStartSql}
     AND events.occurred_at < ${periodsEndSql}
@@ -243,7 +243,7 @@ ${buildPeriodValuesSql(periods)}
   SELECT events.actor_id::text AS actor_id, min(events.occurred_at) AS first_at
   FROM active_actors
   JOIN analytics.product_events_resolved AS events ON events.actor_id::text = active_actors.actor_id
-  WHERE ${buildStudyAnsweredEventsFilterSql("events.event_name")}
+  WHERE ${buildStudyAnsweredEventsFilterSql("events")}
     AND events.actor_id IS NOT NULL
     AND events.occurred_at < ${rangeEndSql}
     AND ${buildTrustedActorRowsFilterSql("events.trust_level")}

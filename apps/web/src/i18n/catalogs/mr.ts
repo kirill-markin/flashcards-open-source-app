@@ -1248,6 +1248,8 @@ const mrCatalog: TranslationCatalog = {
     copyFailed: "कॉपी अयशस्वी.",
     selectTextAriaLabel: "मजकूर निवडा आणि कॉपी करा: {{side}}",
     actions: {
+      back: "मागे",
+      backAriaLabel: "मागे, उत्तर लपवा",
       browsePublicDecks: "सार्वजनिक डेक पाहा",
       createCard: "स्वतः कार्ड तयार करा",
       createWithAi: "AI ने कार्डे तयार करा",
@@ -1257,6 +1259,8 @@ const mrCatalog: TranslationCatalog = {
       retry: "पुन्हा प्रयत्न करा",
       revealAnswer: "उत्तर दाखवा",
       reviewAllCards: "सर्व कार्डांची उजळणी करा · {{count}} बाकी",
+      undo: "पूर्ववत करा",
+      undoAriaLabel: "अभ्यासातील शेवटची कृती पूर्ववत करा",
     },
     aiOpenAriaLabel: "AI चॅटमध्ये कार्ड उघडा: {{side}}",
     repetitionBadgeAriaLabel: "पुनरावृत्ती: {{value}}",
@@ -1271,7 +1275,9 @@ const mrCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "सूत्र दाखवता आले नाही.",
       schedulerUnavailable: "कार्यक्षेत्राची वेळापत्रक सेटिंग्ज लोड झालेली नाहीत",
-      storageFull: "या डिव्हाइसवरील काही स्टोरेज मोकळे करा आणि नंतर कार्डला पुन्हा रेटिंग द्या.",
+      storageFull: "या डिव्हाइसवर जागा मोकळी करून पुन्हा प्रयत्न करा.",
+      studyChanged: "कार्ड किंवा अभ्यासाची प्रगती बदलली आहे. सिंक करून पुन्हा प्रयत्न करा.",
+      undoConflict: "अभ्यासाची प्रगती बदलल्यामुळे ही कृती पूर्ववत करता आली नाही.",
     },
     leaderboardShortcut: {
       ariaLabel: "क्रमवारी उघडा",

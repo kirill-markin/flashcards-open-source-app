@@ -2,19 +2,33 @@ import Foundation
 
 @MainActor
 extension FlashcardsStore {
-    func loadReviewPromptCounters(now: Date) throws -> ReviewPromptCounters {
+    func loadReviewPromptCounters(now: Date) async throws -> ReviewPromptCounters {
         let database = try requireLocalDatabase(database: self.database)
+        let counters = try await Self.readReviewPromptCounters(databaseURL: database.databaseURL, now: now)
+        guard self.database === database else { throw CancellationError() }
+        return counters
+    }
+
+    @concurrent
+    nonisolated private static func readReviewPromptCounters(databaseURL: URL, now: Date) async throws -> ReviewPromptCounters {
+        try Task.checkCancellation()
+        let database = try LocalDatabase(readOnlyDatabaseURL: databaseURL)
         let timeZone = TimeZone.current
         let today = try makeStoreReviewCurrentLocalDayRange(
             now: now,
             calendar: makeStoreReviewLocalCalendar(timeZone: timeZone),
             dayStartHour: reviewPromptDayStartHour
         )
-        return ReviewPromptCounters(
-            totalReviews: try database.loadReviewEventCount(),
-            reviewsToday: try database.loadAppWideReviewEventCount(start: today.start, end: today.end),
-            reviewDays: try database.loadAppWideReviewDayCount(timeZone: timeZone, dayStartHour: reviewPromptDayStartHour)
-        )
+        let counters = try database.core.inReadTransaction {
+            try ReviewPromptCounters(
+                totalReviews: database.loadReviewEventCount(),
+                reviewsToday: database.loadAppWideReviewEventCount(start: today.start, end: today.end),
+                reviewDays: database.loadAppWideReviewDayCount(timeZone: timeZone, dayStartHour: reviewPromptDayStartHour)
+            )
+        }
+        try database.close()
+        try Task.checkCancellation()
+        return counters
     }
 
     func clearReviewPromptStateForTests() {

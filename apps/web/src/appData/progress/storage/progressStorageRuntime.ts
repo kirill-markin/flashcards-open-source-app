@@ -37,7 +37,8 @@ function isValidProgressReviewHistoryWatermark(value: unknown): value is Progres
     && typeof value.workspaceId === "string"
     && typeof value.reviewSequenceId === "number"
     && Number.isSafeInteger(value.reviewSequenceId)
-    && value.reviewSequenceId >= 0;
+    && value.reviewSequenceId >= 0
+    && (value.cancellationSequenceId === undefined || isNonNegativeSafeIntegerValue(value.cancellationSequenceId));
 }
 
 export function parsePersistedProgressReviewHistoryWatermarks(
@@ -56,6 +57,7 @@ export function parsePersistedProgressReviewHistoryWatermarks(
       return {
         workspaceId: watermark.workspaceId,
         reviewSequenceId: watermark.reviewSequenceId,
+        cancellationSequenceId: watermark.cancellationSequenceId,
       };
     })
     .filter((watermark): watermark is ProgressReviewHistoryWatermark => watermark !== null);

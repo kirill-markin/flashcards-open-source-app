@@ -61,6 +61,13 @@
     <string name="review_select_text_content_description">Select %1$s text</string>
     <string name="review_stop_speech">Stop %1$s speech</string>
     <string name="review_speak">Speak %1$s</string>
+    <string name="review_hide_answer">Back</string>
+    <string name="review_hide_answer_content_description">Hide the answer and return to the question</string>
+    <string name="review_undo">Undo</string>
+    <string name="review_undo_content_description">Undo the last rating or Later action</string>
+    <string name="study_sync_unsupported">This server cannot sync study actions or Undo. Your changes are saved on this device.</string>
+    <string name="study_sync_rejected">The server rejected some study actions. The queue has been updated.</string>
+    <string name="review_undo_conflict">The last study action changed and can no longer be undone.</string>
     <string name="review_later">Later</string>
     <string name="review_later_content_description">Show this card later without rating it</string>
     <string name="review_show_answer">Show answer</string>

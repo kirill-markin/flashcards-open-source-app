@@ -81,8 +81,11 @@ internal sealed interface ReviewTagPredicate {
 }
 
 internal data class ReviewQueuePredicate(
-    val tagPredicate: ReviewTagPredicate
-)
+    val tagPredicate: ReviewTagPredicate,
+    val importId: String?
+) {
+    constructor(tagPredicate: ReviewTagPredicate) : this(tagPredicate, null)
+}
 
 internal data class ReviewScope(val ownerKey: String, val workspaceId: String)
 
@@ -126,6 +129,7 @@ internal fun makeReviewQueuePredicate(
             tagPredicate = ReviewTagPredicate.None
         )
 
+        is ReviewFilter.CatalogImport -> ReviewQueuePredicate(ReviewTagPredicate.None, selectedFilter.importId)
         is ReviewFilter.Deck -> {
             val deck: DeckSummary = requireNotNull(decks.firstOrNull { deck ->
                 deck.deckId == selectedFilter.deckId
@@ -247,6 +251,12 @@ internal data class ReviewRead(
     val holds: Map<String, ReviewHold>
 ) {
     suspend fun filtered(filter: ReviewQueuePredicate): ReviewRead {
+        if (filter.importId != null) {
+            val matched = holds.keys.chunked(reviewKeyPageSize).flatMap {
+                database.reviewCountDao().heldImportCards(it, filter.importId)
+            }.toSet()
+            return copy(predicate = filter, holds = holds.filterKeys(matched::contains))
+        }
         val names = when (val tags = filter.tagPredicate) {
             ReviewTagPredicate.None -> return this
             ReviewTagPredicate.MatchNone -> return copy(predicate = filter, holds = emptyMap())
@@ -261,7 +271,7 @@ internal data class ReviewRead(
             ReviewTagPredicate.None -> emptyList()
             is ReviewTagPredicate.ExactTagNames -> filter.tagNames
         }
-        return database.reviewQueueDao().reviewKeys(workspaceId, nowMillis, tags, holds, buckets, after, limit)
+        return database.reviewQueueDao().reviewKeys(workspaceId, nowMillis, predicate.importId, tags, holds, buckets, after, limit)
     }
 
     suspend fun cards(ids: List<String>): List<CardWithRelations> = ids.chunked(reviewKeyPageSize).flatMap { batch ->
@@ -274,7 +284,7 @@ internal data class ReviewRead(
     }
 
     suspend fun activeCards(limit: Int): List<CardWithRelations> {
-        if (holds.isEmpty()) {
+        if (holds.isEmpty() && predicate.importId == null) {
             return observeActiveReviewQueue(database, workspaceId, nowMillis, predicate, limit).first()
         }
         val page = keys(activeReviewBuckets, after = null, limit = limit).toList()
@@ -304,6 +314,7 @@ internal suspend fun AppDatabase.reviewTimelinePredicate(
     workspaceId: String,
     filter: ReviewFilter
 ): ReviewQueuePredicate {
+    if (filter is ReviewFilter.CatalogImport) return makeReviewQueuePredicate(filter, emptyList(), emptyList())
     if (filter == ReviewFilter.AllCards) return ReviewQueuePredicate(ReviewTagPredicate.None)
     val decks = if (filter is ReviewFilter.Deck) {
         listOfNotNull(deckDao().loadDeck(filter.deckId))
@@ -513,6 +524,7 @@ internal fun observeReviewDueCountRow(
     nowMillis: Long,
     predicate: ReviewQueuePredicate
 ): Flow<ReviewDueBadgeCountRow> {
+    predicate.importId?.let { return database.reviewCountDao().observeImportDueCount(workspaceId, it, nowMillis) }
     return when (val tagPredicate: ReviewTagPredicate = predicate.tagPredicate) {
         ReviewTagPredicate.MatchNone -> flowOf(ReviewDueBadgeCountRow(dueCount = 0, nextDueAtMillis = null))
         ReviewTagPredicate.None -> database.reviewCountDao().observeReviewDueBadgeCount(
@@ -533,6 +545,7 @@ internal fun observeReviewTotalCount(
     workspaceId: String,
     predicate: ReviewQueuePredicate
 ): Flow<Int> {
+    predicate.importId?.let { return database.reviewCountDao().observeImportCount(workspaceId, it) }
     return when (val tagPredicate: ReviewTagPredicate = predicate.tagPredicate) {
         ReviewTagPredicate.MatchNone -> flowOf(0)
         ReviewTagPredicate.None -> database.reviewCountDao().observeReviewTotalCount(workspaceId = workspaceId)
@@ -584,6 +597,7 @@ internal fun isCardCountedInReviewScope(
     predicate: ReviewQueuePredicate,
     nowMillis: Long
 ): Boolean {
+    if (predicate.importId != null && toCardSummary(card).metadata.source?.importId != predicate.importId) return false
     val dueAtMillis = card.card.dueAtMillis
     if (card.card.deletedAtMillis != null || card.card.status != CardStatus.ACTIVE ||
         (dueAtMillis != null && dueAtMillis > nowMillis)

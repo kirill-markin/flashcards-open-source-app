@@ -542,6 +542,8 @@ private func notificationDiagnosticsReviewFilterValue(reviewFilter: PersistedRev
         return "all_cards"
     case .deck:
         return "deck:\(reviewFilter.deckId ?? "missing")"
+    case .catalogImport:
+        return "catalogImport:\(reviewFilter.importId ?? "missing")"
     case .effort:
         return "legacy_effort:\(reviewFilter.effortLevel ?? "missing")"
     case .tag:

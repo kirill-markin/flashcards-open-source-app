@@ -18,10 +18,10 @@ import {
 } from "./progressStorageRuntime";
 
 const progressSeriesStorageKeyPrefix = "flashcards-progress-server-series";
-const progressServerSeriesVersion = 3;
+const progressServerSeriesVersion = 4;
 
 type PersistedProgressSeries = Readonly<{
-  version: 3;
+  version: typeof progressServerSeriesVersion;
   scopeKey: ProgressScopeKey;
   savedAt: string;
   serverBase: ProgressSeries;

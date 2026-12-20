@@ -1,5 +1,6 @@
 import { createBrowserUuidV4 } from "../../../browserUuid";
 import type { PracticeCandidates, PracticeCursor } from "../../../localDb/reviews/practiceCandidates";
+import { studyStackLimit, type StudyStackEntry } from "../../../types/studyActions";
 import type { Card, ReviewRating } from "../../../types";
 import { reviewTimelineLimit } from "./reviewScreenDataState";
 
@@ -35,7 +36,7 @@ export type PracticePreview = Readonly<{
   next: (() => Promise<PracticePreview | null>) | null;
 }>;
 
-export type PracticePresentation = PracticePreviewCard & Readonly<{ presentationId: string }>;
+export type PracticePresentation = PracticePreviewCard & Readonly<{ presentationId: string; pinnedActionId?: string }>;
 type ShownCard = PracticePresentation & Readonly<{ shownEarly: boolean }>;
 
 export type PracticeSnapshot = Readonly<{
@@ -53,6 +54,7 @@ export type PracticeTransition = Readonly<{
   tappedAtMillis: number;
   delaySeconds: number;
   next: PracticeSnapshot;
+  remember: (actionId: string) => void;
   rollback: () => Promise<PracticeSnapshot | null>;
 }>;
 
@@ -83,6 +85,7 @@ type Queue = Readonly<{
   after: PracticeCursor | null;
   hasMore: boolean;
   repeats: Heap;
+  discarded: WeakSet<Repeat>;
   // Keep the most recent timer removable without searching the heap on a failed write.
   latest: Repeat | null;
 }>;
@@ -92,8 +95,8 @@ type WarmCard = Readonly<{ card: Card; repeat: Repeat | null }>;
 type Window = Readonly<{ ready: ReadonlyArray<WarmCard>; tail: Queue }>;
 type State = Window & Readonly<{ current: ShownCard | null; prepared: PracticePresentation | null }>;
 
-function firstPass(): Queue {
-  return { unseen: [], after: null, hasMore: true, repeats: null, latest: null };
+function firstPass(discarded: WeakSet<Repeat>): Queue {
+  return { discarded, unseen: [], after: null, hasMore: true, repeats: null, latest: null };
 }
 
 function hasCandidates(queue: Queue): boolean {
@@ -107,7 +110,17 @@ function enqueue(queue: Queue, repeat: Repeat): Queue {
   return { ...queue, repeats: insert(repeats, latest), latest: repeat };
 }
 
-function take(queue: Queue, now: number): Readonly<{ candidate: Candidate; tail: Queue }> | null {
+function trimDiscarded(queue: Queue): Queue {
+  // An undone timer may be anywhere in the heap. Remove it lazily without walking the session.
+  while (queue.repeats !== null && queue.discarded.has(queue.repeats.value)) {
+    queue = { ...queue, repeats: merge(queue.repeats.left, queue.repeats.right) };
+  }
+  if (queue.latest !== null && queue.discarded.has(queue.latest)) queue = { ...queue, latest: null };
+  return queue;
+}
+
+function take(source: Queue, now: number): Readonly<{ candidate: Candidate; tail: Queue }> | null {
+  const queue = trimDiscarded(source);
   const { repeats, latest } = queue;
   const repeat = repeats === null || (latest !== null && compareRepeats(latest, repeats.value) < 0)
     ? latest
@@ -192,7 +205,7 @@ function select(
     else if (repeat !== null) removed.push(cardId);
     tail = step.tail;
   }
-  return { ready, tail, removed };
+  return { ready, tail: trimDiscarded(tail), removed };
 }
 
 function candidateIds(queue: Queue, limit: number, now: number): ReadonlyArray<string> {
@@ -244,25 +257,39 @@ async function project(
   return { queue, cache };
 }
 
+function pinnedCardIds(...items: ReadonlyArray<PracticePresentation | null>): ReadonlyArray<string> {
+  return items.flatMap((item) => item?.pinnedActionId === undefined ? [] : [item.card.cardId]);
+}
+
 function rechecked<T extends PracticePresentation>(item: T | null, cards: ReadonlyMap<string, Card>): T | null {
   if (item === null) return null;
   const card = cards.get(item.card.cardId);
   return card === undefined ? null : { ...item, card };
 }
 
+export type PracticeHistory = Readonly<{
+  stack: ReadonlyArray<StudyStackEntry>;
+  rolledBackUndoIds: ReadonlySet<string>;
+}>;
+
 export type PracticeSession = Readonly<{
   snapshot: () => PracticeSnapshot;
+  restore: (card: Card, actionId: string, confirmed: boolean) => PracticeSnapshot;
+  reconcileUndos: (history: PracticeHistory) => boolean;
   refill: () => Promise<PracticeSnapshot | null>;
   refresh: (source: PracticeCandidates, removedCardIds?: ReadonlySet<string>) => Promise<PracticeSnapshot | null>;
-  advance: (presentationId: string, action: PracticeAction, timing: PracticeTiming) => PracticeTransition | null;
+  advance: (presentationId: string, action: PracticeAction, timing: PracticeTiming, repeatInScope?: boolean) => PracticeTransition | null;
   preview: (limit: number) => Promise<PracticePreview | null>;
   end: () => void;
 }>;
 
 export function createPracticeSession(initialSource: PracticeCandidates, clock: () => number): PracticeSession {
   const touched = new Map<string, Repeat>();
+  const discarded = new WeakSet<Repeat>();
+  const timers = new Map<string, { prior: Repeat | undefined; repeat: Repeat }>();
+  const provisionalUndos = new Map<string, { cardId: string; repeat: Repeat | undefined; confirmed: boolean }>();
   let source = initialSource;
-  let state: State = { current: null, prepared: null, ready: [], tail: firstPass() };
+  let state: State = { current: null, prepared: null, ready: [], tail: firstPass(discarded) };
   let turn = 0;
   let reversibleTap: Repeat | null = null;
   let generation = 0;
@@ -311,7 +338,7 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
   async function refillAfterPinCheck(check: NonNullable<typeof invalidated>): Promise<PracticeSnapshot | null> {
     let updated: ReadonlyMap<string, Card>;
     try {
-      updated = await source.loadCards(check.ids);
+      updated = await source.loadCards(check.ids, pinnedCardIds(state.current, state.prepared));
     } catch (error) {
       if (check !== invalidated) return null;
       check.read = null;
@@ -367,13 +394,128 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     state = reserve(
       current !== null && ids.includes(current.card.cardId) ? current : null,
       prepared !== null && ids.includes(prepared.card.cardId) ? prepared : null,
-      { ready: [], tail: { ...firstPass(), repeats, latest } },
+      { ready: [], tail: { ...firstPass(discarded), repeats, latest } },
       clock(),
     );
     return refill();
   }
 
-  function advance(presentationId: string, action: PracticeAction, timing: PracticeTiming): PracticeTransition | null {
+  function restore(card: Card, actionId: string, confirmed: boolean): PracticeSnapshot {
+    const { cardId } = card;
+    const queued = touched.get(cardId);
+    if (queued !== undefined) discarded.add(queued);
+    const saved = timers.get(actionId);
+    // A turn from another session has no local snapshot, but its pin can displace a live timer.
+    provisionalUndos.delete(actionId);
+    provisionalUndos.set(actionId, { cardId, repeat: saved?.repeat ?? queued, confirmed });
+    if (provisionalUndos.size > studyStackLimit) provisionalUndos.delete(provisionalUndos.keys().next().value!);
+    const prior = saved?.prior === undefined ? undefined : { ...saved.prior };
+    if (prior === undefined) touched.delete(cardId);
+    else touched.set(cardId, prior);
+    const now = clock();
+    const shown = {
+      ...present({ card, repeat: prior ?? null }), shownEarly: prior !== undefined && prior.returnAtMillis > now,
+      pinnedActionId: actionId,
+    };
+    const pins = [state.current, state.prepared].filter((item) => item !== null && item.card.cardId !== cardId);
+    const ready = state.ready.filter((item) => item.card.cardId !== cardId);
+    if (pins[1]) ready.unshift({ card: pins[1].card, repeat: touched.get(pins[1].card.cardId) ?? null });
+    const tail = { ...state.tail, unseen: state.tail.unseen.filter((id) => id !== cardId) };
+    // A displaced Undo pin may have left the filter. Refill must read it without the pin exemption.
+    const window = pins[1]?.pinnedActionId !== undefined && invalidated === null
+      ? { ready: [], tail: upcoming({ ready, tail }) }
+      : { ready, tail };
+    state = reserve(shown, pins[0] ?? null, window, now);
+    if (invalidated !== null) {
+      invalidated = {
+        ids: [...new Set([cardId, ...invalidated.ids])],
+        preparedPresentationId: state.prepared?.presentationId, read: null,
+      };
+      state = { ...state, ready: [] };
+    }
+    reversibleTap = null;
+    generation += 1;
+    return snapshot();
+  }
+
+  function reconcileUndos({ stack, rolledBackUndoIds }: PracticeHistory): boolean {
+    const restored = new Map<string, Repeat | undefined>();
+    const returned = new Set(stack.map((entry) => entry.actionId));
+    function restoreTurn(actionId: string): void {
+      const undo = provisionalUndos.get(actionId);
+      if (!undo) return;
+      const { cardId, repeat } = undo;
+      if (!restored.has(cardId) || (repeat?.turn ?? 0) > (restored.get(cardId)?.turn ?? 0)) {
+        restored.set(cardId, repeat);
+      }
+      provisionalUndos.delete(actionId);
+    }
+
+    // A confirmed turn can be evicted before refusal. A speculative grade may
+    // itself have been rejected, so wait for it to reappear on the stack.
+    for (const id of rolledBackUndoIds) {
+      if (!returned.has(id) && provisionalUndos.get(id)?.confirmed) restoreTurn(id);
+    }
+    for (const { actionId, payload: { cardId } } of [...stack].reverse()) {
+      const timer = timers.get(actionId);
+      // A later surviving turn may have captured the provisional timer or a rejected dependent turn.
+      const prior = restored.get(cardId);
+      if (timer !== undefined && restored.has(cardId) && timer.repeat.turn > (prior?.turn ?? 0)) {
+        timer.prior = prior;
+        restored.set(cardId, timer.repeat);
+      }
+      restoreTurn(actionId);
+    }
+    const removed = new Set<string>();
+    let { tail, current, prepared } = state;
+    for (const item of [current, prepared]) {
+      if (item?.pinnedActionId === undefined) continue;
+      const { card: { cardId }, pinnedActionId } = item;
+      if (rolledBackUndoIds.has(pinnedActionId) || returned.has(pinnedActionId)) {
+        if (!restored.has(cardId)) restored.set(cardId, touched.get(cardId));
+        continue;
+      }
+      // A newer Undo may have already pinned this card before the delayed pull.
+      // Correct its prior timer in place without replacing the presentation.
+      const prior = restored.get(cardId);
+      restored.delete(cardId);
+      const timer = timers.get(pinnedActionId);
+      if (!prior || !timer || timer.repeat.turn <= prior.turn || (timer.prior?.turn ?? 0) >= prior.turn) continue;
+      timer.prior = prior;
+      touched.set(cardId, { ...prior });
+      const { returnAtMillis } = prior;
+      if (item === current) current = { ...current, returnAtMillis, shownEarly: returnAtMillis > clock() };
+      else prepared = { ...item, returnAtMillis };
+    }
+    for (const [cardId, repeat] of restored) {
+      const queued = touched.get(cardId);
+      if (repeat !== undefined && queued?.turn === repeat.turn && !pinnedCardIds(current, prepared).includes(cardId)) continue;
+      if (queued !== undefined) discarded.add(queued);
+      if (repeat === undefined) {
+        touched.delete(cardId);
+      } else {
+        // A discarded heap node cannot be revived. Install a fresh node with the saved deadline and turn.
+        const replacement = { ...repeat };
+        touched.set(cardId, replacement);
+        tail = enqueue(tail, replacement);
+      }
+      if (reversibleTap?.cardId === cardId) reversibleTap = null;
+      removed.add(cardId);
+      if (current?.card.cardId === cardId) current = null;
+      if (prepared?.card.cardId === cardId) prepared = null;
+    }
+    if (removed.size === 0 && current === state.current && prepared === state.prepared) return false;
+    if (invalidated !== null) {
+      const ids = invalidated.ids.filter((id) => !removed.has(id));
+      invalidated = ids.length === 0 ? null : { ...invalidated, ids, read: null };
+    }
+    const ready = state.ready.filter(({ card }) => !removed.has(card.cardId));
+    state = reserve(current, prepared, { ready, tail }, clock());
+    generation += 1;
+    return true;
+  }
+
+  function advance(presentationId: string, action: PracticeAction, timing: PracticeTiming, repeatInScope = true): PracticeTransition | null {
     const shown = state.current;
     if (ended || shown === null || shown.presentationId !== presentationId || isPromotionPending()) return null;
     const tappedAtMillis = clock();
@@ -383,12 +525,13 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     const repeat = { cardId, returnAtMillis: tappedAtMillis + delaySeconds * 1000, turn: turn + 1 };
     let window: Window = state;
     if (invalidated === null) {
-      const queue = enqueue(upcoming(state), repeat);
+      const queue = repeatInScope ? enqueue(upcoming(state), repeat) : upcoming(state);
       const cache = new Map(warmCards(state).map((card) => [card.cardId, card]));
       window = select(queue, cache, warmHeadSize, tappedAtMillis);
     }
     state = reserve(null, state.prepared, window, tappedAtMillis);
-    touched.set(cardId, repeat);
+    if (repeatInScope) touched.set(cardId, repeat);
+    else touched.delete(cardId);
     turn = repeat.turn;
     reversibleTap = repeat;
     generation += 1;
@@ -400,7 +543,7 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
       const ids = new Set([...cards.map((card) => card.cardId), ...(invalidated?.ids ?? [])]);
       let updated: Map<string, Card>;
       try {
-        updated = new Map(await source.loadCards([...ids]));
+        updated = new Map(await source.loadCards([...ids], pinnedCardIds(shown, state.current, state.prepared)));
       } catch (error) {
         if (request !== generation) return rollback();
         throw error;
@@ -434,10 +577,7 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
           const timer = touched.get(displaced);
           tail = timer === undefined ? { ...tail, unseen: [displaced, ...tail.unseen] } : enqueue(tail, timer);
         }
-        if (current !== null) {
-          const { card, presentationId, returnAtMillis } = current;
-          prepared = { card, presentationId, returnAtMillis };
-        }
+        if (current !== null) prepared = current;
         current = restored;
       }
       if (restored !== null && priorTimer !== undefined) touched.set(cardId, priorTimer);
@@ -451,7 +591,12 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
       return snapshot();
     };
 
-    return { shown, tappedAtMillis, delaySeconds, next: snapshot(), rollback };
+    function remember(actionId: string): void {
+      if (ended) return;
+      timers.set(actionId, { prior: priorTimer, repeat });
+      if (timers.size > studyStackLimit) timers.delete(timers.keys().next().value!);
+    }
+    return { shown, tappedAtMillis, delaySeconds, next: snapshot(), remember, rollback };
   }
 
   async function preview(limit: number): Promise<PracticePreview | null> {
@@ -483,9 +628,11 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     generation += 1;
     invalidated = null;
     reversibleTap = null;
+    timers.clear();
+    provisionalUndos.clear();
     touched.clear();
-    state = { current: null, prepared: null, ready: [], tail: firstPass() };
+    state = { current: null, prepared: null, ready: [], tail: firstPass(discarded) };
   }
 
-  return { snapshot, refill, refresh, advance, preview, end };
+  return { snapshot, refill, refresh, advance, restore, reconcileUndos, preview, end };
 }

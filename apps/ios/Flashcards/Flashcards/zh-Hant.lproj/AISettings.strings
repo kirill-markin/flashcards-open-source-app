@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "正在復原本機資料";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "請保持此畫面開啟，讓 App 將這部裝置上的本機資料重新連結到復原的工作區。";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "無法復原本機資料";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "用於復原資料的工作區已變更。你的資料已儲存在此裝置上。請將技術詳細資訊傳送給支援團隊。";
+"settings.sync.schedulerDeliveryUnknown" = "無法確認排程器設定是否已同步。你的資料已儲存在此裝置上。請將技術詳細資訊傳送給支援團隊。";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "請還原原本的訪客工作階段，以移轉學習紀錄。你的答案已儲存在此裝置上。";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "請重試；本機資料仍保留在這部裝置上。";
 "settings.account.cloudSignIn.technicalDetails" = "技術詳細資料";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "拷貝技術詳細資料";

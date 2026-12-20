@@ -95,21 +95,17 @@ export async function loadProgressSeries(
   );
 }
 
-export async function loadProgressLeaderboard(): Promise<ProgressLeaderboard> {
+export async function loadProgressLeaderboard(owner?: ProgressRequestOwner): Promise<ProgressLeaderboard> {
   return parseContractResponse(
-    await requestJson("/me/progress/leaderboard", {
-      method: "GET",
-    }, allowAuthRecoveryWithTransientNetworkRetry),
+    await requestPrivateProgress(owner, (init, options) => requestJson("/me/progress/leaderboard", init, options)),
     "GET /me/progress/leaderboard",
     parseProgressLeaderboardResponse,
   );
 }
 
-export async function loadProgressStreakLeaderboard(): Promise<ProgressStreakLeaderboard> {
+export async function loadProgressStreakLeaderboard(owner?: ProgressRequestOwner): Promise<ProgressStreakLeaderboard> {
   return parseContractResponse(
-    await requestJson("/me/progress/leaderboards/streak", {
-      method: "GET",
-    }, allowAuthRecoveryWithTransientNetworkRetry),
+    await requestPrivateProgress(owner, (init, options) => requestJson("/me/progress/leaderboards/streak", init, options)),
     "GET /me/progress/leaderboards/streak",
     parseProgressStreakLeaderboardResponse,
   );

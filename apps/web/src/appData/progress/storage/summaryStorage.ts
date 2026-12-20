@@ -17,10 +17,10 @@ import {
 } from "./progressStorageRuntime";
 
 const progressSummaryStorageKeyPrefix = "flashcards-progress-server-summary";
-const progressServerSummaryVersion = 4;
+const progressServerSummaryVersion = 5;
 
 type PersistedProgressSummary = Readonly<{
-  version: 4;
+  version: typeof progressServerSummaryVersion;
   scopeKey: ProgressScopeKey;
   savedAt: string;
   serverBase: ProgressSummaryPayload;

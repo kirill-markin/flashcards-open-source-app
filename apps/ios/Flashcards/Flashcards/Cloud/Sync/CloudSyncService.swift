@@ -832,13 +832,83 @@ final class CloudSyncService: @unchecked Sendable {
         return (response.connection, response.instructions)
     }
 
+    func verifyReviewTransfer(session: CloudLinkedSession, snapshot: CloudServerDisconnectSnapshot) async throws {
+        let identity: CloudAccountIdentity = try await transport.request(
+            apiBaseUrl: session.apiBaseUrl, authorizationHeader: session.authorizationHeaderValue,
+            path: "/me", method: "GET", body: Optional<String>.none
+        )
+        guard identity.localContinuityUserId(cloudSettings: snapshot.settings) == session.userId else {
+            throw LocalStoreError.validation("Sign in to the original account before transferring Review history.")
+        }
+        let limit = 500
+        for (workspaceId, checkpoint) in snapshot.checkpoints {
+            try Task.checkCancellation()
+            let syncBasePath = "/workspaces/\(workspaceId)/sync"
+            let history: RemoteReviewHistoryPullResponseEnvelope = try await transport.request(
+                apiBaseUrl: session.apiBaseUrl, authorizationHeader: session.authorizationHeaderValue,
+                path: "\(syncBasePath)/review-history/pull", method: "POST",
+                body: ReviewHistoryPullRequest(
+                    installationId: snapshot.settings.installationId, platform: "ios", appVersion: transport.appVersion(),
+                    osName: currentClientOsName(), deviceType: currentClientDeviceType(),
+                    isAutomation: AutomationRun.current.isAutomation, isTestDistribution: TestDistribution.isTestDistribution,
+                    afterReviewSequenceId: checkpoint.reviewSequenceId, afterPracticeSequenceId: nil, limit: 1
+                )
+            )
+            guard history.reviewEvents.isEmpty, !history.hasMore, history.nextReviewSequenceId == checkpoint.reviewSequenceId else {
+                throw StudyTransferError.incompatibleHistory(workspaceId: workspaceId, reason: "Sync outstanding Review history before switching servers")
+            }
+            var cursor: Int64 = 0
+            while true {
+                try Task.checkCancellation()
+                let request = StudyPullRequest(
+                    practiceOwnerId: try ReviewModeScope.linkedOwnerId(userId: session.userId),
+                    stackGeneration: 0, afterCancellationSequenceId: cursor
+                )
+                let envelope = try await CloudSyncRunner.loadHotPullPage(
+                    linkedSession: session, installationId: snapshot.settings.installationId,
+                    syncBasePath: syncBasePath, transport: transport,
+                    afterHotChangeId: checkpoint.hotChangeId, study: request, limit: limit
+                )
+                guard envelope.changes.isEmpty, !envelope.hasMore, envelope.nextHotChangeId == checkpoint.hotChangeId else {
+                    throw StudyTransferError.incompatibleHistory(workspaceId: workspaceId, reason: "Sync outstanding card changes before switching servers")
+                }
+                guard let page = envelope.study else {
+                    throw StudyTransferError.incompatibleHistory(workspaceId: workspaceId, reason: "Source server did not return cancellations")
+                }
+                try page.validate(request: request, limit: limit)
+                if let cancelled = page.cancellations.first(where: { $0.kind == .reviewRating }) {
+                    throw StudyTransferError.incompatibleHistory(workspaceId: workspaceId, reason: "Cancelled Review answer \(cancelled.actionId)")
+                }
+                guard page.cancellationsHaveMore else { break }
+                cursor = page.nextCancellationSequenceId
+            }
+        }
+    }
+
     func isWorkspaceEmptyForBootstrap(
         apiBaseUrl: String,
         authorizationHeader: String,
         workspaceId: String,
         installationId: String
     ) async throws -> Bool {
-        let bootstrapEnvelope: RemoteBootstrapPullResponseEnvelope = try await self.transport.request(
+        try await loadBootstrapProbe(
+            apiBaseUrl: apiBaseUrl, authorizationHeader: authorizationHeader,
+            workspaceId: workspaceId, installationId: installationId
+        ) != nil
+    }
+
+    func loadEmptyWorkspaceScheduler(session: CloudLinkedSession, installationId: String) async throws -> WorkspaceSchedulerSettings {
+        guard let scheduler = try await loadBootstrapProbe(
+            apiBaseUrl: session.apiBaseUrl, authorizationHeader: session.authorizationHeaderValue,
+            workspaceId: session.workspaceId, installationId: installationId
+        ) else { throw StudyTransferError.needsEmptyWorkspace }
+        return scheduler
+    }
+
+    private func loadBootstrapProbe(
+        apiBaseUrl: String, authorizationHeader: String, workspaceId: String, installationId: String
+    ) async throws -> WorkspaceSchedulerSettings? {
+        let page: RemoteBootstrapPullResponseEnvelope = try await self.transport.request(
             apiBaseUrl: apiBaseUrl,
             authorizationHeader: authorizationHeader,
             path: "/workspaces/\(workspaceId)/sync/bootstrap",
@@ -857,8 +927,17 @@ final class CloudSyncService: @unchecked Sendable {
                 includeMediaAssets: true
             )
         )
-
-        return bootstrapEnvelope.remoteIsEmpty
+        // Emptiness and the page are separate reads. Only the scheduler fits in an empty workspace.
+        guard page.remoteIsEmpty else { return nil }
+        guard !page.hasMore, page.nextCursor == nil, page.entries.count == 1,
+              let entry = page.entries.first, entry.action == .upsert,
+              entry.entityType == .workspaceSchedulerSettings, entry.entityId == workspaceId,
+              case .workspaceSchedulerSettings(let payload) = entry.payload else {
+            throw StudyTransferError.incompatibleHistory(
+                workspaceId: workspaceId, reason: "Inconsistent empty workspace probe. Retry the link."
+            )
+        }
+        return CloudSyncMapper.makeWorkspaceSchedulerSettings(payload: payload)
     }
 
     func deleteAccount(apiBaseUrl: String, bearerToken: String, confirmationText: String) async throws {

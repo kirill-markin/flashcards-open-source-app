@@ -70,7 +70,7 @@ export async function listReviewHistoryPage(
     { userId, workspaceId },
     [
       "SELECT review_event_id, workspace_id, replica_id, client_event_id, card_id, rating, reviewed_at_client, reviewed_at_server, reviewed_time_zone",
-      "FROM content.review_events",
+      "FROM content.effective_review_events",
       "WHERE workspace_id = $1",
       cursorClause,
       cardIdClause,

@@ -14,13 +14,20 @@ enum class ReviewRating {
 sealed interface ReviewFilter {
     data object AllCards : ReviewFilter
 
+    data class CatalogImport(val importId: String, val title: String) : ReviewFilter {
+        init { require(importId.isNotBlank() && title.isNotBlank()) }
+    }
+
     data class Deck(
         val deckId: String
     ) : ReviewFilter
 
     data class Tags(
-        val tags: List<String>
+        val tags: List<String>,
+        val preserveSelection: Boolean
     ) : ReviewFilter {
+        constructor(tags: List<String>) : this(tags, false)
+
         init {
             require(tags == normalizeReviewTagNames(tagNames = tags)) {
                 "Review tag selection must be normalized, deduplicated, and deterministically ordered."
@@ -138,8 +145,14 @@ data class ReviewSessionQueryInputs(
     val presentedCardId: String?,
     val preparedNextCardId: String?,
     val nowMillis: Long,
-    val ratingRevision: Long
+    val ratingRevision: Long,
+    val restored: StudyRestore?
 ) {
+    constructor(
+        pendingReviewedCards: Set<PendingReviewedCard>, presentedCardId: String?, preparedNextCardId: String?,
+        nowMillis: Long, ratingRevision: Long
+    ) : this(pendingReviewedCards, presentedCardId, preparedNextCardId, nowMillis, ratingRevision, null)
+
     constructor(
         pendingReviewedCards: Set<PendingReviewedCard>,
         presentedCardId: String?,

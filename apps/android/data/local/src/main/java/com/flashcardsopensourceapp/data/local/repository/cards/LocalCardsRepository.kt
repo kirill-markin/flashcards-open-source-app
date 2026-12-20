@@ -94,6 +94,7 @@ class LocalCardsRepository(
                 affectsReviewSchedule = true,
                 status = card.status,
                 statusOnly = false,
+                contentOnly = false,
                 reviewScheduleCardDelta = if (card.status == CardStatus.ACTIVE) 1 else 0,
                 cardAdditionOwner = preferencesStore.firstCardAdditionOwner().takeIf {
                     cardDraft.onboardingDemo == null && cardDraft.frontText.isNotBlank() && cardDraft.backText.isNotBlank()
@@ -142,6 +143,7 @@ class LocalCardsRepository(
                     affectsReviewSchedule = true,
                     status = null,
                     statusOnly = false,
+                    contentOnly = false,
                     reviewScheduleCardDelta = null,
                     cardAdditionOwner = preferencesStore.firstCardAdditionOwner()
                 )
@@ -228,6 +230,7 @@ class LocalCardsRepository(
                 affectsReviewSchedule = statusChanged,
                 status = edits.status.takeIf { statusChanged },
                 statusOnly = statusOnly,
+                contentOnly = !statusOnly,
                 reviewScheduleCardDelta = if (!statusChanged) null else if (updatedStatus == CardStatus.ACTIVE) 1 else -1,
                 cardAdditionOwner = null
             )
@@ -278,6 +281,7 @@ class LocalCardsRepository(
                 affectsReviewSchedule = true,
                 status = null,
                 statusOnly = false,
+                contentOnly = true,
                 reviewScheduleCardDelta = if (card.status == CardStatus.ACTIVE) -1 else 0,
                 cardAdditionOwner = null
             )

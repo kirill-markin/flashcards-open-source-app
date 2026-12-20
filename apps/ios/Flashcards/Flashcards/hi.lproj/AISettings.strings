@@ -619,6 +619,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "स्थानीय डेटा रिकवर किया जा रहा है";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "ऐप जब इस डिवाइस के स्थानीय डेटा को आपके रिकवर किए गए कार्यक्षेत्र से फिर से जोड़ता है, तब यह स्क्रीन खुली रखें।";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "स्थानीय डेटा रिकवरी विफल रही।";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "रिकवरी के लिए चुना गया वर्कस्पेस बदल गया है। आपका डेटा इस डिवाइस पर सेव है। तकनीकी जानकारी सहायता टीम को भेजें।";
+"settings.sync.schedulerDeliveryUnknown" = "हम पुष्टि नहीं कर सकते कि शेड्यूलर की सेटिंग सिंक हुई हैं या नहीं। आपका डेटा इस डिवाइस पर सेव है। तकनीकी जानकारी सहायता टीम को भेजें।";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "पढ़ाई का इतिहास ट्रांसफ़र करने के लिए मूल गेस्ट सेशन बहाल करें। आपके जवाब इस डिवाइस पर सेव हैं।";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "फिर से कोशिश करें; स्थानीय डेटा इस डिवाइस पर ही रहता है।";
 "settings.account.cloudSignIn.technicalDetails" = "तकनीकी विवरण";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "तकनीकी विवरण कॉपी करें";

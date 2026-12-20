@@ -7,6 +7,7 @@ private let reviewCardContentHorizontalPadding: CGFloat = 20
 private let reviewBottomBarTopPadding: CGFloat = 8
 private let reviewBottomBarBottomPadding: CGFloat = 8
 private let reviewBottomBarButtonSpacing: CGFloat = 10
+private let reviewOnboardingGuideClearance: CGFloat = 60
 private let reviewToolbarBadgeSpacing: CGFloat = 4
 private let reviewStylePreviewIdentifier = "review.stylePreview"
 private let reviewAnswerButtonMinHeight: CGFloat = appMinimumTouchTarget
@@ -40,6 +41,7 @@ struct ReviewView: View {
     @State private var isReviewOptionsPresented = false
     @State private var reviewOptionsMode: AnalyticsReviewMode = .review
     @AccessibilityFocusState private var isReviewOptionsFocused: Bool
+    @AccessibilityFocusState private var isShowAnswerFocused: Bool
     @State private var editedCard: Card?
     @State var screenErrorMessage: String = ""
     @State var reviewTagSummaries: [WorkspaceTagSummary] = []
@@ -82,6 +84,8 @@ struct ReviewView: View {
             return store.decks.first(where: { deck in
                 deck.deckId == deckId
             })?.name ?? localizedAllCardsLabel()
+        case .catalogImport(_, let title):
+            return title
         case .tags(let tags):
             return localizedReviewTagsFilterTitle(tags: tags)
         }
@@ -291,6 +295,9 @@ struct ReviewView: View {
         ) { _, ids in
             self.store.offlineMedia.prioritize(ids)
         }
+        .task(id: self.store.studyHistoryKey) {
+            await self.reviewScreen.observeStudyHistory(in: self.store)
+        }
         .task(id: self.reviewPreparationKey) {
             self.refreshPreparedRevealStates()
         }
@@ -339,9 +346,14 @@ struct ReviewView: View {
                     let target = geometry[anchor]
                     if target.width > 0, target.height > 0,
                        CGRect(origin: .zero, size: geometry.size).contains(target) {
+                        let arrowTop: CGFloat = switch guideTarget {
+                        case .showAnswer: 0
+                        case .rating: max(0, target.minY - reviewOnboardingGuideClearance)
+                        case .createWithAI: max(0, target.minY - self.cardAdditionGuideClearance)
+                        }
                         ReviewOnboardingOverlay(
                             target: target, size: geometry.size,
-                            arrowTop: guideTarget == .createWithAI ? max(0, target.minY - self.cardAdditionGuideClearance) : 0,
+                            arrowTop: arrowTop,
                             accent: self.store.displayedAccountAccentColor(colorScheme: self.colorScheme),
                             animates: self.reduceMotion == false && self.isLowPowerModeEnabled == false
                         )
@@ -571,6 +583,37 @@ struct ReviewView: View {
 
     var body: some View {
         self.reviewContentWithSheets
+        .disabled(self.reviewScreen.undoInFlight != nil)
+        .alert(
+            String(localized: "review.undo.title", defaultValue: "Undo", table: reviewCardsStringsTableName),
+            isPresented: Binding(
+                get: {
+                    self.isReviewSelectedAndUnobstructed && self.reviewScreen.currentUndoFailure(in: self.store) != nil
+                },
+                set: { if !$0 { self.reviewScreen.dismissUndoFailure() } }
+            )
+        ) {
+            Button(String(localized: "OK", table: reviewCardsStringsTableName), role: .cancel) {}
+        } message: {
+            Text(self.reviewScreen.currentUndoFailure(in: self.store)?.message ?? "")
+        }
+        .alert(
+            String(
+                localized: "review.sync.rejected", defaultValue: "Some study changes were rejected during sync.",
+                table: reviewCardsStringsTableName
+            ),
+            isPresented: Binding(
+                get: { self.visibleStudyRejections != nil },
+                set: { _ in }
+            ),
+            presenting: self.visibleStudyRejections
+        ) { issues in
+            Button(String(localized: "OK", table: reviewCardsStringsTableName), role: .cancel) {
+                self.store.dismissStudyRejections(issues)
+            }
+        } message: { issues in
+            Text(issues.message)
+        }
         .alert(
             String(localized: "Review wasn't saved", table: reviewCardsStringsTableName),
             isPresented: Binding(
@@ -780,6 +823,7 @@ struct ReviewView: View {
             Spacer()
             ProgressView()
                 .controlSize(.large)
+                .accessibilityLabel(String(localized: "Loading review queue", table: reviewCardsStringsTableName))
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -938,9 +982,8 @@ struct ReviewView: View {
                     .foregroundStyle(.red)
             }
 
-            if self.reviewScreen.isAnswerVisible, self.dynamicTypeSize.isAccessibilitySize,
-               let options = preparedRevealState.reviewAnswerGridOptions {
-                reviewAnswerButtonsGrid(key: key, options: options)
+            if self.reviewScreen.isAnswerVisible, self.dynamicTypeSize.isAccessibilitySize {
+                reviewAnswerControls(key: key, options: preparedRevealState.reviewAnswerGridOptions)
             }
         }
         .scrollTargetLayout()
@@ -949,14 +992,10 @@ struct ReviewView: View {
     @ViewBuilder
     private func reviewBottomBar(key: ReviewPresentationKey, preparedRevealState: PreparedReviewRevealState) -> some View {
         if self.reviewScreen.isAnswerVisible {
-            if let options = preparedRevealState.reviewAnswerGridOptions {
-                reviewAnswerButtonsGrid(key: key, options: options)
-            }
+            reviewAnswerControls(key: key, options: preparedRevealState.reviewAnswerGridOptions)
         } else {
-            VStack(alignment: .leading, spacing: 0) {
-                if self.store.reviewTiming.reviewLaterEnabled {
-                    self.laterButton(for: key)
-                }
+            VStack(spacing: 0) {
+                self.reviewStudyActions(undo: self.reviewScreen.undoTarget(in: self.store), laterKey: self.store.reviewTiming.reviewLaterEnabled ? key : nil)
                 self.showAnswerButton(for: key)
             }
         }
@@ -964,7 +1003,11 @@ struct ReviewView: View {
 
     private var reviewBottomAccessory: some View {
         Group {
-            if self.shouldShowReviewLoader {
+            if self.currentCard == nil, let target = self.reviewScreen.undoInFlight ?? self.reviewScreen.undoTarget(in: self.store) {
+                reviewBottomBarContainer {
+                    self.reviewStudyActions(undo: target, laterKey: nil)
+                }
+            } else if self.shouldShowReviewLoader {
                 EmptyView()
             } else if !(self.reviewScreen.isAnswerVisible && self.dynamicTypeSize.isAccessibilitySize),
                       let currentCard, let key = self.reviewPresentationKey,
@@ -1175,10 +1218,18 @@ struct ReviewView: View {
 
     var canPresentSavedReviewPrompt: Bool {
         self.reviewScreen.mode == .review && self.isReviewContentVisible
+            && self.reviewScreen.undoInFlight == nil && self.visibleStudyRejections == nil
+            && self.reviewScreen.currentUndoFailure(in: self.store) == nil
     }
 
     private var isReviewContentVisible: Bool {
         self.isReviewScreenVisible && self.isReviewSelectedAndUnobstructed
+    }
+
+    private var visibleStudyRejections: StudyRejections? {
+        guard self.isReviewSelectedAndUnobstructed, self.reviewScreen.currentUndoFailure(in: self.store) == nil,
+              self.reviewScreen.undoInFlight == nil else { return nil }
+        return self.store.currentStudyRejections
     }
 
     private var isReviewSelectedAndUnobstructed: Bool {
@@ -1225,6 +1276,9 @@ struct ReviewView: View {
         #endif
         return UIDevice.current.userInterfaceIdiom == .pad
             && isReviewKeyboardSurfaceVisible
+            && self.visibleStudyRejections == nil
+            && self.reviewScreen.currentUndoFailure(in: self.store) == nil
+            && self.reviewScreen.undoInFlight == nil
             && !self.isTextInputEditing
             && !self.shouldShowReviewLoader
             && self.reviewScreen.widgetAnswerScrollRequest == nil
@@ -1340,6 +1394,7 @@ struct ReviewView: View {
             self.reviewReactionPlayback.dismissActiveReviewReactions(
                 reason: "interaction", context: self.reviewReactionContext
             )
+            guard side == .front || self.reviewScreen.isAnswerVisible else { return }
             self.reviewCardSideCopyRequest = ReviewCardSideCopyRequest(id: UUID(), side: side)
         }
     }
@@ -1354,22 +1409,76 @@ struct ReviewView: View {
         self.performReviewAction(.grade(rating), for: key)
     }
 
-    private func laterButton(for key: ReviewPresentationKey) -> some View {
-        Button {
-            self.performReviewAction(.later, for: key)
-        } label: {
-            Label(String(localized: "Later", table: reviewCardsStringsTableName), systemImage: "clock.arrow.circlepath")
-                .font(.subheadline)
-                .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
-                .contentShape(Rectangle())
+    private func reviewAnswerControls(key: ReviewPresentationKey, options: ReviewAnswerGridOptions?) -> some View {
+        let spacing: CGFloat = self.visibleOnboardingTarget == .rating(.again) ? reviewOnboardingGuideClearance : 0
+        return VStack(alignment: .leading, spacing: spacing) {
+            ReviewStudyButton(
+                title: String(localized: "review.back.title", defaultValue: "Back", table: reviewCardsStringsTableName),
+                systemImage: "arrow.backward",
+                accessibilityLabel: String(
+                    localized: "review.back.accessibility_label", defaultValue: "Hide answer",
+                    table: reviewCardsStringsTableName
+                ),
+                identifier: UITestIdentifier.reviewBackButton
+            ) {
+                guard self.reviewScreen.hideAnswer(for: key, in: self.store) else { return }
+                if self.reviewSpeechController.activeSide == .back { self.reviewSpeechController.stopSpeech() }
+                self.isShowAnswerFocused = true
+            }
+            if let options {
+                reviewAnswerButtonsGrid(key: key, options: options)
+            }
         }
-        .nativeInlineActionButtonStyle()
-        .disabled(!self.reviewScreen.canPerform(.later, for: key, in: self.store))
-        .accessibilityIdentifier(UITestIdentifier.reviewLaterButton)
-        .accessibilityLabel(String(
-            localized: "review.later.accessibility_label", defaultValue: "Show this card later",
-            table: reviewCardsStringsTableName
-        ))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func reviewStudyActions(undo: StudyUndoTarget?, laterKey: ReviewPresentationKey?) -> some View {
+        if undo != nil || laterKey != nil || self.reviewScreen.undoInFlight != nil {
+            let actions = HStack {
+                if self.reviewScreen.undoInFlight != nil {
+                    ProgressView()
+                        .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
+                        .accessibilityLabel(String(
+                            localized: "review.undo.accessibility_label", defaultValue: "Undo last rating or deferral",
+                            table: reviewCardsStringsTableName
+                        ))
+                } else if let undo {
+                    ReviewStudyButton(
+                        title: String(localized: "review.undo.title", defaultValue: "Undo", table: reviewCardsStringsTableName),
+                        systemImage: "arrow.uturn.backward",
+                        accessibilityLabel: String(
+                            localized: "review.undo.accessibility_label", defaultValue: "Undo last rating or deferral",
+                            table: reviewCardsStringsTableName
+                        ),
+                        identifier: UITestIdentifier.reviewUndoButton
+                    ) {
+                        self.reviewSpeechController.stopSpeech()
+                        self.screenErrorMessage = ""
+                        self.reviewScreen.undo(undo, in: self.store)
+                    }
+                }
+                Spacer(minLength: reviewBottomBarButtonSpacing)
+                if let laterKey {
+                    ReviewStudyButton(
+                        title: String(localized: "Later", table: reviewCardsStringsTableName),
+                        systemImage: "clock.arrow.circlepath",
+                        accessibilityLabel: String(
+                            localized: "review.later.accessibility_label", defaultValue: "Show this card later",
+                            table: reviewCardsStringsTableName
+                        ),
+                        identifier: UITestIdentifier.reviewLaterButton
+                    ) {
+                        self.performReviewAction(.later, for: laterKey)
+                    }
+                    .disabled(!self.reviewScreen.canPerform(.later, for: laterKey, in: self.store))
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                actions.labelStyle(.titleAndIcon)
+                actions.labelStyle(.iconOnly)
+            }
+        }
     }
 
     private func showAnswerButton(for key: ReviewPresentationKey) -> some View {
@@ -1383,6 +1492,7 @@ struct ReviewView: View {
         .nativeProminentActionButtonStyle()
         .disabled(!self.reviewScreen.ownsInput(key, in: self.store))
         .accessibilityIdentifier(UITestIdentifier.reviewShowAnswerButton)
+        .accessibilityFocused(self.$isShowAnswerFocused)
         #if targetEnvironment(macCatalyst)
         .catalystReviewShortcutHint(key: String(localized: "Space / Enter", table: reviewCardsStringsTableName))
         #else
@@ -1501,7 +1611,7 @@ struct ReviewView: View {
     }
 
     private var cardAdditionGuideClearance: CGFloat {
-        self.visibleOnboardingTarget == .createWithAI && self.reviewEmptyWorkspaceDueCount == nil ? 60 : 0
+        self.visibleOnboardingTarget == .createWithAI && self.reviewEmptyWorkspaceDueCount == nil ? reviewOnboardingGuideClearance : 0
     }
 
     private var emptyStateView: some View {
@@ -1604,6 +1714,7 @@ struct ReviewView: View {
 
     private func toggleSpeech(for key: ReviewPresentationKey, side: ReviewSpeechSide, sourceText: String) {
         guard key == self.reviewPresentationKey else { return }
+        guard side == .front || self.reviewScreen.isAnswerVisible else { return }
         let fallbackLanguageTag = Locale.autoupdatingCurrent.identifier.replacingOccurrences(of: "_", with: "-")
         let store = self.store
         let screen = self.reviewScreen
@@ -1620,6 +1731,34 @@ struct ReviewView: View {
         )
     }
 
+}
+
+private struct ReviewStudyButton: View {
+    let title: String
+    let systemImage: String
+    let accessibilityLabel: String
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: self.action) {
+            Label(self.title, systemImage: self.systemImage)
+                .font(.subheadline)
+                .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
+                .contentShape(Rectangle())
+        }
+        .nativeInlineActionButtonStyle()
+        .accessibilityIdentifier(self.identifier)
+        .accessibilityLabel(self.accessibilityLabel)
+    }
+}
+
+func reviewUndoConflictMessage() -> String {
+    String(
+        localized: "review.undo.conflict",
+        defaultValue: "Study progress changed. This action can no longer be undone.",
+        table: reviewCardsStringsTableName
+    )
 }
 
 private func reviewAnswerButtonIdentifier(rating: ReviewRating) -> String {

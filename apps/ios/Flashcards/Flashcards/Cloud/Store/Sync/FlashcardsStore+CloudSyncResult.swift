@@ -11,14 +11,16 @@ func syncAppliedRemoteChanges(result: CloudSyncResult) -> Bool {
 
 private extension CloudSyncResult {
     var syncFailureMessage: String? {
-        self.deferredGuestContentFailure.map { Flashcards.errorMessage(error: $0) } ?? self.reviewModeSyncIssue
+        if let failure = self.deferredGuestContentFailure { return Flashcards.errorMessage(error: failure) }
+        guard let studyRejections else { return self.reviewModeSyncIssue }
+        return [self.reviewModeSyncIssue, studyRejections.message].compactMap { $0 }.joined(separator: "\n")
     }
 }
 
 // A retained card can be outside the SQL window. Check just this prepared set
 // before the ordinary reconciliation has a chance to keep it from the card cache.
 private func loadHeldPreparedCardIds(
-    databaseURL: URL, scope: ReviewModeScope, cardIds: Set<String>, now: Date
+    databaseURL: URL, scope: ReviewModeScope, cardIds: Set<String>, restored: RestoredStudyCard?, now: Date
 ) async throws -> Set<String> {
     guard !cardIds.isEmpty else { return [] }
     let reader = try LocalDatabase(readOnlyDatabaseURL: databaseURL)
@@ -26,7 +28,7 @@ private func loadHeldPreparedCardIds(
         guard try reader.reviewModeScope(workspaceId: scope.workspaceId) == scope else {
             throw CancellationError()
         }
-        return try reader.core.query(
+        var held = Set(try reader.core.query(
             sql: """
             SELECT d.card_id FROM json_each(?) AS prepared
             CROSS JOIN review_deferrals d CROSS JOIN cards
@@ -37,10 +39,18 @@ private func loadHeldPreparedCardIds(
                 + [.integer(epochMillis(date: now))] + scope.deferralBasisBindings
         ) { statement in
             DatabaseCore.columnText(statement: statement, index: 0)
+        })
+        if let restored, held.contains(restored.snapshot.cardId),
+           try reader.loadRestoredReviewCard(
+               workspaceId: scope.workspaceId, cardId: restored.snapshot.cardId,
+               filter: restored.scope.filter, operationId: restored.operationId, now: now
+           ) != nil {
+            held.remove(restored.snapshot.cardId)
         }
+        return held
     }
     try reader.close()
-    return Set(held)
+    return held
 }
 
 @MainActor
@@ -124,8 +134,17 @@ extension FlashcardsStore {
                 validateContext: validateContext
             )
         }
-        if trigger.surfacesGlobalErrorMessage, let message = syncResult.syncFailureMessage {
-            self.globalErrorMessage = message
+        if trigger.surfacesGlobalErrorMessage {
+            if let failure = syncResult.deferredGuestContentFailure {
+                self.globalErrorMessage = Flashcards.errorMessage(error: failure)
+            } else if let issue = syncResult.reviewModeSyncIssue {
+                self.globalErrorMessage = issue
+            }
+        }
+        // Keep durable rejection IDs until Review acknowledges exactly what the learner saw.
+        if syncResult.studyRejections != nil || syncResult.changedEntityTypes.contains(.studyAction)
+            || syncResult.changedEntityTypes.contains(.studyUndo) {
+            self.studyHistoryVersion += 1
         }
     }
 
@@ -144,6 +163,12 @@ extension FlashcardsStore {
         try validateContext()
         await self.handleProgressSyncCompletion(now: now, syncResult: syncResult, syncGeneration: syncGeneration)
         try validateContext()
+        if let scope = syncResult.studyRejections?.scope {
+            guard self.workspace?.workspaceId == scope.workspaceId,
+                  try self.database?.reviewModeScope(workspaceId: scope.workspaceId) == scope else {
+                throw CancellationError()
+            }
+        }
         if let message = syncResult.syncFailureMessage {
             self.syncStatus = .failed(message: message)
             return
@@ -217,7 +242,9 @@ extension FlashcardsStore {
         do {
             try await history.pull(using: session) { changes in
                 try self.validateHistoryContext(history, generation: generation)
-                // History only inserts events. The hot publisher owns cards, Review and its refresh token.
+                if changes.changedEntityTypes.contains(.studyAction) || changes.changedEntityTypes.contains(.studyUndo) {
+                    self.studyHistoryVersion += 1
+                }
                 let now = Date()
                 self.reconcileReviewReminderAttentionAfterReviewLogs(now: now)
                 self.reconcileStrictReminders(trigger: .reviewHistoryImported, now: now)
@@ -382,6 +409,7 @@ extension FlashcardsStore {
 
         while true {
             let sourceVersion = self.reviewRuntime.currentReviewSourceVersion()
+            let restored = self.restoredReviewCard
             let cardIds: Set<String>
             let held: Set<String>
             do {
@@ -393,7 +421,7 @@ extension FlashcardsStore {
                 guard hasHolds else { return (false, invalidatedVersion) }
                 cardIds = self.preparedReviewCardIds
                 held = try await loadHeldPreparedCardIds(
-                    databaseURL: database.databaseURL, scope: scope, cardIds: cardIds, now: now
+                    databaseURL: database.databaseURL, scope: scope, cardIds: cardIds, restored: restored, now: now
                 )
                 try Task.checkCancellation()
                 try validateContext()
@@ -405,6 +433,7 @@ extension FlashcardsStore {
             }
             guard try sameOwner() else { throw CancellationError() }
             guard self.reviewRuntime.reviewSourceVersionMatches(sourceVersion: sourceVersion),
+                  self.restoredReviewCard?.operationId == restored?.operationId,
                   self.preparedReviewCardIds == cardIds else { continue }
             guard !held.isEmpty else { return (false, invalidatedVersion) }
 
@@ -414,6 +443,7 @@ extension FlashcardsStore {
             self.reviewRuntime.invalidateReviewReconciliation()
             self.reviewQueue.removeAll { held.contains($0.cardId) }
             if let shown = self.presentedReviewCard, held.contains(shown.cardId) {
+                self.restoredStudyCards[.review] = nil
                 self.presentedReviewCard = self.reviewRuntime.visibleReviewQueue(publishedState: self.currentReviewPublishedState()).first
             }
             if restartHead || stillOwnsInterruptedLoads() { self.resumeReviewLoadsInvalidatedBySourceChange(now: now) }

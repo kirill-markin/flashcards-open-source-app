@@ -92,7 +92,7 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
     const pending = readPendingGuestConversion();
     if (fresh.current && pending?.phase === "prepared" && !(selection.type === "existing" && selection.discardDemoOnly === true)) {
       try {
-        demo.current = await runWithBrowserGuestLock("exclusive", () => captureGuestDemoCards(pending.sourceWorkspaceId));
+        demo.current = await runWithBrowserGuestLock("exclusive", () => captureGuestDemoCards(pending.sourceWorkspaceId, pending.sourceUserId));
       } catch (failure) { reportCleanupFailure(failure); }
     }
     fresh.current = false;

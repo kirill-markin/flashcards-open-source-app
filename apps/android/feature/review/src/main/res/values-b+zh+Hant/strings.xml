@@ -55,6 +55,13 @@
     <string name="review_select_text_content_description">選取%1$s文字</string>
     <string name="review_stop_speech">停止朗讀%1$s</string>
     <string name="review_speak">朗讀%1$s</string>
+    <string name="review_hide_answer">返回</string>
+    <string name="review_hide_answer_content_description">隱藏答案並返回題目</string>
+    <string name="review_undo">復原</string>
+    <string name="review_undo_content_description">復原上一次評分或「稍後」操作</string>
+    <string name="study_sync_unsupported">此伺服器無法同步學習操作或復原操作。變更已儲存在此裝置上。</string>
+    <string name="study_sync_rejected">伺服器拒絕了部分學習操作。佇列已更新。</string>
+    <string name="review_undo_conflict">上一次的學習操作已變更，無法復原。</string>
     <string name="review_later">稍後</string>
     <string name="review_later_content_description">略過評分，稍後再顯示這張卡片</string>
     <string name="review_show_answer">顯示答案</string>

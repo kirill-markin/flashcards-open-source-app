@@ -7,9 +7,11 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryInputs
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryResult
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionSnapshot
+import com.flashcardsopensourceapp.data.local.model.review.StudyRestore
 
 internal data class ReviewDraftState(
     val requestedFilter: ReviewFilter,
+    val restored: StudyRestore?,
     val presentedCard: ReviewCard?,
     /** The prepared next card, pinned across background refreshes; see docs/fsrs-scheduling-logic.md#non-blocking-review. */
     val preparedNextCardId: String?,
@@ -60,9 +62,12 @@ internal data class FailedReviewSubmissionRollbackLookup(
     val rollbackCard: ReviewCard?
 )
 
+internal enum class ReviewQueueReadiness { PENDING, PROVISIONAL, READY }
+
 internal data class ObservedReviewSessionState(
     val requestedFilter: ReviewFilter,
-    val result: ReviewSessionQueryResult
+    val result: ReviewSessionQueryResult,
+    val readiness: ReviewQueueReadiness
 ) {
     val sessionSnapshot: ReviewSessionSnapshot get() = result.snapshot
 }
@@ -85,7 +90,8 @@ internal fun unreflectedReviewRatings(
 internal fun displayedReviewRemainingCount(
     observed: ObservedReviewSessionState,
     draft: ReviewDraftState
-): Int {
+): Int? {
+    if (observed.readiness == ReviewQueueReadiness.PENDING) return null
     val queryInputs = observed.result.queryInputs ?: return observed.sessionSnapshot.remainingCount
     val unreflectedRatings = unreflectedReviewRatings(state = draft, observedRevision = queryInputs.ratingRevision)
     return observed.sessionSnapshot.dueCount - unreflectedRatings.count(observed.result.countedCardVersions::contains)
@@ -93,7 +99,7 @@ internal fun displayedReviewRemainingCount(
 
 internal fun ObservedReviewSessionState.isSettledFilteredEmpty(draft: ReviewDraftState): Boolean {
     val inputs = result.queryInputs ?: return false
-    return !sessionSnapshot.isLoading &&
+    return readiness == ReviewQueueReadiness.READY && !sessionSnapshot.isLoading &&
         requestedFilter == draft.requestedFilter &&
         sessionSnapshot.selectedFilter != ReviewFilter.AllCards &&
         sessionSnapshot.dueCount == 0 &&
@@ -115,6 +121,7 @@ internal data class ObservedReviewSessionSignature(
 internal fun makeWorkspaceScopedDraftState(reviewFilter: ReviewFilter): ReviewDraftState {
     return ReviewDraftState(
         requestedFilter = reviewFilter,
+        restored = null,
         presentedCard = null,
         preparedNextCardId = null,
         revealedCardId = null,
@@ -142,6 +149,7 @@ internal fun applyReviewFilterChange(
 ): ReviewDraftState {
     return state.copy(
         requestedFilter = reviewFilter,
+        restored = null,
         presentedCard = null,
         preparedNextCardId = null,
         revealedCardId = null,
@@ -175,6 +183,7 @@ internal fun applyResolvedReviewFilter(
 ): ReviewDraftState {
     return state.copy(
         requestedFilter = reviewFilter,
+        restored = null,
         presentedCard = null,
         preparedNextCardId = null,
         revealedCardId = null,

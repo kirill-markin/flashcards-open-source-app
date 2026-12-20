@@ -62,6 +62,7 @@ internal fun makePinnedReviewDraftState(
     errorMessage: String
 ): ReviewDraftState {
     return ReviewDraftState(
+        restored = null,
         requestedFilter = requestedFilter,
         presentedCard = presentedCard,
         preparedNextCardId = null,

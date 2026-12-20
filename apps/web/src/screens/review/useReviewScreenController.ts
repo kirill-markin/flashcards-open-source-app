@@ -38,9 +38,11 @@ import { buildReviewButtonOptions, type ReviewButtonOption } from "./components/
 import { type LastSubmittedReview, type ReviewSubmitState } from "./components/reviewScreenTypes";
 import { useReviewCardEditor } from "./components/card/useReviewCardEditor";
 import { practiceDelaySeconds, type PracticeAction } from "./data/practiceSession";
+import { useStudyHistory } from "./data/useStudyHistory";
+import { getBrowserTimeZone } from "../../progress/progressDates";
 import { useReviewModeActions, type ReviewMode } from "./data/useReviewModeActions";
 import { useReviewScreenData, type ReviewSubmissionOutcome } from "./data/useReviewScreenData";
-import { isMissingDeckReviewFilterFallback, resolveReviewFilterTitle } from "./data/reviewScreenDataState";
+import { isCardInReviewScope, isMissingDeckReviewFilterFallback, resolveReviewFilterTitle } from "./data/reviewScreenDataState";
 import { useReviewFilterMenu } from "./filters/useReviewFilterMenu";
 import type { GuestSignInAfterReviewPromptProps } from "./guest/GuestSignInAfterReviewPrompt";
 import type { ReviewHardReminderDialogProps } from "./hardReminder/ReviewHardReminderDialog";
@@ -103,7 +105,6 @@ export function useReviewScreenController(
     runMediaUploadTransfers,
     selectReviewFilter,
     session,
-    submitReviewItem,
     updateCardItem,
     deleteCardItem,
     setErrorMessage,
@@ -139,6 +140,7 @@ export function useReviewScreenController(
   } = useReviewRatingReactions({
     reviewReactionAnimationsEnabled,
   });
+  const history = useStudyHistory(appData);
   const review = useReviewScreenData({
     activeWorkspaceId: activeWorkspace?.workspaceId ?? null,
     appErrorMessage: errorMessage,
@@ -148,7 +150,9 @@ export function useReviewScreenController(
     selectReviewFilter,
     selectedReviewFilter,
     setErrorMessage,
-    submitReviewItem,
+    submitReviewItem: async (card, rating, filter, pinnedActionId) => (await history.save({
+      kind: "review_rating", card, rating, filter, pinnedActionId, tappedAtMillis: Date.now(), timeZone: getBrowserTimeZone(),
+    })).card,
     syncAppliedRemoteChangesVersion,
     userId: session?.userId ?? null,
   });
@@ -156,7 +160,7 @@ export function useReviewScreenController(
     deckSummaries, isReviewLoading, localWorkspaceCardCount, resolvedReviewFilter, reviewCounts,
     reviewSessionId, reviewTagSummaries, selectedReviewFilterTitle, tagSuggestions,
   } = review;
-  const actions = useReviewModeActions(appData, review);
+  const actions = useReviewModeActions(appData, review, history);
   const { mode, timing, isPromotionPending, activeQueue: activeReviewQueue } = actions;
   const isPractice = mode === "practice";
   const reviewLoadErrorMessage = actions.loadError;
@@ -174,8 +178,11 @@ export function useReviewScreenController(
     id: presentationId, revealed: false, consumed: false,
   }), [activeWorkspace?.workspaceId, session?.userId, reviewSessionId, mode, presentationId, retryGeneration]);
   const isAnswerVisible = presentationId !== null && answerId === presentationId;
-  const isSubmitting = isPromotionPending || (submittingId !== null && (submittingId === presentationId || presentationId === null));
+  const isSubmitting = history.undoing || isPromotionPending || (submittingId !== null && (submittingId === presentationId || presentationId === null));
   const selectedCard = currentReviewCard(activeReviewQueue);
+  const pinnedActionId = isPractice ? actions.practice?.current?.pinnedActionId : review.pinnedActionId;
+  const extraPin = pinnedActionId !== undefined && selectedCard !== null
+    && !isCardInReviewScope(selectedCard, resolvedReviewFilter, deckSummaries);
   useEffect(() => {
     if (!isPractice && isSessionVerified && session !== null && activeWorkspace !== null && selectedCard !== null && !isInitialReviewLoad) {
       completeCatalogImmediateStudy(session.userId, activeWorkspace.workspaceId, selectedCard.cardId);
@@ -438,6 +445,23 @@ export function useReviewScreenController(
     }
   }
 
+  async function handleUndo(): Promise<void> {
+    const active = activeInput.current;
+    if (active?.presentation !== presentation || active.actions !== actions || active.isSubmitting
+      || presentation.consumed || presentation.revealed || history.pending || !history.entry) return;
+    dismissReviewReactions();
+    stopSpeech();
+    setErrorMessage("");
+    if (!await actions.undo()) return;
+    lastActionRef.current += 1;
+    setSubmittingId(null);
+    setReviewSubmitState("idle");
+    setLastSubmittedReview(null);
+    setAnswerId(null);
+    setRetryGeneration((value) => value + 1);
+    if (history.entry.payload.kind === "review_rating") recentReviewRatingsRef.current = [];
+  }
+
   async function handleLater(): Promise<void> {
     if (selectedCard !== null) await submitAction(selectedCard, "later");
   }
@@ -505,6 +529,14 @@ export function useReviewScreenController(
     } else {
       track({ name: "review_card_revealed", screen: "review" });
     }
+  }
+
+  function handleHideAnswer(): void {
+    if (activeInput.current?.presentation !== presentation || presentation.consumed || !presentation.revealed
+      || activeInput.current.isSubmitting) return;
+    presentation.revealed = false;
+    setAnswerId(null);
+    stopSpeech();
   }
 
   async function handleRetryReviewLoad(): Promise<void> {
@@ -860,7 +892,7 @@ export function useReviewScreenController(
       onReviewQueueShortcutClick: handleReviewQueueShortcutClick,
       reviewQueueTotalCount: isInitialReviewLoad && reviewLoadingSnapshot !== null
         ? reviewLoadingSnapshot.reviewCounts.totalCount
-        : reviewCounts.totalCount,
+        : reviewCounts.totalCount + Number(extraPin),
       reviewLoadErrorMessage,
       reviewLeaderboardBadge,
       reviewProgressBadge,
@@ -907,6 +939,12 @@ export function useReviewScreenController(
       onRequestTagFilter: handleRequestTagFilter,
       onRequestTextSelection: handleRequestTextSelection,
       onRevealAnswer: handleRevealAnswer,
+      onHideAnswer: handleHideAnswer,
+      undoAction: history.entry === null && !history.pending ? null : {
+        targetId: history.entry?.actionId,
+        disabled: history.pending || isSubmitting || isReviewLoading || isReviewMoreActionsMenuOpen,
+        pending: history.undoing, onUndo: handleUndo,
+      },
       onReview: submitAction,
       onShortcutButtonPointerEnter: handleShortcutButtonPointerEnter,
       onToggleSpeech: toggleSpeech,
@@ -936,9 +974,10 @@ export function useReviewScreenController(
       cards: actions.reviewQueueCards,
       timeline: review.queueCards,
       activeQueue: review.activeReviewQueue,
+      restoredCardId: review.pinnedActionId === undefined ? undefined : review.activeReviewQueue[0]?.cardId,
       isLoading: review.isInitialReviewLoad || review.hasPendingDeferralChecks,
       // Later can bring the last off-page card into the pinned preview before the next snapshot.
-      hasMoreTimelineCards: review.hasTimelineContinuation && actions.reviewQueueCards.length < review.timelineCardCount,
+      hasMoreTimelineCards: review.hasTimelineContinuation && actions.reviewQueueCards.length < review.timelineCardCount + Number(extraPin),
       workspaceId: activeWorkspace?.workspaceId ?? null,
       owner: cloudSettings,
       filter: resolvedReviewFilter,

@@ -1248,6 +1248,8 @@ export const zhHansCatalog = {
     copyFailed: "复制失败。",
     selectTextAriaLabel: "选择并复制文本：{{side}}",
     actions: {
+      back: "返回",
+      backAriaLabel: "返回，隐藏答案",
       browsePublicDecks: "浏览公开牌组",
       createCard: "手动创建卡片",
       createWithAi: "使用 AI 创建卡片",
@@ -1257,6 +1259,8 @@ export const zhHansCatalog = {
       retry: "重试",
       revealAnswer: "显示答案",
       reviewAllCards: "复习所有卡片 · {{count}} 张待复习",
+      undo: "撤销",
+      undoAriaLabel: "撤销上一次学习操作",
     },
     aiOpenAriaLabel: "在 AI 聊天中打开{{side}}卡片",
     repetitionBadgeAriaLabel: "复习次数：{{value}}",
@@ -1271,7 +1275,9 @@ export const zhHansCatalog = {
     errors: {
       mathRenderFailed: "无法呈现公式。",
       schedulerUnavailable: "工作区调度器设置尚未加载",
-      storageFull: "请释放此设备上的存储空间，然后重新给卡片评分。",
+      storageFull: "请释放此设备上的存储空间后重试。",
+      studyChanged: "卡片或学习进度已更改。请同步后重试。",
+      undoConflict: "学习进度已更改，无法撤销此操作。",
     },
     leaderboardShortcut: {
       ariaLabel: "打开排行榜",

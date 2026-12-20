@@ -1248,6 +1248,8 @@ const bnCatalog: TranslationCatalog = {
     copyFailed: "কপি করা যায়নি।",
     selectTextAriaLabel: "লেখা নির্বাচন করে কপি করুন: {{side}}",
     actions: {
+      back: "ফিরে যান",
+      backAriaLabel: "ফিরে যান, উত্তর লুকান",
       browsePublicDecks: "সর্বজনীন ডেক দেখুন",
       createCard: "নিজে কার্ড তৈরি করুন",
       createWithAi: "এআই দিয়ে কার্ড তৈরি করুন",
@@ -1257,6 +1259,8 @@ const bnCatalog: TranslationCatalog = {
       retry: "আবার চেষ্টা করুন",
       revealAnswer: "উত্তর দেখান",
       reviewAllCards: "সব কার্ড পর্যালোচনা করুন · {{count}}টি বাকি",
+      undo: "পূর্বাবস্থায় ফেরান",
+      undoAriaLabel: "পড়ার সময় করা শেষ কাজটি পূর্বাবস্থায় ফেরান",
     },
     aiOpenAriaLabel: "এআই চ্যাটে কার্ডের {{side}} খুলুন",
     repetitionBadgeAriaLabel: "পুনরাবৃত্তি: {{value}}",
@@ -1271,7 +1275,9 @@ const bnCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "সূত্রটি রেন্ডার করা যায়নি।",
       schedulerUnavailable: "কর্মক্ষেত্রের সময়সূচির সেটিংস লোড হয়নি",
-      storageFull: "এই ডিভাইসে কিছু স্টোরেজ খালি করুন, তারপর কার্ডটি আবার রেট করুন।",
+      storageFull: "এই ডিভাইসে জায়গা খালি করে আবার চেষ্টা করুন।",
+      studyChanged: "কার্ড বা পড়াশোনার অগ্রগতি বদলেছে। সিঙ্ক করে আবার চেষ্টা করুন।",
+      undoConflict: "পড়াশোনার অগ্রগতি বদলে যাওয়ায় এই কাজটি পূর্বাবস্থায় ফেরানো যায়নি।",
     },
     leaderboardShortcut: {
       ariaLabel: "লিডারবোর্ড খুলুন",

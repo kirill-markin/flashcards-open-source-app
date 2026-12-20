@@ -1,7 +1,6 @@
 import { useContext, useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from "react";
 import { toAnalyticsReviewAnswerFailureReason, track } from "../../../analytics";
-import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
-import { ALL_CARDS_REVIEW_FILTER, CardSuspendedError, isCardDue, matchesDeckFilterDefinition } from "../../../appData/domain";
+import { ALL_CARDS_REVIEW_FILTER, CardSuspendedError, isCardDue, isReviewFilterEqual, matchesDeckFilterDefinition } from "../../../appData/domain";
 import { notifyReviewDeferralChanges, subscribeToReviewDeferralChanges } from "../../../appData/sync/engine/otherTabWorkspaceChanges";
 import {
   delayUntilNextDueMillis,
@@ -21,6 +20,7 @@ import { ChatReviewContext } from "../../../chat/handoff/ChatReviewHandoff";
 import { useI18n } from "../../../i18n";
 import { loadDecksListSnapshot } from "../../../localDb/cards/decks";
 import { IndexedDbStorageFullError } from "../../../localDb/core/indexedDbStorageFull";
+import type { StudyCommit } from "../../../localDb/reviews/studyActions";
 import { ReviewCardUnavailableError } from "../../../localDb/reviews/reviewModes";
 import { loadReviewCardForRollback, loadReviewDeferralCards, reviewScreenOwnerKey } from "../../../localDb/reviews/reviewSchedule";
 import {
@@ -89,6 +89,7 @@ import {
   type ReviewSessionSignature,
   type ReviewSubmissionContext,
 } from "./reviewScreenDataState";
+import { studyActionError } from "./useStudyHistory";
 
 type UseReviewScreenDataParams = Readonly<{
   activeWorkspaceId: string | null;
@@ -99,7 +100,7 @@ type UseReviewScreenDataParams = Readonly<{
   selectReviewFilter: (reviewFilter: ReviewFilter) => void;
   selectedReviewFilter: ReviewFilter;
   setErrorMessage: (message: string) => void;
-  submitReviewItem: (cardId: string, rating: 0 | 1 | 2 | 3) => Promise<Card>;
+  submitReviewItem: (card: Card, rating: 0 | 1 | 2 | 3, filter: ReviewFilter, pinnedActionId?: string) => Promise<Card>;
   syncAppliedRemoteChangesVersion: number;
   userId: string | null;
 }>;
@@ -179,6 +180,8 @@ export type UseReviewScreenDataResult = Readonly<{
   deckSummaries: ReadonlyArray<DeckSummary>;
   handleReview: (card: Card, rating: 0 | 1 | 2 | 3) => Promise<ReviewSubmissionOutcome>;
   handleReviewLater: (card: Card, action: ReviewDeferralAction) => Promise<ReviewSubmissionOutcome>;
+  restoreStudy: (result: StudyCommit) => number;
+  pinnedActionId: string | undefined;
   notifyLocalDeferral: (cardId: string) => void;
   hasPendingDeferralChecks: boolean;
   isReviewPromotionPending: boolean;
@@ -236,6 +239,9 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   const [loadedReviewDataContextKey, setLoadedReviewDataContextKey] = useState<string | null>(null);
   const [presentedCard, setPresentedCard] = useState<Card | null>(null);
   const [reviewSessionId, setReviewSessionId] = useState(0);
+  const sessionIdRef = useRef(0);
+  const restoredRefill = useRef<symbol | null>(null);
+  const [isPreparingRestoredQueue, setIsPreparingRestoredQueue] = useState(false);
   const [nextDueRefresh, setNextDueRefresh] = useState<NextDueRefresh | null>(null);
   const [reviewDataRebuildRequest, setReviewDataRebuildRequest] = useState<ReviewDataRebuildRequest>({
     reason: "initialLoad",
@@ -254,6 +260,8 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   const deferredTimelineCardIdsRef = useRef<ReadonlySet<string>>(new Set());
   const deferralsDuringLoadsRef = useRef(new Set<Set<string>>());
   const localNoticeRef = useRef<ReadonlyArray<string> | null>(null);
+  const restoredTags = useRef(false);
+  const undoPin = useRef<Readonly<{ actionId: string; cardId: string }> | null>(null);
   const submissionTurnRef = useRef(0);
   const appliedWindowRef = useRef<Readonly<{
     generation: number;
@@ -349,6 +357,8 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     setLoadedReviewDataContextKey(null);
     reviewSessionGenerationRef.current += 1;
     reviewSessionSignatureRef.current = null;
+    undoPin.current = null;
+    restoredTags.current = false;
     pendingReviewSnapshotsRef.current = new Map();
     checks.clear();
     setReviewLoadErrorMessage("");
@@ -356,6 +366,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     deferredTimelineCardIdsRef.current = new Set();
     deferralsDuringLoadsRef.current.clear();
     appliedWindowRef.current = null;
+    finishRestoredRefill();
     isCountsRefreshAfterRatingsNeededRef.current = false;
     clearCountsRepairTimer();
     setNextDueRefresh(null);
@@ -418,7 +429,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
           const matches = card !== null && (deck === undefined
             ? isCardInReviewScope(card, filter, deckSummariesRef.current)
             : deck !== null && matchesDeckFilterDefinition(deck.filterDefinition, card));
-          if (matches) return [change];
+          if (matches || undoPin.current?.cardId === cardId) return [change];
           return knownIds.has(cardId) || deferredTimelineCardIdsRef.current.has(cardId) ? [{ ...change, card: null }] : [];
         });
         checks.advance();
@@ -469,6 +480,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     generation: number,
     pinnedCardIds: ReadonlySet<string> | undefined,
   ): void {
+    finishRestoredRefill();
     appliedWindowRef.current = { generation, pinnedCardIds, eligiblePinnedCards: snapshot.eligiblePinnedCards };
     deferredDueCardIdsRef.current = new Set(snapshot.deferredDueCardIds);
     deferredTimelineCardIdsRef.current = new Set(snapshot.deferredTimelineCardIds);
@@ -477,7 +489,10 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     setPresentedCardState(reviewWindow.presentedCard);
     setReviewQueueCursorState(snapshot.nextCursor);
     setQueueCardsState(reviewWindow.timeline);
-    setHasTimelineContinuation(snapshot.timelineNextCursor !== null);
+    const extraPin = reviewWindow.presentedCard !== null && reviewWindow.presentedCard.cardId === undoPin.current?.cardId
+      && snapshot.timelineCards.length === reviewTimelineLimit
+      && !snapshot.timelineCards.some(({ cardId }) => cardId === undoPin.current?.cardId);
+    setHasTimelineContinuation(snapshot.timelineNextCursor !== null || extraPin);
     setNextDueRefresh(nextDueRefreshFrom(snapshot.nextDueAtMillis, snapshot.nextDeferralExpiryAtMillis));
   }
 
@@ -512,6 +527,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     if (presentedCardRef.current?.cardId !== nextPresentedCard?.cardId) {
       setIsReviewRatingStorageFull(false);
     }
+    if (undoPin.current?.cardId !== nextPresentedCard?.cardId) undoPin.current = null;
     presentedCardRef.current = nextPresentedCard;
     setPresentedCard(nextPresentedCard);
   }
@@ -537,7 +553,10 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   }
 
   function beginReviewSession(): void {
-    setReviewSessionId((id) => id + 1);
+    undoPin.current = null;
+    finishRestoredRefill();
+    sessionIdRef.current += 1;
+    setReviewSessionId(sessionIdRef.current);
     setIsReviewRatingStorageFull(false);
   }
 
@@ -578,6 +597,123 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     }));
   }
 
+  function finishRestoredRefill(): void {
+    if (restoredRefill.current === null) return;
+    restoredRefill.current = null;
+    setIsPreparingRestoredQueue(false);
+  }
+
+  // Submitting the pin can promote the first result before the full filter snapshot arrives.
+  async function prepareRestoredQueue(workspaceId: string, filter: ReviewFilter, active: ReadonlyArray<Card>): Promise<void> {
+    const owner = ownerRef.current;
+    const request = Symbol();
+    restoredRefill.current = request;
+    setIsPreparingRestoredQueue(true);
+    const isCurrent = (): boolean => restoredRefill.current === request && ownerRef.current === owner
+      && isReviewFilterEqual(selectedReviewFilterRef.current, filter) && !indexedDbOpenRecoveryState.hasFailed();
+    try {
+      const excluded = new Set(active.map(({ cardId }) => cardId));
+      const chunk = await loadReviewQueueChunk(workspaceId, filter, null, Math.max(1, 8 - active.length), excluded);
+      if (!isCurrent() || chunk.ownerKey !== owner.ownerKey) return;
+      const visible = new Set(displayedWindow().map(({ cardId }) => cardId));
+      const cards = chunk.cards.filter(({ cardId }) => !visible.has(cardId) && !checks.has(cardId)
+        && !deferredDueCardIdsRef.current.has(cardId) && !pendingReviewSnapshotsRef.current.has(cardId));
+      const queue = [...canonicalReviewQueueRef.current, ...cards];
+      setCanonicalReviewQueueState(queue);
+      setPresentedCardState(presentedCardRef.current ?? queue[0] ?? null);
+      setReviewQueueCursorState(chunk.nextCursor);
+      const displayed = displayedWindow();
+      const timeline = buildDisplayedReviewTimeline(queueCardsRef.current, displayed);
+      setQueueCardsState(timeline);
+      setCurrentReviewSessionSignature(displayed, timeline);
+      if (displayed.length > 0 || chunk.nextCursor === null) finishRestoredRefill();
+    } catch (error) {
+      if (!isCurrent() || markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) return;
+      // The concurrent full snapshot still owns exhaustion and error reporting.
+      console.warn("Could not prepare the restored Review queue", { workspaceId, filter, error });
+    }
+  }
+
+  function restoreStudy({ entry, card }: StudyCommit): number {
+    const { payload, actionId } = entry;
+    const { filter, cardId } = payload;
+    const switched = !isReviewFilterEqual(filter, resolvedReviewFilterRef.current);
+    const normalizeSelection = !isReviewFilterEqual(filter, selectedReviewFilterRef.current);
+    const filterKey = serializeReviewFilterKey(filter);
+    const needsLoad = switched || loadedReviewDataContextKeyRef.current === null;
+    if (needsLoad || normalizeSelection) {
+      const context = buildReviewDataContextKey(activeWorkspaceId, ownerKey, filterKey);
+      loadedReviewDataContextKeyRef.current = context;
+      setLoadedReviewDataContextKey(context);
+      if (normalizeSelection) selectReviewFilterRef.current(filter);
+      if (needsLoad) rebuildReviewData("filterRestored");
+    }
+    const scheduled = "maintenanceRevision" in payload;
+    restoredTags.current = filter.kind === "tags";
+    if (!scheduled && !switched) return sessionIdRef.current;
+
+    // Fence every read and refill that started before the restoration.
+    submissionTurnRef.current += 1;
+    lastWindowBeforeRollbackRef.current = windowReadGenerationRef.current;
+    settledRatingVersionRef.current += 1;
+    if (switched) {
+      beginReviewSession();
+      reviewSessionGenerationRef.current += 1;
+      checks.clear();
+      deferredDueCardIdsRef.current = new Set();
+      deferredTimelineCardIdsRef.current = new Set();
+      setReviewCountsState(createEmptyReviewCounts());
+      setReviewQueueCursorState(null);
+      setHasTimelineContinuation(false);
+      setNextDueRefresh(null);
+      setResolvedReviewFilterState(filter);
+    }
+
+    const remaining = switched ? [] : removeCardFromReviewQueue(displayedWindow(), cardId)
+      .filter((item) => isCardInReviewScope(item, filter, deckSummariesRef.current));
+    const shown = scheduled ? card : null;
+    const active = buildDisplayedReviewQueue(remaining, shown);
+    const timeline = buildDisplayedReviewTimeline(switched ? [] : queueCardsRef.current.filter((item) =>
+      isCardInReviewScope(item, filter, deckSummariesRef.current)), active);
+    if (scheduled) {
+      undoPin.current = { cardId, actionId };
+      if (!switched && timeline.length === reviewTimelineLimit && !queueCardsRef.current.some((item) => item.cardId === cardId)) {
+        setHasTimelineContinuation(true);
+      }
+      if ((switched || restoredRefill.current !== null) && activeWorkspaceId !== null) {
+        void prepareRestoredQueue(activeWorkspaceId, filter, active);
+      }
+      const held = deferredDueCardIdsRef.current.has(cardId);
+      deferredDueCardIdsRef.current = new Set([...deferredDueCardIdsRef.current].filter((id) => id !== cardId));
+      deferredTimelineCardIdsRef.current = new Set([...deferredTimelineCardIdsRef.current].filter((id) => id !== cardId));
+      const now = Date.now();
+      const deadline = Date.parse(payload.kind === "review_rating" ? payload.afterSchedule.dueAt : payload.deferredUntil);
+      const wasUnavailable = payload.kind === "review_rating" ? deadline > now : held;
+      if (!switched && nextDueRefresh?.dueAtMillis === deadline) {
+        const nextDue = timeline.reduce<number | null>((earliest, item) =>
+          nextDueAtMillisAfterLocalReview(earliest, item, now), null);
+        const incomplete = hasTimelineContinuation || deferredTimelineCardIdsRef.current.size > 0;
+        setNextDueRefresh(nextDueRefreshFrom(nextDue, incomplete ? nextDueRefresh.refreshAtMillis : null));
+        if (incomplete) {
+          isCountsRefreshAfterRatingsNeededRef.current = true;
+          restartCountsRepairTimer();
+        }
+      }
+      if ((switched || wasUnavailable) && isCardInReviewScope(card, filter, deckSummariesRef.current)) {
+        const counts = reviewCountsRef.current;
+        setReviewCountsState({ ...counts, dueCount: counts.dueCount + 1, totalCount: Math.max(1, counts.totalCount) });
+      }
+      if (payload.kind === "review_later") notifyLocalDeferral(cardId);
+    }
+    setCanonicalReviewQueueState(remaining);
+    setPresentedCardState(shown);
+    setQueueCardsState(timeline);
+    setIsReviewRatingStorageFull(false);
+    reviewSessionSignatureRef.current = buildReviewSessionSignature(filterKey, active, timeline);
+    if (activeWorkspaceId !== null && ownerKey !== undefined) cacheReviewWindow(activeWorkspaceId, ownerKey, filterKey);
+    return sessionIdRef.current;
+  }
+
   function applySubmittedCardLocally(reviewedCard: Card, deferredUntilMillis: number | null): Readonly<{
     canonicalReviewQueue: ReadonlyArray<Card>;
     presentedCard: Card | null;
@@ -602,7 +738,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     setCurrentReviewSessionSignature(nextActiveReviewQueue, nextQueueCards);
     setReviewCountsState({
       ...reviewCountsRef.current,
-      dueCount: dueCountAfterLocalReview(reviewCountsRef.current.dueCount),
+      dueCount: isInReviewScope ? dueCountAfterLocalReview(reviewCountsRef.current.dueCount) : reviewCountsRef.current.dueCount,
     });
     if (isInReviewScope) {
       if (deferredUntilMillis !== null) {
@@ -714,7 +850,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
         && loadedReviewDataContextKeyRef.current !== reviewDataContextKeyRef.current);
     try {
       const reviewSnapshot = await waitForRecoveryGuardedReviewPhase(
-        loadReviewScreenSnapshot(workspaceId, reviewFilter, 8, reviewTimelineLimit, pinnedCardIds),
+        loadReviewScreenSnapshot(workspaceId, reviewFilter, 8, reviewTimelineLimit, pinnedCardIds, undoPin.current?.cardId, restoredTags.current),
         indexedDbOpenRecoveryState,
       );
       if (isRefreshCancelled() || reviewSnapshot.ownerKey !== requestedOwner.ownerKey) return;
@@ -916,6 +1052,9 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       loadedReviewDataContextKeyRef.current = null;
       setLoadedReviewDataContextKey(null);
       setIsReviewRatingStorageFull(false);
+      finishRestoredRefill();
+      undoPin.current = null;
+      restoredTags.current = false;
     }
     const previousResolvedReviewFilter = resolvedReviewFilterRef.current;
     const requestedOwner = ownerRef.current;
@@ -951,7 +1090,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
           isHotStateHydrated,
         ] = await waitForRecoveryGuardedReviewPhase(Promise.all([
           waitForRecoveryGuardedReviewPhase(
-            loadReviewScreenSnapshot(activeWorkspaceId, requestedReviewFilter, 8, reviewTimelineLimit, pinnedCardIds),
+            loadReviewScreenSnapshot(activeWorkspaceId, requestedReviewFilter, 8, reviewTimelineLimit, pinnedCardIds, undoPin.current?.cardId, restoredTags.current),
             indexedDbOpenRecoveryState,
           ),
           waitForRecoveryGuardedReviewPhase(
@@ -993,7 +1132,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
           pinnedCardIds = isNewReviewSessionReason ? initialPins : pinCandidates();
           observedRatingVersion = settledRatingVersionRef.current;
           reviewSnapshot = await waitForRecoveryGuardedReviewPhase(
-            loadReviewScreenSnapshot(activeWorkspaceId, requestedReviewFilter, 8, reviewTimelineLimit, pinnedCardIds),
+            loadReviewScreenSnapshot(activeWorkspaceId, requestedReviewFilter, 8, reviewTimelineLimit, pinnedCardIds, undoPin.current?.cardId, restoredTags.current),
             indexedDbOpenRecoveryState,
           );
           if (isLoadCancelled() || reviewSnapshot.ownerKey !== ownerKey) return;
@@ -1170,6 +1309,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       return "stale";
     }
 
+    const pin = undoPin.current;
     const turn = ++submissionTurnRef.current;
     const submissionContext: ReviewSubmissionContext = {
       cardId: card.cardId,
@@ -1222,12 +1362,11 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     try {
       if (typeof action === "number") {
         reviewedCard = await waitForRecoveryGuardedReviewPhase(
-          submitReviewItem(submissionContext.cardId, action), indexedDbOpenRecoveryState,
+          submitReviewItem(card, action, submissionContext.resolvedReviewFilter, pin?.actionId), indexedDbOpenRecoveryState,
         );
       } else {
         await waitForRecoveryGuardedReviewPhase(action.save(), indexedDbOpenRecoveryState);
         reviewedCard = card;
-        // Holds change the queue without incrementing the scheduled review sequence.
         if (ownerRef.current === submissionOwner) lastWindowBeforeRollbackRef.current = windowReadGenerationRef.current;
       }
       if (indexedDbOpenRecoveryState.hasFailed()) {
@@ -1279,13 +1418,10 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       }
       if (!isSubmissionCurrent()) return "stale";
 
-      const expectedSubmitErrorMessage = error instanceof BrowserGuestSessionInvalidatedError
-        ? t("app.sessionRestoringActionLocked")
-        : error instanceof ReviewCardUnavailableError
-          ? t("reviewEditor.errors.cardNotFound")
-          : error instanceof CardSuspendedError
-            ? t("cardForm.status.suspended")
-          : getExpectedCardMutationInlineErrorMessage(error, t("reviewEditor.errors.cardNotFound"));
+      const expectedSubmitErrorMessage = studyActionError(error, typeof action === "number" ? action : "later", t)
+        ?? (error instanceof CardSuspendedError
+          ? t("cardForm.status.suspended")
+          : getExpectedCardMutationInlineErrorMessage(error, t("reviewEditor.errors.cardNotFound")));
       if (!isStorageFull && expectedSubmitErrorMessage === null) {
         captureAppOperationError(error, {
           feature: "review",
@@ -1311,11 +1447,14 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       }
       const inCurrentDeck = (candidate: Card): boolean => rollbackDeck === undefined
         || (rollbackDeck !== null && matchesDeckFilterDefinition(rollbackDeck.filterDefinition, candidate));
+      if (error instanceof ReviewCardUnavailableError) {
+        console.warn("Review presentation changed before submission", { workspaceId, cardId: card.cardId, error });
+      }
       const isRollbackCardPreservable = turn === submissionTurnRef.current && rollbackCard !== null
         && !checks.has(submissionContext.cardId) && !deferredDueCardIdsRef.current.has(submissionContext.cardId)
-        && (submissionContext.resolvedReviewFilter.kind === "deck"
+        && ((pin !== null && rollbackDeck !== null && isCardDue(rollbackCard, Date.now())) || (submissionContext.resolvedReviewFilter.kind === "deck"
           ? isCardDue(rollbackCard, Date.now()) && inCurrentDeck(rollbackCard)
-          : isPreservablePresentedCard(rollbackCard, resolvedReviewFilterRef.current, deckSummariesRef.current, Date.now()));
+          : isPreservablePresentedCard(rollbackCard, resolvedReviewFilterRef.current, deckSummariesRef.current, Date.now())));
       const remainingQueue = removeCardFromReviewQueue(
         canonicalReviewQueueRef.current, submissionContext.cardId,
       ).filter(inCurrentDeck);
@@ -1334,17 +1473,14 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       );
 
       setCanonicalReviewQueueState(rollbackCanonicalReviewQueue);
+      if (isRollbackCardPreservable) undoPin.current = pin;
       setPresentedCardState(rollbackPresentedCard);
       setQueueCardsState(rollbackQueueCards);
       setCurrentReviewSessionSignature(rollbackActiveReviewQueue, rollbackQueueCards);
       cacheReviewWindow(workspaceId, ownerKey, submissionContext.selectedReviewFilterKey);
       if (!isRollbackCardPreservable) isCountsRefreshAfterRatingsNeededRef.current = true;
-      if (isStorageFull) {
-        if (isRollbackCardPreservable) {
-          setIsReviewRatingStorageFull(true);
-        } else {
-          setErrorMessage(t("reviewScreen.errors.storageFull"));
-        }
+      if (isStorageFull && isRollbackCardPreservable && typeof action === "number") {
+        setIsReviewRatingStorageFull(true);
       } else if (expectedSubmitErrorMessage !== null) {
         setErrorMessage(expectedSubmitErrorMessage);
       } else {
@@ -1486,6 +1622,8 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     deckSummaries: visibleDeckSummaries,
     handleReview,
     handleReviewLater,
+    restoreStudy,
+    pinnedActionId: undoPin.current?.actionId,
     notifyLocalDeferral,
     hasPendingDeferralChecks: checkingDeferrals.size > 0,
     isReviewPromotionPending: checks.has(activeReviewQueue[0]?.cardId),
@@ -1493,7 +1631,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     hasLoadedReviewData: visibleHasLoadedReviewData,
     hasTimelineContinuation: isCurrentReviewDataContextLoaded && hasTimelineContinuation,
     timelineCardCount: isCurrentReviewDataContextLoaded ? reviewCounts.totalCount - deferredTimelineCardIdsRef.current.size : 0,
-    isInitialReviewLoad,
+    isInitialReviewLoad: isInitialReviewLoad || (isPreparingRestoredQueue && activeReviewQueue.length === 0),
     isReviewLoading: isCurrentReviewDataContextLoaded === false,
     localWorkspaceCardCount: visibleLocalWorkspaceCardCount,
     nextDueAtMillis: isCurrentReviewDataContextLoaded ? nextDueRefresh?.dueAtMillis ?? null : null,

@@ -507,7 +507,7 @@ extension FlashcardsStore {
                 && hasStoredCredentials == false
                 && hasStoredGuestSession == false {
                 if self.cloudSettings?.cloudState == .linked {
-                    try self.logoutCloudAccount()
+                    try self.resetAfterInvalidCredentials()
                 }
 
                 self.addCloudSyncForegroundOperationBreadcrumb(
@@ -700,7 +700,7 @@ extension FlashcardsStore {
                             hasStoredCredentials: hasStoredCredentials,
                             hasStoredGuestSession: hasStoredGuestSession
                         ) {
-                            try self.resetLocalStateForCloudIdentityChange()
+                            try self.resetForAccountReplacement()
                             self.globalErrorMessage = ""
                             return .stopSync
                         }
@@ -730,7 +730,7 @@ extension FlashcardsStore {
                 // install that is not this one — so carrying the same `anonymous_id` into the next
                 // identity is exactly the first-wins mislink the rule exists to prevent.
                 //
-                // After the clears rather than before, unlike `resetLocalStateForCloudIdentityChange`:
+                // After the clears rather than before:
                 // this reconciliation runs before every sync, and firing the boundary first would
                 // rotate `anonymous_id` again on every attempt if a clear kept failing. Neither
                 // statement above suspends, so no new credential can appear in between.

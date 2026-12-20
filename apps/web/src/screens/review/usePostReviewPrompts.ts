@@ -61,7 +61,7 @@ import { useMobileAppPromotion } from "./mobileAppPromo/useMobileAppPromotion";
 import type { PostReviewPromptContext, ReviewPromptDecision } from "./prompts/postReviewPromptTypes";
 import { loadReviewPromptCounters } from "./prompts/reviewPromptCounters";
 import {
-  getReviewPromptDayLimit,
+  getReviewPromptLimits,
   hasReviewPromptCounterConditions,
   isReviewPromptCooldownElapsed,
   listPostReviewPromptOrder,
@@ -569,7 +569,7 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
       const counters = await loadReviewPromptCounters(
         reviewWorkspaceIds,
         new Date(),
-        getReviewPromptDayLimit(reviewPromptConfig),
+        getReviewPromptLimits(reviewPromptConfig),
       );
       indexedDbOpenRecoveryState.throwIfFailed();
       return counters;

@@ -4,6 +4,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.cardsRecentlyReviewedDueIndexName
 import com.flashcardsopensourceapp.data.local.database.entities.cardsReviewQueueIndexName
+import com.flashcardsopensourceapp.data.local.model.cards.decodeCardMetadataJson
 
 private const val androidInstallationId: String = "android-installation"
 
@@ -41,7 +42,9 @@ fun createAppDatabaseMigrations(): Array<Migration> {
         migration31To32,
         migration32To33,
         migration33To34,
-        migration34To35
+        migration34To35,
+        migration35To36,
+        migration36To37
     )
 }
 
@@ -1170,5 +1173,96 @@ val migration34To35: Migration = object : Migration(34, 35) {
             ON practice_answers(ownerKey, workspaceId, cardId, answeredAtMillis, attemptId)
             """.trimIndent()
         )
+    }
+}
+
+val migration35To36: Migration = object : Migration(35, 36) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE main.progress_personal_reviews (
+                ownerKey TEXT NOT NULL, workspaceId TEXT NOT NULL, actionId TEXT NOT NULL, reviewedAtMillis INTEGER NOT NULL,
+                localDate TEXT, rating TEXT NOT NULL, afterSequence INTEGER NOT NULL, throughSequence INTEGER,
+                dispatched INTEGER NOT NULL, PRIMARY KEY(ownerKey, workspaceId, actionId),
+                FOREIGN KEY(ownerKey, workspaceId) REFERENCES review_mode_sync_state(ownerKey, workspaceId) ON DELETE CASCADE
+            )
+        """)
+        db.execSQL("""
+            CREATE INDEX main.index_progress_personal_reviews_ownerKey_workspaceId_localDate
+            ON progress_personal_reviews(ownerKey, workspaceId, localDate)
+        """)
+        db.execSQL("""
+            CREATE INDEX main.index_progress_personal_reviews_ownerKey_workspaceId_throughSequence
+            ON progress_personal_reviews(ownerKey, workspaceId, throughSequence)
+        """)
+        db.execSQL("ALTER TABLE main.practice_answers ADD COLUMN progressAfterSequence INTEGER")
+        // A legacy push may have reached the server before the process recorded any attempt.
+        db.execSQL("""
+            UPDATE main.practice_answers SET progressAfterSequence = 0
+            WHERE practiceSequenceId IS NULL AND answeredAtServerIso IS NULL
+        """)
+        db.execSQL("DELETE FROM main.progress_local_cache_state")
+        db.execSQL("DELETE FROM main.progress_local_day_counts")
+        db.execSQL("DELETE FROM main.progress_review_schedule_cache")
+        db.execSQL("DELETE FROM main.progress_leaderboard_cache")
+        db.execSQL("DELETE FROM main.progress_streak_leaderboard_cache")
+        db.execSQL("""
+            CREATE TABLE main.study_state (
+                ownerKey TEXT NOT NULL, workspaceId TEXT NOT NULL, stackJson TEXT NOT NULL,
+                cancellationCursor INTEGER NOT NULL, refreshCardsJson TEXT, reconciliationError TEXT, deviceAheadMillis INTEGER,
+                stackReceivedAtMillis INTEGER, replayCancellations INTEGER NOT NULL,
+                PRIMARY KEY(ownerKey, workspaceId),
+                FOREIGN KEY(ownerKey, workspaceId) REFERENCES review_mode_sync_state(ownerKey, workspaceId) ON DELETE CASCADE
+            )
+        """)
+        db.execSQL("""
+            CREATE TABLE main.study_cancellations (
+                ownerKey TEXT NOT NULL, workspaceId TEXT NOT NULL, actionId TEXT NOT NULL, kind TEXT NOT NULL,
+                pendingUndoId TEXT, confirmedUndoId TEXT, sequenceId INTEGER, afterCancellation INTEGER NOT NULL,
+                dispatched INTEGER NOT NULL, PRIMARY KEY(ownerKey, workspaceId, actionId),
+                FOREIGN KEY(ownerKey, workspaceId) REFERENCES review_mode_sync_state(ownerKey, workspaceId) ON DELETE CASCADE
+            )
+        """)
+        db.execSQL("""
+            CREATE INDEX main.index_study_cancellations_workspaceId_actionId
+            ON study_cancellations(workspaceId, actionId)
+        """)
+        db.execSQL("""
+            CREATE TABLE main.study_schedule_receipts (
+                ownerKey TEXT NOT NULL, workspaceId TEXT NOT NULL, installationId TEXT NOT NULL, cardId TEXT NOT NULL,
+                operationId TEXT NOT NULL, expectedRevision INTEGER NOT NULL,
+                PRIMARY KEY(ownerKey, workspaceId, installationId, cardId),
+                FOREIGN KEY(ownerKey, workspaceId) REFERENCES review_mode_sync_state(ownerKey, workspaceId) ON DELETE CASCADE
+            )
+        """)
+        db.execSQL("""
+            CREATE TABLE main.study_pending (
+                operationId TEXT NOT NULL PRIMARY KEY, ownerKey TEXT NOT NULL, workspaceId TEXT NOT NULL,
+                cardId TEXT NOT NULL, kind TEXT NOT NULL, predatesRejection INTEGER NOT NULL, dispatched INTEGER NOT NULL,
+                FOREIGN KEY(operationId) REFERENCES outbox_entries(outboxEntryId) ON DELETE CASCADE
+            )
+        """)
+        db.execSQL("CREATE INDEX main.index_study_pending_ownerKey_workspaceId_cardId ON study_pending(ownerKey, workspaceId, cardId)")
+    }
+}
+
+val migration36To37: Migration = object : Migration(36, 37) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE main.catalog_review_cards (
+                cardId TEXT NOT NULL PRIMARY KEY, importId TEXT NOT NULL,
+                FOREIGN KEY(cardId) REFERENCES cards(cardId) ON DELETE CASCADE
+            )
+        """)
+        db.compileStatement("INSERT INTO main.catalog_review_cards(cardId, importId) VALUES (?, ?)").use { insert ->
+            db.query("SELECT cardId, metadataJson FROM main.cards").use { rows ->
+                while (rows.moveToNext()) {
+                    val id = decodeCardMetadataJson(rows.getString(1)).source?.importId ?: continue
+                    insert.bindString(1, rows.getString(0))
+                    insert.bindString(2, id)
+                    insert.executeInsert()
+                }
+            }
+        }
+        db.execSQL("CREATE INDEX main.index_catalog_review_cards_importId ON catalog_review_cards(importId)")
     }
 }

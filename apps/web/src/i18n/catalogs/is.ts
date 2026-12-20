@@ -1248,6 +1248,8 @@ const isCatalog: TranslationCatalog = {
     copyFailed: "Afritun mistókst.",
     selectTextAriaLabel: "Velja og afrita texta: {{side}}",
     actions: {
+      back: "Til baka",
+      backAriaLabel: "Til baka, fela svar",
       browsePublicDecks: "Skoða opinbera stokka",
       createCard: "Búa til spjald handvirkt",
       createWithAi: "Búa til spjöld með gervigreind",
@@ -1257,6 +1259,8 @@ const isCatalog: TranslationCatalog = {
       retry: "Reyna aftur",
       revealAnswer: "Sýna svar",
       reviewAllCards: "Rifja upp öll spjöld · {{count}} til upprifjunar",
+      undo: "Afturkalla",
+      undoAriaLabel: "Afturkalla síðustu aðgerð í námi",
     },
     aiOpenAriaLabel: "Opna spjald í gervigreindarspjalli: {{side}}",
     repetitionBadgeAriaLabel: "Endurtekningar: {{value}}",
@@ -1271,7 +1275,9 @@ const isCatalog: TranslationCatalog = {
     errors: {
       mathRenderFailed: "Ekki tókst að birta formúluna.",
       schedulerUnavailable: "Stillingar tímaáætlunar vinnusvæðisins hafa ekki verið hlaðnar",
-      storageFull: "Losaðu geymslupláss í þessu tæki og gefðu kortinu síðan einkunn aftur.",
+      storageFull: "Losaðu um pláss á tækinu og reyndu aftur.",
+      studyChanged: "Kortið eða námsframvindan hefur breyst. Samstilltu og reyndu aftur.",
+      undoConflict: "Ekki var hægt að afturkalla aðgerðina því námsframvindan hefur breyst.",
     },
     leaderboardShortcut: {
       ariaLabel: "Opna stigatöflu",

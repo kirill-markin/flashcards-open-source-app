@@ -1,4 +1,5 @@
 import { parsePendingReviewTiming, parseReviewTimingUpdate, parseReviewTimingVersions } from "../../apiContracts/account";
+import { requestStudyState, type StudyState } from "../reviews/studyState";
 import type { CloudSettings, PendingReviewTiming, ReviewTimingPreferences, ReviewTimingVersions } from "../../types";
 import {
   closeDatabaseAfter,
@@ -87,7 +88,7 @@ export async function bindReviewModeSyncAccount(
 ): Promise<void> {
   const { userId, installationId } = owner;
   const scope = reviewModeScope(owner.workspaceId, owner);
-  await closeDatabaseAfterWrite((database) => runReadwrite(database, ["meta"], (transaction, next) => {
+  await closeDatabaseAfterWrite((database) => runReadwrite(database, ["meta", "studyState"], (transaction, next) => {
     withSyncCacheOwner(transaction, next, { userId, installationId }, (record) => {
       requireCurrentSync();
       requireAccountContinuity(account, record.canonicalAccountId ?? userId);
@@ -96,6 +97,11 @@ export async function bindReviewModeSyncAccount(
         const previousAccountId = checkpoint?.canonicalAccountId ?? userId;
         if (previousAccountId !== account.canonicalAccountId) {
           requireAccountContinuity(account, previousAccountId);
+          next(requestStudyState(transaction, scope), (state) => {
+            if (state) transaction.objectStore("studyState").put({
+              ...state, stack: [], generation: state.generation + 1, cursor: 0,
+            } satisfies StudyState);
+          });
           resetReviewModeCheckpointsInTransaction(transaction, scope, account.canonicalAccountId);
         }
         // A foreground revalidation can publish a verified session without rebuilding cloud settings.

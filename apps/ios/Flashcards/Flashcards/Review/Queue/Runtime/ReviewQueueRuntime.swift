@@ -34,6 +34,9 @@ struct ReviewQueueRuntimeState {
 
 struct ReviewQueueRuntime {
     #if !os(watchOS)
+    var restoredTagSelection: ReviewFilter?
+    var savedReviewRefresh: Task<Void, Never>?
+    var studyTasks: [@MainActor () async -> Void] = []
     var scheduledPresentation: (cardId: String, id: UUID)?
     var preparedHead: (scope: ReviewStudyScope, states: [PreparedReviewRevealStatePreparation])?
     #endif

@@ -37,6 +37,9 @@ interface ProgressRemoteCacheDao {
     @Query("SELECT * FROM progress_review_schedule_cache ORDER BY updatedAtMillis DESC, scopeKey DESC")
     fun observeProgressReviewScheduleCaches(): Flow<List<ProgressReviewScheduleCacheEntity>>
 
+    @Query("SELECT * FROM progress_leaderboard_cache WHERE scopeKey = :scopeKey")
+    suspend fun loadProgressLeaderboardCache(scopeKey: String): ProgressLeaderboardCacheEntity?
+
     @Query("SELECT * FROM progress_leaderboard_cache ORDER BY updatedAtMillis DESC, scopeKey DESC")
     fun observeProgressLeaderboardCaches(): Flow<List<ProgressLeaderboardCacheEntity>>
 

@@ -1248,6 +1248,8 @@ export const jaCatalog = {
     copyFailed: "コピーできませんでした。",
     selectTextAriaLabel: "テキストを選択してコピー：{{side}}",
     actions: {
+      back: "戻る",
+      backAriaLabel: "戻る、答えを隠す",
       browsePublicDecks: "公開デッキを探す",
       createCard: "手動でカードを作成",
       createWithAi: "AI でカードを作成",
@@ -1257,6 +1259,8 @@ export const jaCatalog = {
       retry: "再試行",
       revealAnswer: "答えを表示",
       reviewAllCards: "すべてのカードを復習 · {{count}}枚が復習対象",
+      undo: "元に戻す",
+      undoAriaLabel: "直前の学習操作を元に戻す",
     },
     aiOpenAriaLabel: "{{side}} のカードを AI チャットで開く",
     repetitionBadgeAriaLabel: "復習回数: {{value}}",
@@ -1271,7 +1275,9 @@ export const jaCatalog = {
     errors: {
       mathRenderFailed: "数式を表示できませんでした。",
       schedulerUnavailable: "ワークスペースのスケジューラー設定が読み込まれていません",
-      storageFull: "この端末のストレージの空き容量を増やしてから、もう一度カードを評価してください。",
+      storageFull: "この端末の空き容量を増やしてからもう一度お試しください。",
+      studyChanged: "カードまたは学習の進捗が変更されました。同期してからもう一度お試しください。",
+      undoConflict: "学習の進捗が変わったため、この操作を元に戻せませんでした。",
     },
     leaderboardShortcut: {
       ariaLabel: "リーダーボードを開く",

@@ -4,6 +4,7 @@ import com.flashcardsopensourceapp.data.local.model.review.PendingReviewedCard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewCard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
+import com.flashcardsopensourceapp.data.local.model.review.StudyRestore
 import com.flashcardsopensourceapp.data.local.repository.review.ReviewActionScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -19,6 +20,7 @@ internal data class ScheduledReviewSubmission(
     val workspaceGeneration: Long,
     val context: ReviewSubmissionSessionContext,
     val prepared: PreparedReviewCardPresentation,
+    val restored: StudyRestore?,
     val tappedAtMillis: Long,
     val action: ScheduledReviewAction,
     val analyticsGeneration: String?
@@ -413,6 +415,7 @@ internal fun applyOptimisticReviewSubmission(
     optimisticPreparedCurrentCard: PreparedReviewCardPresentation?
 ): ReviewDraftState {
     return state.copy(
+        restored = null,
         presentedCard = nextPresentedCard,
         preparedNextCardId = nextPreparedNextCardId,
         revealedCardId = null,

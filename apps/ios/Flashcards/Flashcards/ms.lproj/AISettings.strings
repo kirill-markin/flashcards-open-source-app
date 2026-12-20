@@ -604,6 +604,9 @@
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.title" = "Memulihkan data setempat";
 "settings.account.cloudSignIn.guestLocalRecovery.recovering.message" = "Biarkan skrin ini terbuka semasa aplikasi menyambungkan semula data setempat pada peranti ini kepada ruang kerja yang dipulihkan.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.title" = "Pemulihan data setempat gagal.";
+"settings.account.cloudSignIn.guestLocalRecovery.destinationChanged" = "Ruang kerja pemulihan telah berubah. Data anda disimpan pada peranti ini. Hantar butiran teknikal kepada pasukan sokongan.";
+"settings.sync.schedulerDeliveryUnknown" = "Kami tidak dapat mengesahkan sama ada tetapan penjadual telah disegerakkan. Data anda disimpan pada peranti ini. Hantar butiran teknikal kepada pasukan sokongan.";
+"settings.account.cloudSignIn.guestLocalRecovery.studyHistory" = "Pulihkan sesi tetamu asal untuk memindahkan sejarah pembelajaran. Jawapan anda disimpan pada peranti ini.";
 "settings.account.cloudSignIn.guestLocalRecovery.failure.message" = "Cuba lagi. Data setempat kekal pada peranti ini.";
 "settings.account.cloudSignIn.technicalDetails" = "Butiran teknikal";
 "settings.account.cloudSignIn.copyTechnicalDetails" = "Salin butiran teknikal";

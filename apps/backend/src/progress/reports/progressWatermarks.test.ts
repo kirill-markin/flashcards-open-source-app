@@ -12,8 +12,8 @@ import {
 
 test("progress responses include sorted lifetime watermarks for accessible workspaces", async () => {
   const expectedWatermarks = [
-    { workspaceId: "workspace-1", reviewSequenceId: 42 },
-    { workspaceId: "workspace-2", reviewSequenceId: 7 },
+    { workspaceId: "workspace-1", reviewSequenceId: 42, cancellationSequenceId: 0 },
+    { workspaceId: "workspace-2", reviewSequenceId: 7, cancellationSequenceId: 0 },
   ];
   const expectedPracticeWatermarks = [
     { workspaceId: "workspace-1", practiceSequenceId: 14 },
