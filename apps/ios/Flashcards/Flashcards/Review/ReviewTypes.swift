@@ -146,6 +146,7 @@ enum ReviewQueryDefinition: Hashable, Sendable {
     case allCards
     case deck(filterDefinition: DeckFilterDefinition)
     case tag(exactTagNames: [String])
+    case studyTags([String])
     case catalogImport(importId: ReviewImportId)
 }
 

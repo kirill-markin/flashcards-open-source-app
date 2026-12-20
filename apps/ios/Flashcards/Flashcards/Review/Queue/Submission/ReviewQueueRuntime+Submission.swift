@@ -484,10 +484,10 @@ private func makeTagOrderIndependentReviewSubmissionContext(context: ReviewSubmi
                 )
             )
         )
-    case .tag(let exactTagNames):
+    case .tag(let names), .studyTags(let names):
         return ReviewSubmissionContext(
             selectedReviewFilter: selectedReviewFilter,
-            reviewQueryDefinition: .tag(exactTagNames: sortedTagKeys(tagNames: exactTagNames))
+            reviewQueryDefinition: .tag(exactTagNames: sortedTagKeys(tagNames: names))
         )
     }
 }

@@ -332,6 +332,9 @@ extension FlashcardsStore {
             self.reviewRuntime.state.sessionId = UUID()
             self.reviewRuntime.state.lastTransitionId = nil
             self.reviewRuntime.preparedHead = nil
+            self.reviewRuntime.normalizedTagScope = nil
+        } else if case .tags = requestedReviewFilter, resolvedReviewQuery.reviewFilter == .allCards {
+            self.reviewRuntime.normalizedTagScope = self.reviewStudyScope
         }
         let requestedFirstCard: Card?
         var requestedNextCard: Card?
@@ -344,13 +347,21 @@ extension FlashcardsStore {
         case .startNewSession: requestedFirstCard = nil
         }
         let currentEffectiveQueue = self.reviewRuntime.effectiveReviewQueue(publishedState: currentReviewState)
+        let validationCards: [Card]
+        if case .studyTags = resolvedReviewQuery.queryDefinition,
+           requestedReviewFilter != currentReviewState.selectedReviewFilter {
+            // Practice Undo only needs the prepared window. The head read rechecks its pins against SQLite.
+            validationCards = currentEffectiveQueue
+        } else {
+            validationCards = self.cards
+        }
         let validatedShownReviewCard = startsNewSession ? nil : presentedReviewCardForBackgroundRefresh(
             reviewQueue: [],
             presentedCardId: currentReviewCard(reviewQueue: currentEffectiveQueue)?.cardId,
             pendingReviewCardIds: currentReviewState.pendingReviewCardIds,
             resolvedReviewFilter: resolvedReviewQuery.reviewFilter,
             decks: self.decks,
-            cards: self.cards,
+            cards: validationCards,
             now: now
         )
         // The same still-in-review check as the shown card.
@@ -360,7 +371,7 @@ extension FlashcardsStore {
             pendingReviewCardIds: currentReviewState.pendingReviewCardIds,
             resolvedReviewFilter: resolvedReviewQuery.reviewFilter,
             decks: self.decks,
-            cards: self.cards,
+            cards: validationCards,
             now: now
         )
         // A shown card that left review advances to the prepared next card; the head load prepares a new next card.
@@ -1014,6 +1025,17 @@ extension FlashcardsStore {
             try await self.refreshSavedReview(now: now, trigger: trigger, sourceVersion: sourceVersion)
             return
         }
+        self.scheduleSavedReviewRefresh(now: now, trigger: trigger, sourceVersion: sourceVersion)
+    }
+
+    func refreshReviewAfterTagRestore(now: Date) {
+        self.reviewRuntime.state.reviewCountsSourceVersion = nil
+        self.scheduleSavedReviewRefresh(
+            now: now, trigger: .cloudSyncSilently, sourceVersion: self.reviewRuntime.currentReviewSourceVersion()
+        )
+    }
+
+    private func scheduleSavedReviewRefresh(now: Date, trigger: ReviewStateReconcileTrigger, sourceVersion: Int) {
         // The ordered study writer must be free for Undo while the count and window are reading.
         let scope = self.reviewStudyScope
         let writer = self.reviewRuntime.state.activeReviewProcessorTask
@@ -1171,7 +1193,7 @@ extension FlashcardsStore {
             self.pendingReviewCardIds.remove(card.cardId)
             self.triggerReviewActionSync(now: now)
             Analytics.track(.reviewDeferred(mode: .review, delaySeconds: delaySeconds), screen: .review)
-            self.reviewRuntime.invalidateReviewSource()
+            self.reviewRuntime.invalidateReviewSource(.deferralsOnly)
             self.reviewDueSourceVersion += 1
             self.reviewScheduleVersion += 1
             self.resumeReviewLoadsInvalidatedBySourceChange(now: now)
@@ -1519,6 +1541,9 @@ extension FlashcardsStore {
                 presentedReviewCard: nextPresentedReviewCard,
                 hasMoreCards: reviewQueueWindowState.hasMoreCards
             )
+            if case .tags = requestedReviewFilter, resolvedReviewQuery.reviewFilter == .allCards {
+                self.reviewRuntime.normalizedTagScope = scope
+            }
             self.applyReviewPublishedState(reviewState: nextReviewState)
             self.persistSelectedReviewFilter(reviewFilter: nextReviewState.selectedReviewFilter)
         }

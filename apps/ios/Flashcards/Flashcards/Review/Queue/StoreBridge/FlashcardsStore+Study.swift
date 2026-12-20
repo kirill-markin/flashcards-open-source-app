@@ -1,5 +1,11 @@
 import Foundation
 
+extension ReviewStudyScope {
+    func sharesSession(with other: ReviewStudyScope) -> Bool {
+        self.sessionId == other.sessionId && self.sharesWorkspace(with: other)
+    }
+}
+
 struct StudyUndoTarget: Hashable, Sendable {
     let scope: ReviewStudyScope
     let actionId: String
@@ -132,6 +138,23 @@ extension FlashcardsStore {
         }
     }
 
+    private var normalizedTagScope: ReviewStudyScope? {
+        guard let scope = self.reviewStudyScope, scope.filter == .allCards,
+              let original = self.reviewRuntime.normalizedTagScope, original.sharesSession(with: scope) else { return nil }
+        return original
+    }
+
+    private func matchesUndoFilter(_ filter: ReviewFilter) -> Bool {
+        if self.selectedReviewFilter == filter { return true }
+        guard case .tags(let tags) = filter,
+              case .tags(let selected) = self.normalizedTagScope?.filter ?? self.selectedReviewFilter else { return false }
+        return Set(selected.map(normalizeTagKey)) == Set(tags.map(normalizeTagKey))
+    }
+
+    func matchesUndoScope(_ scope: ReviewStudyScope) -> Bool {
+        self.reviewStudyScope?.sharesSession(with: scope) == true && self.matchesUndoFilter(scope.filter)
+    }
+
     func restoreStudyQueue(
         change: StudyChange, query: ResolvedReviewQuery, owner: ReviewActionOwner, now: Date
     ) throws {
@@ -143,20 +166,33 @@ extension FlashcardsStore {
         self.savedReviewPromptOpportunity = nil
         self.pendingStoreReviewRequestAttempt = nil
         self.reviewRuntime.state.lastTransitionId = nil
-        if payload.kind.isReview || query.reviewFilter != self.selectedReviewFilter {
-            let nextCard = query.reviewFilter == self.selectedReviewFilter ? self.presentedReviewCard : nil
-            self.reviewRuntime.invalidateReviewSource()
+        let filterChanged = query.reviewFilter != self.selectedReviewFilter
+        if payload.kind.isReview || filterChanged {
+            let intent: ReviewShownCardIntent
             if payload.kind.isReview {
+                self.reviewRuntime.invalidateReviewSource()
                 self.reviewScheduleVersion += 1
                 self.reviewDueSourceVersion += 1
                 self.replaceStudyCard(card)
+                intent = .restoreStudyCard(card, filterChanged ? nil : self.presentedReviewCard)
+            } else if self.matchesUndoFilter(query.reviewFilter) {
+                intent = .keepShownCard
+            } else {
+                self.reviewRuntime.invalidateReviewSource()
+                intent = .startNewSession
             }
             self.startResolvedReviewLoad(
                 resolvedReviewQuery: query, requestedReviewFilter: query.reviewFilter,
-                shownCardIntent: payload.kind.isReview ? .restoreStudyCard(card, nextCard) : .startNewSession,
-                workspaceId: card.workspaceId, databaseURL: databaseURL, now: now
+                shownCardIntent: intent, workspaceId: card.workspaceId, databaseURL: databaseURL, now: now
             )
             self.reconcileReviewNotifications(trigger: .filterChanged, now: now)
+        } else if case .tags = query.reviewFilter {
+            let previousFilter = self.reviewRuntime.state.resolvedReviewQuery?.reviewFilter
+            self.reviewRuntime.state.resolvedReviewQuery = query
+            if previousFilter != query.reviewFilter {
+                self.reviewRuntime.invalidateReviewReconciliation()
+                self.refreshReviewAfterTagRestore(now: now)
+            }
         }
         guard let scope = self.reviewStudyScope else {
             throw LocalStoreError.uninitialized("Study workspace unavailable after Undo \(operationId)")

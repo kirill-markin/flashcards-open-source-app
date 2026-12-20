@@ -21,6 +21,13 @@ struct LocalStudyUndo: Sendable {
     let databaseURL: URL
 }
 
+extension ReviewFilter {
+    var studyTagQuery: ResolvedReviewQuery? {
+        guard case .tags(let tags) = self else { return nil }
+        return ResolvedReviewQuery(reviewFilter: self, queryDefinition: .studyTags(tags))
+    }
+}
+
 extension LocalDatabase {
     func loadStudyTop(scope: ReviewModeScope, now: Date) throws -> StudyStackEntry? {
         try core.inReadTransaction {
@@ -49,13 +56,7 @@ extension LocalDatabase {
 
     func loadStudyQuery(workspaceId: String, filter: StudyFilter) throws -> ResolvedReviewQuery {
         let selection = filter.reviewFilter()
-        if case .tags(let tags) = selection {
-            let names = try cardStore.loadStoredTagNames(workspaceId: workspaceId)
-            return ResolvedReviewQuery(
-                reviewFilter: selection,
-                queryDefinition: .tag(exactTagNames: resolveExactStoredTagNames(requestedTagNames: tags, storedTagNames: names))
-            )
-        }
+        if let query = selection.studyTagQuery { return query }
         let query = try loadResolvedReviewQuery(workspaceId: workspaceId, reviewFilter: selection)
         guard query.reviewFilter == selection else {
             throw LocalStoreError.validation("Study filter \(selection.id) is unavailable in workspace \(workspaceId)")

@@ -316,7 +316,7 @@ extension FlashcardsStore {
         let invalidatedVersion: Int?
         if hasDeferrals || token != nil || syncResult.changedEntityTypes.contains(.card) {
             (removedHeldCards, invalidatedVersion) = try await self.removeHeldPreparedReviewCards(
-                now: now, validateContext: validateContext
+                change: onlyDeferrals ? .deferralsOnly : .content, now: now, validateContext: validateContext
             )
         } else {
             removedHeldCards = false
@@ -386,7 +386,7 @@ extension FlashcardsStore {
     }
 
     private func removeHeldPreparedReviewCards(
-        now: Date, validateContext: () throws -> Void
+        change: ReviewQueueRuntime.SourceChange, now: Date, validateContext: () throws -> Void
     ) async throws -> (removed: Bool, invalidatedVersion: Int?) {
         guard let database, let workspaceId = self.workspace?.workspaceId else { return (false, nil) }
         let settings = try database.workspaceSettingsStore.loadCloudSettings()
@@ -394,7 +394,7 @@ extension FlashcardsStore {
         let scope = try ReviewModeScope(workspaceId: workspaceId, cloudSettings: settings)
         try Task.checkCancellation()
         let interrupted = self.reviewRuntime.activeReviewLoadRequestIds
-        self.reviewRuntime.invalidateReviewSource()
+        self.reviewRuntime.invalidateReviewSource(change)
         let invalidatedVersion = self.reviewRuntime.currentReviewSourceVersion()
 
         func stillOwnsInterruptedLoads() -> Bool {

@@ -1,7 +1,17 @@
 import Foundation
 
 extension ReviewQueueRuntime {
+    enum SourceChange {
+        case deferralsOnly
+        case content
+    }
+
     mutating func invalidateReviewSource() {
+        self.invalidateReviewSource(.content)
+    }
+
+    mutating func invalidateReviewSource(_ change: SourceChange) {
+        if change == .content { self.state.practiceSourceVersion += 1 }
         #if !os(watchOS)
         self.savedReviewRefresh?.cancel()
         self.savedReviewRefresh = nil

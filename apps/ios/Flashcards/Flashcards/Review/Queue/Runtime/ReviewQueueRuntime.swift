@@ -28,6 +28,7 @@ struct ReviewQueueRuntimeState {
     var pendingReviewRequests: [ReviewSubmissionRequest]
     var isReviewProcessorRunning: Bool
     var reviewSourceVersion: Int
+    var practiceSourceVersion = 0
     var reviewReconciliationGeneration: Int
     var hasMoreReviewQueueCards: Bool
 }
@@ -35,6 +36,7 @@ struct ReviewQueueRuntimeState {
 struct ReviewQueueRuntime {
     #if !os(watchOS)
     var restoredTagSelection: ReviewFilter?
+    var normalizedTagScope: ReviewStudyScope?
     var savedReviewRefresh: Task<Void, Never>?
     var studyTasks: [@MainActor () async -> Void] = []
     var scheduledPresentation: (cardId: String, id: UUID)?

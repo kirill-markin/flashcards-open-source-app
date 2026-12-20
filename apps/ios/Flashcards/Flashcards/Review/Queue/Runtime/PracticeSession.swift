@@ -224,7 +224,7 @@ struct PracticeSession: Sendable {
         case .allCards: return true
         case .catalogImport(let importId): return card.belongsToImport(importId)
         case .deck(let definition): return matchesDeckFilterDefinition(filterDefinition: definition, card: card)
-        case .tag(let tags):
+        case .tag(let tags), .studyTags(let tags):
             return cardMatchesResolvedReviewFilter(reviewFilter: .tags(tags: tags), decks: [], card: card)
         }
     }

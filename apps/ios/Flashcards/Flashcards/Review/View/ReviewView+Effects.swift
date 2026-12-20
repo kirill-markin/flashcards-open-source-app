@@ -6,6 +6,7 @@ struct ReviewPreparationKey: Hashable {
     let policy: ReviewRevealPolicy
     let contentIds: [String]
     let localReadVersion: Int
+    let practiceSourceVersion: Int?
 }
 
 extension ReviewView {
@@ -146,10 +147,14 @@ extension ReviewView {
 
     var reviewPreparationKey: ReviewPreparationKey {
         let policy = self.revealPolicy
+        // A mixed sync can publish schedule changes before the local snapshot.
+        if self.reviewScreen.mode == .practice { _ = self.store.reviewScheduleVersion }
         return ReviewPreparationKey(
             presentation: self.reviewPresentationKey, scope: self.store.reviewStudyScope,
             policy: policy, contentIds: self.reviewScreen.presentedQueue(in: self.store).prefix(reviewSeedQueueSize).map(policy.stateId),
-            localReadVersion: self.store.localReadVersion
+            localReadVersion: self.store.localReadVersion,
+            practiceSourceVersion: self.reviewScreen.mode == .practice
+                ? self.store.reviewRuntime.state.practiceSourceVersion : nil
         )
     }
 

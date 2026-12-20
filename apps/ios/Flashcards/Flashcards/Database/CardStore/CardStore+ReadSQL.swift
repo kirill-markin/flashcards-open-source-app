@@ -251,7 +251,29 @@ private func makeActiveReviewQueueBucketTableSQL(bucket: ActiveReviewQueueSQLBuc
     }
 }
 
+// SQLite compares UTF-8 bytes. Match Swift String equality for canonically equivalent spellings.
+private func studyTagKey(_ tag: String) -> String {
+    normalizeTagKey(tag: tag).precomposedStringWithCanonicalMapping
+}
+
 extension CardStore {
+    // Undo carries only the selection. Normalize each candidate's indexed tags during background reads.
+    private func registerStudyTagKey() throws {
+        let result = sqlite3_create_function_v2(
+            self.core.connection, "study_tag_key", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nil,
+            { context, _, arguments in
+                guard let text = sqlite3_value_text(arguments?[0]) else {
+                    sqlite3_result_error(context, "Missing stored study tag", -1)
+                    return
+                }
+                sqlite3_result_text(context, studyTagKey(String(cString: text)), -1, sqliteTransient)
+            }, nil, nil, nil
+        )
+        guard result == SQLITE_OK else {
+            throw LocalStoreError.database("Cannot register study_tag_key: \(String(cString: sqlite3_errmsg(self.core.connection)))")
+        }
+    }
+
     func withReviewRead<Result>(
         workspaceId: String,
         now: Date,
@@ -282,14 +304,21 @@ extension CardStore {
                     new: "idx_cards_workspace_import_new"
                 )
             )
-        case .tag(let exactTagNames):
-            if exactTagNames.isEmpty {
+        case .tag(let names), .studyTags(let names):
+            let expression: String
+            let values: [String]
+            if case .studyTags = reviewQueryDefinition {
+                try self.registerStudyTagKey()
+                expression = "study_tag_key(card_tags.tag)"
+                values = names.map(studyTagKey).filter { !$0.isEmpty }
+            } else {
+                expression = "card_tags.tag"
+                values = names
+            }
+            if values.isEmpty {
                 return ReviewQuerySQL(clause: " AND 0 = 1", values: [])
             }
-            let tagPlaceholders = Array(
-                repeating: "?",
-                count: exactTagNames.count
-            ).joined(separator: ", ")
+            let tagPlaceholders = Array(repeating: "?", count: values.count).joined(separator: ", ")
             return ReviewQuerySQL(
                 clause: """
                  AND EXISTS (
@@ -297,12 +326,10 @@ extension CardStore {
                     FROM card_tags
                     WHERE card_tags.workspace_id = cards.workspace_id
                         AND card_tags.card_id = cards.card_id
-                        AND card_tags.tag IN (\(tagPlaceholders))
+                        AND \(expression) IN (\(tagPlaceholders))
                 )
                 """,
-                values: exactTagNames.map { tag in
-                    .text(tag)
-                }
+                values: values.map(SQLiteValue.text)
             )
         case .deck(let filterDefinition):
             var predicates: [String] = []

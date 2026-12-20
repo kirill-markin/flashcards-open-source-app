@@ -30,13 +30,33 @@ extension ReviewTimingPreferences {
     }
 }
 
+// A local or synced deletion invalidates Review before the rebuilt snapshot is published.
+private struct PracticeSourceVersion: Equatable {
+    let localReadVersion: Int
+    let practiceSourceVersion: Int
+
+    @MainActor
+    init(store: FlashcardsStore) {
+        self.localReadVersion = store.localReadVersion
+        self.practiceSourceVersion = store.reviewRuntime.state.practiceSourceVersion
+    }
+}
+
+private extension FlashcardsStore {
+    // Review can still hold pre-sync spellings or be resolving the published tags to All.
+    var practiceQuery: ResolvedReviewQuery? {
+        guard let query = self.reviewRuntime.state.resolvedReviewQuery else { return nil }
+        return self.selectedReviewFilter.studyTagQuery ?? query
+    }
+}
+
 @MainActor
 @Observable
 final class ReviewScreenModel {
     private(set) var mode: AnalyticsReviewMode = .review
     private(set) var practiceSession: PracticeSession?
     private var practiceScope: ReviewStudyScope?
-    private var practiceSourceVersion: Int?
+    private var practiceSourceVersion: PracticeSourceVersion?
     private var generation = UUID()
     private var loadedTarget: StudyUndoTarget?
     private(set) var undoInFlight: StudyUndoTarget?
@@ -169,22 +189,30 @@ final class ReviewScreenModel {
     }
 
     func preparePractice(in store: FlashcardsStore) {
-        guard let scope = store.reviewStudyScope, let query = store.reviewRuntime.state.resolvedReviewQuery,
+        guard let scope = store.reviewStudyScope, let query = store.practiceQuery,
               scope.filter == query.reviewFilter else { return }
-        if self.practiceScope?.sessionId != scope.sessionId || self.practiceScope?.sharesWorkspace(with: scope) != true {
+        if self.practiceScope?.sharesSession(with: scope) != true {
             self.endPractice(reason: .scopeChanged)
             if self.mode == .practice { self.endPresentation() }
             self.practiceSession = PracticeSession(workspaceId: scope.workspaceId, resolvedReviewQuery: query)
-        } else if self.practiceSourceVersion != store.localReadVersion || self.practiceSession?.resolvedReviewQuery != query {
+        } else if !self.practiceSourceIsCurrent(in: store) {
             // A tag filter can normalize to All without starting a new session.
-            self.practiceRefillTask?.cancel()
-            self.practiceRefillTask = nil
-            self.practiceSession?.invalidateCandidates(resolvedReviewQuery: query)
+            self.refreshPracticeCandidates(query: query, in: store)
         }
         self.practiceScope = scope
-        self.practiceSourceVersion = store.localReadVersion
-        self.warmPractice(in: store, seed: [])
+        self.practiceSourceVersion = PracticeSourceVersion(store: store)
+        if self.practiceSession?.isRevalidating == false {
+            self.warmPractice(in: store, seed: [])
+        }
         self.refillPracticeIfNeeded(in: store)
+    }
+
+    private func refreshPracticeCandidates(query: ResolvedReviewQuery, in store: FlashcardsStore) {
+        self.practiceRefillTask?.cancel()
+        self.practiceRefillTask = nil
+        if !self.practiceSourceIsCurrent(in: store) {
+            self.practiceSession?.invalidateCandidates(resolvedReviewQuery: query)
+        }
     }
 
     func commitMode(_ mode: AnalyticsReviewMode, in store: FlashcardsStore) {
@@ -221,8 +249,8 @@ final class ReviewScreenModel {
     }
 
     private func practiceSourceIsCurrent(in store: FlashcardsStore) -> Bool {
-        self.practiceSourceVersion == store.localReadVersion
-            && self.practiceSession?.resolvedReviewQuery == store.reviewRuntime.state.resolvedReviewQuery
+        self.practiceSourceVersion == PracticeSourceVersion(store: store)
+            && self.practiceSession?.resolvedReviewQuery == store.practiceQuery
     }
 
     func currentPracticeSession(in store: FlashcardsStore) -> PracticeSession? {
@@ -380,13 +408,13 @@ final class ReviewScreenModel {
             }
             self.practiceRecoveries.removeAll { $0.operationId == operationId }
         }
-        guard canRestorePresentation, let query = store.reviewRuntime.state.resolvedReviewQuery else { return }
-        let version = store.localReadVersion
+        guard canRestorePresentation, let query = store.practiceQuery else { return }
+        let version = PracticeSourceVersion(store: store)
         var restored = before
         restored.invalidateCandidates(resolvedReviewQuery: query)
         let page = try await restored.loadPage(databaseURL: scope.databaseURL, limit: reviewSeedQueueSize)
-        guard canRestorePresentation, store.localReadVersion == version,
-              store.reviewRuntime.state.resolvedReviewQuery == query,
+        guard canRestorePresentation, PracticeSourceVersion(store: store) == version,
+              store.practiceQuery == query,
               restored.apply(page: page, now: Date()),
               restored.current?.id == before.current?.id else { return }
         self.practiceRefillTask?.cancel()
@@ -401,7 +429,7 @@ final class ReviewScreenModel {
     }
 
     private func warmPractice(in store: FlashcardsStore, seed: [PreparedReviewRevealStatePreparation]) {
-        guard let session = self.practiceSession, !session.isRevalidating, let scope = self.practiceScope else { return }
+        guard let session = self.practiceSession, let scope = self.practiceScope else { return }
         self.practiceWindow.prepare(
             cards: session.preparationCards,
             policy: .practice(store.reviewTiming.practiceDelays), scope: scope, store: store, seed: seed
@@ -479,8 +507,8 @@ extension ReviewScreenModel {
     func undoTarget(in store: FlashcardsStore) -> StudyUndoTarget? {
         guard let scope = store.reviewStudyScope else { return nil }
         if let pending = store.activeStudyTarget { return pending }
-        guard self.loadedTarget?.scope == scope else { return nil }
-        return self.loadedTarget
+        guard let target = self.loadedTarget, store.matchesUndoScope(target.scope) else { return nil }
+        return StudyUndoTarget(scope: scope, actionId: target.actionId)
     }
 
     func observeStudyHistory(in store: FlashcardsStore) async {
@@ -538,8 +566,8 @@ extension ReviewScreenModel {
     }
 
     func undo(_ target: StudyUndoTarget, in store: FlashcardsStore) {
-        guard self.undoInFlight == nil, !self.isAnswerVisible, store.reviewStudyScope == target.scope else { return }
-        guard target == self.undoTarget(in: store) else {
+        guard self.undoInFlight == nil, !self.isAnswerVisible, store.matchesUndoScope(target.scope) else { return }
+        guard target.actionId == self.undoTarget(in: store)?.actionId else {
             self.reportUndoFailure(
                 LocalStoreError.validation("Study target changed before Undo \(target.actionId)"), scope: target.scope
             )
@@ -558,7 +586,7 @@ extension ReviewScreenModel {
             await pending?.value
             guard store.reviewStudyScope?.sharesWorkspace(with: target.scope) == true else { return }
             do {
-                guard store.reviewStudyScope == target.scope, self.mode == mode else {
+                guard store.matchesUndoScope(target.scope), self.mode == mode else {
                     throw LocalStoreError.validation("Study selection changed before Undo \(target.actionId)")
                 }
                 try store.assertLocalOutboxMutationAllowedDuringPendingGuestUpgrade()
@@ -573,7 +601,7 @@ extension ReviewScreenModel {
                 guard store.reviewStudyScope?.sharesWorkspace(with: target.scope) == true else { return }
                 store.triggerReviewActionSync(now: now)
                 self.loadedTarget = nil
-                guard store.reviewStudyScope == target.scope, self.mode == mode else {
+                guard store.matchesUndoScope(target.scope), self.mode == mode else {
                     store.restartReviewLoadKeepingShownCard(now: now)
                     throw LocalStoreError.validation("Study selection changed while restoring \(target.actionId)")
                 }
@@ -609,23 +637,20 @@ extension ReviewScreenModel {
             self.prepareMode(.review, in: store)
             return
         }
-        if self.practiceScope != store.reviewStudyScope {
+        if let scope = store.reviewStudyScope, self.practiceScope?.sharesSession(with: scope) == true {
+            self.refreshPracticeCandidates(query: query, in: store)
+        } else {
             self.endPractice(reason: .scopeChanged)
             self.practiceSession = PracticeSession(workspaceId: change.card.workspaceId, resolvedReviewQuery: query)
-            self.practiceSourceVersion = store.localReadVersion
         }
-        self.practiceRefillTask?.cancel()
-        self.practiceRefillTask = nil
         self.mode = .practice
         self.practiceScope = store.reviewStudyScope
-        if self.practiceSourceVersion != store.localReadVersion || self.practiceSession?.resolvedReviewQuery != query {
-            self.practiceSession?.invalidateCandidates(resolvedReviewQuery: query)
-        }
-        self.practiceSourceVersion = store.localReadVersion
+        self.practiceSourceVersion = PracticeSourceVersion(store: store)
         if let session = self.practiceSession, let operationId = change.restoredByOperationId {
             self.practiceRecoveries.append(session.recovery(operationId: operationId, cardId: change.card.cardId))
         }
         self.practiceSession?.restore(change, savedTurns: self.savedPracticeTurns, now: Date())
+        // The Undo transaction verified the front even when the remaining candidates need a new read.
         self.warmPractice(in: store, seed: seed)
         self.refillPracticeIfNeeded(in: store)
     }
