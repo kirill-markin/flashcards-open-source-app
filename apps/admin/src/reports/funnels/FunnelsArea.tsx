@@ -1,7 +1,7 @@
 import { useMemo, type JSX } from "react";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
-import type { FunnelDetail } from "../../routing";
+import type { AdminRoute, FunnelArea, FunnelDetail } from "../../routing";
 import { FirstLaunchFunnelDetailsPage } from "../firstLaunchFunnel/FirstLaunchFunnelDetailsPage";
 import { PaywallFunnelDetailsPage } from "../paywallFunnel/PaywallFunnelDetailsPage";
 import { PaywallFunnelSection } from "../paywallFunnel/PaywallFunnelSection";
@@ -15,10 +15,9 @@ import {
   type FunnelSectionProps,
 } from "./funnelSections";
 
-export type JourneysPage =
-  | Readonly<{ kind: "cards" }>
-  | Readonly<{ kind: "funnelDetails"; funnelId: FunnelDetail }>
-  | Readonly<{ kind: "retentionDetails" }>;
+export type FunnelPage =
+  | Readonly<{ kind: "cards"; area: FunnelArea }>
+  | Extract<AdminRoute, { kind: "funnelDetails" | "retentionDetails" }>;
 
 const funnelDetailsPages: Readonly<Record<FunnelDetail, (props: FunnelReportProps) => JSX.Element>> = {
   "first-launch": FirstLaunchFunnelDetailsPage,
@@ -26,7 +25,7 @@ const funnelDetailsPages: Readonly<Record<FunnelDetail, (props: FunnelReportProp
 };
 
 /**
- * The selection with the catalog fields cleared. No funnel reads them and the Journeys area offers no
+ * The selection with the catalog fields cleared. No funnel reads them and neither funnel tab offers a
  * control for them, so a value carried over from another area must not reload a funnel unseen.
  */
 function buildFunnelsAreaFilters(filters: AnalyticsFilterState): AnalyticsFilterState {
@@ -60,7 +59,7 @@ export function FunnelsArea(
   props: Readonly<{
     config: AdminAppConfig;
     filters: AnalyticsFilterState;
-    page: JourneysPage;
+    page: FunnelPage;
     isReportLoading: boolean;
     onNavigate: (path: string) => void;
     onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
@@ -79,6 +78,13 @@ export function FunnelsArea(
         onTerminalAdminError: props.onTerminalAdminError,
         onDetailsNavigate: props.onNavigate,
       };
+      if (props.page.area === "payment-paths") {
+        return (
+          <div className="level-1-metrics-grid journeys-overview-grid">
+            <PaywallFunnelSection {...funnelSectionProps} />
+          </div>
+        );
+      }
       return (
         <div className="level-1-metrics-grid journeys-overview-grid">
           <div className="journeys-first-launch">
@@ -96,7 +102,6 @@ export function FunnelsArea(
           {otherFunnelSections.map((funnel) => (
             <funnel.Section key={funnel.anchor.funnelId} {...funnelSectionProps} />
           ))}
-          <PaywallFunnelSection {...funnelSectionProps} />
         </div>
       );
     }

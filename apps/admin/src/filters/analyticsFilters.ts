@@ -101,7 +101,6 @@ export function parseAcceptedMinimumCount(rawMinimumCount: string): number | und
  */
 export type AnalyticsFilterState = Readonly<{
   dateRange: AnalyticsDateRange;
-  /** The Journeys area's second range, drawn beside `dateRange` as series B; `null` is no comparison. */
   comparisonDateRange: AnalyticsDateRange | null;
   users: ReadonlyArray<string>;
   userCohorts: ReadonlyArray<ReviewEventCohort>;
@@ -181,10 +180,7 @@ export const analyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = Object
   analyticsFilterFieldOrder,
 ) as Array<AnalyticsFilterField>;
 
-// The Journeys bar is shared by every funnel on the area, so it offers only the fields they all
-// share. The users, cohort and threshold fields ask something only an account answers, and a funnel's
-// top steps happen before sign-in, so they are absent rather than empty. Every field takes a side here
-// for the same reason the order above is exhaustive.
+// Funnel entries can precede sign-in, so the two tabs omit account-only fields.
 const funnelsAnalyticsFilterFieldApplicability = {
   dateRange: true,
   comparisonDateRange: true,
@@ -315,6 +311,7 @@ export const analyticsFilterFieldsByArea: Readonly<
 > = {
   "level-1-metrics": levelOneMetricsAnalyticsFilterFields,
   general: userScopedAnalyticsFilterFields,
+  "payment-paths": funnelsAnalyticsFilterFields,
   journeys: funnelsAnalyticsFilterFields,
   "review-prompts": reviewPromptsAnalyticsFilterFields,
   "study-depth": studyDepthAnalyticsFilterFields,
@@ -377,7 +374,6 @@ const appStoreDetailedRowsExplanationTail =
 const analyticsFilterFieldExplanations: Readonly<Record<AnalyticsFilterField, string>> = {
   dateRange:
     "Counts only events whose UTC calendar day falls inside this range. Both the first and the last day are included, and the day is the UTC day rather than the reader's own.",
-  // Offered on Journeys and on review prompt Details pages only.
   comparisonDateRange:
     "An optional second entry range, empty by default. When it is set, every funnel is counted again on it with every other filter unchanged, and drawn beside the main range as series B, each series measured from its own first step. On Retention it draws a second, lighter curve whose cohort is the people whose day 0 falls in this range.",
   users:
@@ -491,7 +487,7 @@ const funnelsAnalyticsFilterFieldExplanations: Readonly<
   Partial<Record<AnalyticsFilterField, string>>
 > = {
   dateRange:
-    `Selects who enters most funnels by the UTC calendar day of the event that anchors them rather than bounding every event counted here, with the first and the last day both included. Their later steps still count for at least seven days after that anchoring event, so it can have happened past the last selected day, and a range whose last days are less than seven days old is still filling rather than finished. The anchor is a person's first app launch on iOS, Android or web in the ${firstLaunchFunnelTitle}, a person's first deck install inside the range for the deck funnel's review steps, and their first sign-in method choice in the sign-in funnel. Each payment path starts at the person’s first qualifying step in the range. Direct Styles buyers count by charge date. The deck funnel's page view, click and install steps count only events inside the range. The blog funnel has no anchor: it counts the people who viewed a blog article inside the selected days, and each later step only inside those same days. On Retention it selects the cohort by day 0, a person's first-ever answered review, or first app launch on the opened-the-app curve, and each day N after it counts even past the last selected day.`,
+    `Selects who enters most funnels by the UTC calendar day of the event that anchors them rather than bounding every event counted here, with the first and the last day both included. Their later steps still count for at least seven days after that anchoring event, so it can have happened past the last selected day, and a range whose last days are less than seven days old is still filling rather than finished. The anchor is a person's first app launch on iOS, Android or web in the ${firstLaunchFunnelTitle}, a person's first deck install inside the range for the deck funnel's review steps, and their first sign-in method choice in the sign-in funnel. The deck funnel's page view, click and install steps count only events inside the range. The blog funnel has no anchor: it counts the people who viewed a blog article inside the selected days, and each later step only inside those same days. On Retention it selects the cohort by day 0, a person's first-ever answered review, or first app launch on the opened-the-app curve, and each day N after it counts even past the last selected day.`,
   eventPlatforms:
     `In the ${firstLaunchFunnelTitle}, keeps only the people whose first app launch was on one of the platforms you pick, so a selection without iOS, Android or web empties it. In the blog funnel, reads the blog article page view, which the site always reports as web, so a selection without web empties it. In the deck funnel, narrows the deck page views and install clicks, which the public collector stamps as web itself, so picking any other platform on its own empties those two steps; a server install carries no platform, so the install and review steps ignore it. On Retention, keeps only the people whose day 0 was on a platform you pick, while their later activity counts on any platform.`,
   // Every funnel applies both on the identity it counts, the way General applies them; a
@@ -500,6 +496,21 @@ const funnelsAnalyticsFilterFieldExplanations: Readonly<
     "Narrows every funnel to people seen connecting from the countries you pick, which is connection geography rather than residence or nationality. On Retention it narrows only who enters the cohort, so their later activity counts from anywhere. Picking nothing keeps every country.",
   appUiLanguages:
     "Narrows every funnel to people whose events recorded one of the app interface languages you pick. On Retention it narrows only who enters the cohort, so their later activity counts in any language. Picking nothing keeps every language.",
+};
+
+const paymentPathsAnalyticsFilterFieldExplanations: Readonly<
+  Partial<Record<AnalyticsFilterField, string>>
+> = {
+  dateRange:
+    "Each payment path starts at the person’s first qualifying step in the selected UTC dates, including both endpoints. Later steps can fall after the last day. Direct Styles buyers and first payers count by UTC charge date.",
+  comparisonDateRange:
+    "Counts the same paths and payments for a second date range with the other filters unchanged. Each series measures conversion from its own starting count.",
+  eventPlatforms:
+    "Selects the platform of the first qualifying step, or the price view for direct Styles buyers. On Details, payments by charge date use the store platform.",
+  connectionCountries:
+    "Keeps people seen connecting from the selected countries during the range. Picking nothing keeps every country.",
+  appUiLanguages:
+    "Keeps people whose events recorded a selected app interface language during the range. Picking nothing keeps every language.",
 };
 
 // A showing is placed by its own day and platform, while Acted and Gone look past it, so the shared
@@ -576,6 +587,7 @@ const analyticsFilterFieldExplanationOverridesByArea: Readonly<
 > = {
   "level-1-metrics": levelOneMetricsAnalyticsFilterFieldExplanations,
   general: {},
+  "payment-paths": paymentPathsAnalyticsFilterFieldExplanations,
   journeys: funnelsAnalyticsFilterFieldExplanations,
   "review-prompts": reviewPromptsAnalyticsFilterFieldExplanations,
   "study-depth": studyDepthAnalyticsFilterFieldExplanations,
@@ -622,6 +634,7 @@ const analyticsFilterFieldLabelOverridesByArea: Readonly<
 > = {
   "level-1-metrics": levelOneMetricsAnalyticsFilterFieldLabels,
   general: {},
+  "payment-paths": funnelsAnalyticsFilterFieldLabels,
   journeys: funnelsAnalyticsFilterFieldLabels,
   "review-prompts": { dateRange: "Date range of the showing" },
   "study-depth": { dateRange: "First review of the person" },

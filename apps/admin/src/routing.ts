@@ -2,6 +2,7 @@ import { reviewPromptIds, type ReviewPromptId } from "./reports/reviewPrompts/re
 
 export const analyticsAreas = [
   "level-1-metrics",
+  "payment-paths",
   "journeys",
   "review-prompts",
   "study-depth",
@@ -18,7 +19,8 @@ export const defaultAnalyticsArea: AnalyticsArea = "level-1-metrics";
 export const analyticsAreaLabels: Readonly<Record<AnalyticsArea, string>> = {
   "level-1-metrics": "Level 1 metrics",
   general: "General",
-  journeys: "Journeys",
+  "payment-paths": "Payment paths",
+  journeys: "General journeys",
   "review-prompts": "Review prompts",
   "study-depth": "Study depth",
   audience: "Audience",
@@ -57,7 +59,6 @@ export type AdminRoute =
   /** Per-listing App Store product page views and first-time downloads, under the App Store dataset page. */
   | Readonly<{ kind: "appStoreProductPages" }>
   | Readonly<{ kind: "funnelDetails"; funnelId: FunnelDetail }>
-  /** The Journeys Retention card's Details page. */
   | Readonly<{ kind: "retentionDetails" }>
   | Readonly<{ kind: "reviewPromptDetails"; promptId: ReviewPromptId }>
   | Readonly<{ kind: "users" }>
@@ -93,8 +94,18 @@ export function getWhoSawUsDatasetPath(dataset: WhoSawUsDataset): string {
 
 export const appStoreProductPagesPath = `${getWhoSawUsDatasetPath("app-store")}/product-pages`;
 
+export type FunnelArea = "payment-paths" | "journeys";
+
+export function isFunnelArea(area: string): area is FunnelArea {
+  return area === "payment-paths" || area === "journeys";
+}
+
+export function getFunnelDetailsArea(funnelId: FunnelDetail): FunnelArea {
+  return funnelId === "paywall" ? "payment-paths" : "journeys";
+}
+
 export function getFunnelDetailsPath(funnelId: FunnelDetail): string {
-  return `${getAnalyticsAreaPath("journeys")}/${funnelId}`;
+  return `${getAnalyticsAreaPath(getFunnelDetailsArea(funnelId))}/${funnelId}`;
 }
 
 export const retentionDetailsPath = `${getAnalyticsAreaPath("journeys")}/retention`;
@@ -209,20 +220,16 @@ function parseEventRoute(normalizedPathname: string): AdminRoute | null {
   }
 }
 
-/** The Journeys area's former path, which shared links still carry. */
 const legacyJourneysPathPattern = /^\/analytics\/funnels(?=\/|$)/u;
-
-/** The former Level 1 Details page of the retention charts, which shared links still carry. */
+const legacyPaywallDetailsPath = `${getAnalyticsAreaPath("journeys")}/paywall`;
 const legacyRetentionDetailsPath = `${getAnalyticsAreaPath("level-1-metrics")}/who-came-back`;
 
-/**
- * `/` and `/analytics` parse to the default area, a legacy `/analytics/funnels…` path to the
- * Journeys route at the same place, and the legacy retention Details path to the Retention Details
- * page, so canonicalizing the path is their redirect.
- */
 export function parseAdminRoute(pathname: string): AdminRoute {
   const strippedPathname = stripTrailingSlashes(pathname)
     .replace(legacyJourneysPathPattern, getAnalyticsAreaPath("journeys"));
+  if (strippedPathname === legacyPaywallDetailsPath) {
+    return { kind: "funnelDetails", funnelId: "paywall" };
+  }
   const normalizedPathname = strippedPathname === legacyRetentionDetailsPath ? retentionDetailsPath : strippedPathname;
 
   if (normalizedPathname === rootPath || normalizedPathname === analyticsIndexPath) {
