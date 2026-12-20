@@ -1,3 +1,4 @@
+import { useMediaDownloads } from "../mediaDownloads/offlineMedia";
 import { allowBrowserGuestInitialSeed, markBrowserGuestHydrated, readBrowserGuestVerificationGeneration, requireBrowserGuestVerificationGeneration } from "../../session/guest/browserGuestSession";
 import { isDrainingBrowserGuestInThisTab, readBrowserGuestState, readPendingGuestConversion, requireBrowserGuestSyncReady, requireBrowserGuestWritesReady, runWithBrowserGuestLock, runWithBrowserGuestWorkLock, subscribeToBrowserGuestChanges } from "../../session/guest/browserGuestStorage";
 import { queueMergedGuestDemoCleanup, type GuestDemoCapture } from "../../session/guest/demoCardCleanup";
@@ -145,6 +146,7 @@ type UseSyncEngineParams = Readonly<{
 }>;
 
 type SyncEngine = Readonly<{
+  offlineMedia: ReturnType<typeof useMediaDownloads>["source"];
   recentTagBadges: ReturnType<typeof useRecentTagBadgeSource>;
   reviewModeSyncIssues: ReadonlyArray<ReviewModeSyncIssue>;
   markReviewModeSyncIssuesDisplayed: () => void;
@@ -268,6 +270,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const discardAllSyncWorkPromiseRef = useRef<Promise<void> | null>(null);
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const localDataOwnerId = session?.userId ?? null;
+  const { source: offlineMedia, lifecycle: mediaDownloads } = useMediaDownloads(
+    activeWorkspaceId, session, cloudSettings, sessionLoadState === "ready" && sessionVerificationState === "verified",
+    indexedDbOpenRecoveryState,
+  );
   const verifiedSessionRef = useRef<SessionInfo | null>(null);
   useLayoutEffect(() => {
     verifiedSessionRef.current = sessionVerificationState === "verified" ? session : null;
@@ -455,11 +461,12 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     );
     syncPromisesRef.current.delete(workspaceId);
     discardWorkspaceMediaUploads(workspaceId);
+    mediaDownloads.discard(workspaceId);
     updateWorkspaceReviewModeIssues(workspaceId, () => []);
     needsResyncWorkspaceIdsRef.current.delete(workspaceId);
     syncingWorkspaceIdsRef.current.delete(workspaceId);
     refreshSyncIndicator();
-  }, [abortWorkspaceRemoteSync, discardWorkspaceMediaUploads, practiceHistory, refreshSyncIndicator, updateWorkspaceReviewModeIssues]);
+  }, [abortWorkspaceRemoteSync, discardWorkspaceMediaUploads, mediaDownloads, practiceHistory, refreshSyncIndicator, updateWorkspaceReviewModeIssues]);
 
   const discardAllSyncWork = useCallback(async function discardAllSyncWork(
     runWhileDiscarding: () => Promise<void>,
@@ -476,6 +483,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       const activeLocalMutationTasks = [...localMutationPromisesRef.current.values()];
       syncGenerationRef.current += 1;
       abortAllWorkspaceRemoteSyncs(new Error("All workspace remote sync work was discarded"));
+      mediaDownloads.discard();
       const discardMediaUploadTask = discardAllMediaUploads();
       syncPromisesRef.current.clear();
       needsResyncWorkspaceIdsRef.current.clear();
@@ -499,7 +507,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     })();
     discardAllSyncWorkPromiseRef.current = discardTask;
     return discardTask;
-  }, [abortAllWorkspaceRemoteSyncs, discardAllMediaUploads, refreshSyncIndicator, waitForRecoveryGuardedSyncPhase]);
+  }, [abortAllWorkspaceRemoteSyncs, discardAllMediaUploads, mediaDownloads, refreshSyncIndicator, waitForRecoveryGuardedSyncPhase]);
 
   const isCurrentWorkspaceSync = useCallback(function isCurrentWorkspaceSync(
     workspaceId: string,
@@ -608,9 +616,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
   const refreshWorkspaceView = useCallback(async function refreshWorkspaceView(workspaceId: string): Promise<void> {
     if (await waitForRecoveryGuardedSyncPhase(refreshVisibleWorkspaceMetadata(workspaceId))) {
+      mediaDownloads.reconcile(workspaceId);
       bumpLocalReadVersion();
     }
-  }, [bumpLocalReadVersion, refreshVisibleWorkspaceMetadata, waitForRecoveryGuardedSyncPhase]);
+  }, [bumpLocalReadVersion, mediaDownloads, refreshVisibleWorkspaceMetadata, waitForRecoveryGuardedSyncPhase]);
 
   const refreshWorkspaceViewAfterRemoteChanges = useCallback(async function refreshWorkspaceViewAfterRemoteChanges(
     workspaceId: string,
@@ -667,6 +676,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         : mergeDeferredProgressRefreshes(pendingProgressRefreshFromOtherTabs, progressRefresh);
     }
     function handleChangeFromOtherTabs(progressRefresh: WorkspaceLocalDataChange): void {
+      if (progressRefresh.mayChangeCardMedia) mediaDownloads.reconcile(workspaceId);
       if (progressRefresh.reviewDeferralCardIds !== undefined) {
         for (const cardId of progressRefresh.reviewDeferralCardIds) pendingDeferrals.add(cardId);
         if (progressRefresh.didChangeLocalProgress || progressRefresh.didChangeServerProgress) {
@@ -712,7 +722,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       window.removeEventListener("focus", handleWindowFocus);
       window.removeEventListener("pageshow", handlePageShow);
     };
-  }, [activeWorkspaceId, localDataOwnerId]);
+  }, [activeWorkspaceId, localDataOwnerId, mediaDownloads]);
 
   const publishWorkspaceSettings = useCallback(function publishWorkspaceSettings(
     workspaceId: string,
@@ -827,6 +837,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         currentWorkspaceId: string,
       ): Promise<void> {
         requireCurrentWorkspaceSync(currentWorkspaceId);
+        mediaDownloads.reconcile(currentWorkspaceId);
         await waitForRecoveryGuardedSyncPhase(refreshWorkspaceViewAfterRemoteChanges(currentWorkspaceId));
         requireCurrentWorkspaceSync(currentWorkspaceId);
       };
@@ -923,7 +934,9 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
               didChangeReviewSchedule: changes.didChangeReviewSchedule,
               didChangeServerProgress: false,
             };
-            announceWorkspaceLocalDataChangeToOtherTabs(session.userId, currentWorkspaceId, progressRefresh);
+            announceWorkspaceLocalDataChangeToOtherTabs(session.userId, currentWorkspaceId, {
+              ...progressRefresh, mayChangeCardMedia: changes.didApplyRemoteChanges ? true : undefined,
+            });
             scheduleDeferredProgressRefresh(progressRefresh);
             if (changes.didApplyRemoteChanges) {
               await refreshCurrentWorkspaceViewAfterRemoteChanges(currentWorkspaceId);
@@ -948,7 +961,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
             didChangeServerProgress: syncFlags.didChangeProgressHistory,
           };
         if (didApplyRemoteChanges) {
-          announceWorkspaceLocalDataChangeToOtherTabs(session.userId, workspaceId, progressRefresh);
+          announceWorkspaceLocalDataChangeToOtherTabs(session.userId, workspaceId, { ...progressRefresh, mayChangeCardMedia: true });
         }
         // Views re-read local data only when the pull applied remote changes, never for the echo of this
         // browser's own ratings: docs/fsrs-scheduling-logic.md#non-blocking-review
@@ -968,6 +981,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         if (reviewModeSyncIssues.length === 0) observeSyncSuccess(workspaceId);
         if (session.browserGuestCapabilities?.isGuest === true) markBrowserGuestHydrated(session.userId);
         runMediaUploadTransfersForWorkspace(workspace);
+        mediaDownloads.wake(workspaceId);
         pendingMaintenance?.retireAfterSync();
         didCompleteSync = true;
         return "completed";
@@ -1000,6 +1014,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         }
 
         if (isStaleWorkspaceNotFoundError(workspaceId, error)) {
+          mediaDownloads.discard(workspaceId);
           discardedSyncWorkspaceIdsRef.current.add(workspaceId);
           updateWorkspaceReviewModeIssues(workspaceId, () => []);
           needsResyncWorkspaceIdsRef.current.delete(workspaceId);
@@ -1007,6 +1022,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         }
 
         if (normalizedError instanceof SyncCacheOwnerChangedError) {
+          mediaDownloads.discard();
           didCacheOwnerChange = true;
           needsResyncWorkspaceIdsRef.current.clear();
           requireSyncCacheOwnerReload(normalizedError, () => {
@@ -1081,6 +1097,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     isVisibleWorkspace,
     maintenanceOutcomeUnknownMessage,
     markIndexedDbOpenRecoveryFailure,
+    mediaDownloads,
     onCardAdditionSyncSettled,
     publishWorkspaceSettings,
     refreshSyncIndicator,
@@ -1481,9 +1498,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
   const announceLocalWorkspaceChange = useCallback((workspaceId: string, progressRefresh: WorkspaceLocalDataChange): void => {
     if (localDataOwnerId !== null) {
+      if (progressRefresh.mayChangeCardMedia) mediaDownloads.reconcile(workspaceId);
       announceWorkspaceLocalDataChangeToOtherTabs(localDataOwnerId, workspaceId, progressRefresh);
     }
-  }, [localDataOwnerId]);
+  }, [localDataOwnerId, mediaDownloads]);
 
   const createCardItem = useCallback(async function createCardItem(input: CreateCardInput): Promise<Card> {
     if (activeWorkspaceId === null || activeWorkspace === null || session === null) {
@@ -1502,6 +1520,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
     announceLocalWorkspaceChange(activeWorkspaceId, {
+      mayChangeCardMedia: true,
       didChangeLocalProgress: false,
       didChangeReviewSchedule: mutationResult.didChangeReviewSchedule,
       didChangeServerProgress: false,
@@ -1553,6 +1572,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
     announceLocalWorkspaceChange(activeWorkspaceId, {
+      mayChangeCardMedia: true,
       didChangeLocalProgress: false,
       didChangeReviewSchedule: mutationResult.didChangeReviewSchedule,
       didChangeServerProgress: false,
@@ -1604,6 +1624,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
     announceLocalWorkspaceChange(activeWorkspaceId, {
+      mayChangeCardMedia: true,
       didChangeLocalProgress: false,
       didChangeReviewSchedule: mutationResult.didChangeReviewSchedule,
       didChangeServerProgress: false,
@@ -1755,6 +1776,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
     bumpLocalReadVersion();
     announceLocalWorkspaceChange(activeWorkspaceId, {
+      mayChangeCardMedia: true,
       didChangeLocalProgress: seedMutationResult.didChangeProgressHistory,
       didChangeReviewSchedule: seedMutationResult.didChangeReviewSchedule,
       didChangeServerProgress: false,
@@ -1789,6 +1811,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   ]);
 
   return {
+    offlineMedia,
     recentTagBadges,
     reviewModeSyncIssues: visibleReviewModeIssues ?? [],
     markReviewModeSyncIssuesDisplayed,

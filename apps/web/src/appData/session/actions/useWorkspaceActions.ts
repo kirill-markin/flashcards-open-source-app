@@ -10,6 +10,8 @@ import {
   selectWorkspace,
 } from "../../../api";
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
+import { deleteWorkspaceDownloadParts } from "../../../localDb/mediaTransfers/offlineMedia";
+import { verifiedSyncAccount } from "../cloud/workspaceSessionCloud";
 import type { TranslationKey } from "../../../i18n";
 import { captureApiContractError } from "../../../observability/apiContractObservation";
 import { normalizeCaughtError } from "../../../observability/webObservability";
@@ -360,6 +362,19 @@ export function useWorkspaceActions(params: UseWorkspaceActionsParams): Workspac
       indexedDbOpenRecoveryState.throwIfFailed();
 
       discardWorkspaceSync(response.deletedWorkspaceId);
+      if (cloudSettings?.linkedUserId === verifiedSession.userId) {
+        try {
+          await deleteWorkspaceDownloadParts({
+            userId: verifiedSession.userId,
+            installationId: cloudSettings.installationId,
+            syncAccount: verifiedSyncAccount(verifiedSession),
+          }, response.deletedWorkspaceId);
+        } catch (error) {
+          console.warn("Could not clear deleted workspace media ranges", { workspaceId: response.deletedWorkspaceId, error });
+          indexedDbOpenRecoveryState.markFailed(error);
+          indexedDbOpenRecoveryState.throwIfFailed();
+        }
+      }
       const nextWorkspaces = replaceWorkspaceSummary(
         availableWorkspaces.filter((workspace) => workspace.workspaceId !== response.deletedWorkspaceId),
         response.workspace,
@@ -404,6 +419,7 @@ export function useWorkspaceActions(params: UseWorkspaceActionsParams): Workspac
   }, [
     activateWorkspace,
     availableWorkspaces,
+    cloudSettings,
     discardWorkspaceSync,
     indexedDbOpenRecoveryState,
     session,

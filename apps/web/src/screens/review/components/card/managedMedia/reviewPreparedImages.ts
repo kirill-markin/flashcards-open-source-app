@@ -2,13 +2,14 @@
  * Decoded review images kept ready before their card side mounts, so the card shown after a rating
  * and a revealed answer paint their images on the first frame: docs/fsrs-scheduling-logic.md#non-blocking-review
  */
-import { useEffect, useInsertionEffect, useRef } from "react";
+import { OfflineMediaContext } from "../../../../../appData/sync/mediaDownloads/offlineMedia";
+import { useContext, useEffect, useInsertionEffect, useRef } from "react";
 import type { AnalyticsReviewMode } from "../../../../../analytics/events";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   type IndexedDbOpenRecoveryState,
 } from "../../../../../appError/AppErrorContext";
-import { parseManagedImageMarkdownReferences } from "../../../../../media/managedMediaMarkdown";
+import { collectManagedMediaReferences, parseManagedImageMarkdownReferences } from "../../../../../media/managedMediaMarkdown";
 import type { Card, MediaAsset } from "../../../../../types";
 import {
   acquireManagedMediaObjectUrl,
@@ -16,6 +17,7 @@ import {
   type ManagedMediaObjectUrlLease,
 } from "./objectUrlLease";
 import {
+  type MediaDownloadScope,
   loadManagedMediaBlob,
   readErrorMessage,
   readErrorName,
@@ -137,8 +139,10 @@ async function prepareReviewImage(
   mediaAssetId: string,
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
   signal: AbortSignal,
+  scope: MediaDownloadScope | null,
 ): Promise<void> {
-  const loadResult = await loadManagedMediaBlob(workspaceId, mediaAssetId, indexedDbOpenRecoveryState);
+  const loadResult = await loadManagedMediaBlob(workspaceId, mediaAssetId, indexedDbOpenRecoveryState, scope,
+    { signal, priority: "prepare" });
   if (
     signal.aborted
     || loadResult === null
@@ -172,38 +176,6 @@ async function prepareReviewImage(
   });
 }
 
-/**
- * Loads, decodes and stores the given images. A failed image is logged and left to the card side's
- * own on-screen loading path; abort stops storing results for a review pair that is no longer current.
- */
-export async function prepareReviewImages(
-  workspaceId: string,
-  mediaAssetIds: ReadonlyArray<string>,
-  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-  signal: AbortSignal,
-): Promise<void> {
-  await Promise.all(mediaAssetIds.map(async (mediaAssetId): Promise<void> => {
-    if (getPreparedReviewImage(workspaceId, mediaAssetId) !== null) {
-      return;
-    }
-
-    try {
-      await prepareReviewImage(workspaceId, mediaAssetId, indexedDbOpenRecoveryState, signal);
-    } catch (error) {
-      if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error) || signal.aborted) {
-        return;
-      }
-
-      console.warn("Review image preparation failed", {
-        workspaceId,
-        mediaAssetId,
-        errorName: readErrorName(error),
-        errorMessage: readErrorMessage(error),
-      });
-    }
-  }));
-}
-
 export function usePreparedReviewImages(
   workspaceId: string | null,
   ownerKey: string,
@@ -212,23 +184,29 @@ export function usePreparedReviewImages(
   practice: ReadonlyArray<Card>,
   recovery: IndexedDbOpenRecoveryState,
 ): void {
+  const offlineMedia = useContext(OfflineMediaContext);
   const pending = useRef(new Map<string, AbortController>());
+  const pump = useRef<(() => void) | null>(null);
   // Activity detaches effects during settings navigation. Keep both modes warm until actual exit.
   useInsertionEffect(() => () => {
+    pump.current = null;
     for (const controller of pending.current.values()) controller.abort();
     pending.current.clear();
     releasePreparedImagesExcept(null, []);
-  }, [workspaceId, ownerKey]);
+  }, [workspaceId, ownerKey, offlineMedia]);
 
   const [shown, next] = review;
   const [question, upcoming] = practice;
   useEffect(() => {
-    if (workspaceId === null) return;
-    const ids = collectReviewImageMediaAssetIds([
-      mode === "practice" ? shown?.frontText ?? "" : "",
-      shown?.backText ?? "", next?.frontText ?? "", next?.backText ?? "",
-      question?.frontText ?? "", question?.backText ?? "", upcoming?.frontText ?? "", upcoming?.backText ?? "",
-    ]);
+    if (workspaceId === null || offlineMedia?.isActive(workspaceId) === false) return;
+    const pair = mode === "practice" ? [question, upcoming] : [shown, next];
+    offlineMedia?.prioritize(pair.flatMap((card) => card ? [card.frontText, card.backText] : [])
+      .flatMap(collectManagedMediaReferences).filter((ref) => ref.state === "ready").map((ref) => ref.mediaAssetId));
+    const reviewTexts = [shown?.backText ?? "", next?.frontText ?? "", next?.backText ?? ""];
+    const practiceTexts = [question?.frontText ?? "", question?.backText ?? "", upcoming?.frontText ?? "", upcoming?.backText ?? ""];
+    const ids = collectReviewImageMediaAssetIds(mode === "practice"
+      ? [...practiceTexts, shown?.frontText ?? "", ...reviewTexts]
+      : [...reviewTexts, ...practiceTexts]);
     const kept = new Set([...ids, ...collectReviewImageMediaAssetIds([shown?.frontText ?? ""])]);
     releasePreparedImagesExcept(workspaceId, [...kept]);
     // Promotion must not abort a decode that is still needed on the new card.
@@ -238,16 +216,41 @@ export function usePreparedReviewImages(
         pending.current.delete(id);
       }
     }
-    for (const id of ids) {
-      if (pending.current.has(id) || getPreparedReviewImage(workspaceId, id) !== null) continue;
-      const controller = new AbortController();
-      pending.current.set(id, controller);
-      void prepareReviewImages(workspaceId, [id], recovery, controller.signal).finally(() => {
-        if (pending.current.get(id) === controller) pending.current.delete(id);
-      });
-    }
+    const queue = new Set(ids.filter((id) => !pending.current.has(id)));
+    const scope = offlineMedia?.scope(workspaceId) ?? null;
+    pump.current = () => {
+      for (const id of queue) {
+        if (scope?.signal.aborted || pending.current.size >= 2) return;
+        if (pending.current.has(id)) continue;
+        queue.delete(id);
+        if (getPreparedReviewImage(workspaceId, id)) continue;
+        const controller = new AbortController();
+        pending.current.set(id, controller);
+        void prepareReviewImage(workspaceId, id, recovery, controller.signal, scope).catch((error: unknown) => {
+          if (controller.signal.aborted || scope?.signal.aborted || markIndexedDbOpenRecoveryFailureAndCheckActive(recovery, error)) return;
+          console.warn("Review image preparation failed", {
+            workspaceId, mediaAssetId: id, errorName: readErrorName(error), errorMessage: readErrorMessage(error),
+          });
+        }).finally(() => {
+          if (pending.current.get(id) !== controller) return;
+          pending.current.delete(id);
+          pump.current?.();
+        });
+      }
+    };
+    pump.current();
+    const unsubscribe = offlineMedia?.subscribeReload((changed) => {
+      for (const id of ids) {
+        if ((changed === null || changed.includes(id)) && !getPreparedReviewImage(workspaceId, id)) queue.add(id);
+      }
+      pump.current?.();
+    });
+    return () => {
+      unsubscribe?.();
+      pump.current = null;
+    };
   }, [
-    workspaceId, ownerKey, mode, recovery, shown?.frontText, shown?.backText, next?.frontText, next?.backText,
+    workspaceId, ownerKey, mode, recovery, offlineMedia, shown?.frontText, shown?.backText, next?.frontText, next?.backText,
     question?.frontText, question?.backText, upcoming?.frontText, upcoming?.backText,
   ]);
 }

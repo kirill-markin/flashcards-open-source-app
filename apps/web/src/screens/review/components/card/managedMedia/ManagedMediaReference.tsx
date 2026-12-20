@@ -1,4 +1,6 @@
+import { OfflineMediaContext } from "../../../../../appData/sync/mediaDownloads/offlineMedia";
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -230,6 +232,8 @@ export function ManagedMediaReference(props: Readonly<{
   } = props;
   const { t } = useI18n();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
+  const offlineMedia = useContext(OfflineMediaContext);
+  const [reloadVersion, setReloadVersion] = useState(0);
   // An image prepared before this card side mounted renders ready on the first frame:
   // docs/fsrs-scheduling-logic.md#non-blocking-review
   const [initialPreparedImage] = useState<PreparedReviewImage | null>(() => (
@@ -319,11 +323,18 @@ export function ManagedMediaReference(props: Readonly<{
     };
   }, []);
 
+  useEffect(() => offlineMedia?.subscribeReload((ids) => {
+    if (loadStateRef.current.status === "unavailable" && (ids === null || ids.includes(mediaAssetId))) {
+      setReloadVersion((version) => version + 1);
+    }
+  }), [offlineMedia, mediaAssetId]);
+
   useEffect(() => {
     if (referenceState !== "ready") {
       return undefined;
     }
 
+    const controller = new AbortController();
     let isCancelled = false;
     let provisionalObjectUrlLease: ManagedMediaObjectUrlLease | null = null;
 
@@ -360,6 +371,8 @@ export function ManagedMediaReference(props: Readonly<{
             workspaceId,
             mediaAssetId,
             indexedDbOpenRecoveryState,
+            offlineMedia?.scope(workspaceId) ?? null,
+            { signal: controller.signal, priority: "visible" },
           ),
           indexedDbOpenRecoveryState,
         );
@@ -460,9 +473,10 @@ export function ManagedMediaReference(props: Readonly<{
 
     return () => {
       isCancelled = true;
+      controller.abort();
       releaseProvisionalObjectUrlLease();
     };
-  }, [indexedDbOpenRecoveryState, localReadVersion, mediaAssetId, referenceState, workspaceId]);
+  }, [indexedDbOpenRecoveryState, localReadVersion, mediaAssetId, offlineMedia, referenceState, reloadVersion, workspaceId]);
 
   const childrenText = readTextFromReactNode(children);
   if (referenceState !== "ready") {
