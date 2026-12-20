@@ -53,11 +53,18 @@ final class CloudSessionRuntime {
     @ObservationIgnored private var activeReviewHistoryTask: Task<Void, Never>?
     @ObservationIgnored private var pendingReviewHistory: (@MainActor () async -> Void)?
     private(set) var syncGeneration = UUID()
+    private var linkRestorationGeneration: UUID?
+    private var guestRestorationGeneration: UUID?
     private var workspaceSyncTransition: UUID? {
         didSet { self.onMediaSessionChange?(nil) }
     }
     @ObservationIgnored private(set) var workspaceIdPendingDeletion: String? = nil {
         didSet { self.onMediaSessionChange?(nil) }
+    }
+
+    var isRestoringSession: Bool {
+        self.linkRestorationGeneration == self.syncGeneration
+            || self.guestRestorationGeneration == self.syncGeneration
     }
 
     func mediaTransfersBlocked(workspaceId: String) -> Bool {
@@ -364,19 +371,14 @@ final class CloudSessionRuntime {
             }
         )
         self.state.activeGuestCloudSessionPreparation = preparation
-
-        do {
-            let result = try await preparation.task.value
+        self.guestRestorationGeneration = self.syncGeneration
+        defer {
             if self.state.activeGuestCloudSessionPreparation?.id == preparation.id {
                 self.state.activeGuestCloudSessionPreparation = nil
+                self.guestRestorationGeneration = nil
             }
-            return result
-        } catch {
-            if self.state.activeGuestCloudSessionPreparation?.id == preparation.id {
-                self.state.activeGuestCloudSessionPreparation = nil
-            }
-            throw error
         }
+        return try await preparation.task.value
     }
 
     /**
@@ -435,18 +437,14 @@ final class CloudSessionRuntime {
             }
         )
         self.state.activeCloudLinkTask = linkTransition
-
-        do {
-            try await linkTransition.task.value
+        self.linkRestorationGeneration = self.syncGeneration
+        defer {
             if self.state.activeCloudLinkTask?.id == linkTransition.id {
                 self.state.activeCloudLinkTask = nil
+                self.linkRestorationGeneration = nil
             }
-        } catch {
-            if self.state.activeCloudLinkTask?.id == linkTransition.id {
-                self.state.activeCloudLinkTask = nil
-            }
-            throw error
         }
+        try await linkTransition.task.value
     }
 
     func runWorkspaceCompletion(
@@ -1156,6 +1154,7 @@ final class CloudSessionRuntime {
         self.state.activeAIChatSessionPreparation = nil
         self.state.activeGuestCloudSessionPreparation?.task.cancel()
         self.state.activeGuestCloudSessionPreparation = nil
+        self.guestRestorationGeneration = nil
         self.state.activeGuestCloudSessionCreation?.task.cancel()
         self.state.activeGuestCloudSessionCreation = nil
         // The credential refresh belongs to the identity, which a workspace switch keeps, so it runs
@@ -1196,11 +1195,13 @@ final class CloudSessionRuntime {
         self.state.activeWorkspaceCompletionTask = nil
         self.state.activeCloudLinkTask?.task.cancel()
         self.state.activeCloudLinkTask = nil
+        self.linkRestorationGeneration = nil
         self.cancelAndClearActiveCloudSyncTask(stage: "clear_active_sync_task_account_deletion")
         self.state.activeAIChatSessionPreparation?.task.cancel()
         self.state.activeAIChatSessionPreparation = nil
         self.state.activeGuestCloudSessionPreparation?.task.cancel()
         self.state.activeGuestCloudSessionPreparation = nil
+        self.guestRestorationGeneration = nil
         self.state.activeGuestCloudSessionCreation?.task.cancel()
         self.state.activeGuestCloudSessionCreation = nil
         self.invalidateCloudCredentialRefresh()

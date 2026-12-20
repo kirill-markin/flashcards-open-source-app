@@ -21,7 +21,6 @@ extension OfflineMediaStatus {
 
 struct OfflineMediaSettingsView: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
-    @State private var settledRestoreId: String?
 
     var body: some View {
         let downloads = store.offlineMedia
@@ -84,10 +83,8 @@ struct OfflineMediaSettingsView: View {
         case .accountBlocked:
             if let recovery = store.cloudCredentialRecoveryState {
                 Text(localizedCloudCredentialRecoveryBlockedMessage(reason: recovery.reason))
-            } else if let link = store.cloudRuntime.state.activeCloudLinkTask, link.id != settledRestoreId {
-                restoringSession(id: link.id, task: link.task)
-            } else if let guest = store.cloudRuntime.state.activeGuestCloudSessionPreparation, guest.id != settledRestoreId {
-                restoringSession(id: guest.id, task: guest.task)
+            } else if store.cloudRuntime.isRestoringSession {
+                ProgressView(ReviewManagedMediaUnavailableReason.missingRegistry.message)
             } else {
                 Text(store.isCustomGuestWorkspacePaused
                     ? localizedCustomGuestWorkspacePauseMessage()
@@ -126,14 +123,5 @@ struct OfflineMediaSettingsView: View {
                 Label(ReviewManagedMediaUnavailableReason.missingRegistry.message, systemImage: "arrow.triangle.2.circlepath")
             }
         }
-    }
-
-    // Foreground restoration can finish without installing a session or notifying the downloader.
-    private func restoringSession<Result: Sendable>(id: String, task: Task<Result, Error>) -> some View {
-        ProgressView(ReviewManagedMediaUnavailableReason.missingRegistry.message)
-            .task(id: id) {
-                _ = await task.result
-                if !Task.isCancelled { settledRestoreId = id }
-            }
     }
 }
