@@ -181,9 +181,9 @@ function persistEffects(
   const restoredLaterActionId = previous?.payload.kind === "review_later"
     && (entry.previousDeferredUntil === null || entry.previousDeferredUntil === previous.payload.deferredUntil)
     ? previous.actionId : undefined;
-  // A clock correction after the grade must not reactivate an already expired hold.
+  // The server captures live holds on its own clock, which can trail the device's tap time.
   const prior = entry.previousDeferredUntil;
-  const restoredDeadline = prior !== null && prior > entry.occurredAt && prior > clientUpdatedAt ? prior : null;
+  const restoredDeadline = prior !== null && prior > clientUpdatedAt ? prior : null;
   const deadline = undo ? restoredDeadline : payload.kind === "review_later" ? payload.deferredUntil : null;
   const deferredUntilMillis = deadline === null ? null : Date.parse(deadline);
   transaction.objectStore("reviewDeferrals").put({
@@ -285,7 +285,8 @@ export async function commitStudyAction(owner: StudyWriteOwner, tap: StudyTap | 
             });
             const entry = operation.entityType === "study_action" ? {
               position: 1, actionId: operationId, occurredAt: clientUpdatedAt, payload: operation.payload,
-              previousDeferredUntil: "maintenanceRevision" in operation.payload && until !== null
+              // A later clock correction must not revive a hold already expired at this tap.
+              previousDeferredUntil: "maintenanceRevision" in operation.payload && until !== null && until > tap.tappedAtMillis
                 ? new Date(until).toISOString() : null,
             } : target!;
             // Settlement in another tab can precede both this commit and its notification.
