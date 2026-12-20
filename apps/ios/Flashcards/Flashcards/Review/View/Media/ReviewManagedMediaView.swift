@@ -131,7 +131,7 @@ struct ReviewManagedMediaView: View {
             return nil
         }
 
-        return store.localReadVersion
+        return store.localReadVersion + store.offlineMedia.revision(for: reference.mediaAssetId)
     }
 
     private func preparedImageView(preparedImage: ReviewPreparedImage) -> some View {
@@ -403,7 +403,7 @@ struct ReviewManagedMediaView: View {
         switch unavailableReason {
         case .some(.missingRegistry):
             return String(localized: "Media still syncing", table: reviewManagedMediaStringsTableName)
-        case .some(.cacheOrDownloadUnavailable), nil:
+        case .cacheOrDownloadUnavailable, .offline, .temporary, .corrupt, .missing, .space, nil:
             return String(localized: "Media unavailable", table: reviewManagedMediaStringsTableName)
         }
     }

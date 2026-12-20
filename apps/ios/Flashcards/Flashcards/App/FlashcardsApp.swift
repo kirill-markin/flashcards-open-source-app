@@ -180,6 +180,7 @@ struct FlashcardsApp: App {
         )
         Analytics.setEnabled(ProductAnalyticsPreference.effectiveIsEnabled(userDefaults: .standard))
         let store = FlashcardsStore()
+        store.offlineMedia.start(store: store)
         let processInfo = ProcessInfo.processInfo
         if AutomationRun.current.isAutomation == false {
             Analytics.configure(
@@ -354,6 +355,7 @@ struct FlashcardsApp: App {
                 }
                 .onChange(of: scenePhase) { _, nextPhase in
                     if nextPhase == .active {
+                        self.store.offlineMedia.contextChanged()
                         self.presentFirstSceneIfNeeded()
                         self.refreshLowPowerModeState()
                         self.store.refreshStylePreview()

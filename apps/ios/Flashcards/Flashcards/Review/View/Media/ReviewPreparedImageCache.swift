@@ -80,9 +80,11 @@ final class ReviewPreparedImageCache {
         }
     }
 
-    /// Prepares the sides in order; a failed lookup, download, or decode leaves that image to the on-screen loading path.
     func prepareReviewImages(for sides: [ReviewImagePreparationSide], store: FlashcardsStore) async {
         guard let scope = store.reviewStudyScope else { return }
+        store.offlineMedia.prioritize(sides.flatMap {
+            reviewManagedMediaReferences(content: $0.content).filter { $0.state == .ready }.map(\.mediaAssetId)
+        })
         for side in sides {
             for reference in reviewManagedMediaReferences(content: side.content) where reference.state == .ready {
                 guard !Task.isCancelled, store.reviewStudyScope == scope else {
@@ -103,8 +105,7 @@ final class ReviewPreparedImageCache {
             return
         }
 
-        // The store reports lookup and download failures itself.
-        let loadResult = await store.loadReviewManagedMedia(mediaAssetId: reference.mediaAssetId)
+        let loadResult = await store.cachedReviewManagedMedia(mediaAssetId: reference.mediaAssetId)
         guard !Task.isCancelled, store.reviewStudyScope == scope,
               let mediaAsset = loadResult.mediaAsset,
               let mediaURL = loadResult.mediaURL,
@@ -165,7 +166,7 @@ private func preparedMediaAssetCount(mediaAssetsByCardId: [String: [String: Medi
     }
 }
 
-private func reviewManagedMediaReferences(content: ReviewRenderedContent) -> [ReviewManagedMediaReference] {
+func reviewManagedMediaReferences(content: ReviewRenderedContent) -> [ReviewManagedMediaReference] {
     guard case .managedMarkdown(let managedContent) = content else {
         return []
     }

@@ -46,14 +46,23 @@ final class CloudSessionRuntime {
     private let cloudAuthService: any CloudAuthServing
     private let cloudSyncService: (any CloudSyncServing)?
     private let credentialStore: any CredentialStoring
+    @ObservationIgnored var onMediaSessionChange: ((CloudLinkedSession?) -> Void)?
     @ObservationIgnored private(set) var state: CloudSessionRuntimeState
     @ObservationIgnored private var credentialOwnershipRevision = UUID()
     @ObservationIgnored private var activeCloudCredentialLookup: CloudCredentialLookupState?
     @ObservationIgnored private var activeReviewHistoryTask: Task<Void, Never>?
     @ObservationIgnored private var pendingReviewHistory: (@MainActor () async -> Void)?
     private(set) var syncGeneration = UUID()
-    private var workspaceSyncTransition: UUID?
-    @ObservationIgnored private(set) var workspaceIdPendingDeletion: String? = nil
+    private var workspaceSyncTransition: UUID? {
+        didSet { self.onMediaSessionChange?(nil) }
+    }
+    @ObservationIgnored private(set) var workspaceIdPendingDeletion: String? = nil {
+        didSet { self.onMediaSessionChange?(nil) }
+    }
+
+    func mediaTransfersBlocked(workspaceId: String) -> Bool {
+        self.workspaceSyncTransition != nil || self.workspaceIdPendingDeletion == workspaceId
+    }
 
     init(
         cloudAuthService: any CloudAuthServing,
@@ -567,8 +576,18 @@ final class CloudSessionRuntime {
             self.syncGeneration = UUID()
             self.cancelAndClearActiveCloudSyncTask(stage: "clear_active_sync_task_session_changed")
         }
+        let previous = self.state.activeCloudSession
         self.state.activeCloudSession = linkedSession
+        if previous.map({ cloudLinkedSessionsMatchStableContext($0, linkedSession) }) != true {
+            self.onMediaSessionChange?(previous)
+        }
         setObservabilityIdentity(linkedSession: linkedSession)
+    }
+
+    private func clearActiveSession() {
+        let previous = self.state.activeCloudSession
+        self.state.activeCloudSession = nil
+        if let previous { self.onMediaSessionChange?(previous) }
     }
 
     func clearActiveCloudSessionIfMatchingStableContext(linkedSession: CloudLinkedSession) {
@@ -580,7 +599,7 @@ final class CloudSessionRuntime {
         }
 
         self.cancelReviewHistory()
-        self.state.activeCloudSession = nil
+        self.clearActiveSession()
         FlashcardsObservability.setIdentity(nil)
     }
 
@@ -1069,7 +1088,7 @@ final class CloudSessionRuntime {
         self.cancelReviewHistory()
         self.syncGeneration = UUID()
         self.workspaceSyncTransition = nil
-        self.state.activeCloudSession = nil
+        self.clearActiveSession()
         FlashcardsObservability.setIdentity(nil)
     }
 
@@ -1185,7 +1204,7 @@ final class CloudSessionRuntime {
         self.state.activeGuestCloudSessionCreation?.task.cancel()
         self.state.activeGuestCloudSessionCreation = nil
         self.invalidateCloudCredentialRefresh()
-        self.state.activeCloudSession = nil
+        self.clearActiveSession()
         self.cloudAuthService.resetChallengeSession()
         FlashcardsObservability.setIdentity(nil)
     }

@@ -35,6 +35,14 @@ final class ReviewNotificationsAppDelegate: NSObject, UIApplicationDelegate, UNU
 
     func application(
         _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        OfflineMediaSession.handleWake(identifier: identifier, completion: completionHandler)
+    }
+
+    func application(
+        _ application: UIApplication,
         configurationForConnecting session: UISceneSession,
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {

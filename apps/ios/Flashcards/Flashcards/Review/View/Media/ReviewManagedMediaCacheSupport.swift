@@ -16,11 +16,7 @@ func prepareReviewManagedMediaPartialDownloadFile(
     )
 
     guard FileManager.default.fileExists(atPath: partialFileURL.path) else {
-        guard FileManager.default.createFile(atPath: partialFileURL.path, contents: nil, attributes: nil) else {
-            throw LocalStoreError.database(
-                "Managed media partial download file could not be created for mediaAssetId=\(mediaAssetId) path=\(partialFileURL.path)"
-            )
-        }
+        try Data().write(to: partialFileURL, options: .withoutOverwriting)
         return 0
     }
 
@@ -54,6 +50,7 @@ private func createReviewManagedMediaCacheDirectory(
             attributes: nil
         )
     } catch {
+        if mediaStorageFull(error) { throw ReviewManagedMediaUnavailableReason.space }
         throw LocalStoreError.database(
             "Managed media cache directory creation failed for mediaAssetId=\(mediaAssetId) path=\(directoryURL.path): \(Flashcards.errorMessage(error: error))"
         )
@@ -68,6 +65,7 @@ private func reviewManagedMediaRegularFileSize(
     do {
         attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
     } catch {
+        if mediaStorageFull(error) { throw ReviewManagedMediaUnavailableReason.space }
         throw LocalStoreError.database(
             "Managed media file attributes could not be read for mediaAssetId=\(mediaAssetId) path=\(fileURL.path): \(Flashcards.errorMessage(error: error))"
         )
@@ -102,21 +100,9 @@ func openReviewManagedMediaPartialFileForWriting(
     do {
         return try FileHandle(forWritingTo: partialFileURL)
     } catch {
+        if mediaStorageFull(error) { throw ReviewManagedMediaUnavailableReason.space }
         throw LocalStoreError.database(
             "Managed media partial download file could not be opened for writing for mediaAssetId=\(mediaAssetId) path=\(partialFileURL.path): \(Flashcards.errorMessage(error: error))"
-        )
-    }
-}
-
-func seekReviewManagedMediaPartialFileToEnd(
-    fileHandle: FileHandle,
-    mediaAssetId: String
-) throws {
-    do {
-        _ = try fileHandle.seekToEnd()
-    } catch {
-        throw LocalStoreError.database(
-            "Managed media partial download seek failed for mediaAssetId=\(mediaAssetId): \(Flashcards.errorMessage(error: error))"
         )
     }
 }
@@ -129,6 +115,7 @@ func appendReviewManagedMediaPartialChunk(
     do {
         try fileHandle.write(contentsOf: chunk)
     } catch {
+        if mediaStorageFull(error) { throw ReviewManagedMediaUnavailableReason.space }
         throw LocalStoreError.database(
             "Managed media partial download write failed for mediaAssetId=\(mediaAssetId): \(Flashcards.errorMessage(error: error))"
         )
@@ -142,6 +129,7 @@ func closeReviewManagedMediaPartialFile(
     do {
         try fileHandle.close()
     } catch {
+        if mediaStorageFull(error) { throw ReviewManagedMediaUnavailableReason.space }
         throw LocalStoreError.database(
             "Managed media partial download file close failed for mediaAssetId=\(mediaAssetId): \(Flashcards.errorMessage(error: error))"
         )
@@ -156,48 +144,13 @@ func closeReviewManagedMediaPartialFileAfterFailure(
     do {
         try fileHandle.close()
     } catch {
+        if mediaStorageFull(error) { throw ReviewManagedMediaUnavailableReason.space }
         throw LocalStoreError.database(
             "Managed media partial download failed and file close failed for mediaAssetId=\(mediaAssetId): operationError=\(Flashcards.errorMessage(error: failure)); closeError=\(Flashcards.errorMessage(error: error))"
         )
     }
 
     throw failure
-}
-
-func publishReviewManagedMediaPartialBlobFile(
-    partialFileURL: URL,
-    destinationURL: URL,
-    mediaAssetId: String
-) throws -> URL {
-    try createReviewManagedMediaCacheDirectory(
-        directoryURL: destinationURL.deletingLastPathComponent(),
-        mediaAssetId: mediaAssetId
-    )
-
-    guard FileManager.default.fileExists(atPath: destinationURL.path) else {
-        do {
-            try FileManager.default.moveItem(at: partialFileURL, to: destinationURL)
-            return destinationURL
-        } catch {
-            throw LocalStoreError.database(
-                "Managed media cache publish move failed for mediaAssetId=\(mediaAssetId) from=\(partialFileURL.path) to=\(destinationURL.path): \(Flashcards.errorMessage(error: error))"
-            )
-        }
-    }
-
-    do {
-        let resultingURL = try FileManager.default.replaceItemAt(
-            destinationURL,
-            withItemAt: partialFileURL,
-            backupItemName: nil,
-            options: []
-        )
-        return resultingURL ?? destinationURL
-    } catch {
-        throw LocalStoreError.database(
-            "Managed media cache publish replace failed for mediaAssetId=\(mediaAssetId) from=\(partialFileURL.path) to=\(destinationURL.path): \(Flashcards.errorMessage(error: error))"
-        )
-    }
 }
 
 private func removeReviewManagedMediaPartialDownload(
@@ -212,6 +165,7 @@ private func removeReviewManagedMediaPartialDownload(
     do {
         try FileManager.default.removeItem(at: fileURL)
     } catch {
+        if mediaStorageFull(error) { throw ReviewManagedMediaUnavailableReason.space }
         throw LocalStoreError.database(
             "Managed media partial download cleanup failed for mediaAssetId=\(mediaAssetId) reason=\(reason): \(Flashcards.errorMessage(error: error))"
         )
@@ -231,6 +185,7 @@ func removeReviewManagedMediaPartialDownloadAfterFailure(
             reason: reason
         )
     } catch {
+        if mediaStorageFull(error) { throw ReviewManagedMediaUnavailableReason.space }
         throw LocalStoreError.database(
             "Managed media partial download failed and cleanup failed for mediaAssetId=\(mediaAssetId) reason=\(reason): operationError=\(Flashcards.errorMessage(error: failure)); cleanupError=\(Flashcards.errorMessage(error: error))"
         )
