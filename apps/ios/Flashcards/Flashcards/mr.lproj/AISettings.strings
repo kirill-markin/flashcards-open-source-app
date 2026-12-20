@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "वापरलेली जागा";
 "offlineMedia.failed" = "अयशस्वी डाउनलोड";
 "offlineMedia.download" = "सर्व डाउनलोड करा";
+"offlineMedia.downloadFile" = "ही फाइल आता डाउनलोड करा";
 "offlineMedia.retry" = "पुन्हा प्रयत्न करा";
 "offlineMedia.cellular" = "आपोआप डाउनलोड करण्यासाठी मोबाइल डेटा वापरण्याची परवानगी द्या";
 "offlineMedia.wifiWaiting" = "वाय-फायची वाट पाहत आहे";

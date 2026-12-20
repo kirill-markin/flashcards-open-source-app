@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Käytetty tila";
 "offlineMedia.failed" = "Epäonnistuneet lataukset";
 "offlineMedia.download" = "Lataa kaikki";
+"offlineMedia.downloadFile" = "Lataa tämä tiedosto nyt";
 "offlineMedia.retry" = "Yritä uudelleen";
 "offlineMedia.cellular" = "Salli mobiilidatan käyttö automaattisiin latauksiin";
 "offlineMedia.wifiWaiting" = "Odotetaan Wi-Fi-yhteyttä";

@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Izmantotā vieta";
 "offlineMedia.failed" = "Neizdevušās lejupielādes";
 "offlineMedia.download" = "Lejupielādēt visu";
+"offlineMedia.downloadFile" = "Lejupielādēt šo failu tagad";
 "offlineMedia.retry" = "Mēģināt vēlreiz";
 "offlineMedia.cellular" = "Atļaut izmantot mobilos datus automātiskai lejupielādei";
 "offlineMedia.wifiWaiting" = "Gaida Wi-Fi savienojumu";

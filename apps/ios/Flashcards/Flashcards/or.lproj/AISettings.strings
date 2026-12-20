@@ -1183,6 +1183,7 @@
 "offlineMedia.storage" = "ବ୍ୟବହୃତ ସ୍ଥାନ";
 "offlineMedia.failed" = "ବିଫଳ ଡାଉନଲୋଡ୍";
 "offlineMedia.download" = "ସବୁ ଡାଉନଲୋଡ୍ କରନ୍ତୁ";
+"offlineMedia.downloadFile" = "ଏହି ଫାଇଲ୍ ଏବେ ଡାଉନଲୋଡ୍ କରନ୍ତୁ";
 "offlineMedia.retry" = "ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ";
 "offlineMedia.cellular" = "ସ୍ୱୟଂଚାଳିତ ଡାଉନଲୋଡ୍ ପାଇଁ ମୋବାଇଲ୍ ଡାଟା ବ୍ୟବହାର କରିବାକୁ ଅନୁମତି ଦିଅନ୍ତୁ";
 "offlineMedia.wifiWaiting" = "ୱାଇ-ଫାଇ ପାଇଁ ଅପେକ୍ଷା କରାଯାଉଛି";

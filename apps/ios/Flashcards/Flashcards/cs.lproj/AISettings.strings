@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Využité místo";
 "offlineMedia.failed" = "Neúspěšná stahování";
 "offlineMedia.download" = "Stáhnout vše";
+"offlineMedia.downloadFile" = "Stáhnout tento soubor hned";
 "offlineMedia.retry" = "Zkusit znovu";
 "offlineMedia.cellular" = "Povolit mobilní data pro automatické stahování";
 "offlineMedia.wifiWaiting" = "Čekání na Wi-Fi";

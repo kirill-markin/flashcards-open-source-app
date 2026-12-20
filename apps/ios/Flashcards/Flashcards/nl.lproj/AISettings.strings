@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Gebruikte ruimte";
 "offlineMedia.failed" = "Mislukte downloads";
 "offlineMedia.download" = "Alles downloaden";
+"offlineMedia.downloadFile" = "Dit bestand nu downloaden";
 "offlineMedia.retry" = "Opnieuw proberen";
 "offlineMedia.cellular" = "Mobiele data toestaan voor automatische downloads";
 "offlineMedia.wifiWaiting" = "Wachten op wifi";

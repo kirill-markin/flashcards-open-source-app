@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "વપરાયેલી જગ્યા";
 "offlineMedia.failed" = "નિષ્ફળ ડાઉનલોડ";
 "offlineMedia.download" = "બધું ડાઉનલોડ કરો";
+"offlineMedia.downloadFile" = "આ ફાઇલ હમણાં ડાઉનલોડ કરો";
 "offlineMedia.retry" = "ફરી પ્રયાસ કરો";
 "offlineMedia.cellular" = "ઑટોમૅટિક ડાઉનલોડ માટે મોબાઇલ ડેટાનો ઉપયોગ કરવાની મંજૂરી આપો";
 "offlineMedia.wifiWaiting" = "Wi-Fiની રાહ જોવાઈ રહી છે";

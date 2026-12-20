@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Brugt plads";
 "offlineMedia.failed" = "Mislykkede downloads";
 "offlineMedia.download" = "Download alle";
+"offlineMedia.downloadFile" = "Hent denne fil nu";
 "offlineMedia.retry" = "Prøv igen";
 "offlineMedia.cellular" = "Tillad mobildata til automatiske downloads";
 "offlineMedia.wifiWaiting" = "Venter på Wi-Fi";

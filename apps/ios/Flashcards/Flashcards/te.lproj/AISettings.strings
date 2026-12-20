@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "ఉపయోగించిన స్థలం";
 "offlineMedia.failed" = "విఫలమైన డౌన్‌లోడ్‌లు";
 "offlineMedia.download" = "అన్నీ డౌన్‌లోడ్ చేయి";
+"offlineMedia.downloadFile" = "ఈ ఫైల్‌ను ఇప్పుడే డౌన్‌లోడ్ చేయండి";
 "offlineMedia.retry" = "మళ్లీ ప్రయత్నించు";
 "offlineMedia.cellular" = "ఆటోమేటిక్ డౌన్‌లోడ్‌ల కోసం మొబైల్ డేటాను ఉపయోగించడానికి అనుమతించు";
 "offlineMedia.wifiWaiting" = "వై-ఫై కోసం వేచి ఉంది";

@@ -1183,6 +1183,7 @@
 "offlineMedia.storage" = "Занято";
 "offlineMedia.failed" = "Неудачные загрузки";
 "offlineMedia.download" = "Скачать всё";
+"offlineMedia.downloadFile" = "Скачать этот файл сейчас";
 "offlineMedia.retry" = "Повторить";
 "offlineMedia.cellular" = "Разрешить автоматическое скачивание через мобильную сеть";
 "offlineMedia.wifiWaiting" = "Ожидание Wi-Fi";

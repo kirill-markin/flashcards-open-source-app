@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Užimta vieta";
 "offlineMedia.failed" = "Nepavykę atsisiuntimai";
 "offlineMedia.download" = "Atsisiųsti viską";
+"offlineMedia.downloadFile" = "Atsisiųsti šį failą dabar";
 "offlineMedia.retry" = "Bandyti dar kartą";
 "offlineMedia.cellular" = "Leisti naudoti mobiliuosius duomenis automatiniam atsisiuntimui";
 "offlineMedia.wifiWaiting" = "Laukiama „Wi-Fi“ ryšio";

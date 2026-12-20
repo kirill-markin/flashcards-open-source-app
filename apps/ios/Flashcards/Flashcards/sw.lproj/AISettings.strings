@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Nafasi iliyotumika";
 "offlineMedia.failed" = "Vipakuliwa vilivyoshindikana";
 "offlineMedia.download" = "Pakua zote";
+"offlineMedia.downloadFile" = "Pakua faili hili sasa";
 "offlineMedia.retry" = "Jaribu tena";
 "offlineMedia.cellular" = "Ruhusu matumizi ya data ya simu kwa upakuaji wa kiotomatiki";
 "offlineMedia.wifiWaiting" = "Inasubiri Wi-Fi";

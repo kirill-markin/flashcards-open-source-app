@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Spazio utilizzato";
 "offlineMedia.failed" = "Download non riusciti";
 "offlineMedia.download" = "Scarica tutto";
+"offlineMedia.downloadFile" = "Scarica questo file ora";
 "offlineMedia.retry" = "Riprova";
 "offlineMedia.cellular" = "Consenti l’uso dei dati cellulare per i download automatici";
 "offlineMedia.wifiWaiting" = "In attesa del Wi-Fi";

@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "فضای استفاده‌شده";
 "offlineMedia.failed" = "دانلودهای ناموفق";
 "offlineMedia.download" = "دانلود همه";
+"offlineMedia.downloadFile" = "این فایل را اکنون دانلود کنید";
 "offlineMedia.retry" = "تلاش دوباره";
 "offlineMedia.cellular" = "اجازهٔ استفاده از دادهٔ تلفن همراه برای دانلودهای خودکار";
 "offlineMedia.wifiWaiting" = "در انتظار اتصال به وای‌فای";

@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Ruang yang digunakan";
 "offlineMedia.failed" = "Muat turun yang gagal";
 "offlineMedia.download" = "Muat turun semua";
+"offlineMedia.downloadFile" = "Muat turun fail ini sekarang";
 "offlineMedia.retry" = "Cuba lagi";
 "offlineMedia.cellular" = "Benarkan penggunaan data mudah alih untuk muat turun automatik";
 "offlineMedia.wifiWaiting" = "Menunggu sambungan Wi-Fi";

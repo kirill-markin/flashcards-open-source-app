@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "استعمال شدہ جگہ";
 "offlineMedia.failed" = "ناکام ڈاؤن لوڈز";
 "offlineMedia.download" = "سب ڈاؤن لوڈ کریں";
+"offlineMedia.downloadFile" = "یہ فائل ابھی ڈاؤن لوڈ کریں";
 "offlineMedia.retry" = "دوبارہ کوشش کریں";
 "offlineMedia.cellular" = "خودکار ڈاؤن لوڈز کے لیے موبائل ڈیٹا استعمال کرنے کی اجازت دیں";
 "offlineMedia.wifiWaiting" = "وائی فائی کا انتظار ہے";

@@ -17,6 +17,7 @@ final class ReviewManagedMediaState {
     @ObservationIgnored private var presentations: [UUID] = []
     @ObservationIgnored private var fullScreenPresentationID: UUID?
     @ObservationIgnored private var resolvedVersion: Int?
+    @ObservationIgnored private var explicitFailure: (result: ReviewManagedMediaLoadResult, ownerRevision: UUID)?
     @ObservationIgnored private var request: ReviewManagedMediaTaskID?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var loadTask: Task<Void, Never>?
@@ -36,7 +37,7 @@ final class ReviewManagedMediaState {
         self.activePresentationID = self.fullScreenPresentationID ?? self.presentations.last
         // A successor graph can start its load before the deferred teardown below cancels it; resume that load.
         if isPresented, self.isLoading, self.loadTask == nil, let request = self.request {
-            self.load(request: request, store: store)
+            self.load(request: request, store: store, action: .automatic)
         }
         self.scheduleTeardownIfUnclaimed()
     }
@@ -68,10 +69,13 @@ final class ReviewManagedMediaState {
     func retry(request: ReviewManagedMediaTaskID, store: FlashcardsStore) {
         self.resolvedVersion = nil
         if self.loadResult?.unavailableReason == .space { store.offlineMedia.downloadAll() }
-        self.load(request: request, store: store)
+        let action = self.loadResult?.mediaAsset.map {
+            ReviewMediaRequest.downloadFile(asset: $0, ownerRevision: store.offlineMedia.ownerRevision)
+        }
+        self.load(request: request, store: store, action: action ?? .automatic)
     }
 
-    func load(request: ReviewManagedMediaTaskID, store: FlashcardsStore) {
+    func load(request: ReviewManagedMediaTaskID, store: FlashcardsStore, action: ReviewMediaRequest) {
         // TextKit can remount a failed attachment as its height changes.
         if self.request == request {
             if self.loadTask != nil || self.loadResult?.mediaURL != nil { return }
@@ -80,6 +84,7 @@ final class ReviewManagedMediaState {
         self.loadTask?.cancel()
         if self.request != request {
             self.resolvedVersion = nil
+            self.explicitFailure = nil
             self.loadResult = nil
             self.resetResolvedMedia()
         }
@@ -89,18 +94,38 @@ final class ReviewManagedMediaState {
         let generation = UUID()
         self.generation = generation
         self.loadTask = Task { [weak self] in
+            var nextAction = action
             while Task.isCancelled == false {
                 let version = store.localReadVersion
                 let mediaRevision = store.offlineMedia.revision(for: request.mediaAssetId)
-                let result = await store.loadReviewManagedMedia(mediaAssetId: request.mediaAssetId)
+                let currentAction = nextAction
+                nextAction = .automatic
+                var result = await store.loadReviewManagedMedia(mediaAssetId: request.mediaAssetId, request: currentAction)
                 guard let self, Task.isCancelled == false, self.generation == generation,
                       store.workspace?.workspaceId == request.workspaceId else { return }
-                guard version == store.localReadVersion else { continue }
-                if result.mediaURL == nil, mediaRevision != store.offlineMedia.revision(for: request.mediaAssetId) {
+                let latestRevision = store.offlineMedia.revision(for: request.mediaAssetId)
+                let invalidated = result.mediaURL == nil && mediaRevision != latestRevision
+                // Carry only the outcome across a registry reload, never the download override.
+                if case .downloadFile(let selected, let ownerRevision) = currentAction {
+                    self.explicitFailure = result.mediaAsset == selected && result.unavailableReason != nil
+                        ? (result, ownerRevision) : nil
+                } else if invalidated {
                     continue
                 }
+                guard version == store.localReadVersion else { continue }
+                if let failure = self.explicitFailure, let asset = result.mediaAsset, failure.result.mediaAsset == asset,
+                   let reason = failure.result.unavailableReason, let current = result.unavailableReason,
+                   current == reason || current.offersDownload,
+                   store.offlineMedia.isCurrentReviewFailure(
+                       asset: asset, ownerRevision: failure.ownerRevision, reason: reason
+                   ) {
+                    result = failure.result
+                } else {
+                    self.explicitFailure = nil
+                    if invalidated { continue }
+                }
                 if self.loadResult?.mediaURL != result.mediaURL { self.resetResolvedMedia() }
-                self.resolvedVersion = version + store.offlineMedia.revision(for: request.mediaAssetId)
+                self.resolvedVersion = version + latestRevision
                 self.loadResult = result
                 self.isLoading = false
                 self.preparePlayer(result: result, downloads: store.offlineMedia)

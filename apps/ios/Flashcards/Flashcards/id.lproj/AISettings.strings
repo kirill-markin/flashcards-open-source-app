@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Ruang terpakai";
 "offlineMedia.failed" = "Unduhan gagal";
 "offlineMedia.download" = "Unduh semua";
+"offlineMedia.downloadFile" = "Unduh file ini sekarang";
 "offlineMedia.retry" = "Coba lagi";
 "offlineMedia.cellular" = "Izinkan penggunaan data seluler untuk unduhan otomatis";
 "offlineMedia.wifiWaiting" = "Menunggu Wi-Fi";

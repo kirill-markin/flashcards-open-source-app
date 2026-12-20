@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "사용 중인 공간";
 "offlineMedia.failed" = "다운로드 실패 건수";
 "offlineMedia.download" = "모두 다운로드";
+"offlineMedia.downloadFile" = "지금 이 파일 다운로드";
 "offlineMedia.retry" = "다시 시도";
 "offlineMedia.cellular" = "자동 다운로드에 모바일 데이터 사용 허용";
 "offlineMedia.wifiWaiting" = "Wi-Fi 연결 대기 중";

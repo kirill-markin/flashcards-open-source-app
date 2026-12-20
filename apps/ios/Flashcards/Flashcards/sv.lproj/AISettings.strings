@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Använt utrymme";
 "offlineMedia.failed" = "Misslyckade hämtningar";
 "offlineMedia.download" = "Hämta alla";
+"offlineMedia.downloadFile" = "Hämta den här filen nu";
 "offlineMedia.retry" = "Försök igen";
 "offlineMedia.cellular" = "Tillåt mobildata för automatiska hämtningar";
 "offlineMedia.wifiWaiting" = "Väntar på Wi-Fi";

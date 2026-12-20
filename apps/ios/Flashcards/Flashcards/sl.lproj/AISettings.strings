@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Zasedeni prostor";
 "offlineMedia.failed" = "Neuspeli prenosi";
 "offlineMedia.download" = "Prenesi vse";
+"offlineMedia.downloadFile" = "Prenesi to datoteko zdaj";
 "offlineMedia.retry" = "Poskusi znova";
 "offlineMedia.cellular" = "Dovoli uporabo mobilnih podatkov za samodejne prenose";
 "offlineMedia.wifiWaiting" = "Čakanje na povezavo Wi-Fi";

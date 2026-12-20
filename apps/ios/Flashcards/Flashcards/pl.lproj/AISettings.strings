@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Zajęte miejsce";
 "offlineMedia.failed" = "Nieudane pobrania";
 "offlineMedia.download" = "Pobierz wszystko";
+"offlineMedia.downloadFile" = "Pobierz ten plik teraz";
 "offlineMedia.retry" = "Ponów";
 "offlineMedia.cellular" = "Zezwalaj na automatyczne pobieranie przez sieć komórkową";
 "offlineMedia.wifiWaiting" = "Oczekiwanie na Wi-Fi";

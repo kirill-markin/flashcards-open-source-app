@@ -1,11 +1,23 @@
 import Foundation
 
+enum ReviewMediaRequest {
+    case automatic
+    case downloadFile(asset: MediaAsset, ownerRevision: UUID)
+}
+
 enum ReviewManagedMediaUnavailableReason: Error, Hashable, Sendable {
     case missingRegistry, offline, temporary, missing, space, corrupt
-    case cacheOrDownloadUnavailable
+    case cacheOrDownloadUnavailable, queued, waitingForWiFi, constrained
+
+    var offersDownload: Bool {
+        self == .queued || self == .waitingForWiFi || self == .constrained
+    }
 
     var message: String {
         switch self {
+        case .queued: String(localized: "Loading media...", table: "ReviewCards")
+        case .waitingForWiFi: aiSettingsLocalized("offlineMedia.wifiWaiting", "Waiting for Wi-Fi")
+        case .constrained: aiSettingsLocalized("offlineMedia.lowDataMode", "Downloads paused by Low Data Mode")
         case .missingRegistry: aiSettingsLocalized("offlineMedia.syncing", "Media still syncing")
         case .offline: aiSettingsLocalized("offlineMedia.offline", "Offline. File not downloaded.")
         case .temporary, .cacheOrDownloadUnavailable: aiSettingsLocalized("offlineMedia.temporary", "Download failed. Try again.")
@@ -85,21 +97,22 @@ extension FlashcardsStore {
         }
     }
 
-    func loadReviewManagedMedia(mediaAssetId: String) async -> ReviewManagedMediaLoadResult {
+    func loadReviewManagedMedia(mediaAssetId: String, request: ReviewMediaRequest) async -> ReviewManagedMediaLoadResult {
         let local = await cachedReviewManagedMedia(mediaAssetId: mediaAssetId)
         guard let asset = local.mediaAsset, local.mediaURL == nil,
               workspace?.workspaceId == asset.workspaceId, !Task.isCancelled else { return local }
         do {
             let digest = try normalizedMediaSha256(sha256: asset.sha256)
             if offlineMedia.status.phase == .space { throw ReviewManagedMediaUnavailableReason.space }
-            let url = try await offlineMedia.interactiveDownload(
+            let url = try await offlineMedia.reviewDownload(
+                request: request,
                 asset: asset, digest: digest, retryScope: reviewManagedMediaObservationScope()
             )
             return ReviewManagedMediaLoadResult(mediaAsset: asset, mediaURL: url, unavailableReason: nil)
         } catch {
-            let reason = offlineMedia.isOffline && local.unavailableReason == .corrupt
-                ? ReviewManagedMediaUnavailableReason.corrupt : mediaFailureReason(error)
-            if !isRequestCancellationError(error: error), !isSilentlyIgnorableNetworkTransportFailure(error: error) {
+            let failure = mediaFailureReason(error)
+            let reason = failure == .offline && local.unavailableReason == .corrupt ? .corrupt : failure
+            if !reason.offersDownload, !isRequestCancellationError(error: error), !isSilentlyIgnorableNetworkTransportFailure(error: error) {
                 captureReviewManagedMediaLoadFailure(error: reason, stage: "cache_download")
             }
             return ReviewManagedMediaLoadResult(mediaAsset: asset, mediaURL: nil, unavailableReason: reason)

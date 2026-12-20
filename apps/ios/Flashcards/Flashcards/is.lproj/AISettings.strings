@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Notað pláss";
 "offlineMedia.failed" = "Misheppnuð niðurhöl";
 "offlineMedia.download" = "Sækja allt";
+"offlineMedia.downloadFile" = "Sækja þessa skrá núna";
 "offlineMedia.retry" = "Reyna aftur";
 "offlineMedia.cellular" = "Leyfa notkun farsímagagna fyrir sjálfvirkt niðurhal";
 "offlineMedia.wifiWaiting" = "Bíð eftir Wi-Fi";

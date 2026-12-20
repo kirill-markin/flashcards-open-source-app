@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Kasutatud ruum";
 "offlineMedia.failed" = "Nurjunud allalaadimised";
 "offlineMedia.download" = "Laadi kõik alla";
+"offlineMedia.downloadFile" = "Laadi see fail kohe alla";
 "offlineMedia.retry" = "Proovi uuesti";
 "offlineMedia.cellular" = "Luba automaatseks allalaadimiseks mobiilse andmeside kasutamine";
 "offlineMedia.wifiWaiting" = "Wi-Fi-ühenduse ootel";

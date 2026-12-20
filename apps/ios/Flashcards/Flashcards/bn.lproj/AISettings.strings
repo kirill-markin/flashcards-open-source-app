@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "ব্যবহৃত জায়গা";
 "offlineMedia.failed" = "ব্যর্থ ডাউনলোড";
 "offlineMedia.download" = "সব ডাউনলোড করুন";
+"offlineMedia.downloadFile" = "এই ফাইলটি এখনই ডাউনলোড করুন";
 "offlineMedia.retry" = "আবার চেষ্টা করুন";
 "offlineMedia.cellular" = "স্বয়ংক্রিয় ডাউনলোডের জন্য মোবাইল ডেটা ব্যবহারের অনুমতি দিন";
 "offlineMedia.wifiWaiting" = "ওয়াই-ফাইয়ের জন্য অপেক্ষা করা হচ্ছে";

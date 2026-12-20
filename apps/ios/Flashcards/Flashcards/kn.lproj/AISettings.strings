@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "ಬಳಸಿದ ಸ್ಥಳ";
 "offlineMedia.failed" = "ವಿಫಲವಾದ ಡೌನ್‌ಲೋಡ್‌ಗಳು";
 "offlineMedia.download" = "ಎಲ್ಲವನ್ನೂ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ";
+"offlineMedia.downloadFile" = "ಈ ಫೈಲ್ ಅನ್ನು ಈಗ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ";
 "offlineMedia.retry" = "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ";
 "offlineMedia.cellular" = "ಸ್ವಯಂಚಾಲಿತ ಡೌನ್‌ಲೋಡ್‌ಗಳಿಗೆ ಮೊಬೈಲ್ ಡೇಟಾ ಬಳಸಲು ಅನುಮತಿಸಿ";
 "offlineMedia.wifiWaiting" = "ವೈ-ಫೈಗಾಗಿ ಕಾಯಲಾಗುತ್ತಿದೆ";

@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "שטח אחסון בשימוש";
 "offlineMedia.failed" = "הורדות שנכשלו";
 "offlineMedia.download" = "הורדת הכול";
+"offlineMedia.downloadFile" = "הורדת הקובץ הזה עכשיו";
 "offlineMedia.retry" = "נסה שוב";
 "offlineMedia.cellular" = "לאפשר שימוש בנתונים סלולריים להורדות אוטומטיות";
 "offlineMedia.wifiWaiting" = "בהמתנה לחיבור Wi-Fi";

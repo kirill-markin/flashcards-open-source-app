@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Використано";
 "offlineMedia.failed" = "Невдалі завантаження";
 "offlineMedia.download" = "Завантажити все";
+"offlineMedia.downloadFile" = "Завантажити цей файл зараз";
 "offlineMedia.retry" = "Повторити";
 "offlineMedia.cellular" = "Дозволити автоматичне завантаження через мобільну мережу";
 "offlineMedia.wifiWaiting" = "Очікування на Wi-Fi";

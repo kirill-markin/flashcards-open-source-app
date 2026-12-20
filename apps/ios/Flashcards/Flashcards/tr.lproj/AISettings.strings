@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Kullanılan alan";
 "offlineMedia.failed" = "Başarısız indirmeler";
 "offlineMedia.download" = "Tümünü indir";
+"offlineMedia.downloadFile" = "Bu dosyayı şimdi indir";
 "offlineMedia.retry" = "Yeniden dene";
 "offlineMedia.cellular" = "Otomatik indirmelerde mobil veri kullanımına izin ver";
 "offlineMedia.wifiWaiting" = "Wi-Fi bağlantısı bekleniyor";

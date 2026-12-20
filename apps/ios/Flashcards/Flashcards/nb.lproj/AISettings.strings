@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Brukt plass";
 "offlineMedia.failed" = "Mislykkede nedlastinger";
 "offlineMedia.download" = "Last ned alle";
+"offlineMedia.downloadFile" = "Last ned denne filen nå";
 "offlineMedia.retry" = "Prøv igjen";
 "offlineMedia.cellular" = "Tillat bruk av mobildata for automatiske nedlastinger";
 "offlineMedia.wifiWaiting" = "Venter på Wi-Fi";

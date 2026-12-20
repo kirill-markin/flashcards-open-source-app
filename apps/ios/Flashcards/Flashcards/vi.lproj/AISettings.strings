@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Dung lượng đã dùng";
 "offlineMedia.failed" = "Lượt tải xuống thất bại";
 "offlineMedia.download" = "Tải xuống tất cả";
+"offlineMedia.downloadFile" = "Tải tệp này xuống ngay";
 "offlineMedia.retry" = "Thử lại";
 "offlineMedia.cellular" = "Cho phép dùng dữ liệu di động để tự động tải xuống";
 "offlineMedia.wifiWaiting" = "Đang chờ Wi-Fi";

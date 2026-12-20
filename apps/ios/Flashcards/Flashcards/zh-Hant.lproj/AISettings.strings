@@ -1183,6 +1183,7 @@
 "offlineMedia.storage" = "已使用空間";
 "offlineMedia.failed" = "下載失敗的檔案";
 "offlineMedia.download" = "全部下載";
+"offlineMedia.downloadFile" = "立即下載此檔案";
 "offlineMedia.retry" = "重試";
 "offlineMedia.cellular" = "允許使用行動數據自動下載";
 "offlineMedia.wifiWaiting" = "正在等待 Wi-Fi 連線";

@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Foglalt tárhely";
 "offlineMedia.failed" = "Sikertelen letöltések";
 "offlineMedia.download" = "Összes letöltése";
+"offlineMedia.downloadFile" = "Fájl letöltése most";
 "offlineMedia.retry" = "Újrapróbálás";
 "offlineMedia.cellular" = "Mobiladat-használat engedélyezése az automatikus letöltésekhez";
 "offlineMedia.wifiWaiting" = "Várakozás Wi-Fi-kapcsolatra";

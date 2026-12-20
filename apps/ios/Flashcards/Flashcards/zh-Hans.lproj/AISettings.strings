@@ -1183,6 +1183,7 @@
 "offlineMedia.storage" = "已用空间";
 "offlineMedia.failed" = "下载失败的文件";
 "offlineMedia.download" = "全部下载";
+"offlineMedia.downloadFile" = "立即下载此文件";
 "offlineMedia.retry" = "重试";
 "offlineMedia.cellular" = "允许使用蜂窝数据自动下载";
 "offlineMedia.wifiWaiting" = "正在等待 Wi-Fi 连接";

@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Spațiu utilizat";
 "offlineMedia.failed" = "Descărcări nereușite";
 "offlineMedia.download" = "Descarcă tot";
+"offlineMedia.downloadFile" = "Descarcă acest fișier acum";
 "offlineMedia.retry" = "Reîncearcă";
 "offlineMedia.cellular" = "Permite utilizarea datelor mobile pentru descărcări automate";
 "offlineMedia.wifiWaiting" = "Se așteaptă conexiunea Wi-Fi";

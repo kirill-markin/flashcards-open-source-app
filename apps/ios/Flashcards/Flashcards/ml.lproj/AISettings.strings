@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "ഉപയോഗിച്ച ഇടം";
 "offlineMedia.failed" = "പരാജയപ്പെട്ട ഡൗൺലോഡുകൾ";
 "offlineMedia.download" = "എല്ലാം ഡൗൺലോഡ് ചെയ്യുക";
+"offlineMedia.downloadFile" = "ഈ ഫയൽ ഇപ്പോൾ ഡൗൺലോഡ് ചെയ്യുക";
 "offlineMedia.retry" = "വീണ്ടും ശ്രമിക്കുക";
 "offlineMedia.cellular" = "സ്വയമേവയുള്ള ഡൗൺലോഡുകൾക്ക് മൊബൈൽ ഡാറ്റ ഉപയോഗിക്കാൻ അനുവദിക്കുക";
 "offlineMedia.wifiWaiting" = "വൈഫൈക്കായി കാത്തിരിക്കുന്നു";

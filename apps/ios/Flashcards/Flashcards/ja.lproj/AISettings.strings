@@ -1183,6 +1183,7 @@
 "offlineMedia.storage" = "使用容量";
 "offlineMedia.failed" = "ダウンロードに失敗したファイル";
 "offlineMedia.download" = "すべてダウンロード";
+"offlineMedia.downloadFile" = "このファイルを今すぐダウンロード";
 "offlineMedia.retry" = "再試行";
 "offlineMedia.cellular" = "自動ダウンロードにモバイルデータ通信の使用を許可";
 "offlineMedia.wifiWaiting" = "Wi-Fi接続を待機中";

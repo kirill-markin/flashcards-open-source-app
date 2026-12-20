@@ -1183,6 +1183,7 @@
 "offlineMedia.storage" = "इस्तेमाल की गई जगह";
 "offlineMedia.failed" = "असफल डाउनलोड";
 "offlineMedia.download" = "सभी डाउनलोड करें";
+"offlineMedia.downloadFile" = "यह फ़ाइल अभी डाउनलोड करें";
 "offlineMedia.retry" = "फिर से कोशिश करें";
 "offlineMedia.cellular" = "अपने आप डाउनलोड करने के लिए मोबाइल डेटा के इस्तेमाल की अनुमति दें";
 "offlineMedia.wifiWaiting" = "वाई-फ़ाई का इंतज़ार है";

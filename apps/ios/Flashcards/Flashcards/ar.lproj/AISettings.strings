@@ -1183,6 +1183,7 @@
 "offlineMedia.storage" = "المساحة المستخدمة";
 "offlineMedia.failed" = "التنزيلات التي تعذّرت";
 "offlineMedia.download" = "تنزيل الكل";
+"offlineMedia.downloadFile" = "تنزيل هذا الملف الآن";
 "offlineMedia.retry" = "إعادة المحاولة";
 "offlineMedia.cellular" = "السماح باستخدام بيانات الهاتف للتنزيلات التلقائية";
 "offlineMedia.wifiWaiting" = "في انتظار الاتصال بشبكة Wi-Fi";

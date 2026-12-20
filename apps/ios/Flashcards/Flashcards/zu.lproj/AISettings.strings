@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Isikhala esisetshenzisiwe";
 "offlineMedia.failed" = "Okwehlulekile ukulandwa";
 "offlineMedia.download" = "Landa konke";
+"offlineMedia.downloadFile" = "Landa leli fayela manje";
 "offlineMedia.retry" = "Zama futhi";
 "offlineMedia.cellular" = "Vumela ukusetshenziswa kwedatha yeselula ukuze kulandwe ngokuzenzakalela";
 "offlineMedia.wifiWaiting" = "Ilinde i-Wi-Fi";

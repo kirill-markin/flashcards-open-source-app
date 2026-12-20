@@ -1183,6 +1183,7 @@
 "offlineMedia.storage" = "Belegter Speicherplatz";
 "offlineMedia.failed" = "Fehlgeschlagene Downloads";
 "offlineMedia.download" = "Alle herunterladen";
+"offlineMedia.downloadFile" = "Diese Datei jetzt laden";
 "offlineMedia.retry" = "Erneut versuchen";
 "offlineMedia.cellular" = "Mobile Daten für automatische Downloads erlauben";
 "offlineMedia.wifiWaiting" = "Warten auf WLAN";

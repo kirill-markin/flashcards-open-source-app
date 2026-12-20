@@ -91,6 +91,7 @@ func prepareReviewReveals(
 final class ReviewPreparedWindow {
     let images = ReviewPreparedImageCache()
     private var scope: ReviewStudyScope?
+    private var mediaIds: [String] = []
     private var prepared: [PreparedReviewRevealStatePreparation] = []
     @ObservationIgnored private var request: [String] = []
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -100,9 +101,14 @@ final class ReviewPreparedWindow {
         self.images.cancelPendingImages()
         self.task = nil
         self.request = []
+        self.mediaIds = []
         self.prepared = []
         self.images.releaseImagesOutside(sides: [])
         self.scope = nil
+    }
+
+    func mediaPriorityIds(scope: ReviewStudyScope?) -> [String] {
+        self.scope == scope ? self.mediaIds : []
     }
 
     func state(id: String, scope: ReviewStudyScope?) -> PreparedReviewRevealState? {
@@ -159,11 +165,9 @@ final class ReviewPreparedWindow {
             sides.append(ReviewImagePreparationSide(cardId: card.cardId, content: state.frontContent))
             sides.append(ReviewImagePreparationSide(cardId: card.cardId, content: state.backContent))
         }
-        // The on-screen front already has a loader. Warm its answer and the next card first.
-        if !sides.isEmpty { sides.append(sides.removeFirst()) }
         self.images.retainPreparedImages(for: sides)
         self.images.releaseImagesOutside(sides: sides)
-        self.images.prepareReviewImages(for: sides, store: store)
+        self.mediaIds = self.images.prepareReviewImages(for: sides, store: store)
     }
 }
 

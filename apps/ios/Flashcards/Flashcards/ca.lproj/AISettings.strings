@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Espai utilitzat";
 "offlineMedia.failed" = "Baixades fallides";
 "offlineMedia.download" = "Baixa-ho tot";
+"offlineMedia.downloadFile" = "Baixa aquest fitxer ara";
 "offlineMedia.retry" = "Torna-ho a provar";
 "offlineMedia.cellular" = "Permet l’ús de dades mòbils per a les baixades automàtiques";
 "offlineMedia.wifiWaiting" = "Esperant una connexió Wi-Fi";

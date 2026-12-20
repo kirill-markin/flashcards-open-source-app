@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "Χώρος που χρησιμοποιείται";
 "offlineMedia.failed" = "Αποτυχημένες λήψεις";
 "offlineMedia.download" = "Λήψη όλων";
+"offlineMedia.downloadFile" = "Λήψη αυτού του αρχείου τώρα";
 "offlineMedia.retry" = "Δοκιμή ξανά";
 "offlineMedia.cellular" = "Να επιτρέπεται η χρήση δεδομένων κινητής για αυτόματες λήψεις";
 "offlineMedia.wifiWaiting" = "Αναμονή για Wi-Fi";

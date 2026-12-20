@@ -1155,6 +1155,7 @@
 "offlineMedia.storage" = "பயன்படுத்திய இடம்";
 "offlineMedia.failed" = "தோல்வியடைந்த பதிவிறக்கங்கள்";
 "offlineMedia.download" = "அனைத்தையும் பதிவிறக்கு";
+"offlineMedia.downloadFile" = "இந்தக் கோப்பை இப்போது பதிவிறக்கவும்";
 "offlineMedia.retry" = "மீண்டும் முயல்";
 "offlineMedia.cellular" = "தானியங்குப் பதிவிறக்கங்களுக்கு மொபைல் டேட்டாவைப் பயன்படுத்த அனுமதி";
 "offlineMedia.wifiWaiting" = "வைஃபைக்காகக் காத்திருக்கிறது";
