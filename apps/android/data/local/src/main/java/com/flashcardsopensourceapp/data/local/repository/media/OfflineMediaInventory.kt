@@ -22,6 +22,7 @@ internal data class OfflineMediaCounts(
     val total: Int,
     val available: Int,
     val bytes: Long,
+    val downloadable: Int,
     val failures: Map<OfflineMediaFailure, Int>
 )
 
@@ -37,10 +38,41 @@ internal class OfflineMediaInventory(
     val verified = files.keys.associateWith { MutableStateFlow(false) }
     private val errors = mutableMapOf<OfflineFile, OfflineMediaFailure>()
     private val failureCounts = unresolved.groupingBy { it }.eachCount().toMutableMap()
+    private val sessionErrors = mutableSetOf<OfflineFile>()
     private var available = 0
     private var bytes = 0L
 
-    fun counts() = OfflineMediaCounts(files.size + unresolved.size, available, bytes, failureCounts.toMap())
+    fun failure(file: OfflineFile): OfflineMediaFailure? = errors[file]
+
+    fun inheritSessionErrors(previous: OfflineMediaInventory) {
+        for (file in previous.sessionErrors) {
+            setSessionFailure(file, previous.errors.getValue(file))
+        }
+    }
+
+    fun setSessionFailure(files: Set<OfflineFile>, failure: OfflineMediaFailure?): Boolean {
+        if (failure == null && sessionErrors.isEmpty()) return false
+        var changed = false
+        for (file in files) {
+            if (setSessionFailure(file, failure)) changed = true
+        }
+        return changed
+    }
+
+    private fun setSessionFailure(file: OfflineFile, failure: OfflineMediaFailure?): Boolean {
+        if (verified[file]?.value != false || (file in errors && file !in sessionErrors)) return false
+        if (errors[file] == failure) return false
+        mark(file, false, failure)
+        if (failure != null) sessionErrors.add(file)
+        return true
+    }
+
+    fun counts(): OfflineMediaCounts {
+        val failures = failureCounts.toMap()
+        val downloadable = files.size - available - (failures[OfflineMediaFailure.PROTECTED_ORIGINAL] ?: 0) -
+            (failures[OfflineMediaFailure.SYNCING] ?: 0)
+        return OfflineMediaCounts(files.size + unresolved.size, available, bytes, downloadable, failures)
+    }
 
     fun mark(file: OfflineFile, ready: Boolean, failure: OfflineMediaFailure?) {
         val state = verified.getValue(file)
@@ -49,6 +81,7 @@ internal class OfflineMediaInventory(
             bytes += if (ready) file.size else -file.size
             state.value = ready
         }
+        sessionErrors.remove(file)
         errors.remove(file)?.let { previous ->
             val count = failureCounts.getValue(previous) - 1
             if (count == 0) failureCounts.remove(previous) else failureCounts[previous] = count

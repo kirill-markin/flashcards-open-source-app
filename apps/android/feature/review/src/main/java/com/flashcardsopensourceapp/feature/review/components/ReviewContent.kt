@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
-import com.flashcardsopensourceapp.data.local.model.media.MediaAssetDownloadUrl
 import kotlinx.coroutines.flow.first
 import java.text.NumberFormat
 import kotlin.math.roundToInt
@@ -128,7 +127,7 @@ internal fun ReviewContent(
     onSwitchToAllCards: () -> Unit,
     reviewImagePreparer: ReviewImagePreparer,
     reviewAudioPlayback: ReviewAudioPlayback,
-    onLoadManagedMediaDownloadUrl: suspend (String) -> MediaAssetDownloadUrl,
+    mediaFiles: ReviewMediaFiles,
     onConsumeRelocationTarget: (String?, Boolean) -> ReviewRelocationTarget?,
     onToggleFrontSpeech: () -> Unit,
     onToggleBackSpeech: () -> Unit,
@@ -232,7 +231,7 @@ internal fun ReviewContent(
                         },
                         reviewImagePreparer = reviewImagePreparer,
                         reviewAudioPlayback = reviewAudioPlayback,
-                        onLoadManagedMediaDownloadUrl = onLoadManagedMediaDownloadUrl,
+                        mediaFiles = mediaFiles,
                         onToggleFrontSpeech = onToggleFrontSpeech,
                         onToggleBackSpeech = onToggleBackSpeech,
                         onRequestTagFilter = onRequestTagFilter,
@@ -289,7 +288,7 @@ private fun ReviewCardContent(
     onOpenCurrentCardWithAi: () -> Unit,
     reviewImagePreparer: ReviewImagePreparer,
     reviewAudioPlayback: ReviewAudioPlayback,
-    onLoadManagedMediaDownloadUrl: suspend (String) -> MediaAssetDownloadUrl,
+    mediaFiles: ReviewMediaFiles,
     onToggleFrontSpeech: () -> Unit,
     onToggleBackSpeech: () -> Unit,
     onRequestTagFilter: (String) -> Unit,
@@ -342,7 +341,7 @@ private fun ReviewCardContent(
                     contentModifier = Modifier.testTag(reviewCurrentCardFrontContentTag),
                     reviewImagePreparer = reviewImagePreparer,
                     reviewAudioPlayback = reviewAudioPlayback,
-                    onLoadManagedMediaDownloadUrl = onLoadManagedMediaDownloadUrl,
+                    mediaFiles = mediaFiles,
                     isSpeechPlaying = activeSpeechSide == ReviewSpeechSide.FRONT,
                     onToggleSpeech = onToggleFrontSpeech,
                     showSpeechButton = currentCard.frontSpeakableText.isNotEmpty(),
@@ -367,7 +366,7 @@ private fun ReviewCardContent(
                         contentModifier = Modifier,
                         reviewImagePreparer = reviewImagePreparer,
                         reviewAudioPlayback = reviewAudioPlayback,
-                        onLoadManagedMediaDownloadUrl = onLoadManagedMediaDownloadUrl,
+                        mediaFiles = mediaFiles,
                         isSpeechPlaying = activeSpeechSide == ReviewSpeechSide.BACK,
                         onToggleSpeech = onToggleBackSpeech,
                         showSpeechButton = currentCard.backSpeakableText.isNotEmpty(),
@@ -433,7 +432,7 @@ private fun ReviewCardSideSection(
     contentModifier: Modifier,
     reviewImagePreparer: ReviewImagePreparer,
     reviewAudioPlayback: ReviewAudioPlayback,
-    onLoadManagedMediaDownloadUrl: suspend (String) -> MediaAssetDownloadUrl,
+    mediaFiles: ReviewMediaFiles,
     isSpeechPlaying: Boolean,
     onToggleSpeech: () -> Unit,
     showSpeechButton: Boolean,
@@ -495,7 +494,7 @@ private fun ReviewCardSideSection(
                     renderMarkdownImmediately = renderMarkdownImmediately,
                     reviewImagePreparer = reviewImagePreparer,
                     reviewAudioPlayback = reviewAudioPlayback,
-                    onLoadManagedMediaDownloadUrl = onLoadManagedMediaDownloadUrl,
+                    mediaFiles = mediaFiles,
                     modifier = contentModifier
                 )
             }

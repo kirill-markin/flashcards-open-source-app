@@ -436,6 +436,8 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                             target = LibraryNavigationTarget.CATALOG
                         )
                     },
+                    offlineMedia = appGraph.offlineMediaRepository,
+                    onLoadCachedManagedMediaFile = reviewViewModel::loadCachedManagedMediaFile,
                     onLoadManagedMediaFile = reviewViewModel::loadManagedMediaFile,
                     onLoadManagedMediaDownloadUrl = reviewViewModel::loadManagedMediaDownloadUrl,
                     onConsumeRelocationTarget = reviewViewModel::consumePresentationRelocationTarget,

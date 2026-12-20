@@ -377,6 +377,7 @@ class SettingsRootRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     onOpenAccountStatus = {
                         clickedRows += "account_status"
                     },
+                    onOpenOfflineMedia = {},
                     onOpenCurrentWorkspace = {
                         clickedRows += "current_workspace"
                     },

@@ -15,6 +15,7 @@ import com.flashcardsopensourceapp.data.local.model.media.MediaTransferStatus
 import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaFailure
 import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaRepository
 import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaStatus
+import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAvailability
 import com.flashcardsopensourceapp.data.local.model.media.buildMediaBlobCacheRelativePath
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.observeCurrentWorkspace
@@ -35,15 +36,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,7 +59,9 @@ sealed interface MediaDownloadResult {
 enum class MediaWorkRequest { KEEP, REPLACE, CANCEL }
 
 private const val cellularKey = "allow_cellular"
-private val emptyCounts = OfflineMediaCounts(0, 0, 0L, emptyMap())
+private val emptyCounts = OfflineMediaCounts(0, 0, 0L, 0, emptyMap())
+
+private data class ScanScope(val owner: MediaDownloadOwner) : ReviewMediaAvailability.ScanFailed.Scope
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LocalOfflineMediaRepository(
@@ -71,7 +74,7 @@ class LocalOfflineMediaRepository(
     private val settings = context.getSharedPreferences("offline_media", Context.MODE_PRIVATE)
     private val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
     private val mutableStatus = MutableStateFlow(
-        OfflineMediaStatus(null, true, 0, 0, 0L, emptyMap(), false, false, false, settings.getBoolean(cellularKey, false))
+        OfflineMediaStatus(null, true, 0, 0, 0L, 0, 0, emptyMap(), null, false, false, false, settings.getBoolean(cellularKey, false))
     )
     override val status: StateFlow<OfflineMediaStatus> = mutableStatus.asStateFlow()
     private val inventory = MutableStateFlow<OfflineMediaInventory?>(null)
@@ -92,7 +95,7 @@ class LocalOfflineMediaRepository(
                 changes.withLock {
                     val restored = storageLow && !low
                     storageLow = low
-                    inventory.value?.let { publish(it.index.workspaceId, it.counts()) }
+                    inventory.value?.let(::publish)
                     if (restored) onForeground()
                 }
             }
@@ -125,7 +128,7 @@ class LocalOfflineMediaRepository(
                             recordSuccess(current, file)
                         } else if (current.verified.getValue(file).value) {
                             current.mark(file, false, if (state == MediaFileState.CORRUPT) OfflineMediaFailure.CORRUPT else null)
-                            publish(current.index.workspaceId, current.counts())
+                            publish(current)
                             request(MediaWorkRequest.KEEP)
                         }
                     }
@@ -138,25 +141,27 @@ class LocalOfflineMediaRepository(
             }.collect {}
         }
         scope.launch {
+            var scanningWorkspace: String? = null
             observeCurrentWorkspace(database, preferences).map { it?.workspaceId }
                 .distinctUntilChanged().flatMapLatest { workspaceId ->
                     val indices = if (workspaceId == null) flowOf(null) else database.observeOfflineMediaIndex(workspaceId)
-                    val account = combine(preferences.observeCloudSettings(), preferences.observeServerConfiguration()) {
-                        settings, server -> settings.mediaOwner(server)
-                    }.distinctUntilChanged()
-                    combine(indices, account, foreground, retry) { index, identity, _, retryId ->
+                    combine(indices, observeOwner(), foreground, retry) { index, identity, _, retryId ->
                         reconcile(index, identity, retryId)
                     }.onStart {
-                        if (inventory.value != null && workspaceId != inventory.value?.index?.workspaceId) {
-                            inventory.value = null
-                            mutableStatus.update { it.copy(checking = true, workspaceId = null) }
-                            request(MediaWorkRequest.CANCEL)
+                        if (workspaceId != scanningWorkspace) {
+                            changes.withLock {
+                                scanningWorkspace = workspaceId
+                                val previous = inventory.value
+                                inventory.value = null
+                                mutableStatus.update { it.copy(checking = true, scanFailure = null).withInventory(null) }
+                                if (previous != null) request(MediaWorkRequest.CANCEL)
+                            }
                         }
                     }
                 }.retryWhen { error, _ ->
                     Log.e("OfflineMedia", "event=reconciliation_failed type=${error.javaClass.simpleName}")
                     val failure = if (error.isMediaStorageFull()) OfflineMediaFailure.SPACE else OfflineMediaFailure.TEMPORARY
-                    mutableStatus.update { it.copy(checking = false, failures = mapOf(failure to 1)) }
+                    mutableStatus.update { it.copy(checking = false, scanFailure = failure) }
                     delay(30_000)
                     true
                 }.collect {}
@@ -168,8 +173,7 @@ class LocalOfflineMediaRepository(
             val previous = inventory.value
             val ownerChanged = previous != null && previous.owner != owner
             if (index == null) {
-                inventory.value = null
-                publish(null, emptyCounts)
+                replaceInventory(null)
                 request(MediaWorkRequest.CANCEL)
                 return@withLock
             }
@@ -177,11 +181,13 @@ class LocalOfflineMediaRepository(
             val manual = lastRetry != retryId
             val stored = database.mediaTransferDao().loadDownloads(index.workspaceId)
             val current = inspectOfflineMedia(index, owner, review, if (manual || ownerChanged) emptyList() else stored)
+            if (!manual && previous?.owner == owner && previous.index.workspaceId == index.workspaceId) {
+                current.inheritSessionErrors(previous)
+            }
             val kept = current.attempts.values.mapTo(mutableSetOf()) { it.transferId }
             clear(index.workspaceId, stored.filterNot { it.transferId in kept })
             lastRetry = retryId
-            inventory.value = current
-            publish(index.workspaceId, current.counts())
+            replaceInventory(current)
             val linked = owner.state == CloudAccountState.LINKED || owner.state == CloudAccountState.GUEST
             if (!linked || current.pending(reconnectedAt).none()) {
                 request(MediaWorkRequest.CANCEL)
@@ -192,29 +198,36 @@ class LocalOfflineMediaRepository(
             request(if (replace) MediaWorkRequest.REPLACE else MediaWorkRequest.KEEP)
         }
 
-    private fun publish(workspaceId: String?, counts: OfflineMediaCounts) {
+    private fun replaceInventory(current: OfflineMediaInventory?) {
+        inventory.value = current
+        mutableStatus.update { it.copy(checking = false, scanFailure = null).withInventory(current) }
+    }
+
+    private fun publish(current: OfflineMediaInventory) = mutableStatus.update { it.withInventory(current) }
+
+    private fun OfflineMediaStatus.withInventory(current: OfflineMediaInventory?): OfflineMediaStatus {
+        val counts = current?.counts() ?: emptyCounts
         val failures = counts.failures.toMutableMap()
-        if (storageLow) {
-            val pending = counts.total - counts.available - failures.values.sum()
+        val owner = current?.owner
+        val linked = owner?.state == CloudAccountState.LINKED || owner?.state == CloudAccountState.GUEST
+        val pending = counts.total - counts.available - failures.values.sum()
+        val failed = counts.downloadable - pending - (failures[OfflineMediaFailure.OFFLINE] ?: 0)
+        if (!linked || storageLow) {
+            val reason = if (linked) OfflineMediaFailure.SPACE else OfflineMediaFailure.SYNCING
             val blocked = pending + (failures.remove(OfflineMediaFailure.TEMPORARY) ?: 0) +
                 (failures.remove(OfflineMediaFailure.OFFLINE) ?: 0)
-            if (blocked > 0) failures[OfflineMediaFailure.SPACE] = blocked + (failures[OfflineMediaFailure.SPACE] ?: 0)
+            if (blocked > 0) failures[reason] = blocked + (failures[reason] ?: 0)
         }
-        mutableStatus.update {
-            it.copy(
-                workspaceId = workspaceId, checking = false, total = counts.total, available = counts.available,
-                bytes = counts.bytes, failures = failures
-            ).withNetwork()
-        }
+        return copy(
+            workspaceId = current?.index?.workspaceId, total = counts.total, available = counts.available,
+            bytes = counts.bytes, fileFailures = failures, failed = failed,
+            fileDownloads = if (linked && !storageLow) counts.downloadable else 0
+        ).withNetwork()
     }
 
     private fun OfflineMediaStatus.withNetwork(): OfflineMediaStatus = copy(
         online = network.value != MediaNetwork.OFFLINE,
-        waitingForWifi = !allowCellular && network.value == MediaNetwork.METERED &&
-            total > available + syncing +
-            (failures[OfflineMediaFailure.MISSING] ?: 0) + (failures[OfflineMediaFailure.GENERATION_FAILED] ?: 0) +
-            (failures[OfflineMediaFailure.RANGE_UNSUPPORTED] ?: 0) +
-            (failures[OfflineMediaFailure.PROTECTED_ORIGINAL] ?: 0) + (failures[OfflineMediaFailure.SPACE] ?: 0)
+        metered = network.value == MediaNetwork.METERED
     )
 
     private fun updateNetwork() = mutableStatus.update { it.withNetwork() }
@@ -239,31 +252,115 @@ class LocalOfflineMediaRepository(
 
     override fun classify(error: Throwable): OfflineMediaFailure = mediaFailure(error, status.value.online)
 
-    override fun observeReload(workspaceId: String, mediaAssetId: String): Flow<Unit> {
-        val cached = inventory.flatMapLatest { current ->
-            val file = current?.byId?.get(mediaAssetId)
-            if (current == null || current.index.workspaceId != workspaceId || file == null) flowOf(null)
-            else current.verified.getValue(file).map { ready -> file to ready }
+    private fun observeOwner(): Flow<MediaDownloadOwner> =
+        combine(preferences.observeCloudSettings(), preferences.observeServerConfiguration()) { settings, server ->
+            settings.mediaOwner(server)
         }.distinctUntilChanged()
-        return combine(cached, network, retry) { ready, connection, retryId ->
-            Triple(ready, connection != MediaNetwork.OFFLINE, retryId)
-        }.distinctUntilChanged().withIndex().filter { (index, state) ->
-            index == 0 || state.first?.second == true || state.second
-        }.map { }
+
+    override fun observeReload(workspaceId: String, mediaAssetId: String): Flow<ReviewMediaAvailability> =
+        inventory.flatMapLatest { current ->
+            if (current == null) observeWithoutInventory(workspaceId, mediaAssetId)
+            else observeInventoryFile(workspaceId, mediaAssetId)
+        }.onStart {
+            if (inventory.value != null && status.value.checking) {
+                cachedAvailability(workspaceId, mediaAssetId)?.let { emit(it) }
+            }
+        }.distinctUntilChanged()
+
+    private fun observeWithoutInventory(workspaceId: String, mediaAssetId: String): Flow<ReviewMediaAvailability> {
+        val localChanges = merge(
+            database.invalidationTracker.createFlow("media_assets", "workspaces", "app_local_settings").map { Unit },
+            review.mediaCacheChanges.map { Unit }
+        )
+        return combine(localChanges, observeOwner(), status) { _, owner, state ->
+            if (owner.workspaceId != null && owner.workspaceId != workspaceId) return@combine ReviewMediaAvailability.Pending
+            val cached = cachedAvailability(workspaceId, mediaAssetId)
+            val error = state.scanFailure
+            when {
+                preferences.mediaOwner() != owner -> ReviewMediaAvailability.Pending
+                cached != null -> cached
+                error != null -> ReviewMediaAvailability.ScanFailed(error, ScanScope(owner), state.online)
+                else -> ReviewMediaAvailability.Pending
+            }
+        }
+    }
+
+    private suspend fun cachedAvailability(workspaceId: String, mediaAssetId: String): ReviewMediaAvailability? {
+        val cached = try {
+            review.findCachedReviewMediaAssetFile(mediaAssetId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("OfflineMedia", "event=review_inspection_failed asset=$mediaAssetId type=${error.javaClass.simpleName}")
+            return ReviewMediaAvailability.Unavailable(classify(error))
+        }
+        if (cached?.mediaAsset?.workspaceId != workspaceId) return null
+        return ReviewMediaAvailability.Available(cached.mediaAsset.sha256)
+    }
+
+    private fun observeInventoryFile(workspaceId: String, mediaAssetId: String): Flow<ReviewMediaAvailability> =
+        combine(network, status) { _, _ ->
+            changes.withLock {
+                // A scan can replace the inventory while this observer waits for the lock.
+                val current = inventory.value ?: return@withLock null
+                val connection = network.value
+                val state = status.value
+                if (current.index.workspaceId != workspaceId || current.owner != preferences.mediaOwner()) {
+                    return@withLock ReviewMediaAvailability.Pending
+                }
+                val file = current.byId[mediaAssetId]
+                if (file == null) {
+                    val asset = current.index.assets[mediaAssetId]
+                    return@withLock ReviewMediaAvailability.Unavailable(
+                        if (asset == null || asset.deletedAtMillis != null) OfflineMediaFailure.UNREGISTERED
+                        else OfflineMediaFailure.CORRUPT
+                    )
+                }
+                val failure = current.failure(file)
+                when {
+                    current.verified.getValue(file).value -> ReviewMediaAvailability.Available(file.sha)
+                    failure != null && failure != OfflineMediaFailure.TEMPORARY && failure != OfflineMediaFailure.OFFLINE ->
+                        ReviewMediaAvailability.Unavailable(failure)
+                    storageLow -> ReviewMediaAvailability.Unavailable(OfflineMediaFailure.SPACE)
+                    connection == MediaNetwork.OFFLINE -> ReviewMediaAvailability.Unavailable(OfflineMediaFailure.OFFLINE)
+                    !connection.permits(state.allowCellular) -> ReviewMediaAvailability.WaitingForWifi
+                    failure == OfflineMediaFailure.TEMPORARY || failure == OfflineMediaFailure.OFFLINE ->
+                        ReviewMediaAvailability.Unavailable(OfflineMediaFailure.TEMPORARY)
+                    current.owner.state != CloudAccountState.GUEST && current.owner.state != CloudAccountState.LINKED ->
+                        ReviewMediaAvailability.Unavailable(OfflineMediaFailure.SYNCING)
+                    else -> ReviewMediaAvailability.Pending
+                }
+            }
+        }.filterNotNull()
+
+    private suspend fun setSessionFailure(
+        current: OfflineMediaInventory, files: Set<OfflineFile>, retryId: Long, failure: OfflineMediaFailure?
+    ) {
+        changes.withLock {
+            val latest = inventory.value ?: return@withLock
+            if (latest.index.workspaceId != current.index.workspaceId || latest.owner != current.owner ||
+                latest.owner != preferences.mediaOwner() || retryId != retry.value
+            ) return@withLock
+            if (latest.setSessionFailure(files, failure)) {
+                publish(latest)
+            }
+        }
     }
 
     suspend fun runDownloads(deadline: Long, passStartedAt: Long): MediaDownloadResult = withContext(Dispatchers.IO) {
         worker.withLock {
             status.first { !it.checking }
-            val current = inventory.value ?: return@withLock if (status.value.failures.isEmpty()) {
+            val current = inventory.value ?: return@withLock if (status.value.scanFailure == null) {
                 MediaDownloadResult.Complete
             } else MediaDownloadResult.Retry
             val workspace = current.index.workspaceId
             val now = System.currentTimeMillis()
             val pass = passStartedAt.coerceAtMost(now)
             // A pass can span workers. Even if dispatch outlasts backoff, give later files a turn first.
+            val sessionFiles = mutableSetOf<OfflineFile>()
             val pending = changes.withLock {
                 current.pending(reconnectedAt)
+                    .onEach { sessionFiles.add(it.file) }
                     .filter { it.dueAt <= now && it.lastTurn < pass }
                     .sortedBy { it.lastTurn }.distinctBy { it.file }.associateByTo(linkedMapOf()) { it.file }
             }
@@ -275,23 +372,19 @@ class LocalOfflineMediaRepository(
             try {
                 if (!permitted(workspace)) return@withLock MediaDownloadResult.Retry
                 current.owner.requireCurrent(preferences)
+                val retryId = changes.withLock { lastRetry }
+                if (inventory.value !== current) return@withLock MediaDownloadResult.Continue(pass, 0L)
                 val session = try {
                     review.openAutomaticSession(workspace)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    changes.withLock {
-                        if (current === inventory.value) {
-                            val first = pending.keys.first()
-                            if (!current.verified.getValue(first).value) {
-                                current.mark(first, false, classify(error))
-                                publish(workspace, current.counts())
-                            }
-                        }
-                    }
+                    val failure = if (error.isMediaStorageFull()) OfflineMediaFailure.SPACE else OfflineMediaFailure.TEMPORARY
+                    setSessionFailure(current, sessionFiles, retryId, failure)
                     throw error
                 }
                 current.owner.requireCurrent(preferences)
+                setSessionFailure(current, sessionFiles, retryId, null)
                 if (SystemClock.elapsedRealtime() >= deadline) return@withLock MediaDownloadResult.Retry
                 var startedTransfer = false
                 while (pending.isNotEmpty()) {
@@ -371,7 +464,7 @@ class LocalOfflineMediaRepository(
         val entries = current.files.getValue(file).mapNotNull { current.attempts.remove(it.mediaAssetId) }
         clear(current.index.workspaceId, entries)
         current.mark(file, true, null)
-        publish(current.index.workspaceId, current.counts())
+        publish(current)
     }
 
     private suspend fun clear(workspace: String, entries: List<MediaTransferQueueEntity>) {
@@ -403,7 +496,7 @@ class LocalOfflineMediaRepository(
         val fileBlocked = failure == OfflineMediaFailure.SPACE || failure == OfflineMediaFailure.PROTECTED_ORIGINAL
         if (fileBlocked) {
             current.mark(file, false, failure)
-            publish(current.index.workspaceId, current.counts())
+            publish(current)
         }
         try {
             val saved = database.withTransaction {
@@ -415,14 +508,14 @@ class LocalOfflineMediaRepository(
         } catch (error: Exception) {
             if (error.isMediaStorageFull()) {
                 current.mark(file, false, OfflineMediaFailure.SPACE)
-                publish(current.index.workspaceId, current.counts())
+                publish(current)
             }
             throw error
         }
         current.attempts[asset.mediaAssetId] = entry
         if (!fileBlocked) {
             current.markUnavailable(file, null)
-            publish(current.index.workspaceId, current.counts())
+            publish(current)
         }
     }
 }

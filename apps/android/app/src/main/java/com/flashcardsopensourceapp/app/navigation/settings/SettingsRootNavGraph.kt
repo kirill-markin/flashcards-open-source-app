@@ -60,10 +60,12 @@ import com.flashcardsopensourceapp.feature.friendinvite.FriendInvitationDialog
 import com.flashcardsopensourceapp.feature.friendinvite.FriendInvitationShareEffect
 import com.flashcardsopensourceapp.feature.friendinvite.FriendInvitationViewModel
 import com.flashcardsopensourceapp.feature.friendinvite.createFriendInvitationViewModelFactory
+import com.flashcardsopensourceapp.feature.review.R as ReviewR
 import com.flashcardsopensourceapp.feature.review.reaction.TestAnimationsRoute
 import com.flashcardsopensourceapp.feature.settings.LocalSettingsStyles
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.feature.settings.SettingsFriendInviteAvailability
+import com.flashcardsopensourceapp.feature.settings.OfflineMediaRoute
 import com.flashcardsopensourceapp.feature.settings.SettingsRoute
 import com.flashcardsopensourceapp.feature.settings.SettingsSchedulingSection
 import com.flashcardsopensourceapp.feature.settings.SettingsStylePreviewPanel
@@ -219,6 +221,9 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             onOpenCurrentWorkspace = {
                 navController.navigate(route = SettingsCurrentWorkspaceDestination.route)
             },
+            onOpenOfflineMedia = {
+                navController.navigate(route = SettingsOfflineMediaDestination.route)
+            },
             onOpenReviewReminders = {
                 navController.navigate(route = SettingsNotificationsDestination.route)
             },
@@ -361,6 +366,18 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             onBack = {
                 navController.popBackStack()
             }
+        )
+    }
+
+    composable(route = SettingsOfflineMediaDestination.route) {
+        val media = appGraph.offlineMediaRepository
+        val status by media.status.collectAsStateWithLifecycle()
+        OfflineMediaRoute(
+            status = status,
+            generationFailedLabel = stringResource(ReviewR.string.review_media_processing_failed),
+            onDownloadAll = media::downloadAll,
+            onAllowCellular = media::setAllowCellular,
+            onBack = { navController.popBackStack() }
         )
     }
 

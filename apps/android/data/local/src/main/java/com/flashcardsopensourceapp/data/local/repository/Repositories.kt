@@ -214,6 +214,8 @@ interface ReviewRepository {
 
     fun observeReviewMediaAssets(): Flow<List<MediaAsset>>
 
+    suspend fun loadCachedReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile
+
     suspend fun loadReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile
 
     suspend fun loadReviewMediaAssetDownloadUrl(mediaAssetId: String): MediaAssetDownloadUrl
