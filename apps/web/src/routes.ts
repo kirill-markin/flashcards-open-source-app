@@ -82,6 +82,7 @@ export const settingsTestAppPlatformLinksRoute: string = "/settings/test/app-pla
 export const settingsTestCatalogImportSuccessRoute: string = "/settings/test/catalog-import-success";
 export const settingsTestLocalSyncDiagnosticsRoute: string = "/settings/test/local-sync-diagnostics";
 export const settingsSchedulerRoute: string = "/settings/scheduling";
+export const settingsOfflineMediaRoute: string = "/settings/offline-media";
 export const settingsNotificationsRoute: string = "/settings/review-reminders";
 export const settingsAccessDetailRoutePattern: string = "/settings/access/:accessKind";
 export const accountStatusRoute: string = "/settings/account-status";

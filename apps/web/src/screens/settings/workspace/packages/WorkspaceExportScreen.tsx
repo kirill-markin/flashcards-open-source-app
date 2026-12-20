@@ -25,6 +25,7 @@ import {
   type WorkspacePackageExportRequest,
 } from "../../../../types";
 import { useWorkspacePath } from "../../../../useWorkspacePath";
+import { formatApproximateBytes } from "../../formatApproximateBytes";
 import { SettingsShell } from "../../SettingsShared";
 
 type PackageMetadataRow = Readonly<{
@@ -36,8 +37,6 @@ type PackageMetadataRow = Readonly<{
 type PackageExportPreviewIdentity = Readonly<{
   workspaceId: string;
 }>;
-
-type NumberFormatter = (value: number, options?: Readonly<Intl.NumberFormatOptions>) => string;
 
 type WorkspaceExportUrlApi = Readonly<{
   createObjectURL: (object: Blob) => string;
@@ -177,26 +176,6 @@ function formatPackageMetadataCreatedAt(
   }
 
   return formatDateTimeValue(dateValue);
-}
-
-function formatApproximateBytes(byteCount: number, formatNumberValue: NumberFormatter): string {
-  const bytesPerKilobyte = 1024;
-  const bytesPerMegabyte = bytesPerKilobyte * 1024;
-  const bytesPerGigabyte = bytesPerMegabyte * 1024;
-
-  if (byteCount < bytesPerKilobyte) {
-    return `${formatNumberValue(byteCount)} B`;
-  }
-
-  if (byteCount < bytesPerMegabyte) {
-    return `${formatNumberValue(byteCount / bytesPerKilobyte, { maximumFractionDigits: 1 })} KB`;
-  }
-
-  if (byteCount < bytesPerGigabyte) {
-    return `${formatNumberValue(byteCount / bytesPerMegabyte, { maximumFractionDigits: 1 })} MB`;
-  }
-
-  return `${formatNumberValue(byteCount / bytesPerGigabyte, { maximumFractionDigits: 1 })} GB`;
 }
 
 export function WorkspaceExportScreen(): ReactElement {
