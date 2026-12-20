@@ -320,13 +320,20 @@ export async function settleOutboxBatch(
       record: PersistedOutboxRecord,
       outcome: OutboxOperationOutcome,
     ): PersistedOutboxRecord | null {
+      const { operation } = record;
+      const pendingReview = operation.entityType === "review_event"
+        || (operation.entityType === "study_action" && operation.payload.kind === "review_rating" && !record.studyAcknowledged);
       if (outcome === null) {
+        if (pendingReview) invalidateLeaderboardEvidence(transaction, workspaceId);
         retainLegacyReview(transaction, continueRequest, scope, record);
         outbox.delete([workspaceId, record.operationId]);
         return null;
       }
       if (record.statusReceipt !== undefined || record.practiceAnswerRejected) return record;
       if (typeof outcome === "string" || "rejectedPracticeError" in outcome) {
+        if (pendingReview && record.reviewDispatched === false && record.attemptCount === 0) {
+          invalidateLeaderboardEvidence(transaction, workspaceId);
+        }
         const next: PersistedOutboxRecord = {
           ...record,
           attemptCount: record.attemptCount + 1,
@@ -383,7 +390,6 @@ export async function settleOutboxBatch(
 
     withSyncCacheOwner(transaction, continueRequest, owner, () => {
       requireCurrentSync();
-      if (outcomes.size > 0) invalidateLeaderboardEvidence(transaction, workspaceId);
       if (!hasReceiptCandidate) {
         for (const [operationId, outcome] of outcomes) {
           const key = [workspaceId, operationId];
