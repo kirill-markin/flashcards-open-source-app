@@ -84,9 +84,13 @@ internal fun bootstrapOperationId(attempt: String, type: SyncEntityType, id: Str
 
 internal data class ReviewHistoryImportBatch(
     val events: JSONArray,
-    val deferredCardIds: Set<String>,
-    val replayOperationIds: Set<String>
-)
+    val deferredHistoryCardIds: Set<String>,
+    val replayOperationIds: Set<String>,
+    val ownershipCardId: String?
+) {
+    val deferredCardIds: Set<String>
+        get() = ownershipCardId?.let { setOf(it) } ?: deferredHistoryCardIds
+}
 
 private data class BootstrapCardAdditions(
     val pendingCreates: Map<String, String>,
@@ -419,7 +423,7 @@ internal class SyncBootstrapLocalStore(
             }
             if (first != null) {
                 if (studyIds.isNotEmpty()) markBootstrapReplay(listOf(first))
-                return@withTransaction batch.copy(deferredCardIds = setOf(first.entityId))
+                return@withTransaction batch.copy(ownershipCardId = first.entityId)
             }
         }
         batch
@@ -541,7 +545,7 @@ internal fun selectReviewHistoryImportBatch(
             events.put(buildReviewHistoryImportEventJson(reviewLog))
         }
     }
-    return ReviewHistoryImportBatch(events, deferredCardIds, replayOperationIds)
+    return ReviewHistoryImportBatch(events, deferredCardIds, replayOperationIds, ownershipCardId = null)
 }
 
 private fun logSkippedReferencedMediaAssetUpload(

@@ -328,6 +328,7 @@ class SyncLocalStore(
         scope: ReviewSyncScope,
         cardReceipts: Map<String, StudyCardReceipt>,
         acceptedIds: List<String>,
+        retainedAcceptedIds: List<String>,
         failures: Map<String, String>,
         refresh: Boolean
     ) = withContext(NonCancellable) {
@@ -348,7 +349,15 @@ class SyncLocalStore(
             if (invalidations.isEmpty() && acceptedIds.isEmpty() && failures.isEmpty()) return@withTransaction null
             val owner = scope.requireOwner(preferencesStore)
             dao.invalidatePull(owner, scope.workspaceId)
-            database.settleStudy(owner, scope.workspaceId, scope.installationId, acceptedIds, failures, refresh, invalidations)
+            val settlement = database.settleStudy(
+                owner, scope.workspaceId, scope.installationId, acceptedIds, failures, refresh, invalidations
+            )
+            for (id in retainedAcceptedIds) {
+                check(id !in settlement.rejected) {
+                    "Accepted study operation '$id' in '${scope.workspaceId}' conflicts with rejection: ${settlement.rejected[id]}"
+                }
+            }
+            settlement
         }
         if (result != null && (acceptedIds.isNotEmpty() || failures.isNotEmpty())) studySettlements.emit(result)
     }

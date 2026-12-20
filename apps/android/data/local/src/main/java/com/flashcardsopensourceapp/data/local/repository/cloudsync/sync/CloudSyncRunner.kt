@@ -591,26 +591,27 @@ private suspend fun pushOutboxBatches(
                 accepted = acknowledgements.filterValues { it.status != RemotePushAcknowledgement.IGNORED }.keys
             )
         } else null
-        // Rejections have no server receipt. Unwind them and their dependents even when we must retry
-        // the ordered writes together. An ignored card receipt is final and safe to release separately.
-        val acceptedStudy = if (orderError == null) studyReceipts else emptyList()
+        val acceptedIds = studyReceipts.map(PersistedOutboxEntry::operationId)
         val cardReceipts = inactivity.mapNotNull { entry ->
             val id = entry.operationId
             val status = acknowledgements[id]?.status
             if (status == null && id !in refusals) return@mapNotNull null
-            if (orderError != null && status != null && status != RemotePushAcknowledgement.IGNORED) return@mapNotNull null
             id to StudyCardReceipt(entry.operation.entityId, status)
         }.toMap()
-        if (acceptedStudy.isNotEmpty() || rejectedStudy.isNotEmpty() || cardReceipts.isNotEmpty()) {
+        // Rejections have no server receipt. Roll back their dependents before any history request,
+        // even when ordered writes must retry together. Ignored card receipts are final too.
+        val deferAccepted = pendingHistoryImport != null || orderError != null
+        val immediateCards = if (deferAccepted) cardReceipts.filterValues {
+            it.acknowledgement == null || it.acknowledgement == RemotePushAcknowledgement.IGNORED
+        } else emptyMap()
+        if (deferAccepted && (rejectedStudy.isNotEmpty() || immediateCards.isNotEmpty())) {
             syncLocalStore.acknowledgeStudyPush(
                 scope = syncSession.reviewScope(workspaceId, cloudSettings.installationId),
-                cardReceipts = cardReceipts,
-                acceptedIds = acceptedStudy.map(PersistedOutboxEntry::operationId),
+                cardReceipts = immediateCards,
+                acceptedIds = emptyList(),
+                retainedAcceptedIds = acceptedIds,
                 failures = rejectedStudy,
-                refresh = acceptedStudy.any { entry ->
-                    val hotId = acknowledgements.getValue(entry.operationId).resultingHotChangeId
-                    hotId != null && hotId <= (bootstrapState?.lastHotCursor ?: 0L)
-                }
+                refresh = false
             )
         }
         if (orderError != null) error(orderError)
@@ -624,7 +625,47 @@ private suspend fun pushOutboxBatches(
                         receipt.entityType == entry.operation.entityType.toRemoteValue() && receipt.entityId == entry.operation.entityId
                 }) { "Cannot confirm the first upload to '$workspaceId'. Retry sync to verify the remote workspace." }
                 syncLocalStore.acknowledgeBootstrap(requireNotNull(pendingScope), dispatchNonce)
+                if (pendingHistoryImport?.ownershipCardId != null) {
+                    syncLocalStore.markReviewHistoryImportComplete(pendingScope)
+                    pendingHistoryImport = null
+                }
             }
+        }
+        val historyImport = pendingHistoryImport
+        if (historyImport != null && historyImport.deferredHistoryCardIds.isNotEmpty() && unacknowledged.isEmpty()) {
+            val confirmedParents = acknowledged.mapNotNull { entry ->
+                val operation = entry.operation
+                val card = operation.payload as? SyncOperationPayload.Card
+                operation.entityId.takeIf {
+                    card != null && !operation.statusOnly && it in historyImport.deferredHistoryCardIds
+                }
+            }
+            if (confirmedCardIds.addAll(confirmedParents)) {
+                // Keep the replay prefix retryable if the import fails after the server accepts the cards.
+                val imported = importReviewHistoryWithForkRecovery(
+                    cloudSettings, workspaceId, syncSession, appVersion, remoteService, syncLocalStore,
+                    historyImport.workspaceForkRecoveryState, workspaceForkRecoveryMode,
+                    deferredGuideOwners, confirmedCardIds, historyImport.deferredHistoryCardIds
+                )
+                pendingHistoryImport = imported.takeIf { it.pending }
+            }
+        }
+        // Keep grades queued through import so a retry cannot reclassify them as legacy reviews.
+        val retryStudy = pendingHistoryImport != null && unacknowledged.isNotEmpty()
+        val remainingCards = cardReceipts - immediateCards.keys
+        val remainingFailures = if (deferAccepted) emptyMap() else rejectedStudy
+        if (!retryStudy && (acceptedIds.isNotEmpty() || remainingFailures.isNotEmpty() || remainingCards.isNotEmpty())) {
+            syncLocalStore.acknowledgeStudyPush(
+                scope = syncSession.reviewScope(workspaceId, cloudSettings.installationId),
+                cardReceipts = remainingCards,
+                acceptedIds = acceptedIds,
+                retainedAcceptedIds = emptyList(),
+                failures = remainingFailures,
+                refresh = acceptedIds.any { id ->
+                    val hotId = acknowledgements.getValue(id).resultingHotChangeId
+                    hotId != null && hotId <= (bootstrapState?.lastHotCursor ?: 0L)
+                }
+            )
         }
         val (acknowledgedStatuses, acknowledgedOther) = otherReceipts.partition { entry ->
             val card = entry.operation.payload as? SyncOperationPayload.Card
@@ -633,25 +674,6 @@ private suspend fun pushOutboxBatches(
         for (entry in acknowledgedStatuses) {
             acknowledgedStatusOperations.getOrPut(entry.operation.entityId, ::mutableSetOf).add(entry.operationId)
             retainedStatusOperationIds.add(entry.operationId)
-        }
-        val historyImport = pendingHistoryImport
-        if (historyImport != null && unacknowledged.isEmpty()) {
-            val confirmedParents = acknowledged.mapNotNull { entry ->
-                val operation = entry.operation
-                val card = operation.payload as? SyncOperationPayload.Card
-                operation.entityId.takeIf {
-                    card != null && !operation.statusOnly && it in historyImport.deferredCardIds
-                }
-            }
-            if (confirmedCardIds.addAll(confirmedParents)) {
-                // Keep the replay prefix retryable if the import fails after the server accepts the cards.
-                val imported = importReviewHistoryWithForkRecovery(
-                    cloudSettings, workspaceId, syncSession, appVersion, remoteService, syncLocalStore,
-                    historyImport.workspaceForkRecoveryState, workspaceForkRecoveryMode,
-                    deferredGuideOwners, confirmedCardIds, historyImport.deferredCardIds
-                )
-                pendingHistoryImport = imported.takeIf { it.deferredCardIds.isNotEmpty() }
-            }
         }
         // A losing write creates no hot change, and duplicate receipts can name an old winner.
         // Keep the writes retryable until the first bootstrap row and the receipts commit together.
@@ -1038,9 +1060,12 @@ private data class BootstrapHydrationState(
 )
 
 private data class ReviewHistoryImportState(
-    val deferredCardIds: Set<String>,
+    val deferredHistoryCardIds: Set<String>,
+    val ownershipCardId: String?,
     val workspaceForkRecoveryState: WorkspaceForkRecoveryState
-)
+) {
+    val pending: Boolean get() = ownershipCardId != null || deferredHistoryCardIds.isNotEmpty()
+}
 
 private data class WorkspaceForkRecoveryState(
     val recoveredConflicts: Set<WorkspaceForkRecoveryKey>
@@ -1286,7 +1311,7 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                     confirmedCardIds = confirmedCardIds,
                     retryCardIds = null
                 )
-                pendingHistoryImport = importState.takeIf { it.deferredCardIds.isNotEmpty() }
+                pendingHistoryImport = importState.takeIf { it.pending }
                 recoveryState = importState.workspaceForkRecoveryState
             } else if (caller == BootstrapCaller.SOURCE_REPLAY) {
                 // Full sync needs the personal stack from hot pull to attribute shared history. Replay can end here.
@@ -1351,7 +1376,7 @@ private suspend fun importReviewHistoryWithForkRecovery(
             if (batch.deferredCardIds.isEmpty()) {
                 syncLocalStore.markReviewHistoryImportComplete(scope)
             }
-            return ReviewHistoryImportState(batch.deferredCardIds, recoveryState)
+            return ReviewHistoryImportState(batch.deferredHistoryCardIds, batch.ownershipCardId, recoveryState)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
