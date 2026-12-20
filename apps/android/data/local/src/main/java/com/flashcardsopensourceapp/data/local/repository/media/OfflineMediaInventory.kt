@@ -39,6 +39,7 @@ internal class OfflineMediaInventory(
     private val errors = mutableMapOf<OfflineFile, OfflineMediaFailure>()
     private val failureCounts = unresolved.groupingBy { it }.eachCount().toMutableMap()
     private val sessionErrors = mutableSetOf<OfflineFile>()
+    val unreadable = mutableSetOf<OfflineFile>()
     private var available = 0
     private var bytes = 0L
 
@@ -68,14 +69,19 @@ internal class OfflineMediaInventory(
     }
 
     fun counts(): OfflineMediaCounts {
-        val failures = failureCounts.toMap()
+        val failures = failureCounts.toMutableMap()
+        if (unreadable.isNotEmpty()) {
+            val reason = OfflineMediaFailure.CORRUPT
+            failures[reason] = failures.getOrDefault(reason, 0) + unreadable.size
+        }
         val downloadable = files.size - available - (failures[OfflineMediaFailure.PROTECTED_ORIGINAL] ?: 0) -
             (failures[OfflineMediaFailure.SYNCING] ?: 0)
-        return OfflineMediaCounts(files.size + unresolved.size, available, bytes, downloadable, failures)
+        return OfflineMediaCounts(files.size + unresolved.size, available - unreadable.size, bytes, downloadable, failures)
     }
 
     fun mark(file: OfflineFile, ready: Boolean, failure: OfflineMediaFailure?) {
         val state = verified.getValue(file)
+        if (!ready) unreadable.remove(file)
         if (state.value != ready) {
             available += if (ready) 1 else -1
             bytes += if (ready) file.size else -file.size

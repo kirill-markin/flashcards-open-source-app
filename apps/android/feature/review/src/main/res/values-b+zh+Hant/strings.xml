@@ -87,6 +87,7 @@
     <string name="review_media_audio_stop">停止播放 %1$s</string>
     <string name="review_media_copy_link">複製連結</string>
     <string name="review_media_image_label">受管理的圖片</string>
+    <string name="review_media_download">下載</string>
     <string name="review_media_loading">正在載入媒體…</string>
     <string name="review_media_open_attachment">開啟</string>
     <string name="review_media_processing">正在處理圖片…</string>

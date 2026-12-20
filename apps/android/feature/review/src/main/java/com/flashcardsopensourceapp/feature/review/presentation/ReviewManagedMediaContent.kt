@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.feature.review
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.graphics.ImageDecoder
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +71,7 @@ import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
 import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaFailure
+import com.flashcardsopensourceapp.data.local.model.media.ReviewImageDecode
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAvailability
 import com.flashcardsopensourceapp.data.local.model.media.ManagedMediaReferenceState
 import kotlinx.coroutines.CancellationException
@@ -78,7 +80,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
+private const val reviewMediaDownloadTimeoutMillis = 120_000L
 private val reviewManagedMediaIconSize = 22.dp
 private val reviewManagedMediaCompactIconSize = 18.dp
 private val reviewManagedMediaActionIconSize = 18.dp
@@ -203,7 +207,7 @@ internal fun ReviewManagedMediaContent(
         val prepared = remember(reviewImagePreparer) { reviewImagePreparer.resolvedImageFile(mediaAsset) }
         val availability by observation.collectAsStateWithLifecycle(
             initialValue = if (prepared == null) {
-                ReviewMediaAvailability.Pending
+                ReviewMediaAvailability.Checking
             } else {
                 ReviewMediaAvailability.Available(mediaAsset.sha256)
             }
@@ -214,11 +218,18 @@ internal fun ReviewManagedMediaContent(
         var requestError by remember(scanFailure?.scope ?: availability) { mutableStateOf<OfflineMediaFailure?>(null) }
         fun retry() {
             if (requesting) return
+            val pendingDownload = availability == ReviewMediaAvailability.Pending
             requesting = true
             scope.launch {
                 try {
-                    val _ = mediaFiles.loadFile(mediaAsset.mediaAssetId)
-                    requestError = null
+                    val file = if (pendingDownload) {
+                        withTimeoutOrNull(reviewMediaDownloadTimeoutMillis) {
+                            mediaFiles.loadFile(mediaAsset.mediaAssetId)
+                        }
+                    } else {
+                        mediaFiles.loadFile(mediaAsset.mediaAssetId)
+                    }
+                    requestError = if (file == null) OfflineMediaFailure.TEMPORARY else null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -238,10 +249,11 @@ internal fun ReviewManagedMediaContent(
             state == ReviewMediaAvailability.WaitingForWifi -> CoreR.string.offline_media_wifi_waiting
             else -> null
         }
+        val pending = state == ReviewMediaAvailability.Pending && !requesting && message == null
         val onRetry = when (error) {
             OfflineMediaFailure.PROTECTED_ORIGINAL, OfflineMediaFailure.UNREGISTERED,
             OfflineMediaFailure.SYNCING, OfflineMediaFailure.MISSING -> null
-            else -> if (message != null) ::retry else null
+            else -> if (message != null || pending) ::retry else null
         }
         when {
             category == ReviewManagedMediaCategory.VIDEO || category == ReviewManagedMediaCategory.ATTACHMENT ->
@@ -253,12 +265,23 @@ internal fun ReviewManagedMediaContent(
                     onRetry = onRetry
                 )
             message != null -> ReviewFileProblem(label, message, onRetry)
+            pending -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                ReviewFileLoading(label, category, presentation)
+                ReviewDownloadButton(enabled = true, onClick = ::retry)
+            }
             requesting || !available -> ReviewFileLoading(label, category, presentation)
             category == ReviewManagedMediaCategory.IMAGE -> ReviewManagedMediaImageFile(
                 mediaAsset, label, imageContentDescription, reviewImagePreparer, presentation, mediaFiles, ::retry
             )
             else -> ReviewManagedMediaAudio(mediaAsset, label, categoryLabel, reviewAudioPlayback)
         }
+    }
+}
+
+@Composable
+private fun ReviewDownloadButton(enabled: Boolean, onClick: () -> Unit) {
+    TextButton(enabled = enabled, onClick = onClick, modifier = Modifier.testTag("review_media_download")) {
+        Text(stringResource(R.string.review_media_download))
     }
 }
 
@@ -339,6 +362,9 @@ private fun ReviewManagedMediaImageFile(
                 imageContentDescription = imageContentDescription,
                 imageFile = state.imageFile,
                 presentation = presentation,
+                reportDecode = remember(mediaFiles.offline, state.imageFile) {
+                    mediaFiles.offline.imageDecodeReporter(state.imageFile.mediaFile)
+                },
                 onImageLoadFailed = { reviewImagePreparer.forgetResolvedImageFile(mediaAsset) },
                 onRetry = { attempt++ }
             )
@@ -352,6 +378,7 @@ private fun ReviewManagedMediaImage(
     imageContentDescription: String?,
     imageFile: ReviewResolvedImageFile,
     presentation: ReviewManagedMediaPresentation,
+    reportDecode: (ReviewImageDecode) -> Unit,
     onImageLoadFailed: () -> Unit,
     onRetry: () -> Unit
 ) {
@@ -399,9 +426,14 @@ private fun ReviewManagedMediaImage(
                         .clip(shape = RoundedCornerShape(reviewManagedMediaImageCornerRadius))
                 )
             },
-            onError = {
-                onImageLoadFailed()
-                decodeFailed = true
+            onSuccess = { reportDecode(ReviewImageDecode.READABLE) },
+            onError = { state ->
+                val error = state.result.throwable
+                if (error !is CancellationException) {
+                    if (error.isConfirmedImageDecodeFailure()) reportDecode(ReviewImageDecode.UNREADABLE)
+                    onImageLoadFailed()
+                    decodeFailed = true
+                }
             },
             modifier = Modifier.reviewManagedMediaImageFrame(
                 sizeModifier = imageSizeModifier,
@@ -409,6 +441,14 @@ private fun ReviewManagedMediaImage(
             )
         )
     }
+}
+
+private fun Throwable.isConfirmedImageDecodeFailure(): Boolean = when (this) {
+    is ImageDecoder.DecodeException ->
+        error == ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA || error == ImageDecoder.DecodeException.SOURCE_INCOMPLETE
+    // Coil's BitmapFactoryDecoder throws this only after checking for source read errors.
+    is IllegalStateException -> message?.startsWith("BitmapFactory returned a null bitmap.") == true
+    else -> false
 }
 
 private fun Modifier.reviewManagedMediaImageFrame(
@@ -637,6 +677,8 @@ private fun ReviewManagedMediaAttachment(
                         Spacer(modifier = Modifier.size(4.dp))
                         Text(text = stringResource(id = R.string.review_media_open_attachment))
                     }
+                } else if (onRetry != null && message == null) {
+                    ReviewDownloadButton(enabled = !isActionRunning, onClick = onRetry)
                 } else if (onRetry != null) {
                     TextButton(
                         enabled = !isActionRunning,

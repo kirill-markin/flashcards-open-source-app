@@ -36,7 +36,10 @@ data class OfflineMediaStatus(
         !checking && !downloading
 }
 
+enum class ReviewImageDecode { READABLE, UNREADABLE }
+
 sealed interface ReviewMediaAvailability {
+    data object Checking : ReviewMediaAvailability
     data object Pending : ReviewMediaAvailability
     data object WaitingForWifi : ReviewMediaAvailability
     data class Available(val sha256: String) : ReviewMediaAvailability
@@ -52,5 +55,6 @@ interface OfflineMediaRepository {
     fun downloadAll()
     fun prioritizeReview(workspaceId: String, currentCardId: String?, nextCardId: String?)
     fun observeReload(workspaceId: String, mediaAssetId: String): Flow<ReviewMediaAvailability>
+    fun imageDecodeReporter(file: ReviewMediaAssetFile): (ReviewImageDecode) -> Unit
     fun classify(error: Throwable): OfflineMediaFailure
 }
