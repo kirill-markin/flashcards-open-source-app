@@ -91,6 +91,28 @@ data class PendingStudyRow(
     val dispatched: Boolean
 )
 
+@Entity(
+    tableName = "study_invalidations",
+    foreignKeys = [ForeignKey(
+        entity = OutboxEntryEntity::class, parentColumns = ["outboxEntryId"],
+        childColumns = ["operationId"], onDelete = ForeignKey.CASCADE
+    )]
+)
+data class StudyInvalidation(@PrimaryKey val operationId: String, val refused: Boolean)
+
+data class StudyInvalidationTarget(val operationId: String, val workspaceId: String, val cardId: String)
+
+@Entity(
+    tableName = "study_pulls", primaryKeys = ["ownerKey", "workspaceId"],
+    foreignKeys = [ForeignKey(
+        entity = ReviewModeSyncStateEntity::class, parentColumns = ["ownerKey", "workspaceId"],
+        childColumns = ["ownerKey", "workspaceId"], onDelete = ForeignKey.CASCADE
+    )]
+)
+data class StudyPull(val ownerKey: String, val workspaceId: String, val requestId: String, val afterCancellation: Long)
+
+data class StudyWriteOrder(val operationId: String, val enqueueOrder: Long)
+
 private const val pending = """
     SELECT o.* FROM study_pending p JOIN outbox_entries o ON p.operationId = o.outboxEntryId
     WHERE p.ownerKey = :owner AND p.workspaceId = :workspace
@@ -109,6 +131,49 @@ interface StudyDao {
 
     @Upsert
     suspend fun index(row: PendingStudyRow)
+
+    @Upsert
+    suspend fun beginPull(pull: StudyPull)
+
+    @Query("DELETE FROM study_pulls WHERE ownerKey = :owner AND workspaceId = :workspace AND requestId = :request")
+    suspend fun finishPull(owner: String, workspace: String, request: String): Int
+
+    @Query("DELETE FROM study_pulls WHERE ownerKey = :owner AND workspaceId = :workspace")
+    suspend fun invalidatePull(owner: String, workspace: String)
+
+    @Upsert
+    suspend fun invalidate(row: StudyInvalidation)
+
+    @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM outbox_entries o JOIN study_invalidations i ON i.operationId = o.outboxEntryId
+            WHERE o.workspaceId = :workspace AND o.entityType = 'card' AND o.entityId = :card AND i.refused = 0
+              AND o.rowid > COALESCE((SELECT rowid FROM outbox_entries WHERE outboxEntryId = :action), 0)
+        )
+    """)
+    suspend fun invalidated(workspace: String, card: String, action: String): Boolean
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM cards WHERE cardId = :card AND workspaceId = :workspace
+            AND deletedAtMillis IS NULL AND status = 'active')
+    """)
+    suspend fun activeCard(workspace: String, card: String): Boolean
+
+    @Query("""
+        SELECT i.operationId, o.workspaceId, o.entityId AS cardId
+        FROM study_invalidations i JOIN outbox_entries o ON o.outboxEntryId = i.operationId
+        WHERE i.operationId IN (:ids)
+    """)
+    suspend fun invalidations(ids: List<String>): List<StudyInvalidationTarget>
+
+    @Query("UPDATE study_invalidations SET refused = 1 WHERE operationId IN (:ids)")
+    suspend fun refuseInvalidations(ids: List<String>)
+
+    @Query("DELETE FROM study_invalidations WHERE operationId IN (:ids)")
+    suspend fun releaseInvalidations(ids: List<String>)
+
+    @Query("SELECT outboxEntryId AS operationId, rowid AS enqueueOrder FROM outbox_entries WHERE outboxEntryId IN (:ids)")
+    suspend fun writeOrder(ids: List<String>): List<StudyWriteOrder>
 
     @Query("$pending AND o.installationId = :installation AND p.cardId = :card ORDER BY o.rowid DESC LIMIT 1")
     suspend fun predecessor(owner: String, workspace: String, installation: String, card: String): OutboxEntryEntity?

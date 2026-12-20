@@ -248,7 +248,7 @@ class LocalSyncRepositoryHotRowReplayTest {
         database.close()
 
         environment = openEnvironment()
-        assertEquals(37, environment.database.openHelper.writableDatabase.version)
+        assertEquals(38, environment.database.openHelper.writableDatabase.version)
         assertEquals(installationId, environment.cloudPreferencesStore.currentCloudSettings().installationId)
         assertEquals(dirtyCard, environment.database.cardDao().loadCard(dirtyCard.cardId))
         assertEquals(legacyOutbox, environment.database.outboxDao().loadAllOutboxEntries(workspaceId))

@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.database.review.StudyPull
 import com.flashcardsopensourceapp.data.local.database.review.StudyState
 import com.flashcardsopensourceapp.data.local.model.review.StudyPage
 import com.flashcardsopensourceapp.data.local.model.review.StudySettlement
@@ -123,6 +124,8 @@ internal fun bootstrapScope(apiBaseUrl: String, installationId: String, workspac
     sha256Hex(JSONArray(listOf(apiBaseUrl, installationId, workspaceId, userId)).toString().toByteArray())
 
 private const val retainedCardReceiptKey = "_localRetainedCardReceipt"
+
+internal data class StudyCardReceipt(val cardId: String, val acknowledgement: RemotePushAcknowledgement?)
 
 class SyncLocalStore(
     private val database: AppDatabase,
@@ -323,15 +326,31 @@ class SyncLocalStore(
 
     internal suspend fun acknowledgeStudyPush(
         scope: ReviewSyncScope,
+        cardReceipts: Map<String, StudyCardReceipt>,
         acceptedIds: List<String>,
         failures: Map<String, String>,
         refresh: Boolean
     ) = withContext(NonCancellable) {
         val result = database.withTransaction {
+            val dao = database.studyDao()
+            val writes = dao.invalidations(cardReceipts.keys.toList())
+            check(writes.all {
+                it.workspaceId == scope.workspaceId && it.cardId == cardReceipts.getValue(it.operationId).cardId
+            }) { "Card invalidation moved during push for '${scope.workspaceId}'." }
+            val (refused, acknowledged) = writes.partition { cardReceipts.getValue(it.operationId).acknowledgement == null }
+            if (refused.isNotEmpty()) dao.refuseInvalidations(refused.map { it.operationId })
+            // An ignored write must stay released on replay. A duplicate or combined edit can still
+            // have lost the status comparison, so only a fresh study page can confirm eligibility.
+            if (acknowledged.isNotEmpty()) dao.releaseInvalidations(acknowledged.map { it.operationId })
+            val invalidations = acknowledged.filter {
+                cardReceipts.getValue(it.operationId).acknowledgement != RemotePushAcknowledgement.IGNORED
+            }
+            if (invalidations.isEmpty() && acceptedIds.isEmpty() && failures.isEmpty()) return@withTransaction null
             val owner = scope.requireOwner(preferencesStore)
-            database.settleStudy(owner, scope.workspaceId, scope.installationId, acceptedIds, failures, refresh)
+            dao.invalidatePull(owner, scope.workspaceId)
+            database.settleStudy(owner, scope.workspaceId, scope.installationId, acceptedIds, failures, refresh, invalidations)
         }
-        studySettlements.emit(result)
+        if (result != null && (acceptedIds.isNotEmpty() || failures.isNotEmpty())) studySettlements.emit(result)
     }
 
     internal suspend fun acknowledgeOutboxPush(
@@ -1058,10 +1077,19 @@ class SyncLocalStore(
 
     internal suspend fun hasPendingStudy(workspaceId: String): Boolean = database.studyDao().pendingCount(workspaceId) > 0
 
-    internal suspend fun studyCursor(scope: ReviewSyncScope): Long = studyState(scope)?.requestedCursor ?: 0L
+    internal suspend fun beginStudyPull(scope: ReviewSyncScope): StudyPull = database.withTransaction {
+        val dao = database.studyDao()
+        val owner = scope.requireOwner(preferencesStore)
+        dao.ensureScope(owner, scope.workspaceId)
+        val after = dao.state(owner, scope.workspaceId)?.requestedCursor ?: 0L
+        StudyPull(owner, scope.workspaceId, UUID.randomUUID().toString(), after).also { dao.beginPull(it) }
+    }
 
     internal suspend fun resetStudyCursor(scope: ReviewSyncScope) = database.withTransaction {
-        studyState(scope)?.let { database.studyDao().saveState(it.copy(replayCancellations = true)) }
+        val dao = database.studyDao()
+        val owner = scope.requireOwner(preferencesStore)
+        dao.invalidatePull(owner, scope.workspaceId)
+        dao.state(owner, scope.workspaceId)?.let { dao.saveState(it.copy(replayCancellations = true)) }
     }
 
     internal suspend fun finishStudyRefresh(scope: ReviewSyncScope): String? = database.withTransaction {
@@ -1128,10 +1156,14 @@ class SyncLocalStore(
         nextHotChangeId: Long?,
         study: StudyPage?,
         deviceAheadMillis: Long?,
-        afterCancellation: Long,
+        studyPull: StudyPull,
         reviewDeferralsIncluded: Boolean
     ): Set<String> = database.withTransaction {
         val owner = scope.requireOwner(preferencesStore)
+        // The cancellation cursor need not change when a newer stack or card receipt wins.
+        check(database.studyDao().finishPull(owner, scope.workspaceId, studyPull.requestId) == 1) {
+            "Study pull '${studyPull.requestId}' was superseded in '${scope.workspaceId}'. Retry sync."
+        }
         check(reviewDeferralsIncluded || changes.none { it.entityType is PersonalSyncEntityType }) {
             "Unexpected private change in a shared pull for '${scope.workspaceId}'."
         }
@@ -1146,7 +1178,9 @@ class SyncLocalStore(
             fieldPath = "pull.changes"
         )
         if (study != null) {
-            database.applyStudyPage(owner, scope.workspaceId, afterCancellation, study, deviceAheadMillis, timeProvider.currentTimeMillis())
+            database.applyStudyPage(
+                owner, scope.workspaceId, studyPull.afterCancellation, study, deviceAheadMillis, timeProvider.currentTimeMillis()
+            )
         }
         if (!reviewDeferralsIncluded && hasDeferralSnapshot(scope)) {
             database.syncStateDao().saveReviewDeferralSnapshot(ReviewDeferralSnapshot(owner, scope.workspaceId, null))

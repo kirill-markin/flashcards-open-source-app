@@ -25,9 +25,11 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapE
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePushAcknowledgement
 import com.flashcardsopensourceapp.data.local.cloud.sync.PracticeHistoryCursor
+import com.flashcardsopensourceapp.data.local.cloud.sync.StudyCardReceipt
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncHistoryPageStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.cloud.identity.syncWorkspaceForkRequiredErrorCode
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.buildCardMetadataJsonObject
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceStillPendingException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
@@ -394,6 +396,43 @@ private fun PersistedOutboxEntry.bootstrapWriteKeyOrNull(): String? {
     return bootstrapWriteKey(type, operation.entityId, operationId)
 }
 
+private fun PersistedOutboxEntry.invalidatesStudy(): Boolean {
+    val card = operation.payload as? SyncOperationPayload.Card ?: return false
+    return (card.contentOnly || operation.statusOnly) &&
+        (card.payload.status == CardStatus.SUSPENDED || card.payload.deletedAt != null)
+}
+
+private fun studyReceiptOrderError(
+    entries: List<PersistedOutboxEntry>, pending: Map<String, String?>, accepted: Set<String>
+): String? {
+    val pendingByCard = mutableMapOf<String, String>()
+    var pendingStudy: String? = null
+    for (entry in entries) {
+        val id = entry.operationId
+        val payload = entry.operation.payload
+        val card = when (payload) {
+            is SyncOperationPayload.Study -> payload.entry.payload.cardId
+            is SyncOperationPayload.Card -> {
+                if (payload.payload.status == null && !entry.invalidatesStudy()) continue
+                entry.operation.entityId
+            }
+            else -> continue
+        }
+        if (id in pending) {
+            pendingByCard[card] = id
+            if (payload is SyncOperationPayload.Study) pendingStudy = id
+        } else if (id in accepted) {
+            // Status overlays are per card, but every study tap shares the workspace stack.
+            val earlier = pendingByCard[card] ?: if (payload is SyncOperationPayload.Study) pendingStudy else null
+            if (earlier != null) {
+                val reason = pending[earlier] ?: "No matching acknowledgment."
+                return "Operation '$earlier' is still pending before '$id' on card '$card'. $reason Retry sync."
+            }
+        }
+    }
+    return null
+}
+
 private suspend fun pushOutboxBatches(
     cloudSettings: CloudSettings,
     workspaceId: String,
@@ -511,11 +550,12 @@ private suspend fun pushOutboxBatches(
             Log.w("ReviewSync", "event=practice_rejected operationId=$operationId attemptId=$attemptId reason=$reason")
             "$attemptId — $reason"
         }
-        val rejectedStudy = pushResponse.rejectedStudy.filter { (id, result) ->
-            val operation = submittedById[id]?.operation
-            operation?.payload is SyncOperationPayload.Study && operation.entityType.toRemoteValue() == result.entityType &&
-                operation.entityId == result.entityId
-        }.mapValues { it.value.error }
+        val refusals = pushResponse.rejections.filter { (id, result) ->
+            val operation = submittedById[id]?.operation ?: return@filter false
+            operation.entityType.toRemoteValue() == result.entityType && operation.entityId == result.entityId
+        }
+        val rejectedStudy = refusals.filterKeys { submittedById.getValue(it).operation.payload is SyncOperationPayload.Study }
+            .mapValues { it.value.error }
         val rejected = superseded.keys.intersect(pushResponse.operationFailures.keys)
         val acknowledgements = pushResponse.operations.filter { result ->
             val submitted = submittedById[result.operationId]?.operation ?: return@filter false
@@ -541,19 +581,39 @@ private suspend fun pushOutboxBatches(
         val (acknowledged, unacknowledged) = outboxEntries.filterNot {
             it.operationId in rejected || it.operationId in refusedPractice || it.operationId in rejectedStudy
         }.partition { entry -> entry.operationId in acknowledgements }
-        // Rejections have no server receipt. Commit them and their dependents before any further network I/O.
         val (studyReceipts, otherReceipts) = acknowledged.partition { it.operation.payload is SyncOperationPayload.Study }
-        if (studyReceipts.isNotEmpty() || rejectedStudy.isNotEmpty()) {
+        val inactivity = outboxEntries.filter(PersistedOutboxEntry::invalidatesStudy)
+        val orderError = if (unacknowledged.isNotEmpty()) {
+            studyReceiptOrderError(
+                entries = outboxEntries,
+                // Refused card writes still overlay canonical status until they leave the outbox.
+                pending = unacknowledged.associate { it.operationId to pushResponse.operationFailures[it.operationId] },
+                accepted = acknowledgements.filterValues { it.status != RemotePushAcknowledgement.IGNORED }.keys
+            )
+        } else null
+        // Rejections have no server receipt. Unwind them and their dependents even when we must retry
+        // the ordered writes together. An ignored card receipt is final and safe to release separately.
+        val acceptedStudy = if (orderError == null) studyReceipts else emptyList()
+        val cardReceipts = inactivity.mapNotNull { entry ->
+            val id = entry.operationId
+            val status = acknowledgements[id]?.status
+            if (status == null && id !in refusals) return@mapNotNull null
+            if (orderError != null && status != null && status != RemotePushAcknowledgement.IGNORED) return@mapNotNull null
+            id to StudyCardReceipt(entry.operation.entityId, status)
+        }.toMap()
+        if (acceptedStudy.isNotEmpty() || rejectedStudy.isNotEmpty() || cardReceipts.isNotEmpty()) {
             syncLocalStore.acknowledgeStudyPush(
-                scope = requireNotNull(uploadScope),
-                acceptedIds = studyReceipts.map(PersistedOutboxEntry::operationId),
+                scope = syncSession.reviewScope(workspaceId, cloudSettings.installationId),
+                cardReceipts = cardReceipts,
+                acceptedIds = acceptedStudy.map(PersistedOutboxEntry::operationId),
                 failures = rejectedStudy,
-                refresh = studyReceipts.any { entry ->
+                refresh = acceptedStudy.any { entry ->
                     val hotId = acknowledgements.getValue(entry.operationId).resultingHotChangeId
                     hotId != null && hotId <= (bootstrapState?.lastHotCursor ?: 0L)
                 }
             )
         }
+        if (orderError != null) error(orderError)
         if (dispatchNonce != null) {
             val parents = otherReceipts.filter { it.bootstrapWriteKeyOrNull() != null }
             if (parents.isNotEmpty()) {
@@ -715,7 +775,8 @@ private suspend fun pullAndReconcileHotState(
     var studyUnavailable = false
     var studyComplete = true
     while (hasMoreHotChanges) {
-        val afterCancellation = syncLocalStore.studyCursor(reviewScope)
+        val studyPull = syncLocalStore.beginStudyPull(reviewScope)
+        val afterCancellation = studyPull.afterCancellation
         val pullResponse = try {
             remoteService.pull(
                 apiBaseUrl = syncSession.apiBaseUrl,
@@ -777,7 +838,7 @@ private suspend fun pullAndReconcileHotState(
             nextHotChangeId = nextCursor.takeUnless { preservePendingRows },
             study = study,
             deviceAheadMillis = pullResponse.deviceAheadMillis,
-            afterCancellation = afterCancellation,
+            studyPull = studyPull,
             reviewDeferralsIncluded = pullResponse.reviewDeferralsIncluded
         )
         unreconciledStatuses.keys.removeAll(observedStatusCards)

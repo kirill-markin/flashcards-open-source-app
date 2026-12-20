@@ -3,6 +3,7 @@ package com.flashcardsopensourceapp.data.local.cloud.sync
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
 import com.flashcardsopensourceapp.data.local.database.review.StudyCancellationRow
+import com.flashcardsopensourceapp.data.local.database.review.StudyInvalidationTarget
 import com.flashcardsopensourceapp.data.local.database.review.StudyState
 import com.flashcardsopensourceapp.data.local.database.review.StudyScheduleReceipt
 import com.flashcardsopensourceapp.data.local.model.review.StudyAction
@@ -74,7 +75,8 @@ private fun List<StudyEntry>.accept(entry: StudyEntry): List<StudyEntry> {
 }
 
 internal suspend fun AppDatabase.settleStudy(
-    owner: String, workspace: String, installation: String, acceptedIds: List<String>, failures: Map<String, String>, refresh: Boolean
+    owner: String, workspace: String, installation: String, acceptedIds: List<String>, failures: Map<String, String>,
+    refresh: Boolean, invalidations: List<StudyInvalidationTarget>
 ): StudySettlement {
     val dao = studyDao()
     val receipts = dao.accepted(owner, workspace, installation, acceptedIds)
@@ -123,7 +125,23 @@ internal suspend fun AppDatabase.settleStudy(
             stack = stack.accept(target)
         }
     }
+    if (invalidations.isNotEmpty()) {
+        // Preserve gaps until a fresh stack replaces them. A later Practice action in this batch
+        // still has its outbox position here, even if its device clock moved backwards.
+        val ids = invalidations.map { it.operationId } + stack.map { it.actionId }
+        val order = dao.writeOrder(ids).associate { it.operationId to it.enqueueOrder }
+        val cutoff = invalidations.groupBy { it.cardId }.mapValues { (_, rows) ->
+            rows.maxOf { order.getValue(it.operationId) }
+        }
+        stack = stack.filterNot { entry ->
+            val lastInactive = cutoff[entry.payload.cardId] ?: return@filterNot false
+            (order[entry.actionId] ?: 0L) < lastInactive
+        }
+    }
     if (acceptedIds.isNotEmpty()) outboxDao().deleteOutboxEntries(acceptedIds)
+    if (state == null && acceptedIds.isEmpty() && rejected.isEmpty()) {
+        return StudySettlement(owner, workspace, acceptedIds, rejected)
+    }
     val reason = rejected.takeIf { it.isNotEmpty() }?.entries?.joinToString(" ") { (id, error) ->
         "Study operation '$id' rejected. $error"
     }

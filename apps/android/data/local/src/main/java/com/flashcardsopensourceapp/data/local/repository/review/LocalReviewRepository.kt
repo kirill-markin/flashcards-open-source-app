@@ -952,7 +952,9 @@ class LocalReviewRepository(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeStudyTop(scope: ReviewActionScope): Flow<StudyEntry?> =
-        database.invalidationTracker.createFlow("study_state", "study_pending", "study_cancellations")
+        database.invalidationTracker.createFlow(
+            "study_state", "study_pending", "study_cancellations", "study_invalidations", "cards"
+        )
             .flatMapLatest {
                 flow {
                     while (true) {

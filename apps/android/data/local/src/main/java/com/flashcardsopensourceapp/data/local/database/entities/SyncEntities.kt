@@ -16,7 +16,7 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("workspaceId")]
+    indices = [Index("workspaceId"), Index("workspaceId", "entityType", "entityId")]
 )
 data class OutboxEntryEntity(
     @PrimaryKey val outboxEntryId: String,

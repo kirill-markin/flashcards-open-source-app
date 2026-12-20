@@ -28,6 +28,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntit
 import com.flashcardsopensourceapp.data.local.database.entities.PracticeAnswerEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
+import com.flashcardsopensourceapp.data.local.database.review.StudyInvalidation
 import com.flashcardsopensourceapp.data.local.database.sync.archivedDeferralWorkspaceKey
 import com.flashcardsopensourceapp.data.local.database.sync.archivedPracticeWorkspaceKey
 import com.flashcardsopensourceapp.data.local.database.sync.deferralRejectedKey
@@ -132,8 +133,9 @@ internal class SyncOutboxLocalStore(
         // An older host may ignore edit markers. Never embed a provisional schedule in a shared edit.
         val pending = if (contentOnly || statusOnly) database.studyDao().firstGrade(card.workspaceId, card.cardId) else null
         val snapshot = if (pending == null) card else card.withSchedule(pending.gradeBasis())
+        val operationId = UUID.randomUUID().toString()
         insertOutboxEntry(
-            operationId = UUID.randomUUID().toString(),
+            operationId = operationId,
             workspaceId = card.workspaceId,
             entityType = SyncEntityType.CARD,
             entityId = card.cardId,
@@ -164,6 +166,9 @@ internal class SyncOutboxLocalStore(
             }.toString(),
             affectsReviewSchedule = affectsReviewSchedule
         )
+        if ((contentOnly || statusOnly) && (status == CardStatus.SUSPENDED || card.deletedAtMillis != null)) {
+            database.studyDao().invalidate(StudyInvalidation(operationId, refused = false))
+        }
     }
 
     suspend fun enqueueGuestDemoCleanup(

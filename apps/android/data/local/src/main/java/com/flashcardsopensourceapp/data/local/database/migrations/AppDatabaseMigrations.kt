@@ -44,7 +44,8 @@ fun createAppDatabaseMigrations(): Array<Migration> {
         migration33To34,
         migration34To35,
         migration35To36,
-        migration36To37
+        migration36To37,
+        migration37To38
     )
 }
 
@@ -1264,5 +1265,27 @@ val migration36To37: Migration = object : Migration(36, 37) {
             }
         }
         db.execSQL("CREATE INDEX main.index_catalog_review_cards_importId ON catalog_review_cards(importId)")
+    }
+}
+
+val migration37To38: Migration = object : Migration(37, 38) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE main.study_invalidations (
+                operationId TEXT NOT NULL PRIMARY KEY, refused INTEGER NOT NULL,
+                FOREIGN KEY(operationId) REFERENCES outbox_entries(outboxEntryId) ON DELETE CASCADE
+            )
+        """)
+        db.execSQL("""
+            CREATE INDEX main.index_outbox_entries_workspaceId_entityType_entityId
+            ON outbox_entries(workspaceId, entityType, entityId)
+        """)
+        db.execSQL("""
+            CREATE TABLE main.study_pulls (
+                ownerKey TEXT NOT NULL, workspaceId TEXT NOT NULL, requestId TEXT NOT NULL, afterCancellation INTEGER NOT NULL,
+                PRIMARY KEY(ownerKey, workspaceId),
+                FOREIGN KEY(ownerKey, workspaceId) REFERENCES review_mode_sync_state(ownerKey, workspaceId) ON DELETE CASCADE
+            )
+        """)
     }
 }

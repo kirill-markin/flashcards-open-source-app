@@ -39,7 +39,7 @@ private fun StudyState.needsReconciliation(cardId: String): Boolean =
 
 internal const val studyLifetimeMillis = 86_400_000L
 
-internal data class StudyTop(val entry: StudyEntry, val expiresAtMillis: Long)
+internal data class StudyTop(val entry: StudyEntry?, val expiresAtMillis: Long)
 
 internal suspend fun AppDatabase.studyTop(owner: String, workspace: String, now: Long): StudyTop? {
     val dao = studyDao()
@@ -54,14 +54,17 @@ internal suspend fun AppDatabase.studyTop(owner: String, workspace: String, now:
         extra + confirmed.filter { it.position + extra.size <= 20 }
     }
     if (candidates.isEmpty()) return null
-    val cancelled = dao.cancelled(owner, workspace, candidates.map { it.actionId })
+    val ids = candidates.map { it.actionId }
+    val cancelled = dao.cancelled(owner, workspace, ids)
     for (entry in candidates) {
-        if (entry.actionId in cancelled) continue
+        // An in-flight pull can introduce older actions that were unknown when the card was suspended.
+        if (entry.actionId in cancelled || dao.invalidated(workspace, entry.payload.cardId, entry.actionId)) continue
         val localDeadline = entry.occurredAtMillis + studyLifetimeMillis
         val deadline = if (entry.actionId in known) localDeadline + (state?.deviceAheadMillis ?: 0L) else localDeadline
         if (now >= deadline) continue
         if (state?.needsReconciliation(entry.payload.cardId) == true) return null
-        return StudyTop(entry, deadline)
+        // The stack can arrive before the corresponding hot card. Only a proven invalidation permits skipping it.
+        return StudyTop(entry.takeIf { dao.activeCard(workspace, it.payload.cardId) }, deadline)
     }
     return null
 }

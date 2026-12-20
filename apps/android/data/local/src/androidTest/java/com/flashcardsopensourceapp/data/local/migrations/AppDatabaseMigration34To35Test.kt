@@ -31,7 +31,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private fun dropStudyInvalidationsForMigration(database: SupportSQLiteDatabase) {
+    database.execSQL("DROP INDEX index_outbox_entries_workspaceId_entityType_entityId")
+    database.execSQL("DROP TABLE study_pulls")
+    database.execSQL("DROP TABLE study_invalidations")
+}
+
 internal fun dropReviewModeTablesForMigration(database: SupportSQLiteDatabase) {
+    dropStudyInvalidationsForMigration(database)
     database.execSQL("DROP TABLE catalog_review_cards")
     database.execSQL("DROP TABLE progress_personal_reviews")
     database.execSQL("DROP TABLE study_pending")
@@ -132,6 +139,7 @@ class AppDatabaseMigration34To35Test {
             fixture.workspaceDao().insertWorkspace(workspace)
             fixture.cardDao().insertCards(listOf(imported("first"), ordinary))
             val sqlite = fixture.openHelper.writableDatabase
+            dropStudyInvalidationsForMigration(sqlite)
             sqlite.execSQL("DROP TABLE catalog_review_cards")
             sqlite.version = 36
         }
@@ -232,10 +240,11 @@ class AppDatabaseMigration34To35Test {
 
     private fun assertEmptyStreams(database: AppDatabase) {
         val sqlite = database.openHelper.writableDatabase
-        assertEquals(37, sqlite.version)
+        assertEquals(38, sqlite.version)
         for (table in listOf(
             "review_deferrals", "practice_answers", "review_mode_sync_state",
-            "progress_personal_reviews", "study_pending", "study_schedule_receipts", "study_cancellations", "study_state"
+            "progress_personal_reviews", "study_pending", "study_pulls", "study_invalidations",
+            "study_schedule_receipts", "study_cancellations", "study_state"
         )) {
             assertEquals(0L, readMigrationSingleLong(sqlite, "SELECT COUNT(*) FROM $table"))
         }

@@ -49,6 +49,8 @@ import com.flashcardsopensourceapp.data.local.database.review.ReviewLogDao
 import com.flashcardsopensourceapp.data.local.database.review.ReviewModeDao
 import com.flashcardsopensourceapp.data.local.database.review.ReviewQueueDao
 import com.flashcardsopensourceapp.data.local.database.review.StudyDao
+import com.flashcardsopensourceapp.data.local.database.review.StudyInvalidation
+import com.flashcardsopensourceapp.data.local.database.review.StudyPull
 import com.flashcardsopensourceapp.data.local.database.review.StudyState
 import com.flashcardsopensourceapp.data.local.database.review.StudyScheduleReceipt
 import com.flashcardsopensourceapp.data.local.database.review.StudyCancellationRow
@@ -75,6 +77,8 @@ private const val appDatabaseName: String = "flashcards-android.db"
         ReviewLogEntity::class,
         PersonalReview::class,
         StudyState::class,
+        StudyInvalidation::class,
+        StudyPull::class,
         StudyScheduleReceipt::class,
         StudyCancellationRow::class,
         PendingStudyRow::class,
@@ -93,7 +97,7 @@ private const val appDatabaseName: String = "flashcards-android.db"
         ProgressReviewHistoryStateEntity::class,
         ProgressLocalCacheStateEntity::class
     ],
-    version = 37,
+    version = 38,
     exportSchema = false
 )
 @TypeConverters(DatabaseTypeConverters::class)

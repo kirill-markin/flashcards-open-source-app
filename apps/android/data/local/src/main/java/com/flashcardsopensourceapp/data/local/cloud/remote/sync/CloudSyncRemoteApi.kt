@@ -143,14 +143,14 @@ data class RemotePushOperationResult(
     constructor(operationId: String, resultingHotChangeId: Long?) : this(operationId, resultingHotChangeId, null, null)
 }
 
-data class RejectedStudyOperation(val entityType: String, val entityId: String, val error: String)
+data class RejectedPushOperation(val entityType: String, val entityId: String, val error: String)
 
 data class RemotePushResponse(
     val operations: List<RemotePushOperationResult>,
     val operationFailures: Map<String, String>,
     val supersededDeferrals: Map<String, String>,
     val rejectedPracticeAnswers: Map<String, String>,
-    val rejectedStudy: Map<String, RejectedStudyOperation>
+    val rejections: Map<String, RejectedPushOperation>
 ) {
     constructor(
         operations: List<RemotePushOperationResult>, operationFailures: Map<String, String>,
@@ -365,7 +365,7 @@ internal fun parseRemotePushResponse(response: JSONObject): RemotePushResponse {
     val failures = mutableMapOf<String, String>()
     val supersededDeferrals = mutableMapOf<String, String>()
     val rejectedPracticeAnswers = mutableMapOf<String, String>()
-    val studyFailures = mutableMapOf<String, RejectedStudyOperation>()
+    val rejections = mutableMapOf<String, RejectedPushOperation>()
     val seen = mutableSetOf<String>()
     for (index in 0 until operations.length()) {
         val fieldPath = "push.operations[$index]"
@@ -374,18 +374,14 @@ internal fun parseRemotePushResponse(response: JSONObject): RemotePushResponse {
         val status = entry.requireCloudString("status", "$fieldPath.status")
         require(seen.add(operationId)) { "Duplicate receipt for '$operationId'." }
         val type = entry.optString("entityType")
-        if (type == "study_action" || type == "study_undo") {
-            val entityId = entry.requireCloudString("entityId", "$fieldPath.entityId")
+        val study = type == "study_action" || type == "study_undo"
+        if (study && status != "rejected") {
+            entry.requireCloudString("entityId", "$fieldPath.entityId")
             val error = entry.requireCloudNullableString("error", "$fieldPath.error")
             val hotId = entry.requireCloudNullableLong("resultingHotChangeId", "$fieldPath.resultingHotChangeId")
-            if (status == "rejected") {
-                require(!error.isNullOrBlank() && hotId == null) { "Malformed study rejection for '$operationId'." }
-                studyFailures[operationId] = RejectedStudyOperation(type, entityId, error)
-            } else {
-                require(status in setOf("applied", "duplicate") && error == null &&
-                    (hotId == null || hotId in 1..9007199254740991L)
-                ) { "Invalid study receipt for '$operationId', status '$status'." }
-            }
+            require(status in setOf("applied", "duplicate") && error == null &&
+                (hotId == null || hotId in 1..9007199254740991L)
+            ) { "Invalid study receipt for '$operationId', status '$status'." }
         }
         val acknowledgement = when (status) {
             "applied" -> RemotePushAcknowledgement.APPLIED
@@ -414,9 +410,16 @@ internal fun parseRemotePushResponse(response: JSONObject): RemotePushResponse {
         } else {
             val reason = entry.optCloudStringOrNull("error", "$fieldPath.error")?.takeIf(String::isNotBlank)
             failures[operationId] = reason ?: "Cloud returned status '$status'."
+            // Keep incomplete refusals retryable without discarding other verified rejections in the batch.
+            if (status == "rejected" && (study || type == "card") && reason != null &&
+                entry.opt("resultingHotChangeId") === JSONObject.NULL
+            ) {
+                val entityId = entry.opt("entityId") as? String
+                if (!entityId.isNullOrBlank()) rejections[operationId] = RejectedPushOperation(type, entityId, reason)
+            }
         }
     }
-    return RemotePushResponse(acknowledgements, failures, supersededDeferrals, rejectedPracticeAnswers, studyFailures)
+    return RemotePushResponse(acknowledgements, failures, supersededDeferrals, rejectedPracticeAnswers, rejections)
 }
 
 private fun parseHotChanges(changes: JSONArray): List<RemoteSyncChange> {
