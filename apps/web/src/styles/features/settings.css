@@ -202,6 +202,23 @@
 
 .settings-nav-card-inline {
   align-items: center;
+  flex-wrap: wrap;
+}
+
+.settings-nav-card-inline > .badge,
+.offline-media-settings .subtitle {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.settings-nav-card:focus-visible,
+.offline-media-settings .primary-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}
+
+.offline-media-settings .primary-btn:focus-visible {
+  box-shadow: inset 0 0 0 4px var(--bg);
 }
 
 .settings-nav-card-button {

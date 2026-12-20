@@ -1,5 +1,6 @@
 import { OfflineMediaContext } from "../../../../../appData/sync/mediaDownloads/offlineMedia";
 import {
+  isValidElement,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -16,6 +17,7 @@ import {
 import { useI18n } from "../../../../../i18n";
 import type { MediaBlobCacheRecord } from "../../../../../localDb/mediaTransfers";
 import type { ManagedMediaReferenceState } from "../../../../../media/managedMediaMarkdown";
+import { mediaFailure, type MediaFailure } from "../../../../../media/offlineMediaErrors";
 import type { MediaAsset } from "../../../../../types";
 import {
   acquireManagedMediaObjectUrl,
@@ -44,7 +46,7 @@ type ManagedMediaReferencePresentation = "image" | "link";
 type ManagedMediaLoadState =
   // Dimensions come from the local file once it is read, so the placeholder matches the image before decode.
   | Readonly<{ status: "loading"; imageDimensions: ManagedMediaImageDimensions | null }>
-  | Readonly<{ status: "unavailable"; mediaAsset: MediaAsset | null }>
+  | Readonly<{ status: "unavailable"; reason: MediaFailure }>
   | Readonly<{
     imageDimensions: ManagedMediaImageDimensions | null;
     status: "ready";
@@ -117,6 +119,10 @@ function readTextFromReactNode(node: ReactNode): string {
     return node.map(readTextFromReactNode).join("");
   }
 
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return readTextFromReactNode(node.props.children);
+  }
+
   return "";
 }
 
@@ -151,18 +157,37 @@ function isReadyManagedMediaReference(
 }
 
 function ManagedMediaFallback(props: Readonly<{
+  label: string;
   mediaAssetId: string;
-  message: string;
+  reason: MediaFailure;
+  onRetry: () => void;
 }>): ReactElement {
-  const { mediaAssetId, message } = props;
+  const { label, mediaAssetId, reason, onRetry } = props;
+  const { t } = useI18n();
 
   return (
     <span
       className="review-markdown-managed-media review-markdown-media-fallback"
+      role={label ? "group" : undefined}
+      aria-label={label || undefined}
       data-fcasset-id={mediaAssetId}
-      role="note"
+      data-state={reason}
     >
-      {message}
+      <span role="status">{t(`offlineMedia.${reason}`)}</span>
+      {reason === "syncing" || reason === "offline" ? null : (
+        <button
+          type="button"
+          className="ghost-btn"
+          data-testid="review-media-retry"
+          aria-label={label ? `${t("offlineMedia.retry")} — ${label}` : undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRetry();
+          }}
+        >
+          {t("offlineMedia.retry")}
+        </button>
+      )}
     </span>
   );
 }
@@ -323,12 +348,6 @@ export function ManagedMediaReference(props: Readonly<{
     };
   }, []);
 
-  useEffect(() => offlineMedia?.subscribeReload((ids) => {
-    if (loadStateRef.current.status === "unavailable" && (ids === null || ids.includes(mediaAssetId))) {
-      setReloadVersion((version) => version + 1);
-    }
-  }), [offlineMedia, mediaAssetId]);
-
   useEffect(() => {
     if (referenceState !== "ready") {
       return undefined;
@@ -336,7 +355,19 @@ export function ManagedMediaReference(props: Readonly<{
 
     const controller = new AbortController();
     let isCancelled = false;
+    let reloadRequested = false;
+    const unsubscribe = offlineMedia?.subscribeReload((ids) => {
+      if (ids !== null && !ids.includes(mediaAssetId)) return;
+      if (loadStateRef.current.status === "unavailable") setReloadVersion((version) => version + 1);
+      else reloadRequested = true;
+    });
     let provisionalObjectUrlLease: ManagedMediaObjectUrlLease | null = null;
+
+    function handleLoadFailure(reason: MediaFailure): void {
+      // Reconnect or cache publication may precede the previous request's rejection.
+      if (reloadRequested) setReloadVersion((version) => version + 1);
+      else updateLoadState({ status: "unavailable", reason });
+    }
 
     function releaseProvisionalObjectUrlLease(): void {
       if (provisionalObjectUrlLease === null) {
@@ -356,7 +387,7 @@ export function ManagedMediaReference(props: Readonly<{
       }
 
       if (workspaceId === null) {
-        updateLoadState({ status: "unavailable", mediaAsset: null });
+        updateLoadState({ status: "unavailable", reason: "syncing" });
         return;
       }
 
@@ -386,7 +417,7 @@ export function ManagedMediaReference(props: Readonly<{
         }
 
         warnManagedMediaUnavailable(workspaceId, mediaAssetId, error);
-        updateLoadState({ status: "unavailable", mediaAsset: null });
+        handleLoadFailure(mediaFailure(error));
         return;
       }
 
@@ -395,7 +426,7 @@ export function ManagedMediaReference(props: Readonly<{
       }
 
       if (loadResult === null) {
-        updateLoadState({ status: "unavailable", mediaAsset: null });
+        handleLoadFailure("syncing");
         return;
       }
 
@@ -448,7 +479,7 @@ export function ManagedMediaReference(props: Readonly<{
 
         releaseProvisionalObjectUrlLease();
         warnManagedMediaUnavailable(workspaceId, mediaAssetId, error);
-        updateLoadState({ status: "unavailable", mediaAsset: loadResult.mediaAsset });
+        updateLoadState({ status: "unavailable", reason: "corrupt" });
         return;
       }
 
@@ -473,6 +504,7 @@ export function ManagedMediaReference(props: Readonly<{
 
     return () => {
       isCancelled = true;
+      unsubscribe?.();
       controller.abort();
       releaseProvisionalObjectUrlLease();
     };
@@ -524,8 +556,10 @@ export function ManagedMediaReference(props: Readonly<{
   if (loadState.status === "unavailable") {
     return (
       <ManagedMediaFallback
+        label={altText.trim() || childrenText.trim()}
         mediaAssetId={mediaAssetId}
-        message={t("reviewScreen.media.unavailable")}
+        reason={loadState.reason}
+        onRetry={() => setReloadVersion((version) => version + 1)}
       />
     );
   }
@@ -539,6 +573,12 @@ export function ManagedMediaReference(props: Readonly<{
         ? t("reviewScreen.media.imageAlt")
         : t("reviewScreen.media.attachmentLabel");
   const label = resolveManagedMediaLabel(loadState.mediaAsset, childrenText, fallbackLabel);
+
+  function handlePlaybackError(): void {
+    if (loadStateRef.current === loadState) {
+      updateLoadState({ status: "unavailable", reason: "corrupt" });
+    }
+  }
 
   if (mediaKind === "image") {
     // Ready images are already decoded, so a synchronous paint shows them on the first frame.
@@ -558,7 +598,7 @@ export function ManagedMediaReference(props: Readonly<{
     return (
       <span className="review-markdown-managed-media review-markdown-media-audio" data-fcasset-id={mediaAssetId}>
         <span className="review-markdown-media-label">{label}</span>
-        <audio className="review-markdown-media-control" src={loadState.url} controls preload="metadata" aria-label={label} />
+        <audio className="review-markdown-media-control" src={loadState.url} controls preload="metadata" aria-label={label} onError={handlePlaybackError} />
       </span>
     );
   }
@@ -567,7 +607,7 @@ export function ManagedMediaReference(props: Readonly<{
     return (
       <span className="review-markdown-managed-media review-markdown-media-video" data-fcasset-id={mediaAssetId}>
         <span className="review-markdown-media-label">{label}</span>
-        <video className="review-markdown-media-control" src={loadState.url} controls preload="metadata" aria-label={label} />
+        <video className="review-markdown-media-control" src={loadState.url} controls preload="metadata" aria-label={label} onError={handlePlaybackError} />
       </span>
     );
   }

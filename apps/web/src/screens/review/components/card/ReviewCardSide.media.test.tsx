@@ -540,7 +540,7 @@ describe("ReviewCardSide managed media rendering", () => {
     });
 
     await vi.waitFor(() => {
-      expect(container.querySelector(".review-markdown-media-fallback")?.textContent).toBe("Media unavailable");
+      expect(container.querySelector(".review-markdown-media-fallback")?.getAttribute("data-state")).toBe("syncing");
     });
     expect(container.querySelector(".review-markdown-media-image-loading")).toBeNull();
   });
@@ -557,7 +557,7 @@ describe("ReviewCardSide managed media rendering", () => {
     root = createReviewCardSideRoot(container, "![Diagram](fcasset:image-asset)", 0);
 
     await vi.waitFor(() => {
-      expect(container.querySelector(".review-markdown-media-fallback")?.textContent).toBe("Media unavailable");
+      expect(container.querySelector(".review-markdown-media-fallback")?.getAttribute("data-state")).toBe("corrupt");
     });
 
     expect(container.querySelector(".review-markdown-media-image")).toBeNull();
@@ -882,7 +882,7 @@ describe("ReviewCardSide managed media rendering", () => {
       }
 
       expect(container.querySelector(".review-markdown-media-image")).toBeNull();
-      expect(container.querySelector(".review-markdown-media-fallback")?.textContent).toBe("Media unavailable");
+      expect(container.querySelector(".review-markdown-media-fallback")?.getAttribute("data-state")).toBe("syncing");
       releasedAfterFallbackCommit = true;
     });
 
@@ -904,7 +904,7 @@ describe("ReviewCardSide managed media rendering", () => {
     });
 
     await vi.waitFor(() => {
-      expect(container.querySelector(".review-markdown-media-fallback")?.textContent).toBe("Media unavailable");
+      expect(container.querySelector(".review-markdown-media-fallback")?.getAttribute("data-state")).toBe("syncing");
     });
     expect(revokeObjectURLMock).toHaveBeenCalledWith(initialSrc);
     expect(releasedAfterFallbackCommit).toBe(true);
@@ -1044,7 +1044,7 @@ describe("ReviewCardSide managed media rendering", () => {
     root = createReviewCardSideRoot(container, "![Missing](fcasset:missing-asset)", 0);
 
     await vi.waitFor(() => {
-      expect(container.querySelector(".review-markdown-media-fallback")?.textContent).toBe("Media unavailable");
+      expect(container.querySelector(".review-markdown-media-fallback")?.getAttribute("data-state")).toBe("syncing");
     });
     expect(mediaMocks.loadMediaAssetDownloadUrlMock).not.toHaveBeenCalled();
     expect(mediaMocks.loadMediaBlobCacheRecordMock).not.toHaveBeenCalled();
@@ -1141,7 +1141,7 @@ describe("ReviewCardSide managed media rendering", () => {
     root = createReviewCardSideRoot(container, "![Corrupt](fcasset:corrupt-asset)", 0);
 
     await vi.waitFor(() => {
-      expect(container.querySelector(".review-markdown-media-fallback")?.textContent).toBe("Media unavailable");
+      expect(container.querySelector(".review-markdown-media-fallback")?.getAttribute("data-state")).toBe("corrupt");
     });
 
     expect(mediaMocks.loadMediaAssetDownloadUrlMock).toHaveBeenCalledTimes(1);

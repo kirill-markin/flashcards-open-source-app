@@ -36,6 +36,7 @@ import {
   settingsLeaderboardParticipationRoute,
   settingsNotificationsRoute,
   settingsOwnOpenAIKeyRoute,
+  settingsOfflineMediaRoute,
   settingsPracticeRoute,
   settingsSubscriptionRoute,
   settingsReviewAnimationsRoute,
@@ -59,6 +60,9 @@ import {
   SettingsNavigationCard,
   SettingsShell,
 } from "./SettingsShared";
+
+// Opening offline status from Settings must not fetch another route bundle.
+export { OfflineMediaSettingsScreen } from "./OfflineMediaSettingsScreen";
 
 const appStoreListingUrl = "https://apps.apple.com/app/id6760538964";
 
@@ -413,6 +417,13 @@ export function SettingsScreen(): ReactElement {
 
       <SettingsGroup title={t("settingsHome.groups.general")}>
         <div className="settings-nav-list">
+          <SettingsNavigationCard
+            title={t("offlineMedia.title")}
+            description={null}
+            value={currentWorkspaceName}
+            to={workspacePath(settingsOfflineMediaRoute)}
+            testId="settings-row-offline-media"
+          />
           <SettingsNavigationCard
             title={t("notificationsSettings.title")}
             description={t("notificationsSettings.subtitle")}
