@@ -191,27 +191,29 @@ function chooseArrowRoute(
       }
     }
   }
-  const nearbyContent = [...bounds.contentBounds, ...bounds.controlBounds]
-    .filter((rect) => rect.top < bounds.top && rect.bottom > bounds.top - 140);
-  for (const side of [-1, 1]) {
-    const contentEdge = side === -1
-      ? Math.min(bounds.left + bounds.width, ...nearbyContent.map((rect) => rect.left))
-      : Math.max(bounds.left, ...nearbyContent.map((rect) => rect.right));
-    const ringLeft = Math.min(...outline.map((point) => point[0]));
-    const ringRight = Math.max(...outline.map((point) => point[0]));
-    const laneLeft = Math.max(0, ringLeft, side === -1 ? ringLeft : contentEdge);
-    const laneRight = Math.min(bounds.surfaceWidth, ringRight, side === -1 ? contentEdge : ringRight);
-    const headReach = 13 * Math.sin(.18);
-    if (laneRight - laneLeft < (compactStrokeInset + headReach) * 2) continue;
-    const tipX = (laneLeft + laneRight) / 2;
-    const apex: Point = [tipX, ringOuterTop(outline, tipX, ringWidth)];
-    for (const length of [64, 48, 36]) {
+  const ringLeft = Math.max(clip.left, Math.min(...outline.map(([x]) => x)));
+  const ringRight = Math.min(clip.right, Math.max(...outline.map(([x]) => x)));
+  const ringTop = Math.min(...outline.map(([, y]) => y)) - ringWidth / 2;
+  const headReach = 13 * Math.sin(.18);
+  const obstacles = [...bounds.contentBounds, ...bounds.controlBounds]
+    .filter((rect) => rect.top < bounds.top && rect.right > ringLeft && rect.left < ringRight)
+    .sort((a, b) => a.left - b.left);
+  for (const length of [64, 48, 36]) {
+    const blockers = obstacles.filter((rect) => rect.bottom > ringTop - length - compactStrokeInset);
+    let laneLeft = ringLeft;
+    for (const blocker of [...blockers, { left: ringRight, right: ringRight }]) {
+      const laneWidth = blocker.left - laneLeft;
+      const tipX = laneLeft + laneWidth / 2;
+      laneLeft = Math.max(laneLeft, blocker.right);
+      if (laneWidth < (compactStrokeInset + headReach) * 2) continue;
+      const side = tipX < bounds.left + bounds.width / 2 ? -1 : 1;
+      const apex: Point = [tipX, ringOuterTop(outline, tipX, ringWidth)];
       const route: ArrowRoute = {
         apex,
         shaft: sampleCubic([tipX + side * .7, apex[1] - length + wobble * .3],
           [tipX - side * 1.2, apex[1] - length - 2], [tipX, apex[1] - 22], apex),
-        legA: sampleLine([tipX - 13 * Math.sin(.18), apex[1] - 13 * Math.cos(.18)], apex),
-        legB: sampleLine([tipX + 13 * Math.sin(.18), apex[1] - 13 * Math.cos(.18) + wobble * .2], apex),
+        legA: sampleLine([tipX - headReach, apex[1] - 13 * Math.cos(.18)], apex),
+        legB: sampleLine([tipX + headReach, apex[1] - 13 * Math.cos(.18) + wobble * .2], apex),
         width: 2,
         inset: compactStrokeInset,
       };
