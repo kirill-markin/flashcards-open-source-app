@@ -605,6 +605,8 @@ internal class SyncOutboxLocalStore(
                         if (dispatch == guestDemoCleanupReady || (dispatch.isEmpty() && row.attemptCount == 0)) {
                             if (!isGuestDemoCleanupCurrent(entry, expectedVersion)) {
                                 deleteOutboxEntries(listOf(entry.operationId))
+                                // The deferred-guide snapshot still contains the deleted row on refill.
+                                if (eligibleRows != null) excludedIds.add(entry.operationId)
                                 continue
                             }
                             outboxDao.updateOutboxPayload(
@@ -689,8 +691,7 @@ internal class SyncOutboxLocalStore(
         val card = database.cardDao().loadCard(cardId = entry.operation.entityId) ?: return false
         if (card.workspaceId != entry.workspaceId || card.guestDemoCleanupVersion() != expectedVersion) return false
 
-        return database.outboxDao().loadCardOutboxEntries(entry.workspaceId, listOf(card.cardId))
-            .none { operation -> operation.operationType == SyncAction.UPSERT.toRemoteValue() }
+        return !database.outboxDao().hasGuestDemoCleanupConflict(entry.workspaceId, card.cardId)
     }
 
     suspend fun loadPendingReviewEventPayloads(workspaceId: String): List<ReviewEventSyncPayload> {

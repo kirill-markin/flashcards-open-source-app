@@ -459,37 +459,41 @@ private suspend fun pushOutboxBatches(
             )
         } catch (error: Exception) {
             val refusal = (if (error is CancellationException) error.cause else error) as? CloudRemoteException
-            if (refusal?.statusCode == 401 && batch.firstGuestDemoCleanupOperationIds.isNotEmpty()) {
+            val invalidInput = refusal?.statusCode == 400 && refusal.errorCode == "SYNC_INVALID_INPUT"
+            val releaseCleanup = batch.firstGuestDemoCleanupOperationIds.isNotEmpty() &&
+                (refusal?.statusCode == 401 || invalidInput)
+            if (!releaseCleanup) {
+                if (error is CancellationException) throw error
+                if (refusal?.errorCode == syncWorkspaceForkRequiredErrorCode) throw refusal
+            }
+
+            // A host can roll back between hydration and upload. Retry only the shared rows.
+            val personal = if (invalidInput && uploadScope != null && error !is CancellationException) {
+                outboxEntries.filter { it.operation.entityType is PersonalSyncEntityType }
+            } else emptyList()
+            val failedIds = personal.ifEmpty { outboxEntries }.map(PersistedOutboxEntry::operationId)
+            val failureMessage = if (personal.isNotEmpty()) {
+                "Study sync is unavailable. Pending actions stay on this device. " + refusal?.message.orEmpty()
+            } else refusal?.message ?: error.message ?: "Cloud push failed."
+
+            if (releaseCleanup) {
                 syncLocalStore.recordRefusedOutboxPush(
                     workspaceId = workspaceId,
-                    operationIds = outboxEntries.map(PersistedOutboxEntry::operationId),
+                    operationIds = failedIds,
                     firstCleanupIds = batch.firstGuestDemoCleanupOperationIds,
-                    errorMessage = refusal.message ?: "Cloud push was refused with HTTP 401."
+                    errorMessage = failureMessage
                 )
-                if (error !is CancellationException) currentCoroutineContext().ensureActive()
-                throw error
+                if (error is CancellationException) throw error
+                currentCoroutineContext().ensureActive()
+            } else {
+                syncLocalStore.markOutboxEntriesFailed(failedIds, failureMessage)
             }
-            if (error is CancellationException) throw error
-
-            if (refusal?.errorCode == syncWorkspaceForkRequiredErrorCode) {
-                throw refusal
+            if (personal.isNotEmpty() && uploadScope != null) {
+                reviewUploadFailure = failureMessage
+                syncLocalStore.invalidateDeferralSnapshot(uploadScope)
+                uploadScope = null
+                continue
             }
-            if (refusal?.statusCode == 400 && refusal.errorCode == "SYNC_INVALID_INPUT" && uploadScope != null) {
-                val personal = outboxEntries.filter { it.operation.entityType is PersonalSyncEntityType }
-                if (personal.isNotEmpty()) {
-                    // A host can roll back between hydration and upload. Replay the shared rows separately.
-                    reviewUploadFailure = "Study sync is unavailable. Pending actions stay on this device. " +
-                        refusal.message.orEmpty()
-                    syncLocalStore.markOutboxEntriesFailed(personal.map(PersistedOutboxEntry::operationId), reviewUploadFailure)
-                    syncLocalStore.invalidateDeferralSnapshot(uploadScope)
-                    uploadScope = null
-                    continue
-                }
-            }
-            syncLocalStore.markOutboxEntriesFailed(
-                outboxEntries.map(PersistedOutboxEntry::operationId),
-                error.message ?: "Cloud push failed."
-            )
             throw error
         }
 

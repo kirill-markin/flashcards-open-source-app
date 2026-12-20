@@ -315,6 +315,17 @@ interface OutboxDao {
     )
     suspend fun loadCardOutboxEntries(workspaceId: String, cardIds: List<String>): List<OutboxEntryEntity>
 
+    // Cleanup deletes a shared card, so even study writes outside the current owner's push must protect it.
+    @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM outbox_entries WHERE workspaceId = :workspaceId AND entityId = :cardId
+                AND entityType = 'card' AND operationType = 'upsert'
+        ) OR EXISTS(
+            SELECT 1 FROM study_pending WHERE workspaceId = :workspaceId AND cardId = :cardId
+        )
+    """)
+    suspend fun hasGuestDemoCleanupConflict(workspaceId: String, cardId: String): Boolean
+
     @Query("""
         SELECT clientUpdatedAtIso FROM outbox_entries
         WHERE workspaceId = :workspaceId AND entityType = 'card' AND entityId = :cardId
