@@ -1,7 +1,7 @@
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
 import { hasHydratedHotState } from "../../../localDb/cards/workspace";
 import { discardDownloadParts, downloadRangeBytes, readDownloadOffsets } from "../../../localDb/mediaTransfers/offlineMedia";
-import { loadMediaUploadTransfersForWorkspaceMediaAssets } from "../../../localDb/mediaTransfers";
+import { loadMediaUploadTransfersForWorkspaceMediaAssets, type MediaBlobCacheRecord } from "../../../localDb/mediaTransfers";
 import { loadCloudSettings, type SyncCacheOwner } from "../../../localDb/sync/cloudSettings";
 import { mediaFailure, MediaFileError, type MediaFailure } from "../../../media/offlineMediaErrors";
 import {
@@ -13,6 +13,7 @@ import { readMediaInventory, type MediaInventory } from "./inventory";
 export type OfflineMediaStatus = Readonly<{
   total: number;
   available: number;
+  unreadable: number;
   bytes: number;
   failed: number;
   waiting: number;
@@ -26,9 +27,11 @@ export type OfflineMediaStatus = Readonly<{
 }>;
 
 export const initialMediaStatus: OfflineMediaStatus = {
-  total: 0, available: 0, bytes: 0, failed: 0, waiting: 0, unregistered: 0, pending: 0,
+  total: 0, available: 0, unreadable: 0, bytes: 0, failed: 0, waiting: 0, unregistered: 0, pending: 0,
   generationFailed: 0, checking: true, downloading: false, ready: false, error: null,
 };
+
+type CacheOutcome = MediaBlobCacheRecord | MediaFileError | null;
 
 type StagingChange = Readonly<{ digest: string; offset: number | null }>;
 
@@ -51,7 +54,11 @@ export function startMediaWorker(options: WorkerOptions) {
   let staged = new Map<string, Set<number>>();
   let status = initialMediaStatus;
   let inventory: MediaInventory | null = null;
-  const available = new Set<string>();
+  const available = new Map<string, string>();
+  const cacheReads = new Map<string, { pending: number; published: number; outcome: CacheOutcome }>();
+  let cacheSequence = 0;
+  const imageDecodes = new Map<string, { createdAt: string; lastResult: number; unreadable: boolean }>();
+  let decodeSequence = 0;
   const failures = new Map<string, Failure>();
   const remaining = new Set<string>();
   const digestById = new Map<string, string>();
@@ -79,6 +86,7 @@ export function startMediaWorker(options: WorkerOptions) {
     const total = files.size + pending + generationFailed + unregistered + invalid;
     let bytes = 0;
     let count = 0;
+    let unreadable = 0;
     let failed = generationFailed + invalid;
     let error: MediaFailure | null = scanError;
     if (invalid > 0) error ??= "corrupt";
@@ -86,6 +94,7 @@ export function startMediaWorker(options: WorkerOptions) {
       if (available.has(digest)) {
         bytes += assets[0].sizeBytes;
         count += 1;
+        if (imageDecodes.get(digest)?.unreadable) unreadable += 1;
       } else {
         const offsets = staged.get(digest);
         if (offsets) {
@@ -107,8 +116,9 @@ export function startMediaWorker(options: WorkerOptions) {
     if (!hydrated || pending + unregistered > 0 || (owner === null && files.size > count)) error ??= "syncing";
     const busy = checking || scanRequested;
     status = {
-      total, available: count, bytes, failed, waiting: total - count - failed, unregistered, pending,
-      generationFailed, checking: busy, downloading: active !== null, ready: hydrated && !busy && count === total && error === null, error,
+      total, available: count - unreadable, unreadable, bytes, failed, waiting: total - count - failed, unregistered, pending,
+      generationFailed, checking: busy, downloading: active !== null, error,
+      ready: hydrated && !busy && unreadable === 0 && count === total && error === null,
     };
     publish(status);
   }
@@ -136,26 +146,44 @@ export function startMediaWorker(options: WorkerOptions) {
     progress();
   }
 
-  function markAvailable(asset: MediaAsset): void {
+  function markAvailable(asset: MediaAsset, createdAt: string): void {
     if (signal.aborted) return;
     const aliases = inventory?.files.get(asset.sha256);
-    if (!aliases || aliases[0].sizeBytes !== asset.sizeBytes || available.has(asset.sha256)) return;
+    if (!aliases || aliases[0].sizeBytes !== asset.sizeBytes || available.get(asset.sha256) === createdAt) return;
+    if (imageDecodes.get(asset.sha256)?.createdAt !== createdAt) imageDecodes.delete(asset.sha256);
     remaining.delete(asset.sha256);
-    available.add(asset.sha256);
+    available.set(asset.sha256, createdAt);
     failures.delete(asset.sha256);
     reload(aliases.map((item) => item.mediaAssetId));
     progress();
   }
 
+  function publishCache(asset: MediaAsset, outcome: CacheOutcome, sequence: number): void {
+    const reads = cacheReads.get(asset.sha256);
+    if (reads) {
+      reads.published = sequence;
+      reads.outcome = outcome;
+    }
+    if (outcome !== null && !(outcome instanceof MediaFileError)) {
+      markAvailable(asset, outcome.createdAt);
+      return;
+    }
+    imageDecodes.delete(asset.sha256);
+    if (available.delete(asset.sha256)) {
+      remaining.add(asset.sha256);
+      progress();
+      wake();
+    }
+  }
+
   function fail(asset: MediaAsset, error: unknown): void {
-    if (signal.aborted) return;
+    if (signal.aborted || available.has(asset.sha256)) return;
     recovery.markFailed(error);
     const reason = mediaFailure(error);
     const attempt = (failures.get(asset.sha256)?.attempt ?? 0) + 1;
     const retryAt = reason === "temporary" || reason === "syncing"
       ? Date.now() + Math.min(300_000, 5_000 * 2 ** (attempt - 1))
       : Infinity;
-    available.delete(asset.sha256);
     if (inventory?.files.has(asset.sha256)) remaining.add(asset.sha256);
     failures.set(asset.sha256, { reason, attempt, retryAt });
     if (reason === "space") storageFull = true;
@@ -177,23 +205,58 @@ export function startMediaWorker(options: WorkerOptions) {
         throw new MediaFileError("syncing", "Waiting for this media upload.");
       }
     },
-    onCached: markAvailable,
-    onCacheMiss(asset) {
-      if (available.delete(asset.sha256)) {
-        remaining.add(asset.sha256);
-        progress();
-        wake();
+    async readCache(asset, checkSignal) {
+      // Verification can finish out of order. Share the latest result only while reads overlap.
+      const reads = cacheReads.get(asset.sha256) ?? { pending: 0, published: 0, outcome: null };
+      cacheReads.set(asset.sha256, reads);
+      reads.pending += 1;
+      const sequence = ++cacheSequence;
+      try {
+        const result = await readVerifiedMediaCache(asset, checkSignal).catch((error: unknown) => {
+          if (error instanceof MediaFileError && error.reason === "corrupt") return error;
+          throw error;
+        });
+        checkSignal.throwIfAborted();
+        if (sequence > reads.published) publishCache(asset, result, sequence);
+        if (reads.outcome instanceof MediaFileError) throw reads.outcome;
+        return reads.outcome;
+      } finally {
+        reads.pending -= 1;
+        if (reads.pending === 0) cacheReads.delete(asset.sha256);
       }
+    },
+    hasReplacement(asset, createdAt) {
+      const current = available.get(asset.sha256);
+      return current !== undefined && current !== createdAt;
+    },
+    trackImageDecode(asset, createdAt) {
+      const digest = asset.sha256;
+      if (signal.aborted || asset.workspaceId !== workspaceId) return undefined;
+      // Review can beat the inventory scan. Only verified cache records contribute to the counts.
+      if (scope.hasReplacement(asset, createdAt)) return undefined;
+      if (!checking && !scanRequested && digestById.get(asset.mediaAssetId) !== digest) return undefined;
+      const sequence = ++decodeSequence;
+      const current = imageDecodes.get(digest);
+      const state = current?.createdAt === createdAt ? current : { createdAt, lastResult: 0, unreadable: false };
+      imageDecodes.set(digest, state);
+      return (result) => {
+        if (signal.aborted || imageDecodes.get(digest) !== state || sequence <= state.lastResult) return;
+        state.lastResult = sequence;
+        const unreadable = result === "unreadable";
+        if (state.unreadable === unreadable) return;
+        state.unreadable = unreadable;
+        report();
+      };
     },
     onStaged(digest, offset) {
       if (signal.aborted) return;
       updateStaging({ digest, offset });
       channel?.postMessage({ digest, offset });
     },
-    onStored(asset) {
+    onStored(asset, record) {
       if (signal.aborted) return;
       staged.delete(asset.sha256);
-      markAvailable(asset);
+      publishCache(asset, record, ++cacheSequence);
       channel?.postMessage(asset.sha256);
     },
     storageFull: () => storageFull,
@@ -204,10 +267,9 @@ export function startMediaWorker(options: WorkerOptions) {
 
   async function checkCache(asset: MediaAsset, checkSignal: AbortSignal): Promise<void> {
     try {
-      const record = await readVerifiedMediaCache(asset, checkSignal);
-      if (record !== null && !checkSignal.aborted) markAvailable(asset);
+      await scope.readCache(asset, checkSignal);
     } catch (error) {
-      if (checkSignal.aborted || available.has(asset.sha256)) return;
+      if (checkSignal.aborted) return;
       if (mediaFailure(error) === "corrupt" && navigator.onLine !== false && !storageFull) return;
       fail(asset, error);
     }
@@ -228,7 +290,10 @@ export function startMediaWorker(options: WorkerOptions) {
     scanError = null;
     if (verifyAll) available.clear();
     verifyAll = false;
-    for (const digest of available) {
+    for (const digest of imageDecodes.keys()) {
+      if (!next.files.get(digest)?.some((asset) => asset.mimeType.toLowerCase().startsWith("image/"))) imageDecodes.delete(digest);
+    }
+    for (const digest of available.keys()) {
       if (next.files.get(digest)?.[0].sizeBytes !== previous?.files.get(digest)?.[0].sizeBytes) available.delete(digest);
     }
     for (const digest of failures.keys()) {
@@ -396,7 +461,7 @@ export function startMediaWorker(options: WorkerOptions) {
       staged.delete(data);
       incoming = incoming.then(async () => {
         const asset = inventory?.files.get(data)?.[0];
-        if (!signal.aborted && asset && !available.has(data)) await checkCache(asset, signal);
+        if (!signal.aborted && asset && (!available.has(data) || imageDecodes.has(data))) await checkCache(asset, signal);
       });
     };
   }

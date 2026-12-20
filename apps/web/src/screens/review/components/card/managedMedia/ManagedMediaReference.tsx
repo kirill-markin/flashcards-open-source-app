@@ -3,6 +3,7 @@ import {
   isValidElement,
   useContext,
   useEffect,
+  useInsertionEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -17,7 +18,7 @@ import {
 import { useI18n } from "../../../../../i18n";
 import type { MediaBlobCacheRecord } from "../../../../../localDb/mediaTransfers";
 import type { ManagedMediaReferenceState } from "../../../../../media/managedMediaMarkdown";
-import { mediaFailure, type MediaFailure } from "../../../../../media/offlineMediaErrors";
+import { mediaFailure, MediaFileError, type MediaFailure } from "../../../../../media/offlineMediaErrors";
 import type { MediaAsset } from "../../../../../types";
 import {
   acquireManagedMediaObjectUrl,
@@ -39,6 +40,8 @@ import {
   readErrorName,
   waitForRecoveryGuardedManagedMediaPhase,
   type ManagedMediaBlobLoadResult,
+  type MediaDownloadScope,
+  type ReportImageDecode,
 } from "./verifiedBlobLoader";
 
 type ManagedMediaKind = "image" | "audio" | "video" | "attachment";
@@ -259,19 +262,20 @@ export function ManagedMediaReference(props: Readonly<{
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
   const offlineMedia = useContext(OfflineMediaContext);
   const [reloadVersion, setReloadVersion] = useState(0);
-  // An image prepared before this card side mounted renders ready on the first frame:
-  // docs/fsrs-scheduling-logic.md#non-blocking-review
   const [initialPreparedImage] = useState<PreparedReviewImage | null>(() => (
     referenceState === "ready" && workspaceId !== null
       ? getPreparedReviewImage(workspaceId, mediaAssetId)
       : null
   ));
+  const pendingPreparedImage = useRef(initialPreparedImage);
+  const preparedUrlRevoked = useRef(false);
   const [loadState, setLoadState] = useState<ManagedMediaLoadState>(() => (
     initialPreparedImage === null
       ? { status: "loading", imageDimensions: null }
       : createPreparedManagedMediaLoadState(initialPreparedImage)
   ));
   const loadStateRef = useRef<ManagedMediaLoadState>(loadState);
+  const unmounted = useRef(false);
   // Leases acquired by a loader run and published into loadState but not yet adopted by a committed render, oldest first.
   const unadoptedObjectUrlLeasesRef = useRef<ReadonlyArray<ManagedMediaObjectUrlLease>>([]);
 
@@ -285,7 +289,7 @@ export function ManagedMediaReference(props: Readonly<{
     mediaAsset: MediaAsset,
     cacheRecord: MediaBlobCacheRecord,
   ): ManagedMediaObjectUrlRetention {
-    const nextKey = createManagedMediaObjectUrlKey(mediaAsset);
+    const nextKey = createManagedMediaObjectUrlKey(mediaAsset, cacheRecord.createdAt);
     if (currentLoadState.status === "ready" && currentLoadState.objectUrlLease.key === nextKey) {
       return {
         isAcquiredLease: false,
@@ -295,7 +299,7 @@ export function ManagedMediaReference(props: Readonly<{
 
     return {
       isAcquiredLease: true,
-      objectUrlLease: acquireManagedMediaObjectUrl(mediaAsset, cacheRecord.blob),
+      objectUrlLease: acquireManagedMediaObjectUrl(mediaAsset, cacheRecord.blob, cacheRecord.createdAt),
     };
   }
 
@@ -303,27 +307,19 @@ export function ManagedMediaReference(props: Readonly<{
     ? loadState.objectUrlLease
     : null;
 
-  // The prepared lease is borrowed from reviewPreparedImages. A layout effect takes this component's own
-  // reference before the review data layer's passive effects can release the prepared one.
-  useLayoutEffect(() => {
-    if (initialPreparedImage === null) {
+  // Activity disconnects layout and passive effects in timing editors, but keeps the rendered URLs.
+  useInsertionEffect(() => {
+    if (committedObjectUrlLease === null) {
       return undefined;
     }
 
-    const ownObjectUrlLease = acquireManagedMediaObjectUrl(initialPreparedImage.mediaAsset, initialPreparedImage.blob);
-    if (ownObjectUrlLease.url !== initialPreparedImage.objectUrlLease.url) {
-      // The prepared URL was revoked between render and commit; load through the normal path instead.
-      updateLoadState({ status: "loading", imageDimensions: null });
-    }
-
-    return () => {
-      releaseManagedMediaObjectUrl(ownObjectUrlLease);
-    };
-  }, [initialPreparedImage]);
-
-  useEffect(() => {
-    if (committedObjectUrlLease === null || committedObjectUrlLease === initialPreparedImage?.objectUrlLease) {
-      return undefined;
+    if (committedObjectUrlLease === initialPreparedImage?.objectUrlLease) {
+      // Take our own reference before the preparation cache can release its copy.
+      const ownLease = acquireManagedMediaObjectUrl(
+        initialPreparedImage.mediaAsset, initialPreparedImage.blob, initialPreparedImage.cacheCreatedAt,
+      );
+      preparedUrlRevoked.current = ownLease.url !== committedObjectUrlLease.url;
+      return () => releaseManagedMediaObjectUrl(ownLease);
     }
 
     const unadoptedLeases = unadoptedObjectUrlLeasesRef.current;
@@ -341,11 +337,19 @@ export function ManagedMediaReference(props: Readonly<{
     };
   }, [committedObjectUrlLease, initialPreparedImage]);
 
-  useEffect(() => {
-    return () => {
-      unadoptedObjectUrlLeasesRef.current.forEach(releaseManagedMediaObjectUrl);
-      unadoptedObjectUrlLeasesRef.current = [];
-    };
+  useLayoutEffect(() => {
+    // A prepared URL revoked between render and commit must reload before paint.
+    if (preparedUrlRevoked.current) {
+      preparedUrlRevoked.current = false;
+      updateLoadState({ status: "loading", imageDimensions: null });
+    }
+  }, []);
+
+  useInsertionEffect(() => () => {
+    // A loader may finish before its passive cleanup runs.
+    unmounted.current = true;
+    unadoptedObjectUrlLeasesRef.current.forEach(releaseManagedMediaObjectUrl);
+    unadoptedObjectUrlLeasesRef.current = [];
   }, []);
 
   useEffect(() => {
@@ -354,7 +358,6 @@ export function ManagedMediaReference(props: Readonly<{
     }
 
     const controller = new AbortController();
-    let isCancelled = false;
     let reloadRequested = false;
     const unsubscribe = offlineMedia?.subscribeReload((ids) => {
       if (ids !== null && !ids.includes(mediaAssetId)) return;
@@ -362,6 +365,10 @@ export function ManagedMediaReference(props: Readonly<{
       else reloadRequested = true;
     });
     let provisionalObjectUrlLease: ManagedMediaObjectUrlLease | null = null;
+
+    function isCancelled(): boolean {
+      return controller.signal.aborted || unmounted.current;
+    }
 
     function handleLoadFailure(reason: MediaFailure): void {
       // Reconnect or cache publication may precede the previous request's rejection.
@@ -396,13 +403,15 @@ export function ManagedMediaReference(props: Readonly<{
       }
 
       let loadResult: ManagedMediaBlobLoadResult | null;
+      let scope: MediaDownloadScope | null;
       try {
+        scope = offlineMedia?.scope(workspaceId) ?? null;
         loadResult = await waitForRecoveryGuardedManagedMediaPhase(
           () => loadManagedMediaBlob(
             workspaceId,
             mediaAssetId,
             indexedDbOpenRecoveryState,
-            offlineMedia?.scope(workspaceId) ?? null,
+            scope,
             { signal: controller.signal, priority: "visible" },
           ),
           indexedDbOpenRecoveryState,
@@ -412,7 +421,7 @@ export function ManagedMediaReference(props: Readonly<{
         if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
           return;
         }
-        if (isCancelled) {
+        if (isCancelled()) {
           return;
         }
 
@@ -421,7 +430,7 @@ export function ManagedMediaReference(props: Readonly<{
         return;
       }
 
-      if (isCancelled) {
+      if (isCancelled()) {
         return;
       }
 
@@ -430,6 +439,7 @@ export function ManagedMediaReference(props: Readonly<{
         return;
       }
 
+      let reportDecode: ReportImageDecode | undefined;
       let objectUrlRetention: ManagedMediaObjectUrlRetention;
       let imageDimensions: ManagedMediaImageDimensions | null = null;
       try {
@@ -442,6 +452,7 @@ export function ManagedMediaReference(props: Readonly<{
 
         if (classifyManagedMediaKind(loadResult.mediaAsset.mimeType) === "image") {
           if (objectUrlRetention.isAcquiredLease) {
+            reportDecode = scope?.trackImageDecode(loadResult.mediaAsset, loadResult.cacheRecord.createdAt);
             const image = await waitForRecoveryGuardedManagedMediaPhase(
               () => loadManagedImageObjectUrl(
                 objectUrlRetention.objectUrlLease.url,
@@ -451,8 +462,7 @@ export function ManagedMediaReference(props: Readonly<{
             );
             indexedDbOpenRecoveryState.throwIfFailed();
             imageDimensions = readManagedImageDimensions(image);
-            // Size the placeholder from the local file while it decodes: docs/fsrs-scheduling-logic.md#non-blocking-review
-            if (isCancelled === false && loadStateRef.current.status === "loading") {
+            if (isCancelled() === false && loadStateRef.current.status === "loading") {
               updateLoadState({ status: "loading", imageDimensions });
             }
             await waitForRecoveryGuardedManagedMediaPhase(
@@ -461,6 +471,12 @@ export function ManagedMediaReference(props: Readonly<{
             );
             indexedDbOpenRecoveryState.throwIfFailed();
           } else {
+            const prepared = pendingPreparedImage.current;
+            if (prepared?.objectUrlLease === objectUrlRetention.objectUrlLease
+              && prepared.cacheCreatedAt === loadResult.cacheRecord.createdAt) {
+              reportDecode = scope?.trackImageDecode(loadResult.mediaAsset, loadResult.cacheRecord.createdAt);
+              pendingPreparedImage.current = null;
+            }
             imageDimensions = currentLoadState.status === "ready"
               ? currentLoadState.imageDimensions
               : null;
@@ -472,21 +488,27 @@ export function ManagedMediaReference(props: Readonly<{
           releaseProvisionalObjectUrlLease();
           return;
         }
-        if (isCancelled) {
+        if (isCancelled()) {
           releaseProvisionalObjectUrlLease();
           return;
         }
 
         releaseProvisionalObjectUrlLease();
+        if (scope?.hasReplacement(loadResult.mediaAsset, loadResult.cacheRecord.createdAt)) {
+          setReloadVersion((version) => version + 1);
+          return;
+        }
         warnManagedMediaUnavailable(workspaceId, mediaAssetId, error);
+        if (error instanceof MediaFileError && error.reason === "corrupt") reportDecode?.("unreadable");
         updateLoadState({ status: "unavailable", reason: "corrupt" });
         return;
       }
 
-      if (isCancelled) {
+      if (isCancelled()) {
         releaseProvisionalObjectUrlLease();
         return;
       }
+      reportDecode?.("decoded");
       if (provisionalObjectUrlLease !== null) {
         unadoptedObjectUrlLeasesRef.current = [...unadoptedObjectUrlLeasesRef.current, provisionalObjectUrlLease];
         provisionalObjectUrlLease = null;
@@ -503,7 +525,6 @@ export function ManagedMediaReference(props: Readonly<{
     void loadManagedMedia();
 
     return () => {
-      isCancelled = true;
       unsubscribe?.();
       controller.abort();
       releaseProvisionalObjectUrlLease();
@@ -581,7 +602,6 @@ export function ManagedMediaReference(props: Readonly<{
   }
 
   if (mediaKind === "image") {
-    // Ready images are already decoded, so a synchronous paint shows them on the first frame.
     return (
       <img
         className="review-markdown-media-image"

@@ -16,7 +16,7 @@ export function OfflineMediaSettingsScreen(): ReactElement {
   const failedDownloads = status.failed - status.generationFailed;
   const hasFailure = failedDownloads > 0
     || (status.error !== null && status.error !== "syncing" && status.error !== "offline");
-  const downloadable = status.total - status.pending - status.unregistered - status.generationFailed;
+  const downloadable = status.total - status.unreadable - status.pending - status.unregistered - status.generationFailed;
   const progress = `${formatNumber(status.available)} / ${formatNumber(status.total)}`;
 
   return (
@@ -46,6 +46,9 @@ export function OfflineMediaSettingsScreen(): ReactElement {
         {status.ready && status.total > 0 ? <p className="settings-temporary-banner">{t("offlineMedia.ready")}</p> : null}
         {status.error !== null ? (
           <p className={hasFailure ? "error-banner" : "subtitle"}>{t(`offlineMedia.${status.error}`)}</p>
+        ) : null}
+        {status.unreadable > 0 ? (
+          <p className="error-banner">{t("offlineMedia.corrupt")} <bdi>{formatNumber(status.unreadable)}</bdi></p>
         ) : null}
         {status.generationFailed > 0 ? <p className="error-banner">{t("reviewScreen.media.imageFailed")}</p> : null}
         {status.pending > 0 ? <p className="subtitle">{t("reviewScreen.media.imagePending")}</p> : null}
