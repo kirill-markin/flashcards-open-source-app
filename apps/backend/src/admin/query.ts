@@ -4,6 +4,7 @@ import { withTransientDatabaseRetry } from "../database/transient";
 import { HttpError } from "../shared/errors";
 import { createBackendObservationScope } from "../observability/sentry";
 import { logAdminQueryEvent } from "../server/logging";
+import { withAdminQueryCancellation } from "./queryCancellation";
 import { withReportingReadOnlyTransaction } from "./reportingDb";
 
 import type { AdminQueryResponse, AdminQueryResultSet, AdminQueryRow, AdminQueryValue } from "./queryContract";
@@ -27,6 +28,7 @@ type AdminQueryExecutionDependencies = Readonly<{
 
 type ExecuteAdminQueryParams = Readonly<{
   sql: string;
+  queryTag?: string;
   adminEmail: string;
   requestId: string;
   executedAt: Date;
@@ -483,21 +485,28 @@ function createAdminQueryResultSet(
 
 async function executeReportingStatementBatch(
   statementSqlList: ReadonlyArray<string>,
+  tag: string | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<ReadonlyArray<pg.QueryResult<pg.QueryResultRow>>> {
   return withReportingReadOnlyTransaction(async (client) => {
+    signal?.throwIfAborted();
+    if (tag !== undefined) {
+      await client.query("SELECT set_config('application_name', $1, true)", [tag]);
+    }
     const results: Array<pg.QueryResult<pg.QueryResultRow>> = [];
     for (const statementSql of statementSqlList) {
-      results.push(await client.query<pg.QueryResultRow>(statementSql));
+      signal?.throwIfAborted();
+      const sql = tag === undefined ? statementSql : `/* admin-report */ ${statementSql}`;
+      results.push(await client.query<pg.QueryResultRow>(sql));
     }
 
     return results;
-  });
+  }, signal);
 }
 
 export async function executeAdminQuery(
   params: ExecuteAdminQueryParams,
 ): Promise<AdminQueryResponse> {
-  const executeStatementBatchFn = params.executeStatementBatchFn ?? executeReportingStatementBatch;
   const logAdminQueryEventFn = params.logAdminQueryEventFn ?? logAdminQueryEvent;
   const observationScope = createBackendObservationScope(
     "backend-api",
@@ -528,9 +537,13 @@ export async function executeAdminQuery(
     }
 
     const resultSets: Array<AdminQueryResultSet> = [];
-    const statementResults = await withTransientDatabaseRetry(
-      async () => executeStatementBatchFn(statementSqlList),
-      () => observationScope,
+    const statementResults = await withAdminQueryCancellation(params.queryTag, (signal) =>
+      withTransientDatabaseRetry(async () => {
+        signal?.throwIfAborted();
+        return params.executeStatementBatchFn === undefined
+          ? executeReportingStatementBatch(statementSqlList, params.queryTag, signal)
+          : params.executeStatementBatchFn(statementSqlList);
+      }, () => observationScope),
     );
     if (statementResults.length !== statementSqlList.length) {
       throw new Error("Admin query executor returned a mismatched number of statement results.");
@@ -554,6 +567,7 @@ export async function executeAdminQuery(
       resultSets,
     };
   } catch (error) {
+    if (error instanceof HttpError && error.code === "ADMIN_QUERY_CANCELLED") throw error;
     logAdminQueryEventFn({
       requestId: params.requestId,
       adminEmail: params.adminEmail,

@@ -35,11 +35,6 @@ function parseOptionList(value: AdminQueryValue | undefined, columnId: string, r
   });
 }
 
-/** Every column in `columnIds` with no options, which a table shows until its options query answers. */
-export function emptyEnumOptions(columnIds: ReadonlyArray<string>): ReadonlyMap<string, ReadonlyArray<string>> {
-  return new Map(columnIds.map((columnId) => [columnId, []] as const));
-}
-
 /** The options of every column in `columnIds`, from a response whose one row holds an `o` object keyed by column id. */
 export function parseEnumOptionsResponse(
   response: AdminQueryResponse,

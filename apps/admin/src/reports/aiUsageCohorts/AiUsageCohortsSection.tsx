@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
+import { useCallback, useMemo, useState, type JSX } from "react";
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
-import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
+import { buildDefaultAnalyticsFilterState, type AnalyticsDateRange, type AnalyticsFilterState } from "../../filters/analyticsFilters";
+import { useReportRange, useSettledReportSelection } from "../levelOneMetrics/useReportRange";
 import {
   AiUsagePanelPlaceholders,
   AiUsagePanels,
@@ -31,11 +32,6 @@ import {
 } from "./reportModel";
 import "./aiUsageCohorts.css";
 
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; report: AiUsageCohortsReport }>;
-
 const integerFormatter = new Intl.NumberFormat("en-US");
 
 function ModeButtons<Value extends string | number>(
@@ -45,7 +41,6 @@ function ModeButtons<Value extends string | number>(
     controlId: string;
     options: ReadonlyArray<Value>;
     selected: Value;
-    isDisabled: boolean;
     buildLabel: (value: Value) => string;
     onSelect: (value: Value) => void;
   }>,
@@ -64,7 +59,6 @@ function ModeButtons<Value extends string | number>(
             type="button"
             data-testid={`ai-usage-${props.controlId}-${option}`}
             aria-pressed={option === props.selected}
-            disabled={props.isDisabled}
             onClick={() => props.onSelect(option)}
           >{props.buildLabel(option)}</button>
         ))}
@@ -154,10 +148,6 @@ export function AiUsageCohortsSection(props: Readonly<{
   isRangeLoading: boolean;
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
 }>): JSX.Element {
-  const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
-  // The two controls open on whatever the URL asks for, the way a funnel's anchor does, and are
-  // written straight back to it so a reload or a shared link reopens the same panels.
   const [controls, setControls] = useState<AiUsageControls>(
     () => (typeof window === "undefined"
       ? defaultAiUsageControls
@@ -176,32 +166,12 @@ export function AiUsageCohortsSection(props: Readonly<{
     [periodWeeks, props.filters.dateRange],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoadState({ status: "loading" });
-    if (props.isRangeLoading) return () => { cancelled = true; };
-    const abortController = new AbortController();
-    void loadAiUsageCohortsReport(props.config, props.filters, periodWeeks, audience, abortController.signal)
-      .then((report) => {
-        if (!cancelled) setLoadState({ status: "ready", report });
-      })
-      .catch((error: unknown) => {
-        if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-        setLoadState({
-          status: "error",
-          message: error instanceof Error ? error.message : "Unexpected Study vs AI query error.",
-        });
-      });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [
-    audience,
-    periodWeeks,
-    props.config,
-    props.filters,
-    props.isRangeLoading,
-    props.onTerminalAdminError,
-    revision,
-  ]);
+  const { config, onTerminalAdminError } = props;
+  const selection = useSettledReportSelection(props.filters.dateRange, props.isRangeLoading);
+  const load = useCallback((range: AnalyticsDateRange, signal: AbortSignal) =>
+    loadAiUsageCohortsReport(config, buildDefaultAnalyticsFilterState(range), periodWeeks, audience, signal),
+  [config, periodWeeks, audience]);
+  const { state: loadState, retry } = useReportRange(config, selection, "Study vs AI", load, onTerminalAdminError);
 
   return (
     <section className="dashboard-section" data-testid="ai-usage-section">
@@ -268,7 +238,6 @@ export function AiUsageCohortsSection(props: Readonly<{
           controlId="period-length"
           options={aiUsagePeriodWeekOptions}
           selected={periodWeeks}
-          isDisabled={props.isRangeLoading}
           buildLabel={(weeks: AiUsagePeriodWeeks) => (weeks === 1 ? "1 week" : `${weeks} weeks`)}
           onSelect={(weeks: AiUsagePeriodWeeks) => selectControls({ ...controls, periodWeeks: weeks })}
         />
@@ -277,7 +246,6 @@ export function AiUsageCohortsSection(props: Readonly<{
           controlId="audience"
           options={aiUsageAudiences}
           selected={audience}
-          isDisabled={props.isRangeLoading}
           buildLabel={(mode: AiUsageAudience) => aiUsageAudienceLabels[mode]}
           onSelect={(mode: AiUsageAudience) => selectControls({ ...controls, audience: mode })}
         />
@@ -290,22 +258,22 @@ export function AiUsageCohortsSection(props: Readonly<{
         <span>{props.filters.dateRange.from} to {props.filters.dateRange.to}, inclusive</span>
       </div>
 
-      {props.isRangeLoading || loadState.status === "loading"
+      {loadState.status === "loading"
         ? (loadingPeriods.length === 0
           ? <p className="report-state" aria-live="polite">Loading Study vs AI…</p>
           : <AiUsagePanelPlaceholders periods={loadingPeriods} />)
         : null}
-      {!props.isRangeLoading && loadState.status === "error" ? (
+      {loadState.status === "error" ? (
         <div className="report-state report-state-error">
           <strong>Study vs AI query failed.</strong><span>{loadState.message}</span>
           <button
             className="filter-button"
             type="button"
-            onClick={() => setRevision((value) => value + 1)}
+            onClick={retry}
           >Retry</button>
         </div>
       ) : null}
-      {!props.isRangeLoading && loadState.status === "ready"
+      {loadState.status === "ready"
         ? <AiUsageResults report={loadState.report} />
         : null}
     </section>

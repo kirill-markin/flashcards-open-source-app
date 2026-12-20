@@ -16,8 +16,6 @@ import {
   parseDateRange,
   parseEventDeviceTypes,
   parseEventPlatforms,
-  parseProvisionalComparisonDateRange,
-  parseProvisionalDateRange,
   parseSiteVisitorFilterState,
   readSingleParam,
   setAppStoreProductPageFilterParams,
@@ -104,25 +102,6 @@ export function parseLevelOneMetricsSelection(
   return {
     dateRange: parseDateRange(searchParams, availableRange, defaultRange),
     comparisonDateRange: parseComparisonDateRange(searchParams, availableRange),
-    period: parseReportPeriodSearchParams(searchParams),
-    eventPlatforms: parseEventPlatforms(searchParams),
-    eventDeviceTypes: parseEventDeviceTypes(searchParams),
-    appVersions: parseAppVersions(searchParams),
-    siteFilters: parseSiteVisitorFilterState(searchParams),
-    appStoreFilters: parseAppStoreProductPageFilterState(searchParams),
-    appStoreListing: parseAppStoreListing(searchParams),
-  };
-}
-
-/** The selection the charts start on before the available range is known; see `parseProvisionalDateRange`. */
-export function parseProvisionalLevelOneMetricsSelection(
-  searchParams: URLSearchParams,
-  todayUtc: string,
-  provisionalDefaultRange: AnalyticsDateRange,
-): LevelOneMetricsSelection {
-  return {
-    dateRange: parseProvisionalDateRange(searchParams, todayUtc) ?? provisionalDefaultRange,
-    comparisonDateRange: parseProvisionalComparisonDateRange(searchParams, todayUtc),
     period: parseReportPeriodSearchParams(searchParams),
     eventPlatforms: parseEventPlatforms(searchParams),
     eventDeviceTypes: parseEventDeviceTypes(searchParams),

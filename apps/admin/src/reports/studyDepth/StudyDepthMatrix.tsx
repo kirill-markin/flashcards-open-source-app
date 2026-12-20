@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import { useEffect, type JSX } from "react";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
 import { escapeHtml } from "../../charts/formatting";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
@@ -58,6 +58,9 @@ export function StudyDepthMatrix(
 ): JSX.Element {
   const { tooltipState, tooltipHandlers } = useChartTooltip();
   const { matrix } = props;
+  useEffect(() => {
+    tooltipHandlers.hideTooltip();
+  }, [matrix, tooltipHandlers]);
 
   return (
     <section className="chart-column study-depth-chart-column" data-testid="study-depth-matrix">

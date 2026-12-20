@@ -7,14 +7,9 @@ import { ActivityTab } from "./ActivityTab";
 import { CardsTab } from "./CardsTab";
 import { ChatsTab } from "./ChatsTab";
 import { formatInstant } from "./formatInstant";
-import { hasAnyProfileData, loadUserProfile, type UserProfile } from "./profileQuery";
-import { ProfileTab } from "./ProfileTab";
+import { hasAnyProfileData, loadUserProfile } from "./profileQuery";
+import { ProfileTab, type ProfileLoadState } from "./ProfileTab";
 import "./userPage.css";
-
-type ProfileLoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; profile: UserProfile }>;
 
 /**
  * One person by id. The profile query also feeds the header, so it is loaded once per id whichever
@@ -68,20 +63,17 @@ export function UserPage(props: Readonly<{
   function renderTab(tab: UserPageTab): ReactNode {
     switch (tab) {
       case "profile":
-        if (loadState.status === "loading") return <p className="report-state" aria-live="polite">Loading profile…</p>;
-        if (loadState.status === "ready") {
-          return (
-            <ProfileTab
-              config={config}
-              userId={userId}
-              profile={loadState.profile}
-              isActive={props.tab === "profile"}
-              onNavigate={props.onNavigate}
-              onTerminalAdminError={onTerminalAdminError}
-            />
-          );
-        }
-        return null;
+        return (
+          <ProfileTab
+            config={config}
+            userId={userId}
+            loadState={loadState}
+            onRetry={() => setRevision((value) => value + 1)}
+            isActive={props.tab === "profile"}
+            onNavigate={props.onNavigate}
+            onTerminalAdminError={onTerminalAdminError}
+          />
+        );
       case "activity":
         return <ActivityTab config={config} userId={userId} onNavigate={props.onNavigate} onTerminalAdminError={onTerminalAdminError} />;
       case "chats":

@@ -1,14 +1,10 @@
-import { useEffect, useState, type JSX } from "react";
+import { useCallback, type JSX } from "react";
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
+import { useReportRange, useSettledReportSelection } from "../levelOneMetrics/useReportRange";
 import { audienceTotal, loadAudienceReport, type AudienceBucket, type AudienceReport } from "./query";
 import "./audience.css";
-
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; report: AudienceReport }>;
 
 /** The oldest instant a connection sample is still retained at when the report ran. */
 function buildRetainedSince(generatedAtUtc: string): string {
@@ -106,22 +102,12 @@ export function AudienceSection(props: Readonly<{
   isRangeLoading: boolean;
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
 }>): JSX.Element {
-  const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoadState({ status: "loading" });
-    if (props.isRangeLoading) return () => { cancelled = true; };
-    const abortController = new AbortController();
-    void loadAudienceReport(props.config, props.filters, abortController.signal).then((report) => {
-      if (!cancelled) setLoadState({ status: "ready", report });
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setLoadState({ status: "error", message: error instanceof Error ? error.message : "Unexpected Audience query error." });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [props.config, props.filters, props.isRangeLoading, props.onTerminalAdminError, revision]);
+  const { config, filters, onTerminalAdminError } = props;
+  const selection = useSettledReportSelection(filters, props.isRangeLoading);
+  const load = useCallback((selection: AnalyticsFilterState, signal: AbortSignal) =>
+    loadAudienceReport(config, selection, signal), [config]);
+  const { state: loadState, retry } = useReportRange(config, selection, "Audience", load, onTerminalAdminError);
 
   const retainedSince = loadState.status === "ready" ? buildRetainedSince(loadState.report.generatedAtUtc) : null;
 
@@ -162,11 +148,11 @@ export function AudienceSection(props: Readonly<{
     <div className="funnel-filter-panel">
       <span>{props.filters.dateRange.from} to {props.filters.dateRange.to}, inclusive</span>
     </div>
-    {props.isRangeLoading || loadState.status === "loading" ? <p className="report-state" aria-live="polite">Loading Audience…</p> : null}
-    {!props.isRangeLoading && loadState.status === "error" ? <div className="report-state report-state-error">
+    {loadState.status === "loading" ? <p className="report-state" aria-live="polite">Loading Audience…</p> : null}
+    {loadState.status === "error" ? <div className="report-state report-state-error">
       <strong>Audience query failed.</strong><span>{loadState.message}</span>
-      <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+      <button className="filter-button" type="button" onClick={retry}>Retry</button>
     </div> : null}
-    {!props.isRangeLoading && loadState.status === "ready" ? <AudienceResults report={loadState.report} from={props.filters.dateRange.from} /> : null}
+    {loadState.status === "ready" ? <AudienceResults report={loadState.report} from={props.filters.dateRange.from} /> : null}
   </section>;
 }

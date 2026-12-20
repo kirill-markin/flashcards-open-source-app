@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useMemo, type JSX, type ReactNode } from "react";
 import type { AdminAppConfig } from "../../config";
 import { appStoreProductPagesAnalyticsFilterFields, type AnalyticsDateRange } from "../../filters/analyticsFilters";
 import { loadAppStoreProductPageFilterOptions, type AppStoreProductPageFilterOptions } from "../../filters/optionsQuery";
@@ -11,8 +11,9 @@ import {
   type LevelOneMetricsFilterBar,
 } from "../levelOneMetrics/LevelOneMetricsFrame";
 import type { LevelOneMetricsSelection } from "../levelOneMetrics/levelOneMetricsUrl";
-import { useFilterOptionsLookup, type FilterOptionsLookup } from "../levelOneMetrics/useFilterOptionsLookup";
+import { useFilterOptionsLookup } from "../levelOneMetrics/useFilterOptionsLookup";
 import { useLevelOneMetricsSelection } from "../levelOneMetrics/useLevelOneMetricsSelection";
+import { useReportRange } from "../levelOneMetrics/useReportRange";
 import { AppStoreProductPagesSections } from "./AppStoreProductPagesSections";
 import {
   appStoreProductPagePeriods,
@@ -25,31 +26,6 @@ const listingFieldId = "app-store-product-pages-listing";
 
 // The page counts Apple's whole weekly or monthly rows rather than days, so the Level 1 days wording would be false here.
 const dateRangeExplanation = "Counts only the whole weeks or months inside this range, from Apple's detailed weekly and monthly reports.";
-
-function useAppStoreListings(
-  config: AdminAppConfig,
-  onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean,
-): FilterOptionsLookup<ReadonlyArray<string>> {
-  const [lookup, setLookup] = useState<FilterOptionsLookup<ReadonlyArray<string>>>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
-  useEffect(() => {
-    let cancelled = false;
-    setLookup({ status: "loading" });
-    const abortController = new AbortController();
-    void loadAppStoreListings(config, abortController.signal).then((options) => {
-      if (!cancelled) setLookup({ status: "ready", options });
-    }).catch((error: unknown) => {
-      if (cancelled || onTerminalAdminError(error, config)) return;
-      setLookup({
-        status: "error",
-        message: error instanceof Error ? error.message : "Unexpected App Store listings error.",
-        retry: () => setRevision((value) => value + 1),
-      });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [config, onTerminalAdminError, revision]);
-  return lookup;
-}
 
 /** The listing in the URL while Apple still reports it, else the default listing, else the first one; `null` without any. */
 function resolveListing(listings: ReadonlyArray<string>, requestedListing: string | null): string | null {
@@ -95,10 +71,17 @@ export function AppStoreProductPagesPage(
     title: "Filters",
     resetAllLabel: "Reset the Product pages filters",
   }), [appStoreOptions]);
-  const listings = useAppStoreListings(props.config, props.onTerminalAdminError);
+  const { state: listings, retry: retryListings } = useReportRange(
+    props.config,
+    props.config,
+    "App Store listings",
+    loadAppStoreListings,
+    props.onTerminalAdminError,
+  );
 
   const renderCharts = (selection: LevelOneMetricsSelection): ReactNode => {
-    const listing = listings.status === "ready" ? resolveListing(listings.options, selection.appStoreListing) : null;
+    const listing = listings.status === "ready" ? resolveListing(listings.report, selection.appStoreListing) : null;
+    const pendingListing = listings.status === "ready" ? null : selection.appStoreListing;
     return (
       <>
         <div className="funnel-group-by-row">
@@ -108,13 +91,21 @@ export function AppStoreProductPagesPage(
               id={listingFieldId}
               className="funnel-group-by-select"
               data-testid={listingFieldId}
-              value={listing ?? ""}
-              disabled={listing === null}
+              value={listing ?? pendingListing ?? ""}
+              aria-busy={listings.status === "loading"}
               onChange={(event) => selectionState.setAppStoreListing(event.target.value)}
             >
               {listings.status === "ready"
-                ? listings.options.map((option) => <option key={option} value={option}>{option}</option>)
-                : <option value="">{listings.status === "loading" ? "Loading listings…" : "Listings failed to load"}</option>}
+                ? listings.report.map((option) => <option key={option} value={option}>{option}</option>)
+                : <>
+                  <option value={pendingListing ?? ""} disabled>
+                    {pendingListing === null ? "" : `${pendingListing} · `}
+                    {listings.status === "loading" ? "Loading listings…" : "Listings failed to load"}
+                  </option>
+                  {pendingListing !== null && pendingListing !== defaultAppStoreListing
+                    ? <option value={defaultAppStoreListing}>Use default listing</option>
+                    : null}
+                </>}
               {listings.status === "ready" && listing === null ? <option value="">No listing yet</option> : null}
             </select>
           </div>
@@ -124,7 +115,7 @@ export function AppStoreProductPagesPage(
           <div className="report-state report-state-error" role="alert">
             <strong>The App Store listings failed to load.</strong>
             <span>{listings.message}</span>
-            <button className="filter-button" type="button" onClick={listings.retry}>Retry</button>
+            <button className="filter-button" type="button" onClick={retryListings}>Retry</button>
           </div>
         ) : null}
 
@@ -134,16 +125,14 @@ export function AppStoreProductPagesPage(
           </p>
         ) : null}
 
-        {listing === null ? null : (
-          <AppStoreProductPagesSections
-            config={props.config}
-            dateRange={selection.dateRange}
-            period={getShownAppStoreProductPagePeriod(selection.period)}
-            listing={listing}
-            filters={selection.appStoreFilters}
-            onTerminalAdminError={props.onTerminalAdminError}
-          />
-        )}
+        <AppStoreProductPagesSections
+          config={props.config}
+          dateRange={selection.dateRange}
+          period={getShownAppStoreProductPagePeriod(selection.period)}
+          listing={listing}
+          filters={selection.appStoreFilters}
+          onTerminalAdminError={props.onTerminalAdminError}
+        />
       </>
     );
   };

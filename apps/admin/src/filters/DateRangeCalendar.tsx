@@ -199,10 +199,6 @@ export function DateRangeCalendar(
     () => clampDay(openingDay, props.availableRange),
   );
   const [pendingStart, setPendingStart] = useState<string | null>(null);
-  const selectionKey = props.selectedRange === null
-    ? ""
-    : `${props.selectedRange.from}/${props.selectedRange.to}`;
-  const [lastSelectionKey, setLastSelectionKey] = useState(selectionKey);
   const focusedDayButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousMonthButtonRef = useRef<HTMLButtonElement | null>(null);
   const nextMonthButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -215,14 +211,14 @@ export function DateRangeCalendar(
   // available range that changes after mount instead of staying on months the data no longer covers.
   const visibleMonthStart = clampVisibleMonthStart(requestedMonthStart, props.availableRange);
 
-  // A selection made elsewhere, such as a preset, drops a half-picked end and pulls the months back
-  // only when the new start is off screen, so month navigation survives a selection inside it.
-  if (lastSelectionKey !== selectionKey) {
-    setLastSelectionKey(selectionKey);
-    setPendingStart(null);
-
-    if (props.selectedRange !== null && isDayVisible(props.selectedRange.from, visibleMonthStart) === false) {
-      setRequestedMonthStart(startOfUtcMonth(props.selectedRange.from));
+  // Bounds can arrive between clicks. Keep the first day, clamped just like a completed range.
+  const pendingDay = pendingStart === null ? null : clampDay(pendingStart, props.availableRange);
+  const selectedStart = props.selectedRange?.from;
+  const [lastSelectedStart, setLastSelectedStart] = useState(selectedStart);
+  if (lastSelectedStart !== selectedStart) {
+    setLastSelectedStart(selectedStart);
+    if (pendingDay === null && selectedStart !== undefined && !isDayVisible(selectedStart, visibleMonthStart)) {
+      setRequestedMonthStart(startOfUtcMonth(selectedStart));
     }
   }
 
@@ -300,16 +296,16 @@ export function DateRangeCalendar(
   function handleDaySelect(dayValue: string): void {
     setFocusedDay(dayValue);
 
-    if (pendingStart === null) {
+    if (pendingDay === null) {
       setPendingStart(dayValue);
       return;
     }
 
     setPendingStart(null);
     props.onRangeChange(
-      dayValue < pendingStart
-        ? { from: dayValue, to: pendingStart }
-        : { from: pendingStart, to: dayValue },
+      dayValue < pendingDay
+        ? { from: dayValue, to: pendingDay }
+        : { from: pendingDay, to: dayValue },
     );
   }
 
@@ -328,9 +324,9 @@ export function DateRangeCalendar(
   // The roving tab stop has to be a day that is on screen and pickable, or the grid drops out of the
   // tab order once navigation moves past the focused day.
   const tabStopDay = selectableDayValues.includes(focusedDay) ? focusedDay : selectableDayValues[0];
-  const highlightRange: DateRangeCalendarRange | null = pendingStart === null
+  const highlightRange: DateRangeCalendarRange | null = pendingDay === null
     ? props.selectedRange
-    : { from: pendingStart, to: pendingStart };
+    : { from: pendingDay, to: pendingDay };
   const isPreviousMonthDisabled = clampVisibleMonthStart(
     addUtcMonths(visibleMonthStart, -1),
     props.availableRange,
@@ -356,7 +352,7 @@ export function DateRangeCalendar(
             Prev
           </button>
           <span className="calendar-nav-summary" aria-live="polite">
-            {getRangeSummary(props.selectedRange, pendingStart)}
+            {getRangeSummary(props.selectedRange, pendingDay)}
           </span>
           <button
             ref={nextMonthButtonRef}

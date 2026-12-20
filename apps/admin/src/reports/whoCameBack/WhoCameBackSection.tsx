@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, type JSX } from "react";
 import * as d3 from "d3";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKey } from "../../charts/ChartLegends";
@@ -10,6 +10,7 @@ import { renderWhoCameBackChart, retentionColors, retentionLabels, retentionSeri
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
+import { useReportRange } from "../levelOneMetrics/useReportRange";
 import {
   formatReportBucketTick,
   formatReportBucketTitle,
@@ -25,10 +26,6 @@ import {
   type WhoCameBackReport,
 } from "./query";
 
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; report: WhoCameBackReport }>;
 const title = "Retention by first-use cohort: W1 and W4";
 const formatCount = d3.format(",d");
 const formatRate = d3.format(".1%");
@@ -40,27 +37,19 @@ function describeRetention(counts: RetentionCounts | null, cohort: WhoCameBackCo
 
 export function WhoCameBackSection(props: Readonly<{
   config: AdminAppConfig;
-  dateRange: AnalyticsDateRange;
+  dateRange: AnalyticsDateRange | null;
   period: ReportPeriod;
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
 }>): JSX.Element {
   const chartRef = useRef<SVGSVGElement | null>(null);
-  const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
   const { tooltipState, tooltipHandlers } = useChartTooltip();
+  const { config, dateRange, period, onTerminalAdminError } = props;
+  const load = useCallback((range: AnalyticsDateRange, signal: AbortSignal) =>
+    loadWhoCameBackReport(config, range, period, signal), [config, period]);
+  const { state, retry } = useReportRange(config, dateRange, title, load, onTerminalAdminError);
   useEffect(() => {
-    let cancelled = false;
     tooltipHandlers.hideTooltip();
-    setState({ status: "loading" });
-    const abortController = new AbortController();
-    void loadWhoCameBackReport(props.config, props.dateRange, props.period, abortController.signal).then((report) => {
-      if (!cancelled) setState({ status: "ready", report });
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setState({ status: "error", message: error instanceof Error ? error.message : `Unexpected ${title} query error.` });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [props.config, props.dateRange, props.period, props.onTerminalAdminError, revision, tooltipHandlers]);
+  }, [state, tooltipHandlers]);
   const cohortsByKey = useMemo(() => new Map(state.status === "ready" ? state.report.cohorts.map((cohort) => [cohort.bucket.key, cohort]) : []), [state]);
   useEffect(() => {
     if (chartRef.current === null || state.status !== "ready") return;
@@ -104,7 +93,7 @@ export function WhoCameBackSection(props: Readonly<{
       {state.status === "error" ? (
         <div className="report-state report-state-error">
           <strong>{title} query failed.</strong><span>{state.message}</span>
-          <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+          <button className="filter-button" type="button" onClick={retry}>Retry</button>
         </div>
       ) : null}
       {state.status === "error" ? null : (

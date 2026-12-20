@@ -18,6 +18,7 @@ import {
 import type { UserColorScale } from "../dashboard/userColors";
 import { ExplanationTip } from "../explanations/ExplanationTip";
 import type { CatalogInstallPlacement } from "../reports/catalogInstallFunnel/query";
+import type { FilterOptionsStatus } from "../reports/levelOneMetrics/useFilterOptionsLookup";
 import type { AnalyticsArea } from "../routing";
 import {
   analyticsThresholdEventTypeLabels,
@@ -62,25 +63,6 @@ const filterValueSwatchColor = "var(--accent-strong)";
 const optionSummaryValueLimit = 3;
 // Above this many values an option list stops being scannable in a popover and is searched instead.
 const searchableFilterOptionCount = 15;
-// The fields whose values come from the caller's option lists rather than from a closed set.
-const optionListFields: ReadonlySet<AnalyticsFilterField> = new Set<AnalyticsFilterField>([
-  "users",
-  "appVersions",
-  "connectionCountries",
-  "appUiLanguages",
-  "installedDecks",
-  "catalogPlacements",
-  "catalogSources",
-  "catalogDeviceCategories",
-  "catalogClickBrowserLanguages",
-  "siteCountries",
-  "siteBrowserLanguages",
-  "sitePageKinds",
-  "appStoreTerritories",
-  "appStoreDevices",
-  "appStoreSourceTypes",
-]);
-// The fields picked on the calendar, which is bounded by the available range.
 const dateRangeFields: ReadonlySet<AnalyticsFilterField> = new Set<AnalyticsFilterField>([
   "dateRange",
   "comparisonDateRange",
@@ -99,19 +81,12 @@ type AnalyticsFilterBarProps = Readonly<{
   headingId: string;
   /** The accessible name of `Reset all`, which says whose filters it resets when bars share a page. */
   resetAllLabel: string;
-  /**
-   * `null` while the caller is still looking it up. The date fields are then disabled, and so is
-   * `Reset all`, which would reset the range too, while the summary still names the selected range.
-   */
-  availableRange: AnalyticsDateRange | null;
+  availableRange: AnalyticsDateRange;
+  rangeStatus: "loading" | "error" | "ready";
   defaultRange: AnalyticsDateRange;
   filters: AnalyticsFilterState;
   /** Every user the range can offer, deliberately wider than the users the filtered reports show. */
   userOptions: ReadonlyArray<ReviewEventsByDateUser>;
-  /**
-   * A reload is pending or in flight. Only `Reset all`, which commits a whole selection at once, is
-   * disabled by it: every other control stays live, because a click during a reload supersedes it.
-   */
   isReportLoading: boolean;
   /**
    * The rejection of a requested range, and only that: it belongs beside the control that raised it.
@@ -140,8 +115,7 @@ type AnalyticsFilterBarProps = Readonly<{
   siteVisitorOptions: SiteVisitorFilterOptions;
   /** What the App Store fields offer, read from Apple's detailed reports and scoped to the range like `userOptions`. */
   appStoreProductPageOptions: AppStoreProductPageFilterOptions;
-  /** The option lists have not arrived yet, so every field that picks from them is disabled. */
-  areOptionListsLoading: boolean;
+  optionLookups: Readonly<Partial<Record<AnalyticsFilterField, FilterOptionsStatus>>>;
   userColorScale: UserColorScale;
   /** Whether the selection was accepted; a rejected one keeps its popover open on the error. */
   onFiltersChange: (filters: AnalyticsFilterState) => boolean;
@@ -280,11 +254,16 @@ function withDefaultFields(
 function FilterOptionList<Value extends string>(
   props: Readonly<{
     options: ReadonlyArray<FilterOption<Value>>;
+    hasOptions?: boolean;
+    emptyOptionsMessage?: string;
     selectedValues: ReadonlySet<Value>;
     onToggle: (value: Value, isChecked: boolean) => void;
   }>,
 ): JSX.Element {
   const [searchValue, setSearchValue] = useState<string>("");
+  // Once offered, the search stays mounted until the popover closes, even for an empty refresh.
+  const [showSearch, setShowSearch] = useState(false);
+  if (!showSearch && props.options.length > searchableFilterOptionCount) setShowSearch(true);
   const normalizedSearchValue = getNormalizedSearchValue(searchValue);
   const matchingOptions = props.options.filter(
     (option) => getNormalizedSearchValue(option.label).includes(normalizedSearchValue),
@@ -310,7 +289,7 @@ function FilterOptionList<Value extends string>(
 
   return (
     <>
-      {props.options.length > searchableFilterOptionCount ? (
+      {showSearch ? (
         <label className="filter-option-search">
           <span>Search values</span>
           <input
@@ -321,9 +300,12 @@ function FilterOptionList<Value extends string>(
           />
         </label>
       ) : null}
-      {visibleOptions.length === 0 ? (
-        <p className="filter-option-empty">No value matches this search.</p>
-      ) : (
+      {visibleOptions.length === 0 && props.hasOptions !== false ? (
+        <p className="filter-option-empty">
+          {props.options.length === 0 ? props.emptyOptionsMessage : "No value matches this search."}
+        </p>
+      ) : null}
+      {visibleOptions.length > 0 ? (
         <div className="filter-option-list">
           {visibleOptions.map((option) => (
             <label
@@ -340,7 +322,7 @@ function FilterOptionList<Value extends string>(
             </label>
           ))}
         </div>
-      )}
+      ) : null}
       {hiddenOptionCount > 0 ? (
         <p className="filter-option-limit">
           Showing {visibleOptions.length.toLocaleString("en-US")} of {matchingOptions.length.toLocaleString("en-US")} matching values.
@@ -372,6 +354,7 @@ function getOptionSelectionSummary(
 // as itself.
 function buildOptionFieldView<Value extends string>(props: Readonly<{
   selectedValues: ReadonlyArray<Value>;
+  hasOptions: boolean;
   options: ReadonlyArray<FilterOptionChoice<Value>>;
   defaultValues: ReadonlyArray<Value>;
   everyValueSummary: string;
@@ -403,21 +386,19 @@ function buildOptionFieldView<Value extends string>(props: Readonly<{
     isWide: false,
     content: (
       <>
-        {listedOptions.length === 0 ? (
-          <p className="filter-option-empty">{props.emptyOptionsMessage}</p>
-        ) : (
-          <FilterOptionList
-            options={listedOptions.map((option) => ({
-              value: option.value,
-              label: option.label,
-              swatchColor: filterValueSwatchColor,
-            }))}
-            selectedValues={selectedValueSet}
-            onToggle={(value: Value, isChecked) => props.onSelectionChange(
-              toggleSelectedValue(props.selectedValues, value, isChecked),
-            )}
-          />
-        )}
+        <FilterOptionList
+          hasOptions={props.hasOptions}
+          emptyOptionsMessage={props.emptyOptionsMessage}
+          options={listedOptions.map((option) => ({
+            value: option.value,
+            label: option.label,
+            swatchColor: filterValueSwatchColor,
+          }))}
+          selectedValues={selectedValueSet}
+          onToggle={(value: Value, isChecked) => props.onSelectionChange(
+            toggleSelectedValue(props.selectedValues, value, isChecked),
+          )}
+        />
         {props.selectedValues.length === 0 ? null : (
           <FilterFieldResetButton
             label={props.resetLabel}
@@ -468,7 +449,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
   function focusFieldButton(field: AnalyticsFilterField): void {
     const fieldButton = fieldButtonsRef.current.get(field);
-    if (fieldButton === undefined || fieldButton.disabled) {
+    if (fieldButton === undefined) {
       return;
     }
 
@@ -538,6 +519,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
     userOptions: props.userOptions,
     selectedUserIds: props.filters.users,
     isOpen: openField === "users",
+    hasOptions: props.optionLookups.users === undefined || props.optionLookups.users.status === "ready",
     userColorScale: props.userColorScale,
     onSelectionChange: (users) => props.onFiltersChange({ ...props.filters, users }),
     onNavigate: props.onNavigate,
@@ -581,8 +563,10 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
   }
 
   function buildFilterFieldView(field: AnalyticsFilterField): FilterFieldView {
+    const lookup = props.optionLookups[field];
+    const hasOptions = lookup === undefined || lookup.status === "ready";
+
     if (field === "dateRange") {
-      const availableRange = props.availableRange;
       const isDefaultRange = props.filters.dateRange.from === props.defaultRange.from
         && props.filters.dateRange.to === props.defaultRange.to;
 
@@ -590,10 +574,10 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
         summary: `${props.filters.dateRange.from} to ${props.filters.dateRange.to}`,
         isFiltered: isDefaultRange === false,
         isWide: true,
-        content: availableRange === null ? null : (
+        content: (
           <>
             <DateRangeCalendar
-              availableRange={availableRange}
+              availableRange={props.availableRange}
               selectedRange={props.filters.dateRange}
               onRangeChange={handleDateRangeChange}
             />
@@ -612,7 +596,6 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
     }
 
     if (field === "comparisonDateRange") {
-      const availableRange = props.availableRange;
       const comparisonDateRange = props.filters.comparisonDateRange;
 
       return {
@@ -621,10 +604,10 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
           : `${comparisonDateRange.from} to ${comparisonDateRange.to}`,
         isFiltered: comparisonDateRange !== null,
         isWide: true,
-        content: availableRange === null ? null : (
+        content: (
           <>
             <DateRangeCalendar
-              availableRange={availableRange}
+              availableRange={props.availableRange}
               selectedRange={comparisonDateRange}
               onRangeChange={handleComparisonDateRangeChange}
             />
@@ -783,6 +766,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "appVersions") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.appVersions,
         options: props.appVersionOptions.map(toPlainOptionChoice),
         defaultValues: defaultFilters.appVersions,
@@ -830,6 +814,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "connectionCountries") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.connectionCountries,
         options: props.connectionCountryOptions.map(toPlainOptionChoice),
         defaultValues: defaultFilters.connectionCountries,
@@ -845,6 +830,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "appUiLanguages") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.appUiLanguages,
         options: props.appUiLanguageOptions.map(toPlainOptionChoice),
         defaultValues: defaultFilters.appUiLanguages,
@@ -869,6 +855,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
       );
 
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.installedDecks,
         options: props.catalogDeckOptions.map((deck) => ({
           value: deck.packageVersionId,
@@ -890,6 +877,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "catalogPlacements") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.catalogPlacements,
         options: props.catalogPlacementOptions.map(toPlainOptionChoice),
         defaultValues: defaultFilters.catalogPlacements,
@@ -905,6 +893,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "catalogSources") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.catalogSources,
         options: props.catalogSourceOptions.map(toPlainOptionChoice),
         defaultValues: defaultFilters.catalogSources,
@@ -920,6 +909,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "catalogDeviceCategories") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.catalogDeviceCategories,
         options: props.catalogDeviceCategoryOptions.map(toPlainOptionChoice),
         defaultValues: defaultFilters.catalogDeviceCategories,
@@ -935,6 +925,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "catalogClickBrowserLanguages") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.catalogClickBrowserLanguages,
         options: props.catalogClickBrowserLanguageOptions.map(toPlainOptionChoice),
         defaultValues: defaultFilters.catalogClickBrowserLanguages,
@@ -950,6 +941,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "siteDeviceCategories") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.siteDeviceCategories,
         options: siteDeviceCategories.map(toPlainOptionChoice),
         defaultValues: defaultFilters.siteDeviceCategories,
@@ -965,6 +957,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "siteSources") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.siteSources,
         options: siteSources.map(toPlainOptionChoice),
         defaultValues: defaultFilters.siteSources,
@@ -980,6 +973,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "siteCountries") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.siteCountries,
         options: props.siteVisitorOptions.siteCountries.map(toPlainOptionChoice),
         defaultValues: defaultFilters.siteCountries,
@@ -995,6 +989,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "siteBrowserLanguages") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.siteBrowserLanguages,
         options: props.siteVisitorOptions.siteBrowserLanguages.map(toPlainOptionChoice),
         defaultValues: defaultFilters.siteBrowserLanguages,
@@ -1010,6 +1005,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "sitePageKinds") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.sitePageKinds,
         options: props.siteVisitorOptions.sitePageKinds.map(toPlainOptionChoice),
         defaultValues: defaultFilters.sitePageKinds,
@@ -1025,6 +1021,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "appStoreTerritories") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.appStoreTerritories,
         options: props.appStoreProductPageOptions.appStoreTerritories.map(toPlainOptionChoice),
         defaultValues: defaultFilters.appStoreTerritories,
@@ -1040,6 +1037,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "appStoreDevices") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.appStoreDevices,
         options: props.appStoreProductPageOptions.appStoreDevices.map(toPlainOptionChoice),
         defaultValues: defaultFilters.appStoreDevices,
@@ -1055,6 +1053,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
 
     if (field === "appStoreSourceTypes") {
       return buildOptionFieldView({
+        hasOptions,
         selectedValues: props.filters.appStoreSourceTypes,
         options: props.appStoreProductPageOptions.appStoreSourceTypes.map(toPlainOptionChoice),
         defaultValues: defaultFilters.appStoreSourceTypes,
@@ -1097,8 +1096,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
           const popoverId = `${props.headingId}-${entry.field}-popover`;
           const explanationId = `${props.headingId}-${entry.field}-explanation`;
           const fieldLabel = getAnalyticsFilterFieldLabel(props.area, entry.field);
-          const isFieldDisabled = (dateRangeFields.has(entry.field) && props.availableRange === null)
-            || (props.areOptionListsLoading && optionListFields.has(entry.field));
+          const lookup = props.optionLookups[entry.field];
 
           return (
             <div
@@ -1122,7 +1120,6 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
                 }}
                 className={getFilterButtonClassName(openField === entry.field, entry.view.isFiltered)}
                 type="button"
-                disabled={isFieldDisabled}
                 data-testid={`analytics-filter-${entry.field}`}
                 aria-label={`${fieldLabel}: ${entry.view.summary}`}
                 aria-expanded={openField === entry.field}
@@ -1136,7 +1133,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
                 ) : null}
                 {fieldLabel}
               </button>
-              {openField === entry.field && isFieldDisabled === false ? (
+              {openField === entry.field ? (
                 <div id={popoverId} className="filter-popover">
                   <div className="filter-popover-header">
                     <div className="filter-popover-field">
@@ -1159,7 +1156,25 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
                     anchored to the header above is not clipped by it and the picker stays still while
                     the reader opens one.
                   */}
-                  <div className="filter-popover-content">{entry.view.content}</div>
+                  <div className="filter-popover-content">
+                    {lookup?.status === "loading" ? (
+                      <p className="filter-option-empty" role="status">Loading options…</p>
+                    ) : null}
+                    {lookup?.status === "error" ? (
+                      <div className="filter-error" role="alert">
+                        <p title={lookup.message}>Could not load options.</p>
+                        <button className="filter-button" type="button" onClick={lookup.retry}>Retry</button>
+                      </div>
+                    ) : null}
+                    {entry.view.content}
+                    {dateRangeFields.has(entry.field) && props.rangeStatus !== "ready" ? (
+                      <p className="filter-option-empty" role="status">
+                        {props.rangeStatus === "loading"
+                          ? "Checking available dates. You can pick a range now."
+                          : "Available dates could not be verified. You can still pick a range."}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -1169,7 +1184,6 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
         <button
           className="filter-button filter-button-reset-all"
           type="button"
-          disabled={props.isReportLoading || props.availableRange === null}
           aria-label={props.resetAllLabel}
           onClick={handleAllFiltersReset}
         >

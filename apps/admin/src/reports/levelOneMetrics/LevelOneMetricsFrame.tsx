@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type JSX, type ReactNode } from "react";
+import { useMemo, useState, type JSX, type ReactNode } from "react";
 import type { AdminAppConfig } from "../../config";
 import { getUserColorScale } from "../../dashboard/userColors";
 import { AnalyticsFilterBar } from "../../filters/AnalyticsFilterBar";
@@ -10,6 +10,7 @@ import {
   type AnalyticsDateRange,
   type AnalyticsFilterField,
 } from "../../filters/analyticsFilters";
+import { isSameDateRange } from "../../filters/analyticsFiltersUrl";
 import {
   loadAppVersionFilterOptions,
   noAppStoreProductPageFilterOptions,
@@ -56,6 +57,52 @@ export const noAppStoreOptions: FilterOptionsLookup<AppStoreProductPageFilterOpt
 /** For every bar that does not offer the app version field. */
 export const noAppVersionOptions: FilterOptionsLookup<ReadonlyArray<string>> = { status: "ready", options: noOptions };
 
+type VersionRanges = readonly [AnalyticsDateRange | null, AnalyticsDateRange | null];
+
+function useVersionRanges(primary: AnalyticsDateRange, comparison: AnalyticsDateRange | null): VersionRanges {
+  // Keep each distinct range on the same hook even when the primary moves onto or off the comparison.
+  const distinct = isSameDateRange(primary, comparison) ? null : comparison;
+  const [ranges, setRanges] = useState<VersionRanges>([primary, distinct]);
+  const swap = isSameDateRange(primary, ranges[1]) || (distinct !== null && isSameDateRange(distinct, ranges[0]));
+  const [first, second] = swap ? [distinct, primary] : [primary, distinct];
+  const nextFirst = isSameDateRange(first, ranges[0]) ? ranges[0] : first;
+  const nextSecond = isSameDateRange(second, ranges[1]) ? ranges[1] : second;
+  if (nextFirst !== ranges[0] || nextSecond !== ranges[1]) setRanges([nextFirst, nextSecond]);
+  return ranges;
+}
+
+function useVersionOptions(
+  config: AdminAppConfig,
+  range: AnalyticsDateRange | null,
+  onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean,
+): FilterOptionsLookup<ReadonlyArray<string>> {
+  const lookup = useFilterOptionsLookup(
+    config,
+    range,
+    loadAppVersionFilterOptions,
+    "Unexpected app version filter options error.",
+    onTerminalAdminError,
+  );
+  return range === null ? noAppVersionOptions : lookup;
+}
+
+function mergeVersionOptions(
+  first: FilterOptionsLookup<ReadonlyArray<string>>,
+  second: FilterOptionsLookup<ReadonlyArray<string>>,
+): FilterOptionsLookup<ReadonlyArray<string>> {
+  if (first.status === "error" && second.status === "error") {
+    return { ...first, retry: () => { first.retry(); second.retry(); } };
+  }
+  if (first.status === "error") return first;
+  if (second.status === "error") return second;
+  if (first.status === "loading" || second.status === "loading") return { status: "loading" };
+  if (first.options.length === 0) return second;
+  if (second.options.length === 0) return first;
+  const options = [...new Set([...first.options, ...second.options])]
+    .sort((left, right) => right.localeCompare(left, "en", { numeric: true }));
+  return { status: "ready", options };
+}
+
 /** The bar of the main page and charted Details pages, with app versions from the displayed ranges. */
 export function useLevelOneMetricsFilterBar(
   config: AdminAppConfig,
@@ -65,38 +112,18 @@ export function useLevelOneMetricsFilterBar(
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean,
 ): LevelOneMetricsFilterBar {
   const offersAppVersions = fields.includes("appVersions");
-  const loadVersionOptions = useCallback(async (
-    config: AdminAppConfig, primary: AnalyticsDateRange, signal: AbortSignal,
-  ): Promise<ReadonlyArray<string>> => {
-    if (!offersAppVersions) return noOptions;
-    const versions = loadAppVersionFilterOptions(config, primary, signal);
-    if (comparisonDateRange === null || (
-      primary.from === comparisonDateRange.from && primary.to === comparisonDateRange.to
-    )) return versions;
-
-    const [primaryVersions, comparisonVersions] = await Promise.all([
-      versions,
-      loadAppVersionFilterOptions(config, comparisonDateRange, signal),
-    ]);
-    return [...new Set([...primaryVersions, ...comparisonVersions])]
-      .sort((left, right) => right.localeCompare(left, "en", { numeric: true }));
-  }, [comparisonDateRange, offersAppVersions]);
-  const appVersionOptions = useFilterOptionsLookup(
-    config,
-    dateRange,
-    loadVersionOptions,
-    "Unexpected app version filter options error.",
-    onTerminalAdminError,
-  );
+  const [first, second] = useVersionRanges(dateRange, comparisonDateRange);
+  const firstOptions = useVersionOptions(config, offersAppVersions ? first : null, onTerminalAdminError);
+  const secondOptions = useVersionOptions(config, offersAppVersions ? second : null, onTerminalAdminError);
   return useMemo(() => ({
     fields,
     dateRangeExplanation: levelOneMetricsDateRangeExplanation,
     siteOptions: noSiteOptions,
     appStoreOptions: noAppStoreOptions,
-    appVersionOptions,
+    appVersionOptions: mergeVersionOptions(firstOptions, secondOptions),
     title: "Filters",
     resetAllLabel: "Reset the Level 1 metrics filters",
-  }), [appVersionOptions, fields]);
+  }), [firstOptions, secondOptions, fields]);
 }
 
 export const levelOneMetricsDateRangeFilterBar: LevelOneMetricsFilterBar = {
@@ -109,7 +136,6 @@ export const levelOneMetricsDateRangeFilterBar: LevelOneMetricsFilterBar = {
   resetAllLabel: "Reset the Level 1 metrics date range",
 };
 
-/** A failed option list, which disables only the fields that pick from it. */
 export function FilterOptionsError<Options>(props: Readonly<{ lookup: FilterOptionsLookup<Options> }>): JSX.Element | null {
   if (props.lookup.status !== "error") return null;
   return (
@@ -121,10 +147,6 @@ export function FilterOptionsError<Options>(props: Readonly<{ lookup: FilterOpti
   );
 }
 
-/**
- * The filter bar and Group by every Level 1 page shares, above that page's charts. Everything
- * renders at once on the provisional selection; the range lookup only enables the date field.
- */
 export function LevelOneMetricsFrame(
   props: Readonly<{
     selectionState: LevelOneMetricsSelectionState;
@@ -175,7 +197,8 @@ export function LevelOneMetricsFrame(
         headingLevel={2}
         headingId="level-1-metrics-filters-title"
         resetAllLabel={props.filterBar.resetAllLabel}
-        availableRange={rangeLookup.status === "ready" ? rangeLookup.availableRange : null}
+        availableRange={selectionState.availableRange}
+        rangeStatus={rangeLookup.status}
         defaultRange={selectionState.defaultRange}
         filters={filters}
         userOptions={noOptions}
@@ -189,7 +212,15 @@ export function LevelOneMetricsFrame(
         catalogClickBrowserLanguageOptions={noOptions}
         siteVisitorOptions={siteOptions.status === "ready" ? siteOptions.options : noSiteVisitorFilterOptions}
         appStoreProductPageOptions={appStoreOptions.status === "ready" ? appStoreOptions.options : noAppStoreProductPageFilterOptions}
-        areOptionListsLoading={siteOptions.status !== "ready" || appStoreOptions.status !== "ready" || appVersionOptions.status !== "ready"}
+        optionLookups={{
+          appVersions: appVersionOptions,
+          siteCountries: siteOptions,
+          siteBrowserLanguages: siteOptions,
+          sitePageKinds: siteOptions,
+          appStoreTerritories: appStoreOptions,
+          appStoreDevices: appStoreOptions,
+          appStoreSourceTypes: appStoreOptions,
+        }}
         isReportLoading={false}
         dateRangeError={selectionState.dateRangeError}
         userColorScale={noUserColorScale}

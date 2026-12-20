@@ -12,7 +12,6 @@ import type { DataTableColumn, DataTableState } from "../table/dataTableModel";
 import {
   buildDistinctOptionsSql,
   buildNamedColumnsSql,
-  emptyEnumOptions,
   isObjectValue,
   parseEnumOptionsResponse,
   parsePageTotal,
@@ -887,9 +886,6 @@ function buildUsersEnumOptionsSql(countrySampleRange: AnalyticsDateRange): strin
 }
 
 export type UsersEnumOptions = ReadonlyMap<string, ReadonlyArray<string>>;
-
-/** Every enum column with no options, which the table shows until `loadUsersEnumOptions` answers. */
-export const emptyUsersEnumOptions: UsersEnumOptions = emptyEnumOptions(userEnumColumnIds);
 
 export async function loadUsersEnumOptions(config: AdminAppConfig, signal: AbortSignal): Promise<UsersEnumOptions> {
   const response = await runAdminQuery(config, buildUsersEnumOptionsSql(buildCountrySampleRange(new Date())), signal);

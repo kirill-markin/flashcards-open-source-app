@@ -15,11 +15,15 @@ import {
   type AnalyticsFilterState,
 } from "./filters/analyticsFilters";
 import {
+  applyAnalyticsDateRangeEdits,
   buildAnalyticsAreaDefaultDateRange,
+  buildProvisionalAvailableRange,
+  isSameDateRange,
   normalizeAnalyticsFilterState,
   parseAnalyticsFilterState,
-  parseProvisionalAnalyticsFilterState,
+  reconcileAnalyticsDateRanges,
   toAnalyticsFilterSearchParams,
+  validateRequestedRanges,
 } from "./filters/analyticsFiltersUrl";
 import {
   loadAnalyticsFilterOptions,
@@ -32,7 +36,7 @@ import {
   parseAiUsageControls,
   withAiUsageControlSearchParams,
 } from "./reports/aiUsageCohorts/aiUsageCohortsUrl";
-import { loadBrowserChecksReport } from "./reports/browserChecks/query";
+import { loadBrowserChecksReport, type BrowserChecksReport } from "./reports/browserChecks/query";
 import { loadCatalogInstallFunnelAvailableRange } from "./reports/catalogInstallFunnel/query";
 import { loadCatalogInstallsReport } from "./reports/catalogInstalls/query";
 import { loadHomeScreenWidgetsReport } from "./reports/homeScreenWidgets/query";
@@ -50,11 +54,7 @@ import {
   parseStudyDepthControls,
   withStudyDepthControlSearchParams,
 } from "./reports/studyDepth/studyDepthUrl";
-import {
-  buildLookbackReportRangeEndingOn,
-  defaultReportRangePreset,
-  todayUtcCalendarDate,
-} from "./reports/reportValues";
+import { todayUtcCalendarDate } from "./reports/reportValues";
 import {
   loadReviewEventsByDateAvailableRange,
   loadReviewEventsByDateReport,
@@ -80,55 +80,23 @@ type AppState =
   | Readonly<{ status: "error"; message: string }>
   | Readonly<{ status: "ready"; config: AdminAppConfig; session: AdminSession }>;
 
-/** What the first analytics area opened on, before the available range is known. */
-type ProvisionalAnalyticsSelection = Readonly<{
-  defaultRange: ReviewEventsByDateRange;
-  /** The query string the area opened with, which the range lookup reconciles against. */
-  openedSearch: string;
+type LoadedFilterOptions = Readonly<{
+  dateRange: AnalyticsDateRange;
+  options: AnalyticsFilterOptions;
 }>;
 
-const analyticsDefaultRangeLabel = "Analytics default";
+function getCachedOptions(loaded: LoadedFilterOptions | null, dateRange: AnalyticsDateRange | null): AnalyticsFilterOptions {
+  if (loaded === null) return {};
+  if (isSameDateRange(loaded.dateRange, dateRange)) return loaded.options;
+  // Install attribution options cover the lifetime of the catalog, independent of the range.
+  const { installedDecks, catalogPlacements, catalogSources, catalogDeviceCategories, catalogClickBrowserLanguages } = loaded.options;
+  return { installedDecks, catalogPlacements, catalogSources, catalogDeviceCategories, catalogClickBrowserLanguages };
+}
 
 // Every filter is applied server-side, so a burst of clicks would be a burst of report queries. The
 // newest selection waits this long before it is sent, and the ones it superseded never reach the
 // network at all.
 const filterReloadDebounceMs = 400;
-
-const calendarDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/u;
-
-function parseCalendarDate(date: string, fieldName: string): Date {
-  const match = calendarDatePattern.exec(date);
-  if (match === null) {
-    throw new Error(`${fieldName} must be a valid YYYY-MM-DD date.`);
-  }
-
-  const year = Number.parseInt(match[1], 10);
-  const monthIndex = Number.parseInt(match[2], 10) - 1;
-  const day = Number.parseInt(match[3], 10);
-  const parsedDate = new Date(Date.UTC(year, monthIndex, day));
-
-  if (
-    Number.isNaN(parsedDate.getTime())
-    || parsedDate.getUTCFullYear() !== year
-    || parsedDate.getUTCMonth() !== monthIndex
-    || parsedDate.getUTCDate() !== day
-  ) {
-    throw new Error(`${fieldName} must be a valid calendar date.`);
-  }
-
-  return parsedDate;
-}
-
-function isSameDateRange(left: ReviewEventsByDateRange, right: ReviewEventsByDateRange): boolean {
-  return left.from === right.from && left.to === right.to;
-}
-
-function isSameOptionalDateRange(
-  left: ReviewEventsByDateRange | null,
-  right: ReviewEventsByDateRange | null,
-): boolean {
-  return left === null || right === null ? left === right : isSameDateRange(left, right);
-}
 
 // General's reports do not read the comparison range or the app version, so its batch is keyed on the
 // selection with them blanked: picking either neither reloads General nor takes query slots ahead of
@@ -139,36 +107,6 @@ function toGeneralReportFilters(filters: AnalyticsFilterState): AnalyticsFilterS
     comparisonDateRange: null,
     appVersions: [],
   });
-}
-
-function compareCalendarDates(left: string, right: string): number {
-  return parseCalendarDate(left, "Date").getTime() - parseCalendarDate(right, "Date").getTime();
-}
-
-function validateRequestedRange(
-  range: ReviewEventsByDateRange,
-  availableRange: ReviewEventsByDateRange,
-): string | null {
-  try {
-    parseCalendarDate(range.from, "From date");
-    parseCalendarDate(range.to, "To date");
-  } catch (error) {
-    return error instanceof Error ? error.message : "Date range is invalid.";
-  }
-
-  if (compareCalendarDates(range.from, range.to) > 0) {
-    return "From date must be on or before To date.";
-  }
-
-  if (compareCalendarDates(range.from, availableRange.from) < 0) {
-    return `From date must be on or after ${availableRange.from}.`;
-  }
-
-  if (compareCalendarDates(range.to, availableRange.to) > 0) {
-    return `To date must be on or before ${availableRange.to}.`;
-  }
-
-  return null;
 }
 
 /**
@@ -183,8 +121,8 @@ function buildUnionRange(
   right: ReviewEventsByDateRange,
 ): ReviewEventsByDateRange {
   return {
-    from: compareCalendarDates(left.from, right.from) <= 0 ? left.from : right.from,
-    to: compareCalendarDates(left.to, right.to) >= 0 ? left.to : right.to,
+    from: left.from <= right.from ? left.from : right.from,
+    to: left.to >= right.to ? left.to : right.to,
   };
 }
 
@@ -322,37 +260,29 @@ export default function App(): JSX.Element {
   // The whole filter selection lives here, above every area, so leaving General for Journeys and
   // coming back keeps it. It is null until the first analytics area opens, which starts it
   // provisionally from the URL; the range lookup then reconciles its range.
-  const [filterState, setFilterState] = useState<AnalyticsFilterState | null>(null);
-  // Mirrors `filterState` for `applyFilters`, which has to stay stable across renders and therefore
-  // cannot read the state itself.
-  const filterStateRef = useRef<AnalyticsFilterState | null>(null);
-  const [provisionalSelection, setProvisionalSelection] = useState<ProvisionalAnalyticsSelection | null>(null);
-  const [rangeLookup, setRangeLookup] = useState<AnalyticsRangeLookup>({ status: "loading" });
-  // Mirrors the looked-up available range for `applyFilters`, for the same reason as `filterStateRef`.
-  const availableRangeRef = useRef<ReviewEventsByDateRange | null>(null);
+  const [provisionalRange, setProvisionalRange] = useState<AnalyticsDateRange | null>(null);
+  const [{ filters: filterState, rangeLookup }, setFilterSelection] = useState<Readonly<{
+    filters: AnalyticsFilterState | null;
+    rangeLookup: AnalyticsRangeLookup;
+  }>>({ filters: null, rangeLookup: { status: "loading" } });
+  const availableRange = rangeLookup.status === "ready" ? rangeLookup.availableRange : provisionalRange;
   // The last area that rendered the shared filter bar, whose default the date range is measured against
   // when the next one opens; a page without the bar between two areas leaves it unchanged.
   const lastFilterAreaRef = useRef<AnalyticsArea | null>(getAnalyticsFilterArea(route));
   const [rangeLookupRevision, setRangeLookupRevision] = useState<number>(0);
-  // The available range is fetched at most once per page load. The latch is also the re-entry guard:
-  // while that request is in flight no revision bump or area switch can start a second one.
-  const hasRequestedAvailableRangeRef = useRef<boolean>(false);
   // Raised by a filter change and lowered once it has stood for the reload debounce; the areas that
   // query on their own wait it out, as the General batch does.
   const [isSelectionSettling, setIsSelectionSettling] = useState<boolean>(false);
   // The synchronous rejection of a requested range, shown inside the filter panel.
   const [dateRangeError, setDateRangeError] = useState<string>("");
-  // Only a view that already has numbers on screen waits for the debounce; the first load has
-  // nothing to coalesce.
-  const hasLoadedReportsRef = useRef<boolean>(false);
-  const loadedFilterOptionsRef = useRef<Readonly<{
-    dateRange: AnalyticsDateRange;
-    options: AnalyticsFilterOptions;
+  const hasStartedReportsRef = useRef<boolean>(false);
+  const browserChecksRef = useRef<Readonly<{
+    controller: AbortController;
+    report: Promise<BrowserChecksReport>;
   }> | null>(null);
-  const pendingFilterOptionsRef = useRef(new Map<Promise<void>, Readonly<{
-    dateRange: AnalyticsDateRange;
-    lists: ReadonlyArray<AnalyticsOptionList>;
-  }>>());
+  // The General batch can finish before React renders the newly loaded package colours.
+  const loadedFilterOptionsRef = useRef<LoadedFilterOptions | null>(null);
+  const [loadedFilterOptions, setLoadedFilterOptions] = useState<LoadedFilterOptions | null>(null);
 
   // A trailing-slash variant of a known route, and `/` or `/analytics`, is rewritten in place, so the
   // address bar and any later history entry carry the canonical path without a network redirect.
@@ -362,8 +292,7 @@ export default function App(): JSX.Element {
 
   // Areas open on different default ranges, so a range still at the area's default moves to the next
   // area's default on the way in, in the same render as the route change, so the area never queries
-  // the old one. Any other range is a choice and is kept. Before the range lookup returns, the lookup
-  // applies the current area's default itself.
+  // the old one. Any other range is a choice and is kept.
   const setRouteFollowingDefaultRange = useCallback((nextRoute: AdminRoute): void => {
     setRoute(nextRoute);
     const nextArea = getAnalyticsFilterArea(nextRoute);
@@ -373,25 +302,23 @@ export default function App(): JSX.Element {
     }
 
     lastFilterAreaRef.current = nextArea;
-    const currentFilters = filterStateRef.current;
-    const availableRange = availableRangeRef.current;
-    if (previousArea === null || currentFilters === null || availableRange === null) {
-      return;
-    }
+    if (previousArea === null || provisionalRange === null) return;
 
-    const previousDefaultRange = buildAnalyticsAreaDefaultDateRange(previousArea, availableRange);
-    const nextDefaultRange = buildAnalyticsAreaDefaultDateRange(nextArea, availableRange);
-    if (
-      isSameDateRange(currentFilters.dateRange, previousDefaultRange) === false
-      || isSameDateRange(previousDefaultRange, nextDefaultRange)
-    ) {
-      return;
-    }
+    setFilterSelection((current) => {
+      if (current.filters === null) return current;
+      const bounds = current.rangeLookup.status === "ready" ? current.rangeLookup.availableRange : provisionalRange;
+      const previousDefaultRange = buildAnalyticsAreaDefaultDateRange(previousArea, bounds);
+      const nextDefaultRange = buildAnalyticsAreaDefaultDateRange(nextArea, bounds);
+      if (
+        !isSameDateRange(current.filters.dateRange, previousDefaultRange)
+        || isSameDateRange(previousDefaultRange, nextDefaultRange)
+      ) {
+        return current;
+      }
 
-    const nextFilters = { ...currentFilters, dateRange: nextDefaultRange };
-    filterStateRef.current = nextFilters;
-    setFilterState(nextFilters);
-  }, []);
+      return { ...current, filters: { ...current.filters, dateRange: nextDefaultRange } };
+    });
+  }, [provisionalRange]);
 
   useEffect(() => {
     function handlePopState(): void {
@@ -473,116 +400,72 @@ export default function App(): JSX.Element {
   const sessionConfig = appState.status === "ready" ? appState.config : null;
   const chartAnnotations = useAdminChartAnnotations(sessionConfig, handleTerminalAdminError);
   const filterArea = getAnalyticsFilterArea(route);
-  const usesAnalyticsFilters = filterArea !== null;
+  const needsRangeLookup = filterArea !== null && rangeLookup.status !== "ready";
 
   // The first analytics area starts on the URL's selection at once, its range clamped to today and
   // the browser's default where the URL has none. A layout effect, so the area never paints without it.
   useLayoutEffect(() => {
-    if (filterArea === null || sessionConfig === null || filterStateRef.current !== null) {
+    if (filterArea === null || sessionConfig === null || filterState !== null) {
       return;
     }
 
-    const openedSearch = window.location.search;
-    const todayUtc = todayUtcCalendarDate(new Date());
-    // Both range loaders end on today's UTC date, so this matches the opened area's default from the
-    // lookup unless the data starts later than the lookback or the area is Study depth.
-    const defaultRange = buildLookbackReportRangeEndingOn(
-      todayUtc,
-      defaultReportRangePreset.lookbackDays,
-      analyticsDefaultRangeLabel,
-    );
-    const provisionalFilters = parseProvisionalAnalyticsFilterState(
-      new URLSearchParams(openedSearch),
-      todayUtc,
-      defaultRange,
-    );
-
-    setProvisionalSelection({ defaultRange, openedSearch });
-    filterStateRef.current = provisionalFilters;
-    setFilterState(provisionalFilters);
-  }, [filterArea, sessionConfig]);
+    const params = new URLSearchParams(window.location.search);
+    const range = buildProvisionalAvailableRange(params, todayUtcCalendarDate(new Date()));
+    const provisionalFilters = parseAnalyticsFilterState(params, range, filterArea);
+    setProvisionalRange(range);
+    setFilterSelection({ filters: provisionalFilters, rangeLookup: { status: "loading" } });
+  }, [filterArea, filterState, sessionConfig]);
 
   useEffect(() => {
-    if (
-      !usesAnalyticsFilters
-      || sessionConfig === null
-      || provisionalSelection === null
-      || hasRequestedAvailableRangeRef.current
-    ) {
+    if (!needsRangeLookup || sessionConfig === null || provisionalRange === null) {
       return;
     }
 
-    hasRequestedAvailableRangeRef.current = true;
     const abortController = new AbortController();
-    setRangeLookup({ status: "loading" });
-    // Keep an omitted date distinct from the provisional dates written to the address bar.
-    const openedSearchParams = new URLSearchParams(provisionalSelection.openedSearch);
+    setFilterSelection((current) => ({ ...current, rangeLookup: { status: "loading" } }));
 
-    async function loadAvailableRange(config: AdminAppConfig): Promise<void> {
+    async function loadAvailableRange(config: AdminAppConfig, initialRange: AnalyticsDateRange): Promise<void> {
       try {
         const [reviewAvailableRange, funnelAvailableRange] = await Promise.all([
           loadReviewEventsByDateAvailableRange(config, abortController.signal),
           loadCatalogInstallFunnelAvailableRange(config, abortController.signal),
         ]);
+        if (abortController.signal.aborted) return;
         const availableRange = buildUnionRange(reviewAvailableRange, funnelAvailableRange);
-        // Keep filter changes made during the lookup. Unchanged ranges keep the selection object
-        // so nothing reloads.
         const currentArea = lastFilterAreaRef.current;
         if (currentArea === null) {
           throw new Error("The analytics range lookup returned before any area with the shared filter bar opened.");
         }
 
-        const reconciledSelection = parseAnalyticsFilterState(openedSearchParams, availableRange, currentArea);
-        const currentFilters = filterStateRef.current;
-
-        availableRangeRef.current = availableRange;
-        setRangeLookup({ status: "ready", availableRange });
-        if (
-          currentFilters !== null
-          && (
-            isSameDateRange(currentFilters.dateRange, reconciledSelection.dateRange) === false
-            || isSameOptionalDateRange(
-              currentFilters.comparisonDateRange,
-              reconciledSelection.comparisonDateRange,
-            ) === false
-          )
-        ) {
-          const reconciledFilters = {
-            ...currentFilters,
-            dateRange: reconciledSelection.dateRange,
-            comparisonDateRange: reconciledSelection.comparisonDateRange,
+        setFilterSelection((current) => {
+          if (current.filters === null) throw new Error("Cannot reconcile analytics dates before filters are initialized.");
+          return {
+            filters: reconcileAnalyticsDateRanges(current.filters, initialRange, availableRange, currentArea),
+            rangeLookup: { status: "ready", availableRange },
           };
-          filterStateRef.current = reconciledFilters;
-          setFilterState(reconciledFilters);
-        }
+        });
       } catch (error) {
-        // Nothing is loaded and nothing is in flight, so a Retry may ask for the range again.
-        hasRequestedAvailableRangeRef.current = false;
-
-        // Dropped while it waited for a query slot, so it is asked for again once this effect can.
-        if (abortController.signal.aborted) {
-          setRangeLookupRevision((revision) => revision + 1);
-          return;
-        }
+        if (abortController.signal.aborted) return;
 
         if (handleTerminalAdminError(error, config)) {
           return;
         }
 
-        // The areas already run on the provisional selection, so a failure only stays beside the
-        // filter bar, whose date field it leaves disabled.
-        setRangeLookup({ status: "error", message: getErrorMessage(error) });
+        setFilterSelection((current) => ({
+          ...current,
+          rangeLookup: { status: "error", message: getErrorMessage(error) },
+        }));
       }
     }
 
-    void loadAvailableRange(sessionConfig);
+    void loadAvailableRange(sessionConfig, provisionalRange);
     return () => { abortController.abort(); };
   }, [
     handleTerminalAdminError,
-    provisionalSelection,
+    provisionalRange,
     rangeLookupRevision,
     sessionConfig,
-    usesAnalyticsFilters,
+    needsRangeLookup,
   ]);
 
   // Choices and chart colours span the whole range even when the selection narrows a report.
@@ -592,62 +475,44 @@ export default function App(): JSX.Element {
     lists: ReadonlyArray<AnalyticsOptionList>,
     signal: AbortSignal,
   ): Promise<AnalyticsFilterOptions> => {
-    function cachedOptions(): AnalyticsFilterOptions {
-      const loaded = loadedFilterOptionsRef.current;
-      return loaded !== null && isSameDateRange(loaded.dateRange, dateRange) ? loaded.options : {};
-    }
+    const cached = getCachedOptions(loadedFilterOptionsRef.current, dateRange);
+    const missing = lists.filter((list) => cached[list] === undefined);
+    if (missing.length === 0) return cached;
 
-    async function fetchOptions(missing: ReadonlyArray<AnalyticsOptionList>): Promise<void> {
-      const fetched = await loadAnalyticsFilterOptions(config, dateRange, missing, signal);
-      const selection = filterStateRef.current;
-      if (selection === null || !isSameDateRange(selection.dateRange, dateRange)) return;
-
-      // A dispatched query can outlive its bar. Merge with batches that finished while it ran.
-      loadedFilterOptionsRef.current = { dateRange, options: { ...cachedOptions(), ...fetched } };
-      const { catalogPackageSlugs } = fetched;
-      if (catalogPackageSlugs !== undefined) {
-        setReportState((current) => (
-          current.status === "ready"
-          && current.data.catalogPackageSlugs === null
-          && isSameDateRange(current.data.report, dateRange)
-            ? { ...current, data: { ...current.data, catalogPackageSlugs } }
-            : current
-        ));
-      }
-    }
-
-    const cached = cachedOptions();
-    if (lists.every((list) => cached[list] !== undefined)) return cached;
-
-    // Even a zero delay lets the previous bar's cancelled queue entries settle before reuse.
     const delay = loadedFilterOptionsRef.current === null ? 0 : filterReloadDebounceMs;
     await new Promise<void>((resolve) => window.setTimeout(resolve, delay));
     signal.throwIfAborted();
 
-    const loaded = cachedOptions();
-    const missing = new Set(lists.filter((list) => loaded[list] === undefined));
-    const pending = pendingFilterOptionsRef.current;
-    const requests: Array<Promise<void>> = [];
-    for (const [request, batch] of pending) {
-      if (!isSameDateRange(batch.dateRange, dateRange) || !batch.lists.some((list) => missing.has(list))) continue;
-      requests.push(request);
-      for (const list of batch.lists) missing.delete(list);
-    }
-    if (missing.size > 0) {
-      const remaining = [...missing];
-      const request = fetchOptions(remaining).finally(() => { pending.delete(request); });
-      pending.set(request, { dateRange, lists: remaining });
-      requests.push(request);
-    }
-    await Promise.all(requests);
+    const fetched = await loadAnalyticsFilterOptions(config, dateRange, missing, signal);
     signal.throwIfAborted();
-    return cachedOptions();
+    const options = { ...cached, ...fetched };
+    loadedFilterOptionsRef.current = { dateRange, options };
+    setLoadedFilterOptions(loadedFilterOptionsRef.current);
+    const { catalogPackageSlugs } = fetched;
+    if (catalogPackageSlugs !== undefined) {
+      setReportState((current) => (
+        current.status === "ready"
+        && current.data.catalogPackageSlugs === null
+        && isSameDateRange(current.data.report, dateRange)
+          ? { ...current, data: { ...current.data, catalogPackageSlugs } }
+          : current
+      ));
+    }
+    return options;
   }, []);
 
   const generalReportFilters = filterArea === "general" && filterState !== null
     ? toGeneralReportFilters(filterState)
     : null;
   const generalReportFiltersKey = generalReportFilters === null ? null : JSON.stringify(generalReportFilters);
+
+  // Browser checks start with the debounced batch but survive edits to its other filters.
+  useLayoutEffect(() => {
+    return () => {
+      browserChecksRef.current?.controller.abort();
+      browserChecksRef.current = null;
+    };
+  }, [sessionConfig, generalReportFilters?.dateRange.from, generalReportFilters?.dateRange.to, reportLoadRevision]);
 
   // Mark the previous selection as loading before paint, including on return to General.
   // Keep the stale warning until this attempt has an outcome.
@@ -658,7 +523,6 @@ export default function App(): JSX.Element {
 
     const config = sessionConfig;
     const filters = generalReportFilters;
-    let isSuperseded = false;
     const abortController = new AbortController();
     setReportState((current) => {
       if (current.status === "ready") return { ...current, isReportLoading: true };
@@ -667,20 +531,28 @@ export default function App(): JSX.Element {
     });
 
     async function loadReports(): Promise<void> {
+      hasStartedReportsRef.current = true;
       try {
+        if (browserChecksRef.current === null) {
+          const controller = new AbortController();
+          const report = loadBrowserChecksReport(config, filters.dateRange, controller.signal).catch((error: unknown) => {
+            if (!controller.signal.aborted) browserChecksRef.current = null;
+            throw error;
+          });
+          browserChecksRef.current = { controller, report };
+        }
         const [report, catalogInstallsReport, homeScreenWidgetsReport, browserChecksReport] = await Promise.all([
           loadReviewEventsByDateReport(config, filters, abortController.signal),
           loadCatalogInstallsReport(config, filters, abortController.signal),
           loadHomeScreenWidgetsReport(config, filters, abortController.signal),
-          loadBrowserChecksReport(config, filters.dateRange, abortController.signal),
+          browserChecksRef.current.report,
         ]);
 
-        if (isSuperseded) {
+        if (abortController.signal.aborted) {
           return;
         }
 
         const loadedOptions = loadedFilterOptionsRef.current;
-        hasLoadedReportsRef.current = true;
         setReportState({
           status: "ready",
           data: {
@@ -696,7 +568,7 @@ export default function App(): JSX.Element {
           reloadError: "",
         });
       } catch (error) {
-        if (isSuperseded) {
+        if (abortController.signal.aborted) {
           return;
         }
 
@@ -716,11 +588,10 @@ export default function App(): JSX.Element {
 
     const reloadTimeoutId = window.setTimeout(
       () => { void loadReports(); },
-      hasLoadedReportsRef.current ? filterReloadDebounceMs : 0,
+      hasStartedReportsRef.current ? filterReloadDebounceMs : 0,
     );
 
     return () => {
-      isSuperseded = true;
       abortController.abort();
       window.clearTimeout(reloadTimeoutId);
     };
@@ -747,13 +618,8 @@ export default function App(): JSX.Element {
   }, [filterState, isSelectionSettling]);
 
   // Keep the shared selection in the current history entry so Back still leaves the area.
-  // Study depth needs the lookup to place its all-time default.
   useLayoutEffect(() => {
-    if (
-      filterState === null
-      || filterArea === null
-      || (filterArea === "study-depth" && rangeLookup.status !== "ready")
-    ) {
+    if (filterState === null || filterArea === null) {
       return;
     }
 
@@ -770,7 +636,7 @@ export default function App(): JSX.Element {
       "",
       `${window.location.pathname}${nextSearch}${window.location.hash}`,
     );
-  }, [filterArea, filterState, rangeLookup, route]);
+  }, [filterArea, filterState, route]);
 
   const retryReportLoad = useCallback((): void => {
     setReportLoadRevision((revision) => revision + 1);
@@ -780,42 +646,27 @@ export default function App(): JSX.Element {
     setRangeLookupRevision((revision) => revision + 1);
   }, []);
 
-  // Stable across renders on purpose, so the filter controls receive the same callback on every render.
-  // Returns whether the selection was accepted, so a caller that dismisses its own control on
-  // success - the date popover - keeps it open to show the rejection instead.
   const applyFilters = useCallback((nextFilters: AnalyticsFilterState): boolean => {
-    // Canonical here rather than only where it is serialized, so a value the URL codec would drop or
-    // reorder cannot stay on screen as a checked option and a popover header and then change on the
-    // next reload.
-    const filters = normalizeAnalyticsFilterState(nextFilters);
-
-    // Every selection is judged against the available data, including one that only changes another
-    // field: a range the URL carried is already clamped into that window by the reconciliation, so
-    // this cannot refuse a filter click on a link older than the retained data. Until the lookup
-    // returns the date fields are disabled, so the ranges here are still the provisional ones.
-    const availableRange = availableRangeRef.current;
-    if (availableRange !== null) {
-      const validationError = validateRequestedRange(filters.dateRange, availableRange);
-      if (validationError !== null) {
-        setDateRangeError(validationError);
-        return false;
-      }
-
-      const comparisonValidationError = filters.comparisonDateRange === null
-        ? null
-        : validateRequestedRange(filters.comparisonDateRange, availableRange);
-      if (comparisonValidationError !== null) {
-        setDateRangeError(`Compare with: ${comparisonValidationError}`);
-        return false;
-      }
+    if (filterState === null || filterArea === null || availableRange === null) {
+      throw new Error("Cannot apply analytics filters before the filter bar is initialized.");
+    }
+    const validationError = validateRequestedRanges(nextFilters, availableRange);
+    if (validationError !== null) {
+      setDateRangeError(validationError);
+      return false;
     }
 
     setDateRangeError("");
     setIsSelectionSettling(true);
-    filterStateRef.current = filters;
-    setFilterState(filters);
+    const filters = normalizeAnalyticsFilterState(nextFilters);
+    setFilterSelection((current) => {
+      if (current.filters === null) throw new Error("Cannot apply analytics filters before they are initialized.");
+      const bounds = current.rangeLookup.status === "ready" ? current.rangeLookup.availableRange : availableRange;
+      const dates = applyAnalyticsDateRangeEdits(current.filters, filterState, filters, availableRange, bounds, filterArea);
+      return { ...current, filters: { ...filters, ...dates } };
+    });
     return true;
-  }, []);
+  }, [availableRange, filterArea, filterState]);
 
   if (appState.status === "loading" || appState.status === "redirecting") {
     return <LoadingState />;
@@ -908,10 +759,9 @@ export default function App(): JSX.Element {
         adminEmail={appState.session.email}
         reportState={reportState}
         loadFilterOptions={loadFilterOptions}
+        cachedOptions={getCachedOptions(loadedFilterOptions, filterState?.dateRange ?? null)}
         rangeLookup={rangeLookup}
-        defaultRange={rangeLookup.status === "ready" && filterArea !== null
-          ? buildAnalyticsAreaDefaultDateRange(filterArea, rangeLookup.availableRange)
-          : provisionalSelection?.defaultRange ?? null}
+        availableRange={availableRange}
         filters={filterState}
         isSelectionSettling={isSelectionSettling}
         dateRangeError={dateRangeError}

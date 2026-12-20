@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from "react";
 import type { AdminAppConfig } from "../config";
 import { ExplanationTip } from "../explanations/ExplanationTip";
 import { AdminLink } from "../navigation/AdminLink";
@@ -10,35 +10,19 @@ import {
   parseDataTableState,
   toDataTableSearchParams,
   type DataTableColumn,
+  type DataTableEnumOptionsState,
+  type DataTableLoadState,
   type DataTableState,
 } from "../table/dataTableModel";
 import { JsonPreviewCell } from "../table/JsonPreviewCell";
 import { renderUserLink } from "../users/UsersPage";
 import { getEventPlatformLabel } from "./eventPlatformLabel";
 import {
-  emptyEventsEnumOptions,
   loadEventsEnumOptions,
   loadEventsPage,
   type EventRow,
-  type EventsEnumOptions,
   type EventsPageResult,
 } from "./eventsQuery";
-
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{
-    status: "ready";
-    result: EventsPageResult;
-    isLoading: boolean;
-    /** A reload that failed while the previous page stays on screen; cleared only by a later success. */
-    reloadError: string | null;
-  }>;
-
-type EnumOptionsState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; options: EventsEnumOptions }>;
 
 // Every state change is a query, so a burst of keystrokes in a filter would be a burst of queries. The
 // newest state waits this long before it is sent, and the ones it superseded never reach the network.
@@ -109,11 +93,6 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unexpected Events query error.";
 }
 
-/**
- * Every analytics event, sorted, filtered and paged in SQL over the whole history; an unsorted table is
- * newest first. The enum option lists are fetched once on entry, apart from the pages: their query scans the
- * whole history, so the rows never wait for it, and its failure only empties the enum filters.
- */
 export function EventsPage(props: Readonly<{
   config: AdminAppConfig;
   adminEmail: string;
@@ -123,17 +102,16 @@ export function EventsPage(props: Readonly<{
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
 }>): JSX.Element {
   const { config, onListPathChange, onTerminalAdminError } = props;
-  const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
+  const [loadState, setLoadState] = useState<DataTableLoadState<EventsPageResult>>({ status: "loading" });
   const [revision, setRevision] = useState<number>(0);
   const eventColumns = useMemo(() => buildEventColumns(props.onNavigate), [props.onNavigate]);
   // Read once on entry, so Back from a later page restores the list exactly as it was left.
   const [tableState, setTableState] = useState<DataTableState>(
     () => parseDataTableState(new URLSearchParams(window.location.search), eventColumns, tableParamPrefix),
   );
-  const [enumOptionsState, setEnumOptionsState] = useState<EnumOptionsState>({ status: "loading" });
+  const [enumOptionsState, setEnumOptionsState] = useState<DataTableEnumOptionsState>({ status: "loading" });
   const [enumOptionsRevision, setEnumOptionsRevision] = useState<number>(0);
-  // Only a table that already shows a page waits for the debounce; the first load has nothing to coalesce.
-  const hasLoadedPageRef = useRef<boolean>(false);
+  const initialTableState = useRef(tableState);
 
   const listPath = `${eventsPath}${buildEventsListSearch(tableState, eventColumns)}`;
   useEffect(() => {
@@ -175,13 +153,12 @@ export function EventsPage(props: Readonly<{
     };
   }, [config, enumOptionsRevision, onTerminalAdminError]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const requestedState = tableState;
     let isSuperseded = false;
     const abortController = new AbortController();
-    // The previous page stays on screen, dimmed, until the new one arrives.
     setLoadState((current) => {
-      if (current.status === "ready") return { ...current, isLoading: true };
+      if (current.status === "ready" && !current.isLoading) return { ...current, isLoading: true };
       return current.status === "error" ? { status: "loading" } : current;
     });
 
@@ -196,8 +173,7 @@ export function EventsPage(props: Readonly<{
           replaceTableState({ ...requestedState, page: clampedPage });
           return;
         }
-        hasLoadedPageRef.current = true;
-        setLoadState({ status: "ready", result, isLoading: false, reloadError: null });
+        setLoadState({ status: "ready", result, resultState: requestedState, isLoading: false, reloadError: null });
       } catch (error: unknown) {
         if (isSuperseded || onTerminalAdminError(error, config)) return;
         const message = getErrorMessage(error);
@@ -209,7 +185,7 @@ export function EventsPage(props: Readonly<{
 
     const reloadTimeoutId = window.setTimeout(
       () => { void loadPage(); },
-      hasLoadedPageRef.current ? tableReloadDebounceMs : 0,
+      requestedState === initialTableState.current ? 0 : tableReloadDebounceMs,
     );
     return () => {
       isSuperseded = true;
@@ -249,7 +225,6 @@ export function EventsPage(props: Readonly<{
       <AdminNavigation activePage="events" levelOneMetricsSearch="" onNavigate={props.onNavigate} />
 
       <section data-testid="events-section">
-        {loadState.status === "loading" ? <p className="report-state" aria-live="polite">Loading events…</p> : null}
         {loadState.status === "error" ? <div className="report-state report-state-error">
           <strong>Events query failed.</strong><span>{loadState.message}</span>
           <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
@@ -259,23 +234,23 @@ export function EventsPage(props: Readonly<{
           <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
         </div> : null}
         {enumOptionsState.status === "error" ? <div className="report-state report-state-error" role="alert" data-testid="events-enum-options-error">
-          <strong>Filter options query failed; the enum column filters list no values until it succeeds.</strong><span>{enumOptionsState.message}</span>
+          <strong>Filter options query failed.</strong><span>{enumOptionsState.message}</span>
           <button className="filter-button" type="button" onClick={() => setEnumOptionsRevision((value) => value + 1)}>Retry</button>
         </div> : null}
-        {loadState.status === "ready" ? <DataTable
+        <DataTable
           testId="events-table"
           columns={eventColumns}
-          rows={loadState.result.rows}
+          rows={loadState.status === "ready" ? loadState.result.rows : []}
           rowKey={getEventRowKey}
           rowClassName={getEventRowClassName}
           state={tableState}
           onStateChange={replaceTableState}
           server={{
-            totalCount: loadState.result.totalCount,
-            enumOptionsByColumnId: enumOptionsState.status === "ready" ? enumOptionsState.options : emptyEventsEnumOptions,
-            isLoading: loadState.isLoading,
+            loadState,
+            enumOptions: enumOptionsState,
+            retryEnumOptions: () => setEnumOptionsRevision((value) => value + 1),
           }}
-        /> : null}
+        />
       </section>
     </main>
   );
