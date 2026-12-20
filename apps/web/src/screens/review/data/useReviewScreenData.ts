@@ -190,6 +190,7 @@ export type UseReviewScreenDataResult = Readonly<{
   retryReviewWindow: () => Promise<void>;
   hasLoadedReviewData: boolean;
   hasTimelineContinuation: boolean;
+  isRestoredTimelinePending: boolean;
   timelineCardCount: number;
   isInitialReviewLoad: boolean;
   isReviewLoading: boolean;
@@ -227,6 +228,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   const [canonicalReviewQueue, setCanonicalReviewQueue] = useState<ReadonlyArray<Card>>([]);
   const [queueCards, setQueueCards] = useState<ReadonlyArray<Card>>([]);
   const [hasTimelineContinuation, setHasTimelineContinuation] = useState(false);
+  const [restoredTimelineStatus, setRestoredTimelineStatus] = useState<"ready" | "loading" | "failed">("ready");
   const [reviewCounts, setReviewCounts] = useState<ReviewCounts>(createEmptyReviewCounts);
   const [reviewQueueCursor, setReviewQueueCursor] = useState<string | null>(null);
   const [reviewTagSummaries, setReviewTagSummaries] = useState<ReadonlyArray<WorkspaceTagSummary>>([]);
@@ -320,7 +322,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     && hasLoadedReviewData;
   const visibleReviewLoadErrorMessage = reviewLoadErrorMessage !== ""
     ? reviewLoadErrorMessage
-    : hasColdEmptyRestoreFailure
+    : hasColdEmptyRestoreFailure || (isCurrentReviewDataContextLoaded && restoredTimelineStatus === "failed")
       ? t("appError.technicalError.message")
       : "";
   const isLocalEmptyHotStateRestoring = hasColdEmptyLocalHotState && hasColdEmptyRestoreFailure === false;
@@ -497,6 +499,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     pinnedCardIds: ReadonlySet<string> | undefined,
   ): void {
     finishRestoredRefill();
+    setRestoredTimelineStatus("ready");
     appliedWindowRef.current = { generation, pinnedCardIds, eligiblePinnedCards: snapshot.eligiblePinnedCards };
     deferredTimelineCardIdsRef.current = new Set(snapshot.deferredTimelineCardIds);
     setResolvedReviewFilterState(snapshot.resolvedReviewFilter);
@@ -660,7 +663,11 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       const context = buildReviewDataContextKey(activeWorkspaceId, ownerKey, filterKey);
       loadedReviewDataContextKeyRef.current = context;
       setLoadedReviewDataContextKey(context);
-      if (normalizeSelection) selectReviewFilterRef.current(filter);
+      if (normalizeSelection) {
+        // The fast refill can finish before React renders the restored selection.
+        selectedReviewFilterRef.current = filter;
+        selectReviewFilterRef.current(filter);
+      }
       if (needsLoad) rebuildReviewData("filterRestored");
     }
     const scheduled = "maintenanceRevision" in payload;
@@ -680,6 +687,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       setReviewCountsState(createEmptyReviewCounts());
       setReviewQueueCursorState(null);
       setHasTimelineContinuation(false);
+      setRestoredTimelineStatus("loading");
       setNextDueRefresh(null);
       setResolvedReviewFilterState(filter);
     }
@@ -1097,9 +1105,11 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       setLoadedReviewDataContextKey(null);
       setIsReviewRatingStorageFull(false);
       finishRestoredRefill();
+      setRestoredTimelineStatus("ready");
       undoPin.current = null;
       restoredTags.current = false;
     }
+    const loadingRestoredTimeline = !isNewReviewSessionReason && restoredTimelineStatus !== "ready";
     const previousResolvedReviewFilter = resolvedReviewFilterRef.current;
     const requestedOwner = ownerRef.current;
     const isLoadCancelled = (): boolean => isCancelled
@@ -1112,12 +1122,15 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       const changedDuringRead = new Set<string>();
       deferralsDuringLoadsRef.current.add(changedDuringRead);
       let observedRatingVersion = settledRatingVersionRef.current;
+      const appliedGenerationAtStart = appliedWindowRef.current?.generation;
+      let loadGeneration = windowReadGenerationRef.current;
       try {
         indexedDbOpenRecoveryState.throwIfFailed();
         if (loadedWorkspaceIdRef.current !== activeWorkspaceId) {
           setLocalHotStateStatus("loading");
           setLocalWorkspaceCardCount(0);
         }
+        if (loadingRestoredTimeline) setRestoredTimelineStatus("loading");
         if (!checks.hasPending()) setReviewLoadErrorMessage("");
 
         if (activeWorkspaceId === null) {
@@ -1125,7 +1138,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
         }
 
         if (ownerKey === undefined) return;
-        let loadGeneration = ++windowReadGenerationRef.current;
+        loadGeneration = ++windowReadGenerationRef.current;
         let pinnedCardIds = isNewReviewSessionReason ? initialPins : pinCandidates();
         const [
           initialSnapshot,
@@ -1264,7 +1277,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
         if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
           return;
         }
-        if (isLoadCancelled()) {
+        if (isLoadCancelled() || (loadingRestoredTimeline && (appliedWindowRef.current?.generation ?? 0) > loadGeneration)) {
           return;
         }
 
@@ -1283,7 +1296,12 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
           entityId: null,
         });
         showCapturedTechnicalError(error);
-        setReviewLoadErrorMessage(t("appError.technicalError.message"));
+        // A foreground window can complete restoration before Later forces this load to reread.
+        if (!loadingRestoredTimeline) {
+          setReviewLoadErrorMessage(t("appError.technicalError.message"));
+        } else if (appliedWindowRef.current?.generation === appliedGenerationAtStart) {
+          setRestoredTimelineStatus("failed");
+        }
       } finally {
         deferralsDuringLoadsRef.current.delete(changedDuringRead);
       }
@@ -1678,9 +1696,13 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     notifyLocalDeferral,
     hasPendingDeferralChecks: checkingDeferrals.size > 0,
     isReviewPromotionPending: checks.has(activeReviewQueue[0]?.cardId),
-    retryReviewWindow: async () => { checks.retry(); },
+    retryReviewWindow: async () => {
+      checks.retry();
+      if (restoredTimelineStatus === "failed") rebuildReviewData("filterRestored");
+    },
     hasLoadedReviewData: visibleHasLoadedReviewData,
     hasTimelineContinuation: isCurrentReviewDataContextLoaded && hasTimelineContinuation,
+    isRestoredTimelinePending: isCurrentReviewDataContextLoaded && restoredTimelineStatus !== "ready",
     timelineCardCount: isCurrentReviewDataContextLoaded ? reviewCounts.totalCount - deferredTimelineCardIdsRef.current.size
       + Number(undoPin.current !== null && deferredTimelineCardIdsRef.current.has(undoPin.current.cardId)) : 0,
     isInitialReviewLoad: isInitialReviewLoad || (isPreparingRestoredQueue && activeReviewQueue.length === 0),

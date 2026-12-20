@@ -24,7 +24,7 @@ export type ReviewScreenHeaderProps = Readonly<{
   onRetry: () => void;
   onOpenMoreActions: () => void;
   onReviewQueueShortcutClick: () => void;
-  reviewQueueTotalCount: number;
+  reviewQueueTotalCount: number | null;
   reviewLoadErrorMessage: string;
   reviewLeaderboardBadge: ReviewLeaderboardBadgeState;
   reviewProgressBadge: ReviewProgressBadgeState;
@@ -57,8 +57,9 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
     }
     wasOpen.current = isReviewMoreActionsMenuOpen;
   }, [isReviewMoreActionsMenuOpen]);
-  const reviewQueueCountLabel = formatCount(reviewQueueTotalCount, messages.common.countLabels.card);
-  const reviewQueueAriaLabel = `${t("reviewScreen.queue.title")}: ${reviewQueueCountLabel}`;
+  const reviewQueueAriaLabel = reviewQueueTotalCount === null
+    ? t("reviewScreen.queue.title")
+    : `${t("reviewScreen.queue.title")}: ${formatCount(reviewQueueTotalCount, messages.common.countLabels.card)}`;
   const reviewProgressBadgeTodayStatus = reviewProgressBadge.hasReviewedToday
     ? t("reviewScreen.progressBadge.reviewedToday")
     : t("reviewScreen.progressBadge.notReviewedToday");
