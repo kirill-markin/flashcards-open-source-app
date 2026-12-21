@@ -69,12 +69,14 @@ export function BlogPlatformChoiceFunnelSection(props: FunnelSectionProps): JSX.
   const rangeViews = useMemo(
     () => (loadState.status === "ready" ? loadState.ranges : []).map((range) => ({
       ...range,
+      available: range.dateRange.to >= blogFunnelStartDate,
       stages: buildStages(range.report.counts),
       hasEntries: range.report.counts.articleViewCount > 0,
     })),
     [loadState],
   );
-  const groups = useMemo(() => buildFunnelRangeGroups(rangeViews), [rangeViews]);
+  const coveredRanges = useMemo(() => rangeViews.filter((range) => range.available), [rangeViews]);
+  const groups = useMemo(() => buildFunnelRangeGroups(coveredRanges), [coveredRanges]);
   const connectionCountries = props.filters.connectionCountries;
   const warnings = useMemo(() => rangeViews.flatMap((range) => buildFunnelRangeWarnings(range, {
     "start-date": buildBlogFunnelStartDateNote(range.dateRange),
@@ -82,10 +84,10 @@ export function BlogPlatformChoiceFunnelSection(props: FunnelSectionProps): JSX.
     "engaged-definition": range.dateRange.from <= engagedRuleSwitchInstant.slice(0, 10)
       ? `Before ${engagedRuleSwitchLabel}, when the site did not send page reads yet, any two site events counted as Engaged, automatic ones such as a shown app button or QR code included, and from then only a second page view or a real site action counts, so this range's Engaged step uses the looser rule for its events before then.`
       : null,
-    empty: buildFunnelEmptyRangeNote(rangeViews, range),
-  })), [connectionCountries, rangeViews]);
+    empty: range.available ? buildFunnelEmptyRangeNote(coveredRanges, range) : null,
+  })), [connectionCountries, coveredRanges, rangeViews]);
   const primaryRange = rangeViews[0];
-  const hasEntries = rangeViews.some((range) => range.hasEntries);
+  const hasEntries = coveredRanges.some((range) => range.hasEntries);
   const isComparing = props.filters.comparisonDateRange !== null;
 
   return (
@@ -105,9 +107,11 @@ export function BlogPlatformChoiceFunnelSection(props: FunnelSectionProps): JSX.
       {loadState.status === "ready" && hasEntries === false ? (
         <FunnelStepsEmptyChart
           countLabel="People"
-          dateRange={props.filters.dateRange}
-          isGrouped={isComparing}
-          note={<><strong>No blog article views match these filters.</strong><span>A person enters this funnel by viewing a blog article on a selected day.</span></>}
+          steps={rangeViews[0].stages}
+          ranges={rangeViews}
+          note={coveredRanges.length === 0
+            ? <strong>Blog visits count from {blogFunnelStartDate}.</strong>
+            : <><strong>No blog article views match these filters.</strong><span>A person enters this funnel by viewing a blog article on a selected day.</span></>}
         />
       ) : null}
 
@@ -117,7 +121,7 @@ export function BlogPlatformChoiceFunnelSection(props: FunnelSectionProps): JSX.
           stages={primaryRange.stages}
           groups={groups}
           countLabel="People"
-          dateRange={props.filters.dateRange}
+          dateRange={coveredRanges[0].dateRange}
         />
       ) : null}
 

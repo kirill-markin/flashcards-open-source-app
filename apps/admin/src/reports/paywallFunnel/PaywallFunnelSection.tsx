@@ -8,7 +8,7 @@ import {
 } from "../funnels/funnelRangeReports";
 import { FunnelSectionHeader } from "../funnels/FunnelSectionHeader";
 import type { FunnelSectionProps } from "../funnels/funnelSections";
-import { FunnelStepsChart } from "../funnels/FunnelStepsChart";
+import { FunnelStepsChart, FunnelStepsEmptyChart } from "../funnels/FunnelStepsChart";
 import {
   buildFunnelEmptyRangeNote,
   buildFunnelMaturingNote,
@@ -48,9 +48,9 @@ function coverageNote(range: ReturnType<typeof rangeCoverage>): string | null {
 
 function PaymentPathChart({ chart, ranges }: Readonly<{
   chart: (typeof paymentPathCharts)[number];
-  ranges: ReadonlyArray<PaymentRange>;
+  ranges: ReadonlyArray<ReturnType<typeof rangeCoverage>>;
 }>): JSX.Element {
-  const views = ranges.map((range) => ({ ...range, ...chart.buildView(range.report) }));
+  const views = ranges.filter((range) => range.available).map((range) => ({ ...range, ...chart.buildView(range.report) }));
   const warnings = views.flatMap((range) => buildFunnelRangeWarnings(range, {
     maturing: buildFunnelMaturingNote(range.maturing, range.entered),
     empty: buildFunnelEmptyRangeNote(views, range),
@@ -73,10 +73,12 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
           dateRange={first.dateRange}
         />
       ) : (
-        <p className="activity-coverage-note">
-          {first === undefined ? null : <strong>No entries match these filters. </strong>}
-          {chart.milestones.map((step) => step.label).join(" → ")}
-        </p>
+        <FunnelStepsEmptyChart
+          countLabel="People"
+          steps={chart.milestones}
+          ranges={ranges}
+          note={<strong>{first === undefined ? "No offer data for the selected platforms and dates." : "No entries match these filters."}</strong>}
+        />
       )}
     </section>
   );
@@ -87,7 +89,6 @@ function PaymentPaths({ ranges, filters }: Readonly<{
   filters: AnalyticsFilterState;
 }>): JSX.Element {
   const views = ranges.map((range) => rangeCoverage(range, filters.eventPlatforms));
-  const covered = views.filter((range) => range.available);
   const coverage = ranges[0].report.coverage;
   return (
     <>
@@ -105,7 +106,7 @@ function PaymentPaths({ ranges, filters }: Readonly<{
       })}
       <div className="level-1-metrics-grid payment-paths">
         {paymentPathCharts.map((chart) => (
-          <PaymentPathChart key={chart.anchor.funnelId} chart={chart} ranges={covered} />
+          <PaymentPathChart key={chart.anchor.funnelId} chart={chart} ranges={views} />
         ))}
         <section>
           <h2>Direct Styles buyers</h2>

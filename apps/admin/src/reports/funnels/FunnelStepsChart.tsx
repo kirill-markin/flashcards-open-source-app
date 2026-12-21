@@ -10,10 +10,12 @@ import {
   writeFunnelAnchorToUrl,
   type FunnelAnchor,
 } from "./funnelAnchorUrl";
+import { formatFunnelRangeSeriesLabel, type FunnelRangeKey } from "./funnelRangeReports";
 import { FunnelDropoffHeatmap } from "./FunnelDropoffHeatmap";
 import type { FunnelComparedGroup, FunnelGroup } from "./funnelGroupBy";
 import {
   funnelChartHeight,
+  renderEmptyFunnelStepsChart,
   renderFunnelStepsChart,
   type FunnelStepBar,
   type FunnelStepGroupBars,
@@ -81,18 +83,29 @@ function buildFunnelStepBars<StepId extends string>(
   });
 }
 
+type EmptyFunnelRange = Readonly<{
+  key: FunnelRangeKey;
+  dateRange: AnalyticsDateRange;
+  available: boolean;
+}>;
+
+type EmptyFunnelSteps = ReadonlyArray<Readonly<{ label: string }>>;
+
 function FunnelChartMeta(
   props: Readonly<{
     countLabel: string;
     dateRange: AnalyticsDateRange;
     rangeLabels?: FunnelComparisonLabels;
+    emptyRanges?: ReadonlyArray<EmptyFunnelRange>;
   }>,
 ): JSX.Element {
   return (
     <div className="chart-meta">
       <div className="funnel-chart-heading">
         <span>{props.countLabel} reaching each step</span>
-        <span>Click a step to measure from it</span>
+        {props.emptyRanges === undefined
+          ? <span>Click a step to measure from it</span>
+          : props.emptyRanges.some((range) => !range.available) ? <span>— means counts are unavailable</span> : null}
       </div>
       <div className="chart-meta-right">
         {props.rangeLabels === undefined
@@ -103,17 +116,12 @@ function FunnelChartMeta(
   );
 }
 
-/**
- * A funnel's chart panel with an empty area in place of its chart, at the size a ready one draws at,
- * and `note` over it. `isGrouped` is whether the ready chart will draw groups, which reserves one row
- * of the group key.
- */
-function FunnelChartPanel(
+export function FunnelStepsLoadingChart(
   props: Readonly<{
     countLabel: string;
     dateRange: AnalyticsDateRange;
     isGrouped: boolean;
-    note: JSX.Element;
+    label: string;
   }>,
 ): JSX.Element {
   return (
@@ -135,48 +143,76 @@ function FunnelChartPanel(
             </div>
           </div>
           {/* Outside the scroller, so it centers in the visible part rather than in the wider area. */}
-          {props.note}
+          <p className="chart-area-note" aria-live="polite"><span>{props.label}</span></p>
         </div>
       </div>
     </section>
   );
 }
 
-/** A funnel's chart panel while its report loads or reloads. */
-export function FunnelStepsLoadingChart(
-  props: Readonly<{
-    countLabel: string;
-    dateRange: AnalyticsDateRange;
-    isGrouped: boolean;
-    label: string;
-  }>,
-): JSX.Element {
+function emptyFunnelValue(ranges: ReadonlyArray<EmptyFunnelRange>): string {
+  return ranges.map((range) => {
+    const value = range.available ? "0" : "—";
+    return ranges.length === 1 ? value : `${range.key.toUpperCase()} ${value}`;
+  }).join(" · ");
+}
+
+function EmptyFunnelPlot(props: Readonly<{
+  steps: EmptyFunnelSteps;
+  countLabel: string;
+  ranges: ReadonlyArray<EmptyFunnelRange>;
+}>): JSX.Element {
+  const chartRef = useRef<SVGSVGElement | null>(null);
+  const { steps, countLabel, ranges } = props;
+  const value = emptyFunnelValue(ranges);
+  useEffect(() => {
+    if (chartRef.current !== null) {
+      renderEmptyFunnelStepsChart(chartRef.current, steps.map((step) => step.label), countLabel, value);
+    }
+  }, [steps, countLabel, value]);
+
   return (
-    <FunnelChartPanel
-      countLabel={props.countLabel}
-      dateRange={props.dateRange}
-      isGrouped={props.isGrouped}
-      note={<p className="chart-area-note" aria-live="polite"><span>{props.label}</span></p>}
-    />
+    <div className="chart-scroll">
+      <div className="funnel-steps-chart funnel-steps-empty">
+        <ChartAreaWithNote viewBoxWidth={chartWidth} viewBoxHeight={funnelChartHeight} note={null}>
+          <svg
+            ref={chartRef}
+            role="img"
+            aria-label={`${countLabel} at each step: ${value.replaceAll("—", "unavailable")}. ${steps.map((step) => step.label).join(", ")}`}
+          />
+        </ChartAreaWithNote>
+      </div>
+    </div>
   );
 }
 
-/** A funnel's chart panel when nobody entered it, with `note` saying why over the empty chart area. */
-export function FunnelStepsEmptyChart(
-  props: Readonly<{
-    countLabel: string;
-    dateRange: AnalyticsDateRange;
-    isGrouped: boolean;
-    note: JSX.Element;
-  }>,
-): JSX.Element {
+export function FunnelStepsEmptyChart(props: Readonly<{
+  countLabel: string;
+  steps: EmptyFunnelSteps;
+  ranges: ReadonlyArray<EmptyFunnelRange>;
+  note: JSX.Element;
+}>): JSX.Element {
+  const [first, second] = props.ranges;
+  if (first === undefined) {
+    throw new Error("An empty funnel chart needs its selected date range.");
+  }
+
   return (
-    <FunnelChartPanel
-      countLabel={props.countLabel}
-      dateRange={props.dateRange}
-      isGrouped={props.isGrouped}
-      note={<p className="chart-area-note"><span className="funnel-empty-note">{props.note}</span></p>}
-    />
+    <section className="chart-column funnel-chart-column">
+      <div className="chart-shell">
+        <FunnelChartMeta
+          countLabel={props.countLabel}
+          dateRange={first.dateRange}
+          rangeLabels={second === undefined ? undefined : {
+            a: formatFunnelRangeSeriesLabel(first.key, first.dateRange),
+            b: formatFunnelRangeSeriesLabel(second.key, second.dateRange),
+          }}
+          emptyRanges={props.ranges}
+        />
+        <EmptyFunnelPlot steps={props.steps} countLabel={props.countLabel} ranges={props.ranges} />
+        <p className="chart-notes-key funnel-empty-note">{props.note}</p>
+      </div>
+    </section>
   );
 }
 
@@ -201,6 +237,8 @@ export function FunnelStepsChart<StepId extends string>(
     /** What one counted row is, plural: the chart heading. */
     countLabel: string;
     dateRange: AnalyticsDateRange;
+    /** Cohort weeks keep their legend and heatmap even when nobody entered. */
+    emptyRanges?: ReadonlyArray<EmptyFunnelRange>;
     dropoffHeatmap?: Readonly<{ chartTitle: string; singleRangeLabel: string | null }>;
   }>,
 ): JSX.Element {
@@ -277,7 +315,7 @@ export function FunnelStepsChart<StepId extends string>(
   const chartRef = useRef<SVGSVGElement | null>(null);
   useEffect(() => {
     const svgElement = chartRef.current;
-    if (svgElement === null) {
+    if (svgElement === null || props.emptyRanges !== undefined) {
       return;
     }
 
@@ -291,7 +329,7 @@ export function FunnelStepsChart<StepId extends string>(
       onSelectStep: selectAnchorStep,
       tooltipHandlers,
     });
-  }, [anchorIndex, groupBars, hasDropoffHeatmap, isGrouped, props.countLabel, selectAnchorStep, tooltipHandlers]);
+  }, [anchorIndex, groupBars, hasDropoffHeatmap, isGrouped, props.countLabel, props.emptyRanges, selectAnchorStep, tooltipHandlers]);
 
   return (
     <section className="chart-column funnel-chart-column">
@@ -299,6 +337,7 @@ export function FunnelStepsChart<StepId extends string>(
         <FunnelChartMeta
           countLabel={props.countLabel}
           dateRange={props.dateRange}
+          emptyRanges={props.emptyRanges}
           rangeLabels={propsGroups?.kind === "groups" ? propsGroups.rangeLabels : undefined}
         />
         {/* The same key markup the platform charts use, so a colour key reads the same everywhere. */}
@@ -334,17 +373,21 @@ export function FunnelStepsChart<StepId extends string>(
             </span>
           </div>
         ) : null}
-        <div className="chart-scroll">
-          <div className="funnel-steps-chart">
-            <ChartAreaWithNote
-              viewBoxWidth={chartWidth}
-              viewBoxHeight={funnelChartHeight}
-              note={null}
-            >
-              <svg ref={chartRef} role="group" aria-label="Funnel steps; select a step to measure later steps from it" />
-            </ChartAreaWithNote>
+        {props.emptyRanges === undefined ? (
+          <div className="chart-scroll">
+            <div className="funnel-steps-chart">
+              <ChartAreaWithNote
+                viewBoxWidth={chartWidth}
+                viewBoxHeight={funnelChartHeight}
+                note={null}
+              >
+                <svg ref={chartRef} role="group" aria-label="Funnel steps; select a step to measure later steps from it" />
+              </ChartAreaWithNote>
+            </div>
           </div>
-        </div>
+        ) : (
+          <EmptyFunnelPlot steps={chartStages} countLabel={props.countLabel} ranges={props.emptyRanges} />
+        )}
         {props.dropoffHeatmap === undefined ? null : (
           <FunnelDropoffHeatmap
             {...props.dropoffHeatmap}
