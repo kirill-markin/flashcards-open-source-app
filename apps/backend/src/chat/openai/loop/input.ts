@@ -6,7 +6,8 @@ import type OpenAI from "openai";
 import { z } from "zod";
 import type { ContentPart, FileContentPart, ImageContentPart } from "../../types";
 import {
-  buildChatBulkAuthoringGuide,
+  buildChatGuide,
+  CHAT_GUIDE_OVERRIDE_TOPICS,
   buildCurrentDatetimeLine,
   buildSystemInstructions,
   CUSTOM_INSTRUCTIONS_MESSAGE_LABEL,
@@ -36,13 +37,13 @@ import { createToolSuccessResult } from "../tools/toolResults";
 type OpenAIInputItem = OpenAI.Responses.ResponseInputItem;
 type OpenAIInputContent = OpenAI.Responses.ResponseInputMessageContentList[number];
 
-const replayedBulkGuideSchema = z.object({
+const replayedChatGuideSchema = z.object({
   ok: z.literal(true),
   tool: z.literal("get_guide"),
-  data: z.object({ topic: z.literal("bulk_authoring"), guide: z.string() }),
+  data: z.object({ topic: z.enum(CHAT_GUIDE_OVERRIDE_TOPICS), guide: z.string() }),
 });
 
-function refreshBulkGuide(item: OpenAIInputItem, keyedSandboxSql: boolean): OpenAIInputItem {
+function refreshChatGuide(item: OpenAIInputItem, keyedSandboxSql: boolean): OpenAIInputItem {
   if (item.type !== "function_call_output" || typeof item.output !== "string"
     || !item.output.startsWith('{"ok":true,"tool":"get_guide",')
   ) {
@@ -56,16 +57,17 @@ function refreshBulkGuide(item: OpenAIInputItem, keyedSandboxSql: boolean): Open
     return item;
   }
 
-  const result = replayedBulkGuideSchema.safeParse(envelope);
+  const result = replayedChatGuideSchema.safeParse(envelope);
   if (!result.success) {
     return item;
   }
 
+  const { topic } = result.data.data;
   return {
     ...item,
     output: createToolSuccessResult(result.data.tool, {
-      topic: result.data.data.topic,
-      guide: buildChatBulkAuthoringGuide(keyedSandboxSql),
+      topic,
+      guide: buildChatGuide(topic, keyedSandboxSql),
     }),
   };
 }
@@ -272,7 +274,7 @@ export function placeSystemPrompt(
       content: `${CUSTOM_INSTRUCTIONS_MESSAGE_LABEL}:\n${customInstructions}`,
     });
   }
-  const currentReplay = replayedItems.map((item) => refreshBulkGuide(item, keyedSandboxSql));
+  const currentReplay = replayedItems.map((item) => refreshChatGuide(item, keyedSandboxSql));
   const [firstItem, ...laterItems] = currentReplay;
   if (firstItem !== undefined && firstItem.type === "compaction") {
     return [firstItem, ...promptItems, ...laterItems];
