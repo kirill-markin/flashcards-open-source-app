@@ -28,8 +28,11 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unexpected payment paths error.";
 }
 
-function rangeCoverage(range: PaymentRange, selected: AnalyticsFilterState["eventPlatforms"]) {
-  const { coverage } = range.report;
+function rangeCoverage(
+  range: PaymentRange,
+  selected: AnalyticsFilterState["eventPlatforms"],
+  coverage: PaymentPathsReport["coverage"],
+) {
   const days = platforms.filter((platform) => selected.includes(platform)).map((platform) => coverage[platform]);
   const directAvailable = days.some((day) => day !== null && day <= range.dateRange.to);
   // A server refusal without a device can enter from the earliest observed platform rollout.
@@ -44,6 +47,40 @@ function coverageNote(range: ReturnType<typeof rangeCoverage>): string | null {
   if (!range.available) return "No offer data for the selected platforms and dates.";
   if (!range.directAvailable) return "Only entries with an unresolved platform can count in this range.";
   return range.partial ? "Partial coverage. Entries start on each platform’s first observed day." : null;
+}
+
+function AppOpenBreakdown({ ranges }: Readonly<{ ranges: ReadonlyArray<PaymentRange> }>): JSX.Element | null {
+  if (!ranges.some((range) => range.report.appOpen.opened > 0)) return null;
+  return (
+    <div data-testid="app-open-breakdown">
+      <p className="activity-coverage-note">
+        Partial coverage. Eligibility requires a recorded reservation or a visible price.
+        Older apps didn’t report decisions. Missing evidence leaves eligibility unknown.
+      </p>
+      {ranges.map(({ key, seriesLabel, report: { appOpen } }) => {
+        const withoutPrice = appOpen.opened - appOpen.priced;
+        return (
+          <div key={key} data-testid={`app-open-reasons-${key}`}>
+            <p><strong>{seriesLabel === null ? "" : `${seriesLabel} · `}Returned without a recorded price · {withoutPrice.toLocaleString("en-US")}</strong></p>
+            {withoutPrice === 0 ? null : appOpen.reasons.map((group) => (
+              <div className="funnel-detail-row" key={group.label}>
+                <span>
+                  {group.label}
+                  {group.details.map(({ name, people }) => (
+                    <span key={name}> · {name}{group.details.length > 1 ? ` ${people.toLocaleString("en-US")}` : ""}</span>
+                  ))}
+                </span>
+                <strong>{group.total.toLocaleString("en-US")}</strong>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      <p className="activity-coverage-note">
+        One reason per person. The latest granted offer takes priority, then the latest recorded reason.
+      </p>
+    </div>
+  );
 }
 
 function PaymentPathChart({ chart, ranges }: Readonly<{
@@ -78,6 +115,7 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
           {chart.milestones.map((step) => step.label).join(" → ")}
         </p>
       )}
+      {chart.anchor.funnelId === "app-open" ? <AppOpenBreakdown ranges={ranges} /> : null}
     </section>
   );
 }
@@ -86,26 +124,42 @@ function PaymentPaths({ ranges, filters }: Readonly<{
   ranges: ReadonlyArray<PaymentRange>;
   filters: AnalyticsFilterState;
 }>): JSX.Element {
-  const views = ranges.map((range) => rangeCoverage(range, filters.eventPlatforms));
+  const views = ranges.map((range) => rangeCoverage(range, filters.eventPlatforms, range.report.coverage));
+  const openViews = ranges.map((range) => rangeCoverage(range, filters.eventPlatforms, range.report.appOpen.coverage));
   const covered = views.filter((range) => range.available);
-  const coverage = ranges[0].report.coverage;
+  const openCovered = openViews.filter((range) => range.available);
+  const { coverage, appOpen } = ranges[0].report;
+  const separate = platforms.some((platform) => coverage[platform] !== appOpen.coverage[platform]);
+  const notes = [{ title: separate ? "Other paths" : "All paths", coverage, views }];
+  if (separate) notes.unshift({ title: "App open", coverage: appOpen.coverage, views: openViews });
   return (
     <>
       <p className="activity-coverage-note">
-        {paywallStepWindowDays} days from entry · First preview, hint or offer (UTC) · {platforms.map((platform) =>
-          `${getPlatformLabel(platform)} ${coverage[platform] ?? "not yet seen"}`).join(" · ")}
+        {paywallStepWindowDays} days from entry · First preview, hint or offer (UTC). App open also counts offer decisions.
       </p>
-      {views.map((range) => {
-        const note = coverageNote(range);
-        return note === null ? null : (
-          <p className="activity-coverage-note" key={range.key}>
-            {range.seriesLabel === null ? "" : `${range.seriesLabel} · `}{note}
+      {notes.map((note) => (
+        <div key={note.title}>
+          <p className="activity-coverage-note">
+            {note.title} · {platforms.map((platform) =>
+              `${getPlatformLabel(platform)} ${note.coverage[platform] ?? "not yet seen"}`).join(" · ")}
           </p>
-        );
-      })}
+          {note.views.map((range) => {
+            const message = coverageNote(range);
+            return message === null ? null : (
+              <p className="activity-coverage-note" key={range.key}>
+                {range.seriesLabel === null ? "" : `${range.seriesLabel} · `}{message}
+              </p>
+            );
+          })}
+        </div>
+      ))}
       <div className="level-1-metrics-grid payment-paths">
         {paymentPathCharts.map((chart) => (
-          <PaymentPathChart key={chart.anchor.funnelId} chart={chart} ranges={covered} />
+          <PaymentPathChart
+            key={chart.anchor.funnelId}
+            chart={chart}
+            ranges={chart.anchor.funnelId === "app-open" ? openCovered : covered}
+          />
         ))}
         <section>
           <h2>Direct Styles buyers</h2>
@@ -123,6 +177,7 @@ function PaymentPaths({ ranges, filters }: Readonly<{
         <p>Each path counts people once from their first qualifying step in the selected UTC dates. Later steps can fall after the end date. A person can enter several paths.</p>
         <p>Only the new offers count. Platform filters apply to entry, or to the price view for direct buyers. Refusals without a device count under Unresolved from the earliest rollout.</p>
         <p>AI limits use a recorded refusal or an estimate from monthly app-funded messages and server send records. Study days start at {String(studyDepthDayStartHour).padStart(2, "0")}:00 in the answer’s time zone (UTC if absent). The app may open in a different zone during travel.</p>
+        <p>App-open decisions must match the later launch’s platform and session, even when study happened elsewhere. A return from the background counts as a skip only if every later open was from the background.</p>
         <p>Counts are lower bounds. Missing events, merged accounts and access changes can affect timing and totals. Trials and payments need server confirmation and a unique checkout match. Repeated requests, including resumed web checkouts, can prevent a match.</p>
       </details>
     </>
