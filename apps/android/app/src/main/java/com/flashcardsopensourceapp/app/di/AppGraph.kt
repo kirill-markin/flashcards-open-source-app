@@ -774,6 +774,7 @@ class AppGraph(
         repository = paywallRepository,
         preferencesStore = cloudPreferencesStore,
         network = analyticsNetworkMonitor,
+        analytics = analytics,
         presenter = premiumPresenter,
         appScope = appScope
     )

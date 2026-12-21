@@ -415,6 +415,34 @@ data class AnalyticsPaywallPresentation(
     )
 }
 
+enum class AnalyticsPaywallSkipReason(val wireValue: String) {
+    NAVIGATION("navigation"),
+    INTERACTION("interaction"),
+    REVIEW_ACTIVE("review_active"),
+    OTHER_PROMPT("other_prompt"),
+    OFFLINE("offline"),
+    ACCESS("access"),
+    COOLDOWN("cooldown"),
+    SERVER_DECLINED("server_declined"),
+    NOT_READY("not_ready"),
+    EXPIRED("expired"),
+    INTERRUPTED("interrupted")
+}
+
+enum class AnalyticsPaywallFailureReason(val wireValue: String) {
+    STATE("state"),
+    CLAIM("claim"),
+    PRICE("price"),
+    PRESENTATION("presentation")
+}
+
+private fun appOpenProperties(presentationId: String?, contentVersion: String): Map<String, AnalyticsPropertyValue> =
+    buildMap {
+        put("entry_point", AnalyticsPropertyValue.Text(AnalyticsPaywallEntryPoint.APP_OPEN.wireValue))
+        put("content_version", AnalyticsPropertyValue.Text(contentVersion))
+        if (presentationId != null) put("presentation_id", AnalyticsPropertyValue.Text(presentationId))
+    }
+
 enum class AnalyticsReviewPaywallTrigger(val wireValue: String) {
     INITIAL(wireValue = "initial"),
     DAY3(wireValue = "day3"),
@@ -1261,6 +1289,34 @@ sealed interface AnalyticsEvent {
             "content_version" to AnalyticsPropertyValue.Text(contentVersion),
             "created_card_count" to AnalyticsPropertyValue.Count(createdCardCount)
         )
+    }
+
+    data class PaywallEligible(val presentationId: String, val contentVersion: String) : AnalyticsEvent {
+        override val eventName: String = "paywall_eligible"
+        override val screen: AnalyticsSurface? = null
+        override val properties = appOpenProperties(presentationId, contentVersion)
+    }
+
+    data class PaywallSkipped(
+        val presentationId: String?,
+        val contentVersion: String,
+        val reason: AnalyticsPaywallSkipReason
+    ) : AnalyticsEvent {
+        override val eventName: String = "paywall_skipped"
+        override val screen: AnalyticsSurface? = null
+        override val properties = appOpenProperties(presentationId, contentVersion) +
+            ("reason" to AnalyticsPropertyValue.Text(reason.wireValue))
+    }
+
+    data class PaywallFailed(
+        val presentationId: String?,
+        val contentVersion: String,
+        val reason: AnalyticsPaywallFailureReason
+    ) : AnalyticsEvent {
+        override val eventName: String = "paywall_failed"
+        override val screen: AnalyticsSurface? = null
+        override val properties = appOpenProperties(presentationId, contentVersion) +
+            ("reason" to AnalyticsPropertyValue.Text(reason.wireValue))
     }
 
     data class PaywallShown(

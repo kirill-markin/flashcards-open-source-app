@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,7 @@ import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionFailurePhase 
 import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionOfferState
 import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionOperationState as Operation
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallChoice
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallFailureReason
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPurchaseOfferType
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
@@ -108,6 +110,21 @@ internal fun PremiumStoreOffer(
     }
     LaunchedEffect(connector, presentation) { connector.loadOffer() }
 
+    val monthly = (subscription as? GooglePlaySubscriptionOfferState.Available)?.offer
+    val monthlyLoading = subscription == GooglePlaySubscriptionOfferState.Loading ||
+        subscription == GooglePlaySubscriptionOfferState.NotLoaded
+    val monthlyDetails = monthly?.takeIf { GooglePlayProduct.PREMIUM in products }?.let {
+        premiumOfferDetails(it, resources, today)
+    }
+    val appOpen = appGraph.premiumPresenter.appOpenOffer
+    if (appOpen != null && appOpen.presentation == presentation) {
+        val noMonthlyPrice = monthlyDetails == null && !monthlyLoading
+        val noStylesPrice = styles is GooglePlayStylesOfferState.Failed || styles == GooglePlayStylesOfferState.Unavailable
+        SideEffect {
+            appOpen.loadingFailure = if (noMonthlyPrice && noStylesPrice) AnalyticsPaywallFailureReason.PRICE else null
+        }
+    }
+
     if (!preview && activity == null) {
         Text(stringResource(R.string.premium_activity_unavailable), color = MaterialTheme.colorScheme.error)
     }
@@ -136,11 +153,9 @@ internal fun PremiumStoreOffer(
                 loading = styles == GooglePlayStylesOfferState.Loading || styles == GooglePlayStylesOfferState.NotLoaded
                 problem = R.string.premium_styles_unavailable
             } else {
-                val monthly = (subscription as? GooglePlaySubscriptionOfferState.Available)?.offer
                 offer = monthly
-                details = monthly?.let { premiumOfferDetails(it, resources, today) }
-                loading = subscription == GooglePlaySubscriptionOfferState.Loading ||
-                    subscription == GooglePlaySubscriptionOfferState.NotLoaded
+                details = monthlyDetails
+                loading = monthlyLoading
                 problem = when {
                     monthly != null -> R.string.premium_offer_terms_unavailable
                     subscription is GooglePlaySubscriptionOfferState.Failed -> R.string.premium_store_unavailable

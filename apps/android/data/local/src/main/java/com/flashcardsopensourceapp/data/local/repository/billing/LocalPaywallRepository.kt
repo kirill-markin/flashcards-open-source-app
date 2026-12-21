@@ -23,11 +23,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+sealed interface PaywallClaimResult {
+    data object NotReady : PaywallClaimResult
+    data object Declined : PaywallClaimResult
+}
+
 class PaywallReservation(
     val expiresAt: Instant,
     val confirm: suspend (CloudPaywallImpression) -> Unit,
     val release: suspend () -> Unit
-)
+) : PaywallClaimResult
 
 class LocalPaywallRepository(
     private val preferencesStore: CloudPreferencesStore,
@@ -57,32 +62,35 @@ class LocalPaywallRepository(
         store.record(identity, impression)
     }
 
-    suspend fun claim(identity: String, claim: CloudPaywallClaim): PaywallReservation? = withContext(Dispatchers.IO) {
+    suspend fun claim(identity: String, claim: CloudPaywallClaim): PaywallClaimResult = withContext(Dispatchers.IO) {
         val settings = preferencesStore.requirePersistedCloudSettings()
-        val userId = settings.linkedUserId ?: return@withContext null
+        val userId = settings.linkedUserId ?: return@withContext PaywallClaimResult.NotReady
         val configuration = preferencesStore.currentServerConfiguration()
         if (identity != currentIdentity() || preferencesStore.currentAccountDeletionState() != AccountDeletionState.Hidden ||
             preferencesStore.loadCloudCredentialRecoveryState() != null
-        ) return@withContext null
+        ) return@withContext PaywallClaimResult.NotReady
         val authorization = when (settings.cloudState) {
             CloudAccountState.LINKED -> {
                 // A launch must never start a token refresh that can hold up startup reconciliation.
                 fun activeToken() = preferencesStore.loadCredentials()
                     ?.takeIf { it.idTokenExpiresAtMillis > System.currentTimeMillis() }?.idToken
-                val token = activeToken() ?: operationCoordinator.runExclusive { activeToken() } ?: return@withContext null
+                val token = activeToken() ?: operationCoordinator.runExclusive { activeToken() }
+                    ?: return@withContext PaywallClaimResult.NotReady
                 "Bearer $token"
             }
             CloudAccountState.GUEST -> {
-                val workspaceId = settings.activeWorkspaceId ?: return@withContext null
-                val session = guestCoordinator.loadWorkspaceGuestSession(workspaceId) ?: return@withContext null
-                if (session.userId != userId || session.isAnalyticsOnly) return@withContext null
+                val workspaceId = settings.activeWorkspaceId ?: return@withContext PaywallClaimResult.NotReady
+                val session = guestCoordinator.loadWorkspaceGuestSession(workspaceId)
+                    ?: return@withContext PaywallClaimResult.NotReady
+                if (session.userId != userId || session.isAnalyticsOnly) return@withContext PaywallClaimResult.NotReady
                 "Guest " + session.guestToken
             }
-            else -> return@withContext null
+            else -> return@withContext PaywallClaimResult.NotReady
         }
-        if (identity != currentIdentity()) return@withContext null
+        if (identity != currentIdentity()) return@withContext PaywallClaimResult.NotReady
         val url = configuration.apiBaseUrl
-        val expiry = remoteService.paywallApi.claim(url, authorization, userId, claim) ?: return@withContext null
+        val expiry = remoteService.paywallApi.claim(url, authorization, userId, claim)
+            ?: return@withContext PaywallClaimResult.Declined
         // Confirm on the session that won the short claim, without waiting behind unrelated cloud operations.
         PaywallReservation(
             expiresAt = expiry,
