@@ -3,6 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes as RouterRoutes, useLoc
 import { AccountAccentTheme } from "./premium/accentColor";
 import { AccountThemeAttribute } from "./premium/theme";
 import { PremiumProvider, useReviewPaywallPresenter } from "./premium/PremiumProvider";
+import { appOpenAnalytics, type AppOpenBlocker } from "./premium/reviewPaywall/appOpenAnalytics";
 import { hasPaywallBlockingPrompt, type PaywallReservation } from "./premium/reviewPaywall/useReviewPaywallState";
 import { hasStripeRecovery } from "./premium/stripeIntent";
 import { StripeCheckoutEntry, StripeGuestDraft } from "./premium/StripeBillingFeedback";
@@ -1364,24 +1365,60 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
 }
 
 // Capture the original navigation before the router replaces / with the selected workspace.
-function observeOrdinaryLaunch(): AbortController | null {
+function initialLaunchBlocker(): AppOpenBlocker | null {
   const navigation = window.performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
-  if (navigation?.type !== "navigate" || navigation.redirectCount > 0 || document.referrer !== ""
-    || window.location.href !== window.location.origin + "/" || document.visibilityState !== "visible" || !navigator.onLine) return null;
+  if (document.referrer !== "" || window.location.href !== window.location.origin + "/") return "navigation";
+  if (navigation === undefined) return "not_ready";
+  if (navigation.type !== "navigate" || navigation.redirectCount > 0) return "navigation";
+  if (document.visibilityState !== "visible") return "interrupted";
+  return navigator.onLine ? null : "offline";
+}
+
+function observeOrdinaryLaunch(): AbortController {
   const launch = new AbortController();
-  const cancel = (): void => launch.abort();
+  const cancel = (reason: AppOpenBlocker) => (): void => {
+    launchExclusion = reason;
+    launch.abort();
+  };
   const options = { capture: true, signal: launch.signal };
-  for (const event of ["pointerdown", "keydown", "click", "touchstart", "wheel", "input", "drop", "popstate", "hashchange", "pagehide", "offline"]) {
-    window.addEventListener(event, cancel, options);
+  for (const event of ["pointerdown", "keydown", "click", "touchstart", "wheel", "input", "drop"]) {
+    window.addEventListener(event, cancel("interaction"), options);
   }
-  window.addEventListener("blur", cancel, { signal: launch.signal });
-  document.addEventListener("visibilitychange", cancel, options);
+  window.addEventListener("popstate", cancel("navigation"), options);
+  window.addEventListener("hashchange", cancel("navigation"), options);
+  window.addEventListener("pagehide", cancel("interrupted"), options);
+  window.addEventListener("offline", cancel("offline"), options);
+  window.addEventListener("blur", cancel("interrupted"), { signal: launch.signal });
+  document.addEventListener("visibilitychange", cancel("interrupted"), options);
   return launch;
 }
 
-const ordinaryLaunch = observeOrdinaryLaunch();
+let launchExclusion = initialLaunchBlocker();
+const ordinaryLaunch = launchExclusion === null ? observeOrdinaryLaunch() : null;
+
+// Collect only once the cold open is tracked, including cancellations during locale loading.
+function AppOpenLaunchAnalytics(): null {
+  useEffect(() => {
+    const report = (): void => {
+      if (launchExclusion !== null) appOpenAnalytics.finish(launchExclusion);
+    };
+    report();
+    ordinaryLaunch?.signal.addEventListener("abort", report);
+    return () => ordinaryLaunch?.signal.removeEventListener("abort", report);
+  }, []);
+  return null;
+}
+
+function currentLaunchBlocker(): AppOpenBlocker | null {
+  if (document.visibilityState !== "visible" || !document.hasFocus()) return "interrupted";
+  if (!navigator.onLine) return "offline";
+  if (hasPaywallBlockingPrompt()) return "other_prompt";
+  if (document.querySelector(".review-card-surface:not(.review-loading-card-surface)") !== null) return "review_active";
+  return null;
+}
 
 function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null {
+  const recoverySignal = useAppErrorDialog().indexedDbOpenRecoveryState.signal;
   const { activeWorkspace, session, isSessionVerified, sessionLoadState, errorMessage } = useAppData();
   const { draft, composerSendPhase, isAiImportAutoSendPending, isAiImportRestartRequired } = useChatDraft();
   const chat = useChatSession();
@@ -1394,17 +1431,28 @@ function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null
   const userId = session?.userId ?? null;
   const accountId = session?.canonicalAccountId ?? userId;
   const home = workspaceId === null ? null : buildWorkspaceRoute(workspaceId, reviewRoute);
-  const blocked = (sessionLoadState !== "loading" && sessionLoadState !== "ready") || errorMessage !== ""
-    || location.search !== "" || location.hash !== "" || (location.pathname !== "/" && location.pathname !== home)
-    || (isSessionVerified && paywall?.appOpenStatus === "unavailable")
-    || isOpen || hasCurrentChatResult || chat.runState !== "idle" || chat.isHistorySessionSelected || chat.isCurrentSessionStartPending
-    || chat.hasHistoryLoadFailed || chat.errorDialogMessage !== null || isAiImportAutoSendPending || isAiImportRestartRequired || composerSendPhase !== "idle"
-    || hasChatDraftContent(draft.inputText, draft.pendingAttachments) || paywall?.hasConsentPrompt === true;
+  function launchBlocker(): AppOpenBlocker | null {
+    if (sessionLoadState === "error" || sessionLoadState === "storage_unavailable" || errorMessage !== "") return "state";
+    if (sessionLoadState !== "loading" && sessionLoadState !== "ready") return "not_ready";
+    if (location.search !== "" || location.hash !== "" || (location.pathname !== "/" && location.pathname !== home)) return "navigation";
+    if (isSessionVerified && paywall?.appOpenStatus === "unavailable") return paywall.appOpenBlocker;
+    if (chat.hasHistoryLoadFailed) return "state";
+    if (isOpen || hasCurrentChatResult || chat.runState !== "idle" || chat.isHistorySessionSelected || chat.isCurrentSessionStartPending
+      || chat.errorDialogMessage !== null || isAiImportAutoSendPending || isAiImportRestartRequired || composerSendPhase !== "idle"
+      || hasChatDraftContent(draft.inputText, draft.pendingAttachments) || paywall?.hasConsentPrompt === true) return "other_prompt";
+    return null;
+  }
+  const blocker = launchBlocker();
+  const blocked = blocker !== null;
+  const latestBlocker = useEffectEvent(() => blocker);
   const ready = sessionLoadState === "ready" && isSessionVerified && location.pathname === home
     && chat.isHistoryLoaded && paywall?.appOpenStatus === "ready";
   const show = useEffectEvent(async (isCurrent: () => boolean): Promise<boolean> => {
     if (paywall === null || paywall.isBusy() || userId === null || readCatalogChatHandoff() !== null || readPendingGuestConversion() !== null
-      || hasStripeRecovery(userId)) return false;
+      || hasStripeRecovery(userId)) {
+      appOpenAnalytics.finish(paywall === null || userId === null ? "not_ready" : "other_prompt");
+      return false;
+    }
     const timeZone = getBrowserTimeZone();
     if (!isCurrent()) return false;
     pendingClaim.current = "requesting";
@@ -1417,26 +1465,57 @@ function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null
       launch.abort();
       return current;
     };
-    if (isCurrent() && paywall.presentAppOpen({ ...claim, tryAttach })) {
-      pendingClaim.current = claim;
-      return true;
+    if (isCurrent()) {
+      try {
+        if (paywall.presentAppOpen({ ...claim, tryAttach })) {
+          pendingClaim.current = claim;
+          return true;
+        }
+      } catch (error) {
+        appOpenAnalytics.finish("presentation");
+        throw error;
+      }
     }
     claim.release();
     return false;
   });
 
   useEffect(() => {
+    if (!launch.signal.aborted && isSessionVerified && userId !== null) appOpenAnalytics.bind(userId);
+  }, [launch, isSessionVerified, userId]);
+
+  useEffect(() => {
+    if (launch.signal.aborted) return;
+    // Fatal recovery unmounts this tree before the session can render an error.
+    const failLaunch = (): void => {
+      appOpenAnalytics.finish("state");
+      launch.abort();
+    };
+    if (recoverySignal.aborted) {
+      failLaunch();
+      return;
+    }
+    recoverySignal.addEventListener("abort", failLaunch);
+    return () => recoverySignal.removeEventListener("abort", failLaunch);
+  }, [launch, recoverySignal]);
+
+  useEffect(() => {
     if (launch.signal.aborted) return;
     let active = true;
-    const isCurrent = (): boolean => active && !launch.signal.aborted && document.visibilityState === "visible"
-      && document.hasFocus() && navigator.onLine && !hasPaywallBlockingPrompt()
-      && document.querySelector(".review-card-surface:not(.review-loading-card-surface)") === null;
+    const isCurrent = (): boolean => {
+      if (!active || launch.signal.aborted) return false;
+      const reason = currentLaunchBlocker();
+      if (reason !== null) appOpenAnalytics.finish(reason);
+      return reason === null;
+    };
     if (blocked || !isCurrent()) {
+      if (blocker !== null) appOpenAnalytics.finish(blocker);
       launch.abort();
       return;
     }
     if (!ready || userId === null || workspaceId === null) return;
     void show(isCurrent).catch((error: unknown) => {
+      appOpenAnalytics.finish("state");
       captureAppOperationError(error, { feature: "settings", operation: "paywall_state_sync",
         userId, workspaceId, installationId: null, entityId: null });
     }).then((presented) => { if (active && !presented) launch.abort(); });
@@ -1445,6 +1524,7 @@ function AppOpenPaywall({ launch }: Readonly<{ launch: AbortController }>): null
       // The dialog takes ownership on attachment. A cancelled request still consumes this launch.
       const pending = pendingClaim.current;
       if (pending === null) return;
+      appOpenAnalytics.finish(latestBlocker() ?? "interrupted");
       launch.abort();
       if (pending !== "requesting") pending.release();
       pendingClaim.current = null;
@@ -1506,6 +1586,7 @@ function AppContent(): ReactElement {
     <BrowserStorageGate>
       <BrowserRouter>
         <AnalyticsLifecycle />
+        <AppOpenLaunchAnalytics />
         {/* Outside the routes, so every surface a visitor can land on asks on the same terms. */}
         <AnalyticsConsentBanner />
         {/* The answer given on a public route has to be takeable back there too, so the withdrawal

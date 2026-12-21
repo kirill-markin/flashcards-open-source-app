@@ -12,6 +12,7 @@ import { chatRoute, settingsOwnOpenAIKeyRoute } from "../routes";
 import type { AiUsageStatus, SessionInfo } from "../types";
 import type { EntitlementSnapshot } from "../types/entitlement";
 import { useWorkspacePath } from "../useWorkspacePath";
+import { appOpenAnalytics } from "./reviewPaywall/appOpenAnalytics";
 import type { PremiumRequest } from "./PremiumProvider";
 import { OfferSignIn } from "./StripeBillingFeedback";
 import { StripeOfferContent } from "./StripeOfferContent";
@@ -224,8 +225,13 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
     const previousOverflow = document.body.style.overflow;
     // The launch check treats any aria-modal element as a competing prompt.
     dialog.setAttribute("aria-modal", "true");
-    dialog.showModal();
-    props.onVisible();
+    try {
+      dialog.showModal();
+      props.onVisible();
+    } catch (error) {
+      if (request.reason === "offer" && request.appOpenClaim !== undefined) appOpenAnalytics.finish("presentation");
+      throw error;
+    }
     document.body.style.overflow = "hidden";
     return (): void => {
       dialog.close();

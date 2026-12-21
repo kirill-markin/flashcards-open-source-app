@@ -9,6 +9,7 @@ import { useAppData } from "../../appData";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
 import { readEntitlementSnapshot } from "../entitlementStore";
 import { isStripeBillingInvalidated, paywallContentVersion, subscribeToStripeBillingInvalidation, type PaywallPresentation } from "../stripeIntent";
+import { appOpenAnalytics, type AppOpenBlocker } from "./appOpenAnalytics";
 import { canShowAutomaticPaywall, isAutomaticPaywallDue } from "./schedule";
 import { acknowledgePaywallShown, readEffectivePaywallState, readPendingPaywallShown, storeFetchedPaywallState, storePaywallShown } from "./storage";
 
@@ -42,7 +43,7 @@ export function useReviewPaywallState(): PaywallStateAccess {
   const identityKey = userIds.join(":");
   const idsRef = useRef<ReadonlyArray<string>>(userIds);
   idsRef.current = userIds;
-  const syncRef = useRef<(() => Promise<void>) | null>(null);
+  const syncRef = useRef<(() => Promise<void | "failed">) | null>(null);
 
   const reportFailure = useCallback((error: unknown): void => {
     console.error("Paywall display state operation failed", { userId, error });
@@ -53,28 +54,44 @@ export function useReviewPaywallState(): PaywallStateAccess {
   }, [userId]);
 
   const reserve = useCallback(async (reason: PaywallClaimReason, isCurrent: () => boolean): Promise<PaywallReservation | null> => {
+    const analytics = reason.trigger === "app_open" ? appOpenAnalytics : null;
+    const stop = (blocker: AppOpenBlocker): null => {
+      analytics?.finish(blocker);
+      return null;
+    };
     const sync = syncRef.current;
-    if (!isRegistered || userId === null || accountId === null || sync === null || !navigator.onLine || !isCurrent()) return null;
+    if (!isRegistered || userId === null || accountId === null || sync === null) return stop("not_ready");
+    if (!navigator.onLine) return stop("offline");
+    if (!isCurrent()) return null;
     const identity = { userId, accountId };
     const ownsClaim = (): boolean => !isStripeBillingInvalidated()
       && getCachedSessionAuthKind() === "registered" && getCachedSessionAccountId() === accountId;
+    let loadFailed = false;
     const eligibleState = (): PaywallState | null => {
-      if (syncRef.current !== sync || !ownsClaim() || !navigator.onLine || document.visibilityState !== "visible"
-        || !canShowAutomaticPaywall(readEntitlementSnapshot(userId))) return null;
+      if (syncRef.current !== sync || !ownsClaim()) return stop("interrupted");
+      if (!navigator.onLine) return stop("offline");
+      if (document.visibilityState !== "visible") return stop("interrupted");
+      const entitlement = readEntitlementSnapshot(userId);
+      if (!canShowAutomaticPaywall(entitlement)) return stop(entitlement === null ? "not_ready" : "access");
       const state = readEffectivePaywallState(idsRef.current);
-      return state !== null && isAutomaticPaywallDue(reason, state, new Date()) ? state : null;
+      if (state === null) return stop(loadFailed ? "state" : "not_ready");
+      if (isAutomaticPaywallDue(reason, state, new Date())) return state;
+      return stop(reason.trigger === "app_open" && reason.hasCurrentChatResult ? "other_prompt" : "cooldown");
     };
     const presentation = { presentationId: createBrowserUuidV4(), entryPoint: reason.trigger, contentVersion: paywallContentVersion };
+    analytics?.requesting(presentation.presentationId);
     let pending = false;
     const release = (): void => {
       if (!pending) return;
       pending = false;
+      analytics?.finish("interrupted");
       if (ownsClaim()) void releasePaywallClaim(identity, presentation.presentationId).catch(reportFailure);
     };
     try {
-      if (readEffectivePaywallState(idsRef.current) === null) await sync();
+      if (readEffectivePaywallState(idsRef.current) === null) loadFailed = await sync() === "failed";
       const hasSystemPrompt = hasPaywallBlockingPrompt();
-      if (hasSystemPrompt || !isCurrent()) return null;
+      if (hasSystemPrompt) return stop("other_prompt");
+      if (!isCurrent()) return null;
       const state = eligibleState();
       if (state === null) return null;
       const input = reason.trigger === "app_open"
@@ -82,12 +99,23 @@ export function useReviewPaywallState(): PaywallStateAccess {
         : reason;
       pending = true;
       const claim = await claimPaywall(identity, { ...input, presentationId: presentation.presentationId, hasSystemPrompt });
-      if (!claim.granted) return null;
+      if (!claim.granted) return stop("server_declined");
+      analytics?.granted(presentation.presentationId);
       const expiresAt = Date.parse(claim.expiresAt);
       const isValid = (): boolean => {
         try {
-          return pending && Date.now() < expiresAt && !isAnalyticsConsentBannerVisible() && eligibleState() !== null;
+          if (!pending) return false;
+          if (Date.now() >= expiresAt) {
+            analytics?.finish("expired");
+            return false;
+          }
+          if (isAnalyticsConsentBannerVisible()) {
+            analytics?.finish("other_prompt");
+            return false;
+          }
+          return eligibleState() !== null;
         } catch (error) {
+          analytics?.finish("state");
           reportFailure(error);
           return false;
         }
@@ -98,6 +126,7 @@ export function useReviewPaywallState(): PaywallStateAccess {
       }
       return { presentation, expiresAt, isValid, release, confirm: () => { pending = false; } };
     } catch (error) {
+      analytics?.finish(!ownsClaim() ? "interrupted" : pending ? "claim" : "state");
       release();
       reportFailure(error);
       return null;
@@ -120,7 +149,7 @@ export function useReviewPaywallState(): PaywallStateAccess {
     const { signal, dispose } = bindSessionIdentitySignal(controller.signal);
     const userIds = idsRef.current;
     const identity = { userId, accountId, signal };
-    let inFlight: Promise<void> | null = null;
+    let inFlight: Promise<void | "failed"> | null = null;
     const isCurrent = (): boolean => !signal.aborted && !isStripeBillingInvalidated() && getCachedSessionAccountId() === accountId;
 
     async function runSync(): Promise<void> {
@@ -148,11 +177,13 @@ export function useReviewPaywallState(): PaywallStateAccess {
       }
     }
 
-    function sync(): Promise<void> {
+    function sync(): Promise<void | "failed"> {
       if (!isCurrent()) return Promise.resolve();
       if (inFlight !== null) return inFlight;
-      const next = runSync().catch((error: unknown): void => {
-        if (isCurrent()) reportFailure(error);
+      const next = runSync().catch((error: unknown): void | "failed" => {
+        if (!isCurrent()) return;
+        reportFailure(error);
+        return "failed";
       }).finally((): void => {
         if (inFlight === next) inFlight = null;
       });
