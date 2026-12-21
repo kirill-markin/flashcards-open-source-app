@@ -177,7 +177,7 @@ struct MacNavigationCommands: Commands {
               }) as? UIWindowScene,
               let root = scene.keyWindow?.rootViewController else { return }
         guard hasCoveringPresentation(root) == false else { return }
-        self.appOpenPaywall.close()
+        self.appOpenPaywall.close(reason: .interaction)
         action()
     }
 }

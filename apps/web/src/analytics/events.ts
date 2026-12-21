@@ -270,6 +270,10 @@ export const analyticsPaywallEntryPoints = [
 ] as const;
 export type AnalyticsPaywallEntryPoint = (typeof analyticsPaywallEntryPoints)[number];
 
+export type AppOpenSkipReason = "navigation" | "interaction" | "review_active" | "other_prompt" | "offline"
+  | "access" | "cooldown" | "server_declined" | "not_ready" | "expired" | "interrupted";
+export type AppOpenFailureReason = "state" | "claim" | "price" | "presentation";
+
 type AnalyticsPurchaseContext = Readonly<{
   presentationId?: string;
   entryPoint?: AnalyticsPaywallEntryPoint;
@@ -597,6 +601,11 @@ export type AnalyticsEvent =
     contentVersion: string;
     createdCardCount: number;
   }>
+  | (Readonly<{ contentVersion: string }> & (
+    | Readonly<{ name: "paywall_eligible"; presentationId: string }>
+    | Readonly<{ name: "paywall_skipped"; reason: AppOpenSkipReason; presentationId?: string }>
+    | Readonly<{ name: "paywall_failed"; reason: AppOpenFailureReason; presentationId?: string }>
+  ))
   | Readonly<{
     name: "paywall_shown";
     entryPoint: AnalyticsPaywallEntryPoint;
@@ -860,6 +869,14 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
     case "paywall_hint_shown":
       return { entry_point: "chat_result", presentation_id: event.presentationId,
         content_version: event.contentVersion, created_card_count: event.createdCardCount };
+    case "paywall_eligible":
+    case "paywall_skipped":
+    case "paywall_failed":
+      return {
+        entry_point: "app_open", content_version: event.contentVersion,
+        ...(event.presentationId === undefined ? {} : { presentation_id: event.presentationId }),
+        ...(event.name === "paywall_eligible" ? {} : { reason: event.reason }),
+      };
     case "paywall_shown":
       return {
         entry_point: event.entryPoint,

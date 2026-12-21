@@ -7,23 +7,22 @@ type AnalyticsColdOpen = Readonly<{
     confirmedOwnerId: string | null,
   ) => void;
   bindToConfirmedOwner: (userId: string, onDiscardedCount: (count: number) => void) => boolean;
-  preserveOnIdentityReset: () => 0 | 1;
+  preserveOnIdentityReset: () => number;
   countDiscardedEventsOnQueueReplacement: (
     userId: string,
     discardedEventCount: number,
     isEventInMemory: (eventId: string) => boolean,
   ) => number;
-  takeForOwner: (userId: string) => AnalyticsWireEvent | null;
+  takeForOwner: (userId: string) => ReadonlyArray<AnalyticsWireEvent>;
   forget: () => void;
 }>;
 
 /**
  * The session layer can confirm an owner after collection and discard the cold open with an earlier
- * account's events. Recovery gives the first confirmed owner an `app_opened` for this load.
+ * account's events. Recovery gives the first confirmed owner the open and any decision made before verification.
  */
 export function createAnalyticsColdOpen(): AnalyticsColdOpen {
-  let unadoptedEvent: AnalyticsWireEvent | null = null;
-  let isDiscarded = false;
+  let events: Array<{ wire: AnalyticsWireEvent; discarded: boolean }> = [];
   let ownerId: string | null = null;
 
   function rememberCollectedEvent(
@@ -31,29 +30,28 @@ export function createAnalyticsColdOpen(): AnalyticsColdOpen {
     wireEvent: AnalyticsWireEvent | null,
     confirmedOwnerId: string | null,
   ): void {
-    if (event.name === "app_opened" && event.launchType === "cold" && confirmedOwnerId === null) {
-      unadoptedEvent = wireEvent;
+    if (confirmedOwnerId !== null || wireEvent === null) return;
+    if ((event.name === "app_opened" && event.launchType === "cold")
+      || ((event.name === "paywall_skipped" || event.name === "paywall_failed") && event.presentationId === undefined)) {
+      events.push({ wire: wireEvent, discarded: false });
     }
   }
 
   function forget(): void {
-    unadoptedEvent = null;
-    isDiscarded = false;
+    events = [];
     ownerId = null;
   }
 
   function bindToConfirmedOwner(userId: string, onDiscardedCount: (count: number) => void): boolean {
-    if (unadoptedEvent === null) {
+    if (events.length === 0) {
       return false;
     }
 
     if (ownerId === null) {
       ownerId = userId;
     } else if (ownerId !== userId) {
-      // Earlier discards excluded the open from their loss counts while it could still be recovered.
-      if (isDiscarded) {
-        onDiscardedCount(1);
-      }
+      const lost = events.filter((event) => event.discarded).length;
+      if (lost > 0) onDiscardedCount(lost);
 
       forget();
       return false;
@@ -62,10 +60,10 @@ export function createAnalyticsColdOpen(): AnalyticsColdOpen {
     return true;
   }
 
-  function preserveOnIdentityReset(): 0 | 1 {
-    const excludedDiscardCount = unadoptedEvent !== null && isDiscarded === false ? 1 : 0;
-    isDiscarded = unadoptedEvent !== null;
-    return excludedDiscardCount;
+  function preserveOnIdentityReset(): number {
+    const kept = events.filter((event) => !event.discarded);
+    for (const event of kept) event.discarded = true;
+    return kept.length;
   }
 
   function countDiscardedEventsOnQueueReplacement(
@@ -73,28 +71,17 @@ export function createAnalyticsColdOpen(): AnalyticsColdOpen {
     discardedEventCount: number,
     isEventInMemory: (eventId: string) => boolean,
   ): number {
-    // An open that left memory is treated as part of the queue that was replaced.
-    if (
-      ownerId === userId
-      && unadoptedEvent !== null
-      && isDiscarded === false
-      && isEventInMemory(unadoptedEvent.eventId) === false
-    ) {
-      isDiscarded = true;
-      return discardedEventCount - 1;
-    }
-
-    return discardedEventCount;
+    if (ownerId !== userId) return discardedEventCount;
+    const replaced = events.filter((event) => !event.discarded && !isEventInMemory(event.wire.eventId));
+    for (const event of replaced) event.discarded = true;
+    return discardedEventCount - replaced.length;
   }
 
-  function takeForOwner(userId: string): AnalyticsWireEvent | null {
-    if (ownerId !== userId) {
-      return null;
-    }
-
-    const eventToRecover = isDiscarded ? unadoptedEvent : null;
+  function takeForOwner(userId: string): ReadonlyArray<AnalyticsWireEvent> {
+    if (ownerId !== userId) return [];
+    const recovered = events.filter((event) => event.discarded).map((event) => event.wire);
     forget();
-    return eventToRecover;
+    return recovered;
   }
 
   return {

@@ -18,6 +18,7 @@ import com.flashcardsopensourceapp.app.notifications.appNotificationTapIntentExt
 import com.flashcardsopensourceapp.app.notifications.consumeAppNotificationTapRequest
 import com.flashcardsopensourceapp.app.premium.PremiumReviewScheduler
 import com.flashcardsopensourceapp.app.widget.consumeReviewWidgetTapRequest
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallSkipReason as Skip
 import com.flashcardsopensourceapp.core.ui.markHostActivityStarted
 import com.flashcardsopensourceapp.core.ui.markHostActivityStopped
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
@@ -46,11 +47,15 @@ class MainHostActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         applySystemBarAppearance(appearance = FlashcardsAppearance.DARK)
 
-        val launcherStart = !hostCreated && savedInstanceState == null && isTaskRoot && intent?.isLauncherIntent() == true
+        val coldStart = !hostCreated && BuildConfig.BUILD_TYPE != "marketingScreenshot"
+        val launcherStart = coldStart && savedInstanceState == null && isTaskRoot && intent?.isLauncherIntent() == true
         hostCreated = true
         handleIntent(intent = intent, application = application)
-        if (launcherStart && BuildConfig.BUILD_TYPE != "marketingScreenshot") {
+        if (launcherStart) {
             launchScheduler?.prepareAppOpen()
+        } else if (coldStart) {
+            val reason = if (savedInstanceState != null) Skip.INTERRUPTED else Skip.NAVIGATION
+            launchScheduler?.reportSkippedLaunch(reason)
         }
 
         setContent {
@@ -136,12 +141,12 @@ class MainHostActivity : ComponentActivity() {
     }
 
     override fun onUserInteraction() {
-        launchScheduler?.skipAppOpen()
+        launchScheduler?.skipAppOpen(Skip.INTERACTION)
         super.onUserInteraction()
     }
 
     override fun onPause() {
-        launchScheduler?.skipAppOpen()
+        launchScheduler?.skipAppOpen(Skip.INTERRUPTED)
         super.onPause()
     }
 
@@ -151,7 +156,7 @@ class MainHostActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         if (intent.isLauncherIntent()) {
-            launchScheduler?.skipAppOpen()
+            launchScheduler?.skipAppOpen(Skip.INTERRUPTED)
         } else {
             launchScheduler?.interruptAppOpen()
         }

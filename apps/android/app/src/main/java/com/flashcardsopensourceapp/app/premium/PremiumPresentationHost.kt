@@ -26,6 +26,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -46,11 +47,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.flashcardsopensourceapp.app.R
 import com.flashcardsopensourceapp.app.di.AppGraph
+import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionFailurePhase
 import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionOperationState as Operation
 import com.flashcardsopensourceapp.app.store.googlePlaySubscriptionManagementUrl
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallChoice
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallAccountKind
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallFailureReason as Failure
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallSkipReason as Skip
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPurchaseOfferType
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSubscriptionManagementDestination
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
@@ -150,14 +154,17 @@ internal fun PremiumPresentationHost(
         if (pending != null) {
             LaunchedEffect(pending) {
                 pending.awaitExpiry()
-                if (presenter.appOpenOffer === pending) presenter.dismiss()
+                if (presenter.appOpenOffer === pending) scheduler.cancelPending(OfferCheck.Skipped(Skip.EXPIRED))
             }
         }
-        if (pending != null && (!scheduler.canDisplay(pending) || currentAccess?.isFreeForAutomaticOffer() == false ||
-                operation is Operation.Purchasing || operation is Operation.Verifying || operation is Operation.Pending)
-        ) {
+        val block = pending?.let {
+            scheduler.displayBlock(it) ?: currentAccess?.accessBlock() ?: if (
+                operation is Operation.Purchasing || operation is Operation.Verifying || operation is Operation.Pending
+            ) OfferCheck.Skipped(Skip.OTHER_PROMPT) else null
+        }
+        if (pending != null && block != null) {
             LaunchedEffect(pending) {
-                if (presenter.appOpenOffer === pending) presenter.dismiss()
+                if (presenter.appOpenOffer === pending) scheduler.cancelPending(block)
             }
         } else {
             fun reportShown(offerType: AnalyticsPurchaseOfferType?) {
@@ -177,7 +184,9 @@ internal fun PremiumPresentationHost(
                         fields = listOf("errorType" to error::class.java.name)
                     )
                     if (pending != null) {
-                        presenter.cancelUnshownAppOpen()
+                        if (presenter.appOpenOffer === pending) {
+                            scheduler.cancelPending(OfferCheck.Failed(Failure.PRESENTATION))
+                        }
                         return
                     }
                 }
@@ -218,6 +227,12 @@ internal fun PremiumPresentationHost(
                 operation != Operation.Loading
             val usageReady = usage.status != null || usage.failed
             var requested by remember(lifecycle, cloudSettings.linkedUserId, configuration, usageReady) { mutableStateOf(false) }
+            if (pending != null && !known) {
+                val failure = operation as? Operation.Failed
+                val accessFailed = usage.failed || requested && failure?.phase == GooglePlaySubscriptionFailurePhase.ENTITLEMENT &&
+                    failure.product == null
+                SideEffect { pending.loadingFailure = if (accessFailed) Failure.STATE else null }
+            }
             fun checkAccess(): Job? {
                 if (presentation == null || !presenter.isCurrent(presentation)) return null
                 requested = true

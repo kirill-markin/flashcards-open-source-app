@@ -204,6 +204,9 @@ class FlashcardsApplication : Application(), Configuration.Provider {
                             appGraph.analytics.track(
                                 event = AnalyticsEvent.AppOpened(launchType = launchType)
                             )
+                            if (launchType == AnalyticsLaunchType.COLD) {
+                                appGraph.reviewPaywallScheduler.onColdAppOpened()
+                            }
                             appGraph.reportReviewWidgetPlacementInBackground()
                         }
                     }

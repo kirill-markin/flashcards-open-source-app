@@ -685,6 +685,10 @@ export const productAnalyticsBrowserRawSignalPropertyNames = Object.keys(
 
 const presentationIdProperty = { kind: "string", pattern: productAnalyticsUuidPattern } as const;
 const contentVersionProperty = { kind: "string", pattern: productAnalyticsPaywallContentVersionPattern } as const;
+const appOpenPaywallProperties = {
+  entry_point: { kind: "enum", values: ["app_open"] },
+  content_version: { kind: "enum", values: ["premium-styles-v1"] },
+} as const;
 const purchaseContextProperties = {
   presentation_id: { ...presentationIdProperty, optional: true },
   entry_point: { kind: "enum", values: productAnalyticsPaywallEntryPoints, optional: true },
@@ -2000,6 +2004,39 @@ export const productAnalyticsEventCatalog = {
       entry_point: { kind: "enum", values: ["chat_result"] },
       content_version: contentVersionProperty,
       created_card_count: { kind: "nonNegativeInteger" },
+    },
+  },
+  // A granted reservation can still be interrupted. Only paywall_shown establishes visibility.
+  paywall_eligible: {
+    serverOnly: false,
+    requiresScreen: false,
+    properties: {
+      ...appOpenPaywallProperties,
+      presentation_id: presentationIdProperty,
+    },
+  },
+  paywall_skipped: {
+    serverOnly: false,
+    requiresScreen: false,
+    properties: {
+      ...appOpenPaywallProperties,
+      presentation_id: { ...presentationIdProperty, optional: true },
+      reason: {
+        kind: "enum",
+        values: [
+          "navigation", "interaction", "review_active", "other_prompt", "offline", "access",
+          "cooldown", "server_declined", "not_ready", "expired", "interrupted",
+        ],
+      },
+    },
+  },
+  paywall_failed: {
+    serverOnly: false,
+    requiresScreen: false,
+    properties: {
+      ...appOpenPaywallProperties,
+      presentation_id: { ...presentationIdProperty, optional: true },
+      reason: { kind: "enum", values: ["state", "claim", "price", "presentation"] },
     },
   },
   // One UUID per actual visible presentation, retained with its original entry point across

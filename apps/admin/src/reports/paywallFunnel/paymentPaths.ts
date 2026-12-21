@@ -1,8 +1,9 @@
 import { isObjectValue } from "../../../../backend/src/levelOneReports/reportValues";
-import { runAdminQuery, type AdminQueryRow } from "../../adminApi";
+import { runAdminQuery, type AdminQueryRow, type AdminQueryValue } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
 import { parseActivityCount, parseActivityDate } from "../reportValues";
+import { errorReasons, skipReasons } from "./appOpenDecisions";
 import { buildPaymentPathsSql, paymentPathsReportLabel } from "./paymentPathsSql";
 
 export { buildPaymentPathsSql } from "./paymentPathsSql";
@@ -40,6 +41,23 @@ function trialSteps(path: ReturnType<typeof readPath>) {
   return { entered, maturing, priced, chosePremium: chosen, checkout, trial: confirmed };
 }
 
+function readOpenReasons(reasons: AdminQueryValue, withoutPrice: number) {
+  if (!isObjectValue(reasons)) throw new Error(`${paymentPathsReportLabel} requires app open reasons.`);
+  const groups = [
+    { label: "Skipped", labels: { warm: "Only returned from background", ...skipReasons } },
+    { label: "Errors", labels: errorReasons },
+    { label: "Unknown", labels: { unknown: "Older app or missing decision", missing_outcome: "Eligible, outcome missing" } },
+  ].map(({ label, labels }) => {
+    const details = Object.entries(labels).flatMap(([reason, name]) =>
+      reasons[reason] === undefined ? [] : [{ name, people: count(reasons, reason) }]);
+    return { label, details, total: details.reduce((sum, item) => sum + item.people, 0) };
+  });
+  if (groups.reduce((sum, group) => sum + group.total, 0) !== withoutPrice) {
+    throw new Error(`${paymentPathsReportLabel} app open reasons must account for each return without a price.`);
+  }
+  return groups;
+}
+
 export type PaymentPathsReport = Awaited<ReturnType<typeof loadPaymentPathsReport>>;
 
 export async function loadPaymentPathsReport(
@@ -62,7 +80,12 @@ export async function loadPaymentPathsReport(
     coverage: readCoverage(row, "coverage"),
     styleCoverage: readCoverage(row, "style_coverage"),
     aiLimit: trialSteps(readPath(row.paths, "ai_limit")),
-    appOpen: { ...trialSteps(appOpen), opened: appOpen.advanced },
+    appOpen: {
+      ...trialSteps(appOpen), opened: appOpen.advanced,
+      eligible: appOpen.priced + count(row, "eligible_without_price"),
+      reasons: readOpenReasons(row.open_reasons, appOpen.advanced - appOpen.priced),
+      coverage: readCoverage(row, "open_coverage"),
+    },
     chatResult: { ...trialSteps(chatResult), hint: chatResult.advanced },
     settings: trialSteps(readPath(row.paths, "subscription_settings")),
     styles: {

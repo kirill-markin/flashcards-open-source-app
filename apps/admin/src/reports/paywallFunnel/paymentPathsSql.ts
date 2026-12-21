@@ -5,6 +5,7 @@ import { escapeSqlStringLiteral } from "../../sql";
 import { assertValidDateRange } from "../reportValues";
 import { studyDepthDayStartHour } from "../studyDepth/query";
 import { buildOneTimePaymentEventsCteSql, buildPaymentProviderPlatformSql } from "../whoPaidUs/paymentHistorySql";
+import { appOpenDecisionsSql, appOpenOutcomesSql } from "./appOpenDecisions";
 import {
   buildMergedGuestExclusionSql,
   buildPaywallActorFiltersSql,
@@ -36,18 +37,24 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
 ), style_rollout AS (
   SELECT platform, date_trunc('day', min(occurred_at), 'UTC') AS begins_at
   FROM style_openings GROUP BY platform
-), coverage AS (
-  SELECT * FROM offer_rollout
+), ${appOpenDecisionsSql}, coverage AS (
+  SELECT false AS app_open, * FROM offer_rollout
   UNION ALL
   -- A signed-in refusal has no device. Keep it in Unresolved, without guessing from a later price.
-  SELECT 'unattributed', min(begins_at) FROM offer_rollout
+  SELECT false, 'unattributed', min(begins_at) FROM offer_rollout
+  UNION ALL
+  SELECT true, * FROM app_open_rollout
+  UNION ALL
+  SELECT true, 'unattributed', min(begins_at) FROM app_open_rollout
 ), activity AS MATERIALIZED (
   SELECT COALESCE(merged.account_id, event.actor_id::text) AS actor_id, event.platform,
-    event.event_name, event.occurred_at, event.timezone
+    event.event_name, event.occurred_at, event.timezone, event.event_id, event.session_id,
+    event.user_id, event.trust_level, event.request_id,
+    event.event_properties->>'launch_type' AS launch_type
   FROM analytics.product_events_resolved AS event
   LEFT JOIN merged_guests AS merged ON merged.guest_id = event.actor_id::text
   WHERE event.user_id IS NOT NULL AND ${buildTrustedActorRowsFilterSql("event.trust_level")}
-    AND event.occurred_at >= ${rangeStart} AND event.occurred_at >= (SELECT min(begins_at) FROM offer_rollout)
+    AND event.occurred_at >= ${rangeStart} AND event.occurred_at >= (SELECT min(begins_at) FROM app_open_rollout)
     AND event.occurred_at < ${rangeEnd} + ${stepWindow}
     AND event.occurred_at <= now()
     AND ((event.origin = 'client' AND (event.platform <> 'web' OR event.app_version IS NOT NULL)
@@ -102,11 +109,6 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
   SELECT DISTINCT ON (actor_id, study_day) actor_id, platform, occurred_at, study_day,
     min(study_day) OVER (PARTITION BY actor_id ORDER BY occurred_at GROUPS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS first_day
   FROM answers ORDER BY actor_id, study_day, occurred_at, platform
-), launches AS (
-  SELECT activity.actor_id, activity.platform, activity.occurred_at,
-    ((activity.occurred_at AT TIME ZONE COALESCE(zone.name, 'UTC')) - ${dayBoundary})::date AS launch_day
-  FROM activity LEFT JOIN pg_catalog.pg_timezone_names AS zone ON zone.name = activity.timezone
-  WHERE activity.event_name = 'app_opened'
 )`;
 }
 
@@ -128,6 +130,7 @@ function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, range
 ), eligible AS MATERIALIZED (
   SELECT candidate.* FROM opportunities AS candidate
   LEFT JOIN coverage ON coverage.platform = COALESCE(candidate.platform, 'unattributed')
+    AND coverage.app_open = (candidate.path = 'app_open')
   WHERE candidate.occurred_at >= ${rangeStart} AND candidate.occurred_at < ${rangeEnd} + ${stepWindow}
     AND (candidate.path = 'styles' OR candidate.occurred_at >= coverage.begins_at)
     AND ${buildEventPlatformsFilterSql("COALESCE(candidate.platform, 'unattributed')", filters.eventPlatforms)}
@@ -144,17 +147,34 @@ function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, range
       SELECT 1 FROM eligible AS opened WHERE opened.path = 'styles' AND opened.actor_id = preview.actor_id
         AND opened.platform = preview.platform AND opened.occurred_at <= preview.occurred_at
     )
+), launches AS (
+  SELECT entries.entered_at, activity.actor_id, activity.platform, activity.occurred_at, activity.event_id, activity.session_id,
+    activity.user_id, activity.trust_level, activity.request_id, activity.launch_type,
+    count(*) OVER (
+      PARTITION BY activity.user_id, activity.platform, activity.session_id, activity.request_id,
+        (activity.launch_type IS DISTINCT FROM 'warm')
+    ) AS request_opens,
+    lead(activity.occurred_at) OVER (
+      -- A claim can finish after a warm return to the same session.
+      PARTITION BY activity.actor_id, activity.platform, activity.session_id, (activity.launch_type IS DISTINCT FROM 'warm')
+      ORDER BY activity.occurred_at, activity.event_id
+    ) AS next_open,
+    ((activity.occurred_at AT TIME ZONE COALESCE(zone.name, 'UTC')) - ${dayBoundary})::date AS launch_day
+  FROM entries JOIN activity USING (actor_id)
+  LEFT JOIN pg_catalog.pg_timezone_names AS zone ON zone.name = activity.timezone
+  WHERE entries.path = 'app_open' AND activity.event_name = 'app_opened'
+    AND activity.occurred_at > entries.entered_at AND activity.occurred_at < entries.closes_at
+), later_opens AS MATERIALIZED (
+  SELECT opened.* FROM launches AS opened JOIN eligible AS candidate USING (actor_id)
+  WHERE candidate.path = 'app_open' AND candidate.occurred_at = opened.entered_at
+    AND opened.launch_day > candidate.study_day
 ), cues AS (
   -- Repeated previews and chats may lead to different presentations, all on the original clock.
   SELECT path, actor_id, candidate.platform, candidate.occurred_at, NULL::text AS presentation_id
   FROM entries JOIN eligible AS candidate USING (path, actor_id)
   WHERE path IN ('ai_limit', 'subscription_settings') AND candidate.occurred_at < closes_at
   UNION ALL
-  SELECT path, actor_id, opened.platform, opened.occurred_at, NULL
-  FROM entries JOIN eligible AS candidate USING (path, actor_id)
-  JOIN launches AS opened USING (actor_id)
-  WHERE path = 'app_open' AND candidate.occurred_at = entered_at
-    AND opened.launch_day > candidate.study_day AND opened.occurred_at > entered_at AND opened.occurred_at < closes_at
+  SELECT 'app_open', actor_id, platform, occurred_at, NULL FROM later_opens
   UNION ALL
   SELECT path, actor_id, cue.platform, cue.occurred_at, cue.presentation_id
   FROM entries JOIN eligible AS candidate USING (path, actor_id)
@@ -257,7 +277,7 @@ ${buildConfirmationCtes()}, people AS (
   LEFT JOIN actions AS action ON action.shown_event_id = price.event_id AND action.occurred_at < closes_at
     AND action.kind = CASE WHEN path = 'styles' THEN 'one_time' ELSE 'subscription' END
   GROUP BY path, actor_id, closes_at
-), counts AS (
+), ${appOpenOutcomesSql}, counts AS (
   SELECT paths.path, count(actor_id) AS entered, count(*) FILTER (WHERE closes_at > now()) AS maturing,
     count(*) FILTER (WHERE advanced) AS advanced, count(*) FILTER (WHERE priced) AS priced,
     count(*) FILTER (WHERE chosen) AS chosen, count(*) FILTER (WHERE checkout) AS checkout,
@@ -278,6 +298,9 @@ ${buildConfirmationCtes()}, people AS (
     )
 )
 SELECT (SELECT jsonb_object_agg(path, counts) FROM counts) AS paths, direct.buyers AS direct_styles_buyers,
+  (SELECT count(*) FROM open_outcomes WHERE eligible) AS eligible_without_price,
+  COALESCE((SELECT jsonb_object_agg(reason, people) FROM open_reasons), '{}'::jsonb) AS open_reasons,
+  (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM app_open_rollout) AS open_coverage,
   (SELECT count(DISTINCT actor_id) FROM style_previews) AS style_previewers,
   (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM offer_rollout) AS coverage,
   (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM style_rollout) AS style_coverage

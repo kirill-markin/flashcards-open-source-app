@@ -137,6 +137,7 @@ import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersRecon
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncSource
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallSkipReason as Skip
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.core.ui.AppTechnicalError
 import com.flashcardsopensourceapp.core.ui.VisibleAppScreen
@@ -257,7 +258,7 @@ fun FlashcardsApp(
             }
 
             is AppStartupState.Failed -> {
-                SideEffect { appGraph.reviewPaywallScheduler.skipAppOpen() }
+                SideEffect { appGraph.reviewPaywallScheduler.skipAppOpen(Skip.NOT_READY) }
                 Box(modifier = Modifier.fillMaxSize()) {
                     StartupErrorScreen(
                         technicalDetails = currentStartupState.technicalDetails,
@@ -324,7 +325,7 @@ fun FlashcardsApp(
         }
         val activeRecoveryState = cloudCredentialRecoveryState ?: retainedRecoveryState
         if (activeRecoveryState != null) {
-            SideEffect { appGraph.reviewPaywallScheduler.skipAppOpen() }
+            SideEffect { appGraph.reviewPaywallScheduler.skipAppOpen(Skip.OTHER_PROMPT) }
             LaunchedEffect(activeRecoveryState) {
                 appGraph.visibleAppScreenController.updateVisibleAppScreen(
                     screen = VisibleAppScreen.OTHER
@@ -532,13 +533,13 @@ fun FlashcardsApp(
         )
 
         SideEffect {
-            appGraph.reviewPaywallScheduler.isAppAvailable =
-                BuildConfig.BUILD_TYPE != "marketingScreenshot" &&
-                isAppResumed && currentRoute == ReviewDestination.route &&
-                accountDeletionState == AccountDeletionState.Hidden &&
-                displayedTechnicalError == null &&
-                !guestSignInAfterReviewPromptUiState.isVisible &&
-                !feedbackPromptUiState.isVisible
+            appGraph.reviewPaywallScheduler.appUnavailableReason = when {
+                BuildConfig.BUILD_TYPE == "marketingScreenshot" || !isAppResumed || currentRoute == null -> Skip.NOT_READY
+                currentRoute != ReviewDestination.route -> Skip.NAVIGATION
+                accountDeletionState != AccountDeletionState.Hidden || displayedTechnicalError != null ||
+                    guestSignInAfterReviewPromptUiState.isVisible || feedbackPromptUiState.isVisible -> Skip.OTHER_PROMPT
+                else -> null
+            }
         }
         LaunchedEffect(currentRoute) {
             if (currentRoute == null) return@LaunchedEffect
@@ -547,17 +548,20 @@ fun FlashcardsApp(
                 return@LaunchedEffect
             }
             val play = appGraph.googlePlaySubscriptionConnector.operation.value
-            if (appNotificationTapRequest != null || reviewWidgetTapState.value != null ||
-                appleReturn != AppleSignInReturnState.Idle || pendingPostAuthSyncId != null ||
+            when {
+                appNotificationTapRequest != null || reviewWidgetTapState.value != null ||
+                    appleReturn != AppleSignInReturnState.Idle || pendingPostAuthSyncId != null ->
+                    appGraph.reviewPaywallScheduler.skipAppOpen(Skip.NAVIGATION)
                 play is PlayOperation.Purchasing || play is PlayOperation.Verifying || play is PlayOperation.Pending ||
-                accountPreferences?.firstReviewOnboardingCompleted == false
-            ) appGraph.reviewPaywallScheduler.skipAppOpen()
-            else appGraph.reviewPaywallScheduler.finishAppOpen()
+                    accountPreferences?.firstReviewOnboardingCompleted == false ->
+                    appGraph.reviewPaywallScheduler.skipAppOpen(Skip.OTHER_PROMPT)
+                else -> appGraph.reviewPaywallScheduler.finishAppOpen()
+            }
         }
         DisposableEffect(appGraph.reviewPaywallScheduler) {
             onDispose {
-                appGraph.reviewPaywallScheduler.skipAppOpen()
-                appGraph.reviewPaywallScheduler.isAppAvailable = false
+                appGraph.reviewPaywallScheduler.skipAppOpen(Skip.INTERRUPTED)
+                appGraph.reviewPaywallScheduler.appUnavailableReason = Skip.NOT_READY
                 appGraph.reviewPaywallScheduler.hasCurrentChatResult = false
             }
         }

@@ -8,6 +8,7 @@ import { useAppData } from "../appData";
 import type { ReviewPaywallTrigger } from "../apiContracts/paywallState";
 import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { buildProgressDateContext } from "../progress/progressDates";
+import { appOpenAnalytics, type AppOpenBlocker } from "./reviewPaywall/appOpenAnalytics";
 import { canShowAutomaticPaywall, isKnownFreeEntitlement } from "./reviewPaywall/schedule";
 import { useReviewPaywallState, type PaywallReservation, type PaywallStateAccess } from "./reviewPaywall/useReviewPaywallState";
 import type { AiUsageStatus } from "../types";
@@ -43,6 +44,7 @@ const PremiumContext = createContext<PremiumPresenter | null>(null);
 type ReviewPaywallPresenter = Readonly<{
   reserve: PaywallStateAccess["reserve"];
   appOpenStatus: "loading" | "ready" | "unavailable";
+  appOpenBlocker: AppOpenBlocker;
   premiumAiMonthlyMessages: number | null;
   isPresented: boolean;
   isBusy: () => boolean;
@@ -117,12 +119,23 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     request?.reason === "offer" ? request.restoredIntent ?? null : null, presentation?.analytics ?? null);
   const paywallState = useReviewPaywallState();
   const hasConsentPrompt = useSyncExternalStore(subscribeToAnalyticsConsent, isAnalyticsConsentBannerVisible);
-  const automaticAccess = isSessionVerified && !billing.accountChanged && session !== null && session.profile.email !== null
-    && session.browserGuestCapabilities?.isGuest !== true && canShowAutomaticPaywall(entitlement);
+  const registered = session !== null && session.profile.email !== null && session.browserGuestCapabilities?.isGuest !== true;
+  const automaticAccess = isSessionVerified && !billing.accountChanged && registered && canShowAutomaticPaywall(entitlement);
   const prices = stripeOfferPrices(billing, "account");
   const appOpenStatus = isStripeOfferLoading(billing) || billing.busy ? "loading"
     : automaticAccess && billing.error === null && !hasPendingCheckout(billing.details ?? billing.offer)
       && (prices.premium !== null || prices.styles !== null) ? "ready" : "unavailable";
+  function unavailableReason(): AppOpenBlocker {
+    if (billing.accountChanged || isStripeBillingInvalidated()) return "interrupted";
+    if (!isSessionVerified || session === null) return "not_ready";
+    if (!registered || (entitlement !== null && !automaticAccess)) return "access";
+    if (billing.error !== null) return "price";
+    if (hasPendingCheckout(billing.details ?? billing.offer)) return "other_prompt";
+    if (billing.regional.error !== null || billing.offer?.premiumPriceUnavailable
+      || billing.offer?.styles?.salesUnavailableReason === "price_unavailable") return "price";
+    return "not_ready";
+  }
+  const appOpenBlocker = appOpenStatus === "unavailable" ? unavailableReason() : "not_ready";
   const appOpenClaimStatus = useCallback((claim: AppOpenClaim): ReviewPaywallPresenter["appOpenStatus"] =>
     claim.isValid() ? appOpenStatus : "unavailable", [appOpenStatus]);
   const appOpenClaim = request?.reason === "offer" ? request.appOpenClaim : undefined;
@@ -141,19 +154,21 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
 
   useEffect(() => {
     if (appOpenClaim === undefined) return;
-    const skipUnpriced = (): void => {
+    const skipUnpriced = (event?: Event): void => {
       const current = pendingRef.current;
       if (current?.request.reason === "offer" && current.request.appOpenClaim === appOpenClaim && shownRef.current !== current) {
+        appOpenAnalytics.finish(event === undefined ? "expired" : "interrupted");
         dismiss();
       }
     };
     const expiry = window.setTimeout(skipUnpriced, Math.max(0, appOpenClaim.expiresAt - Date.now()));
-    window.addEventListener("pagehide", skipUnpriced);
-    document.addEventListener("visibilitychange", skipUnpriced);
+    // Queue the interruption before analytics flushes its final batch.
+    window.addEventListener("pagehide", skipUnpriced, true);
+    document.addEventListener("visibilitychange", skipUnpriced, true);
     return () => {
       window.clearTimeout(expiry);
-      window.removeEventListener("pagehide", skipUnpriced);
-      document.removeEventListener("visibilitychange", skipUnpriced);
+      window.removeEventListener("pagehide", skipUnpriced, true);
+      document.removeEventListener("visibilitychange", skipUnpriced, true);
       appOpenClaim.release();
     };
   }, [appOpenClaim, dismiss]);
@@ -194,6 +209,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     if (appOpenClaim === undefined) return true;
     if (pendingRef.current !== presentation) return false;
     if (mountedRef.current === presentation || (appOpenClaim.tryAttach() && appOpenClaimStatus(appOpenClaim) === "ready")) return true;
+    appOpenAnalytics.finish(appOpenBlocker);
     dismiss();
     return false;
   }
@@ -228,11 +244,15 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
       if (status !== "ready") {
         // An attached dialog can refresh before its first price scrolls into view.
         pricedRef.current = null;
-        if (status === "unavailable") dismiss();
+        if (status === "unavailable") {
+          appOpenAnalytics.finish(appOpenBlocker);
+          dismiss();
+        }
         return;
       }
     }
     shownRef.current = pending;
+    if (claim !== undefined) appOpenAnalytics.shown();
     const now = new Date();
     const { today: localDate, timeZone } = buildProgressDateContext(now);
     const reviewTrigger = pending.request.reason === "offer" ? pending.request.reviewTrigger ?? null : null;
@@ -264,7 +284,11 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     || isStripeBillingInvalidated() || document.querySelector('dialog[open], [aria-modal="true"]') !== null, []);
 
   const presentAppOpen = useCallback((claim: AppOpenClaim): boolean => {
-    if (isReviewPaywallBusy() || appOpenClaimStatus(claim) !== "ready" || claim.presentation.entryPoint !== "app_open") return false;
+    if (isReviewPaywallBusy()) {
+      appOpenAnalytics.finish(isStripeBillingInvalidated() ? "interrupted" : "other_prompt");
+      return false;
+    }
+    if (appOpenClaimStatus(claim) !== "ready" || claim.presentation.entryPoint !== "app_open") return false;
     return present({ reason: "offer", entryPoint: "app_open", presentation: claim.presentation,
       appOpenClaim: claim, onPriceVisible: claim.confirm }) === "presented";
   }, [appOpenClaimStatus, isReviewPaywallBusy, present]);
@@ -314,6 +338,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
       const claim = pending.request.appOpenClaim;
       if ((pending.request.reviewTrigger !== undefined && !isKnownFreeEntitlement(entitlement))
         || (claim !== undefined && (!automaticAccess || (shownRef.current !== pending && appOpenClaimStatus(claim) === "unavailable")))) {
+        if (claim !== undefined) appOpenAnalytics.finish(unavailableReason());
         dismiss();
         return;
       }
@@ -349,7 +374,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
       <PremiumContext.Provider value={present}>
         <ReviewPaywallContext.Provider value={{
           reserve: paywallState.reserve, isPresented: presentation !== null, isBusy: isReviewPaywallBusy,
-          appOpenStatus,
+          appOpenStatus, appOpenBlocker,
           premiumAiMonthlyMessages: automaticAccess && !billing.busy && billing.offer?.premiumAiMonthlyMessages != null
             && billing.offer.premiumAiMonthlyMessages > 0 ? billing.offer.premiumAiMonthlyMessages : null,
           hasConsentPrompt, presentAppOpen, confirmHint, recordRecoveryPrice,

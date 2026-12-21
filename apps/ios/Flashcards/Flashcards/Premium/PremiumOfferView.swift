@@ -52,17 +52,20 @@ struct PremiumOfferView: View {
         guard self.isAILimit else { return premiumOfferTitle() }
         return self.currentReport?.usage.remainingMessages == 0 ? premiumAILimitTitle() : aiSettingsLocalized("ai.title", "AI")
     }
+    private var purchaseOfferBlock: PaywallBlock? {
+        guard self.isOfficial else { return .skipped(.notReady) }
+        if self.request.analyticsEntryPoint == .appOpen,
+           let block = self.presenter.appOpenPriceBlock(requestId: self.request.id, entitlement: self.entitlement, now: Date()) {
+            return block
+        }
+        guard self.entitlement?.canPurchasePremium == true else { return .access(self.entitlement) }
+        guard self.request.identity == (try? self.store.appleBillingIdentity()) else { return .skipped(.interrupted) }
+        return nil
+    }
     private var canShowOffer: Bool {
         if self.isPreview { return self.request.reason == .offerPreview }
-        guard self.isOfficial else { return false }
-        if self.request.analyticsEntryPoint == .appOpen,
-           !self.presenter.canShowAppOpenPrice(requestId: self.request.id, entitlement: self.entitlement, now: Date()) {
-            return false
-        }
-        guard self.isAILimit else {
-            return self.entitlement?.canPurchasePremium == true && self.request.identity == (try? self.store.appleBillingIdentity())
-        }
-        guard let report = self.currentReport, report.entitlement.canPurchasePremium,
+        guard self.isAILimit else { return self.purchaseOfferBlock == nil }
+        guard self.isOfficial, let report = self.currentReport, report.entitlement.canPurchasePremium,
               report.usage.remainingMessages == 0 else { return false }
         return report.allowance.premiumAiMonthlyMessages.map { report.usedMessages < $0 } ?? true
     }
@@ -191,8 +194,10 @@ struct PremiumOfferView: View {
         .task(id: self.loadAttempt) { await self.load() }
         .task(id: self.report?.usage.monthEndsAt) { await self.refreshAtMonthEnd() }
         .onDisappear { self.purchasePreparation?.cancel() }
-        .onChange(of: self.request.analyticsEntryPoint == .appOpen && !self.canShowOffer, initial: true) { _, blocked in
-            if blocked, self.presenter.request?.id == self.request.id { self.presenter.cancelUnshownAppOpen() }
+        .onChange(of: self.request.analyticsEntryPoint == .appOpen ? self.purchaseOfferBlock : nil, initial: true) { _, block in
+            if let block, self.presenter.request?.id == self.request.id {
+                self.presenter.cancelUnshownAppOpen(block)
+            }
         }
         .onChange(of: self.entitlement) { self.refreshOffer() }
         .onChange(of: self.isBusy) { _, busy in
@@ -421,6 +426,7 @@ struct PremiumOfferView: View {
         self.allowance = nil
         self.report = nil
         defer { if !Task.isCancelled { self.isLoading = false } }
+        var failure: AnalyticsPaywallFailureReason = .state
         do {
             guard let identity = self.request.identity else { throw AppleSubscriptionError.accountUnavailable }
             try self.store.requireAppleSubscriptionIdentity(identity)
@@ -465,15 +471,27 @@ struct PremiumOfferView: View {
                 return
             }
             async let allowanceLoad: Void = self.loadAllowanceIfNeeded(identity: identity)
+            failure = .price
             let offers = try await self.subscriptions.loadOffers()
             try self.store.requireAppleSubscriptionIdentity(identity)
             self.offers = offers
             if let premium = offers.premium {
                 self.premiumPrice = try PremiumOfferPrice(premium: premium, now: Date())
             }
+            self.presenter.updateAppOpenLoadFailure(requestId: self.request.id, failure: self.price == nil ? .price : nil)
             await allowanceLoad
         } catch {
             guard !Task.isCancelled, self.presenter.request?.id == self.request.id else { return }
+            if self.request.analyticsEntryPoint == .appOpen, !isRequestCancellationError(error: error) {
+                switch error {
+                case StoreKitError.userCancelled, AppleSubscriptionError.identityChanged:
+                    break
+                case StoreKitError.invalidPresentationContext:
+                    self.presenter.updateAppOpenLoadFailure(requestId: self.request.id, failure: .presentation)
+                default:
+                    self.presenter.updateAppOpenLoadFailure(requestId: self.request.id, failure: failure)
+                }
+            }
             self.errorMessage = aiSettingsLocalized("premium.apple.loadFailed", "Could not load the App Store offer. Check your connection and retry.") + "\n" + error.localizedDescription
         }
     }

@@ -4,6 +4,7 @@ import type { PaymentPathsReport } from "./paymentPaths";
 
 const labels = {
   opened: "Opened app on a later day",
+  eligible: "Eligible for offer",
   hint: "Saw chat hint",
   previewed: "Started preview",
   kept: "Tapped Keep",
@@ -43,7 +44,7 @@ function definePath<Step extends keyof typeof labels>(
 export const paymentPathCharts = [
   definePath("ai-limit", "AI limit → Premium trial", "Reached AI limit", trialSteps, (report) => report.aiLimit),
   definePath("app-open", "App open after 2+ study days → Premium trial", "Studied on 2+ days",
-    ["opened", ...trialSteps], (report) => report.appOpen),
+    ["opened", "eligible", ...trialSteps], (report) => report.appOpen),
   definePath("chat-result", "5+ cards in chat → Premium trial", "Saved 5+ cards in one free chat",
     ["hint", ...trialSteps], (report) => report.chatResult),
   definePath("settings", "Settings → Premium trial", "Opened Settings", trialSteps, (report) => report.settings),

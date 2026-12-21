@@ -423,18 +423,10 @@ export function createAnalyticsDeliveryRuntime(
 
   /** A refused browser never claims the queue; its held events ship on the account's credential. */
   function adoptColdOpenIntoHeldEvents(userId: string): void {
-    const coldOpenWireEvent = coldOpen.takeForOwner(userId);
-    if (coldOpenWireEvent === null) {
-      return;
-    }
-
-    if (heldWireEvents.length >= heldEventLimit) {
-      countDropped("queue_overflow", 1);
-      return;
-    }
-
-    // Ahead of what this load held since, in the order it happened.
-    heldWireEvents = [coldOpenWireEvent, ...heldWireEvents];
+    const recovered = coldOpen.takeForOwner(userId);
+    const available = heldEventLimit - heldWireEvents.length;
+    countDropped("queue_overflow", recovered.length - available);
+    heldWireEvents = [...recovered.slice(0, available), ...heldWireEvents];
   }
 
   function persistPendingRecords(): Promise<void> {
@@ -1653,9 +1645,8 @@ export function createAnalyticsDeliveryRuntime(
           return;
         }
 
-        const coldOpenWireEvent = coldOpen.takeForOwner(userId);
-        if (coldOpenWireEvent !== null) {
-          addPendingRecord(toQueueRecord(coldOpenWireEvent, readAnalyticsSessionId(Date.now())));
+        for (const event of coldOpen.takeForOwner(userId)) {
+          addPendingRecord(toQueueRecord(event, readAnalyticsSessionId(Date.now())));
         }
 
         isQueueOwnerReconciled = true;
