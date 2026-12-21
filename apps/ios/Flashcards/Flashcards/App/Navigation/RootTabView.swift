@@ -277,35 +277,61 @@ struct RootTabView: View {
             || self.store.cachedAIChatStore?.quotaSignIn != nil || self.store.cachedAIChatStore?.quotaRefusal != nil
     }
 
-    private var blocksAppOpen: Bool {
-        self.navigation.selectedTab != .review || self.navigation.isAIChatVisible
-            || !self.navigation.reviewKeyboardBlockingPresentationIDs.isEmpty
-            || self.store.presentedReviewCard != nil || self.store.savedReviewPromptOpportunity != nil
-            || self.hasPromptBlockingAppOpen || self.premiumPresenter.request != nil
-            || self.store.cachedAIChatStore?.currentCardBatch != nil
+    private var appOpenBlocker: AnalyticsPaywallSkipReason? {
+        if self.navigation.selectedTab != .review || self.navigation.isAIChatVisible { return .navigation }
+        if !self.navigation.reviewKeyboardBlockingPresentationIDs.isEmpty { return .otherPrompt }
+        if self.store.presentedReviewCard != nil { return .reviewActive }
+        if self.store.savedReviewPromptOpportunity != nil || self.hasPromptBlockingAppOpen
+            || self.premiumPresenter.request != nil || self.store.cachedAIChatStore?.currentCardBatch != nil {
+            return .otherPrompt
+        }
+        return nil
     }
 
-    private var isReviewReadyForAppOpen: Bool {
+    private func appOpenInterruption(
+        workspaceId: String, identity: AppleSubscriptionIdentity, started: ContinuousClock.Instant
+    ) -> AnalyticsPaywallSkipReason? {
+        if Task.isCancelled { return .interrupted }
+        guard self.appOpenPaywall.isOpen else { return self.appOpenPaywall.closeReason ?? .interrupted }
+        if let blocker = self.appOpenBlocker { return blocker }
         guard self.store.isSavedReviewPromptSurfaceAvailable,
               let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow })
                 .first(where: { isActiveKeyboardWindow($0) }),
-              let root = window.rootViewController, !hasCoveringPresentation(root) else { return false }
+              let root = window.rootViewController else { return .notReady }
+        if hasCoveringPresentation(root) { return .otherPrompt }
         let responder = keyboardFirstResponderView(in: window)
-        return !(responder is UITextInput || responder is UIKeyInput)
+        if responder is UITextInput || responder is UIKeyInput { return .interaction }
+        guard UIApplication.shared.applicationState == .active,
+              self.store.workspace?.workspaceId == workspaceId, self.subscriptionIdentity == identity else { return .interrupted }
+        return started.duration(to: .now) < .seconds(1) ? nil : .expired
     }
 
     private func offerOnFirstLaunchIfReady() async {
         guard self.scenePhase == .active, self.appOpenPaywall.begin(presenter: self.premiumPresenter) else { return }
-        defer { self.appOpenPaywall.close() }
+        defer { self.appOpenPaywall.endAttempt() }
         let started = ContinuousClock.now
-        guard !self.blocksAppOpen, let identity = self.subscriptionIdentity,
-              let workspaceId = self.store.workspace?.workspaceId,
-              let claim = await self.store.claimPaywall(.appOpen, identity: identity) else { return }
-        guard !Task.isCancelled, self.appOpenPaywall.isOpen, !self.blocksAppOpen,
-              self.isReviewReadyForAppOpen, UIApplication.shared.applicationState == .active,
-              self.store.workspace?.workspaceId == workspaceId, self.subscriptionIdentity == identity,
-              started.duration(to: .now) < .seconds(1) else {
+        if let blocker = self.appOpenBlocker {
+            Analytics.track(.paywallSkipped(reason: blocker, presentationId: nil))
+            return
+        }
+        let identity: AppleSubscriptionIdentity
+        do {
+            identity = try self.store.appleSubscriptionIdentity()
+        } catch AppleSubscriptionError.accountUnavailable {
+            Analytics.track(.paywallSkipped(reason: .notReady, presentationId: nil))
+            return
+        } catch {
+            Analytics.track(.paywallFailed(reason: .state, presentationId: nil))
+            return
+        }
+        guard let workspaceId = self.store.workspace?.workspaceId else {
+            Analytics.track(.paywallSkipped(reason: .notReady, presentationId: nil))
+            return
+        }
+        guard let claim = await self.store.claimPaywall(.appOpen, identity: identity) else { return }
+        if let reason = self.appOpenInterruption(workspaceId: workspaceId, identity: identity, started: started) {
             self.store.releasePaywallClaim(claim.request)
+            self.store.trackAppOpenBlock(.skipped(reason), request: claim.request)
             return
         }
         self.premiumPresenter.presentAppOpen(claim, store: self.store)
@@ -446,7 +472,7 @@ struct RootTabView: View {
                 sidebarCommandTarget: self.macSidebarCommandTarget,
                 windowPresentation: self.macWindowPresentation,
                 onSidebarVisibilityChange: { isVisible in
-                    self.appOpenPaywall.close()
+                    self.appOpenPaywall.close(reason: .interaction)
                     withAnimation(self.reduceMotion ? nil : .default) {
                         self.macSidebarVisibility = isVisible ? .all : .detailOnly
                     }
@@ -460,17 +486,19 @@ struct RootTabView: View {
         }
         #endif
         .simultaneousGesture(
-            DragGesture(minimumDistance: 0).onChanged { _ in self.appOpenPaywall.close() },
+            DragGesture(minimumDistance: 0).onChanged { _ in self.appOpenPaywall.close(reason: .interaction) },
             isEnabled: self.appOpenPaywall.isOpen
         )
-        .onChange(of: self.appOpenPaywall.isOpen && self.blocksAppOpen, initial: true) { _, blocked in
-            if blocked { self.appOpenPaywall.close() }
+        .onChange(of: self.appOpenPaywall.isOpen ? self.appOpenBlocker : nil, initial: true) { _, reason in
+            if let reason { self.appOpenPaywall.close(reason: reason) }
         }
         .onChange(of: self.scenePhase) { previous, next in
-            if previous == .active || next == .background { self.appOpenPaywall.close() }
+            if previous == .active || next == .background { self.appOpenPaywall.close(reason: .interrupted) }
         }
         .onChange(of: self.scenePhase != .active || self.hasPromptBlockingAppOpen) { _, blocked in
-            if blocked { self.premiumPresenter.cancelUnshownAppOpen() }
+            if blocked {
+                self.premiumPresenter.cancelUnshownAppOpen(.skipped(self.scenePhase == .active ? .otherPrompt : .interrupted))
+            }
         }
         .task(id: self.scenePhase) {
             await self.offerOnFirstLaunchIfReady()
@@ -533,7 +561,7 @@ struct RootTabView: View {
                 self.navigation.selectedTab
             },
             set: { nextTab in
-                self.appOpenPaywall.close()
+                self.appOpenPaywall.close(reason: .interaction)
                 self.prepareTabForPresentation(nextTab: nextTab, previousTab: self.navigation.selectedTab)
                 self.navigation.selectTab(nextTab)
             }

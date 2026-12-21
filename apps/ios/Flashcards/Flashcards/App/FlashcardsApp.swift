@@ -345,7 +345,7 @@ struct FlashcardsApp: App {
                 .onAppear {
                     // A scene can also be connected while the app stays in the background.
                     guard UIApplication.shared.applicationState != .background else {
-                        self.reviewNotificationsAppDelegate.appOpenPaywall.close()
+                        self.reviewNotificationsAppDelegate.appOpenPaywall.close(reason: .interrupted)
                         return
                     }
                     self.presentFirstSceneIfNeeded()
@@ -562,6 +562,7 @@ struct FlashcardsApp: App {
 
         // Ahead of the launch screen's screen_viewed.
         Analytics.trackAppColdOpened()
+        self.reviewNotificationsAppDelegate.appOpenPaywall.trackEarlySkipIfNeeded()
         guard self.isCloudCredentialRecoveryGateActive == false else {
             Analytics.trackScreenViewed(.credentialRecovery)
             return

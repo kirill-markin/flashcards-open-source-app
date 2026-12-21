@@ -8,6 +8,7 @@ import UserNotifications
 @Observable
 final class AppOpenPaywallOpportunity {
     private(set) var isOpen = true
+    @ObservationIgnored private(set) var closeReason: AnalyticsPaywallSkipReason?
     private var attempted = false
     @ObservationIgnored private weak var presenter: PremiumPresenter?
 
@@ -18,13 +19,28 @@ final class AppOpenPaywallOpportunity {
         return true
     }
 
-    func close() {
+    func endAttempt() {
         self.isOpen = false
     }
 
+    func close(reason: AnalyticsPaywallSkipReason) {
+        guard self.isOpen else { return }
+        self.isOpen = false
+        self.closeReason = reason
+        self.trackEarlySkipIfNeeded()
+    }
+
+    // A background launch can close the opportunity long before anyone opens the app.
+    // Once begun, the claim or its presenter owns the outcome and presentation ID.
+    func trackEarlySkipIfNeeded() {
+        guard !self.attempted, let closeReason, Analytics.isColdOpenRecorded() else { return }
+        self.closeReason = nil
+        Analytics.track(.paywallSkipped(reason: closeReason, presentationId: nil))
+    }
+
     func cancelForExternalNavigation() {
-        self.close()
-        self.presenter?.cancelUnshownAppOpen()
+        self.close(reason: .navigation)
+        self.presenter?.cancelUnshownAppOpen(.skipped(.navigation))
         self.presenter = nil
     }
 }
@@ -60,7 +76,7 @@ final class ReviewNotificationsAppDelegate: NSObject, UIApplicationDelegate, UNU
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         if launchOptions?.isEmpty == false || UserDefaults.standard.data(forKey: pendingAppNotificationTapUserDefaultsKey) != nil {
-            self.appOpenPaywall.close()
+            self.appOpenPaywall.close(reason: .navigation)
         }
         UNUserNotificationCenter.current().delegate = self
         self.observeAppLifecycleForAnalytics()

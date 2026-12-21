@@ -221,11 +221,14 @@ struct ReviewView: View {
             }
         }
         .onChange(of: self.canPresentSavedReviewPrompt, initial: true) { wasAvailable, isAvailable in
-            if wasAvailable && !isAvailable { self.appOpenPaywall.close() }
+            if wasAvailable && !isAvailable {
+                let busy = self.store.hasSystemPromptForPaywall || self.premiumPresenter.request != nil
+                self.appOpenPaywall.close(reason: busy ? .otherPrompt : .interrupted)
+            }
             self.store.isSavedReviewPromptSurfaceAvailable = isAvailable
         }
         .onChange(of: self.isTextInputEditing || self.isKeyboardDocked, initial: true) { _, isEditing in
-            if isEditing { self.appOpenPaywall.close() }
+            if isEditing { self.appOpenPaywall.close(reason: .interaction) }
         }
         .onChange(of: store.savedReviewPromptOpportunity) { _, opportunity in
             guard let opportunity else { return }
@@ -284,7 +287,7 @@ struct ReviewView: View {
         .onDisappear {
             self.textSelection = nil
             self.isReviewScreenVisible = false
-            self.appOpenPaywall.close()
+            self.appOpenPaywall.close(reason: .interrupted)
             self.store.isSavedReviewPromptSurfaceAvailable = false
             self.reviewSpeechController.stopSpeech()
             self.reviewReactionPlayback.disappear(context: self.reviewReactionContext)
@@ -419,7 +422,7 @@ struct ReviewView: View {
                 if let preview = self.store.activeStylePreview {
                     StylePreviewCountdown(preview: preview) { seconds in
                         Button {
-                            self.appOpenPaywall.close()
+                            self.appOpenPaywall.close(reason: .interaction)
                             self.premiumPresenter.requestStylePreviewKeep(preview, setting: nil, store: self.store)
                         } label: {
                             Text(PremiumCopy.previewTime(remainingSeconds: seconds))
@@ -450,7 +453,7 @@ struct ReviewView: View {
             title: PremiumCopy.previewTime(remainingSeconds: seconds),
             value: PremiumCopy.previewRemaining(remainingSeconds: seconds),
             perform: { _ in
-                self.appOpenPaywall.close()
+                self.appOpenPaywall.close(reason: .interaction)
                 self.premiumPresenter.requestStylePreviewKeep(preview, setting: nil, store: self.store)
             }
         )
@@ -869,7 +872,7 @@ struct ReviewView: View {
     }
 
     private func beginReviewFiltering() {
-        self.appOpenPaywall.close()
+        self.appOpenPaywall.close(reason: .interaction)
         self.reviewFilterEditSession.open(in: self.reviewFilterScope)
     }
 
@@ -1036,7 +1039,7 @@ struct ReviewView: View {
     }
 
     private func openReviewOptions() {
-        self.appOpenPaywall.close()
+        self.appOpenPaywall.close(reason: .interaction)
         guard !self.isReviewOptionsPresented else { return }
         self.reviewSpeechController.stopSpeech()
         self.reviewReactionPlayback.dismissActiveReviewReactions(reason: "interaction", context: self.reviewReactionContext)
@@ -1058,7 +1061,7 @@ struct ReviewView: View {
 
     @MainActor
     private func openProgressWithPresentationBreadcrumb(target: ProgressPresentationTarget) {
-        self.appOpenPaywall.close()
+        self.appOpenPaywall.close(reason: .interaction)
         prepareVisibleTabForPresentationWithBreadcrumb(
             store: self.store,
             selectedTab: .progress,
@@ -1347,7 +1350,7 @@ struct ReviewView: View {
     private var keyboardOpenFilter: @MainActor () -> Void {
         #if targetEnvironment(macCatalyst)
         return {
-            self.appOpenPaywall.close()
+            self.appOpenPaywall.close(reason: .interaction)
             self.macReviewFilterOpenRequest = UUID()
         }
         #else
@@ -1700,7 +1703,7 @@ struct ReviewView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button {
-            self.appOpenPaywall.close()
+            self.appOpenPaywall.close(reason: .interaction)
             action()
         } label: {
             Label(title, systemImage: systemImage)
