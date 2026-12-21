@@ -557,28 +557,61 @@ const APP_PRACTICE_OPTION =
 const LATER_GUIDANCE =
   "In the app, tap Later once before revealing the answer to postpone a card without grading it or extending the streak.";
 
+const START_PRACTICE_GUIDANCE = "Only the learner can start Practice in the app.";
+const REVIEW_AVAILABILITY_GUIDANCE =
+  `${LATER_GUIDANCE} Check availability with next_review_card because raw SQL due_at does not reflect personal holds.`;
+const APP_REVIEW_GUIDANCE = [START_PRACTICE_GUIDANCE, REVIEW_AVAILABILITY_GUIDANCE].join("\n");
+
 const REVIEW_MODE_GUIDANCE = [
-  "Use submit_review only for a real grade on a card from next_review_card. Keep conversational quizzes ungraded. Read saved cards with sql_query for these quizzes and never call submit_review. Only the learner can start Practice in the app.",
-  `${LATER_GUIDANCE} Check availability with next_review_card because raw SQL due_at does not reflect personal holds.`,
+  `Use submit_review only for a real grade on a card from next_review_card. Keep conversational quizzes ungraded. Read saved cards with sql_query for these quizzes and never call submit_review. ${START_PRACTICE_GUIDANCE}`,
+  REVIEW_AVAILABILITY_GUIDANCE,
 ].join("\n");
 
-export const STUDY_GUIDE = [
-  "Study guide.",
-  `${NIBOMO_APP_CLAUSE}; the user's workspaces and cards are the same on every client and in every connected AI assistant.`,
-  "In normal Review the user sees a saved card's front, recalls the answer, reveals the back and grades the recall Again, Hard, Good or Easy. The FSRS scheduler decides when the card returns, sooner after a miss and later after each good recall. Only saved cards are scheduled.",
+const CHAT_REVIEW_MODE_GUIDANCE = [
+  "If the user explicitly asks to save ratings or change the schedule as part of studying, use scheduled Review and start with a fresh question before saving a rating.",
+  "Otherwise, for a quiz, practice or exercises in chat, start with one ungraded question. Use the requested material or read saved cards with sql_query. Wait for the learner's answer, then give feedback. Keep the quiz read-only and never call submit_review.",
+].join("\n");
+
+export const CHAT_STUDY_MODE_GUIDANCE = [
+  CHAT_REVIEW_MODE_GUIDANCE,
+  "For scheduled Review, read get_guide(review_flow).",
+  "For other requests to learn or prepare from new material, turn it into saved cards (get_guide(card_authoring)) and offer to study them.",
+].join("\n");
+
+function buildStudyGuide(studyModeGuidance: string, appReviewGuidance: string): string {
+  return [
+    "Study guide.",
+    `${NIBOMO_APP_CLAUSE}; the user's workspaces and cards are the same on every client and in every connected AI assistant.`,
+    "In normal Review the user sees a saved card's front, recalls the answer, reveals the back and grades the recall Again, Hard, Good or Easy. The FSRS scheduler decides when the card returns, sooner after a miss and later after each good recall. Only saved cards are scheduled.",
+    studyModeGuidance,
+    "When the user wants cards only in the chat, say once that such cards are not scheduled, then do what they asked.",
+    "When next_review_card returns card:null, say nothing is due in that selection and give nextDueAt in the user's timezone or say none is scheduled if null. Stop fetching and offer to add cards or give an ungraded quiz.",
+    `For exam prep, extra practice or an empty Review queue, offer Practice even when nothing is due. ${APP_PRACTICE_OPTION}`,
+    "Practice uses the same four grades with its own timing. If no card is ready, Practice can show the next one early. Even cards graded Good or Easy come back. Practice grades count toward the same daily streak and earn no public Reviews points. Mention Advanced only when the user wants to adjust timing.",
+    appReviewGuidance,
+    "Pointing to cards: give a single card's web link (pattern in get_guide(card_authoring)); for a set, name its tag or deck, which the user finds in the app's Cards list and can study in Review.",
+  ].join("\n");
+}
+
+export const STUDY_GUIDE = buildStudyGuide([
   "Turn new study material into saved cards (get_guide(card_authoring)). Offer scheduled reviews in the app or here with next_review_card, reveal_answer and submit_review (get_guide(review_flow)). Never invent manual repetition schedules or send the user to other apps.",
   "Explain this in a sentence or two in the user's terms (cards, Review, grades) unless they ask for more, and suggest a short Review of whatever is due each day. Do not answer a study request with long chat text that belongs on cards.",
-  "When the user wants cards only in the chat, say once that such cards are not scheduled, then do what they asked.",
-  "When next_review_card returns card:null, say nothing is due in that selection and give nextDueAt in the user's timezone or say none is scheduled if null. Stop fetching and offer to add cards or give an ungraded quiz.",
-  `For exam prep, extra practice or an empty Review queue, offer Practice even when nothing is due. ${APP_PRACTICE_OPTION}`,
-  "Practice uses the same four grades with its own timing. If no card is ready, Practice can show the next one early. Even cards graded Good or Easy come back. Practice grades count toward the same daily streak and earn no public Reviews points. Mention Advanced only when the user wants to adjust timing.",
-  REVIEW_MODE_GUIDANCE,
-  "Pointing to cards: give a single card's web link (pattern in get_guide(card_authoring)); for a set, name its tag or deck, which the user finds in the app's Cards list and can study in Review.",
-].join("\n");
+].join("\n"), REVIEW_MODE_GUIDANCE);
+
+export const CHAT_STUDY_GUIDE = buildStudyGuide(CHAT_STUDY_MODE_GUIDANCE, APP_REVIEW_GUIDANCE);
+
+const REVIEW_FLOW_GUIDANCE = "For exam prep or an empty queue, also offer Practice in the app (get_guide(study)). Use the following loop only for scheduled reviews.";
 
 export const REVIEW_FLOW_GUIDE = [
   REVIEW_MODE_GUIDANCE,
-  "For exam prep or an empty queue, also offer Practice in the app (get_guide(study)). Use the following loop only for scheduled reviews.",
+  REVIEW_FLOW_GUIDANCE,
+  REVIEW_FLOW_INSTRUCTIONS,
+].join("\n\n");
+
+export const CHAT_REVIEW_FLOW_GUIDE = [
+  CHAT_REVIEW_MODE_GUIDANCE,
+  APP_REVIEW_GUIDANCE,
+  REVIEW_FLOW_GUIDANCE,
   REVIEW_FLOW_INSTRUCTIONS,
 ].join("\n\n");
 

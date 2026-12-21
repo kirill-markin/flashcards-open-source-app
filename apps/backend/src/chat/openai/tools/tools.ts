@@ -49,7 +49,7 @@ import { executeUploadMedia } from "../../../aiTools/toolRegistry/uploadMedia";
 import { chatKeyedSqlRecovery } from "../../../chatSandbox/sqlBridge/batchKey";
 import { generateCardImage } from "../../cardImages";
 import { ChatRunClaimBusyError, InactiveChatRunClaimError, type ChatRunClaimFenceParams } from "../../runs/claimFence";
-import { buildChatBulkAuthoringGuide } from "../../shared";
+import { buildChatGuide } from "../../shared";
 import {
   bindGeneratedCardImageAttemptPayload,
   reserveGeneratedCardImageAttempt,
@@ -1002,11 +1002,8 @@ function createChatGuideToolSpec(keyedSandboxSql: boolean): typeof GET_GUIDE_TOO
   return {
     ...GET_GUIDE_TOOL_SPEC,
     async execute(context, rawInput) {
-      const result = await GET_GUIDE_TOOL_SPEC.execute(context, rawInput);
-      if (result.data.topic !== "bulk_authoring") {
-        return result;
-      }
-      return { data: { topic: result.data.topic, guide: buildChatBulkAuthoringGuide(keyedSandboxSql) } };
+      const { data: { topic } } = await GET_GUIDE_TOOL_SPEC.execute(context, rawInput);
+      return { data: { topic, guide: buildChatGuide(topic, keyedSandboxSql) } };
     },
   };
 }

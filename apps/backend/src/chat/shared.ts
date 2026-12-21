@@ -6,7 +6,7 @@
 
 import {
   ASSISTANT_BEHAVIOUR_RULE_LINES,
-  ASSISTANT_PRODUCT_DESCRIPTION,
+  ASSISTANT_PRODUCT_OVERVIEW,
 } from "../aiTools/toolContract/assistantContract";
 import {
   APP_HELP_GUIDE_TOPIC,
@@ -21,9 +21,14 @@ import {
   CARD_TAGGING_RULE_LINES,
   CARD_WEB_URL_LINES,
   CHAT_BULK_AUTHORING_GUIDE,
+  CHAT_REVIEW_FLOW_GUIDE,
+  CHAT_STUDY_GUIDE,
+  CHAT_STUDY_MODE_GUIDANCE,
   FRONT_BACK_CONTRACT,
+  GUIDE_BODIES,
   PRODUCT_CAPABILITIES_GUIDE_TOPIC,
   SQL_MUTATION_TAG_FILTER_DESCRIPTION,
+  type GuideTopic,
 } from "../aiTools/toolContract/sqlToolContract";
 import { MAX_SQL_RECORD_LIMIT } from "../aiTools/toolContract/sqlToolLimits";
 import { isChatSandboxAvailable } from "../chatSandbox/availability";
@@ -103,7 +108,7 @@ export const CUSTOM_INSTRUCTIONS_MESSAGE_LABEL = "Workspace custom instructions"
 function buildAssistantSection(clientApp: ChatClientApp | null): string {
   return joinLines([
     buildClientAppLine(clientApp),
-    ASSISTANT_PRODUCT_DESCRIPTION,
+    `${ASSISTANT_PRODUCT_OVERVIEW}.`,
     ...toBulletLines(ASSISTANT_BEHAVIOUR_RULE_LINES),
     `- For Nibomo questions, consult get_guide(${APP_HELP_GUIDE_TOPIC}) for navigation, settings and progress resets or get_guide(${PRODUCT_CAPABILITIES_GUIDE_TOPIC}) for product features and setup. If your references don't confirm a detail, say you're unsure.`,
     "- For app instructions, use the platform the user requests, or the current app when identified. Explain what to tap or click in plain language, using the screen and control names you can verify for that app.",
@@ -194,7 +199,11 @@ function buildSqlRoutingSection(): string {
  * dedup key, so a model reusing one is refused rather than recording a second review.
  */
 function buildReviewSection(): string {
-  return "Reviews: pass the User local timezone from the Current datetime message as submit_review's reviewedTimeZone, spelled exactly; generate a fresh random UUID reviewId per learner review and reuse it only to retry that card's submission.";
+  return joinLines([
+    "Study in chat:",
+    CHAT_STUDY_MODE_GUIDANCE,
+    "- For scheduled Review, pass the User local timezone from the Current datetime message as submit_review's reviewedTimeZone, spelled exactly. Generate a fresh random UUID reviewId per learner review and reuse it only to retry that card's submission.",
+  ]);
 }
 
 /**
@@ -262,13 +271,28 @@ function buildImportMediaSection(): string {
   ]);
 }
 
-export function buildChatBulkAuthoringGuide(keyedSandboxSql: boolean): string {
+function buildChatBulkAuthoringGuide(keyedSandboxSql: boolean): string {
   if (!isChatSandboxAvailable()) {
     return BULK_AUTHORING_GUIDE;
   }
   return keyedSandboxSql
     ? CHAT_BULK_AUTHORING_GUIDE
     : `${chatKeyedSqlUnavailable} The following procedure applies to unkeyed jobs.\n\n${BULK_AUTHORING_GUIDE}`;
+}
+
+export const CHAT_GUIDE_OVERRIDE_TOPICS = ["bulk_authoring", "study", "review_flow"] as const;
+
+export function buildChatGuide(topic: GuideTopic, keyedSandboxSql: boolean): string {
+  switch (topic) {
+    case "bulk_authoring":
+      return buildChatBulkAuthoringGuide(keyedSandboxSql);
+    case "study":
+      return CHAT_STUDY_GUIDE;
+    case "review_flow":
+      return CHAT_REVIEW_FLOW_GUIDE;
+    default:
+      return GUIDE_BODIES[topic];
+  }
 }
 
 /**
@@ -366,13 +390,13 @@ export function buildSystemInstructions(
   const sandboxAvailable = isChatSandboxAvailable();
   return buildPromptFromSections([
     buildAssistantSection(clientApp),
+    buildReviewSection(),
     buildWorkspaceSection(),
     buildCardRulesSection(),
     buildCardManagedImageSection(),
     buildChatReplySection(),
     buildWritePolicySection(sandboxAvailable),
     buildSqlRoutingSection(),
-    buildReviewSection(),
     ...(sandboxAvailable
       ? [
         buildChatFilesSection(),
