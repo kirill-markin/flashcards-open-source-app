@@ -580,6 +580,11 @@ export type AnalyticsEvent =
     device?: AnalyticsStoreDevice;
   }>
   | Readonly<{
+    name: "style_settings_opened";
+    screen: "settings";
+    entryPoint: AnalyticsStyleEntryPoint;
+  }>
+  | Readonly<{
     name: "style_preview_started";
     previewId: string;
     entryPoint: AnalyticsStyleEntryPoint;
@@ -853,6 +858,8 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
     case "store_qr_shown":
       return { store: event.store, placement: event.placement, url: event.url,
         ...(event.device === undefined ? {} : { device: event.device }) };
+    case "style_settings_opened":
+      return { entry_point: event.entryPoint };
     case "style_preview_started":
       return { preview_id: event.previewId, entry_point: event.entryPoint };
     case "style_preview_keep_requested":

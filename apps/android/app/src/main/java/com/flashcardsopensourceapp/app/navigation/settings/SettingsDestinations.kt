@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.app.navigation.settings
 
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 
 internal data object SettingsRootGraph {
@@ -28,6 +29,15 @@ data object SettingsOfflineMediaDestination {
 
 data object SettingsLanguageDestination {
     const val route: String = "settings/language"
+}
+
+internal fun styleEntryPointForRoute(route: String): AnalyticsStyleEntryPoint? = when (route) {
+    SettingsThemeDestination.route -> AnalyticsStyleEntryPoint.THEME
+    SettingsAccentColorDestination.route -> AnalyticsStyleEntryPoint.ACCENT_COLOR
+    SettingsReviewAnimationsDestination.route -> AnalyticsStyleEntryPoint.REVIEW_ANIMATIONS
+    SettingsAiChatSuggestionsDestination.route -> AnalyticsStyleEntryPoint.AI_CHAT_SUGGESTIONS
+    SettingsAppIconDestination.route -> AnalyticsStyleEntryPoint.APP_ICON
+    else -> null
 }
 
 data object SettingsThemeDestination {

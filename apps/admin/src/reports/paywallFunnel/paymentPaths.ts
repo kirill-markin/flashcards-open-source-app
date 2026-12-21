@@ -24,20 +24,21 @@ function readPath(paths: AdminQueryRow, name: string) {
   };
 }
 
-function trialSteps(path: ReturnType<typeof readPath>) {
-  const { entered, maturing, priced, chosen, checkout, confirmed } = path;
-  return { entered, maturing, priced, chosePremium: chosen, checkout, trial: confirmed };
-}
-
-function readCoverage(coverage: AdminQueryValue) {
+function readCoverage(row: AdminQueryRow, field: string) {
+  const coverage = row[field];
   if (coverage !== null && !isObjectValue(coverage)) {
-    throw new Error(`${paymentPathsReportLabel} requires platform coverage.`);
+    throw new Error(`${paymentPathsReportLabel} requires platform dates for ${field}.`);
   }
   const firstDay = (platform: string): string | null => {
     const value = coverage?.[platform];
     return value === undefined ? null : parseActivityDate(value, paymentPathsReportLabel, platform);
   };
   return { ios: firstDay("ios"), android: firstDay("android"), web: firstDay("web") };
+}
+
+function trialSteps(path: ReturnType<typeof readPath>) {
+  const { entered, maturing, priced, chosen, checkout, confirmed } = path;
+  return { entered, maturing, priced, chosePremium: chosen, checkout, trial: confirmed };
 }
 
 function readOpenReasons(reasons: AdminQueryValue, withoutPrice: number) {
@@ -76,18 +77,20 @@ export async function loadPaymentPathsReport(
   const styles = readPath(row.paths, "styles");
   return {
     generatedAtUtc: response.executedAtUtc,
-    coverage: readCoverage(row.coverage),
+    coverage: readCoverage(row, "coverage"),
+    styleCoverage: readCoverage(row, "style_coverage"),
     aiLimit: trialSteps(readPath(row.paths, "ai_limit")),
     appOpen: {
       ...trialSteps(appOpen), opened: appOpen.advanced,
       eligible: appOpen.priced + count(row, "eligible_without_price"),
       reasons: readOpenReasons(row.open_reasons, appOpen.advanced - appOpen.priced),
-      coverage: readCoverage(row.open_coverage),
+      coverage: readCoverage(row, "open_coverage"),
     },
     chatResult: { ...trialSteps(chatResult), hint: chatResult.advanced },
     settings: trialSteps(readPath(row.paths, "subscription_settings")),
     styles: {
-      entered: styles.entered, maturing: styles.maturing, kept: styles.advanced, priced: styles.priced,
+      entered: styles.entered, maturing: styles.maturing, previewed: count(row, "style_previewers"),
+      kept: styles.advanced, priced: styles.priced,
       choseStyles: styles.chosen, checkout: styles.checkout, paid: styles.confirmed,
     },
     // The standalone count uses the UTC charge date, not the funnel entry date.

@@ -52,7 +52,7 @@ export function CatalogInstallFunnelSection(props: FunnelSectionProps): JSX.Elem
   const rangeViews = useMemo(
     () => (loadState.status === "ready" ? loadState.ranges : []).map((range) => {
       const model = buildCatalogInstallFunnelReportModel(range.report);
-      return { ...range, stages: model.mainStages, hasEntries: model.hasEntries };
+      return { ...range, available: true, stages: model.mainStages, hasEntries: model.hasEntries };
     }),
     [loadState],
   );
@@ -94,8 +94,8 @@ export function CatalogInstallFunnelSection(props: FunnelSectionProps): JSX.Elem
       {isReady && hasEntries === false ? (
         <FunnelStepsEmptyChart
           countLabel="First-ever clickers"
-          dateRange={props.filters.dateRange}
-          isGrouped={isComparing}
+          steps={rangeViews[0].stages}
+          ranges={rangeViews}
           note={<><strong>No first-ever eligible identified clicks match these filters.</strong><span>Independent traffic and installs appear in coverage below; missing identity cannot establish conversion.</span></>}
         />
       ) : null}

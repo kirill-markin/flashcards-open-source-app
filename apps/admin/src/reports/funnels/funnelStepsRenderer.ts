@@ -60,6 +60,8 @@ type FunnelStepGroupBar = Readonly<{
 
 export const funnelChartHeight = 440;
 const funnelChartMargin = { top: 76, right: 24, bottom: 64, left: chartMargin.left } as const;
+const innerWidth = chartWidth - funnelChartMargin.left - funnelChartMargin.right;
+const innerHeight = funnelChartHeight - funnelChartMargin.top - funnelChartMargin.bottom;
 const funnelStepLabelMaxLineLength = 18;
 /** In ems, so a step label's lines stay apart at whatever size its stylesheet gives it; the Level 1 grid enlarges it. */
 const funnelStepLabelLineHeight = "1.25em";
@@ -196,6 +198,98 @@ function buildFunnelStepPairedTooltipHtml(
   ].join("");
 }
 
+function funnelStepScale(labels: ReadonlyArray<string>): d3.ScaleBand<string> {
+  return d3.scaleBand<string>()
+    .domain(labels)
+    .range([0, innerWidth])
+    .paddingInner(0.28)
+    .paddingOuter(0.14);
+}
+
+function renderFunnelAxes(
+  svgElement: SVGSVGElement,
+  x: d3.ScaleBand<string>,
+  y: d3.ScaleLinear<number, number>,
+  axisTicks: ReadonlyArray<number>,
+  axisTickFormatter: (value: number) => string,
+  axisLabel: string,
+  anchorIndex: number,
+): d3.Selection<SVGGElement, unknown, null, undefined> {
+  const svg = d3.select(svgElement);
+  svg.selectAll("*").remove();
+  svg.attr("viewBox", `0 0 ${chartWidth} ${funnelChartHeight}`);
+
+  const group = svg.append("g")
+    .attr("transform", `translate(${funnelChartMargin.left},${funnelChartMargin.top})`);
+
+  group.append("g")
+    .attr("class", "grid")
+    .attr("aria-hidden", "true")
+    .call(d3.axisLeft(y).tickValues(axisTicks).tickSize(-innerWidth).tickFormat(() => ""))
+    .call((grid) => grid.select(".domain").remove());
+
+  group.append("g")
+    .attr("class", "axis")
+    .attr("aria-hidden", "true")
+    .call(d3.axisLeft(y).tickValues(axisTicks).tickFormat((value) => axisTickFormatter(Number(value))));
+
+  const xAxis = group.append("g")
+    .attr("class", "axis")
+    .attr("aria-hidden", "true")
+    .attr("transform", `translate(0,${innerHeight})`)
+    .call(d3.axisBottom(x).tickSize(0))
+    .call((axis) => axis.selectAll(".tick text").remove());
+  xAxis.selectAll<SVGGElement, string>(".tick")
+    .append("text")
+    .attr("class", (_label, index) => {
+      if (index < anchorIndex) {
+        return "funnel-step-axis-label funnel-step-faded";
+      }
+
+      return anchorIndex > 0 && index === anchorIndex
+        ? "funnel-step-axis-label funnel-step-axis-label-selected"
+        : "funnel-step-axis-label";
+    })
+    .attr("text-anchor", "middle")
+    .attr("y", 18)
+    .selectAll("tspan")
+    .data((label) => wrapFunnelStepLabel(label))
+    .join("tspan")
+    .attr("x", 0)
+    .attr("dy", (_line, index) => (index === 0 ? 0 : funnelStepLabelLineHeight))
+    .text((line) => line);
+
+  group.append("text")
+    .attr("class", "axis-label")
+    .attr("aria-hidden", "true")
+    .attr("x", -innerHeight / 2)
+    .attr("y", -48)
+    .attr("transform", "rotate(-90)")
+    .attr("text-anchor", "middle")
+    .text(axisLabel);
+
+  return group;
+}
+
+export function renderEmptyFunnelStepsChart(
+  svgElement: SVGSVGElement,
+  labels: ReadonlyArray<string>,
+  countLabel: string,
+  value: string,
+): void {
+  const x = funnelStepScale(labels);
+  const y = d3.scaleLinear().domain([0, 1]).range([innerHeight, 0]);
+  const group = renderFunnelAxes(svgElement, x, y, [0, 1], numberFormatter, countLabel, 0);
+  group.selectAll("text.funnel-step-count")
+    .data(labels)
+    .join("text")
+    .attr("class", "funnel-step-count")
+    .attr("text-anchor", "middle")
+    .attr("x", (label) => (x(label) ?? 0) + x.bandwidth() / 2)
+    .attr("y", innerHeight - 12)
+    .text(value);
+}
+
 /**
  * Vertical funnel bars, one coloured bar per group inside every step band. A zero step keeps a thin
  * muted stub so it still reads as a measured step.
@@ -224,19 +318,13 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
 
   const isGrouped = params.isGrouped;
   const steps = firstGroup.steps;
-  const innerWidth = chartWidth - funnelChartMargin.left - funnelChartMargin.right;
-  const innerHeight = funnelChartHeight - funnelChartMargin.top - funnelChartMargin.bottom;
   const measuredGroups = params.groups.filter((group) => !group.unavailable);
   const peakCount = Math.max(1, ...measuredGroups.flatMap((group) => group.steps.map((step) => step.count)));
   const hasAnchor = params.anchorIndex > 0;
   const groupAnchorCounts = params.groups.map((group) => group.unavailable ? 0 : (group.steps[params.anchorIndex]?.count ?? 0));
   // An anchor no group has anybody at has nothing to scale to, so the chart keeps the visitor scale.
   const isRebased = hasAnchor && Math.max(...groupAnchorCounts) > 0;
-  const x = d3.scaleBand<string>()
-    .domain(steps.map((step) => step.label))
-    .range([0, innerWidth])
-    .paddingInner(0.28)
-    .paddingOuter(0.14);
+  const x = funnelStepScale(steps.map((step) => step.label));
   const bandWidth = x.bandwidth();
   const pairKeys = Array.from(new Set(params.groups.map((group) => group.pairKey)));
   const pairX = d3.scaleBand<string>()
@@ -322,58 +410,9 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
       return { groupIndex, group, stepIndex, step };
     });
   };
-  svg.selectAll("*").remove();
-  svg.attr("viewBox", `0 0 ${chartWidth} ${funnelChartHeight}`);
-
-  const group = svg.append("g")
-    .attr("transform", `translate(${funnelChartMargin.left},${funnelChartMargin.top})`);
-
-  group.append("g")
-    .attr("class", "grid")
-    .attr("aria-hidden", "true")
-    .call(d3.axisLeft(y).tickValues(axisTicks).tickSize(-innerWidth).tickFormat(() => ""))
-    .call((grid) => grid.select(".domain").remove());
-
-  group.append("g")
-    .attr("class", "axis")
-    .attr("aria-hidden", "true")
-    .call(d3.axisLeft(y).tickValues(axisTicks).tickFormat((value) => axisTickFormatter(Number(value))));
-
-  const xAxis = group.append("g")
-    .attr("class", "axis")
-    .attr("aria-hidden", "true")
-    .attr("transform", `translate(0,${innerHeight})`)
-    .call(d3.axisBottom(x).tickSize(0))
-    .call((axis) => axis.selectAll(".tick text").remove());
-  xAxis.selectAll<SVGGElement, string>(".tick")
-    .append("text")
-    .attr("class", (label) => {
-      const index = getStepIndex(label);
-      if (index < params.anchorIndex) {
-        return "funnel-step-axis-label funnel-step-faded";
-      }
-
-      return hasAnchor && index === params.anchorIndex
-        ? "funnel-step-axis-label funnel-step-axis-label-selected"
-        : "funnel-step-axis-label";
-    })
-    .attr("text-anchor", "middle")
-    .attr("y", 18)
-    .selectAll("tspan")
-    .data((label) => wrapFunnelStepLabel(label))
-    .join("tspan")
-    .attr("x", 0)
-    .attr("dy", (_line, index) => (index === 0 ? 0 : funnelStepLabelLineHeight))
-    .text((line) => line);
-
-  group.append("text")
-    .attr("class", "axis-label")
-    .attr("aria-hidden", "true")
-    .attr("x", -innerHeight / 2)
-    .attr("y", -48)
-    .attr("transform", "rotate(-90)")
-    .attr("text-anchor", "middle")
-    .text(isRebased ? "% of selected" : "Visitors");
+  const group = renderFunnelAxes(
+    params.svgElement, x, y, axisTicks, axisTickFormatter, isRebased ? "% of selected" : "Visitors", params.anchorIndex,
+  );
 
   const heatmapStepSummary = !isPaired && params.hasDropoffHeatmap && params.groups.length > 8
     ? "See the heatmap for counts by group."

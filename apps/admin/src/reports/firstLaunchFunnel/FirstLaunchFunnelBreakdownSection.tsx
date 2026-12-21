@@ -26,7 +26,7 @@ import {
   type FunnelStage,
 } from "../funnels/FunnelStepsChart";
 import type { FunnelWarning } from "../funnels/funnelWarnings";
-import { buildFirstLaunchFunnelStages } from "./FirstLaunchFunnelSection";
+import { buildFirstLaunchFunnelStages, firstLaunchSteps } from "./FirstLaunchFunnelSection";
 import { firstLaunchFunnelTitle } from "./firstLaunchFunnelTitle";
 import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "./firstLaunchFunnelAnchor";
 import {
@@ -132,12 +132,15 @@ export function FirstLaunchFunnelBreakdownSection(
       return null;
     }
 
-    const covered = loadState.ranges.filter((range) => range.dateRange.to >= firstLaunchFunnelStartDate);
+    const allRanges = loadState.ranges.map((range) => ({
+      ...range, available: range.dateRange.to >= firstLaunchFunnelStartDate,
+    }));
+    const covered = allRanges.filter((range) => range.available);
     const ranges = isCohort ? loadState.ranges : covered;
     const [firstRange, secondRange] = ranges;
     const noCoverageMessage = `${firstLaunchFunnelTitle} data is available from ${firstLaunchFunnelStartDate}.`;
     if (firstRange === undefined) {
-      return { kind: "empty", message: noCoverageMessage } as const;
+      return { kind: "empty", ranges: allRanges, message: noCoverageMessage } as const;
     }
 
     const emptyMessage = covered.length === 0
@@ -145,18 +148,19 @@ export function FirstLaunchFunnelBreakdownSection(
       : covered.every((range) => range.report.groups.every((group) => group.firstLaunchCount === 0))
         ? "No first app launches match in the covered dates."
         : null;
-    if (isCohort) {
+    if (isCohort && ranges.some((range) => range.report.groups.length > 0)) {
       return {
         kind: "ready",
         groups: buildCohortChartGroups(ranges),
         dateRange: firstRange.dateRange,
         singleRangeLabel: null,
         note: emptyMessage,
+        emptyRanges: emptyMessage === null ? undefined : allRanges,
       } as const;
     }
 
     if (emptyMessage !== null) {
-      return { kind: "empty", message: emptyMessage } as const;
+      return { kind: "empty", ranges: allRanges, message: emptyMessage } as const;
     }
 
     const firstCounts = buildGroupCounts(dimension, firstRange.report);
@@ -196,8 +200,8 @@ export function FirstLaunchFunnelBreakdownSection(
       {chart?.kind === "empty" ? (
         <FunnelStepsEmptyChart
           countLabel="People"
-          dateRange={props.filters.dateRange}
-          isGrouped
+          steps={firstLaunchSteps}
+          ranges={chart.ranges}
           note={<strong>{chart.message}</strong>}
         />
       ) : null}
@@ -210,6 +214,7 @@ export function FirstLaunchFunnelBreakdownSection(
           anchor={firstLaunchFunnelAnchor}
           stages={noStages}
           groups={chart.groups}
+          emptyRanges={chart.emptyRanges}
           countLabel="People"
           dateRange={chart.dateRange}
           dropoffHeatmap={props.showDropoffHeatmap ? { chartTitle: title, singleRangeLabel: chart.singleRangeLabel } : undefined}

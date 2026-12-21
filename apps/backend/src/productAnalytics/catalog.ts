@@ -1960,6 +1960,14 @@ export const productAnalyticsEventCatalog = {
       period_type: { kind: "enum", values: productAnalyticsBillingPeriodTypes },
     },
   },
+  style_settings_opened: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: (screen) => screen === "settings",
+    properties: {
+      entry_point: { kind: "enum", values: productAnalyticsStyleEntryPoints },
+    },
+  },
   // What a person did on the paywall and in the purchase flows, as each client saw it. These are
   // ordinary client events and not billing facts: they obey the off switch, and none of them is
   // evidence that anything was sold or granted. The surface beneath the paywall is stamped

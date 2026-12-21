@@ -11,6 +11,8 @@ import {
   buildFunnelRangeGroups,
   formatFunnelRangeSeriesLabel,
   useFunnelRangeReports,
+  type FunnelRangeReport,
+  type FunnelRangeReportsState,
   type FunnelReportLoader,
 } from "../funnels/funnelRangeReports";
 import { FunnelSectionHeader } from "../funnels/FunnelSectionHeader";
@@ -32,7 +34,7 @@ import {
   type ReviewPromptFunnelGroup,
   type ReviewPromptFunnelReport,
 } from "./detailsQuery";
-import type { ReviewPromptCoverageLoad } from "./coverageQuery";
+import type { ReviewPromptCoverageLoad, ReviewPromptCoverageState } from "./coverageQuery";
 import {
   buildReviewPromptCoverageNotes,
   buildReviewPromptWarnings,
@@ -114,28 +116,88 @@ function FunnelQueryError(props: Readonly<{ message: string; onRetry: () => void
   );
 }
 
+type ReviewPromptFunnelProps = FunnelReportProps & Readonly<{
+  prompt: ReviewPrompt;
+  coverageLoad: ReviewPromptCoverageLoad;
+}>;
+
+type ReviewPromptRange = FunnelRangeReport<ReviewPromptFunnelReport> & Readonly<{
+  totals: ReviewPromptFunnelCounts;
+  hasEntries: boolean;
+  available: boolean;
+}>;
+
+function useReviewPromptRanges(
+  props: ReviewPromptFunnelProps,
+  dimension: FunnelGroupByDimension | null,
+): Readonly<{
+  loadState: FunnelRangeReportsState<ReviewPromptFunnelReport>;
+  retry: () => void;
+  ranges: ReadonlyArray<ReviewPromptRange>;
+  measured: ReadonlyArray<ReviewPromptRange>;
+  hasEntries: boolean;
+}> {
+  const { prompt, filters, coverageLoad } = props;
+  const { state } = coverageLoad;
+  const loadReport = useMemo<FunnelReportLoader<ReviewPromptFunnelReport>>(
+    () => (config, rangeFilters, signal) => loadReviewPromptFunnelReport(config, rangeFilters, prompt.id, dimension, signal),
+    [dimension, prompt.id],
+  );
+  const { state: loadState, retry } = useFunnelRangeReports(props, loadReport, getErrorMessage);
+  const ranges = useMemo(() => (loadState.status === "ready" ? loadState.ranges : []).map((range) => {
+    const totals = sumGroups(reviewPromptFunnels[prompt.id], range.report.groups);
+    const hasEntries = (totals.stepCounts[0] ?? 0) > 0;
+    const available = hasEntries || (state.status === "ready" && prompt.platforms.some((platform) => {
+      const firstSeen = state.coverage.firstSeen[prompt.id][platform];
+      return filters.eventPlatforms.includes(platform) && firstSeen !== undefined && firstSeen.date <= range.dateRange.to;
+    }));
+    return { ...range, totals, hasEntries, available };
+  }), [filters.eventPlatforms, loadState, prompt, state]);
+  const measured = useMemo(() => ranges.filter((range) => range.available), [ranges]);
+  if (loadState.status === "ready" && ranges.length === 0) {
+    throw new Error(`${prompt.title} has no range A report.`);
+  }
+
+  return { loadState, retry, ranges, measured, hasEntries: ranges.some((range) => range.hasEntries) };
+}
+
+function coverageStatusNote(state: ReviewPromptCoverageState): string | null {
+  if (state.status === "loading") return "Checking prompt coverage…";
+  if (state.status === "error") return "Prompt coverage could not be verified.";
+  return null;
+}
+
+function EmptyReviewPromptFunnel({ prompt, coverageLoad, ranges }: ReviewPromptFunnelProps & Readonly<{
+  ranges: ReadonlyArray<ReviewPromptRange>;
+}>): JSX.Element {
+  const note = coverageStatusNote(coverageLoad.state) ?? (ranges.some((range) => range.available)
+    ? "No showings of this prompt match these filters."
+    : "No prompt data for the selected platforms and dates.");
+  return (
+    <FunnelStepsEmptyChart
+      countLabel={countLabel}
+      steps={reviewPromptFunnels[prompt.id].steps}
+      ranges={ranges}
+      note={<strong>{note}</strong>}
+    />
+  );
+}
+
 /** One prompt's funnel of showings, with every caveat its ranges trigger; the coverage caveats join once coverage loads. */
 export function ReviewPromptFunnelSection(
-  props: FunnelReportProps & Readonly<{ prompt: ReviewPrompt; coverageLoad: ReviewPromptCoverageLoad }>,
+  props: ReviewPromptFunnelProps,
 ): JSX.Element {
   const { prompt, filters, coverageLoad } = props;
   const coverage = coverageLoad.state.status === "ready" ? coverageLoad.state.coverage : null;
   const funnel = reviewPromptFunnels[prompt.id];
-  const loadReport = useMemo<FunnelReportLoader<ReviewPromptFunnelReport>>(
-    () => (config, rangeFilters, signal) => loadReviewPromptFunnelReport(config, rangeFilters, prompt.id, null, signal),
-    [prompt.id],
-  );
-  const { state: loadState, retry } = useFunnelRangeReports(props, loadReport, getErrorMessage);
-  const rangeViews = useMemo(
-    () => (loadState.status === "ready" ? loadState.ranges : []).map((range) => {
-      const totals = sumGroups(funnel, range.report.groups);
-      return { ...range, totals, stages: buildStages(funnel, totals), hasEntries: (totals.stepCounts[0] ?? 0) > 0 };
-    }),
-    [funnel, loadState],
-  );
-  const groups = useMemo(() => buildFunnelRangeGroups(rangeViews), [rangeViews]);
+  const { loadState, retry, ranges, measured, hasEntries } = useReviewPromptRanges(props, null);
+  const chartRanges = useMemo(() => measured.map((range) => ({
+    ...range,
+    stages: buildStages(funnel, range.totals),
+  })), [funnel, measured]);
+  const groups = useMemo(() => buildFunnelRangeGroups(chartRanges), [chartRanges]);
   const warnings = useMemo(() => [
-    ...rangeViews.flatMap((range) => {
+    ...ranges.flatMap((range) => {
       const rangeFilters = { ...filters, dateRange: range.dateRange };
       const promptWarnings = buildReviewPromptWarnings(
         prompt,
@@ -148,13 +210,13 @@ export function ReviewPromptFunnelSection(
         ...Object.fromEntries(promptWarnings.map((warning) => [warning.id, warning.text])),
         ...(coverage === null ? {} : buildStepCoverageNotes(funnel, prompt, coverage, rangeFilters)),
         "follow-up-pending": buildFollowUpPendingNote(funnel, range.totals),
-        empty: buildFunnelEmptyRangeNote(rangeViews, range),
+        coverage: hasEntries && !range.available ? coverageStatusNote(coverageLoad.state) : null,
+        empty: range.available ? buildFunnelEmptyRangeNote(measured, range) : null,
       });
     }),
     ...(funnel.warning === null ? [] : [funnel.warning]),
-  ], [coverage, filters, funnel, prompt, rangeViews]);
-  const primaryRange = rangeViews[0];
-  const hasEntries = rangeViews.some((range) => range.hasEntries);
+  ], [coverage, coverageLoad.state, filters, funnel, hasEntries, measured, prompt, ranges]);
+  const primaryRange = chartRanges[0];
   const isComparing = filters.comparisonDateRange !== null;
 
   return (
@@ -175,13 +237,13 @@ export function ReviewPromptFunnelSection(
         <FunnelStepsLoadingChart countLabel={countLabel} dateRange={filters.dateRange} isGrouped={isComparing} label={`Loading ${prompt.title} funnel…`} />
       ) : null}
       {loadState.status === "ready" && hasEntries === false ? (
-        <FunnelStepsEmptyChart countLabel={countLabel} dateRange={filters.dateRange} isGrouped={isComparing} note={<strong>No showings of this prompt match these filters.</strong>} />
+        <EmptyReviewPromptFunnel {...props} ranges={ranges} />
       ) : null}
       {primaryRange !== undefined && hasEntries ? (
-        <FunnelStepsChart anchor={funnel.anchor} stages={primaryRange.stages} groups={groups} countLabel={countLabel} dateRange={filters.dateRange} />
+        <FunnelStepsChart anchor={funnel.anchor} stages={primaryRange.stages} groups={groups} countLabel={countLabel} dateRange={primaryRange.dateRange} />
       ) : null}
 
-      {primaryRange !== undefined ? (
+      {loadState.status === "ready" ? (
         <details className="funnel-explainer">
           <summary>How it&rsquo;s counted</summary>
           <p>Every step counts showings, so one person shown the prompt twice counts twice, and a showing counts at a step only after reaching every step above it. Each step is the same person after that showing:</p>
@@ -207,45 +269,33 @@ function buildGroupCounts(
   }));
 }
 
-/**
- * One prompt's funnel split by one dimension, each group measured inside itself. Under a comparison
- * every group draws its A and B bars as a pair.
- */
 export function ReviewPromptFunnelBreakdownSection(
-  props: FunnelReportProps & Readonly<{ prompt: ReviewPrompt; dimension: FunnelGroupByDimension }>,
+  props: ReviewPromptFunnelProps & Readonly<{ dimension: FunnelGroupByDimension }>,
 ): JSX.Element {
   const { prompt, dimension, filters } = props;
   const funnel = reviewPromptFunnels[prompt.id];
   const title = `${prompt.title} by ${dimension.label.toLowerCase()}`;
-  const loadReport = useMemo<FunnelReportLoader<ReviewPromptFunnelReport>>(
-    () => (config, rangeFilters, signal) => loadReviewPromptFunnelReport(config, rangeFilters, prompt.id, dimension, signal),
-    [dimension, prompt.id],
-  );
-  const { state: loadState, retry } = useFunnelRangeReports(props, loadReport, getErrorMessage);
-  const chart = useMemo(() => {
-    if (loadState.status !== "ready") {
-      return null;
+  const { loadState, retry, ranges, measured, hasEntries } = useReviewPromptRanges(props, dimension);
+  const [first, second] = measured;
+  const groups = useMemo<FunnelChartGroups<string> | undefined>(() => {
+    if (first === undefined || !hasEntries) {
+      return undefined;
     }
 
-    const [rangeA, rangeB] = loadState.ranges;
-    if (rangeA === undefined) {
-      throw new Error(`${title} has no range A report.`);
+    const firstGroups = buildGroupCounts(funnel, dimension, first.report);
+    if (second === undefined) {
+      return { kind: "groups", groups: foldFunnelGroups(dimension, firstGroups) };
     }
 
-    const hasEntries = loadState.ranges.some((range) => range.report.groups.some((group) => (group.stepCounts[0] ?? 0) > 0));
-    const groupsA = buildGroupCounts(funnel, dimension, rangeA.report);
-    const groups: FunnelChartGroups<string> = rangeB === undefined
-      ? { kind: "groups", groups: foldFunnelGroups(dimension, groupsA) }
-      : {
-        kind: "range-pairs",
-        rangeLabels: {
-          a: formatFunnelRangeSeriesLabel(rangeA.key, rangeA.dateRange),
-          b: formatFunnelRangeSeriesLabel(rangeB.key, rangeB.dateRange),
-        },
-        groups: foldComparedFunnelGroups(dimension, groupsA, buildGroupCounts(funnel, dimension, rangeB.report)),
-      };
-    return { hasEntries, groups };
-  }, [dimension, funnel, loadState, title]);
+    return {
+      kind: "range-pairs",
+      rangeLabels: {
+        a: formatFunnelRangeSeriesLabel(first.key, first.dateRange),
+        b: formatFunnelRangeSeriesLabel(second.key, second.dateRange),
+      },
+      groups: foldComparedFunnelGroups(dimension, firstGroups, buildGroupCounts(funnel, dimension, second.report)),
+    };
+  }, [dimension, first, funnel, hasEntries, second]);
 
   return (
     <section className="dashboard-section funnel-report" data-testid={`review-prompt-funnel-by-${dimension.id}`}>
@@ -255,11 +305,11 @@ export function ReviewPromptFunnelBreakdownSection(
       {loadState.status === "loading" ? (
         <FunnelStepsLoadingChart countLabel={countLabel} dateRange={filters.dateRange} isGrouped label={`Loading ${title.toLowerCase()}…`} />
       ) : null}
-      {chart !== null && chart.hasEntries === false ? (
-        <FunnelStepsEmptyChart countLabel={countLabel} dateRange={filters.dateRange} isGrouped note={<strong>No showings of this prompt match these filters.</strong>} />
+      {loadState.status === "ready" && hasEntries === false ? (
+        <EmptyReviewPromptFunnel {...props} ranges={ranges} />
       ) : null}
-      {chart !== null && chart.hasEntries ? (
-        <FunnelStepsChart anchor={funnel.anchor} stages={noStages} groups={chart.groups} countLabel={countLabel} dateRange={filters.dateRange} />
+      {first !== undefined && groups !== undefined ? (
+        <FunnelStepsChart anchor={funnel.anchor} stages={noStages} groups={groups} countLabel={countLabel} dateRange={first.dateRange} />
       ) : null}
     </section>
   );

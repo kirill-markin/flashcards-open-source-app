@@ -108,6 +108,8 @@ function sumFunnelGroups(
   });
 }
 
+export const firstLaunchSteps = buildFirstLaunchFunnelStages(sumFunnelGroups([]));
+
 export type FirstLaunchFunnelSectionProps = FunnelSectionProps & Readonly<{
   levelOneDetailsLink?: LevelOneMetricDetailsLink;
   showDropoffHeatmap?: boolean;
@@ -133,19 +135,25 @@ export function FirstLaunchFunnelView(props: FirstLaunchFunnelSectionProps & Rea
   const rangeViews = useMemo(
     () => (loadState.status === "ready" ? loadState.ranges : primary === null ? [] : [primary]).map((range) => {
       const totals = sumFunnelGroups(range.report.groups);
-      return { ...range, totals, stages: buildFirstLaunchFunnelStages(totals), hasEntries: totals.firstLaunchCount > 0 };
+      return {
+        ...range,
+        available: range.dateRange.to >= firstLaunchFunnelStartDate,
+        totals,
+        stages: buildFirstLaunchFunnelStages(totals),
+        hasEntries: totals.firstLaunchCount > 0,
+      };
     }),
     [loadState, primary],
   );
   const coveredRanges = useMemo(
-    () => rangeViews.filter((range) => range.dateRange.to >= firstLaunchFunnelStartDate),
+    () => rangeViews.filter((range) => range.available),
     [rangeViews],
   );
   const groups = useMemo(() => buildFunnelRangeGroups(coveredRanges), [coveredRanges]);
   const warnings = useMemo(() => rangeViews.flatMap((range) => buildFunnelRangeWarnings(range, {
     "start-date": buildStartDateNote(range.dateRange),
     maturing: buildFunnelMaturingNote(range.totals.maturingCount, range.totals.firstLaunchCount),
-    empty: range.dateRange.to >= firstLaunchFunnelStartDate ? buildFunnelEmptyRangeNote(coveredRanges, range) : null,
+    empty: range.available ? buildFunnelEmptyRangeNote(coveredRanges, range) : null,
   })), [coveredRanges, rangeViews]);
   const chartRange = coveredRanges[0];
   const hasEntries = coveredRanges.some((range) => range.hasEntries);
@@ -201,8 +209,8 @@ export function FirstLaunchFunnelView(props: FirstLaunchFunnelSectionProps & Rea
       {loadState.status === "ready" && hasEntries === false ? (
         <FunnelStepsEmptyChart
           countLabel="People"
-          dateRange={props.filters.dateRange}
-          isGrouped={isComparing}
+          steps={rangeViews[0].stages}
+          ranges={rangeViews}
           note={coveredRanges.length === 0
             ? <strong>{firstLaunchFunnelTitle} data is available from {firstLaunchFunnelStartDate}.</strong>
             : <><strong>No first app launches match in the covered dates.</strong><span>Only a person whose first event anywhere is launching the iOS, Android or web app on a selected day enters this funnel; a website visit, a sign-in page and a reconstructed open are not launches.</span></>}

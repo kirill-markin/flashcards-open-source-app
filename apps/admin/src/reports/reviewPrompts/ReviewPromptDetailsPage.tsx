@@ -133,7 +133,7 @@ export function ReviewPromptDetailsPage(
     <div className="level-1-metrics-grid" data-testid="review-prompt-details">
       <ReviewPromptFunnelSection {...cardProps} prompt={prompt} coverageLoad={coverageLoad} />
       {reviewPromptGroupByDimensions.map((dimension) => (
-        <ReviewPromptFunnelBreakdownSection key={dimension.id} {...cardProps} prompt={prompt} dimension={dimension} />
+        <ReviewPromptFunnelBreakdownSection key={dimension.id} {...cardProps} prompt={prompt} coverageLoad={coverageLoad} dimension={dimension} />
       ))}
       <ReviewPromptOutcomesSection {...cardProps} prompt={prompt} />
     </div>

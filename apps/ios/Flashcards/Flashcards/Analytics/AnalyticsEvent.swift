@@ -187,6 +187,7 @@ enum AnalyticsEvent: Sendable, Equatable {
     case syncFailed(reason: AnalyticsSyncFailureReason)
     case catalogDeckInstallStarted(packageSlug: String)
     case catalogAIDeckClicked(resultCount: Int)
+    case styleSettingsOpened(entryPoint: AnalyticsStyleEntryPoint)
     case stylePreviewStarted(previewId: UUID, entryPoint: AnalyticsStyleEntryPoint)
     case stylePreviewKeepRequested(previewId: UUID, presentationId: UUID)
     case stylePreviewExpired(previewId: UUID)
@@ -979,6 +980,8 @@ extension AnalyticsEvent {
             return "catalog_deck_install_started"
         case .catalogAIDeckClicked:
             return "catalog_ai_deck_clicked"
+        case .styleSettingsOpened:
+            return "style_settings_opened"
         case .stylePreviewStarted:
             return "style_preview_started"
         case .stylePreviewKeepRequested:
@@ -1026,6 +1029,8 @@ extension AnalyticsEvent {
              .reviewModeSelected, .reviewModeChanged, .reviewQueueOpened, .reviewQueueClosed,
              .reviewDeferred, .practiceStarted, .practiceEnded, .practiceCardShown, .practiceCardRevealed:
             return .review
+        case .styleSettingsOpened:
+            return .settings
         case .reviewLaterToggled:
             return .settingsLater
         case .reviewTimingSaved(let control, _), .reviewTimingInvalid(let control):
@@ -1206,6 +1211,8 @@ extension AnalyticsEvent {
             return ["package_slug": .string(packageSlug)]
         case .catalogAIDeckClicked(let resultCount):
             return ["result_count": .integer(max(0, resultCount))]
+        case .styleSettingsOpened(let entryPoint):
+            return ["entry_point": .string(entryPoint.rawValue)]
         case .stylePreviewStarted(let previewId, let entryPoint):
             return ["preview_id": .string(previewId.uuidString.lowercased()), "entry_point": .string(entryPoint.rawValue)]
         case .stylePreviewKeepRequested(let previewId, let presentationId):

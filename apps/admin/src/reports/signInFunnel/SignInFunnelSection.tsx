@@ -73,21 +73,27 @@ export function SignInFunnelSection(props: FunnelSectionProps): JSX.Element {
   const rangeViews = useMemo(
     () => (loadState.status === "ready" ? loadState.ranges : []).map((range) => {
       const totals = sumFunnelGroups(range.report.groups);
-      return { ...range, totals, stages: buildStages(totals), hasEntries: totals.selectedCount > 0 };
+      return {
+        ...range,
+        available: range.dateRange.to >= signInFunnelStartDate,
+        totals,
+        stages: buildStages(totals),
+        hasEntries: totals.selectedCount > 0,
+      };
     }),
     [loadState],
   );
-  const groups = useMemo(() => buildFunnelRangeGroups(rangeViews), [rangeViews]);
+  const coveredRanges = useMemo(() => rangeViews.filter((range) => range.available), [rangeViews]);
+  const groups = useMemo(() => buildFunnelRangeGroups(coveredRanges), [coveredRanges]);
   const warnings = useMemo(() => rangeViews.flatMap((range) => buildFunnelRangeWarnings(range, {
     coverage: range.dateRange.from < signInFunnelStartDate
       ? `Selections before ${signInFunnelStartDate} are outside this report’s coverage.`
       : null,
     maturing: buildFunnelMaturingNote(range.totals.maturingCount, range.totals.selectedCount),
-    empty: buildFunnelEmptyRangeNote(rangeViews, range),
-  })), [rangeViews]);
-  // A, whose figures the explainer shows.
+    empty: range.available ? buildFunnelEmptyRangeNote(coveredRanges, range) : null,
+  })), [coveredRanges, rangeViews]);
   const primaryRange = rangeViews[0];
-  const hasEntries = rangeViews.some((range) => range.hasEntries);
+  const hasEntries = coveredRanges.some((range) => range.hasEntries);
   const isComparing = props.filters.comparisonDateRange !== null;
 
   return (
@@ -107,9 +113,11 @@ export function SignInFunnelSection(props: FunnelSectionProps): JSX.Element {
       {loadState.status === "ready" && hasEntries === false ? (
         <FunnelStepsEmptyChart
           countLabel="People"
-          dateRange={props.filters.dateRange}
-          isGrouped={isComparing}
-          note={<><strong>No observed sign-in method selections match these filters.</strong><span>Entry requires a recorded method choice on the ordinary sign-in screen and an anonymous, guest or account identifier.</span></>}
+          steps={rangeViews[0].stages}
+          ranges={rangeViews}
+          note={coveredRanges.length === 0
+            ? <strong>Sign-in selections count from {signInFunnelStartDate}.</strong>
+            : <><strong>No observed sign-in method selections match these filters.</strong><span>Entry requires a recorded method choice on the ordinary sign-in screen and an anonymous, guest or account identifier.</span></>}
         />
       ) : null}
 
@@ -119,14 +127,14 @@ export function SignInFunnelSection(props: FunnelSectionProps): JSX.Element {
           stages={primaryRange.stages}
           groups={groups}
           countLabel="People"
-          dateRange={props.filters.dateRange}
+          dateRange={coveredRanges[0].dateRange}
         />
       ) : null}
 
       {primaryRange !== undefined ? (
         <details className="funnel-explainer">
           <summary>How it&rsquo;s counted</summary>
-          <div className="funnel-detail-row funnel-explainer-figure"><span>Entries still inside 7-day window</span><strong>{primaryRange.totals.maturingCount.toLocaleString("en-US")}</strong></div>
+          <div className="funnel-detail-row funnel-explainer-figure"><span>Entries still inside 7-day window</span><strong>{primaryRange.available ? primaryRange.totals.maturingCount.toLocaleString("en-US") : "—"}</strong></div>
           <p>One person is one resolved analytics actor, including a visitor or guest who never registered. A person enters once at their first recorded <code>auth_method_selected</code> in the selected UTC dates, from {signInFunnelStartDate}, on the ordinary sign-in screen of web, iOS (including iPad and Mac) or Android; account-security linking and credential recovery are excluded.</p>
           <p>Each step counts that person at most once. Within seven days of entry, each method and platform has its own ordered <code>auth_method_selected</code> → <code>auth_session_accepted</code> → <code>auth_account_ready</code> path, and the funnel counts a person if any such path reaches the step; an email session and an Apple ready event cannot form one path. The platform filter reads the first selection in range.</p>
           <p>Unreported steps stay unobserved: older client versions, analytics consent and delivery gaps can hide a successful sign-in, and missing facts are never backfilled with inferred success. A person still inside the window is not a confirmed drop-off.</p>

@@ -536,6 +536,9 @@ struct RootTabView: View {
 
     private var tabRoot: some View {
         self.tabRootAlerts
+            .onChange(of: self.navigation.visibleStyleSetting, initial: true) {
+                self.navigation.trackVisibleStyleSettingIfNeeded()
+            }
             .environment(self.premiumPresenter)
             .environment(\.requestChatQuotaSignIn, ChatQuotaSignInAction(start: self.requestChatQuotaSignIn))
             #if !targetEnvironment(macCatalyst)
