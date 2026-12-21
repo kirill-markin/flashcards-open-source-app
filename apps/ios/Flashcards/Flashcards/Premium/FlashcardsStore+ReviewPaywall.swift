@@ -17,8 +17,41 @@ private func paywallConfirmationRetryDelay(error: Error) -> UInt64? {
     return isRetryableNetworkTransportFailure(error: error) ? cloudSyncTransportRetryDelayNanoseconds : nil
 }
 
+enum PaywallBlock: Equatable {
+    case skipped(AnalyticsPaywallSkipReason)
+    case failed(AnalyticsPaywallFailureReason)
+
+    static func access(_ entitlement: CloudEntitlement?) -> Self {
+        .skipped(entitlement == nil ? .notReady : .access)
+    }
+
+    static func claimError(_ error: Error) -> Self {
+        if isRequestCancellationError(error: error) { return .skipped(.interrupted) }
+        switch error {
+        case AppleSubscriptionError.accountUnavailable: return .skipped(.notReady)
+        case AppleSubscriptionError.identityChanged: return .skipped(.interrupted)
+        default: break
+        }
+        switch flashcardsURLErrorCode(error: error, remainingDepth: 4) {
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: return .skipped(.offline)
+        default: return .failed(.claim)
+        }
+    }
+}
+
 @MainActor
 extension FlashcardsStore {
+    func trackAppOpenBlock(_ block: PaywallBlock, request: PremiumPresentationRequest) {
+        guard request.analyticsEntryPoint == .appOpen, let identity = request.identity,
+              (try? self.appleSubscriptionIdentity()) == identity else { return }
+        switch block {
+        case .skipped(let reason):
+            Analytics.track(.paywallSkipped(reason: reason, presentationId: request.id))
+        case .failed(let reason):
+            Analytics.track(.paywallFailed(reason: reason, presentationId: request.id))
+        }
+    }
+
     var hasSystemPromptForPaywall: Bool {
         self.pendingStoreReviewRequestAttempt != nil || self.feedbackPresentation != nil
             || self.pendingAutomaticFeedbackClaim != nil || self.isGuestSignInAfterReviewPromptPresented
@@ -30,44 +63,70 @@ extension FlashcardsStore {
     }
 
     func canClaimPaywall(_ opportunity: AutomaticPaywallOpportunity, identity: AppleSubscriptionIdentity) throws -> Bool {
-        guard !self.hasSystemPromptForPaywall, !self.isPremiumPresentationActive,
-              self.cloudEntitlement?.isKnownFree == true, identity.configurationMode == .official,
-              try self.appleSubscriptionIdentity() == identity else { return false }
+        try self.paywallClaimBlock(opportunity, identity: identity) == nil
+    }
+
+    private func paywallClaimBlock(
+        _ opportunity: AutomaticPaywallOpportunity, identity: AppleSubscriptionIdentity
+    ) throws -> PaywallBlock? {
+        guard !self.hasSystemPromptForPaywall, !self.isPremiumPresentationActive else { return .skipped(.otherPrompt) }
+        guard self.cloudEntitlement?.isKnownFree == true else { return .access(self.cloudEntitlement) }
+        guard identity.configurationMode == .official else { return .skipped(.notReady) }
+        guard try self.appleSubscriptionIdentity() == identity else { return .skipped(.interrupted) }
         switch opportunity {
         case .appOpen:
-            guard self.cachedAIChatStore?.currentCardBatch == nil else { return false }
-            return try self.paywallHistoryAllows(.appOpen, identity: identity, now: Date())
+            guard self.cachedAIChatStore?.currentCardBatch == nil else { return .skipped(.otherPrompt) }
+            return try self.paywallHistoryBlock(.appOpen, identity: identity, now: Date())
         case .chatResult:
-            return try self.paywallHistoryAllows(.chatResult, identity: identity, now: Date())
+            return try self.paywallHistoryBlock(.chatResult, identity: identity, now: Date())
         }
     }
 
-    private func paywallHistoryAllows(_ trigger: PaywallDisplayTrigger, identity: AppleSubscriptionIdentity, now: Date) throws -> Bool {
+    private func paywallHistoryBlock(
+        _ trigger: PaywallDisplayTrigger, identity: AppleSubscriptionIdentity, now: Date
+    ) throws -> PaywallBlock? {
         let persisted = try self.loadPaywallState(identity: identity)
-        return persisted.pending.isEmpty && persisted.state.allowsAutomaticOffer(now: now)
-            && (trigger != .chatResult || persisted.state.chatResultShownAt == nil)
+        guard persisted.state.allowsAutomaticOffer(now: now) else { return .skipped(.cooldown) }
+        guard persisted.pending.isEmpty, trigger != .chatResult || persisted.state.chatResultShownAt == nil else {
+            return .skipped(.notReady)
+        }
+        return nil
     }
 
     func canShowClaimedPaywall(_ claim: PaywallClaim, now: Date) -> Bool {
-        guard claim.expiresAt > now, let identity = claim.request.identity else { return false }
+        self.claimedPaywallBlock(claim, now: now) == nil
+    }
+
+    func claimedPaywallBlock(_ claim: PaywallClaim, now: Date) -> PaywallBlock? {
+        guard claim.expiresAt > now else { return .skipped(.expired) }
+        guard let identity = claim.request.identity else { return .skipped(.notReady) }
         do {
-            if claim.trigger == .appOpen, try self.appleSubscriptionIdentity() != identity { return false }
-            return try self.paywallHistoryAllows(claim.trigger, identity: identity, now: now)
+            if claim.trigger == .appOpen, try self.appleSubscriptionIdentity() != identity { return .skipped(.interrupted) }
+            return try self.paywallHistoryBlock(claim.trigger, identity: identity, now: now)
         } catch {
             self.capturePaywallStateFailure(error: error, stage: "check_claim_visibility")
-            return false
+            return .failed(.state)
         }
     }
 
     func claimPaywall(_ opportunity: AutomaticPaywallOpportunity, identity: AppleSubscriptionIdentity) async -> PaywallClaim? {
         let id = UUID()
         let entryPoint: AnalyticsPaywallEntryPoint
+        switch opportunity {
+        case .appOpen: entryPoint = .appOpen
+        case .chatResult: entryPoint = .chatResult
+        }
+        let request = PremiumPresentationRequest(
+            id: id, reason: .offerPreview, analyticsEntryPoint: entryPoint, identity: identity
+        )
         let input: PaywallClaimRequest
         do {
-            guard try self.canClaimPaywall(opportunity, identity: identity) else { return nil }
+            if let block = try self.paywallClaimBlock(opportunity, identity: identity) {
+                self.trackAppOpenBlock(block, request: request)
+                return nil
+            }
             switch opportunity {
             case .appOpen:
-                entryPoint = .appOpen
                 let state = try self.loadPaywallState(identity: identity).state
                 input = PaywallClaimRequest(
                     presentationId: id, trigger: .appOpen, hasSystemPrompt: self.hasSystemPromptForPaywall,
@@ -76,7 +135,6 @@ extension FlashcardsStore {
                     timeZone: TimeZone.current.identifier, createdCardCount: nil
                 )
             case .chatResult(let count):
-                entryPoint = .chatResult
                 input = PaywallClaimRequest(
                     presentationId: id, trigger: .chatResult, hasSystemPrompt: self.hasSystemPromptForPaywall,
                     hasCurrentChatResult: nil, previousReviewDays: nil,
@@ -85,26 +143,45 @@ extension FlashcardsStore {
             }
         } catch {
             self.capturePaywallStateFailure(error: error, stage: "check_eligibility")
+            self.trackAppOpenBlock(.failed(.state), request: request)
             return nil
         }
 
-        let request = PremiumPresentationRequest(
-            id: id, reason: .offerPreview, analyticsEntryPoint: entryPoint, identity: identity
-        )
+        let expiry: Date?
+        var serverDeclined = false
         do {
-            let expiry = try await self.withAppleSubscriptionSession(identity: identity) { session in
-                try await CloudSyncTransport(session: .shared).claimPaywall(request: input, session: session)
+            expiry = try await self.withAppleSubscriptionSession(identity: identity) { session in
+                let grantedUntil = try await CloudSyncTransport(session: .shared).claimPaywall(request: input, session: session)
+                // The session wrapper checks cancellation again after the response.
+                if grantedUntil == nil {
+                    serverDeclined = true
+                    self.trackAppOpenBlock(.skipped(.serverDeclined), request: request)
+                } else if entryPoint == .appOpen, (try? self.appleSubscriptionIdentity()) == identity {
+                    Analytics.track(.paywallEligible(presentationId: id))
+                }
+                return grantedUntil
             }
-            guard let expiry else { return nil }
-            guard expiry > Date(), try self.canClaimPaywall(opportunity, identity: identity) else {
+        } catch {
+            self.releasePaywallClaim(request)
+            self.capturePaywallStateFailure(error: error, stage: "claim")
+            if !serverDeclined {
+                self.trackAppOpenBlock(.claimError(error), request: request)
+            }
+            return nil
+        }
+        guard let expiry else { return nil }
+        do {
+            let block = try expiry > Date() ? self.paywallClaimBlock(opportunity, identity: identity) : .skipped(.expired)
+            if let block {
                 self.releasePaywallClaim(request)
+                self.trackAppOpenBlock(block, request: request)
                 return nil
             }
             return PaywallClaim(request: request, trigger: input.trigger, expiresAt: expiry)
         } catch {
-            // Cancellation can arrive after the server granted the claim.
             self.releasePaywallClaim(request)
             self.capturePaywallStateFailure(error: error, stage: "claim")
+            self.trackAppOpenBlock(.failed(.state), request: request)
             return nil
         }
     }

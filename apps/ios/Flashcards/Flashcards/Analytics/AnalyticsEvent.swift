@@ -191,8 +191,9 @@ enum AnalyticsEvent: Sendable, Equatable {
     case stylePreviewKeepRequested(previewId: UUID, presentationId: UUID)
     case stylePreviewExpired(previewId: UUID)
     case paywallHintShown(presentationId: UUID, contentVersion: String, createdCardCount: Int)
-    /// The premium offer sheet reaching the screen, once per presentation. The test-settings previews
-    /// have no entry point and report nothing.
+    case paywallEligible(presentationId: UUID)
+    case paywallSkipped(reason: AnalyticsPaywallSkipReason, presentationId: UUID?)
+    case paywallFailed(reason: AnalyticsPaywallFailureReason, presentationId: UUID?)
     case paywallShown(presentation: AnalyticsPaywallPresentation, localDate: String, timeZone: String, accountKind: AnalyticsPaywallAccountKind?, offerType: AnalyticsPurchaseOfferType?, reviewPromptConfigVersion: String?)
     case paywallChoice(presentation: AnalyticsPaywallPresentation, outcome: AnalyticsPaywallChoiceOutcome, offerType: AnalyticsPurchaseOfferType?)
     /// The store purchase sheet being launched, after the account and offer checks passed.
@@ -657,6 +658,39 @@ enum AnalyticsPaywallEntryPoint: String, Sendable, Equatable {
     case aiLowBalance = "ai_low_balance"
 }
 
+let premiumOfferContentVersion = "premium-styles-v1"
+
+enum AnalyticsPaywallSkipReason: String, Sendable {
+    case navigation
+    case interaction
+    case reviewActive = "review_active"
+    case otherPrompt = "other_prompt"
+    case offline
+    case access
+    case cooldown
+    case serverDeclined = "server_declined"
+    case notReady = "not_ready"
+    case expired
+    case interrupted
+}
+
+enum AnalyticsPaywallFailureReason: String, Sendable {
+    case state
+    case claim
+    case price
+    case presentation
+}
+
+private func appOpenPaywallProperties(presentationId: UUID?, reason: String?) -> [String: AnalyticsPropertyValue] {
+    var properties: [String: AnalyticsPropertyValue] = [
+        "entry_point": .string(AnalyticsPaywallEntryPoint.appOpen.rawValue),
+        "content_version": .string(premiumOfferContentVersion)
+    ]
+    if let presentationId { properties["presentation_id"] = .string(presentationId.uuidString.lowercased()) }
+    if let reason { properties["reason"] = .string(reason) }
+    return properties
+}
+
 enum AnalyticsStyleEntryPoint: String, Sendable, Equatable {
     case theme
     case accentColor = "accent_color"
@@ -953,6 +987,12 @@ extension AnalyticsEvent {
             return "style_preview_expired"
         case .paywallHintShown:
             return "paywall_hint_shown"
+        case .paywallEligible:
+            return "paywall_eligible"
+        case .paywallSkipped:
+            return "paywall_skipped"
+        case .paywallFailed:
+            return "paywall_failed"
         case .paywallShown:
             return "paywall_shown"
         case .paywallChoice:
@@ -1182,6 +1222,12 @@ extension AnalyticsEvent {
                 "content_version": .string(contentVersion),
                 "created_card_count": .integer(createdCardCount)
             ]
+        case .paywallEligible(let presentationId):
+            return appOpenPaywallProperties(presentationId: presentationId, reason: nil)
+        case .paywallSkipped(let reason, let presentationId):
+            return appOpenPaywallProperties(presentationId: presentationId, reason: reason.rawValue)
+        case .paywallFailed(let reason, let presentationId):
+            return appOpenPaywallProperties(presentationId: presentationId, reason: reason.rawValue)
         case .paywallShown(let presentation, let localDate, let timeZone, let accountKind, let offerType, let reviewPromptConfigVersion):
             var properties = presentation.attributionProperties
             properties["local_date"] = .string(localDate)

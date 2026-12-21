@@ -1,8 +1,9 @@
 import { isObjectValue } from "../../../../backend/src/levelOneReports/reportValues";
-import { runAdminQuery, type AdminQueryRow } from "../../adminApi";
+import { runAdminQuery, type AdminQueryRow, type AdminQueryValue } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
 import { parseActivityCount, parseActivityDate } from "../reportValues";
+import { errorReasons, skipReasons } from "./appOpenDecisions";
 import { buildPaymentPathsSql, paymentPathsReportLabel } from "./paymentPathsSql";
 
 export { buildPaymentPathsSql } from "./paymentPathsSql";
@@ -28,6 +29,34 @@ function trialSteps(path: ReturnType<typeof readPath>) {
   return { entered, maturing, priced, chosePremium: chosen, checkout, trial: confirmed };
 }
 
+function readCoverage(coverage: AdminQueryValue) {
+  if (coverage !== null && !isObjectValue(coverage)) {
+    throw new Error(`${paymentPathsReportLabel} requires platform coverage.`);
+  }
+  const firstDay = (platform: string): string | null => {
+    const value = coverage?.[platform];
+    return value === undefined ? null : parseActivityDate(value, paymentPathsReportLabel, platform);
+  };
+  return { ios: firstDay("ios"), android: firstDay("android"), web: firstDay("web") };
+}
+
+function readOpenReasons(reasons: AdminQueryValue, withoutPrice: number) {
+  if (!isObjectValue(reasons)) throw new Error(`${paymentPathsReportLabel} requires app open reasons.`);
+  const groups = [
+    { label: "Skipped", labels: { warm: "Only returned from background", ...skipReasons } },
+    { label: "Errors", labels: errorReasons },
+    { label: "Unknown", labels: { unknown: "Older app or missing decision", missing_outcome: "Eligible, outcome missing" } },
+  ].map(({ label, labels }) => {
+    const details = Object.entries(labels).flatMap(([reason, name]) =>
+      reasons[reason] === undefined ? [] : [{ name, people: count(reasons, reason) }]);
+    return { label, details, total: details.reduce((sum, item) => sum + item.people, 0) };
+  });
+  if (groups.reduce((sum, group) => sum + group.total, 0) !== withoutPrice) {
+    throw new Error(`${paymentPathsReportLabel} app open reasons must account for each return without a price.`);
+  }
+  return groups;
+}
+
 export type PaymentPathsReport = Awaited<ReturnType<typeof loadPaymentPathsReport>>;
 
 export async function loadPaymentPathsReport(
@@ -38,14 +67,8 @@ export async function loadPaymentPathsReport(
   const response = await runAdminQuery(config, buildPaymentPathsSql(filters), signal);
   const row = response.resultSets[0]?.rows[0];
   if (response.resultSets.length !== 1 || response.resultSets[0]?.rows.length !== 1 || row === undefined
-    || !isObjectValue(row.paths) || !(row.coverage === null || isObjectValue(row.coverage))) {
+    || !isObjectValue(row.paths)) {
     throw new Error(`${paymentPathsReportLabel} requires one summary row with paths and coverage.`);
-  }
-
-  const coverage = row.coverage;
-  function firstDay(platform: string): string | null {
-    const value = coverage?.[platform];
-    return value === undefined ? null : parseActivityDate(value, paymentPathsReportLabel, platform);
   }
 
   const appOpen = readPath(row.paths, "app_open");
@@ -53,9 +76,14 @@ export async function loadPaymentPathsReport(
   const styles = readPath(row.paths, "styles");
   return {
     generatedAtUtc: response.executedAtUtc,
-    coverage: { ios: firstDay("ios"), android: firstDay("android"), web: firstDay("web") },
+    coverage: readCoverage(row.coverage),
     aiLimit: trialSteps(readPath(row.paths, "ai_limit")),
-    appOpen: { ...trialSteps(appOpen), opened: appOpen.advanced },
+    appOpen: {
+      ...trialSteps(appOpen), opened: appOpen.advanced,
+      eligible: appOpen.priced + count(row, "eligible_without_price"),
+      reasons: readOpenReasons(row.open_reasons, appOpen.advanced - appOpen.priced),
+      coverage: readCoverage(row.open_coverage),
+    },
     chatResult: { ...trialSteps(chatResult), hint: chatResult.advanced },
     settings: trialSteps(readPath(row.paths, "subscription_settings")),
     styles: {
