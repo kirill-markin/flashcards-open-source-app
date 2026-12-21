@@ -93,7 +93,7 @@ export function buildPaywallEventCtes(filters: AnalyticsFilterState, endExclusiv
   WHERE event.user_id IS NOT NULL AND ${buildTrustedActorRowsFilterSql("event.trust_level")}
     ${buildPaywallExclusionSql("COALESCE(merged.account_id, event.actor_id::text)")}
     AND event.event_name IN ('paywall_shown', 'paywall_choice', 'purchase_started', 'purchase_finished',
-      'trial_started', 'entitlement_changed', 'style_preview_started',
+      'trial_started', 'entitlement_changed', 'style_settings_opened', 'style_preview_started',
       'style_preview_keep_requested', 'style_preview_expired', 'paywall_hint_shown', 'purchase_restore_finished')
     AND event.occurred_at < ${endExclusive}
     AND event.occurred_at <= now()

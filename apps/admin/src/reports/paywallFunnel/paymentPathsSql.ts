@@ -18,6 +18,7 @@ import { buildFreeChatCtes } from "./query";
 export const paymentPathsReportLabel = "Payment paths";
 const stepWindow = `INTERVAL '${paywallStepWindowDays * 24} hours'`;
 const dayBoundary = `INTERVAL '${studyDepthDayStartHour} hours'`;
+const styleEntryPoints = "('theme', 'accent_color', 'review_animations', 'ai_chat_suggestions', 'app_icon')";
 
 function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
   return `offer_rollout AS MATERIALIZED (
@@ -28,6 +29,13 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
     AND (event_name = 'style_preview_started' OR (event_name IN ('paywall_shown', 'paywall_hint_shown')
       AND content_version = '${paywallContentVersion}' AND presentation_id IS NOT NULL AND entry_point <> 'review'))
   GROUP BY platform
+), style_openings AS MATERIALIZED (
+  SELECT actor_id, platform, occurred_at FROM event_rows
+  WHERE event_name = 'style_settings_opened' AND origin = 'client'
+    AND platform IN ('ios', 'android', 'web') AND entry_point IN ${styleEntryPoints}
+), style_rollout AS (
+  SELECT platform, date_trunc('day', min(occurred_at), 'UTC') AS begins_at
+  FROM style_openings GROUP BY platform
 ), coverage AS (
   SELECT * FROM offer_rollout
   UNION ALL
@@ -105,30 +113,37 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
 function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, rangeEnd: string): string {
   return `opportunities AS (
   SELECT CASE event_name WHEN 'ai_limit_reached' THEN 'ai_limit' ELSE 'subscription_settings' END AS path,
-    actor_id, platform, occurred_at, NULL::date AS study_day, NULL::bigint AS cards, NULL::text AS preview_id
+    actor_id, platform, occurred_at, NULL::date AS study_day, NULL::bigint AS cards
   FROM activity WHERE event_name IN ('ai_limit_reached', 'screen_viewed')
   UNION ALL
-  SELECT 'ai_limit', actor_id, platform, occurred_at, NULL, NULL, NULL FROM exhausted
+  SELECT 'ai_limit', actor_id, platform, occurred_at, NULL, NULL FROM exhausted
   UNION ALL
-  SELECT 'app_open', actor_id, platform, occurred_at, study_day, NULL, NULL
+  SELECT 'app_open', actor_id, platform, occurred_at, study_day, NULL
   FROM study_days WHERE study_day > first_day
   UNION ALL
-  SELECT 'chat_result', actor_id, platform, finished_at, NULL, cards, NULL
+  SELECT 'chat_result', actor_id, platform, finished_at, NULL, cards
   FROM free_chats WHERE cards >= 5 AND finished_at <= now()
   UNION ALL
-  SELECT 'styles', actor_id, platform, occurred_at, NULL, NULL, preview_id
-  FROM event_rows WHERE event_name = 'style_preview_started' AND origin = 'client'
+  SELECT 'styles', actor_id, platform, occurred_at, NULL, NULL FROM style_openings
 ), eligible AS MATERIALIZED (
   SELECT candidate.* FROM opportunities AS candidate
-  JOIN coverage ON coverage.platform = COALESCE(candidate.platform, 'unattributed')
-    AND candidate.occurred_at >= coverage.begins_at
+  LEFT JOIN coverage ON coverage.platform = COALESCE(candidate.platform, 'unattributed')
   WHERE candidate.occurred_at >= ${rangeStart} AND candidate.occurred_at < ${rangeEnd} + ${stepWindow}
-    AND ${buildEventPlatformsFilterSql("coverage.platform", filters.eventPlatforms)}
+    AND (candidate.path = 'styles' OR candidate.occurred_at >= coverage.begins_at)
+    AND ${buildEventPlatformsFilterSql("COALESCE(candidate.platform, 'unattributed')", filters.eventPlatforms)}
     ${buildPaywallActorFiltersSql(filters, "candidate")}
     ${buildPaywallExclusionSql("candidate.actor_id")}
 ), entries AS MATERIALIZED (
   SELECT path, actor_id, min(occurred_at) AS entered_at, min(occurred_at) + ${stepWindow} AS closes_at
   FROM eligible WHERE occurred_at < ${rangeEnd} GROUP BY path, actor_id
+), style_previews AS MATERIALIZED (
+  SELECT preview.actor_id, preview.platform, preview.preview_id, preview.occurred_at, entries.closes_at
+  FROM entries JOIN event_rows AS preview USING (actor_id)
+  WHERE entries.path = 'styles' AND preview.event_name = 'style_preview_started' AND preview.origin = 'client'
+    AND preview.occurred_at < entries.closes_at AND EXISTS (
+      SELECT 1 FROM eligible AS opened WHERE opened.path = 'styles' AND opened.actor_id = preview.actor_id
+        AND opened.platform = preview.platform AND opened.occurred_at <= preview.occurred_at
+    )
 ), cues AS (
   -- Repeated previews and chats may lead to different presentations, all on the original clock.
   SELECT path, actor_id, candidate.platform, candidate.occurred_at, NULL::text AS presentation_id
@@ -144,11 +159,15 @@ function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, range
   SELECT path, actor_id, cue.platform, cue.occurred_at, cue.presentation_id
   FROM entries JOIN eligible AS candidate USING (path, actor_id)
   JOIN event_rows AS cue USING (actor_id)
-  WHERE cue.origin = 'client' AND cue.platform = candidate.platform
+  WHERE path = 'chat_result' AND cue.origin = 'client' AND cue.platform = candidate.platform
     AND cue.occurred_at >= candidate.occurred_at AND cue.occurred_at < closes_at
-    AND ((path = 'styles' AND cue.event_name = 'style_preview_keep_requested' AND cue.preview_id = candidate.preview_id)
-      OR (path = 'chat_result' AND cue.event_name = 'paywall_hint_shown' AND cue.entry_point = 'chat_result'
-        AND cue.content_version = '${paywallContentVersion}' AND cue.created_card_count = candidate.cards::text))
+    AND cue.event_name = 'paywall_hint_shown' AND cue.entry_point = 'chat_result'
+    AND cue.content_version = '${paywallContentVersion}' AND cue.created_card_count = candidate.cards::text
+  UNION ALL
+  SELECT 'styles', actor_id, platform, kept.occurred_at, kept.presentation_id
+  FROM style_previews AS preview JOIN event_rows AS kept USING (actor_id, platform, preview_id)
+  WHERE kept.event_name = 'style_preview_keep_requested' AND kept.origin = 'client'
+    AND kept.occurred_at >= preview.occurred_at AND kept.occurred_at < preview.closes_at
 ), price_candidates AS MATERIALIZED (
   SELECT * FROM impressions WHERE price_visible AND entry_point <> 'review' AND review_stage IS NULL
 ), path_prices AS (
@@ -160,7 +179,7 @@ function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, range
     AND shown.shown_at >= cue.occurred_at AND shown.shown_at < closes_at
     AND (cue.path NOT IN ('styles', 'chat_result') OR shown.presentation_id = cue.presentation_id)
     AND (shown.entry_point = cue.path OR (cue.path = 'styles'
-      AND shown.entry_point IN ('theme', 'accent_color', 'review_animations', 'ai_chat_suggestions', 'app_icon')))
+      AND shown.entry_point IN ${styleEntryPoints}))
 )`;
 }
 
@@ -259,6 +278,8 @@ ${buildConfirmationCtes()}, people AS (
     )
 )
 SELECT (SELECT jsonb_object_agg(path, counts) FROM counts) AS paths, direct.buyers AS direct_styles_buyers,
-  (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM offer_rollout) AS coverage
+  (SELECT count(DISTINCT actor_id) FROM style_previews) AS style_previewers,
+  (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM offer_rollout) AS coverage,
+  (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM style_rollout) AS style_coverage
 FROM direct`;
 }
