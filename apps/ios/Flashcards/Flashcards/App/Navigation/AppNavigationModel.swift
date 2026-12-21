@@ -160,6 +160,7 @@ final class AppNavigationModel {
     @ObservationIgnored private var catalogSceneDisconnectObservation: AnyCancellable?
     #endif
     var settingsPath: SettingsNavigationPath
+    @ObservationIgnored private var lastTrackedStyleSetting: AnalyticsStyleEntryPoint?
     #if targetEnvironment(macCatalyst)
     /// The Mac sidebar section at the bottom of the Library stack, below `libraryPath`; nil until
     /// Library is first shown.
@@ -517,6 +518,27 @@ final class AppNavigationModel {
         case .library: self.visibleLibraryAnalyticsSurface
         case .settings: self.visibleSettingsAnalyticsSurface
         default: analyticsSurface(tab: tab)
+        }
+    }
+
+    var visibleStyleSetting: AnalyticsStyleEntryPoint? {
+        guard self.selectedTab == .settings, self.settingsPath.count == 1 else { return nil }
+        switch self.settingsPath {
+        case SettingsNavigationPath([SettingsNavigationDestination.theme]): return .theme
+        case SettingsNavigationPath([SettingsNavigationDestination.accentColor]): return .accentColor
+        case SettingsNavigationPath([SettingsNavigationDestination.reviewAnimations]): return .reviewAnimations
+        case SettingsNavigationPath([SettingsNavigationDestination.aiChatSuggestions]): return .aiChatSuggestions
+        case SettingsNavigationPath([SettingsNavigationDestination.appIcon]): return .appIcon
+        default: return nil
+        }
+    }
+
+    func trackVisibleStyleSettingIfNeeded() {
+        let setting = self.visibleStyleSetting
+        guard setting != self.lastTrackedStyleSetting else { return }
+        self.lastTrackedStyleSetting = setting
+        if let setting {
+            Analytics.track(.styleSettingsOpened(entryPoint: setting))
         }
     }
 

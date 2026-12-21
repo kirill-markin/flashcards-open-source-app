@@ -1,4 +1,5 @@
-import { useId, type ReactElement, type Ref } from "react";
+import { useEffect, useId, useRef, type ReactElement, type Ref } from "react";
+import { track } from "../../analytics";
 import { useAppData } from "../../appData";
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
@@ -134,6 +135,14 @@ export function StylePreviewPanel({ setting, keepButtonRef }: Readonly<{
   const { isSessionVerified } = useAppData();
   const { t } = useI18n();
   const openOffer = useSettingsOffer();
+  const lastSetting = useRef<StyleSetting | null>(null);
+  useEffect(() => {
+    if (setting !== null && setting !== lastSetting.current) {
+      track({ name: "style_settings_opened", screen: "settings", entryPoint: setting });
+    }
+    lastSetting.current = setting;
+  }, [setting]);
+
   const preview = active ?? expired;
   if (preview === null || (setting !== null && preview.changes[setting] === undefined)) return null;
   const entryPoint = setting ?? changedStyleSettings(preview)[0];

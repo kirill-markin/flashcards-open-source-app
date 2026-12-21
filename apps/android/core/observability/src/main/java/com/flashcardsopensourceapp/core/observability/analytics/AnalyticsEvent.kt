@@ -1209,6 +1209,14 @@ sealed interface AnalyticsEvent {
         override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
     }
 
+    data class StyleSettingsOpened(val entryPoint: AnalyticsStyleEntryPoint) : AnalyticsEvent {
+        override val eventName: String = "style_settings_opened"
+        override val screen: AnalyticsSurface = AnalyticsSurface.SETTINGS
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "entry_point" to AnalyticsPropertyValue.Text(entryPoint.wireValue)
+        )
+    }
+
     /**
      * The paywall events below are what the person did as this client saw it, never evidence that
      * anything was sold or granted; the server-derived billing facts are that. `screen` is the

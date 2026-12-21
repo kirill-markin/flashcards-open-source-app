@@ -109,6 +109,7 @@ import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignIn
 import com.flashcardsopensourceapp.app.navigation.settings.BindAiSignInDraftOwner
 import com.flashcardsopensourceapp.app.navigation.settings.navigateToAiSignIn
 import com.flashcardsopensourceapp.app.navigation.settings.settingsStyles
+import com.flashcardsopensourceapp.app.navigation.settings.styleEntryPointForRoute
 import com.flashcardsopensourceapp.app.navigation.topLevelDestinations
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptContext
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptDialog
@@ -605,6 +606,18 @@ fun FlashcardsApp(
                 AnalyticsEvent.ScreenViewed(screen = visitedSurface)
             }
             appGraph.analytics.track(event = event)
+        }
+
+        var lastStyleEntryPoint: String? by rememberSaveable { mutableStateOf<String?>(null) }
+        LaunchedEffect(currentRoute, currentAnalyticsSurface) {
+            if (currentRoute == null) return@LaunchedEffect
+            val setting = if (currentAnalyticsSurface == AnalyticsSurface.SETTINGS) {
+                styleEntryPointForRoute(currentRoute)
+            } else null
+            if (setting != null && setting.wireValue != lastStyleEntryPoint) {
+                appGraph.analytics.track(AnalyticsEvent.StyleSettingsOpened(setting))
+            }
+            lastStyleEntryPoint = setting?.wireValue
         }
 
         LaunchedEffect(
