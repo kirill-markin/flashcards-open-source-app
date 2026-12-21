@@ -41,6 +41,7 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
 ), activity AS MATERIALIZED (
   SELECT COALESCE(merged.account_id, event.actor_id::text) AS actor_id, event.platform,
     event.event_name, event.occurred_at, event.timezone, event.event_id, event.session_id,
+    event.user_id, event.trust_level, event.request_id,
     event.event_properties->>'launch_type' AS launch_type
   FROM analytics.product_events_resolved AS event
   LEFT JOIN merged_guests AS merged ON merged.guest_id = event.actor_id::text
@@ -132,7 +133,12 @@ function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, range
   FROM eligible WHERE occurred_at < ${rangeEnd} GROUP BY path, actor_id
 ), launches AS (
   SELECT entries.entered_at, activity.actor_id, activity.platform, activity.occurred_at, activity.event_id, activity.session_id,
-    activity.launch_type, lead(activity.occurred_at) OVER (
+    activity.user_id, activity.trust_level, activity.request_id, activity.launch_type,
+    count(*) OVER (
+      PARTITION BY activity.user_id, activity.platform, activity.session_id, activity.request_id,
+        (activity.launch_type IS DISTINCT FROM 'warm')
+    ) AS request_opens,
+    lead(activity.occurred_at) OVER (
       -- A claim can finish after a warm return to the same session.
       PARTITION BY activity.actor_id, activity.platform, activity.session_id, (activity.launch_type IS DISTINCT FROM 'warm')
       ORDER BY activity.occurred_at, activity.event_id

@@ -3,7 +3,7 @@ import { escapeSqlStringLiteral } from "../../sql";
 import { buildPaywallExclusionSql, paywallContentVersion } from "./attributionQuery";
 
 export const skipReasons = {
-  navigation: "Opened a specific destination",
+  navigation: "Navigation or reload",
   interaction: "Already interacting",
   review_active: "Review in progress",
   other_prompt: "Another prompt",
@@ -25,7 +25,7 @@ export const errorReasons = {
 
 export const appOpenDecisionsSql = `app_open_decisions AS MATERIALIZED (
   SELECT COALESCE(merged.account_id, event.actor_id::text) AS actor_id, event.platform, event.session_id,
-    event.event_id, event.event_name, event.occurred_at,
+    event.user_id, event.trust_level, event.request_id, event.event_id, event.event_name, event.occurred_at,
     lower(event.event_properties->>'presentation_id') AS presentation_id,
     event.event_properties->>'reason' AS reason
   FROM analytics.product_events_resolved AS event
@@ -59,7 +59,13 @@ export const appOpenOutcomesSql = `launch_evidence AS (
   FROM later_opens AS opened
   JOIN people ON people.actor_id = opened.actor_id AND people.path = 'app_open' AND NOT people.priced
   LEFT JOIN app_open_decisions AS decision ON decision.actor_id = opened.actor_id
-    AND decision.platform = opened.platform AND decision.session_id = opened.session_id
+    AND decision.platform = opened.platform
+    AND (decision.session_id = opened.session_id OR (
+      opened.platform = 'web' AND opened.session_id IS NULL AND decision.session_id IS NULL
+      AND opened.trust_level = 'authenticated_client' AND decision.trust_level = 'authenticated_client'
+      AND decision.user_id = opened.user_id AND opened.request_opens = 1
+      AND opened.request_id ~ '[^[:space:]]' AND decision.request_id = opened.request_id
+    ))
     AND opened.launch_type IS DISTINCT FROM 'warm'
     AND decision.occurred_at >= opened.occurred_at AND decision.occurred_at < people.closes_at
     AND (opened.next_open IS NULL OR decision.occurred_at < opened.next_open)
@@ -74,7 +80,8 @@ export const appOpenOutcomesSql = `launch_evidence AS (
       WHEN launch_type = 'warm' THEN 'warm'
       ELSE 'unknown' END AS reason
   FROM launch_evidence
-  WHERE grant_id IS NULL OR (occurred_at >= granted_at AND (presentation_id IS NULL OR presentation_id = grant_id))
+  -- A pending claim can be interrupted before its grant arrives.
+  WHERE grant_id IS NULL OR presentation_id = grant_id OR (presentation_id IS NULL AND occurred_at >= granted_at)
   ORDER BY actor_id, granted_at DESC NULLS LAST, (reason IS NOT NULL) DESC, occurred_at DESC NULLS LAST,
     (launch_type IS DISTINCT FROM 'warm') DESC, event_id
 ), open_reasons AS (
