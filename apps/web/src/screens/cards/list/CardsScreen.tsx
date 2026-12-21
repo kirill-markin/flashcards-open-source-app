@@ -13,7 +13,7 @@ import { AnchoredFloatingOverlay, useAnchoredFloatingOutsidePointerDismiss } fro
 import { useI18n } from "../../../i18n";
 import { CardPreviewText } from "../../../components/CardPreviewText";
 import { CardTagsInput, type CardTagsInputHandle } from "../CardTagsInput";
-import { queryLocalCardsPage } from "../../../localDb/cards/cards";
+import { queryLocalCardsPage } from "../../../localDb/cards/cards/queryPage";
 import { loadWorkspaceTagsSummary } from "../../../localDb/cards/workspace";
 import { captureAppOperationError } from "../../../observability/appOperationObservation";
 import { cardsRoute } from "../../../routes";

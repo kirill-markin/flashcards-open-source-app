@@ -2,7 +2,8 @@
 
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { loadCardById, queryLocalCardsPage, replaceCards } from "./cards";
+import { loadCardById, replaceCards } from "./cards";
+import { queryLocalCardsPage } from "./cards/queryPage";
 import { clearWebSyncCache } from "../core/cache";
 import { legacyQueryCards, makeCard, workspaceId } from "../core/testSupport";
 import type { Card, QueryCardsInput } from "../../types";

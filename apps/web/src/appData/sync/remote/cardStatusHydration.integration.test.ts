@@ -11,7 +11,8 @@ import "../../../api/endpoints/endpointsTestSupport";
 import { createJsonResponse, createSessionResponse } from "../../../api/ApiTestSupport";
 import { getSession, isBrowserGuestSessionVerified, resumeVerifiedBrowserSession } from "../../../api/transport/transport";
 import { parseSessionInfoResponse } from "../../../apiContracts/account";
-import { loadCardById, putCard, queryLocalCardsPage } from "../../../localDb/cards/cards";
+import { loadCardById, putCard } from "../../../localDb/cards/cards";
+import { queryLocalCardsPage } from "../../../localDb/cards/cards/queryPage";
 import { loadDeckById, putDeck } from "../../../localDb/cards/decks";
 import {
   applyHotSyncPage, applyReviewHistorySyncPage, hasReviewDeferralSnapshot, loadWorkspaceSyncState, putWorkspaceSettings,
