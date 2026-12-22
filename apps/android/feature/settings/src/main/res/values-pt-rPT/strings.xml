@@ -161,7 +161,6 @@
     <string name="settings_test_title">Teste</string>
     <string name="settings_test_tools_section">Ferramentas</string>
     <string name="settings_test_animations_title">Animações</string>
-    <string name="settings_test_animations_summary">38 itens</string>
     <string name="settings_test_technical_error_title">Caixa de diálogo de erro técnico</string>
     <string name="settings_test_technical_error_summary">Pré-visualizar a caixa de diálogo comum de erros técnicos</string>
     <string name="settings_test_notification_diagnostics_title">Diagnóstico de notificações</string>

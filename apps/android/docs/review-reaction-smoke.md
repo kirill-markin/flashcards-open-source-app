@@ -5,7 +5,7 @@ checking issue delivery. Record the build release identifier and device model.
 These checks are manual; normal PR checks remain in cloud CI.
 
 1. Open Settings → Test Animations with Battery Saver off. Wait for loading to
-   finish, then tap each of the 38 entries across Again, Hard, Good, and Easy.
+   finish, then tap each of the 16 entries across Again, Hard, Good, and Easy.
    Each ready entry plays and clears. Rapidly tap several entries: only the most
    recent reaction remains, and an older completion must not clear its replacement.
 2. Rate real cards quickly across all four ratings. Confirm ratings save and
