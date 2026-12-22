@@ -458,6 +458,7 @@ private fun encodeAccountPreferences(preferences: AccountPreferences): JSONObjec
         .put("theme", preferences.theme.wireValue)
         .put("followSystemAppearance", preferences.followSystemAppearance)
         .put("reviewReactionAnimationsEnabled", preferences.reviewReactionAnimationsEnabled)
+        .put("aiChatSuggestionsEnabled", preferences.aiChatSuggestionsEnabled)
         .putReviewTiming(preferences.reviewTiming.reportedReviewLaterEnabled, preferences.reviewTiming.delays)
         .put("firstReviewOnboardingCompleted", preferences.firstReviewOnboardingCompleted ?: JSONObject.NULL)
         .put("firstCardAdditionOnboardingCompleted", preferences.firstCardAdditionOnboardingCompleted ?: JSONObject.NULL)
@@ -489,6 +490,12 @@ private fun decodeAccountPreferences(jsonObject: JSONObject?): AccountPreference
             false
         },
         reviewReactionAnimationsEnabled = jsonObject.getBoolean("reviewReactionAnimationsEnabled"),
+        // A state saved before the account stored the choice has no key.
+        aiChatSuggestionsEnabled = if (jsonObject.has("aiChatSuggestionsEnabled")) {
+            jsonObject.getBoolean("aiChatSuggestionsEnabled")
+        } else {
+            true
+        },
         reviewTiming = parseReviewTiming(jsonObject, "storedPreferences"),
         reviewTimingStatus = null,
         firstReviewOnboardingCompleted = if (

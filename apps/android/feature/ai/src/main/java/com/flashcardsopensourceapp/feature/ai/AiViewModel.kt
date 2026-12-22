@@ -44,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +67,7 @@ class AiViewModel(
     recentTagBadges: RecentTagBadgeStore,
     workspaceRepository: WorkspaceRepository,
     cloudAccountRepository: CloudAccountRepository,
+    composerSuggestionsEnabled: Flow<Boolean>,
     appVersion: String,
     versionCode: Int,
     observability: AppObservability,
@@ -107,10 +109,10 @@ class AiViewModel(
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
         initialValue = aiChatRepository.hasConsent()
     )
-    private val composerSuggestionsEnabledState = aiChatRepository.observeComposerSuggestionsEnabled().stateIn(
+    private val composerSuggestionsEnabledState = composerSuggestionsEnabled.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
-        initialValue = aiChatRepository.areComposerSuggestionsEnabled()
+        initialValue = false
     )
     private val accessContextFlow = combine(
         workspaceState.map { workspace ->
@@ -506,6 +508,7 @@ fun createAiViewModelFactory(
     recentTagBadges: RecentTagBadgeStore,
     workspaceRepository: WorkspaceRepository,
     cloudAccountRepository: CloudAccountRepository,
+    composerSuggestionsEnabled: Flow<Boolean>,
     appVersion: String,
     versionCode: Int,
     observability: AppObservability,
@@ -522,6 +525,7 @@ fun createAiViewModelFactory(
                 recentTagBadges = recentTagBadges,
                 workspaceRepository = workspaceRepository,
                 cloudAccountRepository = cloudAccountRepository,
+                composerSuggestionsEnabled = composerSuggestionsEnabled,
                 appVersion = appVersion,
                 versionCode = versionCode,
                 observability = observability,

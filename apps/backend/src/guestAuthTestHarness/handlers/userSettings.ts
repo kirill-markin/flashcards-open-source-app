@@ -130,7 +130,7 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       "SELECT workspace_id, email, locale, review_reaction_animations_enabled, analytics_consent,"
       + " product_analytics_enabled, accent_color, theme, follow_system_appearance, first_review_onboarding_completed,",
     )
-    && text.includes("practice_later_seconds, state.completed,")
+    && text.includes("practice_later_seconds, ai_chat_suggestions_enabled, ai_chat_suggestions_revision, state.completed,")
     && text.includes("FROM org.user_settings")
     && text.includes("FOR UPDATE")
   ) {
@@ -145,6 +145,8 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       theme: row.theme,
       follow_system_appearance: row.follow_system_appearance,
       review_reaction_animations_enabled: true,
+      ai_chat_suggestions_enabled: null,
+      ai_chat_suggestions_revision: null,
       review_later_enabled: true,
       review_later_delay_seconds: 7200,
       practice_again_seconds: 60,
@@ -228,6 +230,12 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       accent_color: current.accent_color === "#FF6719" ? String(params[1]) : current.accent_color,
     });
     return createQueryResult<Row>([{ user_id: userId } as unknown as Row]);
+  }
+
+  if (text === "SELECT ai_chat_suggestions_enabled, ai_chat_suggestions_revision FROM org.user_settings"
+    + " WHERE user_id = $1 AND ai_chat_suggestions_enabled IS NOT NULL") {
+    scope.requireCurrentUserScope(String(params[0]));
+    return createQueryResult<Row>([]);
   }
 
   if (text === "SELECT theme, follow_system_appearance FROM org.user_settings WHERE user_id = $1") {

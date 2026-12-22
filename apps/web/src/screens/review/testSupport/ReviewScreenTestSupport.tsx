@@ -301,6 +301,7 @@ function createAppData(state: ReviewScreenTestState): ReviewScreenAppData {
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
+      aiChatSuggestionsEnabled: true,
       firstReviewOnboardingCompleted: true,
     })),
     runSync: vi.fn(async (): Promise<void> => undefined),

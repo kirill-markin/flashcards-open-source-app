@@ -5,7 +5,6 @@ import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
-import com.flashcardsopensourceapp.data.local.ai.store.AiChatPreferencesStore
 import com.flashcardsopensourceapp.data.local.appicon.AppIcon
 import com.flashcardsopensourceapp.data.local.appicon.AppIconPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
@@ -100,7 +99,8 @@ private data class StylePurchase(
     val mergedFrom: String?,
     val captureOrder: Long,
     val selection: StyleSelection,
-    val suggestionsRevision: Long,
+    val suggestionsRevision: Long?,
+    val expectedSuggestionsRevision: String?,
     val iconRevision: Long,
     val confirmed: Boolean
 ) {
@@ -124,7 +124,6 @@ internal class StylePreview(
     private val preferences: CloudPreferencesStore,
     private val account: CloudAccountRepository,
     private val operations: CloudOperationCoordinator,
-    private val ai: AiChatPreferencesStore,
     private val icons: AppIconPreferencesStore,
     private val analytics: Analytics,
     private val reportFailure: (Throwable) -> Unit,
@@ -150,9 +149,9 @@ internal class StylePreview(
         scope.launch {
             combine(
                 preferences.observeCloudSettings(), preferences.observeServerConfiguration(), entitlement,
-                ai.suggestionsRevision, icons.appIconRevision
-            ) { settings, _, access, suggestions, icon ->
-                Triple(currentOwner() to settings.installationId, access, suggestions to icon)
+                icons.appIconRevision
+            ) { settings, _, access, icon ->
+                Triple(currentOwner() to settings.installationId, access, icon)
             }.distinctUntilChanged().collect { refresh() }
         }
         scope.launch {
@@ -283,6 +282,10 @@ internal class StylePreview(
     }
 
     suspend fun captureForPurchase(draft: StylePreviewDraft, presentationId: String) = withContext(io) {
+        val revision = if (draft.selection.aiChatComposerSuggestionsEnabled) null else {
+            account.refreshAccountContext()
+            preferences.currentAccountPreferences().aiChatSuggestionsRevision
+        }
         val record = checkNotNull(reconcile()) { "Sign in again before keeping this preview." }
         val owner = checkNotNull(current.value.owner)
         check(currentOwner() == owner && !canUseLocalPremiumFeatures(entitlement.value) &&
@@ -293,7 +296,7 @@ internal class StylePreview(
         }
         val purchase = StylePurchase(
             presentationId, preferences.currentCloudSettings().installationId, null, storage.nextCaptureOrder(),
-            draft.selection, ai.suggestionsRevision.value, icons.appIconRevision.value, confirmed = false
+            draft.selection, null, revision, icons.appIconRevision.value, confirmed = false
         )
         storage.write(owner, record.copy(purchases = record.purchases + purchase))
     }
@@ -346,6 +349,7 @@ internal class StylePreview(
             if (update.theme != null || update.followSystemAppearance != null) add("theme")
             if (update.accentColor != null) add("accentColor")
             if (update.reviewReactionAnimationsEnabled != null) add("animations")
+            if (update.aiChatSuggestionsEnabled != null) add("suggestions")
         }
         if (fields.isEmpty()) return
         withContext(io + NonCancellable) {
@@ -381,7 +385,6 @@ internal class StylePreview(
 
     private fun publish(state: StylePreviewState) {
         seconds.value = state.active?.expiresAtMillis?.let { secondsLeft(it - System.currentTimeMillis()) } ?: 0
-        ai.setComposerSuggestionsOverride(state.aiChatComposerSuggestionsEnabled)
         current.value = state
     }
 
@@ -414,8 +417,8 @@ internal class StylePreview(
         val purchase = confirmed?.let {
             // A successful device write, including a manual reset to the old value, supersedes the capture.
             val remaining = it.selection.copy(
-                aiChatComposerSuggestionsEnabled = it.suggestionsRevision != ai.suggestionsRevision.value ||
-                    it.selection.aiChatComposerSuggestionsEnabled,
+                aiChatComposerSuggestionsEnabled = it.selection.aiChatComposerSuggestionsEnabled ||
+                    (it.suggestionsRevision != null && it.suggestionsRevision != preferences.legacySuggestionsRevision),
                 appIcon = if (it.iconRevision == icons.appIconRevision.value) it.selection.appIcon else AppIcon.DEFAULT
             )
             it.remaining(remaining)?.copy(confirmed = true)
@@ -443,20 +446,20 @@ internal class StylePreview(
         storage.retryPendingWrites()
         val purchase = storage.read(owner).confirmedPurchase(null) ?: return@runExclusive
         val selection = purchase.selection
-        if (!selection.aiChatComposerSuggestionsEnabled) {
-            saveDeviceChoice { ai.applyPreviewSuggestions(false, purchase.suggestionsRevision) }
-        }
         if (selection.appIcon != AppIcon.DEFAULT) {
             saveDeviceChoice { icons.applyPreviewIcon(selection.appIcon, purchase.iconRevision) }
         }
         if (selection.theme != ThemeChoice.DARK || selection.accentColor != defaultAccentColor ||
-            !selection.reviewReactionAnimationsEnabled
+            !selection.reviewReactionAnimationsEnabled || !selection.aiChatComposerSuggestionsEnabled
         ) {
             val update = AccountPreferencesUpdate(
                 accentColor = selection.accentColor.takeUnless { it == defaultAccentColor },
                 theme = AccountTheme.LIGHT.takeIf { selection.theme == ThemeChoice.LIGHT },
                 followSystemAppearance = true.takeIf { selection.theme == ThemeChoice.SYSTEM },
                 reviewReactionAnimationsEnabled = selection.reviewReactionAnimationsEnabled.takeUnless { it },
+                aiChatSuggestionsEnabled = selection.aiChatComposerSuggestionsEnabled.takeUnless { it },
+                legacySuggestionsSource = "checkout".takeUnless { selection.aiChatComposerSuggestionsEnabled },
+                expectedSuggestionsRevision = purchase.expectedSuggestionsRevision.takeUnless { selection.aiChatComposerSuggestionsEnabled },
                 productAnalyticsEnabled = null,
                 locale = null,
                 firstReviewOnboardingCompleted = null,
@@ -507,7 +510,9 @@ private class PreviewStorage(directory: File) {
     private fun JSONObject.purchase() = StylePurchase(
         getString("presentationId"), if (isNull("installationId")) null else getString("installationId"),
         if (isNull("mergedFrom")) null else getString("mergedFrom"),
-        optLong("captureOrder"), selection(), optLong("suggestionsRevision"), optLong("iconRevision"), optBoolean("confirmed")
+        optLong("captureOrder"), selection(), if (has("suggestionsRevision")) getLong("suggestionsRevision") else null,
+        if (isNull("expectedSuggestionsRevision")) null else getString("expectedSuggestionsRevision"),
+        optLong("iconRevision"), optBoolean("confirmed")
     )
 
     fun write(owner: String, record: PreviewRecord) {
@@ -531,9 +536,9 @@ private class PreviewStorage(directory: File) {
         for (purchase in record.purchases) {
             purchases.put(purchase.selection.json().put("presentationId", purchase.presentationId)
                 .put("installationId", purchase.installationId).put("mergedFrom", purchase.mergedFrom)
-                .put("captureOrder", purchase.captureOrder)
-                .put("suggestionsRevision", purchase.suggestionsRevision).put("iconRevision", purchase.iconRevision)
-                .put("confirmed", purchase.confirmed))
+                .put("captureOrder", purchase.captureOrder).put("suggestionsRevision", purchase.suggestionsRevision)
+                .put("expectedSuggestionsRevision", purchase.expectedSuggestionsRevision)
+                .put("iconRevision", purchase.iconRevision).put("confirmed", purchase.confirmed))
         }
         put(owner, JSONObject().put("draft", draft).put("purchases", purchases))
     }

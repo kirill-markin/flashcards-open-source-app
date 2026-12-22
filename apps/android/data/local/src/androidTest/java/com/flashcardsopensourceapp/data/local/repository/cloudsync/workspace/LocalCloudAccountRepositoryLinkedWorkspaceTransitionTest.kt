@@ -866,5 +866,7 @@ private fun guideTestMeResponse(workspaceId: String, completed: Boolean): JSONOb
         .put("profile", JSONObject().put("email", "user@example.com"))
         .put("preferences", JSONObject()
             .put("accentColor", "#FF8000").put("theme", "dark").put("followSystemAppearance", false)
-            .put("reviewReactionAnimationsEnabled", true).put("firstReviewOnboardingCompleted", false)
+            .put("reviewReactionAnimationsEnabled", true).put("aiChatSuggestionsEnabled", true)
+            .put("aiChatSuggestionsRevision", JSONObject.NULL)
+            .put("firstReviewOnboardingCompleted", false)
             .put("firstCardAdditionOnboardingCompleted", completed).put("firstCardAdditionOnboardingResetAt", JSONObject.NULL))
