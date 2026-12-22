@@ -190,18 +190,28 @@ struct PremiumStyleChoices: View {
 }
 
 struct MergedStyleChoices: View {
+    private struct Request: Equatable {
+        let ownerKey: String
+        let captures: [StylePreviewPurchase]
+        let attempt: Int
+    }
+
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
+    @State private var loaded: (request: Request, revision: String?)?
     @State private var errorMessage: String?
     @State private var attempt = 0
 
     var body: some View {
-        if self.store.stylePreviewPurchaseCaptures.count > 1, self.store.cloudEntitlement?.hasStyleAccess == true {
+        if self.store.stylePreviewPurchaseCaptures.count > 1, self.store.cloudEntitlement?.hasStyleAccess == true,
+           let key = self.store.stylePreviewStorageKey {
+            let request = Request(ownerKey: key, captures: self.store.stylePreviewPurchaseCaptures, attempt: self.attempt)
             Section(PremiumCopy.styleSelection) {
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.red)
                     Button(aiSettingsLocalized("common.retry", "Retry")) { self.attempt += 1 }
-                } else if let key = self.store.stylePreviewStorageKey, self.store.stylePreviewState.pulledAccessKey == key {
-                    ForEach(self.store.stylePreviewPurchaseCaptures, id: \.id) { purchase in
+                } else if let loaded, loaded.request == request, self.store.stylePreviewState.pulledAccessKey == key {
+                    let choices = self.store.stylePreviewState.mergedChoices(suggestionsRevision: loaded.revision)
+                    ForEach(choices, id: \.id) { purchase in
                         VStack(alignment: .leading, spacing: 12) {
                             if let selection = purchase.selection {
                                 PremiumStyleChoices(selection: selection)
@@ -210,7 +220,9 @@ struct MergedStyleChoices: View {
                             }
                             Button(PremiumCopy.keepPrevious) {
                                 do {
-                                    try self.store.selectMergedStylePreviewPurchase(id: purchase.id)
+                                    try self.store.selectMergedStylePreviewPurchase(
+                                        purchase, ownerKey: key, suggestionsRevision: loaded.revision
+                                    )
                                 } catch {
                                     self.errorMessage = error.localizedDescription
                                 }
@@ -222,11 +234,20 @@ struct MergedStyleChoices: View {
                     ProgressView(aiSettingsLocalized("common.loading", "Loading..."))
                 }
             }
-            .task(id: self.attempt) {
+            .task(id: request) {
                 self.errorMessage = nil
-                guard self.store.stylePreviewState.pulledAccessKey == nil else { return }
+                self.loaded = nil
                 do {
-                    try await self.store.refreshAppleSubscriptionEntitlement(identity: self.store.appleBillingIdentity())
+                    let identity = try self.store.appleBillingIdentity()
+                    guard identity.stylePreviewOwnerKey == key else { throw AppleSubscriptionError.identityChanged }
+                    if self.store.stylePreviewState.pulledAccessKey != key {
+                        try await self.store.refreshAppleSubscriptionEntitlement(identity: identity)
+                    }
+                    guard self.store.stylePreviewPurchaseCaptures == request.captures else { return }
+                    let revision = self.store.stylePreviewState.hasConflictingSuggestionsRevisions
+                        ? try await self.store.checkoutSuggestionsRevision(identity: identity) : nil
+                    try self.store.requireAppleSubscriptionIdentity(identity)
+                    self.loaded = (request, revision)
                 } catch {
                     if !Task.isCancelled { self.errorMessage = error.localizedDescription }
                 }

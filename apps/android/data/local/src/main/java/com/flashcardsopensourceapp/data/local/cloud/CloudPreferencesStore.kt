@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.core.content.edit
 import androidx.room.withTransaction
 import com.flashcardsopensourceapp.core.observability.analytics.ProductAnalyticsRevocation
+import com.flashcardsopensourceapp.data.local.ai.store.aiChatPreferencesName
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.AppLocalSettingsEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideRefreshEntity
@@ -61,6 +62,8 @@ import org.json.JSONObject
 import java.time.Instant
 import java.util.UUID
 
+private const val legacySuggestionsKey = "composer-suggestions-enabled"
+private const val pendingSuggestionsOwnerKey = "pending-suggestions-owner"
 private const val cloudMetadataPreferencesName: String = "flashcards-cloud-metadata"
 private const val installationIdKey: String = "installation-id"
 private const val cloudStateKey: String = "cloud-state"
@@ -209,8 +212,27 @@ class CloudPreferencesStore(
         }
     })
 
+    private val chatPreferences = context.getSharedPreferences(aiChatPreferencesName, Context.MODE_PRIVATE)
+    val legacySuggestionsRevision: Long = chatPreferences.getLong("composer-suggestions-revision", 0L)
+
     init {
-        bindReviewTiming(currentCloudSettings())
+        val settings = currentCloudSettings()
+        bindReviewTiming(settings)
+        if (chatPreferences.contains(legacySuggestionsKey)) {
+            val owner = settings.linkedUserId?.takeIf { !chatPreferences.getBoolean(legacySuggestionsKey, true) }
+                ?.let { reviewTimingUserOwner(currentServerConfiguration().apiBaseUrl, settings.installationId, it) }
+            chatPreferences.edit {
+                remove(legacySuggestionsKey)
+                putString(pendingSuggestionsOwnerKey, owner)
+            }
+        }
+    }
+
+    internal fun hasPendingSuggestionsOff(apiBaseUrl: String, installationId: String, userId: String): Boolean =
+        chatPreferences.getString(pendingSuggestionsOwnerKey, null) == reviewTimingUserOwner(apiBaseUrl, installationId, userId)
+
+    internal fun clearPendingSuggestionsOff() {
+        chatPreferences.edit { remove(pendingSuggestionsOwnerKey) }
     }
 
     fun observeCloudSettings(): StateFlow<CloudSettings> {
@@ -468,6 +490,7 @@ class CloudPreferencesStore(
                         theme = null,
                         followSystemAppearance = null,
                         reviewReactionAnimationsEnabled = null,
+                        aiChatSuggestionsEnabled = null,
                         productAnalyticsEnabled = null,
                         productAnalyticsEnabledOrigin = null,
                         locale = null,
@@ -940,6 +963,7 @@ class CloudPreferencesStore(
 
     @Synchronized
     fun clearAccountPreferences() {
+        clearPendingSuggestionsOff()
         metadataPreferences.edit(commit = true) {
             remove(reviewDeferralSnapshotScopeKey)
             remove(reviewSyncWarningKey)

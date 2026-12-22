@@ -137,10 +137,18 @@ confirmed loss of all style access displays defaults while retaining the selecti
 While a person cannot customize, choosing the default writes nothing, so the retained selection survives.
 Unknown or offline entitlement follows the [cached local-feature policy](premium-entitlements.md#offline-behaviour).
 Client setting and display boundaries gate usage; the backend adds no billing gate for storing a
-selection. Theme, Accent color and Review Animations are account-wide; AI Chat Suggestions and App
-icon are stored per device. The launcher icon follows the displayed App icon on
+selection. Theme, Accent color, Review Animations and AI Chat Suggestions are account-wide; App icon is
+stored per device. The launcher icon follows the displayed App icon on
 [iOS](../apps/ios/Flashcards/Flashcards/Store/FlashcardsStore+AppIcon.swift) and
 [Android](../apps/android/app/src/main/java/com/flashcardsopensourceapp/app/appicon/LauncherAppIcon.kt).
+
+AI Chat Suggestions defaults to On. A device's earlier Off can initialize an unanswered
+account only when its saved identity matches the verified account and the installation
+had a single owner across its synced workspaces at migration and through import. A guest
+merge carries a saved choice only into an unanswered account. Older account-bound checkouts
+can import Off only while the account is unanswered and the local selection is unchanged.
+New checkouts capture the server revision before purchase. A later suggestions save, even
+of the same value, supersedes only that part of the purchase.
 
 ### Theme
 

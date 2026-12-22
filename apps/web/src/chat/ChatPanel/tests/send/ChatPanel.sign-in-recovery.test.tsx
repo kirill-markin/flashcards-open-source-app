@@ -186,7 +186,7 @@ describe("chat sign-in and draft storage", () => {
     expect(recovery.isCurrent()).toBe(false);
     await act(async () => recovery.remove());
     expect(composer.draft.inputText).toBe("Private new edit");
-    useAppDataMock.mockReturnValue({ ...verified, session: { userId: "user-2", canonicalAccountId: "account-2" },
+    useAppDataMock.mockReturnValue({ ...verified, session: { userId: "user-2", canonicalAccountId: "account-2", preferences: { aiChatSuggestionsEnabled: true } },
       activeWorkspace: { ...verified.activeWorkspace, workspaceId: "workspace-2" } });
     await render();
     await act(async () => recovery.remove());
@@ -242,8 +242,8 @@ describe("chat sign-in and draft storage", () => {
     const freeze = stylePreview.freezeStylePreview;
     const captured = Promise.withResolvers<string>();
     const resume = Promise.withResolvers<void>();
-    vi.spyOn(stylePreview, "freezeStylePreview").mockImplementation(async (userId, preview) => {
-      const id = await freeze(userId, preview);
+    vi.spyOn(stylePreview, "freezeStylePreview").mockImplementation(async (userId, preview, signal) => {
+      const id = await freeze(userId, preview, signal);
       captured.resolve(id);
       await resume.promise;
       return id;
@@ -266,7 +266,7 @@ describe("chat sign-in and draft storage", () => {
     await act(async () => copy.resolve({ type: "binary", fileName: file.name, mediaType: file.type, blob: file }));
     expect(composer.draft.pendingAttachments[0]).toMatchObject({ blob: file });
     const [, selection] = vi.mocked(stylePreview.freezeStylePreview).mock.calls[0];
-    const retry = await freeze(owner.userId, selection);
+    const retry = await freeze(owner.userId, selection, new AbortController().signal);
     expect(stylePreview.readFrozenStylePreview(owner.userId, retry)).toEqual(selection);
   });
 

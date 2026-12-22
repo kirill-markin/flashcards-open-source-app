@@ -263,6 +263,7 @@ extension CloudSyncServing {
             identity: account.identity,
             email: account.email,
             preferences: account.preferences,
+            aiChatSuggestionsRevision: nil,
             reviewPrompts: nil
         )
     }

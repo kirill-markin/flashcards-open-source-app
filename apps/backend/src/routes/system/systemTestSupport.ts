@@ -64,6 +64,7 @@ export function createDefaultAccountPreferences(): AccountPreferences {
     theme: "dark",
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,
+    aiChatSuggestionsEnabled: true,
     firstReviewOnboardingCompleted: false,
     firstCardAdditionOnboardingCompleted: false,
     firstCardAdditionOnboardingResetAt: null,

@@ -150,6 +150,7 @@ test("handleLiveRequest uses the authoritative Cognito profile for downstream ac
             theme: "dark",
             followSystemAppearance: false,
             reviewReactionAnimationsEnabled: true,
+            aiChatSuggestionsEnabled: true,
             firstReviewOnboardingCompleted: false,
             firstCardAdditionOnboardingCompleted: false,
             firstCardAdditionOnboardingResetAt: null,

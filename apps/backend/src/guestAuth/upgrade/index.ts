@@ -46,6 +46,7 @@ import {
   carryGuestCardAdditionOnboardingToAccountInExecutor,
   carryGuestFirstReviewOnboardingToAccountInExecutor,
   carryGuestProductAnalyticsEnabledToAccountInExecutor,
+  carryGuestSuggestionsToAccountInExecutor,
   carryGuestThemeToAccountInExecutor,
   loadGuestOwnedWorkspaceIdsInExecutor,
   loadGuestSessionRecordInExecutor,
@@ -959,6 +960,11 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
   );
 
   await carryGuestAccentColorToAccountInExecutor(
+    executor,
+    guestSession.userId,
+    guestUpgradeResolution.targetUserId,
+  );
+  await carryGuestSuggestionsToAccountInExecutor(
     executor,
     guestSession.userId,
     guestUpgradeResolution.targetUserId,

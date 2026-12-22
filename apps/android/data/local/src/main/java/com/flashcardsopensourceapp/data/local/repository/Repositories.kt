@@ -531,9 +531,6 @@ interface AiChatRepository {
     fun observeConsent(): Flow<Boolean>
     fun hasConsent(): Boolean
     fun updateConsent(hasConsent: Boolean)
-    fun observeComposerSuggestionsEnabled(): Flow<Boolean>
-    fun areComposerSuggestionsEnabled(): Boolean
-    fun updateComposerSuggestionsEnabled(isEnabled: Boolean)
     fun observeOwnOpenAiKeySettings(): Flow<OwnOpenAiKeySettings>
     fun currentOwnOpenAiKeySettings(): OwnOpenAiKeySettings
     /** True while chat and dictation requests carry the person's own OpenAI key. */

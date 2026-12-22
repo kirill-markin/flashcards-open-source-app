@@ -177,6 +177,7 @@ data class AccountPreferences(
     /** True shows the device's dark theme setting instead of [theme], which stays stored beside it. */
     val followSystemAppearance: Boolean,
     val reviewReactionAnimationsEnabled: Boolean,
+    val aiChatSuggestionsEnabled: Boolean,
     val reviewTiming: ReviewTimingPreferences,
     val reviewTimingStatus: ReviewTimingStatus?,
     /**
@@ -187,7 +188,8 @@ data class AccountPreferences(
     /** Null is a legacy cache awaiting initialization; network snapshots require a boolean. */
     val firstReviewOnboardingCompleted: Boolean?,
     val firstCardAdditionOnboardingCompleted: Boolean?,
-    val firstCardAdditionOnboardingReset: FirstCardAdditionReset?
+    val firstCardAdditionOnboardingReset: FirstCardAdditionReset?,
+    val aiChatSuggestionsRevision: String? = null
 ) {
     init {
         require(Regex("^#[0-9A-F]{6}$").matches(accentColor)) {
@@ -226,6 +228,9 @@ data class AccountPreferencesUpdate private constructor(
     /** Only `true` is sent, alone; choosing Dark or Light turns it off through [theme]. */
     val followSystemAppearance: Boolean?,
     val reviewReactionAnimationsEnabled: Boolean?,
+    val aiChatSuggestionsEnabled: Boolean?,
+    val legacySuggestionsSource: String?,
+    val expectedSuggestionsRevision: String?,
     val productAnalyticsEnabled: Boolean?,
     /**
      * Who asked for [productAnalyticsEnabled]. Null leaves the route's `user_action` default, which
@@ -243,13 +248,17 @@ data class AccountPreferencesUpdate private constructor(
         theme: AccountTheme?,
         followSystemAppearance: Boolean?,
         reviewReactionAnimationsEnabled: Boolean?,
+        aiChatSuggestionsEnabled: Boolean?,
         productAnalyticsEnabled: Boolean?,
         productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin? = null,
         locale: String?,
         firstReviewOnboardingCompleted: Boolean?,
-        firstCardAdditionOnboardingCompleted: Boolean?
+        firstCardAdditionOnboardingCompleted: Boolean?,
+        legacySuggestionsSource: String? = null,
+        expectedSuggestionsRevision: String? = null
     ) : this(
         accentColor, theme, followSystemAppearance, reviewReactionAnimationsEnabled,
+        aiChatSuggestionsEnabled, legacySuggestionsSource, expectedSuggestionsRevision,
         productAnalyticsEnabled, productAnalyticsEnabledOrigin, locale,
         firstReviewOnboardingCompleted, firstCardAdditionOnboardingCompleted, null
     )
@@ -259,6 +268,9 @@ data class AccountPreferencesUpdate private constructor(
         theme = null,
         followSystemAppearance = null,
         reviewReactionAnimationsEnabled = null,
+        aiChatSuggestionsEnabled = null,
+        legacySuggestionsSource = null,
+        expectedSuggestionsRevision = null,
         productAnalyticsEnabled = null,
         productAnalyticsEnabledOrigin = null,
         locale = null,
@@ -280,6 +292,7 @@ fun defaultAccountPreferences(): AccountPreferences {
         theme = AccountTheme.DARK,
         followSystemAppearance = false,
         reviewReactionAnimationsEnabled = true,
+        aiChatSuggestionsEnabled = true,
         reviewTiming = defaultReviewTimingPreferences(),
         reviewTimingStatus = null,
         productAnalyticsEnabled = null,
@@ -304,6 +317,7 @@ fun applyAccountPreferencesUpdate(
             ?: if (update.theme != null) false else preferences.followSystemAppearance,
         reviewReactionAnimationsEnabled = update.reviewReactionAnimationsEnabled
             ?: preferences.reviewReactionAnimationsEnabled,
+        aiChatSuggestionsEnabled = update.aiChatSuggestionsEnabled ?: preferences.aiChatSuggestionsEnabled,
         reviewTiming = update.reviewTiming?.update?.let(preferences.reviewTiming::applying) ?: preferences.reviewTiming,
         productAnalyticsEnabled = update.productAnalyticsEnabled ?: preferences.productAnalyticsEnabled,
         firstReviewOnboardingCompleted = update.firstReviewOnboardingCompleted ?: preferences.firstReviewOnboardingCompleted,

@@ -103,6 +103,7 @@ function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
+      aiChatSuggestionsEnabled: true,
       firstReviewOnboardingCompleted: false,
       firstCardAdditionOnboardingCompleted: false,
       firstCardAdditionOnboardingResetAt: null,

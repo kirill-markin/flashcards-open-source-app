@@ -42,12 +42,14 @@ struct StylePreview: Codable, Equatable, Identifiable, Sendable {
     }
 
     var accountPatch: AccountPreferencesPatchRequest? {
-        guard self.theme != nil || self.accentColor != nil || self.reviewReactionAnimationsEnabled != nil else {
+        guard self.theme != nil || self.accentColor != nil || self.reviewReactionAnimationsEnabled != nil
+            || self.aiChatComposerSuggestionsEnabled != nil else {
             return nil
         }
         var patch = AccountPreferencesPatchRequest(
             accentColor: self.accentColor,
-            reviewReactionAnimationsEnabled: self.reviewReactionAnimationsEnabled
+            reviewReactionAnimationsEnabled: self.reviewReactionAnimationsEnabled,
+            aiChatSuggestionsEnabled: self.aiChatComposerSuggestionsEnabled
         )
         switch self.theme {
         case .light: patch.theme = .light
@@ -83,8 +85,14 @@ struct StylePreviewPurchase: Codable, Equatable, Sendable {
     // A retry can explicitly keep the current look while an earlier checkout awaits approval.
     var selection: StylePreview?
     var confirmed: Bool
+    var expectedSuggestionsRevision: String?
     var directlyVerified: Bool?
     var attempt: StylePreviewWriteAttempt?
+
+    func hasSameSelection(as other: StylePreview?) -> Bool {
+        guard let other else { return self.selection == nil }
+        return self.selection?.hasSameSettings(as: other) == true
+    }
 
     func reconciled(with preferences: AccountPreferences) -> (pending: Self?, conflicts: [String]) {
         guard var selection = self.selection else { return (nil, []) }
@@ -106,6 +114,8 @@ struct StylePreviewPurchase: Codable, Equatable, Sendable {
         selection.reviewReactionAnimationsEnabled = remaining(
             selection.reviewReactionAnimationsEnabled, \.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled"
         )
+        // Conditional suggestions saves are safe to retry even after a lost reply.
+        if preferences.aiChatSuggestionsEnabled == false { selection.aiChatComposerSuggestionsEnabled = nil }
         guard selection.accountPatch != nil else { return (nil, conflicts) }
         var pending = self
         pending.selection = selection
@@ -138,13 +148,34 @@ struct StylePreviewState: Codable, Equatable {
         case active, expired, purchase, mergedPurchases
     }
 
+    var hasConflictingSuggestionsRevisions: Bool {
+        let off = self.captures.filter { $0.selection?.aiChatComposerSuggestionsEnabled == false }
+        return Set(off.map(\.expectedSuggestionsRevision)).count > 1
+    }
+
+    // Passive approval cannot identify the checkout. Project stale Off captures as
+    // keeping the account value, preserving their other styles and original IDs.
+    func mergedChoices(suggestionsRevision: String?) -> [StylePreviewPurchase] {
+        let conflicting = self.hasConflictingSuggestionsRevisions
+        var choices: [StylePreviewPurchase] = []
+        for var choice in self.captures {
+            if conflicting, choice.expectedSuggestionsRevision != suggestionsRevision {
+                choice.selection?.aiChatComposerSuggestionsEnabled = nil
+            }
+            if choice.selection?.changedSettings.isEmpty == true { choice.selection = nil }
+            if !choices.contains(where: { $0.hasSameSelection(as: choice.selection) }) {
+                choices.append(choice)
+            }
+        }
+        return choices
+    }
+
     mutating func clearDirectVerification() {
         var purchases = self.captures
         for index in purchases.indices { purchases[index].directlyVerified = nil }
         self.captures = purchases
     }
 
-    // After a retry or guest merge, access alone cannot identify which look to keep.
     var captures: [StylePreviewPurchase] {
         get { self.mergedPurchases ?? self.purchase.map { [$0] } ?? [] }
         set {
@@ -253,7 +284,20 @@ extension FlashcardsStore {
         self.stylePreviewState.captures
     }
 
-    func captureStylePreviewForPurchase(_ selection: StylePreview?) throws -> StylePreviewPurchaseIntent? {
+    func checkoutSuggestionsRevision(identity: AppleSubscriptionIdentity) async throws -> String? {
+        try await self.withAppleSubscriptionSession(identity: identity) { session in
+            let service = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
+            let account = try await service.fetchCloudAccountContext(
+                apiBaseUrl: session.apiBaseUrl, authorizationHeader: session.authorizationHeaderValue
+            )
+            guard account.userId == identity.userId else { throw AppleSubscriptionError.identityChanged }
+            return account.aiChatSuggestionsRevision
+        }
+    }
+
+    func captureStylePreviewForPurchase(
+        _ selection: StylePreview?, expectedSuggestionsRevision: String?
+    ) throws -> StylePreviewPurchaseIntent? {
         if selection == nil {
             guard self.cloudEntitlement?.isKnownFree == true,
                   self.stylePreviewPurchaseCaptures.contains(where: { !$0.confirmed }) else { return nil }
@@ -265,13 +309,14 @@ extension FlashcardsStore {
             throw LocalStoreError.validation("The selected style preview no longer belongs to this account")
         }
         if let existing = self.stylePreviewPurchaseCaptures.first(where: { purchase in
-            guard !purchase.confirmed else { return false }
-            guard let selection else { return purchase.selection == nil }
-            return purchase.selection?.hasSameSettings(as: selection) == true
+            !purchase.confirmed && purchase.expectedSuggestionsRevision == expectedSuggestionsRevision
+                && purchase.hasSameSelection(as: selection)
         }) {
             return StylePreviewPurchaseIntent(id: existing.id, ownerKey: ownerKey, isNew: false)
         }
-        let purchase = StylePreviewPurchase(id: UUID(), selection: selection, confirmed: false)
+        let purchase = StylePreviewPurchase(
+            id: UUID(), selection: selection, confirmed: false, expectedSuggestionsRevision: expectedSuggestionsRevision
+        )
         var next = self.stylePreviewState
         next.captures.append(purchase)
         next.pulledAccessKey = nil
@@ -324,11 +369,13 @@ extension FlashcardsStore {
         try self.writeStylePreview(stored, forKey: intent.ownerKey)
     }
 
-    func selectMergedStylePreviewPurchase(id: UUID) throws {
+    func selectMergedStylePreviewPurchase(
+        _ selected: StylePreviewPurchase, ownerKey: String, suggestionsRevision: String?
+    ) throws {
         var next = self.stylePreviewState
         guard self.cloudEntitlement?.hasStyleAccess == true, next.captures.count > 1,
-              let key = self.stylePreviewStorageKey, next.pulledAccessKey == key,
-              let selected = next.captures.first(where: { $0.id == id }) else {
+              self.stylePreviewStorageKey == ownerKey, next.pulledAccessKey == ownerKey,
+              next.mergedChoices(suggestionsRevision: suggestionsRevision).contains(selected) else {
             throw LocalStoreError.validation("The merged style selection is unavailable for this account")
         }
         next.captures = [selected]
@@ -378,9 +425,6 @@ extension FlashcardsStore {
             }
         }
         if hasPulledAccess, let purchase = next.purchase, !purchase.confirmed {
-            if let enabled = purchase.selection?.aiChatComposerSuggestionsEnabled {
-                self.storeAIChatComposerSuggestionsEnabled(isEnabled: enabled)
-            }
             if let icon = purchase.selection?.appIcon {
                 self.storeAppIconSelection(option: icon)
             }
@@ -456,6 +500,11 @@ extension FlashcardsStore {
                     throw error
                 }
                 guard isCurrent() else { return }
+                if patch.legacySuggestionsSource != nil {
+                    var next = self.stylePreviewState
+                    next.purchase?.selection?.aiChatComposerSuggestionsEnabled = nil
+                    try self.persistStylePreview(next)
+                }
                 _ = try self.reconcilePurchasedStyles(preferences, identity: identity)
             }
         } catch {
@@ -480,7 +529,12 @@ extension FlashcardsStore {
                 "Could not verify the purchased styles. Kept the account values for \(result.conflicts.joined(separator: ", ")). Review them in Settings."
             ))
         }
-        return result.pending?.selection?.accountPatch
+        var patch = result.pending?.selection?.accountPatch
+        if patch?.aiChatSuggestionsEnabled == false {
+            patch?.expectedSuggestionsRevision = purchase.expectedSuggestionsRevision
+            patch?.legacySuggestionsSource = "checkout"
+        }
+        return patch
     }
 
     private func persistStylePreview(_ next: StylePreviewState) throws {

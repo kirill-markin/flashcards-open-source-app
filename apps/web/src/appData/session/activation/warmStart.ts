@@ -55,6 +55,7 @@ function isSessionInfo(value: unknown): value is SessionInfo {
     && (value.preferences.theme === "dark" || value.preferences.theme === "light")
     && typeof value.preferences.followSystemAppearance === "boolean"
     && typeof value.preferences.reviewReactionAnimationsEnabled === "boolean"
+    && typeof value.preferences.aiChatSuggestionsEnabled === "boolean"
     && typeof value.preferences.firstReviewOnboardingCompleted === "boolean"
     && (value.preferences.firstCardAdditionOnboardingCompleted == null
       || typeof value.preferences.firstCardAdditionOnboardingCompleted === "boolean")
@@ -106,12 +107,18 @@ function parseWarmStartSnapshot(rawValue: string | null): WarmStartSnapshot | nu
       ? { ...migratedOnboardingValue, session: { ...migratedOnboardingValue.session,
         preferences: { ...migratedOnboardingValue.session.preferences, theme: defaultAppTheme } } }
       : migratedOnboardingValue;
-    const parsedValue = isRecord(migratedThemeValue) && isRecord(migratedThemeValue.session)
+    const migratedAppearanceValue = isRecord(migratedThemeValue) && isRecord(migratedThemeValue.session)
       && isRecord(migratedThemeValue.session.preferences)
       && !("followSystemAppearance" in migratedThemeValue.session.preferences)
       ? { ...migratedThemeValue, session: { ...migratedThemeValue.session,
         preferences: { ...migratedThemeValue.session.preferences, followSystemAppearance: false } } }
       : migratedThemeValue;
+    const parsedValue = isRecord(migratedAppearanceValue) && isRecord(migratedAppearanceValue.session)
+      && isRecord(migratedAppearanceValue.session.preferences)
+      && !("aiChatSuggestionsEnabled" in migratedAppearanceValue.session.preferences)
+      ? { ...migratedAppearanceValue, session: { ...migratedAppearanceValue.session,
+        preferences: { ...migratedAppearanceValue.session.preferences, aiChatSuggestionsEnabled: true } } }
+      : migratedAppearanceValue;
     if (
       isRecord(parsedValue) === false
       || parsedValue.version !== WARM_START_SNAPSHOT_VERSION

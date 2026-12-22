@@ -110,6 +110,7 @@ class AccentColorViewModel(
                                 theme = null,
                                 followSystemAppearance = null,
                                 reviewReactionAnimationsEnabled = null,
+                                aiChatSuggestionsEnabled = null,
                                 productAnalyticsEnabled = null,
                                 locale = null,
                                 firstReviewOnboardingCompleted = null,

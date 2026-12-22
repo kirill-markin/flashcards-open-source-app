@@ -81,6 +81,7 @@ struct CloudAccountContext: Hashable, Sendable {
     let identity: CloudAccountIdentity
     let email: String?
     let preferences: AccountPreferences
+    let aiChatSuggestionsRevision: String?
     let reviewPrompts: ReviewPromptRemoteConfigJSON?
 
     init(userId: String, email: String?, preferences: AccountPreferences) {
@@ -89,6 +90,7 @@ struct CloudAccountContext: Hashable, Sendable {
             identity: CloudAccountIdentity(originalUserId: userId, canonicalAccountId: nil, linkedAccountIds: nil),
             email: email,
             preferences: preferences,
+            aiChatSuggestionsRevision: nil,
             reviewPrompts: nil
         )
     }
@@ -98,12 +100,14 @@ struct CloudAccountContext: Hashable, Sendable {
         identity: CloudAccountIdentity,
         email: String?,
         preferences: AccountPreferences,
+        aiChatSuggestionsRevision: String?,
         reviewPrompts: ReviewPromptRemoteConfigJSON?
     ) {
         self.userId = userId
         self.identity = identity
         self.email = email
         self.preferences = preferences
+        self.aiChatSuggestionsRevision = aiChatSuggestionsRevision
         self.reviewPrompts = reviewPrompts
     }
 }
@@ -127,6 +131,7 @@ private func makeCloudAccountContext(
     )
     var preferences = AccountPreferences(
         reviewReactionAnimationsEnabled: meResponse.preferences.reviewReactionAnimationsEnabled,
+        aiChatSuggestionsEnabled: meResponse.preferences.aiChatSuggestionsEnabled,
         productAnalyticsEnabled: meResponse.preferences.productAnalyticsEnabled,
         accentColor: meResponse.preferences.accentColor,
         theme: meResponse.preferences.theme,
@@ -143,6 +148,7 @@ private func makeCloudAccountContext(
         identity: identity,
         email: meResponse.profile.email,
         preferences: preferences,
+        aiChatSuggestionsRevision: meResponse.preferences.aiChatSuggestionsRevision,
         reviewPrompts: meResponse.reviewPrompts
     )
 }

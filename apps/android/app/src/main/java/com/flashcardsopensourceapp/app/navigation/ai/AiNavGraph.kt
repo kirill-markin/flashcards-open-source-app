@@ -444,6 +444,7 @@ internal fun sharedAiViewModel(
             recentTagBadges = appGraph.recentTagBadges,
             workspaceRepository = appGraph.workspaceRepository,
             cloudAccountRepository = appGraph.cloudAccountRepository,
+            composerSuggestionsEnabled = appGraph.aiChatSuggestionsEnabled,
             appVersion = appGraph.appPackageInfo.versionName,
             versionCode = appGraph.appPackageInfo.longVersionCode.toInt(),
             observability = appGraph.observability,

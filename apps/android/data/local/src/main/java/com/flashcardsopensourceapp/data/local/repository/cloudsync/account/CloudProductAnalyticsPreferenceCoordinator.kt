@@ -96,6 +96,7 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
                     theme = null,
                     followSystemAppearance = null,
                     reviewReactionAnimationsEnabled = null,
+                    aiChatSuggestionsEnabled = null,
                     productAnalyticsEnabled = enabled,
                     productAnalyticsEnabledOrigin = origin,
                     locale = null,

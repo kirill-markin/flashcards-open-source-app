@@ -9,6 +9,7 @@ import {
   type AccountPreferences,
   type ReviewTimingPreferences,
 } from "../../../auth/ensureUser";
+import { transactionWithUserScope, transactionWithWorkspaceScope } from "../../../database";
 import { createGuestSession } from "../../../guestAuth";
 import { HttpError } from "../../../shared/errors";
 import { createSystemRoutes } from "../index";
@@ -60,6 +61,7 @@ test("accent migration preserves custom colors and accent and appearance persist
 
     for (const body of [
       { reviewReactionAnimationsEnabled: false },
+      { aiChatSuggestionsEnabled: false },
       { analyticsConsent: "declined" },
       { productAnalyticsEnabled: false },
     ]) {
@@ -74,6 +76,8 @@ test("accent migration preserves custom colors and accent and appearance persist
       theme: "light",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: false,
+      aiChatSuggestionsEnabled: false,
+      aiChatSuggestionsRevision: reloaded.preferences.aiChatSuggestionsRevision,
       firstReviewOnboardingCompleted: false,
       firstCardAdditionOnboardingCompleted: false,
       firstCardAdditionOnboardingResetAt: null,
@@ -179,6 +183,40 @@ test("signed-in accounts keep independent delays and one shared Practice Later i
       await ownerPool.end();
     }
   }
+});
+
+test("only uninterrupted single-owner installations can import a pre-migration Off under runtime RLS", async () => {
+  const userId = "suggestions-a";
+  const other = "suggestions-b";
+  const installation = (id: number) => `28900000-0000-4000-8000-00000000000${id}`;
+  const claim = (owner: string) => transactionWithUserScope({ userId: owner }, async (executor) => {
+    const result = await executor.query("SELECT claim_status FROM sync.claim_installation($1, 'web', $2, NULL, NULL, NULL)",
+      [installation(3), owner]);
+    assert.equal(result.rows[0].claim_status, "reassigned");
+  });
+  const migrate = async (id: number) => updateAccountPreferences(userId, parseAccountPreferencesInput({
+    aiChatSuggestionsEnabled: false, legacySuggestionsSource: installation(id),
+  }));
+  assert.equal((await migrate(2)).aiChatSuggestionsRevision, null);
+  await claim(other);
+  assert.equal((await migrate(3)).aiChatSuggestionsRevision, null);
+  await claim(userId);
+  assert.equal((await migrate(3)).aiChatSuggestionsRevision, null);
+
+  const workspaceId = (await ensureUserProfile(other, null)).selectedWorkspaceId;
+  assert.ok(workspaceId);
+  await transactionWithWorkspaceScope({ userId: other, workspaceId }, async (executor) => {
+    const hidden = await executor.query("SELECT 1 FROM sync.installations WHERE installation_id = $1", [installation(4)]);
+    assert.equal(hidden.rows.length, 0);
+    await executor.query(
+      `INSERT INTO sync.workspace_replicas(replica_id,workspace_id,user_id,actor_kind,installation_id,platform)
+       VALUES (gen_random_uuid(),$1,$2,'client_installation',$3,'web')`, [workspaceId, other, installation(4)],
+    );
+  });
+  assert.equal((await migrate(4)).aiChatSuggestionsRevision, null);
+  assert.equal((await migrate(1)).aiChatSuggestionsEnabled, false);
+  const explicit = await updateAccountPreferences(userId, parseAccountPreferencesInput({ aiChatSuggestionsEnabled: true }));
+  assert.deepEqual(await migrate(1), explicit);
 });
 
 test("guest HTTP preferences persist appearance and review timing and reject invalid values without changing settings", async () => {
@@ -307,11 +345,38 @@ test("guest HTTP preferences persist appearance and review timing and reject inv
     assert.deepEqual(oldPatchPreferences, {
       ...expected,
       reviewReactionAnimationsEnabled: false,
+      aiChatSuggestionsEnabled: true,
       firstCardAdditionOnboardingCompleted: true,
       firstCardAdditionOnboardingResetAt: resetAt,
     });
+    const saveSuggestions = async (body: Record<string, boolean | string>): Promise<AccountPreferences> => {
+      const response = await app.request("http://localhost/me/preferences", {
+        method: "PATCH", headers, body: JSON.stringify(body),
+      });
+      assert.equal(response.status, 200);
+      return (await response.json() as { preferences: AccountPreferences }).preferences;
+    };
+    const checkout = { aiChatSuggestionsEnabled: false, legacySuggestionsSource: "checkout" };
+    assert.deepEqual(await saveSuggestions({ ...checkout, legacySuggestionsSource: randomUUID() }), oldPatchPreferences);
+    const imported = await saveSuggestions(checkout);
+    assert.equal(imported.aiChatSuggestionsEnabled, false);
+    assert.ok(imported.aiChatSuggestionsRevision);
+    const earlier = await saveSuggestions({ aiChatSuggestionsEnabled: true });
+    assert.ok(earlier.aiChatSuggestionsRevision);
+    const current = await saveSuggestions({ aiChatSuggestionsEnabled: true });
+    assert.ok(current.aiChatSuggestionsRevision);
+    assert.notEqual(current.aiChatSuggestionsRevision, earlier.aiChatSuggestionsRevision);
+    assert.deepEqual(await saveSuggestions(checkout), current);
+    const stale = await saveSuggestions({ ...checkout, expectedSuggestionsRevision: earlier.aiChatSuggestionsRevision,
+      theme: "dark", reviewReactionAnimationsEnabled: true });
+    assert.deepEqual(stale, { ...current, theme: "dark", followSystemAppearance: false, reviewReactionAnimationsEnabled: true });
+    const purchase = { ...checkout, expectedSuggestionsRevision: current.aiChatSuggestionsRevision };
+    const accepted = await saveSuggestions(purchase);
+    assert.equal(accepted.aiChatSuggestionsEnabled, false);
+    assert.notEqual(accepted.aiChatSuggestionsRevision, current.aiChatSuggestionsRevision);
+    assert.deepEqual(await saveSuggestions(purchase), accepted);
     const persisted = (await ensureUserProfile(guest.userId, null)).preferences;
-    assert.deepEqual(persisted, { ...oldPatchPreferences, analyticsConsent: null, productAnalyticsEnabled: null });
+    assert.deepEqual(persisted, { ...accepted, analyticsConsent: null, productAnalyticsEnabled: null });
   } finally {
     try {
       if (previousAuthMode === undefined) {
@@ -404,6 +469,7 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
+      aiChatSuggestionsEnabled: null,
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
@@ -420,6 +486,7 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
+      aiChatSuggestionsEnabled: null,
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
@@ -438,6 +505,7 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
+      aiChatSuggestionsEnabled: null,
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
@@ -492,6 +560,7 @@ test("a reconciliation cannot switch product analytics back on and a stored null
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
+      aiChatSuggestionsEnabled: null,
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
@@ -508,6 +577,7 @@ test("a reconciliation cannot switch product analytics back on and a stored null
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
+      aiChatSuggestionsEnabled: null,
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
@@ -527,6 +597,7 @@ test("a reconciliation cannot switch product analytics back on and a stored null
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
+      aiChatSuggestionsEnabled: null,
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
@@ -579,6 +650,7 @@ test("a reconciliation still switches product analytics off, and one PATCH carri
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
+      aiChatSuggestionsEnabled: null,
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
@@ -597,6 +669,7 @@ test("a reconciliation still switches product analytics off, and one PATCH carri
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
+      aiChatSuggestionsEnabled: null,
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",

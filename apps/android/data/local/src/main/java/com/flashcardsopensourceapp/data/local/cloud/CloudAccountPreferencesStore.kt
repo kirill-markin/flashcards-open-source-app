@@ -28,6 +28,7 @@ private const val accentColorKey: String = "accent-color"
 private const val themeKey: String = "theme"
 private const val followSystemAppearanceKey: String = "follow-system-appearance"
 private const val reviewReactionAnimationsEnabledKey: String = "review-reaction-animations-enabled"
+private const val aiChatSuggestionsEnabledKey: String = "ai-chat-suggestions-enabled"
 private const val reviewTimingKey = "review-timing"
 private const val productAnalyticsEnabledKey: String = "product-analytics-enabled"
 private const val productAnalyticsEnabledPendingPushKey: String = "product-analytics-enabled-pending-push"
@@ -374,7 +375,8 @@ internal class CloudAccountPreferencesStore(
                 accentColor = preferences.accentColor,
                 theme = preferences.theme,
                 followSystemAppearance = preferences.followSystemAppearance,
-                reviewReactionAnimationsEnabled = preferences.reviewReactionAnimationsEnabled
+                reviewReactionAnimationsEnabled = preferences.reviewReactionAnimationsEnabled,
+                aiChatSuggestionsEnabled = preferences.aiChatSuggestionsEnabled
             )
         }
     }
@@ -384,6 +386,7 @@ internal class CloudAccountPreferencesStore(
         putString(themeKey, preferences.theme.wireValue)
         putBoolean(followSystemAppearanceKey, preferences.followSystemAppearance)
         putBoolean(reviewReactionAnimationsEnabledKey, preferences.reviewReactionAnimationsEnabled)
+        putBoolean(aiChatSuggestionsEnabledKey, preferences.aiChatSuggestionsEnabled)
     }
 
     private fun writeAccountPreferences(
@@ -571,6 +574,7 @@ internal class CloudAccountPreferencesStore(
                 remove(themeKey)
                 remove(followSystemAppearanceKey)
                 remove(reviewReactionAnimationsEnabledKey)
+                remove(aiChatSuggestionsEnabledKey)
                 // The verdict belonged to the identity being left, not to the answer.
                 remove(productAnalyticsEnabledPushRefusedKey)
                 if (carriedProductAnalyticsEnabled != false) {
@@ -644,6 +648,7 @@ internal class CloudAccountPreferencesStore(
                 reviewReactionAnimationsEnabledKey,
                 true
             ),
+            aiChatSuggestionsEnabled = metadataPreferences.getBoolean(aiChatSuggestionsEnabledKey, true),
             // Absent is "nobody answered" and stays null; only a stored false opts out.
             productAnalyticsEnabled = if (metadataPreferences.contains(productAnalyticsEnabledKey)) {
                 metadataPreferences.getBoolean(productAnalyticsEnabledKey, true)

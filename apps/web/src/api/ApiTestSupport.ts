@@ -131,6 +131,7 @@ export function createSessionResponse(overrides: SessionResponseOverrides | null
     theme: "dark",
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,
+    aiChatSuggestionsEnabled: true,
     firstReviewOnboardingCompleted: true,
     analyticsConsent: null,
     productAnalyticsEnabled: null,

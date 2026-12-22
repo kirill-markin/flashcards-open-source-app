@@ -3,7 +3,6 @@ import { clearEntitlementState } from "../../premium/entitlementStore";
 import { isAccountDeletionAttemptStorageKey } from "../../accountDeletion/accountDeletionAttempt";
 import { analyticsEnabledStorageKey, productAnalyticsCollectionStorageKey } from "../../analytics/identity";
 import { clearCatalogChatHandoff } from "../../chat/handoff/catalogChatHandoff";
-import { AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY } from "../../chat/preferences/aiChatPreferencesStorage";
 import {
   CHAT_SESSION_WARM_START_GENERATION_STORAGE_KEY,
   withChatSessionWarmStartLock,
@@ -33,7 +32,6 @@ const APP_LOCAL_STORAGE_KEY_PREFIXES: ReadonlyArray<string> = [
 const PRESERVED_BROWSER_LOCAL_STORAGE_KEYS: ReadonlyArray<string> = [
   INSTALLATION_ID_STORAGE_KEY,
   LOCALE_PREFERENCE_STORAGE_KEY,
-  AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY,
   CHAT_SESSION_WARM_START_GENERATION_STORAGE_KEY,
   TEST_MODE_STORAGE_KEY,
   analyticsEnabledStorageKey,
@@ -234,12 +232,11 @@ export function clearAuthResetRequired(): void {
  * Clears browser-local user state aggressively after logout, account deletion,
  * or a confirmed account switch.
  *
- * The stable installation id, explicit locale preference, AI chat suggestions
- * setting, hidden test-mode flag, and analytics kill switch are intentionally
- * retained because they are browser-scoped preferences rather than user-scoped
- * session state. Keeping them preserves device identity, UI language, local chat
- * UI preferences, local tester tooling, and an explicit analytics opt-out across
- * re-login while still clearing application data.
+ * The stable installation id, explicit locale preference, hidden test-mode flag,
+ * and analytics kill switch are intentionally retained because they are
+ * browser-scoped preferences rather than user-scoped session state. Keeping them
+ * preserves device identity, UI language, local tester tooling, and an explicit
+ * analytics opt-out across re-login while still clearing application data.
  *
  * Both stored analytics answers are retained for the same reason, account
  * deletion included: they are this browser's answers rather than the account's,

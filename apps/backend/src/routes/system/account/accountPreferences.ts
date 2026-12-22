@@ -64,6 +64,12 @@ export async function updateAccountPreferences(
   update: AccountPreferencesUpdate,
 ): Promise<Required<AccountPreferences>> {
   return transactionWithUserScope({ userId }, async (executor) => {
+    const source = update.legacySuggestionsSource;
+    // Lock the same row a concurrent claim or conflicting replica invalidates.
+    const eligible = source === undefined || source === "checkout" || (await executor.query(
+      "SELECT 1 FROM sync.installations WHERE installation_id = $1 AND user_id = $2 AND legacy_suggestions_eligible FOR UPDATE",
+      [source, userId],
+    )).rows.length === 1;
     const profileValues = [
       update.reviewReactionAnimationsEnabled,
       update.analyticsConsent,
@@ -82,7 +88,10 @@ export async function updateAccountPreferences(
       update.practiceGoodSeconds ?? null,
       update.practiceEasySeconds ?? null,
       update.practiceLaterSeconds ?? null,
+      eligible ? update.aiChatSuggestionsEnabled : null,
     ];
+    // Compare inside UPDATE so a concurrent save wins even when it repeats the same value.
+    const saveSuggestions = "$19::BOOLEAN IS NOT NULL AND (NOT $20::BOOLEAN OR ai_chat_suggestions_revision IS NOT DISTINCT FROM $21::UUID)";
     const changedProfile = profileValues.some((value) => value !== null)
       ? await executor.query<AccountPreferencesRow>(
         [
@@ -118,11 +127,13 @@ export async function updateAccountPreferences(
           "practice_hard_seconds = COALESCE($15::INTEGER, practice_hard_seconds),",
           "practice_good_seconds = COALESCE($16::INTEGER, practice_good_seconds),",
           "practice_easy_seconds = COALESCE($17::INTEGER, practice_easy_seconds),",
-          "practice_later_seconds = COALESCE($18::INTEGER, practice_later_seconds)",
+          "practice_later_seconds = COALESCE($18::INTEGER, practice_later_seconds),",
+          `ai_chat_suggestions_enabled = CASE WHEN ${saveSuggestions} THEN $19 ELSE ai_chat_suggestions_enabled END,`,
+          `ai_chat_suggestions_revision = CASE WHEN ${saveSuggestions} THEN gen_random_uuid() ELSE ai_chat_suggestions_revision END`,
           "WHERE user_id = $1",
           `RETURNING ${accountPreferencesColumns}`,
         ].join(" "),
-        [userId, ...profileValues],
+        [userId, ...profileValues, source !== undefined, update.expectedSuggestionsRevision ?? null],
       )
       : null;
 

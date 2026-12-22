@@ -71,6 +71,7 @@ function createAppData(): Mutable<AppDataContextValue> {
         theme: "dark",
         followSystemAppearance: false,
         reviewReactionAnimationsEnabled: true,
+        aiChatSuggestionsEnabled: true,
         firstReviewOnboardingCompleted: true,
       },
       profile: {
@@ -115,6 +116,7 @@ function createAppData(): Mutable<AppDataContextValue> {
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
+      aiChatSuggestionsEnabled: true,
       firstReviewOnboardingCompleted: true,
     })),
     refreshConnectedAccount: vi.fn(async (): Promise<void> => undefined),
