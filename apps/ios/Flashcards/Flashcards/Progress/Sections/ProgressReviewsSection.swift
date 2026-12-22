@@ -449,22 +449,17 @@ private struct ProgressReviewsPaceRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(
-                    String(
-                        localized: "progress.screen.last_7_days",
-                        defaultValue: "Last 7 days",
-                        table: "Foundation",
-                        comment: "Progress label for the rolling 7 local days ending today"
-                    )
-                )
-                .font(.subheadline)
-                Spacer(minLength: 12)
-                Text(progressReviewsPerDayLabel(reviewsPerDay: self.pace.lastSevenDaysAveragePerDay))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
-                if let baseline = self.pace.baseline {
-                    ProgressReviewsPaceChange(percentChange: baseline.percentChange)
+            // A narrow column in a wordy language gives the change its own line instead of cutting it short.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    self.averageRow
+                    self.change
+                }
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        self.averageRow
+                    }
+                    self.change
                 }
             }
             .accessibilityElement(children: .combine)
@@ -487,6 +482,30 @@ private struct ProgressReviewsPaceRows: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var averageRow: some View {
+        Text(
+            String(
+                localized: "progress.screen.last_7_days",
+                defaultValue: "Last 7 days",
+                table: "Foundation",
+                comment: "Progress label for the rolling 7 local days ending today"
+            )
+        )
+        .font(.subheadline)
+        Spacer(minLength: 12)
+        Text(progressReviewsPerDayLabel(reviewsPerDay: self.pace.lastSevenDaysAveragePerDay))
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private var change: some View {
+        if let baseline = self.pace.baseline {
+            ProgressReviewsPaceChange(percentChange: baseline.percentChange)
         }
     }
 }
