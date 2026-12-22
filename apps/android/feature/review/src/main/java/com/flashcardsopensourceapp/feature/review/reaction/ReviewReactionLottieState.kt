@@ -128,232 +128,100 @@ private data class ReviewReactionLottieAssetConfiguration(
 
 private val reviewReactionLottieAssetConfigurations: List<ReviewReactionLottieAssetConfiguration> = listOf(
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_RAIN_CLOUD,
-        rawResourceId = R.raw.review_again_rain_cloud,
-        assetName = "review_again_rain_cloud",
-        frameScale = 0.62f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_TORNADO,
-        rawResourceId = R.raw.review_again_tornado,
-        assetName = "review_again_tornado",
-        frameScale = 0.58f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_WIND_FACE,
-        rawResourceId = R.raw.review_again_wind_face,
-        assetName = "review_again_wind_face",
-        frameScale = 0.56f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_SNOWFLAKE,
-        rawResourceId = R.raw.review_again_snowflake,
-        assetName = "review_again_snowflake",
-        frameScale = 0.56f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_SNAIL_CRAWL,
+        variant = ReviewReactionVariant.AGAIN_SNAIL,
         rawResourceId = R.raw.review_again_snail,
         assetName = "review_again_snail",
-        frameScale = 0.58f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_TURTLE,
-        rawResourceId = R.raw.review_again_turtle,
-        assetName = "review_again_turtle",
-        frameScale = 0.58f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_WILTED_FLOWER,
-        rawResourceId = R.raw.review_again_wilted_flower,
-        assetName = "review_again_wilted_flower",
-        frameScale = 0.56f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_SPIDER,
-        rawResourceId = R.raw.review_again_spider,
-        assetName = "review_again_spider",
-        frameScale = 0.54f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_RAT,
-        rawResourceId = R.raw.review_again_rat,
-        assetName = "review_again_rat",
-        frameScale = 0.56f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.AGAIN_WORM_WIGGLE,
-        rawResourceId = R.raw.review_again_worm,
-        assetName = "review_again_worm",
-        frameScale = 0.58f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_TIGER,
-        rawResourceId = R.raw.review_hard_tiger,
-        assetName = "review_hard_tiger",
         frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_T_REX,
-        rawResourceId = R.raw.review_hard_t_rex,
-        assetName = "review_hard_t_rex",
+        variant = ReviewReactionVariant.AGAIN_HEDGEHOG,
+        rawResourceId = R.raw.review_again_hedgehog,
+        assetName = "review_again_hedgehog",
         frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_SHARK,
-        rawResourceId = R.raw.review_hard_shark,
-        assetName = "review_hard_shark",
+        variant = ReviewReactionVariant.AGAIN_GHOST,
+        rawResourceId = R.raw.review_again_ghost,
+        assetName = "review_again_ghost",
         frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_OX_CHARGE,
-        rawResourceId = R.raw.review_hard_ox,
-        assetName = "review_hard_ox",
-        frameScale = 0.58f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_RACEHORSE_GALLOP,
-        rawResourceId = R.raw.review_hard_racehorse,
-        assetName = "review_hard_racehorse",
+        variant = ReviewReactionVariant.AGAIN_SPROUT,
+        rawResourceId = R.raw.review_again_sprout,
+        assetName = "review_again_sprout",
         frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_SNAKE,
-        rawResourceId = R.raw.review_hard_snake,
-        assetName = "review_hard_snake",
-        frameScale = 0.58f
+        variant = ReviewReactionVariant.HARD_DRAGON,
+        rawResourceId = R.raw.review_hard_dragon,
+        assetName = "review_hard_dragon",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_VOLCANO_ERUPTION,
-        rawResourceId = R.raw.review_hard_volcano,
-        assetName = "review_hard_volcano",
-        frameScale = 0.64f
+        variant = ReviewReactionVariant.HARD_CRAB,
+        rawResourceId = R.raw.review_hard_crab,
+        assetName = "review_hard_crab",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_SCORPION,
-        rawResourceId = R.raw.review_hard_scorpion,
-        assetName = "review_hard_scorpion",
-        frameScale = 0.56f
+        variant = ReviewReactionVariant.HARD_MOLE,
+        rawResourceId = R.raw.review_hard_mole,
+        assetName = "review_hard_mole",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_PAW_PRINTS,
-        rawResourceId = R.raw.review_hard_paw_prints,
-        assetName = "review_hard_paw_prints",
-        frameScale = 0.56f
+        variant = ReviewReactionVariant.HARD_YETI,
+        rawResourceId = R.raw.review_hard_yeti,
+        assetName = "review_hard_yeti",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.HARD_ROOSTER,
-        rawResourceId = R.raw.review_hard_rooster,
-        assetName = "review_hard_rooster",
-        frameScale = 0.58f
+        variant = ReviewReactionVariant.GOOD_CAT,
+        rawResourceId = R.raw.review_good_cat,
+        assetName = "review_good_cat",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_OTTER,
-        rawResourceId = R.raw.review_good_otter,
-        assetName = "review_good_otter",
-        frameScale = 0.58f
+        variant = ReviewReactionVariant.GOOD_FROG,
+        rawResourceId = R.raw.review_good_frog,
+        assetName = "review_good_frog",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_OWL,
-        rawResourceId = R.raw.review_good_owl,
-        assetName = "review_good_owl",
-        frameScale = 0.56f
+        variant = ReviewReactionVariant.GOOD_PENGUIN,
+        rawResourceId = R.raw.review_good_penguin,
+        assetName = "review_good_penguin",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_RABBIT,
-        rawResourceId = R.raw.review_good_rabbit,
-        assetName = "review_good_rabbit",
-        frameScale = 0.56f
+        variant = ReviewReactionVariant.GOOD_FOX,
+        rawResourceId = R.raw.review_good_fox,
+        assetName = "review_good_fox",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_SEAL,
-        rawResourceId = R.raw.review_good_seal,
-        assetName = "review_good_seal",
-        frameScale = 0.58f
+        variant = ReviewReactionVariant.EASY_AXOLOTL,
+        rawResourceId = R.raw.review_easy_axolotl,
+        assetName = "review_easy_axolotl",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_SERVICE_DOG,
-        rawResourceId = R.raw.review_good_service_dog,
-        assetName = "review_good_service_dog",
-        frameScale = 0.58f
+        variant = ReviewReactionVariant.EASY_JACKALOPE,
+        rawResourceId = R.raw.review_easy_jackalope,
+        assetName = "review_easy_jackalope",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_POODLE,
-        rawResourceId = R.raw.review_good_poodle,
-        assetName = "review_good_poodle",
-        frameScale = 0.56f
+        variant = ReviewReactionVariant.EASY_MOTH,
+        rawResourceId = R.raw.review_easy_moth,
+        assetName = "review_easy_moth",
+        frameScale = 0.62f
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_CHIMPANZEE,
-        rawResourceId = R.raw.review_good_chimpanzee,
-        assetName = "review_good_chimpanzee",
-        frameScale = 0.56f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_WHALE,
-        rawResourceId = R.raw.review_good_whale,
-        assetName = "review_good_whale",
-        frameScale = 0.58f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_PEACOCK,
-        rawResourceId = R.raw.review_good_peacock,
-        assetName = "review_good_peacock",
-        frameScale = 0.58f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.GOOD_PIG,
-        rawResourceId = R.raw.review_good_pig,
-        assetName = "review_good_pig",
-        frameScale = 0.56f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.EASY_SUNRISE,
-        rawResourceId = R.raw.review_easy_sunrise,
-        assetName = "review_easy_sunrise",
-        frameScale = 0.64f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.EASY_SUNRISE_OVER_MOUNTAINS,
-        rawResourceId = R.raw.review_easy_sunrise_over_mountains,
-        assetName = "review_easy_sunrise_over_mountains",
-        frameScale = 0.64f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.EASY_ROSE_BLOOM,
-        rawResourceId = R.raw.review_easy_rose,
-        assetName = "review_easy_rose",
-        frameScale = 0.58f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.EASY_PEACE,
-        rawResourceId = R.raw.review_easy_peace,
-        assetName = "review_easy_peace",
-        frameScale = 0.56f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.EASY_PLANT,
-        rawResourceId = R.raw.review_easy_plant,
-        assetName = "review_easy_plant",
-        frameScale = 0.58f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.EASY_RAINBOW_STREAK,
-        rawResourceId = R.raw.review_easy_rainbow,
-        assetName = "review_easy_rainbow",
-        frameScale = 0.64f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.EASY_PHOENIX_RISE,
+        variant = ReviewReactionVariant.EASY_PHOENIX,
         rawResourceId = R.raw.review_easy_phoenix,
         assetName = "review_easy_phoenix",
-        frameScale = 0.64f
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant = ReviewReactionVariant.EASY_UNICORN_FLYBY,
-        rawResourceId = R.raw.review_easy_unicorn,
-        assetName = "review_easy_unicorn",
-        frameScale = 0.52f
+        frameScale = 0.62f
     )
 )
 

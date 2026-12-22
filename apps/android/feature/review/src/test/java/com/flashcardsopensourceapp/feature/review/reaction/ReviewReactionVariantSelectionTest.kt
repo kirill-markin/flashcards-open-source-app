@@ -19,59 +19,37 @@ private val expectedReviewReactionDistributions: List<ExpectedReviewReactionDist
     ExpectedReviewReactionDistribution(
         rating = ReviewRating.AGAIN,
         entries = listOf(
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_RAIN_CLOUD, 32),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_TORNADO, 26),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_WIND_FACE, 24),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_SNOWFLAKE, 18),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_SNAIL_CRAWL, 18),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_TURTLE, 16),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_WILTED_FLOWER, 12),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_SPIDER, 8),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_RAT, 8),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_WORM_WIGGLE, 6)
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_SNAIL, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_HEDGEHOG, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_GHOST, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.AGAIN_SPROUT, 25)
         )
     ),
     ExpectedReviewReactionDistribution(
         rating = ReviewRating.HARD,
         entries = listOf(
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_TIGER, 32),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_T_REX, 26),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_SHARK, 22),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_OX_CHARGE, 20),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_RACEHORSE_GALLOP, 18),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_SNAKE, 16),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_VOLCANO_ERUPTION, 14),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_SCORPION, 10),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_PAW_PRINTS, 8),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_ROOSTER, 8)
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_DRAGON, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_CRAB, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_MOLE, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.HARD_YETI, 25)
         )
     ),
     ExpectedReviewReactionDistribution(
         rating = ReviewRating.GOOD,
         entries = listOf(
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_OTTER, 32),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_OWL, 28),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_RABBIT, 26),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_SEAL, 24),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_SERVICE_DOG, 24),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_POODLE, 20),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_CHIMPANZEE, 18),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_WHALE, 16),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_PEACOCK, 12),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_PIG, 10)
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_CAT, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_FROG, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_PENGUIN, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.GOOD_FOX, 25)
         )
     ),
     ExpectedReviewReactionDistribution(
         rating = ReviewRating.EASY,
         entries = listOf(
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_SUNRISE, 34),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_SUNRISE_OVER_MOUNTAINS, 34),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_ROSE_BLOOM, 30),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_PEACE, 28),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_PLANT, 26),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_RAINBOW_STREAK, 24),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_PHOENIX_RISE, 18),
-            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_UNICORN_FLYBY, 12)
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_AXOLOTL, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_JACKALOPE, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_MOTH, 25),
+            ExpectedReviewReactionDistributionEntry(ReviewReactionVariant.EASY_PHOENIX, 25)
         )
     )
 )
@@ -113,22 +91,22 @@ class ReviewReactionVariantSelectionTest {
         val firstEvent = makeTestReactionEvent(
             id = "reaction-1",
             rating = ReviewRating.AGAIN,
-            variant = ReviewReactionVariant.AGAIN_WORM_WIGGLE
+            variant = ReviewReactionVariant.AGAIN_SPROUT
         )
         val secondEvent = makeTestReactionEvent(
             id = "reaction-2",
             rating = ReviewRating.HARD,
-            variant = ReviewReactionVariant.HARD_OX_CHARGE
+            variant = ReviewReactionVariant.HARD_MOLE
         )
         val thirdEvent = makeTestReactionEvent(
             id = "reaction-3",
             rating = ReviewRating.GOOD,
-            variant = ReviewReactionVariant.GOOD_OWL
+            variant = ReviewReactionVariant.GOOD_FROG
         )
         val fourthEvent = makeTestReactionEvent(
             id = "reaction-4",
             rating = ReviewRating.EASY,
-            variant = ReviewReactionVariant.EASY_ROSE_BLOOM
+            variant = ReviewReactionVariant.EASY_MOTH
         )
 
         val result = appendReviewReactionEvent(
@@ -146,7 +124,7 @@ class ReviewReactionVariantSelectionTest {
             makeReviewReactionEventForReadyVariants(
                 id = "reaction-1",
                 rating = ReviewRating.GOOD,
-                preferredVariant = ReviewReactionVariant.GOOD_OWL,
+                preferredVariant = ReviewReactionVariant.GOOD_FROG,
                 readyVariants = emptySet(),
                 replacementRoll = 0
             )
@@ -158,19 +136,19 @@ class ReviewReactionVariantSelectionTest {
         val result: ReviewReactionEvent? = makeReviewReactionEventForReadyVariants(
             id = "reaction-1",
             rating = ReviewRating.AGAIN,
-            preferredVariant = ReviewReactionVariant.AGAIN_RAIN_CLOUD,
+            preferredVariant = ReviewReactionVariant.AGAIN_SNAIL,
             readyVariants = setOf(
-                ReviewReactionVariant.AGAIN_TURTLE,
-                ReviewReactionVariant.AGAIN_WORM_WIGGLE
+                ReviewReactionVariant.AGAIN_GHOST,
+                ReviewReactionVariant.AGAIN_SPROUT
             ),
-            replacementRoll = 16
+            replacementRoll = 25
         )
 
         assertEquals(
             makeTestReactionEvent(
                 id = "reaction-1",
                 rating = ReviewRating.AGAIN,
-                variant = ReviewReactionVariant.AGAIN_WORM_WIGGLE
+                variant = ReviewReactionVariant.AGAIN_SPROUT
             ),
             result
         )

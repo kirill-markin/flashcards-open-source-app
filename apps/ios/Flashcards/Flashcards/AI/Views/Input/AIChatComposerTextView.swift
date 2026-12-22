@@ -23,6 +23,7 @@ struct AIChatComposerTextView: UIViewRepresentable {
     /// True while a drag the shared attachment rule accepts hovers over the field, which takes it from the chat-root drop.
     @Binding var isAttachmentDropHovering: Bool
     let placeholder: String
+    let hidesPlaceholder: Bool
     let isDisabled: Bool
     let canAttachToDraft: Bool
     let maximumLineCount: Int
@@ -92,6 +93,7 @@ struct AIChatComposerTextView: UIViewRepresentable {
 
         textView.placeholderLabel.text = self.placeholder
         textView.accessibilityLabel = self.placeholder
+        textView.hidesPlaceholder = self.hidesPlaceholder
         textView.canAttachToDraft = self.canAttachToDraft
         textView.onAttachmentItemProviders = self.onAttachmentItemProviders
         #if targetEnvironment(macCatalyst)
@@ -364,6 +366,7 @@ func aiChatComposerNSRange(text: String, selection: TextSelection?) -> NSRange? 
 
 final class AIChatComposerUITextView: UITextView {
     let placeholderLabel = UILabel()
+    var hidesPlaceholder = false
     var canAttachToDraft = false
     var isComposerDisabled = false {
         didSet {
@@ -413,7 +416,7 @@ final class AIChatComposerUITextView: UITextView {
     }
 
     func refreshPlaceholderVisibility() {
-        self.placeholderLabel.isHidden = self.text.isEmpty == false
+        self.placeholderLabel.isHidden = self.hidesPlaceholder || self.text.isEmpty == false
     }
 
     override func didMoveToWindow() {

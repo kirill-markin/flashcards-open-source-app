@@ -21,6 +21,7 @@ import {
 } from "../../localDb/diagnostics/localSyncDiagnostics";
 import { MobileAppPromotionDialog } from "../review/mobileAppPromo/MobileAppPromotionDialog";
 import {
+  allReviewReactionVariantDistributionEntries,
   appendReviewReactionEvent,
   matchesReducedReviewReactionMotion,
   reviewReactionCleanupDelayMillis,
@@ -75,7 +76,7 @@ const probabilityFormatOptions: Readonly<Intl.NumberFormatOptions> = {
 
 export function TestSettingsScreen(): ReactElement {
   const presentPremium = usePremiumPresenter();
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const workspacePath = useWorkspacePath();
   const { showTechnicalErrorPreview } = useAppErrorDialog();
   const [isMobileAppPromotionDialogOpen, setIsMobileAppPromotionDialogOpen] = useState<boolean>(false);
@@ -106,7 +107,7 @@ export function TestSettingsScreen(): ReactElement {
             <SettingsNavigationCard
               title={t("settingsTest.animations.title")}
               description={t("settingsTest.animations.description")}
-              value={t("settingsTest.animations.value")}
+              value={formatNumber(allReviewReactionVariantDistributionEntries.length)}
               to={workspacePath(settingsTestAnimationsRoute)}
               testId="test-settings-animations-row"
             />

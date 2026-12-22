@@ -41,8 +41,11 @@ struct ReviewSelectableTextView: UIViewRepresentable {
         case .mathText: "math"
         }
         let identity = "\(self.activeReviewCardId ?? "")-\(self.renderingSide.rawValue)-\(representation)-\(self.sourceText)-\(font.fontName)-\(font.pointSize)-\(font.fontDescriptor.symbolicTraits.rawValue)-\(color.cgColor.components ?? [])-\(self.isSelectable)-\(String(describing: self.lineLimit))-\(context.environment.colorScheme)-\(context.environment.displayScale)"
-        guard context.coordinator.identity != identity else { return }
+        let textScale = context.environment.readingTextScale
+        let isResizing = context.coordinator.identity == identity
+        guard isResizing == false || context.coordinator.textScale != textScale else { return }
         context.coordinator.identity = identity
+        context.coordinator.textScale = textScale
         context.coordinator.pendingMeasurement = nil
 
         let render = self.activeReviewCardId.map { cardId in
@@ -75,9 +78,14 @@ struct ReviewSelectableTextView: UIViewRepresentable {
         view.isSelectable = self.isSelectable
         view.textContainer.maximumNumberOfLines = self.lineLimit ?? 0
         view.textContainer.lineBreakMode = self.lineLimit == nil ? .byWordWrapping : .byTruncatingTail
-        view.resignFirstResponder()
+        // Restoring a selection claims focus, so only a focused view keeps its selection on resize.
+        let keepsSelection = isResizing && view.isFirstResponder
+        let selectedRange = keepsSelection ? view.selectedRange : NSRange(location: 0, length: 0)
+        if keepsSelection == false {
+            view.resignFirstResponder()
+        }
         view.applyReviewContent(attributedText)
-        view.selectedRange = NSRange(location: 0, length: 0)
+        view.selectedRange = selectedRange
         if self.textFont == nil {
             view.accessibilityIdentifier = self.surfaceStyle == .front
                 ? UITestIdentifier.reviewFrontSelectableText : UITestIdentifier.reviewBackSelectableText
@@ -113,6 +121,7 @@ struct ReviewSelectableTextView: UIViewRepresentable {
 
     final class Coordinator {
         var identity: String?
+        var textScale: CGFloat?
         var pendingMeasurement: ReviewRenderingObservation.Render?
     }
 }

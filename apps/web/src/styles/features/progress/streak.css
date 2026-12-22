@@ -115,7 +115,6 @@ button.progress-streak-chip:focus-visible {
   display: grid;
   place-items: center;
   min-height: 42px;
-  aspect-ratio: 1;
 }
 
 .progress-streak-marker {

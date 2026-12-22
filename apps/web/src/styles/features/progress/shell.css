@@ -12,8 +12,8 @@
 
 .progress-layout {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   align-items: start;
 }
 
@@ -51,24 +51,27 @@
     width: 100%;
   }
 
-  .progress-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
-
   .progress-section {
     padding: 16px;
   }
 }
 
-@container progress-panel (max-width: 1400px) {
+/* Each section spans its measured height in 1px rows, so grid auto-placement puts the next one, in
+   reading order, right below the shortest column. */
+@container progress-panel (width > 740px) {
   .progress-layout {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1px;
+    gap: 0 16px;
+  }
+
+  .progress-section {
+    grid-row-end: span var(--progress-section-row-span, 1);
   }
 }
 
-@container progress-panel (max-width: 740px) {
+@container progress-panel (width > 1400px) {
   .progress-layout {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

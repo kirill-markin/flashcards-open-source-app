@@ -26,12 +26,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.flashcardsopensourceapp.core.ui.components.SectionTitle
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptConfig
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptId
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptSettings
+import java.text.NumberFormat
 
 const val testSettingsPremiumPreviewTag: String = "test_premium_preview"
 const val testSettingsAiLimitPreviewTag: String = "test_ai_limit_preview"
@@ -53,6 +55,7 @@ enum class TestReviewPromptPreview(val promptId: ReviewPromptId, val variant: St
 fun TestSettingsRoute(
     onPreviewPremium: () -> Unit,
     onPreviewAiLimit: () -> Unit,
+    animationCount: Int,
     onOpenAnimations: () -> Unit,
     onShowTechnicalErrorDialogPreview: () -> Unit,
     onOpenNotificationDiagnostics: () -> Unit,
@@ -105,7 +108,8 @@ fun TestSettingsRoute(
                             Text(stringResource(R.string.settings_test_animations_title))
                         },
                         supportingContent = {
-                            Text(stringResource(R.string.settings_test_animations_summary))
+                            val locale = LocalConfiguration.current.locales[0]
+                            Text(NumberFormat.getIntegerInstance(locale).format(animationCount))
                         },
                         leadingContent = {
                             Icon(

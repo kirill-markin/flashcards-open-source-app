@@ -1,12 +1,12 @@
 {
-  "data" : [
+  "data": [
     {
-      "filename" : "review_again_snail.json",
-      "idiom" : "universal"
+      "filename": "review_again_snail.json",
+      "idiom": "universal"
     }
   ],
-  "info" : {
-    "author" : "xcode",
-    "version" : 1
+  "info": {
+    "author": "xcode",
+    "version": 1
   }
 }
