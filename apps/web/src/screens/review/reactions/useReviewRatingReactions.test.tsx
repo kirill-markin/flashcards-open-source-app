@@ -64,16 +64,10 @@ describe("useReviewRatingReactions", () => {
     vi.useFakeTimers();
     readyLottieVariants.clear();
     for (const variant of [
-      "goodOtter",
-      "goodOwl",
-      "goodRabbit",
-      "goodSeal",
-      "goodServiceDog",
-      "goodPoodle",
-      "goodChimpanzee",
-      "goodWhale",
-      "goodPeacock",
-      "goodPig",
+      "goodCat",
+      "goodFrog",
+      "goodPenguin",
+      "goodFox",
     ]) {
       readyLottieVariants.add(variant);
     }
@@ -163,7 +157,7 @@ describe("useReviewRatingReactions", () => {
     ]);
 
     await act(async () => {
-      vi.advanceTimersByTime(2879);
+      vi.advanceTimersByTime(2079);
     });
 
     expect(requireLatestResult().events).toHaveLength(3);
@@ -212,7 +206,7 @@ describe("useReviewRatingReactions", () => {
 
   it("uses a ready same-rating variant when the selected variant is not prewarmed", async () => {
     readyLottieVariants.clear();
-    readyLottieVariants.add("goodRabbit");
+    readyLottieVariants.add("goodPenguin");
     vi.mocked(Math.random)
       .mockReturnValueOnce(0)
       .mockReturnValueOnce(0);
@@ -227,12 +221,12 @@ describe("useReviewRatingReactions", () => {
       {
         id: "00000000-0000-4000-8000-000000000001",
         rating: "good",
-        variant: "goodRabbit",
+        variant: "goodPenguin",
       },
     ]);
     expect(reserveReviewReactionLottieRenderMock).toHaveBeenCalledWith(
       "00000000-0000-4000-8000-000000000001",
-      "goodRabbit",
+      "goodPenguin",
     );
   });
 

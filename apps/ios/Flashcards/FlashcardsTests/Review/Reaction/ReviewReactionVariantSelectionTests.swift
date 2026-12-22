@@ -15,59 +15,37 @@ private let expectedReviewReactionDistributions: [ExpectedReviewReactionDistribu
     ExpectedReviewReactionDistribution(
         rating: .again,
         entries: [
-            ExpectedReviewReactionDistributionEntry(variant: .againRainCloud, weight: 32),
-            ExpectedReviewReactionDistributionEntry(variant: .againTornado, weight: 26),
-            ExpectedReviewReactionDistributionEntry(variant: .againWindFace, weight: 24),
-            ExpectedReviewReactionDistributionEntry(variant: .againSnowflake, weight: 18),
-            ExpectedReviewReactionDistributionEntry(variant: .againSnailCrawl, weight: 18),
-            ExpectedReviewReactionDistributionEntry(variant: .againTurtle, weight: 16),
-            ExpectedReviewReactionDistributionEntry(variant: .againWiltedFlower, weight: 12),
-            ExpectedReviewReactionDistributionEntry(variant: .againSpider, weight: 8),
-            ExpectedReviewReactionDistributionEntry(variant: .againRat, weight: 8),
-            ExpectedReviewReactionDistributionEntry(variant: .againWormWiggle, weight: 6)
+            ExpectedReviewReactionDistributionEntry(variant: .againSnail, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .againHedgehog, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .againGhost, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .againSprout, weight: 25)
         ]
     ),
     ExpectedReviewReactionDistribution(
         rating: .hard,
         entries: [
-            ExpectedReviewReactionDistributionEntry(variant: .hardTiger, weight: 32),
-            ExpectedReviewReactionDistributionEntry(variant: .hardTRex, weight: 26),
-            ExpectedReviewReactionDistributionEntry(variant: .hardShark, weight: 22),
-            ExpectedReviewReactionDistributionEntry(variant: .hardOxCharge, weight: 20),
-            ExpectedReviewReactionDistributionEntry(variant: .hardRacehorseGallop, weight: 18),
-            ExpectedReviewReactionDistributionEntry(variant: .hardSnake, weight: 16),
-            ExpectedReviewReactionDistributionEntry(variant: .hardVolcanoEruption, weight: 14),
-            ExpectedReviewReactionDistributionEntry(variant: .hardScorpion, weight: 10),
-            ExpectedReviewReactionDistributionEntry(variant: .hardPawPrints, weight: 8),
-            ExpectedReviewReactionDistributionEntry(variant: .hardRooster, weight: 8)
+            ExpectedReviewReactionDistributionEntry(variant: .hardDragon, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .hardCrab, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .hardMole, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .hardYeti, weight: 25)
         ]
     ),
     ExpectedReviewReactionDistribution(
         rating: .good,
         entries: [
-            ExpectedReviewReactionDistributionEntry(variant: .goodOtter, weight: 32),
-            ExpectedReviewReactionDistributionEntry(variant: .goodOwl, weight: 28),
-            ExpectedReviewReactionDistributionEntry(variant: .goodRabbit, weight: 26),
-            ExpectedReviewReactionDistributionEntry(variant: .goodSeal, weight: 24),
-            ExpectedReviewReactionDistributionEntry(variant: .goodServiceDog, weight: 24),
-            ExpectedReviewReactionDistributionEntry(variant: .goodPoodle, weight: 20),
-            ExpectedReviewReactionDistributionEntry(variant: .goodChimpanzee, weight: 18),
-            ExpectedReviewReactionDistributionEntry(variant: .goodWhale, weight: 16),
-            ExpectedReviewReactionDistributionEntry(variant: .goodPeacock, weight: 12),
-            ExpectedReviewReactionDistributionEntry(variant: .goodPig, weight: 10)
+            ExpectedReviewReactionDistributionEntry(variant: .goodCat, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .goodFrog, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .goodPenguin, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .goodFox, weight: 25)
         ]
     ),
     ExpectedReviewReactionDistribution(
         rating: .easy,
         entries: [
-            ExpectedReviewReactionDistributionEntry(variant: .easySunrise, weight: 34),
-            ExpectedReviewReactionDistributionEntry(variant: .easySunriseOverMountains, weight: 34),
-            ExpectedReviewReactionDistributionEntry(variant: .easyRoseBloom, weight: 30),
-            ExpectedReviewReactionDistributionEntry(variant: .easyPeace, weight: 28),
-            ExpectedReviewReactionDistributionEntry(variant: .easyPlant, weight: 26),
-            ExpectedReviewReactionDistributionEntry(variant: .easyRainbowStreak, weight: 24),
-            ExpectedReviewReactionDistributionEntry(variant: .easyPhoenixRise, weight: 18),
-            ExpectedReviewReactionDistributionEntry(variant: .easyUnicornFlyby, weight: 12)
+            ExpectedReviewReactionDistributionEntry(variant: .easyAxolotl, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .easyJackalope, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .easyMoth, weight: 25),
+            ExpectedReviewReactionDistributionEntry(variant: .easyPhoenix, weight: 25)
         ]
     )
 ]
@@ -116,11 +94,11 @@ final class ReviewReactionVariantSelectionTests: XCTestCase {
         XCTAssertEqual(Set(prewarmVariants), Set(configuredVariants))
         XCTAssertEqual(
             Array(prewarmVariants.prefix(4)),
-            [.againRainCloud, .hardTiger, .goodOtter, .easySunrise]
+            [.againSnail, .hardDragon, .goodCat, .easyAxolotl]
         )
         XCTAssertEqual(
             Array(prewarmVariants.dropFirst(4).prefix(4)),
-            [.againTornado, .hardTRex, .goodOwl, .easySunriseOverMountains]
+            [.againHedgehog, .hardCrab, .goodFrog, .easyJackalope]
         )
     }
 
@@ -172,7 +150,7 @@ final class ReviewReactionVariantSelectionTests: XCTestCase {
     }
 
     func testReadyVariantSelectionReturnsNilWhenRatingHasNoReadyVariants() {
-        let readyVariants: Set<ReviewReactionVariant> = [.hardTiger, .goodOwl, .easySunrise]
+        let readyVariants: Set<ReviewReactionVariant> = [.hardDragon, .goodFrog, .easyAxolotl]
 
         XCTAssertEqual(
             reviewReactionReadyVariantTotalWeight(
@@ -191,14 +169,14 @@ final class ReviewReactionVariantSelectionTests: XCTestCase {
     }
 
     func testReadyVariantSelectionUsesReadySameRatingVariantWhenHigherWeightVariantIsPending() {
-        let readyVariants: Set<ReviewReactionVariant> = [.goodOwl]
+        let readyVariants: Set<ReviewReactionVariant> = [.goodFrog]
 
         XCTAssertEqual(
             reviewReactionReadyVariantTotalWeight(
                 rating: .good,
                 readyVariants: readyVariants
             ),
-            28
+            25
         )
         XCTAssertEqual(
             selectReadyReviewReactionVariant(
@@ -206,15 +184,15 @@ final class ReviewReactionVariantSelectionTests: XCTestCase {
                 readyVariants: readyVariants,
                 roll: 0
             ),
-            .goodOwl
+            .goodFrog
         )
         XCTAssertEqual(
             selectReadyReviewReactionVariant(
                 rating: .good,
                 readyVariants: readyVariants,
-                roll: 27
+                roll: 24
             ),
-            .goodOwl
+            .goodFrog
         )
     }
 
@@ -246,7 +224,7 @@ final class ReviewReactionVariantSelectionTests: XCTestCase {
     }
 
     func testAvailableVariantSelectionReturnsNilWhenRatingHasNoAvailableVariants() {
-        let availableVariants: Set<ReviewReactionVariant> = [.hardTiger, .goodOwl, .easySunrise]
+        let availableVariants: Set<ReviewReactionVariant> = [.hardDragon, .goodFrog, .easyAxolotl]
 
         XCTAssertEqual(
             reviewReactionAvailableVariantTotalWeight(
@@ -265,14 +243,14 @@ final class ReviewReactionVariantSelectionTests: XCTestCase {
     }
 
     func testAvailableVariantSelectionCanChooseFailedAssetFallbackCandidate() {
-        let availableVariants: Set<ReviewReactionVariant> = [.goodOtter]
+        let availableVariants: Set<ReviewReactionVariant> = [.goodCat]
 
         XCTAssertEqual(
             reviewReactionAvailableVariantTotalWeight(
                 rating: .good,
                 availableVariants: availableVariants
             ),
-            32
+            25
         )
         XCTAssertEqual(
             selectAvailableReviewReactionVariant(
@@ -280,55 +258,55 @@ final class ReviewReactionVariantSelectionTests: XCTestCase {
                 availableVariants: availableVariants,
                 roll: 0
             ),
-            .goodOtter
+            .goodCat
         )
         XCTAssertEqual(
             selectAvailableReviewReactionVariant(
                 rating: .good,
                 availableVariants: availableVariants,
-                roll: 31
+                roll: 24
             ),
-            .goodOtter
+            .goodCat
         )
     }
 
     func testLottieAssetStoreAvailableVariantsExcludePendingVariants() {
         let failedAsset: ReviewReactionLottieAssetFailure = ReviewReactionLottieAssetFailure(
-            variant: .goodOtter,
-            assetName: "ReviewGoodOtter",
+            variant: .goodCat,
+            assetName: "ReviewGoodCat",
             assetDescription: "test asset",
             failureReason: "decode_failed",
             message: "test failure"
         )
         let store: ReviewReactionLottieAssetStore = ReviewReactionLottieAssetStore(
             readyAnimations: [:],
-            failedAssets: [.goodOtter: failedAsset],
-            pendingVariants: [.goodOwl]
+            failedAssets: [.goodCat: failedAsset],
+            pendingVariants: [.goodFrog]
         )
 
-        XCTAssertEqual(store.availableVariants, [.goodOtter])
+        XCTAssertEqual(store.availableVariants, [.goodCat])
     }
 
     func testPendingLottieAssetDoesNotUseCrownFallback() {
         let readiness: ReviewReactionLottieAssetReadiness = ReviewReactionLottieAssetReadiness(
             readyVariants: [],
-            pendingVariants: [.goodOtter],
+            pendingVariants: [.goodCat],
             failedVariants: []
         )
 
-        XCTAssertEqual(reviewReactionLottieAssetStatus(variant: .goodOtter, readiness: readiness), .pending)
-        XCTAssertFalse(shouldUseReviewReactionCrownFallback(variant: .goodOtter, readiness: readiness))
+        XCTAssertEqual(reviewReactionLottieAssetStatus(variant: .goodCat, readiness: readiness), .pending)
+        XCTAssertFalse(shouldUseReviewReactionCrownFallback(variant: .goodCat, readiness: readiness))
     }
 
     func testFailedLottieAssetUsesCrownFallback() {
         let readiness: ReviewReactionLottieAssetReadiness = ReviewReactionLottieAssetReadiness(
             readyVariants: [],
             pendingVariants: [],
-            failedVariants: [.goodOtter]
+            failedVariants: [.goodCat]
         )
 
-        XCTAssertEqual(reviewReactionLottieAssetStatus(variant: .goodOtter, readiness: readiness), .failed)
-        XCTAssertTrue(shouldUseReviewReactionCrownFallback(variant: .goodOtter, readiness: readiness))
+        XCTAssertEqual(reviewReactionLottieAssetStatus(variant: .goodCat, readiness: readiness), .failed)
+        XCTAssertTrue(shouldUseReviewReactionCrownFallback(variant: .goodCat, readiness: readiness))
     }
 
     func testProbabilityPercentagesUseWeights() {

@@ -28,93 +28,6 @@ type ReviewReactionStyle = CSSProperties & Readonly<{
 const reviewReactionLottieReducedMotionProgress: number = 0.55;
 
 type ReviewReactionLottieFailurePhase = "render" | "playback";
-type ReviewReactionLottieContainerClassMap = Readonly<Record<ReviewReactionLottieVariant, string>>;
-
-const reviewReactionLottieContainerClassByVariant: ReviewReactionLottieContainerClassMap = {
-  againRainCloud: "review-reaction-rain-cloud-lottie-mark",
-  againTornado: "review-reaction-tornado-lottie-mark",
-  againWindFace: "review-reaction-wind-face-lottie-mark",
-  againSnowflake: "review-reaction-snowflake-lottie-mark",
-  againSnailCrawl: "review-reaction-snail-lottie-mark",
-  againTurtle: "review-reaction-turtle-lottie-mark",
-  againWiltedFlower: "review-reaction-wilted-flower-lottie-mark",
-  againSpider: "review-reaction-spider-lottie-mark",
-  againRat: "review-reaction-rat-lottie-mark",
-  againWormWiggle: "review-reaction-worm-lottie-mark",
-  hardTiger: "review-reaction-tiger-lottie-mark",
-  hardTRex: "review-reaction-t-rex-lottie-mark",
-  hardShark: "review-reaction-shark-lottie-mark",
-  hardOxCharge: "review-reaction-ox-lottie-mark",
-  hardRacehorseGallop: "review-reaction-racehorse-lottie-mark",
-  hardSnake: "review-reaction-snake-lottie-mark",
-  hardVolcanoEruption: "review-reaction-volcano-lottie-mark",
-  hardScorpion: "review-reaction-scorpion-lottie-mark",
-  hardPawPrints: "review-reaction-paw-prints-lottie-mark",
-  hardRooster: "review-reaction-rooster-lottie-mark",
-  goodOtter: "review-reaction-otter-lottie-mark",
-  goodOwl: "review-reaction-owl-lottie-mark",
-  goodRabbit: "review-reaction-rabbit-lottie-mark",
-  goodSeal: "review-reaction-seal-lottie-mark",
-  goodServiceDog: "review-reaction-service-dog-lottie-mark",
-  goodPoodle: "review-reaction-poodle-lottie-mark",
-  goodChimpanzee: "review-reaction-chimpanzee-lottie-mark",
-  goodWhale: "review-reaction-whale-lottie-mark",
-  goodPeacock: "review-reaction-peacock-lottie-mark",
-  goodPig: "review-reaction-pig-lottie-mark",
-  easySunrise: "review-reaction-sunrise-lottie-mark",
-  easySunriseOverMountains: "review-reaction-sunrise-over-mountains-lottie-mark",
-  easyRoseBloom: "review-reaction-rose-lottie-mark",
-  easyPeace: "review-reaction-peace-lottie-mark",
-  easyPlant: "review-reaction-plant-lottie-mark",
-  easyRainbowStreak: "review-reaction-rainbow-lottie-mark",
-  easyPhoenixRise: "review-reaction-phoenix-lottie-mark",
-  easyUnicornFlyby: "review-reaction-unicorn-lottie-mark",
-};
-
-const reviewReactionLottieNaturalDurationMillisByVariant: Readonly<Record<ReviewReactionLottieVariant, number>> = {
-  againRainCloud: 3267,
-  againTornado: 2000,
-  againWindFace: 1600,
-  againSnowflake: 4500,
-  againSnailCrawl: 2700,
-  againTurtle: 3400,
-  againWiltedFlower: 2400,
-  againSpider: 2400,
-  againRat: 2633,
-  againWormWiggle: 4267,
-  hardTiger: 5100,
-  hardTRex: 1550,
-  hardShark: 3200,
-  hardOxCharge: 3300,
-  hardRacehorseGallop: 517,
-  hardSnake: 3267,
-  hardVolcanoEruption: 1200,
-  hardScorpion: 1800,
-  hardPawPrints: 1100,
-  hardRooster: 2850,
-  goodOtter: 3000,
-  goodOwl: 2833,
-  goodRabbit: 1333,
-  goodSeal: 2567,
-  goodServiceDog: 3000,
-  goodPoodle: 2800,
-  goodChimpanzee: 3833,
-  goodWhale: 2633,
-  goodPeacock: 1333,
-  goodPig: 3567,
-  easySunrise: 5000,
-  easySunriseOverMountains: 1017,
-  easyRoseBloom: 2400,
-  easyPeace: 3167,
-  easyPlant: 5750,
-  easyRainbowStreak: 2000,
-  easyPhoenixRise: 3933,
-  easyUnicornFlyby: 3800,
-};
-
-function reviewReactionLottiePlaybackSpeed(variant: ReviewReactionLottieVariant): number {
-  return reviewReactionLottieNaturalDurationMillisByVariant[variant] / reviewReactionAnimationDurationMillis(variant);
-}
 
 function makeReviewReactionStyle(event: ReviewReactionEvent): ReviewReactionStyle {
   return {
@@ -244,7 +157,6 @@ function ReviewReactionLottieAnimation(props: ReviewReactionLottieAnimationProps
     });
 
     try {
-      animationItem.setSpeed(reviewReactionLottiePlaybackSpeed(variant));
       if (matchesReducedReviewReactionMotion()) {
         animationItem.goToAndStop(
           animationItem.totalFrames * reviewReactionLottieReducedMotionProgress,
@@ -268,50 +180,28 @@ function ReviewReactionLottieAnimation(props: ReviewReactionLottieAnimationProps
   }, [eventId, indexedDbOpenRecoveryState, onReactionEventFallback, variant]);
 
   return (
-    <div ref={containerRef} className={reviewReactionLottieContainerClassByVariant[variant]} />
+    <div ref={containerRef} className="review-reaction-lottie-mark" />
   );
 }
 
 function renderReviewReactionVariant(variant: ReviewReactionRenderableVariant): ReactElement {
   switch (variant) {
-    case "againRainCloud":
-    case "againTornado":
-    case "againWindFace":
-    case "againSnowflake":
-    case "againSnailCrawl":
-    case "againTurtle":
-    case "againWiltedFlower":
-    case "againSpider":
-    case "againRat":
-    case "againWormWiggle":
-    case "hardTiger":
-    case "hardTRex":
-    case "hardShark":
-    case "hardOxCharge":
-    case "hardRacehorseGallop":
-    case "hardSnake":
-    case "hardVolcanoEruption":
-    case "hardScorpion":
-    case "hardPawPrints":
-    case "hardRooster":
-    case "goodOtter":
-    case "goodOwl":
-    case "goodRabbit":
-    case "goodSeal":
-    case "goodServiceDog":
-    case "goodPoodle":
-    case "goodChimpanzee":
-    case "goodWhale":
-    case "goodPeacock":
-    case "goodPig":
-    case "easySunrise":
-    case "easySunriseOverMountains":
-    case "easyRoseBloom":
-    case "easyPeace":
-    case "easyPlant":
-    case "easyRainbowStreak":
-    case "easyPhoenixRise":
-    case "easyUnicornFlyby":
+    case "againSnail":
+    case "againHedgehog":
+    case "againGhost":
+    case "againSprout":
+    case "hardDragon":
+    case "hardCrab":
+    case "hardMole":
+    case "hardYeti":
+    case "goodCat":
+    case "goodFrog":
+    case "goodPenguin":
+    case "goodFox":
+    case "easyAxolotl":
+    case "easyJackalope":
+    case "easyMoth":
+    case "easyPhoenix":
       return renderReviewReactionVariant(reviewReactionLottieFallbackVariant);
     case "fallbackCrownBounce":
       return <EasyCrownBounceReaction />;

@@ -62,6 +62,7 @@ import com.flashcardsopensourceapp.feature.friendinvite.FriendInvitationViewMode
 import com.flashcardsopensourceapp.feature.friendinvite.createFriendInvitationViewModelFactory
 import com.flashcardsopensourceapp.feature.review.R as ReviewR
 import com.flashcardsopensourceapp.feature.review.reaction.TestAnimationsRoute
+import com.flashcardsopensourceapp.feature.review.reaction.testAnimationCount
 import com.flashcardsopensourceapp.feature.settings.LocalSettingsStyles
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.feature.settings.SettingsFriendInviteAvailability
@@ -682,6 +683,7 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             // A test preview is not a paywall showing, so it carries no entry point and reports nothing.
             onPreviewPremium = { premiumPresenter.showOfferPreview(paywallEntryPoint = null) },
             onPreviewAiLimit = premiumPresenter::showAiLimitPreview,
+            animationCount = testAnimationCount,
             onOpenAnimations = {
                 navController.navigate(route = SettingsTestAnimationsDestination.route)
             },

@@ -160,7 +160,6 @@
     <string name="settings_test_title">ପରୀକ୍ଷଣ</string>
     <string name="settings_test_tools_section">ଟୁଲ୍</string>
     <string name="settings_test_animations_title">ଆନିମେସନ୍</string>
-    <string name="settings_test_animations_summary">୩୮ଟି ବିକଳ୍ପ</string>
     <string name="settings_test_technical_error_title">ବୈଷୟିକ ତ୍ରୁଟି ସନ୍ଦେଶ</string>
     <string name="settings_test_technical_error_summary">ସାଧାରଣ ବୈଷୟିକ ତ୍ରୁଟି ସନ୍ଦେଶର ପୂର୍ବଦୃଶ୍ୟ</string>
     <string name="settings_test_notification_diagnostics_title">ନୋଟିଫିକେସନ୍ ଯାଞ୍ଚ</string>

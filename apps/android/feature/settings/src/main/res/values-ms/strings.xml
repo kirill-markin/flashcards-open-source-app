@@ -157,7 +157,6 @@
     <string name="settings_test_title">Ujian</string>
     <string name="settings_test_tools_section">Alat</string>
     <string name="settings_test_animations_title">Animasi</string>
-    <string name="settings_test_animations_summary">38 item</string>
     <string name="settings_test_technical_error_title">Dialog ralat teknikal</string>
     <string name="settings_test_technical_error_summary">Pratonton dialog ralat teknikal yang dikongsi</string>
     <string name="settings_test_notification_diagnostics_title">Diagnostik pemberitahuan</string>

@@ -16,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.app.FirebaseAppInstrumentationTimeoutTest
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsTheme
 import com.flashcardsopensourceapp.data.local.review.prompts.reviewPromptConfigDefaults
+import com.flashcardsopensourceapp.feature.review.reaction.testAnimationCount
 import com.flashcardsopensourceapp.feature.settings.SettingsFriendInviteAvailability
 import com.flashcardsopensourceapp.feature.settings.SettingsRoute
 import com.flashcardsopensourceapp.feature.settings.SettingsUiState
@@ -255,6 +256,7 @@ class SettingsRootRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                 TestSettingsRoute(
                     onPreviewPremium = { clickedRows += "premium_preview" },
                     onPreviewAiLimit = { clickedRows += "ai_limit_preview" },
+                    animationCount = testAnimationCount,
                     onOpenAnimations = {
                         clickedRows += "animations"
                     },

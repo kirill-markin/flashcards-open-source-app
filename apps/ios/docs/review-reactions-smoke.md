@@ -6,11 +6,11 @@ are disabled. See [iOS CI/CD](../../../docs/ios-ci-cd.md).
 Run these checks on the supported iOS target after obtaining a development build.
 
 1. Enable review reactions and open Settings → Test → Animations. Wait for all
-   38 bundled assets to become ready. Tap every row once, grouped by Again,
+   16 bundled assets to become ready. Tap every row once, grouped by Again,
    Hard, Good and Easy. Confirm native playback, centered sizing, the existing
    fade envelope and variant duration, then disappearance. Confirm buttons
    remain usable and only one reaction is visible.
-2. Enable airplane mode before launching the app. Repeat the 38 previews and
+2. Enable airplane mode before launching the app. Repeat the 16 previews and
    rate local cards. All assets should load offline; ratings must advance and
    persist after relaunch.
 3. Tap preview rows rapidly, then rate several cards rapidly in Review. Each
