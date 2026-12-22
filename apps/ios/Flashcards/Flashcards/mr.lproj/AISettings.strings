@@ -936,6 +936,8 @@
 "settings.theme.light" = "लाइट";
 "settings.theme.automatic" = "स्वयंचलित";
 "settings.theme.premiumNote" = "लाइट आणि स्वयंचलित पर्याय Premium सह उपलब्ध आहेत. Premium सक्रिय झाल्यावर तुमची जतन केलेली थीम परत येते.";
+"settings.textSize.title" = "मजकुराचा आकार";
+"settings.textSize.footer" = "उजळणीतील कार्डांच्या आणि AI चॅटमधील संदेशांच्या मजकुराचा आकार बदलते.";
 "settings.accentColor.title" = "ठळक रंग";
 "settings.accentColor.default" = "डीफॉल्ट";
 "settings.accentColor.blue" = "निळा";

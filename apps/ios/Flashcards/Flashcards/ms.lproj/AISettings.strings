@@ -936,6 +936,8 @@
 "settings.theme.light" = "Cerah";
 "settings.theme.automatic" = "Automatik";
 "settings.theme.premiumNote" = "Pilihan Cerah dan Automatik tersedia dengan Premium. Tema yang anda simpan akan digunakan semula apabila Premium aktif.";
+"settings.textSize.title" = "Saiz teks";
+"settings.textSize.footer" = "Mengubah saiz teks kad dalam Ulang kaji dan mesej dalam sembang AI.";
 "settings.accentColor.title" = "Warna aksen";
 "settings.accentColor.default" = "Lalai";
 "settings.accentColor.blue" = "Biru";

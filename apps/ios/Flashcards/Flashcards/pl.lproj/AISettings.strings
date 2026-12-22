@@ -936,6 +936,8 @@
 "settings.theme.light" = "Jasny";
 "settings.theme.automatic" = "Automatycznie";
 "settings.theme.premiumNote" = "Opcje Jasny i Automatycznie są dostępne z Premium. Zapisany motyw powróci, gdy Premium będzie aktywne.";
+"settings.textSize.title" = "Rozmiar tekstu";
+"settings.textSize.footer" = "Zmienia rozmiar tekstu fiszek w Powtórkach i wiadomości w czacie AI.";
 "settings.accentColor.title" = "Kolor akcentu";
 "settings.accentColor.default" = "Domyślny";
 "settings.accentColor.blue" = "Niebieski";

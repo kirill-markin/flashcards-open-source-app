@@ -936,6 +936,8 @@
 "settings.theme.light" = "روشن";
 "settings.theme.automatic" = "خودکار";
 "settings.theme.premiumNote" = "گزینه‌های «روشن» و «خودکار» با Premium در دسترس هستند. وقتی Premium فعال باشد، پوستهٔ ذخیره‌شده شما برمی‌گردد.";
+"settings.textSize.title" = "اندازهٔ متن";
+"settings.textSize.footer" = "اندازهٔ متن کارت‌ها در «مرور» و پیام‌های گفت‌وگوی هوش مصنوعی را تغییر می‌دهد.";
 "settings.accentColor.title" = "رنگ تأکیدی";
 "settings.accentColor.default" = "پیش‌فرض";
 "settings.accentColor.blue" = "آبی";

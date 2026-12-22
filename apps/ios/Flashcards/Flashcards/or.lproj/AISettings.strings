@@ -964,6 +964,8 @@
 "settings.theme.light" = "ହାଲୁକା";
 "settings.theme.automatic" = "ସ୍ୱୟଂଚାଳିତ";
 "settings.theme.premiumNote" = "ହାଲୁକା ଓ ସ୍ୱୟଂଚାଳିତ ବିକଳ୍ପ Premiumରେ ଉପଲବ୍ଧ। Premium ସକ୍ରିୟ ହେଲେ ସେଭ୍ କରିଥିବା ଥିମ୍ ପୁଣି ଫେରିବ।";
+"settings.textSize.title" = "ଲେଖାର ଆକାର";
+"settings.textSize.footer" = "ପୁନରାବୃତ୍ତିରେ କାର୍ଡର ଏବଂ AI ଚାଟ୍‌ରେ ସନ୍ଦେଶର ଲେଖାର ଆକାର ବଦଳାଏ।";
 "settings.accentColor.title" = "ମୁଖ୍ୟ ରଙ୍ଗ";
 "settings.accentColor.default" = "ଡିଫଲ୍ଟ";
 "settings.accentColor.blue" = "ନୀଳ";

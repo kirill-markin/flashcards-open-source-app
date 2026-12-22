@@ -936,6 +936,8 @@
 "settings.theme.light" = "Angavu";
 "settings.theme.automatic" = "Kiotomatiki";
 "settings.theme.premiumNote" = "Chaguo za Angavu na Kiotomatiki zinapatikana kwa Premium. Mandhari uliyohifadhi yatarudi Premium inapokuwa hai.";
+"settings.textSize.title" = "Ukubwa wa maandishi";
+"settings.textSize.footer" = "Hubadilisha ukubwa wa maandishi ya kadi katika Marudio na ya ujumbe katika gumzo la AI.";
 "settings.accentColor.title" = "Rangi ya msisitizo";
 "settings.accentColor.default" = "Chaguomsingi";
 "settings.accentColor.blue" = "Buluu";

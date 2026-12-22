@@ -964,6 +964,8 @@
 "settings.theme.light" = "Светлая";
 "settings.theme.automatic" = "Автоматически";
 "settings.theme.premiumNote" = "Варианты «Светлая» и «Автоматически» доступны с Premium. Сохранённая тема вернётся, когда Premium снова будет активен.";
+"settings.textSize.title" = "Размер текста";
+"settings.textSize.footer" = "Меняет размер текста карточек в разделе «Повторение» и сообщений в AI-чате.";
 "settings.accentColor.title" = "Цвет акцента";
 "settings.accentColor.default" = "По умолчанию";
 "settings.accentColor.blue" = "Синий";

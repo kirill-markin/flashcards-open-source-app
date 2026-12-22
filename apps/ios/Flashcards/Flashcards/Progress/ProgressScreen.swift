@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
 
+private let progressSectionSpacing: CGFloat = 20
+/// About a phone's card width.
+private let progressMinimumColumnWidth: CGFloat = 340
+
 enum ProgressScreenSectionID: Hashable {
     case streak
     case leaderboard
@@ -20,6 +24,8 @@ struct ProgressScreen: View {
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
     @Environment(ProgressScreenState.self) private var progressState: ProgressScreenState
     @Environment(\.tabBarPlacement) private var tabBarPlacement
+    /// Larger text needs wider columns, so it returns to one column sooner.
+    @ScaledMetric(relativeTo: .subheadline) private var scaledMinimumColumnWidth: CGFloat = progressMinimumColumnWidth
     @State private var selectedLeaderboardProfile: ProgressLeaderboardSelectedProfile?
     @State private var isCloudSignInPresented: Bool = false
     @State private var isFriendInvitePresented: Bool = false
@@ -71,31 +77,22 @@ struct ProgressScreen: View {
         @Bindable var progressState = self.progressState
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
-                    ProgressErrorBanner(message: self.store.progressErrorMessage)
-
-                    if let screenSnapshot = self.store.progressScreenSnapshot {
-                        ProgressLoadedSections(
-                            progressSnapshot: screenSnapshot.progress,
-                            reviewPages: screenSnapshot.reviewPages,
-                            leaderboardSnapshot: self.store.progressLeaderboardSnapshot,
-                            streakLeaderboardSnapshot: self.store.progressStreakLeaderboardSnapshot,
-                            reviewScheduleSnapshot: self.store.reviewScheduleSnapshot,
-                            isProgressRefreshing: self.store.isProgressRefreshing,
-                            leaderboardRefreshMessage: self.store.progressErrorState.leaderboardRefreshMessage,
-                            streakLeaderboardRefreshMessage: self.store.progressErrorState.streakLeaderboardRefreshMessage,
-                            leaderboardWindowSelection: $progressState.leaderboardWindowSelection,
-                            reviewChartPageSelection: $progressState.reviewChartPageSelection,
-                            onOpenCloudSignIn: self.openCloudSignInFlow,
-                            onOpenFriendInvite: self.openFriendInviteFlow,
-                            onOpenProfile: self.openLeaderboardProfile
-                        )
-                    } else if self.store.isProgressRefreshing == false {
-                        ProgressUnavailableCard()
+                Group {
+                    // By device, not width: resizing an iPad window must not rebuild the cards and close their sheets.
+                    if UIDevice.current.userInterfaceIdiom == .pad {
+                        ProgressColumnsLayout(
+                            minimumColumnWidth: max(progressMinimumColumnWidth, self.scaledMinimumColumnWidth),
+                            spacing: progressSectionSpacing
+                        ) {
+                            self.sections
+                        }
+                    } else {
+                        // Charts further down a phone's one column wait until they scroll into view.
+                        LazyVStack(alignment: .leading, spacing: progressSectionSpacing) {
+                            self.sections
+                        }
                     }
                 }
-                .frame(maxWidth: flashcardsReadableContentMaxWidth)
-                .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 20)
             }
@@ -134,6 +131,32 @@ struct ProgressScreen: View {
             #endif
         }
 
+    }
+
+    @ViewBuilder
+    private var sections: some View {
+        @Bindable var progressState = self.progressState
+        ProgressErrorBanner(message: self.store.progressErrorMessage)
+
+        if let screenSnapshot = self.store.progressScreenSnapshot {
+            ProgressLoadedSections(
+                progressSnapshot: screenSnapshot.progress,
+                reviewPages: screenSnapshot.reviewPages,
+                leaderboardSnapshot: self.store.progressLeaderboardSnapshot,
+                streakLeaderboardSnapshot: self.store.progressStreakLeaderboardSnapshot,
+                reviewScheduleSnapshot: self.store.reviewScheduleSnapshot,
+                isProgressRefreshing: self.store.isProgressRefreshing,
+                leaderboardRefreshMessage: self.store.progressErrorState.leaderboardRefreshMessage,
+                streakLeaderboardRefreshMessage: self.store.progressErrorState.streakLeaderboardRefreshMessage,
+                leaderboardWindowSelection: $progressState.leaderboardWindowSelection,
+                reviewChartPageSelection: $progressState.reviewChartPageSelection,
+                onOpenCloudSignIn: self.openCloudSignInFlow,
+                onOpenFriendInvite: self.openFriendInviteFlow,
+                onOpenProfile: self.openLeaderboardProfile
+            )
+        } else if self.store.isProgressRefreshing == false {
+            ProgressUnavailableCard()
+        }
     }
 
     private func openCloudSignInFlow() {

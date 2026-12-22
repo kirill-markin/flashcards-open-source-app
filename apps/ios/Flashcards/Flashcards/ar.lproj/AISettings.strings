@@ -964,6 +964,8 @@
 "settings.theme.light" = "فاتح";
 "settings.theme.automatic" = "تلقائي";
 "settings.theme.premiumNote" = "خيارا «فاتح» و«تلقائي» متاحان مع Premium. تعود سمتك المحفوظة عندما يكون Premium نشطًا.";
+"settings.textSize.title" = "حجم النص";
+"settings.textSize.footer" = "يغيّر حجم نص البطاقات في «المراجعة» ونص الرسائل في دردشة الذكاء الاصطناعي.";
 "settings.accentColor.title" = "لون التمييز";
 "settings.accentColor.default" = "الافتراضي";
 "settings.accentColor.blue" = "أزرق";

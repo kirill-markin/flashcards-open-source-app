@@ -936,6 +936,8 @@
 "settings.theme.light" = "Gaišs";
 "settings.theme.automatic" = "Automātiski";
 "settings.theme.premiumNote" = "Opcijas „Gaišs” un „Automātiski” ir pieejamas ar Premium. Saglabātais motīvs atgriežas, kad Premium ir aktīvs.";
+"settings.textSize.title" = "Teksta lielums";
+"settings.textSize.footer" = "Maina kartīšu teksta lielumu sadaļā Atkārtošana un ziņu teksta lielumu MI sarunā.";
 "settings.accentColor.title" = "Akcenta krāsa";
 "settings.accentColor.default" = "Noklusējuma";
 "settings.accentColor.blue" = "Zila";

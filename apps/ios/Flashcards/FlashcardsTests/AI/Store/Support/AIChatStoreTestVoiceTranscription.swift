@@ -5,6 +5,8 @@ import Foundation
 extension AIChatStoreTestSupport {
     @MainActor
     final class TestVoiceRecorder: AIChatVoiceRecording {
+        let inputLevel: CGFloat = 0
+
         func startRecording() async throws {
             throw LocalStoreError.validation("Not used in AI chat dictation tests.")
         }

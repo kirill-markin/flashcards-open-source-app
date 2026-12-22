@@ -964,6 +964,8 @@
 "settings.theme.light" = "浅色";
 "settings.theme.automatic" = "自动";
 "settings.theme.premiumNote" = "“浅色”和“自动”需要 Premium。Premium 生效时，将恢复您保存的主题。";
+"settings.textSize.title" = "文字大小";
+"settings.textSize.footer" = "更改“复习”中卡片和 AI 聊天中消息的文字大小。";
 "settings.accentColor.title" = "强调色";
 "settings.accentColor.default" = "默认";
 "settings.accentColor.blue" = "蓝色";

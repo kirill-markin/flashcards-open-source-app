@@ -936,6 +936,8 @@
 "settings.theme.light" = "లైట్";
 "settings.theme.automatic" = "ఆటోమేటిక్";
 "settings.theme.premiumNote" = "లైట్, ఆటోమేటిక్ ఎంపికలు Premiumతో అందుబాటులో ఉంటాయి. Premium సక్రియంగా ఉన్నప్పుడు మీరు సేవ్ చేసిన థీమ్ తిరిగి వస్తుంది.";
+"settings.textSize.title" = "టెక్స్ట్ పరిమాణం";
+"settings.textSize.footer" = "పునశ్చరణలోని కార్డుల మరియు AI చాట్‌లోని సందేశాల టెక్స్ట్ పరిమాణాన్ని మారుస్తుంది.";
 "settings.accentColor.title" = "హైలైట్ రంగు";
 "settings.accentColor.default" = "డిఫాల్ట్";
 "settings.accentColor.blue" = "నీలం";

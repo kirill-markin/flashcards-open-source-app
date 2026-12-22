@@ -16,6 +16,9 @@ struct SyncStatusPresentation: Equatable {
 struct SettingsView: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(SettingsScrollModel.self) private var settingsScroll: SettingsScrollModel
+    #if targetEnvironment(macCatalyst)
+    @Environment(MacReadingTextSize.self) private var readingTextSize: MacReadingTextSize
+    #endif
     @Environment(\.colorScheme) private var colorScheme: ColorScheme
     /// iPad beside the side chat, whose bar spans both columns; the selected tab or sidebar row names the section.
     @Environment(\.showsAICompanionBarBackground) private var isBesideCompanion
@@ -221,6 +224,19 @@ struct SettingsView: View {
                     .accessibilityIdentifier(UITestIdentifier.settingsAppIconRow)
                     .rememberedListRow(id: UITestIdentifier.settingsAppIconRow)
                 }
+
+                #if targetEnvironment(macCatalyst)
+                NavigationLink(value: SettingsNavigationDestination.textSize) {
+                    SettingsNavigationRow(
+                        title: macTextSizeSettingsTitle(),
+                        value: self.readingTextSize.level.title,
+                        systemImage: "textformat.size",
+                        attentionCount: nil
+                    )
+                }
+                .accessibilityIdentifier(UITestIdentifier.settingsTextSizeRow)
+                .rememberedListRow(id: UITestIdentifier.settingsTextSizeRow)
+                #endif
             }
 
             StylePreviewSection(setting: nil)
@@ -815,6 +831,9 @@ func isSyncInFlight(status: SyncStatus) -> Bool {
             .environment(SettingsScrollModel())
             .environment(PremiumPresenter())
             .environment(AppNavigationModel())
+            #if targetEnvironment(macCatalyst)
+            .environment(MacReadingTextSize(userDefaults: .standard))
+            #endif
     }
 }
 
@@ -825,6 +844,9 @@ func isSyncInFlight(status: SyncStatus) -> Bool {
             .environment(SettingsScrollModel())
             .environment(PremiumPresenter())
             .environment(AppNavigationModel())
+            #if targetEnvironment(macCatalyst)
+            .environment(MacReadingTextSize(userDefaults: .standard))
+            #endif
     }
     .arabicRTLPreview()
 }

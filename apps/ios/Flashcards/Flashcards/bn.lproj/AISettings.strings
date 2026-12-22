@@ -936,6 +936,8 @@
 "settings.theme.light" = "লাইট";
 "settings.theme.automatic" = "স্বয়ংক্রিয়";
 "settings.theme.premiumNote" = "লাইট ও স্বয়ংক্রিয় বিকল্প Premium-এ পাওয়া যায়। Premium সক্রিয় হলে আপনার সংরক্ষিত থিম ফিরে আসে।";
+"settings.textSize.title" = "লেখার আকার";
+"settings.textSize.footer" = "পুনরালোচনায় কার্ডের লেখা এবং এআই চ্যাটের বার্তার লেখার আকার বদলায়।";
 "settings.accentColor.title" = "অ্যাকসেন্ট রং";
 "settings.accentColor.default" = "ডিফল্ট";
 "settings.accentColor.blue" = "নীল";

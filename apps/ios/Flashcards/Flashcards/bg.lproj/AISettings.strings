@@ -936,6 +936,8 @@
 "settings.theme.light" = "Светла";
 "settings.theme.automatic" = "Автоматично";
 "settings.theme.premiumNote" = "Опциите „Светла“ и „Автоматично“ са достъпни с Premium. Запазената тема се връща, когато Premium е активен.";
+"settings.textSize.title" = "Размер на текста";
+"settings.textSize.footer" = "Променя размера на текста на картите в „Преговор“ и на съобщенията в чата с изкуствен интелект.";
 "settings.accentColor.title" = "Цвят на акцента";
 "settings.accentColor.default" = "По подразбиране";
 "settings.accentColor.blue" = "Син";

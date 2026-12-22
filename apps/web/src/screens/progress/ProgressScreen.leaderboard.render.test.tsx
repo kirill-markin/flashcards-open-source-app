@@ -3,7 +3,6 @@ import type { ProgressLeaderboard, ProgressLeaderboardProfile, ProgressLeaderboa
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
-  addFriendDisplayNameToRankingRows,
   addFriendDisplayNamesToRankingRows,
   createAppData,
   createLeaderboard,
@@ -486,7 +485,7 @@ describe("ProgressScreen leaderboard", () => {
       throw new Error("Streak leaderboard card was not found");
     }
 
-    const rows = [...streakCard.querySelectorAll(".progress-leaderboard-row:not(.progress-leaderboard-row-padding)")];
+    const rows = [...streakCard.querySelectorAll(".progress-leaderboard-row")];
     expect(rows).toHaveLength(1);
     expect(rows[0]?.getAttribute("data-kind")).toBe("viewer");
     expect(rows[0]?.textContent).toContain("#1");
@@ -522,7 +521,7 @@ describe("ProgressScreen leaderboard", () => {
     await progressScreen.renderProgressScreen();
     const container = progressScreen.getContainer();
 
-    const rows = [...container.querySelectorAll(".progress-leaderboard-row:not(.progress-leaderboard-row-padding)")];
+    const rows = [...container.querySelectorAll(".progress-leaderboard-row")];
     const rowTexts = rows.map((row) => row.textContent ?? "");
 
     expect(rowTexts.filter((text) => text.includes("Mina"))).toHaveLength(1);
@@ -534,29 +533,6 @@ describe("ProgressScreen leaderboard", () => {
     expect(rowTexts.findIndex((text) => text.includes("#12"))).toBeLessThan(
       rowTexts.findIndex((text) => text.includes("#41")),
     );
-  });
-
-  it("pads the selected leaderboard period to the largest friend-expanded row count", async () => {
-    useAppDataMock.mockReturnValue({
-      ...createAppData(),
-      cloudSettings: linkedCloudSettings,
-    });
-    const allTimeFriendRows = addFriendDisplayNameToRankingRows(
-      addFriendDisplayNameToRankingRows(createLeaderboardRankingRows(), 12, "Ari"),
-      20,
-      "Noor",
-    );
-    mockProgressSourceStateWithLeaderboard(createLeaderboardSourceStateFromLeaderboard(
-      createLeaderboardWithWindowRankingRows("all_time", allTimeFriendRows),
-      null,
-    ));
-
-    await progressScreen.renderProgressScreen();
-    const container = progressScreen.getContainer();
-
-    expect(container.querySelectorAll("[data-testid='progress-leaderboard-row-padding']")).toHaveLength(4);
-    expect(container.textContent).not.toContain("Ari");
-    expect(container.textContent).not.toContain("Noor");
   });
 
   it("reveals the leaderboard info text explaining that Again reviews are excluded", async () => {

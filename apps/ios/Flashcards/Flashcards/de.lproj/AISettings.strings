@@ -964,6 +964,8 @@
 "settings.theme.light" = "Hell";
 "settings.theme.automatic" = "Automatisch";
 "settings.theme.premiumNote" = "Hell und Automatisch sind mit Premium verfügbar. Dein gespeichertes Design wird wieder verwendet, sobald Premium aktiv ist.";
+"settings.textSize.title" = "Textgröße";
+"settings.textSize.footer" = "Ändert die Textgröße der Karten unter „Wiederholen“ und der Nachrichten im KI-Chat.";
 "settings.accentColor.title" = "Akzentfarbe";
 "settings.accentColor.default" = "Standard";
 "settings.accentColor.blue" = "Blau";

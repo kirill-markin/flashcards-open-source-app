@@ -936,6 +936,8 @@
 "settings.theme.light" = "லைட்";
 "settings.theme.automatic" = "தானியங்கு";
 "settings.theme.premiumNote" = "லைட், தானியங்கு விருப்பங்கள் Premium உடன் கிடைக்கும். Premium செயலில் இருக்கும்போது சேமித்த தீம் திரும்ப வரும்.";
+"settings.textSize.title" = "உரை அளவு";
+"settings.textSize.footer" = "மீள்பயிற்சியில் உள்ள அட்டைகளின் மற்றும் AI அரட்டையில் உள்ள செய்திகளின் உரை அளவை மாற்றுகிறது.";
 "settings.accentColor.title" = "சிறப்பம்ச நிறம்";
 "settings.accentColor.default" = "இயல்புநிலை";
 "settings.accentColor.blue" = "நீலம்";

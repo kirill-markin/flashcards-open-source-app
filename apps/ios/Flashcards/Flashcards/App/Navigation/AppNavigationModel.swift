@@ -97,6 +97,10 @@ func makeSettingsNavigationPath(destination: SettingsNavigationDestination) -> [
         return [.aiChatSuggestions]
     case .appIcon:
         return [.appIcon]
+    #if targetEnvironment(macCatalyst)
+    case .textSize:
+        return [.textSize]
+    #endif
     case .ownOpenAIKey:
         return [.ownOpenAIKey]
     case .leaderboardParticipation:

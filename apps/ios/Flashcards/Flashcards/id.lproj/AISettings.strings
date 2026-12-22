@@ -936,6 +936,8 @@
 "settings.theme.light" = "Terang";
 "settings.theme.automatic" = "Otomatis";
 "settings.theme.premiumNote" = "Opsi Terang dan Otomatis tersedia dengan Premium. Tema tersimpan Anda kembali saat Premium aktif.";
+"settings.textSize.title" = "Ukuran teks";
+"settings.textSize.footer" = "Mengubah ukuran teks kartu di Pengulangan dan pesan di obrolan AI.";
 "settings.accentColor.title" = "Warna aksen";
 "settings.accentColor.default" = "Default";
 "settings.accentColor.blue" = "Biru";

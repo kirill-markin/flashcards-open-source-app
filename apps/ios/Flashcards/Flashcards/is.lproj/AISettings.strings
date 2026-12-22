@@ -936,6 +936,8 @@
 "settings.theme.light" = "Ljóst";
 "settings.theme.automatic" = "Sjálfvirkt";
 "settings.theme.premiumNote" = "Ljóst og Sjálfvirkt eru í boði með Premium. Vistaða þemað þitt kemur aftur þegar Premium er virkt.";
+"settings.textSize.title" = "Textastærð";
+"settings.textSize.footer" = "Breytir stærð texta á spjöldum í Upprifjun og í skilaboðum í gervigreindarspjalli.";
 "settings.accentColor.title" = "Áherslulitur";
 "settings.accentColor.default" = "Sjálfgefið";
 "settings.accentColor.blue" = "Blár";
