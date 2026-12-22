@@ -121,22 +121,16 @@ func classifyReviewContentPresentation(text: String) -> ReviewContentPresentatio
 }
 
 enum ReviewMarkdownContent {
-    case source(MarkdownContent)
-    case prepared(Result<Parsed, Error>)
+    case source(String)
+    case prepared(Result<AttributedString, Error>)
 
-    struct Parsed {
-        let source: String
-        let value: AttributedString
-    }
-
-    func parsed() throws -> Parsed {
+    func parsed() throws -> AttributedString {
         switch self {
-        case .source(let markdown):
-            let source = markdown.renderMarkdown()
-            let value = try AttributedString(
-                markdown: source, options: .init(interpretedSyntax: .full, appliesSourcePositionAttributes: true)
+        case .source(let text):
+            // Source positions keep adjacent equal images in separate runs.
+            return try AttributedString(
+                markdown: text, options: .init(interpretedSyntax: .full, appliesSourcePositionAttributes: true)
             )
-            return Parsed(source: source, value: value)
         case .prepared(let result):
             return try result.get()
         }
@@ -144,7 +138,7 @@ enum ReviewMarkdownContent {
 }
 
 private func makeReviewMarkdownContent(text: String) -> ReviewMarkdownContent {
-    .source(MarkdownContent(text))
+    .source(text)
 }
 
 // Prepare only the final fragments of Review faces. Other text surfaces parse on demand.

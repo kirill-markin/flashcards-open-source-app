@@ -62,25 +62,9 @@ func makeReviewSelectableContent(
     }
 
     func appendMarkdown(_ markdown: ReviewMarkdownContent, formulas: [ReviewInlineMathReference]) throws {
-        let parsed = try markdown.parsed()
-        let source = parsed.source
-        let value = parsed.value
-        let hasNativeBreaks = value.runs.contains { run in
-            run.presentationIntent?.components.contains(where: { $0.kind == .thematicBreak }) == true
-        }
-        // Recover breaks only on Foundation runtimes that omit their nodes; source positions exclude code.
-        let occupiedLines = Set(value.runs.flatMap { run -> [Int] in
-            guard run.presentationIntent?.components.contains(where: { $0.kind == .thematicBreak }) != true,
-                  let position = run.markdownSourcePosition else { return [] }
-            return Array(position.startLine...position.endLine)
-        })
-        var breaks = hasNativeBreaks ? [] : source.components(separatedBy: "\n").enumerated().compactMap { index, line -> Int? in
-            let marker = line.replacingOccurrences(of: ">", with: "").filter { $0.isWhitespace == false }
-            guard occupiedLines.contains(index + 1) == false, marker.count >= 3,
-                  let first = marker.first, "*-_".contains(first), marker.allSatisfy({ $0 == first }) else { return nil }
-            return index + 1
-        }
+        let value = try markdown.parsed()
         var previousBlock: Int?
+        var hardBreak: (block: Int?, end: AttributedString.Index)?
         var listItemFirstBlocks: [Int: Int] = [:]
         var table: ReviewSelectableTableContent?
         var previousAttributes: [NSAttributedString.Key: Any] = [:]
@@ -149,11 +133,6 @@ func makeReviewSelectableContent(
             let components = run.presentationIntent?.components ?? []
             let tableIntent = components.first { if case .table = $0.kind { return true }; return false }
             if table?.identity != tableIntent?.identity { appendTable() }
-            while let line = breaks.first, let startLine = run.markdownSourcePosition?.startLine, line < startLine {
-                appendBreak()
-                result.append(NSAttributedString(string: "\n"))
-                breaks.removeFirst()
-            }
             if components.contains(where: { $0.kind == .thematicBreak }) {
                 appendBreak()
                 result.append(NSAttributedString(string: "\n"))
@@ -191,8 +170,8 @@ func makeReviewSelectableContent(
                 }
                 if let item = components.first(where: { if case .listItem = $0.kind { return true }; return false }),
                    case .listItem(let ordinal) = item.kind, listItemFirstBlocks[item.identity] == nil {
-                    let ordered = components.contains { if case .orderedList = $0.kind { return true }; return false }
-                    listMarker = ordered ? "\(ordinal). " : "• "
+                    let list = components.first { $0.kind == .unorderedList || $0.kind == .orderedList }
+                    listMarker = list?.kind == .orderedList ? "\(ordinal). " : "• "
                     listItemFirstBlocks[item.identity] = block.identity
                 }
                 previousBlock = block.identity
@@ -223,6 +202,7 @@ func makeReviewSelectableContent(
                     break
                 }
             }
+            if hardBreak?.block == block?.identity { paragraph.firstLineHeadIndent = paragraph.headIndent }
             if let tableAlignment {
                 paragraph.alignment = tableAlignment
                 paragraph.paragraphSpacing = 0
@@ -291,10 +271,14 @@ func makeReviewSelectableContent(
                 continue
             }
 
-            destination.append(NSAttributedString(string: text, attributes: attributes))
+            // After a backslash break, Foundation keeps the indentation of a line outside its container's indent.
+            let keepsIndentation = isCode || hardBreak?.end != run.range.lowerBound
+            destination.append(NSAttributedString(
+                string: keepsIndentation ? text : String(text.drop { $0 == " " || $0 == "\t" }), attributes: attributes
+            ))
+            if inline.contains(.lineBreak) { hardBreak = (block?.identity, run.range.upperBound) }
         }
         appendTable()
-        for _ in breaks { appendBreak() }
         if didFailRenderingFormula {
             appendFormulaRenderingFailure()
         }
