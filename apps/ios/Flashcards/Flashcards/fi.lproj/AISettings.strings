@@ -976,6 +976,8 @@
 "settings.theme.light" = "Vaalea";
 "settings.theme.automatic" = "Automaattinen";
 "settings.theme.premiumNote" = "Vaalea ja Automaattinen ovat käytettävissä Premiumilla. Tallennettu teemasi palautuu, kun Premium on aktiivinen.";
+"settings.textSize.title" = "Tekstin koko";
+"settings.textSize.footer" = "Muuttaa korttien tekstin kokoa kertauksessa ja viestien tekstin kokoa tekoälykeskustelussa.";
 "settings.accentColor.title" = "Korostusväri";
 "settings.accentColor.default" = "Oletus";
 "settings.accentColor.blue" = "Sininen";

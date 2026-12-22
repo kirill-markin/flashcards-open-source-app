@@ -976,6 +976,8 @@
 "settings.theme.light" = "Svetla";
 "settings.theme.automatic" = "Samodejno";
 "settings.theme.premiumNote" = "Možnosti Svetla in Samodejno sta na voljo s Premium. Shranjena tema se vrne, ko je Premium aktiven.";
+"settings.textSize.title" = "Velikost besedila";
+"settings.textSize.footer" = "Spremeni velikost besedila kartic v razdelku Ponavljanje in sporočil v klepetu z UI.";
 "settings.accentColor.title" = "Barva poudarka";
 "settings.accentColor.default" = "Privzeta";
 "settings.accentColor.blue" = "Modra";

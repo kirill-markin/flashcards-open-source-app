@@ -159,6 +159,9 @@ struct FlashcardsApp: App {
     @State private var isLowPowerModeEnabled: Bool
     /// Holds the latest widget tap while cloud credential recovery gates navigation.
     @State private var pendingWidgetDeepLink: WidgetDeepLink?
+    #if targetEnvironment(macCatalyst)
+    @State private var readingTextSize: MacReadingTextSize
+    #endif
     #if os(iOS) && !targetEnvironment(macCatalyst)
     @State private var watchHandoffResponder: WatchHandoffResponder
     #endif
@@ -293,6 +296,9 @@ struct FlashcardsApp: App {
         _isStartupReadyForBackgroundWork = State(initialValue: false)
         _isLowPowerModeEnabled = State(initialValue: processInfo.isLowPowerModeEnabled)
         _pendingWidgetDeepLink = State(initialValue: nil)
+        #if targetEnvironment(macCatalyst)
+        _readingTextSize = State(initialValue: MacReadingTextSize(userDefaults: .standard))
+        #endif
         #if os(iOS) && !targetEnvironment(macCatalyst)
         // A watch message can launch the app in the background, before any scene exists.
         let watchHandoffResponder = WatchHandoffResponder(store: store)
@@ -336,6 +342,7 @@ struct FlashcardsApp: App {
                 .onChange(of: self.navigation.librarySection) {
                     self.libraryPageDidChange()
                 }
+                .environment(self.readingTextSize)
                 #endif
                 .environment(self.cardsScreenModel)
                 .environment(self.reviewScreen)
@@ -485,6 +492,7 @@ struct FlashcardsApp: App {
             #if targetEnvironment(macCatalyst)
             MacNavigationCommands(
                 navigation: self.navigation,
+                readingTextSize: self.readingTextSize,
                 appOpenPaywall: self.reviewNotificationsAppDelegate.appOpenPaywall,
                 isAvailable: self.isStartupReadyForBackgroundWork && self.isCloudCredentialRecoveryGateActive == false
             )

@@ -153,11 +153,14 @@ private struct AIChatContentText: View {
     let isSelectable: Bool
 
     var body: some View {
-        if classifyReviewContentPresentation(text: self.text) == .markdown {
-            AIChatMarkdownText(text: self.text, textStyle: self.textStyle, isSelectable: self.isSelectable)
-        } else {
-            MathContentText(text: self.text, textStyle: self.textStyle, isSelectable: self.isSelectable, isInteractive: true)
+        Group {
+            if classifyReviewContentPresentation(text: self.text) == .markdown {
+                AIChatMarkdownText(text: self.text, textStyle: self.textStyle, isSelectable: self.isSelectable)
+            } else {
+                MathContentText(text: self.text, textStyle: self.textStyle, isSelectable: self.isSelectable, isInteractive: true)
+            }
         }
+        .scalesWithReadingTextSize()
     }
 }
 
@@ -465,6 +468,7 @@ struct AIChatFullResponseView: View {
                     .padding()
             }
         }
+        .scalesWithReadingTextSize()
         .aiCompanionPageScroll(targets: targets)
         .task(id: self.text) {
             let text = self.text

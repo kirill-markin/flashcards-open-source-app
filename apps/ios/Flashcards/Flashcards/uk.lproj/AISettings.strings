@@ -976,6 +976,8 @@
 "settings.theme.light" = "Світла";
 "settings.theme.automatic" = "Автоматично";
 "settings.theme.premiumNote" = "Варіанти «Світла» й «Автоматично» доступні з Premium. Збережена тема повернеться, коли Premium буде активним.";
+"settings.textSize.title" = "Розмір тексту";
+"settings.textSize.footer" = "Змінює розмір тексту карток у розділі «Повторення» і повідомлень у чаті ШІ.";
 "settings.accentColor.title" = "Колір акценту";
 "settings.accentColor.default" = "За замовчуванням";
 "settings.accentColor.blue" = "Синій";

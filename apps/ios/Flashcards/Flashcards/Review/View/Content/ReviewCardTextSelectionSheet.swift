@@ -19,6 +19,7 @@ struct ReviewCardTextSelectionSheet: View {
                 switch self.selection.text {
                 case .success(let text):
                     ReviewCardSelectableTextView(text: text, accessibilityLabel: self.selection.title)
+                        .scalesWithReadingTextSize()
                 case .failure(let error):
                     ContentUnavailableView(error.localizedDescription, systemImage: "exclamationmark.triangle")
                 }
@@ -64,6 +65,12 @@ private struct ReviewCardSelectableTextView: UIViewRepresentable {
         if textView.text != self.text {
             textView.text = self.text
         }
+        #if targetEnvironment(macCatalyst)
+        let font = UIFont.preferredFont(forTextStyle: .body).scaledForReading(context.environment.readingTextScale)
+        if textView.font != font {
+            textView.font = font
+        }
+        #endif
         textView.accessibilityLabel = self.accessibilityLabel
     }
 }

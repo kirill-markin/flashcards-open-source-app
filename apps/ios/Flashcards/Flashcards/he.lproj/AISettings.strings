@@ -976,6 +976,8 @@
 "settings.theme.light" = "בהיר";
 "settings.theme.automatic" = "אוטומטי";
 "settings.theme.premiumNote" = "האפשרויות בהיר ואוטומטי זמינות עם Premium. ערכת הנושא השמורה שלך חוזרת כאשר Premium פעיל.";
+"settings.textSize.title" = "גודל הטקסט";
+"settings.textSize.footer" = "משנה את גודל הטקסט של הכרטיסיות בחזרה ושל ההודעות בצ׳אט AI.";
 "settings.accentColor.title" = "צבע הדגשה";
 "settings.accentColor.default" = "ברירת מחדל";
 "settings.accentColor.blue" = "כחול";

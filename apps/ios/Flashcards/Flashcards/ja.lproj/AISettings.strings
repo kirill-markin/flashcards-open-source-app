@@ -1004,6 +1004,8 @@
 "settings.theme.light" = "ライト";
 "settings.theme.automatic" = "自動";
 "settings.theme.premiumNote" = "「ライト」と「自動」は Premium で利用できます。Premium が有効になると、保存したテーマに戻ります。";
+"settings.textSize.title" = "文字サイズ";
+"settings.textSize.footer" = "復習のカードと、AIチャットのメッセージの文字サイズを変更します。";
 "settings.accentColor.title" = "アクセントカラー";
 "settings.accentColor.default" = "デフォルト";
 "settings.accentColor.blue" = "ブルー";

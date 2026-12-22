@@ -976,6 +976,8 @@
 "settings.theme.light" = "Chiaro";
 "settings.theme.automatic" = "Automatico";
 "settings.theme.premiumNote" = "Le opzioni Chiaro e Automatico sono disponibili con Premium. Il tema salvato torna quando Premium è attivo.";
+"settings.textSize.title" = "Dimensione testo";
+"settings.textSize.footer" = "Modifica la dimensione del testo delle schede in Ripasso e dei messaggi nella chat IA.";
 "settings.accentColor.title" = "Colore di risalto";
 "settings.accentColor.default" = "Predefinito";
 "settings.accentColor.blue" = "Blu";

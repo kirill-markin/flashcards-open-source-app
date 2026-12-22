@@ -976,6 +976,8 @@
 "settings.theme.light" = "Clar";
 "settings.theme.automatic" = "Automàtic";
 "settings.theme.premiumNote" = "Les opcions Clar i Automàtic estan disponibles amb Premium. El tema desat torna quan Premium està actiu.";
+"settings.textSize.title" = "Mida del text";
+"settings.textSize.footer" = "Canvia la mida del text de les targetes a Repàs i dels missatges del xat d'IA.";
 "settings.accentColor.title" = "Color d’accent";
 "settings.accentColor.default" = "Per defecte";
 "settings.accentColor.blue" = "Blau";

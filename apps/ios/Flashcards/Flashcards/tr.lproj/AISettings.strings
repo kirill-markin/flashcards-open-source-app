@@ -976,6 +976,8 @@
 "settings.theme.light" = "Açık";
 "settings.theme.automatic" = "Otomatik";
 "settings.theme.premiumNote" = "Açık ve Otomatik seçenekleri Premium ile kullanılabilir. Kaydedilen temanız Premium etkin olduğunda geri gelir.";
+"settings.textSize.title" = "Metin boyutu";
+"settings.textSize.footer" = "Tekrar bölümündeki kartların ve AI sohbetindeki mesajların metin boyutunu değiştirir.";
 "settings.accentColor.title" = "Vurgu rengi";
 "settings.accentColor.default" = "Varsayılan";
 "settings.accentColor.blue" = "Mavi";

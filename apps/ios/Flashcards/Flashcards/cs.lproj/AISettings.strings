@@ -976,6 +976,8 @@
 "settings.theme.light" = "Světlý";
 "settings.theme.automatic" = "Automaticky";
 "settings.theme.premiumNote" = "Možnosti Světlý a Automaticky jsou dostupné s Premium. Uložený motiv se vrátí, jakmile bude Premium aktivní.";
+"settings.textSize.title" = "Velikost textu";
+"settings.textSize.footer" = "Mění velikost textu kartiček v Opakování a zpráv v chatu s AI.";
 "settings.accentColor.title" = "Barva zvýraznění";
 "settings.accentColor.default" = "Výchozí";
 "settings.accentColor.blue" = "Modrá";
