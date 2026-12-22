@@ -278,7 +278,6 @@ test("PATCH /me/preferences from a guest stores the consent on the guest session
     followSystemAppearance: null,
     reviewReactionAnimationsEnabled: false,
     aiChatSuggestionsEnabled: null,
-    aiChatSuggestionsEnabledOrigin: "user_action",
     firstReviewOnboardingCompleted: null,
     firstCardAdditionOnboardingCompleted: null,
     analyticsConsent: null,

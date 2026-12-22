@@ -64,7 +64,6 @@ export function createUserSettingsState(userId: string, workspaceId: string | nu
     accent_color: "#FF6719",
     theme: "dark",
     follow_system_appearance: false,
-    ai_chat_suggestions_enabled: null,
     user_id: userId,
     workspace_id: workspaceId,
     email,

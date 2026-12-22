@@ -285,32 +285,22 @@ test("guest merge adopts a guest accent and appearance only for a default destin
   const userIds: Array<string> = [];
   const workspaceIds: Array<string> = [];
   const cases = [
-    {
-      targetColor: "#FF6719",
-      targetAppearance: {},
-      expectedTheme: "light",
-      expectedFollowSystemAppearance: true,
-      expectedAiChatSuggestions: false,
-    },
+    { targetColor: "#FF6719", targetAppearance: {}, expectedTheme: "light", expectedFollowSystemAppearance: true },
     {
       targetColor: "#4D8DFF",
-      targetAppearance: { followSystemAppearance: true, aiChatSuggestionsEnabled: true },
+      targetAppearance: { followSystemAppearance: true },
       expectedTheme: "dark",
       expectedFollowSystemAppearance: true,
-      expectedAiChatSuggestions: true,
     },
     {
       targetColor: "#C44B2D",
       targetAppearance: { theme: "light" },
       expectedTheme: "light",
       expectedFollowSystemAppearance: false,
-      expectedAiChatSuggestions: false,
     },
   ] as const;
   try {
-    for (const {
-      targetColor, targetAppearance, expectedTheme, expectedFollowSystemAppearance, expectedAiChatSuggestions,
-    } of cases) {
+    for (const { targetColor, targetAppearance, expectedTheme, expectedFollowSystemAppearance } of cases) {
       const guest = await createGuestSession("android", null);
       userIds.push(guest.userId);
       workspaceIds.push(guest.workspaceId);
@@ -326,8 +316,7 @@ test("guest merge adopts a guest accent and appearance only for a default destin
       await updateAccountPreferences(
         guest.userId,
         parseAccountPreferencesInput({
-          accentColor: "#F472B6", theme: "light", followSystemAppearance: true, aiChatSuggestionsEnabled: false,
-          firstCardAdditionOnboardingCompleted: true,
+          accentColor: "#F472B6", theme: "light", followSystemAppearance: true, firstCardAdditionOnboardingCompleted: true,
         }),
       );
       await updateAccountPreferences(
@@ -342,14 +331,11 @@ test("guest merge adopts a guest accent and appearance only for a default destin
       assert.equal(merged.accentColor, expectedColor);
       assert.equal(merged.theme, expectedTheme);
       assert.equal(merged.followSystemAppearance, expectedFollowSystemAppearance);
-      assert.equal(merged.aiChatSuggestionsEnabled, expectedAiChatSuggestions);
       assert.equal(merged.firstCardAdditionOnboardingCompleted, true);
 
       await updateAccountPreferences(
         target.userId,
-        parseAccountPreferencesInput({
-          accentColor: "#EAB308", theme: "dark", aiChatSuggestionsEnabled: true, firstCardAdditionOnboardingCompleted: false,
-        }),
+        parseAccountPreferencesInput({ accentColor: "#EAB308", theme: "dark", firstCardAdditionOnboardingCompleted: false }),
       );
       const replay = await completeGuestUpgrade(guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
       assert.equal(replay.outcome, "idempotent_replay");
@@ -357,7 +343,6 @@ test("guest merge adopts a guest accent and appearance only for a default destin
       assert.equal(replayed.accentColor, "#EAB308");
       assert.equal(replayed.theme, "dark");
       assert.equal(replayed.followSystemAppearance, false);
-      assert.equal(replayed.aiChatSuggestionsEnabled, true);
       assert.equal(replayed.firstCardAdditionOnboardingCompleted, false);
     }
   } finally {

@@ -69,7 +69,7 @@ export type AccountPreferencesRow = Readonly<{
   theme: AccountTheme;
   follow_system_appearance: boolean;
   review_reaction_animations_enabled: boolean;
-  ai_chat_suggestions_enabled: boolean | null;
+  ai_chat_suggestions_enabled: boolean;
   review_later_enabled: boolean;
   review_later_delay_seconds: number;
   practice_again_seconds: number;
@@ -104,7 +104,7 @@ export function mapAccountPreferencesRow(
     theme: row.theme,
     followSystemAppearance: row.follow_system_appearance,
     reviewReactionAnimationsEnabled: row.review_reaction_animations_enabled,
-    aiChatSuggestionsEnabled: row.ai_chat_suggestions_enabled ?? true,
+    aiChatSuggestionsEnabled: row.ai_chat_suggestions_enabled,
     reviewLaterEnabled: row.review_later_enabled,
     reviewLaterDelaySeconds: row.review_later_delay_seconds,
     practiceAgainSeconds: row.practice_again_seconds,

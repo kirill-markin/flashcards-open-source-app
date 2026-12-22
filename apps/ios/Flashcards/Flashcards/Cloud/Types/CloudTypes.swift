@@ -322,19 +322,19 @@ func makeDefaultAccountPreferences() -> AccountPreferences {
 }
 
 /**
- * Who asked for the value beside it in one PATCH /me/preferences body.
+ * Who asked for the analytics value beside it in one PATCH /me/preferences body.
  *
  * `userAction` is the person pressing the control on this device, now, with the control still
  * waiting on the result. `reconciliation` is this device carrying over an answer it has been
  * holding, given at a time nothing in the request records and possibly for another identity.
  *
- * A `userAction` is always stored, which is what keeps the switch reversible by the control that
- * moved it. The route refuses a `reconciliation` that would loosen a stored analytics refusal or
- * replace any stored AI chat suggestions answer, and answers with the stored value instead, so an
- * answer remembered here cannot revert one given since on another device. A body that names no
- * origin is read as `user_action`, which is what every client sent before the field existed.
+ * The route refuses a `reconciliation` that would loosen a stored refusal and answers with the
+ * stored value instead, so a remembered opt-in cannot revert an opt-out taken since on another
+ * device. A `userAction` is always stored, which is what keeps the switch reversible by the control
+ * that moved it. A body that names no origin is read as `user_action`, which is what every client
+ * sent before the field existed.
  */
-enum PreferenceWriteOrigin: String, Encodable, Hashable, Sendable {
+enum AnalyticsPreferenceWriteOrigin: String, Encodable, Hashable, Sendable {
     case userAction = "user_action"
     case reconciliation = "reconciliation"
 }
@@ -348,7 +348,6 @@ struct AccountPreferencesPatchRequest: Encodable, Hashable, Sendable {
     var followSystemAppearance: Bool?
     var reviewReactionAnimationsEnabled: Bool?
     var aiChatSuggestionsEnabled: Bool?
-    var aiChatSuggestionsEnabledOrigin: PreferenceWriteOrigin?
     var reviewLaterEnabled: Bool?
     var reviewLaterDelaySeconds: Int?
     var practiceAgainSeconds: Int?
@@ -360,7 +359,7 @@ struct AccountPreferencesPatchRequest: Encodable, Hashable, Sendable {
     /// Who asked for `productAnalyticsEnabled`. Named on every push that carries an answer, rather
     /// than left to the route's default, so the one difference between a person's press and a retry
     /// of it is visible at the site that decides which of the two this is.
-    var productAnalyticsEnabledOrigin: PreferenceWriteOrigin?
+    var productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin?
     /// The interface language tag the app displays, the same value analytics sends as `uiLocale`.
     var locale: String?
 }

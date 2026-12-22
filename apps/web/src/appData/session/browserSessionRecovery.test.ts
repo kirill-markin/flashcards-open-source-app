@@ -14,7 +14,6 @@ import {
   storeAccountDeletionCsrfToken,
 } from "../../accountDeletion/accountDeletionAttempt";
 import { SYNC_RESTORE_HISTORY_STORAGE_KEY } from "../sync/restore/syncRestoreHistory";
-import { DEVICE_CHAT_SUGGESTIONS_STORAGE_KEY } from "../../chat/preferences/deviceChatSuggestions";
 import { INSTALLATION_ID_STORAGE_KEY } from "../../clientIdentity";
 import { LOCALE_PREFERENCE_STORAGE_KEY } from "../../i18n/runtime";
 import { clearWebSyncCache } from "../../localDb/cache";
@@ -81,7 +80,6 @@ function createStorageMock(): Storage {
 function seedLocalBrowserState(): void {
   window.localStorage.setItem(INSTALLATION_ID_STORAGE_KEY, "installation-1");
   window.localStorage.setItem(LOCALE_PREFERENCE_STORAGE_KEY, "ar");
-  window.localStorage.setItem(DEVICE_CHAT_SUGGESTIONS_STORAGE_KEY, "false");
   window.localStorage.setItem("flashcards-warm-start-snapshot", JSON.stringify({
     version: 1,
   }));
@@ -111,7 +109,6 @@ function expectLocalBrowserStateCleared(): void {
   expect(isBrowserReauthRequired()).toBe(false);
   expect(window.localStorage.getItem(INSTALLATION_ID_STORAGE_KEY)).toBe("installation-1");
   expect(window.localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY)).toBe("ar");
-  expect(window.localStorage.getItem(DEVICE_CHAT_SUGGESTIONS_STORAGE_KEY)).toBe("false");
 }
 
 function createMockOpenDbRequest(fire: (request: IDBOpenDBRequest) => void): IDBOpenDBRequest {
@@ -224,7 +221,6 @@ describe("browser session recovery", () => {
     expect(isBrowserReauthRequired()).toBe(true);
     expect(window.localStorage.getItem(INSTALLATION_ID_STORAGE_KEY)).toBe("installation-1");
     expect(window.localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY)).toBe("ar");
-    expect(window.localStorage.getItem(DEVICE_CHAT_SUGGESTIONS_STORAGE_KEY)).toBe("false");
     expect(observabilityMocks.addWebBreadcrumbMock).not.toHaveBeenCalledWith(expect.objectContaining({
       action: "local_browser_data_cleanup",
       details: expect.objectContaining({

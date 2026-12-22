@@ -201,20 +201,19 @@ data class AccountPreferences(
 data class FirstCardAdditionReset(val at: Instant?)
 
 /**
- * Who asked for the value beside it in one `PATCH /v1/me/preferences`.
+ * Who asked for the analytics value beside it in one `PATCH /v1/me/preferences`.
  *
  * [USER_ACTION] is the person pressing the control on this device, now, with the control still
  * waiting on the result. [RECONCILIATION] is this device carrying over an answer it has been
  * holding, given at a time nothing in the request records and possibly for another identity.
  *
- * For analytics the route refuses a [RECONCILIATION] that would loosen a stored refusal, so a
- * remembered opt-in cannot revert an opt-out taken since on another device. For chat suggestions a
- * [RECONCILIATION] replaces no stored answer. Either way the route answers with the stored value.
- * A [USER_ACTION] is always stored, which is what keeps the switch reversible by the
+ * The route refuses a [RECONCILIATION] that would loosen a stored refusal and answers with the
+ * stored value instead, so a remembered opt-in cannot revert an opt-out taken since on another
+ * device. A [USER_ACTION] is always stored, which is what keeps the switch reversible by the
  * control that moved it. An omitted origin means `user_action` on the route, which is what every
  * client sent before the field existed.
  */
-enum class PreferenceWriteOrigin(val wireValue: String) {
+enum class AnalyticsPreferenceWriteOrigin(val wireValue: String) {
     USER_ACTION("user_action"),
     RECONCILIATION("reconciliation")
 }
@@ -229,14 +228,12 @@ data class AccountPreferencesUpdate private constructor(
     val followSystemAppearance: Boolean?,
     val reviewReactionAnimationsEnabled: Boolean?,
     val aiChatSuggestionsEnabled: Boolean?,
-    /** Null leaves the route's `user_action` default, as for [productAnalyticsEnabledOrigin]. */
-    val aiChatSuggestionsEnabledOrigin: PreferenceWriteOrigin?,
     val productAnalyticsEnabled: Boolean?,
     /**
      * Who asked for [productAnalyticsEnabled]. Null leaves the route's `user_action` default, which
      * is what the controls a person presses want, so only a carried-over answer names it.
      */
-    val productAnalyticsEnabledOrigin: PreferenceWriteOrigin?,
+    val productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin?,
     /** The interface language the app displays, as the BCP 47 tag analytics sends as `uiLocale`. */
     val locale: String?,
     val firstReviewOnboardingCompleted: Boolean?,
@@ -249,15 +246,14 @@ data class AccountPreferencesUpdate private constructor(
         followSystemAppearance: Boolean?,
         reviewReactionAnimationsEnabled: Boolean?,
         aiChatSuggestionsEnabled: Boolean?,
-        aiChatSuggestionsEnabledOrigin: PreferenceWriteOrigin? = null,
         productAnalyticsEnabled: Boolean?,
-        productAnalyticsEnabledOrigin: PreferenceWriteOrigin? = null,
+        productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin? = null,
         locale: String?,
         firstReviewOnboardingCompleted: Boolean?,
         firstCardAdditionOnboardingCompleted: Boolean?
     ) : this(
         accentColor, theme, followSystemAppearance, reviewReactionAnimationsEnabled,
-        aiChatSuggestionsEnabled, aiChatSuggestionsEnabledOrigin,
+        aiChatSuggestionsEnabled,
         productAnalyticsEnabled, productAnalyticsEnabledOrigin, locale,
         firstReviewOnboardingCompleted, firstCardAdditionOnboardingCompleted, null
     )
@@ -268,7 +264,6 @@ data class AccountPreferencesUpdate private constructor(
         followSystemAppearance = null,
         reviewReactionAnimationsEnabled = null,
         aiChatSuggestionsEnabled = null,
-        aiChatSuggestionsEnabledOrigin = null,
         productAnalyticsEnabled = null,
         productAnalyticsEnabledOrigin = null,
         locale = null,

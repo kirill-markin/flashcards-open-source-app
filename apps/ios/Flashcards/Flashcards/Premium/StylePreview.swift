@@ -93,30 +93,27 @@ struct StylePreviewPurchase: Codable, Equatable, Sendable {
 
     func reconciled(with preferences: AccountPreferences) -> (pending: Self?, conflicts: [String]) {
         guard var selection = self.selection else { return (nil, []) }
-        let attempt = self.attempt
         let current = StylePreviewWriteAttempt(preferences)
         var conflicts: [String] = []
-        func remaining<Value: Equatable>(_ desired: Value?, current: Value, attempted: Value?, _ name: String) -> Value? {
-            guard let desired, current != desired else { return nil }
-            guard let attempted else { return desired }
+        func remaining<Value: Equatable>(
+            _ desired: Value?, _ field: KeyPath<StylePreviewWriteAttempt, Value>, _ name: String
+        ) -> Value? {
+            guard let desired, current[keyPath: field] != desired else { return nil }
+            guard let attempt else { return desired }
             // After a lost reply even the old value can be a later edit back to that value.
-            if attempt?.rejected == true, current == attempted { return desired }
+            if attempt.rejected, current[keyPath: field] == attempt[keyPath: field] { return desired }
             conflicts.append(name)
             return nil
         }
 
-        selection.theme = remaining(selection.theme, current: current.theme, attempted: attempt?.theme, "theme")
-        selection.accentColor = remaining(
-            selection.accentColor, current: current.accentColor, attempted: attempt?.accentColor, "accentColor"
-        )
+        selection.theme = remaining(selection.theme, \.theme, "theme")
+        selection.accentColor = remaining(selection.accentColor, \.accentColor, "accentColor")
         selection.reviewReactionAnimationsEnabled = remaining(
-            selection.reviewReactionAnimationsEnabled, current: current.reviewReactionAnimationsEnabled,
-            attempted: attempt?.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled"
+            selection.reviewReactionAnimationsEnabled, \.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled"
         )
         selection.aiChatComposerSuggestionsEnabled = remaining(
-            selection.aiChatComposerSuggestionsEnabled, current: preferences.aiChatSuggestionsEnabled,
-            attempted: attempt?.aiChatSuggestionsEnabled, "aiChatSuggestionsEnabled"
-        )
+            selection.aiChatComposerSuggestionsEnabled.map(Optional.some), \.aiChatSuggestionsEnabled, "aiChatSuggestionsEnabled"
+        ) ?? nil
         guard selection.accountPatch != nil else { return (nil, conflicts) }
         var pending = self
         pending.selection = selection

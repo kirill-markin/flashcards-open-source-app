@@ -107,9 +107,6 @@ internal class CloudAccountWorkspaceRemoteApi(
         update.aiChatSuggestionsEnabled?.let { enabled ->
             body.put("aiChatSuggestionsEnabled", enabled)
         }
-        update.aiChatSuggestionsEnabledOrigin?.let { origin ->
-            body.put("aiChatSuggestionsEnabledOrigin", origin.wireValue)
-        }
         update.reviewTiming?.update?.let { body.putReviewTiming(it.reviewLaterEnabled, it.delays) }
         update.productAnalyticsEnabled?.let { enabled ->
             body.put("productAnalyticsEnabled", enabled)

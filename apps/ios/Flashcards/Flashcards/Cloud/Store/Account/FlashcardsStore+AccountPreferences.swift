@@ -212,7 +212,6 @@ extension FlashcardsStore {
         await self.pushPendingProductAnalyticsPreferenceIfNeeded(identity: refreshIdentity)
         await self.pushPendingFirstReviewOnboardingIfNeeded()
         await self.pushPendingReviewTimingIfNeeded(identity: refreshIdentity)
-        await self.uploadDeviceAIChatSuggestionsOffIfNeeded(identity: refreshIdentity)
     }
 
     func triggerCloudAccountContextRefreshIfActive(surfacesGlobalErrorMessage: Bool) {
@@ -468,7 +467,7 @@ extension FlashcardsStore {
      * same as this being the wrong credential to ask, and the two are told apart below.
      */
     private func pushProductAnalyticsPreferenceToAnalyticsOnlyGuest(
-        origin: PreferenceWriteOrigin
+        origin: AnalyticsPreferenceWriteOrigin
     ) async -> Error? {
         guard self.isProductAnalyticsPreferenceStoredRemotely else {
             return nil
@@ -634,8 +633,8 @@ extension FlashcardsStore {
      */
     private func drainOwedProductAnalyticsAnswer(
         identityKey: String?,
-        origin: PreferenceWriteOrigin,
-        send: (Bool, PreferenceWriteOrigin) async throws -> (
+        origin: AnalyticsPreferenceWriteOrigin,
+        send: (Bool, AnalyticsPreferenceWriteOrigin) async throws -> (
             preferences: AccountPreferences,
             session: CloudLinkedSession
         ),
@@ -818,47 +817,6 @@ extension FlashcardsStore {
             patch: AccountPreferencesPatchRequest(aiChatSuggestionsEnabled: isEnabled),
             name: "AI chat suggestions"
         )
-        if self.canCustomizeStyle {
-            self.forgetDeviceAIChatSuggestions()
-        }
-    }
-
-    /// Uploads the Off this device kept, which the server takes only for an account that never answered.
-    /// A failure keeps it, so the next account refresh tries again.
-    private func uploadDeviceAIChatSuggestionsOffIfNeeded(identity: AccountPreferencesIdentity) async {
-        guard self.isDeviceAIChatSuggestionsOff else { return }
-        await self.serializedAccountPreferencesUpdate {
-            // A manual save may have finished, or the account changed, while this waited for the slot.
-            guard self.isDeviceAIChatSuggestionsOff, !self.isGuestUpgradeBlockingLocalOutboxMutations,
-                  self.accountPreferencesIdentityKey == identity.storageKey else { return }
-            let updateGeneration = self.accountPreferencesRefreshGeneration
-            do {
-                let result = try await self.updateCloudAccountPreferences(
-                    patch: AccountPreferencesPatchRequest(
-                        aiChatSuggestionsEnabled: false, aiChatSuggestionsEnabledOrigin: .reconciliation
-                    ),
-                    validateResolvedSession: { session in
-                        let resolved = AccountPreferencesIdentity(
-                            userId: session.userId, configurationMode: session.configurationMode, apiBaseUrl: session.apiBaseUrl
-                        )
-                        guard resolved == identity else {
-                            throw LocalStoreError.validation("The account changed before AI chat suggestions could be uploaded")
-                        }
-                    }
-                )
-                if self.isCurrentAccountPreferencesUpdate(
-                    identityKey: identity.storageKey, updateGeneration: updateGeneration
-                ) {
-                    self.applyCloudAccountPreferences(preferences: result.preferences, session: result.session)
-                }
-                self.forgetDeviceAIChatSuggestions()
-            } catch {
-                if isRequestCancellationError(error: error) || isSilentlyIgnorableNetworkTransportFailure(error: error) {
-                    return
-                }
-                self.captureAccountPreferencesSilentFailure(error: error, action: "ai_chat_suggestions_upload", stage: "patch")
-            }
-        }
     }
 
     private func updateStyleToggle(

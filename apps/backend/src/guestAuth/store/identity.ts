@@ -73,37 +73,6 @@ export async function carryGuestThemeToAccountInExecutor(
   }
 }
 
-/** The guest's choice lands only on an account that never answered, so an account's own choice wins. */
-export async function carryGuestAiChatSuggestionsToAccountInExecutor(
-  executor: DatabaseExecutor,
-  guestUserId: string,
-  targetUserId: string,
-): Promise<void> {
-  await applyUserDatabaseScopeInExecutor(executor, { userId: guestUserId });
-  const guestResult = await executor.query<Readonly<{ ai_chat_suggestions_enabled: boolean | null }>>(
-    "SELECT ai_chat_suggestions_enabled FROM org.user_settings WHERE user_id = $1",
-    [guestUserId],
-  );
-  const guestSettings = guestResult.rows[0];
-  if (guestSettings === undefined) {
-    throw new Error(`Cannot transfer AI chat suggestions: guest user ${guestUserId} has no settings.`);
-  }
-
-  await applyUserDatabaseScopeInExecutor(executor, { userId: targetUserId });
-  const targetResult = await executor.query(
-    [
-      "UPDATE org.user_settings",
-      "SET ai_chat_suggestions_enabled = COALESCE(ai_chat_suggestions_enabled, $2::BOOLEAN)",
-      "WHERE user_id = $1",
-      "RETURNING user_id",
-    ].join(" "),
-    [targetUserId, guestSettings.ai_chat_suggestions_enabled],
-  );
-  if (targetResult.rows.length === 0) {
-    throw new Error(`Cannot transfer AI chat suggestions: target user ${targetUserId} has no settings.`);
-  }
-}
-
 export async function carryGuestFirstReviewOnboardingToAccountInExecutor(
   executor: DatabaseExecutor,
   guestUserId: string,

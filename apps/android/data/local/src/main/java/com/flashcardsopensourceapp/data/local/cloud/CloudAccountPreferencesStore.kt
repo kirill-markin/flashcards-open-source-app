@@ -4,7 +4,6 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
 import com.flashcardsopensourceapp.core.observability.analytics.ProductAnalyticsRevocation
-import com.flashcardsopensourceapp.data.local.ai.store.DeviceChatSuggestionsStore
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountTheme
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
@@ -106,8 +105,7 @@ internal data class CachedReviewTiming(
 }
 
 internal class CloudAccountPreferencesStore(
-    private val metadataPreferences: CloudMetadataPreferences,
-    private val deviceChatSuggestions: DeviceChatSuggestionsStore
+    private val metadataPreferences: CloudMetadataPreferences
 ) {
     private val onboardingStore = FirstReviewOnboardingPreferencesStore(metadataPreferences)
     private var reviewTiming = metadataPreferences.getString(reviewTimingKey, null)?.let {
@@ -353,9 +351,7 @@ internal class CloudAccountPreferencesStore(
         remoteTiming: ReviewTimingPreferences?,
         pendingAtRead: CachedReviewTiming?
     ) {
-        writeAccountPreferences(
-            preferences, rearmUndeliveredOptOut = true, confirmsChatSuggestions = false, remoteTiming, pendingAtRead
-        )
+        writeAccountPreferences(preferences, rearmUndeliveredOptOut = true, remoteTiming, pendingAtRead)
     }
 
     /**
@@ -366,18 +362,9 @@ internal class CloudAccountPreferencesStore(
      * `productAnalyticsEnabled` from its response would otherwise re-arm the very push this
      * response acknowledges, leaving the marker permanently set and re-issuing the same PATCH for
      * the life of the install.
-     *
-     * [confirmsChatSuggestions] is true when that update carried AI Chat Suggestions, so the
-     * response settles the Off this device may still hold.
      */
-    fun savePushedAccountPreferences(
-        preferences: AccountPreferences,
-        remoteTiming: ReviewTimingPreferences?,
-        confirmsChatSuggestions: Boolean
-    ) {
-        writeAccountPreferences(
-            preferences, rearmUndeliveredOptOut = false, confirmsChatSuggestions, remoteTiming, pendingAtRead = null
-        )
+    fun savePushedAccountPreferences(preferences: AccountPreferences, remoteTiming: ReviewTimingPreferences?) {
+        writeAccountPreferences(preferences, rearmUndeliveredOptOut = false, remoteTiming, pendingAtRead = null)
     }
 
     // Both the optimistic edit and its rollback can carry a stale consent or onboarding answer.
@@ -405,7 +392,6 @@ internal class CloudAccountPreferencesStore(
     private fun writeAccountPreferences(
         preferences: AccountPreferences,
         rearmUndeliveredOptOut: Boolean,
-        confirmsChatSuggestions: Boolean,
         remoteTiming: ReviewTimingPreferences?,
         pendingAtRead: CachedReviewTiming?
     ) {
@@ -428,9 +414,6 @@ internal class CloudAccountPreferencesStore(
             }
             val resolvedPreferences: AccountPreferences =
                 preferences.copy(
-                    // An Off not uploaded yet stays visible: the account cannot report it.
-                    aiChatSuggestionsEnabled = preferences.aiChatSuggestionsEnabled &&
-                        (confirmsChatSuggestions || !deviceChatSuggestions.isOff()),
                     productAnalyticsEnabled = resolvedProductAnalyticsEnabled,
                     firstCardAdditionOnboardingCompleted = null,
                     firstCardAdditionOnboardingReset = null,
@@ -454,8 +437,6 @@ internal class CloudAccountPreferencesStore(
                     putBoolean(productAnalyticsEnabledPendingPushKey, true)
                 }
             }
-            // Cleared after the answer is saved, so a crash can only cause a retry.
-            if (confirmsChatSuggestions) deviceChatSuggestions.clear()
         }
     }
 
@@ -601,7 +582,6 @@ internal class CloudAccountPreferencesStore(
                 }
             }
             accountPreferencesState.value = defaultAccountPreferences().copy(
-                aiChatSuggestionsEnabled = !deviceChatSuggestions.isOff(),
                 productAnalyticsEnabled = carriedProductAnalyticsEnabled,
                 firstReviewOnboardingCompleted = onboardingStore.currentValue()
             ).withReviewTiming()
@@ -668,8 +648,7 @@ internal class CloudAccountPreferencesStore(
                 reviewReactionAnimationsEnabledKey,
                 true
             ),
-            aiChatSuggestionsEnabled = !deviceChatSuggestions.isOff() &&
-                metadataPreferences.getBoolean(aiChatSuggestionsEnabledKey, true),
+            aiChatSuggestionsEnabled = metadataPreferences.getBoolean(aiChatSuggestionsEnabledKey, true),
             // Absent is "nobody answered" and stays null; only a stored false opts out.
             productAnalyticsEnabled = if (metadataPreferences.contains(productAnalyticsEnabledKey)) {
                 metadataPreferences.getBoolean(productAnalyticsEnabledKey, true)

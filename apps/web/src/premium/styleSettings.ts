@@ -8,7 +8,6 @@ import {
   beginAccountPreferenceRead, beginAccountPreferenceWrite, finishAccountPreferenceWrite,
   isCurrentAccountPreferenceWrite, subscribeToAccountPreferenceWrites,
 } from "../appData/session/accentColorWrite";
-import { isDeviceChatSuggestionsOff } from "../chat/preferences/deviceChatSuggestions";
 import type { SessionInfo } from "../types";
 import type { AccountPreferences, AccountPreferencesUpdate } from "../types/account";
 import type { EntitlementSnapshot } from "../types/entitlement";
@@ -134,15 +133,11 @@ export function useEffectiveReviewReactionAnimationsEnabled(): boolean {
   return canCustomize ? session?.preferences.reviewReactionAnimationsEnabled !== false : active?.changes.review_animations ?? true;
 }
 
-/** An Off this browser still holds counts until the account has answered its upload. */
 export function useEffectiveAIChatSuggestionsEnabled(): boolean {
   const session = useAppData().session;
   const canCustomize = useCanCustomizeStyle();
   const { active } = useStylePreview();
-  const isDeviceOff = useSyncExternalStore(subscribeToAccountPreferenceWrites, isDeviceChatSuggestionsOff);
-  return canCustomize
-    ? session?.preferences.aiChatSuggestionsEnabled !== false && !isDeviceOff
-    : active?.changes.ai_chat_suggestions ?? true;
+  return canCustomize ? session?.preferences.aiChatSuggestionsEnabled !== false : active?.changes.ai_chat_suggestions ?? true;
 }
 
 function hasPendingStyleEdit(userId: string, fields: ReadonlyArray<StylePreferenceField>): boolean {

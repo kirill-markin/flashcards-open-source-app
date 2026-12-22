@@ -163,8 +163,8 @@ available to everyone. Card themes are outside this feature.
 
 The wire contract is [account preference parsing](../apps/backend/src/routes/system/support.ts) and
 [persistence](../apps/backend/src/routes/system/account/accountPreferences.ts);
-[guest merge](../apps/backend/src/guestAuth/store/identity.ts) states which of these choices an upgraded
-guest keeps.
+[guest merge](../apps/backend/src/guestAuth/store/identity.ts) states which accent color and theme an
+upgraded guest keeps.
 
 ## Automatic offers
 

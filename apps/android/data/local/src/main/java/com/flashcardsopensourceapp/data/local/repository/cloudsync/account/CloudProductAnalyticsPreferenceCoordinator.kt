@@ -7,7 +7,7 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
-import com.flashcardsopensourceapp.data.local.model.sync.PreferenceWriteOrigin
+import com.flashcardsopensourceapp.data.local.model.sync.AnalyticsPreferenceWriteOrigin
 import com.flashcardsopensourceapp.data.local.repository.ProductAnalyticsPreferencePushPendingException
 import com.flashcardsopensourceapp.data.local.repository.ProductAnalyticsPreferencePushRefusedException
 import com.flashcardsopensourceapp.data.local.repository.ProductAnalyticsPreferencePushUndeliverableException
@@ -30,7 +30,7 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
         preferencesStore.saveProductAnalyticsEnabledPendingPush(enabled = enabled)
         operationCoordinator.runExclusive {
             val pushFailure: Exception? = try {
-                pushPendingLocked(origin = PreferenceWriteOrigin.USER_ACTION)
+                pushPendingLocked(origin = AnalyticsPreferenceWriteOrigin.USER_ACTION)
                 null
             } catch (error: CancellationException) {
                 throw error
@@ -48,7 +48,7 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
 
     suspend fun reconcilePendingLocked() {
         try {
-            pushPendingLocked(origin = PreferenceWriteOrigin.RECONCILIATION)
+            pushPendingLocked(origin = AnalyticsPreferenceWriteOrigin.RECONCILIATION)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -84,7 +84,7 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
         return loadAnalyticsGuestSessionOrNull() == null
     }
 
-    private suspend fun pushPendingLocked(origin: PreferenceWriteOrigin) {
+    private suspend fun pushPendingLocked(origin: AnalyticsPreferenceWriteOrigin) {
         val enabled = preferencesStore.pendingProductAnalyticsEnabled() ?: return
         val session = resolveSessionLocked() ?: return
         val updatedPreferences = try {
@@ -112,7 +112,7 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
         // Save the acknowledgement before clearing the debt so a crash can only cause a retry.
         preferencesStore.savePushedAccountPreferences(preferences = updatedPreferences)
         // Reconciliation preserves a stricter remote answer. A later user action can override it.
-        val refusedAsLoosening: Boolean = origin == PreferenceWriteOrigin.RECONCILIATION
+        val refusedAsLoosening: Boolean = origin == AnalyticsPreferenceWriteOrigin.RECONCILIATION
             && enabled
             && updatedPreferences.productAnalyticsEnabled == false
         if (refusedAsLoosening.not()) {

@@ -110,7 +110,6 @@ import {
 import { useWorkspacePath } from "./useWorkspacePath";
 import { isWorkspaceManagementLocked } from "./workspaceManagement";
 import { TestModeProvider, useTestMode } from "./testMode";
-import { DeviceChatSuggestionsUpload } from "./chat/preferences/DeviceChatSuggestionsUpload";
 import { CardFormScreen } from "./screens/cards/form/CardFormScreen";
 import { CardsScreen } from "./screens/cards/list/CardsScreen";
 import { FriendInviteScreen } from "./screens/invite/FriendInviteScreen";
@@ -1382,7 +1381,6 @@ function AuthenticatedApp(): ReactElement {
         <PremiumProvider>
           <AccountThemeAttribute />
           <AccountAccentTheme />
-          <DeviceChatSuggestionsUpload />
           <ChatLayoutProvider>
             <ChatSessions>
               <ChatDraftProvider>

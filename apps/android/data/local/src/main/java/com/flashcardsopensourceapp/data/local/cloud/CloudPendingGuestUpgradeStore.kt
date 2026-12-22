@@ -490,7 +490,7 @@ private fun decodeAccountPreferences(jsonObject: JSONObject?): AccountPreference
             false
         },
         reviewReactionAnimationsEnabled = jsonObject.getBoolean("reviewReactionAnimationsEnabled"),
-        // A state saved before the account stored the choice has no key; an unanswered account has it on.
+        // A state saved before the account stored the choice has no key.
         aiChatSuggestionsEnabled = if (jsonObject.has("aiChatSuggestionsEnabled")) {
             jsonObject.getBoolean("aiChatSuggestionsEnabled")
         } else {

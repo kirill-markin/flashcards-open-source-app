@@ -1,23 +1,9 @@
 import Foundation
 
-private let deviceAIChatSuggestionsUserDefaultsKey: String = "ai-chat-composer-suggestions-enabled"
-
-func loadDeviceAIChatSuggestionsOff(userDefaults: UserDefaults) -> Bool {
-    userDefaults.object(forKey: deviceAIChatSuggestionsUserDefaultsKey) as? Bool == false
-}
-
-@MainActor
 extension FlashcardsStore {
     var effectiveAIChatComposerSuggestionsEnabled: Bool {
         self.displayedStylePreview?.aiChatComposerSuggestionsEnabled
-            ?? (self.canCustomizeStyle
-                ? self.accountPreferences.aiChatSuggestionsEnabled && !self.isDeviceAIChatSuggestionsOff
-                : true)
-    }
-
-    func forgetDeviceAIChatSuggestions() {
-        self.isDeviceAIChatSuggestionsOff = false
-        self.userDefaults.removeObject(forKey: deviceAIChatSuggestionsUserDefaultsKey)
+            ?? (self.canCustomizeStyle ? self.accountPreferences.aiChatSuggestionsEnabled : true)
     }
 }
 

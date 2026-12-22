@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.asStateFlow
 
 private const val aiChatPreferencesName: String = "flashcards-ai-chat-preferences"
 private const val aiChatConsentKey: String = "external-provider-consent"
-private const val legacyComposerSuggestionsEnabledKey: String = "composer-suggestions-enabled"
 
 class AiChatPreferencesStore(
     context: Context
@@ -41,26 +40,5 @@ class AiChatPreferencesStore(
 
     private fun loadConsent(): Boolean {
         return preferences.getBoolean(aiChatConsentKey, false)
-    }
-}
-
-/**
- * AI Chat Suggestions was kept on this device before the account stored it. An Off still found here
- * is uploaded once, and a save the server confirms removes it.
- */
-internal class DeviceChatSuggestionsStore(
-    context: Context
-) {
-    private val preferences =
-        context.getSharedPreferences(aiChatPreferencesName, Context.MODE_PRIVATE)
-
-    fun isOff(): Boolean {
-        return preferences.getBoolean(legacyComposerSuggestionsEnabledKey, true).not()
-    }
-
-    fun clear() {
-        preferences.edit(commit = true) {
-            remove(legacyComposerSuggestionsEnabledKey)
-        }
     }
 }

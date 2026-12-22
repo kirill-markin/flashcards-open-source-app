@@ -60,6 +60,7 @@ test("accent migration preserves custom colors and accent and appearance persist
 
     for (const body of [
       { reviewReactionAnimationsEnabled: false },
+      { aiChatSuggestionsEnabled: false },
       { analyticsConsent: "declined" },
       { productAnalyticsEnabled: false },
     ]) {
@@ -74,7 +75,7 @@ test("accent migration preserves custom colors and accent and appearance persist
       theme: "light",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: false,
-      aiChatSuggestionsEnabled: true,
+      aiChatSuggestionsEnabled: false,
       firstReviewOnboardingCompleted: false,
       firstCardAdditionOnboardingCompleted: false,
       firstCardAdditionOnboardingResetAt: null,
@@ -378,26 +379,6 @@ async function readStoredPreferences(
   return rows;
 }
 
-test("a device's own AI chat suggestions choice reaches an account that never answered and replaces no answer", async () => {
-  const ownerPool = new pg.Pool({ connectionString: requireOwnerDatabaseUrl() });
-  const userId = randomUUID();
-  const save = async (body: Record<string, unknown>): Promise<boolean> =>
-    (await updateAccountPreferences(userId, parseAccountPreferencesInput(body))).aiChatSuggestionsEnabled;
-  const deviceOff = { aiChatSuggestionsEnabled: false, aiChatSuggestionsEnabledOrigin: "reconciliation" };
-  try {
-    await ownerPool.query("INSERT INTO org.user_settings (user_id) VALUES ($1)", [userId]);
-    assert.equal(await save({ reviewReactionAnimationsEnabled: false }), true);
-    assert.equal(await save(deviceOff), false);
-    assert.equal(await save({ aiChatSuggestionsEnabled: true }), true);
-    assert.equal(await save(deviceOff), true);
-    assert.equal(await save({ aiChatSuggestionsEnabled: false }), false);
-    assert.equal(await save({ theme: "light" }), false);
-  } finally {
-    await ownerPool.query("DELETE FROM org.user_settings WHERE user_id = $1", [userId]);
-    await ownerPool.end();
-  }
-});
-
 test("a reconciliation grant cannot overwrite a stored declined and a stored null still takes one", async () => {
   const ownerPool = new pg.Pool({
     connectionString: requireOwnerDatabaseUrl(),
@@ -427,7 +408,6 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       aiChatSuggestionsEnabled: null,
-      aiChatSuggestionsEnabledOrigin: "user_action",
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
@@ -445,7 +425,6 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       aiChatSuggestionsEnabled: null,
-      aiChatSuggestionsEnabledOrigin: "user_action",
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
@@ -465,7 +444,6 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       aiChatSuggestionsEnabled: null,
-      aiChatSuggestionsEnabledOrigin: "user_action",
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
@@ -521,7 +499,6 @@ test("a reconciliation cannot switch product analytics back on and a stored null
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       aiChatSuggestionsEnabled: null,
-      aiChatSuggestionsEnabledOrigin: "user_action",
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
@@ -539,7 +516,6 @@ test("a reconciliation cannot switch product analytics back on and a stored null
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       aiChatSuggestionsEnabled: null,
-      aiChatSuggestionsEnabledOrigin: "user_action",
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
@@ -560,7 +536,6 @@ test("a reconciliation cannot switch product analytics back on and a stored null
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       aiChatSuggestionsEnabled: null,
-      aiChatSuggestionsEnabledOrigin: "user_action",
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
@@ -614,7 +589,6 @@ test("a reconciliation still switches product analytics off, and one PATCH carri
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       aiChatSuggestionsEnabled: null,
-      aiChatSuggestionsEnabledOrigin: "user_action",
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
@@ -634,7 +608,6 @@ test("a reconciliation still switches product analytics off, and one PATCH carri
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       aiChatSuggestionsEnabled: null,
-      aiChatSuggestionsEnabledOrigin: "user_action",
       firstReviewOnboardingCompleted: null,
       firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",

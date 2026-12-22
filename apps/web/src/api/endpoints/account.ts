@@ -6,7 +6,6 @@ import {
   parseCommunityPublicProfileResponse,
   parseDeleteAccountResponse,
 } from "../../apiContracts/account";
-import { DEVICE_CHAT_SUGGESTIONS_STORAGE_KEY } from "../../chat/preferences/deviceChatSuggestions";
 import { getAppConfig } from "../../config";
 import type {
   AccountPreferencesEnvelope,
@@ -135,7 +134,6 @@ export async function updateAccountPreferences(
       // A manual save supersedes only captures made before this confirmation, even in another tab.
       try {
         for (const field of confirmed) window.localStorage.removeItem(stylePreferenceRevisionKey(scope, field));
-        if (request.aiChatSuggestionsEnabled !== undefined) window.localStorage.removeItem(DEVICE_CHAT_SUGGESTIONS_STORAGE_KEY);
       } catch (error) {
         console.error("Could not record confirmed style edits", { confirmed, error });
       }
