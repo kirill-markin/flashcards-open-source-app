@@ -28,6 +28,7 @@ import com.flashcardsopensourceapp.feature.settings.stylePreviewItem
 @Composable
 fun AiChatSuggestionsRoute(
     aiChatComposerSuggestionsEnabled: Boolean,
+    canManageAccountPreferences: Boolean,
     onUpdateAiChatComposerSuggestionsEnabled: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
@@ -48,6 +49,7 @@ fun AiChatSuggestionsRoute(
                     modifier = Modifier.fillMaxWidth().testTag(settingsAiChatSuggestionsToggleTag)
                         .toggleable(
                             value = aiChatComposerSuggestionsEnabled,
+                            enabled = canManageAccountPreferences,
                             role = Role.Switch,
                             onValueChange = onUpdateAiChatComposerSuggestionsEnabled
                         )
@@ -62,7 +64,8 @@ fun AiChatSuggestionsRoute(
                         trailingContent = {
                             Switch(
                                 checked = aiChatComposerSuggestionsEnabled,
-                                onCheckedChange = null
+                                onCheckedChange = null,
+                                enabled = canManageAccountPreferences
                             )
                         }
                     )

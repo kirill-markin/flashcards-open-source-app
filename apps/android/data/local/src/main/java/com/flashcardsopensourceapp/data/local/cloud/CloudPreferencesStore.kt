@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.core.content.edit
 import androidx.room.withTransaction
 import com.flashcardsopensourceapp.core.observability.analytics.ProductAnalyticsRevocation
+import com.flashcardsopensourceapp.data.local.ai.store.DeviceChatSuggestionsStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.AppLocalSettingsEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideRefreshEntity
@@ -180,7 +181,11 @@ class CloudPreferencesStore(
     )
 
     private val cloudSettingsState = MutableStateFlow(loadLegacyCloudSettingsEntity().toCloudSettings())
-    private val accountPreferencesStore = CloudAccountPreferencesStore(metadataPreferences = metadataPreferences)
+    private val deviceChatSuggestions = DeviceChatSuggestionsStore(context = context)
+    private val accountPreferencesStore = CloudAccountPreferencesStore(
+        metadataPreferences = metadataPreferences,
+        deviceChatSuggestions = deviceChatSuggestions
+    )
     private val accountPreferencesReadGate = Mutex()
     private var firstCardAdditionIdentityRevision = 0L
     private var firstCardAdditionReadRevision = 0L
@@ -468,6 +473,7 @@ class CloudPreferencesStore(
                         theme = null,
                         followSystemAppearance = null,
                         reviewReactionAnimationsEnabled = null,
+                        aiChatSuggestionsEnabled = null,
                         productAnalyticsEnabled = null,
                         productAnalyticsEnabledOrigin = null,
                         locale = null,
@@ -897,18 +903,31 @@ class CloudPreferencesStore(
     // Even a theme PATCH returns a timing snapshot that can race a background guide read.
     internal suspend fun pushAccountPreferences(
         account: FirstCardAdditionAccount?,
+        confirmsChatSuggestions: Boolean,
         patch: suspend () -> AccountPreferences
     ): AccountPreferences = accountPreferencesReadGate.withLock {
         val preferences = patch()
         synchronized(this) {
-            accountPreferencesStore.savePushedAccountPreferences(preferences, verifiedReviewTiming(account, preferences))
+            accountPreferencesStore.savePushedAccountPreferences(
+                preferences, verifiedReviewTiming(account, preferences), confirmsChatSuggestions
+            )
         }
         preferences
     }
 
     fun savePushedAccountPreferences(preferences: AccountPreferences) {
         // Analytics can use a separate guest credential.
-        accountPreferencesStore.savePushedAccountPreferences(preferences, remoteTiming = null)
+        accountPreferencesStore.savePushedAccountPreferences(
+            preferences, remoteTiming = null, confirmsChatSuggestions = false
+        )
+    }
+
+    internal fun hasDeviceChatSuggestionsOff(): Boolean = deviceChatSuggestions.isOff()
+
+    internal fun saveUploadedDeviceChatSuggestions(preferences: AccountPreferences) {
+        accountPreferencesStore.savePushedAccountPreferences(
+            preferences, remoteTiming = null, confirmsChatSuggestions = true
+        )
     }
 
     fun bindProductAnalyticsConsent(

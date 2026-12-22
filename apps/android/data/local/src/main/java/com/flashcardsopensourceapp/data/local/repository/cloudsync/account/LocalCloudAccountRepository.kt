@@ -56,6 +56,7 @@ import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummar
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
+import com.flashcardsopensourceapp.data.local.model.sync.PreferenceWriteOrigin
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEditor
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingUpdate
@@ -355,7 +356,10 @@ class LocalCloudAccountRepository(
                 val session = requireNotNull(resolveAccountContextSessionLocked()) {
                     "Account preferences require an active linked or guest cloud account."
                 }
-                preferencesStore.pushAccountPreferences(session.firstCardAdditionAccount) {
+                preferencesStore.pushAccountPreferences(
+                    account = session.firstCardAdditionAccount,
+                    confirmsChatSuggestions = update.aiChatSuggestionsEnabled != null
+                ) {
                     val saved = remoteService.updateAccountPreferences(
                         apiBaseUrl = session.apiBaseUrl,
                         authorizationHeader = session.authorizationHeader,
@@ -432,6 +436,7 @@ class LocalCloudAccountRepository(
                             theme = null,
                             followSystemAppearance = null,
                             reviewReactionAnimationsEnabled = null,
+                            aiChatSuggestionsEnabled = null,
                             productAnalyticsEnabled = null,
                             locale = null,
                             firstReviewOnboardingCompleted = null,
@@ -472,6 +477,7 @@ class LocalCloudAccountRepository(
                 theme = null,
                 followSystemAppearance = null,
                 reviewReactionAnimationsEnabled = null,
+                aiChatSuggestionsEnabled = null,
                 productAnalyticsEnabled = null,
                 productAnalyticsEnabledOrigin = null,
                 locale = locale,
@@ -892,6 +898,7 @@ class LocalCloudAccountRepository(
                 val account = read?.account ?: return@withAccountPreferencesRead
                 if (account.userId == accountSnapshot.userId && preferencesStore.isCurrentFirstCardAdditionAccount(account)) {
                     pushPendingReviewTimingLocked(session)
+                    uploadDeviceChatSuggestionsLocked(session, account)
                 }
             }
         }
@@ -925,6 +932,35 @@ class LocalCloudAccountRepository(
             throw error
         }
         preferencesStore.finishReviewTiming(sent, accepted)
+    }
+
+    /** Runs after the account read, which proves whose account this session writes to. */
+    private suspend fun uploadDeviceChatSuggestionsLocked(
+        session: AccountContextSession,
+        account: FirstCardAdditionAccount
+    ) {
+        if (preferencesStore.currentAccountDeletionState() != AccountDeletionState.Hidden) return
+        if (preferencesStore.hasDeviceChatSuggestionsOff().not()) return
+        val preferences = remoteService.updateAccountPreferences(
+            apiBaseUrl = session.apiBaseUrl,
+            authorizationHeader = session.authorizationHeader,
+            update = AccountPreferencesUpdate(
+                accentColor = null,
+                theme = null,
+                followSystemAppearance = null,
+                reviewReactionAnimationsEnabled = null,
+                aiChatSuggestionsEnabled = false,
+                aiChatSuggestionsEnabledOrigin = PreferenceWriteOrigin.RECONCILIATION,
+                productAnalyticsEnabled = null,
+                locale = null,
+                firstReviewOnboardingCompleted = null,
+                firstCardAdditionOnboardingCompleted = null
+            )
+        )
+        check(preferencesStore.isCurrentFirstCardAdditionAccount(account)) {
+            "The account changed while uploading the AI chat suggestions choice kept on this device."
+        }
+        preferencesStore.saveUploadedDeviceChatSuggestions(preferences)
     }
 
     private fun rejectReviewTiming(sent: CachedReviewTiming) {

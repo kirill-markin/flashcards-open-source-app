@@ -418,9 +418,14 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
         val settingsViewModel = settingsRootViewModel(appGraph, settingsRootBackStackEntry)
         val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
+        LaunchedEffect(settingsViewModel) {
+            settingsViewModel.refreshAccountContextAsync()
+        }
+
         val style = appGraph.stylePreview.state.collectAsStateWithLifecycle().value
         AiChatSuggestionsRoute(
             aiChatComposerSuggestionsEnabled = style.aiChatComposerSuggestionsEnabled ?: uiState.aiChatComposerSuggestionsEnabled,
+            canManageAccountPreferences = uiState.canManageAccountPreferences,
             onUpdateAiChatComposerSuggestionsEnabled = { isEnabled ->
                 if (style.isFree) {
                     appGraph.stylePreview.selectAiChatSuggestions(style.owner, isEnabled)
