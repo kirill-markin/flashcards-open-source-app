@@ -97,6 +97,21 @@ func makeReviewSelectableContent(
         })
         var renderedGalleries: Set<Int> = []
 
+        func outermostList(_ components: [PresentationIntent.IntentType]) -> PresentationIntent.IntentType? {
+            components.last { $0.kind == .unorderedList || $0.kind == .orderedList }
+        }
+
+        // Paragraph spacing applies per text line, and a hard break ends a line inside its block.
+        let listLastLines = value.runs.reduce(into: [Int: (block: Int, start: AttributedString.Index)]()) { lines, run in
+            let components = run.presentationIntent?.components ?? []
+            guard let block = components.first, let list = outermostList(components) else { return }
+            if run.inlinePresentationIntent?.contains(.lineBreak) == true {
+                lines[list.identity] = (block.identity, run.range.upperBound)
+            } else if lines[list.identity]?.block != block.identity {
+                lines[list.identity] = (block.identity, run.range.lowerBound)
+            }
+        }
+
         func appendTable() {
             guard let tableContent = table else { return }
             if previousBlock != nil {
@@ -186,6 +201,8 @@ func makeReviewSelectableContent(
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = 3
             paragraph.paragraphSpacing = 10
+            let isListLastLine = outermostList(components).flatMap { listLastLines[$0.identity] }
+                .map { run.range.lowerBound >= $0.start } ?? false
             var pointSize = font.pointSize
             var traits: UIFontDescriptor.SymbolicTraits = []
             for component in components {
@@ -201,7 +218,7 @@ func makeReviewSelectableContent(
                     if listItemFirstBlocks[component.identity] != block?.identity {
                         paragraph.firstLineHeadIndent += 18
                     }
-                    paragraph.paragraphSpacing = 4
+                    if isListLastLine == false { paragraph.paragraphSpacing = 4 }
                 default:
                     break
                 }
@@ -225,9 +242,14 @@ func makeReviewSelectableContent(
             if isCode { attributes[.backgroundColor] = UIColor.secondarySystemBackground }
             if inline.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let link = run.link { attributes[.link] = link }
+            if let listMarker {
+                destination.append(NSAttributedString(
+                    string: listMarker,
+                    attributes: [.font: font, .foregroundColor: UIColor.label, .paragraphStyle: paragraph]
+                ))
+            }
             if let codeBlock, let code = codeBlocks[codeBlock.identity] {
                 guard renderedCodeBlocks.insert(codeBlock.identity).inserted else { continue }
-                if let listMarker { destination.append(NSAttributedString(string: listMarker, attributes: attributes)) }
                 appendBlockAttachment(
                     view: AnyView(ReviewSelectableCodeBlock(
                         code: code,
@@ -242,9 +264,6 @@ func makeReviewSelectableContent(
                 continue
             }
 
-            if let listMarker {
-                destination.append(NSAttributedString(string: listMarker, attributes: attributes))
-            }
             previousAttributes = attributes
             if let block, let images = galleries[block.identity] {
                 if renderedGalleries.insert(block.identity).inserted {
