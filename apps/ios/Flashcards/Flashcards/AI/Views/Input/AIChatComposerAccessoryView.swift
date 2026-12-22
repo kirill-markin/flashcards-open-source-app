@@ -32,13 +32,13 @@ private struct AIChatComposerInlineIcon: View {
 extension View {
     /// Notices above the composer float over the transcript with nothing behind them, so they carry their own glass.
     @ViewBuilder
-    func aiChatComposerNoticeBackground() -> some View {
+    func aiChatComposerNoticeBackground(cornerRadius: CGFloat = 16) -> some View {
         #if targetEnvironment(macCatalyst)
         self.padding(.horizontal, 12)
         #else
         self.padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .nativeTextInputBackground(cornerRadius: 16, isInteractive: false)
+            .nativeTextInputBackground(cornerRadius: cornerRadius, isInteractive: false)
         #endif
     }
 }
@@ -90,13 +90,8 @@ struct AIChatDictationStatusLane: View {
                 Text(self.statusText)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
             }
-            .frame(
-                maxWidth: .infinity,
-                minHeight: aiChatComposerStatusLaneHeight,
-                alignment: .leading
-            )
+            .frame(minHeight: aiChatComposerStatusLaneHeight)
         }
     }
 }
@@ -204,6 +199,9 @@ extension AIChatView {
 
                 if self.chatStore.dictationState != .idle {
                     AIChatDictationStatusLane(statusText: self.dictationStatusText)
+                        #if !targetEnvironment(macCatalyst)
+                        .aiChatComposerNoticeBackground(cornerRadius: self.composerShellCornerRadius)
+                        #endif
                         .accessibilityIdentifier(UITestIdentifier.aiDictationStatus)
                         .accessibilityValue(String(describing: self.chatStore.dictationState))
                 }
