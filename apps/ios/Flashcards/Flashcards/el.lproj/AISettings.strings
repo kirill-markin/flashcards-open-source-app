@@ -976,6 +976,8 @@
 "settings.theme.light" = "Ανοιχτόχρωμο";
 "settings.theme.automatic" = "Αυτόματα";
 "settings.theme.premiumNote" = "Οι επιλογές Ανοιχτόχρωμο και Αυτόματα διατίθενται με το Premium. Το αποθηκευμένο θέμα σας επιστρέφει όταν το Premium είναι ενεργό.";
+"settings.textSize.title" = "Μέγεθος κειμένου";
+"settings.textSize.footer" = "Αλλάζει το μέγεθος του κειμένου στις κάρτες της Επανάληψης και στα μηνύματα της συνομιλίας με ΤΝ.";
 "settings.accentColor.title" = "Χρώμα έμφασης";
 "settings.accentColor.default" = "Προεπιλογή";
 "settings.accentColor.blue" = "Μπλε";

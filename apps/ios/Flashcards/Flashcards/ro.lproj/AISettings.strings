@@ -976,6 +976,8 @@
 "settings.theme.light" = "Luminoasă";
 "settings.theme.automatic" = "Automat";
 "settings.theme.premiumNote" = "Opțiunile Luminoasă și Automat sunt disponibile cu Premium. Tema salvată revine când Premium este activ.";
+"settings.textSize.title" = "Dimensiunea textului";
+"settings.textSize.footer" = "Modifică dimensiunea textului de pe fișele din Recapitulare și din mesajele din chatul AI.";
 "settings.accentColor.title" = "Culoare de accent";
 "settings.accentColor.default" = "Implicită";
 "settings.accentColor.blue" = "Albastru";

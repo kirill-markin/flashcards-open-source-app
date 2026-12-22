@@ -1004,6 +1004,8 @@
 "settings.theme.light" = "Claro";
 "settings.theme.automatic" = "Automático";
 "settings.theme.premiumNote" = "As opções Claro e Automático estão disponíveis com Premium. Seu tema salvo volta quando o Premium está ativo.";
+"settings.textSize.title" = "Tamanho do texto";
+"settings.textSize.footer" = "Altera o tamanho do texto dos cartões em Revisar e das mensagens no chat com IA.";
 "settings.accentColor.title" = "Cor de destaque";
 "settings.accentColor.default" = "Padrão";
 "settings.accentColor.blue" = "Azul";

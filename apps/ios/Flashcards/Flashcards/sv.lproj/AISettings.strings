@@ -976,6 +976,8 @@
 "settings.theme.light" = "Ljust";
 "settings.theme.automatic" = "Automatiskt";
 "settings.theme.premiumNote" = "Ljust och Automatiskt är tillgängliga med Premium. Ditt sparade tema återkommer när Premium är aktivt.";
+"settings.textSize.title" = "Textstorlek";
+"settings.textSize.footer" = "Ändrar storleken på texten på kort i Repetera och i meddelanden i AI-chatten.";
 "settings.accentColor.title" = "Accentfärg";
 "settings.accentColor.default" = "Standard";
 "settings.accentColor.blue" = "Blå";

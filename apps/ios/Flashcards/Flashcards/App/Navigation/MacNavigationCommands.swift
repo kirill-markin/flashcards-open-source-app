@@ -85,6 +85,7 @@ extension View {
 
 struct MacNavigationCommands: Commands {
     let navigation: AppNavigationModel
+    let readingTextSize: MacReadingTextSize
     let appOpenPaywall: AppOpenPaywallOpportunity
     let isAvailable: Bool
     @FocusedValue(\.macSidebarCommandTarget) private var sidebarTarget: MacSidebarCommandTarget?
@@ -118,6 +119,22 @@ struct MacNavigationCommands: Commands {
             .disabled(self.isAvailable == false || self.navigation.canPresentAICompanion == false
                       || self.canControlCatalogAI == false || self.navigation.selectedTab == .ai
                       || self.navigation.selectedTab == .settings)
+            Divider()
+            Button(String(localized: "mac.text_size.bigger", table: "Foundation")) {
+                self.changeTextSize(to: self.readingTextSize.level.larger)
+            }
+            .keyboardShortcut("+", modifiers: .command)
+            .disabled(self.readingTextSize.level.larger == nil)
+            Button(String(localized: "mac.text_size.smaller", table: "Foundation")) {
+                self.changeTextSize(to: self.readingTextSize.level.smaller)
+            }
+            .keyboardShortcut("-", modifiers: .command)
+            .disabled(self.readingTextSize.level.smaller == nil)
+            Button(String(localized: "mac.text_size.default", table: "Foundation")) {
+                self.changeTextSize(to: .standard)
+            }
+            .keyboardShortcut("0", modifiers: .command)
+            .disabled(self.readingTextSize.level == .standard)
         }
         CommandGroup(replacing: .appSettings) {
             Button(AppTab.settings.localizedTitle) {
@@ -149,6 +166,13 @@ struct MacNavigationCommands: Commands {
             .keyboardShortcut("f", modifiers: [.command, .shift])
             .disabled(self.isAvailable == false)
         }
+    }
+
+    /// Unlike navigation, a text size change is safe behind an open sheet or dialog.
+    /// Nil is past the limit, so the indicator confirms the current size.
+    private func changeTextSize(to level: MacReadingTextLevel?) {
+        self.appOpenPaywall.close(reason: .interaction)
+        self.readingTextSize.selectShowingIndicator(level ?? self.readingTextSize.level)
     }
 
     private func open(_ shortcut: MacNavigationShortcut) {

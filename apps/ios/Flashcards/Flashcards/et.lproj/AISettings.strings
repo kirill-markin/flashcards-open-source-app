@@ -976,6 +976,8 @@
 "settings.theme.light" = "Hele";
 "settings.theme.automatic" = "Automaatne";
 "settings.theme.premiumNote" = "Valikud Hele ja Automaatne on saadaval Premiumiga. Salvestatud teema taastub, kui Premium on aktiivne.";
+"settings.textSize.title" = "Teksti suurus";
+"settings.textSize.footer" = "Muudab kaartide teksti suurust kordamisel ja sõnumite teksti suurust tehisintellekti vestluses.";
 "settings.accentColor.title" = "Rõhuvärv";
 "settings.accentColor.default" = "Vaikimisi";
 "settings.accentColor.blue" = "Sinine";

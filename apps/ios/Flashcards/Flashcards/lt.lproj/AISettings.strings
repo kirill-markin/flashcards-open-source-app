@@ -976,6 +976,8 @@
 "settings.theme.light" = "Šviesi";
 "settings.theme.automatic" = "Automatiškai";
 "settings.theme.premiumNote" = "Parinktys „Šviesi“ ir „Automatiškai“ pasiekiamos su Premium. Išsaugota tema grįžta, kai Premium aktyvus.";
+"settings.textSize.title" = "Teksto dydis";
+"settings.textSize.footer" = "Keičia kortelių teksto dydį kartojant ir žinučių teksto dydį DI pokalbyje.";
 "settings.accentColor.title" = "Akcento spalva";
 "settings.accentColor.default" = "Numatytoji";
 "settings.accentColor.blue" = "Mėlyna";

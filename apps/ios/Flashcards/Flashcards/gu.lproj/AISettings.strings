@@ -976,6 +976,8 @@
 "settings.theme.light" = "લાઇટ";
 "settings.theme.automatic" = "સ્વચાલિત";
 "settings.theme.premiumNote" = "લાઇટ અને સ્વચાલિત વિકલ્પો Premium સાથે ઉપલબ્ધ છે. Premium સક્રિય હોય ત્યારે તમારી સાચવેલી થીમ પાછી આવે છે.";
+"settings.textSize.title" = "ટેક્સ્ટનું કદ";
+"settings.textSize.footer" = "પુનરાવર્તનમાં કાર્ડના ટેક્સ્ટનું અને AI ચૅટના સંદેશાના ટેક્સ્ટનું કદ બદલે છે.";
 "settings.accentColor.title" = "એક્સેન્ટ રંગ";
 "settings.accentColor.default" = "ડિફૉલ્ટ";
 "settings.accentColor.blue" = "વાદળી";

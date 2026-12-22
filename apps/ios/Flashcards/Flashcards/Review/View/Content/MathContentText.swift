@@ -14,6 +14,7 @@ struct MathContentText: View {
     var parsedBlocks: [ReviewMathBlock]? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.readingTextScale) private var readingTextScale
 
     private var mathBlocks: [ReviewMathBlock]? {
         if let parsedBlocks { return parsedBlocks }
@@ -34,7 +35,7 @@ struct MathContentText: View {
             .allowsHitTesting(self.isSelectable || self.isInteractive)
         } else {
             Text(verbatim: self.text)
-                .font(Font(font))
+                .font(Font(font.scaledForReading(self.readingTextScale)))
                 .foregroundStyle(Color(uiColor: self.color))
                 .lineLimit(self.lineLimit)
         }

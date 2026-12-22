@@ -76,6 +76,9 @@ enum SettingsNavigationDestination: Hashable, Sendable {
     case reviewAnimations
     case aiChatSuggestions
     case appIcon
+    #if targetEnvironment(macCatalyst)
+    case textSize
+    #endif
     case ownOpenAIKey
     case leaderboardParticipation
     case productAnalytics

@@ -976,6 +976,8 @@
 "settings.theme.light" = "ലൈറ്റ്";
 "settings.theme.automatic" = "സ്വയമേവ";
 "settings.theme.premiumNote" = "ലൈറ്റ്, സ്വയമേവ ഓപ്ഷനുകൾ Premium-ൽ ലഭ്യമാണ്. Premium സജീവമാകുമ്പോൾ സംരക്ഷിച്ച തീം തിരിച്ചുവരും.";
+"settings.textSize.title" = "ടെക്സ്റ്റ് വലുപ്പം";
+"settings.textSize.footer" = "ആവർത്തനത്തിലെ കാർഡുകളുടെയും AI ചാറ്റിലെ സന്ദേശങ്ങളുടെയും ടെക്സ്റ്റ് വലുപ്പം മാറ്റുന്നു.";
 "settings.accentColor.title" = "ഹൈലൈറ്റ് നിറം";
 "settings.accentColor.default" = "ഡിഫോൾട്ട്";
 "settings.accentColor.blue" = "നീല";

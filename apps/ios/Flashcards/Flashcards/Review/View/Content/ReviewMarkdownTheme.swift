@@ -379,10 +379,12 @@ struct ReviewMarkdownText: View {
 struct ReviewMathFormulaView: View {
     let formula: ReviewFormulaContent
     let surfaceStyle: ReviewCardSurfaceStyle
+    /// Already includes `readingTextScale`.
     var textFontSize: CGFloat? = nil
     var textColor: Color? = nil
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.readingTextScale) private var readingTextScale
     @ScaledMetric(relativeTo: .body) private var formulaFontSize: CGFloat = 18
     @State private var rendering: ReviewFormulaState
 
@@ -396,6 +398,12 @@ struct ReviewMathFormulaView: View {
         self.formula = formula
         self.surfaceStyle = surfaceStyle
         self._rendering = State(initialValue: rendering)
+    }
+
+    private var sourceFont: Font {
+        if let textFontSize { return .system(size: textFontSize, design: .monospaced) }
+        guard self.readingTextScale != 1 else { return .body.monospaced() }
+        return .system(size: UIFont.preferredFont(forTextStyle: .body).pointSize * self.readingTextScale, design: .monospaced)
     }
 
     private var renderFailed: Bool {
@@ -415,7 +423,7 @@ struct ReviewMathFormulaView: View {
             if self.renderFailed {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(self.formula.originalSource)
-                        .font(self.textFontSize.map { .system(size: $0, design: .monospaced) } ?? .body.monospaced())
+                        .font(self.sourceFont)
                         .foregroundStyle(self.textColor ?? reviewMarkdownTextColor(surfaceStyle: self.surfaceStyle))
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -433,7 +441,7 @@ struct ReviewMathFormulaView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     RaTeXFormula(
                         latex: self.formula.latex,
-                        fontSize: self.textFontSize ?? self.formulaFontSize,
+                        fontSize: self.textFontSize ?? self.formulaFontSize * self.readingTextScale,
                         displayMode: true,
                         color: self.textColor ?? reviewMathDefaultFormulaColor(colorScheme: self.colorScheme),
                         onError: { error in

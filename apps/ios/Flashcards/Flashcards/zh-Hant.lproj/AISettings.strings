@@ -1004,6 +1004,8 @@
 "settings.theme.light" = "淺色";
 "settings.theme.automatic" = "自動";
 "settings.theme.premiumNote" = "「淺色」和「自動」需要 Premium。Premium 生效時，將恢復你儲存的主題。";
+"settings.textSize.title" = "文字大小";
+"settings.textSize.footer" = "更改「複習」中卡片與 AI 聊天中訊息的文字大小。";
 "settings.accentColor.title" = "強調色";
 "settings.accentColor.default" = "預設";
 "settings.accentColor.blue" = "藍色";

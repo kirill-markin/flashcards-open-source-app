@@ -976,6 +976,8 @@
 "settings.theme.light" = "ਲਾਈਟ";
 "settings.theme.automatic" = "ਸਵੈਚਲਿਤ";
 "settings.theme.premiumNote" = "ਲਾਈਟ ਅਤੇ ਸਵੈਚਲਿਤ ਵਿਕਲਪ Premium ਨਾਲ ਉਪਲਬਧ ਹਨ। Premium ਸਰਗਰਮ ਹੋਣ ਉੱਤੇ ਤੁਹਾਡੀ ਸੁਰੱਖਿਅਤ ਕੀਤੀ ਥੀਮ ਵਾਪਸ ਆ ਜਾਂਦੀ ਹੈ।";
+"settings.textSize.title" = "ਲਿਖਤ ਦਾ ਆਕਾਰ";
+"settings.textSize.footer" = "ਦੁਹਰਾਈ ਵਿੱਚ ਕਾਰਡਾਂ ਦੀ ਅਤੇ AI ਚੈਟ ਵਿੱਚ ਸੁਨੇਹਿਆਂ ਦੀ ਲਿਖਤ ਦਾ ਆਕਾਰ ਬਦਲਦਾ ਹੈ।";
 "settings.accentColor.title" = "ਐਕਸੈਂਟ ਰੰਗ";
 "settings.accentColor.default" = "ਡਿਫੌਲਟ";
 "settings.accentColor.blue" = "ਨੀਲਾ";

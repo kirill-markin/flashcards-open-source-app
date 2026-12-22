@@ -976,6 +976,8 @@
 "settings.theme.light" = "Világos";
 "settings.theme.automatic" = "Automatikus";
 "settings.theme.premiumNote" = "A Világos és az Automatikus beállítás a Premium része. A mentett téma visszatér, amikor a Premium aktív.";
+"settings.textSize.title" = "Szövegméret";
+"settings.textSize.footer" = "A kártyák szövegének méretét módosítja az Ismétlésben, valamint az üzenetekét az AI-csevegésben.";
 "settings.accentColor.title" = "Kiemelőszín";
 "settings.accentColor.default" = "Alapértelmezett";
 "settings.accentColor.blue" = "Kék";

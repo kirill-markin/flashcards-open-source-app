@@ -15,7 +15,9 @@ func makeReviewSelectableContent(
     textFont: UIFont? = nil,
     textColor: UIColor = .label
 ) throws -> ReviewSelectableContent {
-    let font = textFont ?? UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: surfaceStyle == .front ? 18 : 17))
+    let textScale = environment.readingTextScale
+    let font = (textFont ?? UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: surfaceStyle == .front ? 18 : 17)))
+        .scaledForReading(textScale)
     let result = NSMutableAttributedString()
     var hasFormulaRenderingFailure = false
     let appearance = UITraitCollection(userInterfaceStyle: environment.colorScheme == .dark ? .dark : .light)
@@ -178,8 +180,8 @@ func makeReviewSelectableContent(
             }
 
             let paragraph = NSMutableParagraphStyle()
-            paragraph.lineSpacing = 3
-            paragraph.paragraphSpacing = 10
+            paragraph.lineSpacing = 3 * textScale
+            paragraph.paragraphSpacing = 10 * textScale
             let isListLastLine = outermostList(components).flatMap { listLastLines[$0.identity] }
                 .map { run.range.lowerBound >= $0.start } ?? false
             var pointSize = font.pointSize
@@ -190,14 +192,14 @@ func makeReviewSelectableContent(
                     pointSize *= [1.5, 1.3, 1.15, 1, 0.95, 0.9][min(max(level - 1, 0), 5)]
                     traits.insert(.traitBold)
                 case .blockQuote:
-                    paragraph.headIndent += 16
-                    paragraph.firstLineHeadIndent += 16
+                    paragraph.headIndent += 16 * textScale
+                    paragraph.firstLineHeadIndent += 16 * textScale
                 case .listItem:
-                    paragraph.headIndent += 18
+                    paragraph.headIndent += 18 * textScale
                     if listItemFirstBlocks[component.identity] != block?.identity {
-                        paragraph.firstLineHeadIndent += 18
+                        paragraph.firstLineHeadIndent += 18 * textScale
                     }
-                    if isListLastLine == false { paragraph.paragraphSpacing = 4 }
+                    if isListLastLine == false { paragraph.paragraphSpacing = 4 * textScale }
                 default:
                     break
                 }
@@ -286,9 +288,8 @@ func makeReviewSelectableContent(
 
     switch content {
     case .mathText(let blocks):
-        let textFont = textFont ?? font
         let formulaColor = reviewMathRenderableColor(textColor.resolvedColor(with: appearance))
-        let attributes: [NSAttributedString.Key: Any] = [.font: textFont, .foregroundColor: textColor]
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
         var didFailRenderingFormula = false
         for block in blocks {
             switch block {
@@ -297,12 +298,12 @@ func makeReviewSelectableContent(
             case .formula(let formula):
                 if formula.continuesParagraph {
                     let failed = appendInlineFormula(
-                        formula, fontSize: textFont.pointSize, color: formulaColor, attributes: attributes, to: result
+                        formula, fontSize: font.pointSize, color: formulaColor, attributes: attributes, to: result
                     )
                     didFailRenderingFormula = didFailRenderingFormula || failed
                 } else {
                     appendBlockAttachment(
-                        view: AnyView(ReviewMathFormulaView(formula: formula, surfaceStyle: surfaceStyle, textFontSize: textFont.pointSize, textColor: Color(uiColor: formulaColor))),
+                        view: AnyView(ReviewMathFormulaView(formula: formula, surfaceStyle: surfaceStyle, textFontSize: font.pointSize, textColor: Color(uiColor: formulaColor))),
                         text: formula.originalSource, accessibility: .text(formula.originalSource), attributes: attributes, to: result
                     )
                 }
@@ -316,12 +317,12 @@ func makeReviewSelectableContent(
         paragraph.alignment = .center
         let style: UIFont.TextStyle = surfaceStyle == .front ? .title2 : .title3
         let base = UIFont.preferredFont(forTextStyle: style)
-        let titleFont = UIFont.systemFont(ofSize: base.pointSize, weight: surfaceStyle == .front ? .semibold : .medium)
+        let titleFont = UIFont.systemFont(ofSize: base.pointSize * textScale, weight: surfaceStyle == .front ? .semibold : .medium)
         result.append(NSAttributedString(string: text, attributes: [.font: titleFont, .foregroundColor: UIColor.label, .paragraphStyle: paragraph]))
     case .paragraphPlain(let text):
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 3
-        result.append(NSAttributedString(string: text, attributes: [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label, .paragraphStyle: paragraph]))
+        paragraph.lineSpacing = 3 * textScale
+        result.append(NSAttributedString(string: text, attributes: [.font: UIFont.preferredFont(forTextStyle: .body).scaledForReading(textScale), .foregroundColor: UIColor.label, .paragraphStyle: paragraph]))
     case .markdown(let markdown):
         try appendMarkdown(markdown, formulas: [])
     case .managedMarkdown(let managed):

@@ -976,6 +976,8 @@
 "settings.theme.light" = "Lys";
 "settings.theme.automatic" = "Automatisk";
 "settings.theme.premiumNote" = "Lys og Automatisk kræver Premium. Dit gemte tema vender tilbage, når Premium er aktivt.";
+"settings.textSize.title" = "Tekststørrelse";
+"settings.textSize.footer" = "Ændrer størrelsen på teksten på kort i Repetition og i beskeder i AI-chatten.";
 "settings.accentColor.title" = "Accentfarve";
 "settings.accentColor.default" = "Standard";
 "settings.accentColor.blue" = "Blå";
