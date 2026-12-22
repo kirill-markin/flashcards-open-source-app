@@ -15,44 +15,22 @@ internal enum class ReviewReactionMotionMode {
 }
 
 internal enum class ReviewReactionVariant {
-    AGAIN_RAIN_CLOUD,
-    AGAIN_TORNADO,
-    AGAIN_WIND_FACE,
-    AGAIN_SNOWFLAKE,
-    AGAIN_SNAIL_CRAWL,
-    AGAIN_TURTLE,
-    AGAIN_WILTED_FLOWER,
-    AGAIN_SPIDER,
-    AGAIN_RAT,
-    AGAIN_WORM_WIGGLE,
-    HARD_TIGER,
-    HARD_T_REX,
-    HARD_SHARK,
-    HARD_OX_CHARGE,
-    HARD_RACEHORSE_GALLOP,
-    HARD_SNAKE,
-    HARD_VOLCANO_ERUPTION,
-    HARD_SCORPION,
-    HARD_PAW_PRINTS,
-    HARD_ROOSTER,
-    GOOD_OTTER,
-    GOOD_OWL,
-    GOOD_RABBIT,
-    GOOD_SEAL,
-    GOOD_SERVICE_DOG,
-    GOOD_POODLE,
-    GOOD_CHIMPANZEE,
-    GOOD_WHALE,
-    GOOD_PEACOCK,
-    GOOD_PIG,
-    EASY_SUNRISE,
-    EASY_SUNRISE_OVER_MOUNTAINS,
-    EASY_ROSE_BLOOM,
-    EASY_PEACE,
-    EASY_PLANT,
-    EASY_RAINBOW_STREAK,
-    EASY_PHOENIX_RISE,
-    EASY_UNICORN_FLYBY,
+    AGAIN_SNAIL,
+    AGAIN_HEDGEHOG,
+    AGAIN_GHOST,
+    AGAIN_SPROUT,
+    HARD_DRAGON,
+    HARD_CRAB,
+    HARD_MOLE,
+    HARD_YETI,
+    GOOD_CAT,
+    GOOD_FROG,
+    GOOD_PENGUIN,
+    GOOD_FOX,
+    EASY_AXOLOTL,
+    EASY_JACKALOPE,
+    EASY_MOTH,
+    EASY_PHOENIX,
     FALLBACK_CROWN_BOUNCE
 }
 
@@ -66,44 +44,22 @@ internal val ReviewRating.reviewReactionDebugIdentifier: String
 
 internal val ReviewReactionVariant.debugIdentifier: String
     get() = when (this) {
-        ReviewReactionVariant.AGAIN_RAIN_CLOUD -> "againRainCloud"
-        ReviewReactionVariant.AGAIN_TORNADO -> "againTornado"
-        ReviewReactionVariant.AGAIN_WIND_FACE -> "againWindFace"
-        ReviewReactionVariant.AGAIN_SNOWFLAKE -> "againSnowflake"
-        ReviewReactionVariant.AGAIN_SNAIL_CRAWL -> "againSnailCrawl"
-        ReviewReactionVariant.AGAIN_TURTLE -> "againTurtle"
-        ReviewReactionVariant.AGAIN_WILTED_FLOWER -> "againWiltedFlower"
-        ReviewReactionVariant.AGAIN_SPIDER -> "againSpider"
-        ReviewReactionVariant.AGAIN_RAT -> "againRat"
-        ReviewReactionVariant.AGAIN_WORM_WIGGLE -> "againWormWiggle"
-        ReviewReactionVariant.HARD_TIGER -> "hardTiger"
-        ReviewReactionVariant.HARD_T_REX -> "hardTRex"
-        ReviewReactionVariant.HARD_SHARK -> "hardShark"
-        ReviewReactionVariant.HARD_OX_CHARGE -> "hardOxCharge"
-        ReviewReactionVariant.HARD_RACEHORSE_GALLOP -> "hardRacehorseGallop"
-        ReviewReactionVariant.HARD_SNAKE -> "hardSnake"
-        ReviewReactionVariant.HARD_VOLCANO_ERUPTION -> "hardVolcanoEruption"
-        ReviewReactionVariant.HARD_SCORPION -> "hardScorpion"
-        ReviewReactionVariant.HARD_PAW_PRINTS -> "hardPawPrints"
-        ReviewReactionVariant.HARD_ROOSTER -> "hardRooster"
-        ReviewReactionVariant.GOOD_OTTER -> "goodOtter"
-        ReviewReactionVariant.GOOD_OWL -> "goodOwl"
-        ReviewReactionVariant.GOOD_RABBIT -> "goodRabbit"
-        ReviewReactionVariant.GOOD_SEAL -> "goodSeal"
-        ReviewReactionVariant.GOOD_SERVICE_DOG -> "goodServiceDog"
-        ReviewReactionVariant.GOOD_POODLE -> "goodPoodle"
-        ReviewReactionVariant.GOOD_CHIMPANZEE -> "goodChimpanzee"
-        ReviewReactionVariant.GOOD_WHALE -> "goodWhale"
-        ReviewReactionVariant.GOOD_PEACOCK -> "goodPeacock"
-        ReviewReactionVariant.GOOD_PIG -> "goodPig"
-        ReviewReactionVariant.EASY_SUNRISE -> "easySunrise"
-        ReviewReactionVariant.EASY_SUNRISE_OVER_MOUNTAINS -> "easySunriseOverMountains"
-        ReviewReactionVariant.EASY_ROSE_BLOOM -> "easyRoseBloom"
-        ReviewReactionVariant.EASY_PEACE -> "easyPeace"
-        ReviewReactionVariant.EASY_PLANT -> "easyPlant"
-        ReviewReactionVariant.EASY_RAINBOW_STREAK -> "easyRainbowStreak"
-        ReviewReactionVariant.EASY_PHOENIX_RISE -> "easyPhoenixRise"
-        ReviewReactionVariant.EASY_UNICORN_FLYBY -> "easyUnicornFlyby"
+        ReviewReactionVariant.AGAIN_SNAIL -> "againSnail"
+        ReviewReactionVariant.AGAIN_HEDGEHOG -> "againHedgehog"
+        ReviewReactionVariant.AGAIN_GHOST -> "againGhost"
+        ReviewReactionVariant.AGAIN_SPROUT -> "againSprout"
+        ReviewReactionVariant.HARD_DRAGON -> "hardDragon"
+        ReviewReactionVariant.HARD_CRAB -> "hardCrab"
+        ReviewReactionVariant.HARD_MOLE -> "hardMole"
+        ReviewReactionVariant.HARD_YETI -> "hardYeti"
+        ReviewReactionVariant.GOOD_CAT -> "goodCat"
+        ReviewReactionVariant.GOOD_FROG -> "goodFrog"
+        ReviewReactionVariant.GOOD_PENGUIN -> "goodPenguin"
+        ReviewReactionVariant.GOOD_FOX -> "goodFox"
+        ReviewReactionVariant.EASY_AXOLOTL -> "easyAxolotl"
+        ReviewReactionVariant.EASY_JACKALOPE -> "easyJackalope"
+        ReviewReactionVariant.EASY_MOTH -> "easyMoth"
+        ReviewReactionVariant.EASY_PHOENIX -> "easyPhoenix"
         ReviewReactionVariant.FALLBACK_CROWN_BOUNCE -> "fallbackCrownBounce"
     }
 
@@ -120,44 +76,22 @@ internal data class ReviewReactionVariantDistributionEntry(
 }
 
 internal val allReviewReactionVariantDistributionEntries: List<ReviewReactionVariantDistributionEntry> = listOf(
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_RAIN_CLOUD, weight = 32),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_TORNADO, weight = 26),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_WIND_FACE, weight = 24),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_SNOWFLAKE, weight = 18),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_SNAIL_CRAWL, weight = 18),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_TURTLE, weight = 16),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_WILTED_FLOWER, weight = 12),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_SPIDER, weight = 8),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_RAT, weight = 8),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_WORM_WIGGLE, weight = 6),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_TIGER, weight = 32),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_T_REX, weight = 26),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_SHARK, weight = 22),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_OX_CHARGE, weight = 20),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_RACEHORSE_GALLOP, weight = 18),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_SNAKE, weight = 16),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_VOLCANO_ERUPTION, weight = 14),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_SCORPION, weight = 10),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_PAW_PRINTS, weight = 8),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_ROOSTER, weight = 8),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_OTTER, weight = 32),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_OWL, weight = 28),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_RABBIT, weight = 26),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_SEAL, weight = 24),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_SERVICE_DOG, weight = 24),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_POODLE, weight = 20),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_CHIMPANZEE, weight = 18),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_WHALE, weight = 16),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_PEACOCK, weight = 12),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_PIG, weight = 10),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_SUNRISE, weight = 34),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_SUNRISE_OVER_MOUNTAINS, weight = 34),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_ROSE_BLOOM, weight = 30),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_PEACE, weight = 28),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_PLANT, weight = 26),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_RAINBOW_STREAK, weight = 24),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_PHOENIX_RISE, weight = 18),
-    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_UNICORN_FLYBY, weight = 12)
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_SNAIL, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_HEDGEHOG, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_GHOST, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.AGAIN, variant = ReviewReactionVariant.AGAIN_SPROUT, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_DRAGON, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_CRAB, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_MOLE, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.HARD, variant = ReviewReactionVariant.HARD_YETI, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_CAT, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_FROG, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_PENGUIN, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.GOOD, variant = ReviewReactionVariant.GOOD_FOX, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_AXOLOTL, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_JACKALOPE, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_MOTH, weight = 25),
+    ReviewReactionVariantDistributionEntry(rating = ReviewRating.EASY, variant = ReviewReactionVariant.EASY_PHOENIX, weight = 25)
 )
 
 internal fun reviewReactionVariantDistributionEntries(
@@ -478,44 +412,22 @@ internal fun reviewReactionAnimationDurationMillis(
     }
 
     return when (variant) {
-        ReviewReactionVariant.AGAIN_WIND_FACE -> 1_600
-        ReviewReactionVariant.HARD_T_REX -> 1_550
-        ReviewReactionVariant.HARD_RACEHORSE_GALLOP -> 1_200
-        ReviewReactionVariant.EASY_SUNRISE_OVER_MOUNTAINS -> 1_200
-        ReviewReactionVariant.GOOD_RABBIT -> 1_333
-        ReviewReactionVariant.EASY_ROSE_BLOOM -> 2_400
-        ReviewReactionVariant.AGAIN_SPIDER -> 2_400
-        ReviewReactionVariant.GOOD_PEACOCK -> 1_333
-        ReviewReactionVariant.AGAIN_TORNADO -> 1_450
-        ReviewReactionVariant.HARD_OX_CHARGE -> 1_550
-        ReviewReactionVariant.HARD_SCORPION -> 1_800
-        ReviewReactionVariant.HARD_PAW_PRINTS,
         ReviewReactionVariant.FALLBACK_CROWN_BOUNCE -> 1_650
-        ReviewReactionVariant.EASY_RAINBOW_STREAK -> 2_000
-        ReviewReactionVariant.HARD_VOLCANO_ERUPTION -> 2_050
-        ReviewReactionVariant.AGAIN_WILTED_FLOWER -> 2_400
-        ReviewReactionVariant.GOOD_SEAL -> 2_567
-        ReviewReactionVariant.GOOD_WHALE -> 2_633
-        ReviewReactionVariant.AGAIN_RAT -> 2_633
-        ReviewReactionVariant.AGAIN_SNAIL_CRAWL -> 2_700
-        ReviewReactionVariant.HARD_ROOSTER -> 2_850
-        ReviewReactionVariant.GOOD_POODLE -> 2_800
-        ReviewReactionVariant.GOOD_OWL -> 2_833
-        ReviewReactionVariant.GOOD_OTTER,
-        ReviewReactionVariant.GOOD_SERVICE_DOG -> 3_000
-        ReviewReactionVariant.EASY_PEACE -> 3_167
-        ReviewReactionVariant.HARD_SHARK -> 3_200
-        ReviewReactionVariant.AGAIN_RAIN_CLOUD,
-        ReviewReactionVariant.HARD_SNAKE -> 3_267
-        ReviewReactionVariant.AGAIN_TURTLE -> 3_400
-        ReviewReactionVariant.GOOD_PIG -> 3_567
-        ReviewReactionVariant.GOOD_CHIMPANZEE -> 3_833
-        ReviewReactionVariant.EASY_PHOENIX_RISE -> 3_933
-        ReviewReactionVariant.EASY_UNICORN_FLYBY -> 3_800
-        ReviewReactionVariant.AGAIN_SNOWFLAKE,
-        ReviewReactionVariant.HARD_TIGER,
-        ReviewReactionVariant.EASY_SUNRISE,
-        ReviewReactionVariant.EASY_PLANT -> 4_200
-        ReviewReactionVariant.AGAIN_WORM_WIGGLE -> 4_267
+        ReviewReactionVariant.AGAIN_SNAIL,
+        ReviewReactionVariant.AGAIN_GHOST,
+        ReviewReactionVariant.AGAIN_SPROUT,
+        ReviewReactionVariant.HARD_DRAGON,
+        ReviewReactionVariant.HARD_CRAB,
+        ReviewReactionVariant.HARD_YETI,
+        ReviewReactionVariant.GOOD_CAT,
+        ReviewReactionVariant.GOOD_FROG,
+        ReviewReactionVariant.GOOD_PENGUIN,
+        ReviewReactionVariant.EASY_AXOLOTL,
+        ReviewReactionVariant.EASY_MOTH,
+        ReviewReactionVariant.EASY_PHOENIX -> 2_000
+        ReviewReactionVariant.HARD_MOLE,
+        ReviewReactionVariant.GOOD_FOX,
+        ReviewReactionVariant.EASY_JACKALOPE -> 2_200
+        ReviewReactionVariant.AGAIN_HEDGEHOG -> 2_400
     }
 }

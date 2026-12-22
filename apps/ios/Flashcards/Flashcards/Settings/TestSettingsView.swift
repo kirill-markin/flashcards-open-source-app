@@ -22,7 +22,7 @@ struct TestSettingsView: View {
                 NavigationLink(value: SettingsNavigationDestination.testAnimations) {
                     SettingsNavigationRow(
                         title: aiSettingsLocalized("settings.test.animations", "Animations"),
-                        value: aiSettingsLocalized("settings.test.animations.itemCount", "38 items"),
+                        value: allReviewReactionVariantDistributionEntries.count.formatted(),
                         systemImage: "sparkles",
                         attentionCount: nil
                     )

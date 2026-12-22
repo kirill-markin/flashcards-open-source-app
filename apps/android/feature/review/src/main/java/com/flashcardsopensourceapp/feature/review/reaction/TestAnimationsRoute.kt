@@ -47,6 +47,8 @@ private val testAnimationRatingOrder: List<ReviewRating> = listOf(
     ReviewRating.EASY
 )
 
+val testAnimationCount: Int = allReviewReactionVariantDistributionEntries.size
+
 private data class TestAnimationEntryUiState(
     val entry: ReviewReactionVariantDistributionEntry,
     val availability: TestAnimationAvailability

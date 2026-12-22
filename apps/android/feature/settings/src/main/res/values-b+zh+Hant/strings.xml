@@ -157,7 +157,6 @@
     <string name="settings_test_title">測試</string>
     <string name="settings_test_tools_section">工具</string>
     <string name="settings_test_animations_title">動畫</string>
-    <string name="settings_test_animations_summary">38 個項目</string>
     <string name="settings_test_technical_error_title">技術錯誤對話框</string>
     <string name="settings_test_technical_error_summary">預覽共用的技術錯誤對話框</string>
     <string name="settings_test_notification_diagnostics_title">通知診斷</string>

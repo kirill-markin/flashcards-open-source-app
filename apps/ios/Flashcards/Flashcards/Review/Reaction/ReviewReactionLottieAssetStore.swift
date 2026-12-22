@@ -120,232 +120,100 @@ struct ReviewReactionLottieAssetStore {
 
 let reviewReactionLottieAssetConfigurations: [ReviewReactionLottieAssetConfiguration] = [
     ReviewReactionLottieAssetConfiguration(
-        variant: .againRainCloud,
-        assetName: "ReviewAgainRainCloud",
-        assetDescription: "rain cloud",
-        frameScale: 0.62
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .againTornado,
-        assetName: "ReviewAgainTornado",
-        assetDescription: "tornado",
-        frameScale: 0.58
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .againWindFace,
-        assetName: "ReviewAgainWindFace",
-        assetDescription: "wind face",
-        frameScale: 0.56
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .againSnowflake,
-        assetName: "ReviewAgainSnowflake",
-        assetDescription: "snowflake",
-        frameScale: 0.56
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .againSnailCrawl,
+        variant: .againSnail,
         assetName: "ReviewAgainSnail",
-        assetDescription: "snail",
-        frameScale: 0.58
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .againTurtle,
-        assetName: "ReviewAgainTurtle",
-        assetDescription: "turtle",
-        frameScale: 0.58
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .againWiltedFlower,
-        assetName: "ReviewAgainWiltedFlower",
-        assetDescription: "wilted flower",
-        frameScale: 0.56
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .againSpider,
-        assetName: "ReviewAgainSpider",
-        assetDescription: "spider",
-        frameScale: 0.54
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .againRat,
-        assetName: "ReviewAgainRat",
-        assetDescription: "rat",
-        frameScale: 0.56
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .againWormWiggle,
-        assetName: "ReviewAgainWorm",
-        assetDescription: "worm",
-        frameScale: 0.58
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .hardTiger,
-        assetName: "ReviewHardTiger",
-        assetDescription: "tiger",
+        assetDescription: "Again snail reaction",
         frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .hardTRex,
-        assetName: "ReviewHardTRex",
-        assetDescription: "t rex",
+        variant: .againHedgehog,
+        assetName: "ReviewAgainHedgehog",
+        assetDescription: "Again hedgehog reaction",
         frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .hardShark,
-        assetName: "ReviewHardShark",
-        assetDescription: "shark",
+        variant: .againGhost,
+        assetName: "ReviewAgainGhost",
+        assetDescription: "Again ghost reaction",
         frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .hardOxCharge,
-        assetName: "ReviewHardOx",
-        assetDescription: "ox",
-        frameScale: 0.58
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .hardRacehorseGallop,
-        assetName: "ReviewHardRacehorse",
-        assetDescription: "racehorse",
+        variant: .againSprout,
+        assetName: "ReviewAgainSprout",
+        assetDescription: "Again sprout reaction",
         frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .hardSnake,
-        assetName: "ReviewHardSnake",
-        assetDescription: "snake",
-        frameScale: 0.58
+        variant: .hardDragon,
+        assetName: "ReviewHardDragon",
+        assetDescription: "Hard dragon reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .hardVolcanoEruption,
-        assetName: "ReviewHardVolcano",
-        assetDescription: "volcano",
-        frameScale: 0.64
+        variant: .hardCrab,
+        assetName: "ReviewHardCrab",
+        assetDescription: "Hard crab reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .hardScorpion,
-        assetName: "ReviewHardScorpion",
-        assetDescription: "scorpion",
-        frameScale: 0.56
+        variant: .hardMole,
+        assetName: "ReviewHardMole",
+        assetDescription: "Hard mole reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .hardPawPrints,
-        assetName: "ReviewHardPawPrints",
-        assetDescription: "paw prints",
-        frameScale: 0.56
+        variant: .hardYeti,
+        assetName: "ReviewHardYeti",
+        assetDescription: "Hard yeti reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .hardRooster,
-        assetName: "ReviewHardRooster",
-        assetDescription: "rooster",
-        frameScale: 0.58
+        variant: .goodCat,
+        assetName: "ReviewGoodCat",
+        assetDescription: "Good cat reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .goodOtter,
-        assetName: "ReviewGoodOtter",
-        assetDescription: "otter",
-        frameScale: 0.58
+        variant: .goodFrog,
+        assetName: "ReviewGoodFrog",
+        assetDescription: "Good frog reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .goodOwl,
-        assetName: "ReviewGoodOwl",
-        assetDescription: "owl",
-        frameScale: 0.56
+        variant: .goodPenguin,
+        assetName: "ReviewGoodPenguin",
+        assetDescription: "Good penguin reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .goodRabbit,
-        assetName: "ReviewGoodRabbit",
-        assetDescription: "rabbit",
-        frameScale: 0.56
+        variant: .goodFox,
+        assetName: "ReviewGoodFox",
+        assetDescription: "Good fox reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .goodSeal,
-        assetName: "ReviewGoodSeal",
-        assetDescription: "seal",
-        frameScale: 0.58
+        variant: .easyAxolotl,
+        assetName: "ReviewEasyAxolotl",
+        assetDescription: "Easy axolotl reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .goodServiceDog,
-        assetName: "ReviewGoodServiceDog",
-        assetDescription: "service dog",
-        frameScale: 0.58
+        variant: .easyJackalope,
+        assetName: "ReviewEasyJackalope",
+        assetDescription: "Easy jackalope reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .goodPoodle,
-        assetName: "ReviewGoodPoodle",
-        assetDescription: "poodle",
-        frameScale: 0.56
+        variant: .easyMoth,
+        assetName: "ReviewEasyMoth",
+        assetDescription: "Easy moth reaction",
+        frameScale: 0.62
     ),
     ReviewReactionLottieAssetConfiguration(
-        variant: .goodChimpanzee,
-        assetName: "ReviewGoodChimpanzee",
-        assetDescription: "chimpanzee",
-        frameScale: 0.56
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .goodWhale,
-        assetName: "ReviewGoodWhale",
-        assetDescription: "whale",
-        frameScale: 0.58
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .goodPeacock,
-        assetName: "ReviewGoodPeacock",
-        assetDescription: "peacock",
-        frameScale: 0.58
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .goodPig,
-        assetName: "ReviewGoodPig",
-        assetDescription: "pig",
-        frameScale: 0.56
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .easySunrise,
-        assetName: "ReviewEasySunrise",
-        assetDescription: "sunrise",
-        frameScale: 0.64
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .easySunriseOverMountains,
-        assetName: "ReviewEasySunriseOverMountains",
-        assetDescription: "sunrise over mountains",
-        frameScale: 0.64
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .easyRoseBloom,
-        assetName: "ReviewEasyRose",
-        assetDescription: "rose",
-        frameScale: 0.58
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .easyPeace,
-        assetName: "ReviewEasyPeace",
-        assetDescription: "peace",
-        frameScale: 0.56
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .easyPlant,
-        assetName: "ReviewEasyPlant",
-        assetDescription: "plant",
-        frameScale: 0.58
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .easyRainbowStreak,
-        assetName: "ReviewEasyRainbow",
-        assetDescription: "rainbow",
-        frameScale: 0.64
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .easyPhoenixRise,
+        variant: .easyPhoenix,
         assetName: "ReviewEasyPhoenix",
-        assetDescription: "phoenix",
-        frameScale: 0.64
-    ),
-    ReviewReactionLottieAssetConfiguration(
-        variant: .easyUnicornFlyby,
-        assetName: "ReviewEasyUnicorn",
-        assetDescription: "unicorn",
-        frameScale: 0.52
+        assetDescription: "Easy phoenix reaction",
+        frameScale: 0.62
     )
 ]
 
