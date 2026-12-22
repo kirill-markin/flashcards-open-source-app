@@ -27,6 +27,7 @@ import { ProgressLeaderboardSection } from "./leaderboard/ProgressLeaderboardSec
 import { ProgressStreakLeaderboardSection } from "./leaderboard/ProgressStreakLeaderboardSection";
 import { ProgressRecordsSection } from "./records/ProgressRecordsSection";
 import { ProgressPracticeSection } from "./records/ProgressPracticeSection";
+import { packProgressSections } from "./progressSectionPacking";
 import {
   buildProgressRecordsView,
   calculateLast7DaysStudySeconds,
@@ -431,7 +432,7 @@ export function ProgressScreen(): ReactElement {
           ) : null}
 
           {progress !== null ? (
-            <div className="progress-layout">
+            <div className="progress-layout" ref={packProgressSections}>
               <ProgressStreakSection
                 title={t("progressScreen.streakTitle")}
                 sectionId={progressStreakHash}
