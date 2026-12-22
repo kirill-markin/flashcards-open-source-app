@@ -165,10 +165,12 @@ struct AccountStyleSnapshotTimes: Sendable {
     var theme: ContinuousClock.Instant?
     var accentColor: ContinuousClock.Instant?
     var reviewAnimations: ContinuousClock.Instant?
+    var aiChatSuggestions: ContinuousClock.Instant?
 }
 
 struct AccountPreferences: Codable, Hashable, Sendable {
     var reviewReactionAnimationsEnabled: Bool
+    var aiChatSuggestionsEnabled: Bool
     var reviewTiming = ReviewTimingPreferences()
     /// What this identity's column holds, as the server reports it. Nil is "nobody answered".
     ///
@@ -195,13 +197,15 @@ struct AccountPreferences: Codable, Hashable, Sendable {
         self.styleSnapshotTimes = AccountStyleSnapshotTimes(
             theme: patch?.theme != nil || patch?.followSystemAppearance != nil ? receivedAt : requestedAt,
             accentColor: patch?.accentColor != nil ? receivedAt : requestedAt,
-            reviewAnimations: patch?.reviewReactionAnimationsEnabled != nil ? receivedAt : requestedAt
+            reviewAnimations: patch?.reviewReactionAnimationsEnabled != nil ? receivedAt : requestedAt,
+            aiChatSuggestions: patch?.aiChatSuggestionsEnabled != nil ? receivedAt : requestedAt
         )
     }
 
     // Guest-upgrade checkpoints compare only persisted values, excluding request-local snapshots and clocks.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.reviewReactionAnimationsEnabled == rhs.reviewReactionAnimationsEnabled
+            && lhs.aiChatSuggestionsEnabled == rhs.aiChatSuggestionsEnabled
             && lhs.reviewTiming == rhs.reviewTiming
             && lhs.productAnalyticsEnabled == rhs.productAnalyticsEnabled
             && lhs.accentColor == rhs.accentColor
@@ -214,6 +218,7 @@ struct AccountPreferences: Codable, Hashable, Sendable {
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(self.reviewReactionAnimationsEnabled)
+        hasher.combine(self.aiChatSuggestionsEnabled)
         hasher.combine(self.reviewTiming)
         hasher.combine(self.productAnalyticsEnabled)
         hasher.combine(self.accentColor)
@@ -225,11 +230,12 @@ struct AccountPreferences: Codable, Hashable, Sendable {
     }
 
     init(
-        reviewReactionAnimationsEnabled: Bool, productAnalyticsEnabled: Bool?, accentColor: AccountAccentColor,
-        theme: AccountTheme, followSystemAppearance: Bool, firstReviewOnboardingCompleted: Bool?,
+        reviewReactionAnimationsEnabled: Bool, aiChatSuggestionsEnabled: Bool, productAnalyticsEnabled: Bool?,
+        accentColor: AccountAccentColor, theme: AccountTheme, followSystemAppearance: Bool, firstReviewOnboardingCompleted: Bool?,
         firstCardAdditionOnboarding: FirstCardAdditionOnboardingPreferences
     ) {
         self.reviewReactionAnimationsEnabled = reviewReactionAnimationsEnabled
+        self.aiChatSuggestionsEnabled = aiChatSuggestionsEnabled
         self.productAnalyticsEnabled = productAnalyticsEnabled
         self.accentColor = accentColor
         self.theme = theme
@@ -241,14 +247,15 @@ struct AccountPreferences: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case reviewReactionAnimationsEnabled, productAnalyticsEnabled, accentColor, theme, followSystemAppearance, firstReviewOnboardingCompleted
-        case firstReviewOnboardingSnapshotGeneration
+        case reviewReactionAnimationsEnabled, aiChatSuggestionsEnabled, productAnalyticsEnabled, accentColor, theme, followSystemAppearance
+        case firstReviewOnboardingCompleted, firstReviewOnboardingSnapshotGeneration
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.reviewTiming = try ReviewTimingPreferences(from: decoder)
         self.reviewReactionAnimationsEnabled = try container.decode(Bool.self, forKey: .reviewReactionAnimationsEnabled)
+        self.aiChatSuggestionsEnabled = try container.decode(Bool.self, forKey: .aiChatSuggestionsEnabled)
         self.productAnalyticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .productAnalyticsEnabled)
         self.firstReviewOnboardingCompleted = try container.decode(Bool.self, forKey: .firstReviewOnboardingCompleted)
         self.firstCardAdditionOnboarding = try FirstCardAdditionOnboardingPreferences(from: decoder)
@@ -264,6 +271,7 @@ struct AccountPreferences: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(self.reviewReactionAnimationsEnabled, forKey: .reviewReactionAnimationsEnabled)
+        try fields.encode(self.aiChatSuggestionsEnabled, forKey: .aiChatSuggestionsEnabled)
         try fields.encodeIfPresent(self.productAnalyticsEnabled, forKey: .productAnalyticsEnabled)
         try fields.encode(self.accentColor, forKey: .accentColor)
         try fields.encode(self.theme, forKey: .theme)
@@ -279,14 +287,15 @@ struct LegacyCachedAccountPreferences: Decodable {
     var preferences: AccountPreferences
 
     private enum CodingKeys: String, CodingKey {
-        case reviewReactionAnimationsEnabled, productAnalyticsEnabled, accentColor, theme, followSystemAppearance, firstReviewOnboardingCompleted
-        case firstReviewOnboardingSnapshotGeneration
+        case reviewReactionAnimationsEnabled, aiChatSuggestionsEnabled, productAnalyticsEnabled, accentColor, theme, followSystemAppearance
+        case firstReviewOnboardingCompleted, firstReviewOnboardingSnapshotGeneration
     }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         self.preferences = AccountPreferences(
             reviewReactionAnimationsEnabled: try fields.decode(Bool.self, forKey: .reviewReactionAnimationsEnabled),
+            aiChatSuggestionsEnabled: try fields.decodeIfPresent(Bool.self, forKey: .aiChatSuggestionsEnabled) ?? true,
             productAnalyticsEnabled: try fields.decodeIfPresent(Bool.self, forKey: .productAnalyticsEnabled),
             accentColor: fields.contains(.accentColor)
                 ? try fields.decode(AccountAccentColor.self, forKey: .accentColor) : .defaultColor,
@@ -306,26 +315,26 @@ struct LegacyCachedAccountPreferences: Decodable {
 
 func makeDefaultAccountPreferences() -> AccountPreferences {
     AccountPreferences(
-        reviewReactionAnimationsEnabled: true, productAnalyticsEnabled: nil, accentColor: .defaultColor,
-        theme: .defaultTheme, followSystemAppearance: false, firstReviewOnboardingCompleted: nil,
+        reviewReactionAnimationsEnabled: true, aiChatSuggestionsEnabled: true, productAnalyticsEnabled: nil,
+        accentColor: .defaultColor, theme: .defaultTheme, followSystemAppearance: false, firstReviewOnboardingCompleted: nil,
         firstCardAdditionOnboarding: .legacy
     )
 }
 
 /**
- * Who asked for the analytics value beside it in one PATCH /me/preferences body.
+ * Who asked for the value beside it in one PATCH /me/preferences body.
  *
  * `userAction` is the person pressing the control on this device, now, with the control still
  * waiting on the result. `reconciliation` is this device carrying over an answer it has been
  * holding, given at a time nothing in the request records and possibly for another identity.
  *
- * The route refuses a `reconciliation` that would loosen a stored refusal and answers with the
- * stored value instead, so a remembered opt-in cannot revert an opt-out taken since on another
- * device. A `userAction` is always stored, which is what keeps the switch reversible by the control
- * that moved it. A body that names no origin is read as `user_action`, which is what every client
- * sent before the field existed.
+ * A `userAction` is always stored, which is what keeps the switch reversible by the control that
+ * moved it. The route refuses a `reconciliation` that would loosen a stored analytics refusal or
+ * replace any stored AI chat suggestions answer, and answers with the stored value instead, so an
+ * answer remembered here cannot revert one given since on another device. A body that names no
+ * origin is read as `user_action`, which is what every client sent before the field existed.
  */
-enum AnalyticsPreferenceWriteOrigin: String, Encodable, Hashable, Sendable {
+enum PreferenceWriteOrigin: String, Encodable, Hashable, Sendable {
     case userAction = "user_action"
     case reconciliation = "reconciliation"
 }
@@ -338,6 +347,8 @@ struct AccountPreferencesPatchRequest: Encodable, Hashable, Sendable {
     var theme: AccountTheme?
     var followSystemAppearance: Bool?
     var reviewReactionAnimationsEnabled: Bool?
+    var aiChatSuggestionsEnabled: Bool?
+    var aiChatSuggestionsEnabledOrigin: PreferenceWriteOrigin?
     var reviewLaterEnabled: Bool?
     var reviewLaterDelaySeconds: Int?
     var practiceAgainSeconds: Int?
@@ -349,7 +360,7 @@ struct AccountPreferencesPatchRequest: Encodable, Hashable, Sendable {
     /// Who asked for `productAnalyticsEnabled`. Named on every push that carries an answer, rather
     /// than left to the route's default, so the one difference between a person's press and a retry
     /// of it is visible at the site that decides which of the two this is.
-    var productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin?
+    var productAnalyticsEnabledOrigin: PreferenceWriteOrigin?
     /// The interface language tag the app displays, the same value analytics sends as `uiLocale`.
     var locale: String?
 }

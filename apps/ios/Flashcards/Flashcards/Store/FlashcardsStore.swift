@@ -161,7 +161,8 @@ final class FlashcardsStore {
     var currentTransientBanner: TransientBanner?
     var queuedTransientBanners: [TransientBanner]
     var isTestModeEnabled: Bool
-    var aiChatComposerSuggestionsEnabled: Bool
+    /// An Off this device kept before the account stored AI Chat Suggestions, until the account has it.
+    var isDeviceAIChatSuggestionsOff: Bool
     var appIconSelection: AppIconOption
     @ObservationIgnored var isAppIconChangeInFlight: Bool
     /// The "Use my own OpenAI key" switch; the key itself is read from the Keychain only when needed.
@@ -634,7 +635,7 @@ final class FlashcardsStore {
         self.currentTransientBanner = nil
         self.queuedTransientBanners = []
         self.isTestModeEnabled = userDefaults.bool(forKey: testModeEnabledUserDefaultsKey)
-        self.aiChatComposerSuggestionsEnabled = loadAIChatComposerSuggestionsEnabled(userDefaults: userDefaults)
+        self.isDeviceAIChatSuggestionsOff = loadDeviceAIChatSuggestionsOff(userDefaults: userDefaults)
         self.appIconSelection = loadAppIconSelection(userDefaults: userDefaults)
         self.isAppIconChangeInFlight = false
         self.isOwnOpenAIKeyEnabled = loadOwnOpenAIKeyEnabled(userDefaults: userDefaults)

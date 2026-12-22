@@ -6,21 +6,15 @@ struct AIChatSuggestionsSettingsView: View {
     var body: some View {
         List {
             Section {
-                Toggle(
-                    aiSettingsLocalized(
+                AccountPreferenceToggle(
+                    title: aiSettingsLocalized(
                         "settings.aiChatSuggestions.toggle",
                         "Show composer suggestions"
                     ),
-                    isOn: Binding(
-                        get: {
-                            store.effectiveAIChatComposerSuggestionsEnabled
-                        },
-                        set: { isEnabled in
-                            self.selectAIChatSuggestionsEnabled(isEnabled: isEnabled)
-                        }
-                    )
+                    isEnabled: self.store.effectiveAIChatComposerSuggestionsEnabled,
+                    accessibilityIdentifier: UITestIdentifier.aiChatSuggestionsSettingsToggle,
+                    save: self.store.updateAIChatComposerSuggestionsEnabled
                 )
-                .accessibilityIdentifier(UITestIdentifier.aiChatSuggestionsSettingsToggle)
 
                 Text(
                     aiSettingsLocalized(
@@ -36,14 +30,6 @@ struct AIChatSuggestionsSettingsView: View {
         .listStyle(.insetGrouped)
         .accessibilityIdentifier(UITestIdentifier.aiChatSuggestionsSettingsScreen)
         .nativeNavigationTitle(aiSettingsLocalized("settings.aiChatSuggestions.title", "AI Chat Suggestions"))
-    }
-
-    private func selectAIChatSuggestionsEnabled(isEnabled: Bool) {
-        do {
-            try store.updateAIChatComposerSuggestionsEnabled(isEnabled: isEnabled)
-        } catch {
-            self.store.presentTechnicalError(error)
-        }
     }
 }
 

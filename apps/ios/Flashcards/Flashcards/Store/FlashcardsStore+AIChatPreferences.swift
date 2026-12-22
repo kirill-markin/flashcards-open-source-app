@@ -1,33 +1,23 @@
 import Foundation
 
-private let aiChatComposerSuggestionsEnabledUserDefaultsKey: String = "ai-chat-composer-suggestions-enabled"
+private let deviceAIChatSuggestionsUserDefaultsKey: String = "ai-chat-composer-suggestions-enabled"
 
-func loadAIChatComposerSuggestionsEnabled(userDefaults: UserDefaults) -> Bool {
-    guard userDefaults.object(forKey: aiChatComposerSuggestionsEnabledUserDefaultsKey) != nil else {
-        return true
-    }
-
-    return userDefaults.bool(forKey: aiChatComposerSuggestionsEnabledUserDefaultsKey)
+func loadDeviceAIChatSuggestionsOff(userDefaults: UserDefaults) -> Bool {
+    userDefaults.object(forKey: deviceAIChatSuggestionsUserDefaultsKey) as? Bool == false
 }
 
+@MainActor
 extension FlashcardsStore {
     var effectiveAIChatComposerSuggestionsEnabled: Bool {
-        self.activeStylePreview?.aiChatComposerSuggestionsEnabled
-            ?? (self.canCustomizeStyle ? self.aiChatComposerSuggestionsEnabled : true)
+        self.displayedStylePreview?.aiChatComposerSuggestionsEnabled
+            ?? (self.canCustomizeStyle
+                ? self.accountPreferences.aiChatSuggestionsEnabled && !self.isDeviceAIChatSuggestionsOff
+                : true)
     }
 
-    func updateAIChatComposerSuggestionsEnabled(isEnabled: Bool) throws -> Void {
-        guard self.canCustomizeStyle else {
-            try self.editStylePreview { $0.aiChatComposerSuggestionsEnabled = isEnabled ? nil : false }
-            return
-        }
-        try self.acknowledgePaidStyleEdit(\.aiChatComposerSuggestionsEnabled)
-        self.storeAIChatComposerSuggestionsEnabled(isEnabled: isEnabled)
-    }
-
-    func storeAIChatComposerSuggestionsEnabled(isEnabled: Bool) -> Void {
-        self.aiChatComposerSuggestionsEnabled = isEnabled
-        self.userDefaults.set(isEnabled, forKey: aiChatComposerSuggestionsEnabledUserDefaultsKey)
+    func forgetDeviceAIChatSuggestions() {
+        self.isDeviceAIChatSuggestionsOff = false
+        self.userDefaults.removeObject(forKey: deviceAIChatSuggestionsUserDefaultsKey)
     }
 }
 

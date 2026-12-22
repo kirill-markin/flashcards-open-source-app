@@ -127,6 +127,7 @@ private func makeCloudAccountContext(
     )
     var preferences = AccountPreferences(
         reviewReactionAnimationsEnabled: meResponse.preferences.reviewReactionAnimationsEnabled,
+        aiChatSuggestionsEnabled: meResponse.preferences.aiChatSuggestionsEnabled,
         productAnalyticsEnabled: meResponse.preferences.productAnalyticsEnabled,
         accentColor: meResponse.preferences.accentColor,
         theme: meResponse.preferences.theme,

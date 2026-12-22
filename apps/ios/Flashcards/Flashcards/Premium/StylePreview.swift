@@ -42,12 +42,14 @@ struct StylePreview: Codable, Equatable, Identifiable, Sendable {
     }
 
     var accountPatch: AccountPreferencesPatchRequest? {
-        guard self.theme != nil || self.accentColor != nil || self.reviewReactionAnimationsEnabled != nil else {
+        guard self.theme != nil || self.accentColor != nil || self.reviewReactionAnimationsEnabled != nil
+            || self.aiChatComposerSuggestionsEnabled != nil else {
             return nil
         }
         var patch = AccountPreferencesPatchRequest(
             accentColor: self.accentColor,
-            reviewReactionAnimationsEnabled: self.reviewReactionAnimationsEnabled
+            reviewReactionAnimationsEnabled: self.reviewReactionAnimationsEnabled,
+            aiChatSuggestionsEnabled: self.aiChatComposerSuggestionsEnabled
         )
         switch self.theme {
         case .light: patch.theme = .light
@@ -63,12 +65,15 @@ struct StylePreviewWriteAttempt: Codable, Equatable, Sendable {
     let theme: AccountThemeSelection
     let accentColor: AccountAccentColor
     let reviewReactionAnimationsEnabled: Bool
+    /// Nil in an attempt stored before the account held this setting.
+    let aiChatSuggestionsEnabled: Bool?
     var rejected = false
 
     init(_ preferences: AccountPreferences) {
         self.theme = AccountThemeSelection(theme: preferences.theme, followSystemAppearance: preferences.followSystemAppearance)
         self.accentColor = preferences.accentColor
         self.reviewReactionAnimationsEnabled = preferences.reviewReactionAnimationsEnabled
+        self.aiChatSuggestionsEnabled = preferences.aiChatSuggestionsEnabled
     }
 }
 
@@ -88,23 +93,29 @@ struct StylePreviewPurchase: Codable, Equatable, Sendable {
 
     func reconciled(with preferences: AccountPreferences) -> (pending: Self?, conflicts: [String]) {
         guard var selection = self.selection else { return (nil, []) }
+        let attempt = self.attempt
         let current = StylePreviewWriteAttempt(preferences)
         var conflicts: [String] = []
-        func remaining<Value: Equatable>(
-            _ desired: Value?, _ field: KeyPath<StylePreviewWriteAttempt, Value>, _ name: String
-        ) -> Value? {
-            guard let desired, current[keyPath: field] != desired else { return nil }
-            guard let attempt else { return desired }
+        func remaining<Value: Equatable>(_ desired: Value?, current: Value, attempted: Value?, _ name: String) -> Value? {
+            guard let desired, current != desired else { return nil }
+            guard let attempted else { return desired }
             // After a lost reply even the old value can be a later edit back to that value.
-            if attempt.rejected, current[keyPath: field] == attempt[keyPath: field] { return desired }
+            if attempt?.rejected == true, current == attempted { return desired }
             conflicts.append(name)
             return nil
         }
 
-        selection.theme = remaining(selection.theme, \.theme, "theme")
-        selection.accentColor = remaining(selection.accentColor, \.accentColor, "accentColor")
+        selection.theme = remaining(selection.theme, current: current.theme, attempted: attempt?.theme, "theme")
+        selection.accentColor = remaining(
+            selection.accentColor, current: current.accentColor, attempted: attempt?.accentColor, "accentColor"
+        )
         selection.reviewReactionAnimationsEnabled = remaining(
-            selection.reviewReactionAnimationsEnabled, \.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled"
+            selection.reviewReactionAnimationsEnabled, current: current.reviewReactionAnimationsEnabled,
+            attempted: attempt?.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled"
+        )
+        selection.aiChatComposerSuggestionsEnabled = remaining(
+            selection.aiChatComposerSuggestionsEnabled, current: preferences.aiChatSuggestionsEnabled,
+            attempted: attempt?.aiChatSuggestionsEnabled, "aiChatSuggestionsEnabled"
         )
         guard selection.accountPatch != nil else { return (nil, conflicts) }
         var pending = self
@@ -378,9 +389,6 @@ extension FlashcardsStore {
             }
         }
         if hasPulledAccess, let purchase = next.purchase, !purchase.confirmed {
-            if let enabled = purchase.selection?.aiChatComposerSuggestionsEnabled {
-                self.storeAIChatComposerSuggestionsEnabled(isEnabled: enabled)
-            }
             if let icon = purchase.selection?.appIcon {
                 self.storeAppIconSelection(option: icon)
             }

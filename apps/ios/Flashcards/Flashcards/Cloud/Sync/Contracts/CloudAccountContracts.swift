@@ -12,6 +12,7 @@ struct MeResponse: Decodable {
 
     struct Preferences: Decodable {
         let reviewReactionAnimationsEnabled: Bool
+        let aiChatSuggestionsEnabled: Bool
         let reviewTiming: ReviewTimingPreferences
         let productAnalyticsEnabled: Bool?
         let firstReviewOnboardingCompleted: Bool
@@ -21,7 +22,7 @@ struct MeResponse: Decodable {
         let followSystemAppearance: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case reviewReactionAnimationsEnabled, productAnalyticsEnabled, firstReviewOnboardingCompleted
+            case reviewReactionAnimationsEnabled, aiChatSuggestionsEnabled, productAnalyticsEnabled, firstReviewOnboardingCompleted
             case accentColor, theme, followSystemAppearance
         }
 
@@ -29,6 +30,7 @@ struct MeResponse: Decodable {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             self.reviewTiming = try ReviewTimingPreferences(from: decoder)
             self.reviewReactionAnimationsEnabled = try fields.decode(Bool.self, forKey: .reviewReactionAnimationsEnabled)
+            self.aiChatSuggestionsEnabled = try fields.decode(Bool.self, forKey: .aiChatSuggestionsEnabled)
             self.productAnalyticsEnabled = try fields.decodeIfPresent(Bool.self, forKey: .productAnalyticsEnabled)
             self.firstReviewOnboardingCompleted = try fields.decode(Bool.self, forKey: .firstReviewOnboardingCompleted)
             self.firstCardAdditionOnboarding = try FirstCardAdditionOnboardingPreferences(from: decoder)

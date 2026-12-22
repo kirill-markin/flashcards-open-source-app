@@ -212,6 +212,7 @@ extension FlashcardsStore {
         await self.pushPendingProductAnalyticsPreferenceIfNeeded(identity: refreshIdentity)
         await self.pushPendingFirstReviewOnboardingIfNeeded()
         await self.pushPendingReviewTimingIfNeeded(identity: refreshIdentity)
+        await self.uploadDeviceAIChatSuggestionsOffIfNeeded(identity: refreshIdentity)
     }
 
     func triggerCloudAccountContextRefreshIfActive(surfacesGlobalErrorMessage: Bool) {
@@ -467,7 +468,7 @@ extension FlashcardsStore {
      * same as this being the wrong credential to ask, and the two are told apart below.
      */
     private func pushProductAnalyticsPreferenceToAnalyticsOnlyGuest(
-        origin: AnalyticsPreferenceWriteOrigin
+        origin: PreferenceWriteOrigin
     ) async -> Error? {
         guard self.isProductAnalyticsPreferenceStoredRemotely else {
             return nil
@@ -633,8 +634,8 @@ extension FlashcardsStore {
      */
     private func drainOwedProductAnalyticsAnswer(
         identityKey: String?,
-        origin: AnalyticsPreferenceWriteOrigin,
-        send: (Bool, AnalyticsPreferenceWriteOrigin) async throws -> (
+        origin: PreferenceWriteOrigin,
+        send: (Bool, PreferenceWriteOrigin) async throws -> (
             preferences: AccountPreferences,
             session: CloudLinkedSession
         ),
@@ -800,8 +801,75 @@ extension FlashcardsStore {
     }
 
     func updateReviewReactionAnimationsEnabled(isEnabled: Bool) async throws {
+        try await self.updateStyleToggle(
+            isEnabled: isEnabled,
+            preference: \.reviewReactionAnimationsEnabled,
+            previewField: \.reviewReactionAnimationsEnabled,
+            patch: AccountPreferencesPatchRequest(reviewReactionAnimationsEnabled: isEnabled),
+            name: "review animations"
+        )
+    }
+
+    func updateAIChatComposerSuggestionsEnabled(isEnabled: Bool) async throws {
+        try await self.updateStyleToggle(
+            isEnabled: isEnabled,
+            preference: \.aiChatSuggestionsEnabled,
+            previewField: \.aiChatComposerSuggestionsEnabled,
+            patch: AccountPreferencesPatchRequest(aiChatSuggestionsEnabled: isEnabled),
+            name: "AI chat suggestions"
+        )
+        if self.canCustomizeStyle {
+            self.forgetDeviceAIChatSuggestions()
+        }
+    }
+
+    /// Uploads the Off this device kept, which the server takes only for an account that never answered.
+    /// A failure keeps it, so the next account refresh tries again.
+    private func uploadDeviceAIChatSuggestionsOffIfNeeded(identity: AccountPreferencesIdentity) async {
+        guard self.isDeviceAIChatSuggestionsOff else { return }
+        await self.serializedAccountPreferencesUpdate {
+            // A manual save may have finished, or the account changed, while this waited for the slot.
+            guard self.isDeviceAIChatSuggestionsOff, !self.isGuestUpgradeBlockingLocalOutboxMutations,
+                  self.accountPreferencesIdentityKey == identity.storageKey else { return }
+            let updateGeneration = self.accountPreferencesRefreshGeneration
+            do {
+                let result = try await self.updateCloudAccountPreferences(
+                    patch: AccountPreferencesPatchRequest(
+                        aiChatSuggestionsEnabled: false, aiChatSuggestionsEnabledOrigin: .reconciliation
+                    ),
+                    validateResolvedSession: { session in
+                        let resolved = AccountPreferencesIdentity(
+                            userId: session.userId, configurationMode: session.configurationMode, apiBaseUrl: session.apiBaseUrl
+                        )
+                        guard resolved == identity else {
+                            throw LocalStoreError.validation("The account changed before AI chat suggestions could be uploaded")
+                        }
+                    }
+                )
+                if self.isCurrentAccountPreferencesUpdate(
+                    identityKey: identity.storageKey, updateGeneration: updateGeneration
+                ) {
+                    self.applyCloudAccountPreferences(preferences: result.preferences, session: result.session)
+                }
+                self.forgetDeviceAIChatSuggestions()
+            } catch {
+                if isRequestCancellationError(error: error) || isSilentlyIgnorableNetworkTransportFailure(error: error) {
+                    return
+                }
+                self.captureAccountPreferencesSilentFailure(error: error, action: "ai_chat_suggestions_upload", stage: "patch")
+            }
+        }
+    }
+
+    private func updateStyleToggle(
+        isEnabled: Bool,
+        preference: WritableKeyPath<AccountPreferences, Bool> & Sendable,
+        previewField: WritableKeyPath<StylePreview, Bool?> & Sendable,
+        patch: AccountPreferencesPatchRequest,
+        name: String
+    ) async throws {
         guard self.canCustomizeStyle else {
-            try self.editStylePreview { $0.reviewReactionAnimationsEnabled = isEnabled ? nil : false }
+            try self.editStylePreview { $0[keyPath: previewField] = isEnabled ? nil : false }
             return
         }
         let identityKey = self.accountPreferencesIdentityKey
@@ -810,20 +878,20 @@ extension FlashcardsStore {
         await self.serializedAccountPreferencesUpdate {
             guard self.accountPreferencesIdentityKey == identityKey,
                   self.accentColorIdentityGeneration == identityGeneration else {
-                outcome.failure = LocalStoreError.validation("The account changed before review animations could be saved")
+                outcome.failure = LocalStoreError.validation("The account changed before \(name) could be saved")
                 return
             }
             guard self.canCustomizeStyle else {
-                outcome.failure = LocalStoreError.validation("Style access changed before review animations could be saved")
+                outcome.failure = LocalStoreError.validation("Style access changed before \(name) could be saved")
                 return
             }
             let previousPreferences = self.accountPreferences
             let updateGeneration = self.accountPreferencesRefreshGeneration
-            self.accountPreferences.reviewReactionAnimationsEnabled = isEnabled
+            self.accountPreferences[keyPath: preference] = isEnabled
 
             do {
                 let updateResult = try await self.updateCloudAccountPreferences(
-                    patch: AccountPreferencesPatchRequest(reviewReactionAnimationsEnabled: isEnabled),
+                    patch: patch,
                     validateResolvedSession: { session in
                         let identity = AccountPreferencesIdentity(
                             userId: session.userId,
@@ -833,7 +901,7 @@ extension FlashcardsStore {
                         guard identity.storageKey == identityKey,
                               self.accountPreferencesIdentityKey == identityKey,
                               self.accentColorIdentityGeneration == identityGeneration else {
-                            throw LocalStoreError.validation("The account changed before review animations could be saved")
+                            throw LocalStoreError.validation("The account changed before \(name) could be saved")
                         }
                     }
                 )
@@ -842,14 +910,14 @@ extension FlashcardsStore {
                     updateGeneration: updateGeneration
                 ), self.accentColorIdentityGeneration == identityGeneration {
                     self.applyCloudAccountPreferences(preferences: updateResult.preferences, session: updateResult.session)
-                    try self.acknowledgePaidStyleEdit(\.reviewReactionAnimationsEnabled)
+                    try self.acknowledgePaidStyleEdit(previewField)
                 }
             } catch {
                 if self.isCurrentAccountPreferencesUpdate(
                     identityKey: identityKey,
                     updateGeneration: updateGeneration
                 ), self.accentColorIdentityGeneration == identityGeneration {
-                    self.accountPreferences.reviewReactionAnimationsEnabled = previousPreferences.reviewReactionAnimationsEnabled
+                    self.accountPreferences[keyPath: preference] = previousPreferences[keyPath: preference]
                 }
                 outcome.failure = error
             }
@@ -1429,6 +1497,10 @@ extension FlashcardsStore {
         if let time = latest.reviewAnimations, preferences.styleSnapshotTimes.reviewAnimations.map({ $0 < time }) ?? true {
             merged.reviewReactionAnimationsEnabled = cached.reviewReactionAnimationsEnabled
             merged.styleSnapshotTimes.reviewAnimations = time
+        }
+        if let time = latest.aiChatSuggestions, preferences.styleSnapshotTimes.aiChatSuggestions.map({ $0 < time }) ?? true {
+            merged.aiChatSuggestionsEnabled = cached.aiChatSuggestionsEnabled
+            merged.styleSnapshotTimes.aiChatSuggestions = time
         }
         return merged
     }
