@@ -32,13 +32,13 @@ private struct AIChatComposerInlineIcon: View {
 extension View {
     /// Notices above the composer float over the transcript with nothing behind them, so they carry their own glass.
     @ViewBuilder
-    func aiChatComposerNoticeBackground() -> some View {
+    func aiChatComposerNoticeBackground(cornerRadius: CGFloat = 16) -> some View {
         #if targetEnvironment(macCatalyst)
         self.padding(.horizontal, 12)
         #else
         self.padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .nativeTextInputBackground(cornerRadius: 16, isInteractive: false)
+            .nativeTextInputBackground(cornerRadius: cornerRadius, isInteractive: false)
         #endif
     }
 }
@@ -90,13 +90,8 @@ struct AIChatDictationStatusLane: View {
                 Text(self.statusText)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
             }
-            .frame(
-                maxWidth: .infinity,
-                minHeight: aiChatComposerStatusLaneHeight,
-                alignment: .leading
-            )
+            .frame(minHeight: aiChatComposerStatusLaneHeight)
         }
     }
 }
@@ -202,8 +197,11 @@ extension AIChatView {
                     self.messageAllowanceNotice(notice)
                 }
 
-                if self.chatStore.dictationState != .idle {
+                if self.chatStore.dictationState != .idle && self.showsDictationInField == false {
                     AIChatDictationStatusLane(statusText: self.dictationStatusText)
+                        #if !targetEnvironment(macCatalyst)
+                        .aiChatComposerNoticeBackground(cornerRadius: self.composerShellCornerRadius)
+                        #endif
                         .accessibilityIdentifier(UITestIdentifier.aiDictationStatus)
                         .accessibilityValue(String(describing: self.chatStore.dictationState))
                 }
@@ -419,6 +417,23 @@ extension AIChatView {
             isEnabled: self.isPresentationActive,
             onDismiss: self.dismissComposerFocus
         ))
+        .overlay {
+            if self.showsDictationInField {
+                AIChatDictationFieldStatus(
+                    state: self.chatStore.dictationState,
+                    statusText: self.dictationStatusText,
+                    inputLevel: { self.chatStore.voiceRecorder.inputLevel }
+                )
+                .allowsHitTesting(false)
+                .accessibilityIdentifier(UITestIdentifier.aiDictationStatus)
+                .accessibilityValue(String(describing: self.chatStore.dictationState))
+            }
+        }
+    }
+
+    /// The draft stays editable during dictation, so its text keeps the field and moves the status above the composer.
+    private var showsDictationInField: Bool {
+        self.chatStore.dictationState != .idle && self.chatStore.inputText.isEmpty
     }
 
     /// Behind the text view, so its padding focuses it and taps on the text stay with UIKit selection gestures.
@@ -578,6 +593,7 @@ extension AIChatView {
             isFocused: self.$isComposerFocused,
             isAttachmentDropHovering: self.$isComposerDropHovering,
             placeholder: placeholder,
+            hidesPlaceholder: self.showsDictationInField,
             isDisabled: self.composerTextFieldDisabled,
             canAttachToDraft: self.chatStore.canAttachToDraft,
             maximumLineCount: aiChatComposerMaximumLineCount,
@@ -596,6 +612,7 @@ extension AIChatView {
             isFocused: self.$isComposerFocused,
             isAttachmentDropHovering: self.$isComposerDropHovering,
             placeholder: placeholder,
+            hidesPlaceholder: self.showsDictationInField,
             isDisabled: self.composerTextFieldDisabled,
             canAttachToDraft: self.chatStore.canAttachToDraft,
             maximumLineCount: aiChatComposerMaximumLineCount,

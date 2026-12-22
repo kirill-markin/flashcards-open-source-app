@@ -26,6 +26,8 @@ struct AIChatDictationInsertionResult: Equatable, Sendable {
 
 @MainActor
 protocol AIChatVoiceRecording: AnyObject {
+    /// The microphone's current loudness from 0 to 1; 0 while nothing records.
+    var inputLevel: CGFloat { get }
     func startRecording() async throws
     func stopRecording() async throws -> AIChatRecordedAudio
     func cancelRecording()
@@ -134,6 +136,14 @@ final class AIChatVoiceRecorder: NSObject, AIChatVoiceRecording {
     private var currentFileUrl: URL?
     private var isAudioSessionActive: Bool = false
 
+    var inputLevel: CGFloat {
+        guard let recorder = self.recorder else { return 0 }
+        recorder.updateMeters()
+        let quietestDecibels: Float = -50
+        let decibels = min(max(recorder.averagePower(forChannel: 0), quietestDecibels), 0)
+        return CGFloat(1 - decibels / quietestDecibels)
+    }
+
     func startRecording() async throws {
         if AVAudioApplication.shared.recordPermission == .denied {
             throw AIChatVoiceRecorderError.microphoneBlocked
@@ -164,7 +174,7 @@ final class AIChatVoiceRecorder: NSObject, AIChatVoiceRecording {
         self.currentFileUrl = fileUrl
         do {
             let recorder = try AVAudioRecorder(url: fileUrl, settings: settings)
-            recorder.isMeteringEnabled = false
+            recorder.isMeteringEnabled = true
             guard recorder.record() else {
                 throw AIChatVoiceRecorderError.recordingStartFailed
             }
@@ -225,6 +235,8 @@ final class AIChatVoiceRecorder: NSObject, AIChatVoiceRecording {
 
 @MainActor
 final class AIChatDisabledVoiceRecorder: AIChatVoiceRecording {
+    let inputLevel: CGFloat = 0
+
     func startRecording() async throws {
         throw AIChatVoiceRecorderError.microphoneUnavailable
     }
