@@ -18,9 +18,9 @@ type DeferredReviewReactionLottieSignal = Readonly<{
   resolve: () => void;
 }>;
 
-const failedVariant: ReviewReactionLottieVariant = "againWormWiggle";
-const readyVariant: ReviewReactionLottieVariant = "againTornado";
-const domLoadedVariant: ReviewReactionLottieVariant = "easySunrise";
+const failedVariant: ReviewReactionLottieVariant = "againSprout";
+const readyVariant: ReviewReactionLottieVariant = "againHedgehog";
+const domLoadedVariant: ReviewReactionLottieVariant = "easyAxolotl";
 
 async function importReviewReactionLottieModule(): Promise<ReviewReactionLottieModule> {
   return import("./reviewReactionLottie");
@@ -77,7 +77,7 @@ describe("reviewReactionLottie", () => {
   });
 
   it("isolates preload failures to the broken animation variant", async () => {
-    const failedFetchError = new Error("Review reaction worm animation failed to fetch.");
+    const failedFetchError = new Error("Review reaction sprout animation failed to fetch.");
     const retriedAnimationData = {
       layers: [],
       v: "retry",
@@ -86,7 +86,7 @@ describe("reviewReactionLottie", () => {
 
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL): Promise<Response> => {
       const url = input.toString();
-      if (url.includes("review_again_worm")) {
+      if (url.includes("review_again_sprout")) {
         failedVariantFetchCount += 1;
         if (failedVariantFetchCount === 1) {
           return Promise.reject(failedFetchError);
