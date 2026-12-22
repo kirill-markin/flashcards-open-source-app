@@ -17,44 +17,22 @@ export const reviewReactionRatings: ReadonlyArray<ReviewReactionRating> = [
 ];
 
 export type ReviewReactionVariant =
-  | "againRainCloud"
-  | "againTornado"
-  | "againWindFace"
-  | "againSnowflake"
-  | "againSnailCrawl"
-  | "againTurtle"
-  | "againWiltedFlower"
-  | "againSpider"
-  | "againRat"
-  | "againWormWiggle"
-  | "hardTiger"
-  | "hardTRex"
-  | "hardShark"
-  | "hardOxCharge"
-  | "hardRacehorseGallop"
-  | "hardSnake"
-  | "hardVolcanoEruption"
-  | "hardScorpion"
-  | "hardPawPrints"
-  | "hardRooster"
-  | "goodOtter"
-  | "goodOwl"
-  | "goodRabbit"
-  | "goodSeal"
-  | "goodServiceDog"
-  | "goodPoodle"
-  | "goodChimpanzee"
-  | "goodWhale"
-  | "goodPeacock"
-  | "goodPig"
-  | "easySunrise"
-  | "easySunriseOverMountains"
-  | "easyRoseBloom"
-  | "easyPeace"
-  | "easyPlant"
-  | "easyRainbowStreak"
-  | "easyPhoenixRise"
-  | "easyUnicornFlyby";
+  | "againSnail"
+  | "againHedgehog"
+  | "againGhost"
+  | "againSprout"
+  | "hardDragon"
+  | "hardCrab"
+  | "hardMole"
+  | "hardYeti"
+  | "goodCat"
+  | "goodFrog"
+  | "goodPenguin"
+  | "goodFox"
+  | "easyAxolotl"
+  | "easyJackalope"
+  | "easyMoth"
+  | "easyPhoenix";
 
 export type ReviewReactionFallbackVariant = "fallbackCrownBounce";
 
@@ -91,44 +69,22 @@ function makeReviewReactionVariantDistributionEntry(
 }
 
 export const allReviewReactionVariantDistributionEntries: ReadonlyArray<ReviewReactionVariantDistributionEntry> = [
-  makeReviewReactionVariantDistributionEntry("again", "againRainCloud", 32),
-  makeReviewReactionVariantDistributionEntry("again", "againTornado", 26),
-  makeReviewReactionVariantDistributionEntry("again", "againWindFace", 24),
-  makeReviewReactionVariantDistributionEntry("again", "againSnowflake", 18),
-  makeReviewReactionVariantDistributionEntry("again", "againSnailCrawl", 18),
-  makeReviewReactionVariantDistributionEntry("again", "againTurtle", 16),
-  makeReviewReactionVariantDistributionEntry("again", "againWiltedFlower", 12),
-  makeReviewReactionVariantDistributionEntry("again", "againSpider", 8),
-  makeReviewReactionVariantDistributionEntry("again", "againRat", 8),
-  makeReviewReactionVariantDistributionEntry("again", "againWormWiggle", 6),
-  makeReviewReactionVariantDistributionEntry("hard", "hardTiger", 32),
-  makeReviewReactionVariantDistributionEntry("hard", "hardTRex", 26),
-  makeReviewReactionVariantDistributionEntry("hard", "hardShark", 22),
-  makeReviewReactionVariantDistributionEntry("hard", "hardOxCharge", 20),
-  makeReviewReactionVariantDistributionEntry("hard", "hardRacehorseGallop", 18),
-  makeReviewReactionVariantDistributionEntry("hard", "hardSnake", 16),
-  makeReviewReactionVariantDistributionEntry("hard", "hardVolcanoEruption", 14),
-  makeReviewReactionVariantDistributionEntry("hard", "hardScorpion", 10),
-  makeReviewReactionVariantDistributionEntry("hard", "hardPawPrints", 8),
-  makeReviewReactionVariantDistributionEntry("hard", "hardRooster", 8),
-  makeReviewReactionVariantDistributionEntry("good", "goodOtter", 32),
-  makeReviewReactionVariantDistributionEntry("good", "goodOwl", 28),
-  makeReviewReactionVariantDistributionEntry("good", "goodRabbit", 26),
-  makeReviewReactionVariantDistributionEntry("good", "goodSeal", 24),
-  makeReviewReactionVariantDistributionEntry("good", "goodServiceDog", 24),
-  makeReviewReactionVariantDistributionEntry("good", "goodPoodle", 20),
-  makeReviewReactionVariantDistributionEntry("good", "goodChimpanzee", 18),
-  makeReviewReactionVariantDistributionEntry("good", "goodWhale", 16),
-  makeReviewReactionVariantDistributionEntry("good", "goodPeacock", 12),
-  makeReviewReactionVariantDistributionEntry("good", "goodPig", 10),
-  makeReviewReactionVariantDistributionEntry("easy", "easySunrise", 34),
-  makeReviewReactionVariantDistributionEntry("easy", "easySunriseOverMountains", 34),
-  makeReviewReactionVariantDistributionEntry("easy", "easyRoseBloom", 30),
-  makeReviewReactionVariantDistributionEntry("easy", "easyPeace", 28),
-  makeReviewReactionVariantDistributionEntry("easy", "easyPlant", 26),
-  makeReviewReactionVariantDistributionEntry("easy", "easyRainbowStreak", 24),
-  makeReviewReactionVariantDistributionEntry("easy", "easyPhoenixRise", 18),
-  makeReviewReactionVariantDistributionEntry("easy", "easyUnicornFlyby", 12),
+  makeReviewReactionVariantDistributionEntry("again", "againSnail", 25),
+  makeReviewReactionVariantDistributionEntry("again", "againHedgehog", 25),
+  makeReviewReactionVariantDistributionEntry("again", "againGhost", 25),
+  makeReviewReactionVariantDistributionEntry("again", "againSprout", 25),
+  makeReviewReactionVariantDistributionEntry("hard", "hardDragon", 25),
+  makeReviewReactionVariantDistributionEntry("hard", "hardCrab", 25),
+  makeReviewReactionVariantDistributionEntry("hard", "hardMole", 25),
+  makeReviewReactionVariantDistributionEntry("hard", "hardYeti", 25),
+  makeReviewReactionVariantDistributionEntry("good", "goodCat", 25),
+  makeReviewReactionVariantDistributionEntry("good", "goodFrog", 25),
+  makeReviewReactionVariantDistributionEntry("good", "goodPenguin", 25),
+  makeReviewReactionVariantDistributionEntry("good", "goodFox", 25),
+  makeReviewReactionVariantDistributionEntry("easy", "easyAxolotl", 25),
+  makeReviewReactionVariantDistributionEntry("easy", "easyJackalope", 25),
+  makeReviewReactionVariantDistributionEntry("easy", "easyMoth", 25),
+  makeReviewReactionVariantDistributionEntry("easy", "easyPhoenix", 25),
 ];
 
 export function reviewReactionVariantDistributionEntries(
@@ -234,78 +190,27 @@ export function matchesReducedReviewReactionMotion(): boolean {
 
 export function reviewReactionAnimationDurationMillis(variant: ReviewReactionRenderableVariant): number {
   switch (variant) {
-    case "againWindFace":
-      return 1600;
-    case "hardTRex":
-      return 1550;
-    case "hardRacehorseGallop":
-      return 1200;
-    case "easySunriseOverMountains":
-      return 1200;
-    case "goodRabbit":
-      return 1333;
-    case "easyRoseBloom":
-      return 2400;
-    case "againSpider":
-      return 2400;
-    case "goodPeacock":
-      return 1333;
-    case "againTornado":
-      return 1450;
-    case "hardOxCharge":
-      return 1550;
-    case "hardScorpion":
-      return 1800;
-    case "hardPawPrints":
     case "fallbackCrownBounce":
       return 1650;
-    case "easyRainbowStreak":
+    case "againSnail":
+    case "againGhost":
+    case "againSprout":
+    case "hardDragon":
+    case "hardCrab":
+    case "hardYeti":
+    case "goodCat":
+    case "goodFrog":
+    case "goodPenguin":
+    case "easyAxolotl":
+    case "easyMoth":
+    case "easyPhoenix":
       return 2000;
-    case "hardVolcanoEruption":
-      return 2050;
-    case "againWiltedFlower":
+    case "hardMole":
+    case "goodFox":
+    case "easyJackalope":
+      return 2200;
+    case "againHedgehog":
       return 2400;
-    case "goodSeal":
-      return 2567;
-    case "goodWhale":
-      return 2633;
-    case "againRat":
-      return 2633;
-    case "againSnailCrawl":
-      return 2700;
-    case "hardRooster":
-      return 2850;
-    case "easyPhoenixRise":
-      return 3933;
-    case "goodPoodle":
-      return 2800;
-    case "goodOwl":
-      return 2833;
-    case "goodOtter":
-    case "goodServiceDog":
-      return 3000;
-    case "easyPeace":
-      return 3167;
-    case "hardShark":
-      return 3200;
-    case "againRainCloud":
-    case "hardSnake":
-      return 3267;
-    case "againTurtle":
-      return 3400;
-    case "goodPig":
-      return 3567;
-    case "goodChimpanzee":
-      return 3833;
-    case "easyUnicornFlyby":
-      return 3800;
-    case "againSnowflake":
-    case "hardTiger":
-    case "easySunrise":
-    case "easyPlant":
-      return 4200;
-    case "againWormWiggle":
-      return 4267;
   }
 }
 

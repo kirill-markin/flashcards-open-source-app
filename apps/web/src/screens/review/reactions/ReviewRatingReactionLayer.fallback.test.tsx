@@ -325,7 +325,7 @@ describe("ReviewRatingReactionLayer Lottie fallback", () => {
     installReviewReactionMotionPreference(false);
     const deferredResponse = makeDeferredReviewReactionLottieResponse();
     vi.mocked(fetch).mockImplementation((_input: RequestInfo | URL): Promise<Response> => deferredResponse.promise);
-    const loadingAssetPromise = loadReviewReactionLottieAsset("easySunrise");
+    const loadingAssetPromise = loadReviewReactionLottieAsset("easyAxolotl");
 
     await renderHarness({ shouldPreloadLottieAssets: false });
 
