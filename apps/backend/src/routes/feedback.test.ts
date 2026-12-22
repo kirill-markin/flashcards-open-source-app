@@ -68,6 +68,7 @@ function createRequestContext(transport: RequestContext["transport"]): RequestCo
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
+      aiChatSuggestionsEnabled: true,
       firstReviewOnboardingCompleted: false,
       firstCardAdditionOnboardingCompleted: false,
       firstCardAdditionOnboardingResetAt: null,

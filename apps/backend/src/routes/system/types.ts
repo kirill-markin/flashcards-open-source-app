@@ -63,20 +63,20 @@ export type ProgressRequestedParameters = Readonly<{
 }>;
 
 /**
- * Who asked for an analytics preference write.
+ * Who asked for a preference write.
  *
  * "user_action" is the person answering on the client that sends it. "reconciliation" is a client
  * carrying over an answer it read somewhere earlier, which nothing in the request can order against
- * the stored one: the device read the record before the write it would undo, and neither column has
- * a timestamp. A body that names no origin is "user_action", which is what every client sent before
+ * the stored one: the device read the record before the write it would undo, and no column it names
+ * has a timestamp. A body that names no origin is "user_action", which is what every client sent before
  * this field existed.
  */
-export type AnalyticsPreferenceWriteOrigin = "user_action" | "reconciliation";
+export type PreferenceWriteOrigin = "user_action" | "reconciliation";
 
 /**
  * Omitted timing fields stay absent. Other omitted values are null. Both preserve the stored value.
  *
- * The two origins are per column rather than one for the body, because the two columns answer
+ * The analytics origins are per column rather than one for the body, because the two columns answer
  * different questions (db/migrations/0149_product_analytics_off_switch.sql forbids deriving either
  * from the other) and one PATCH can carry a person's press on one and a reconciled answer on the
  * other. One shared origin would have to be wrong about one of them: "reconciliation" would refuse
@@ -88,12 +88,14 @@ export type AccountPreferencesUpdate = Partial<ReviewTimingPreferences> & Readon
   theme: AccountTheme | null;
   followSystemAppearance: boolean | null;
   reviewReactionAnimationsEnabled: boolean | null;
+  aiChatSuggestionsEnabled: boolean | null;
+  aiChatSuggestionsEnabledOrigin: PreferenceWriteOrigin;
   firstReviewOnboardingCompleted: boolean | null;
   firstCardAdditionOnboardingCompleted: boolean | null;
   analyticsConsent: AnalyticsConsentChoice | null;
-  analyticsConsentOrigin: AnalyticsPreferenceWriteOrigin;
+  analyticsConsentOrigin: PreferenceWriteOrigin;
   productAnalyticsEnabled: boolean | null;
-  productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin;
+  productAnalyticsEnabledOrigin: PreferenceWriteOrigin;
   locale: string | null;
 }>;
 

@@ -42,6 +42,7 @@ import { cleanupGuestSessionSourceInExecutor } from "../delete/index";
 import { discardGuestDemoOnlyInExecutor, mergeGuestWorkspaceIntoTargetInExecutor } from "../merge/index";
 import {
   carryGuestAccentColorToAccountInExecutor,
+  carryGuestAiChatSuggestionsToAccountInExecutor,
   carryGuestAnalyticsConsentToAccountInExecutor,
   carryGuestCardAdditionOnboardingToAccountInExecutor,
   carryGuestFirstReviewOnboardingToAccountInExecutor,
@@ -964,6 +965,11 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
     guestUpgradeResolution.targetUserId,
   );
   await carryGuestThemeToAccountInExecutor(
+    executor,
+    guestSession.userId,
+    guestUpgradeResolution.targetUserId,
+  );
+  await carryGuestAiChatSuggestionsToAccountInExecutor(
     executor,
     guestSession.userId,
     guestUpgradeResolution.targetUserId,

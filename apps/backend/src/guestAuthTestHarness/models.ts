@@ -14,6 +14,7 @@ export type UserSettingsState = Readonly<{
   accent_color: string;
   theme: "dark" | "light";
   follow_system_appearance: boolean;
+  ai_chat_suggestions_enabled: boolean | null;
   user_id: string;
   workspace_id: string | null;
   email: string | null;

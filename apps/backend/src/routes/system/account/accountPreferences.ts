@@ -34,7 +34,7 @@ type AccountPreferencesRoutesOptions = Readonly<{
 /**
  * Writes the preferences a PATCH named, and answers with what is stored afterwards.
  *
- * Two rules are not a plain overwrite, one per analytics column, and both say the same thing: an
+ * The two analytics columns are not a plain overwrite, and both rules say the same thing: an
  * answer that loosens a stored refusal is refused when it came from a client's reconciliation
  * rather than from a person, and the stored refusal stands. An account is read by several devices,
  * neither column carries a timestamp, and a device that read the account before a withdrawal on
@@ -82,6 +82,8 @@ export async function updateAccountPreferences(
       update.practiceGoodSeconds ?? null,
       update.practiceEasySeconds ?? null,
       update.practiceLaterSeconds ?? null,
+      update.aiChatSuggestionsEnabled,
+      update.aiChatSuggestionsEnabled === null ? null : update.aiChatSuggestionsEnabledOrigin === "reconciliation",
     ];
     const changedProfile = profileValues.some((value) => value !== null)
       ? await executor.query<AccountPreferencesRow>(
@@ -118,7 +120,11 @@ export async function updateAccountPreferences(
           "practice_hard_seconds = COALESCE($15::INTEGER, practice_hard_seconds),",
           "practice_good_seconds = COALESCE($16::INTEGER, practice_good_seconds),",
           "practice_easy_seconds = COALESCE($17::INTEGER, practice_easy_seconds),",
-          "practice_later_seconds = COALESCE($18::INTEGER, practice_later_seconds)",
+          "practice_later_seconds = COALESCE($18::INTEGER, practice_later_seconds),",
+          // A device uploading the choice it kept before the account had one never replaces an answer.
+          "ai_chat_suggestions_enabled = CASE",
+          "WHEN $20::BOOLEAN THEN COALESCE(ai_chat_suggestions_enabled, $19::BOOLEAN)",
+          "ELSE COALESCE($19::BOOLEAN, ai_chat_suggestions_enabled) END",
           "WHERE user_id = $1",
           `RETURNING ${accountPreferencesColumns}`,
         ].join(" "),

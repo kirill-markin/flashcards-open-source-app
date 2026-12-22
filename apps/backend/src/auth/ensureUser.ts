@@ -48,6 +48,7 @@ export type AccountPreferences = Readonly<{
   theme: AccountTheme;
   followSystemAppearance: boolean;
   reviewReactionAnimationsEnabled: boolean;
+  aiChatSuggestionsEnabled: boolean;
   firstReviewOnboardingCompleted: boolean;
   analyticsConsent: AnalyticsConsentChoice | null;
   productAnalyticsEnabled: boolean | null;
@@ -68,6 +69,7 @@ export type AccountPreferencesRow = Readonly<{
   theme: AccountTheme;
   follow_system_appearance: boolean;
   review_reaction_animations_enabled: boolean;
+  ai_chat_suggestions_enabled: boolean | null;
   review_later_enabled: boolean;
   review_later_delay_seconds: number;
   practice_again_seconds: number;
@@ -91,7 +93,7 @@ export const accountPreferencesColumns = [
   "review_reaction_animations_enabled, analytics_consent, product_analytics_enabled, accent_color,",
   "theme, follow_system_appearance, first_review_onboarding_completed,",
   "review_later_enabled, review_later_delay_seconds, practice_again_seconds, practice_hard_seconds,",
-  "practice_good_seconds, practice_easy_seconds, practice_later_seconds",
+  "practice_good_seconds, practice_easy_seconds, practice_later_seconds, ai_chat_suggestions_enabled",
 ].join(" ");
 
 export function mapAccountPreferencesRow(
@@ -102,6 +104,7 @@ export function mapAccountPreferencesRow(
     theme: row.theme,
     followSystemAppearance: row.follow_system_appearance,
     reviewReactionAnimationsEnabled: row.review_reaction_animations_enabled,
+    aiChatSuggestionsEnabled: row.ai_chat_suggestions_enabled ?? true,
     reviewLaterEnabled: row.review_later_enabled,
     reviewLaterDelaySeconds: row.review_later_delay_seconds,
     practiceAgainSeconds: row.practice_again_seconds,

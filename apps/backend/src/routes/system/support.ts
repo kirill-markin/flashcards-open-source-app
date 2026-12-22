@@ -10,7 +10,7 @@ import type { AuthTransport } from "../../auth";
 import type { AccountTheme, AnalyticsConsentChoice, ReviewTimingPreferences } from "../../auth/ensureUser";
 import type {
   AccountPreferencesUpdate,
-  AnalyticsPreferenceWriteOrigin,
+  PreferenceWriteOrigin,
   ProgressRequestedParameters,
 } from "./types";
 
@@ -107,6 +107,7 @@ const accountPreferenceFieldNames = [
   "theme",
   "followSystemAppearance",
   "reviewReactionAnimationsEnabled",
+  "aiChatSuggestionsEnabled",
   "reviewLaterEnabled",
   ...reviewDelayFields,
   "firstReviewOnboardingCompleted",
@@ -121,18 +122,19 @@ const accountPreferenceFieldNames = [
  *
  * Kept out of the list above so the "at least one preference field is required" check still means
  * what it says - a body carrying only origins writes nothing and is refused as empty - and so the
- * error naming the writable fields does not offer these two as things to write.
+ * error naming the writable fields does not offer these as things to write.
  */
 const accountPreferencesRequestFieldNames: ReadonlyArray<string> = [
   ...accountPreferenceFieldNames,
   "analyticsConsentOrigin",
   "productAnalyticsEnabledOrigin",
+  "aiChatSuggestionsEnabledOrigin",
 ];
 
-function expectAnalyticsPreferenceWriteOrigin(
+function expectPreferenceWriteOrigin(
   value: unknown,
   fieldName: string,
-): AnalyticsPreferenceWriteOrigin {
+): PreferenceWriteOrigin {
   if (value === "user_action" || value === "reconciliation") {
     return value;
   }
@@ -215,6 +217,12 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
     reviewReactionAnimationsEnabled: "reviewReactionAnimationsEnabled" in body
       ? expectBoolean(body.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled")
       : null,
+    aiChatSuggestionsEnabled: "aiChatSuggestionsEnabled" in body
+      ? expectBoolean(body.aiChatSuggestionsEnabled, "aiChatSuggestionsEnabled")
+      : null,
+    aiChatSuggestionsEnabledOrigin: "aiChatSuggestionsEnabledOrigin" in body
+      ? expectPreferenceWriteOrigin(body.aiChatSuggestionsEnabledOrigin, "aiChatSuggestionsEnabledOrigin")
+      : "user_action",
     ...parseReviewTimingInput(body),
     firstReviewOnboardingCompleted: "firstReviewOnboardingCompleted" in body
       ? expectBoolean(body.firstReviewOnboardingCompleted, "firstReviewOnboardingCompleted")
@@ -228,7 +236,7 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
     // Defaulted rather than required, so a client that never heard of the field keeps the behaviour
     // it was written against: its write is the person's and overwrites whatever is stored.
     analyticsConsentOrigin: "analyticsConsentOrigin" in body
-      ? expectAnalyticsPreferenceWriteOrigin(body.analyticsConsentOrigin, "analyticsConsentOrigin")
+      ? expectPreferenceWriteOrigin(body.analyticsConsentOrigin, "analyticsConsentOrigin")
       : "user_action",
     // expectBoolean refuses an explicit null, so switching the collection off is `false` and never
     // an erasure back to "never answered". A separate field from analyticsConsent on purpose: the
@@ -237,7 +245,7 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
       ? expectBoolean(body.productAnalyticsEnabled, "productAnalyticsEnabled")
       : null,
     productAnalyticsEnabledOrigin: "productAnalyticsEnabledOrigin" in body
-      ? expectAnalyticsPreferenceWriteOrigin(
+      ? expectPreferenceWriteOrigin(
         body.productAnalyticsEnabledOrigin,
         "productAnalyticsEnabledOrigin",
       )

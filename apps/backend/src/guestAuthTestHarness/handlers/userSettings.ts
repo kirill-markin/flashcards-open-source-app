@@ -130,7 +130,7 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       "SELECT workspace_id, email, locale, review_reaction_animations_enabled, analytics_consent,"
       + " product_analytics_enabled, accent_color, theme, follow_system_appearance, first_review_onboarding_completed,",
     )
-    && text.includes("practice_later_seconds, state.completed,")
+    && text.includes("practice_later_seconds, ai_chat_suggestions_enabled, state.completed,")
     && text.includes("FROM org.user_settings")
     && text.includes("FOR UPDATE")
   ) {
@@ -145,6 +145,7 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       theme: row.theme,
       follow_system_appearance: row.follow_system_appearance,
       review_reaction_animations_enabled: true,
+      ai_chat_suggestions_enabled: row.ai_chat_suggestions_enabled,
       review_later_enabled: true,
       review_later_delay_seconds: 7200,
       practice_again_seconds: 60,
@@ -267,6 +268,38 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       ...current,
       theme: isDefault ? guestTheme : current.theme,
       follow_system_appearance: isDefault ? guestFollowSystemAppearance : current.follow_system_appearance,
+    });
+    return createQueryResult<Row>([{ user_id: userId } as unknown as Row]);
+  }
+
+  if (text === "SELECT ai_chat_suggestions_enabled FROM org.user_settings WHERE user_id = $1") {
+    const userId = String(params[0]);
+    scope.requireCurrentUserScope(userId);
+    const row = state.userSettings.get(userId);
+    return createQueryResult<Row>(row === undefined ? [] : [{
+      ai_chat_suggestions_enabled: row.ai_chat_suggestions_enabled,
+    } as unknown as Row]);
+  }
+
+  if (
+    text === "UPDATE org.user_settings SET ai_chat_suggestions_enabled = COALESCE(ai_chat_suggestions_enabled,"
+      + " $2::BOOLEAN) WHERE user_id = $1 RETURNING user_id"
+  ) {
+    const userId = String(params[0]);
+    scope.requireCurrentUserScope(userId);
+    const current = state.userSettings.get(userId);
+    if (current === undefined) {
+      return createQueryResult<Row>([]);
+    }
+    const guestEnabled = params[1];
+    if (guestEnabled !== null && typeof guestEnabled !== "boolean") {
+      throw new Error(
+        `Guest auth test harness received an invalid ai_chat_suggestions_enabled: ${String(guestEnabled)}`,
+      );
+    }
+    state.userSettings.set(userId, {
+      ...current,
+      ai_chat_suggestions_enabled: current.ai_chat_suggestions_enabled ?? guestEnabled,
     });
     return createQueryResult<Row>([{ user_id: userId } as unknown as Row]);
   }

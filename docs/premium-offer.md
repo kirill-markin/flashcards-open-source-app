@@ -137,8 +137,8 @@ confirmed loss of all style access displays defaults while retaining the selecti
 While a person cannot customize, choosing the default writes nothing, so the retained selection survives.
 Unknown or offline entitlement follows the [cached local-feature policy](premium-entitlements.md#offline-behaviour).
 Client setting and display boundaries gate usage; the backend adds no billing gate for storing a
-selection. Theme, Accent color and Review Animations are account-wide; AI Chat Suggestions and App
-icon are stored per device. The launcher icon follows the displayed App icon on
+selection. Theme, Accent color, Review Animations and AI Chat Suggestions are account-wide; App icon is
+stored per device. The launcher icon follows the displayed App icon on
 [iOS](../apps/ios/Flashcards/Flashcards/Store/FlashcardsStore+AppIcon.swift) and
 [Android](../apps/android/app/src/main/java/com/flashcardsopensourceapp/app/appicon/LauncherAppIcon.kt).
 
@@ -163,8 +163,8 @@ available to everyone. Card themes are outside this feature.
 
 The wire contract is [account preference parsing](../apps/backend/src/routes/system/support.ts) and
 [persistence](../apps/backend/src/routes/system/account/accountPreferences.ts);
-[guest merge](../apps/backend/src/guestAuth/store/identity.ts) states which accent color and theme an
-upgraded guest keeps.
+[guest merge](../apps/backend/src/guestAuth/store/identity.ts) states which of these choices an upgraded
+guest keeps.
 
 ## Automatic offers
 

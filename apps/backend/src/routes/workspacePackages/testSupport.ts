@@ -29,6 +29,7 @@ export function createRequestContext(): RequestContext {
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
+      aiChatSuggestionsEnabled: true,
       firstReviewOnboardingCompleted: false,
       firstCardAdditionOnboardingCompleted: false,
       firstCardAdditionOnboardingResetAt: null,
