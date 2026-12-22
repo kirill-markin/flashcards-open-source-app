@@ -484,7 +484,7 @@ describe("ChatPanel new chat", () => {
         const appData = useAppDataMock();
         useAppDataMock.mockReturnValue({
           ...appData,
-          session: { userId: "user-2", canonicalAccountId: "account-2" },
+          session: { userId: "user-2", canonicalAccountId: "account-2", preferences: { aiChatSuggestionsEnabled: true } },
         });
         await renderChatPanel();
       }

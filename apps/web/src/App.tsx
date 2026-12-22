@@ -110,7 +110,7 @@ import {
 import { useWorkspacePath } from "./useWorkspacePath";
 import { isWorkspaceManagementLocked } from "./workspaceManagement";
 import { TestModeProvider, useTestMode } from "./testMode";
-import { AIChatPreferencesProvider } from "./chat/preferences/AIChatPreferencesContext";
+import { DeviceChatSuggestionsUpload } from "./chat/preferences/DeviceChatSuggestionsUpload";
 import { CardFormScreen } from "./screens/cards/form/CardFormScreen";
 import { CardsScreen } from "./screens/cards/list/CardsScreen";
 import { FriendInviteScreen } from "./screens/invite/FriendInviteScreen";
@@ -1382,21 +1382,20 @@ function AuthenticatedApp(): ReactElement {
         <PremiumProvider>
           <AccountThemeAttribute />
           <AccountAccentTheme />
-          <AIChatPreferencesProvider>
-            <ChatLayoutProvider>
-              <ChatSessions>
-                <ChatDraftProvider>
-                  <StripeGuestDraft />
-                  <AccountDeletionRecoveryGate>
-                    <WorkspacePackageImportProvider>
-                      <AppShell />
-                      <AppOpenPaywallMount />
-                    </WorkspacePackageImportProvider>
-                  </AccountDeletionRecoveryGate>
-                </ChatDraftProvider>
-              </ChatSessions>
-            </ChatLayoutProvider>
-          </AIChatPreferencesProvider>
+          <DeviceChatSuggestionsUpload />
+          <ChatLayoutProvider>
+            <ChatSessions>
+              <ChatDraftProvider>
+                <StripeGuestDraft />
+                <AccountDeletionRecoveryGate>
+                  <WorkspacePackageImportProvider>
+                    <AppShell />
+                    <AppOpenPaywallMount />
+                  </WorkspacePackageImportProvider>
+                </AccountDeletionRecoveryGate>
+              </ChatDraftProvider>
+            </ChatSessions>
+          </ChatLayoutProvider>
         </PremiumProvider>
       </GuestConversionGate>
     </AppDataProvider>

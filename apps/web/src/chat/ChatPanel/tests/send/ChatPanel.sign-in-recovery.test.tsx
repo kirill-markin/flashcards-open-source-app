@@ -186,7 +186,7 @@ describe("chat sign-in and draft storage", () => {
     expect(recovery.isCurrent()).toBe(false);
     await act(async () => recovery.remove());
     expect(composer.draft.inputText).toBe("Private new edit");
-    useAppDataMock.mockReturnValue({ ...verified, session: { userId: "user-2", canonicalAccountId: "account-2" },
+    useAppDataMock.mockReturnValue({ ...verified, session: { userId: "user-2", canonicalAccountId: "account-2", preferences: { aiChatSuggestionsEnabled: true } },
       activeWorkspace: { ...verified.activeWorkspace, workspaceId: "workspace-2" } });
     await render();
     await act(async () => recovery.remove());

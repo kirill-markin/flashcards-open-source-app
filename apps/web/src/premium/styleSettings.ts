@@ -8,8 +8,7 @@ import {
   beginAccountPreferenceRead, beginAccountPreferenceWrite, finishAccountPreferenceWrite,
   isCurrentAccountPreferenceWrite, subscribeToAccountPreferenceWrites,
 } from "../appData/session/accentColorWrite";
-import { createBrowserUuidV4 } from "../browserUuid";
-import { AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY, persistAIChatComposerSuggestionsEnabled } from "../chat/preferences/aiChatPreferencesStorage";
+import { isDeviceChatSuggestionsOff } from "../chat/preferences/deviceChatSuggestions";
 import type { SessionInfo } from "../types";
 import type { AccountPreferences, AccountPreferencesUpdate } from "../types/account";
 import type { EntitlementSnapshot } from "../types/entitlement";
@@ -135,9 +134,15 @@ export function useEffectiveReviewReactionAnimationsEnabled(): boolean {
   return canCustomize ? session?.preferences.reviewReactionAnimationsEnabled !== false : active?.changes.review_animations ?? true;
 }
 
-export function saveChatSuggestionsPreference(enabled: boolean): void {
-  persistAIChatComposerSuggestionsEnabled(enabled, createBrowserUuidV4());
-  window.dispatchEvent(new Event(AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY));
+/** An Off this browser still holds counts until the account has answered its upload. */
+export function useEffectiveAIChatSuggestionsEnabled(): boolean {
+  const session = useAppData().session;
+  const canCustomize = useCanCustomizeStyle();
+  const { active } = useStylePreview();
+  const isDeviceOff = useSyncExternalStore(subscribeToAccountPreferenceWrites, isDeviceChatSuggestionsOff);
+  return canCustomize
+    ? session?.preferences.aiChatSuggestionsEnabled !== false && !isDeviceOff
+    : active?.changes.ai_chat_suggestions ?? true;
 }
 
 function hasPendingStyleEdit(userId: string, fields: ReadonlyArray<StylePreferenceField>): boolean {
@@ -230,17 +235,20 @@ export async function applyConfirmedStylePreview(
       const theme = pending.includes("theme") ? changes.theme : undefined;
       const accentColor = pending.includes("accentColor") ? changes.accent_color : undefined;
       const reviewReactionAnimationsEnabled = pending.includes("reviewReactionAnimationsEnabled") ? changes.review_animations : undefined;
+      const aiChatSuggestionsEnabled = pending.includes("aiChatSuggestionsEnabled") ? changes.ai_chat_suggestions : undefined;
       const update: AccountPreferencesUpdate = {
         ...(theme === undefined ? {} : themeSelectionUpdate(theme)),
         ...(accentColor === undefined ? {} : { accentColor }),
         ...(reviewReactionAnimationsEnabled === undefined ? {} : { reviewReactionAnimationsEnabled }),
+        ...(aiChatSuggestionsEnabled === undefined ? {} : { aiChatSuggestionsEnabled }),
       };
       const writes = fields.map((field) => beginAccountPreferenceWrite(userId, field));
       try {
         const { preferences } = pending.length === 0 ? await readAccountSession(userId, signal) : await send(update);
         if ((theme !== undefined && readThemeSelection(preferences) !== theme)
           || (accentColor !== undefined && preferences.accentColor !== accentColor)
-          || (reviewReactionAnimationsEnabled !== undefined && preferences.reviewReactionAnimationsEnabled !== reviewReactionAnimationsEnabled)) {
+          || (reviewReactionAnimationsEnabled !== undefined && preferences.reviewReactionAnimationsEnabled !== reviewReactionAnimationsEnabled)
+          || (aiChatSuggestionsEnabled !== undefined && preferences.aiChatSuggestionsEnabled !== aiChatSuggestionsEnabled)) {
           throw new Error("The server did not confirm the requested style preferences.");
         }
         acknowledge();
@@ -255,9 +263,6 @@ export async function applyConfirmedStylePreview(
       } finally {
         writes.forEach(finishAccountPreferenceWrite);
       }
-    }, (enabled) => {
-      requireCurrent();
-      saveChatSuggestionsPreference(enabled);
     });
   });
   let result = await apply();

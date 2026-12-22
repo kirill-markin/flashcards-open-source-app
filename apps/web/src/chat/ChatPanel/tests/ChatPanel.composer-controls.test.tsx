@@ -549,7 +549,7 @@ describe("ChatPanel composer controls", () => {
           runSync: vi.fn(async (): Promise<void> => undefined),
           setErrorMessage: vi.fn(),
         }),
-        session: { userId: "user-2", canonicalAccountId: "account-2" },
+        session: { userId: "user-2", canonicalAccountId: "account-2", preferences: { aiChatSuggestionsEnabled: true } },
       });
       await renderChatPanel();
     }

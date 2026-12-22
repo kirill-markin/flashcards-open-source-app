@@ -91,6 +91,7 @@ const session: SessionInfo = {
     theme: "dark",
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,
+    aiChatSuggestionsEnabled: true,
     firstReviewOnboardingCompleted: true,
     analyticsConsent: null,
     productAnalyticsEnabled: null,

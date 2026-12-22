@@ -146,6 +146,7 @@ function parseAccountPreferences(value: unknown, endpoint: string, path: string)
       path,
       parseBoolean,
     ),
+    aiChatSuggestionsEnabled: parseRequiredField(objectValue, "aiChatSuggestionsEnabled", endpoint, path, parseBoolean),
     firstReviewOnboardingCompleted: parseRequiredField(objectValue, "firstReviewOnboardingCompleted", endpoint, path, parseBoolean),
     firstCardAdditionOnboardingCompleted: parseOptionalField(
       objectValue, "firstCardAdditionOnboardingCompleted", endpoint, path, parseBoolean,

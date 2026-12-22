@@ -10,7 +10,9 @@ type ErrorMessageSetter = (message: string) => void;
 type ChatPanelAppDataMock = Readonly<{
   sessionVerificationState: "verified" | "unverified";
   activeWorkspace: WorkspaceSummary;
-  session: Readonly<{ userId: string; canonicalAccountId: string }> | null;
+  session: Readonly<{
+    userId: string; canonicalAccountId: string; preferences: Readonly<{ aiChatSuggestionsEnabled: boolean }>;
+  }> | null;
   isSessionVerified: boolean;
   localCardCount: number;
   refreshLocalData: AsyncVoidFunction;
@@ -43,7 +45,7 @@ export function createVerifiedWorkspaceAppDataMock(
 ): ChatPanelAppDataMock {
   return {
     sessionVerificationState: "verified",
-    session: { userId: "user-1", canonicalAccountId: "account-1" },
+    session: { userId: "user-1", canonicalAccountId: "account-1", preferences: { aiChatSuggestionsEnabled: true } },
     activeWorkspace: PRIMARY_WORKSPACE,
     isSessionVerified: true,
     localCardCount: 1,

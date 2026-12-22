@@ -46,6 +46,7 @@ export type AccountPreferences = ReviewTimingPreferences & Readonly<{
   theme: AppTheme;
   followSystemAppearance: boolean;
   reviewReactionAnimationsEnabled: boolean;
+  aiChatSuggestionsEnabled: boolean;
   firstReviewOnboardingCompleted: boolean;
   firstCardAdditionOnboardingCompleted?: boolean | null;
   firstCardAdditionOnboardingResetAt?: string | null;
@@ -59,11 +60,11 @@ export type AccountPreferences = ReviewTimingPreferences & Readonly<{
 }>;
 
 /**
- * Who asked for an analytics preference write. `user_action` is the person answering on this
+ * Who asked for a preference write. `user_action` is the person answering on this
  * browser; `reconciliation` is this browser carrying over an answer it read somewhere earlier,
  * which nothing in the request can order against the stored one.
  */
-export type AnalyticsPreferenceWriteOrigin = "user_action" | "reconciliation";
+export type PreferenceWriteOrigin = "user_action" | "reconciliation";
 
 /**
  * One `PATCH /me/preferences` body. A field this type leaves out is a field the request does not
@@ -76,6 +77,7 @@ export type AccountPreferencesUpdate = Partial<ReviewTimingPreferences> & Readon
   theme?: AppTheme;
   followSystemAppearance?: true;
   reviewReactionAnimationsEnabled?: boolean;
+  aiChatSuggestionsEnabled?: boolean;
   firstReviewOnboardingCompleted?: boolean;
   firstCardAdditionOnboardingCompleted?: boolean;
   analyticsConsent?: AnalyticsConsentChoice;
@@ -88,10 +90,11 @@ export type AccountPreferencesUpdate = Partial<ReviewTimingPreferences> & Readon
    * is what every control a person presses wants, so only a reconciliation carrying an answer it
    * read earlier has to name it: the route refuses to overwrite a stored `declined` with a
    * `reconciliation` `granted`, and a stored `false` with a `reconciliation` `true`, because the two
-   * answers cannot be ordered.
+   * answers cannot be ordered. For chat suggestions a `reconciliation` replaces no stored answer.
    */
-  analyticsConsentOrigin?: AnalyticsPreferenceWriteOrigin;
-  productAnalyticsEnabledOrigin?: AnalyticsPreferenceWriteOrigin;
+  analyticsConsentOrigin?: PreferenceWriteOrigin;
+  productAnalyticsEnabledOrigin?: PreferenceWriteOrigin;
+  aiChatSuggestionsEnabledOrigin?: PreferenceWriteOrigin;
 }>;
 
 export type AccountPreferencesEnvelope = Readonly<{

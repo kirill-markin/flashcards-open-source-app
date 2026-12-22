@@ -246,6 +246,7 @@ export function createAppData(): AppDataContextValue {
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
+      aiChatSuggestionsEnabled: true,
       firstReviewOnboardingCompleted: true,
     })),
     refreshConnectedAccount: vi.fn(async (): Promise<void> => undefined),

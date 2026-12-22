@@ -74,6 +74,7 @@ function ReviewReactionLayerHarness(props: ReviewReactionLayerHarnessProps): Rea
   const { onResult } = props;
   const result = useReviewRatingReactions({
     reviewReactionAnimationsEnabled: true,
+    aiChatSuggestionsEnabled: true,
   });
 
   useEffect(() => {

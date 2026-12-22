@@ -1,11 +1,10 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { AnalyticsEvent } from "../analytics/events";
 import { stylePreferenceRevisionKey, stylePreferenceScope, type StylePreferenceField } from "../api/endpoints/account";
-import { ApiContractError, parseBoolean, parseEnum, parseNonNegativeInteger, parseNullableString, parseObject, parseString } from "../apiContracts/core";
+import { ApiContractError, parseBoolean, parseEnum, parseNonNegativeInteger, parseObject, parseString } from "../apiContracts/core";
 import { parseStripeUuid } from "../apiContracts/stripeBilling";
 import { readBrowserGuestState } from "../appData/session/guest/browserGuestStorage";
 import { createBrowserUuidV4 } from "../browserUuid";
-import { readAIChatComposerSuggestionsRevision } from "../chat/preferences/aiChatPreferencesStorage";
 import { getAppConfig } from "../config";
 import { defaultAccentColor, defaultAppTheme, type AppThemeSelection } from "../types/account";
 import { appThemeSelections } from "./themeSelection";
@@ -168,7 +167,7 @@ export function finishGuestStyleTransfer(userId: string, checkoutSource: string 
     const existing = storage.getItem(target);
     if (existing === null) {
       if (storage.getItem(key + ":cloud") !== null && storage.getItem(target + ":cloud") === null) {
-        captureCloudRevisions(userId, target, decodePurchase(raw).preview);
+        captureCloudRevisions(userId, target, decodePurchase(raw));
       }
       persistSelection(target, raw);
     } else if (existing !== raw) {
@@ -244,15 +243,11 @@ export async function updateStylePreview(
   });
 }
 
-function decodePurchase(raw: string): Readonly<{ preview: StylePreview; suggestionsRevision: string | null }> {
-  const value = parseObject(JSON.parse(raw), "localStorage", "stylePurchase");
-  return {
-    preview: decodePreview(value.preview),
-    suggestionsRevision: parseNullableString(value.suggestionsRevision, "localStorage", "suggestionsRevision"),
-  };
+function decodePurchase(raw: string): StylePreview {
+  return decodePreview(parseObject(JSON.parse(raw), "localStorage", "stylePurchase").preview);
 }
 
-function readPurchase(key: string): ReturnType<typeof decodePurchase> | null {
+function readPurchase(key: string): StylePreview | null {
   const raw = window.localStorage.getItem(key);
   return raw === null ? null : decodePurchase(raw);
 }
@@ -263,7 +258,7 @@ export function sameSelection(a: StylePreview, b: StylePreview): boolean {
 }
 
 export function readFrozenStylePreview(userId: string, captureId: string): StylePreview | null {
-  return readPurchase(purchaseKey(userId, captureId))?.preview ?? null;
+  return readPurchase(purchaseKey(userId, captureId));
 }
 
 function cloudFields({ changes }: StylePreview): ReadonlyArray<StylePreferenceField> {
@@ -271,6 +266,7 @@ function cloudFields({ changes }: StylePreview): ReadonlyArray<StylePreferenceFi
   if (changes.theme !== undefined) fields.push("theme");
   if (changes.accent_color !== undefined) fields.push("accentColor");
   if (changes.review_animations !== undefined) fields.push("reviewReactionAnimationsEnabled");
+  if (changes.ai_chat_suggestions !== undefined) fields.push("aiChatSuggestionsEnabled");
   return fields;
 }
 
@@ -296,8 +292,10 @@ function pendingCloudFields(userId: string, key: string, fields: ReadonlyArray<S
   const revisions = parseObject(JSON.parse(raw), "localStorage", "stylePurchase.cloud");
   const scope = stylePreferenceScope(userId);
   if (revisions.scope !== scope) throw new Error("The account changed before saving the selected styles.");
-  return fields.filter((field) => parseStripeUuid(revisions[field], "localStorage", field)
-    === window.localStorage.getItem(stylePreferenceRevisionKey(scope, field)));
+  // A checkout opened before chat suggestions moved to the account holds no revision for that field.
+  return fields.filter((field) => (field === "aiChatSuggestionsEnabled" && revisions[field] === undefined)
+    || parseStripeUuid(revisions[field], "localStorage", field)
+      === window.localStorage.getItem(stylePreferenceRevisionKey(scope, field)));
 }
 
 export async function freezeStylePreview(userId: string, preview: StylePreview): Promise<string> {
@@ -309,10 +307,9 @@ export async function freezeStylePreview(userId: string, preview: StylePreview):
     }
     const captureId = createBrowserUuidV4();
     const key = purchaseKey(userId, captureId);
-    const suggestionsRevision = stored.changes.ai_chat_suggestions === undefined ? null : readAIChatComposerSuggestionsRevision();
     try {
       captureCloudRevisions(userId, key, stored);
-      persistSelection(key, JSON.stringify({ preview: stored, suggestionsRevision }));
+      persistSelection(key, JSON.stringify({ preview: stored }));
     } catch (error) {
       window.localStorage.removeItem(key + ":cloud");
       throw error;
@@ -324,16 +321,16 @@ export async function freezeStylePreview(userId: string, preview: StylePreview):
 export async function cloneStylePreviewPurchase(userId: string, captureId: string, signal: AbortSignal): Promise<string> {
   const source = purchaseKey(userId, captureId);
   return navigator.locks.request(source, { signal }, async () => {
-    const purchase = readPurchase(source);
-    if (purchase === null) throw new Error("The original style selection is unavailable. Reopen the current preview.");
+    const preview = readPurchase(source);
+    if (preview === null) throw new Error("The original style selection is unavailable. Reopen the current preview.");
     // Keep the original revisions. A later manual preference write still supersedes this purchase.
     const revisions = window.localStorage.getItem(source + ":cloud");
-    if (revisions !== null) pendingCloudFields(userId, source, cloudFields(purchase.preview));
+    if (revisions !== null) pendingCloudFields(userId, source, cloudFields(preview));
     const id = createBrowserUuidV4();
     const target = purchaseKey(userId, id);
     try {
       if (revisions !== null) persistSelection(target + ":cloud", revisions);
-      persistSelection(target, JSON.stringify(purchase));
+      persistSelection(target, JSON.stringify({ preview }));
     } catch (error) {
       window.localStorage.removeItem(target + ":cloud");
       throw error;
@@ -358,7 +355,8 @@ export function subscribeToStylePurchaseEnd(
     if (!event.key?.startsWith(prefix) || !event.key.endsWith(":cloud") || event.newValue !== null || event.oldValue === null) return;
     try {
       const revisions = parseObject(JSON.parse(event.oldValue), "localStorage", "stylePurchase.cloud");
-      const fields = (["theme", "accentColor", "reviewReactionAnimationsEnabled"] as const).filter((field) => revisions[field] !== undefined);
+      const fields = (["theme", "accentColor", "reviewReactionAnimationsEnabled", "aiChatSuggestionsEnabled"] as const)
+        .filter((field) => revisions[field] !== undefined);
       if (fields.length > 0) listener(fields);
     } catch (error) {
       console.error("Could not read the fields saved in another tab", { userId, error });
@@ -376,13 +374,11 @@ export async function consumeStylePreviewPurchase(
     preview: StylePreview, fields: ReadonlyArray<StylePreferenceField>, pending: ReadonlyArray<StylePreferenceField>,
     acknowledge: () => void,
   ) => Promise<"pending" | "saved">,
-  saveSuggestions: (enabled: boolean) => void,
 ): Promise<boolean | Readonly<{ pending: ReadonlyArray<StylePreferenceField> }>> {
   const key = purchaseKey(userId, captureId);
   return navigator.locks.request(key, { signal }, async () => {
-    const purchase = readPurchase(key);
-    if (purchase === null) return false;
-    const { preview, suggestionsRevision } = purchase;
+    const preview = readPurchase(key);
+    if (preview === null) return false;
     const fields = cloudFields(preview);
     if (fields.length > 0) {
       const pending = pendingCloudFields(userId, key, fields);
@@ -390,8 +386,6 @@ export async function consumeStylePreviewPurchase(
       if (result === "pending") return { pending: fields };
     }
     signal.throwIfAborted();
-    const enabled = preview.changes.ai_chat_suggestions;
-    if (enabled !== undefined && suggestionsRevision === readAIChatComposerSuggestionsRevision()) saveSuggestions(enabled);
     await navigator.locks.request(previewKey(userId), { signal }, async () => {
       const current = window.localStorage.getItem(previewKey(userId));
       if (current !== null && sameSelection(decodePreview(JSON.parse(current)), preview)) storePreview(userId, null);
