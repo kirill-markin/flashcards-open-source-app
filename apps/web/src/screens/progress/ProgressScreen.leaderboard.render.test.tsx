@@ -3,7 +3,6 @@ import type { ProgressLeaderboard, ProgressLeaderboardProfile, ProgressLeaderboa
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
-  addFriendDisplayNameToRankingRows,
   addFriendDisplayNamesToRankingRows,
   createAppData,
   createLeaderboard,

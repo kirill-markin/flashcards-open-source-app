@@ -10,27 +10,38 @@ export const packProgressSections: RefCallback<HTMLDivElement> = (layout) => {
     return;
   }
 
-  const publishRowSpan = (section: Element): void => {
+  const publishRowSpans = (measurements: ReadonlyArray<{ section: Element; height: number }>): void => {
     const gap = Number.parseFloat(getComputedStyle(layout).columnGap);
-    const rowSpan = Math.ceil(section.getBoundingClientRect().height + gap);
-    (section as HTMLElement).style.setProperty("--progress-section-row-span", String(rowSpan));
+    for (const { section, height } of measurements) {
+      const rowSpan = Math.ceil(height + gap);
+      (section as HTMLElement).style.setProperty("--progress-section-row-span", String(rowSpan));
+    }
   };
   const resizeObserver = new ResizeObserver((entries) => {
-    entries.forEach((entry) => publishRowSpan(entry.target));
+    publishRowSpans(entries.map((entry) => ({
+      section: entry.target,
+      height: entry.borderBoxSize[0].blockSize,
+    })));
   });
-  const observeSection = (section: Element): void => {
-    publishRowSpan(section);
-    resizeObserver.observe(section, { box: "border-box" });
+  const observeSections = (sections: ReadonlyArray<Element>): void => {
+    publishRowSpans(sections.map((section) => ({ section, height: section.getBoundingClientRect().height })));
+    sections.forEach((section) => resizeObserver.observe(section, { box: "border-box" }));
   };
   // Some sections mount only once their own data has loaded.
   const sectionListObserver = new MutationObserver((mutations) => {
+    const addedSections: Element[] = [];
     mutations.forEach((mutation) => {
-      mutation.addedNodes.forEach((node) => observeSection(node as Element));
-      mutation.removedNodes.forEach((node) => resizeObserver.unobserve(node as Element));
+      mutation.removedNodes.forEach((node) => {
+        if (node instanceof Element) resizeObserver.unobserve(node);
+      });
+      mutation.addedNodes.forEach((node) => {
+        if (node instanceof Element && node.parentElement === layout) addedSections.push(node);
+      });
     });
+    if (addedSections.length > 0) observeSections(addedSections);
   });
 
-  [...layout.children].forEach(observeSection);
+  observeSections([...layout.children]);
   sectionListObserver.observe(layout, { childList: true });
 
   return () => {

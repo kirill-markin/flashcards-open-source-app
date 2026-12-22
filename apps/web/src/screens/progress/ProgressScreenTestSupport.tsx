@@ -525,21 +525,6 @@ export function createLeaderboardRankingRows(): ReadonlyArray<ProgressLeaderboar
   ];
 }
 
-export function addFriendDisplayNameToRankingRows(
-  rankingRows: ReadonlyArray<ProgressLeaderboardRankingRow>,
-  rank: number,
-  friendDisplayName: string,
-): ReadonlyArray<ProgressLeaderboardRankingRow> {
-  return rankingRows.map((row): ProgressLeaderboardRankingRow => (
-    row.rank === rank
-      ? {
-        ...row,
-        friendDisplayName,
-      }
-      : row
-  ));
-}
-
 export function addFriendDisplayNamesToRankingRows(
   rankingRows: ReadonlyArray<ProgressLeaderboardRankingRow>,
   friendDisplayNamesByRank: ReadonlyMap<number, string>,
