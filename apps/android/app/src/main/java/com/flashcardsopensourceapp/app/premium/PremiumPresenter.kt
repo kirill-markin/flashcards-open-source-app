@@ -21,6 +21,20 @@ internal const val premiumOfferContentVersion = "premium-styles-v1"
 internal fun premiumPresentation(entryPoint: AnalyticsPaywallEntryPoint): AnalyticsPaywallPresentation =
     AnalyticsPaywallPresentation(UUID.randomUUID().toString(), entryPoint, premiumOfferContentVersion)
 
+internal val AnalyticsPaywallPresentation.isPaymentPath: Boolean
+    get() = contentVersion == premiumOfferContentVersion && when (entryPoint) {
+        AnalyticsPaywallEntryPoint.SUBSCRIPTION_SETTINGS,
+        AnalyticsPaywallEntryPoint.AI_LIMIT,
+        AnalyticsPaywallEntryPoint.APP_OPEN,
+        AnalyticsPaywallEntryPoint.CHAT_RESULT,
+        AnalyticsPaywallEntryPoint.THEME,
+        AnalyticsPaywallEntryPoint.ACCENT_COLOR,
+        AnalyticsPaywallEntryPoint.REVIEW_ANIMATIONS,
+        AnalyticsPaywallEntryPoint.AI_CHAT_SUGGESTIONS,
+        AnalyticsPaywallEntryPoint.APP_ICON -> true
+        AnalyticsPaywallEntryPoint.REVIEW, AnalyticsPaywallEntryPoint.AI_LOW_BALANCE -> false
+    }
+
 internal sealed interface PremiumReason {
     val paywallEntryPoint: AnalyticsPaywallEntryPoint?
 
@@ -166,10 +180,8 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
     fun isCurrent(value: AnalyticsPaywallPresentation): Boolean =
         presentation == value && presentationIdentity != null && presentationIdentity == accountIdentityProvider()
 
-    fun claimSettingsOpen(value: AnalyticsPaywallPresentation): Boolean {
-        if (hasReportedOpened || value.entryPoint != AnalyticsPaywallEntryPoint.SUBSCRIPTION_SETTINGS ||
-            !isCurrent(value)
-        ) return false
+    fun claimPaywallOpen(value: AnalyticsPaywallPresentation): Boolean {
+        if (hasReportedOpened || !value.isPaymentPath || !isCurrent(value)) return false
         hasReportedOpened = true
         return true
     }

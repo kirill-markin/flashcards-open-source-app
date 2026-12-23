@@ -21,6 +21,7 @@ import com.android.billingclient.api.queryPurchasesAsync
 import com.flashcardsopensourceapp.app.FlashcardsApplication
 import com.flashcardsopensourceapp.app.observability.renderSanitizedThrowableLogFields
 import com.flashcardsopensourceapp.app.premium.StylePreviewDraft
+import com.flashcardsopensourceapp.app.premium.isPaymentPath
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
@@ -508,7 +509,15 @@ class GooglePlaySubscriptionConnector(
                     Log.w(googlePlaySubscriptionLogTag, "event=google_play_launch_failed errorType=${error.javaClass.name}")
                     throw GooglePlayBillingException(BillingResponseCode.ERROR)
                 }
-                if (result.responseCode != BillingResponseCode.OK) rejectLaunch(result.responseCode)
+                if (result.responseCode != BillingResponseCode.OK) {
+                    rejectLaunch(result.responseCode)
+                } else if (report.presentation != null && report.presentation.isPaymentPath) {
+                    analytics.track(AnalyticsEvent.CheckoutLaunched(
+                        presentation = report.presentation,
+                        screen = report.analyticsSurface,
+                        kind = report.product.analyticsKind
+                    ))
+                }
             }
         } finally {
             if (!submitted) withContext(NonCancellable) {

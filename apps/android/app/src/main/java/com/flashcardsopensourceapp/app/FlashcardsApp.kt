@@ -1119,6 +1119,7 @@ private fun ChatStudyResult(
         TextButton(
             onClick = {
                 if (appGraph.premiumPresenter.reason == null && confirmHint()) {
+                    appGraph.analytics.track(AnalyticsEvent.PaywallHintTapped(offer))
                     appGraph.premiumPresenter.showOffer(offer)
                     confirmedHint.value = null
                 }
