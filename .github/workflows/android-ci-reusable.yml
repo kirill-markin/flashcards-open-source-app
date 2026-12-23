@@ -39,10 +39,16 @@ jobs:
       - name: Install Android SDK packages
         env:
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+          INSTALL_PREVIOUS_ANDROID_SDK: ${{ inputs.target_ref != github.sha }}
         run: |
+          sdk_platforms=("platforms;android-37.2")
+          if [[ "${INSTALL_PREVIOUS_ANDROID_SDK}" == "true" ]]; then
+            sdk_platforms+=("platforms;android-37.1")
+          fi
+
           "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" \
             "platform-tools" \
-            "platforms;android-37.1" \
+            "${sdk_platforms[@]}" \
             "build-tools;37.0.0" \
             "ndk;28.2.13676358"
 
@@ -135,11 +141,17 @@ jobs:
       - name: Install Android SDK packages
         env:
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+          INSTALL_PREVIOUS_ANDROID_SDK: ${{ inputs.target_ref != github.sha }}
         run: |
+          sdk_platforms=("platforms/android-37.2")
+          if [[ "${INSTALL_PREVIOUS_ANDROID_SDK}" == "true" ]]; then
+            sdk_platforms+=("platforms/android-37.1")
+          fi
+
           android --sdk="${ANDROID_SDK_ROOT}" sdk install \
             "platform-tools" \
             "emulator" \
-            "platforms/android-37.1" \
+            "${sdk_platforms[@]}" \
             "build-tools/37.0.0" \
             "system-images/android-37.0/google_apis/x86_64"
 
