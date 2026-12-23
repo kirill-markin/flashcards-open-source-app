@@ -8,6 +8,7 @@ import {
 } from "../../appError/AppErrorContext";
 import { useAccountAccentColor } from "../../premium/accentColor";
 import { useEntitlementSnapshot } from "../../premium/entitlementStore";
+import { createSettingsPremiumOffer } from "../../premium/PremiumProvider";
 import { isKnownFreeEntitlement } from "../../premium/reviewPaywall/schedule";
 import type { StyleSetting } from "../../premium/stylePreview";
 import {
@@ -88,7 +89,7 @@ function PremiumSettingsCard(): ReactElement {
         title={<>{t("stripe.offer.title")}{isKnownFree ? <PremiumCrown size={20} /> : null}</>}
         description={null}
         value={t("premium.upgrade")}
-        onClick={() => openOffer({ reason: "offer", entryPoint: "subscription_settings" })}
+        onClick={() => openOffer(createSettingsPremiumOffer())}
         testId="settings-row-subscription"
       />
     );

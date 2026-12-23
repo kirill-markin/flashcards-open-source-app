@@ -5,7 +5,7 @@ import { isHeldAiUsageCurrent } from "../../chat/shared/chatAiLimitPolicy";
 import { useI18n } from "../../i18n";
 import { useEntitlementSnapshot } from "../../premium/entitlementStore";
 import { usePremiumUsage } from "../../premium/PremiumOffer";
-import { usePremiumPresenter } from "../../premium/PremiumProvider";
+import { createSettingsPremiumOffer, usePremiumPresenter } from "../../premium/PremiumProvider";
 import { StripeBillingFeedback } from "../../premium/StripeBillingFeedback";
 import { clearStripeEntryParams, readPaywallReturn, readPremiumReturnContinuation } from "../../premium/stripeIntent";
 import { canOfferPremium } from "../../premium/styleSettings";
@@ -85,7 +85,7 @@ export function SubscriptionSettingsScreen(): ReactElement {
         {showOffer ? (
           <button type="button" className="ghost-btn" data-testid="subscription-offer" aria-haspopup="dialog"
             disabled={presentPremium === null || billing.busy}
-            onClick={() => presentPremium?.({ reason: "offer", entryPoint: "subscription_settings", product: "premium" })}>
+            onClick={() => presentPremium?.(createSettingsPremiumOffer())}>
             {t(entitlement?.tier === "styles" ? "paywall.moreAiMessages" : "premium.offer")}
           </button>
         ) : null}
