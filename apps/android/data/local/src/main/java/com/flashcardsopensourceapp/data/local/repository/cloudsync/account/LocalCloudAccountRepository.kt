@@ -429,6 +429,7 @@ class LocalCloudAccountRepository(
                         authorizationHeader = session.authorizationHeader,
                         update = AccountPreferencesUpdate(
                             accentColor = null,
+                            accentTextColor = null,
                             theme = null,
                             followSystemAppearance = null,
                             reviewReactionAnimationsEnabled = null,
@@ -470,6 +471,7 @@ class LocalCloudAccountRepository(
             authorizationHeader = pendingSave.session.authorizationHeader,
             update = AccountPreferencesUpdate(
                 accentColor = null,
+                accentTextColor = null,
                 theme = null,
                 followSystemAppearance = null,
                 reviewReactionAnimationsEnabled = null,
@@ -894,7 +896,8 @@ class LocalCloudAccountRepository(
                     val saved = remoteService.updateAccountPreferences(
                         session.apiBaseUrl, session.authorizationHeader,
                         AccountPreferencesUpdate(
-                            accentColor = null, theme = null, followSystemAppearance = null,
+                            accentColor = null,
+                            accentTextColor = null, theme = null, followSystemAppearance = null,
                             reviewReactionAnimationsEnabled = null, aiChatSuggestionsEnabled = false,
                             productAnalyticsEnabled = null, locale = null, firstReviewOnboardingCompleted = null,
                             firstCardAdditionOnboardingCompleted = null, legacySuggestionsSource = settings.installationId

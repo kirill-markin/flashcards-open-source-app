@@ -35,6 +35,7 @@ import com.flashcardsopensourceapp.core.ui.theme.displayedAccentColor
 import com.flashcardsopensourceapp.data.local.appicon.AppIcon
 import com.flashcardsopensourceapp.feature.cards.R as CardsR
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
+import com.flashcardsopensourceapp.feature.settings.accent.accentTextColorLabel
 import com.flashcardsopensourceapp.feature.settings.theme.ThemeChoice
 import com.flashcardsopensourceapp.feature.settings.theme.themeChoiceLabel
 import java.text.NumberFormat
@@ -67,7 +68,8 @@ internal fun PremiumExample(selection: StyleSelection?) {
     }
     FlashcardsTheme(
         appearance = appearance,
-        accentColor = displayedAccentColor(Color(selection.accentColor.toColorInt()), appearance)
+        accentColor = displayedAccentColor(Color(selection.accentColor.toColorInt()), appearance),
+        accentTextOverrideArgb = selection.accentTextColor.overrideArgb
     ) {
         ExampleCard()
     }
@@ -79,6 +81,10 @@ internal fun PremiumExample(selection: StyleSelection?) {
                 )
                 AnalyticsStyleEntryPoint.ACCENT_COLOR -> Text(
                     stringResource(SettingsR.string.settings_accent_selected, selection.accentColor)
+                )
+                AnalyticsStyleEntryPoint.ACCENT_TEXT_COLOR -> StyleValue(
+                    stringResource(SettingsR.string.settings_accent_text_title),
+                    stringResource(accentTextColorLabel(selection.accentTextColor))
                 )
                 AnalyticsStyleEntryPoint.REVIEW_ANIMATIONS -> StyleValue(
                     stringResource(SettingsR.string.settings_review_animations_title), stringResource(SettingsR.string.settings_off)
@@ -119,7 +125,11 @@ private fun ExampleCard() {
                 style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr)
             )
             Text(stringResource(CardsR.string.cards_back_title), style = MaterialTheme.typography.labelMedium)
-            Surface(color = MaterialTheme.colorScheme.primary, shape = MaterialTheme.shapes.small) {
+            Surface(
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = MaterialTheme.shapes.small
+            ) {
                 Text(numbers.format(5), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.titleMedium)
             }

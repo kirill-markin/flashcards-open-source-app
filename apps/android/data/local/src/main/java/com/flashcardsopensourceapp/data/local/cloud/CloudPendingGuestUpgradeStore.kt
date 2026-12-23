@@ -19,6 +19,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkCont
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
+import com.flashcardsopensourceapp.data.local.model.sync.AccentTextColor
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountTheme
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
@@ -455,6 +456,7 @@ private fun decodeAccountSnapshot(jsonObject: JSONObject): CloudAccountSnapshot 
 private fun encodeAccountPreferences(preferences: AccountPreferences): JSONObject {
     return JSONObject()
         .put("accentColor", preferences.accentColor)
+        .put("accentTextColor", preferences.accentTextColor.wireValue)
         .put("theme", preferences.theme.wireValue)
         .put("followSystemAppearance", preferences.followSystemAppearance)
         .put("reviewReactionAnimationsEnabled", preferences.reviewReactionAnimationsEnabled)
@@ -478,6 +480,9 @@ private fun decodeAccountPreferences(jsonObject: JSONObject?): AccountPreference
         } else {
             defaultAccentColor
         },
+        accentTextColor = if (jsonObject.has("accentTextColor")) {
+            AccentTextColor.parse(jsonObject.getString("accentTextColor"))
+        } else AccentTextColor.AUTOMATIC,
         theme = if (jsonObject.has("theme")) {
             parseAccountTheme(wireValue = jsonObject.getString("theme"))
         } else {

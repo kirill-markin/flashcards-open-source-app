@@ -487,6 +487,7 @@ class CloudPreferencesStore(
                     authorizationHeader = authorizationHeader,
                     update = AccountPreferencesUpdate(
                         accentColor = null,
+                        accentTextColor = null,
                         theme = null,
                         followSystemAppearance = null,
                         reviewReactionAnimationsEnabled = null,

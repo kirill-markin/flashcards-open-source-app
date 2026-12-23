@@ -28,11 +28,18 @@ data class SettingsStyleUiState(
     val isFree: Boolean,
     val stylesOnly: Boolean,
     val changed: Set<AnalyticsStyleEntryPoint>,
+    val manualAccentTextSample: String?,
     val previewPanel: (@Composable (field: AnalyticsStyleEntryPoint?, resetEditor: () -> Unit) -> Unit)?
 )
 
 val LocalSettingsStyles = compositionLocalOf {
-    SettingsStyleUiState(isFree = false, stylesOnly = false, changed = emptySet(), previewPanel = null)
+    SettingsStyleUiState(
+        isFree = false,
+        stylesOnly = false,
+        changed = emptySet(),
+        manualAccentTextSample = null,
+        previewPanel = null
+    )
 }
 
 data class SettingsUiState(

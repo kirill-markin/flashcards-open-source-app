@@ -93,6 +93,7 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
                 authorizationHeader = session.authorizationHeader,
                 update = AccountPreferencesUpdate(
                     accentColor = null,
+                    accentTextColor = null,
                     theme = null,
                     followSystemAppearance = null,
                     reviewReactionAnimationsEnabled = null,

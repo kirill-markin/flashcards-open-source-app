@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
 import com.flashcardsopensourceapp.core.observability.analytics.ProductAnalyticsRevocation
+import com.flashcardsopensourceapp.data.local.model.sync.AccentTextColor
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountTheme
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.Json
 import java.util.UUID
 
 private const val accentColorKey: String = "accent-color"
+private const val accentTextColorKey: String = "accent-text-color"
 private const val themeKey: String = "theme"
 private const val followSystemAppearanceKey: String = "follow-system-appearance"
 private const val reviewReactionAnimationsEnabledKey: String = "review-reaction-animations-enabled"
@@ -373,6 +375,7 @@ internal class CloudAccountPreferencesStore(
             metadataPreferences.edit(commit = true) { writeAppearance(preferences) }
             accountPreferencesState.value = currentAccountPreferences().copy(
                 accentColor = preferences.accentColor,
+                accentTextColor = preferences.accentTextColor,
                 theme = preferences.theme,
                 followSystemAppearance = preferences.followSystemAppearance,
                 reviewReactionAnimationsEnabled = preferences.reviewReactionAnimationsEnabled,
@@ -383,6 +386,7 @@ internal class CloudAccountPreferencesStore(
 
     private fun SharedPreferences.Editor.writeAppearance(preferences: AccountPreferences) {
         putString(accentColorKey, preferences.accentColor)
+        putString(accentTextColorKey, preferences.accentTextColor.wireValue)
         putString(themeKey, preferences.theme.wireValue)
         putBoolean(followSystemAppearanceKey, preferences.followSystemAppearance)
         putBoolean(reviewReactionAnimationsEnabledKey, preferences.reviewReactionAnimationsEnabled)
@@ -571,6 +575,7 @@ internal class CloudAccountPreferencesStore(
             val carriedProductAnalyticsEnabled: Boolean? = currentAccountPreferences().productAnalyticsEnabled
             metadataPreferences.edit(commit = true) {
                 remove(accentColorKey)
+                remove(accentTextColorKey)
                 remove(themeKey)
                 remove(followSystemAppearanceKey)
                 remove(reviewReactionAnimationsEnabledKey)
@@ -639,6 +644,8 @@ internal class CloudAccountPreferencesStore(
             firstCardAdditionOnboardingCompleted = null,
             firstCardAdditionOnboardingReset = null,
             accentColor = requireNotNull(metadataPreferences.getString(accentColorKey, defaultAccentColor)),
+            accentTextColor = metadataPreferences.getString(accentTextColorKey, null)?.let { AccentTextColor.parse(it) }
+                ?: AccentTextColor.AUTOMATIC,
             theme = parseAccountTheme(
                 wireValue = requireNotNull(metadataPreferences.getString(themeKey, AccountTheme.DARK.wireValue))
             ),

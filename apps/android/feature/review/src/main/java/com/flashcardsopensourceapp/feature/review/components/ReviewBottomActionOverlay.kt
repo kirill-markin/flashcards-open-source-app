@@ -17,7 +17,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -42,9 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.flashcardsopensourceapp.core.ui.theme.FlashcardsOrange
-import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
-import com.flashcardsopensourceapp.core.ui.theme.displayedAccentColor
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 
 internal val reviewBottomOverlayBottomPadding = 12.dp
@@ -70,15 +65,6 @@ internal fun ReviewBottomActionOverlay(
     onGuideTargetPositioned: (LayoutCoordinates) -> Unit,
     onRate: (ReviewRating) -> Unit
 ) {
-    val appearance = LocalFlashcardsAppearance.current
-    val defaultAccent = remember(appearance) {
-        displayedAccentColor(color = FlashcardsOrange, appearance = appearance)
-    }
-    val colorScheme = MaterialTheme.colorScheme
-    val buttonColors = ButtonDefaults.buttonColors(
-        contentColor = if (colorScheme.primary == defaultAccent) Color.White else colorScheme.onPrimary
-    )
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -108,7 +94,6 @@ internal fun ReviewBottomActionOverlay(
                 )
                 ReviewAnswerButtonGrid(
                     answerOptions = currentCard.answerOptions,
-                    buttonColors = buttonColors,
                     onGuideTargetPositioned = onGuideTargetPositioned,
                     onRate = onRate
                 )
@@ -118,7 +103,6 @@ internal fun ReviewBottomActionOverlay(
                 }
                 Button(
                     onClick = onRevealAnswer,
-                    colors = buttonColors,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = reviewShowAnswerButtonMinHeight)
@@ -200,7 +184,6 @@ private fun ReviewStudyButton(
 @Composable
 private fun ReviewAnswerButtonGrid(
     answerOptions: List<PreparedReviewAnswerOption>,
-    buttonColors: ButtonColors,
     onGuideTargetPositioned: (LayoutCoordinates) -> Unit,
     onRate: (ReviewRating) -> Unit
 ) {
@@ -216,7 +199,6 @@ private fun ReviewAnswerButtonGrid(
                 rowOptions.forEach { option ->
                     RatingButton(
                         option = option,
-                        buttonColors = buttonColors,
                         onClick = { onRate(option.rating) },
                         modifier = if (option.rating == ReviewRating.AGAIN) {
                             Modifier.weight(1f).onGloballyPositioned(onGuideTargetPositioned)
@@ -266,7 +248,6 @@ private fun reviewRatingPresentation(rating: ReviewRating): ReviewRatingPresenta
 @Composable
 private fun RatingButton(
     option: PreparedReviewAnswerOption,
-    buttonColors: ButtonColors,
     onClick: () -> Unit,
     modifier: Modifier
 ) {
@@ -281,7 +262,6 @@ private fun RatingButton(
     Button(
         onClick = onClick,
         shape = presentation.shape,
-        colors = buttonColors,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         modifier = modifier
             .testTag(

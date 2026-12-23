@@ -12,11 +12,13 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
 import com.flashcardsopensourceapp.data.local.model.cloud.hasStyleAccess
+import com.flashcardsopensourceapp.data.local.model.sync.AccentTextColor
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.AccountTheme
 import com.flashcardsopensourceapp.data.local.model.sync.defaultAccentColor
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
+import com.flashcardsopensourceapp.feature.settings.accent.AccentColorUiState
 import com.flashcardsopensourceapp.feature.settings.theme.ThemeChoice
 import java.io.File
 import java.io.IOException
@@ -49,6 +51,7 @@ private const val previewDurationMillis = 300_000L
 internal data class StyleSelection(
     val theme: ThemeChoice,
     val accentColor: String,
+    val accentTextColor: AccentTextColor,
     val reviewReactionAnimationsEnabled: Boolean,
     val aiChatComposerSuggestionsEnabled: Boolean,
     val appIcon: AppIcon
@@ -60,13 +63,16 @@ internal data class StyleSelection(
     val changed: Set<AnalyticsStyleEntryPoint> get() = buildSet {
         if (theme != ThemeChoice.DARK) add(AnalyticsStyleEntryPoint.THEME)
         if (accentColor != defaultAccentColor) add(AnalyticsStyleEntryPoint.ACCENT_COLOR)
+        if (accentTextColor != AccentTextColor.AUTOMATIC) add(AnalyticsStyleEntryPoint.ACCENT_TEXT_COLOR)
         if (!reviewReactionAnimationsEnabled) add(AnalyticsStyleEntryPoint.REVIEW_ANIMATIONS)
         if (!aiChatComposerSuggestionsEnabled) add(AnalyticsStyleEntryPoint.AI_CHAT_SUGGESTIONS)
         if (appIcon != AppIcon.DEFAULT) add(AnalyticsStyleEntryPoint.APP_ICON)
     }
 }
 
-private val freeStyles = StyleSelection(ThemeChoice.DARK, defaultAccentColor, true, true, AppIcon.DEFAULT)
+private val freeStyles = StyleSelection(
+    ThemeChoice.DARK, defaultAccentColor, AccentTextColor.AUTOMATIC, true, true, AppIcon.DEFAULT
+)
 
 internal data class StylePreviewDraft(
     val previewId: String,
@@ -88,9 +94,18 @@ internal data class StylePreviewState(
     private val overlay = if (isFree) active?.selection ?: freeStyles else saving
     val theme = overlay?.theme?.takeIf { isFree || it != ThemeChoice.DARK }
     val accentColor = overlay?.accentColor?.takeIf { isFree || it != defaultAccentColor }
+    val accentTextColor = overlay?.accentTextColor?.takeIf { isFree || it != AccentTextColor.AUTOMATIC }
     val reviewReactionAnimationsEnabled = overlay?.reviewReactionAnimationsEnabled?.takeIf { isFree || !it }
     val aiChatComposerSuggestionsEnabled = overlay?.aiChatComposerSuggestionsEnabled?.takeIf { isFree || !it }
     val appIcon = overlay?.appIcon?.takeIf { isFree || it != AppIcon.DEFAULT }
+
+    fun <T : Any> effectiveAccent(
+        pending: PendingAccentEdit<T>?,
+        previewColor: T?,
+        saved: AccentColorUiState<T>
+    ): T = pending?.takeIf { isFree && it.owner == owner }?.color
+        ?: previewColor?.takeUnless { saved.isSaving && !isFree }
+        ?: saved.selectedColor
 }
 
 private data class StylePurchase(
@@ -115,8 +130,8 @@ private class PurchaseSave(val captureOrder: Long) : AbstractCoroutineContextEle
     companion object Key : CoroutineContext.Key<PurchaseSave>
 }
 
-// Even a repeat of the same RGB value is a distinct queued edit.
-internal class PendingAccentEdit(val owner: String, val color: String)
+// Even a repeat of the same value is a distinct queued edit.
+internal class PendingAccentEdit<T>(val owner: String, val color: T)
 
 internal class StylePreview(
     noBackupDirectory: File,
@@ -137,8 +152,10 @@ internal class StylePreview(
     private val entitlement = preferences.observeEntitlement()
     private val current = MutableStateFlow(StylePreviewState(currentOwner(), entitlement.value, null, null))
     private val seconds = MutableStateFlow(0)
-    private val accentEdit = MutableStateFlow<PendingAccentEdit?>(null)
-    val pendingAccentEdit: StateFlow<PendingAccentEdit?> = accentEdit.asStateFlow()
+    private val accentEdit = MutableStateFlow<PendingAccentEdit<String>?>(null)
+    private val accentTextEdit = MutableStateFlow<PendingAccentEdit<AccentTextColor>?>(null)
+    val pendingAccentEdit = accentEdit.asStateFlow()
+    val pendingAccentTextEdit = accentTextEdit.asStateFlow()
     val state: StateFlow<StylePreviewState> = current.asStateFlow()
     val remainingSeconds: StateFlow<Int> = seconds.asStateFlow()
 
@@ -191,9 +208,13 @@ internal class StylePreview(
     }
 
     fun selectAccentColor(owner: String?, color: String, onFailure: ((Throwable) -> Unit)?) {
-        trackAccentEdit(owner, color, onFailure) {
-            enqueueSelection(owner) { it.copy(accentColor = color) }
-        }
+        val job = enqueueSelection(owner) { it.copy(accentColor = color) }
+        trackAccentEdit(accentEdit, owner, color, onFailure, job)
+    }
+
+    fun selectAccentTextColor(owner: String?, color: AccentTextColor, onFailure: (Throwable) -> Unit) {
+        val job = enqueueSelection(owner) { it.copy(accentTextColor = color) }
+        trackAccentEdit(accentTextEdit, owner, color, onFailure, job)
     }
 
     fun selectReviewAnimations(owner: String?, enabled: Boolean) =
@@ -206,23 +227,24 @@ internal class StylePreview(
         select(owner) { it.copy(appIcon = icon) }
 
     fun reset(owner: String?) {
-        trackAccentEdit(owner, defaultAccentColor, null) {
-            edit(owner) { record -> record.copy(draft = null) }
-        }
+        val job = edit(owner) { record -> record.copy(draft = null) }
+        trackAccentEdit(accentEdit, owner, defaultAccentColor, null, job)
+        trackAccentEdit(accentTextEdit, owner, AccentTextColor.AUTOMATIC, null, job)
     }
 
-    private fun trackAccentEdit(
+    private fun <T> trackAccentEdit(
+        pending: MutableStateFlow<PendingAccentEdit<T>?>,
         owner: String?,
-        color: String,
+        color: T,
         onFailure: ((Throwable) -> Unit)?,
-        enqueue: () -> Job
+        job: Job
     ) {
         val style = current.value
         if (owner == null || owner != style.owner || !style.isFree) return
         val edit = PendingAccentEdit(owner, color)
-        accentEdit.value = edit
-        enqueue().invokeOnCompletion { error ->
-            if (!accentEdit.compareAndSet(edit, null) || error == null || error is CancellationException) {
+        pending.value = edit
+        job.invokeOnCompletion { error ->
+            if (!pending.compareAndSet(edit, null) || error == null || error is CancellationException) {
                 return@invokeOnCompletion
             }
             if (owner == currentOwner() && !canUseLocalPremiumFeatures(entitlement.value)) {
@@ -348,6 +370,7 @@ internal class StylePreview(
         val fields = buildSet {
             if (update.theme != null || update.followSystemAppearance != null) add("theme")
             if (update.accentColor != null) add("accentColor")
+            if (update.accentTextColor != null) add("accentTextColor")
             if (update.reviewReactionAnimationsEnabled != null) add("animations")
             if (update.aiChatSuggestionsEnabled != null) add("suggestions")
         }
@@ -450,10 +473,12 @@ internal class StylePreview(
             saveDeviceChoice { icons.applyPreviewIcon(selection.appIcon, purchase.iconRevision) }
         }
         if (selection.theme != ThemeChoice.DARK || selection.accentColor != defaultAccentColor ||
+            selection.accentTextColor != AccentTextColor.AUTOMATIC ||
             !selection.reviewReactionAnimationsEnabled || !selection.aiChatComposerSuggestionsEnabled
         ) {
             val update = AccountPreferencesUpdate(
                 accentColor = selection.accentColor.takeUnless { it == defaultAccentColor },
+                accentTextColor = selection.accentTextColor.takeUnless { it == AccentTextColor.AUTOMATIC },
                 theme = AccountTheme.LIGHT.takeIf { selection.theme == ThemeChoice.LIGHT },
                 followSystemAppearance = true.takeIf { selection.theme == ThemeChoice.SYSTEM },
                 reviewReactionAnimationsEnabled = selection.reviewReactionAnimationsEnabled.takeUnless { it },
@@ -654,6 +679,7 @@ private class PreviewStorage(directory: File) {
         val updated = selection.copy(
             theme = if (retired("theme")) ThemeChoice.DARK else selection.theme,
             accentColor = if (retired("accentColor")) defaultAccentColor else selection.accentColor,
+            accentTextColor = if (retired("accentTextColor")) AccentTextColor.AUTOMATIC else selection.accentTextColor,
             reviewReactionAnimationsEnabled = retired("animations") || selection.reviewReactionAnimationsEnabled,
             aiChatComposerSuggestionsEnabled = retired("suggestions") || selection.aiChatComposerSuggestionsEnabled,
             appIcon = if (retired("appIcon")) AppIcon.DEFAULT else selection.appIcon
@@ -678,6 +704,7 @@ private class PreviewStorage(directory: File) {
     private fun StyleSelection.json() = JSONObject()
         .put("theme", theme.name)
         .put("accentColor", accentColor)
+        .put("accentTextColor", accentTextColor.wireValue)
         .put("animations", reviewReactionAnimationsEnabled)
         .put("suggestions", aiChatComposerSuggestionsEnabled)
         .put("appIcon", appIcon.name)
@@ -685,6 +712,7 @@ private class PreviewStorage(directory: File) {
     private fun JSONObject.selection() = StyleSelection(
         ThemeChoice.valueOf(getString("theme")),
         getString("accentColor"),
+        if (has("accentTextColor")) AccentTextColor.parse(getString("accentTextColor")) else AccentTextColor.AUTOMATIC,
         getBoolean("animations"),
         getBoolean("suggestions"),
         AppIcon.valueOf(getString("appIcon"))

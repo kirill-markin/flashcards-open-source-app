@@ -24,6 +24,7 @@ import com.flashcardsopensourceapp.feature.settings.LocalSettingsStyles
 import com.flashcardsopensourceapp.feature.settings.R
 import com.flashcardsopensourceapp.feature.settings.SettingsScreenScaffold
 import com.flashcardsopensourceapp.feature.settings.StyleLabel
+import com.flashcardsopensourceapp.feature.settings.accent.AccentTextSample
 import com.flashcardsopensourceapp.feature.settings.optionMarker
 import com.flashcardsopensourceapp.feature.settings.settingsScreenCardSpacing
 import com.flashcardsopensourceapp.feature.settings.settingsScreenContentPadding
@@ -60,6 +61,9 @@ fun ThemeRoute(
             verticalArrangement = Arrangement.spacedBy(settingsScreenCardSpacing),
             modifier = Modifier.fillMaxSize().selectableGroup().testTag(settingsThemeScreenTag)
         ) {
+            styles.manualAccentTextSample?.let { sample ->
+                item { AccentTextSample(sample) }
+            }
             uiState.errorMessage?.let { message ->
                 item {
                     Text(text = message, color = MaterialTheme.colorScheme.error)
