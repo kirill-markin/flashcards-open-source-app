@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Voer een kortere tijdsduur in.";
 "settings.subscription.allowanceReset" = "Je tegoed voor AI-berichten wordt op de eerste dag van elke maand om 00:00 UTC opnieuw ingesteld.";
 
-"premium.settings.subtitle" = "Meer AI-berichten en alle stijlen";
+"premium.settings.upgrade" = "Upgraden";
+"premium.settings.lifetime" = "Levenslang";
 "premium.settings.stylesPurchased" = "Stijlen gekocht";
 "premium.settings.moreAI" = "Meer AI-berichten";
 "premium.accessibility.available" = "Beschikbaar met Premium";

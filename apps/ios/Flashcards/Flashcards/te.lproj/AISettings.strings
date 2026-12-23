@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "తక్కువ వ్యవధిని నమోదు చేయండి.";
 "settings.subscription.allowanceReset" = "మీ AI సందేశాల పరిమితి ప్రతి నెల మొదటి రోజు 00:00 UTC సమయానికి రీసెట్ అవుతుంది.";
 
-"premium.settings.subtitle" = "మరిన్ని AI సందేశాలు, అన్ని శైలులు";
+"premium.settings.upgrade" = "అప్‌గ్రేడ్ చేయండి";
+"premium.settings.lifetime" = "జీవితకాలం";
 "premium.settings.stylesPurchased" = "శైలులను కొనుగోలు చేశారు";
 "premium.settings.moreAI" = "మరిన్ని AI సందేశాలు";
 "premium.accessibility.available" = "Premiumతో అందుబాటులో ఉంటుంది";

@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "יש להזין משך זמן קצר יותר.";
 "settings.subscription.allowanceReset" = "מכסת הודעות ה-AI שלך מתאפסת ביום הראשון של כל חודש בשעה 00:00 UTC.";
 
-"premium.settings.subtitle" = "יותר הודעות AI וכל הסגנונות";
+"premium.settings.upgrade" = "שדרוג";
+"premium.settings.lifetime" = "לכל החיים";
 "premium.settings.stylesPurchased" = "הסגנונות נרכשו";
 "premium.settings.moreAI" = "יותר הודעות AI";
 "premium.accessibility.available" = "זמין עם Premium";

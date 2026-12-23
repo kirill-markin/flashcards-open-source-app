@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Vnesite krajši čas.";
 "settings.subscription.allowanceReset" = "Vaša omejitev sporočil z UI se ponastavi prvi dan vsakega meseca ob 00:00 UTC.";
 
-"premium.settings.subtitle" = "Več sporočil v klepetu z UI in vsi slogi";
+"premium.settings.upgrade" = "Nadgradi";
+"premium.settings.lifetime" = "Za vedno";
 "premium.settings.stylesPurchased" = "Slogi so kupljeni";
 "premium.settings.moreAI" = "Več sporočil v klepetu z UI";
 "premium.accessibility.available" = "Na voljo s paketom Premium";

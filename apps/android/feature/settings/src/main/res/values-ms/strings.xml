@@ -93,7 +93,11 @@
     <string name="settings_product_analytics_update_refused">Disimpan pada peranti ini. Salinan pada akaun anda tidak dapat disimpan dan aplikasi tidak akan cuba lagi secara automatik.</string>
     <string name="settings_product_analytics_update_undeliverable">Disimpan pada peranti ini. Tiada salinan akaun untuk dikemas kini. Jika anda log masuk, tetapan juga akan disimpan pada akaun anda.</string>
     <string name="settings_premium_title">Premium</string>
-    <string name="settings_premium_summary">Lebih banyak mesej AI dan semua gaya</string>
+    <string name="settings_premium_upgrade">Naik taraf</string>
+    <string name="settings_premium_grace_period">Tempoh ihsan</string>
+    <string name="settings_premium_free_trial">Percubaan percuma</string>
+    <string name="settings_premium_lifetime">Seumur hidup</string>
+    <string name="settings_premium_active">Aktif</string>
     <string name="settings_styles_purchased">Gaya sudah dibeli</string>
     <string name="settings_more_ai_messages">Dapatkan lebih banyak mesej AI</string>
     <string name="settings_premium_available_content_description">Tersedia dengan Premium</string>

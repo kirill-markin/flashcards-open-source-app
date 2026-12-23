@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Daha kısa bir süre girin.";
 "settings.subscription.allowanceReset" = "Yapay zekâ mesaj hakkınız her ayın ilk günü saat 00:00 UTC’de yenilenir.";
 
-"premium.settings.subtitle" = "Daha fazla yapay zekâ mesajı ve tüm stiller";
+"premium.settings.upgrade" = "Yükselt";
+"premium.settings.lifetime" = "Ömür boyu";
 "premium.settings.stylesPurchased" = "Stiller satın alındı";
 "premium.settings.moreAI" = "Daha fazla yapay zekâ mesajı";
 "premium.accessibility.available" = "Premium ile kullanılabilir";

@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Εισαγάγετε μικρότερη διάρκεια.";
 "settings.subscription.allowanceReset" = "Το όριο μηνυμάτων AI ανανεώνεται την πρώτη ημέρα κάθε μήνα στις 00:00 UTC.";
 
-"premium.settings.subtitle" = "Περισσότερα μηνύματα ΤΝ και όλα τα στυλ";
+"premium.settings.upgrade" = "Αναβάθμιση";
+"premium.settings.lifetime" = "Εφ’ όρου ζωής";
 "premium.settings.stylesPurchased" = "Τα στυλ αγοράστηκαν";
 "premium.settings.moreAI" = "Περισσότερα μηνύματα ΤΝ";
 "premium.accessibility.available" = "Διαθέσιμο με το Premium";

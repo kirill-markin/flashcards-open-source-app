@@ -1097,7 +1097,8 @@
 "settings.reviewDuration.tooLong" = "Укажите меньший интервал.";
 "settings.subscription.allowanceReset" = "Лимит сообщений ИИ обновляется в первый день каждого месяца в 00:00 UTC.";
 
-"premium.settings.subtitle" = "Больше сообщений ИИ и все стили";
+"premium.settings.upgrade" = "Подключить";
+"premium.settings.lifetime" = "Навсегда";
 "premium.settings.stylesPurchased" = "Оформление куплено";
 "premium.settings.moreAI" = "Больше сообщений ИИ";
 "premium.accessibility.available" = "Доступно в Premium";

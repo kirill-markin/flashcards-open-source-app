@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Укажіть коротший інтервал.";
 "settings.subscription.allowanceReset" = "Ліміт повідомлень ШІ оновлюється першого дня кожного місяця о 00:00 UTC.";
 
-"premium.settings.subtitle" = "Більше повідомлень ШІ й усі стилі";
+"premium.settings.upgrade" = "Підвищити тариф";
+"premium.settings.lifetime" = "Назавжди";
 "premium.settings.stylesPurchased" = "Оформлення придбано";
 "premium.settings.moreAI" = "Більше повідомлень ШІ";
 "premium.accessibility.available" = "Доступно в Premium";
