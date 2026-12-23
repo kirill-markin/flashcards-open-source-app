@@ -1,6 +1,5 @@
 package com.flashcardsopensourceapp.feature.review
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,12 +25,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,23 +64,7 @@ internal fun ReviewBottomActionOverlay(
     onGuideTargetPositioned: (LayoutCoordinates) -> Unit,
     onRate: (ReviewRating) -> Unit
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        colorScheme.surface.copy(alpha = 0f),
-                        colorScheme.surface.copy(alpha = 0.84f)
-                    ),
-                    endY = with(LocalDensity.current) {
-                        (contentPadding.calculateTopPadding() + reviewStudyButtonMinHeight / 2).toPx()
-                    }
-                )
-            )
-    ) {
+    Box(modifier = modifier.fillMaxWidth()) {
         Column(
             verticalArrangement = Arrangement.spacedBy(actionSpacing),
             modifier = Modifier
@@ -182,8 +164,12 @@ private fun ReviewStudyButton(
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         modifier = modifier.heightIn(min = reviewStudyButtonMinHeight).semantics { contentDescription = description }
     ) {
-        Icon(icon, contentDescription = null)
-        Text(label, modifier = Modifier.padding(start = 8.dp))
+        val contrastShadow = Modifier.dropShadow(
+            shape = RoundedCornerShape(8.dp),
+            shadow = Shadow(radius = 6.dp, spread = 4.dp, color = MaterialTheme.colorScheme.surface)
+        )
+        Icon(icon, contentDescription = null, modifier = contrastShadow)
+        Text(label, modifier = Modifier.padding(start = 8.dp).then(contrastShadow))
     }
 }
 
