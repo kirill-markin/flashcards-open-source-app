@@ -1,3 +1,4 @@
+import type { AccentTextColor } from "../auth/ensureUser";
 import type { CardStatus } from "../cards/status";
 
 export type GuestSessionState = Readonly<{
@@ -12,6 +13,7 @@ export type GuestSessionState = Readonly<{
 
 export type UserSettingsState = Readonly<{
   accent_color: string;
+  accent_text_color: AccentTextColor;
   theme: "dark" | "light";
   follow_system_appearance: boolean;
   user_id: string;

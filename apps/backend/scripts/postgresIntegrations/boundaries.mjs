@@ -73,8 +73,8 @@ export const createdRolesByMigration = new Map([
 // SQL-only migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
-    migrationFileName: "0289_account_ai_chat_suggestions.sql",
-    expectedMigrationCount: 289,
+    migrationFileName: "0290_account_accent_text_color.sql",
+    expectedMigrationCount: 290,
     testFiles: Object.freeze([
       "src/agent/reviews.postgres.integration.ts",
       "src/aiConsent/consent.postgres.integration.ts",

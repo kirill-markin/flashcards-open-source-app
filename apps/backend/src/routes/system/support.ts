@@ -7,7 +7,7 @@ import { productAnalyticsUiLocaleSchema } from "../../productAnalytics/validatio
 import { expectBoolean, expectUuidString } from "../../server/requestParsing";
 import { HttpError } from "../../shared/errors";
 import type { AuthTransport } from "../../auth";
-import type { AccountTheme, AnalyticsConsentChoice, ReviewTimingPreferences } from "../../auth/ensureUser";
+import type { AccentTextColor, AccountTheme, AnalyticsConsentChoice, ReviewTimingPreferences } from "../../auth/ensureUser";
 import type {
   AccountPreferencesUpdate,
   AnalyticsPreferenceWriteOrigin,
@@ -104,6 +104,7 @@ const reviewDelayFields = [
 
 const accountPreferenceFieldNames = [
   "accentColor",
+  "accentTextColor",
   "theme",
   "followSystemAppearance",
   "reviewReactionAnimationsEnabled",
@@ -151,6 +152,14 @@ function expectAccentColor(value: unknown): string {
   }
 
   return value.toUpperCase();
+}
+
+function expectAccentTextColor(value: unknown): AccentTextColor {
+  if (value === "automatic" || value === "black" || value === "white") {
+    return value;
+  }
+
+  throw new HttpError(400, 'accentTextColor must be "automatic", "black" or "white"');
 }
 
 function expectTheme(value: unknown): AccountTheme {
@@ -218,6 +227,7 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
         : expectUuidString(body.legacySuggestionsSource, "legacySuggestionsSource"),
     } : {}),
     accentColor: "accentColor" in body ? expectAccentColor(body.accentColor) : null,
+    accentTextColor: "accentTextColor" in body ? expectAccentTextColor(body.accentTextColor) : null,
     theme: "theme" in body ? expectTheme(body.theme) : null,
     followSystemAppearance: "followSystemAppearance" in body
       ? expectBoolean(body.followSystemAppearance, "followSystemAppearance")

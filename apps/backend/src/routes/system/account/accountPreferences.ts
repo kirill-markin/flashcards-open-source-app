@@ -89,9 +89,10 @@ export async function updateAccountPreferences(
       update.practiceEasySeconds ?? null,
       update.practiceLaterSeconds ?? null,
       eligible ? update.aiChatSuggestionsEnabled : null,
+      update.accentTextColor,
     ];
     // Compare inside UPDATE so a concurrent save wins even when it repeats the same value.
-    const saveSuggestions = "$19::BOOLEAN IS NOT NULL AND (NOT $20::BOOLEAN OR ai_chat_suggestions_revision IS NOT DISTINCT FROM $21::UUID)";
+    const saveSuggestions = "$19::BOOLEAN IS NOT NULL AND (NOT $21::BOOLEAN OR ai_chat_suggestions_revision IS NOT DISTINCT FROM $22::UUID)";
     const changedProfile = profileValues.some((value) => value !== null)
       ? await executor.query<AccountPreferencesRow>(
         [
@@ -114,6 +115,7 @@ export async function updateAccountPreferences(
           "THEN product_analytics_enabled",
           "ELSE $5::BOOLEAN END,",
           "accent_color = COALESCE($7::TEXT, accent_color),",
+          "accent_text_color = COALESCE($20::TEXT, accent_text_color),",
           "locale = COALESCE($8::TEXT, locale),",
           "first_review_onboarding_completed = COALESCE($9::BOOLEAN, first_review_onboarding_completed),",
           "theme = COALESCE($10::TEXT, theme),",

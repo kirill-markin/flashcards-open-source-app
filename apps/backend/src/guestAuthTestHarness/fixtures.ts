@@ -62,6 +62,7 @@ function toUuidFromSeedForTest(seed: string): string {
 export function createUserSettingsState(userId: string, workspaceId: string | null, email: string | null): UserSettingsState {
   return {
     accent_color: "#FF6719",
+    accent_text_color: "automatic",
     theme: "dark",
     follow_system_appearance: false,
     user_id: userId,
