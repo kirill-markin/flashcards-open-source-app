@@ -666,6 +666,37 @@ async function applySingleMigration(
           await client.query("COMMIT");
           transactionStarted = false;
         }
+        if (fileName === "0289_account_ai_chat_suggestions.sql") {
+          await client.query("BEGIN");
+          transactionStarted = true;
+          for (const owner of ["a", "b"]) {
+            const userId = `suggestions-${owner}`;
+            await client.query("INSERT INTO org.user_settings(user_id) VALUES ($1)", [userId]);
+            const workspace = await client.query(
+              `INSERT INTO org.workspaces (workspace_id, name, fsrs_client_updated_at,
+                 fsrs_last_modified_by_replica_id, fsrs_last_operation_id)
+               VALUES (gen_random_uuid(), $1, now(), gen_random_uuid(), $1) RETURNING workspace_id, fsrs_last_modified_by_replica_id`,
+              [userId],
+            );
+            const workspaceId = workspace.rows[0].workspace_id;
+            await client.query("INSERT INTO org.workspace_memberships(workspace_id,user_id,role) VALUES ($1,$2,'owner')",
+              [workspaceId, userId]);
+            for (const id of owner === "a" ? [1, 2, 3, 4] : [2]) {
+              const installationId = `28900000-0000-4000-8000-00000000000${id}`;
+              if (owner === "a") {
+                await client.query("INSERT INTO sync.installations(installation_id,user_id,platform) VALUES ($1,$2,'web')",
+                  [installationId, userId]);
+              }
+              await client.query(
+                `INSERT INTO sync.workspace_replicas(replica_id,workspace_id,user_id,actor_kind,installation_id,platform)
+                 VALUES (COALESCE($4::uuid,gen_random_uuid()),$1,$2,'client_installation',$3,'web')`,
+                [workspaceId, userId, installationId, id === 2 ? workspace.rows[0].fsrs_last_modified_by_replica_id : null],
+              );
+            }
+          }
+          await client.query("COMMIT");
+          transactionStarted = false;
+        }
         if (fileName === "0217_default_accent_color.sql") {
           await client.query("BEGIN");
           transactionStarted = true;

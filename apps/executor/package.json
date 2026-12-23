@@ -10,10 +10,10 @@
     "directory": "apps/executor"
   },
   "dependencies": {
-    "apps": "0.0.1-beta.153",
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "apps": "0.0.1-beta.158",
+    "@modelcontextprotocol/sdk": "1.32.3"
   },
   "devDependencies": {
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

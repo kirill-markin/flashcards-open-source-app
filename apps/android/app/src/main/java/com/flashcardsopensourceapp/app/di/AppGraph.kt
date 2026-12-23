@@ -161,10 +161,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -580,12 +582,16 @@ class AppGraph(
         preferences = cloudPreferencesStore,
         account = cloudAccountRepository,
         operations = cloudOperationCoordinator,
-        ai = aiChatPreferencesStore,
         icons = appIconPreferencesStore,
         analytics = analytics,
         reportFailure = ::reportAppScopeException,
         onIconExpired = ::syncLauncherAppIconInBackground
     )
+    internal val aiChatSuggestionsEnabled: Flow<Boolean> = combine(
+        stylePreview.state, cloudAccountRepository.observeAccountPreferences()
+    ) { style, preferences ->
+        style.aiChatComposerSuggestionsEnabled ?: preferences.aiChatSuggestionsEnabled
+    }
     val cloudSocialSignInRepository: CloudSocialSignInRepository = LocalCloudSocialSignInRepository(
         preferencesStore = cloudPreferencesStore,
         socialGateway = cloudRemoteService,

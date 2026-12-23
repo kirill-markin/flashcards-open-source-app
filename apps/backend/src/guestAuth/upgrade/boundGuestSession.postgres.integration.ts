@@ -294,7 +294,7 @@ test("guest merge adopts a guest accent and appearance only for a default destin
     },
     {
       targetColor: "#C44B2D",
-      targetAppearance: { theme: "light" },
+      targetAppearance: { theme: "light", aiChatSuggestionsEnabled: true },
       expectedTheme: "light",
       expectedFollowSystemAppearance: false,
     },
@@ -313,13 +313,13 @@ test("guest merge adopts a guest accent and appearance only for a default destin
         throw new Error(`Account ${target.userId} has no workspace.`);
       }
       workspaceIds.push(targetWorkspaceId);
-      await updateAccountPreferences(
+      const guestChoice = await updateAccountPreferences(
         guest.userId,
         parseAccountPreferencesInput({
-          accentColor: "#F472B6", theme: "light", followSystemAppearance: true, firstCardAdditionOnboardingCompleted: true,
+          aiChatSuggestionsEnabled: false, accentColor: "#F472B6", theme: "light", followSystemAppearance: true, firstCardAdditionOnboardingCompleted: true,
         }),
       );
-      await updateAccountPreferences(
+      const targetChoice = await updateAccountPreferences(
         target.userId,
         parseAccountPreferencesInput({ accentColor: targetColor, ...targetAppearance }),
       );
@@ -328,6 +328,8 @@ test("guest merge adopts a guest accent and appearance only for a default destin
       await completeGuestUpgrade(guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
       const expectedColor = targetColor === "#FF6719" ? "#F472B6" : targetColor;
       const merged = (await ensureCognitoUserProfile(subject, null)).preferences;
+      assert.equal(merged.aiChatSuggestionsEnabled, "aiChatSuggestionsEnabled" in targetAppearance);
+      assert.equal(merged.aiChatSuggestionsRevision, targetChoice.aiChatSuggestionsRevision ?? guestChoice.aiChatSuggestionsRevision);
       assert.equal(merged.accentColor, expectedColor);
       assert.equal(merged.theme, expectedTheme);
       assert.equal(merged.followSystemAppearance, expectedFollowSystemAppearance);

@@ -73,6 +73,29 @@ export async function carryGuestThemeToAccountInExecutor(
   }
 }
 
+export async function carryGuestSuggestionsToAccountInExecutor(
+  executor: DatabaseExecutor,
+  guestUserId: string,
+  targetUserId: string,
+): Promise<void> {
+  await applyUserDatabaseScopeInExecutor(executor, { userId: guestUserId });
+  const guest = await executor.query<Readonly<{ ai_chat_suggestions_enabled: boolean; ai_chat_suggestions_revision: string }>>(
+    "SELECT ai_chat_suggestions_enabled, ai_chat_suggestions_revision FROM org.user_settings"
+      + " WHERE user_id = $1 AND ai_chat_suggestions_enabled IS NOT NULL",
+    [guestUserId],
+  );
+  await applyUserDatabaseScopeInExecutor(executor, { userId: targetUserId });
+  const choice = guest.rows[0];
+  if (choice === undefined) return;
+
+  // A checkout captured on the guest follows that choice only if both move together.
+  await executor.query(
+    "UPDATE org.user_settings SET ai_chat_suggestions_enabled = $2, ai_chat_suggestions_revision = $3"
+      + " WHERE user_id = $1 AND ai_chat_suggestions_enabled IS NULL",
+    [targetUserId, choice.ai_chat_suggestions_enabled, choice.ai_chat_suggestions_revision],
+  );
+}
+
 export async function carryGuestFirstReviewOnboardingToAccountInExecutor(
   executor: DatabaseExecutor,
   guestUserId: string,

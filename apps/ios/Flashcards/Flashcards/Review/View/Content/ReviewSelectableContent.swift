@@ -15,7 +15,9 @@ func makeReviewSelectableContent(
     textFont: UIFont? = nil,
     textColor: UIColor = .label
 ) throws -> ReviewSelectableContent {
-    let font = textFont ?? UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: surfaceStyle == .front ? 18 : 17))
+    let textScale = environment.readingTextScale
+    let font = (textFont ?? UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: surfaceStyle == .front ? 18 : 17)))
+        .scaledForReading(textScale)
     let result = NSMutableAttributedString()
     var hasFormulaRenderingFailure = false
     let appearance = UITraitCollection(userInterfaceStyle: environment.colorScheme == .dark ? .dark : .light)
@@ -62,25 +64,9 @@ func makeReviewSelectableContent(
     }
 
     func appendMarkdown(_ markdown: ReviewMarkdownContent, formulas: [ReviewInlineMathReference]) throws {
-        let parsed = try markdown.parsed()
-        let source = parsed.source
-        let value = parsed.value
-        let hasNativeBreaks = value.runs.contains { run in
-            run.presentationIntent?.components.contains(where: { $0.kind == .thematicBreak }) == true
-        }
-        // Recover breaks only on Foundation runtimes that omit their nodes; source positions exclude code.
-        let occupiedLines = Set(value.runs.flatMap { run -> [Int] in
-            guard run.presentationIntent?.components.contains(where: { $0.kind == .thematicBreak }) != true,
-                  let position = run.markdownSourcePosition else { return [] }
-            return Array(position.startLine...position.endLine)
-        })
-        var breaks = hasNativeBreaks ? [] : source.components(separatedBy: "\n").enumerated().compactMap { index, line -> Int? in
-            let marker = line.replacingOccurrences(of: ">", with: "").filter { $0.isWhitespace == false }
-            guard occupiedLines.contains(index + 1) == false, marker.count >= 3,
-                  let first = marker.first, "*-_".contains(first), marker.allSatisfy({ $0 == first }) else { return nil }
-            return index + 1
-        }
+        let value = try markdown.parsed()
         var previousBlock: Int?
+        var hardBreak: (block: Int?, end: AttributedString.Index)?
         var listItemFirstBlocks: [Int: Int] = [:]
         var table: ReviewSelectableTableContent?
         var previousAttributes: [NSAttributedString.Key: Any] = [:]
@@ -149,11 +135,6 @@ func makeReviewSelectableContent(
             let components = run.presentationIntent?.components ?? []
             let tableIntent = components.first { if case .table = $0.kind { return true }; return false }
             if table?.identity != tableIntent?.identity { appendTable() }
-            while let line = breaks.first, let startLine = run.markdownSourcePosition?.startLine, line < startLine {
-                appendBreak()
-                result.append(NSAttributedString(string: "\n"))
-                breaks.removeFirst()
-            }
             if components.contains(where: { $0.kind == .thematicBreak }) {
                 appendBreak()
                 result.append(NSAttributedString(string: "\n"))
@@ -191,16 +172,16 @@ func makeReviewSelectableContent(
                 }
                 if let item = components.first(where: { if case .listItem = $0.kind { return true }; return false }),
                    case .listItem(let ordinal) = item.kind, listItemFirstBlocks[item.identity] == nil {
-                    let ordered = components.contains { if case .orderedList = $0.kind { return true }; return false }
-                    listMarker = ordered ? "\(ordinal). " : "• "
+                    let list = components.first { $0.kind == .unorderedList || $0.kind == .orderedList }
+                    listMarker = list?.kind == .orderedList ? "\(ordinal). " : "• "
                     listItemFirstBlocks[item.identity] = block.identity
                 }
                 previousBlock = block.identity
             }
 
             let paragraph = NSMutableParagraphStyle()
-            paragraph.lineSpacing = 3
-            paragraph.paragraphSpacing = 10
+            paragraph.lineSpacing = 3 * textScale
+            paragraph.paragraphSpacing = 10 * textScale
             let isListLastLine = outermostList(components).flatMap { listLastLines[$0.identity] }
                 .map { run.range.lowerBound >= $0.start } ?? false
             var pointSize = font.pointSize
@@ -211,18 +192,19 @@ func makeReviewSelectableContent(
                     pointSize *= [1.5, 1.3, 1.15, 1, 0.95, 0.9][min(max(level - 1, 0), 5)]
                     traits.insert(.traitBold)
                 case .blockQuote:
-                    paragraph.headIndent += 16
-                    paragraph.firstLineHeadIndent += 16
+                    paragraph.headIndent += 16 * textScale
+                    paragraph.firstLineHeadIndent += 16 * textScale
                 case .listItem:
-                    paragraph.headIndent += 18
+                    paragraph.headIndent += 18 * textScale
                     if listItemFirstBlocks[component.identity] != block?.identity {
-                        paragraph.firstLineHeadIndent += 18
+                        paragraph.firstLineHeadIndent += 18 * textScale
                     }
-                    if isListLastLine == false { paragraph.paragraphSpacing = 4 }
+                    if isListLastLine == false { paragraph.paragraphSpacing = 4 * textScale }
                 default:
                     break
                 }
             }
+            if hardBreak?.block == block?.identity { paragraph.firstLineHeadIndent = paragraph.headIndent }
             if let tableAlignment {
                 paragraph.alignment = tableAlignment
                 paragraph.paragraphSpacing = 0
@@ -291,10 +273,14 @@ func makeReviewSelectableContent(
                 continue
             }
 
-            destination.append(NSAttributedString(string: text, attributes: attributes))
+            // After a backslash break, Foundation keeps the indentation of a line outside its container's indent.
+            let keepsIndentation = isCode || hardBreak?.end != run.range.lowerBound
+            destination.append(NSAttributedString(
+                string: keepsIndentation ? text : String(text.drop { $0 == " " || $0 == "\t" }), attributes: attributes
+            ))
+            if inline.contains(.lineBreak) { hardBreak = (block?.identity, run.range.upperBound) }
         }
         appendTable()
-        for _ in breaks { appendBreak() }
         if didFailRenderingFormula {
             appendFormulaRenderingFailure()
         }
@@ -302,9 +288,8 @@ func makeReviewSelectableContent(
 
     switch content {
     case .mathText(let blocks):
-        let textFont = textFont ?? font
         let formulaColor = reviewMathRenderableColor(textColor.resolvedColor(with: appearance))
-        let attributes: [NSAttributedString.Key: Any] = [.font: textFont, .foregroundColor: textColor]
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
         var didFailRenderingFormula = false
         for block in blocks {
             switch block {
@@ -313,12 +298,12 @@ func makeReviewSelectableContent(
             case .formula(let formula):
                 if formula.continuesParagraph {
                     let failed = appendInlineFormula(
-                        formula, fontSize: textFont.pointSize, color: formulaColor, attributes: attributes, to: result
+                        formula, fontSize: font.pointSize, color: formulaColor, attributes: attributes, to: result
                     )
                     didFailRenderingFormula = didFailRenderingFormula || failed
                 } else {
                     appendBlockAttachment(
-                        view: AnyView(ReviewMathFormulaView(formula: formula, surfaceStyle: surfaceStyle, textFontSize: textFont.pointSize, textColor: Color(uiColor: formulaColor))),
+                        view: AnyView(ReviewMathFormulaView(formula: formula, surfaceStyle: surfaceStyle, textFontSize: font.pointSize, textColor: Color(uiColor: formulaColor))),
                         text: formula.originalSource, accessibility: .text(formula.originalSource), attributes: attributes, to: result
                     )
                 }
@@ -332,12 +317,12 @@ func makeReviewSelectableContent(
         paragraph.alignment = .center
         let style: UIFont.TextStyle = surfaceStyle == .front ? .title2 : .title3
         let base = UIFont.preferredFont(forTextStyle: style)
-        let titleFont = UIFont.systemFont(ofSize: base.pointSize, weight: surfaceStyle == .front ? .semibold : .medium)
+        let titleFont = UIFont.systemFont(ofSize: base.pointSize * textScale, weight: surfaceStyle == .front ? .semibold : .medium)
         result.append(NSAttributedString(string: text, attributes: [.font: titleFont, .foregroundColor: UIColor.label, .paragraphStyle: paragraph]))
     case .paragraphPlain(let text):
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 3
-        result.append(NSAttributedString(string: text, attributes: [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label, .paragraphStyle: paragraph]))
+        paragraph.lineSpacing = 3 * textScale
+        result.append(NSAttributedString(string: text, attributes: [.font: UIFont.preferredFont(forTextStyle: .body).scaledForReading(textScale), .foregroundColor: UIColor.label, .paragraphStyle: paragraph]))
     case .markdown(let markdown):
         try appendMarkdown(markdown, formulas: [])
     case .managedMarkdown(let managed):

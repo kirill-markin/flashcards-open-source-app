@@ -432,6 +432,7 @@ class LocalCloudAccountRepository(
                             theme = null,
                             followSystemAppearance = null,
                             reviewReactionAnimationsEnabled = null,
+                            aiChatSuggestionsEnabled = null,
                             productAnalyticsEnabled = null,
                             locale = null,
                             firstReviewOnboardingCompleted = null,
@@ -472,6 +473,7 @@ class LocalCloudAccountRepository(
                 theme = null,
                 followSystemAppearance = null,
                 reviewReactionAnimationsEnabled = null,
+                aiChatSuggestionsEnabled = null,
                 productAnalyticsEnabled = null,
                 productAnalyticsEnabledOrigin = null,
                 locale = locale,
@@ -886,7 +888,25 @@ class LocalCloudAccountRepository(
                     (settings.cloudState != CloudAccountState.GUEST || accountSnapshot.userId == userId &&
                         accountSnapshot.workspaces.any { it.workspaceId == (settings.activeWorkspaceId ?: settings.linkedWorkspaceId) })
                 ) { "The active guest or workspace changed during account refresh." }
-                persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot, read)
+                val migrate = settings.linkedUserId == accountSnapshot.userId &&
+                    preferencesStore.hasPendingSuggestionsOff(session.apiBaseUrl, settings.installationId, accountSnapshot.userId)
+                val refreshed = if (migrate) {
+                    val saved = remoteService.updateAccountPreferences(
+                        session.apiBaseUrl, session.authorizationHeader,
+                        AccountPreferencesUpdate(
+                            accentColor = null, theme = null, followSystemAppearance = null,
+                            reviewReactionAnimationsEnabled = null, aiChatSuggestionsEnabled = false,
+                            productAnalyticsEnabled = null, locale = null, firstReviewOnboardingCompleted = null,
+                            firstCardAdditionOnboardingCompleted = null, legacySuggestionsSource = settings.installationId
+                        )
+                    )
+                    check(settings == preferencesStore.requirePersistedCloudSettings()) {
+                        "Account changed while migrating AI chat suggestions."
+                    }
+                    accountSnapshot.copy(preferences = saved)
+                } else accountSnapshot
+                persistAccountSnapshotForCurrentCloudIdentity(refreshed, read)
+                if (migrate) preferencesStore.clearPendingSuggestionsOff()
                 accountSnapshot.reviewPromptConfig?.let(onReviewPromptConfigFetched)
                 // A background guide read must not confirm a newer edit while an older PATCH can still commit.
                 val account = read?.account ?: return@withAccountPreferencesRead

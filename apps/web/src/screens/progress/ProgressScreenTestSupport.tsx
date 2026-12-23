@@ -246,6 +246,7 @@ export function createAppData(): AppDataContextValue {
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
+      aiChatSuggestionsEnabled: true,
       firstReviewOnboardingCompleted: true,
     })),
     refreshConnectedAccount: vi.fn(async (): Promise<void> => undefined),
@@ -523,21 +524,6 @@ export function createLeaderboardRankingRows(): ReadonlyArray<ProgressLeaderboar
     ...hiddenRowsBelowViewer,
     createRankingParticipantRow(128, "profile-128", "Blue Final Harbor", 0),
   ];
-}
-
-export function addFriendDisplayNameToRankingRows(
-  rankingRows: ReadonlyArray<ProgressLeaderboardRankingRow>,
-  rank: number,
-  friendDisplayName: string,
-): ReadonlyArray<ProgressLeaderboardRankingRow> {
-  return rankingRows.map((row): ProgressLeaderboardRankingRow => (
-    row.rank === rank
-      ? {
-        ...row,
-        friendDisplayName,
-      }
-      : row
-  ));
 }
 
 export function addFriendDisplayNamesToRankingRows(

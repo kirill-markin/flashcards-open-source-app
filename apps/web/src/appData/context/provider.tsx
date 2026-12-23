@@ -43,6 +43,7 @@ import { useSyncEngine } from "../sync/engine/useSyncEngine";
 import { beginAccountPreferenceRead, mergeRefreshedSessionPreferences } from "../session/accentColorWrite";
 import { useFirstReviewOnboarding } from "../session/firstReviewOnboardingWrite";
 import { useFirstCardAdditionOnboarding } from "../session/firstCardAdditionOnboarding";
+import { migrateLegacySuggestions } from "../../premium/legacyChatSuggestions";
 import { useAppLanguageSave } from "../session/useAppLanguageSave";
 import { useWorkspaceSession } from "../session/useWorkspaceSession";
 import type { SessionVerificationState } from "../session/workspaceSessionTypes";
@@ -259,6 +260,17 @@ export function AppDataProvider(props: Props): ReactElement {
       return mergeSessionAccountPreferences(currentSession, preferences);
     });
   }, []);
+
+  useEffect(() => {
+    const userId = session?.userId;
+    if (userId === undefined || sessionVerificationState !== "verified" || cloudSettings?.linkedUserId !== userId
+      || (warmStartSnapshot !== null && warmStartSnapshot.session.userId !== userId)) return;
+    const controller = new AbortController();
+    void migrateLegacySuggestions({ userId, signal: controller.signal }, cloudSettings.installationId, setAccountPreferences).catch((error) => {
+      if (!controller.signal.aborted) console.error("Could not migrate AI chat suggestions", { userId, error });
+    });
+    return () => controller.abort();
+  }, [warmStartSnapshot, session, sessionVerificationState, cloudSettings?.linkedUserId, cloudSettings?.installationId, setAccountPreferences]);
 
   const applyOnboardingCompleted = useCallback((userId: string, completed: boolean): void => {
     setAccountPreferences(userId, { firstReviewOnboardingCompleted: completed });

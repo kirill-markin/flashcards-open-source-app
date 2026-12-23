@@ -18,6 +18,7 @@ struct ProgressLoadedSections: View {
 
     var body: some View {
         ProgressStreakCard(progressSnapshot: self.progressSnapshot)
+            .progressSectionColumn(.leading)
 
         ProgressLeaderboardCard(
             snapshot: self.leaderboardSnapshot,
@@ -28,6 +29,7 @@ struct ProgressLoadedSections: View {
             onOpenFriendInvite: self.onOpenFriendInvite,
             onOpenProfile: self.onOpenProfile
         )
+        .progressSectionColumn(.trailing)
 
         ProgressStreakLeaderboardCard(
             snapshot: self.streakLeaderboardSnapshot,
@@ -35,25 +37,30 @@ struct ProgressLoadedSections: View {
             streakLeaderboardRefreshMessage: self.streakLeaderboardRefreshMessage,
             onOpenProfile: self.onOpenProfile
         )
+        .progressSectionColumn(.trailing)
 
         ProgressReviewsCard(
             progressSnapshot: self.progressSnapshot,
             reviewPages: self.reviewPages,
             pageSelection: self.$reviewChartPageSelection
         )
+        .progressSectionColumn(.leading)
 
         if let practice = self.progressSnapshot.practice {
             ProgressPracticeSection(practice: practice)
                 .id(practice.identity)
                 .modifier(ProgressCardModifier())
+                .progressSectionColumn(.leading)
         }
 
         ProgressReviewScheduleCard(
             snapshot: self.reviewScheduleSnapshot,
             secondsPerDueCard: self.progressSnapshot.insights?.secondsPerDueCard
         )
+        .progressSectionColumn(.trailing)
 
         ProgressRecordsCard(progressSnapshot: self.progressSnapshot)
+            .progressSectionColumn(.leading)
     }
 }
 
@@ -89,6 +96,8 @@ private struct ProgressStreakCard: View {
                 calendar: self.presentationCalendar
             )
         }
+        // Lines the title up with the leaderboard beside it.
+        .padding(.top, 4)
         .id(ProgressScreenSectionID.streak)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(UITestIdentifier.progressStreakSection)

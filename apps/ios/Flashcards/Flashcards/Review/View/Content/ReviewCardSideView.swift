@@ -127,6 +127,7 @@ struct ReviewCardSideView: View {
             )
             .accessibilityIdentifier(self.surfaceStyle == .front
                 ? UITestIdentifier.reviewFrontSelectableText : UITestIdentifier.reviewBackSelectableText)
+            .scalesWithReadingTextSize()
             .frame(maxWidth: .infinity, alignment: self.textFrameAlignment)
 
             self.cardActions

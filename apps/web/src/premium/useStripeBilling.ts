@@ -585,7 +585,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
 
   const prepareLookCapture = useCallback((identity: BillingIdentity, { preview }: CheckoutLook): (() => Promise<string | null>) => {
     if (preview === null) return () => Promise.resolve(null);
-    if (restored?.captureId == null) return () => freezeStylePreview(identity.userId, preview);
+    if (restored?.captureId == null) return () => freezeStylePreview(identity.userId, preview, identity.signal);
     const captureId = restored.captureId;
     const frozen = readFrozenStylePreview(identity.userId, captureId);
     if (!isCurrentStripeIntent(restored) || frozen === null || !sameSelection(frozen, preview)) {
@@ -1012,7 +1012,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
       const captureId = staged !== null ? staged.captureId
         : look !== undefined ? await captureLook(identity, look)
           : original?.captureId != null ? await cloneStylePreviewPurchase(identity.userId, original.captureId, identity.signal)
-            : action.type === "buy" && preview !== null ? await freezeStylePreview(identity.userId, preview) : null;
+            : action.type === "buy" && preview !== null ? await freezeStylePreview(identity.userId, preview, identity.signal) : null;
       if (!isCurrent(identity) || !entry.stillHere() || (isRegistered && !canNavigateToStripe())) {
         if (isCurrent(identity) && !entry.stillHere()) setStatus("idle");
         if (captureId !== null && staged === null) await discardStylePreviewPurchase(identity.userId, captureId);

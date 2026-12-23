@@ -54,7 +54,7 @@ if (isWearReleaseTaskRequested) {
 android {
     namespace = "com.flashcardsopensourceapp.wear"
     compileSdk {
-        version = release(37) { minorApiLevel = 1 }
+        version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {

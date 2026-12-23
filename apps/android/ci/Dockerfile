@@ -2,7 +2,7 @@ FROM eclipse-temurin:17-jdk-jammy
 
 ARG ANDROID_CMDLINE_TOOLS_VERSION=17093898
 ARG ANDROID_BUILD_TOOLS_VERSION=37.0.0
-ARG ANDROID_PLATFORM_VERSION=37.1
+ARG ANDROID_PLATFORM_VERSION=37.2
 
 ENV JAVA_HOME=/opt/java/openjdk
 ENV ANDROID_SDK_ROOT=/opt/android-sdk
@@ -18,7 +18,7 @@ RUN curl --fail --silent --show-error https://packages.cloud.google.com/apt/doc/
   && echo "deb [signed-by=/usr/share/keyrings/google-cloud-cli.gpg] https://packages.cloud.google.com/apt cloud-sdk main" \
     > /etc/apt/sources.list.d/google-cloud-sdk.list \
   && apt-get update \
-  && apt-get install --yes --no-install-recommends google-cloud-cli=596.0.0-0 \
+  && apt-get install --yes --no-install-recommends google-cloud-cli=596.0.1-0 \
   && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p "${ANDROID_SDK_ROOT}/cmdline-tools" \

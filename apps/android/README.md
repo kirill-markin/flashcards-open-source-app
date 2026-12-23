@@ -16,7 +16,7 @@ We do not want an Android app that imitates iPhone UI. We want a modern Android 
 - UI stack: Jetpack Compose
 - Design system: Material 3
 - Minimum supported Android version: Android 11, `minSdk = 30`
-- Compile SDK: Android 17 QPR1 (37.1)
+- Compile SDK: Android 17 QPR2 (37.2)
 - Runtime target: Android 17, `targetSdk = 37`
 - Testing focus: Android 17 / API 37 full suite and critical release journeys, with a minimal API 30 release smoke
 - Primary local storage: Room on top of SQLite
@@ -168,7 +168,7 @@ For the current Android Play Store feature graphics, the expected workflow is:
 
 The current local Android app uses:
 
-- Compile SDK 37.1
+- Compile SDK 37.2
 - `targetSdk = 37`
 - `minSdk = 30`
 - Room on top of SQLite for local storage

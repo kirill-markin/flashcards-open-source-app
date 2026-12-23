@@ -534,6 +534,8 @@ struct PremiumOfferView: View {
             do {
                 guard self.presenter.request?.id == self.request.id, self.canShowOffer, price == self.price else { return }
                 try self.store.requireAppleSubscriptionIdentity(identity)
+                let suggestionsRevision = selection?.aiChatComposerSuggestionsEnabled == false
+                    ? try await self.store.checkoutSuggestionsRevision(identity: identity) : nil
                 let beforePurchase: @MainActor (AppleCheckoutOffer) throws -> StylePreviewPurchaseIntent? = { offer in
                     try self.store.requireAppleSubscriptionIdentity(identity)
                     guard self.presenter.request?.id == self.request.id else { throw CancellationError() }
@@ -549,7 +551,9 @@ struct PremiumOfferView: View {
                         current = PremiumOfferPrice(styles: styles)
                     }
                     guard current == price else { throw PremiumTermsChanged(offer: offer, price: current) }
-                    capture = try self.store.captureStylePreviewForPurchase(selection)
+                    capture = try self.store.captureStylePreviewForPurchase(
+                        selection, expectedSuggestionsRevision: suggestionsRevision
+                    )
                     self.presenter.awaitAppleConfirmation(requestId: self.request.id, product: product, service: self.subscriptions)
                     self.awaitingConfirmation = true
                     self.purchasePreparation = nil

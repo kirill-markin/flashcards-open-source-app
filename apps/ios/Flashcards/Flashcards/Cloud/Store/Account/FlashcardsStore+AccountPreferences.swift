@@ -1,5 +1,7 @@
 import Foundation
 
+private let legacySuggestionsKey = "ai-chat-composer-suggestions-enabled"
+private let pendingSuggestionsOwnerKey = "pending-ai-chat-suggestions-owner"
 private let accountPreferencesCacheUserDefaultsKey: String = "account-preferences-cache"
 
 /// The most sends one drain will make before leaving the rest owed to the next refresh. A response
@@ -212,6 +214,37 @@ extension FlashcardsStore {
         await self.pushPendingProductAnalyticsPreferenceIfNeeded(identity: refreshIdentity)
         await self.pushPendingFirstReviewOnboardingIfNeeded()
         await self.pushPendingReviewTimingIfNeeded(identity: refreshIdentity)
+        if accountContext.userId == session.userId, let installationId {
+            await self.migrateLegacySuggestions(identity: refreshIdentity, installationId: installationId)
+        }
+    }
+
+    private func migrateLegacySuggestions(identity: AccountPreferencesIdentity, installationId: String) async {
+        guard self.userDefaults.string(forKey: pendingSuggestionsOwnerKey) == identity.storageKey else { return }
+        await self.serializedAccountPreferencesUpdate {
+            guard self.currentAccountPreferencesIdentity() == identity, self.cloudSettings?.installationId == installationId,
+                  self.userDefaults.string(forKey: pendingSuggestionsOwnerKey) == identity.storageKey else { return }
+            let generation = self.accountPreferencesRefreshGeneration
+            do {
+                let result = try await self.updateCloudAccountPreferences(
+                    patch: AccountPreferencesPatchRequest(aiChatSuggestionsEnabled: false, legacySuggestionsSource: installationId),
+                    validateResolvedSession: { session in
+                        guard session.userId == identity.userId, session.apiBaseUrl == identity.apiBaseUrl,
+                              session.configurationMode == identity.configurationMode,
+                              self.currentAccountPreferencesIdentity() == identity,
+                              self.cloudSettings?.installationId == installationId else { throw CancellationError() }
+                    }
+                )
+                guard self.isCurrentAccountPreferencesUpdate(identityKey: identity.storageKey, updateGeneration: generation),
+                      self.cloudSettings?.installationId == installationId else { return }
+                self.applyCloudAccountPreferences(preferences: result.preferences, session: result.session)
+                self.userDefaults.removeObject(forKey: pendingSuggestionsOwnerKey)
+            } catch {
+                if !isRequestCancellationError(error: error) {
+                    self.captureAccountPreferencesSilentFailure(error: error, action: "ai_chat_suggestions", stage: "migration")
+                }
+            }
+        }
     }
 
     func triggerCloudAccountContextRefreshIfActive(surfacesGlobalErrorMessage: Bool) {
@@ -800,8 +833,34 @@ extension FlashcardsStore {
     }
 
     func updateReviewReactionAnimationsEnabled(isEnabled: Bool) async throws {
+        try await self.updateStyleToggle(
+            isEnabled: isEnabled,
+            preference: \.reviewReactionAnimationsEnabled,
+            previewField: \.reviewReactionAnimationsEnabled,
+            patch: AccountPreferencesPatchRequest(reviewReactionAnimationsEnabled: isEnabled),
+            name: "review animations"
+        )
+    }
+
+    func updateAIChatComposerSuggestionsEnabled(isEnabled: Bool) async throws {
+        try await self.updateStyleToggle(
+            isEnabled: isEnabled,
+            preference: \.aiChatSuggestionsEnabled,
+            previewField: \.aiChatComposerSuggestionsEnabled,
+            patch: AccountPreferencesPatchRequest(aiChatSuggestionsEnabled: isEnabled),
+            name: "AI chat suggestions"
+        )
+    }
+
+    private func updateStyleToggle(
+        isEnabled: Bool,
+        preference: WritableKeyPath<AccountPreferences, Bool> & Sendable,
+        previewField: WritableKeyPath<StylePreview, Bool?> & Sendable,
+        patch: AccountPreferencesPatchRequest,
+        name: String
+    ) async throws {
         guard self.canCustomizeStyle else {
-            try self.editStylePreview { $0.reviewReactionAnimationsEnabled = isEnabled ? nil : false }
+            try self.editStylePreview { $0[keyPath: previewField] = isEnabled ? nil : false }
             return
         }
         let identityKey = self.accountPreferencesIdentityKey
@@ -810,20 +869,20 @@ extension FlashcardsStore {
         await self.serializedAccountPreferencesUpdate {
             guard self.accountPreferencesIdentityKey == identityKey,
                   self.accentColorIdentityGeneration == identityGeneration else {
-                outcome.failure = LocalStoreError.validation("The account changed before review animations could be saved")
+                outcome.failure = LocalStoreError.validation("The account changed before \(name) could be saved")
                 return
             }
             guard self.canCustomizeStyle else {
-                outcome.failure = LocalStoreError.validation("Style access changed before review animations could be saved")
+                outcome.failure = LocalStoreError.validation("Style access changed before \(name) could be saved")
                 return
             }
             let previousPreferences = self.accountPreferences
             let updateGeneration = self.accountPreferencesRefreshGeneration
-            self.accountPreferences.reviewReactionAnimationsEnabled = isEnabled
+            self.accountPreferences[keyPath: preference] = isEnabled
 
             do {
                 let updateResult = try await self.updateCloudAccountPreferences(
-                    patch: AccountPreferencesPatchRequest(reviewReactionAnimationsEnabled: isEnabled),
+                    patch: patch,
                     validateResolvedSession: { session in
                         let identity = AccountPreferencesIdentity(
                             userId: session.userId,
@@ -833,7 +892,7 @@ extension FlashcardsStore {
                         guard identity.storageKey == identityKey,
                               self.accountPreferencesIdentityKey == identityKey,
                               self.accentColorIdentityGeneration == identityGeneration else {
-                            throw LocalStoreError.validation("The account changed before review animations could be saved")
+                            throw LocalStoreError.validation("The account changed before \(name) could be saved")
                         }
                     }
                 )
@@ -842,14 +901,14 @@ extension FlashcardsStore {
                     updateGeneration: updateGeneration
                 ), self.accentColorIdentityGeneration == identityGeneration {
                     self.applyCloudAccountPreferences(preferences: updateResult.preferences, session: updateResult.session)
-                    try self.acknowledgePaidStyleEdit(\.reviewReactionAnimationsEnabled)
+                    try self.acknowledgePaidStyleEdit(previewField)
                 }
             } catch {
                 if self.isCurrentAccountPreferencesUpdate(
                     identityKey: identityKey,
                     updateGeneration: updateGeneration
                 ), self.accentColorIdentityGeneration == identityGeneration {
-                    self.accountPreferences.reviewReactionAnimationsEnabled = previousPreferences.reviewReactionAnimationsEnabled
+                    self.accountPreferences[keyPath: preference] = previousPreferences[keyPath: preference]
                 }
                 outcome.failure = error
             }
@@ -1089,6 +1148,12 @@ extension FlashcardsStore {
         self.accountPreferencesIdentityKey = identity?.storageKey
         self.reloadStylePreview(identity: identity)
         let cache = self.loadPersistedAccountPreferencesCache()
+        if let legacy = self.userDefaults.object(forKey: legacySuggestionsKey) as? Bool {
+            if !legacy, let identity, self.cachedAccountPreferences(cache: cache, identityKey: identity.storageKey) != nil {
+                self.userDefaults.set(identity.storageKey, forKey: pendingSuggestionsOwnerKey)
+            }
+            self.userDefaults.removeObject(forKey: legacySuggestionsKey)
+        }
         var preferences = identity.flatMap {
             self.cachedAccountPreferences(cache: cache, identityKey: $0.storageKey)
         } ?? makeDefaultAccountPreferences()
@@ -1117,6 +1182,8 @@ extension FlashcardsStore {
         self.isAccountPreferencesUpdateInFlight = false
         self.clearProductAnalyticsPushFailureReportsForCloudIdentityReset()
         self.accountPreferences = makeDefaultAccountPreferences()
+        self.userDefaults.removeObject(forKey: legacySuggestionsKey)
+        self.userDefaults.removeObject(forKey: pendingSuggestionsOwnerKey)
         self.userDefaults.removeObject(forKey: accountPreferencesCacheUserDefaultsKey)
         self.communityProfileRefreshGeneration += 1
         self.isCommunityProfileUpdateInFlight = false
@@ -1429,6 +1496,10 @@ extension FlashcardsStore {
         if let time = latest.reviewAnimations, preferences.styleSnapshotTimes.reviewAnimations.map({ $0 < time }) ?? true {
             merged.reviewReactionAnimationsEnabled = cached.reviewReactionAnimationsEnabled
             merged.styleSnapshotTimes.reviewAnimations = time
+        }
+        if let time = latest.aiChatSuggestions, preferences.styleSnapshotTimes.aiChatSuggestions.map({ $0 < time }) ?? true {
+            merged.aiChatSuggestionsEnabled = cached.aiChatSuggestionsEnabled
+            merged.styleSnapshotTimes.aiChatSuggestions = time
         }
         return merged
     }

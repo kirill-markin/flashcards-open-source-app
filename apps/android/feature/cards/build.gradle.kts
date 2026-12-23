@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.flashcardsopensourceapp.feature.cards"
     compileSdk {
-        version = release(37) { minorApiLevel = 1 }
+        version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {

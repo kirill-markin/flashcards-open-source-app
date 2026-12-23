@@ -66,7 +66,7 @@ Optional Sentry environment values:
 
 `ci_post_clone.sh` fails the build before `xcodebuild` if any required build-time variable is missing or if any URL value is malformed for `.xcconfig` usage. `ci_post_xcodebuild.sh` fails the archive if any required Sentry upload value is missing, if `sentry-cli` cannot be downloaded, or if the downloaded binary fails SHA-256 verification.
 
-`SENTRY_CLI_EXPECTED_SHA256` is an optional non-secret override for the pinned `sentry-cli` binary checksum. Set it only when intentionally bumping the pinned CLI version.
+When deliberately changing the pinned CLI, use `SENTRY_CLI_EXPECTED_SHA256_ARM64` or `SENTRY_CLI_EXPECTED_SHA256_X64` for the corresponding binary. These optional values are non-secret. Replace any previous universal checksum override with the architecture-specific values.
 
 If the workflow injects the review email for the login smoke path explicitly, use `FLASHCARDS_LIVE_REVIEW_EMAIL`.
 

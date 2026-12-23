@@ -5,7 +5,6 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppDataContextValue } from "../../appData";
 import { AppErrorDialogProvider } from "../../appError/AppErrorContext";
-import { AIChatPreferencesProvider } from "../../chat/preferences/AIChatPreferencesContext";
 import { I18nProvider } from "../../i18n";
 import {
   accountDangerZoneRoute,
@@ -120,6 +119,7 @@ function createAppData(): Mutable<AppDataContextValue> {
         theme: "dark",
         followSystemAppearance: false,
         reviewReactionAnimationsEnabled: true,
+        aiChatSuggestionsEnabled: true,
         firstReviewOnboardingCompleted: true,
       },
       profile: {
@@ -175,6 +175,7 @@ function createAppData(): Mutable<AppDataContextValue> {
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
+      aiChatSuggestionsEnabled: true,
       firstReviewOnboardingCompleted: true,
     })),
     refreshConnectedAccount: vi.fn(async (): Promise<void> => undefined),
@@ -264,12 +265,10 @@ function setupSettingsScreenTest(): SettingsScreenTestHarness {
       currentRoot.render(
         <I18nProvider>
           <AppErrorDialogProvider>
-            <AIChatPreferencesProvider>
-              <MemoryRouter initialEntries={[workspacePath(settingsHubRoute)]}>
-                <SettingsScreen />
-                <LocationProbe />
-              </MemoryRouter>
-            </AIChatPreferencesProvider>
+            <MemoryRouter initialEntries={[workspacePath(settingsHubRoute)]}>
+              <SettingsScreen />
+              <LocationProbe />
+            </MemoryRouter>
           </AppErrorDialogProvider>
         </I18nProvider>,
       );

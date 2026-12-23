@@ -665,6 +665,9 @@ struct RootTabView: View {
                     libraryDepth: self.navigation.libraryPath.count,
                     settingsDepth: self.navigation.settingsPath.count
                 )))
+                .overlay {
+                    MacReadingTextSizeIndicator()
+                }
                 .background {
                     AICompanionAvailabilityObserver { isAvailable, sceneID in
                         self.macSidebarCommandTarget?.sceneID = sceneID
@@ -1398,6 +1401,10 @@ struct RootTabView: View {
             AIChatSuggestionsSettingsView()
         case .appIcon:
             AppIconSettingsView()
+        #if targetEnvironment(macCatalyst)
+        case .textSize:
+            MacTextSizeSettingsView()
+        #endif
         case .ownOpenAIKey:
             OwnOpenAIKeySettingsView()
         case .leaderboardParticipation:

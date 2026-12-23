@@ -14,7 +14,6 @@ import type { AnalyticsSurface } from "../../../../analytics/events";
 import { defaultChatConfig } from "../../../sessionController/support/config";
 import { loadChatSessionWarmStartSnapshot } from "../../../sessionController/lifecycle/warmStart";
 import { ChatDraftProvider } from "../../../composer/drafts/ChatDraftContext";
-import { AIChatPreferencesProvider } from "../../../preferences/AIChatPreferencesContext";
 import { ChatSessionControllerProvider } from "../../../sessionController";
 import {
   loadChatDraftWorkspaceState,
@@ -663,7 +662,7 @@ export function setupChatPanelTest(): ChatPanelTestHarness {
     });
     useAppDataMock.mockReturnValue({
       sessionVerificationState: "verified",
-      session: { userId: "user-1", canonicalAccountId: "account-1" },
+      session: { userId: "user-1", canonicalAccountId: "account-1", preferences: { aiChatSuggestionsEnabled: true } },
       activeWorkspace: {
         workspaceId: "workspace-1",
         name: "Primary",
@@ -853,18 +852,14 @@ export function setupChatPanelTest(): ChatPanelTestHarness {
           AppErrorDialogProvider,
           null,
           createElement(
-            AIChatPreferencesProvider,
+            ChatSessionControllerProvider,
             null,
             createElement(
-              ChatSessionControllerProvider,
+              ChatDraftProvider,
               null,
-              createElement(
-                ChatDraftProvider,
-                null,
-                createElement(MessagesScrollerMetricsConfigurator),
-                createElement(LocalePreferenceProbe),
-                panel,
-              ),
+              createElement(MessagesScrollerMetricsConfigurator),
+              createElement(LocalePreferenceProbe),
+              panel,
             ),
           ),
         ),

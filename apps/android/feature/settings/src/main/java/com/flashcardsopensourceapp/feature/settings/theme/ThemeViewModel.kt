@@ -113,6 +113,7 @@ class ThemeViewModel(
                                 },
                                 followSystemAppearance = if (requested.theme == ThemeChoice.SYSTEM) true else null,
                                 reviewReactionAnimationsEnabled = null,
+                                aiChatSuggestionsEnabled = null,
                                 productAnalyticsEnabled = null,
                                 locale = null,
                                 firstReviewOnboardingCompleted = null,

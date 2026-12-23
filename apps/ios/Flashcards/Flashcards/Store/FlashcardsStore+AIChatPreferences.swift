@@ -1,33 +1,9 @@
 import Foundation
 
-private let aiChatComposerSuggestionsEnabledUserDefaultsKey: String = "ai-chat-composer-suggestions-enabled"
-
-func loadAIChatComposerSuggestionsEnabled(userDefaults: UserDefaults) -> Bool {
-    guard userDefaults.object(forKey: aiChatComposerSuggestionsEnabledUserDefaultsKey) != nil else {
-        return true
-    }
-
-    return userDefaults.bool(forKey: aiChatComposerSuggestionsEnabledUserDefaultsKey)
-}
-
 extension FlashcardsStore {
     var effectiveAIChatComposerSuggestionsEnabled: Bool {
-        self.activeStylePreview?.aiChatComposerSuggestionsEnabled
-            ?? (self.canCustomizeStyle ? self.aiChatComposerSuggestionsEnabled : true)
-    }
-
-    func updateAIChatComposerSuggestionsEnabled(isEnabled: Bool) throws -> Void {
-        guard self.canCustomizeStyle else {
-            try self.editStylePreview { $0.aiChatComposerSuggestionsEnabled = isEnabled ? nil : false }
-            return
-        }
-        try self.acknowledgePaidStyleEdit(\.aiChatComposerSuggestionsEnabled)
-        self.storeAIChatComposerSuggestionsEnabled(isEnabled: isEnabled)
-    }
-
-    func storeAIChatComposerSuggestionsEnabled(isEnabled: Bool) -> Void {
-        self.aiChatComposerSuggestionsEnabled = isEnabled
-        self.userDefaults.set(isEnabled, forKey: aiChatComposerSuggestionsEnabledUserDefaultsKey)
+        self.displayedStylePreview?.aiChatComposerSuggestionsEnabled
+            ?? (self.canCustomizeStyle ? self.accountPreferences.aiChatSuggestionsEnabled : true)
     }
 }
 

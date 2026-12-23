@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.feature.settings
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -97,20 +98,12 @@ class SettingsViewModel(
                 canCustomizeStyle = canUseLocalPremiumFeatures(entitlement = entitlement)
             )
         },
-        combine(
-            aiChatRepository.observeComposerSuggestionsEnabled(),
-            aiChatRepository.observeOwnOpenAiKeySettings()
-        ) { composerSuggestionsEnabled, ownOpenAiKeySettings ->
-            SettingsAiPreferences(
-                composerSuggestionsEnabled = composerSuggestionsEnabled,
-                ownOpenAiKeyEnabled = ownOpenAiKeySettings.isEnabled
-            )
-        },
+        aiChatRepository.observeOwnOpenAiKeySettings(),
         testModeStore.observeIsEnabled()
     ) { metadata,
         cloudSettings,
         accountPreferences,
-        aiPreferences,
+        ownOpenAiKeySettings,
         isTestModeEnabled ->
         val attentionSummary: SettingsAttentionSummary = makeSettingsAttentionSummary(
             issues = makeSettingsAttentionIssues(cloudState = cloudSettings.cloudState)
@@ -142,8 +135,8 @@ class SettingsViewModel(
             firstReviewOnboardingCompleted = accountPreferences.preferences.firstReviewOnboardingCompleted,
             firstCardAdditionOnboardingCompleted = accountPreferences.preferences.firstCardAdditionOnboardingCompleted,
             aiChatComposerSuggestionsEnabled = accountPreferences.canCustomizeStyle.not() ||
-                aiPreferences.composerSuggestionsEnabled,
-            ownOpenAiKeyEnabled = aiPreferences.ownOpenAiKeyEnabled,
+                accountPreferences.preferences.aiChatSuggestionsEnabled,
+            ownOpenAiKeyEnabled = ownOpenAiKeySettings.isEnabled,
             canManageAccountPreferences = canManageAccountPreferences(cloudState = cloudSettings.cloudState),
             isTestModeEnabled = isTestModeEnabled
         )
@@ -229,6 +222,26 @@ class SettingsViewModel(
     }
 
     fun updateReviewReactionAnimationsEnabled(isEnabled: Boolean) {
+        updateStyleToggle(
+            reviewReactionAnimationsEnabled = isEnabled,
+            aiChatSuggestionsEnabled = null,
+            updateFailedMessage = R.string.settings_review_animations_update_failed
+        )
+    }
+
+    fun updateAiChatComposerSuggestionsEnabled(isEnabled: Boolean) {
+        updateStyleToggle(
+            reviewReactionAnimationsEnabled = null,
+            aiChatSuggestionsEnabled = isEnabled,
+            updateFailedMessage = R.string.settings_ai_chat_suggestions_update_failed
+        )
+    }
+
+    private fun updateStyleToggle(
+        reviewReactionAnimationsEnabled: Boolean?,
+        aiChatSuggestionsEnabled: Boolean?,
+        @StringRes updateFailedMessage: Int
+    ) {
         viewModelScope.launch {
             try {
                 cloudAccountRepository.updateAccountPreferences(
@@ -236,7 +249,8 @@ class SettingsViewModel(
                         accentColor = null,
                         theme = null,
                         followSystemAppearance = null,
-                        reviewReactionAnimationsEnabled = isEnabled,
+                        reviewReactionAnimationsEnabled = reviewReactionAnimationsEnabled,
+                        aiChatSuggestionsEnabled = aiChatSuggestionsEnabled,
                         productAnalyticsEnabled = null,
                         locale = null,
                         firstReviewOnboardingCompleted = null,
@@ -246,7 +260,7 @@ class SettingsViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                messageController.showMessage(message = strings.get(R.string.settings_review_animations_update_failed))
+                messageController.showMessage(message = strings.get(updateFailedMessage))
                 return@launch
             }
 
@@ -314,20 +328,6 @@ class SettingsViewModel(
         }
     }
 
-    fun updateAiChatComposerSuggestionsEnabled(isEnabled: Boolean) {
-        viewModelScope.launch {
-            try {
-                aiChatRepository.updateComposerSuggestionsEnabled(isEnabled = isEnabled)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                messageController.showMessage(
-                    message = strings.get(R.string.settings_ai_chat_suggestions_update_failed)
-                )
-            }
-        }
-    }
-
     private fun observeAutoSyncDrivenSettingsChanges() {
         viewModelScope.launch {
             autoSyncEventRepository.observeAutoSyncEvents().collect { event ->
@@ -391,11 +391,6 @@ class SettingsViewModel(
 private data class SettingsAccountPreferences(
     val preferences: AccountPreferences,
     val canCustomizeStyle: Boolean
-)
-
-private data class SettingsAiPreferences(
-    val composerSuggestionsEnabled: Boolean,
-    val ownOpenAiKeyEnabled: Boolean
 )
 
 private data class SettingsVisibleSignature(

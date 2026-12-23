@@ -134,8 +134,6 @@ function ProgressStreakLeaderboardBody(props: Readonly<{
   return (
     <ProgressLeaderboardRows
       rows={buildStreakLeaderboardRows(leaderboard, formatPluralMessage, messages.progressScreen.streakLeaderboard.dayLabels)}
-      paddingRowCount={0}
-      paddingRowTestId="progress-streak-leaderboard-row-padding"
       onOpenProfile={leaderboard.source === "server" ? onOpenProfile : undefined}
     />
   );

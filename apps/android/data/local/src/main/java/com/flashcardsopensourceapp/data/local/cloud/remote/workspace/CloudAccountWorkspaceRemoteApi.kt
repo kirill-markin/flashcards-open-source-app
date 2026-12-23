@@ -104,6 +104,11 @@ internal class CloudAccountWorkspaceRemoteApi(
         update.reviewReactionAnimationsEnabled?.let { enabled ->
             body.put("reviewReactionAnimationsEnabled", enabled)
         }
+        update.aiChatSuggestionsEnabled?.let { enabled ->
+            body.put("aiChatSuggestionsEnabled", enabled)
+        }
+        update.expectedSuggestionsRevision?.let { body.put("expectedSuggestionsRevision", it) }
+        update.legacySuggestionsSource?.let { body.put("legacySuggestionsSource", it) }
         update.reviewTiming?.update?.let { body.putReviewTiming(it.reviewLaterEnabled, it.delays) }
         update.productAnalyticsEnabled?.let { enabled ->
             body.put("productAnalyticsEnabled", enabled)
@@ -427,6 +432,13 @@ internal fun parseAccountPreferences(
         reviewReactionAnimationsEnabled = preferences.requireCloudBoolean(
             "reviewReactionAnimationsEnabled",
             "$fieldPath.reviewReactionAnimationsEnabled"
+        ),
+        aiChatSuggestionsRevision = preferences.requireCloudNullableString(
+            "aiChatSuggestionsRevision", "$fieldPath.aiChatSuggestionsRevision"
+        ),
+        aiChatSuggestionsEnabled = preferences.requireCloudBoolean(
+            "aiChatSuggestionsEnabled",
+            "$fieldPath.aiChatSuggestionsEnabled"
         ),
         reviewTiming = parseReviewTiming(preferences, fieldPath),
         reviewTimingStatus = null,

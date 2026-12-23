@@ -6,7 +6,6 @@ import { useI18n } from "../../../i18n";
 import { settingsLeaderboardParticipationRoute } from "../../../routes";
 import { useWorkspacePath } from "../../../useWorkspacePath";
 import type {
-  ProgressLeaderboard,
   ProgressLeaderboardSourceState,
   ProgressLeaderboardWindow,
   ProgressLeaderboardWindowKey,
@@ -102,13 +101,6 @@ function ProgressLeaderboardSignInPlaceholder(): ReactElement {
   );
 }
 
-function resolveLeaderboardReservedRowCount(leaderboard: ProgressLeaderboard): number {
-  return leaderboard.windows.reduce(
-    (currentMax, window) => Math.max(currentMax, window.rows.length),
-    0,
-  );
-}
-
 function buildRatingLeaderboardRows(
   leaderboardWindow: ProgressLeaderboardWindow,
   formatNumber: ReturnType<typeof useI18n>["formatNumber"],
@@ -193,7 +185,6 @@ function ProgressLeaderboardBody(props: ProgressLeaderboardBodyProps): ReactElem
 
   const resolvedWindowKey = resolveSelectedLeaderboardWindowKey(sourceState, selectedWindowKey) ?? leaderboard.defaultWindowKey;
   const leaderboardWindow = resolveLeaderboardWindow(sourceState, selectedWindowKey);
-  const reservedRowCount = resolveLeaderboardReservedRowCount(leaderboard);
 
   return (
     <>
@@ -220,8 +211,6 @@ function ProgressLeaderboardBody(props: ProgressLeaderboardBodyProps): ReactElem
       ) : (
         <ProgressLeaderboardRows
           rows={buildRatingLeaderboardRows(leaderboardWindow, formatNumber)}
-          paddingRowCount={Math.max(0, reservedRowCount - leaderboardWindow.rows.length)}
-          paddingRowTestId="progress-leaderboard-row-padding"
           onOpenProfile={onOpenProfile}
         />
       )}

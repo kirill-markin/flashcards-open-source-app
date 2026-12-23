@@ -89,12 +89,10 @@ function getParticipantRowClassName(row: ProgressLeaderboardDisplayParticipantRo
 
 export function ProgressLeaderboardRows(props: Readonly<{
   rows: ReadonlyArray<ProgressLeaderboardDisplayRow>;
-  paddingRowCount: number;
-  paddingRowTestId: string;
   onOpenProfile?: (profile: ProgressLeaderboardProfileDialogSeed) => void;
 }>): ReactElement {
   const { t, formatNumber } = useI18n();
-  const { rows, paddingRowCount, paddingRowTestId, onOpenProfile } = props;
+  const { rows, onOpenProfile } = props;
 
   return (
     <ol className="progress-leaderboard-list">
@@ -169,15 +167,6 @@ export function ProgressLeaderboardRows(props: Readonly<{
           </li>
         );
       })}
-      {Array.from({ length: paddingRowCount }, (_value, index) => (
-        <li
-          key={`${paddingRowTestId}-${index}`}
-          className="progress-leaderboard-row progress-leaderboard-row-padding"
-          data-kind="padding"
-          data-testid={paddingRowTestId}
-          aria-hidden="true"
-        />
-      ))}
     </ol>
   );
 }

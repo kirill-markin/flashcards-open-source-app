@@ -46,6 +46,8 @@ export type AccountPreferences = ReviewTimingPreferences & Readonly<{
   theme: AppTheme;
   followSystemAppearance: boolean;
   reviewReactionAnimationsEnabled: boolean;
+  aiChatSuggestionsEnabled: boolean;
+  aiChatSuggestionsRevision?: string | null;
   firstReviewOnboardingCompleted: boolean;
   firstCardAdditionOnboardingCompleted?: boolean | null;
   firstCardAdditionOnboardingResetAt?: string | null;
@@ -76,6 +78,9 @@ export type AccountPreferencesUpdate = Partial<ReviewTimingPreferences> & Readon
   theme?: AppTheme;
   followSystemAppearance?: true;
   reviewReactionAnimationsEnabled?: boolean;
+  aiChatSuggestionsEnabled?: boolean;
+  legacySuggestionsSource?: string;
+  expectedSuggestionsRevision?: string;
   firstReviewOnboardingCompleted?: boolean;
   firstCardAdditionOnboardingCompleted?: boolean;
   analyticsConsent?: AnalyticsConsentChoice;

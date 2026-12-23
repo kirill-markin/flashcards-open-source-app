@@ -88,6 +88,9 @@ export type AccountPreferencesUpdate = Partial<ReviewTimingPreferences> & Readon
   theme: AccountTheme | null;
   followSystemAppearance: boolean | null;
   reviewReactionAnimationsEnabled: boolean | null;
+  aiChatSuggestionsEnabled: boolean | null;
+  legacySuggestionsSource?: string;
+  expectedSuggestionsRevision?: string;
   firstReviewOnboardingCompleted: boolean | null;
   firstCardAdditionOnboardingCompleted: boolean | null;
   analyticsConsent: AnalyticsConsentChoice | null;

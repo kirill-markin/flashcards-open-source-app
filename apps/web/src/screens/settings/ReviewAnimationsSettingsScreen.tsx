@@ -1,182 +1,22 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import { isAuthRedirectError, updateAccountPreferences } from "../../api";
-import { beginAccountPreferenceWrite, finishAccountPreferenceWrite, isCurrentAccountPreferenceWrite } from "../../appData/session/accentColorWrite";
+import type { ReactElement } from "react";
 import { useAppData } from "../../appData";
-import {
-  markIndexedDbOpenRecoveryFailureAndCheckActive,
-  useAppErrorDialog,
-} from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
-import { captureAppOperationError } from "../../observability/appOperationObservation";
 import { useCanCustomizeStyle, useEffectiveReviewReactionAnimationsEnabled } from "../../premium/styleSettings";
 import { SettingsGroup, SettingsShell } from "./SettingsShared";
 import { StylePreviewPanel, StyleToggleCard, useStylePreviewEditor } from "./StylePreviewControls";
+import { useAccountTogglePreference } from "./useAccountTogglePreference";
 
 export function ReviewAnimationsSettingsScreen(): ReactElement {
-  const {
-    activeWorkspace,
-    cloudSettings,
-    isSessionVerified,
-    refreshAccountPreferences,
-    session,
-    setAccountPreferences,
-  } = useAppData();
-  const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
+  const { isSessionVerified } = useAppData();
   const { t } = useI18n();
-  const [errorMessage, setErrorMessage] = useState<string>("");
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const { isKnownFree, change } = useStylePreviewEditor();
   const canCustomize = useCanCustomizeStyle();
-  const reviewReactionAnimationsEnabled = useEffectiveReviewReactionAnimationsEnabled();
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
-  const isToggleDisabled = isSubmitting || isSessionVerified === false || session === null;
-  const technicalErrorMessage = t("appError.technicalError.message");
-
-  useEffect(() => {
-    if (session === null || isSessionVerified === false) {
-      return;
-    }
-
-    let isCancelled = false;
-
-    async function refreshPreferencesOnOpen(): Promise<void> {
-      if (indexedDbOpenRecoveryState.hasFailed()) {
-        return;
-      }
-
-      try {
-        await refreshAccountPreferences();
-        indexedDbOpenRecoveryState.throwIfFailed();
-        if (isCancelled === false) {
-          setErrorMessage("");
-        }
-      } catch (error) {
-        if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
-          return;
-        }
-        if (isCancelled || isAuthRedirectError(error)) {
-          return;
-        }
-
-        const wasCaptured = capturePreferenceOperationError(error, "account_preferences_refresh");
-        if (wasCaptured) {
-          showCapturedTechnicalError(error);
-          setErrorMessage(technicalErrorMessage);
-        } else {
-          setErrorMessage(error instanceof Error ? error.message : String(error));
-        }
-      }
-    }
-
-    void refreshPreferencesOnOpen();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [indexedDbOpenRecoveryState, isSessionVerified, refreshAccountPreferences, session?.userId]);
-
-  function capturePreferenceOperationError(error: unknown, operation: "account_preferences_refresh" | "account_preferences_update"): boolean {
-    return captureAppOperationError(error, {
-      feature: "settings",
-      operation,
-      userId: session?.userId ?? null,
-      workspaceId: activeWorkspace?.workspaceId ?? null,
-      installationId: cloudSettings?.installationId ?? null,
-      entityId: null,
-    });
-  }
-
-  async function refreshPreferencesAfterPatch(): Promise<void> {
-    if (indexedDbOpenRecoveryState.hasFailed()) {
-      return;
-    }
-
-    try {
-      await refreshAccountPreferences();
-      indexedDbOpenRecoveryState.throwIfFailed();
-      setErrorMessage("");
-    } catch (error) {
-      if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
-        return;
-      }
-      if (isAuthRedirectError(error)) {
-        return;
-      }
-
-      const wasCaptured = capturePreferenceOperationError(error, "account_preferences_refresh");
-      if (wasCaptured) {
-        showCapturedTechnicalError(error);
-        setErrorMessage(technicalErrorMessage);
-      } else {
-        setErrorMessage(error instanceof Error ? error.message : String(error));
-      }
-    }
-  }
-
-  async function persistReviewAnimationsPreference(nextEnabled: boolean): Promise<void> {
-    if (indexedDbOpenRecoveryState.hasFailed()) {
-      return;
-    }
-
-    const currentSession = sessionRef.current;
-    if (currentSession === null) {
-      setErrorMessage(t("app.sessionUnavailable"));
-      return;
-    }
-
-    if (isSessionVerified === false) {
-      setErrorMessage(t("app.sessionRestoringActionLocked"));
-      return;
-    }
-
-    const targetUserId = currentSession.userId;
-    const previousEnabled = currentSession.preferences.reviewReactionAnimationsEnabled;
-    const write = beginAccountPreferenceWrite(targetUserId, "reviewReactionAnimationsEnabled");
-
-    setIsSubmitting(true);
-    setErrorMessage("");
-    setAccountPreferences(targetUserId, { reviewReactionAnimationsEnabled: nextEnabled });
-
-    try {
-      const response = await updateAccountPreferences({ reviewReactionAnimationsEnabled: nextEnabled });
-      indexedDbOpenRecoveryState.throwIfFailed();
-      if (!isCurrentAccountPreferenceWrite(write)) {
-        return;
-      }
-      setAccountPreferences(targetUserId, { reviewReactionAnimationsEnabled: response.preferences.reviewReactionAnimationsEnabled });
-      await refreshPreferencesAfterPatch();
-      indexedDbOpenRecoveryState.throwIfFailed();
-    } catch (error) {
-      if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
-        return;
-      }
-      if (!isCurrentAccountPreferenceWrite(write)) {
-        return;
-      }
-      setAccountPreferences(targetUserId, { reviewReactionAnimationsEnabled: previousEnabled });
-      if (isAuthRedirectError(error)) {
-        return;
-      }
-
-      const wasCaptured = capturePreferenceOperationError(error, "account_preferences_update");
-      if (wasCaptured) {
-        showCapturedTechnicalError(error);
-        setErrorMessage(technicalErrorMessage);
-      } else {
-        setErrorMessage(error instanceof Error ? error.message : String(error));
-      }
-    } finally {
-      finishAccountPreferenceWrite(write);
-      if (indexedDbOpenRecoveryState.hasFailed() === false) {
-        setIsSubmitting(false);
-      }
-    }
-  }
+  const isEnabled = useEffectiveReviewReactionAnimationsEnabled();
+  const { errorMessage, isDisabled, save } = useAccountTogglePreference("reviewReactionAnimationsEnabled");
 
   function chooseEnabled(nextEnabled: boolean): void {
     if (canCustomize) {
-      void persistReviewAnimationsPreference(nextEnabled);
+      save(nextEnabled);
       return;
     }
     void change("review_animations", nextEnabled);
@@ -193,8 +33,8 @@ export function ReviewAnimationsSettingsScreen(): ReactElement {
           title={t("reviewAnimationsSettings.toggleTitle")}
           description={t("reviewAnimationsSettings.toggleDescription")}
           testId="review-animations"
-          enabled={reviewReactionAnimationsEnabled}
-          disabled={isToggleDisabled}
+          enabled={isEnabled}
+          disabled={isDisabled}
           isKnownFree={isKnownFree}
           onChange={chooseEnabled}
         />

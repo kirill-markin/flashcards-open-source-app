@@ -143,6 +143,7 @@ function createAppData(): Mutable<AppDataContextValue> {
         theme: "dark",
         followSystemAppearance: false,
         reviewReactionAnimationsEnabled: true,
+        aiChatSuggestionsEnabled: true,
         firstReviewOnboardingCompleted: true,
       },
       profile: {

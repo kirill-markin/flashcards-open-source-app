@@ -4,7 +4,7 @@ import {
   type BackendObservationScope,
 } from "../../observability/sentry";
 import { productAnalyticsUiLocaleSchema } from "../../productAnalytics/validation";
-import { expectBoolean } from "../../server/requestParsing";
+import { expectBoolean, expectUuidString } from "../../server/requestParsing";
 import { HttpError } from "../../shared/errors";
 import type { AuthTransport } from "../../auth";
 import type { AccountTheme, AnalyticsConsentChoice, ReviewTimingPreferences } from "../../auth/ensureUser";
@@ -107,6 +107,7 @@ const accountPreferenceFieldNames = [
   "theme",
   "followSystemAppearance",
   "reviewReactionAnimationsEnabled",
+  "aiChatSuggestionsEnabled",
   "reviewLaterEnabled",
   ...reviewDelayFields,
   "firstReviewOnboardingCompleted",
@@ -116,15 +117,10 @@ const accountPreferenceFieldNames = [
   "locale",
 ] as const;
 
-/**
- * Not preferences: each says who asked for the value beside it, and stores nothing of its own.
- *
- * Kept out of the list above so the "at least one preference field is required" check still means
- * what it says - a body carrying only origins writes nothing and is refused as empty - and so the
- * error naming the writable fields does not offer these two as things to write.
- */
 const accountPreferencesRequestFieldNames: ReadonlyArray<string> = [
   ...accountPreferenceFieldNames,
+  "legacySuggestionsSource",
+  "expectedSuggestionsRevision",
   "analyticsConsentOrigin",
   "productAnalyticsEnabledOrigin",
 ];
@@ -206,7 +202,21 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
     );
   }
 
+  if ("legacySuggestionsSource" in body && body.aiChatSuggestionsEnabled !== false) {
+    throw new HttpError(400, "legacySuggestionsSource requires aiChatSuggestionsEnabled=false");
+  }
+  if ("expectedSuggestionsRevision" in body && body.legacySuggestionsSource !== "checkout") {
+    throw new HttpError(400, "expectedSuggestionsRevision requires a suggestions checkout");
+  }
   const update: AccountPreferencesUpdate = {
+    ...("expectedSuggestionsRevision" in body ? {
+      expectedSuggestionsRevision: expectUuidString(body.expectedSuggestionsRevision, "expectedSuggestionsRevision"),
+    } : {}),
+    ...("legacySuggestionsSource" in body ? {
+      legacySuggestionsSource: body.legacySuggestionsSource === "checkout"
+        ? "checkout"
+        : expectUuidString(body.legacySuggestionsSource, "legacySuggestionsSource"),
+    } : {}),
     accentColor: "accentColor" in body ? expectAccentColor(body.accentColor) : null,
     theme: "theme" in body ? expectTheme(body.theme) : null,
     followSystemAppearance: "followSystemAppearance" in body
@@ -214,6 +224,9 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
       : null,
     reviewReactionAnimationsEnabled: "reviewReactionAnimationsEnabled" in body
       ? expectBoolean(body.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled")
+      : null,
+    aiChatSuggestionsEnabled: "aiChatSuggestionsEnabled" in body
+      ? expectBoolean(body.aiChatSuggestionsEnabled, "aiChatSuggestionsEnabled")
       : null,
     ...parseReviewTimingInput(body),
     firstReviewOnboardingCompleted: "firstReviewOnboardingCompleted" in body

@@ -11,7 +11,9 @@ import { isHeldAiUsageCurrent } from "../../chat/shared/chatAiLimitPolicy";
 import { useAccountAccentColor } from "../../premium/accentColor";
 import { useEntitlementSnapshot } from "../../premium/entitlementStore";
 import type { StyleSetting } from "../../premium/stylePreview";
-import { canOfferPremium, useEffectiveReviewReactionAnimationsEnabled, useStylePreview } from "../../premium/styleSettings";
+import {
+  canOfferPremium, useEffectiveAIChatSuggestionsEnabled, useEffectiveReviewReactionAnimationsEnabled, useStylePreview,
+} from "../../premium/styleSettings";
 import { useAccountTheme } from "../../premium/theme";
 import { getAppConfig } from "../../config";
 import { autoLocalePreference, useI18n } from "../../i18n";
@@ -48,7 +50,6 @@ import {
   shareRoute,
 } from "../../routes";
 import { useWorkspacePath } from "../../useWorkspacePath";
-import { useAIChatPreferences } from "../../chat/preferences/AIChatPreferencesContext";
 import { useOwnOpenAIKeySetting } from "../../chat/preferences/ownOpenAIKeyStorage";
 import { useTestMode } from "../../testMode";
 import { FriendInviteCreateDialog } from "../friends/FriendInviteCreateDialog";
@@ -200,7 +201,7 @@ export function SettingsScreen(): ReactElement {
   const { active, isKnownFree } = useStylePreview();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
   const { localePreference, getLocaleName, t } = useI18n();
-  const { aiChatComposerSuggestionsEnabled } = useAIChatPreferences();
+  const aiChatSuggestionsEnabled = useEffectiveAIChatSuggestionsEnabled();
   const reviewReactionAnimationsEnabled = useEffectiveReviewReactionAnimationsEnabled();
   const { isEnabled: isOwnOpenAIKeyEnabled } = useOwnOpenAIKeySetting();
   const { isTestModeEnabled } = useTestMode();
@@ -407,7 +408,7 @@ export function SettingsScreen(): ReactElement {
           <SettingsNavigationCard
             title={styleTitle(t("aiChatSuggestionsSettings.title"), "ai_chat_suggestions")}
             description={t("aiChatSuggestionsSettings.subtitle")}
-            value={aiChatComposerSuggestionsEnabled ? t("common.on") : t("common.off")}
+            value={aiChatSuggestionsEnabled ? t("common.on") : t("common.off")}
             to={workspacePath(settingsAIChatSuggestionsRoute)}
             testId="settings-row-ai-chat-suggestions"
           />

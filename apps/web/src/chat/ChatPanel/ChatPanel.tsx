@@ -9,7 +9,7 @@ import {
 } from "../../appError/AppErrorContext";
 import { useEntitlementSnapshot } from "../../premium/entitlementStore";
 import { usePremiumPresenter } from "../../premium/PremiumProvider";
-import { canOfferPremium } from "../../premium/styleSettings";
+import { canOfferPremium, useEffectiveAIChatSuggestionsEnabled } from "../../premium/styleSettings";
 import { getPublicSiteMcpUrl } from "../../publicSiteUrl";
 import { useI18n } from "../../i18n";
 import type { BrowserGuestAiRefusal } from "../../types";
@@ -40,7 +40,6 @@ import { renderStoredMessageContent } from "../history/chatMessageContent";
 import { ChatHistoryPanel } from "../history/ChatHistoryPanel";
 import { ChatHistoryLoadError } from "../history/chatHistoryShared";
 import { useChatAutoScroll } from "../history/useChatAutoScroll";
-import { useAIChatPreferences } from "../preferences/AIChatPreferencesContext";
 import { useChatSession } from "../sessionController";
 import { useChatAttachments } from "../attachments/useChatAttachments";
 import { useChatComposerKeyboard } from "../composer/useChatComposerKeyboard";
@@ -83,7 +82,7 @@ export function ChatPanel(props: Props): ReactElement {
   const presentPremium = usePremiumPresenter();
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError, showTechnicalError } = useAppErrorDialog();
   const { locale, t, formatCount, formatDate, formatNumber, messages: translationMessages } = useI18n();
-  const { aiChatComposerSuggestionsEnabled } = useAIChatPreferences();
+  const aiChatSuggestionsEnabled = useEffectiveAIChatSuggestionsEnabled();
   const hasOwnOpenAIKey = useIsOwnOpenAIKeyActive();
   const {
     draft,
@@ -535,7 +534,7 @@ export function ChatPanel(props: Props): ReactElement {
 
   const isSendButtonBusy = sendPhase === "preparingSend" || sendPhase === "startingRun";
   const canShowComposerSuggestions = getCanShowComposerSuggestions({
-    areComposerSuggestionsEnabled: aiChatComposerSuggestionsEnabled,
+    areComposerSuggestionsEnabled: aiChatSuggestionsEnabled,
     composerAction,
     composerSuggestionsCount: composerSuggestions.length,
     dictationState,

@@ -2,8 +2,7 @@
 
 set -eu
 
-SENTRY_CLI_VERSION="3.8.4"
-SENTRY_CLI_DEFAULT_SHA256="b13d1efc827ba06b202e539c44e3ba3633b9b3f028e415de3392f320225ed91b"
+SENTRY_CLI_VERSION="4.9.0"
 SENTRY_CLI_DOWNLOAD_ATTEMPTS="3"
 SENTRY_CLI_DOWNLOAD_RETRY_SLEEP_SECONDS="2"
 SENTRY_CLI_UPLOAD_ATTEMPTS="3"
@@ -78,14 +77,30 @@ download_sentry_cli() {
 }
 
 install_verified_sentry_cli() {
-  expected_sha256="$1"
+  architecture="$(uname -m)"
+  case "${architecture}" in
+    arm64)
+      asset_name="sentry-darwin-arm64"
+      checksum_key="SENTRY_CLI_EXPECTED_SHA256_ARM64"
+      expected_sha256="${SENTRY_CLI_EXPECTED_SHA256_ARM64:-41dc490a0a3334d8d65c3da723f0810938b860d0ea71b5b50232e48ca9c01248}"
+      ;;
+    x86_64)
+      asset_name="sentry-darwin-x64"
+      checksum_key="SENTRY_CLI_EXPECTED_SHA256_X64"
+      expected_sha256="${SENTRY_CLI_EXPECTED_SHA256_X64:-b95c6201b161b5080410448af68829a032e752217997262f5c99f610d15220fb}"
+      ;;
+    *)
+      echo "Sentry CLI ${SENTRY_CLI_VERSION} has no macOS binary for ${architecture}." >&2
+      exit 1
+      ;;
+  esac
 
-  validate_sha256_value "SENTRY_CLI_EXPECTED_SHA256" "${expected_sha256}"
+  validate_sha256_value "${checksum_key}" "${expected_sha256}"
 
   install_dir="$(mktemp -d "${TMPDIR:-/tmp}/flashcards-sentry-cli.XXXXXX")"
-  binary_path="${install_dir}/sentry-cli"
+  binary_path="${install_dir}/sentry"
   download_path="${binary_path}.download"
-  download_url="https://downloads.sentry-cdn.com/sentry-cli/${SENTRY_CLI_VERSION}/sentry-cli-Darwin-universal"
+  download_url="https://downloads.sentry-cdn.com/sentry-cli/${SENTRY_CLI_VERSION}/${asset_name}"
 
   download_sentry_cli "${download_url}" "${download_path}"
 
@@ -111,10 +126,10 @@ upload_sentry_debug_files() {
   attempt="1"
 
   while [ "${attempt}" -le "${SENTRY_CLI_UPLOAD_ATTEMPTS}" ]; do
-    if "${SENTRY_CLI_BINARY_PATH}" debug-files upload \
-      -o "${sentry_org}" \
-      -p "${sentry_project}" \
+    if SENTRY_FORCE_ENV_TOKEN=1 SENTRY_CLI_NO_TELEMETRY=1 \
+      "${SENTRY_CLI_BINARY_PATH}" debug-file upload "${sentry_org}/${sentry_project}" \
       --include-sources \
+      --no-wait \
       "${dsym_path}"; then
       return
     fi
@@ -153,7 +168,7 @@ load_local_env_file() {
     esac
 
     case "${key}" in
-      SENTRY_AUTH_TOKEN | SENTRY_ORG | SENTRY_IOS_PROJECT | SENTRY_URL | SENTRY_CLI_EXPECTED_SHA256)
+      SENTRY_AUTH_TOKEN | SENTRY_ORG | SENTRY_IOS_PROJECT | SENTRY_URL | SENTRY_CLI_EXPECTED_SHA256_ARM64 | SENTRY_CLI_EXPECTED_SHA256_X64)
         eval "current_value=\${${key}:-}"
 
         if [ -n "${current_value}" ]; then
@@ -194,7 +209,6 @@ SENTRY_AUTH_TOKEN_VALUE="${SENTRY_AUTH_TOKEN:-}"
 SENTRY_ORG_VALUE="${SENTRY_ORG:-}"
 SENTRY_IOS_PROJECT_VALUE="${SENTRY_IOS_PROJECT:-}"
 SENTRY_URL_VALUE="${SENTRY_URL:-}"
-SENTRY_CLI_EXPECTED_SHA256_VALUE="${SENTRY_CLI_EXPECTED_SHA256:-${SENTRY_CLI_DEFAULT_SHA256}}"
 MISSING_KEYS=""
 
 validate_required_value "SENTRY_AUTH_TOKEN" "${SENTRY_AUTH_TOKEN_VALUE}"
@@ -210,6 +224,6 @@ if [ -n "${SENTRY_URL_VALUE}" ]; then
   export SENTRY_URL="${SENTRY_URL_VALUE}"
 fi
 
-install_verified_sentry_cli "${SENTRY_CLI_EXPECTED_SHA256_VALUE}"
+install_verified_sentry_cli
 
 upload_sentry_debug_files "${SENTRY_ORG_VALUE}" "${SENTRY_IOS_PROJECT_VALUE}" "${DSYM_PATH}"
