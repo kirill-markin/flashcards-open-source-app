@@ -1097,7 +1097,8 @@
 "settings.reviewDuration.tooLong" = "もっと短い時間を入力してください。";
 "settings.subscription.allowanceReset" = "AIメッセージの利用枠は、毎月1日の00:00（UTC）にリセットされます。";
 
-"premium.settings.subtitle" = "AIメッセージの上限アップと全スタイルの利用";
+"premium.settings.upgrade" = "アップグレード";
+"premium.settings.lifetime" = "永久利用";
 "premium.settings.stylesPurchased" = "スタイルは購入済みです";
 "premium.settings.moreAI" = "AIメッセージの上限アップ";
 "premium.accessibility.available" = "Premiumで利用できます";

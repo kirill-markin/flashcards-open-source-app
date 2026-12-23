@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Inserisci una durata più breve.";
 "settings.subscription.allowanceReset" = "Il tuo limite di messaggi IA si azzera il primo giorno di ogni mese alle 00:00 UTC.";
 
-"premium.settings.subtitle" = "Più messaggi IA e tutti gli stili";
+"premium.settings.upgrade" = "Passa a Premium";
+"premium.settings.lifetime" = "A vita";
 "premium.settings.stylesPurchased" = "Stili acquistati";
 "premium.settings.moreAI" = "Più messaggi IA";
 "premium.accessibility.available" = "Disponibile con Premium";

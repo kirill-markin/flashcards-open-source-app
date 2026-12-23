@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Introdu o durată mai scurtă.";
 "settings.subscription.allowanceReset" = "Limita de mesaje AI se resetează în prima zi a fiecărei luni, la 00:00 UTC.";
 
-"premium.settings.subtitle" = "Mai multe mesaje AI și toate stilurile";
+"premium.settings.upgrade" = "Treci la Premium";
+"premium.settings.lifetime" = "Pe viață";
 "premium.settings.stylesPurchased" = "Stiluri cumpărate";
 "premium.settings.moreAI" = "Mai multe mesaje AI";
 "premium.accessibility.available" = "Disponibil cu Premium";

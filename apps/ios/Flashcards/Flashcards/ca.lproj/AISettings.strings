@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Introdueix un interval més curt.";
 "settings.subscription.allowanceReset" = "El límit de missatges d’IA es restableix el primer dia de cada mes a les 00:00 UTC.";
 
-"premium.settings.subtitle" = "Més missatges d’IA i tots els estils";
+"premium.settings.upgrade" = "Millora el pla";
+"premium.settings.lifetime" = "Per sempre";
 "premium.settings.stylesPurchased" = "Estils comprats";
 "premium.settings.moreAI" = "Més missatges d’IA";
 "premium.accessibility.available" = "Disponible amb Premium";

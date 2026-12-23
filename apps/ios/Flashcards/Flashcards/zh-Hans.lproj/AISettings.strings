@@ -1097,7 +1097,8 @@
 "settings.reviewDuration.tooLong" = "请输入更短的时长。";
 "settings.subscription.allowanceReset" = "你的 AI 消息额度会在每月第一天的 00:00（UTC）重置。";
 
-"premium.settings.subtitle" = "更多 AI 消息和全部样式";
+"premium.settings.upgrade" = "升级";
+"premium.settings.lifetime" = "终身";
 "premium.settings.stylesPurchased" = "已购买样式";
 "premium.settings.moreAI" = "更多 AI 消息";
 "premium.accessibility.available" = "Premium 可用";

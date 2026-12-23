@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.settings.subscription
 
+import androidx.annotation.StringRes
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlementStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
@@ -11,15 +12,18 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+private const val lifetimeTierRank = 30
+
 data class SubscriptionUiState(
     val canOpenOffer: Boolean,
     val planName: String?,
     val statusText: String,
     val ownsStyles: Boolean,
-    val supportsBilling: Boolean
+    val supportsBilling: Boolean,
+    @StringRes val premiumStatusResId: Int?
 ) {
     constructor(canOpenOffer: Boolean, planName: String?, statusText: String) :
-        this(canOpenOffer, planName, statusText, ownsStyles = false, supportsBilling = true)
+        this(canOpenOffer, planName, statusText, ownsStyles = false, supportsBilling = true, premiumStatusResId = null)
 }
 
 internal fun makeSubscriptionUiState(
@@ -48,7 +52,15 @@ internal fun makeSubscriptionUiState(
             }
         }.joinToString("\n"),
         ownsStyles = ownsStyles,
-        supportsBilling = supportsBilling
+        supportsBilling = supportsBilling,
+        premiumStatusResId = when {
+            !hasStyleAccess(entitlement) -> null
+            entitlement.status == CloudEntitlementStatus.IN_GRACE -> R.string.settings_premium_grace_period
+            entitlement.isTrial -> R.string.settings_premium_free_trial
+            entitlement.tierRank == lifetimeTierRank -> R.string.settings_premium_lifetime
+            hasPremium -> R.string.settings_premium_active
+            else -> null
+        }
     )
 }
 

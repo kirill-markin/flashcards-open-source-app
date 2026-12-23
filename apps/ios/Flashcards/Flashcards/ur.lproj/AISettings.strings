@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "کم دورانیہ درج کریں۔";
 "settings.subscription.allowanceReset" = "آپ کے AI پیغامات کی حد ہر مہینے کے پہلے دن 00:00 UTC پر دوبارہ شروع ہوتی ہے۔";
 
-"premium.settings.subtitle" = "مزید AI پیغامات اور تمام انداز";
+"premium.settings.upgrade" = "اپ گریڈ کریں";
+"premium.settings.lifetime" = "تاحیات";
 "premium.settings.stylesPurchased" = "تمام انداز خرید لیے گئے ہیں";
 "premium.settings.moreAI" = "مزید AI پیغامات";
 "premium.accessibility.available" = "Premium میں دستیاب ہے";

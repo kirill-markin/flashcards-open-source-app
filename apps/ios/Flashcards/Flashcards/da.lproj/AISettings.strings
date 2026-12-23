@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Angiv et kortere tidsrum.";
 "settings.subscription.allowanceReset" = "Din kvote for AI-beskeder nulstilles den første dag i hver måned kl. 00.00 UTC.";
 
-"premium.settings.subtitle" = "Flere AI-beskeder og alle stilarter";
+"premium.settings.upgrade" = "Opgrader";
+"premium.settings.lifetime" = "For altid";
 "premium.settings.stylesPurchased" = "Stilarter købt";
 "premium.settings.moreAI" = "Flere AI-beskeder";
 "premium.accessibility.available" = "Tilgængelig med Premium";

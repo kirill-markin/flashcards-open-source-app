@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Angi en kortere varighet.";
 "settings.subscription.allowanceReset" = "Kvoten din for KI-meldinger nullstilles den første dagen i hver måned kl. 00.00 UTC.";
 
-"premium.settings.subtitle" = "Flere AI-meldinger og alle stiler";
+"premium.settings.upgrade" = "Oppgrader";
+"premium.settings.lifetime" = "Livstid";
 "premium.settings.stylesPurchased" = "Stiler kjøpt";
 "premium.settings.moreAI" = "Flere AI-meldinger";
 "premium.accessibility.available" = "Tilgjengelig med Premium";
