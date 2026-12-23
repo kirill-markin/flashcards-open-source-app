@@ -7,6 +7,14 @@ private let reviewCardContentHorizontalPadding: CGFloat = 20
 private let reviewBottomBarTopPadding: CGFloat = 8
 private let reviewBottomBarBottomPadding: CGFloat = 8
 private let reviewBottomBarButtonSpacing: CGFloat = 10
+#if targetEnvironment(macCatalyst)
+private let reviewStudyActionSpacing: CGFloat = 0
+private let reviewStudyActionLabelSize: CGFloat = appMinimumTouchTarget
+#else
+private let reviewStudyActionSpacing: CGFloat = reviewBottomBarButtonSpacing
+/// The button style's padding brings the button to the 44-point touch target.
+private let reviewStudyActionLabelSize: CGFloat = 30
+#endif
 private let reviewOnboardingGuideClearance: CGFloat = 60
 private let reviewToolbarBadgeSpacing: CGFloat = 4
 private let reviewStylePreviewIdentifier = "review.stylePreview"
@@ -310,7 +318,8 @@ struct ReviewView: View {
         .nativeBottomBar(
             alignment: .center,
             usesColumnLayout: UIDevice.current.userInterfaceIdiom == .pad && self.navigation.isAICompanionVisible,
-            showsBackground: UIDevice.current.userInterfaceIdiom != .pad
+            showsBackground: UIDevice.current.userInterfaceIdiom != .pad,
+            floatsOverContent: true
         ) {
             reviewBottomAccessory
         }
@@ -997,7 +1006,7 @@ struct ReviewView: View {
         if self.reviewScreen.isAnswerVisible {
             reviewAnswerControls(key: key, options: preparedRevealState.reviewAnswerGridOptions)
         } else {
-            VStack(spacing: 0) {
+            VStack(spacing: reviewStudyActionSpacing) {
                 self.reviewStudyActions(undo: self.reviewScreen.undoTarget(in: self.store), laterKey: self.store.reviewTiming.reviewLaterEnabled ? key : nil)
                 self.showAnswerButton(for: key)
             }
@@ -1413,7 +1422,7 @@ struct ReviewView: View {
     }
 
     private func reviewAnswerControls(key: ReviewPresentationKey, options: ReviewAnswerGridOptions?) -> some View {
-        let spacing: CGFloat = self.visibleOnboardingTarget == .rating(.again) ? reviewOnboardingGuideClearance : 0
+        let spacing: CGFloat = self.visibleOnboardingTarget == .rating(.again) ? reviewOnboardingGuideClearance : reviewStudyActionSpacing
         return VStack(alignment: .leading, spacing: spacing) {
             ReviewStudyButton(
                 title: String(localized: "review.back.title", defaultValue: "Back", table: reviewCardsStringsTableName),
@@ -1747,10 +1756,17 @@ private struct ReviewStudyButton: View {
         Button(action: self.action) {
             Label(self.title, systemImage: self.systemImage)
                 .font(.subheadline)
-                .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
+                .frame(minWidth: reviewStudyActionLabelSize, minHeight: reviewStudyActionLabelSize)
                 .contentShape(Rectangle())
         }
+        #if targetEnvironment(macCatalyst)
         .nativeInlineActionButtonStyle()
+        #else
+        // Cards scroll beneath the button, so it carries its own glass.
+        .nativeActionButtonStyle()
+        .buttonBorderShape(.capsule)
+        .tint(.primary)
+        #endif
         .accessibilityIdentifier(self.identifier)
         .accessibilityLabel(self.accessibilityLabel)
     }
