@@ -62,7 +62,11 @@
     <string name="review_undo_content_description">Anular a última avaliação ou ação «Mais tarde»</string>
     <string name="study_sync_unsupported">Este servidor não consegue sincronizar ações de estudo nem anulações. As alterações estão guardadas neste dispositivo.</string>
     <string name="study_sync_rejected">O servidor recusou algumas ações de estudo. A fila foi atualizada.</string>
-    <string name="review_undo_conflict">A última ação de estudo foi alterada e já não pode ser anulada.</string>
+    <string name="review_undo_conflict">O seu progresso de estudo mudou. Já não pode anular esta ação.</string>
+    <string name="review_undo_failed">Não foi possível concluir a anulação.</string>
+    <string name="review_filter_unavailable">O filtro de estudo original já não está disponível para este cartão.</string>
+    <string name="review_card_changed">Este cartão foi alterado ou já não está disponível.</string>
+    <string name="study_sync_pending">A sincronização tem de terminar antes de poder voltar a estudar este cartão.</string>
     <string name="review_later">Mais tarde</string>
     <string name="review_later_content_description">Mostrar este cartão mais tarde sem o avaliar</string>
     <string name="review_show_answer">Mostrar resposta</string>

@@ -181,6 +181,17 @@ data class StudyEntry(
     }
 }
 
+class StudyUndoConflictException internal constructor(message: String) : IllegalStateException(message)
+class StudyFilterUnavailableException internal constructor(message: String) : IllegalStateException(message)
+class StudyReconciliationPendingException internal constructor(message: String) : IllegalStateException(message)
+
+@Serializable
+@ConsistentCopyVisibility
+data class StudyRejectionFeedback internal constructor(
+    internal val operationId: String?,
+    val onlyUndoConflicts: Boolean
+)
+
 class StudySettlement internal constructor(
     internal val owner: String,
     internal val workspace: String,

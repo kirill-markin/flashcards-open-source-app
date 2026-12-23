@@ -61,7 +61,11 @@
     <string name="review_undo_content_description">Buat asal penilaian atau tindakan Kemudian yang terakhir</string>
     <string name="study_sync_unsupported">Pelayan ini tidak dapat menyegerakkan tindakan pembelajaran atau buat asal. Perubahan disimpan pada peranti ini.</string>
     <string name="study_sync_rejected">Pelayan menolak beberapa tindakan pembelajaran. Baris gilir telah dikemas kini.</string>
-    <string name="review_undo_conflict">Tindakan pembelajaran terakhir telah berubah dan tidak boleh dibuat asal lagi.</string>
+    <string name="review_undo_conflict">Kemajuan pembelajaran anda telah berubah. Tindakan ini tidak boleh dibuat asal lagi.</string>
+    <string name="review_undo_failed">Tindakan tidak dapat dibuat asal.</string>
+    <string name="review_filter_unavailable">Penapis pembelajaran asal tidak lagi tersedia untuk kad ini.</string>
+    <string name="review_card_changed">Kad ini telah berubah atau tidak lagi tersedia.</string>
+    <string name="study_sync_pending">Penyegerakan perlu selesai sebelum anda boleh mempelajari kad ini semula.</string>
     <string name="review_later">Kemudian</string>
     <string name="review_later_content_description">Tunjukkan kad ini kemudian tanpa menilainya</string>
     <string name="review_show_answer">Tunjukkan jawapan</string>

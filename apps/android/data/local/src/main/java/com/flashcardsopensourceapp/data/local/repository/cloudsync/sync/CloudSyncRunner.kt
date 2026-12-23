@@ -26,6 +26,7 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapP
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePushAcknowledgement
 import com.flashcardsopensourceapp.data.local.cloud.sync.PracticeHistoryCursor
 import com.flashcardsopensourceapp.data.local.cloud.sync.StudyCardReceipt
+import com.flashcardsopensourceapp.data.local.cloud.sync.studyRejection
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncHistoryPageStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.cloud.identity.syncWorkspaceForkRequiredErrorCode
@@ -62,9 +63,9 @@ private const val bootstrapPageLimit: Int = 200
 private const val maxWorkspaceForkRecoveriesPerSync: Int = 10
 internal const val androidClientPlatform: String = "android"
 
-class StudySyncConflictException(message: String) : IllegalStateException(message)
-
 internal enum class PracticeHistorySync { PULL, DEFER }
+
+internal data class CloudSyncResult(val studyRejected: Boolean)
 
 internal suspend fun runCloudSyncCore(
     cloudSettings: CloudSettings,
@@ -75,10 +76,12 @@ internal suspend fun runCloudSyncCore(
     preferencesStore: CloudPreferencesStore,
     syncLocalStore: SyncLocalStore,
     workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode
-) = runCloudSyncCore(
-    cloudSettings, workspaceId, syncSession, appVersion, remoteService, preferencesStore, syncLocalStore,
-    workspaceForkRecoveryMode, historyPageStore = null, practiceHistorySync = PracticeHistorySync.DEFER
-)
+) {
+    runCloudSyncCore(
+        cloudSettings, workspaceId, syncSession, appVersion, remoteService, preferencesStore, syncLocalStore,
+        workspaceForkRecoveryMode, historyPageStore = null, practiceHistorySync = PracticeHistorySync.DEFER
+    )
+}
 
 internal suspend fun runCloudSyncCore(
     cloudSettings: CloudSettings,
@@ -91,7 +94,7 @@ internal suspend fun runCloudSyncCore(
     workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode,
     historyPageStore: SyncHistoryPageStore?,
     practiceHistorySync: PracticeHistorySync
-) {
+): CloudSyncResult {
     val blockedMessage = syncLocalStore.loadBlockedSyncMessage(
         workspaceId = workspaceId,
         installationId = cloudSettings.installationId
@@ -264,7 +267,7 @@ internal suspend fun runCloudSyncCore(
             }
             scheduleFirstCardAdditionRefresh(preferencesStore, remoteService, syncSession)
             pendingGuestChanges?.let { throw it }
-            break
+            return CloudSyncResult(studyRejected = pullResult.studyRejected)
         }
     } catch (error: CancellationException) {
         throw error
@@ -762,7 +765,9 @@ private suspend fun pushOutboxBatches(
     )
 }
 
-private data class HotPullResult(val cursor: Long, val studyUnavailable: Boolean, val studyComplete: Boolean)
+private data class HotPullResult(
+    val cursor: Long, val studyUnavailable: Boolean, val studyComplete: Boolean, val studyRejected: Boolean
+)
 
 private suspend fun pullAndReconcileHotState(
     cloudSettings: CloudSettings,
@@ -890,9 +895,13 @@ private suspend fun pullAndReconcileHotState(
             "Missing canonical Review holds while reconciling study actions in '$workspaceId'."
         }
         val reason = syncLocalStore.finishStudyRefresh(reviewScope)
-        if (reason != null) throw StudySyncConflictException(reason)
+        // Review handles the settlement. Continue to history and let any independent push failure surface.
+        if (reason != null) Log.w("ReviewSync", "event=study_reconciled workspaceId=$workspaceId reason=$reason")
     }
-    return HotPullResult(lastHotCursor, studyUnavailable, studyComplete)
+    return HotPullResult(
+        lastHotCursor, studyUnavailable, studyComplete,
+        studyRejected = initialStudyState?.reconciliationError.studyRejection().reason != null
+    )
 }
 
 private fun RemoteBootstrapPullResponse.nextPageCursor(previous: String?, workspaceId: String): String? {

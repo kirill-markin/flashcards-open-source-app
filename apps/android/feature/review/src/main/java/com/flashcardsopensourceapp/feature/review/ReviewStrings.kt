@@ -44,6 +44,18 @@ class ReviewTextProvider(
     val reviewUndoConflict: String
         get() = resources.getString(R.string.review_undo_conflict)
 
+    val reviewUndoFailed: String
+        get() = resources.getString(R.string.review_undo_failed)
+
+    val reviewFilterUnavailable: String
+        get() = resources.getString(R.string.review_filter_unavailable)
+
+    val reviewCardChanged: String
+        get() = resources.getString(R.string.review_card_changed)
+
+    val studySyncPending: String
+        get() = resources.getString(R.string.study_sync_pending)
+
     val technicalErrorTitle: String
         get() = resources.getString(R.string.review_technical_error_title)
 

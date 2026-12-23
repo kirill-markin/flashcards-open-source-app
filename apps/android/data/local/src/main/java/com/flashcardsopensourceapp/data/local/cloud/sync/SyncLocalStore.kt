@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -322,7 +323,10 @@ class SyncLocalStore(
         batch
     }
 
-    internal val studySettlements = MutableSharedFlow<StudySettlement>(extraBufferCapacity = 8)
+    private val studySettlements = MutableSharedFlow<StudySettlement>(extraBufferCapacity = 8)
+
+    internal fun observeStudySettlements(owner: String, workspace: String): Flow<StudySettlement> =
+        studySettlements.filter { it.owner == owner && it.workspace == workspace }
 
     internal suspend fun acknowledgeStudyPush(
         scope: ReviewSyncScope,
@@ -359,7 +363,9 @@ class SyncLocalStore(
             }
             settlement
         }
-        if (result != null && (acceptedIds.isNotEmpty() || failures.isNotEmpty())) studySettlements.emit(result)
+        if (result != null && (acceptedIds.isNotEmpty() || failures.isNotEmpty())) {
+            studySettlements.emit(result)
+        }
     }
 
     internal suspend fun acknowledgeOutboxPush(
@@ -1103,8 +1109,11 @@ class SyncLocalStore(
 
     internal suspend fun finishStudyRefresh(scope: ReviewSyncScope): String? = database.withTransaction {
         val state = requireNotNull(studyState(scope))
-        database.studyDao().saveState(state.copy(refreshCardsJson = null, reconciliationError = null))
-        state.reconciliationError
+        val rejection = state.reconciliationError.studyRejection()
+        database.studyDao().saveState(state.copy(
+            refreshCardsJson = null, reconciliationError = rejection.copy(reason = null).encode()
+        ))
+        rejection.reason
     }
 
     internal suspend fun hasDeferralSnapshot(scope: ReviewSyncScope): Boolean =

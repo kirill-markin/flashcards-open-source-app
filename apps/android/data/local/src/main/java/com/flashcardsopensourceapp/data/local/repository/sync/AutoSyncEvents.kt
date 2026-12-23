@@ -29,7 +29,8 @@ sealed interface AutoSyncOutcome {
 data class AutoSyncCompletion(
     val request: AutoSyncRequest,
     val completedAtMillis: Long,
-    val outcome: AutoSyncOutcome
+    val outcome: AutoSyncOutcome,
+    val studyRejected: Boolean
 )
 
 sealed interface AutoSyncEvent {

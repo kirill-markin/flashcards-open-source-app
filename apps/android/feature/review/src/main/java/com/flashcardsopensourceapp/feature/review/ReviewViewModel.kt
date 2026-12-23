@@ -41,7 +41,10 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryInputs
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryResult
 import com.flashcardsopensourceapp.data.local.model.review.StudyAction
+import com.flashcardsopensourceapp.data.local.model.review.StudyFilterUnavailableException
+import com.flashcardsopensourceapp.data.local.model.review.StudyReconciliationPendingException
 import com.flashcardsopensourceapp.data.local.model.review.StudyRestore
+import com.flashcardsopensourceapp.data.local.model.review.StudyUndoConflictException
 import com.flashcardsopensourceapp.data.local.model.review.reviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.studyFilter
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
@@ -298,6 +301,7 @@ class ReviewViewModel(
     private var undoInProgress = false
     private var topObservation: Job? = null
     private var studyObservation: Job? = null
+    private val reviewScreenStarted = MutableStateFlow(false)
 
     private val presentation = MutableStateFlow(
         makeReviewPresentation(null, scheduledUi, mode, null, null, timing.reviewLaterEnabled, null, scheduledReserve)
@@ -390,23 +394,40 @@ class ReviewViewModel(
                     }
                 }
             }
+            launch {
+                reviewScreenStarted.collectLatest { started ->
+                    if (started) observeStudyRejections(scope)
+                }
+            }
             reviewRepository.observeStudySettlements(scope).collect { result ->
                 studyWrites.withLock {
                     if (activeScope != scope || !reviewRepository.isCurrentReviewScope(scope)) return@withLock
                     practiceSession?.let { session ->
                         if (session.settle(result.accepted, result.rejected.keys)) refreshPracticeAfterRejection(session)
                     }
-                    if (result.rejected.isNotEmpty()) {
-                        val pin = draftState.value.restored
-                        if (pin != null && pin.undoOperationId in result.rejected) {
-                            clearRejectedPin()
-                        }
-                        showReviewError(textProvider.studySyncRejected, IllegalStateException(
-                            "Study operations rejected in workspace ${scope.workspaceId}: ${result.rejected}"
-                        ))
-                    }
+                    val pin = draftState.value.restored
+                    if (pin != null && pin.undoOperationId in result.rejected) clearRejectedPin()
                 }
             }
+        }
+    }
+
+    private suspend fun observeStudyRejections(scope: ReviewActionScope) {
+        try {
+            reviewRepository.observeStudyRejections(scope).collect { feedback ->
+                currentCoroutineContext().ensureActive()
+                if (!reviewScreenStarted.value || activeScope != scope || !reviewRepository.isCurrentReviewScope(scope)) {
+                    return@collect
+                }
+                messageController.showMessage(
+                    if (feedback.onlyUndoConflicts) textProvider.reviewUndoConflict else textProvider.studySyncRejected
+                )
+                reviewRepository.acknowledgeStudyRejection(scope, feedback)
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.e("ReviewViewModel", "event=study_rejection_delivery_failed", error)
         }
     }
 
@@ -484,7 +505,8 @@ class ReviewViewModel(
         viewModelScope.launch {
             try {
                 studyWrites.withLock {
-                    val id = checkNotNull(target.actionId) { "The last study action was not saved." }
+                    // A failed save reports its own error. Never substitute the next action on the stack.
+                    val id = target.actionId ?: return@withLock
                     if (workspace != workspaceGeneration || selection != reviewFilterGeneration) return@withLock
                     val result = withContext(NonCancellable + Dispatchers.IO) {
                         reviewRepository.undoStudy(scope, id, now)
@@ -496,7 +518,7 @@ class ReviewViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (canReportSaveFailure(scope)) showReviewError(textProvider.reviewUndoConflict, error)
+                if (canReportSaveFailure(scope)) showStudyFailure(textProvider.reviewUndoFailed, error)
             } finally {
                 if (workspace == workspaceGeneration) {
                     undoInProgress = false
@@ -1170,6 +1192,7 @@ class ReviewViewModel(
             zoneId = ZoneId.systemDefault()
         )?.let(::rebuildReviewSession)
         reviewScreenStoppedAtMillis = null
+        reviewScreenStarted.value = true
         safetyRebuildJob?.cancel()
         safetyRebuildJob = viewModelScope.launch {
             while (true) {
@@ -1186,6 +1209,7 @@ class ReviewViewModel(
     }
 
     fun onReviewScreenStopped() {
+        reviewScreenStarted.value = false
         reviewScreenStoppedAtMillis = System.currentTimeMillis()
         safetyRebuildJob?.cancel()
         safetyRebuildJob = null
@@ -1389,7 +1413,7 @@ class ReviewViewModel(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (!canReportSaveFailure(scope)) return@launch
-                val restoreTurn = presentationId == lastActionId && error !is CardUnavailableException
+                val restoreTurn = presentationId == lastActionId && !error.studyCardUnavailable()
                 if (session === practiceSession && session.rejectTurn(advance, restoreTurn)) {
                     if (session.window().current == advance.presentation && rating != null) {
                         revealedPracticeId = advance.presentation.presentationId
@@ -1399,7 +1423,7 @@ class ReviewViewModel(
                 val action = if (rating == null) AnalyticsReviewAction.DeferCard(AnalyticsReviewMode.PRACTICE)
                     else AnalyticsReviewAction.PracticeAnswer
                 reportActionFailure(action, generation, error)
-                showReviewError(textProvider.reviewCouldNotBeSaved, error)
+                showStudyFailure(textProvider.reviewCouldNotBeSaved, error)
                 return@launch
             }
             if (rating == null && canReportSaveFailure(scope)) {
@@ -1518,7 +1542,7 @@ class ReviewViewModel(
                         AnalyticsReviewAction.DeferCard(AnalyticsReviewMode.REVIEW), submission.analyticsGeneration, error
                     )
                 }
-                showReviewError(textProvider.reviewCouldNotBeSaved, error)
+                showStudyFailure(textProvider.reviewCouldNotBeSaved, error)
             }
             return
         }
@@ -1558,7 +1582,7 @@ class ReviewViewModel(
     private suspend fun rejectScheduled(submission: ScheduledReviewSubmission, error: Exception) {
         if (!isCurrentWorkspace(submission)) return
         val pending = submission.pending
-        val unavailable = submission.restored != null && error is CardUnavailableException
+        val unavailable = submission.restored != null && error.studyCardUnavailable()
         val lookup = if (!unavailable && ownsScheduledTransition(submission)) {
             resolveFailedReviewSubmissionRollback(
                 submittedContext = submission.context,
@@ -1612,6 +1636,21 @@ class ReviewViewModel(
         if (generation != null) {
             analytics.trackReviewTiming(AnalyticsEvent.ReviewActionFailed(action, actionFailureReason(error)), generation)
         }
+    }
+
+    private fun Exception.studyCardUnavailable(): Boolean =
+        this is CardUnavailableException || this is StudyFilterUnavailableException
+
+    private fun showStudyFailure(message: String, error: Exception) {
+        val feedback = when (error) {
+            is StudyUndoConflictException -> textProvider.reviewUndoConflict
+            is StudyFilterUnavailableException -> textProvider.reviewFilterUnavailable
+            is StudyReconciliationPendingException -> textProvider.studySyncPending
+            is CardUnavailableException -> textProvider.reviewCardChanged
+            else -> return showReviewError(message, error)
+        }
+        Log.w("ReviewViewModel", "event=study_action_unavailable", error)
+        messageController.showMessage(feedback)
     }
 
     private fun showReviewError(message: String, error: Throwable) {
@@ -1913,7 +1952,6 @@ class ReviewViewModel(
                 activeScope = workspace
                 undoInProgress = false
                 undoTarget = null
-                observeStudyHistory(workspace)
                 mode = AnalyticsReviewMode.REVIEW
                 prewarming = null
                 reviewAfterRatingWork = emptyMap()
@@ -1935,6 +1973,7 @@ class ReviewViewModel(
                     )
                 }
                 resetScopePresentation()
+                observeStudyHistory(workspace)
                 rebuildReviewSession(reason = ReviewDataRebuildReason.WORKSPACE_CHANGED)
                 workspaceInitialized.complete(Unit)
             }
@@ -2030,7 +2069,9 @@ class ReviewViewModel(
             ) else reconciled
         }
         if (invalidated) {
-            showReviewError(textProvider.reviewUndoConflict, CardUnavailableException(currentState.restored.card.cardId))
+            Log.w("ReviewViewModel", "event=study_pin_invalidated undoId=${currentState.restored.undoOperationId} " +
+                "cardId=${currentState.restored.card.cardId}")
+            messageController.showMessage(textProvider.reviewCardChanged)
         }
     }
 
@@ -2050,7 +2091,8 @@ class ReviewViewModel(
         pendingAutoSyncRequestId = null
         val before = visibleAutoSyncChangeSignatureAtStart ?: return
         visibleAutoSyncChangeSignatureAtStart = null
-        if (completion.outcome !is AutoSyncOutcome.Succeeded || !completion.request.allowsVisibleChangeMessage ||
+        if (completion.outcome !is AutoSyncOutcome.Succeeded || completion.studyRejected ||
+            !completion.request.allowsVisibleChangeMessage ||
             mode != AnalyticsReviewMode.REVIEW || visibleAppScreenState.value != VisibleAppScreen.REVIEW
         ) return
 

@@ -10,5 +10,9 @@
     <string name="review_undo_content_description">Annuler la dernière évaluation ou action « Plus tard »</string>
     <string name="study_sync_unsupported">Ce serveur ne peut pas synchroniser les actions d’étude ni les annulations. Vos modifications restent enregistrées sur cet appareil.</string>
     <string name="study_sync_rejected">Le serveur a refusé certaines actions d’étude. La file a été mise à jour.</string>
-    <string name="review_undo_conflict">La dernière action d’étude a changé et ne peut plus être annulée.</string>
+    <string name="review_undo_conflict">Votre progression a changé. Vous ne pouvez plus annuler cette action.</string>
+    <string name="review_undo_failed">Impossible de terminer l’annulation.</string>
+    <string name="review_filter_unavailable">Le filtre d’étude d’origine n’est plus disponible pour cette carte.</string>
+    <string name="review_card_changed">Cette carte a changé ou n’est plus disponible.</string>
+    <string name="study_sync_pending">La synchronisation doit se terminer avant que vous puissiez étudier cette carte de nouveau.</string>
 </resources>
