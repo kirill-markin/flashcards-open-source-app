@@ -69,6 +69,11 @@ struct PremiumOfferView: View {
               report.usage.remainingMessages == 0 else { return false }
         return report.allowance.premiumAiMonthlyMessages.map { report.usedMessages < $0 } ?? true
     }
+    private var visibleSettingsOfferId: UUID? {
+        guard self.request.analyticsEntryPoint == .subscriptionSettings, self.scenePhase == .active,
+              self.canShowOffer else { return nil }
+        return self.request.id
+    }
     private var offersStyles: Bool {
         !self.request.isAIEntry && (self.isPreview || self.entitlement?.isKnownFree == true)
     }
@@ -194,6 +199,9 @@ struct PremiumOfferView: View {
         .task(id: self.loadAttempt) { await self.load() }
         .task(id: self.report?.usage.monthEndsAt) { await self.refreshAtMonthEnd() }
         .onDisappear { self.purchasePreparation?.cancel() }
+        .onChange(of: self.visibleSettingsOfferId, initial: true) { _, id in
+            if let id { self.presenter.recordSettingsOpen(requestId: id) }
+        }
         .onChange(of: self.request.analyticsEntryPoint == .appOpen ? self.purchaseOfferBlock : nil, initial: true) { _, block in
             if let block, self.presenter.request?.id == self.request.id {
                 self.presenter.cancelUnshownAppOpen(block)

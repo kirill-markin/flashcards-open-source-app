@@ -576,7 +576,7 @@ private struct PremiumSettingsRow: View {
     @Environment(PremiumPresenter.self) private var presenter: PremiumPresenter
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
     @Environment(\.scenePhase) private var scenePhase
-    @State private var isOpening = false
+    @State private var openingPresentationId: UUID?
     @State private var expiredMonthEnd: Date?
 
     private struct UsageExpiry: Equatable {
@@ -646,16 +646,16 @@ private struct PremiumSettingsRow: View {
                 }
             } else {
                 Button {
-                    self.isOpening = true
+                    self.openingPresentationId = self.presenter.recordSettingsTap()
                 } label: {
                     self.label(usage: nil)
                 }
-                .disabled(self.isOpening)
+                .disabled(self.openingPresentationId != nil)
             }
         }
-        .task(id: self.isOpening) {
-            guard self.isOpening else { return }
-            defer { self.isOpening = false }
+        .task(id: self.openingPresentationId) { [openingPresentationId] in
+            guard let openingPresentationId else { return }
+            defer { self.openingPresentationId = nil }
             do {
                 let identity = try await self.store.prepareAppleSubscriptionIdentity()
                 if self.store.cloudEntitlement == nil {
@@ -664,9 +664,8 @@ private struct PremiumSettingsRow: View {
                 let entitlement = try self.store.currentAppleSubscriptionEntitlement(identity: identity)
                 guard self.navigation.selectedTab == .settings, self.navigation.settingsPath.isEmpty else { return }
                 if entitlement.canPurchasePremium {
-                    self.presenter.present(
-                        reason: .offerPreview, analyticsEntryPoint: .subscriptionSettings,
-                        entitlement: entitlement, identity: identity
+                    self.presenter.presentSettingsOffer(
+                        presentationId: openingPresentationId, entitlement: entitlement, identity: identity
                     )
                 } else {
                     self.navigation.openSettings(destination: .subscription)
@@ -683,7 +682,7 @@ private struct PremiumSettingsRow: View {
                 HStack(spacing: 6) {
                     Text(premiumOfferTitle()).font(.headline).foregroundStyle(Color.primary)
                     PremiumCrown(size: 20)
-                    if self.isOpening { ProgressView() }
+                    if self.openingPresentationId != nil { ProgressView() }
                 }
                 if let entitlement = self.store.cloudEntitlement {
                     if entitlement.isKnownFree {

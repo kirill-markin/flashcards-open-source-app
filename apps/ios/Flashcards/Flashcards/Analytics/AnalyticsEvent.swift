@@ -195,6 +195,8 @@ enum AnalyticsEvent: Sendable, Equatable {
     case paywallEligible(presentationId: UUID)
     case paywallSkipped(reason: AnalyticsPaywallSkipReason, presentationId: UUID?)
     case paywallFailed(reason: AnalyticsPaywallFailureReason, presentationId: UUID?)
+    case premiumSettingsTapped(presentationId: UUID)
+    case paywallOpened(presentationId: UUID)
     case paywallShown(presentation: AnalyticsPaywallPresentation, localDate: String, timeZone: String, accountKind: AnalyticsPaywallAccountKind?, offerType: AnalyticsPurchaseOfferType?, reviewPromptConfigVersion: String?)
     case paywallChoice(presentation: AnalyticsPaywallPresentation, outcome: AnalyticsPaywallChoiceOutcome, offerType: AnalyticsPurchaseOfferType?)
     /// The store purchase sheet being launched, after the account and offer checks passed.
@@ -996,6 +998,10 @@ extension AnalyticsEvent {
             return "paywall_skipped"
         case .paywallFailed:
             return "paywall_failed"
+        case .premiumSettingsTapped:
+            return "premium_settings_tapped"
+        case .paywallOpened:
+            return "paywall_opened"
         case .paywallShown:
             return "paywall_shown"
         case .paywallChoice:
@@ -1029,7 +1035,7 @@ extension AnalyticsEvent {
              .reviewModeSelected, .reviewModeChanged, .reviewQueueOpened, .reviewQueueClosed,
              .reviewDeferred, .practiceStarted, .practiceEnded, .practiceCardShown, .practiceCardRevealed:
             return .review
-        case .styleSettingsOpened:
+        case .styleSettingsOpened, .premiumSettingsTapped, .paywallOpened:
             return .settings
         case .reviewLaterToggled:
             return .settingsLater
@@ -1235,6 +1241,10 @@ extension AnalyticsEvent {
             return appOpenPaywallProperties(presentationId: presentationId, reason: reason.rawValue)
         case .paywallFailed(let reason, let presentationId):
             return appOpenPaywallProperties(presentationId: presentationId, reason: reason.rawValue)
+        case .premiumSettingsTapped(let presentationId), .paywallOpened(let presentationId):
+            return AnalyticsPaywallPresentation(
+                id: presentationId, entryPoint: .subscriptionSettings, reviewTrigger: nil, contentVersion: premiumOfferContentVersion
+            ).attributionProperties
         case .paywallShown(let presentation, let localDate, let timeZone, let accountKind, let offerType, let reviewPromptConfigVersion):
             var properties = presentation.attributionProperties
             properties["local_date"] = .string(localDate)
