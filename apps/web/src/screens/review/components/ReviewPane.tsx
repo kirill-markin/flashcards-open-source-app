@@ -18,7 +18,7 @@ import {
 import { ReviewCardHeadTags, ReviewCardTagsLink } from "./ReviewCardHeadTags";
 import { ReviewEmptyPane, type ReviewEmptyPaneProps } from "./ReviewEmptyPane";
 import { ReviewShortcutHint } from "./ReviewShortcutHint";
-import { ReviewBackIcon, ReviewEyeIcon, ReviewRatingIcon } from "./ReviewIcons";
+import { ReviewBackIcon, ReviewEyeIcon, ReviewLaterIcon, ReviewRatingIcon, ReviewUndoIcon } from "./ReviewIcons";
 import { reviewRatingShortcutKeys } from "../input/reviewShortcutKeys";
 import type { ReviewShortcutPointerEnterHandler } from "../input/useReviewKeyboardShortcuts";
 import type { ReviewButtonOption } from "./reviewRatingOptions";
@@ -277,7 +277,7 @@ function ReviewUndoButton(props: Readonly<{
   return (
     <button
       type="button"
-      className="ghost-btn review-study-btn"
+      className="review-study-btn"
       aria-label={t("reviewScreen.actions.undoAriaLabel")}
       aria-busy={action.pending}
       disabled={action.disabled}
@@ -285,7 +285,8 @@ function ReviewUndoButton(props: Readonly<{
       onPointerEnter={onShortcutButtonPointerEnter}
       data-testid="review-undo"
     >
-      {action.pending ? t("common.loading") : t("reviewScreen.actions.undo")}
+      <ReviewUndoIcon />
+      <span>{action.pending ? t("common.loading") : t("reviewScreen.actions.undo")}</span>
     </button>
   );
 }
@@ -503,7 +504,7 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
         {isAnswerVisible ? (
           <button
             type="button"
-            className="ghost-btn review-study-btn"
+            className="review-study-btn"
             aria-label={t("reviewScreen.actions.backAriaLabel")}
             disabled={isSubmitting}
             onClick={onHideAnswer}
@@ -519,14 +520,15 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
             {showLater ? (
               <button
                 type="button"
-                className="ghost-btn review-study-btn review-later-btn"
+                className="review-study-btn review-later-btn"
                 aria-label={t("reviewScreen.actions.laterAriaLabel")}
                 disabled={!canDefer}
                 onClick={() => void onLater()}
                 onPointerEnter={onShortcutButtonPointerEnter}
                 data-testid="review-later"
               >
-                {t("reviewScreen.actions.later")}
+                <ReviewLaterIcon />
+                <span>{t("reviewScreen.actions.later")}</span>
               </button>
             ) : null}
           </div>
