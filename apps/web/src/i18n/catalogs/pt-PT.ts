@@ -1288,6 +1288,8 @@ const ptPtCatalog: TranslationCatalog = {
       schedulerUnavailable: "As definições do agendador do espaço de trabalho ainda não foram carregadas",
       storageFull: "Liberta espaço neste dispositivo e tenta novamente.",
       studyChanged: "O cartão ou o teu progresso no estudo mudou. Sincroniza e tenta novamente.",
+      studyClockAhead: "Algumas alterações no seu progresso no estudo não foram guardadas porque o relógio do dispositivo estava adiantado. Verifique a data e a hora.",
+      studyRejected: "Algumas alterações no seu progresso no estudo não foram guardadas.",
       undoConflict: "Não foi possível desfazer esta ação porque o progresso no estudo mudou.",
     },
     leaderboardShortcut: {

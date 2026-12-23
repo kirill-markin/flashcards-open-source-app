@@ -1289,6 +1289,8 @@ const roCatalog: TranslationCatalog = {
       schedulerUnavailable: "Setările programării pentru spațiul de lucru nu sunt încărcate",
       storageFull: "Eliberează spațiu pe dispozitiv și încearcă din nou.",
       studyChanged: "Cardul sau progresul de studiu s-a schimbat. Sincronizează și încearcă din nou.",
+      studyClockAhead: "Unele modificări ale progresului la învățare nu au fost salvate deoarece ceasul dispozitivului era înainte. Verifică data și ora.",
+      studyRejected: "Unele modificări ale progresului la învățare nu au fost salvate.",
       undoConflict: "Acțiunea nu a putut fi anulată deoarece progresul la învățare s-a schimbat.",
     },
     leaderboardShortcut: {

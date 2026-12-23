@@ -1280,6 +1280,8 @@ export const jaCatalog = {
       schedulerUnavailable: "ワークスペースのスケジューラー設定が読み込まれていません",
       storageFull: "この端末の空き容量を増やしてからもう一度お試しください。",
       studyChanged: "カードまたは学習の進捗が変更されました。同期してからもう一度お試しください。",
+      studyClockAhead: "端末の時計が進んでいたため、学習の進捗の一部が保存されませんでした。日付と時刻を確認してください。",
+      studyRejected: "学習の進捗の一部が保存されませんでした。",
       undoConflict: "学習の進捗が変わったため、この操作を元に戻せませんでした。",
     },
     leaderboardShortcut: {

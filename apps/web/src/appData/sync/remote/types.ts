@@ -4,6 +4,7 @@ import type {
   WorkspaceSchedulerSettings,
 } from "../../../types";
 import type { CardStatusChanges } from "../../../localDb/cards/workspace/cardStatusSync";
+import type { StudyFailure } from "../../../localDb/sync/studySync";
 import type { SyncCacheOwner } from "../../../localDb/sync/cloudSettings";
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
 
@@ -15,10 +16,11 @@ export type RemoteSyncFlags = Readonly<{
   didApplyRemoteChanges: boolean;
 }>;
 
-export type ReviewModeSyncIssue = Readonly<{
-  kind: "study" | "review_deferral" | "practice_answer" | "unsupported";
+export type ReviewModeSyncIssue = (StudyFailure & Readonly<{ kind: "study"; reason: "rejected" }>) | Readonly<{
+  kind: "review_deferral" | "practice_answer" | "unsupported";
   reason: "saved" | "rejected" | "missing_receipt" | "invalid_input" | "unsupported";
   message: string;
+  studyRejection?: never;
 }>;
 
 export type WorkspaceRemoteSyncInput = SyncCacheOwner & Readonly<{

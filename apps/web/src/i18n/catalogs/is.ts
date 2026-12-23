@@ -1280,6 +1280,8 @@ const isCatalog: TranslationCatalog = {
       schedulerUnavailable: "Stillingar tímaáætlunar vinnusvæðisins hafa ekki verið hlaðnar",
       storageFull: "Losaðu um pláss á tækinu og reyndu aftur.",
       studyChanged: "Kortið eða námsframvindan hefur breyst. Samstilltu og reyndu aftur.",
+      studyClockAhead: "Sumar breytingar á námsframvindu þinni vistuðust ekki því klukkan í tækinu var á undan. Athugaðu dagsetningu og tíma.",
+      studyRejected: "Sumar breytingar á námsframvindu þinni vistuðust ekki.",
       undoConflict: "Ekki var hægt að afturkalla aðgerðina því námsframvindan hefur breyst.",
     },
     leaderboardShortcut: {

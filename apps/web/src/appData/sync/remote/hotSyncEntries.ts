@@ -15,7 +15,7 @@ export const reviewModeSyncUnavailable: ReviewModeSyncIssue = {
 
 export function matchesReviewModeSyncIssue(left: ReviewModeSyncIssue, right: ReviewModeSyncIssue): boolean {
   // A saved Practice diagnostic can replay the rejection already reported by a push.
-  return left.kind === right.kind && (left.reason === right.reason
+  return left.kind === right.kind && left.studyRejection === right.studyRejection && (left.reason === right.reason
     || ((left.reason === "saved" || right.reason === "saved") && left.message === right.message));
 }
 
@@ -32,8 +32,8 @@ export function reportReviewModeSyncIssue(
   if (input.hasFailed()) return;
   input.signal.throwIfAborted();
   input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-  function reportDetail({ kind, reason, message }: ReviewModeSyncIssue): ReviewModeSyncIssue {
-    const detail = { kind, reason, message: reviewModeErrorDetail(message) };
+  function reportDetail(issue: ReviewModeSyncIssue): ReviewModeSyncIssue {
+    const detail = { ...issue, message: reviewModeErrorDetail(issue.message) };
     console.warn("Review mode sync failed", { workspaceId: input.workspaceId, syncRunId: input.syncRunId, ...detail });
     return detail;
   }

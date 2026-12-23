@@ -1280,6 +1280,8 @@ const trCatalog: TranslationCatalog = {
       schedulerUnavailable: "Çalışma alanı planlayıcı ayarları yüklenmedi",
       storageFull: "Bu cihazda yer aç ve tekrar dene.",
       studyChanged: "Kart veya çalışma ilerlemen değişti. Eşitle ve tekrar dene.",
+      studyClockAhead: "Cihazının saati ileride olduğu için çalışma ilerlemendeki bazı değişiklikler kaydedilmedi. Tarih ve saati kontrol et.",
+      studyRejected: "Çalışma ilerlemendeki bazı değişiklikler kaydedilmedi.",
       undoConflict: "Çalışma ilerlemen değiştiği için bu işlem geri alınamadı.",
     },
     leaderboardShortcut: {

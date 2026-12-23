@@ -1280,6 +1280,8 @@ const esEsCatalog: TranslationCatalog = {
       schedulerUnavailable: "Los ajustes del programador del espacio de trabajo no están cargados",
       storageFull: "Libera espacio en este dispositivo y vuelve a intentarlo.",
       studyChanged: "Ha cambiado la tarjeta o tu progreso de estudio. Sincroniza y vuelve a intentarlo.",
+      studyClockAhead: "Algunos cambios en tu progreso de estudio no se han guardado porque el reloj de tu dispositivo iba adelantado. Comprueba la fecha y la hora.",
+      studyRejected: "Algunos cambios en tu progreso de estudio no se han guardado.",
       undoConflict: "No se ha podido deshacer esta acción porque tu progreso de estudio ha cambiado.",
     },
     leaderboardShortcut: {

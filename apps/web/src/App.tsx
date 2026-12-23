@@ -1131,7 +1131,13 @@ export function AppShell(): ReactElement {
         <div className="global-error-wrap">
           <div ref={observeReviewModeBanner} className="global-error" role="alert">
             {visibleGlobalErrorMessage}
-            {reviewModeSyncIssues.map(({ kind, reason, message }) => (
+            {reviewModeSyncIssues.map(({ kind, reason, message, studyRejection }) => kind === "study" ? (
+              <div key={`study:${studyRejection}`} data-testid="sync-issue-study">
+                {studyRejection === "undo_conflict" ? t("reviewScreen.errors.undoConflict")
+                  : studyRejection === "clock_skew" ? t("reviewScreen.errors.studyClockAhead")
+                    : t("reviewScreen.errors.studyRejected")}
+              </div>
+            ) : (
               <details
                 key={`${kind}:${reason === "saved" ? "rejected" : reason}:${message}`}
                 className="app-error-dialog-details"
@@ -1140,7 +1146,6 @@ export function AppShell(): ReactElement {
                 <summary>
                   {kind === "unsupported"
                     ? `${t("reviewScreen.actions.later")} / ${t("reviewScreen.mode.practice")} · ${t("common.unavailable")}`
-                    : kind === "study" ? `${t("reviewScreen.mode.review")} / ${t("reviewScreen.mode.practice")}`
                     : t(kind === "practice_answer" ? "reviewScreen.mode.practice" : "reviewScreen.actions.later")}
                   {" · "}{t("app.syncFailed")} · {t("appError.technicalError.detailsToggle")}
                 </summary>

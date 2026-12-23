@@ -1280,6 +1280,8 @@ const caCatalog: TranslationCatalog = {
       schedulerUnavailable: "La configuració del programador de l'espai de treball no s'ha carregat",
       storageFull: "Allibera espai en aquest dispositiu i torna-ho a provar.",
       studyChanged: "Ha canviat la targeta o el progrés d’estudi. Sincronitza i torna-ho a provar.",
+      studyClockAhead: "No s’han desat alguns canvis en el progrés d’estudi perquè el rellotge del dispositiu anava avançat. Comprova la data i l’hora.",
+      studyRejected: "No s’han desat alguns canvis en el progrés d’estudi.",
       undoConflict: "No s’ha pogut desfer aquesta acció perquè el progrés d’estudi ha canviat.",
     },
     leaderboardShortcut: {

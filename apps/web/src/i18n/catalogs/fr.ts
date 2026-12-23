@@ -1280,6 +1280,8 @@ const frCatalog: TranslationCatalog = {
       schedulerUnavailable: "Les paramètres du planificateur de l'espace de travail ne sont pas chargés",
       storageFull: "Libérez de l’espace sur cet appareil et réessayez.",
       studyChanged: "La carte ou votre progression a changé. Synchronisez et réessayez.",
+      studyClockAhead: "Certaines modifications de votre progression n’ont pas été enregistrées, car l’horloge de votre appareil était en avance. Vérifiez la date et l’heure.",
+      studyRejected: "Certaines modifications de votre progression n’ont pas été enregistrées.",
       undoConflict: "Impossible d’annuler cette action, car votre progression a changé.",
     },
     leaderboardShortcut: {

@@ -1279,6 +1279,8 @@ const enCatalog = {
       schedulerUnavailable: "Workspace scheduler settings are not loaded",
       storageFull: "Free up storage space on this device and try again.",
       studyChanged: "The card or study progress changed. Sync and try again.",
+      studyClockAhead: "Some study changes weren’t saved because your device clock was ahead. Check the date and time.",
+      studyRejected: "Some study changes weren’t saved.",
       undoConflict: "Couldn’t undo this action because your study progress changed.",
     },
     leaderboardShortcut: {
