@@ -292,6 +292,9 @@
 
 .review-card-content-wrap {
   min-width: 0;
+  /* Let outside list markers and focus rings use the card padding inside the scrollport. */
+  margin: -4px -12px;
+  padding: 4px 12px;
   overflow-wrap: anywhere;
   overflow-x: auto;
 }

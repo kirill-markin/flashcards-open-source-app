@@ -65,15 +65,19 @@
   margin-block-end: 6px;
 }
 
-.review-study-btn > span {
-  text-shadow: 0 0 1px var(--bg), 0 0 3px var(--bg);
+/* Stack tight shadows so overlapping card text fades only around the glyphs. */
+.review-study-btn > :is(span, svg) {
+  filter:
+    drop-shadow(0 0 1px var(--bg))
+    drop-shadow(0 0 1px var(--bg))
+    drop-shadow(0 0 1px var(--bg))
+    drop-shadow(0 0 1px var(--bg));
 }
 
 .review-study-btn > svg {
   flex: none;
   width: 1.15em;
   height: 1.15em;
-  filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 2px var(--bg));
 }
 
 .review-study-btn:enabled {
