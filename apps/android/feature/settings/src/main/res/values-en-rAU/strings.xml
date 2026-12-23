@@ -7,7 +7,11 @@
     <string name="settings_accent_hex">HEX colour</string>
     <string name="settings_accent_update_failed">Could not save your accent colour. Check your connection and try again.</string>
     <string name="settings_premium_title">Premium</string>
-    <string name="settings_premium_summary">More AI messages and all styles</string>
+    <string name="settings_premium_upgrade">Upgrade</string>
+    <string name="settings_premium_grace_period">Grace period</string>
+    <string name="settings_premium_free_trial">Free trial</string>
+    <string name="settings_premium_lifetime">Lifetime</string>
+    <string name="settings_premium_active">Active</string>
     <string name="settings_styles_purchased">Styles purchased</string>
     <string name="settings_more_ai_messages">Get more AI messages</string>
     <string name="settings_premium_available_content_description">Available with Premium</string>

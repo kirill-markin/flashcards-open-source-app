@@ -93,7 +93,11 @@
     <string name="settings_product_analytics_update_refused">Guardado neste dispositivo. Não foi possível guardar a cópia na sua conta e a aplicação não voltará a tentar automaticamente.</string>
     <string name="settings_product_analytics_update_undeliverable">Guardado neste dispositivo. Pode iniciar sessão para também guardar esta definição na sua conta.</string>
     <string name="settings_premium_title">Premium</string>
-    <string name="settings_premium_summary">Mais mensagens de IA e todos os estilos</string>
+    <string name="settings_premium_upgrade">Atualizar plano</string>
+    <string name="settings_premium_grace_period">Período de tolerância</string>
+    <string name="settings_premium_free_trial">Teste gratuito</string>
+    <string name="settings_premium_lifetime">Vitalício</string>
+    <string name="settings_premium_active">Ativo</string>
     <string name="settings_styles_purchased">Estilos comprados</string>
     <string name="settings_more_ai_messages">Obter mais mensagens de IA</string>
     <string name="settings_premium_available_content_description">Disponível com o Premium</string>

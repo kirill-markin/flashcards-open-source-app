@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -169,22 +170,19 @@ fun SettingsRoute(
                 .testTag(tag = settingsRootScreenTag)
         ) {
             item {
-                val title = stringResource(R.string.settings_premium_title)
-                val summary = when {
-                    styles.isFree -> stringResource(R.string.settings_premium_summary)
-                    styles.stylesOnly -> listOf(
-                        stringResource(R.string.settings_styles_purchased),
-                        stringResource(R.string.settings_more_ai_messages)
-                    ).joinToString("\n")
-                    else -> listOfNotNull(
-                        subscriptionUiState.planName?.takeUnless { it == title },
-                        subscriptionUiState.statusText
-                    ).joinToString("\n")
+                val value = if (styles.isFree || styles.stylesOnly) {
+                    R.string.settings_premium_upgrade
+                } else {
+                    subscriptionUiState.premiumStatusResId
+                }
+                val trailingContent: (@Composable () -> Unit)? = value?.let { label ->
+                    { Text(stringResource(label), fontWeight = FontWeight.Normal) }
                 }
                 SettingsRootRow(
-                    title = title,
-                    summary = summary,
-                    attentionCount = null,
+                    title = stringResource(R.string.settings_premium_title),
+                    titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+                    summary = null,
+                    trailingContent = trailingContent,
                     icon = R.drawable.ms_workspace_premium,
                     index = 0,
                     groupSize = 1,
@@ -241,8 +239,9 @@ fun SettingsRoute(
             item {
                 SettingsRootRow(
                     title = stringResource(FriendInviteR.string.friend_invite_button),
+                    titleStyle = MaterialTheme.typography.titleMedium,
                     summary = null,
-                    attentionCount = null,
+                    trailingContent = null,
                     icon = R.drawable.ms_person_add,
                     index = 0,
                     groupSize = 2,
@@ -313,8 +312,9 @@ fun SettingsRoute(
                 item {
                     SettingsRootRow(
                         title = stringResource(R.string.settings_theme_title),
+                        titleStyle = MaterialTheme.typography.titleMedium,
                         summary = stringResource(themeChoiceLabel(theme = uiState.theme)),
-                        attentionCount = null,
+                        trailingContent = null,
                         icon = null,
                         index = 0,
                         groupSize = styleGroupSize,
@@ -329,8 +329,9 @@ fun SettingsRoute(
                 item {
                     SettingsRootRow(
                         title = stringResource(R.string.settings_accent_title),
+                        titleStyle = MaterialTheme.typography.titleMedium,
                         summary = null,
-                        attentionCount = null,
+                        trailingContent = null,
                         icon = null,
                         index = 1,
                         groupSize = styleGroupSize,
@@ -345,12 +346,13 @@ fun SettingsRoute(
                 item {
                     SettingsRootRow(
                         title = stringResource(R.string.settings_review_animations_title),
+                        titleStyle = MaterialTheme.typography.titleMedium,
                         summary = if (uiState.reviewReactionAnimationsEnabled) {
                             stringResource(R.string.settings_common_on)
                         } else {
                             stringResource(R.string.settings_common_off)
                         },
-                        attentionCount = null,
+                        trailingContent = null,
                         icon = null,
                         index = 2,
                         groupSize = styleGroupSize,
@@ -366,12 +368,13 @@ fun SettingsRoute(
             item {
                 SettingsRootRow(
                     title = stringResource(R.string.settings_ai_chat_suggestions_title),
+                    titleStyle = MaterialTheme.typography.titleMedium,
                     summary = if (uiState.aiChatComposerSuggestionsEnabled) {
                         stringResource(R.string.settings_common_on)
                     } else {
                         stringResource(R.string.settings_common_off)
                     },
-                    attentionCount = null,
+                    trailingContent = null,
                     icon = null,
                     index = accountStyleRowCount,
                     groupSize = styleGroupSize,
@@ -386,8 +389,9 @@ fun SettingsRoute(
             item {
                 SettingsRootRow(
                     title = stringResource(R.string.settings_app_icon_title),
+                    titleStyle = MaterialTheme.typography.titleMedium,
                     summary = null,
-                    attentionCount = null,
+                    trailingContent = null,
                     icon = null,
                     index = accountStyleRowCount + 1,
                     groupSize = styleGroupSize,
@@ -767,10 +771,14 @@ private fun SettingsRootRow(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val trailingContent: (@Composable () -> Unit)? = attentionCount?.takeIf { it > 0 }?.let { count ->
+        { SettingsAttentionBadge(count = count) }
+    }
     SettingsRootRow(
         title = title,
+        titleStyle = MaterialTheme.typography.titleMedium,
         summary = summary,
-        attentionCount = attentionCount,
+        trailingContent = trailingContent,
         icon = icon,
         index = index,
         groupSize = groupSize,
@@ -786,8 +794,9 @@ private fun SettingsRootRow(
 @Composable
 private fun SettingsRootRow(
     title: String,
+    titleStyle: TextStyle,
     summary: String?,
-    attentionCount: Int?,
+    trailingContent: (@Composable () -> Unit)?,
     @DrawableRes icon: Int?,
     index: Int,
     groupSize: Int,
@@ -800,15 +809,6 @@ private fun SettingsRootRow(
     val supportingContent: (@Composable () -> Unit)? = summary?.let { rowSummary ->
         {
             Text(rowSummary)
-        }
-    }
-    val positiveAttentionCount: Int? = attentionCount?.takeIf { count -> count > 0 }
-    val trailingContent: (@Composable () -> Unit)? = if (positiveAttentionCount == null) {
-        null
-    } else {
-        val badgeCount: Int = positiveAttentionCount
-        {
-            SettingsAttentionBadge(count = badgeCount)
         }
     }
     val leadingContent: (@Composable () -> Unit)? = icon?.let { rowIcon ->
@@ -835,7 +835,7 @@ private fun SettingsRootRow(
         supportingContent = supportingContent,
         trailingContent = trailingContent
     ) {
-        ProvideTextStyle(MaterialTheme.typography.titleMedium) {
+        ProvideTextStyle(titleStyle) {
             StyleLabel(title, marker)
         }
     }
