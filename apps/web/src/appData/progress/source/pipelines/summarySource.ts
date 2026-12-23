@@ -1,28 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { loadProgressSummary } from "../../../../api";
-import { ApiError } from "../../../../api/transport/errors";
-import { bindReviewModeSyncAccount, loadCloudSettings, SyncCacheOwnerChangedError } from "../../../../localDb/sync/cloudSettings";
-import { verifiedSyncAccount } from "../../../session/cloud/workspaceSessionCloud";
 import { subscribeToWorkspaceLocalDataChangesFromOtherTabs } from "../../../sync/engine/otherTabWorkspaceChanges";
-import { runWithWorkspaceSyncLock } from "../../../sync/engine/workspaceMaintenanceLock";
-import { getCachedSessionAccountId } from "../../../../api/transport/transport";
-import { parseProgressPractice } from "../../../../apiContracts/progress";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   type IndexedDbOpenRecoveryState,
-  type useAppErrorDialog,
 } from "../../../../appError/AppErrorContext";
 import {
   hasPendingProgressReviewEvents,
   loadLocalPracticeProgress,
-  loadProgressOwner,
   loadLocalProgressActiveDates,
   loadLocalProgressSummary,
 } from "../../../../localDb/progress/progress";
 import type {
   ProgressSeries,
-  ProgressPracticePayload,
-  ProgressPracticeHistoryWatermark,
   ProgressScopeKey,
   ProgressSourceState,
   ProgressSummaryInput,
@@ -32,7 +22,7 @@ import type {
   ReviewRating,
 } from "../../../../types";
 import type { AppDataContextValue } from "../../../context/types";
-import { buildProgressDateContext, buildProgressSeriesInputForDateContext, formatDateAsLocalDate, shiftLocalDate } from "../../../../progress/progressDates";
+import { buildProgressSeriesInputForDateContext, formatDateAsLocalDate, shiftLocalDate } from "../../../../progress/progressDates";
 import { studyStackLimit } from "../../../../types/studyActions";
 import { prepareStreakBadge, projectReportedStreak, reportedYesterdayFrozen } from "../../../../progress/streakFreeze";
 import { useProgressTimeContext } from "../../time/progressTimeContext";
@@ -65,7 +55,15 @@ import {
   loadPersistedProgressSummary,
   storePersistedProgressSummary,
 } from "../../storage/progressStorage";
-import { isRecord, isValidLocalDateValue, parseJsonRecord, readLocalStorageValue } from "../../storage/progressStorageRuntime";
+import { isValidLocalDateValue } from "../../storage/progressStorageRuntime";
+import {
+  ownedReportKey,
+  publishProgressHistory,
+  readCachedPractice,
+  requestPrivateSummary,
+  subscribeToDiscoveredSummaries,
+} from "../progressHistoryReports";
+import { progressOwnerKey, type ProgressReportOwner } from "../useProgressReportOwner";
 import {
   captureProgressLocalLoadError,
   captureProgressServerLoadError,
@@ -82,225 +80,6 @@ type PracticeRead = Readonly<{
   value: Awaited<ReturnType<typeof loadLocalPracticeProgress>> | null;
   error?: Pick<ProgressSourceState["summary"], "errorMessage" | "technicalError">;
 }>;
-
-export type ProgressReportOwner = Readonly<{
-  key: string;
-  userId: string;
-  installationId: string;
-  canonicalAccountId: string;
-  signal: AbortSignal;
-  requireCurrent: () => Promise<void>;
-  handleOwnerChange: (error: unknown) => boolean;
-}>;
-
-export type PersonalProgressInput = Readonly<{
-  session: AppDataContextValue["session"];
-  requireSyncCacheOwnerReload: ReturnType<typeof useAppErrorDialog>["requireSyncCacheOwnerReload"];
-}>;
-
-function progressOwnerKey(userId: string, installationId: string, canonicalAccountId: string | undefined): string {
-  return JSON.stringify([userId, installationId, canonicalAccountId]);
-}
-
-export function useProgressReportOwner(
-  data: Pick<AppDataContextValue, "cloudSettings" | "sessionVerificationState" | "activeWorkspace" | "availableWorkspaces">,
-  personal: PersonalProgressInput | undefined,
-  recovery: IndexedDbOpenRecoveryState,
-  scopeKey: ProgressScopeKey | null,
-): ProgressReportOwner | null | undefined {
-  const { cloudSettings, sessionVerificationState, activeWorkspace } = data;
-  const { session, requireSyncCacheOwnerReload } = personal ?? {};
-  const [accepted, setAccepted] = useState<(ProgressReportOwner & { bindingKey: string }) | null>(null);
-  const userId = cloudSettings?.linkedUserId;
-  const installationId = cloudSettings?.installationId;
-  const verified = sessionVerificationState === "verified";
-  const canonicalAccountId = verified ? session?.canonicalAccountId ?? session?.userId : undefined;
-  const workspaceId = activeWorkspace?.workspaceId ?? null;
-  const hasInactiveWorkspace = data.availableWorkspaces.some((workspace) => workspace.workspaceId !== workspaceId);
-  const key = userId && installationId && session?.userId === userId
-    ? progressOwnerKey(userId, installationId, canonicalAccountId) : null;
-  const bindingKey = JSON.stringify([
-    key, scopeKey, workspaceId, session?.userId, verified,
-    session?.browserGuestCapabilities?.isGuest === true, [...(session?.linkedAccountIds ?? [])].sort(),
-  ]);
-  const current = accepted?.bindingKey === bindingKey ? accepted : null;
-  const activeBinding = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!userId || !installationId || !session || !requireSyncCacheOwnerReload
-      || scopeKey === null || recovery.hasFailed()) return;
-    let active = true;
-    activeBinding.current = bindingKey;
-    const owner = { userId, installationId };
-    const requireCurrentAccount = (): void => {
-      recovery.throwIfFailed();
-      if (verified && getCachedSessionAccountId() !== canonicalAccountId) {
-        throw new SyncCacheOwnerChangedError("The progress account changed. Reload the page.");
-      }
-    };
-    const requireCurrent = async (): Promise<void> => {
-      recovery.throwIfFailed();
-      await loadCloudSettings({ ...owner, syncAccount: verified ? verifiedSyncAccount(session) : undefined });
-      requireCurrentAccount();
-    };
-    const handleOwnerChange = (error: unknown): boolean => {
-      const changed = (error instanceof ApiError && error.code === "SESSION_ACCOUNT_CHANGED")
-        || (verified && getCachedSessionAccountId() !== canonicalAccountId);
-      const failure = changed
-        ? new SyncCacheOwnerChangedError("The progress account changed. Reload the page.", { cause: error }) : error;
-      if (!(failure instanceof SyncCacheOwnerChangedError)) return false;
-      if (activeBinding.current === bindingKey && !recovery.hasFailed()) {
-        setAccepted(null);
-        requireSyncCacheOwnerReload(failure, () => captureProgressLocalLoadError(failure, {
-          operation: "progress_summary_local_load", workspaceId, installationId: owner.installationId,
-        }));
-      }
-      return true;
-    };
-    if (key === null) {
-      if (verified) handleOwnerChange(new SyncCacheOwnerChangedError("The signed-in account does not own this local progress. Reload the page."));
-      return;
-    }
-    const verifyOwner = async (): Promise<string> => {
-      // Foreground verification can publish an account union before the active sync binds it.
-      if (verified && hasInactiveWorkspace && workspaceId !== null && canonicalAccountId !== userId) {
-        const scope = { ...owner, workspaceId };
-        await runWithWorkspaceSyncLock(scope, () => bindReviewModeSyncAccount(scope, verifiedSyncAccount(session), () => {
-          if (!active) throw new DOMException("Progress owner verification stopped.", "AbortError");
-          requireCurrentAccount();
-        }));
-      }
-      await requireCurrent();
-      return canonicalAccountId ?? (await loadProgressOwner(owner)).canonicalAccountId;
-    };
-    void verifyOwner().then((accountId) => {
-      if (!active) return;
-      setAccepted((previous) => {
-        if (previous?.bindingKey === bindingKey && previous.signal === recovery.signal) return previous;
-        return {
-          ...owner, key, bindingKey, canonicalAccountId: accountId,
-          signal: recovery.signal, requireCurrent, handleOwnerChange,
-        };
-      });
-    }).catch((error: unknown) => {
-      if (!active || markIndexedDbOpenRecoveryFailureAndCheckActive(recovery, error) || handleOwnerChange(error)) return;
-      handleOwnerChange(new SyncCacheOwnerChangedError("Cannot verify local progress ownership. Reload the page.", { cause: error }));
-    });
-    return () => {
-      active = false;
-      activeBinding.current = null;
-    };
-  }, [bindingKey, canonicalAccountId, hasInactiveWorkspace, installationId, key, recovery, requireSyncCacheOwnerReload,
-    scopeKey, session, userId, verified, workspaceId]);
-
-  return personal === undefined ? undefined : current;
-}
-
-function ownedReportKey(key: ProgressScopeKey, ownerKey: string): ProgressScopeKey {
-  return `${key}::${ownerKey}`;
-}
-
-export function privateProgressKey(
-  key: ProgressScopeKey | null,
-  owner: ProgressReportOwner | null | undefined,
-): ProgressScopeKey | null {
-  return key === null || owner === null ? null : owner === undefined ? key : ownedReportKey(key, owner.key);
-}
-
-const privateSummaryRequests = new Map<ProgressScopeKey, Readonly<{
-  signal: AbortSignal;
-  request: Promise<ProgressSummaryPayload>;
-}>>();
-
-function requestPrivateSummary(
-  scopeKey: ProgressScopeKey,
-  input: ProgressSummaryInput,
-  owner: ProgressReportOwner,
-): Promise<ProgressSummaryPayload> {
-  const pending = privateSummaryRequests.get(scopeKey);
-  if (pending && !pending.signal.aborted) return pending.request;
-  const request = loadProgressSummary(input, owner).then(async (report) => {
-    owner.signal.throwIfAborted();
-    await owner.requireCurrent();
-    return report;
-  }).finally(() => {
-    if (privateSummaryRequests.get(scopeKey)?.request === request) privateSummaryRequests.delete(scopeKey);
-  });
-  privateSummaryRequests.set(scopeKey, { signal: owner.signal, request });
-  return request;
-}
-
-const privateSummaryConsumers = new Set<Readonly<{
-  scopeKey: ProgressScopeKey;
-  canLoadServerBaseRef: ProgressCanLoadServerBaseRef;
-  dispatch: ProgressSourceDispatch;
-}>>();
-
-export type ProgressHistoryMark = ProgressPracticeHistoryWatermark & Readonly<{ cancellationSequenceId: number }>;
-
-function historyMarks(report: ProgressSummaryPayload | ProgressSeries): ReadonlyArray<ProgressHistoryMark> | undefined {
-  return report.practiceHistoryWatermarks?.map((mark) => ({
-    ...mark,
-    cancellationSequenceId: report.reviewHistoryWatermarks.find((row) => row.workspaceId === mark.workspaceId)?.cancellationSequenceId ?? 0,
-  }));
-}
-
-export async function discoverPracticeHistory(
-  workspaceIds: ReadonlyArray<string>,
-  owner: ProgressReportOwner,
-): Promise<ReadonlyArray<ProgressHistoryMark> | undefined> {
-  const input = buildProgressDateContext(new Date());
-  const scopeKey = ownedReportKey(buildProgressSummaryScopeKey(workspaceIds, input), owner.key);
-  const report = await requestPrivateSummary(scopeKey, input, owner);
-  if (owner.signal.aborted) return;
-  storePersistedProgressSummary(scopeKey, report);
-  publishLeaderboardCoverage(scopeKey, report);
-  for (const consumer of privateSummaryConsumers) {
-    if (consumer.scopeKey !== scopeKey || !consumer.canLoadServerBaseRef.current) continue;
-    consumer.dispatch({
-      type: "summary_server_load_succeeded",
-      scopeKey,
-      serverBase: createProgressSummarySnapshot({ ...report, serverOwner: owner.key }, "server", false),
-      canRenderServerBase: true,
-    });
-  }
-  return historyMarks(report);
-}
-
-type PracticeReportListener = (
-  ownerKey: string,
-  marks: ReadonlyArray<ProgressHistoryMark>,
-  verifiedSummaryScope: ProgressScopeKey,
-) => void;
-const practiceReportListeners = new Set<PracticeReportListener>();
-
-export function subscribeToPracticeReports(listener: PracticeReportListener): () => void {
-  practiceReportListeners.add(listener);
-  return () => { practiceReportListeners.delete(listener); };
-}
-
-type CoverageListener = (scope: ProgressScopeKey, marks: ProgressSummaryPayload["reviewHistoryWatermarks"]) => void;
-const coverageListeners = new Set<CoverageListener>();
-
-export function subscribeToLeaderboardCoverage(listener: CoverageListener): () => void {
-  coverageListeners.add(listener);
-  return () => { coverageListeners.delete(listener); };
-}
-
-function publishLeaderboardCoverage(scope: ProgressScopeKey, report: ProgressSummaryPayload | ProgressSeries): void {
-  for (const listener of coverageListeners) listener(scope, report.reviewHistoryWatermarks);
-}
-
-export function publishProgressHistory(
-  ownerKey: string,
-  summaryScope: ProgressScopeKey,
-  report: ProgressSummaryPayload | ProgressSeries,
-): void {
-  publishLeaderboardCoverage(summaryScope, report);
-  const marks = historyMarks(report);
-  if (!marks) return;
-  for (const listener of practiceReportListeners) listener(ownerKey, marks, summaryScope);
-}
 
 export function loadReportedProgress(
   workspaceIds: ReadonlyArray<string>,
@@ -420,23 +199,6 @@ function selectReportedProgress(
     reviews: personalReviewDays(reviews ?? [], reviews === null ? null : series, local.reviews, reviewSummary),
     lifetime, period, lifetimeMinimum, periodMinimum,
   };
-}
-
-export function readCachedPractice(
-  section: "summary" | "series",
-  key: ProgressScopeKey,
-  generatedAt: string | null,
-): Partial<ProgressPracticePayload> {
-  const raw = readLocalStorageValue(`flashcards-progress-server-${section}:${key}`);
-  if (raw === null) return {};
-  const saved = parseJsonRecord(raw);
-  if (saved.status !== "hit" || saved.value.scopeKey !== key || !isRecord(saved.value.serverBase)
-    || saved.value.serverBase.generatedAt !== generatedAt) return {};
-  try {
-    return parseProgressPractice(saved.value.serverBase, "persisted progress");
-  } catch {
-    return {};
-  }
 }
 
 function streakRankingSummary(
@@ -958,10 +720,19 @@ export function useProgressSummarySourcePipeline(
       }, "server", false),
       canRenderServerBase: canLoadServerBaseRef.current,
     });
-    const consumer = { scopeKey, canLoadServerBaseRef, dispatch };
-    if (owner !== undefined && canLoadServerBase) privateSummaryConsumers.add(consumer);
+    const unsubscribe = owner !== undefined && canLoadServerBase
+      ? subscribeToDiscoveredSummaries(scopeKey, (report, ownerKey) => {
+        if (!canLoadServerBaseRef.current) return;
+        dispatch({
+          type: "summary_server_load_succeeded",
+          scopeKey,
+          serverBase: createProgressSummarySnapshot({ ...report, serverOwner: ownerKey }, "server", false),
+          canRenderServerBase: true,
+        });
+      })
+      : undefined;
     return () => {
-      privateSummaryConsumers.delete(consumer);
+      unsubscribe?.();
       currentScopeKeyRef.current = null;
     };
   }, [canLoadServerBase, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, input.today, owner, scopeKey]);

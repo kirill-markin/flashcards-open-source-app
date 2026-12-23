@@ -10,7 +10,7 @@ import {
 import { bindReviewModeSyncAccount, loadCloudSettings, SyncCacheOwnerChangedError } from "../../../localDb/sync/cloudSettings";
 import { loadStudyState } from "../../../localDb/reviews/studyState";
 import { applyProgressCancellations, withCancellationWriter } from "../../../localDb/progress/effectiveHistory";
-import type { ProgressHistoryMark } from "../../progress/source/pipelines/summarySource";
+import type { ProgressHistoryMark } from "../../progress/source/progressHistoryReports";
 import type { SessionInfo, SyncReviewHistoryPullResult } from "../../../types";
 import { scheduleDeferredProgressRefresh } from "../../progress/invalidation/deferredProgressRefresh";
 import { verifiedSyncAccount } from "../../session/cloud/workspaceSessionCloud";
