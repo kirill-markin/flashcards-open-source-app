@@ -12,8 +12,7 @@ func syncAppliedRemoteChanges(result: CloudSyncResult) -> Bool {
 private extension CloudSyncResult {
     var syncFailureMessage: String? {
         if let failure = self.deferredGuestContentFailure { return Flashcards.errorMessage(error: failure) }
-        guard let studyRejections else { return self.reviewModeSyncIssue }
-        return [self.reviewModeSyncIssue, studyRejections.message].compactMap { $0 }.joined(separator: "\n")
+        return mergedReviewModeIssue(self.reviewModeSyncIssue, studyRejections?.summary.message)
     }
 }
 

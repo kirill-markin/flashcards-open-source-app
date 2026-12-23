@@ -66,8 +66,13 @@
     <string name="review_undo">Undo</string>
     <string name="review_undo_content_description">Undo the last rating or Later action</string>
     <string name="study_sync_unsupported">This server cannot sync study actions or Undo. Your changes are saved on this device.</string>
-    <string name="study_sync_rejected">The server rejected some study actions. The queue has been updated.</string>
-    <string name="review_undo_conflict">The last study action changed and can no longer be undone.</string>
+    <string name="study_sync_rejected">Some study changes weren’t saved.</string>
+    <string name="study_sync_clock_ahead">Some study changes weren’t saved because your device clock was ahead. Check the date and time.</string>
+    <string name="review_undo_conflict">Your study progress changed. You can no longer undo this action.</string>
+    <string name="review_undo_failed">Couldn’t complete Undo.</string>
+    <string name="review_filter_unavailable">The original study filter is no longer available for this card.</string>
+    <string name="review_card_changed">This card changed or is no longer available.</string>
+    <string name="study_sync_pending">Sync needs to finish before you can study this card again.</string>
     <string name="review_later">Later</string>
     <string name="review_later_content_description">Show this card later without rating it</string>
     <string name="review_show_answer">Show answer</string>

@@ -126,6 +126,9 @@ interface StudyDao {
     @Query("SELECT * FROM study_state WHERE ownerKey = :owner AND workspaceId = :workspace")
     suspend fun state(owner: String, workspace: String): StudyState?
 
+    @Query("SELECT reconciliationError FROM study_state WHERE ownerKey = :owner AND workspaceId = :workspace")
+    fun observeRejection(owner: String, workspace: String): Flow<String?>
+
     @Upsert
     suspend fun saveState(state: StudyState)
 
@@ -219,11 +222,10 @@ interface StudyDao {
     suspend fun markBeforeRejection(owner: String, workspace: String)
 
     @Query("""
-        $pending AND o.entityType = 'study_action' AND (p.predatesRejection = 0 OR NOT EXISTS (
-            SELECT 1 FROM study_state WHERE ownerKey = :owner AND workspaceId = :workspace AND reconciliationError IS NOT NULL
-        )) ORDER BY o.rowid DESC LIMIT 20
+        $pending AND o.entityType = 'study_action' AND (p.predatesRejection = 0 OR NOT :reconciling)
+        ORDER BY o.rowid DESC LIMIT 20
     """)
-    suspend fun latest(owner: String, workspace: String): List<OutboxEntryEntity>
+    suspend fun latest(owner: String, workspace: String, reconciling: Boolean): List<OutboxEntryEntity>
 
     @Query("""
         SELECT o.entityId FROM study_pending p JOIN outbox_entries o ON p.operationId = o.outboxEntryId

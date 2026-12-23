@@ -8,7 +8,7 @@ import {
 import { withSyncCacheOwner, type SyncCacheOwner } from "../sync/cloudSettings";
 import type { ConfirmedPracticeTimers } from "../sync/practiceRollback";
 import type { PersistedOutboxRecord } from "../sync/outbox";
-import { requestReviewDeferral, reviewModeScope } from "./reviewModes";
+import { requestReviewDeferral, ReviewCardUnavailableError, reviewModeScope } from "./reviewModes";
 
 export type StudyOwner = SyncCacheOwner & Readonly<{ workspaceId: string }>;
 export type StudyState = ReviewModeScope & Readonly<{
@@ -133,7 +133,7 @@ export function checkSchedule(card: Card, expected: StudySchedule): void {
     }
     return left !== right;
   });
-  if (changed.length > 0) throw new Error(`Study schedule changed for card ${card.cardId}: ${changed.join(", ")}`);
+  if (changed.length > 0) throw new ReviewCardUnavailableError(`Study schedule changed for card ${card.cardId}: ${changed.join(", ")}`);
 }
 
 export function studyExpired(entry: StudyStackEntry, nowMillis: number): boolean {

@@ -1280,6 +1280,8 @@ const nlCatalog: TranslationCatalog = {
       schedulerUnavailable: "Plannerinstellingen van de werkruimte zijn niet geladen",
       storageFull: "Maak ruimte vrij op dit apparaat en probeer het opnieuw.",
       studyChanged: "De kaart of je studievoortgang is gewijzigd. Synchroniseer en probeer het opnieuw.",
+      studyClockAhead: "Sommige wijzigingen in je leervoortgang zijn niet opgeslagen omdat de klok van je apparaat voorliep. Controleer de datum en tijd.",
+      studyRejected: "Sommige wijzigingen in je leervoortgang zijn niet opgeslagen.",
       undoConflict: "Deze actie kon niet ongedaan worden gemaakt omdat je leervoortgang is gewijzigd.",
     },
     leaderboardShortcut: {

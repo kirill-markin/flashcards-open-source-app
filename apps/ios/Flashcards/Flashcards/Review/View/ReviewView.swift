@@ -606,10 +606,7 @@ struct ReviewView: View {
             Text(self.reviewScreen.currentUndoFailure(in: self.store)?.message ?? "")
         }
         .alert(
-            String(
-                localized: "review.sync.rejected", defaultValue: "Some study changes were rejected during sync.",
-                table: reviewCardsStringsTableName
-            ),
+            StudyRejectionSummary.title,
             isPresented: Binding(
                 get: { self.visibleStudyRejections != nil },
                 set: { _ in }
@@ -620,7 +617,9 @@ struct ReviewView: View {
                 self.store.dismissStudyRejections(issues)
             }
         } message: { issues in
-            Text(issues.message)
+            if !issues.summary.details.isEmpty {
+                Text(issues.summary.details)
+            }
         }
         .alert(
             String(localized: "Review wasn't saved", table: reviewCardsStringsTableName),
@@ -1777,14 +1776,6 @@ private struct ReviewStudyButton: View {
         .accessibilityIdentifier(self.identifier)
         .accessibilityLabel(self.accessibilityLabel)
     }
-}
-
-func reviewUndoConflictMessage() -> String {
-    String(
-        localized: "review.undo.conflict",
-        defaultValue: "Study progress changed. This action can no longer be undone.",
-        table: reviewCardsStringsTableName
-    )
 }
 
 private func reviewAnswerButtonIdentifier(rating: ReviewRating) -> String {

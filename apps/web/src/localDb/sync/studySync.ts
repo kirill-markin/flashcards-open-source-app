@@ -221,13 +221,34 @@ function rollbackStudyWrites(
 
 type PushItem = SyncPushResult["operations"][number];
 
+export type StudyFailure = Readonly<{
+  message: string;
+  studyRejection: "undo_conflict" | "clock_skew" | "other";
+}>;
+
+// V1 receipts have no reason code. Match the rejected target or card before formatting diagnostics.
+function isUndoConflict(result: PushItem, cardId: string | undefined): boolean {
+  if (result.entityType !== "study_undo" || !result.error) return false;
+  const target = `Target ${result.entityId} is `;
+  if (result.error.startsWith(target)) {
+    const reason = result.error.slice(target.length);
+    return reason === "already cancelled" || reason === "expired" || reason === "not the latest eligible action"
+      || reason === "unavailable for this user and workspace" || reason.startsWith("invalidated by ");
+  }
+  if (!cardId || !result.error.startsWith(`Card ${cardId} `)) return false;
+  const reason = result.error.slice(`Card ${cardId} `.length);
+  return reason === "is missing, suspended or deleted" || reason === "has a different Review hold"
+    || reason === "is missing the Review hold" || reason === "is missing the previous Review hold"
+    || reason.startsWith("afterSchedule mismatch: ");
+}
+
 export async function settleStudyBatch(
   owner: StudyOwner,
   results: ReadonlyMap<string, PushItem>,
   requireCurrent: () => void,
-): Promise<ReadonlyArray<string>> {
+): Promise<ReadonlyArray<StudyFailure>> {
   const scope = reviewModeScope(owner.workspaceId, owner);
-  const errors = new Map<string, string>();
+  const errors = new Map<string, StudyFailure>();
   await closeDatabaseAfterWrite((database) => runSyncCacheWrite(database, [
     "studyState", "studyCancellations", "outbox", "cards", "reviewDeferrals", "reviewEvents", "practiceAnswers", "workspaceSyncState",
     "progressDailyCounts",
@@ -249,11 +270,19 @@ export async function settleStudyBatch(
           || (operation.entityType !== "study_action" && operation.entityType !== "study_undo")) continue;
         const result = results.get(operationId);
         const parent = operation.dependsOnOperationId;
-        if (parent !== null && errors.has(parent)) {
-          if (result && result.status !== "rejected") throw new Error(`Server accepted ${operationId} after rejecting ${parent}`);
-          errors.set(operationId, `Study operation ${operationId} depends on rejected ${parent}`);
-        } else if (result?.status === "rejected") {
-          errors.set(operationId, `Rejected ${operation.entityType} ${operationId} for card ${record.studyCardId}: ${result.error}`);
+        const rejectedParent = parent !== null && errors.has(parent);
+        const rejectedTarget = operation.entityType === "study_undo" && errors.has(operation.entityId);
+        if (rejectedParent && result && result.status !== "rejected") {
+          throw new Error(`Server accepted ${operationId} after rejecting ${parent}`);
+        }
+        if (rejectedParent || result?.status === "rejected") {
+          // The server checks the tap time and Undo target before the dependency.
+          const dependency = rejectedParent ? ` (depends on rejected ${parent})` : "";
+          errors.set(operationId, {
+            message: `Rejected ${operation.entityType} ${operationId} for card ${record.studyCardId}${dependency}: ${result?.error ?? "No receipt"}`,
+            studyRejection: result?.error === "Study tap exceeds server time by more than five minutes" ? "clock_skew"
+              : result && !rejectedTarget && isUndoConflict(result, record.studyCardId) ? "undo_conflict" : "other",
+          });
         } else {
           if (result) {
             if (operation.entityType === "study_action") {
@@ -277,7 +306,7 @@ export async function settleStudyBatch(
           recoveryCards.add(record.studyEntry.payload.cardId);
         }
         // The target may still be above older entries, but not subsequent taps.
-        if (operation.entityType === "study_undo" && !errors.has(operation.entityId)) afterRefusedUndo = new Set();
+        if (operation.entityType === "study_undo" && !rejectedTarget) afterRefusedUndo = new Set();
         rejected.push(record);
       }
       if (rejected.length > 0) rollbackStudyWrites(transaction, next, scope, rejected);

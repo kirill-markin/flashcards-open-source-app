@@ -1280,6 +1280,8 @@ const fiCatalog: TranslationCatalog = {
       schedulerUnavailable: "Työtilan ajastimen asetuksia ei ole ladattu",
       storageFull: "Vapauta tilaa laitteella ja yritä uudelleen.",
       studyChanged: "Kortti tai opiskelun edistyminen on muuttunut. Synkronoi ja yritä uudelleen.",
+      studyClockAhead: "Osa opiskelun edistymistä koskevista muutoksista jäi tallentamatta, koska laitteesi kello oli edellä. Tarkista päivämäärä ja kellonaika.",
+      studyRejected: "Osa opiskelun edistymistä koskevista muutoksista jäi tallentamatta.",
       undoConflict: "Toimintoa ei voitu kumota, koska opiskelun edistyminen on muuttunut.",
     },
     leaderboardShortcut: {

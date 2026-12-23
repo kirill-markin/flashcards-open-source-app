@@ -1298,6 +1298,8 @@ const slCatalog: TranslationCatalog = {
       schedulerUnavailable: "Nastavitve razporejanja delovnega prostora niso naložene",
       storageFull: "Sprostite prostor v napravi in poskusite znova.",
       studyChanged: "Kartica ali napredek pri učenju se je spremenil. Sinhronizirajte in poskusite znova.",
+      studyClockAhead: "Nekatere spremembe napredka pri učenju se niso shranile, ker je ura v napravi prehitevala. Preverite datum in čas.",
+      studyRejected: "Nekatere spremembe napredka pri učenju se niso shranile.",
       undoConflict: "Dejanja ni bilo mogoče razveljaviti, ker se je napredek pri učenju spremenil.",
     },
     leaderboardShortcut: {

@@ -9,6 +9,8 @@ import com.flashcardsopensourceapp.data.local.database.review.StudyScheduleRecei
 import com.flashcardsopensourceapp.data.local.model.review.StudyAction
 import com.flashcardsopensourceapp.data.local.model.review.StudyEntry
 import com.flashcardsopensourceapp.data.local.model.review.StudyPage
+import com.flashcardsopensourceapp.data.local.model.review.StudyRejectionFeedback
+import com.flashcardsopensourceapp.data.local.model.review.StudyRejectionReason
 import com.flashcardsopensourceapp.data.local.model.review.StudySettlement
 import com.flashcardsopensourceapp.data.local.model.review.kind
 import com.flashcardsopensourceapp.data.local.model.review.studyJson
@@ -18,8 +20,22 @@ import com.flashcardsopensourceapp.data.local.database.progress.PersonalReview
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.changeReviewVisibility
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.reviewLocalDate
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import org.json.JSONObject
+
+// Reconciliation and UI delivery finish independently, in either order, on the same scoped Room row.
+@Serializable
+internal data class StudyRejection(val reason: String?, val feedback: StudyRejectionFeedback?) {
+    fun encode(): String? = if (reason == null && feedback == null) null else studyJson.encodeToString(this)
+}
+
+internal fun String?.studyRejection(): StudyRejection = when {
+    this == null -> StudyRejection(null, null)
+    // Plain-text rows predate typed feedback and cannot reliably distinguish mixed rejections.
+    startsWith("Study operation '") -> StudyRejection(this, StudyRejectionFeedback(null, setOf(StudyRejectionReason.OTHER)))
+    else -> studyJson.decodeFromString(this)
+}
 
 internal suspend fun AppDatabase.applyStudyPage(
     owner: String, workspace: String, after: Long, page: StudyPage, deviceAheadMillis: Long?, now: Long
@@ -74,6 +90,21 @@ private fun List<StudyEntry>.accept(entry: StudyEntry): List<StudyEntry> {
     return listOf(entry) + filter { it.position < 20 }.map { it.copy(position = it.position + 1) }
 }
 
+// Study v1 sends prose instead of a reason code. Only classify known refusals of this exact Undo.
+private fun OutboxEntryEntity.isUndoConflict(cardId: String, reason: String): Boolean {
+    if (entityType != "study_undo") return false
+    return reason == "Target $entityId is already cancelled" ||
+        reason == "Target $entityId is not the latest eligible action" ||
+        reason == "Target $entityId is expired" ||
+        reason == "Target $entityId is unavailable for this user and workspace" ||
+        reason.startsWith("Target $entityId is invalidated by ") ||
+        reason == "Card $cardId is missing, suspended or deleted" ||
+        reason == "Card $cardId has a different Review hold" ||
+        reason == "Card $cardId is missing the Review hold" ||
+        reason == "Card $cardId is missing the previous Review hold" ||
+        reason.startsWith("Card $cardId afterSchedule mismatch: ")
+}
+
 internal suspend fun AppDatabase.settleStudy(
     owner: String, workspace: String, installation: String, acceptedIds: List<String>, failures: Map<String, String>,
     refresh: Boolean, invalidations: List<StudyInvalidationTarget>
@@ -85,6 +116,7 @@ internal suspend fun AppDatabase.settleStudy(
     var stack = state.entries()
     val refreshCards = state?.refreshCardsJson?.let { studyJson.decodeFromString<Set<String>>(it) }.orEmpty().toMutableSet()
     val rejected = failures.toMutableMap()
+    val reasons = mutableSetOf<StudyRejectionReason>()
     if (failures.isNotEmpty()) {
         dao.markBeforeRejection(owner, workspace)
         val affected = dao.writes(owner, workspace).filter { row ->
@@ -99,7 +131,14 @@ internal suspend fun AppDatabase.settleStudy(
             "Inconsistent study receipts in '$workspace' for ${rejected.keys}."
         }
         for (row in affected.asReversed()) {
-            refreshCards.add(row.studyEntry().payload.cardId)
+            val cardId = row.studyEntry().payload.cardId
+            val error = rejected.getValue(row.outboxEntryId)
+            reasons += when {
+                error == "Study tap exceeds server time by more than five minutes" -> StudyRejectionReason.CLOCK_AHEAD
+                row.entityId !in rejected && row.isUndoConflict(cardId, error) -> StudyRejectionReason.UNDO_CONFLICT
+                else -> StudyRejectionReason.OTHER
+            }
+            refreshCards.add(cardId)
             rollbackStudy(owner, row)
         }
         rejected.keys.chunked(500).forEach { outboxDao().deleteOutboxEntries(it) }
@@ -139,19 +178,23 @@ internal suspend fun AppDatabase.settleStudy(
         }
     }
     if (acceptedIds.isNotEmpty()) outboxDao().deleteOutboxEntries(acceptedIds)
-    if (state == null && acceptedIds.isEmpty() && rejected.isEmpty()) {
-        return StudySettlement(owner, workspace, acceptedIds, rejected)
-    }
-    val reason = rejected.takeIf { it.isNotEmpty() }?.entries?.joinToString(" ") { (id, error) ->
-        "Study operation '$id' rejected. $error"
+    val settlement = StudySettlement(owner, workspace, acceptedIds, rejected)
+    if (state == null && acceptedIds.isEmpty() && rejected.isEmpty()) return settlement
+    val rejection = if (rejected.isEmpty()) state?.reconciliationError else {
+        val previous = state?.reconciliationError.studyRejection()
+        val reason = rejected.entries.joinToString(" ") { (id, error) -> "Study operation '$id' rejected. $error" }
+        StudyRejection(
+            listOfNotNull(previous.reason, reason).joinToString(" "),
+            StudyRejectionFeedback(rejected.keys.first(), previous.feedback?.reasons.orEmpty() + reasons)
+        ).encode()
     }
     dao.saveState(StudyState(
         owner, workspace, studyJson.encodeToString(stack), state?.cancellationCursor ?: 0L,
         refreshCards.takeIf { it.isNotEmpty() }?.let { studyJson.encodeToString(it) },
-        listOfNotNull(state?.reconciliationError, reason).takeIf { it.isNotEmpty() }?.joinToString(" "),
+        rejection,
         state?.deviceAheadMillis, state?.stackReceivedAtMillis, state?.replayCancellations == true
     ))
-    return StudySettlement(owner, workspace, acceptedIds, rejected)
+    return settlement
 }
 
 internal suspend fun AppDatabase.retireReviewOwner(owner: String, successor: String, workspace: String) {

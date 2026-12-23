@@ -212,7 +212,7 @@ extension CloudSyncRunner {
                     for result in rejectedPractice {
                         guard let store else { throw CancellationError() }
                         try self.database.outboxStore.recordPracticeRejection(
-                            scope: store.scope, operationId: result.operationId, message: result.rejectionMessage
+                            scope: store.scope, operationId: result.operationId, message: result.rejectionDiagnostic
                         )
                     }
                     try self.database.outboxStore.releaseGuestDemoCleanupClaims(
@@ -220,7 +220,7 @@ extension CloudSyncRunner {
                     )
                     try self.database.markOutboxEntriesFailed(
                         operationIds: rejectedOperationIds,
-                        message: retryableResults.map(\.rejectionMessage).joined(separator: "; ")
+                        message: retryableResults.map(\.rejectionDiagnostic).joined(separator: "; ")
                     )
                 }
             }
@@ -301,14 +301,27 @@ extension CloudSyncRunner {
                 acknowledgedReviewScheduleImpactingOperationCount += acknowledgedReviewScheduleImpactingCount
             }
 
+            let legacyRejections = rejectedDeferrals + rejectedPractice
             if !retryableResults.isEmpty {
-                let rejectionMessage = rejectedResults.map(\.rejectionMessage).joined(separator: "; ")
-                throw LocalStoreError.validation("Cloud sync rejected one or more operations: \(rejectionMessage)")
-            }
-            for rejection in rejectedDeferrals + rejectedPractice {
-                reviewModeIssue = mergedReviewModeIssue(
-                    reviewModeIssue, "Cloud sync rejected a review action. \(rejection.rejectionMessage)"
+                let details = rejectedResults.map(\.rejectionDiagnostic).joined(separator: "; ")
+                guard !rejectedStudy.isEmpty || !legacyRejections.isEmpty else {
+                    throw LocalStoreError.validation("Cloud sync rejected one or more operations: \(details)")
+                }
+                let summary = StudyRejectionSummary(diagnostics: (rejectedStudy + legacyRejections).map(\.rejectionDiagnostic))
+                let pending = String(
+                    localized: "review.sync.pending", defaultValue: "Other changes are still pending. Sync again.",
+                    table: "ReviewCards"
                 )
+                throw studyValidationError(message: summary.message + "\n" + pending, detail: details)
+            }
+            if !legacyRejections.isEmpty {
+                let diagnostics = legacyRejections.map(\.rejectionDiagnostic)
+                logCloudFlowPhase(
+                    phase: .initialPush, outcome: "failure", workspaceId: workspaceId, installationId: installationId,
+                    errorMessage: diagnostics.joined(separator: "; ")
+                )
+                let summary = StudyRejectionSummary(diagnostics: diagnostics)
+                reviewModeIssue = mergedReviewModeIssue(reviewModeIssue, summary.message)
             }
         }
     }
@@ -385,12 +398,6 @@ extension CloudSyncRunner {
                 workspaceId: workspaceId, cardId: cardId, isReviewable: isReviewable
             )
         }
-    }
-}
-
-private extension SyncOperationResult {
-    var rejectionMessage: String {
-        "\(self.operationId): \(self.error ?? "Unknown rejection")"
     }
 }
 

@@ -156,7 +156,7 @@ struct CloudSyncTrigger: Hashable, Sendable {
 struct StudyRejections: Hashable, Sendable {
     let scope: ReviewModeScope
     let issueIds: [String]
-    let message: String
+    let summary: StudyRejectionSummary
 }
 
 struct StudyHistoryRefresh: Hashable, Sendable {

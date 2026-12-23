@@ -1280,6 +1280,8 @@ const daCatalog: TranslationCatalog = {
       schedulerUnavailable: "Arbejdsområdets planlæggerindstillinger er ikke indlæst",
       storageFull: "Frigør plads på enheden, og prøv igen.",
       studyChanged: "Kortet eller dine studiefremskridt har ændret sig. Synkroniser, og prøv igen.",
+      studyClockAhead: "Nogle ændringer i dine studiefremskridt blev ikke gemt, fordi uret på din enhed gik for hurtigt. Tjek dato og klokkeslæt.",
+      studyRejected: "Nogle ændringer i dine studiefremskridt blev ikke gemt.",
       undoConflict: "Handlingen kunne ikke fortrydes, fordi dine fremskridt har ændret sig.",
     },
     leaderboardShortcut: {

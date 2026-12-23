@@ -1280,6 +1280,8 @@ const viCatalog: TranslationCatalog = {
       schedulerUnavailable: "Chưa tải được cài đặt lập lịch của không gian làm việc",
       storageFull: "Hãy giải phóng dung lượng trên thiết bị này rồi thử lại.",
       studyChanged: "Thẻ hoặc tiến độ học đã thay đổi. Hãy đồng bộ rồi thử lại.",
+      studyClockAhead: "Một số thay đổi về tiến độ học không được lưu vì đồng hồ trên thiết bị chạy nhanh hơn giờ thực tế. Hãy kiểm tra ngày và giờ.",
+      studyRejected: "Một số thay đổi về tiến độ học không được lưu.",
       undoConflict: "Không thể hoàn tác thao tác này vì tiến độ học đã thay đổi.",
     },
     leaderboardShortcut: {

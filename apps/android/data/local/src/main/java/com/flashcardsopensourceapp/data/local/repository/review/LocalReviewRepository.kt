@@ -3,13 +3,17 @@ package com.flashcardsopensourceapp.data.local.repository.review
 import android.net.Uri
 import android.util.Log
 import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.model.review.StudyFilterUnavailableException
+import com.flashcardsopensourceapp.data.local.model.review.StudyRejectionFeedback
 import com.flashcardsopensourceapp.data.local.model.review.StudySettlement
+import com.flashcardsopensourceapp.data.local.model.review.StudyUndoConflictException
 import com.flashcardsopensourceapp.data.local.model.review.makeReviewAnswerOptions
 import com.flashcardsopensourceapp.data.local.model.review.reviewFilter
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.buildClientWorkspaceReplicaId
 import com.flashcardsopensourceapp.data.local.cloud.sync.enqueueStudy
 import com.flashcardsopensourceapp.data.local.cloud.sync.localStudyReplica
 import com.flashcardsopensourceapp.data.local.cloud.sync.previousDeadline
+import com.flashcardsopensourceapp.data.local.cloud.sync.studyRejection
 import com.flashcardsopensourceapp.data.local.cloud.sync.studyTop
 import com.flashcardsopensourceapp.data.local.model.review.StudyAction
 import com.flashcardsopensourceapp.data.local.model.review.studySchedule
@@ -103,7 +107,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -497,7 +500,22 @@ class LocalReviewRepository(
     override fun currentReviewTiming(): ReviewTimingPreferences = preferencesStore.preferencesWithSubmittedTiming().reviewTiming
 
     override fun observeStudySettlements(scope: ReviewActionScope): Flow<StudySettlement> =
-        syncLocalStore.studySettlements.filter { it.owner == scope.owner.key && it.workspace == scope.workspaceId }
+        syncLocalStore.observeStudySettlements(scope.owner.key, scope.workspaceId)
+
+    override fun observeStudyRejections(scope: ReviewActionScope): Flow<StudyRejectionFeedback> =
+        database.studyDao().observeRejection(scope.owner.key, scope.workspaceId)
+            .map { it.studyRejection().feedback }.distinctUntilChanged().filterNotNull().flowOn(Dispatchers.IO)
+
+    override suspend fun acknowledgeStudyRejection(scope: ReviewActionScope, feedback: StudyRejectionFeedback) {
+        database.withTransaction {
+            val dao = database.studyDao()
+            val state = dao.state(scope.owner.key, scope.workspaceId) ?: return@withTransaction
+            val rejection = state.reconciliationError.studyRejection()
+            if (rejection.feedback == feedback) {
+                dao.saveState(state.copy(reconciliationError = rejection.copy(feedback = null).encode()))
+            }
+        }
+    }
 
     override fun observeStudyUnsupported(scope: ReviewActionScope): Flow<Boolean> =
         preferencesStore.observeReviewSyncWarning().map {
@@ -974,14 +992,20 @@ class LocalReviewRepository(
         scope.requireCurrent(database, preferencesStore)
         if (filter is StudyFilter.Deck) {
             val deck = database.deckDao().loadDeck(filter.deckId)
-            check(deck != null && deck.workspaceId == scope.workspaceId && deck.deletedAtMillis == null) {
-                "Study deck '${filter.deckId}' is unavailable in workspace '${scope.workspaceId}'."
+            if (deck == null || deck.workspaceId != scope.workspaceId || deck.deletedAtMillis != null) {
+                throw StudyFilterUnavailableException(
+                    "Study deck '${filter.deckId}' is unavailable in workspace '${scope.workspaceId}'."
+                )
             }
         }
         // A restored front remains pinned even when an edit changed its tags.
         val selected = if (filter is StudyFilter.CatalogImport) filter.reviewFilter() else ReviewFilter.AllCards
-        return database.loadSelectedActiveCard(scope.workspaceId, selected, cardId)
-            ?: throw CardUnavailableException(cardId)
+        return database.loadSelectedActiveCard(scope.workspaceId, selected, cardId) ?: when (filter) {
+            is StudyFilter.CatalogImport -> throw StudyFilterUnavailableException(
+                "Study import '${filter.importId}' no longer contains active card '$cardId' in '${scope.workspaceId}'."
+            )
+            else -> throw CardUnavailableException(cardId)
+        }
     }
 
     private suspend fun presentedStudyCard(scope: ReviewActionScope, filter: StudyFilter, card: ReviewCard): CardSummary {
@@ -1096,16 +1120,21 @@ class LocalReviewRepository(
         scope.requireCurrent(database, preferencesStore)
         val owner = scope.owner.key
         val target = database.studyTop(owner, scope.workspaceId, maxOf(tappedAtMillis, timeProvider.currentTimeMillis()))?.entry
-        check(target != null && target.actionId == targetActionId) {
-            "Cannot undo '$targetActionId' in '${scope.workspaceId}'. Current action is '${target?.actionId}'."
+        if (target == null || target.actionId != targetActionId) {
+            throw StudyUndoConflictException(
+                "Cannot undo '$targetActionId' in '${scope.workspaceId}'. Current action is '${target?.actionId}'."
+            )
         }
         val payload = target.payload
         val summary = studyCard(scope, payload.filter, payload.cardId)
         val current = requireNotNull(database.cardDao().loadCard(payload.cardId))
         val restored = when (payload) {
             is StudyAction.ReviewRating -> {
-                check(current.studySchedule().matches(payload.afterSchedule)) {
-                    "Cannot undo '$targetActionId' on '${current.cardId}'. Expected ${payload.afterSchedule}, got ${current.studySchedule()}."
+                val schedule = current.studySchedule()
+                if (!schedule.matches(payload.afterSchedule)) {
+                    throw StudyUndoConflictException(
+                        "Cannot undo '$targetActionId' on '${current.cardId}'. Expected ${payload.afterSchedule}, got $schedule."
+                    )
                 }
                 current.withSchedule(payload.beforeSchedule).copy(
                     updatedAtMillis = syncLocalStore.nextCardMutationTime(current, tappedAtMillis)
@@ -1120,8 +1149,11 @@ class LocalReviewRepository(
                 } else {
                     deadline <= tappedAtMillis && hold.fsrsLastReviewedAtMillis == current.fsrsLastReviewedAtMillis
                 }
-                check(matchesHold && current.fsrsLastReviewedAtMillis == payload.fsrsLastReviewedAt?.let(::studyMillis)
-                ) { "Cannot undo Later '$targetActionId'. The schedule or hold changed for '${current.cardId}'." }
+                if (!matchesHold || current.fsrsLastReviewedAtMillis != payload.fsrsLastReviewedAt?.let(::studyMillis)) {
+                    throw StudyUndoConflictException(
+                        "Cannot undo Later '$targetActionId'. The schedule or hold changed for '${current.cardId}'."
+                    )
+                }
                 current
             }
             else -> current

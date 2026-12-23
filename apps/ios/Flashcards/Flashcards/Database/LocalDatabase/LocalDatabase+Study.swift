@@ -42,15 +42,23 @@ extension LocalDatabase {
         guard config.mode == owner.configurationMode,
               equivalentStoredCloudApiBaseUrls(configuration: config).contains(owner.apiBaseUrl),
               try workspaceSettingsStore.loadWorkspace().workspaceId == workspaceId else {
-            throw LocalStoreError.validation("Study account or workspace changed before saving card \(cardId)")
+            throw StudyConflict.unavailable.validationError("Study account or workspace changed before saving card \(cardId)")
         }
         try outboxStore.assertCardMaintenanceAllowsSnapshotWrites(workspaceId: workspaceId)
         guard let card = try cardStore.loadOptionalCardIncludingDeleted(workspaceId: workspaceId, cardId: cardId),
-              card.isReviewable else { throw LocalStoreError.validation("Study card \(cardId) is unavailable") }
-        guard try core.scalarInt(
-            sql: "SELECT COUNT(*) FROM study_repairs WHERE workspace_id = ? AND owner_id = ? AND card_id = ? AND reason IS NOT NULL",
+              card.isReviewable else {
+            throw StudyConflict.unavailable.validationError("Study card \(cardId) is unavailable")
+        }
+        if let reason = try core.scalarOptionalText(
+            sql: "SELECT (SELECT reason FROM study_repairs WHERE workspace_id = ? AND owner_id = ? AND card_id = ?)",
             values: owner.scope.bindings + [.text(cardId)]
-        ) == 0 else { throw LocalStoreError.validation("Sync required after a rejected study change for card \(cardId)") }
+        ) {
+            let summary = StudyRejectionSummary(diagnostics: [reason])
+            throw studyValidationError(
+                message: summary.message + "\n" + StudyConflict.syncRequired.message,
+                detail: "Sync required for card \(cardId): \(reason)"
+            )
+        }
         return card
     }
 
@@ -59,7 +67,7 @@ extension LocalDatabase {
         if let query = selection.studyTagQuery { return query }
         let query = try loadResolvedReviewQuery(workspaceId: workspaceId, reviewFilter: selection)
         guard query.reviewFilter == selection else {
-            throw LocalStoreError.validation("Study filter \(selection.id) is unavailable in workspace \(workspaceId)")
+            throw StudyConflict.selection.validationError("Study filter \(selection.id) is unavailable in workspace \(workspaceId)")
         }
         return query
     }
@@ -69,7 +77,7 @@ extension LocalDatabase {
         var decks: [Deck] = []
         if case .deck(let id) = selection {
             guard let deck = try loadOptionalDeck(workspaceId: card.workspaceId, deckId: id) else {
-                throw LocalStoreError.validation("Study deck \(id) is unavailable in workspace \(card.workspaceId)")
+                throw StudyConflict.selection.validationError("Study deck \(id) is unavailable in workspace \(card.workspaceId)")
             }
             decks = [deck]
         }
@@ -77,7 +85,7 @@ extension LocalDatabase {
             ? cardMatchesResolvedReviewFilter(reviewFilter: selection, decks: decks, card: card)
             : selection.allowsRestoredCard(card)
         guard matches else {
-            throw LocalStoreError.validation("Card \(card.cardId) left study filter \(selection.id)")
+            throw StudyConflict.selection.validationError("Card \(card.cardId) left study filter \(selection.id)")
         }
     }
 
@@ -124,7 +132,11 @@ extension LocalDatabase {
         return try withReviewModeTransaction(scope: scope) { store in
             let card = try studyCard(owner: owner, cardId: cardSnapshot.cardId)
             if let restoredByOperationId, try isRejectedStudyOperation(scope: scope, operationId: restoredByOperationId) {
-                throw LocalStoreError.validation("Undo \(restoredByOperationId) was rejected for card \(card.cardId)")
+                let issues = try store.pendingStudyRejections()
+                throw studyValidationError(
+                    message: issues?.summary.message(for: restoredByOperationId) ?? StudyRejectionSummary.title,
+                    detail: "Undo \(restoredByOperationId) was rejected for card \(card.cardId)"
+                )
             }
             try validateStudySelection(filter, card: card, restoredByOperationId: restoredByOperationId)
             guard cardSnapshot.workspaceId == scope.workspaceId else { throw CancellationError() }
@@ -177,11 +189,11 @@ extension LocalDatabase {
                 payload.delaySeconds = delay
             }
             if payload.kind.isReview {
-                try StudySchedule(card: cardSnapshot).requireMatch(card: card)
+                try StudySchedule(card: cardSnapshot).requireMatch(card: card, conflict: .cardChanged)
                 guard try reviewAvailable(
                     card: card, store: store, now: occurredAt, restoredByOperationId: restoredByOperationId
                 ) else {
-                    throw LocalStoreError.validation("Card \(card.cardId) is no longer available for Review")
+                    throw StudyConflict.cardChanged.validationError("Card \(card.cardId) is no longer available for Review")
                 }
                 payload.maintenanceRevision = cardSnapshot.metadata.maintenanceRevision ?? 0
                 if let hold = try store.loadReviewDeferral(cardId: card.cardId),
@@ -214,14 +226,14 @@ extension LocalDatabase {
         let change = try withReviewModeTransaction(scope: owner.scope) { store in
             let top = try store.topStudyAction(now: now)
             guard let entry = top, entry.actionId == targetActionId else {
-                throw LocalStoreError.validation("Cannot undo \(targetActionId), current target: \(top?.actionId ?? "none")")
+                throw StudyConflict.undo.validationError("Cannot undo \(targetActionId), current target: \(top?.actionId ?? "none")")
             }
             let payload = entry.payload
             let card = try studyCard(owner: owner, cardId: payload.cardId)
             let undoId = UUID()
             let query = try loadStudyQuery(workspaceId: card.workspaceId, filter: payload.filter)
             guard query.reviewFilter.allowsRestoredCard(card) else {
-                throw LocalStoreError.validation(
+                throw StudyConflict.selection.validationError(
                     "Study filter \(query.reviewFilter.id) is unavailable for card \(card.cardId), cannot undo \(targetActionId)"
                 )
             }
@@ -234,14 +246,14 @@ extension LocalDatabase {
                 let expected = try payload.deferredUntil.map(studyTimestamp)
                 let expired = expected.map { $0 <= epochMillis(date: now) } == true && deadline == nil
                 guard deadline == expected || expired else {
-                    throw LocalStoreError.validation("Review hold changed for \(card.cardId), cannot undo \(targetActionId)")
+                    throw StudyConflict.undo.validationError("Review hold changed for \(card.cardId), cannot undo \(targetActionId)")
                 }
                 if let after = payload.afterSchedule, let before = payload.beforeSchedule {
-                    try after.requireMatch(card: card)
+                    try after.requireMatch(card: card, conflict: .undo)
                     try before.persist(core: core, workspaceId: card.workspaceId, cardId: card.cardId)
                     updated = before.applying(to: card, maintenanceRevision: card.metadata.maintenanceRevision)
                 } else if try payload.fsrsLastReviewedAt?.wrappedValue != StudySchedule(card: card).fsrsLastReviewedAt {
-                    throw LocalStoreError.validation("Review Later basis changed for \(card.cardId), cannot undo \(targetActionId)")
+                    throw StudyConflict.undo.validationError("Review Later basis changed for \(card.cardId), cannot undo \(targetActionId)")
                 }
                 try store.setStudyHold(card: updated, deadline: entry.previousDeferredUntil, operationId: id, timestamp: stamp)
             }

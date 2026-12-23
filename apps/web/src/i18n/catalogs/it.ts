@@ -1280,6 +1280,8 @@ const itCatalog: TranslationCatalog = {
       schedulerUnavailable: "Le impostazioni del pianificatore dell’area di lavoro non sono state caricate",
       storageFull: "Libera spazio sul dispositivo e riprova.",
       studyChanged: "La carta o i progressi nello studio sono cambiati. Sincronizza e riprova.",
+      studyClockAhead: "Alcune modifiche ai tuoi progressi non sono state salvate perché l’orologio del dispositivo era avanti. Controlla la data e l’ora.",
+      studyRejected: "Alcune modifiche ai tuoi progressi non sono state salvate.",
       undoConflict: "Impossibile annullare questa azione perché i tuoi progressi sono cambiati.",
     },
     leaderboardShortcut: {

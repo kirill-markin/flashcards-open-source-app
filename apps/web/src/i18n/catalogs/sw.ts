@@ -1280,6 +1280,8 @@ const swCatalog: TranslationCatalog = {
       schedulerUnavailable: "Mipangilio ya kipanga ratiba ya nafasi ya kazi haijapakiwa",
       storageFull: "Tengeneza nafasi kwenye kifaa hiki na ujaribu tena.",
       studyChanged: "Kadi au maendeleo ya masomo yamebadilika. Sawazisha na ujaribu tena.",
+      studyClockAhead: "Baadhi ya mabadiliko katika maendeleo yako ya kujifunza hayakuhifadhiwa kwa sababu saa ya kifaa chako ilikuwa mbele. Angalia tarehe na saa.",
+      studyRejected: "Baadhi ya mabadiliko katika maendeleo yako ya kujifunza hayakuhifadhiwa.",
       undoConflict: "Hatua hii haikuweza kutenduliwa kwa sababu maendeleo yako ya kujifunza yamebadilika.",
     },
     leaderboardShortcut: {

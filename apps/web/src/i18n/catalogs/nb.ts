@@ -1280,6 +1280,8 @@ const nbCatalog: TranslationCatalog = {
       schedulerUnavailable: "Planleggerinnstillingene for arbeidsområdet er ikke lastet inn",
       storageFull: "Frigjør plass på enheten og prøv igjen.",
       studyChanged: "Kortet eller læringsframgangen har endret seg. Synkroniser og prøv igjen.",
+      studyClockAhead: "Noen endringer i læringsfremdriften ble ikke lagret fordi klokken på enheten gikk for fort. Sjekk dato og klokkeslett.",
+      studyRejected: "Noen endringer i læringsfremdriften ble ikke lagret.",
       undoConflict: "Handlingen kunne ikke angres fordi fremdriften din har endret seg.",
     },
     leaderboardShortcut: {

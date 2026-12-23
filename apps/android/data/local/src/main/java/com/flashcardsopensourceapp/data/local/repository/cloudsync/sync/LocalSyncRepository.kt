@@ -271,7 +271,7 @@ class LocalSyncRepository(
             val previousCloudState = initialCloudSettings.cloudState
             emitAutoSyncRequested(autoSyncRequest = autoSyncRequest)
             if (preferencesStore.currentAccountDeletionState() != AccountDeletionState.Hidden) {
-                emitAutoSyncSuccess(autoSyncRequest = autoSyncRequest)
+                emitAutoSyncSuccess(autoSyncRequest, studyRejected = false)
                 return@runExclusive
             }
             val reconciliation = try {
@@ -350,7 +350,7 @@ class LocalSyncRepository(
                     lastSuccessfulSyncAtMillis = System.currentTimeMillis(),
                     lastErrorMessage = ""
                 )
-                emitAutoSyncSuccess(autoSyncRequest = autoSyncRequest)
+                emitAutoSyncSuccess(autoSyncRequest, studyRejected = false)
                 return@runExclusive
             }
             if (
@@ -370,7 +370,7 @@ class LocalSyncRepository(
                         lastSuccessfulSyncAtMillis = syncStatusState.value.lastSuccessfulSyncAtMillis,
                         lastErrorMessage = ""
                     )
-                    emitAutoSyncSuccess(autoSyncRequest = autoSyncRequest)
+                    emitAutoSyncSuccess(autoSyncRequest, studyRejected = false)
                     return@runExclusive
                 }
             }
@@ -400,7 +400,7 @@ class LocalSyncRepository(
                     practiceHistorySync
                 }
                 val startedAtNanos = System.nanoTime()
-                runCloudSyncCore(
+                val result = runCloudSyncCore(
                     cloudSettings = cloudSettings,
                     workspaceId = syncTarget.workspaceId,
                     syncSession = syncTarget.session,
@@ -439,7 +439,7 @@ class LocalSyncRepository(
                     lastSuccessfulSyncAtMillis = System.currentTimeMillis(),
                     lastErrorMessage = ""
                 )
-                emitAutoSyncSuccess(autoSyncRequest = autoSyncRequest)
+                emitAutoSyncSuccess(autoSyncRequest, result.studyRejected)
             } catch (error: CancellationException) {
                 syncStatusState.value = SyncStatusSnapshot(
                     status = SyncStatus.Idle,
@@ -520,7 +520,7 @@ class LocalSyncRepository(
         }
         syncStatusState.value = syncStatusState.value.copy(status = SyncStatus.Idle, lastErrorMessage = "")
         if (autoSyncRequest == null) throw deletion
-        emitAutoSyncSuccess(autoSyncRequest)
+        emitAutoSyncSuccess(autoSyncRequest, studyRejected = false)
     }
 
     private fun historyPageStore(target: CloudSyncTarget): SyncHistoryPageStore? {
@@ -552,7 +552,7 @@ class LocalSyncRepository(
         )
     }
 
-    private fun emitAutoSyncSuccess(autoSyncRequest: AutoSyncRequest?) {
+    private fun emitAutoSyncSuccess(autoSyncRequest: AutoSyncRequest?, studyRejected: Boolean) {
         if (autoSyncRequest == null) {
             return
         }
@@ -562,7 +562,8 @@ class LocalSyncRepository(
                 completion = AutoSyncCompletion(
                     request = autoSyncRequest,
                     completedAtMillis = System.currentTimeMillis(),
-                    outcome = AutoSyncOutcome.Succeeded
+                    outcome = AutoSyncOutcome.Succeeded,
+                    studyRejected = studyRejected
                 )
             )
         )
@@ -581,6 +582,7 @@ class LocalSyncRepository(
                 completion = AutoSyncCompletion(
                     request = autoSyncRequest,
                     completedAtMillis = System.currentTimeMillis(),
+                    studyRejected = false,
                     outcome = AutoSyncOutcome.Failed(
                         message = error.message ?: "Cloud sync failed."
                     )

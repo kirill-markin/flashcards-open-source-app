@@ -1280,6 +1280,8 @@ const zuCatalog: TranslationCatalog = {
       schedulerUnavailable: "Izilungiselelo zesihleli sendawo yokusebenza azilayishiwe",
       storageFull: "Khulula isikhala kule divayisi bese uzama futhi.",
       studyChanged: "Ikhadi noma inqubekelaphambili yokufunda ishintshile. Vumelanisa bese uzama futhi.",
+      studyClockAhead: "Ezinye izinguquko enqubekelaphambili yakho yokufunda azilondolozwanga ngoba iwashi ledivayisi yakho beliphambili. Hlola usuku nesikhathi.",
+      studyRejected: "Ezinye izinguquko enqubekelaphambili yakho yokufunda azilondolozwanga.",
       undoConflict: "Lesi senzo asikwazanga ukuhlehliswa ngoba inqubekelaphambili yakho yokufunda ishintshile.",
     },
     leaderboardShortcut: {

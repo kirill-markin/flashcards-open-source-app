@@ -1,4 +1,54 @@
 import Foundation
+import OSLog
+
+private let studyConflictLogger = Logger(subsystem: appBundleIdentifier(), category: "study_conflict")
+private let reviewCardsStringsTableName = "ReviewCards"
+
+enum StudyConflict {
+    case undo
+    case selection
+    case unavailable
+    case cardChanged
+    case syncRequired
+
+    var message: String {
+        switch self {
+        case .undo:
+            String(
+                localized: "review.undo.conflict",
+                defaultValue: "Study progress changed. This action can no longer be undone.",
+                table: reviewCardsStringsTableName
+            )
+        case .selection:
+            String(
+                localized: "review.study.selection_unavailable",
+                defaultValue: "The study mode or filter changed or is no longer available.",
+                table: reviewCardsStringsTableName
+            )
+        case .unavailable:
+            aiSettingsLocalized(
+                "settings.workspace.cardMaintenance.targetMissing",
+                "This item is no longer available in the workspace."
+            )
+        case .cardChanged:
+            String(localized: "cards.card_changed", table: reviewCardsStringsTableName)
+        case .syncRequired:
+            aiSettingsLocalized(
+                "settings.workspace.cardMaintenance.refreshRequired",
+                "Sync this workspace before editing or studying."
+            )
+        }
+    }
+
+    func validationError(_ detail: String) -> LocalStoreError {
+        studyValidationError(message: message, detail: detail)
+    }
+}
+
+func studyValidationError(message: String, detail: String) -> LocalStoreError {
+    studyConflictLogger.info("Study conflict: \(detail, privacy: .public)")
+    return .validation(message)
+}
 
 extension CardMetadata {
     func withMaintenanceRevision(_ revision: Int64?) -> CardMetadata {
@@ -45,10 +95,10 @@ extension StudySchedule {
             && fsrsLastReviewedAt == actual.fsrsLastReviewedAt && fsrsScheduledDays == actual.fsrsScheduledDays
     }
 
-    func requireMatch(card: Card) throws {
+    func requireMatch(card: Card, conflict: StudyConflict) throws {
         let actual = try StudySchedule(card: card)
         guard matches(actual) else {
-            throw LocalStoreError.validation("Schedule changed for card \(card.cardId): expected \(self), found \(actual)")
+            throw conflict.validationError("Schedule changed for card \(card.cardId): expected \(self), found \(actual)")
         }
     }
 
@@ -191,7 +241,9 @@ extension ReviewModeStore {
                 sql: "SELECT COUNT(*) FROM outbox WHERE operation_id = ? AND entity_type = 'review_deferral'",
                 values: [.text(previous.lastOperationId)]
             ) == 0 else {
-                throw LocalStoreError.validation("Sync earlier Review Later operation \(previous.lastOperationId) for \(card.cardId) first")
+                throw StudyConflict.syncRequired.validationError(
+                    "Sync earlier Review Later operation \(previous.lastOperationId) for \(card.cardId) first"
+                )
             }
             try removeProvisionalDeferral(cardId: card.cardId, matchingOperationId: previous.lastOperationId)
         }

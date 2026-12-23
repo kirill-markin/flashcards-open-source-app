@@ -1393,14 +1393,52 @@ describe("card status hydration and sync", () => {
       vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
         const { operations } = JSON.parse(String(init?.body)) as { operations: Array<SyncPushOperation> };
         return createJsonResponse({ operations: operations.map((op) => op.entityType === "study_undo"
-          ? { ...cardPushReceipt(op, "applied", null), status: "rejected", error: "stale target" }
+          ? { ...cardPushReceipt(op, "applied", null), status: "rejected", error: `Target ${op.entityId} is already cancelled` }
           : cardPushReceipt(op, "applied", null)) });
       });
-      await pushOutbox(input);
+      const issue = vi.fn();
+      await pushOutbox({ ...input, onReviewModeSyncUnavailable: issue });
+      expect(issue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        kind: "study", reason: "rejected", studyRejection: "undo_conflict", message: expect.stringContaining(refused.entry.actionId),
+      }));
       const restored = await commitStudyAction(owner, { ...undo, targetActionId: newer.entry.actionId });
       expect(restored.top).toBeNull();
       expect((await loadStudyState(input)).stack).toEqual([{ ...older.entry, position: 3 }]);
       await expect(commitStudyAction(owner, { ...undo, targetActionId: older.entry.actionId })).rejects.toThrow("Undo target changed");
+    });
+
+    it("reports an older Undo conflict separately from a rejected grade, its Undo and a clock error", async () => {
+      await putCard(workspaceId, otherCard);
+      const older = await commitStudyAction(owner, practiceLater);
+      const rating = await commitStudyAction(owner, grade);
+      const undo = { kind: "undo", tappedAtMillis: tap.tappedAtMillis } as const;
+      await commitStudyAction(owner, { ...undo, targetActionId: rating.entry.actionId });
+      await commitStudyAction(owner, { ...undo, targetActionId: older.entry.actionId });
+      const future = await commitStudyAction(owner, { ...practiceLater, card: otherCard, tappedAtMillis: tap.tappedAtMillis + 360_000 });
+      const cancelled = `Target ${older.entry.actionId} is already cancelled`;
+      const unavailable = `Target ${rating.entry.actionId} is unavailable for this user and workspace`;
+      const clock = "Study tap exceeds server time by more than five minutes";
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        const { operations } = JSON.parse(String(init?.body)) as { operations: Array<SyncPushOperation> };
+        return createJsonResponse({ operations: operations.map((op) => {
+          const receipt = cardPushReceipt(op, "applied", null);
+          if (op.operationId === older.entry.actionId) return receipt;
+          const error = op.operationId === future.entry.actionId ? clock : op.entityType !== "study_undo" ? "stale grade"
+            : op.entityId === rating.entry.actionId ? unavailable : cancelled;
+          return { ...receipt, status: "rejected", error };
+        }) });
+      });
+      const issues: Array<ReviewModeSyncIssue> = [];
+      await pushOutbox({ ...input, onReviewModeSyncUnavailable: (...batch) => issues.push(...batch) });
+      expect(issues).toHaveLength(3);
+      expect(issues).toEqual(expect.arrayContaining([
+        expect.objectContaining({ studyRejection: "other", message: expect.stringContaining(unavailable) }),
+        expect.objectContaining({ studyRejection: "undo_conflict", message: expect.stringContaining(cancelled) }),
+        expect.objectContaining({ studyRejection: "clock_skew", message: expect.stringContaining(clock) }),
+      ]));
+      expect(await loadReviewEventsForSql(workspaceId)).toEqual([]);
+      expect(await cancellations()).toEqual([]);
+      expect((await loadStudyState(input)).needsBootstrap).toBe(true);
     });
 
     it("keeps a confirmed Practice tap blocked behind a masked Later when an independent Undo is refused", async () => {
@@ -1519,7 +1557,9 @@ describe("card status hydration and sync", () => {
       });
       const issue = vi.fn();
       await pushOutbox({ ...input, onReviewModeSyncUnavailable: issue });
-      expect(issue).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("depends on rejected") }));
+      expect(issue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        kind: "study", reason: "rejected", studyRejection: "other", message: expect.stringContaining("depends on rejected"),
+      }));
       expect(await loadReviewEventsForSql(workspaceId)).toEqual([]);
       expect(await cancellations()).toEqual([]);
       await pullHotChanges(input);

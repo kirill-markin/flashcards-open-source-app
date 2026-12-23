@@ -1289,6 +1289,8 @@ const skCatalog: TranslationCatalog = {
       schedulerUnavailable: "Nastavenia plánovača pracovného priestoru nie sú načítané",
       storageFull: "Uvoľnite miesto v zariadení a skúste to znova.",
       studyChanged: "Karta alebo pokrok v učení sa zmenili. Synchronizujte údaje a skúste to znova.",
+      studyClockAhead: "Niektoré zmeny v pokroku v učení sa neuložili, pretože hodiny zariadenia išli dopredu. Skontrolujte dátum a čas.",
+      studyRejected: "Niektoré zmeny v pokroku v učení sa neuložili.",
       undoConflict: "Túto akciu sa nepodarilo vrátiť späť, pretože sa zmenil pokrok v učení.",
     },
     leaderboardShortcut: {
