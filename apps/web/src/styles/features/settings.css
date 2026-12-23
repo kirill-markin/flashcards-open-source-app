@@ -211,6 +211,20 @@
   overflow-wrap: anywhere;
 }
 
+.premium-settings .settings-nav-card {
+  flex-wrap: nowrap;
+}
+
+.premium-settings .settings-nav-card-copy {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+
+.premium-settings .panel-subtitle,
+.premium-settings .badge {
+  font-weight: 400;
+}
+
 .settings-nav-card:focus-visible,
 .offline-media-settings .primary-btn:focus-visible {
   outline: 2px solid var(--text);
