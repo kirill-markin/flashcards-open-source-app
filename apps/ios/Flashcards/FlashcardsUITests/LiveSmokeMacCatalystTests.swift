@@ -259,6 +259,29 @@ final class LiveSmokeMacCatalystTests: LiveSmokeTestCase {
         XCTAssertEqual(self.app.state, .runningForeground)
     }
 
+    @MainActor
+    func testMacReviewFilterShowsGuestTagsOnFirstOpenAfterTabSwitch() throws {
+        self.addMacWindowRestorationTeardown()
+        try self.launchApplication(launchScenario: .guestAIReviewCard, selectedTab: .review)
+        let timeout = LiveSmokeConfiguration.shortUiTimeoutSeconds
+        let tag = LiveSmokeIdentifier.reviewFilterTagTogglePrefix + "smoke-guest-ai-review"
+        for (shortcut, screen) in [("2", LiveSmokeScreen.progress), ("3", LiveSmokeScreen.ai)] {
+            try self.step("open the Review filter after Command-\(shortcut) and Command-1") {
+                self.app.typeKey(shortcut, modifierFlags: .command)
+                try self.assertScreenVisible(screen: screen, timeout: timeout)
+                self.app.typeKey("1", modifierFlags: .command)
+                try self.assertScreenVisible(screen: .review, timeout: timeout)
+                try self.tapButton(identifier: LiveSmokeIdentifier.reviewFilterMenu, timeout: timeout)
+                try self.assertElementExists(identifier: LiveSmokeIdentifier.reviewFilterAllCardsToggle, timeout: timeout)
+                defer { self.attachMacWindowScreenshot(name: "mac-guest-review-filter-after-command-\(shortcut)") }
+                try self.assertElementExists(identifier: tag, timeout: timeout)
+                XCTAssertTrue(self.element(identifier: tag).isHittable)
+            }
+            self.app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            try self.assertElementDoesNotExist(identifier: LiveSmokeIdentifier.reviewFilterScrollSurface, timeout: timeout)
+        }
+    }
+
     /// Review's Edit decks selects the Decks sidebar section whether Library was never shown or
     /// showed another section, and Command-4 opens Cards. Switching sections and returning from a
     /// pushed deck keeps Decks selected.

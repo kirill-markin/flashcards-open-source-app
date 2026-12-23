@@ -52,7 +52,6 @@ struct ReviewView: View {
     @AccessibilityFocusState private var isShowAnswerFocused: Bool
     @State private var editedCard: Card?
     @State var screenErrorMessage: String = ""
-    @State var reviewTagSummaries: [WorkspaceTagSummary] = []
     @State private var reviewFilterEditSession = ReviewFilterEditSession()
     @State private var reviewFilterButtonFrame: CGRect = .zero
     @State private var reviewTagFilterRequest: ReviewTagFilterRequest? = nil
@@ -61,7 +60,7 @@ struct ReviewView: View {
     #endif
 
     private var availableTagSuggestions: [TagSuggestion] {
-        self.reviewTagSummaries.map { tagSummary in
+        (self.reviewScreen.tagSummaries(in: self.store) ?? []).map { tagSummary in
             TagSuggestion(
                 tag: tagSummary.tag,
                 countState: .ready(cardsCount: tagSummary.cardsCount)
@@ -312,8 +311,8 @@ struct ReviewView: View {
         .task(id: self.reviewPreparationKey) {
             self.refreshPreparedRevealStates()
         }
-        .task(id: store.localReadVersion) {
-            await self.reloadReviewMetadata()
+        .task(id: self.store.reviewTagReadKey) {
+            await self.reviewScreen.refreshTags(in: self.store)
         }
         .nativeBottomBar(
             alignment: .center,
@@ -342,7 +341,7 @@ struct ReviewView: View {
                         ReviewFilterPopover(
                             reviewFilter: self.$reviewFilterEditSession.draft,
                             decks: store.decks,
-                            tagSummaries: self.reviewTagSummaries,
+                            reviewScreen: self.reviewScreen,
                             store: self.store,
                             onEditDecks: self.dismissReviewFilterPopoverAndOpenDecks,
                             onSingleChoice: self.dismissReviewFilterPopover
@@ -542,7 +541,7 @@ struct ReviewView: View {
                 context.presentPopover(isPresented: self.$reviewFilterEditSession.isPresented) {
                     ReviewFilterPopover(
                         reviewFilter: self.$reviewFilterEditSession.draft, decks: self.store.decks,
-                        tagSummaries: self.reviewTagSummaries,
+                        reviewScreen: self.reviewScreen,
                         store: self.store,
                         onEditDecks: self.dismissReviewFilterPopoverAndOpenDecks,
                         onSingleChoice: self.dismissReviewFilterPopover

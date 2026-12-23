@@ -42,6 +42,17 @@ private struct PracticeSourceVersion: Equatable {
     }
 }
 
+struct ReviewTagReadKey: Equatable {
+    let source: LibraryReadSource
+    let localReadVersion: Int
+}
+
+extension FlashcardsStore {
+    var reviewTagReadKey: ReviewTagReadKey {
+        ReviewTagReadKey(source: self.libraryReadSource, localReadVersion: self.localReadVersion)
+    }
+}
+
 private extension FlashcardsStore {
     // Review can still hold pre-sync spellings or be resolving the published tags to All.
     var practiceQuery: ResolvedReviewQuery? {
@@ -53,6 +64,8 @@ private extension FlashcardsStore {
 @MainActor
 @Observable
 final class ReviewScreenModel {
+    private var loadedTags: (key: ReviewTagReadKey, summaries: [WorkspaceTagSummary])?
+    private(set) var failedTagRead: ReviewTagReadKey?
     private(set) var mode: AnalyticsReviewMode = .review
     private(set) var practiceSession: PracticeSession?
     private var practiceScope: ReviewStudyScope?
@@ -85,6 +98,32 @@ final class ReviewScreenModel {
     var preparedImageCache: ReviewPreparedImageCache { self.preparedWindow.images }
     /// Written on every scroll frame, so it stays out of observation.
     @ObservationIgnored var cardScrollOffset: ReviewCardScrollOffset? = nil
+
+    func tagSummaries(in store: FlashcardsStore) -> [WorkspaceTagSummary]? {
+        guard let loadedTags, loadedTags.key.source == store.libraryReadSource else { return nil }
+        return loadedTags.summaries
+    }
+
+    func refreshTags(in store: FlashcardsStore) async {
+        let key = store.reviewTagReadKey
+        guard !Task.isCancelled, self.loadedTags?.key != key else { return }
+        self.failedTagRead = nil
+        if self.loadedTags?.key.source != key.source { self.loadedTags = nil }
+
+        do {
+            let database = try requireLocalDatabase(database: store.database)
+            let workspaceId = try requireWorkspaceId(workspace: store.workspace)
+            let summary = try await loadLibraryTagsSummaryInBackground(
+                databaseURL: database.databaseURL, workspaceId: workspaceId
+            )
+            guard !Task.isCancelled, store.reviewTagReadKey == key else { return }
+            self.loadedTags = (key: key, summaries: summary.tags)
+        } catch {
+            guard !Task.isCancelled, store.reviewTagReadKey == key else { return }
+            self.failedTagRead = key
+            store.presentTechnicalError(error)
+        }
+    }
 
     func presentWidgetCard(
         card: Card,
