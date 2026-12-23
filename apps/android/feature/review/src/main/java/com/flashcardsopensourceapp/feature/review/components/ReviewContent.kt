@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -58,6 +60,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -197,13 +200,19 @@ internal fun ReviewContent(
         return
     }
 
-    LazyColumn(
-        state = listState,
-        contentPadding = contentPadding,
-        userScrollEnabled = widgetAnswerRequestId == null,
-        modifier = modifier.fillMaxSize()
-    ) {
-        item(key = presentationId) {
+    val platformSpec = LocalBringIntoViewSpec.current
+    val density = LocalDensity.current
+    // Content padding allows scrolling past the controls, but reveal and focus use the full viewport.
+    val reviewSpec = remember(platformSpec, density, contentPadding) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val covered = with(density) { contentPadding.calculateBottomPadding().toPx() }
+                return platformSpec.calculateScrollDistance(offset, size, containerSize - covered)
+            }
+        }
+    }
+    val cardItem: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides platformSpec) {
             when {
                 uiState.isLoading -> {
                     LoadingReviewState()
@@ -256,6 +265,16 @@ internal fun ReviewContent(
 
                 else -> Unit
             }
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides reviewSpec) {
+        LazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            userScrollEnabled = widgetAnswerRequestId == null,
+            modifier = modifier.fillMaxSize()
+        ) {
+            item(key = presentationId) { cardItem() }
         }
     }
 
@@ -616,7 +635,6 @@ private fun ReviewCardSideSection(
     }
 }
 
-/** The tags button stays put while the card's tag chips scroll beside it. */
 @Composable
 private fun ReviewCardTags(
     tags: List<String>,

@@ -6,10 +6,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -729,12 +730,25 @@ fun ReviewRoute(
                     }
                 }
             }
-            Column(
+            Scaffold(
                 modifier = Modifier.fillMaxSize().padding(
                     top = innerPadding.calculateTopPadding(),
                     bottom = innerPadding.calculateBottomPadding()
-                )
-            ) {
+                ),
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    if (!scrollActions) actions(Modifier)
+                    if (onUndo != null && !isLoading && !isEmptyFilterPending &&
+                        uiState.preparedCurrentCard == null && uiState.emptyState != null
+                    ) {
+                        ReviewFrontActions(
+                            onUndo = onUndo,
+                            onLater = null,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = reviewBottomOverlayBottomPadding)
+                        )
+                    }
+                }
+            ) { actionPadding ->
                 ReviewContent(
                     uiState = if (isEmptyFilterPending) uiState.copy(isLoading = true, emptyState = null) else uiState,
                     mode = screen.mode,
@@ -812,26 +826,9 @@ fun ReviewRoute(
                     },
                     onOpenTags = onOpenTagManagement,
                     inlineActions = if (scrollActions) actions else null,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(bottom = if (uiState.preparedCurrentCard == null) 16.dp else 0.dp),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        top = 10.dp,
-                        end = 16.dp,
-                        bottom = 0.dp
-                    )
+                    modifier = Modifier.padding(bottom = if (uiState.preparedCurrentCard == null) 16.dp else 0.dp),
+                    contentPadding = actionPadding + PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp)
                 )
-                if (!scrollActions) actions(Modifier)
-                if (onUndo != null && !isLoading && !isEmptyFilterPending &&
-                    uiState.preparedCurrentCard == null && uiState.emptyState != null
-                ) {
-                    ReviewFrontActions(
-                        onUndo = onUndo,
-                        onLater = null,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = reviewBottomOverlayBottomPadding)
-                    )
-                }
             }
 
             if (widgetAnswerRequestId != null) {

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -85,9 +86,12 @@ internal fun ReviewBottomActionOverlay(
             .background(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.Transparent,
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-                    )
+                        colorScheme.surface.copy(alpha = 0f),
+                        colorScheme.surface.copy(alpha = 0.84f)
+                    ),
+                    endY = with(LocalDensity.current) {
+                        (contentPadding.calculateTopPadding() + reviewStudyButtonMinHeight / 2).toPx()
+                    }
                 )
             )
     ) {
