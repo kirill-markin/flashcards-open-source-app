@@ -21,15 +21,36 @@ export function displayedAccentColor(color: string, theme: AppTheme): string {
   return theme === "light" ? darkenAccentForLightTheme(color) : color;
 }
 
-export function useAccountAccentColor(): Readonly<{
-  selectedColor: string;
-  effectiveColor: string;
-  effectiveTextColor: AccentTextColor;
+type AccentColors = Readonly<{
   displayedColor: string;
   channels: RgbChannels;
   hoverChannels: RgbChannels;
   foreground: ReturnType<typeof accentForeground>;
   hoverForeground: ReturnType<typeof accentForeground>;
+  lowContrast: boolean;
+}>;
+
+export function resolveAccentColors(color: string, textColor: AccentTextColor, theme: AppTheme): AccentColors {
+  const displayedColor = displayedAccentColor(color, theme);
+  const channels = parseHexColorChannels(displayedColor);
+  // Hover moves away from the page: lighter on Dark, darker on Light.
+  const hoverChannels = theme === "light"
+    ? scaleColorChannels(channels, 0.88)
+    : color === defaultAccentColor
+      ? parseHexColorChannels("#FF7A3D")
+      : mapChannels(channels, (channel) => Math.round(channel + (255 - channel) * 0.12));
+  const foreground = accentForeground(channels, textColor);
+  const hoverForeground = accentForeground(hoverChannels, textColor);
+  return {
+    displayedColor, channels, hoverChannels, foreground, hoverForeground,
+    lowContrast: Math.min(foreground.contrast, hoverForeground.contrast) < 4.5,
+  };
+}
+
+export function useAccountAccentColor(): AccentColors & Readonly<{
+  selectedColor: string;
+  effectiveColor: string;
+  effectiveTextColor: AccentTextColor;
   canCustomize: boolean;
 }> {
   const session = useAppData().session;
@@ -39,18 +60,9 @@ export function useAccountAccentColor(): Readonly<{
   const effectiveColor = canCustomize ? selectedColor : active?.changes.accent_color ?? defaultAccentColor;
   const effectiveTextColor = (canCustomize ? session?.preferences.accentTextColor : active?.changes.accent_text_color)
     ?? defaultAccentTextColor;
-  const displayedColor = displayedAccentColor(effectiveColor, effectiveTheme);
-  const channels = parseHexColorChannels(displayedColor);
-  // Hover moves away from the page: lighter on Dark, darker on Light.
-  const hoverChannels = effectiveTheme === "light"
-    ? scaleColorChannels(channels, 0.88)
-    : effectiveColor === defaultAccentColor
-      ? parseHexColorChannels("#FF7A3D")
-      : mapChannels(channels, (channel) => Math.round(channel + (255 - channel) * 0.12));
   return {
-    selectedColor, effectiveColor, effectiveTextColor, displayedColor, channels, hoverChannels, canCustomize,
-    foreground: accentForeground(channels, effectiveTextColor),
-    hoverForeground: accentForeground(hoverChannels, effectiveTextColor),
+    selectedColor, effectiveColor, effectiveTextColor, canCustomize,
+    ...resolveAccentColors(effectiveColor, effectiveTextColor, effectiveTheme),
   };
 }
 

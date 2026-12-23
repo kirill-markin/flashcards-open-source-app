@@ -76,10 +76,9 @@ export function AccentTextColorPreview({ setting }: Readonly<{
   setting: "accent_text_color" | "accent_color" | "theme";
 }>): ReactElement | null {
   const { t } = useI18n();
-  const { effectiveTextColor, foreground, hoverForeground } = useAccountAccentColor();
+  const { effectiveTextColor, lowContrast } = useAccountAccentColor();
   if (setting !== "accent_text_color" && effectiveTextColor === defaultAccentTextColor) return null;
 
-  const lowContrast = Math.min(foreground.contrast, hoverForeground.contrast) < 4.5;
   return (
     <>
       <span className="accent-text-sample" data-testid="accent-text-color-preview">{t("reviewScreen.actions.revealAnswer")}</span>

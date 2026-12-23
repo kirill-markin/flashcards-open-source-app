@@ -6,8 +6,7 @@ import { useI18n } from "../i18n";
 import { settingsSubscriptionRoute } from "../routes";
 import { defaultAccentColor, defaultAccentTextColor, defaultAppTheme } from "../types/account";
 import { useWorkspacePath } from "../useWorkspacePath";
-import { displayedAccentColor } from "./accentColor";
-import { accentForeground, parseHexColorChannels } from "./lightThemeAccent";
+import { resolveAccentColors } from "./accentColor";
 import type { PremiumRequest } from "./PremiumProvider";
 import { PriceCountry } from "./PriceCountry";
 import { currentStripePrice, OfferSignIn, selectedStyleChanges, StripeBillingFeedback, StyleSelection } from "./StripeBillingFeedback";
@@ -32,15 +31,15 @@ function ExampleCard({ changes }: Readonly<{ changes: StylePreview["changes"] | 
   const { session } = useAppData();
   const saved = changes === null ? undefined : session?.preferences;
   const theme = useResolvedTheme(changes?.theme ?? (saved ? readThemeSelection(saved) : defaultAppTheme));
-  const accent = displayedAccentColor(changes?.accent_color ?? saved?.accentColor ?? defaultAccentColor, theme);
+  const accent = changes?.accent_color ?? saved?.accentColor ?? defaultAccentColor;
   const textColor = changes?.accent_text_color ?? saved?.accentTextColor ?? defaultAccentTextColor;
-  const foreground = accentForeground(parseHexColorChannels(accent), textColor);
+  const { displayedColor, foreground, lowContrast } = resolveAccentColors(accent, textColor, theme);
   const showRating = changes?.review_animations === false;
   const showComposer = changes?.ai_chat_suggestions === false;
   const showCard = !showComposer || showRating || changes?.theme !== undefined
     || changes?.accent_color !== undefined || changes?.accent_text_color !== undefined;
   const style = changes === null ? undefined : {
-    "--example-accent": accent,
+    "--example-accent": displayedColor,
     "--example-text": foreground.color,
   } as CSSProperties;
   return <div className="premium-example" data-example-theme={changes === null ? undefined : theme} style={style} data-testid="premium-example">
@@ -56,7 +55,7 @@ function ExampleCard({ changes }: Readonly<{ changes: StylePreview["changes"] | 
     {textColor !== "automatic" ? (
       <span className="accent-text-sample">{t("reviewScreen.actions.revealAnswer")}</span>
     ) : null}
-    {foreground.contrast < 4.5 ? <div className="warning-banner" role="status">{t("accentTextColorSettings.warning")}</div> : null}
+    {lowContrast ? <div className="warning-banner" role="status">{t("accentTextColorSettings.warning")}</div> : null}
     {showRating ? <div className="premium-example-ratings" data-testid="premium-example-rating">
       <span>{t("reviewScreen.ratings.again")}</span><span>{t("reviewScreen.ratings.hard")}</span>
       <span className="premium-example-rated">✓ {t("reviewScreen.ratings.good")}</span><span>{t("reviewScreen.ratings.easy")}</span>
