@@ -356,15 +356,18 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
     const target = isAnswerVisible ? backTargetRef.current : front;
     if (pane === null || stack === null || dock === null || front === null || target === null) return;
 
-    const updateScrollContainer = (): HTMLElement => {
+    const updateDock = (): number => {
       const style = getComputedStyle(pane);
-      const available = pane.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.rowGap);
-      const canPinDock = dock.getBoundingClientRect().height + parseFloat(getComputedStyle(stack).minHeight) <= available;
-      stack.toggleAttribute("data-scrollable", canPinDock);
-      return canPinDock ? stack : pane;
+      const available = pane.getBoundingClientRect().height - parseFloat(style.paddingTop);
+      const clearance = dock.getBoundingClientRect().height + parseFloat(style.rowGap);
+      const canPinDock = clearance + parseFloat(getComputedStyle(stack).minHeight) <= available;
+      dock.toggleAttribute("data-inline", !canPinDock);
+      const inset = canPinDock ? clearance : 0;
+      pane.style.scrollPaddingBottom = `${inset}px`;
+      return inset;
     };
 
-    let scroller = updateScrollContainer();
+    let dockInset = updateDock();
     const saved = manualScrollRef.current;
     let manual = saved?.presentationId === presentationId && saved.isAnswerVisible === isAnswerVisible
       ? saved
@@ -374,17 +377,17 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
       if (manual === null) {
         target.scrollIntoView(REVIEW_SCROLL_INTO_VIEW_OPTIONS);
       } else if (manual.answer === null) {
-        scroller.scrollTop = manual.top;
+        pane.scrollTop = manual.top;
       } else {
         const { offset, visibleHeight } = manual.answer;
-        const viewport = scroller.getBoundingClientRect();
+        const viewport = pane.getBoundingClientRect();
         const answer = target.getBoundingClientRect();
         // Keep the reading offset unless reflow would hide the previously visible answer.
         const heightToKeep = Math.min(visibleHeight, answer.height);
         const nextOffset = offset > 0
-          ? Math.min(offset, Math.max(0, viewport.height - heightToKeep))
+          ? Math.min(offset, Math.max(0, viewport.height - dockInset - heightToKeep))
           : Math.max(offset, heightToKeep - answer.height);
-        scroller.scrollTop += answer.top - viewport.top - nextOffset;
+        pane.scrollTop += answer.top - viewport.top - nextOffset;
       }
     };
     restoreScroll();
@@ -394,36 +397,37 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
     if (didChangeSide && (active === document.body || active === pane || active === front)) {
       target.focus({ preventScroll: true });
     }
-    if (typeof ResizeObserver === "undefined") return;
+    const clearDockInset = (): void => {
+      pane.style.removeProperty("scroll-padding-bottom");
+    };
+    if (typeof ResizeObserver === "undefined") return clearDockInset;
 
-    let top = scroller.scrollTop;
-    const rememberScroll = (event: Event): void => {
-      if (event.target !== scroller || scroller.scrollTop === top) return;
-      top = scroller.scrollTop;
-      const viewport = scroller.getBoundingClientRect();
+    let top = pane.scrollTop;
+    const rememberScroll = (): void => {
+      if (pane.scrollTop === top) return;
+      top = pane.scrollTop;
+      const viewport = pane.getBoundingClientRect();
       const bounds = target.getBoundingClientRect();
-      const visibleHeight = Math.min(bounds.bottom, viewport.bottom) - Math.max(bounds.top, viewport.top);
+      const visibleHeight = Math.min(bounds.bottom, viewport.bottom - dockInset) - Math.max(bounds.top, viewport.top);
       const answer = isAnswerVisible && visibleHeight > 0
         ? { offset: bounds.top - viewport.top, visibleHeight }
         : null;
       manual = { presentationId, isAnswerVisible, top, answer };
     };
     const observer = new ResizeObserver(() => {
-      const previous = scroller;
-      scroller = updateScrollContainer();
-      if (isAnswerVisible || (manual !== null && scroller !== previous)) restoreScroll();
-      top = scroller.scrollTop;
+      dockInset = updateDock();
+      if (isAnswerVisible) restoreScroll();
+      top = pane.scrollTop;
     });
     observer.observe(pane);
     observer.observe(dock, { box: "border-box" });
     observer.observe(front);
     pane.addEventListener("scroll", rememberScroll);
-    stack.addEventListener("scroll", rememberScroll);
     return () => {
       manualScrollRef.current = manual;
       observer.disconnect();
+      clearDockInset();
       pane.removeEventListener("scroll", rememberScroll);
-      stack.removeEventListener("scroll", rememberScroll);
     };
   }, [isAnswerVisible, presentationId]);
 
@@ -439,6 +443,7 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
         </div>
         <div className="review-card-scroll-target" tabIndex={-1} ref={frontTargetRef}>
           <ReviewCardSide
+            key={presentationId}
             label={frontSideLabel}
             aiButtonAriaLabel={null}
             text={selectedCard.frontText}
@@ -635,6 +640,12 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
   );
   const reviewPaneState = resolveReviewPaneState(isInitialReviewLoad, selectedCard);
   const reviewPaneEmptyReason = resolveReviewPaneEmptyReason(isInitialReviewLoad, selectedCard, emptyPaneProps.hasCards && !emptyPaneProps.isPractice);
+
+  useLayoutEffect(() => {
+    if (reviewPaneState === "empty" && surfaceRef.current !== null) {
+      surfaceRef.current.scrollTop = 0;
+    }
+  }, [reviewPaneState]);
 
   useEffect(() => {
     if (reviewPaneState === "empty") {

@@ -10,23 +10,21 @@
   position: sticky;
   bottom: 0;
   z-index: 1;
+  flex: none;
   margin-top: auto;
   padding-top: 8px;
   padding-bottom: var(--review-pane-padding);
-  border: none;
-  border-radius: 0;
-  background: linear-gradient(transparent, var(--bg)) bottom / 100% calc(var(--review-pane-padding) + 16px) no-repeat;
-  backdrop-filter: none;
+  pointer-events: none;
 }
 
-/* Empty-state actions can scroll behind the sticky Undo dock. */
-.review-empty + .review-actions-dock {
-  background: var(--bg);
+.review-actions-dock button,
+.review-actions-dock > .error-banner {
+  pointer-events: auto;
 }
 
 /* The translucent banner would let scrolled card text show through. */
 .review-actions-dock > .error-banner {
-  background: linear-gradient(rgba(var(--danger-surface-rgb), 0.38), rgba(var(--danger-surface-rgb), 0.38)), var(--bg);
+  background: color-mix(in srgb, rgb(var(--danger-surface-rgb)) 38%, var(--bg));
 }
 
 .review-reveal-btn {
@@ -67,10 +65,15 @@
   margin-block-end: 6px;
 }
 
+.review-study-btn > span {
+  text-shadow: 0 0 1px var(--bg), 0 0 3px var(--bg);
+}
+
 .review-study-btn > svg {
   flex: none;
   width: 1.15em;
   height: 1.15em;
+  filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 2px var(--bg));
 }
 
 .review-study-btn:enabled {
