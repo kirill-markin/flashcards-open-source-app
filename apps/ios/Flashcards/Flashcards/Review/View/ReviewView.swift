@@ -1752,7 +1752,12 @@ private struct ReviewStudyButton: View {
             Label(self.title, systemImage: self.systemImage)
                 .font(.subheadline)
                 .foregroundStyle(.primary)
-                .shadow(color: Color(uiColor: .systemBackground), radius: 1.5)
+                .background {
+                    Color(uiColor: .systemBackground)
+                        .padding(-2)
+                        .blur(radius: 3)
+                        .allowsHitTesting(false)
+                }
                 .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
                 .contentShape(Rectangle())
         }
