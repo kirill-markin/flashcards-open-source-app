@@ -20,6 +20,7 @@ struct AccentTextColorSample: View {
 
     var body: some View {
         Label(String(localized: "Show answer", table: "ReviewCards"), systemImage: "eye")
+            .fontWeight(.semibold)
             .labelStyle(.titleAndIcon)
             .foregroundStyle(self.choice.resolved(on: self.accent).color)
             .padding(.horizontal)
