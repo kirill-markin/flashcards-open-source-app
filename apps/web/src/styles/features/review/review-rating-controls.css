@@ -29,6 +29,7 @@
 
 .review-reveal-btn {
   width: 100%;
+  min-height: 56px;
 }
 
 .review-study-actions {
@@ -157,10 +158,14 @@
   height: 20px;
 }
 
+.review-reveal-btn,
 .rating-btn-title {
   font-size: 1.0625rem;
   overflow-wrap: anywhere;
   font-weight: 600;
+}
+
+.rating-btn-title {
   letter-spacing: -0.03em;
 }
 
@@ -174,13 +179,6 @@
   outline: 1px dashed currentColor;
   outline-offset: -2px;
   cursor: default;
-}
-
-.review-reveal-btn {
-  min-height: 56px;
-  font-size: 1.0625rem;
-  overflow-wrap: anywhere;
-  font-weight: 400;
 }
 
 .review-reveal-btn-content {

@@ -127,6 +127,7 @@ private struct WatchReviewCardView: View {
                         self.model.revealAnswer()
                     } label: {
                         Text(String(localized: "Show answer", table: reviewCardsStringsTableName))
+                            .fontWeight(.semibold)
                             .foregroundStyle(self.accentTextColor.resolved(on: self.accent).color)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)

@@ -1492,6 +1492,7 @@ struct ReviewView: View {
             self.reviewScreen.revealAnswer(for: key, in: self.store)
         } label: {
             Label(String(localized: "Show answer", table: reviewCardsStringsTableName), systemImage: "eye")
+                .fontWeight(.semibold)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: showAnswerButtonMinHeight)
                 .accentButtonLabel()
