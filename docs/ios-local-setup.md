@@ -86,7 +86,7 @@ and `.env` outside Xcode Cloud.
 
 Xcode Cloud builds now fail in `ci_post_clone.sh` before `xcodebuild` starts if any required build-time value is missing or if any URL value does not start with `https:/$()/`. Archives fail in `ci_post_xcodebuild.sh` if any required Sentry upload value is missing, if `sentry-cli` cannot be downloaded, or if its checksum does not match.
 
-`SENTRY_CLI_EXPECTED_SHA256` is an optional non-secret override for the pinned `sentry-cli` binary checksum. Set it only when intentionally bumping the pinned CLI version.
+See the [Xcode Cloud inputs](ios-ci-cd.md#xcode-cloud-inputs) for the architecture-specific Sentry CLI checksum overrides.
 
 The iOS release procedure is documented in [iOS Release Procedure](release/ios.md#ios).
 
