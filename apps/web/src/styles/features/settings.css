@@ -1152,6 +1152,7 @@
   color: var(--on-accent);
   text-align: center;
   font-size: 1.0625rem;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
