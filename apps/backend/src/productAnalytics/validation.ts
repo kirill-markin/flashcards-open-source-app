@@ -12,6 +12,7 @@ import {
   productAnalyticsPropertyKeyLimit,
   productAnalyticsPropertyStringMaxLength,
   productAnalyticsSurfaceSchema,
+  type ProductAnalyticsClientReportablePlatform,
   type ProductAnalyticsEventDefinition,
   type ProductAnalyticsEventProperties,
   type ProductAnalyticsSurface,
@@ -228,6 +229,7 @@ function parseEventProperties(
   definition: ProductAnalyticsEventDefinition,
   value: unknown,
   screen: ProductAnalyticsSurface | null,
+  platform: ProductAnalyticsClientReportablePlatform | null,
 ): ProductAnalyticsEventProperties | ProductAnalyticsRejectionReason {
   const properties = value === undefined || value === null ? {} : value;
   if (!isPlainObject(properties)) {
@@ -243,7 +245,7 @@ function parseEventProperties(
     return "unknown_property";
   }
 
-  return definition.parseProperties(properties, screen) ?? "invalid_property";
+  return definition.parseProperties(properties, screen, platform) ?? "invalid_property";
 }
 
 // Segment skew correction: the device clock is trusted only for the interval between the event and
@@ -271,6 +273,7 @@ function validateEvent(
   clientSentAt: Date,
   serverReceivedAt: Date,
   acceptedEventIds: ReadonlySet<string>,
+  platform: ProductAnalyticsClientReportablePlatform | null,
 ): EventOutcome {
   if (!isPlainObject(rawEvent)) {
     return reject(null, "invalid_event");
@@ -327,7 +330,7 @@ function validateEvent(
     return reject(event.eventId, "missing_screen");
   }
 
-  const properties = parseEventProperties(definition, event.properties, screen);
+  const properties = parseEventProperties(definition, event.properties, screen, platform);
   if (typeof properties === "string") {
     return reject(event.eventId, properties);
   }
@@ -370,6 +373,7 @@ function validateEvent(
 export function validateProductAnalyticsBatch(
   input: unknown,
   serverReceivedAt: Date,
+  platform: ProductAnalyticsClientReportablePlatform | null,
 ): ProductAnalyticsBatchValidation {
   const parsedEnvelope = batchEnvelopeSchema.safeParse(input);
   if (parsedEnvelope.success === false) {
@@ -396,7 +400,7 @@ export function validateProductAnalyticsBatch(
   const acceptedEventIds = new Set<string>();
 
   for (const rawEvent of envelope.events) {
-    const outcome = validateEvent(rawEvent, clientSentAt, serverReceivedAt, acceptedEventIds);
+    const outcome = validateEvent(rawEvent, clientSentAt, serverReceivedAt, acceptedEventIds, platform);
     if (outcome.status === "rejected") {
       rejected.push(outcome.rejected);
       continue;

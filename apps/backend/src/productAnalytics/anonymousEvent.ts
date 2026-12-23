@@ -139,7 +139,7 @@ function parseEventProperties(
   const normalizedProperties = normalizeUuidProperties(value === undefined || value === null ? {} : value);
   const properties = normalizedProperties === null
     ? null
-    : definition.parseProperties(normalizedProperties, screen);
+    : definition.parseProperties(normalizedProperties, screen, "web");
   if (properties === null) {
     throw new HttpError(
       400,

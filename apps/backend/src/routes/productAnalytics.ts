@@ -403,7 +403,7 @@ export function createProductAnalyticsRoutes(options: ProductAnalyticsRoutesOpti
       // secret fetch. Stamping before that would shift every row of an append-only table earlier by
       // the whole authentication latency, on the column analytics queries group by.
       const serverReceivedAt = new Date();
-      const batch = validateProductAnalyticsBatch(body, serverReceivedAt);
+      const batch = validateProductAnalyticsBatch(body, serverReceivedAt, facts.platform);
       validation = batch;
 
       const acceptedEvents: Array<ValidatedProductAnalyticsEvent> = [];

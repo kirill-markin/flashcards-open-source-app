@@ -242,12 +242,16 @@ const productAnalyticsStyleEntryPoints = [
   "app_icon",
 ] as const;
 
-const productAnalyticsPaywallEntryPoints = [
+const productAnalyticsPaymentPathEntryPoints = [
   "subscription_settings",
   "ai_limit",
   "app_open",
   "chat_result",
   ...productAnalyticsStyleEntryPoints,
+] as const;
+
+const productAnalyticsPaywallEntryPoints = [
+  ...productAnalyticsPaymentPathEntryPoints,
   "guest_return",
   "review",
   "ai_low_balance",
@@ -600,7 +604,11 @@ type ProductAnalyticsPropertySpec =
 
 type ProductAnalyticsEventSpecProperties = Readonly<{
   properties: Readonly<Record<string, ProductAnalyticsPropertySpec>>;
-  validateEvent?: (screen: ProductAnalyticsSurface | null, properties: ProductAnalyticsEventProperties) => boolean;
+  validateEvent?: (
+    screen: ProductAnalyticsSurface | null,
+    properties: ProductAnalyticsEventProperties,
+    platform: ProductAnalyticsPlatform | null,
+  ) => boolean;
 }>;
 
 // The catalog property names an ingest path stores into an identity column instead of leaving them
@@ -686,16 +694,14 @@ export const productAnalyticsBrowserRawSignalPropertyNames = Object.keys(
 const presentationIdProperty = { kind: "string", pattern: productAnalyticsUuidPattern } as const;
 const contentVersionProperty = { kind: "string", pattern: productAnalyticsPaywallContentVersionPattern } as const;
 const premiumOfferContentVersionProperty = { kind: "enum", values: ["premium-styles-v1"] } as const;
-const settingsPaywallEvent = {
-  serverOnly: false,
-  requiresScreen: true,
-  validateEvent: (screen) => screen === "settings",
-  properties: {
-    entry_point: { kind: "enum", values: ["subscription_settings"] },
-    presentation_id: presentationIdProperty,
-    content_version: premiumOfferContentVersionProperty,
-  },
-} as const satisfies ProductAnalyticsEventSpec;
+const premiumPresentationProperties = {
+  presentation_id: presentationIdProperty,
+  content_version: premiumOfferContentVersionProperty,
+} as const;
+const paymentPathProperties = {
+  entry_point: { kind: "enum", values: productAnalyticsPaymentPathEntryPoints },
+  ...premiumPresentationProperties,
+} as const;
 const appOpenPaywallProperties = {
   entry_point: { kind: "enum", values: ["app_open"] },
   content_version: premiumOfferContentVersionProperty,
@@ -2017,6 +2023,15 @@ export const productAnalyticsEventCatalog = {
       created_card_count: { kind: "nonNegativeInteger" },
     },
   },
+  paywall_hint_tapped: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: (screen) => screen === "ai",
+    properties: {
+      entry_point: { kind: "enum", values: ["chat_result"] },
+      ...premiumPresentationProperties,
+    },
+  },
   // A granted reservation can still be interrupted. Only paywall_shown establishes price visibility.
   paywall_eligible: {
     serverOnly: false,
@@ -2050,9 +2065,22 @@ export const productAnalyticsEventCatalog = {
       reason: { kind: "enum", values: ["state", "claim", "price", "presentation"] },
     },
   },
-  premium_settings_tapped: settingsPaywallEvent,
-  // The Settings paywall can appear even when its price never loads.
-  paywall_opened: settingsPaywallEvent,
+  premium_settings_tapped: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: (screen) => screen === "settings",
+    properties: {
+      entry_point: { kind: "enum", values: ["subscription_settings"] },
+      ...premiumPresentationProperties,
+    },
+  },
+  // The paywall can appear even when its price never loads.
+  paywall_opened: {
+    serverOnly: false,
+    requiresScreen: false,
+    validateEvent: (screen, { entry_point }) => entry_point !== "subscription_settings" || screen === "settings",
+    properties: paymentPathProperties,
+  },
   // One UUID per actual visible presentation, retained with its original entry point across
   // guest sign-in and provider redirects. guest_return names the web offer reopened after sign-in.
   paywall_shown: {
@@ -2099,6 +2127,16 @@ export const productAnalyticsEventCatalog = {
       ...purchaseContextProperties,
     },
     validateEvent: (_, { kind, offer_type }) => kind !== "one_time" || offer_type !== "free_trial",
+  },
+  // Google Play accepted launchBillingFlow. Visibility of the provider UI is unknown.
+  checkout_launched: {
+    serverOnly: false,
+    requiresScreen: false,
+    validateEvent: (_, __, platform) => platform === "android",
+    properties: {
+      ...paymentPathProperties,
+      kind: { kind: "enum", values: productAnalyticsPurchaseKinds },
+    },
   },
   // What the store or checkout reported back to the client. `completed` is the client's view only;
   // `trial_started` and `purchase_completed` above remain the truth about a sale.
@@ -2783,7 +2821,11 @@ export type ProductAnalyticsEventDefinition = Readonly<{
   requiresScreen: boolean;
   identityFree: boolean;
   propertyNames: ReadonlySet<string>;
-  parseProperties: (value: unknown, screen: ProductAnalyticsSurface | null) => ProductAnalyticsEventProperties | null;
+  parseProperties: (
+    value: unknown,
+    screen: ProductAnalyticsSurface | null,
+    platform: ProductAnalyticsPlatform | null,
+  ) => ProductAnalyticsEventProperties | null;
 }>;
 
 // Only the canonical serialization is accepted, so one link is never stored under several
@@ -2854,14 +2896,14 @@ function createPropertiesParser(
   }
 
   const schema = z.object(shape).strict();
-  return (value, screen) => {
+  return (value, screen, platform) => {
     const parsed = schema.safeParse(value);
     if (parsed.success === false) {
       return null;
     }
 
     const properties = parsed.data as ProductAnalyticsEventProperties;
-    if (spec.validateEvent?.(screen, properties) === false) {
+    if (spec.validateEvent?.(screen, properties, platform) === false) {
       return null;
     }
 
