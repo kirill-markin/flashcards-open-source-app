@@ -189,6 +189,7 @@ private fun ReviewStudyButton(
 ) {
     TextButton(
         onClick = onClick,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         modifier = modifier.heightIn(min = reviewStudyButtonMinHeight).semantics { contentDescription = description }
     ) {
         Icon(icon, contentDescription = null)

@@ -15,9 +15,13 @@
   padding-bottom: var(--review-pane-padding);
   border: none;
   border-radius: 0;
-  /* Card text stays visible around the buttons; only the strip below them fades into the page. */
   background: linear-gradient(transparent, var(--bg)) bottom / 100% calc(var(--review-pane-padding) + 16px) no-repeat;
   backdrop-filter: none;
+}
+
+/* Empty-state actions can scroll behind the sticky Undo dock. */
+.review-empty + .review-actions-dock {
+  background: var(--bg);
 }
 
 /* The translucent banner would let scrolled card text show through. */
@@ -39,16 +43,22 @@
   margin-inline-start: auto;
 }
 
-.review-actions-dock .review-study-btn {
+.review-study-btn {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   width: fit-content;
   max-width: 100%;
   min-height: 44px;
   min-width: 44px;
-  padding: 6px 14px;
-  background: var(--surface-elevated);
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text);
   font-size: 0.875rem;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -57,14 +67,28 @@
   margin-block-end: 6px;
 }
 
-.review-back-icon {
+.review-study-btn > svg {
   flex: none;
   width: 1.15em;
   height: 1.15em;
 }
 
-.review-study-btn:not(:disabled):hover {
-  background: var(--surface-hover);
+.review-study-btn:enabled {
+  cursor: pointer;
+}
+
+.review-study-btn:disabled:not([aria-busy="true"]) {
+  opacity: 0.55;
+}
+
+@media (hover: hover) {
+  .review-study-btn:enabled:hover {
+    background: rgba(var(--overlay-rgb), 0.06);
+  }
+}
+
+.review-study-btn:enabled:active {
+  background: rgba(var(--overlay-rgb), 0.12);
 }
 
 .review-study-btn:focus-visible {
@@ -159,6 +183,7 @@
 }
 
 [dir="rtl"] .review-back-icon,
+[dir="rtl"] .review-undo-icon,
 [dir="rtl"] .review-btn-icon-again {
   transform: scaleX(-1);
 }
