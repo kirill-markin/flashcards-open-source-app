@@ -3,8 +3,10 @@ import { act, createElement, useEffect, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJsonResponse, createNewChatSessionResponse, createSessionResponse } from "../../../api/ApiTestSupport";
+import { bootstrapPullSyncState } from "../../../api/endpoints/sync";
 import { listWorkspaces } from "../../../api/endpoints/workspaces";
 import {
+  bindSessionIdentitySignal,
   BrowserGuestSessionInvalidatedError,
   getCachedSessionCsrfToken,
   getSession,
@@ -17,6 +19,7 @@ import { createDeferredResponsePromise, createTransportBackedChatSession, create
 import { parseSessionInfoResponse } from "../../../apiContracts/account";
 import type { BrowserGuestProbe } from "../../../apiContracts/guestAuth";
 import { AppErrorDialogProvider } from "../../../appError/AppErrorContext";
+import { webAppVersion } from "../../../clientIdentity";
 import { I18nProvider } from "../../../i18n";
 import { clearCloudSettings, loadCloudSettings, putCloudSettings } from "../../../localDb/sync/cloudSettings";
 import { GuestConversionGate } from "../../../screens/settings/account/guest/GuestConversionGate";
@@ -351,16 +354,7 @@ describe("registered bootstrap in a paused browser tab", () => {
     }
   });
 
-  it.each([
-    {
-      overrides: { userId: "other-user", authTransport: "session" } as const,
-      error: "The signed-in account differs from the completed conversion destination.",
-    },
-    {
-      overrides: { userId: "user-1", authTransport: "bearer" } as const,
-      error: "The browser session did not verify as a signed-in account.",
-    },
-  ])("keeps a completed conversion paused when verification refuses $overrides.authTransport for $overrides.userId", async ({ overrides, error }) => {
+  function saveCompletedConversion(): void {
     writeBrowserGuestState({
       status: "owned",
       owner: {
@@ -385,6 +379,77 @@ describe("registered bootstrap in a paused browser tab", () => {
         },
       },
     });
+  }
+
+  it.each(["same account", "changed canonical account", "failed verification", "stale workspace"])(
+    "rechecks the completed conversion during destination bootstrap with %s", async (scenario) => {
+      saveCompletedConversion();
+      await putCloudSettings(retiredOwner);
+      const account = { userId: "canonical", canonicalAccountId: "canonical", linkedAccountIds: ["user-1", "canonical"] };
+      const refreshed = scenario === "changed canonical account"
+        ? { userId: "other", canonicalAccountId: "other", linkedAccountIds: ["user-1", "other"] } : account;
+      const probe = createJsonResponse({
+        ...registeredProbe,
+        guestSession: {
+          status: "pending_upgrade", sessionId: "source", userId: "guest-1", workspaceId: null,
+          purpose: null, platform: null, replayOnly: true, cookieRoundTripVerified: true, csrfToken: "guest",
+        },
+      });
+      const bootstrap = createDeferredResponsePromise();
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(probe.clone())
+        .mockResolvedValueOnce(createSessionResponse(account))
+        .mockReturnValueOnce(bootstrap.promise)
+        .mockResolvedValueOnce(probe)
+        .mockResolvedValueOnce(scenario === "failed verification" ? createSessionResponse({ authTransport: "bearer" })
+          : createSessionResponse({ ...refreshed, csrfToken: "renewed" }));
+      vi.stubGlobal("fetch", fetchMock);
+      const session = await loadBrowserProductSession();
+      expect(session.userId).toBe("user-1");
+      const identity = bindSessionIdentitySignal(new AbortController().signal);
+      const download = bootstrapPullSyncState("workspace-1", retiredOwner.installationId, "web", webAppVersion,
+        null, 100, false, identity.signal, session.userId).finally(identity.dispose);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      const signal = fetchMock.mock.calls[2][1]?.signal;
+      expect(signal?.aborted).toBe(false);
+
+      if (scenario === "stale workspace") await putCloudSettings({ ...retiredOwner, linkedWorkspaceId: "workspace-2" });
+      if (scenario === "failed verification") {
+        await expect(loadBrowserProductSession()).rejects.toThrow("The browser session did not verify as a signed-in account.");
+        expect(getCachedSessionCsrfToken()).toBeNull();
+      } else {
+        await expect(loadBrowserProductSession()).resolves.toMatchObject({ userId: "user-1", csrfToken: "renewed" });
+      }
+      expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+        "/v1/guest-auth/browser/session", "/v1/me", "/v1/workspaces/workspace-1/sync/bootstrap",
+        "/v1/guest-auth/browser/session", "/v1/me",
+      ]);
+      bootstrap.resolve(createJsonResponse({
+        mode: "pull", entries: [], bootstrapHotChangeId: 1, remoteIsEmpty: false, nextCursor: null, hasMore: false,
+      }));
+      if (scenario === "same account") {
+        await expect(download).resolves.toMatchObject({ bootstrapHotChangeId: 1 });
+        expect(signal?.aborted).toBe(false);
+      } else {
+        await expect(download).rejects.toMatchObject({
+          name: scenario === "changed canonical account" ? "AbortError" : "BrowserGuestSessionInvalidatedError",
+        });
+        expect(signal?.aborted).toBe(true);
+      }
+    },
+  );
+
+  it.each([
+    {
+      overrides: { userId: "other-user", authTransport: "session" } as const,
+      error: "The signed-in account differs from the completed conversion destination.",
+    },
+    {
+      overrides: { userId: "user-1", authTransport: "bearer" } as const,
+      error: "The browser session did not verify as a signed-in account.",
+    },
+  ])("keeps a completed conversion paused when verification refuses $overrides.authTransport for $overrides.userId", async ({ overrides, error }) => {
+    saveCompletedConversion();
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(createJsonResponse(registeredProbe))
       .mockResolvedValueOnce(createSessionResponse(overrides));

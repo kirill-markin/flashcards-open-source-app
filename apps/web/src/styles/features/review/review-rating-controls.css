@@ -10,27 +10,26 @@
   position: sticky;
   bottom: 0;
   z-index: 1;
+  flex: none;
   margin-top: auto;
   padding-top: 8px;
   padding-bottom: var(--review-pane-padding);
-  border: none;
-  border-radius: 0;
-  background: linear-gradient(transparent, var(--bg)) bottom / 100% calc(var(--review-pane-padding) + 16px) no-repeat;
-  backdrop-filter: none;
+  pointer-events: none;
 }
 
-/* Empty-state actions can scroll behind the sticky Undo dock. */
-.review-empty + .review-actions-dock {
-  background: var(--bg);
+.review-actions-dock button,
+.review-actions-dock > .error-banner {
+  pointer-events: auto;
 }
 
 /* The translucent banner would let scrolled card text show through. */
 .review-actions-dock > .error-banner {
-  background: linear-gradient(rgba(var(--danger-surface-rgb), 0.38), rgba(var(--danger-surface-rgb), 0.38)), var(--bg);
+  background: color-mix(in srgb, rgb(var(--danger-surface-rgb)) 38%, var(--bg));
 }
 
 .review-reveal-btn {
   width: 100%;
+  min-height: 56px;
 }
 
 .review-study-actions {
@@ -65,6 +64,15 @@
 .review-study-actions > .review-study-btn,
 .review-actions-dock > .review-study-btn:not(:last-child) {
   margin-block-end: 6px;
+}
+
+/* Stack tight shadows so overlapping card text fades only around the glyphs. */
+.review-study-btn > :is(span, svg) {
+  filter:
+    drop-shadow(0 0 1px var(--bg))
+    drop-shadow(0 0 1px var(--bg))
+    drop-shadow(0 0 1px var(--bg))
+    drop-shadow(0 0 1px var(--bg));
 }
 
 .review-study-btn > svg {
@@ -150,10 +158,14 @@
   height: 20px;
 }
 
+.review-reveal-btn,
 .rating-btn-title {
   font-size: 1.0625rem;
   overflow-wrap: anywhere;
   font-weight: 600;
+}
+
+.rating-btn-title {
   letter-spacing: -0.03em;
 }
 
@@ -167,13 +179,6 @@
   outline: 1px dashed currentColor;
   outline-offset: -2px;
   cursor: default;
-}
-
-.review-reveal-btn {
-  min-height: 56px;
-  font-size: 1.0625rem;
-  overflow-wrap: anywhere;
-  font-weight: 400;
 }
 
 .review-reveal-btn-content {

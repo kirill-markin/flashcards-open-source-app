@@ -60,7 +60,7 @@ struct ReviewCardScrollView<Content: View>: View {
                 ReviewCardScrollViewport(
                     request: presentation.widgetAnswerScrollRequest,
                     offsetY: geometry.contentOffset.y + geometry.contentInsets.top,
-                    height: geometry.containerSize.height
+                    height: geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
                 )
             } action: { _, viewport in
                 if isPositioningWidgetAnswer {

@@ -117,12 +117,12 @@
 }
 
 .review-pane[data-review-pane-state="card"] {
-  scroll-padding-bottom: 0;
+  scroll-padding-top: var(--review-pane-padding);
 }
 
-.review-pane[data-review-pane-state="card"] > .review-actions-dock {
+.review-actions-dock[data-inline] {
   position: relative;
-  flex: none;
+  bottom: auto;
 }
 
 .review-card-stack > .review-pane-head {
@@ -133,9 +133,5 @@
   grid-auto-rows: max-content;
   min-height: 10rem;
   flex-shrink: 0;
-}
-
-.review-pane[data-review-pane-state="card"] > .review-card-stack[data-scrollable] {
-  flex-shrink: 1;
-  overflow-y: auto;
+  isolation: isolate;
 }

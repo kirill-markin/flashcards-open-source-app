@@ -121,13 +121,12 @@ function buildNonAuthOriginRowSql(rowAlias: string): string {
  * actor. Apply the cohort's launch rules so only an eligible launch can supply the group key.
  * Break ties in the platform dimension's order, then prefer an open to a screen view.
  */
-function buildAnchorLaunchJoinSqlLines(
+function buildAnchorLaunchSql(
   filters: FirstLaunchFilters,
   rangeStartSql: string,
   rangeEndSql: string,
-): ReadonlyArray<string> {
+): string {
   return [
-    "LEFT JOIN (",
     "  SELECT DISTINCT ON (launch.actor_id) launch.actor_id, launch.trust_level, launch.app_version,",
     `    ${buildEventDeviceSql("launch", "launch.device_model")} AS device`,
     "  FROM analytics.product_events_resolved AS launch",
@@ -146,17 +145,16 @@ function buildAnchorLaunchJoinSqlLines(
     "    CASE launch.platform WHEN 'ios' THEN 0 WHEN 'android' THEN 1 ELSE 2 END,",
     "    launch.event_name,",
     "    launch.event_id",
-    ") AS anchor_launch ON anchor_launch.actor_id = cohort.actor_id",
-  ];
+  ].join("\n");
 }
 
 type FirstLaunchGroupByDimension = Readonly<{
   keySql: string;
-  buildSourceJoinSqlLines: ((
+  buildSourceSql: ((
     filters: FirstLaunchFilters,
     rangeStartSql: string,
     rangeEndSql: string,
-  ) => ReadonlyArray<string>) | null;
+  ) => string) | null;
 }>;
 
 const firstLaunchGroupByDimensions = {
@@ -168,41 +166,33 @@ const firstLaunchGroupByDimensions = {
       "  ELSE 'web'",
       "END",
     ].join("\n"),
-    buildSourceJoinSqlLines: null,
+    buildSourceSql: null,
   },
   country: {
-    keySql: "actor_country.country",
-    buildSourceJoinSqlLines: (filters) => [
-      "LEFT JOIN (",
-      buildActorConnectionCountryFromMaterializedEventsSql(filters.dateRange),
-      ") AS actor_country ON actor_country.actor_id = cohort.actor_id",
-    ],
+    keySql: "group_source.country",
+    buildSourceSql: (filters) => buildActorConnectionCountryFromMaterializedEventsSql(filters.dateRange),
   },
   language: {
-    keySql: "actor_language.ui_locale",
-    buildSourceJoinSqlLines: (filters) => [
-      "LEFT JOIN (",
-      buildActorAppUiLanguageSql(filters.dateRange, null),
-      ") AS actor_language ON actor_language.actor_id = cohort.actor_id",
-    ],
+    keySql: "group_source.ui_locale",
+    buildSourceSql: (filters) => buildActorAppUiLanguageSql(filters.dateRange, null),
   },
   device: {
-    keySql: "anchor_launch.device",
-    buildSourceJoinSqlLines: buildAnchorLaunchJoinSqlLines,
+    keySql: "group_source.device",
+    buildSourceSql: buildAnchorLaunchSql,
   },
   "sign-in-state": {
     keySql: [
-      "CASE anchor_launch.trust_level",
+      "CASE group_source.trust_level",
       "  WHEN 'guest_client' THEN 'Guest'",
       "  WHEN 'authenticated_client' THEN 'Signed in'",
-      "  ELSE anchor_launch.trust_level",
+      "  ELSE group_source.trust_level",
       "END",
     ].join("\n"),
-    buildSourceJoinSqlLines: buildAnchorLaunchJoinSqlLines,
+    buildSourceSql: buildAnchorLaunchSql,
   },
   "app-version": {
-    keySql: "NULLIF(anchor_launch.app_version, '')",
-    buildSourceJoinSqlLines: buildAnchorLaunchJoinSqlLines,
+    keySql: "NULLIF(group_source.app_version, '')",
+    buildSourceSql: buildAnchorLaunchSql,
   },
 } satisfies Readonly<Record<string, FirstLaunchGroupByDimension>>;
 
@@ -279,10 +269,9 @@ function buildFirstLaunchReportSql(
   const groupKeySql = dimension === null
     ? `${escapeSqlStringLiteral(ungroupedFirstLaunchGroupKey)}::text`
     : `COALESCE(${dimension.keySql}, ${escapeSqlStringLiteral(dimension.unresolvedKey)})::text`;
-  const groupSourceJoinSqlLines = dimension?.buildSourceJoinSqlLines?.(filters, rangeStartSql, rangeEndSql) ?? [];
+  const groupSourceSql = dimension?.buildSourceSql?.(filters, rangeStartSql, rangeEndSql);
   const reportBucketsSql = isWeeklyCohort ? `${buildReportBucketsCteSql("week", selectedRange)}, ` : "";
   const launchEventSql = buildLaunchEventSql("resolved");
-  // One IN predicate preserves the indexed admission scan for reveal and answer events.
   const studyStepEventNamesSql = studyScope === "scheduled-review"
     ? "('review_card_revealed', 'review_answered')"
     : "('review_card_revealed', 'practice_card_revealed', 'review_answered', 'practice_answered')";
@@ -292,11 +281,43 @@ function buildFirstLaunchReportSql(
   const buildAnsweredEventFilterSql = studyScope === "scheduled-review"
     ? buildReviewAnsweredEventFilterSql
     : buildStudyAnsweredEventsFilterSql;
-  const liveCardCreationSql = "(step_event.event_name = 'card_created' AND step_event.origin = 'server')";
-  const cardAdditionSourceSql = "step_event.event_properties->>'source' IN ('ai_chat', 'agent', 'package_import')";
+  const liveCardCreationSql = "(event.event_name = 'card_created' AND event.origin = 'server')";
+  const cardAdditionSourceSql = "event.event_properties->>'source' IN ('ai_chat', 'agent', 'package_import')";
 
   return [
-    `WITH ${reportBucketsSql}actor_first_events AS MATERIALIZED (`,
+    // Resolve history once for launch eligibility, study steps and demo recovery. Project the
+    // step clock here so neither a short range nor a small cohort causes a rescan per person.
+    `WITH ${reportBucketsSql}trusted_events AS MATERIALIZED (`,
+    "  SELECT event.actor_id, event.event_id, event.event_name, event.origin, event.platform, event.app_version,",
+    "    event.occurred_at, event.server_received_at, event.client_occurred_at, event.subject_user_id, event.workspace_id,",
+    "    CASE WHEN event.event_name = 'card_created' THEN event.event_properties->>'source' END AS card_source,",
+    "    CASE WHEN event.event_name IN ('card_created', 'card_addition_committed')",
+    "      THEN event.event_properties->>'demo_status' END AS demo_status,",
+    "    CASE",
+    // Live creations can carry an occurrence timestamp from before the write committed.
+    `      WHEN ${liveCardCreationSql} AND ${cardAdditionSourceSql}`,
+    `        AND event.server_received_at < ${stepWindowEndSql} THEN event.server_received_at`,
+    `      WHEN event.event_name IN ${studyStepEventNamesSql}`,
+    "        OR (event.event_name = 'screen_viewed' AND event.screen = 'review')",
+    "        OR (event.event_name = 'manual_card_saved' AND event.origin = 'client')",
+    `        OR (event.event_name = 'card_created' AND event.origin = 'backfill' AND ${cardAdditionSourceSql})`,
+    "        OR (event.event_name = 'card_addition_committed' AND event.origin = 'server'",
+    "          AND event.event_properties->>'demo_status' = 'non_demo')",
+    "        OR (event.event_name = 'card_addition_recovered' AND event.origin = 'backfill'",
+    "          AND event.trust_level = 'backfill_derived')",
+    "        OR (event.event_name IN ('catalog_deck_installed', 'workspace_package_imported')",
+    "          AND event.origin IN ('server', 'backfill')",
+    "          AND jsonb_typeof(event.event_properties->'card_count') = 'number'",
+    "          AND event.event_properties->'card_count' > '0'::jsonb)",
+    "        THEN event.occurred_at",
+    "    END AS step_at",
+    "  FROM analytics.product_events_resolved AS event",
+    "  WHERE event.actor_id IS NOT NULL",
+    ...(isWeeklyCohort && to < firstLaunchFunnelStartDate ? ["    AND FALSE"] : []),
+    `    AND ${buildTrustedActorRowsFilterSql("event.trust_level")}`,
+    `    AND (event.occurred_at < ${stepWindowEndSql}`,
+    `      OR (${liveCardCreationSql} AND event.server_received_at < ${stepWindowEndSql}))`,
+    "), actor_first_events AS MATERIALIZED (",
     "  SELECT",
     "    resolved.actor_id,",
     `    MIN(resolved.occurred_at) FILTER (WHERE ${launchEventSql}) AS first_launch_at,`,
@@ -315,11 +336,8 @@ function buildFirstLaunchReportSql(
     "    ) AS first_android_launch_at,",
     "    MIN(resolved.occurred_at) FILTER (WHERE resolved.event_name = 'card_created') AS first_card_created_at,",
     "    MIN(resolved.occurred_at) FILTER (WHERE resolved.event_name <> 'card_created') AS first_other_event_at",
-    "  FROM analytics.product_events_resolved AS resolved",
-    "  WHERE resolved.actor_id IS NOT NULL",
-    ...(isWeeklyCohort && to < firstLaunchFunnelStartDate ? ["    AND FALSE"] : []),
-    `    AND ${buildTrustedActorRowsFilterSql("resolved.trust_level")}`,
-    `    AND ${buildNonAuthOriginRowSql("resolved")}`,
+    "  FROM trusted_events AS resolved",
+    `  WHERE ${buildNonAuthOriginRowSql("resolved")}`,
     // Durable addition facts can be dated before launch by a device snapshot. They change the
     // evidence for the addition step, not the launch-eligibility history.
     "    AND resolved.event_name NOT IN ('card_addition_committed', 'card_addition_recovered')",
@@ -345,55 +363,23 @@ function buildFirstLaunchReportSql(
     `    AND ${buildAppUiLanguagesFilterSql("candidate.actor_id::text", filters.appUiLanguages, filters.dateRange)}`,
     "), step_events AS MATERIALIZED (",
     "  SELECT",
-    "    cohort.actor_id,",
+    "    cohort.actor_id, cohort.first_launch_at,",
     "    step_event.event_id,",
     "    step_event.event_name,",
-    "    step_time.step_at,",
+    "    step_event.step_at,",
     // A synced review may keep its device time, but a manual save uses a corrected clock.
     "    CASE WHEN step_event.event_name = 'manual_card_saved'",
-    "      THEN GREATEST(step_time.step_at, step_event.client_occurred_at)",
-    "      ELSE step_time.step_at",
+    "      THEN GREATEST(step_event.step_at, step_event.client_occurred_at)",
+    "      ELSE step_event.step_at",
     "    END AS ordering_at,",
     // Live and backfilled reviews can have their occurrence time replaced by receipt time.
     "    (step_event.occurred_at <> step_event.server_received_at",
     "      OR step_event.client_occurred_at IS NOT NULL) AS has_occurrence_time",
-    "  FROM analytics.product_events_resolved AS step_event",
-    // Live creations can carry a timestamp from before the write committed.
-    "  CROSS JOIN LATERAL (SELECT CASE",
-    `    WHEN ${liveCardCreationSql}`,
-    "      THEN step_event.server_received_at",
-    "    ELSE step_event.occurred_at",
-    "  END AS step_at) AS step_time",
+    "  FROM trusted_events AS step_event",
     "  INNER JOIN cohort",
     "    ON cohort.actor_id = step_event.actor_id",
-    "    AND step_time.step_at >= cohort.first_launch_at",
-    `    AND step_time.step_at <= cohort.first_launch_at + ${windowSql}`,
-    `  WHERE ${buildTrustedActorRowsFilterSql("step_event.trust_level")}`,
-    // Keep each clock's bound with its event types so the occurrence-time arm can use the
-    // (event_name, occurred_at) index. App-origin card_created also includes demo seeds.
-    "    AND (",
-    `      (${liveCardCreationSql}`,
-    `        AND ${cardAdditionSourceSql}`,
-    `        AND step_event.server_received_at >= ${rangeStartSql}`,
-    `        AND step_event.server_received_at < ${stepWindowEndSql})`,
-    `      OR (step_event.occurred_at >= ${rangeStartSql}`,
-    `        AND step_event.occurred_at < ${stepWindowEndSql}`,
-    "        AND (",
-    `          step_event.event_name IN ${studyStepEventNamesSql}`,
-    "          OR (step_event.event_name = 'screen_viewed' AND step_event.screen = 'review')",
-    "          OR (step_event.event_name = 'manual_card_saved' AND step_event.origin = 'client')",
-    "          OR (step_event.event_name = 'card_created' AND step_event.origin = 'backfill'",
-    `            AND ${cardAdditionSourceSql})`,
-    "          OR (step_event.event_name = 'card_addition_committed' AND step_event.origin = 'server'",
-    "            AND step_event.event_properties->>'demo_status' = 'non_demo')",
-    "          OR (step_event.event_name = 'card_addition_recovered' AND step_event.origin = 'backfill'",
-    "            AND step_event.trust_level = 'backfill_derived')",
-    "          OR (step_event.event_name IN ('catalog_deck_installed', 'workspace_package_imported')",
-    "            AND step_event.origin IN ('server', 'backfill')",
-    "            AND jsonb_typeof(step_event.event_properties->'card_count') = 'number'",
-    "            AND step_event.event_properties->'card_count' > '0'::jsonb)",
-    "        ))",
-    "    )",
+    "    AND step_event.step_at >= cohort.first_launch_at",
+    `    AND step_event.step_at <= cohort.first_launch_at + ${windowSql}`,
     "), review_screens AS MATERIALIZED (",
     "  SELECT screen_event.actor_id, MIN(screen_event.step_at) AS review_screen_at",
     "  FROM step_events AS screen_event",
@@ -407,44 +393,55 @@ function buildFirstLaunchReportSql(
     "    AND revealed_event.step_at >= review_screen.review_screen_at",
     `  WHERE ${revealEventFilterSql}`,
     "  GROUP BY revealed_event.actor_id",
-    "), first_reviews AS MATERIALIZED (",
-    "  SELECT review_event.actor_id, MIN(review_event.step_at) AS first_review_at",
+    "), review_stats AS MATERIALIZED (",
+    // Every accepted answer after the reveal is at or after the first one. Only answers
+    // with an occurrence time count toward engagement or prove a later return.
+    "  SELECT review_event.actor_id, review_event.first_launch_at, MIN(review_event.step_at) AS first_review_at,",
+    "    MAX(review_event.step_at) FILTER (WHERE review_event.has_occurrence_time) AS last_timed_review_at,",
+    "    COUNT(*) FILTER (WHERE review_event.has_occurrence_time)::int AS review_count,",
+    "    COUNT(DISTINCT (review_event.step_at AT TIME ZONE 'UTC')::date)",
+    "      FILTER (WHERE review_event.has_occurrence_time)::int AS review_day_count",
     "  FROM step_events AS review_event",
     "  INNER JOIN reveals AS revealed",
     "    ON revealed.actor_id = review_event.actor_id",
     "    AND review_event.step_at >= revealed.revealed_at",
     `  WHERE ${buildAnsweredEventFilterSql("review_event")}`,
-    "  GROUP BY review_event.actor_id",
-    "), bounded_card_events AS MATERIALIZED (",
-    "  SELECT creation.event_id, creation.event_name, creation.actor_id, creation.subject_user_id,",
-    "    creation.workspace_id, creation.occurred_at, creation.server_received_at,",
-    "    creation.event_properties->>'demo_status' AS demo_status",
-    "  FROM analytics.product_events_resolved AS creation",
-    "  WHERE (",
-    "      (creation.event_name = 'card_created' AND creation.origin IN ('server', 'backfill')",
-    "        AND COALESCE(creation.event_properties->>'source', 'app') = 'app')",
-    "      OR (creation.event_name = 'card_addition_committed' AND creation.origin = 'server'",
-    "        AND creation.event_properties->>'demo_status' IN ('demo', 'unknown'))",
-    "    )",
-    `    AND ${buildTrustedActorRowsFilterSql("creation.trust_level")}`,
-    "    AND creation.subject_user_id IS NOT NULL",
-    `    AND creation.occurred_at >= ${rangeStartSql} - INTERVAL '${firstLaunchDemoCardAllowanceSeconds} seconds'`,
-    `    AND creation.occurred_at < ${stepWindowEndSql}`,
-    // Materialize the bounded event scan before joining the people who reviewed. The small
-    // estimate for first_reviews otherwise makes Postgres rescan the resolved view per person.
-    "), recoverable_card_events AS MATERIALIZED (",
-    "  SELECT creation.*, cohort.first_launch_at",
-    "  FROM bounded_card_events AS creation",
-    "  INNER JOIN cohort ON cohort.actor_id = creation.actor_id",
-    "  INNER JOIN first_reviews AS first_review ON first_review.actor_id = creation.actor_id",
-    `  WHERE creation.occurred_at >= cohort.first_launch_at - INTERVAL '${firstLaunchDemoCardAllowanceSeconds} seconds'`,
-    `    AND creation.occurred_at <= cohort.first_launch_at + ${windowSql}`,
+    "  GROUP BY review_event.actor_id, review_event.first_launch_at",
     "), observed_card_additions AS MATERIALIZED (",
     "  SELECT actor_id, MIN(ordering_at) AS ordering_at",
     "  FROM step_events",
     "  WHERE event_name IN ('manual_card_saved', 'card_created', 'card_addition_committed', 'card_addition_recovered',",
     "    'catalog_deck_installed', 'workspace_package_imported')",
     "  GROUP BY actor_id",
+    "), reviewers_to_recover AS MATERIALIZED (",
+    // With an observed addition, recovery only matters if moving it earlier could put a
+    // timed answer strictly after both the first review and the addition.
+    "  SELECT reviews.actor_id, reviews.first_launch_at, observed.ordering_at AS observed_at",
+    "  FROM review_stats AS reviews",
+    "  LEFT JOIN observed_card_additions AS observed ON observed.actor_id = reviews.actor_id",
+    "  WHERE observed.ordering_at IS NULL",
+    "    OR (reviews.last_timed_review_at > reviews.first_review_at",
+    "      AND reviews.last_timed_review_at <= observed.ordering_at)",
+    "), bounded_card_events AS MATERIALIZED (",
+    "  SELECT creation.event_id, creation.event_name, creation.actor_id, creation.subject_user_id,",
+    "    creation.workspace_id, creation.occurred_at, creation.server_received_at, creation.demo_status",
+    "  FROM trusted_events AS creation",
+    "  WHERE (",
+    "      (creation.event_name = 'card_created' AND creation.origin IN ('server', 'backfill')",
+    "        AND COALESCE(creation.card_source, 'app') = 'app')",
+    "      OR (creation.event_name = 'card_addition_committed' AND creation.origin = 'server'",
+    "        AND creation.demo_status IN ('demo', 'unknown'))",
+    "    )",
+    "    AND creation.subject_user_id IS NOT NULL",
+    `    AND creation.occurred_at >= ${rangeStartSql} - INTERVAL '${firstLaunchDemoCardAllowanceSeconds} seconds'`,
+    `    AND creation.occurred_at < ${stepWindowEndSql}`,
+    // Bound the card scan before joining reviewers to avoid rereading history per reviewer.
+    "), recoverable_card_events AS MATERIALIZED (",
+    "  SELECT creation.*, reviewer.first_launch_at, reviewer.observed_at",
+    "  FROM bounded_card_events AS creation",
+    "  INNER JOIN reviewers_to_recover AS reviewer ON reviewer.actor_id = creation.actor_id",
+    `  WHERE creation.occurred_at >= reviewer.first_launch_at - INTERVAL '${firstLaunchDemoCardAllowanceSeconds} seconds'`,
+    `    AND creation.occurred_at <= reviewer.first_launch_at + ${windowSql}`,
     // A recovered addition must beat the observed one to affect the funnel. Its card was created
     // by that cutoff or the end of the first week. Keep every event type recorded in the workspace
     // because a matching demo seed can come from a different event type than the addition.
@@ -452,12 +449,11 @@ function buildFirstLaunchReportSql(
     "  SELECT creation.workspace_id,",
     "    ARRAY_AGG(DISTINCT creation.event_name) AS event_names,",
     "    BOOL_OR(creation.demo_status = 'demo') AS has_demo_event,",
-    `    MAX(LEAST(creation.first_launch_at + ${windowSql}, observed.ordering_at)) FILTER (`,
+    `    MAX(LEAST(creation.first_launch_at + ${windowSql}, creation.observed_at)) FILTER (`,
     "      WHERE (creation.event_name = 'card_created' OR creation.demo_status = 'unknown')",
-    "        AND (observed.ordering_at IS NULL OR creation.occurred_at < observed.ordering_at)",
+    "        AND (creation.observed_at IS NULL OR creation.occurred_at < creation.observed_at)",
     "    ) AS last_relevant_card_at",
     "  FROM recoverable_card_events AS creation",
-    "  LEFT JOIN observed_card_additions AS observed ON observed.actor_id = creation.actor_id",
     "  GROUP BY creation.workspace_id",
     "), workspace_cards AS (",
     "  SELECT card.workspace_id, card.card_id, card.created_at, workspace.event_names,",
@@ -536,23 +532,13 @@ function buildFirstLaunchReportSql(
     "  ) AS added",
     "  GROUP BY added.actor_id",
     "), activations AS MATERIALIZED (",
-    "  SELECT first_review.actor_id, first_review.first_review_at,",
-    "    GREATEST(first_review.first_review_at, first_addition.first_addition_ordering_at) AS review_after",
-    "  FROM first_reviews AS first_review",
-    "  INNER JOIN first_card_additions AS first_addition ON first_addition.actor_id = first_review.actor_id",
-    "), person_engagement AS MATERIALIZED (",
-    "  SELECT",
-    "    review.actor_id,",
-    "    COUNT(*)::int AS review_count,",
-    "    COUNT(DISTINCT (review.step_at AT TIME ZONE 'UTC')::date)::int AS review_day_count",
-    "  FROM step_events AS review",
-    "  INNER JOIN activations AS activation",
-    "    ON activation.actor_id = review.actor_id",
-    "    AND review.step_at >= activation.first_review_at",
-    `  WHERE ${buildAnsweredEventFilterSql("review")}`,
-    "    AND review.has_occurrence_time",
-    "  GROUP BY review.actor_id",
-    "  HAVING BOOL_OR(review.step_at > activation.review_after)",
+    "  SELECT reviews.actor_id, reviews.review_count, reviews.review_day_count,",
+    "    reviews.last_timed_review_at > GREATEST(reviews.first_review_at, addition.first_addition_ordering_at) AS has_follow_up",
+    "  FROM review_stats AS reviews",
+    "  INNER JOIN first_card_additions AS addition ON addition.actor_id = reviews.actor_id",
+    // A one-row cohort estimate can otherwise repeat the country aggregate or launch
+    // tie-breaking for every person.
+    ...(groupSourceSql === undefined ? [] : ["), group_source AS MATERIALIZED (", groupSourceSql]),
     ")",
     "SELECT",
     isWeeklyCohort ? `  ${buildReportBucketColumnsSql("report_buckets")},` : `  ${groupKeySql} AS group_key,`,
@@ -561,11 +547,11 @@ function buildFirstLaunchReportSql(
     "  COUNT(revealed.revealed_at)::int AS revealed_count,",
     "  COUNT(first_review.first_review_at)::int AS one_review_count,",
     "  COUNT(activation.actor_id)::int AS review_and_card_added_count,",
-    "  (COUNT(*) FILTER (WHERE engagement.review_count >= 2))::int AS two_reviews_count,",
-    "  (COUNT(*) FILTER (WHERE engagement.review_day_count >= 2))::int AS two_review_days_count,",
+    "  (COUNT(*) FILTER (WHERE activation.has_follow_up AND activation.review_count >= 2))::int AS two_reviews_count,",
+    "  (COUNT(*) FILTER (WHERE activation.has_follow_up AND activation.review_day_count >= 2))::int AS two_review_days_count,",
     "  (COUNT(*) FILTER (",
-    `    WHERE engagement.review_count >= ${firstLaunchEngagedReviewThreshold}`,
-    "      AND engagement.review_day_count >= 3",
+    `    WHERE activation.has_follow_up AND activation.review_count >= ${firstLaunchEngagedReviewThreshold}`,
+    "      AND activation.review_day_count >= 3",
     "  ))::int AS engaged_returning_count,",
     "  (COUNT(*) FILTER (",
     `    WHERE cohort.first_launch_at + ${windowSql} > now()`,
@@ -576,10 +562,9 @@ function buildFirstLaunchReportSql(
     ] : ["FROM cohort"]),
     "LEFT JOIN review_screens AS review_screen ON review_screen.actor_id = cohort.actor_id",
     "LEFT JOIN reveals AS revealed ON revealed.actor_id = cohort.actor_id",
-    "LEFT JOIN first_reviews AS first_review ON first_review.actor_id = cohort.actor_id",
+    "LEFT JOIN review_stats AS first_review ON first_review.actor_id = cohort.actor_id",
     "LEFT JOIN activations AS activation ON activation.actor_id = cohort.actor_id",
-    "LEFT JOIN person_engagement AS engagement ON engagement.actor_id = cohort.actor_id",
-    ...groupSourceJoinSqlLines,
+    ...(groupSourceSql === undefined ? [] : ["LEFT JOIN group_source ON group_source.actor_id = cohort.actor_id"]),
     ...(isWeeklyCohort ? [
       "GROUP BY report_buckets.bucket_date, report_buckets.selected_from, report_buckets.selected_to",
       "ORDER BY report_buckets.bucket_date",

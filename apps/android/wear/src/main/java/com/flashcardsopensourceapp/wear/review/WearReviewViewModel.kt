@@ -224,7 +224,7 @@ class WearReviewViewModel(
         // the selected deck was deleted, keeps the card.
         val sameOwner = scope != null && scope.actionScope.sameOwnerAndWorkspace(previousScope?.actionScope)
         val isShownScope = sameOwner &&
-            (previousScope?.reviewFilter == scope?.reviewFilter || sessionResolvedFilter == scope?.reviewFilter)
+            (previousScope?.reviewFilter == scope.reviewFilter || sessionResolvedFilter == scope.reviewFilter)
         if (isShownScope.not()) {
             startNewSession()
         }

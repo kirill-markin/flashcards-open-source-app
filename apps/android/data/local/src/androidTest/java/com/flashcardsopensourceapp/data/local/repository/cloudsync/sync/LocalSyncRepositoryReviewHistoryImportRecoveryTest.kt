@@ -765,7 +765,10 @@ class LocalSyncRepositoryReviewHistoryImportRecoveryTest {
         assertEquals(historicalReview.reviewedAtServerIso, importedHistory.getString("reviewedAtServer"))
         val remaining = database.outboxDao().loadAllOutboxEntries(workspaceId)
         if (entryPoint == ColdReplayEntryPoint.SOURCE_DRAIN) {
-            assertEquals(listOf(firstCard.cardId), remaining.map { it.entityId })
+            // Both creates and the deletion await canonical reconciliation on the source pull.
+            val receipts = runtime.syncLocalStore.retainedCardReceipts(workspaceId)
+            assertEquals(mapOf(firstCard.cardId to 2, secondCard.cardId to 1), receipts.mapValues { it.value.size })
+            assertTrue(remaining.all { it.outboxEntryId in receipts[it.entityId].orEmpty() })
         } else assertTrue(remaining.isEmpty())
         assertFalse(runtime.syncLocalStore.hasDispatchedCardReplay(workspaceId))
         assertFalse(requireNotNull(database.syncStateDao().loadSyncState(workspaceId)).pendingReviewHistoryImport)

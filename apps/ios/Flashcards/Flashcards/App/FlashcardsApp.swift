@@ -78,19 +78,21 @@ private func analyticsWidgetKind(kind: WidgetDeepLinkKind) -> AnalyticsWidgetKin
     }
 }
 
-/// Reads the appearance the window resolves, which under Automatic is the system's.
-private struct DisplayedAccountAccent: ViewModifier {
+private struct DisplayedAccountStyle: ViewModifier {
     let store: FlashcardsStore
-    @Environment(\.colorScheme) private var colorScheme: ColorScheme
+    @Environment(\.colorScheme) private var windowColorScheme: ColorScheme
 
     func body(content: Content) -> some View {
-        let accent = self.store.displayedAccountAccentColor(colorScheme: self.colorScheme)
+        let selection = self.store.effectiveAccountThemeSelection.colorScheme
+        let scheme = selection ?? self.windowColorScheme
+        let accent = self.store.displayedAccountAccentColor(colorScheme: scheme)
         content
+            .environment(\.colorScheme, scheme)
             .appAccent(accent.color)
             .environment(\.appAccentForeground, self.store.selectedAccountAccentTextColor.resolved(on: accent).color)
             #if targetEnvironment(macCatalyst)
             .background {
-                MacWindowAccent(color: UIColor(accent.color))
+                MacWindowStyle(color: UIColor(accent.color), style: selection.map(UIUserInterfaceStyle.init) ?? .unspecified)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -99,25 +101,26 @@ private struct DisplayedAccountAccent: ViewModifier {
 }
 
 #if targetEnvironment(macCatalyst)
-/// UIKit's native focus effect inherits the window tint.
-private struct MacWindowAccent: UIViewRepresentable {
+/// Clearing a SwiftUI preference on Catalyst can restore the launch theme instead of the system appearance.
+private struct MacWindowStyle: UIViewRepresentable {
     let color: UIColor
+    let style: UIUserInterfaceStyle
 
     func makeUIView(context: Context) -> WindowView {
-        WindowView(accentColor: self.color)
+        WindowView(appearance: self)
     }
 
     func updateUIView(_ view: WindowView, context: Context) {
-        view.accentColor = self.color
+        view.appearance = self
     }
 
     final class WindowView: UIView {
-        var accentColor: UIColor {
-            didSet { self.applyAccentToWindow() }
+        var appearance: MacWindowStyle {
+            didSet { self.applyToWindow() }
         }
 
-        init(accentColor: UIColor) {
-            self.accentColor = accentColor
+        init(appearance: MacWindowStyle) {
+            self.appearance = appearance
             super.init(frame: .zero)
             self.isUserInteractionEnabled = false
         }
@@ -128,12 +131,17 @@ private struct MacWindowAccent: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            self.applyAccentToWindow()
+            self.applyToWindow()
         }
 
-        private func applyAccentToWindow() {
-            guard let window = self.window, window.tintColor != self.accentColor else { return }
-            window.tintColor = self.accentColor
+        private func applyToWindow() {
+            guard let window = self.window else { return }
+            if window.overrideUserInterfaceStyle != self.appearance.style {
+                window.overrideUserInterfaceStyle = self.appearance.style
+            }
+            if window.tintColor != self.appearance.color {
+                window.tintColor = self.appearance.color
+            }
         }
     }
 }
@@ -311,13 +319,15 @@ struct FlashcardsApp: App {
     var body: some Scene {
         WindowGroup {
             ReviewKeyCommandOwner {
+                // Keep the content and picker in the same update, even inside the iPad and Mac hosting controller.
                 RootTabView(appOpenPaywall: self.reviewNotificationsAppDelegate.appOpenPaywall)
+                    .modifier(DisplayedAccountStyle(store: store))
             }
                 #if targetEnvironment(macCatalyst)
                 .macSidebarCommandOwner()
-                #endif
-                .modifier(DisplayedAccountAccent(store: store))
+                #else
                 .preferredColorScheme(store.effectiveAccountThemeSelection.colorScheme)
+                #endif
                 .onOpenURL { url in
                     self.reviewNotificationsAppDelegate.appOpenPaywall.cancelForExternalNavigation()
                     if let widgetDeepLink = parseWidgetDeepLinkURL(url: url) {

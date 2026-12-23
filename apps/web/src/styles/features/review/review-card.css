@@ -27,7 +27,6 @@
   background: transparent;
 }
 
-/* The sticky dock owns the bottom spacing, so its fade reaches the pane edge. */
 .review-pane:has(> .review-actions-dock) {
   padding-block-end: 0;
 }
@@ -293,6 +292,11 @@
 
 .review-card-content-wrap {
   min-width: 0;
+  /* Let outside list markers and focus rings use the card padding inside the scrollport. */
+  margin: -4px -12px;
+  padding: 4px 12px;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
 }
 
 .review-loading-card-lines {

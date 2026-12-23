@@ -158,8 +158,9 @@ extension LiveSmokeTestCase {
             // During keyboard relayout XCTest can also report the composer's pre-keyboard frame, so bound the
             // visible transcript by the keyboard as well. Keep the tap transcript-relative for Duo's inner display.
             let visibleTranscriptBottom = min(composerFrame.minY, self.app.keyboards.firstMatch.frame.minY)
+            // Tap inside the transcript's side padding, clear of the centered Custom Instructions button.
             transcript.coordinate(withNormalizedOffset: CGVector(
-                dx: (composerFrame.midX - transcriptFrame.minX) / transcriptFrame.width,
+                dx: 8 / transcriptFrame.width,
                 dy: ((transcriptFrame.minY + visibleTranscriptBottom) / 2 - transcriptFrame.minY) / transcriptFrame.height
             )).tap()
             guard self.waitForSoftwareKeyboardVisibility(
