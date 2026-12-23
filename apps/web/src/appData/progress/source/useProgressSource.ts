@@ -43,15 +43,9 @@ import {
 import { useProgressLeaderboardSourcePipeline } from "./pipelines/leaderboardSource";
 import { useProgressReviewScheduleSourcePipeline } from "./pipelines/reviewScheduleSource";
 import { useProgressSeriesSourcePipeline } from "./pipelines/seriesSource";
-import {
-  loadReportedProgress,
-  privateProgressKey,
-  subscribeToLeaderboardCoverage,
-  useProgressReportOwner,
-  useProgressSummarySourcePipeline,
-  type PersonalProgressInput,
-  type ProgressReportOwner,
-} from "./pipelines/summarySource";
+import { loadReportedProgress, useProgressSummarySourcePipeline } from "./pipelines/summarySource";
+import { privateProgressKey, subscribeToLeaderboardCoverage } from "./progressHistoryReports";
+import { useProgressReportOwner, type PersonalProgressInput, type ProgressReportOwner } from "./useProgressReportOwner";
 
 type UseProgressSourceParams = Readonly<{
   activeWorkspace: WorkspaceSummary | null;

@@ -5,7 +5,8 @@ import {
 } from "../../../../appError/AppErrorContext";
 import { loadProgressSeries } from "../../../../api";
 import { buildProgressSummaryScopeKey } from "../../state/progressScope";
-import { privateProgressKey, publishProgressHistory, readCachedPractice, type ProgressReportOwner } from "./summarySource";
+import { privateProgressKey, publishProgressHistory, readCachedPractice } from "../progressHistoryReports";
+import type { ProgressReportOwner } from "../useProgressReportOwner";
 import {
   loadLocalProgressActiveDates,
   loadLocalProgressDailyReviews,

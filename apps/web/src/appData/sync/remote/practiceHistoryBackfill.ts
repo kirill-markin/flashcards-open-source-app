@@ -7,11 +7,13 @@ import {
   discoverPracticeHistory,
   privateProgressKey,
   subscribeToPracticeReports,
+  type ProgressHistoryMark,
+} from "../../progress/source/progressHistoryReports";
+import {
   useProgressReportOwner,
   type PersonalProgressInput,
   type ProgressReportOwner,
-  type ProgressHistoryMark,
-} from "../../progress/source/pipelines/summarySource";
+} from "../../progress/source/useProgressReportOwner";
 import {
   buildProgressSummaryScopeKey,
   canLoadProgressServerBase,
