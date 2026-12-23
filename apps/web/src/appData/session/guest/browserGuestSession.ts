@@ -1,8 +1,8 @@
 import { probeBrowserGuestSession } from "../../../api/endpoints/guestAuth";
 import {
-  BrowserGuestSessionInvalidatedError, getSession, isBrowserGuestSessionVerified, loadVerifiedBrowserGuestSession,
-  loadVerifiedRegisteredBrowserSession, pauseBrowserGuestSession, readBrowserGuestVerificationGeneration,
-  recoverRegisteredCredentialForProbe, resumeVerifiedBrowserSession,
+  BrowserGuestSessionInvalidatedError, getSession, isBrowserGuestSessionVerified, isRegisteredBrowserSessionVerified,
+  loadVerifiedBrowserGuestSession, loadVerifiedRegisteredBrowserSession, pauseBrowserGuestSession,
+  readBrowserGuestVerificationGeneration, recoverRegisteredCredentialForProbe, resumeVerifiedBrowserSession,
 } from "../../../api/transport/transport";
 import type { BrowserGuestProbe } from "../../../apiContracts/guestAuth";
 import { closeDatabaseAfter, getAllFromStore } from "../../../localDb/core/database";
@@ -74,22 +74,32 @@ export async function loadBrowserProductSession(): Promise<SessionInfo> {
     reconcileBrowserGuestCreation(saved);
     if (persisted !== null) clearPendingBrowserGuestCreation();
     const hasSavedGuestState = saved !== null || persisted?.cloudState === "guest";
+    const pending = saved?.status === "owned" ? saved.owner.pending : null;
     const canRevalidateCurrentOwner = saved?.status === "owned" && saved.owner.pending === null
       && persisted?.cloudState === "guest" && persisted.linkedUserId === saved.owner.userId
       && persisted.linkedWorkspaceId === saved.owner.workspaceId
       && isBrowserGuestSessionVerified(saved.owner.userId, saved.owner.workspaceId);
-    if (hasSavedGuestState && canRevalidateCurrentOwner === false) pauseBrowserGuestSession();
+    const canRevalidateDestination = saved?.status === "owned" && pending?.phase === "completed"
+      && pending.guestWorkspaceSyncedAndOutboxDrained && pending.sourceUserId === saved.owner.userId
+      && pending.sourceWorkspaceId === saved.owner.workspaceId && pending.destinationUserId !== null
+      && persisted?.cloudState === "linked" && persisted.linkedUserId === pending.destinationUserId
+      && pending.result !== null && persisted.linkedWorkspaceId === pending.result.workspace.workspaceId
+      && isRegisteredBrowserSessionVerified(pending.destinationUserId);
+    if (hasSavedGuestState && !canRevalidateCurrentOwner && !canRevalidateDestination) pauseBrowserGuestSession();
     try {
       let probe = await probeBrowserGuestSessionWithRegisteredRecovery();
       const guest = probe.guestSession;
-      const pending = saved?.status === "owned" ? saved.owner.pending : null;
-      if (hasSavedGuestState && (probe.registeredSession.present || guest.status !== "active" || pending !== null)) {
-        pauseBrowserGuestSession();
-      }
       if (pending?.phase === "completed" && pending.result !== null && probe.registeredSession.present) {
+        const matchesSource = guest.status === "absent" || (guest.status === "pending_upgrade"
+          && guest.userId === pending.sourceUserId && guest.cookieRoundTripVerified && Boolean(guest.csrfToken));
+        if (!canRevalidateDestination || !matchesSource || !probe.registeredSession.csrfToken) pauseBrowserGuestSession();
         const destination = await loadVerifiedRegisteredBrowserSession();
         if (destination.userId !== pending.destinationUserId) throw new Error("The signed-in account differs from the completed conversion destination.");
+        if (!destination.csrfToken) throw new Error("The signed-in conversion destination is missing its session CSRF token.");
         return resumeVerifiedBrowserSession(destination);
+      }
+      if (hasSavedGuestState && (probe.registeredSession.present || guest.status !== "active" || pending !== null)) {
+        pauseBrowserGuestSession();
       }
       if (pending !== null || guest.status === "pending_upgrade"
         || (probe.registeredSession.present && (guest.status === "active" || hasSavedGuestState))) {
