@@ -717,13 +717,17 @@ struct AIChatView: View {
                 Text(presentation?.message ?? aiSettingsLocalized("ai.failed.message", "Failed to load AI chat."))
                     .textSelection(.enabled)
                 if self.flashcardsStore.isCloudSyncBlocked {
-                    Button(aiSettingsLocalized("ai.failed.openAccountStatus", "Open account status")) {
+                    Button {
                         self.navigation.openSettings(destination: .accountStatus)
+                    } label: {
+                        Text(aiSettingsLocalized("ai.failed.openAccountStatus", "Open account status")).accentButtonLabel()
                     }
                     .nativeProminentActionButtonStyle()
                 } else {
-                    Button(aiSettingsLocalized("common.retry", "Retry")) {
+                    Button {
                         self.chatStore.retryLinkedBootstrap()
+                    } label: {
+                        Text(aiSettingsLocalized("common.retry", "Retry")).accentButtonLabel()
                     }
                     .nativeProminentActionButtonStyle()
                 }

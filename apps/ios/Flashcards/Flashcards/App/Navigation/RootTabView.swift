@@ -1395,6 +1395,8 @@ struct RootTabView: View {
             ThemeSettingsView()
         case .accentColor:
             AccentColorSettingsView()
+        case .accentTextColor:
+            AccentTextColorSettingsView()
         case .reviewAnimations:
             ReviewAnimationsSettingsView()
         case .aiChatSuggestions:

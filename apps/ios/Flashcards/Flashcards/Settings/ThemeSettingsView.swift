@@ -48,6 +48,10 @@ struct ThemeSettingsView: View {
             }
             .disabled(self.pendingTheme != nil || self.isUnavailable)
 
+            if self.store.selectedAccountAccentTextColor != .automatic {
+                AccentTextColorPreviewSection()
+            }
+
             if self.isPreparingAccount {
                 Section {
                     ProgressView(aiSettingsLocalized("common.loading", "Loading..."))

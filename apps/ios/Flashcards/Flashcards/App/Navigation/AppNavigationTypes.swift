@@ -73,6 +73,7 @@ enum SettingsNavigationDestination: Hashable, Sendable {
     case chatCustomInstructions
     case theme
     case accentColor
+    case accentTextColor
     case reviewAnimations
     case aiChatSuggestions
     case appIcon

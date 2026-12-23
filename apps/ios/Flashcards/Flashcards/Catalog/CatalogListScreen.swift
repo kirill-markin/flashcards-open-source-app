@@ -105,10 +105,12 @@ struct CatalogListScreen: View {
             } description: {
                 Text(failureMessage)
             } actions: {
-                Button(String(localized: "catalog.list.retry", table: catalogStringsTableName)) {
+                Button {
                     Task {
                         await self.revalidate()
                     }
+                } label: {
+                    Text(String(localized: "catalog.list.retry", table: catalogStringsTableName)).accentButtonLabel()
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier(UITestIdentifier.catalogListRetryButton)

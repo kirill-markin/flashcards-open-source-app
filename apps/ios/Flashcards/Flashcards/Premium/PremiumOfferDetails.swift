@@ -134,6 +134,9 @@ struct PremiumCardExample: View {
                     Text(verbatim: "2x")
                 }
             }
+            if let textColor = self.selection?.accentTextColor {
+                AccentTextColorSample(accent: accent, choice: textColor)
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,7 +152,7 @@ struct PremiumCardExample: View {
 @MainActor
 func styleSettingNames() -> String {
     var names = [
-        themeSettingsTitle(), accentColorSettingsTitle(),
+        themeSettingsTitle(), accentColorSettingsTitle(), accentTextColorSettingsTitle(),
         aiSettingsLocalized("settings.reviewAnimations.title", "Review Animations"),
         aiSettingsLocalized("settings.aiChatSuggestions.title", "AI Chat Suggestions")
     ]
@@ -167,6 +170,9 @@ struct PremiumStyleChoices: View {
             }
             if let accent = self.selection.accentColor {
                 LabeledContent(accentColorSettingsTitle(), value: accent.hex)
+            }
+            if let textColor = self.selection.accentTextColor {
+                LabeledContent(accentTextColorSettingsTitle(), value: textColor.title)
             }
             if let enabled = self.selection.reviewReactionAnimationsEnabled {
                 LabeledContent(aiSettingsLocalized("settings.reviewAnimations.title", "Review Animations"), value: self.toggleText(enabled))

@@ -10,7 +10,29 @@ let appMinimumTouchTarget: CGFloat = {
     #endif
 }()
 
+extension EnvironmentValues {
+    @Entry var appAccentForeground: Color = AccountAccentColor.defaultColor.contrastingForegroundColor
+}
+
+// Set the foreground inside the native label. Disabled prominent buttons use the system's neutral fill.
+private struct AccentButtonLabel: ViewModifier {
+    @Environment(\.appAccentForeground) private var foreground
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        if self.isEnabled {
+            content.foregroundStyle(self.foreground)
+        } else {
+            content
+        }
+    }
+}
+
 extension View {
+    func accentButtonLabel() -> some View {
+        self.modifier(AccentButtonLabel())
+    }
+
     @ViewBuilder
     func nativeInlineActionButtonStyle() -> some View {
         #if targetEnvironment(macCatalyst)

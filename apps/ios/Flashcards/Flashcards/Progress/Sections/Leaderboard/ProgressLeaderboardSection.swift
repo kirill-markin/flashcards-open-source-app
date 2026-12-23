@@ -130,6 +130,7 @@ struct ProgressLeaderboardSection: View {
             #else
             .frame(maxWidth: .infinity, alignment: .center)
             #endif
+            .accentButtonLabel()
         }
         .buttonStyle(.borderedProminent)
         .accessibilityIdentifier(UITestIdentifier.progressLeaderboardInviteFriendButton)

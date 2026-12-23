@@ -197,6 +197,14 @@ struct SettingsView: View {
                 .accessibilityIdentifier(UITestIdentifier.settingsAccentColorRow)
                 .rememberedListRow(id: UITestIdentifier.settingsAccentColorRow)
 
+                NavigationLink(value: SettingsNavigationDestination.accentTextColor) {
+                    self.styleRow(.accentTextColor, systemImage: "textformat") {
+                        Text(store.selectedAccountAccentTextColor.title)
+                    }
+                }
+                .accessibilityIdentifier(UITestIdentifier.settingsAccentTextColorRow)
+                .rememberedListRow(id: UITestIdentifier.settingsAccentTextColorRow)
+
                 NavigationLink(value: SettingsNavigationDestination.reviewAnimations) {
                     self.styleRow(.reviewAnimations, systemImage: "sparkles") {
                         Text(store.effectiveReviewReactionAnimationsEnabled

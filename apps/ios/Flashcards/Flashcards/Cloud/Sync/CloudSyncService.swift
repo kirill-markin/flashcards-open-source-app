@@ -134,6 +134,7 @@ private func makeCloudAccountContext(
         aiChatSuggestionsEnabled: meResponse.preferences.aiChatSuggestionsEnabled,
         productAnalyticsEnabled: meResponse.preferences.productAnalyticsEnabled,
         accentColor: meResponse.preferences.accentColor,
+        accentTextColor: meResponse.preferences.accentTextColor,
         theme: meResponse.preferences.theme,
         followSystemAppearance: meResponse.preferences.followSystemAppearance,
         firstReviewOnboardingCompleted: meResponse.preferences.firstReviewOnboardingCompleted,
