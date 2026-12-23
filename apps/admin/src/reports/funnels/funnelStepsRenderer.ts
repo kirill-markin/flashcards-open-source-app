@@ -64,7 +64,6 @@ export const funnelChartHeight = 440;
 const funnelChartMargin = { top: 76, right: 24, bottom: 64, left: chartMargin.left } as const;
 const innerWidth = chartWidth - funnelChartMargin.left - funnelChartMargin.right;
 const innerHeight = funnelChartHeight - funnelChartMargin.top - funnelChartMargin.bottom;
-const funnelStepLabelMaxLineLength = 18;
 /** In ems, so a step label's lines stay apart at whatever size its stylesheet gives it; the Level 1 grid enlarges it. */
 const funnelStepLabelLineHeight = "1.25em";
 /** Keeps the column's 1.5-unit selected stroke inside the viewBox, whose edges clip it. */
@@ -89,11 +88,12 @@ function buildFunnelStepClipMarkPath(width: number): string {
   return `M${points.join("L")}`;
 }
 
-function wrapFunnelStepLabel(label: string): ReadonlyArray<string> {
+function wrapFunnelStepLabel(label: string, columnWidth: number): ReadonlyArray<string> {
+  const maxLineLength = Math.min(18, Math.floor(columnWidth / 9));
   const lines: Array<string> = [];
   for (const word of label.split(" ")) {
     const lastLine = lines[lines.length - 1];
-    if (lastLine !== undefined && `${lastLine} ${word}`.length <= funnelStepLabelMaxLineLength) {
+    if (lastLine !== undefined && `${lastLine} ${word}`.length <= maxLineLength) {
       lines[lines.length - 1] = `${lastLine} ${word}`;
     } else {
       lines.push(word);
@@ -260,7 +260,7 @@ function renderFunnelAxes(
     .attr("text-anchor", "middle")
     .attr("y", 18)
     .selectAll("tspan")
-    .data((label) => wrapFunnelStepLabel(label))
+    .data((label) => wrapFunnelStepLabel(label, x.step()))
     .join("tspan")
     .attr("x", 0)
     .attr("dy", (_line, index) => (index === 0 ? 0 : funnelStepLabelLineHeight))
