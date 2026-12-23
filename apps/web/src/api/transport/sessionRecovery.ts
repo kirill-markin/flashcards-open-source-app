@@ -64,6 +64,7 @@ export type SessionRecovery = Readonly<{
   loadVerifiedBrowserGuestSession: (userId: string, workspaceId: string) => Promise<SessionInfo>;
   loadVerifiedRegisteredBrowserSession: () => Promise<SessionInfo>;
   isBrowserGuestSessionVerified: (userId: string, workspaceId: string) => boolean;
+  isRegisteredBrowserSessionVerified: (userId: string) => boolean;
   subscribeToBrowserGuestVerification: (listener: (change: BrowserGuestVerificationChange) => void) => () => void;
   getSession: () => Promise<SessionInfo>;
   primeSessionCsrfToken: (csrfToken: string) => void;
@@ -215,7 +216,9 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
   function readGuestBoundary(): string {
     const saved = readBrowserGuestState();
     const owner = saved?.status === "owned" ? `${saved.owner.userId}:${saved.owner.workspaceId}:${saved.owner.pending?.phase ?? "active"}` : saved?.status ?? "absent";
-    return `${owner}:${readBrowserGuestOwnershipGeneration() ?? ""}`;
+    const pending = saved?.status === "owned" ? saved.owner.pending : null;
+    const destination = pending?.phase === "completed" ? `${pending.destinationUserId}:${pending.result?.workspace.workspaceId}` : "";
+    return `${owner}:${destination}:${readBrowserGuestOwnershipGeneration() ?? ""}`;
   }
 
   function publishBrowserGuestVerification(change: BrowserGuestVerificationChange): void {
@@ -907,6 +910,9 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
     isBrowserGuestSessionVerified: (userId: string, workspaceId: string): boolean => browserGuestSessionPaused === false
       && sessionCsrfState === "guest" && sessionUserId === userId
       && verifiedBrowserGuestOwner?.userId === userId && verifiedBrowserGuestOwner.workspaceId === workspaceId,
+    isRegisteredBrowserSessionVerified: (userId: string): boolean => browserGuestSessionPaused === false
+      && sessionCsrfState === "session" && sessionUserId === userId && sessionCsrfToken !== null && sessionCsrfToken !== ""
+      && guestBoundary === readGuestBoundary(),
     subscribeToBrowserGuestVerification: (listener): (() => void) => {
       browserGuestVerificationListeners.add(listener);
       return () => { browserGuestVerificationListeners.delete(listener); };

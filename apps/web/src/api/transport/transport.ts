@@ -134,6 +134,10 @@ export function isBrowserGuestSessionVerified(userId: string, workspaceId: strin
   return sessionRecovery.isBrowserGuestSessionVerified(userId, workspaceId);
 }
 
+export function isRegisteredBrowserSessionVerified(userId: string): boolean {
+  return sessionRecovery.isRegisteredBrowserSessionVerified(userId);
+}
+
 export function subscribeToBrowserGuestVerification(listener: (change: BrowserGuestVerificationChange) => void): () => void {
   return sessionRecovery.subscribeToBrowserGuestVerification(listener);
 }
