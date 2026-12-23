@@ -1169,6 +1169,7 @@ class SyncLocalStore(
     internal suspend fun applyPullChanges(
         scope: ReviewSyncScope,
         changes: List<RemoteSyncChange>,
+        hasMoreHotChanges: Boolean,
         acknowledgedStatusOperations: Map<String, Set<String>>,
         preservePendingRows: Boolean,
         nextHotChangeId: Long?,
@@ -1193,6 +1194,7 @@ class SyncLocalStore(
             reviewOwner = owner,
             acknowledgedStatusOperations = acknowledgedStatusOperations,
             preservePendingRows = preservePendingRows,
+            hasMoreHotChanges = hasMoreHotChanges,
             fieldPath = "pull.changes"
         )
         if (study != null) {

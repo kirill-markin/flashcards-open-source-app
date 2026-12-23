@@ -860,6 +860,7 @@ private suspend fun pullAndReconcileHotState(
         val observedStatusCards = syncLocalStore.applyPullChanges(
             scope = reviewScope,
             changes = pullResponse.changes,
+            hasMoreHotChanges = pullResponse.hasMore,
             acknowledgedStatusOperations = unreconciledStatuses,
             preservePendingRows = preservePendingRows || studyUnavailable,
             nextHotChangeId = nextCursor.takeUnless { preservePendingRows },
