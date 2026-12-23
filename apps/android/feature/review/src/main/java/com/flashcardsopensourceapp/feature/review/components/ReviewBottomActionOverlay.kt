@@ -66,6 +66,8 @@ internal fun ReviewBottomActionOverlay(
     onGuideTargetPositioned: (LayoutCoordinates) -> Unit,
     onRate: (ReviewRating) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+
     Box(
         modifier = modifier
             .fillMaxWidth()
