@@ -24,7 +24,8 @@ export const openingCountsSql = `opening_tracking AS (
   -- A presentation stays on one device. Independent batch corrections can reverse its steps.
   SELECT cue.path, cue.actor_id, cue.occurred_at, tracking.tap_at, tracking.open_at,
     opened.session_id, tap.event_id IS NOT NULL AS tapped, wall.event_id IS NOT NULL AS opened,
-    tap.event_id IS NULL OR tap.client_occurred_at > cue.client_occurred_at AS tap_ordered,
+    -- A tap can confirm its own hint in the same handler and millisecond.
+    tap.event_id IS NULL OR tap.client_occurred_at >= cue.client_occurred_at AS tap_ordered,
     wall.event_id IS NULL OR CASE cue.path
       WHEN 'chat_result' THEN wall.client_occurred_at > tap.client_occurred_at
       WHEN 'styles' THEN wall.client_occurred_at > cue.client_occurred_at

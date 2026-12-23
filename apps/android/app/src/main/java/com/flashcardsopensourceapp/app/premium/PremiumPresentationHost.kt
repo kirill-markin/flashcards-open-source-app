@@ -260,7 +260,9 @@ internal fun PremiumPresentationHost(
             ) {
                 val sheetVisible = sheetState.isVisible && lifecycle == Lifecycle.State.RESUMED &&
                     LocalWindowInfo.current.isWindowFocused
-                if (presentation != null && sheetVisible && !dismissing && !isEditingOwnKey) {
+                if (presentation != null && sheetVisible && !dismissing && !isEditingOwnKey &&
+                    (!isLimit || products.isNotEmpty())
+                ) {
                     SideEffect {
                         if (presenter.claimPaywallOpen(presentation)) {
                             appGraph.analytics.track(AnalyticsEvent.PaywallOpened(presentation, originSurface))
