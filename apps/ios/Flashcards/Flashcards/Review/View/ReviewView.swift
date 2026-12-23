@@ -311,12 +311,7 @@ struct ReviewView: View {
         .task(id: self.store.reviewTagReadKey) {
             await self.reviewScreen.refreshTags(in: self.store)
         }
-        .nativeBottomBar(
-            alignment: .center,
-            usesColumnLayout: UIDevice.current.userInterfaceIdiom == .pad && self.navigation.isAICompanionVisible,
-            showsBackground: UIDevice.current.userInterfaceIdiom != .pad,
-            floatsOverContent: true
-        ) {
+        .nativeBottomBar(alignment: .center, floatsOverContent: true) {
             reviewBottomAccessory
         }
     }
@@ -1206,18 +1201,6 @@ struct ReviewView: View {
                 .padding(.bottom, self.usesPairedReviewSpacing ? 4 : reviewBottomBarBottomPadding)
                 #endif
         }
-        .background {
-            if self.reviewScreen.isAnswerVisible || self.store.reviewTiming.reviewLaterEnabled || self.studyUndoTarget != nil {
-                let background = Color(uiColor: .systemBackground)
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [background.opacity(0), background], startPoint: .top, endPoint: .bottom)
-                        .frame(height: reviewBottomBarTopPadding)
-                    background
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-        }
     }
 
     private func openReviewTextSelection(card: Card, key: ReviewPresentationKey, side: ReviewCardSurfaceStyle) {
@@ -1769,6 +1752,7 @@ private struct ReviewStudyButton: View {
             Label(self.title, systemImage: self.systemImage)
                 .font(.subheadline)
                 .foregroundStyle(.primary)
+                .shadow(color: Color(uiColor: .systemBackground), radius: 1.5)
                 .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
                 .contentShape(Rectangle())
         }
