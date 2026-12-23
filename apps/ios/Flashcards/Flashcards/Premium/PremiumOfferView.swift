@@ -31,6 +31,7 @@ struct PremiumOfferView: View {
     @State private var awaitingConfirmation = false
     @State private var deliveryError: String?
     @State private var purchaseError: String?
+    @State private var isOfferPageVisible = false
     @State private var visiblePrice: PremiumOfferPrice?
     @State private var message: String?
     @State private var errorMessage: String?
@@ -69,9 +70,12 @@ struct PremiumOfferView: View {
               report.usage.remainingMessages == 0 else { return false }
         return report.allowance.premiumAiMonthlyMessages.map { report.usedMessages < $0 } ?? true
     }
-    private var visibleSettingsOfferId: UUID? {
-        guard self.request.analyticsEntryPoint == .subscriptionSettings, self.scenePhase == .active,
-              self.canShowOffer else { return nil }
+    private var showsPurchaseSection: Bool {
+        self.canShowOffer && !self.leadsWithSignIn
+    }
+    private var visibleOfferId: UUID? {
+        guard self.isOfferPageVisible, self.scenePhase == .active, !self.isPreview,
+              self.showsPurchaseSection else { return nil }
         return self.request.id
     }
     private var offersStyles: Bool {
@@ -137,7 +141,7 @@ struct PremiumOfferView: View {
                     }
                     if !self.isAILimit { MergedStyleChoices() }
 
-                    if self.canShowOffer, !self.leadsWithSignIn {
+                    if self.showsPurchaseSection {
                         self.purchaseSection
                     }
                     if self.isLoading, self.price == nil || (self.product == .premium && self.allowance == nil) {
@@ -173,6 +177,11 @@ struct PremiumOfferView: View {
             .navigationTitle(self.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier(UITestIdentifier.premiumOfferSheet)
+            .onAppear { self.isOfferPageVisible = true }
+            .onDisappear { self.isOfferPageVisible = false }
+            .onChange(of: self.visibleOfferId, initial: true) { _, id in
+                if let id { self.presenter.recordOpen(requestId: id, screen: self.store.currentVisibleAnalyticsSurface) }
+            }
             .navigationDestination(for: PremiumNavigationDestination.self) { destination in
                 switch destination {
                 case .ownOpenAIKey:
@@ -199,9 +208,6 @@ struct PremiumOfferView: View {
         .task(id: self.loadAttempt) { await self.load() }
         .task(id: self.report?.usage.monthEndsAt) { await self.refreshAtMonthEnd() }
         .onDisappear { self.purchasePreparation?.cancel() }
-        .onChange(of: self.visibleSettingsOfferId, initial: true) { _, id in
-            if let id { self.presenter.recordSettingsOpen(requestId: id) }
-        }
         .onChange(of: self.request.analyticsEntryPoint == .appOpen ? self.purchaseOfferBlock : nil, initial: true) { _, block in
             if let block, self.presenter.request?.id == self.request.id {
                 self.presenter.cancelUnshownAppOpen(block)

@@ -2071,6 +2071,7 @@ h2 {
 }
 
 .payment-paths {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 900px), 1fr));
   row-gap: 24px;
   margin-top: 24px;
 }

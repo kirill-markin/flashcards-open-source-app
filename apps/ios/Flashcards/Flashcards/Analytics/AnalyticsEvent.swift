@@ -192,14 +192,14 @@ enum AnalyticsEvent: Sendable, Equatable {
     case stylePreviewKeepRequested(previewId: UUID, presentationId: UUID)
     case stylePreviewExpired(previewId: UUID)
     case paywallHintShown(presentationId: UUID, contentVersion: String, createdCardCount: Int)
+    case paywallHintTapped(presentationId: UUID, contentVersion: String)
     case paywallEligible(presentationId: UUID)
     case paywallSkipped(reason: AnalyticsPaywallSkipReason, presentationId: UUID?)
     case paywallFailed(reason: AnalyticsPaywallFailureReason, presentationId: UUID?)
     case premiumSettingsTapped(presentationId: UUID)
-    case paywallOpened(presentationId: UUID)
+    case paywallOpened(presentation: AnalyticsPaywallPresentation)
     case paywallShown(presentation: AnalyticsPaywallPresentation, localDate: String, timeZone: String, accountKind: AnalyticsPaywallAccountKind?, offerType: AnalyticsPurchaseOfferType?, reviewPromptConfigVersion: String?)
     case paywallChoice(presentation: AnalyticsPaywallPresentation, outcome: AnalyticsPaywallChoiceOutcome, offerType: AnalyticsPurchaseOfferType?)
-    /// The store purchase sheet being launched, after the account and offer checks passed.
     case purchaseStarted(offerType: AnalyticsPurchaseOfferType?, presentation: AnalyticsPaywallPresentation?, kind: AnalyticsPurchaseKind)
     /// What StoreKit reported back for that sheet. `completed` is the client's view only; the
     /// server-derived `trial_started` and `purchase_completed` remain the truth about a sale.
@@ -994,6 +994,8 @@ extension AnalyticsEvent {
             return "style_preview_expired"
         case .paywallHintShown:
             return "paywall_hint_shown"
+        case .paywallHintTapped:
+            return "paywall_hint_tapped"
         case .paywallEligible:
             return "paywall_eligible"
         case .paywallSkipped:
@@ -1037,8 +1039,12 @@ extension AnalyticsEvent {
              .reviewModeSelected, .reviewModeChanged, .reviewQueueOpened, .reviewQueueClosed,
              .reviewDeferred, .practiceStarted, .practiceEnded, .practiceCardShown, .practiceCardRevealed:
             return .review
-        case .styleSettingsOpened, .premiumSettingsTapped, .paywallOpened:
+        case .styleSettingsOpened, .premiumSettingsTapped:
             return .settings
+        case .paywallOpened(let presentation):
+            return presentation.entryPoint == .subscriptionSettings ? .settings : nil
+        case .paywallHintTapped:
+            return .ai
         case .reviewLaterToggled:
             return .settingsLater
         case .reviewTimingSaved(let control, _), .reviewTimingInvalid(let control):
@@ -1237,16 +1243,22 @@ extension AnalyticsEvent {
                 "content_version": .string(contentVersion),
                 "created_card_count": .integer(createdCardCount)
             ]
+        case .paywallHintTapped(let presentationId, let contentVersion):
+            return AnalyticsPaywallPresentation(
+                id: presentationId, entryPoint: .chatResult, reviewTrigger: nil, contentVersion: contentVersion
+            ).attributionProperties
         case .paywallEligible(let presentationId):
             return appOpenPaywallProperties(presentationId: presentationId, reason: nil)
         case .paywallSkipped(let reason, let presentationId):
             return appOpenPaywallProperties(presentationId: presentationId, reason: reason.rawValue)
         case .paywallFailed(let reason, let presentationId):
             return appOpenPaywallProperties(presentationId: presentationId, reason: reason.rawValue)
-        case .premiumSettingsTapped(let presentationId), .paywallOpened(let presentationId):
+        case .premiumSettingsTapped(let presentationId):
             return AnalyticsPaywallPresentation(
                 id: presentationId, entryPoint: .subscriptionSettings, reviewTrigger: nil, contentVersion: premiumOfferContentVersion
             ).attributionProperties
+        case .paywallOpened(let presentation):
+            return presentation.attributionProperties
         case .paywallShown(let presentation, let localDate, let timeZone, let accountKind, let offerType, let reviewPromptConfigVersion):
             var properties = presentation.attributionProperties
             properties["local_date"] = .string(localDate)

@@ -16,13 +16,48 @@ function count(row: AdminQueryRow, field: string): number {
   return value;
 }
 
+function flag(row: AdminQueryRow, field: string): boolean {
+  const value = row[field];
+  if (typeof value !== "boolean") throw new Error(`${paymentPathsReportLabel} requires a boolean for ${field}.`);
+  return value;
+}
+
+function readOffers(row: AdminQueryRow, name: string, checkout: number, confirmed: number) {
+  const eligible = count(row, "free_trial_checkout");
+  const eligibleTrials = count(row, "free_trial_confirmed");
+  const standard = count(row, "standard_checkout");
+  const unknown = count(row, "unknown_checkout");
+  const unknownTrials = count(row, "unknown_confirmed");
+  if (eligible + standard + unknown !== checkout || eligibleTrials + unknownTrials !== confirmed
+    || eligibleTrials > eligible || unknownTrials > unknown) {
+    throw new Error(`${paymentPathsReportLabel} offer groups must account for each checkout and trial for ${name}.`);
+  }
+  return { eligible, eligibleTrials, standard, unknown };
+}
+
 function readPath(paths: AdminQueryRow, name: string) {
   const row = paths[name];
   if (!isObjectValue(row)) throw new Error(`${paymentPathsReportLabel} requires the ${name} path.`);
+  const entered = count(row, "entered");
+  const advanced = count(row, "advanced");
+  const checkout = count(row, "checkout");
+  const confirmed = count(row, "confirmed");
+  const androidCheckout = count(row, "android_checkout");
+  const checkoutLaunched = parseActivityCount(row.checkout_launched, paymentPathsReportLabel, "checkout_launched");
+  const hintTapped = parseActivityCount(row.hint_tapped, paymentPathsReportLabel, "hint_tapped");
+  const paywallOpened = parseActivityCount(row.paywall_opened, paymentPathsReportLabel, "paywall_opened");
+  if (androidCheckout > checkout || (checkoutLaunched !== null && (androidCheckout === 0 || checkoutLaunched > androidCheckout))) {
+    throw new Error(`${paymentPathsReportLabel} returned inconsistent Play checkout counts for ${name}.`);
+  }
+  if ((hintTapped !== null && hintTapped > advanced) || (paywallOpened !== null && paywallOpened > advanced)
+    || (name === "chat_result" && (paywallOpened ?? 0) > (hintTapped ?? 0))) {
+    throw new Error(`${paymentPathsReportLabel} returned inconsistent tap or opening counts for ${name}.`);
+  }
   return {
-    entered: count(row, "entered"), maturing: count(row, "maturing"), advanced: count(row, "advanced"),
-    priced: count(row, "priced"), chosen: count(row, "chosen"), checkout: count(row, "checkout"),
-    confirmed: count(row, "confirmed"),
+    entered, maturing: count(row, "maturing"), advanced, priced: count(row, "priced"), chosen: count(row, "chosen"),
+    hintTapped, tapPartial: flag(row, "tap_partial"), paywallOpened, openingPartial: flag(row, "opening_partial"),
+    checkout, androidCheckout, checkoutLaunched, launchPartial: flag(row, "launch_partial"), confirmed,
+    offers: name === "styles" ? null : readOffers(row, name, checkout, confirmed),
   };
 }
 
@@ -38,12 +73,13 @@ function readCoverage(row: AdminQueryRow, field: string) {
   return { ios: firstDay("ios"), android: firstDay("android"), web: firstDay("web") };
 }
 
-function trialSteps(path: ReturnType<typeof readPath>) {
-  const { entered, maturing, priced, chosen, checkout, confirmed } = path;
-  return { entered, maturing, priced, chosePremium: chosen, checkout, trial: confirmed };
+export type PaymentPathCounts = ReturnType<typeof readPath>;
+
+function trialSteps(path: PaymentPathCounts) {
+  return { ...path, chosePremium: path.chosen, trial: path.confirmed };
 }
 
-function readSettings(row: AdminQueryRow, path: ReturnType<typeof readPath>) {
+function readSettings(row: AdminQueryRow, path: PaymentPathCounts) {
   const tapped = count(row, "settings_tapped");
   const paywallOpened = count(row, "settings_opened");
   if (paywallOpened > tapped || tapped > path.entered) {
@@ -56,10 +92,11 @@ function readSettings(row: AdminQueryRow, path: ReturnType<typeof readPath>) {
     throw new Error(`${paymentPathsReportLabel} returned inconsistent tracking coverage for Settings visits.`);
   }
   return {
-    ...trialSteps(path), tapped, paywallOpened,
-    tapAvailable: tapped > 0 || tapCoveredVisits > 0,
-    openingAvailable: paywallOpened > 0 || openingCoveredVisits > 0,
-    partial: openingCoveredVisits < visits,
+    ...trialSteps(path),
+    tapped: tapped > 0 || tapCoveredVisits > 0 ? tapped : null,
+    paywallOpened: paywallOpened > 0 || openingCoveredVisits > 0 ? paywallOpened : null,
+    tapPartial: tapCoveredVisits < visits,
+    openingPartial: openingCoveredVisits < visits,
     coverage: readCoverage(row, "settings_coverage"),
   };
 }
@@ -112,9 +149,8 @@ export async function loadPaymentPathsReport(
     chatResult: { ...trialSteps(chatResult), hint: chatResult.advanced },
     settings: readSettings(row, readPath(row.paths, "subscription_settings")),
     styles: {
-      entered: styles.entered, maturing: styles.maturing, previewed: count(row, "style_previewers"),
-      kept: styles.advanced, priced: styles.priced,
-      choseStyles: styles.chosen, checkout: styles.checkout, paid: styles.confirmed,
+      ...styles, previewed: count(row, "style_previewers"), kept: styles.advanced,
+      choseStyles: styles.chosen, paid: styles.confirmed,
     },
     // The standalone count uses the UTC charge date, not the funnel entry date.
     directStylesBuyers: count(row, "direct_styles_buyers"),

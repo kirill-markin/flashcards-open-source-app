@@ -601,6 +601,13 @@ export type AnalyticsEvent =
     contentVersion: string;
     createdCardCount: number;
   }>
+  | Readonly<{
+    name: "paywall_hint_tapped";
+    screen: "ai";
+    entryPoint: "chat_result";
+    presentationId: string;
+    contentVersion: string;
+  }>
   | (Readonly<{ contentVersion: string }> & (
     | Readonly<{ name: "paywall_eligible"; presentationId: string }>
     | Readonly<{ name: "paywall_skipped"; reason: AppOpenSkipReason; presentationId?: string }>
@@ -610,6 +617,12 @@ export type AnalyticsEvent =
     name: "premium_settings_tapped" | "paywall_opened";
     screen: "settings";
     entryPoint: "subscription_settings";
+    presentationId: string;
+    contentVersion: string;
+  }>
+  | Readonly<{
+    name: "paywall_opened";
+    entryPoint: "ai_limit" | "app_open" | "chat_result" | AnalyticsStyleEntryPoint;
     presentationId: string;
     contentVersion: string;
   }>
@@ -884,6 +897,7 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
         ...(event.presentationId === undefined ? {} : { presentation_id: event.presentationId }),
         ...(event.name === "paywall_eligible" ? {} : { reason: event.reason }),
       };
+    case "paywall_hint_tapped":
     case "premium_settings_tapped":
     case "paywall_opened":
       return { entry_point: event.entryPoint, presentation_id: event.presentationId, content_version: event.contentVersion };

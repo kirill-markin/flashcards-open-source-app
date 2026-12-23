@@ -1,9 +1,11 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { track } from "../../analytics";
 import { useAppData } from "../../appData";
 import { useI18n } from "../../i18n";
 import { usePremiumPresenter, useReviewPaywallPresenter } from "../../premium/PremiumProvider";
 import type { PaywallReservation } from "../../premium/reviewPaywall/useReviewPaywallState";
+import { canCollectPaywallAnalytics } from "../../premium/stripeIntent";
 import { reviewRoute } from "../../routes";
 import { useWorkspacePath } from "../../useWorkspacePath";
 import { ChatReviewContext } from "../handoff/ChatReviewHandoff";
@@ -97,8 +99,12 @@ function ChatResultHint({ anchor, createdCardCount, consumeHintAttempt, isReques
   return (
     <button ref={button} className="ghost-btn" type="button" data-testid="chat-result-premium"
       onClick={() => {
-        if (!isBusy() && confirmVisible() && present?.({ reason: "offer", entryPoint: "chat_result",
-          presentation: claim.presentation }) === "presented") {
+        if (isBusy() || !confirmVisible()) return;
+        const { presentationId, contentVersion } = claim.presentation;
+        if (canCollectPaywallAnalytics()) {
+          track({ name: "paywall_hint_tapped", screen: "ai", entryPoint: "chat_result", presentationId, contentVersion });
+        }
+        if (present?.({ reason: "offer", entryPoint: "chat_result", presentation: claim.presentation }) === "presented") {
           anchor.current?.focus({ preventScroll: true });
           setClaim(null);
         }

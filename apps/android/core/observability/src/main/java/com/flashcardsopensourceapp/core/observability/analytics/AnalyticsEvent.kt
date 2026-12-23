@@ -1300,6 +1300,12 @@ sealed interface AnalyticsEvent {
         )
     }
 
+    data class PaywallHintTapped(val presentation: AnalyticsPaywallPresentation) : AnalyticsEvent {
+        override val eventName: String = "paywall_hint_tapped"
+        override val screen: AnalyticsSurface = AnalyticsSurface.AI
+        override val properties: Map<String, AnalyticsPropertyValue> = presentation.attributionProperties
+    }
+
     data class PaywallEligible(val presentationId: String, val contentVersion: String) : AnalyticsEvent {
         override val eventName: String = "paywall_eligible"
         override val screen: AnalyticsSurface? = null
@@ -1334,9 +1340,14 @@ sealed interface AnalyticsEvent {
         override val properties: Map<String, AnalyticsPropertyValue> = presentation.attributionProperties
     }
 
-    data class PaywallOpened(val presentation: AnalyticsPaywallPresentation) : AnalyticsEvent {
+    data class PaywallOpened(
+        val presentation: AnalyticsPaywallPresentation,
+        val originSurface: AnalyticsSurface?
+    ) : AnalyticsEvent {
         override val eventName: String = "paywall_opened"
-        override val screen: AnalyticsSurface = AnalyticsSurface.SETTINGS
+        override val screen: AnalyticsSurface? =
+            if (presentation.entryPoint == AnalyticsPaywallEntryPoint.SUBSCRIPTION_SETTINGS) AnalyticsSurface.SETTINGS
+            else originSurface
         override val properties: Map<String, AnalyticsPropertyValue> = presentation.attributionProperties
     }
 
@@ -1425,6 +1436,16 @@ sealed interface AnalyticsEvent {
             put("kind", AnalyticsPropertyValue.Text(kind.wireValue))
             if (offerType != null) put("offer_type", AnalyticsPropertyValue.Text(offerType.wireValue))
         }
+    }
+
+    data class CheckoutLaunched(
+        val presentation: AnalyticsPaywallPresentation,
+        override val screen: AnalyticsSurface?,
+        val kind: AnalyticsPurchaseKind
+    ) : AnalyticsEvent {
+        override val eventName: String = "checkout_launched"
+        override val properties: Map<String, AnalyticsPropertyValue> = presentation.attributionProperties +
+            ("kind" to AnalyticsPropertyValue.Text(kind.wireValue))
     }
 
     data class PurchaseFinished(

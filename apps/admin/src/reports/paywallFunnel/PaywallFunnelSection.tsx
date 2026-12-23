@@ -8,7 +8,7 @@ import {
 } from "../funnels/funnelRangeReports";
 import { FunnelSectionHeader } from "../funnels/FunnelSectionHeader";
 import type { FunnelSectionProps } from "../funnels/funnelSections";
-import { FunnelStepsChart, FunnelStepsEmptyChart } from "../funnels/FunnelStepsChart";
+import { formatPercentage, FunnelStepsChart, FunnelStepsEmptyChart } from "../funnels/FunnelStepsChart";
 import {
   buildFunnelEmptyRangeNote,
   buildFunnelMaturingNote,
@@ -56,11 +56,59 @@ function coverageNote(range: ReturnType<typeof offerRangeCoverage>): string | nu
   return range.partial ? "Partial coverage. Entries start on each platform’s first observed day." : null;
 }
 
-function settingsTrackingNote({ entered, tapAvailable, openingAvailable, partial }: PaymentPathsReport["settings"]): string | null {
-  if (entered === 0) return null;
-  if (!tapAvailable) return "Tap and opening counts are unavailable for these Settings visits.";
-  if (!openingAvailable) return "Partial coverage. Paywall opening counts are unavailable.";
-  return partial ? "Partial coverage. Some Settings visits lack confirmed tap or opening tracking." : null;
+type PaymentChart = (typeof paymentPathCharts)[number];
+type PathRange = ReturnType<typeof rangeCoverage> & ReturnType<PaymentChart["buildView"]>;
+
+function trialRate(trials: number, requests: number): string {
+  if (requests === 0) return "—";
+  return `${trials.toLocaleString("en-US")} / ${requests.toLocaleString("en-US")} (${formatPercentage(trials, requests)})`;
+}
+
+function TrialBreakdown({ ranges }: Readonly<{ ranges: ReadonlyArray<PathRange> }>): JSX.Element {
+  return (
+    <div className="paywall-table-scroll" data-testid="trial-breakdown" role="region" aria-label="Trial eligibility at checkout" tabIndex={0}>
+      <table className="payment-import-status-table">
+        <caption>Trial eligibility at requested checkout · people</caption>
+        <thead>
+          <tr>
+            <th scope="col">Range</th>
+            <th scope="col">Trial-eligible</th>
+            <th scope="col">Standard</th>
+            <th scope="col">Unknown</th>
+            <th scope="col">Trials / eligible</th>
+            <th scope="col">Trials / all requests</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ranges.map(({ key, seriesLabel, available, dateRange, counts }) => {
+            const offers = available ? counts.offers : null;
+            return (
+              <tr key={key}>
+                <th scope="row">{seriesLabel ?? `${dateRange.from} – ${dateRange.to}`}</th>
+                <td>{offers?.eligible.toLocaleString("en-US") ?? "—"}</td>
+                <td>{offers?.standard.toLocaleString("en-US") ?? "—"}</td>
+                <td>{offers?.unknown.toLocaleString("en-US") ?? "—"}</td>
+                <td>{offers === null ? "—" : trialRate(offers.eligibleTrials, offers.eligible)}</td>
+                <td>{offers === null ? "—" : trialRate(counts.confirmed, counts.checkout)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function TrackingNote({ range }: Readonly<{ range: PathRange }>): JSX.Element | null {
+  const { counts: { androidCheckout, checkout }, partialSteps, key, seriesLabel } = range;
+  if (partialSteps.length === 0 && checkout === 0) return null;
+  return (
+    <p className="activity-coverage-note">
+      {seriesLabel === null ? "" : `${key.toUpperCase()} · `}
+      {partialSteps.length === 0 ? "" : `Partial coverage · ${partialSteps.map((step) => step.label).join(", ")}. `}
+      {checkout > 0 ? `${androidCheckout.toLocaleString("en-US")} of ${checkout.toLocaleString("en-US")} requested checkout on Android.` : null}
+    </p>
+  );
 }
 
 function AppOpenBreakdown({ ranges }: Readonly<{ ranges: ReadonlyArray<PaymentRange> }>): JSX.Element | null {
@@ -68,8 +116,8 @@ function AppOpenBreakdown({ ranges }: Readonly<{ ranges: ReadonlyArray<PaymentRa
   return (
     <div data-testid="app-open-breakdown">
       <p className="activity-coverage-note">
-        Partial coverage. Eligibility requires a recorded reservation or a visible price.
-        Older apps didn’t report decisions. Missing evidence leaves eligibility unknown.
+        Partial coverage. Offer eligibility requires a recorded reservation or a visible price. Older apps didn’t report decisions.
+        Trial eligibility is measured separately at checkout.
       </p>
       {ranges.map(({ key, seriesLabel, report: { appOpen } }) => {
         const withoutPrice = appOpen.opened - appOpen.priced;
@@ -98,21 +146,25 @@ function AppOpenBreakdown({ ranges }: Readonly<{ ranges: ReadonlyArray<PaymentRa
 }
 
 function PaymentPathChart({ chart, ranges }: Readonly<{
-  chart: (typeof paymentPathCharts)[number];
+  chart: PaymentChart;
   ranges: ReadonlyArray<ReturnType<typeof rangeCoverage>>;
 }>): JSX.Element {
   const styles = chart.anchor.funnelId === "styles";
-  const settings = chart.anchor.funnelId === "settings";
   const unavailable = styles
     ? "Style settings tracking is unavailable for the selected platforms and dates."
     : "No offer data for the selected platforms and dates.";
-  const allViews = ranges.map((range) => ({ ...range, ...chart.buildView(range.report) }));
+  const allViews = ranges.map((range) => {
+    const view = chart.buildView(range.report);
+    const stages = range.available ? view.stages : view.stages.map((step) => ({ ...step, unavailable: true }));
+    return { ...range, ...view, stages };
+  });
   const views = allViews.filter((range) => range.available);
   const warnings = views.flatMap((range) => buildFunnelRangeWarnings(range, {
     maturing: buildFunnelMaturingNote(range.maturing, range.entered),
     empty: buildFunnelEmptyRangeNote(views, range),
   }));
   const first = views[0];
+  const hasEntries = views.some((range) => range.hasEntries);
   return (
     <section data-testid={`payment-path-${chart.anchor.funnelId}`}>
       <FunnelSectionHeader
@@ -124,22 +176,6 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
       {styles ? (
         <p className="activity-coverage-note">First style settings opening (UTC) · {coverageDates(ranges[0].report.styleCoverage)}</p>
       ) : null}
-      {settings && first !== undefined ? (
-        <>
-          <p className="activity-coverage-note">
-            Older apps can report prices without reporting taps or openings, so price counts may be higher.
-            A dash means a count or rate is unavailable.
-          </p>
-          {ranges.map((range) => {
-            const note = range.available ? settingsTrackingNote(range.report.settings) : unavailable;
-            return note === null ? null : (
-              <p className="activity-coverage-note" key={range.key}>
-                {range.seriesLabel === null ? "" : `${range.seriesLabel} · `}{note}
-              </p>
-            );
-          })}
-        </>
-      ) : null}
       {styles && first !== undefined ? ranges.map((range) => (
         range.available && !range.partial ? null : (
           <p className="activity-coverage-note" key={range.key}>
@@ -148,13 +184,13 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
           </p>
         )
       )) : null}
-      {first !== undefined && views.some((range) => range.hasEntries) ? (
+      {first !== undefined && hasEntries ? (
         <FunnelStepsChart
           anchor={chart.anchor}
           stages={first.stages}
-          groups={buildFunnelRangeGroups(views)}
+          groups={buildFunnelRangeGroups(allViews)}
           countLabel="People"
-          dateRange={first.dateRange}
+          dateRange={allViews[0].dateRange}
         />
       ) : (
         <FunnelStepsEmptyChart
@@ -164,6 +200,8 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
           note={<strong>{first === undefined ? unavailable : "No entries match these filters."}</strong>}
         />
       )}
+      {views.map((range) => <TrackingNote key={range.key} range={range} />)}
+      {!styles && hasEntries ? <TrialBreakdown ranges={allViews} /> : null}
       {chart.anchor.funnelId === "app-open" ? <AppOpenBreakdown ranges={views} /> : null}
     </section>
   );
@@ -204,6 +242,11 @@ function PaymentPaths({ ranges, filters }: Readonly<{
           })}
         </div>
       ))}
+      <p className="activity-coverage-note">
+        A paywall can open before prices load. Older apps can report prices without taps or openings.
+        “Checkout launched” means Google Play accepted the launch on Android. We can’t tell whether the checkout screen appeared.
+        A dash means tracking is unavailable or the counts cannot form a rate.
+      </p>
       <div className="level-1-metrics-grid payment-paths">
         {paymentPathCharts.map((chart) => (
           <PaymentPathChart
@@ -219,7 +262,7 @@ function PaymentPaths({ ranges, filters }: Readonly<{
           {views.map((range) => (
             <div className="funnel-detail-row" key={range.key}>
               <span>{range.seriesLabel ?? `${range.dateRange.from} – ${range.dateRange.to}`}</span>
-              <strong>{range.directAvailable ? range.report.directStylesBuyers.toLocaleString("en-US") : "Unavailable"}</strong>
+              <strong>{range.directAvailable ? range.report.directStylesBuyers.toLocaleString("en-US") : "—"}</strong>
             </div>
           ))}
         </section>
@@ -227,8 +270,9 @@ function PaymentPaths({ ranges, filters }: Readonly<{
       <details className="funnel-explainer">
         <summary>How it&rsquo;s counted</summary>
         <p>Each path counts people once from their first qualifying step in the selected UTC dates. Later steps can fall after the end date. A person can enter several paths.</p>
-        <p>Settings taps follow a visit on the same platform. An opening needs a matching tap for that paywall, even if pricing fails. Prices and later steps count independently of tap and opening tracking.</p>
-        <p>A zero for taps or openings requires a Settings visit at or after the first observed event on that platform and app version. Web builds can share a version, so web visits alone cannot establish a zero.</p>
+        <p>Settings taps follow a visit on the same platform. Chat and Settings openings require a matching tap. Price counts are independent of opening tracking. Confirmations count even without a recorded Play launch.</p>
+        <p>Each person counts once per path at checkout. The request linked to a confirmed trial takes priority, then the latest request. Only an explicit free trial offer counts as trial-eligible. The all-requests rate includes trials with an unknown offer. The eligible rate excludes them.</p>
+        <p>A zero for Settings taps or openings requires a visit at or after the first observed event on that platform and app version. Web builds can share a version, so web visits alone cannot establish a zero.</p>
         <p>Opening any style settings screen counts even without an edit. A preview must start on a platform where the person opened style settings. Keep links that preview to its offer.</p>
         <p>Only the new offers count. Platform filters apply to entry, or to the price view for direct buyers. Refusals without a device count under Unresolved from the earliest rollout.</p>
         <p>AI limits use a recorded refusal or an estimate from monthly app-funded messages and server send records. Study days start at {String(studyDepthDayStartHour).padStart(2, "0")}:00 in the answer’s time zone (UTC if absent). The app may open in a different zone during travel.</p>

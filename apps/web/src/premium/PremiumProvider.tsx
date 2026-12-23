@@ -1,7 +1,7 @@
 import { createBrowserUuidV4 } from "../browserUuid";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { reviewPromptConfig } from "../../../backend/src/reviewPrompts/reviewPromptConfig";
-import { track, type AnalyticsPaywallEntryPoint } from "../analytics";
+import { track, type AnalyticsEvent, type AnalyticsPaywallEntryPoint } from "../analytics";
 import { isAnalyticsConsentBannerVisible, subscribeToAnalyticsConsent } from "../analytics/consent";
 import { getCachedSessionAccountId, getCachedSessionAuthKind } from "../api/transport/transport";
 import { useAppData } from "../appData";
@@ -39,7 +39,15 @@ export type PremiumRequest = Readonly<{ product?: StripeProduct; preview?: Style
     onResult: (result: "granted" | "dismissed") => void;
   }>);
 
-type Presentation = Readonly<{ userId: string; billingGeneration: number; request: PremiumRequest; analytics: PaywallPresentation | null; functionalPresentationId: string; revision: number }>;
+type Presentation = Readonly<{
+  userId: string;
+  billingGeneration: number;
+  request: PremiumRequest;
+  analytics: PaywallPresentation | null;
+  functionalPresentationId: string;
+  revision: number;
+  onOpened: (() => void) | null;
+}>;
 type PremiumPresenter = (request: PremiumRequest) => "granted" | "presented" | "unavailable";
 const PremiumContext = createContext<PremiumPresenter | null>(null);
 type ReviewPaywallPresenter = Readonly<{
@@ -88,6 +96,36 @@ function offerMetadata(price: DisplayedStripePrice | undefined): Readonly<{ offe
   return { offerType: price.trialEligible ? "free_trial" : "standard" };
 }
 
+// A return URL can carry any original entry point. Match live claims before a visible price consumes them.
+function paywallOpenedEvent(
+  request: PremiumRequest, analytics: PaywallPresentation | null, confirmedHint: PaywallPresentation | null,
+): AnalyticsEvent | null {
+  if (analytics === null || request.entryPoint !== analytics.entryPoint
+    || (request.reason === "offer" && (request.restoredIntent != null || request.reviewTrigger !== undefined))) return null;
+  const { entryPoint, presentationId, contentVersion } = analytics;
+  switch (entryPoint) {
+    case "subscription_settings":
+      return request.reason === "offer" && request.settingsPresentationId === presentationId
+        ? { name: "paywall_opened", screen: "settings", entryPoint, presentationId, contentVersion } : null;
+    case "app_open":
+      if (request.reason !== "offer" || request.appOpenClaim?.presentation !== analytics) return null;
+      break;
+    case "chat_result":
+      if (request.reason !== "offer" || confirmedHint !== analytics) return null;
+      break;
+    case "ai_limit":
+      if (request.reason !== "ai-limit" && (request.reason !== "offer" || request.presentation != null)) return null;
+      break;
+    case "guest_return":
+    case "review":
+    case "ai_low_balance":
+      return null;
+    default:
+      if (request.reason !== "feature") return null;
+  }
+  return { name: "paywall_opened", entryPoint, presentationId, contentVersion };
+}
+
 function PremiumSession(props: Readonly<{ children: ReactNode; regional: RegionalCountry }>): ReactElement {
   const { session, isSessionVerified } = useAppData();
   const userId = session?.userId ?? null;
@@ -96,6 +134,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
   const { active, expired } = useStylePreview();
   const [presentation, setPresentation] = useState<Presentation | null>(null);
   const pendingRef = useRef<Presentation | null>(null);
+  const openedIdRef = useRef<string | null>(null);
   const shownRef = useRef<Presentation | null>(null);
   const confirmedHintRef = useRef<PaywallPresentation | null>(null);
   const mountedRef = useRef<Presentation | null>(null);
@@ -207,8 +246,16 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     if (keep && analytics !== null) {
       track({ name: "style_preview_keep_requested", previewId: selection.previewId, presentationId: analytics.presentationId });
     }
+    const opening = paywallOpenedEvent(request, analytics, confirmedHintRef.current);
+    const onOpened = opening === null ? null : (): void => {
+      if (pendingRef.current?.analytics !== analytics || openedIdRef.current === functionalPresentationId
+        || billingGeneration !== readStripeBillingGeneration() || isStripeBillingInvalidated()) return;
+      openedIdRef.current = functionalPresentationId;
+      if (canCollectPaywallAnalytics()) track(opening);
+    };
     revisionRef.current += 1;
-    const next = { userId, billingGeneration, request: { ...request, product, preview }, analytics, functionalPresentationId, revision: revisionRef.current };
+    const next = { userId, billingGeneration, request: { ...request, product, preview }, analytics,
+      functionalPresentationId, revision: revisionRef.current, onOpened };
     shownRef.current = null;
     pendingRef.current = next;
     setPresentation(next);
@@ -415,7 +462,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
                 () => billing.purchase(continuation, presentation.analytics, product)),
             } }}>
             <PremiumOffer key={presentation.revision} request={presentation.request} entitlement={entitlement}
-              presentation={presentation.analytics} beforeOpen={beforeOpen} onVisible={() => { mountedRef.current = presentation; reportVisible(); }}
+              onOpened={presentation.onOpened} beforeOpen={beforeOpen} onVisible={() => { mountedRef.current = presentation; reportVisible(); }}
               onDismiss={() => reportChoice("dismissed")} onContinueFree={() => reportChoice("free")} />
           </StripeBillingContext.Provider>
         ) : null}
