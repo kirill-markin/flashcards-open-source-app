@@ -38,6 +38,7 @@ import com.flashcardsopensourceapp.app.navigation.ai.AiChatCustomInstructionsDes
 import com.flashcardsopensourceapp.app.premium.PremiumPresenter
 import com.flashcardsopensourceapp.app.premium.StylePreviewState
 import com.flashcardsopensourceapp.app.premium.StyleSelection
+import com.flashcardsopensourceapp.app.premium.premiumPresentation
 import com.flashcardsopensourceapp.app.navigation.AppPackageInfo
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
@@ -122,6 +123,12 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
     isPowerSaveModeState: State<Boolean>,
     premiumPresenter: PremiumPresenter
 ) {
+    fun openPremiumOffer() {
+        val presentation = premiumPresentation(AnalyticsPaywallEntryPoint.SUBSCRIPTION_SETTINGS)
+        appGraph.analytics.track(AnalyticsEvent.PremiumSettingsTapped(presentation))
+        premiumPresenter.showOffer(presentation)
+    }
+
     composable(route = SettingsDestination.route) { backStackEntry ->
         val context = LocalContext.current
         val settingsRootBackStackEntry = settingsRootBackStackEntry(
@@ -183,7 +190,7 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             },
             onOpenSubscription = {
                 if (styles.isFree || styles.stylesOnly) {
-                    premiumPresenter.showOfferPreview(AnalyticsPaywallEntryPoint.SUBSCRIPTION_SETTINGS)
+                    openPremiumOffer()
                 } else {
                     navController.navigate(route = SettingsSubscriptionDestination.route)
                 }
@@ -341,11 +348,7 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
 
         SubscriptionRoute(
             uiState = uiState,
-            onPreviewPremium = {
-                premiumPresenter.showOfferPreview(
-                    paywallEntryPoint = AnalyticsPaywallEntryPoint.SUBSCRIPTION_SETTINGS
-                )
-            },
+            onPreviewPremium = ::openPremiumOffer,
             billingActions = {
                 PremiumBillingActions(
                     connector = appGraph.googlePlaySubscriptionConnector,
