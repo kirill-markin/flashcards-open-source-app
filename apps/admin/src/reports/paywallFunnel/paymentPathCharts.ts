@@ -8,6 +8,8 @@ const labels = {
   hint: "Saw chat hint",
   previewed: "Started preview",
   kept: "Tapped Keep",
+  tapped: "Tapped Premium",
+  paywallOpened: "Paywall opened",
   priced: "Saw price",
   chosePremium: "Chose Premium",
   choseStyles: "Chose Styles",
@@ -33,9 +35,14 @@ function definePath<Step extends keyof typeof labels>(
     milestones,
     buildView(report: PaymentPathsReport) {
       const counts = getCounts(report);
-      const stages: ReadonlyArray<FunnelStage<string>> = milestones.map((step) => ({
-        ...step, count: counts[step.id],
-      }));
+      const stages: ReadonlyArray<FunnelStage<string>> = milestones.map((step) => {
+        const stage = { ...step, count: counts[step.id] };
+        if (step.id === "tapped") return { ...stage, population: "taps", unavailable: !report.settings.tapAvailable };
+        if (step.id === "paywallOpened") {
+          return { ...stage, population: report.settings.partial ? "openings" : "taps", unavailable: !report.settings.openingAvailable };
+        }
+        return stage;
+      });
       return { stages, hasEntries: counts.entered > 0, maturing: counts.maturing, entered: counts.entered };
     },
   };
@@ -47,7 +54,8 @@ export const paymentPathCharts = [
     ["opened", "eligible", ...trialSteps], (report) => report.appOpen),
   definePath("chat-result", "5+ cards in chat → Premium trial", "Saved 5+ cards in one free chat",
     ["hint", ...trialSteps], (report) => report.chatResult),
-  definePath("settings", "Settings → Premium trial", "Opened Settings", trialSteps, (report) => report.settings),
+  definePath("settings", "Settings → Premium trial", "Opened Settings",
+    ["tapped", "paywallOpened", ...trialSteps], (report) => report.settings),
   definePath("styles", "Style settings → Styles payment", "Opened style settings",
     ["previewed", "kept", "priced", "choseStyles", "checkout", "paid"], (report) => report.styles),
 ];

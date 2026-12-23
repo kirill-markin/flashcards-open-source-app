@@ -30,6 +30,25 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
     AND (event_name = 'style_preview_started' OR (event_name IN ('paywall_shown', 'paywall_hint_shown')
       AND content_version = '${paywallContentVersion}' AND presentation_id IS NOT NULL AND entry_point <> 'review'))
   GROUP BY platform
+), settings_events AS MATERIALIZED (
+  SELECT actor_id, platform, app_version, presentation_id, event_name, occurred_at
+  FROM event_rows
+  WHERE event_name IN ('premium_settings_tapped', 'paywall_opened') AND origin = 'client'
+    AND platform IN ('ios', 'android', 'web') AND screen = 'settings' AND entry_point = 'subscription_settings'
+    AND content_version = '${paywallContentVersion}' AND pg_catalog.pg_input_is_valid(presentation_id, 'uuid')
+), settings_rollout AS (
+  SELECT platform, min(begins_at) AS begins_at FROM (
+    SELECT * FROM offer_rollout
+    UNION ALL
+    SELECT platform, date_trunc('day', min(occurred_at), 'UTC') FROM settings_events GROUP BY platform
+  ) AS evidence GROUP BY platform
+), settings_tracking AS (
+  -- Different web builds can share a version, so only observed counts are reliable there.
+  SELECT platform, app_version,
+    min(occurred_at) FILTER (WHERE event_name = 'premium_settings_tapped') AS tap_at,
+    min(occurred_at) FILTER (WHERE event_name = 'paywall_opened') AS open_at
+  FROM settings_events WHERE platform <> 'web' AND app_version <> ''
+  GROUP BY platform, app_version
 ), style_openings AS MATERIALIZED (
   SELECT actor_id, platform, occurred_at FROM event_rows
   WHERE event_name = 'style_settings_opened' AND origin = 'client'
@@ -38,23 +57,27 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
   SELECT platform, date_trunc('day', min(occurred_at), 'UTC') AS begins_at
   FROM style_openings GROUP BY platform
 ), ${appOpenDecisionsSql}, coverage AS (
-  SELECT false AS app_open, * FROM offer_rollout
+  SELECT 'offer' AS source, * FROM offer_rollout
   UNION ALL
   -- A signed-in refusal has no device. Keep it in Unresolved, without guessing from a later price.
-  SELECT false, 'unattributed', min(begins_at) FROM offer_rollout
+  SELECT 'offer', 'unattributed', min(begins_at) FROM offer_rollout
   UNION ALL
-  SELECT true, * FROM app_open_rollout
+  SELECT 'settings', platform, begins_at FROM settings_rollout
   UNION ALL
-  SELECT true, 'unattributed', min(begins_at) FROM app_open_rollout
+  SELECT 'settings', 'unattributed', min(begins_at) FROM offer_rollout
+  UNION ALL
+  SELECT 'app_open', * FROM app_open_rollout
+  UNION ALL
+  SELECT 'app_open', 'unattributed', min(begins_at) FROM app_open_rollout
 ), activity AS MATERIALIZED (
   SELECT COALESCE(merged.account_id, event.actor_id::text) AS actor_id, event.platform,
     event.event_name, event.occurred_at, event.timezone, event.event_id, event.session_id,
-    event.user_id, event.trust_level, event.request_id,
+    event.user_id, event.trust_level, event.request_id, event.app_version,
     event.event_properties->>'launch_type' AS launch_type
   FROM analytics.product_events_resolved AS event
   LEFT JOIN merged_guests AS merged ON merged.guest_id = event.actor_id::text
   WHERE event.user_id IS NOT NULL AND ${buildTrustedActorRowsFilterSql("event.trust_level")}
-    AND event.occurred_at >= ${rangeStart} AND event.occurred_at >= (SELECT min(begins_at) FROM app_open_rollout)
+    AND event.occurred_at >= ${rangeStart} AND event.occurred_at >= (SELECT min(begins_at) FROM coverage)
     AND event.occurred_at < ${rangeEnd} + ${stepWindow}
     AND event.occurred_at <= now()
     AND ((event.origin = 'client' AND (event.platform <> 'web' OR event.app_version IS NOT NULL)
@@ -115,22 +138,23 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
 function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, rangeEnd: string): string {
   return `opportunities AS (
   SELECT CASE event_name WHEN 'ai_limit_reached' THEN 'ai_limit' ELSE 'subscription_settings' END AS path,
-    actor_id, platform, occurred_at, NULL::date AS study_day, NULL::bigint AS cards
+    actor_id, platform, occurred_at, NULL::date AS study_day, NULL::bigint AS cards, app_version
   FROM activity WHERE event_name IN ('ai_limit_reached', 'screen_viewed')
   UNION ALL
-  SELECT 'ai_limit', actor_id, platform, occurred_at, NULL, NULL FROM exhausted
+  SELECT 'ai_limit', actor_id, platform, occurred_at, NULL, NULL, NULL FROM exhausted
   UNION ALL
-  SELECT 'app_open', actor_id, platform, occurred_at, study_day, NULL
+  SELECT 'app_open', actor_id, platform, occurred_at, study_day, NULL, NULL
   FROM study_days WHERE study_day > first_day
   UNION ALL
-  SELECT 'chat_result', actor_id, platform, finished_at, NULL, cards
+  SELECT 'chat_result', actor_id, platform, finished_at, NULL, cards, NULL
   FROM free_chats WHERE cards >= 5 AND finished_at <= now()
   UNION ALL
-  SELECT 'styles', actor_id, platform, occurred_at, NULL, NULL FROM style_openings
+  SELECT 'styles', actor_id, platform, occurred_at, NULL, NULL, NULL FROM style_openings
 ), eligible AS MATERIALIZED (
   SELECT candidate.* FROM opportunities AS candidate
   LEFT JOIN coverage ON coverage.platform = COALESCE(candidate.platform, 'unattributed')
-    AND coverage.app_open = (candidate.path = 'app_open')
+    AND coverage.source = CASE candidate.path WHEN 'app_open' THEN 'app_open'
+      WHEN 'subscription_settings' THEN 'settings' ELSE 'offer' END
   WHERE candidate.occurred_at >= ${rangeStart} AND candidate.occurred_at < ${rangeEnd} + ${stepWindow}
     AND (candidate.path = 'styles' OR candidate.occurred_at >= coverage.begins_at)
     AND ${buildEventPlatformsFilterSql("COALESCE(candidate.platform, 'unattributed')", filters.eventPlatforms)}
@@ -139,6 +163,26 @@ function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, range
 ), entries AS MATERIALIZED (
   SELECT path, actor_id, min(occurred_at) AS entered_at, min(occurred_at) + ${stepWindow} AS closes_at
   FROM eligible WHERE occurred_at < ${rangeEnd} GROUP BY path, actor_id
+), settings_visits AS MATERIALIZED (
+  SELECT actor_id, platform, app_version, occurred_at, closes_at
+  FROM entries JOIN eligible USING (path, actor_id)
+  WHERE path = 'subscription_settings' AND occurred_at < closes_at
+), visit_coverage AS (
+  SELECT count(*) AS settings_visits,
+    count(*) FILTER (WHERE occurred_at >= tap_at) AS tap_covered_visits,
+    count(*) FILTER (WHERE occurred_at >= tap_at AND occurred_at >= open_at) AS opening_covered_visits
+  FROM settings_visits LEFT JOIN settings_tracking USING (platform, app_version)
+), settings_counts AS (
+  SELECT count(DISTINCT tap.actor_id) AS tapped, count(DISTINCT opened.actor_id) AS opened
+  FROM (
+    SELECT actor_id, platform, min(occurred_at) AS visited_at, closes_at
+    FROM settings_visits GROUP BY actor_id, platform, closes_at
+  ) AS visit
+  JOIN settings_events AS tap ON tap.actor_id = visit.actor_id AND tap.platform = visit.platform
+    AND tap.event_name = 'premium_settings_tapped' AND tap.occurred_at >= visit.visited_at AND tap.occurred_at < visit.closes_at
+  LEFT JOIN settings_events AS opened ON opened.actor_id = tap.actor_id AND opened.platform = tap.platform
+    AND opened.presentation_id = tap.presentation_id AND opened.event_name = 'paywall_opened'
+    AND opened.occurred_at >= tap.occurred_at AND opened.occurred_at < visit.closes_at
 ), style_previews AS MATERIALIZED (
   SELECT preview.actor_id, preview.platform, preview.preview_id, preview.occurred_at, entries.closes_at
   FROM entries JOIN event_rows AS preview USING (actor_id)
@@ -298,11 +342,14 @@ ${buildConfirmationCtes()}, people AS (
     )
 )
 SELECT (SELECT jsonb_object_agg(path, counts) FROM counts) AS paths, direct.buyers AS direct_styles_buyers,
+  settings_counts.tapped AS settings_tapped, settings_counts.opened AS settings_opened,
+  (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM settings_rollout) AS settings_coverage,
+  visit_coverage.settings_visits, visit_coverage.tap_covered_visits, visit_coverage.opening_covered_visits,
   (SELECT count(*) FROM open_outcomes WHERE eligible) AS eligible_without_price,
   COALESCE((SELECT jsonb_object_agg(reason, people) FROM open_reasons), '{}'::jsonb) AS open_reasons,
   (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM app_open_rollout) AS open_coverage,
   (SELECT count(DISTINCT actor_id) FROM style_previews) AS style_previewers,
   (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM offer_rollout) AS coverage,
   (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM style_rollout) AS style_coverage
-FROM direct`;
+FROM direct CROSS JOIN settings_counts CROSS JOIN visit_coverage`;
 }
