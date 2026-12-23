@@ -143,7 +143,7 @@ to how the watch connects to or signs in through the phone, such as changes to
 the Wearable Data Layer protocol, capability discovery, or the shared app ID
 and signing identity. For other releases, record the source comparison in the
 ledger. This includes routine changes to shared Review, storage, and backend
-sync. Apply steps 1, 2, and 5 to every Wear submission.
+sync. Apply steps 1 and 4 to every Wear submission.
 
 1. Use phone production rollout and availability evidence to verify that a
    public phone build that answers the watch candidate's sign-in handoff
@@ -157,15 +157,7 @@ sync. Apply steps 1, 2, and 5 to every Wear submission.
    form factor. Confirm **Publishing overview** contains only the intended
    phone changes, then recheck any **Save for later** changes after submission.
    Verify reviewer coverage before resuming the pinned Wear draft.
-2. In **App content → Sign in details**, use **Manage** or **Start declaration**
-   to verify the Wear steps in **Any other instructions**. Describe installing
-   the public phone companion, signing in to the official service with the
-   dedicated review demo account, and opening Review on the paired watch.
-   Confirm the reviewer can sign in from any location without an operator or
-   inbox access. Keep credentials in the private Console instructions.
-   [Google's setup](https://support.google.com/googleplay/android-developer/answer/9859455?hl=en) ·
-   [Reviewer credential requirements](https://support.google.com/googleplay/android-developer/answer/15748846?hl=en)
-3. When a paired smoke is required, roll out the pinned watch bundle on
+2. When a paired smoke is required, roll out the pinned watch bundle on
    **Wear OS → Internal testing** (`wear:internal`). If Play requires review,
    verify the app-wide change set and send only the intended internal change
    and applicable access details.
@@ -175,7 +167,7 @@ sync. Apply steps 1, 2, and 5 to every Wear submission.
    version code to the public rollout verified above. Use a phone account
    outside testing if exact artifact and rollout evidence leave availability
    uncertain.
-4. On those Play installs, use fresh app state and the documented demo sign-in.
+3. On those Play installs, use fresh app state and the documented demo sign-in.
    Ensure the demo queue has a due card before running the setup, first Review
    and rating-sync portions of the
    [Wear manual flow](../wear-os.md#try-it-in-the-emulator). Verify the watch links
@@ -187,7 +179,7 @@ sync. Apply steps 1, 2, and 5 to every Wear submission.
    outcome for each pairing. Handle unavailable additional coverage under the
    [standing policy](README.md#standing-best-effort-release-policy) and reuse
    evidence under the [shared artifact rules](evidence.md#reuse-existing-artifacts).
-5. Before submission, including after any required smoke, confirm on the phone
+4. Before submission, including after any required smoke, confirm on the phone
    that the demo account's workspace and Review filter have due cards for the
    reviewer. If you replenish the demo queue, confirm that the phone syncs it.
 
