@@ -122,6 +122,14 @@ const nbCatalog: TranslationCatalog = {
     gold: "Gull",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Tekst på aksentfargen",
+    automatic: "Automatisk",
+    black: "Svart",
+    white: "Hvit",
+    warning: "Lav kontrast. Denne teksten kan være vanskelig å lese.",
+    error: "Kunne ikke lagre tekstfargen. Prøv igjen.",
+  },
   premium: {
     title: "Premium kommer snart",
     unavailable: "Abonnementer er ikke tilgjengelige ennå.",

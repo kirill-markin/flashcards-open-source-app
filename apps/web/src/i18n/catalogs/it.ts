@@ -122,6 +122,14 @@ const itCatalog: TranslationCatalog = {
     gold: "Oro",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Testo sul colore di accento",
+    automatic: "Automatico",
+    black: "Nero",
+    white: "Bianco",
+    warning: "Contrasto basso. Questo testo potrebbe essere difficile da leggere.",
+    error: "Impossibile salvare il colore del testo. Riprova.",
+  },
   premium: {
     title: "Premium arriverà presto",
     unavailable: "Gli abbonamenti non sono ancora disponibili.",

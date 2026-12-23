@@ -122,6 +122,14 @@ const thCatalog: TranslationCatalog = {
     gold: "ทอง",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "ข้อความบนพื้นหลังสีเน้น",
+    automatic: "อัตโนมัติ",
+    black: "สีดำ",
+    white: "สีขาว",
+    warning: "คอนทราสต์ต่ำ ข้อความนี้อาจอ่านยาก",
+    error: "บันทึกสีข้อความไม่ได้ โปรดลองอีกครั้ง",
+  },
   premium: {
     title: "Premium กำลังจะมาเร็ว ๆ นี้",
     unavailable: "ยังไม่สามารถสมัครสมาชิกได้ในขณะนี้",

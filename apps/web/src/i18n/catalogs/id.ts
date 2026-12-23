@@ -122,6 +122,14 @@ const idCatalog: TranslationCatalog = {
     gold: "Emas",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Teks pada latar warna aksen",
+    automatic: "Otomatis",
+    black: "Hitam",
+    white: "Putih",
+    warning: "Kontras rendah. Teks ini mungkin sulit dibaca.",
+    error: "Warna teks tidak dapat disimpan. Coba lagi.",
+  },
   premium: {
     title: "Premium segera hadir",
     unavailable: "Langganan belum tersedia.",

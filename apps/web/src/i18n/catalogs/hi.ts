@@ -122,6 +122,14 @@ const hiCatalog: TranslationCatalog = {
     gold: "सुनहरा",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "एक्सेंट रंग की पृष्ठभूमि पर टेक्स्ट",
+    automatic: "स्वचालित",
+    black: "काला",
+    white: "सफ़ेद",
+    warning: "कंट्रास्ट कम है। इस टेक्स्ट को पढ़ने में मुश्किल हो सकती है।",
+    error: "टेक्स्ट का रंग सेव नहीं हो सका। फिर से कोशिश करें।",
+  },
   premium: {
     title: "Premium जल्द आ रहा है",
     unavailable: "सदस्यताएँ अभी उपलब्ध नहीं हैं।",

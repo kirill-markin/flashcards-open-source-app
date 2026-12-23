@@ -122,6 +122,14 @@ const heCatalog: TranslationCatalog = {
     gold: "זהב",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "טקסט על רקע בצבע ההדגשה",
+    automatic: "אוטומטי",
+    black: "שחור",
+    white: "לבן",
+    warning: "ניגודיות נמוכה. ייתכן שיהיה קשה לקרוא את הטקסט הזה.",
+    error: "לא ניתן היה לשמור את צבע הטקסט. נסו שוב.",
+  },
   premium: {
     title: "Premium יגיע בקרוב",
     unavailable: "המינויים עדיין לא זמינים.",

@@ -976,6 +976,12 @@
 "settings.accentColor.custom" = "Cor personalizada";
 "settings.accentColor.invalidHex" = "Insira uma cor como #RRGGBB, com seis dígitos hexadecimais.";
 "settings.accentColor.premiumNote" = "As cores de destaque personalizadas estão disponíveis com Premium. Sua cor salva volta quando o Premium está ativo.";
+"settings.accentTextColor.title" = "Texto sobre a cor de destaque";
+"settings.accentTextColor.automatic" = "Automático";
+"settings.accentTextColor.black" = "Preto";
+"settings.accentTextColor.white" = "Branco";
+"settings.accentTextColor.warning" = "Contraste baixo. Pode ser difícil ler este texto.";
+"settings.accentTextColor.error" = "Não foi possível salvar a cor do texto. Tente novamente.";
 "settings.reviewAnimations.premiumNote" = "Desativar as animações de revisão está disponível com Premium. Sua configuração salva volta quando o Premium está ativo.";
 "settings.aiChatSuggestions.premiumNote" = "Desativar as sugestões do chat com IA está disponível com Premium. Sua configuração salva volta quando o Premium está ativo.";
 "settings.appIcon.title" = "Ícone do app";

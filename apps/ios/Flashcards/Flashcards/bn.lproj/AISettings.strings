@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "পছন্দের রং";
 "settings.accentColor.invalidHex" = "ছয়টি হেক্সাডেসিমেল অঙ্ক দিয়ে #RRGGBB আকারে একটি রং লিখুন।";
 "settings.accentColor.premiumNote" = "পছন্দের অ্যাকসেন্ট রং Premium-এ পাওয়া যায়। Premium সক্রিয় হলে আপনার সংরক্ষিত রং ফিরে আসে।";
+"settings.accentTextColor.title" = "অ্যাকসেন্ট রঙের পটভূমিতে লেখা";
+"settings.accentTextColor.automatic" = "স্বয়ংক্রিয়";
+"settings.accentTextColor.black" = "কালো";
+"settings.accentTextColor.white" = "সাদা";
+"settings.accentTextColor.warning" = "কনট্রাস্ট কম। এই লেখা পড়তে অসুবিধা হতে পারে।";
+"settings.accentTextColor.error" = "লেখার রং সেভ করা যায়নি। আবার চেষ্টা করুন।";
 "settings.reviewAnimations.premiumNote" = "পুনরালোচনার অ্যানিমেশন বন্ধ করা Premium-এ পাওয়া যায়। Premium সক্রিয় হলে আপনার সংরক্ষিত সেটিং ফিরে আসে।";
 "settings.aiChatSuggestions.premiumNote" = "এআই চ্যাট পরামর্শ বন্ধ করা Premium-এ পাওয়া যায়। Premium সক্রিয় হলে আপনার সংরক্ষিত সেটিং ফিরে আসে।";
 "settings.appIcon.title" = "অ্যাপ আইকন";

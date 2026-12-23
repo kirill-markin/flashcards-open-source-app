@@ -122,6 +122,14 @@ const msCatalog: TranslationCatalog = {
     gold: "Emas",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Teks pada latar warna aksen",
+    automatic: "Automatik",
+    black: "Hitam",
+    white: "Putih",
+    warning: "Kontras rendah. Teks ini mungkin sukar dibaca.",
+    error: "Warna teks tidak dapat disimpan. Cuba lagi.",
+  },
   premium: {
     title: "Premium akan datang tidak lama lagi",
     unavailable: "Langganan belum tersedia.",

@@ -122,6 +122,14 @@ const trCatalog: TranslationCatalog = {
     gold: "Altın",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Vurgu rengi üzerindeki metin",
+    automatic: "Otomatik",
+    black: "Siyah",
+    white: "Beyaz",
+    warning: "Kontrast düşük. Bu metni okumak zor olabilir.",
+    error: "Metin rengi kaydedilemedi. Tekrar deneyin.",
+  },
   premium: {
     title: "Premium yakında geliyor",
     unavailable: "Abonelikler henüz kullanılamıyor.",

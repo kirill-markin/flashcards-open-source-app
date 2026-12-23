@@ -122,6 +122,14 @@ const mrCatalog: TranslationCatalog = {
     gold: "सोनेरी",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "अॅक्सेंट रंगाच्या पार्श्वभूमीवरील मजकूर",
+    automatic: "स्वयंचलित",
+    black: "काळा",
+    white: "पांढरा",
+    warning: "कॉन्ट्रास्ट कमी आहे. हा मजकूर वाचायला अवघड जाऊ शकतो.",
+    error: "मजकुराचा रंग सेव्ह करता आला नाही. पुन्हा प्रयत्न करा.",
+  },
   premium: {
     title: "Premium लवकरच येत आहे",
     unavailable: "सदस्यता अद्याप उपलब्ध नाहीत.",

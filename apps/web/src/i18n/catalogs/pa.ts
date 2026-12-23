@@ -122,6 +122,14 @@ const paCatalog: TranslationCatalog = {
     gold: "ਸੁਨਹਿਰੀ",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "ਐਕਸੈਂਟ ਰੰਗ ਦੀ ਪਿੱਠਭੂਮੀ ’ਤੇ ਲਿਖਤ",
+    automatic: "ਸਵੈਚਲਿਤ",
+    black: "ਕਾਲਾ",
+    white: "ਚਿੱਟਾ",
+    warning: "ਕੰਟਰਾਸਟ ਘੱਟ ਹੈ। ਇਸ ਲਿਖਤ ਨੂੰ ਪੜ੍ਹਨਾ ਔਖਾ ਹੋ ਸਕਦਾ ਹੈ।",
+    error: "ਲਿਖਤ ਦਾ ਰੰਗ ਸੇਵ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  },
   premium: {
     title: "Premium ਜਲਦੀ ਆ ਰਿਹਾ ਹੈ",
     unavailable: "ਸਬਸਕ੍ਰਿਪਸ਼ਨਾਂ ਹਾਲੇ ਉਪਲਬਧ ਨਹੀਂ ਹਨ।",

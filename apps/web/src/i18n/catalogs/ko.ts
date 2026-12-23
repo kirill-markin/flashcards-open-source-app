@@ -122,6 +122,14 @@ const koCatalog: TranslationCatalog = {
     gold: "금색",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "강조 색상 배경의 텍스트",
+    automatic: "자동",
+    black: "검은색",
+    white: "흰색",
+    warning: "대비가 낮아 텍스트를 읽기 어려울 수 있습니다.",
+    error: "텍스트 색상을 저장하지 못했습니다. 다시 시도해 주세요.",
+  },
   premium: {
     title: "Premium이 곧 출시됩니다",
     unavailable: "아직 구독을 이용할 수 없습니다.",

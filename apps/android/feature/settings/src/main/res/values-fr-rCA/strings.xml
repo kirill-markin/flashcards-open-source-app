@@ -41,6 +41,12 @@
     <string name="settings_style_preview_reset">Rétablir le style par défaut</string>
     <string name="settings_style_preview_ended">Style par défaut rétabli</string>
     <string name="settings_style_preview_keep_last">Garder ce style</string>
+    <string name="settings_accent_text_title">Texte sur la couleur d’accentuation</string>
+    <string name="settings_accent_text_automatic">Automatique</string>
+    <string name="settings_accent_text_black">Noir</string>
+    <string name="settings_accent_text_white">Blanc</string>
+    <string name="settings_accent_text_warning">Contraste faible. Ce texte peut être difficile à lire.</string>
+    <string name="settings_accent_text_error">Impossible d’enregistrer la couleur du texte. Réessayez.</string>
     <plurals name="settings_ai_messages_used">
         <item quantity="one">%1$d message d’IA utilisé ce mois-ci</item>
         <item quantity="many">%1$d messages d’IA utilisés ce mois-ci</item>

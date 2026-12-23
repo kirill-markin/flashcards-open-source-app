@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "ഇഷ്ടമുള്ള നിറം";
 "settings.accentColor.invalidHex" = "ആറ് ഹെക്സാഡെസിമൽ അക്കങ്ങൾ ഉപയോഗിച്ച് #RRGGBB രൂപത്തിൽ നിറം നൽകുക.";
 "settings.accentColor.premiumNote" = "ഇഷ്ടമുള്ള ഹൈലൈറ്റ് നിറങ്ങൾ Premium-ൽ ലഭ്യമാണ്. Premium സജീവമാകുമ്പോൾ സംരക്ഷിച്ച നിറം തിരിച്ചുവരും.";
+"settings.accentTextColor.title" = "ഹൈലൈറ്റ് നിറത്തിലുള്ള പശ്ചാത്തലത്തിലെ ടെക്സ്റ്റ്";
+"settings.accentTextColor.automatic" = "സ്വയമേവ";
+"settings.accentTextColor.black" = "കറുപ്പ്";
+"settings.accentTextColor.white" = "വെള്ള";
+"settings.accentTextColor.warning" = "കോൺട്രാസ്റ്റ് കുറവാണ്. ഈ ടെക്സ്റ്റ് വായിക്കാൻ ബുദ്ധിമുട്ടായേക്കാം.";
+"settings.accentTextColor.error" = "ടെക്സ്റ്റിന്റെ നിറം സംരക്ഷിക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക.";
 "settings.reviewAnimations.premiumNote" = "ആവർത്തന ആനിമേഷനുകൾ ഓഫാക്കുന്നത് Premium-ൽ ലഭ്യമാണ്. Premium സജീവമാകുമ്പോൾ സംരക്ഷിച്ച ക്രമീകരണം തിരിച്ചുവരും.";
 "settings.aiChatSuggestions.premiumNote" = "AI ചാറ്റ് നിർദ്ദേശങ്ങൾ ഓഫാക്കുന്നത് Premium-ൽ ലഭ്യമാണ്. Premium സജീവമാകുമ്പോൾ സംരക്ഷിച്ച ക്രമീകരണം തിരിച്ചുവരും.";
 "settings.appIcon.title" = "ആപ്പ് ഐക്കൺ";

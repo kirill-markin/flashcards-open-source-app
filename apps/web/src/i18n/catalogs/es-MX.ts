@@ -122,6 +122,14 @@ const esMxCatalog: TranslationCatalog = {
     gold: "Dorado",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Texto sobre el color de acento",
+    automatic: "Automático",
+    black: "Negro",
+    white: "Blanco",
+    warning: "Contraste bajo. Este texto puede ser difícil de leer.",
+    error: "No se pudo guardar el color del texto. Inténtalo de nuevo.",
+  },
   premium: {
     title: "Premium llegará pronto",
     unavailable: "Las suscripciones aún no están disponibles.",

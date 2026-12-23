@@ -6,6 +6,8 @@
     <string name="settings_accent_custom">Custom colour</string>
     <string name="settings_accent_hex">HEX colour</string>
     <string name="settings_accent_update_failed">Could not save your accent colour. Check your connection and try again.</string>
+    <string name="settings_accent_text_title">Text on accent colour</string>
+    <string name="settings_accent_text_error">Couldn’t save the text colour. Try again.</string>
     <string name="settings_premium_title">Premium</string>
     <string name="settings_premium_upgrade">Upgrade</string>
     <string name="settings_premium_grace_period">Grace period</string>

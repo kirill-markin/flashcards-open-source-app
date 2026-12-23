@@ -976,6 +976,12 @@
 "settings.accentColor.custom" = "ନିଜ ପସନ୍ଦର ରଙ୍ଗ";
 "settings.accentColor.invalidHex" = "ଛଅଟି ହେକ୍ସାଡେସିମାଲ୍ ଅଙ୍କ ସହ #RRGGBB ଆକାରରେ ରଙ୍ଗ ଦିଅନ୍ତୁ।";
 "settings.accentColor.premiumNote" = "ନିଜ ପସନ୍ଦର ମୁଖ୍ୟ ରଙ୍ଗ Premiumରେ ଉପଲବ୍ଧ। Premium ସକ୍ରିୟ ହେଲେ ସେଭ୍ କରିଥିବା ରଙ୍ଗ ପୁଣି ଫେରିବ।";
+"settings.accentTextColor.title" = "ମୁଖ୍ୟ ରଙ୍ଗର ପୃଷ୍ଠଭୂମିରେ ଲେଖା";
+"settings.accentTextColor.automatic" = "ସ୍ୱୟଂଚାଳିତ";
+"settings.accentTextColor.black" = "କଳା";
+"settings.accentTextColor.white" = "ଧଳା";
+"settings.accentTextColor.warning" = "କଣ୍ଟ୍ରାଷ୍ଟ କମ୍ ଅଛି। ଏହି ଲେଖା ପଢ଼ିବାରେ ଅସୁବିଧା ହୋଇପାରେ।";
+"settings.accentTextColor.error" = "ଲେଖାର ରଙ୍ଗ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।";
 "settings.reviewAnimations.premiumNote" = "ପୁନରାବୃତ୍ତି ଆନିମେସନ୍ ବନ୍ଦ କରିବା ସୁବିଧା Premiumରେ ଉପଲବ୍ଧ। Premium ସକ୍ରିୟ ହେଲେ ସେଭ୍ କରିଥିବା ସେଟିଂ ପୁଣି ଫେରିବ।";
 "settings.aiChatSuggestions.premiumNote" = "AI ଚାଟ୍ ପରାମର୍ଶ ବନ୍ଦ କରିବା ସୁବିଧା Premiumରେ ଉପଲବ୍ଧ। Premium ସକ୍ରିୟ ହେଲେ ସେଭ୍ କରିଥିବା ସେଟିଂ ପୁଣି ଫେରିବ।";
 "settings.appIcon.title" = "ଆପ୍ ଆଇକନ୍";

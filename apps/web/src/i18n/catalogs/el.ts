@@ -122,6 +122,14 @@ const elCatalog: TranslationCatalog = {
     gold: "Χρυσό",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Κείμενο σε φόντο με το χρώμα έμφασης",
+    automatic: "Αυτόματα",
+    black: "Μαύρο",
+    white: "Λευκό",
+    warning: "Χαμηλή αντίθεση. Αυτό το κείμενο μπορεί να είναι δυσανάγνωστο.",
+    error: "Δεν ήταν δυνατή η αποθήκευση του χρώματος του κειμένου. Δοκιμάστε ξανά.",
+  },
   premium: {
     title: "Το Premium έρχεται σύντομα",
     unavailable: "Οι συνδρομές δεν είναι ακόμη διαθέσιμες.",

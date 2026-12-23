@@ -122,6 +122,14 @@ export const zhHansCatalog = {
     gold: "金色",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "强调色背景上的文字",
+    automatic: "自动",
+    black: "黑色",
+    white: "白色",
+    warning: "对比度较低，文字可能难以辨认。",
+    error: "无法保存文字颜色。请重试。",
+  },
   premium: {
     title: "Premium 即将推出",
     unavailable: "订阅暂未开放。",

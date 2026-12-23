@@ -122,6 +122,14 @@ const ptBrCatalog: TranslationCatalog = {
     gold: "Dourado",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Texto sobre a cor de destaque",
+    automatic: "Automático",
+    black: "Preto",
+    white: "Branco",
+    warning: "Contraste baixo. Pode ser difícil ler este texto.",
+    error: "Não foi possível salvar a cor do texto. Tente novamente.",
+  },
   premium: {
     title: "Premium chega em breve",
     unavailable: "As assinaturas ainda não estão disponíveis.",

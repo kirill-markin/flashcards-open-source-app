@@ -122,6 +122,14 @@ const ltCatalog: TranslationCatalog = {
     gold: "Auksinė",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Tekstas akcento spalvos fone",
+    automatic: "Automatiškai",
+    black: "Juoda",
+    white: "Balta",
+    warning: "Mažas kontrastas. Šį tekstą gali būti sunku perskaityti.",
+    error: "Nepavyko išsaugoti teksto spalvos. Bandykite dar kartą.",
+  },
   premium: {
     title: "Premium netrukus",
     unavailable: "Prenumeratos dar nepasiekiamos.",

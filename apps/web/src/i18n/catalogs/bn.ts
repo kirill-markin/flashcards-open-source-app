@@ -122,6 +122,14 @@ const bnCatalog: TranslationCatalog = {
     gold: "সোনালি",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "অ্যাকসেন্ট রঙের পটভূমিতে লেখা",
+    automatic: "স্বয়ংক্রিয়",
+    black: "কালো",
+    white: "সাদা",
+    warning: "কনট্রাস্ট কম। এই লেখা পড়তে অসুবিধা হতে পারে।",
+    error: "লেখার রং সেভ করা যায়নি। আবার চেষ্টা করুন।",
+  },
   premium: {
     title: "Premium শীঘ্রই আসছে",
     unavailable: "সাবস্ক্রিপশন এখনও উপলব্ধ নয়।",

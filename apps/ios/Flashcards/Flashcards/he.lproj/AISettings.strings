@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "צבע מותאם אישית";
 "settings.accentColor.invalidHex" = "יש להזין צבע בתבנית #RRGGBB עם שש ספרות הקסדצימליות.";
 "settings.accentColor.premiumNote" = "צבעי הדגשה מותאמים אישית זמינים עם Premium. הצבע השמור שלך חוזר כאשר Premium פעיל.";
+"settings.accentTextColor.title" = "טקסט על רקע בצבע ההדגשה";
+"settings.accentTextColor.automatic" = "אוטומטי";
+"settings.accentTextColor.black" = "שחור";
+"settings.accentTextColor.white" = "לבן";
+"settings.accentTextColor.warning" = "ניגודיות נמוכה. ייתכן שיהיה קשה לקרוא את הטקסט הזה.";
+"settings.accentTextColor.error" = "לא ניתן היה לשמור את צבע הטקסט. נסו שוב.";
 "settings.reviewAnimations.premiumNote" = "כיבוי הנפשות החזרה זמין עם Premium. ההגדרה השמורה שלך חוזרת כאשר Premium פעיל.";
 "settings.aiChatSuggestions.premiumNote" = "כיבוי ההצעות לצ׳אט AI זמין עם Premium. ההגדרה השמורה שלך חוזרת כאשר Premium פעיל.";
 "settings.appIcon.title" = "סמל האפליקציה";

@@ -122,6 +122,14 @@ const arCatalog: TranslationCatalog = {
     gold: "ذهبي",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "النص على خلفية بلون التمييز",
+    automatic: "تلقائي",
+    black: "أسود",
+    white: "أبيض",
+    warning: "التباين منخفض. قد تصعب قراءة هذا النص.",
+    error: "تعذّر حفظ لون النص. حاول مرة أخرى.",
+  },
   premium: {
     title: "Premium قريبًا",
     unavailable: "الاشتراكات غير متاحة بعد.",

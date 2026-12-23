@@ -122,6 +122,14 @@ const teCatalog: TranslationCatalog = {
     gold: "బంగారు",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "ప్రధాన రంగు నేపథ్యంలో టెక్స్ట్",
+    automatic: "ఆటోమేటిక్",
+    black: "నలుపు",
+    white: "తెలుపు",
+    warning: "కాంట్రాస్ట్ తక్కువగా ఉంది. ఈ టెక్స్ట్‌ను చదవడం కష్టంగా ఉండవచ్చు.",
+    error: "టెక్స్ట్ రంగును సేవ్ చేయడం సాధ్యపడలేదు. మళ్లీ ప్రయత్నించండి.",
+  },
   premium: {
     title: "Premium త్వరలో వస్తోంది",
     unavailable: "సబ్‌స్క్రిప్షన్‌లు ఇంకా అందుబాటులో లేవు.",

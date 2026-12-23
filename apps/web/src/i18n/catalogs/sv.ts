@@ -122,6 +122,14 @@ const svCatalog: TranslationCatalog = {
     gold: "Guld",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Text på accentfärgen",
+    automatic: "Automatiskt",
+    black: "Svart",
+    white: "Vit",
+    warning: "Låg kontrast. Den här texten kan vara svår att läsa.",
+    error: "Det gick inte att spara textfärgen. Försök igen.",
+  },
   premium: {
     title: "Premium kommer snart",
     unavailable: "Prenumerationer är inte tillgängliga ännu.",

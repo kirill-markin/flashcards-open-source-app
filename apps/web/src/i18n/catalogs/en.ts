@@ -121,6 +121,14 @@ const enCatalog = {
     gold: "Gold",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Text on accent color",
+    automatic: "Automatic",
+    black: "Black",
+    white: "White",
+    warning: "Low contrast. This text may be hard to read.",
+    error: "Couldn’t save the text color. Try again.",
+  },
   premium: {
     title: "Premium is coming soon",
     unavailable: "Subscriptions aren’t available yet.",

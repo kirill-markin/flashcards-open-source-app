@@ -122,6 +122,14 @@ const nlCatalog: TranslationCatalog = {
     gold: "Goud",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Tekst op de accentkleur",
+    automatic: "Automatisch",
+    black: "Zwart",
+    white: "Wit",
+    warning: "Laag contrast. Deze tekst is mogelijk moeilijk te lezen.",
+    error: "De tekstkleur kon niet worden opgeslagen. Probeer het opnieuw.",
+  },
   premium: {
     title: "Premium komt binnenkort",
     unavailable: "Abonnementen zijn nog niet beschikbaar.",

@@ -122,6 +122,14 @@ const ukCatalog: TranslationCatalog = {
     gold: "Золотий",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Текст на акцентному тлі",
+    automatic: "Автоматично",
+    black: "Чорний",
+    white: "Білий",
+    warning: "Низька контрастність. Цей текст може бути важко прочитати.",
+    error: "Не вдалося зберегти колір тексту. Спробуйте ще раз.",
+  },
   premium: {
     title: "Premium незабаром",
     unavailable: "Підписки поки недоступні.",

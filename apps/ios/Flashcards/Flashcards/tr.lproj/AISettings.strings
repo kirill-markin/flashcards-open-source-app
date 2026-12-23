@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Özel renk";
 "settings.accentColor.invalidHex" = "Altı onaltılık basamakla #RRGGBB biçiminde bir renk girin.";
 "settings.accentColor.premiumNote" = "Özel vurgu renkleri Premium ile kullanılabilir. Kaydedilen renginiz Premium etkin olduğunda geri gelir.";
+"settings.accentTextColor.title" = "Vurgu rengi üzerindeki metin";
+"settings.accentTextColor.automatic" = "Otomatik";
+"settings.accentTextColor.black" = "Siyah";
+"settings.accentTextColor.white" = "Beyaz";
+"settings.accentTextColor.warning" = "Kontrast düşük. Bu metni okumak zor olabilir.";
+"settings.accentTextColor.error" = "Metin rengi kaydedilemedi. Tekrar deneyin.";
 "settings.reviewAnimations.premiumNote" = "Tekrar animasyonlarını kapatmak Premium ile kullanılabilir. Kaydedilen ayarınız Premium etkin olduğunda geri gelir.";
 "settings.aiChatSuggestions.premiumNote" = "AI sohbet önerilerini kapatmak Premium ile kullanılabilir. Kaydedilen ayarınız Premium etkin olduğunda geri gelir.";
 "settings.appIcon.title" = "Uygulama simgesi";

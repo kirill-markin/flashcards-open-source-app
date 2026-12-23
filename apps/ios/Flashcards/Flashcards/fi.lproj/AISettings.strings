@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Oma väri";
 "settings.accentColor.invalidHex" = "Anna väri muodossa #RRGGBB kuudella heksadesimaalinumerolla.";
 "settings.accentColor.premiumNote" = "Omat korostusvärit ovat käytettävissä Premiumilla. Tallennettu värisi palautuu, kun Premium on aktiivinen.";
+"settings.accentTextColor.title" = "Teksti korostusvärin päällä";
+"settings.accentTextColor.automatic" = "Automaattinen";
+"settings.accentTextColor.black" = "Musta";
+"settings.accentTextColor.white" = "Valkoinen";
+"settings.accentTextColor.warning" = "Heikko kontrasti. Tätä tekstiä voi olla vaikea lukea.";
+"settings.accentTextColor.error" = "Tekstin väriä ei voitu tallentaa. Yritä uudelleen.";
 "settings.reviewAnimations.premiumNote" = "Kertausanimaatioiden poistaminen käytöstä on käytettävissä Premiumilla. Tallennettu asetuksesi palautuu, kun Premium on aktiivinen.";
 "settings.aiChatSuggestions.premiumNote" = "Tekoälykeskustelun ehdotusten poistaminen käytöstä on käytettävissä Premiumilla. Tallennettu asetuksesi palautuu, kun Premium on aktiivinen.";
 "settings.appIcon.title" = "Sovelluskuvake";

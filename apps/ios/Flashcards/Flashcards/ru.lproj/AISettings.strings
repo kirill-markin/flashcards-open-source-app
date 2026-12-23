@@ -976,6 +976,12 @@
 "settings.accentColor.custom" = "Свой цвет";
 "settings.accentColor.invalidHex" = "Введите цвет в формате #RRGGBB — шесть шестнадцатеричных цифр.";
 "settings.accentColor.premiumNote" = "Свои цвета акцента доступны с Premium. Сохранённый цвет вернётся, когда Premium снова будет активен.";
+"settings.accentTextColor.title" = "Текст на акцентном фоне";
+"settings.accentTextColor.automatic" = "Автоматически";
+"settings.accentTextColor.black" = "Чёрный";
+"settings.accentTextColor.white" = "Белый";
+"settings.accentTextColor.warning" = "Низкая контрастность. Текст может быть трудно прочитать.";
+"settings.accentTextColor.error" = "Не удалось сохранить цвет текста. Попробуйте ещё раз.";
 "settings.reviewAnimations.premiumNote" = "Отключение анимаций повторения доступно с Premium. Сохранённая настройка вернётся, когда Premium снова будет активен.";
 "settings.aiChatSuggestions.premiumNote" = "Отключение подсказок AI-чата доступно с Premium. Сохранённая настройка вернётся, когда Premium снова будет активен.";
 "settings.appIcon.title" = "Иконка приложения";

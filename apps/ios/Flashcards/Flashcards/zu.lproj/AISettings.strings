@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Umbala owukhethayo";
 "settings.accentColor.invalidHex" = "Faka umbala njengo-#RRGGBB usebenzisa amadijithi ayisithupha e-hexadecimal.";
 "settings.accentColor.premiumNote" = "Imibala yokugqamisa oyikhethayo iyatholakala nge-Premium. Umbala wakho ogciniwe ubuya lapho i-Premium isebenza.";
+"settings.accentTextColor.title" = "Umbhalo kungemuva elinombala wokugqamisa";
+"settings.accentTextColor.automatic" = "Okuzenzakalelayo";
+"settings.accentTextColor.black" = "Okumnyama";
+"settings.accentTextColor.white" = "Okumhlophe";
+"settings.accentTextColor.warning" = "Umehluko wemibala mncane. Kungase kube nzima ukufunda lo mbhalo.";
+"settings.accentTextColor.error" = "Ayikwazanga ukulondoloza umbala wombhalo. Zama futhi.";
 "settings.reviewAnimations.premiumNote" = "Ukuvala ukugqwayiza kokubukeza kuyatholakala nge-Premium. Isilungiselelo sakho esigciniwe sibuya lapho i-Premium isebenza.";
 "settings.aiChatSuggestions.premiumNote" = "Ukuvala iziphakamiso zengxoxo ye-AI kuyatholakala nge-Premium. Isilungiselelo sakho esigciniwe sibuya lapho i-Premium isebenza.";
 "settings.appIcon.title" = "Isithonjana sohlelo";

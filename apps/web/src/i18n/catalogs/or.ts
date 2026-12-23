@@ -122,6 +122,14 @@ const orCatalog: TranslationCatalog = {
     gold: "ସୁନେଲି",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "ଆକ୍ସେଣ୍ଟ ରଙ୍ଗର ପୃଷ୍ଠଭୂମିରେ ଲେଖା",
+    automatic: "ସ୍ୱୟଂଚାଳିତ",
+    black: "କଳା",
+    white: "ଧଳା",
+    warning: "କଣ୍ଟ୍ରାଷ୍ଟ କମ୍ ଅଛି। ଏହି ଲେଖା ପଢ଼ିବାରେ ଅସୁବିଧା ହୋଇପାରେ।",
+    error: "ଲେଖାର ରଙ୍ଗ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+  },
   premium: {
     title: "Premium ଶୀଘ୍ର ଆସୁଛି",
     unavailable: "ସଦସ୍ୟତା ଏଯାଏଁ ଉପଲବ୍ଧ ନାହିଁ।",
