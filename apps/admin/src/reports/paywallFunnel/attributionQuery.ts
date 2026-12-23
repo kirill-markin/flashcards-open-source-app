@@ -72,7 +72,7 @@ export function buildPaywallEventCtes(filters: AnalyticsFilterState, endExclusiv
   ORDER BY lower(source_guest_user_id), merged_at DESC, upgrade_id DESC
 ), ${countries}${languages}event_rows AS MATERIALIZED (
   SELECT event.event_id, COALESCE(merged.account_id, event.actor_id::text) AS actor_id,
-    event.event_name, event.occurred_at, event.origin, event.platform, event.app_version, event.trust_level,
+    event.event_name, event.occurred_at, event.origin, event.platform, event.app_version, event.trust_level, event.screen,
     lower(event.event_properties ->> 'presentation_id') AS presentation_id,
     lower(event.event_properties ->> 'preview_id') AS preview_id,
     event.event_properties ->> 'entry_point' AS entry_point,
@@ -92,7 +92,8 @@ export function buildPaywallEventCtes(filters: AnalyticsFilterState, endExclusiv
   LEFT JOIN merged_guests AS merged ON merged.guest_id = event.actor_id::text
   WHERE event.user_id IS NOT NULL AND ${buildTrustedActorRowsFilterSql("event.trust_level")}
     ${buildPaywallExclusionSql("COALESCE(merged.account_id, event.actor_id::text)")}
-    AND event.event_name IN ('paywall_shown', 'paywall_choice', 'purchase_started', 'purchase_finished',
+    AND event.event_name IN ('premium_settings_tapped', 'paywall_opened',
+      'paywall_shown', 'paywall_choice', 'purchase_started', 'purchase_finished',
       'trial_started', 'entitlement_changed', 'style_settings_opened', 'style_preview_started',
       'style_preview_keep_requested', 'style_preview_expired', 'paywall_hint_shown', 'purchase_restore_finished')
     AND event.occurred_at < ${endExclusive}

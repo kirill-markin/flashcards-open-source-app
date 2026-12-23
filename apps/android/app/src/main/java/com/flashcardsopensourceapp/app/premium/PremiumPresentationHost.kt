@@ -256,6 +256,15 @@ internal fun PremiumPresentationHost(
                 sheetState = sheetState,
                 modifier = Modifier.testTag(tag = premiumSheetTag)
             ) {
+                val sheetVisible = sheetState.isVisible && lifecycle == Lifecycle.State.RESUMED &&
+                    LocalWindowInfo.current.isWindowFocused
+                if (presentation != null && sheetVisible && !dismissing) {
+                    SideEffect {
+                        if (presenter.claimSettingsOpen(presentation)) {
+                            appGraph.analytics.track(AnalyticsEvent.PaywallOpened(presentation))
+                        }
+                    }
+                }
                 Column(modifier = if (isEditingOwnKey) Modifier.fillMaxHeight(0.9f) else Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp),
@@ -332,7 +341,6 @@ internal fun PremiumPresentationHost(
                             Text(stringResource(R.string.premium_purchase_preparation_failed), color = MaterialTheme.colorScheme.error)
                         }
                         if (products.isNotEmpty()) {
-                            val priceWindow = LocalWindowInfo.current
                             PremiumStoreOffer(
                                 appGraph = appGraph,
                                 presentation = presentation,
@@ -345,9 +353,7 @@ internal fun PremiumPresentationHost(
                                     presenter.appOpenOffer == null && !dismissing && !isEditingOwnKey &&
                                         sheetState.targetValue != SheetValue.Hidden
                                 },
-                                onPriceVisible = if (sheetState.isVisible && lifecycle == Lifecycle.State.RESUMED &&
-                                    priceWindow.isWindowFocused
-                                ) ::reportShown else null,
+                                onPriceVisible = if (sheetVisible) ::reportShown else null,
                                 onChoice = ::reportChoice
                             )
                         }

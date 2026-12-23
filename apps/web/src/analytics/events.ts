@@ -607,6 +607,13 @@ export type AnalyticsEvent =
     | Readonly<{ name: "paywall_failed"; reason: AppOpenFailureReason; presentationId?: string }>
   ))
   | Readonly<{
+    name: "premium_settings_tapped" | "paywall_opened";
+    screen: "settings";
+    entryPoint: "subscription_settings";
+    presentationId: string;
+    contentVersion: string;
+  }>
+  | Readonly<{
     name: "paywall_shown";
     entryPoint: AnalyticsPaywallEntryPoint;
     presentationId?: string;
@@ -877,6 +884,9 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
         ...(event.presentationId === undefined ? {} : { presentation_id: event.presentationId }),
         ...(event.name === "paywall_eligible" ? {} : { reason: event.reason }),
       };
+    case "premium_settings_tapped":
+    case "paywall_opened":
+      return { entry_point: event.entryPoint, presentation_id: event.presentationId, content_version: event.contentVersion };
     case "paywall_shown":
       return {
         entry_point: event.entryPoint,

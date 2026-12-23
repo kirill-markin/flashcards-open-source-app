@@ -685,9 +685,20 @@ export const productAnalyticsBrowserRawSignalPropertyNames = Object.keys(
 
 const presentationIdProperty = { kind: "string", pattern: productAnalyticsUuidPattern } as const;
 const contentVersionProperty = { kind: "string", pattern: productAnalyticsPaywallContentVersionPattern } as const;
+const premiumOfferContentVersionProperty = { kind: "enum", values: ["premium-styles-v1"] } as const;
+const settingsPaywallEvent = {
+  serverOnly: false,
+  requiresScreen: true,
+  validateEvent: (screen) => screen === "settings",
+  properties: {
+    entry_point: { kind: "enum", values: ["subscription_settings"] },
+    presentation_id: presentationIdProperty,
+    content_version: premiumOfferContentVersionProperty,
+  },
+} as const satisfies ProductAnalyticsEventSpec;
 const appOpenPaywallProperties = {
   entry_point: { kind: "enum", values: ["app_open"] },
-  content_version: { kind: "enum", values: ["premium-styles-v1"] },
+  content_version: premiumOfferContentVersionProperty,
 } as const;
 const purchaseContextProperties = {
   presentation_id: { ...presentationIdProperty, optional: true },
@@ -2006,7 +2017,7 @@ export const productAnalyticsEventCatalog = {
       created_card_count: { kind: "nonNegativeInteger" },
     },
   },
-  // A granted reservation can still be interrupted. Only paywall_shown establishes visibility.
+  // A granted reservation can still be interrupted. Only paywall_shown establishes price visibility.
   paywall_eligible: {
     serverOnly: false,
     requiresScreen: false,
@@ -2039,6 +2050,9 @@ export const productAnalyticsEventCatalog = {
       reason: { kind: "enum", values: ["state", "claim", "price", "presentation"] },
     },
   },
+  premium_settings_tapped: settingsPaywallEvent,
+  // The Settings paywall can appear even when its price never loads.
+  paywall_opened: settingsPaywallEvent,
   // One UUID per actual visible presentation, retained with its original entry point across
   // guest sign-in and provider redirects. guest_return names the web offer reopened after sign-in.
   paywall_shown: {

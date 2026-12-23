@@ -17,12 +17,11 @@ import {
 import { studyDepthDayStartHour } from "../studyDepth/query";
 import { paywallStepWindowDays } from "./attributionQuery";
 import { paymentPathCharts } from "./paymentPathCharts";
-import { loadPaymentPathsReport, type PaymentPathsReport } from "./paymentPaths";
+import { loadPaymentPathsReport, paymentPlatforms as platforms, type PaymentPathsReport } from "./paymentPaths";
 
 export const paywallFunnelTitle = "Payment paths";
 
 type PaymentRange = FunnelRangeReport<PaymentPathsReport>;
-const platforms = ["ios", "android", "web"] as const;
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unexpected payment paths error.";
@@ -55,6 +54,13 @@ function coverageNote(range: ReturnType<typeof offerRangeCoverage>): string | nu
   if (!range.available) return "No offer data for the selected platforms and dates.";
   if (!range.directAvailable) return "Only entries with an unresolved platform can count in this range.";
   return range.partial ? "Partial coverage. Entries start on each platform’s first observed day." : null;
+}
+
+function settingsTrackingNote({ entered, tapAvailable, openingAvailable, partial }: PaymentPathsReport["settings"]): string | null {
+  if (entered === 0) return null;
+  if (!tapAvailable) return "Tap and opening counts are unavailable for these Settings visits.";
+  if (!openingAvailable) return "Partial coverage. Paywall opening counts are unavailable.";
+  return partial ? "Partial coverage. Some Settings visits lack confirmed tap or opening tracking." : null;
 }
 
 function AppOpenBreakdown({ ranges }: Readonly<{ ranges: ReadonlyArray<PaymentRange> }>): JSX.Element | null {
@@ -96,10 +102,12 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
   ranges: ReadonlyArray<ReturnType<typeof rangeCoverage>>;
 }>): JSX.Element {
   const styles = chart.anchor.funnelId === "styles";
+  const settings = chart.anchor.funnelId === "settings";
   const unavailable = styles
     ? "Style settings tracking is unavailable for the selected platforms and dates."
     : "No offer data for the selected platforms and dates.";
-  const views = ranges.filter((range) => range.available).map((range) => ({ ...range, ...chart.buildView(range.report) }));
+  const allViews = ranges.map((range) => ({ ...range, ...chart.buildView(range.report) }));
+  const views = allViews.filter((range) => range.available);
   const warnings = views.flatMap((range) => buildFunnelRangeWarnings(range, {
     maturing: buildFunnelMaturingNote(range.maturing, range.entered),
     empty: buildFunnelEmptyRangeNote(views, range),
@@ -115,6 +123,22 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
       />
       {styles ? (
         <p className="activity-coverage-note">First style settings opening (UTC) · {coverageDates(ranges[0].report.styleCoverage)}</p>
+      ) : null}
+      {settings && first !== undefined ? (
+        <>
+          <p className="activity-coverage-note">
+            Older apps can report prices without reporting taps or openings, so price counts may be higher.
+            A dash means a count or rate is unavailable.
+          </p>
+          {ranges.map((range) => {
+            const note = range.available ? settingsTrackingNote(range.report.settings) : unavailable;
+            return note === null ? null : (
+              <p className="activity-coverage-note" key={range.key}>
+                {range.seriesLabel === null ? "" : `${range.seriesLabel} · `}{note}
+              </p>
+            );
+          })}
+        </>
       ) : null}
       {styles && first !== undefined ? ranges.map((range) => (
         range.available && !range.partial ? null : (
@@ -136,7 +160,7 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
         <FunnelStepsEmptyChart
           countLabel="People"
           steps={chart.milestones}
-          ranges={ranges}
+          ranges={allViews}
           note={<strong>{first === undefined ? unavailable : "No entries match these filters."}</strong>}
         />
       )}
@@ -153,14 +177,17 @@ function PaymentPaths({ ranges, filters }: Readonly<{
   const openViews = ranges.map((range) => offerRangeCoverage(range, filters.eventPlatforms, range.report.appOpen.coverage));
   const stylePlatforms = platforms.filter((platform) => filters.eventPlatforms.includes(platform));
   const styleViews = ranges.map((range) => rangeCoverage(range, stylePlatforms.map((platform) => range.report.styleCoverage[platform])));
-  const { coverage, appOpen } = ranges[0].report;
-  const separate = platforms.some((platform) => coverage[platform] !== appOpen.coverage[platform]);
-  const notes = [{ title: separate ? "Other Premium trials and direct buyers" : "Premium trials and direct buyers", coverage, views }];
-  if (separate) notes.unshift({ title: "App open", coverage: appOpen.coverage, views: openViews });
+  const settingsViews = ranges.map((range) => offerRangeCoverage(range, filters.eventPlatforms, range.report.settings.coverage));
+  const { coverage, appOpen, settings } = ranges[0].report;
+  const notes = [
+    { title: "App open", coverage: appOpen.coverage, views: openViews },
+    { title: "Settings", coverage: settings.coverage, views: settingsViews },
+  ].filter((note) => platforms.some((platform) => coverage[platform] !== note.coverage[platform]));
+  notes.push({ title: notes.length ? "Other Premium trials and direct buyers" : "Premium trials and direct buyers", coverage, views });
   return (
     <>
       <p className="activity-coverage-note">
-        {paywallStepWindowDays} days from entry · First preview, hint or offer (UTC). App open also counts offer decisions.
+        {paywallStepWindowDays} days from entry · First preview, hint or offer (UTC). App open also counts offer decisions. Settings also counts taps and openings.
       </p>
       {notes.map((note) => (
         <div key={note.title}>
@@ -182,7 +209,8 @@ function PaymentPaths({ ranges, filters }: Readonly<{
           <PaymentPathChart
             key={chart.anchor.funnelId}
             chart={chart}
-            ranges={chart.anchor.funnelId === "app-open" ? openViews : chart.anchor.funnelId === "styles" ? styleViews : views}
+            ranges={chart.anchor.funnelId === "app-open" ? openViews : chart.anchor.funnelId === "styles" ? styleViews
+              : chart.anchor.funnelId === "settings" ? settingsViews : views}
           />
         ))}
         <section>
@@ -199,6 +227,8 @@ function PaymentPaths({ ranges, filters }: Readonly<{
       <details className="funnel-explainer">
         <summary>How it&rsquo;s counted</summary>
         <p>Each path counts people once from their first qualifying step in the selected UTC dates. Later steps can fall after the end date. A person can enter several paths.</p>
+        <p>Settings taps follow a visit on the same platform. An opening needs a matching tap for that paywall, even if pricing fails. Prices and later steps count independently of tap and opening tracking.</p>
+        <p>A zero for taps or openings requires a Settings visit at or after the first observed event on that platform and app version. Web builds can share a version, so web visits alone cannot establish a zero.</p>
         <p>Opening any style settings screen counts even without an edit. A preview must start on a platform where the person opened style settings. Keep links that preview to its offer.</p>
         <p>Only the new offers count. Platform filters apply to entry, or to the price view for direct buyers. Refusals without a device count under Unresolved from the earliest rollout.</p>
         <p>AI limits use a recorded refusal or an estimate from monthly app-funded messages and server send records. Study days start at {String(studyDepthDayStartHour).padStart(2, "0")}:00 in the answer’s time zone (UTC if absent). The app may open in a different zone during travel.</p>

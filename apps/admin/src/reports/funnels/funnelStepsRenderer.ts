@@ -8,6 +8,8 @@ const numberFormatter = d3.format(",");
 export type FunnelStepBar = Readonly<{
   label: string;
   count: number;
+  unavailable?: boolean;
+  population?: string;
   shareOfFirstLabel: string;
   /** "—" on a step before the anchor. */
   shareOfAnchorLabel: string;
@@ -122,7 +124,10 @@ function getFunnelStepAriaLabel(step: FunnelStepBar, stepIndex: number, anchorIn
   return `Measure from ${step.label}`;
 }
 
-/** Every share a grouped bar carries is that group's own, which is what the wording has to say. */
+function formatStepCount(step: FunnelStepBar): string {
+  return step.unavailable ? "—" : numberFormatter(step.count);
+}
+
 function buildFunnelStepGroupTooltipHtml(
   bar: FunnelStepGroupBar,
   countLabel: string,
@@ -131,7 +136,7 @@ function buildFunnelStepGroupTooltipHtml(
   return [
     `<p class="tooltip-title">${escapeHtml(bar.group.label)}</p>`,
     `<p class="tooltip-subtitle">${escapeHtml(bar.step.label)}</p>`,
-    `<div class="tooltip-metric"><span>${escapeHtml(countLabel)}</span><strong>${numberFormatter(bar.step.count)}</strong></div>`,
+    `<div class="tooltip-metric"><span>${escapeHtml(countLabel)}</span><strong>${formatStepCount(bar.step)}</strong></div>`,
     `<div class="tooltip-metric"><span>% of this group's first step</span><strong>${escapeHtml(bar.step.shareOfFirstLabel)}</strong></div>`,
     ...(anchorIndex > 0
       ? [`<div class="tooltip-metric"><span>% of this group's selected step</span><strong>${escapeHtml(bar.step.shareOfAnchorLabel)}</strong></div>`]
@@ -142,8 +147,10 @@ function buildFunnelStepGroupTooltipHtml(
 
 /** A group's share at a step, as its bar is measured: of its selected step from the anchor on, else of its first; `null` on a zero base. */
 function getFunnelStepGroupShare(group: FunnelStepGroupBars, stepIndex: number, anchorIndex: number): number | null {
-  const baseCount = group.steps[stepIndex < anchorIndex ? 0 : anchorIndex]?.count ?? 0;
-  return baseCount === 0 ? null : (group.steps[stepIndex]?.count ?? 0) / baseCount;
+  const base = group.steps[stepIndex < anchorIndex ? 0 : anchorIndex];
+  const step = group.steps[stepIndex];
+  return !base?.count || base.unavailable || !step || step.unavailable || step.population !== base.population
+    ? null : step.count / base.count;
 }
 
 /** The same one-decimal rounding as the shares the chart writes, so A, B and their change agree on screen. */
@@ -275,7 +282,7 @@ export function renderEmptyFunnelStepsChart(
   svgElement: SVGSVGElement,
   labels: ReadonlyArray<string>,
   countLabel: string,
-  value: string,
+  values: ReadonlyArray<string>,
 ): void {
   const x = funnelStepScale(labels);
   const y = d3.scaleLinear().domain([0, 1]).range([innerHeight, 0]);
@@ -287,29 +294,9 @@ export function renderEmptyFunnelStepsChart(
     .attr("text-anchor", "middle")
     .attr("x", (label) => (x(label) ?? 0) + x.bandwidth() / 2)
     .attr("y", innerHeight - 12)
-    .text(value);
+    .text((_label, index) => values[index]);
 }
 
-/**
- * Vertical funnel bars, one coloured bar per group inside every step band. A zero step keeps a thin
- * muted stub so it still reads as a measured step.
- * Each step's whole column is a toggle button that re-anchors the shares on it, for every group at
- * once. A selected step re-bases the chart: the axis reads as a share of it, EVERY GROUP IS THEN
- * DRAWN AS A SHARE OF ITS OWN COUNT AT THAT STEP, which is what keeps two groups of very different
- * size comparable. The axis grows past 100% to fit the tallest share at or after the selected step,
- * since steps counted on their own can outgrow it; the steps before it turn grey and are capped at the
- * plot top with a zig-zag clip mark when taller. A group with nobody at the selected step has no share
- * to draw from there on, so those bars are stubs.
- * A redraw keeps keyboard focus on the column that held it.
- *
- * A PAIRED COMPARISON draws each group's A and B bars touching inside the step band, and hovering a
- * step's column compares every group's A and B there in one tooltip instead of describing one bar.
- *
- * THE UNGROUPED CHART IS THE ONE-GROUP CASE OF ALL OF THAT, and it alone writes the exact count and
- * both shares above each bar: a step band that may hold several bars has no room for any of it, so a
- * grouped chart moves those numbers to the hover tooltip, whether its dimension resolved to seven
- * groups or to one.
- */
 export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): void {
   const firstGroup = params.groups[0];
   if (firstGroup === undefined) {
@@ -322,8 +309,10 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
   const peakCount = Math.max(1, ...measuredGroups.flatMap((group) => group.steps.map((step) => step.count)));
   const hasAnchor = params.anchorIndex > 0;
   const groupAnchorCounts = params.groups.map((group) => group.unavailable ? 0 : (group.steps[params.anchorIndex]?.count ?? 0));
-  // An anchor no group has anybody at has nothing to scale to, so the chart keeps the visitor scale.
-  const isRebased = hasAnchor && Math.max(...groupAnchorCounts) > 0;
+  // Keep the count axis when a shared percentage scale would compare different populations.
+  const isRebased = hasAnchor && Math.max(...groupAnchorCounts) > 0
+    && measuredGroups.every((group) => group.steps.every((step) =>
+      step.unavailable || step.population === group.steps[params.anchorIndex]?.population));
   const x = funnelStepScale(steps.map((step) => step.label));
   const bandWidth = x.bandwidth();
   const pairKeys = Array.from(new Set(params.groups.map((group) => group.pairKey)));
@@ -372,8 +361,6 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
       ? []
       : group.steps.slice(params.anchorIndex).map((step) => step.count / anchorCount);
   }));
-  // One scale for the plot and the axis: counts, or shares once a step is selected. Every step from
-  // the anchor on fits, so clamping caps only the steps before it at the plot top.
   const yDomainTop = isRebased ? peakShareFromAnchor : peakCount;
   const y = d3.scaleLinear().domain([0, yDomainTop]).range([innerHeight, 0]).clamp(true);
   const axisTicks = isRebased
@@ -436,7 +423,7 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
     .attr("aria-description", (step) => getStepGroupBars(step.label).map(({ group, step: groupStep }) => (
       group.unavailable
         ? `${group.label}.`
-        : `${group.label}${group.pairedRange === null ? "" : ` ${group.pairedRange.toUpperCase()}`}: ${numberFormatter(groupStep.count)}. ${getFunnelStepAnchorShareText(groupStep, getStepIndex(step.label), params.anchorIndex)}.`
+        : `${group.label}${group.pairedRange === null ? "" : ` ${group.pairedRange.toUpperCase()}`}: ${groupStep.unavailable ? "unavailable" : numberFormatter(groupStep.count)}. ${getFunnelStepAnchorShareText(groupStep, getStepIndex(step.label), params.anchorIndex)}.`
     )).join(" "))
     .on("click", (_event: MouseEvent, step: FunnelStepBar) => {
       params.onSelectStep(getStepIndex(step.label));
@@ -465,7 +452,7 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
         : getStepGroupBars(step.label).map(({ group, step: groupStep }) => (
           group.unavailable
             ? `<div class="tooltip-metric"><span>${escapeHtml(group.label)}</span></div>`
-            : `<div class="tooltip-metric"><span>${escapeHtml(group.label)}</span><strong>${numberFormatter(groupStep.count)}</strong></div>`
+            : `<div class="tooltip-metric"><span>${escapeHtml(group.label)}</span><strong>${formatStepCount(groupStep)}</strong></div>`
         )).join("");
       params.tooltipHandlers.showTooltip(html, bounds.left, bounds.top);
     }).on("blur", params.tooltipHandlers.hideTooltip);
@@ -497,7 +484,7 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
     .attr("class", "funnel-step-group")
     .attr("transform", (bar) => `translate(${barOffsetByGroupKey.get(bar.group.key) ?? 0},0)`);
 
-  const bars = barGroups.append("rect")
+  const bars = barGroups.filter((bar) => !bar.step.unavailable).append("rect")
     .attr("class", (bar) => (getBarValue(bar) === null ? "funnel-step-bar funnel-step-bar-empty" : "funnel-step-bar"))
     .attr("x", 0)
     .attr("y", getBarTopY)
@@ -505,6 +492,12 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
     .attr("height", (bar) => innerHeight - getBarTopY(bar))
     .attr("rx", 4);
   if (isGrouped) {
+    barGroups.filter((bar) => bar.step.unavailable === true).append("text")
+      .attr("class", "funnel-step-count")
+      .attr("text-anchor", "middle")
+      .attr("x", groupBandWidth / 2)
+      .attr("y", innerHeight - 12)
+      .text("—");
     // An inline style rather than a `fill` attribute, which the stylesheet's own `.funnel-step-bar`
     // rule would win over. Two bars keep that stylesheet fill on purpose: a stub, which is the
     // absence of a count or of a share rather than a reading of the group, and a step before the
@@ -553,7 +546,7 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
     valueLabels.append("tspan")
       .attr("class", "funnel-step-count")
       .attr("x", groupBandWidth / 2)
-      .text((bar) => numberFormatter(bar.step.count));
+      .text((bar) => formatStepCount(bar.step));
     valueLabels.append("tspan")
       .attr("class", "funnel-step-share")
       .attr("x", groupBandWidth / 2)

@@ -26,6 +26,9 @@ export type FunnelStage<StepId extends string> = Readonly<{
   id: StepId;
   label: string;
   count: number;
+  unavailable?: boolean;
+  /** Only steps measured in the same population can form a conversion rate. */
+  population?: string;
 }>;
 
 type FunnelComparisonLabels = Readonly<{ a: string; b: string }>;
@@ -58,27 +61,19 @@ export function formatPercentage(numerator: number, denominator: number): string
   return `${((numerator / denominator) * 100).toFixed(1)}%`;
 }
 
-/**
- * Every share is a plain ratio of two step counts. A funnel whose steps are counted on their own
- * rather than nested can therefore show a share above 100%, which is written as computed rather than capped.
- *
- * It is called once per group, so a grouped chart measures every group against that group's own
- * first step and its own anchor step rather than against the funnel as a whole.
- */
 function buildFunnelStepBars<StepId extends string>(
   stages: ReadonlyArray<FunnelStage<StepId>>,
   anchorIndex: number,
 ): ReadonlyArray<FunnelStepBar> {
-  const firstCount = stages[0]?.count ?? 0;
-  const anchorCount = stages[anchorIndex]?.count ?? 0;
   return stages.map((stage, index) => {
-    const previousStage = index === 0 ? undefined : stages[index - 1];
+    const share = (base: FunnelStage<StepId> | undefined): string =>
+      base === undefined || stage.unavailable || base.unavailable || stage.population !== base.population
+        ? "—" : formatPercentage(stage.count, base.count);
     return {
-      label: stage.label,
-      count: stage.count,
-      shareOfFirstLabel: formatPercentage(stage.count, firstCount),
-      shareOfAnchorLabel: index < anchorIndex ? "—" : formatPercentage(stage.count, anchorCount),
-      shareOfPreviousLabel: previousStage === undefined ? "—" : formatPercentage(stage.count, previousStage.count),
+      ...stage,
+      shareOfFirstLabel: share(stages[0]),
+      shareOfAnchorLabel: index < anchorIndex ? "—" : share(stages[anchorIndex]),
+      shareOfPreviousLabel: share(stages[index - 1]),
     };
   });
 }
@@ -87,6 +82,7 @@ type EmptyFunnelRange = Readonly<{
   key: FunnelRangeKey;
   dateRange: AnalyticsDateRange;
   available: boolean;
+  stages?: ReadonlyArray<FunnelStage<string>>;
 }>;
 
 type EmptyFunnelSteps = ReadonlyArray<Readonly<{ label: string }>>;
@@ -150,9 +146,9 @@ export function FunnelStepsLoadingChart(
   );
 }
 
-function emptyFunnelValue(ranges: ReadonlyArray<EmptyFunnelRange>): string {
+function emptyFunnelValue(ranges: ReadonlyArray<EmptyFunnelRange>, index: number): string {
   return ranges.map((range) => {
-    const value = range.available ? "0" : "—";
+    const value = range.available && !range.stages?.[index]?.unavailable ? "0" : "—";
     return ranges.length === 1 ? value : `${range.key.toUpperCase()} ${value}`;
   }).join(" · ");
 }
@@ -164,12 +160,12 @@ function EmptyFunnelPlot(props: Readonly<{
 }>): JSX.Element {
   const chartRef = useRef<SVGSVGElement | null>(null);
   const { steps, countLabel, ranges } = props;
-  const value = emptyFunnelValue(ranges);
+  const values = useMemo(() => steps.map((_step, index) => emptyFunnelValue(ranges, index)), [steps, ranges]);
   useEffect(() => {
     if (chartRef.current !== null) {
-      renderEmptyFunnelStepsChart(chartRef.current, steps.map((step) => step.label), countLabel, value);
+      renderEmptyFunnelStepsChart(chartRef.current, steps.map((step) => step.label), countLabel, values);
     }
-  }, [steps, countLabel, value]);
+  }, [steps, countLabel, values]);
 
   return (
     <div className="chart-scroll">
@@ -178,7 +174,7 @@ function EmptyFunnelPlot(props: Readonly<{
           <svg
             ref={chartRef}
             role="img"
-            aria-label={`${countLabel} at each step: ${value.replaceAll("—", "unavailable")}. ${steps.map((step) => step.label).join(", ")}`}
+            aria-label={`${countLabel} at each step: ${steps.map((step, index) => `${step.label} ${values[index].replaceAll("—", "unavailable")}`).join(", ")}`}
           />
         </ChartAreaWithNote>
       </div>

@@ -53,6 +53,7 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         private set
     var entitlement: CloudEntitlement? by mutableStateOf(null)
         private set
+    private var hasReportedOpened = false
     var hasReportedShown: Boolean = false
         private set
     val reviewTrigger: AnalyticsReviewPaywallTrigger? = null
@@ -165,6 +166,14 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
     fun isCurrent(value: AnalyticsPaywallPresentation): Boolean =
         presentation == value && presentationIdentity != null && presentationIdentity == accountIdentityProvider()
 
+    fun claimSettingsOpen(value: AnalyticsPaywallPresentation): Boolean {
+        if (hasReportedOpened || value.entryPoint != AnalyticsPaywallEntryPoint.SUBSCRIPTION_SETTINGS ||
+            !isCurrent(value)
+        ) return false
+        hasReportedOpened = true
+        return true
+    }
+
     fun markVisible(presentationId: String) {
         check(presentation?.id == presentationId) { "Paywall presentation changed before visibility recording." }
         appOpenOffer = null
@@ -181,6 +190,7 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         onFeatureResult = null
         reason = null
         presentation = null
+        hasReportedOpened = false
         hasReportedShown = false
         confirmedAiLimit = false
         presentationIdentity = null
