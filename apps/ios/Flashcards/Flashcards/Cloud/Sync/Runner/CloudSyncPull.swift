@@ -2,6 +2,13 @@ import Foundation
 
 let reviewModeSyncUnavailable = "This server does not support Review Later and Practice sync. Pending actions remain on this device."
 
+func studyRefreshFailureMessage() -> String {
+    String(
+        localized: "review.sync.refresh_failed", defaultValue: "Study progress couldn’t be refreshed. Sync again.",
+        table: "ReviewCards"
+    )
+}
+
 struct HotSyncPageChanges {
     private var appliedCount = 0
     private var scheduleCount = 0
@@ -219,7 +226,11 @@ extension CloudSyncRunner {
                        OR EXISTS(SELECT 1 FROM study_repairs WHERE workspace_id = ? AND owner_id = ?)
                     """, values: reviewStore.scope.bindings + reviewStore.scope.bindings + reviewStore.scope.bindings
                 ) == 1 {
-                    page.reviewModeSyncIssue = "Study history unavailable for workspace \(workspaceId). Sync again before Undo."
+                    logCloudFlowPhase(
+                        phase: .initialPull, outcome: "failure", workspaceId: workspaceId, installationId: installationId,
+                        errorMessage: "Study history unavailable"
+                    )
+                    page.reviewModeSyncIssue = studyRefreshFailureMessage()
                 }
                 if let reviewStore, pullEnvelope.reviewDeferralsIncluded != true {
                     try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(

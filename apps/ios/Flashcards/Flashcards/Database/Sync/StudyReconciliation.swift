@@ -1,5 +1,98 @@
 import Foundation
 
+struct StudyRejectionSummary: Hashable, Sendable {
+    private enum Reason: CaseIterable, Hashable, Sendable {
+        case clockAhead
+        case undoConflict
+
+        init?(_ error: String) {
+            if error == "Study tap exceeds server time by more than five minutes" {
+                self = .clockAhead
+            } else if error.hasPrefix(undoConflictPrefix) || Self.isUndoOnlyError(error) {
+                self = .undoConflict
+            } else {
+                return nil
+            }
+        }
+
+        private static func isUndoOnlyError(_ error: String) -> Bool {
+            let parts = error.split(separator: " ", maxSplits: 2)
+            guard parts.count == 3, UUID(uuidString: String(parts[1])) != nil else { return false }
+            switch parts[0] {
+            case "Target":
+                return parts[2] == "is already cancelled" || parts[2] == "is expired"
+                    || parts[2] == "is not the latest eligible action"
+                    || parts[2] == "is unavailable for this user and workspace"
+                    || parts[2].hasPrefix("is invalidated by ")
+                    || (parts[2].hasPrefix("or Undo ID ") && parts[2].hasSuffix(" is already cancelled or in use"))
+            case "Card":
+                return parts[2] == "has a different Review hold" || parts[2] == "is missing the Review hold"
+                    || parts[2] == "is missing the previous Review hold"
+            default:
+                return false
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .clockAhead:
+                String(
+                    localized: "review.sync.clock_ahead",
+                    defaultValue: "Your device was more than five minutes ahead. Check its date and time settings.",
+                    table: "ReviewCards"
+                )
+            case .undoConflict:
+                StudyConflict.undo.message
+            }
+        }
+    }
+
+    private var reasons: [String: Reason] = [:]
+
+    init(diagnostics: [String]) {
+        for diagnostic in diagnostics {
+            for receipt in diagnostic.components(separatedBy: "; ") {
+                guard let separator = receipt.range(of: ": "),
+                      let reason = Reason(String(receipt[separator.upperBound...])) else { continue }
+                reasons[String(receipt[..<separator.lowerBound])] = reason
+            }
+        }
+    }
+
+    static var title: String {
+        String(
+            localized: "review.sync.rejected", defaultValue: "Some study changes were rejected during sync.",
+            table: "ReviewCards"
+        )
+    }
+
+    var details: String {
+        Reason.allCases.filter { reasons.values.contains($0) }.map(\.message).joined(separator: "\n")
+    }
+
+    var message: String {
+        [Self.title, details].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    func message(for operationId: UUID) -> String {
+        reasons[operationId.uuidString.lowercased()]?.message ?? Self.title
+    }
+}
+
+// Target and hold failures identify Undo even in older receipts. Schedule and card
+// failures also occur on ratings, so mark those before the outbox loses the type.
+private let undoConflictPrefix = "Undo conflict: "
+
+extension SyncOperationResult {
+    var rejectionDiagnostic: String {
+        let reason = error ?? "Unknown rejection"
+        let needsUndoMarker = entityType == .studyUndo && (
+            reason.hasSuffix(" is missing, suspended or deleted") || reason.contains(" afterSchedule mismatch:")
+        )
+        return "\(operationId): " + (needsUndoMarker ? undoConflictPrefix : "") + reason
+    }
+}
+
 extension LocalDatabase {
     func finishStudyHistoryRefresh(_ refresh: StudyHistoryRefresh) throws {
         try withReviewModeTransaction(scope: refresh.scope) { store in
@@ -189,7 +282,7 @@ extension ReviewModeStore {
         guard !issues.isEmpty else { return nil }
         return StudyRejections(
             scope: scope, issueIds: issues.map(\.id),
-            message: "Cloud sync rejected study changes. " + issues.map(\.message).joined(separator: "; ")
+            summary: StudyRejectionSummary(diagnostics: issues.map(\.message))
         )
     }
 
@@ -253,7 +346,7 @@ extension ReviewModeStore {
             guard case .study(let write) = op.payload else { continue }
             guard write.ownerId == scope.ownerId else { throw CancellationError() }
             if receipt.status == "rejected" {
-                rejected[op.operationId] = receipt.error
+                rejected[op.operationId] = receipt.rejectionDiagnostic
                 continue
             }
             let action = write.entry
@@ -302,10 +395,9 @@ extension ReviewModeStore {
                 guard receipts[id] == nil || receipts[id]?.status == "rejected" else {
                     throw LocalStoreError.validation("Accepted \(id) depends on rejected study operation \(parent)")
                 }
-                if rejected[id] == nil { rejected[id] = "Depends on rejected operation \(parent)" }
+                if rejected[id] == nil { rejected[id] = "\(id): Depends on rejected operation \(parent)" }
             }
-            guard let reason = rejected[id] else { continue }
-            let message = "\(id): \(reason)"
+            guard let message = rejected[id] else { continue }
             try awaitCanonical(cardId: write.entry.payload.cardId, reason: message, hotId: nil, predecessor: nil)
             // Later and Undo have no local answer row. Record the refused operation, never its target.
             guard try core.execute(
