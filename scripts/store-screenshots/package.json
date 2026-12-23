@@ -9,11 +9,11 @@
     "smoke": "node --experimental-strip-types smoke.mts"
   },
   "dependencies": {
-    "playwright": "1.66.0",
+    "playwright": "1.66.1",
     "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

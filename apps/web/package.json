@@ -12,10 +12,10 @@
     "test:e2e:prod": "FLASHCARDS_E2E_TARGET=prod playwright test"
   },
   "dependencies": {
-    "@floating-ui/react-dom": "^2.1.9",
+    "@floating-ui/react-dom": "^2.1.10",
     "@kirill-markin/ratex-wasm": "https://github.com/kirill-markin/RaTeX/releases/download/fork-packages-0.1.15-1/kirill-markin-ratex-wasm-0.1.15-fork.1.tgz",
     "@noble/hashes": "^2.5.1",
-    "@sentry/react": "^11.27.0",
+    "@sentry/react": "^11.29.0",
     "heic-to": "^1.6.7",
     "lottie-web": "^5.13.0",
     "micromark": "^4.0.3",
@@ -24,7 +24,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "react-router": "^8.5.4",
+    "react-router": "^8.5.5",
     "remark-gfm": "^4.0.1",
     "remark-math": "6.0.0",
     "remark-parse": "^11.0.0",
@@ -33,16 +33,16 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0",
-    "@sentry/vite-plugin": "^11.27.0",
+    "@playwright/test": "1.66.1",
+    "@sentry/vite-plugin": "^11.29.0",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "30.1.3",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.4",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
     "vitest": "5.1.2"
   },
   "overrides": {
