@@ -285,7 +285,8 @@ func premiumAILimitTitle() -> String {
 }
 
 enum PremiumCopy {
-    static let settingsSubtitle = aiSettingsLocalized("premium.settings.subtitle", "More AI messages and all styles")
+    static let upgrade = aiSettingsLocalized("premium.settings.upgrade", "Upgrade")
+    static let lifetime = aiSettingsLocalized("premium.settings.lifetime", "Lifetime")
     static let stylesPurchased = aiSettingsLocalized("premium.settings.stylesPurchased", "Styles purchased")
     static let moreAI = aiSettingsLocalized("premium.settings.moreAI", "More AI messages")
     static let crownLabel = aiSettingsLocalized("premium.accessibility.available", "Available with Premium")

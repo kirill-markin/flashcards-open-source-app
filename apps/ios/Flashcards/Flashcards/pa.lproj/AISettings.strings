@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "ਘੱਟ ਸਮਾਂ ਭਰੋ।";
 "settings.subscription.allowanceReset" = "ਤੁਹਾਡੀ AI ਸੁਨੇਹਿਆਂ ਦੀ ਸੀਮਾ ਹਰ ਮਹੀਨੇ ਦੇ ਪਹਿਲੇ ਦਿਨ 00:00 UTC ਵਜੇ ਰੀਸੈੱਟ ਹੁੰਦੀ ਹੈ।";
 
-"premium.settings.subtitle" = "ਹੋਰ AI ਸੁਨੇਹੇ ਅਤੇ ਸਾਰੀਆਂ ਸ਼ੈਲੀਆਂ";
+"premium.settings.upgrade" = "ਅੱਪਗ੍ਰੇਡ ਕਰੋ";
+"premium.settings.lifetime" = "ਉਮਰ ਭਰ ਲਈ";
 "premium.settings.stylesPurchased" = "ਸ਼ੈਲੀਆਂ ਖਰੀਦ ਲਈਆਂ ਹਨ";
 "premium.settings.moreAI" = "ਹੋਰ AI ਸੁਨੇਹੇ";
 "premium.accessibility.available" = "Premium ਨਾਲ ਉਪਲਬਧ";

@@ -1097,7 +1097,8 @@
 "settings.reviewDuration.tooLong" = "Digite uma duração menor.";
 "settings.subscription.allowanceReset" = "Sua cota de mensagens de IA é reiniciada no primeiro dia de cada mês às 00:00 UTC.";
 
-"premium.settings.subtitle" = "Mais mensagens de IA e todos os estilos";
+"premium.settings.upgrade" = "Fazer upgrade";
+"premium.settings.lifetime" = "Vitalício";
 "premium.settings.stylesPurchased" = "Estilos comprados";
 "premium.settings.moreAI" = "Mais mensagens de IA";
 "premium.accessibility.available" = "Disponível no Premium";

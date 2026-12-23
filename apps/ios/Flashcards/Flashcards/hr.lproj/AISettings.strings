@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Unesite kraće trajanje.";
 "settings.subscription.allowanceReset" = "Vaše ograničenje AI poruka obnavlja se prvog dana svakog mjeseca u 00:00 UTC.";
 
-"premium.settings.subtitle" = "Više poruka u AI razgovoru i svi stilovi";
+"premium.settings.upgrade" = "Nadogradi";
+"premium.settings.lifetime" = "Doživotno";
 "premium.settings.stylesPurchased" = "Stilovi su kupljeni";
 "premium.settings.moreAI" = "Više poruka u AI razgovoru";
 "premium.accessibility.available" = "Dostupno uz Premium";

@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Zadajte kratší interval.";
 "settings.subscription.allowanceReset" = "Váš limit správ s AI sa obnovuje v prvý deň každého mesiaca o 00:00 UTC.";
 
-"premium.settings.subtitle" = "Viac správ v chate s AI a všetky štýly";
+"premium.settings.upgrade" = "Prejsť na vyšší plán";
+"premium.settings.lifetime" = "Natrvalo";
 "premium.settings.stylesPurchased" = "Štýly zakúpené";
 "premium.settings.moreAI" = "Viac správ v chate s AI";
 "premium.accessibility.available" = "K dispozícii s Premium";

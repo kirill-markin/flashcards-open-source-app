@@ -1097,7 +1097,8 @@
 "settings.reviewDuration.tooLong" = "أدخل مدة أقصر.";
 "settings.subscription.allowanceReset" = "يتجدد رصيد رسائل الذكاء الاصطناعي في اليوم الأول من كل شهر عند الساعة 00:00 بالتوقيت العالمي المنسق (UTC).";
 
-"premium.settings.subtitle" = "مزيد من رسائل الذكاء الاصطناعي وجميع الأنماط";
+"premium.settings.upgrade" = "ترقية";
+"premium.settings.lifetime" = "مدى الحياة";
 "premium.settings.stylesPurchased" = "تم شراء الأنماط";
 "premium.settings.moreAI" = "مزيد من رسائل الذكاء الاصطناعي";
 "premium.accessibility.available" = "متاح مع Premium";

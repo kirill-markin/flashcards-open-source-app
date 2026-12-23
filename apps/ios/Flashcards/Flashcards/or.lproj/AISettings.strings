@@ -1097,7 +1097,8 @@
 "settings.reviewDuration.tooLong" = "କମ୍ ସମୟ ଦିଅନ୍ତୁ।";
 "settings.subscription.allowanceReset" = "ପ୍ରତି ମାସର ପ୍ରଥମ ଦିନ 00:00 UTCରେ ଆପଣଙ୍କ AI ବାର୍ତ୍ତା ସୀମା ପୁଣି ନୂଆ ହୁଏ।";
 
-"premium.settings.subtitle" = "ଅଧିକ AI ବାର୍ତ୍ତା ଓ ସମସ୍ତ ଶୈଳୀ";
+"premium.settings.upgrade" = "ଅପଗ୍ରେଡ୍ କରନ୍ତୁ";
+"premium.settings.lifetime" = "ଆଜୀବନ";
 "premium.settings.stylesPurchased" = "ଶୈଳୀ କିଣାଯାଇଛି";
 "premium.settings.moreAI" = "ଅଧିକ AI ବାର୍ତ୍ତା";
 "premium.accessibility.available" = "Premium ସହ ଉପଲବ୍ଧ";

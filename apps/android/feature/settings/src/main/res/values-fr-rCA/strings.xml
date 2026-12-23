@@ -26,7 +26,11 @@
     <string name="settings_post_auth_bound_account_deleted">Votre compte infonuagique a été supprimé. Vos cartes sont encore sur cet appareil. Connectez-vous pour associer un compte infonuagique.</string>
     <string name="settings_post_auth_open_local_cards">Ouvrir les cartes locales</string>
     <string name="settings_premium_title">Premium</string>
-    <string name="settings_premium_summary">Plus de messages d’IA et tous les styles</string>
+    <string name="settings_premium_upgrade">Mettre à niveau</string>
+    <string name="settings_premium_grace_period">Délai de grâce</string>
+    <string name="settings_premium_free_trial">Essai gratuit</string>
+    <string name="settings_premium_lifetime">À vie</string>
+    <string name="settings_premium_active">Actif</string>
     <string name="settings_styles_purchased">Styles achetés</string>
     <string name="settings_more_ai_messages">Obtenir plus de messages d’IA</string>
     <string name="settings_premium_available_content_description">Offert avec Premium</string>

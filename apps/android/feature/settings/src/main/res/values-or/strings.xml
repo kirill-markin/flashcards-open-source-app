@@ -94,7 +94,11 @@
     <string name="settings_product_analytics_update_refused">ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ହୋଇଛି। ଆକାଉଣ୍ଟରେ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ ଓ ଆପ୍ ନିଜେ ପୁଣି ଚେଷ୍ଟା କରିବ ନାହିଁ।</string>
     <string name="settings_product_analytics_update_undeliverable">ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ହୋଇଛି। ଅପଡେଟ୍ କରିବାକୁ ଆକାଉଣ୍ଟରେ କପି ନାହିଁ। ସାଇନ୍ ଇନ୍ କଲେ ସେଠାରେ ମଧ୍ୟ ସେଭ୍ ହେବ।</string>
     <string name="settings_premium_title">ପ୍ରିମିୟମ୍</string>
-    <string name="settings_premium_summary">ଅଧିକ AI ମେସେଜ୍ ଓ ସବୁ ଷ୍ଟାଇଲ୍</string>
+    <string name="settings_premium_upgrade">ଅପ୍‌ଗ୍ରେଡ୍ କରନ୍ତୁ</string>
+    <string name="settings_premium_grace_period">ଅନୁଗ୍ରହ ଅବଧି</string>
+    <string name="settings_premium_free_trial">ମାଗଣା ଟ୍ରାଏଲ୍</string>
+    <string name="settings_premium_lifetime">ଆଜୀବନ</string>
+    <string name="settings_premium_active">ସକ୍ରିୟ</string>
     <string name="settings_styles_purchased">ଷ୍ଟାଇଲ୍ କିଣାଯାଇଛି</string>
     <string name="settings_more_ai_messages">ଅଧିକ AI ମେସେଜ୍ ପାଆନ୍ତୁ</string>
     <string name="settings_premium_available_content_description">ପ୍ରିମିୟମ୍‌ରେ ଉପଲବ୍ଧ</string>

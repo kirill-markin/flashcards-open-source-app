@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Masukkan tempoh yang lebih pendek.";
 "settings.subscription.allowanceReset" = "Kuota mesej AI anda ditetapkan semula pada hari pertama setiap bulan pada pukul 00:00 UTC.";
 
-"premium.settings.subtitle" = "Lebih banyak mesej AI dan semua gaya";
+"premium.settings.upgrade" = "Naik taraf";
+"premium.settings.lifetime" = "Seumur hidup";
 "premium.settings.stylesPurchased" = "Gaya telah dibeli";
 "premium.settings.moreAI" = "Lebih banyak mesej AI";
 "premium.accessibility.available" = "Tersedia dengan Premium";
