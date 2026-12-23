@@ -30,14 +30,18 @@ export function useAccountTheme(): Readonly<{ effectiveSelection: AppThemeSelect
   const { active } = useStylePreview();
   const effectiveSelection = canCustomize && preferences !== null
     ? readThemeSelection(preferences) : active?.changes.theme ?? defaultAppTheme;
-  const isFollowingSystem = effectiveSelection === "system";
+  const effectiveTheme = useResolvedTheme(effectiveSelection);
+  return { effectiveSelection, effectiveTheme, canCustomize };
+}
+
+export function useResolvedTheme(selection: AppThemeSelection): AppTheme {
+  const isFollowingSystem = selection === "system";
   // The browser's scheme is read and listened to only while it decides the theme.
   const systemTheme = useSyncExternalStore(
     isFollowingSystem ? subscribeToSystemTheme : subscribeToNothing,
     isFollowingSystem ? readSystemTheme : readDefaultTheme,
   );
-  const effectiveTheme = effectiveSelection === "system" ? systemTheme : effectiveSelection;
-  return { effectiveSelection, effectiveTheme, canCustomize };
+  return isFollowingSystem ? systemTheme : selection;
 }
 
 export function AccountThemeAttribute(): ReactElement | null {

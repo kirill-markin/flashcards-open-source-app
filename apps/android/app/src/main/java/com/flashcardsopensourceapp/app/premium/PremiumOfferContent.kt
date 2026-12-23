@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
@@ -25,6 +27,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.toColorInt
 import com.flashcardsopensourceapp.app.R
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
@@ -33,10 +36,12 @@ import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsTheme
 import com.flashcardsopensourceapp.core.ui.theme.displayedAccentColor
 import com.flashcardsopensourceapp.data.local.appicon.AppIcon
+import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.feature.cards.R as CardsR
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.feature.settings.accent.accentTextColorLabel
 import com.flashcardsopensourceapp.feature.settings.theme.ThemeChoice
+import com.flashcardsopensourceapp.feature.settings.theme.savedThemeChoice
 import com.flashcardsopensourceapp.feature.settings.theme.themeChoiceLabel
 import java.text.NumberFormat
 
@@ -56,25 +61,38 @@ internal fun PremiumOfferHeading(reason: PremiumReason) {
 }
 
 @Composable
-internal fun PremiumExample(selection: StyleSelection?) {
+internal fun PremiumExample(selection: StyleSelection?, preferences: AccountPreferences?) {
     if (selection == null) {
         ExampleCard()
         return
     }
-    val appearance = when (selection.theme) {
+    if (preferences == null) {
+        CircularProgressIndicator()
+        return
+    }
+    val changed = selection.changed
+    val theme = if (AnalyticsStyleEntryPoint.THEME in changed) selection.theme else savedThemeChoice(preferences)
+    val color = if (AnalyticsStyleEntryPoint.ACCENT_COLOR in changed) selection.accentColor else preferences.accentColor
+    val textColor = if (AnalyticsStyleEntryPoint.ACCENT_TEXT_COLOR in changed) selection.accentTextColor else preferences.accentTextColor
+    val appearance = when (theme) {
         ThemeChoice.DARK -> FlashcardsAppearance.DARK
         ThemeChoice.LIGHT -> FlashcardsAppearance.LIGHT
         ThemeChoice.SYSTEM -> if (isSystemInDarkTheme()) FlashcardsAppearance.DARK else FlashcardsAppearance.LIGHT
     }
+    val accent = displayedAccentColor(Color(color.toColorInt()), appearance)
+    val overrideArgb = textColor.overrideArgb
     FlashcardsTheme(
         appearance = appearance,
-        accentColor = displayedAccentColor(Color(selection.accentColor.toColorInt()), appearance),
-        accentTextOverrideArgb = selection.accentTextColor.overrideArgb
+        accentColor = accent,
+        accentTextOverrideArgb = overrideArgb
     ) {
         ExampleCard()
     }
+    if (overrideArgb != null && ColorUtils.calculateContrast(overrideArgb, accent.toArgb()) < 4.5) {
+        Text(stringResource(SettingsR.string.settings_accent_text_warning), color = MaterialTheme.colorScheme.error)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("premium_style_selection")) {
-        selection.changed.forEach { change ->
+        changed.forEach { change ->
             when (change) {
                 AnalyticsStyleEntryPoint.THEME -> StyleValue(
                     stringResource(SettingsR.string.settings_theme_title), stringResource(themeChoiceLabel(selection.theme))

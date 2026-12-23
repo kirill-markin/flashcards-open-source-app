@@ -29,6 +29,20 @@ struct AccentTextColorSample: View {
     }
 }
 
+struct AccentTextColorWarning: View {
+    let accent: AccountAccentColor
+    let choice: AccountAccentTextColor
+
+    var body: some View {
+        if self.choice.resolved(on: self.accent).contrastRatio < 4.5 {
+            Label(
+                aiSettingsLocalized("settings.accentTextColor.warning", "Low contrast. This text may be hard to read."),
+                systemImage: "exclamationmark.triangle"
+            )
+        }
+    }
+}
+
 struct AccentTextColorPreviewSection: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(\.colorScheme) private var colorScheme
@@ -40,13 +54,8 @@ struct AccentTextColorPreviewSection: View {
             AccentTextColorSample(accent: accent, choice: selection)
                 .accessibilityIdentifier(UITestIdentifier.accentTextColorPreview)
         } footer: {
-            if selection.resolved(on: accent).contrastRatio < 4.5 {
-                Label(
-                    aiSettingsLocalized("settings.accentTextColor.warning", "Low contrast. This text may be hard to read."),
-                    systemImage: "exclamationmark.triangle"
-                )
+            AccentTextColorWarning(accent: accent, choice: selection)
                 .accessibilityIdentifier(UITestIdentifier.accentTextColorWarning)
-            }
         }
     }
 }

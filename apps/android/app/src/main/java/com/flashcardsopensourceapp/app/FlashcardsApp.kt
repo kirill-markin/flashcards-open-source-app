@@ -993,6 +993,7 @@ fun FlashcardsApp(
                     presenter = premiumPresenter,
                     appGraph = appGraph,
                     cloudSettings = cloudSettings,
+                    accountPreferences = accountPreferences,
                     analyticsSurface = analyticsSurfaceForRoute(route = currentRoute),
                     onOpenSignIn = {
                         if (signInChat == null) {
