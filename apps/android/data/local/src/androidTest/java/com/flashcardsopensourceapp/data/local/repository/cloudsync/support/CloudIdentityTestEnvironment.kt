@@ -48,8 +48,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 
@@ -143,7 +144,7 @@ internal class CloudIdentityTestEnvironment private constructor(
     }
 
     fun closeRuntime() {
-        appScope.cancel()
+        runBlocking { requireNotNull(appScope.coroutineContext[Job]).cancelAndJoin() }
         database.close()
     }
 

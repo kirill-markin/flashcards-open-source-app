@@ -77,7 +77,9 @@ internal fun closeLocalDatabaseTestRuntime(runtime: LocalDatabaseTestRuntime): U
 }
 
 internal fun clearLocalDatabaseSharedPreferences(context: Context): Unit {
-    context.deleteSharedPreferences("flashcards-cloud-metadata")
+    // Keep one writer for this file. Deleting it can race a previous test's queued apply().
+    val metadata = context.getSharedPreferences("flashcards-cloud-metadata", Context.MODE_PRIVATE)
+    check(metadata.edit().clear().commit()) { "Could not clear test cloud metadata." }
     context.deleteSharedPreferences("flashcards-cloud-secrets")
     AtomicFile(File(context.filesDir, "flashcards-cloud-secrets-encrypted.bin")).delete()
     context.deleteSharedPreferences("flashcards-review-preferences")

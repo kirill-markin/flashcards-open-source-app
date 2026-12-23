@@ -14,12 +14,10 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurat
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
+import com.flashcardsopensourceapp.data.local.support.clearLocalDatabaseSharedPreferences
 
 internal fun clearCloudAndAiPreferences(context: Context) {
-    context.deleteSharedPreferences("flashcards-cloud-metadata")
-    context.deleteSharedPreferences("flashcards-cloud-secrets")
-    AtomicFile(File(context.filesDir, "flashcards-cloud-secrets-encrypted.bin")).delete()
-    context.deleteSharedPreferences("flashcards-review-preferences")
+    clearLocalDatabaseSharedPreferences(context = context)
     context.deleteSharedPreferences("flashcards-ai-chat-preferences")
     context.deleteSharedPreferences("flashcards-ai-chat-history")
     context.deleteSharedPreferences("flashcards-ai-chat-guest-session")
