@@ -628,7 +628,7 @@ private suspend fun pushOutboxBatches(
                         receipt.entityType == entry.operation.entityType.toRemoteValue() && receipt.entityId == entry.operation.entityId
                 }) { "Cannot confirm the first upload to '$workspaceId'. Retry sync to verify the remote workspace." }
                 syncLocalStore.acknowledgeBootstrap(requireNotNull(pendingScope), dispatchNonce)
-                if (pendingHistoryImport?.ownershipCardId != null) {
+                if (pendingHistoryImport.ownershipCardId != null) {
                     syncLocalStore.markReviewHistoryImportComplete(pendingScope)
                     pendingHistoryImport = null
                 }
