@@ -236,7 +236,12 @@ async function pushOutboxBatches(input: WorkspaceRemoteSyncInput, canClaimGuestD
         const failures = receipts.size === 0 ? [] : await settleStudyBatch(input, receipts, requireCurrentBatch);
         requireCurrentBatch();
         if (failures.length > 0) {
-          reportIssues({ kind: "study", reason: "rejected", message: failures.join("\n") });
+          for (const studyRejection of new Set(failures.map((failure) => failure.studyRejection))) {
+            const group = failures.filter((failure) => failure.studyRejection === studyRejection);
+            reportIssues({
+              kind: "study", reason: "rejected", studyRejection, message: group.map((failure) => failure.message).join("\n"),
+            });
+          }
           await input.publishCommittedHotChanges(input.workspaceId, { didApplyRemoteChanges: true, didChangeReviewSchedule: true });
         }
         syncFlags = mergeRemoteSyncFlags(syncFlags, {

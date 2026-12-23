@@ -1296,6 +1296,8 @@ const msCatalog: TranslationCatalog = {
       schedulerUnavailable: "Tetapan penjadual ruang kerja belum dimuatkan",
       storageFull: "Kosongkan ruang storan pada peranti ini dan cuba lagi.",
       studyChanged: "Kad atau kemajuan pembelajaran telah berubah. Segerakkan dan cuba lagi.",
+      studyClockAhead: "Sesetengah perubahan pada kemajuan pembelajaran anda tidak disimpan kerana jam peranti anda mendahului waktu sebenar. Semak tarikh dan masa.",
+      studyRejected: "Sesetengah perubahan pada kemajuan pembelajaran anda tidak disimpan.",
       undoConflict: "Tindakan ini tidak dapat dibuat asal kerana kemajuan pembelajaran anda telah berubah.",
     },
     leaderboardShortcut: {

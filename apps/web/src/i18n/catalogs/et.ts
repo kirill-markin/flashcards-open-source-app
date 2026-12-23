@@ -1288,6 +1288,8 @@ const etCatalog: TranslationCatalog = {
       schedulerUnavailable: "Tööruumi ajastaja seaded pole laaditud",
       storageFull: "Vabasta seadmes ruumi ja proovi uuesti.",
       studyChanged: "Kaart või õpiedu on muutunud. Sünkrooni ja proovi uuesti.",
+      studyClockAhead: "Osa õpiedu muudatusi jäi salvestamata, sest seadme kell oli ees. Kontrolli kuupäeva ja kellaaega.",
+      studyRejected: "Osa õpiedu muudatusi jäi salvestamata.",
       undoConflict: "Seda toimingut ei saanud tagasi võtta, sest õppimise edenemine on muutunud.",
     },
     leaderboardShortcut: {

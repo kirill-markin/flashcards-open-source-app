@@ -1288,6 +1288,8 @@ const esMxCatalog: TranslationCatalog = {
       schedulerUnavailable: "La configuración del programador del espacio de trabajo no está cargada",
       storageFull: "Libera espacio en este dispositivo y vuelve a intentarlo.",
       studyChanged: "Cambió la tarjeta o tu progreso de estudio. Sincroniza y vuelve a intentarlo.",
+      studyClockAhead: "Algunos cambios en tu progreso de estudio no se guardaron porque el reloj de tu dispositivo estaba adelantado. Revisa la fecha y la hora.",
+      studyRejected: "Algunos cambios en tu progreso de estudio no se guardaron.",
       undoConflict: "No se pudo deshacer esta acción porque cambió tu progreso de estudio.",
     },
     leaderboardShortcut: {

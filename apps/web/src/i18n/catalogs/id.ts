@@ -1288,6 +1288,8 @@ const idCatalog: TranslationCatalog = {
       schedulerUnavailable: "Pengaturan penjadwal ruang kerja belum termuat",
       storageFull: "Kosongkan ruang penyimpanan di perangkat ini dan coba lagi.",
       studyChanged: "Kartu atau progres belajar berubah. Sinkronkan dan coba lagi.",
+      studyClockAhead: "Sebagian perubahan progres belajar tidak tersimpan karena jam perangkat Anda terlalu maju. Periksa tanggal dan waktu.",
+      studyRejected: "Sebagian perubahan progres belajar tidak tersimpan.",
       undoConflict: "Tindakan ini tidak dapat diurungkan karena progres belajar Anda berubah.",
     },
     leaderboardShortcut: {

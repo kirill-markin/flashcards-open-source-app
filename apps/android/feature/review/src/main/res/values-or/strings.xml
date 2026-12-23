@@ -61,8 +61,13 @@
     <string name="review_undo">ପୂର୍ବବତ୍ କରନ୍ତୁ</string>
     <string name="review_undo_content_description">ଶେଷ ରେଟିଂ ବା ‘ପରେ’ କାର୍ଯ୍ୟକୁ ପୂର୍ବବତ୍ କରନ୍ତୁ</string>
     <string name="study_sync_unsupported">ଏହି ସର୍ଭର ଅଧ୍ୟୟନ କାର୍ଯ୍ୟ କିମ୍ବା ପୂର୍ବବତ୍ କାର୍ଯ୍ୟକୁ ସିଙ୍କ୍ କରିପାରିବ ନାହିଁ। ପରିବର୍ତ୍ତନଗୁଡ଼ିକ ଏହି ଡିଭାଇସରେ ସଞ୍ଚୟ ହୋଇଛି।</string>
-    <string name="study_sync_rejected">ସର୍ଭର କିଛି ଅଧ୍ୟୟନ କାର୍ଯ୍ୟକୁ ପ୍ରତ୍ୟାଖ୍ୟାନ କରିଛି। ଧାଡ଼ି ଅପଡେଟ୍ ହୋଇଛି।</string>
-    <string name="review_undo_conflict">ଶେଷ ଅଧ୍ୟୟନ କାର୍ଯ୍ୟ ବଦଳିଯାଇଥିବାରୁ ଏହାକୁ ଆଉ ପୂର୍ବବତ୍ କରିହେବ ନାହିଁ।</string>
+    <string name="study_sync_rejected">ଅଧ୍ୟୟନର ଅଗ୍ରଗତିରେ କିଛି ପରିବର୍ତ୍ତନ ସେଭ୍ ହୋଇନାହିଁ।</string>
+    <string name="study_sync_clock_ahead">ଆପଣଙ୍କ ଡିଭାଇସର ଘଣ୍ଟା ଆଗୁଆ ଥିବାରୁ ଅଧ୍ୟୟନର ଅଗ୍ରଗତିରେ କିଛି ପରିବର୍ତ୍ତନ ସେଭ୍ ହୋଇନାହିଁ। ତାରିଖ ଓ ସମୟ ଯାଞ୍ଚ କରନ୍ତୁ।</string>
+    <string name="review_undo_conflict">ଆପଣଙ୍କ ଅଧ୍ୟୟନର ଅଗ୍ରଗତି ବଦଳିଯାଇଛି। ଏହି କାର୍ଯ୍ୟକୁ ଆଉ ପୂର୍ବବତ୍ କରିହେବ ନାହିଁ।</string>
+    <string name="review_undo_failed">କାର୍ଯ୍ୟଟିକୁ ପୂର୍ବବତ୍ କରିହେଲା ନାହିଁ।</string>
+    <string name="review_filter_unavailable">ଏହି କାର୍ଡ ପାଇଁ ମୂଳ ଅଧ୍ୟୟନ ଫିଲ୍ଟର ଆଉ ଉପଲବ୍ଧ ନାହିଁ।</string>
+    <string name="review_card_changed">ଏହି କାର୍ଡ ବଦଳିଯାଇଛି କିମ୍ବା ଆଉ ଉପଲବ୍ଧ ନାହିଁ।</string>
+    <string name="study_sync_pending">ଏହି କାର୍ଡକୁ ପୁଣି ଅଧ୍ୟୟନ କରିବା ପୂର୍ବରୁ ସିଙ୍କ୍ ସମ୍ପୂର୍ଣ୍ଣ ହେବା ଆବଶ୍ୟକ।</string>
     <string name="review_later">ପରେ</string>
     <string name="review_later_content_description">ରେଟିଂ ନ ଦେଇ ଏହି କାର୍ଡ ପରେ ଦେଖାନ୍ତୁ</string>
     <string name="review_show_answer">ଉତ୍ତର ଦେଖାନ୍ତୁ</string>

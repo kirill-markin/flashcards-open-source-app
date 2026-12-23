@@ -28,10 +28,9 @@ export function studyActionError(
   if (error instanceof WorkspaceMaintenancePendingError) return message(error.message);
   if (error instanceof BrowserGuestSessionInvalidatedError) return message(t("app.sessionRestoringActionLocked"));
   if (error instanceof ReviewCardUnavailableError) {
-    return message(t(action === "undo" && error.message.startsWith("Study scope unavailable")
-      ? "cardMaintenance.targetMissing" : "reviewScreen.errors.studyChanged"));
-  }
-  if (error instanceof Error && /^(Undo target changed:|Review (hold|Later) changed for card |Study schedule changed for card )/.test(error.message)) {
+    if (action === "undo" && error.message.startsWith("Study scope unavailable")) {
+      return message(t("cardMaintenance.targetMissing"));
+    }
     return action === "undo" ? t("reviewScreen.errors.undoConflict") : message(t("reviewScreen.errors.studyChanged"));
   }
   return null;

@@ -1297,6 +1297,8 @@ const hrCatalog: TranslationCatalog = {
       schedulerUnavailable: "Postavke planera radnog prostora nisu učitane",
       storageFull: "Oslobodi prostor na uređaju i pokušaj ponovno.",
       studyChanged: "Kartica ili napredak u učenju se promijenio. Sinkroniziraj i pokušaj ponovno.",
+      studyClockAhead: "Neke promjene u napretku u učenju nisu spremljene jer je sat na uređaju išao naprijed. Provjerite datum i vrijeme.",
+      studyRejected: "Neke promjene u napretku u učenju nisu spremljene.",
       undoConflict: "Ovu radnju nije moguće poništiti jer se napredak u učenju promijenio.",
     },
     leaderboardShortcut: {

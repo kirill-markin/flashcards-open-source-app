@@ -1288,6 +1288,8 @@ const heCatalog: TranslationCatalog = {
       schedulerUnavailable: "הגדרות המתזמן של סביבת העבודה לא נטענו",
       storageFull: "יש לפנות מקום במכשיר ולנסות שוב.",
       studyChanged: "הכרטיס או התקדמות הלימוד השתנו. יש לסנכרן ולנסות שוב.",
+      studyClockAhead: "חלק מהשינויים בהתקדמות הלימוד לא נשמרו כי השעון במכשיר הקדים. יש לבדוק את התאריך והשעה.",
+      studyRejected: "חלק מהשינויים בהתקדמות הלימוד לא נשמרו.",
       undoConflict: "לא ניתן לבטל את הפעולה כי חלה התקדמות בלימוד מאז ביצועה.",
     },
     leaderboardShortcut: {

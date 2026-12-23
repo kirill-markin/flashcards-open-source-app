@@ -16,6 +16,7 @@ import com.flashcardsopensourceapp.data.local.model.cards.decodeCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
 import com.flashcardsopensourceapp.data.local.model.review.StudyAction
 import com.flashcardsopensourceapp.data.local.model.review.StudyEntry
+import com.flashcardsopensourceapp.data.local.model.review.StudyReconciliationPendingException
 import com.flashcardsopensourceapp.data.local.model.review.StudyRestore
 import com.flashcardsopensourceapp.data.local.model.review.StudySchedule
 import com.flashcardsopensourceapp.data.local.model.review.kind
@@ -34,8 +35,8 @@ internal fun OutboxEntryEntity.studyEntry(): StudyEntry =
 internal fun StudyState?.entries(): List<StudyEntry> =
     if (this == null) emptyList() else studyJson.decodeFromString(stackJson)
 
-private fun StudyState.needsReconciliation(cardId: String): Boolean =
-    reconciliationError != null && cardId in studyJson.decodeFromString<Set<String>>(requireNotNull(refreshCardsJson))
+private fun StudyState.refreshIncludes(cardId: String): Boolean =
+    cardId in studyJson.decodeFromString<Set<String>>(requireNotNull(refreshCardsJson))
 
 internal const val studyLifetimeMillis = 86_400_000L
 
@@ -44,11 +45,12 @@ internal data class StudyTop(val entry: StudyEntry?, val expiresAtMillis: Long)
 internal suspend fun AppDatabase.studyTop(owner: String, workspace: String, now: Long): StudyTop? {
     val dao = studyDao()
     val state = dao.state(owner, workspace)
-    val pending = dao.latest(owner, workspace).map { it.studyEntry() }
+    val reconciling = state?.takeIf { it.reconciliationError?.studyRejection()?.reason != null }
+    val pending = dao.latest(owner, workspace, reconciling = reconciling != null).map { it.studyEntry() }
     val confirmed = state.entries()
     val known = confirmed.mapTo(mutableSetOf()) { it.actionId }
     val extra = pending.filterNot { it.actionId in known }
-    val candidates = if (state?.reconciliationError != null) {
+    val candidates = if (reconciling != null) {
         extra
     } else {
         extra + confirmed.filter { it.position + extra.size <= 20 }
@@ -62,7 +64,7 @@ internal suspend fun AppDatabase.studyTop(owner: String, workspace: String, now:
         val localDeadline = entry.occurredAtMillis + studyLifetimeMillis
         val deadline = if (entry.actionId in known) localDeadline + (state?.deviceAheadMillis ?: 0L) else localDeadline
         if (now >= deadline) continue
-        if (state?.needsReconciliation(entry.payload.cardId) == true) return null
+        if (reconciling?.refreshIncludes(entry.payload.cardId) == true) return null
         // The stack can arrive before the corresponding hot card. Only a proven invalidation permits skipping it.
         return StudyTop(entry.takeIf { dao.activeCard(workspace, it.payload.cardId) }, deadline)
     }
@@ -122,8 +124,10 @@ internal suspend fun SyncOutboxLocalStore.enqueueStudy(
     val dao = database.studyDao()
     dao.ensureScope(owner, workspace)
     val state = dao.state(owner, workspace)
-    check(state?.needsReconciliation(card.cardId) != true) {
-        "Finish reconciling card '${card.cardId}' in '$workspace'. ${state?.reconciliationError}"
+    state?.reconciliationError?.studyRejection()?.reason?.let { reason ->
+        if (state.refreshIncludes(card.cardId)) {
+            throw StudyReconciliationPendingException("Finish reconciling card '${card.cardId}' in '$workspace'. $reason")
+        }
     }
     val undo = operationId != entry.actionId
     val pending = dao.predecessor(owner, workspace, installationId, card.cardId)

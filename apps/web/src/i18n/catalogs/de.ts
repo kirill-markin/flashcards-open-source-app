@@ -1288,6 +1288,8 @@ const deCatalog: TranslationCatalog = {
       schedulerUnavailable: "Die Planer-Einstellungen des Arbeitsbereichs sind nicht geladen",
       storageFull: "Gib Speicherplatz auf diesem Gerät frei und versuche es erneut.",
       studyChanged: "Die Karte oder dein Lernfortschritt hat sich geändert. Synchronisiere und versuche es erneut.",
+      studyClockAhead: "Einige Änderungen an deinem Lernfortschritt wurden nicht gespeichert, weil die Uhr deines Geräts vorging. Prüfe Datum und Uhrzeit.",
+      studyRejected: "Einige Änderungen an deinem Lernfortschritt wurden nicht gespeichert.",
       undoConflict: "Diese Aktion konnte nicht rückgängig gemacht werden, weil sich dein Lernfortschritt geändert hat.",
     },
     leaderboardShortcut: {

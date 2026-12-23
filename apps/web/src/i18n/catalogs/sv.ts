@@ -1288,6 +1288,8 @@ const svCatalog: TranslationCatalog = {
       schedulerUnavailable: "Arbetsytans schemainställningar är inte inlästa",
       storageFull: "Frigör utrymme på enheten och försök igen.",
       studyChanged: "Kortet eller dina studieframsteg har ändrats. Synkronisera och försök igen.",
+      studyClockAhead: "Vissa ändringar i dina studieframsteg sparades inte eftersom enhetens klocka gick före. Kontrollera datum och tid.",
+      studyRejected: "Vissa ändringar i dina studieframsteg sparades inte.",
       undoConflict: "Det gick inte att ångra åtgärden eftersom dina studieframsteg har ändrats.",
     },
     leaderboardShortcut: {

@@ -1297,6 +1297,8 @@ const plCatalog: TranslationCatalog = {
       schedulerUnavailable: "Ustawienia harmonogramu przestrzeni roboczej nie są wczytane",
       storageFull: "Zwolnij miejsce na tym urządzeniu i spróbuj ponownie.",
       studyChanged: "Karta lub postępy w nauce uległy zmianie. Zsynchronizuj dane i spróbuj ponownie.",
+      studyClockAhead: "Niektóre zmiany w postępach w nauce nie zostały zapisane, ponieważ zegar urządzenia się spieszył. Sprawdź datę i godzinę.",
+      studyRejected: "Niektóre zmiany w postępach w nauce nie zostały zapisane.",
       undoConflict: "Nie udało się cofnąć tej czynności, ponieważ zmienił się postęp w nauce.",
     },
     leaderboardShortcut: {

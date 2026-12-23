@@ -22,7 +22,7 @@ import { putPracticeAnswersInTransaction, requestReviewDeferral, ReviewCardUnava
 import { applicableDeferralUntilMillis, canPresentReviewCard, type ReviewUndoPin } from "./reviewSchedule";
 import { advanceLocalReviewSequence, putReviewEventWithProgressInTransaction } from "./reviews";
 import {
-  checkSchedule, emptyStudyState, projectStudyWrite, requestStudyState, studySchedule,
+  checkSchedule, emptyStudyState, projectStudyWrite, requestStudyCancellation, requestStudyState, studySchedule,
   topStudyAction, type StoredCancellation, type StudyOwner, type StudyState,
 } from "./studyState";
 
@@ -117,7 +117,7 @@ function checkTarget(
   const { payload } = entry;
   if (payload.kind === "review_rating") {
     checkSchedule(card, payload.afterSchedule);
-    if (hold?.deletedAt === null) throw new Error(`Review hold changed for card ${card.cardId}`);
+    if (hold?.deletedAt === null) throw new ReviewCardUnavailableError(`Review hold changed for card ${card.cardId}`);
   }
   if (payload.kind === "review_later") {
     const original = hold?.deletedAt === null && hold.deferredUntil === payload.deferredUntil
@@ -129,7 +129,7 @@ function checkTarget(
       && (hold.deletedAt === null ? hold.deferredUntil === payload.deferredUntil
         : localLineage || Date.parse(payload.deferredUntil) <= now);
     if ((!original && !restored) || studySchedule(card).fsrsLastReviewedAt !== payload.fsrsLastReviewedAt) {
-      throw new Error(`Review Later changed for card ${card.cardId}, target ${entry.actionId}`);
+      throw new ReviewCardUnavailableError(`Review Later changed for card ${card.cardId}, target ${entry.actionId}`);
     }
   }
 }
@@ -151,13 +151,19 @@ function persistEffects(
   const undo = operation.entityType === "study_undo";
   if (undo) {
     const cancellation = { ...scope, actionId, kind: payload.kind, sequenceId: 0 } satisfies StoredCancellation;
+    function requireNotCancelled(previous: StoredCancellation | undefined): void {
+      if (previous) throw new ReviewCardUnavailableError(`Study action ${actionId} already cancelled in ${scope.workspaceId}`);
+    }
     if (payload.kind === "review_rating") {
       updateReviewHistory(transaction, next, scope, new Map([[actionId, cancellation]]), (previous, row) => {
-        if (previous.cancellation) throw new Error(`Review ${actionId} already cancelled in ${scope.workspaceId}`);
+        requireNotCancelled(previous.cancellation);
         return { ...previous, cancellation: row };
       });
     } else {
-      transaction.objectStore("studyCancellations").add(cancellation);
+      next(requestStudyCancellation(transaction, scope, actionId), (previous) => {
+        requireNotCancelled(previous);
+        transaction.objectStore("studyCancellations").add(cancellation);
+      });
     }
   } else if (payload.kind === "review_rating") {
     const event = buildReviewEvent(scope.workspaceId, cardId, replicaId, payload.rating, clientUpdatedAt,
@@ -246,7 +252,7 @@ export async function commitStudyAction(owner: StudyWriteOwner, tap: StudyTap | 
     function prepare(state: StudyState): void {
       const target = tap.kind === "undo" ? topStudyAction(state, tap.tappedAtMillis) : null;
       if (tap.kind === "undo" && target?.actionId !== tap.targetActionId) {
-        throw new Error(`Undo target changed: expected ${tap.targetActionId}, current ${target?.actionId ?? "none"}`);
+        throw new ReviewCardUnavailableError(`Undo target changed: expected ${tap.targetActionId}, current ${target?.actionId ?? "none"}`);
       }
       const { cardId, filter } = tap.kind === "undo" ? target!.payload : { cardId: tap.card.cardId, filter: tap.filter };
       if ((tap.kind === "review_rating" || tap.kind === "review_later") && state.recoveryCardIds?.includes(cardId)) {

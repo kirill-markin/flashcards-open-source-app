@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.repository
 
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
+import com.flashcardsopensourceapp.data.local.model.review.StudyRejectionFeedback
 import com.flashcardsopensourceapp.data.local.model.review.StudySettlement
 import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataSummary
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructions
@@ -172,6 +173,8 @@ data class ReviewTimelinePins(
 
 interface ReviewRepository {
     fun observeStudySettlements(scope: ReviewActionScope): Flow<StudySettlement>
+    fun observeStudyRejections(scope: ReviewActionScope): Flow<StudyRejectionFeedback>
+    suspend fun acknowledgeStudyRejection(scope: ReviewActionScope, feedback: StudyRejectionFeedback)
     fun observeStudyUnsupported(scope: ReviewActionScope): Flow<Boolean>
     fun observeStudyTop(scope: ReviewActionScope): Flow<StudyEntry?>
 

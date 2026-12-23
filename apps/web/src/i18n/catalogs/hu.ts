@@ -1288,6 +1288,8 @@ const huCatalog: TranslationCatalog = {
       schedulerUnavailable: "A munkaterület ütemezési beállításai nincsenek betöltve",
       storageFull: "Szabadíts fel helyet az eszközön, és próbáld újra.",
       studyChanged: "A kártya vagy a tanulási előrehaladás megváltozott. Szinkronizálj, és próbáld újra.",
+      studyClockAhead: "A tanulási előrehaladás egyes változásait nem sikerült menteni, mert az eszköz órája sietett. Ellenőrizd a dátumot és az időt.",
+      studyRejected: "A tanulási előrehaladás egyes változásait nem sikerült menteni.",
       undoConflict: "A művelet nem vonható vissza, mert megváltozott a tanulás állapota.",
     },
     leaderboardShortcut: {

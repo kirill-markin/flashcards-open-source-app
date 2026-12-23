@@ -1297,6 +1297,8 @@ const csCatalog: TranslationCatalog = {
       schedulerUnavailable: "Nastavení plánovače pracovního prostoru není načteno",
       storageFull: "Uvolněte místo v tomto zařízení a zkuste to znovu.",
       studyChanged: "Karta nebo postup učení se změnily. Proveďte synchronizaci a zkuste to znovu.",
+      studyClockAhead: "Některé změny v postupu učení se neuložily, protože hodiny zařízení šly napřed. Zkontrolujte datum a čas.",
+      studyRejected: "Některé změny v postupu učení se neuložily.",
       undoConflict: "Tuto akci nelze vrátit zpět, protože se změnil postup v učení.",
     },
     leaderboardShortcut: {

@@ -33,13 +33,13 @@ final class ProgressPracticeCache {
 
     init(store: FlashcardsStore) {
         self.undoObservation = NotificationCenter.default.publisher(for: LocalStudyUndo.notificationName)
-            .compactMap { $0.object as? LocalStudyUndo }
-            .sink { [weak store] change in
+            .compactMap { @Sendable notification in notification.object as? LocalStudyUndo }
+            .sink { @Sendable [weak store] change in
                 Task { @MainActor in store?.progressStudyDidUndo(change) }
             }
         self.observation = NotificationCenter.default.publisher(for: PracticeHistoryInvalidation.notificationName)
-            .compactMap { $0.object as? PracticeHistoryInvalidation }
-            .sink { [weak store] change in
+            .compactMap { @Sendable notification in notification.object as? PracticeHistoryInvalidation }
+            .sink { @Sendable [weak store] change in
                 Task { @MainActor in await store?.progressPracticeHistoryDidChange(change) }
             }
     }

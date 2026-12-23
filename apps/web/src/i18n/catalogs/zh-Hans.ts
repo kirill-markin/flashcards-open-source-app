@@ -1288,6 +1288,8 @@ export const zhHansCatalog = {
       schedulerUnavailable: "工作区调度器设置尚未加载",
       storageFull: "请释放此设备上的存储空间后重试。",
       studyChanged: "卡片或学习进度已更改。请同步后重试。",
+      studyClockAhead: "设备时间快于实际时间，部分学习进度更改未保存。请检查日期和时间。",
+      studyRejected: "部分学习进度更改未保存。",
       undoConflict: "学习进度已更改，无法撤销此操作。",
     },
     leaderboardShortcut: {

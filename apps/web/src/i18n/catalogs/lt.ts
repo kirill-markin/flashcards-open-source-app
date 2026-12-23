@@ -1297,6 +1297,8 @@ const ltCatalog: TranslationCatalog = {
       schedulerUnavailable: "Darbo srities planuoklio nustatymai neįkelti",
       storageFull: "Atlaisvinkite vietos šiame įrenginyje ir bandykite dar kartą.",
       studyChanged: "Kortelė arba mokymosi pažanga pasikeitė. Sinchronizuokite ir bandykite dar kartą.",
+      studyClockAhead: "Kai kurie mokymosi pažangos pakeitimai neišsaugoti, nes įrenginio laikrodis skubėjo. Patikrinkite datą ir laiką.",
+      studyRejected: "Kai kurie mokymosi pažangos pakeitimai neišsaugoti.",
       undoConflict: "Šio veiksmo nepavyko atšaukti, nes pasikeitė mokymosi pažanga.",
     },
     leaderboardShortcut: {

@@ -607,6 +607,14 @@ extension CloudSyncRunner {
         guard !repairs.isEmpty else { return .noChanges }
         let ids = Set(repairs.map(\.id))
         let messages = repairs.compactMap(\.reason)
+        func repairFailure(_ detail: String) -> LocalStoreError {
+            let summary = messages.isEmpty ? "" : StudyRejectionSummary(diagnostics: messages).message + "\n"
+            return studyValidationError(
+                message: summary + studyRefreshFailureMessage(),
+                detail: "\(detail) in \(scope.workspaceId) for \(ids.sorted()): \(messages)"
+            )
+        }
+
         let needsHolds = !messages.isEmpty || repairs.contains { $0.predecessor != nil }
         var cards = [String: SyncBootstrapEntry]()
         var holds = [String: SyncBootstrapEntry]()
@@ -620,7 +628,7 @@ extension CloudSyncRunner {
             )
             guard !needsHolds || page.reviewDeferralsIncluded == true,
                   watermark == nil || watermark == page.bootstrapHotChangeId else {
-                throw LocalStoreError.validation("Incomplete study repair snapshot for \(ids.sorted()): \(messages)")
+                throw repairFailure("Incomplete study repair snapshot")
             }
             watermark = page.bootstrapHotChangeId
             for entry in page.entries {
@@ -634,7 +642,7 @@ extension CloudSyncRunner {
             }
             if !page.hasMore { break }
             guard let next = page.nextCursor, !next.isEmpty, next != cursor else {
-                throw LocalStoreError.validation("Study repair cursor stalled for workspace \(scope.workspaceId)")
+                throw repairFailure("Study repair cursor stalled")
             }
             cursor = next
         } while true
@@ -646,7 +654,7 @@ extension CloudSyncRunner {
             var changes = HotSyncPageChanges()
             for id in ids {
                 guard let card = cards[id] else {
-                    throw LocalStoreError.validation("Missing canonical study card \(id) in \(scope.workspaceId): \(messages)")
+                    throw repairFailure("Missing canonical study card \(id)")
                 }
                 let applied = try database.syncApplier.applySyncBootstrapEntry(
                     workspaceId: scope.workspaceId, entry: card, reviewStore: store

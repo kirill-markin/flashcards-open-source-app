@@ -1288,6 +1288,8 @@ const lvCatalog: TranslationCatalog = {
       schedulerUnavailable: "Darbvietas plānotāja iestatījumi nav ielādēti",
       storageFull: "Atbrīvojiet vietu ierīcē un mēģiniet vēlreiz.",
       studyChanged: "Kartīte vai mācību progress ir mainījies. Sinhronizējiet un mēģiniet vēlreiz.",
+      studyClockAhead: "Dažas mācību progresa izmaiņas netika saglabātas, jo ierīces pulkstenis steidzās. Pārbaudiet datumu un laiku.",
+      studyRejected: "Dažas mācību progresa izmaiņas netika saglabātas.",
       undoConflict: "Šo darbību nevarēja atsaukt, jo mācību progress ir mainījies.",
     },
     leaderboardShortcut: {

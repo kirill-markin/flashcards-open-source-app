@@ -1296,6 +1296,8 @@ export const zhHantCatalog = {
       schedulerUnavailable: "工作區複習排程設定尚未載入",
       storageFull: "請釋放此裝置上的儲存空間後再試。",
       studyChanged: "卡片或學習進度已變更。請同步後再試。",
+      studyClockAhead: "裝置時間快於實際時間，部分學習進度變更未儲存。請檢查日期和時間。",
+      studyRejected: "部分學習進度變更未儲存。",
       undoConflict: "學習進度已變更，無法復原此操作。",
     },
     leaderboardShortcut: {

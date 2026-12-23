@@ -608,7 +608,7 @@ extension ReviewScreenModel {
         guard self.undoInFlight == nil, !self.isAnswerVisible, store.matchesUndoScope(target.scope) else { return }
         guard target.actionId == self.undoTarget(in: store)?.actionId else {
             self.reportUndoFailure(
-                LocalStoreError.validation("Study target changed before Undo \(target.actionId)"), scope: target.scope
+                StudyConflict.undo.validationError("Study target changed before Undo \(target.actionId)"), scope: target.scope
             )
             return
         }
@@ -626,7 +626,7 @@ extension ReviewScreenModel {
             guard store.reviewStudyScope?.sharesWorkspace(with: target.scope) == true else { return }
             do {
                 guard store.matchesUndoScope(target.scope), self.mode == mode else {
-                    throw LocalStoreError.validation("Study selection changed before Undo \(target.actionId)")
+                    throw StudyConflict.selection.validationError("Study selection changed before Undo \(target.actionId)")
                 }
                 try store.assertLocalOutboxMutationAllowedDuringPendingGuestUpgrade()
                 guard let executor = store.dependencies.reviewSubmissionExecutor as? any ReviewModeSubmissionExecuting else {
@@ -642,7 +642,7 @@ extension ReviewScreenModel {
                 self.loadedTarget = nil
                 guard store.matchesUndoScope(target.scope), self.mode == mode else {
                     store.restartReviewLoadKeepingShownCard(now: now)
-                    throw LocalStoreError.validation("Study selection changed while restoring \(target.actionId)")
+                    throw StudyConflict.selection.validationError("Study selection changed while restoring \(target.actionId)")
                 }
                 try store.restoreStudyQueue(change: change, query: query, owner: owner, now: now)
                 self.presentRestoredCard(change, query: query, in: store)
@@ -696,14 +696,7 @@ extension ReviewScreenModel {
 
     private func reportUndoFailure(_ error: Error, scope: ReviewStudyScope) {
         self.undoFailureScope = scope
-        let detail = Flashcards.errorMessage(error: error)
-        let message: String
-        if case LocalStoreError.validation = error {
-            message = reviewUndoConflictMessage() + "\n\n" + detail
-        } else {
-            message = detail
-        }
-        self.undoFailure = ReviewSubmissionFailure(id: UUID().uuidString, message: message)
+        self.undoFailure = ReviewSubmissionFailure(id: UUID().uuidString, message: Flashcards.errorMessage(error: error))
     }
 
     func currentUndoFailure(in store: FlashcardsStore) -> ReviewSubmissionFailure? {

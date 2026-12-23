@@ -7,6 +7,7 @@ import android.os.Build
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewIntervalDescription
+import com.flashcardsopensourceapp.data.local.model.review.StudyRejectionReason
 import com.flashcardsopensourceapp.data.local.notifications.StrictReminderTimeOffset
 import java.time.Instant
 import java.time.ZoneId
@@ -38,11 +39,26 @@ class ReviewTextProvider(
     val studySyncUnsupported: String
         get() = resources.getString(R.string.study_sync_unsupported)
 
-    val studySyncRejected: String
-        get() = resources.getString(R.string.study_sync_rejected)
+    fun studySyncRejected(reason: StudyRejectionReason): String = when (reason) {
+        StudyRejectionReason.UNDO_CONFLICT -> reviewUndoConflict
+        StudyRejectionReason.CLOCK_AHEAD -> resources.getString(R.string.study_sync_clock_ahead)
+        StudyRejectionReason.OTHER -> resources.getString(R.string.study_sync_rejected)
+    }
 
     val reviewUndoConflict: String
         get() = resources.getString(R.string.review_undo_conflict)
+
+    val reviewUndoFailed: String
+        get() = resources.getString(R.string.review_undo_failed)
+
+    val reviewFilterUnavailable: String
+        get() = resources.getString(R.string.review_filter_unavailable)
+
+    val reviewCardChanged: String
+        get() = resources.getString(R.string.review_card_changed)
+
+    val studySyncPending: String
+        get() = resources.getString(R.string.study_sync_pending)
 
     val technicalErrorTitle: String
         get() = resources.getString(R.string.review_technical_error_title)

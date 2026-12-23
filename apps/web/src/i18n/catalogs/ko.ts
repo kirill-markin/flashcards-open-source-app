@@ -1288,6 +1288,8 @@ const koCatalog: TranslationCatalog = {
       schedulerUnavailable: "워크스페이스 스케줄러 설정을 불러오지 못했습니다",
       storageFull: "이 기기의 저장 공간을 확보한 후 다시 시도하세요.",
       studyChanged: "카드 또는 학습 진행 상황이 변경되었습니다. 동기화한 후 다시 시도하세요.",
+      studyClockAhead: "기기 시계가 실제 시간보다 빨라 학습 진행 상황의 일부 변경 사항이 저장되지 않았습니다. 날짜와 시간을 확인하세요.",
+      studyRejected: "학습 진행 상황의 일부 변경 사항이 저장되지 않았습니다.",
       undoConflict: "학습 진행 상황이 변경되어 이 작업을 취소할 수 없습니다.",
     },
     leaderboardShortcut: {
