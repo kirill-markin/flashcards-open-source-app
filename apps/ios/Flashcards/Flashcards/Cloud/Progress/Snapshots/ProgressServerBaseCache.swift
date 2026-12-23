@@ -178,9 +178,16 @@ extension FlashcardsStore {
         return try self.encoder.encode(record)
     }
 
-    private func decodeProgressCache<Value: StudyProgressCache>(_ type: Value.Type, from data: Data) throws -> Value? {
-        let record = try self.decoder.decode(type, from: data)
-        return record.studyRevisions == self.progressStudyState.revisions ? record : nil
+    private func readProgressCache<Value: StudyProgressCache>(_ type: Value.Type, forKey key: String) throws -> Value? {
+        guard let data = self.userDefaults.data(forKey: key) else { return nil }
+        do {
+            let record = try self.decoder.decode(type, from: data)
+            return record.studyRevisions == self.progressStudyState.revisions ? record : nil
+        } catch DecodingError.keyNotFound(let missingKey, let context)
+            where missingKey.stringValue == "studyRevisions" && context.codingPath.isEmpty {
+            self.userDefaults.removeObject(forKey: key)
+            return nil
+        }
     }
 
     private func privateProgressKey(_ key: String) throws -> String {
@@ -221,9 +228,8 @@ extension FlashcardsStore {
 
     func loadConfirmedActivity(ownerId: String) throws -> ProgressConfirmedActivity? {
         let key = try self.confirmedActivityKey(ownerId: ownerId)
-        guard let data = self.userDefaults.data(forKey: key) else { return nil }
         do {
-            guard let activity = try self.decodeProgressCache(ProgressConfirmedActivity.self, from: data) else { return nil }
+            guard let activity = try self.readProgressCache(ProgressConfirmedActivity.self, forKey: key) else { return nil }
             guard activity.practiceHistoryOwnerId == ownerId else { return nil }
             if let checkpoint = activity.checkpoint {
                 try validateProgressSummaryStreakContract(summary: checkpoint.summary)
@@ -311,12 +317,8 @@ extension FlashcardsStore {
         scopeKey: ProgressSummaryScopeKey
     ) throws -> PersistedProgressSummaryServerBase? {
         let key = try self.privateProgressKey(progressSummaryServerBaseUserDefaultsKey(scopeKey: scopeKey))
-        guard let data = self.userDefaults.data(forKey: key) else {
-            return nil
-        }
-
         do {
-            guard let serverBase = try self.decodeProgressCache(PersistedProgressSummaryServerBase.self, from: data) else { return nil }
+            guard let serverBase = try self.readProgressCache(PersistedProgressSummaryServerBase.self, forKey: key) else { return nil }
             guard serverBase.scopeKey == scopeKey else {
                 self.removeProgressServerBaseCache(
                     key: key,
@@ -362,12 +364,8 @@ extension FlashcardsStore {
 
     func loadPersistedProgressSeriesServerBase(scopeKey: ProgressScopeKey) throws -> PersistedProgressSeriesServerBase? {
         let key = try self.privateProgressKey(progressSeriesServerBaseUserDefaultsKey(scopeKey: scopeKey))
-        guard let data = self.userDefaults.data(forKey: key) else {
-            return nil
-        }
-
         do {
-            guard let serverBase = try self.decodeProgressCache(PersistedProgressSeriesServerBase.self, from: data) else { return nil }
+            guard let serverBase = try self.readProgressCache(PersistedProgressSeriesServerBase.self, forKey: key) else { return nil }
             guard serverBase.scopeKey == scopeKey else {
                 self.removeProgressServerBaseCache(
                     key: key,
@@ -417,12 +415,8 @@ extension FlashcardsStore {
         scopeKey: ReviewScheduleScopeKey
     ) -> PersistedReviewScheduleServerBase? {
         let key = reviewScheduleServerBaseUserDefaultsKey(scopeKey: scopeKey)
-        guard let data = self.userDefaults.data(forKey: key) else {
-            return nil
-        }
-
         do {
-            guard let serverBase = try self.decodeProgressCache(PersistedReviewScheduleServerBase.self, from: data) else { return nil }
+            guard let serverBase = try self.readProgressCache(PersistedReviewScheduleServerBase.self, forKey: key) else { return nil }
             guard serverBase.scopeKey == scopeKey else {
                 self.removeProgressServerBaseCache(
                     key: key,
@@ -472,12 +466,8 @@ extension FlashcardsStore {
         self.removeLegacyProgressLeaderboardServerBase(scopeKey: scopeKey)
 
         let key = progressLeaderboardServerBaseUserDefaultsKey(scopeKey: scopeKey)
-        guard let data = self.userDefaults.data(forKey: key) else {
-            return nil
-        }
-
         do {
-            guard let serverBase = try self.decodeProgressCache(PersistedProgressLeaderboardServerBase.self, from: data) else { return nil }
+            guard let serverBase = try self.readProgressCache(PersistedProgressLeaderboardServerBase.self, forKey: key) else { return nil }
             guard serverBase.scopeKey == scopeKey else {
                 self.removeProgressServerBaseCache(
                     key: key,
@@ -522,12 +512,8 @@ extension FlashcardsStore {
         scopeKey: ProgressLeaderboardScopeKey
     ) -> PersistedProgressStreakLeaderboardServerBase? {
         let key = progressStreakLeaderboardServerBaseUserDefaultsKey(scopeKey: scopeKey)
-        guard let data = self.userDefaults.data(forKey: key) else {
-            return nil
-        }
-
         do {
-            guard let serverBase = try self.decodeProgressCache(PersistedProgressStreakLeaderboardServerBase.self, from: data) else { return nil }
+            guard let serverBase = try self.readProgressCache(PersistedProgressStreakLeaderboardServerBase.self, forKey: key) else { return nil }
             guard serverBase.scopeKey == scopeKey else {
                 self.removeProgressServerBaseCache(
                     key: key,
