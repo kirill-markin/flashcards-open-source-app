@@ -5,11 +5,10 @@ private let cloudEntitlementCacheUserDefaultsKey: String = "cloud-entitlement-ca
 private struct PersistedCloudEntitlement: Codable, Hashable {
     let userId: String
     let entitlement: CloudEntitlement
+    let receivedAt: Date?
 }
 
 extension CloudEntitlement {
-    var hasStyleAccess: Bool { self.tierRank >= premiumTierRank }
-
     var isKnownFree: Bool {
         self.tier == "free" && !self.hasStyleAccess && self.status == .noEntitlement
             && !self.isTrial && self.ownsStyles != true && self.hasPremiumAi != true
@@ -34,10 +33,19 @@ extension FlashcardsStore {
 
         self.cloudEntitlement = entitlement
         self.savePersistedCloudEntitlement(
-            PersistedCloudEntitlement(userId: linkedSession.userId, entitlement: entitlement)
+            PersistedCloudEntitlement(userId: linkedSession.userId, entitlement: entitlement, receivedAt: Date())
         )
         self.reconcileStylePreviewAfterPull(entitlement: entitlement)
     }
+
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    func watchStyleAccess(userId: String) -> WatchStyleAccess? {
+        guard let entitlement = self.cloudEntitlement else { return nil }
+        let cached = self.loadPersistedCloudEntitlement()
+        let receivedAt = cached?.userId == userId && cached?.entitlement == entitlement ? cached?.receivedAt : nil
+        return WatchStyleAccess(isAllowed: entitlement.hasStyleAccess, observedAt: receivedAt ?? .distantPast)
+    }
+    #endif
 
     func reloadCachedCloudEntitlementForCurrentIdentity() {
         guard let userId = self.currentCloudEntitlementUserId(),

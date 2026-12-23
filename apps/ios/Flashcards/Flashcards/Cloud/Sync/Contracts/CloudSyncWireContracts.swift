@@ -781,6 +781,8 @@ struct RemotePullResponseEnvelope: Decodable {
     }
 }
 
+let premiumTierRank: Int = 20
+
 /// Keep aligned with `EntitlementWire` in `apps/backend/src/billing/snapshot.ts`. `limits` is not
 /// read by this client yet. Encoding writes the wire shape back, so the cached copy decodes through
 /// the same validation.
@@ -796,6 +798,8 @@ struct CloudEntitlement: Codable, Hashable, Sendable {
     let until: Date?
     let isTrial: Bool
     let willRenew: Bool
+
+    var hasStyleAccess: Bool { self.tierRank >= premiumTierRank }
 
     enum CodingKeys: String, CodingKey {
         case tier

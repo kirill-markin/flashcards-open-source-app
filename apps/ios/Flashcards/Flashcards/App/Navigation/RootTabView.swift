@@ -63,7 +63,7 @@ private struct WidgetSnapshotTaskID: Hashable {
     let progressBadgeState: ReviewProgressBadgeState
     let progressSnapshot: ProgressSnapshot?
     let reviewScheduleSnapshot: ReviewScheduleSnapshot?
-    let accentColor: AccountAccentColor
+    let accent: CompanionAccent
     let scenePhase: ScenePhase
 }
 #endif
@@ -223,7 +223,7 @@ struct RootTabView: View {
             progressBadgeState: store.reviewProgressBadgeState,
             progressSnapshot: store.widgetProgressSnapshot,
             reviewScheduleSnapshot: store.reviewScheduleSnapshot,
-            accentColor: store.effectiveAccountAccentColor,
+            accent: store.savedCompanionAccent,
             scenePhase: self.scenePhase
         )
     }

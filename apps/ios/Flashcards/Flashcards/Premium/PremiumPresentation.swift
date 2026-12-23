@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-let premiumTierRank: Int = 20
-
 func hasPremiumAccess(entitlement: CloudEntitlement?) -> Bool {
     entitlement?.hasPremiumAi == true
 }

@@ -1,9 +1,21 @@
 import SwiftUI
 
+struct CompanionAccent: Hashable {
+    let color: AccountAccentColor
+    let textColor: AccountAccentTextColor
+}
+
 @MainActor
 extension FlashcardsStore {
     var canCustomizeStyle: Bool {
         self.cloudEntitlement?.hasStyleAccess ?? true
+    }
+
+    var savedCompanionAccent: CompanionAccent {
+        guard self.canCustomizeStyle else {
+            return CompanionAccent(color: .defaultColor, textColor: .automatic)
+        }
+        return CompanionAccent(color: self.accountPreferences.accentColor, textColor: self.accountPreferences.accentTextColor)
     }
 
     var effectiveAccountAccentColor: AccountAccentColor {
@@ -14,7 +26,6 @@ extension FlashcardsStore {
         return self.displayedStylePreview?.accentColor ?? self.accountPreferences.accentColor
     }
 
-    // Widget snapshots use the effective account value and must never carry a temporary color.
     var selectedAccountAccentColor: AccountAccentColor {
         self.activeStylePreview?.accentColor ?? self.effectiveAccountAccentColor
     }
