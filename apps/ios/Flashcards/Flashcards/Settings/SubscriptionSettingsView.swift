@@ -97,9 +97,9 @@ struct SubscriptionSettingsView: View {
                 if let entitlement = self.store.cloudEntitlement, entitlement.canPurchasePremium,
                    let identity = try? self.store.appleBillingIdentity() {
                     Button(entitlement.ownsStyles == true ? PremiumCopy.moreAI : premiumOfferTitle()) {
-                        self.premiumPresenter.present(
-                            reason: .offerPreview, analyticsEntryPoint: .subscriptionSettings,
-                            entitlement: entitlement, identity: identity
+                        let presentationId = self.premiumPresenter.recordSettingsTap()
+                        self.premiumPresenter.presentSettingsOffer(
+                            presentationId: presentationId, entitlement: entitlement, identity: identity
                         )
                     }
                     .disabled(self.isPreparingAccount || self.isBusy)

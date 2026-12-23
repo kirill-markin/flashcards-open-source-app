@@ -8,6 +8,8 @@ import { buildPaymentPathsSql, paymentPathsReportLabel } from "./paymentPathsSql
 
 export { buildPaymentPathsSql } from "./paymentPathsSql";
 
+export const paymentPlatforms = ["ios", "android", "web"] as const;
+
 function count(row: AdminQueryRow, field: string): number {
   const value = parseActivityCount(row[field] ?? null, paymentPathsReportLabel, field);
   if (value === null) throw new Error(`${paymentPathsReportLabel} requires a count for ${field}.`);
@@ -39,6 +41,27 @@ function readCoverage(row: AdminQueryRow, field: string) {
 function trialSteps(path: ReturnType<typeof readPath>) {
   const { entered, maturing, priced, chosen, checkout, confirmed } = path;
   return { entered, maturing, priced, chosePremium: chosen, checkout, trial: confirmed };
+}
+
+function readSettings(row: AdminQueryRow, path: ReturnType<typeof readPath>) {
+  const tapped = count(row, "settings_tapped");
+  const paywallOpened = count(row, "settings_opened");
+  if (paywallOpened > tapped || tapped > path.entered) {
+    throw new Error(`${paymentPathsReportLabel} requires Settings visits before taps and matching taps before openings.`);
+  }
+  const visits = count(row, "settings_visits");
+  const tapCoveredVisits = count(row, "tap_covered_visits");
+  const openingCoveredVisits = count(row, "opening_covered_visits");
+  if (openingCoveredVisits > tapCoveredVisits || tapCoveredVisits > visits || visits < path.entered) {
+    throw new Error(`${paymentPathsReportLabel} returned inconsistent tracking coverage for Settings visits.`);
+  }
+  return {
+    ...trialSteps(path), tapped, paywallOpened,
+    tapAvailable: tapped > 0 || tapCoveredVisits > 0,
+    openingAvailable: paywallOpened > 0 || openingCoveredVisits > 0,
+    partial: openingCoveredVisits < visits,
+    coverage: readCoverage(row, "settings_coverage"),
+  };
 }
 
 function readOpenReasons(reasons: AdminQueryValue, withoutPrice: number) {
@@ -87,7 +110,7 @@ export async function loadPaymentPathsReport(
       coverage: readCoverage(row, "open_coverage"),
     },
     chatResult: { ...trialSteps(chatResult), hint: chatResult.advanced },
-    settings: trialSteps(readPath(row.paths, "subscription_settings")),
+    settings: readSettings(row, readPath(row.paths, "subscription_settings")),
     styles: {
       entered: styles.entered, maturing: styles.maturing, previewed: count(row, "style_previewers"),
       kept: styles.advanced, priced: styles.priced,

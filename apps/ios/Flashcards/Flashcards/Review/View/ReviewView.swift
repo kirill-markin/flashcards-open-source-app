@@ -9,11 +9,8 @@ private let reviewBottomBarBottomPadding: CGFloat = 8
 private let reviewBottomBarButtonSpacing: CGFloat = 10
 #if targetEnvironment(macCatalyst)
 private let reviewStudyActionSpacing: CGFloat = 0
-private let reviewStudyActionLabelSize: CGFloat = appMinimumTouchTarget
 #else
 private let reviewStudyActionSpacing: CGFloat = reviewBottomBarButtonSpacing
-/// The button style's padding brings the button to the 44-point touch target.
-private let reviewStudyActionLabelSize: CGFloat = 30
 #endif
 private let reviewOnboardingGuideClearance: CGFloat = 60
 private let reviewToolbarBadgeSpacing: CGFloat = 4
@@ -999,13 +996,17 @@ struct ReviewView: View {
         .scrollTargetLayout()
     }
 
+    private var studyUndoTarget: StudyUndoTarget? {
+        self.reviewScreen.undoInFlight ?? self.reviewScreen.undoTarget(in: self.store)
+    }
+
     @ViewBuilder
     private func reviewBottomBar(key: ReviewPresentationKey, preparedRevealState: PreparedReviewRevealState) -> some View {
         if self.reviewScreen.isAnswerVisible {
             reviewAnswerControls(key: key, options: preparedRevealState.reviewAnswerGridOptions)
         } else {
             VStack(spacing: reviewStudyActionSpacing) {
-                self.reviewStudyActions(undo: self.reviewScreen.undoTarget(in: self.store), laterKey: self.store.reviewTiming.reviewLaterEnabled ? key : nil)
+                self.reviewStudyActions(undo: self.studyUndoTarget, laterKey: self.store.reviewTiming.reviewLaterEnabled ? key : nil)
                 self.showAnswerButton(for: key)
             }
         }
@@ -1013,7 +1014,7 @@ struct ReviewView: View {
 
     private var reviewBottomAccessory: some View {
         Group {
-            if self.currentCard == nil, let target = self.reviewScreen.undoInFlight ?? self.reviewScreen.undoTarget(in: self.store) {
+            if self.currentCard == nil, let target = self.studyUndoTarget {
                 reviewBottomBarContainer {
                     self.reviewStudyActions(undo: target, laterKey: nil)
                 }
@@ -1204,6 +1205,18 @@ struct ReviewView: View {
                 #else
                 .padding(.bottom, self.usesPairedReviewSpacing ? 4 : reviewBottomBarBottomPadding)
                 #endif
+        }
+        .background {
+            if self.reviewScreen.isAnswerVisible || self.store.reviewTiming.reviewLaterEnabled || self.studyUndoTarget != nil {
+                let background = Color(uiColor: .systemBackground)
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [background.opacity(0), background], startPoint: .top, endPoint: .bottom)
+                        .frame(height: reviewBottomBarTopPadding)
+                    background
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
     }
 
@@ -1444,7 +1457,7 @@ struct ReviewView: View {
 
     @ViewBuilder
     private func reviewStudyActions(undo: StudyUndoTarget?, laterKey: ReviewPresentationKey?) -> some View {
-        if undo != nil || laterKey != nil || self.reviewScreen.undoInFlight != nil {
+        if undo != nil || laterKey != nil {
             let actions = HStack {
                 if self.reviewScreen.undoInFlight != nil {
                     ProgressView()
@@ -1754,17 +1767,12 @@ private struct ReviewStudyButton: View {
         Button(action: self.action) {
             Label(self.title, systemImage: self.systemImage)
                 .font(.subheadline)
-                .frame(minWidth: reviewStudyActionLabelSize, minHeight: reviewStudyActionLabelSize)
+                .foregroundStyle(.primary)
+                .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
                 .contentShape(Rectangle())
         }
-        #if targetEnvironment(macCatalyst)
         .nativeInlineActionButtonStyle()
-        #else
-        // Cards scroll beneath the button, so it carries its own glass.
-        .nativeActionButtonStyle()
-        .buttonBorderShape(.capsule)
         .tint(.primary)
-        #endif
         .accessibilityIdentifier(self.identifier)
         .accessibilityLabel(self.accessibilityLabel)
     }

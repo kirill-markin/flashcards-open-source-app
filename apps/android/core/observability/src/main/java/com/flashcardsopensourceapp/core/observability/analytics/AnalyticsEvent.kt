@@ -1248,8 +1248,7 @@ sealed interface AnalyticsEvent {
     /**
      * The paywall events below are what the person did as this client saw it, never evidence that
      * anything was sold or granted; the server-derived billing facts are that. `screen` is the
-     * surface beneath the paywall, passed by every caller with no default, because the same sheet
-     * opens over several destinations.
+     * surface beneath the paywall.
      */
     data class StylePreviewStarted(
         val previewId: String,
@@ -1325,6 +1324,18 @@ sealed interface AnalyticsEvent {
         override val screen: AnalyticsSurface? = null
         override val properties = appOpenProperties(presentationId, contentVersion) +
             ("reason" to AnalyticsPropertyValue.Text(reason.wireValue))
+    }
+
+    data class PremiumSettingsTapped(val presentation: AnalyticsPaywallPresentation) : AnalyticsEvent {
+        override val eventName: String = "premium_settings_tapped"
+        override val screen: AnalyticsSurface = AnalyticsSurface.SETTINGS
+        override val properties: Map<String, AnalyticsPropertyValue> = presentation.attributionProperties
+    }
+
+    data class PaywallOpened(val presentation: AnalyticsPaywallPresentation) : AnalyticsEvent {
+        override val eventName: String = "paywall_opened"
+        override val screen: AnalyticsSurface = AnalyticsSurface.SETTINGS
+        override val properties: Map<String, AnalyticsPropertyValue> = presentation.attributionProperties
     }
 
     data class PaywallShown(
