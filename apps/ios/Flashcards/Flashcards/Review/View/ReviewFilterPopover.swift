@@ -12,7 +12,7 @@ struct ReviewFilterPopover: View {
 
     @Binding var reviewFilter: ReviewFilter
     let decks: [Deck]
-    let tagSummaries: [WorkspaceTagSummary]
+    let reviewScreen: ReviewScreenModel
     let store: FlashcardsStore
     let onEditDecks: () -> Void
     /// All cards and deck rows are a single choice, so they apply and close at once; tag rows keep it open.
@@ -32,8 +32,12 @@ struct ReviewFilterPopover: View {
         }
     }
 
+    private var tagSummaries: [WorkspaceTagSummary]? {
+        self.reviewScreen.tagSummaries(in: self.store)
+    }
+
     private var storedTagNames: [String] {
-        self.tagSummaries.map(\.tag)
+        self.tagSummaries?.map(\.tag) ?? []
     }
 
     private var selectedTagKeys: Set<String> {
@@ -86,9 +90,17 @@ struct ReviewFilterPopover: View {
                 Divider()
                     .padding(.vertical, 4)
 
-                ForEach(self.tagSummaries, id: \.tag) { tagSummary in
-                    self.tagButton(tagSummary: tagSummary, recentTagKeys: recentTagKeys)
-                        .id("tag:\(normalizeTagKey(tag: tagSummary.tag))")
+                if let tagSummaries {
+                    ForEach(tagSummaries, id: \.tag) { tagSummary in
+                        self.tagButton(tagSummary: tagSummary, recentTagKeys: recentTagKeys)
+                            .id("tag:\(normalizeTagKey(tag: tagSummary.tag))")
+                    }
+                } else if self.reviewScreen.failedTagRead == self.store.reviewTagReadKey {
+                    Text(aiSettingsLocalized("common.unavailable", "Unavailable"))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ProgressView()
+                        .padding()
                 }
             }
             .scrollTargetLayout()
