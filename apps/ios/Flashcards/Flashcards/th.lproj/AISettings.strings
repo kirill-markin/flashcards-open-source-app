@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "ป้อนระยะเวลาที่สั้นลง";
 "settings.subscription.allowanceReset" = "โควตาข้อความ AI ของคุณจะรีเซ็ตในวันแรกของแต่ละเดือน เวลา 00:00 UTC";
 
-"premium.settings.subtitle" = "ข้อความ AI เพิ่มขึ้นและใช้ได้ทุกสไตล์";
+"premium.settings.upgrade" = "อัปเกรด";
+"premium.settings.lifetime" = "ตลอดชีพ";
 "premium.settings.stylesPurchased" = "ซื้อสไตล์แล้ว";
 "premium.settings.moreAI" = "ข้อความ AI เพิ่มขึ้น";
 "premium.accessibility.available" = "ใช้ได้กับ Premium";

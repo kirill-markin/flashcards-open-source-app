@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Weka muda mfupi zaidi.";
 "settings.subscription.allowanceReset" = "Kikomo chako cha ujumbe wa AI huanza upya siku ya kwanza ya kila mwezi saa 00:00 UTC.";
 
-"premium.settings.subtitle" = "Ujumbe zaidi wa AI na mitindo yote";
+"premium.settings.upgrade" = "Boresha mpango";
+"premium.settings.lifetime" = "Maisha yote";
 "premium.settings.stylesPurchased" = "Mitindo imenunuliwa";
 "premium.settings.moreAI" = "Ujumbe zaidi wa AI";
 "premium.accessibility.available" = "Inapatikana kwenye Premium";

@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Nhập khoảng thời gian ngắn hơn.";
 "settings.subscription.allowanceReset" = "Hạn mức tin nhắn AI của bạn được đặt lại vào ngày đầu tiên mỗi tháng lúc 00:00 UTC.";
 
-"premium.settings.subtitle" = "Thêm tin nhắn AI và tất cả phong cách";
+"premium.settings.upgrade" = "Nâng cấp";
+"premium.settings.lifetime" = "Trọn đời";
 "premium.settings.stylesPurchased" = "Đã mua các phong cách";
 "premium.settings.moreAI" = "Thêm tin nhắn AI";
 "premium.accessibility.available" = "Có trong gói Premium";

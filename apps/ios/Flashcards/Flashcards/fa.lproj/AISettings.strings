@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "مدت کوتاه‌تری وارد کنید.";
 "settings.subscription.allowanceReset" = "سهمیهٔ پیام‌های هوش مصنوعی شما در روز اول هر ماه، ساعت ۰۰:۰۰ به وقت UTC، از نو برقرار می‌شود.";
 
-"premium.settings.subtitle" = "پیام‌های بیشتر برای هوش مصنوعی و دسترسی به همهٔ سبک‌ها";
+"premium.settings.upgrade" = "ارتقا";
+"premium.settings.lifetime" = "مادام‌العمر";
 "premium.settings.stylesPurchased" = "سبک‌ها خریداری شده‌اند";
 "premium.settings.moreAI" = "پیام‌های بیشتر برای هوش مصنوعی";
 "premium.accessibility.available" = "در Premium در دسترس است";

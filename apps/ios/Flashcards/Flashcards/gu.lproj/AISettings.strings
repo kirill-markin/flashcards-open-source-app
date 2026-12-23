@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "ઓછો સમય દાખલ કરો.";
 "settings.subscription.allowanceReset" = "તમારા AI સંદેશાઓની મર્યાદા દર મહિનાના પ્રથમ દિવસે 00:00 UTC વાગ્યે ફરી શરૂ થાય છે.";
 
-"premium.settings.subtitle" = "વધુ AI સંદેશા અને બધી શૈલીઓ";
+"premium.settings.upgrade" = "અપગ્રેડ કરો";
+"premium.settings.lifetime" = "આજીવન";
 "premium.settings.stylesPurchased" = "શૈલીઓ ખરીદી લીધી છે";
 "premium.settings.moreAI" = "વધુ AI સંદેશા";
 "premium.accessibility.available" = "Premium સાથે ઉપલબ્ધ";

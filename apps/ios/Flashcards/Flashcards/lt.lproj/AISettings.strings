@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Įveskite trumpesnę trukmę.";
 "settings.subscription.allowanceReset" = "Jūsų DI žinučių limitas atnaujinamas kiekvieno mėnesio pirmą dieną 00:00 UTC.";
 
-"premium.settings.subtitle" = "Daugiau DI žinučių ir visi stiliai";
+"premium.settings.upgrade" = "Pereiti į geresnį planą";
+"premium.settings.lifetime" = "Visam laikui";
 "premium.settings.stylesPurchased" = "Stiliai įsigyti";
 "premium.settings.moreAI" = "Daugiau DI žinučių";
 "premium.accessibility.available" = "Galima su „Premium“";

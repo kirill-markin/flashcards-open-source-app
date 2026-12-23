@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Ange en kortare tid.";
 "settings.subscription.allowanceReset" = "Din kvot för AI-meddelanden återställs den första dagen i varje månad kl. 00.00 UTC.";
 
-"premium.settings.subtitle" = "Fler AI-meddelanden och alla stilar";
+"premium.settings.upgrade" = "Uppgradera";
+"premium.settings.lifetime" = "Livstid";
 "premium.settings.stylesPurchased" = "Stilar köpta";
 "premium.settings.moreAI" = "Fler AI-meddelanden";
 "premium.accessibility.available" = "Ingår i Premium";

@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Ievadiet īsāku laiku.";
 "settings.subscription.allowanceReset" = "Jūsu MI ziņojumu limits tiek atjaunots katra mēneša pirmajā dienā plkst. 00.00 UTC.";
 
-"premium.settings.subtitle" = "Vairāk MI ziņojumu un visi stili";
+"premium.settings.upgrade" = "Uzlabot plānu";
+"premium.settings.lifetime" = "Uz mūžu";
 "premium.settings.stylesPurchased" = "Stili iegādāti";
 "premium.settings.moreAI" = "Vairāk MI ziņojumu";
 "premium.accessibility.available" = "Pieejams ar Premium";

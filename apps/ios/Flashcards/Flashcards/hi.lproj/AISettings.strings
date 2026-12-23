@@ -1097,7 +1097,8 @@
 "settings.reviewDuration.tooLong" = "कम अवधि डालें।";
 "settings.subscription.allowanceReset" = "आपके AI संदेशों की सीमा हर महीने के पहले दिन 00:00 UTC पर रीसेट होती है।";
 
-"premium.settings.subtitle" = "ज़्यादा AI संदेश और सभी शैलियाँ";
+"premium.settings.upgrade" = "अपग्रेड करें";
+"premium.settings.lifetime" = "आजीवन";
 "premium.settings.stylesPurchased" = "शैलियाँ खरीद ली गई हैं";
 "premium.settings.moreAI" = "ज़्यादा AI संदेश";
 "premium.accessibility.available" = "Premium में उपलब्ध";

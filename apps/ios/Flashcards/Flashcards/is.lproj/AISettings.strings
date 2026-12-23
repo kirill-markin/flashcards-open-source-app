@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Sláðu inn styttri tíma.";
 "settings.subscription.allowanceReset" = "Kvóti þinn fyrir gervigreindarskilaboð endurstillist fyrsta dag hvers mánaðar kl. 00:00 UTC.";
 
-"premium.settings.subtitle" = "Fleiri skilaboð í gervigreindarspjalli og allir stílar";
+"premium.settings.upgrade" = "Uppfæra";
+"premium.settings.lifetime" = "Til lífstíðar";
 "premium.settings.stylesPurchased" = "Stílar keyptir";
 "premium.settings.moreAI" = "Fleiri skilaboð í gervigreindarspjalli";
 "premium.accessibility.available" = "Í boði með Premium";
