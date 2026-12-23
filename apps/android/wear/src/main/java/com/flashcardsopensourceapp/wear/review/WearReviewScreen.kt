@@ -409,7 +409,7 @@ private fun WearReviewRatingButton(rating: ReviewRating, modifier: Modifier, onR
         modifier = modifier
             .height(ratingButtonHeight)
             .wrapContentHeight(unbounded = true),
-        colors = ButtonDefaults.filledTonalButtonColors()
+        colors = ButtonDefaults.buttonColors()
     ) {
         Text(
             text = stringResource(ratingTitleResource(rating = rating)),

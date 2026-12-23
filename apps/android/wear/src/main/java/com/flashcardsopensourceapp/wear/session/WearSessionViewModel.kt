@@ -11,9 +11,11 @@ import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDelet
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
+import com.flashcardsopensourceapp.data.local.watch.CompanionAccent
 import com.flashcardsopensourceapp.data.local.watch.WatchHandoffReply
 import com.flashcardsopensourceapp.data.local.watch.WatchHandoffSignedInAccount
 import com.flashcardsopensourceapp.data.local.watch.WatchHandoffUnsupportedContractVersionException
+import com.flashcardsopensourceapp.data.local.watch.defaultCompanionAccent
 import com.flashcardsopensourceapp.wear.WearAppGraph
 import com.flashcardsopensourceapp.wear.handoff.WearHandoffClient
 import com.flashcardsopensourceapp.wear.handoff.WearHandoffPhoneAppRequiredException
@@ -74,6 +76,11 @@ sealed interface WearSyncOutcome {
     data class Failed(val error: Exception) : WearSyncOutcome
 }
 
+private data class ReceivedHandoff(
+    val account: WatchHandoffSignedInAccount,
+    val requestedAtMillis: Long
+)
+
 private data class WearLinkedAccount(
     val userId: String,
     val workspaceId: String
@@ -89,6 +96,8 @@ class WearSessionViewModel(
 ) : ViewModel() {
     private val stateMutable = MutableStateFlow<WearSessionState>(WearSessionState.Connecting)
     val state: StateFlow<WearSessionState> = stateMutable.asStateFlow()
+    private val accentMutable = MutableStateFlow(defaultCompanionAccent)
+    val accent: StateFlow<CompanionAccent> = accentMutable.asStateFlow()
     private val isRequestingHandoffMutable = MutableStateFlow(false)
     val isRequestingHandoff: StateFlow<Boolean> = isRequestingHandoffMutable.asStateFlow()
     private val lastSuccessfulSyncAtMillisMutable = MutableStateFlow<Long?>(null)
@@ -98,8 +107,7 @@ class WearSessionViewModel(
     private var requestedSyncJob: Job? = null
     private var isSyncRequestedAgain: Boolean = false
 
-    /** The phone's account a blocked switch moves to. */
-    private var blockedSwitchAccount: WatchHandoffSignedInAccount? = null
+    private var blockedSwitch: ReceivedHandoff? = null
 
     fun refreshFromPhone() {
         viewModelScope.launch {
@@ -196,6 +204,9 @@ class WearSessionViewModel(
             }
             setStateUnlessSwitchBlocked(state = stateAfterSyncFailure(error = error, workspaceId = account.workspaceId))
             return WearSyncOutcome.Failed(error = error)
+        } finally {
+            // Sync can refresh the account or entitlement before a later page fails.
+            accentMutable.value = appGraph.cloudPreferencesStore.currentWatchAccent()
         }
 
         val accountAfterSync: WearLinkedAccount?
@@ -236,6 +247,11 @@ class WearSessionViewModel(
             }
             val storedAccount = try {
                 loadStoredAccount().also { account ->
+                    accentMutable.value = if (account == null) {
+                        defaultCompanionAccent
+                    } else {
+                        appGraph.cloudPreferencesStore.currentWatchAccent()
+                    }
                     if (account == null) {
                         stateMutable.value = WearSessionState.Connecting
                     } else if (stateMutable.value == WearSessionState.Connecting) {
@@ -250,6 +266,7 @@ class WearSessionViewModel(
                 return
             }
 
+            val requestedAtMillis = System.currentTimeMillis()
             val reply = try {
                 handoffClient.requestHandoff()
             } catch (error: CancellationException) {
@@ -257,9 +274,9 @@ class WearSessionViewModel(
             } catch (error: Exception) {
                 logWearSessionFailure(event = "watch_handoff_failed", error = error)
                 // The phone's last answer stays the target of a blocked switch.
-                val blockedAccount = blockedSwitchAccount
-                if (blockedAccount != null) {
-                    applySignedInAccountAndSync(account = blockedAccount)
+                val handoff = blockedSwitch
+                if (handoff != null) {
+                    applySignedInAccountAndSync(handoff)
                     return
                 }
                 if (storedAccount == null) {
@@ -288,7 +305,9 @@ class WearSessionViewModel(
                     signOutIfLinked(reason = "phone_signed_out")
                 }
 
-                is WatchHandoffReply.SignedIn -> applySignedInAccountAndSync(account = reply.account)
+                is WatchHandoffReply.SignedIn -> applySignedInAccountAndSync(
+                    ReceivedHandoff(reply.account, requestedAtMillis)
+                )
             }
         } finally {
             isRequestingHandoffMutable.value = false
@@ -297,8 +316,8 @@ class WearSessionViewModel(
 
     /** Drops the ratings a blocked switch waits for and completes the switch. */
     private suspend fun discardUnsyncedRatingsAndSwitchNow() {
-        val account = blockedSwitchAccount
-        if (account == null) {
+        val handoff = blockedSwitch
+        if (handoff == null) {
             refreshFromPhoneNow()
             return
         }
@@ -308,7 +327,7 @@ class WearSessionViewModel(
         isRequestingHandoffMutable.value = true
         try {
             try {
-                linkSignedInAccount(account = account, outboxDropReason = "user_discarded_for_switch")
+                linkSignedInAccount(handoff, outboxDropReason = "user_discarded_for_switch")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -322,9 +341,9 @@ class WearSessionViewModel(
         }
     }
 
-    private suspend fun applySignedInAccountAndSync(account: WatchHandoffSignedInAccount) {
+    private suspend fun applySignedInAccountAndSync(handoff: ReceivedHandoff) {
         val isApplied = try {
-            applySignedInAccount(account = account)
+            applySignedInAccount(handoff)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -338,7 +357,8 @@ class WearSessionViewModel(
     }
 
     /** Returns false when the switch away from the linked workspace blocks on its unsynced ratings. */
-    private suspend fun applySignedInAccount(account: WatchHandoffSignedInAccount): Boolean {
+    private suspend fun applySignedInAccount(handoff: ReceivedHandoff): Boolean {
+        val account = handoff.account
         val cloudSettings = appGraph.cloudPreferencesStore.currentCloudSettings()
         if (cloudSettings.cloudState == CloudAccountState.LINKED && cloudSettings.linkedUserId == account.linkedUserId) {
             // Same user: the phone's tokens may be newer than the stored ones, so they push the old outbox below.
@@ -361,7 +381,7 @@ class WearSessionViewModel(
                         "userChanged=${cloudSettings.linkedUserId != account.linkedUserId} " +
                         "error=${flushOutcome.error.message} errorType=${flushOutcome.error::class.java.name}"
                 )
-                blockedSwitchAccount = account
+                blockedSwitch = handoff
                 stateMutable.value = WearSessionState.SwitchBlocked(
                     unsyncedRatingCount = countUnsyncedRatings(workspaceId = linkedWorkspaceId(cloudSettings))
                 )
@@ -375,12 +395,13 @@ class WearSessionViewModel(
         } else {
             "workspace_changed"
         }
-        linkSignedInAccount(account = account, outboxDropReason = outboxDropReason)
+        linkSignedInAccount(handoff, outboxDropReason = outboxDropReason)
         return true
     }
 
     /** Links the watch to the handoff account; leaving a linked workspace drops its outbox, logged with [outboxDropReason]. */
-    private suspend fun linkSignedInAccount(account: WatchHandoffSignedInAccount, outboxDropReason: String) {
+    private suspend fun linkSignedInAccount(handoff: ReceivedHandoff, outboxDropReason: String) {
+        val account = handoff.account
         val cloudSettings = appGraph.cloudPreferencesStore.currentCloudSettings()
         if (isWearLinked(cloudSettings, account)) {
             saveCredentials(credentials = account.credentials)
@@ -391,6 +412,7 @@ class WearSessionViewModel(
             if (isUserChange) {
                 appGraph.reviewPreferencesStore.clearSelectedReviewFilter(workspaceId = linkedWorkspaceId(cloudSettings))
                 appGraph.cloudAccountRepository.logout()
+                accentMutable.value = defaultCompanionAccent
                 Log.i(wearSessionLogTag, "event=watch_local_state_wiped reason=linked_user_changed")
                 logDroppedOutboxEntries(count = droppedOutboxEntryCount, reason = outboxDropReason)
             }
@@ -417,11 +439,22 @@ class WearSessionViewModel(
             )
         }
 
+        val store = appGraph.cloudPreferencesStore
+        if (account.accent != null || account.styleAccess != null) {
+            appGraph.operationCoordinator.runExclusive {
+                if (isWearLinked(store.currentCloudSettings(), account)) {
+                    withContext(Dispatchers.IO) {
+                        store.cacheWatchHandoffAccent(account, handoff.requestedAtMillis)
+                    }
+                }
+            }
+        }
+        accentMutable.value = store.currentWatchAccent()
         appGraph.reviewPreferencesStore.saveSelectedReviewFilter(
             workspaceId = account.workspaceId,
             reviewFilter = account.reviewFilter
         )
-        blockedSwitchAccount = null
+        blockedSwitch = null
         // Returning to the still-linked workspace keeps it reviewable while its sync runs.
         if (stateMutable.value is WearSessionState.SwitchBlocked) {
             stateMutable.value = storedSessionState(workspaceId = account.workspaceId)
@@ -452,7 +485,8 @@ class WearSessionViewModel(
                 appGraph.reviewPreferencesStore.clearSelectedReviewFilter(workspaceId = workspaceId)
             }
             appGraph.cloudAccountRepository.logout()
-            blockedSwitchAccount = null
+            accentMutable.value = defaultCompanionAccent
+            blockedSwitch = null
             logDroppedOutboxEntries(count = droppedOutboxEntryCount, reason = reason)
             stateMutable.value = WearSessionState.PhoneSignInRequired
             Log.i(wearSessionLogTag, "event=watch_signed_out reason=$reason")

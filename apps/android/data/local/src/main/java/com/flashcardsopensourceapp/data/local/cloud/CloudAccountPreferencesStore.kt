@@ -18,6 +18,10 @@ import com.flashcardsopensourceapp.data.local.model.sync.defaultAccountPreferenc
 import com.flashcardsopensourceapp.data.local.model.sync.defaultReviewTimingPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.isProductAnalyticsEnabled
 import com.flashcardsopensourceapp.data.local.model.sync.parseAccountTheme
+import com.flashcardsopensourceapp.data.local.watch.CompanionAccent
+import com.flashcardsopensourceapp.data.local.watch.WatchHandoffSignedInAccount
+import com.flashcardsopensourceapp.data.local.watch.WatchStyleReceipt
+import com.flashcardsopensourceapp.data.local.watch.defaultCompanionAccent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +31,9 @@ import java.util.UUID
 
 private const val accentColorKey: String = "accent-color"
 private const val accentTextColorKey: String = "accent-text-color"
+private const val confirmedAccentColorKey = "confirmed-accent-color"
+private const val confirmedAccentTextColorKey = "confirmed-accent-text-color"
+private val accentReceipts = WatchStyleReceipts("accent-received-at", "phone-accent-received-at")
 private const val themeKey: String = "theme"
 private const val followSystemAppearanceKey: String = "follow-system-appearance"
 private const val reviewReactionAnimationsEnabledKey: String = "review-reaction-animations-enabled"
@@ -114,6 +121,16 @@ internal class CloudAccountPreferencesStore(
         Json.decodeFromString<CachedReviewTiming>(it)
     }
     private val accountPreferencesState = MutableStateFlow(metadataPreferences.withWriteLock { loadAccountPreferences() })
+    private val confirmedAccentState = MutableStateFlow(metadataPreferences.withWriteLock {
+        val preferences = accountPreferencesState.value
+        CompanionAccent(
+            color = metadataPreferences.getString(confirmedAccentColorKey, null) ?: preferences.accentColor,
+            textColor = metadataPreferences.getString(confirmedAccentTextColorKey, null)?.let { AccentTextColor.parse(it) }
+                ?: preferences.accentTextColor
+        )
+    })
+    val confirmedAccent: StateFlow<CompanionAccent> = confirmedAccentState.asStateFlow()
+
     // A device answer can race a refresh because the toggle bypasses the cloud operation lock.
     private val productAnalyticsAnswerLock = Any()
     private var onProductAnalyticsConsentChanged: ((Boolean, ProductAnalyticsRevocation?) -> Boolean)? = null
@@ -372,7 +389,15 @@ internal class CloudAccountPreferencesStore(
     // Both the optimistic edit and its rollback can carry a stale consent or onboarding answer.
     fun saveLocalAccountPreferences(preferences: AccountPreferences) {
         synchronized(productAnalyticsAnswerLock) {
-            metadataPreferences.edit(commit = true) { writeAppearance(preferences) }
+            // The phone persists optimistic edits. Keep the last confirmed pair across process death.
+            val confirmed = confirmedAccentState.value
+            metadataPreferences.edit(commit = true) {
+                writeAppearance(preferences)
+                if (preferences.accentColor != confirmed.color || preferences.accentTextColor != confirmed.textColor) {
+                    putString(confirmedAccentColorKey, confirmed.color)
+                    putString(confirmedAccentTextColorKey, confirmed.textColor.wireValue)
+                }
+            }
             accountPreferencesState.value = currentAccountPreferences().copy(
                 accentColor = preferences.accentColor,
                 accentTextColor = preferences.accentTextColor,
@@ -384,9 +409,46 @@ internal class CloudAccountPreferencesStore(
         }
     }
 
-    private fun SharedPreferences.Editor.writeAppearance(preferences: AccountPreferences) {
+    fun watchHandoffAccent(): Pair<CompanionAccent, WatchStyleReceipt?> = synchronized(productAnalyticsAnswerLock) {
+        confirmedAccentState.value to accentReceipts.current(metadataPreferences)
+    }
+
+    fun saveWatchHandoffAccent(account: WatchHandoffSignedInAccount, requestedAtMillis: Long) {
+        synchronized(productAnalyticsAnswerLock) {
+            val editor = metadataPreferences.edit()
+            val accent = account.accent?.takeIf {
+                accentReceipts.acceptPhoneReceipt(metadataPreferences, editor, account.accentReceipt, requestedAtMillis)
+            }
+            val access = account.styleAccess?.takeIf {
+                styleAccessReceipts.acceptPhoneReceipt(
+                    metadataPreferences, editor, account.styleAccessReceipt, requestedAtMillis
+                )
+            }
+            if (accent == null && access == null) return
+
+            val current = currentAccountPreferences()
+            val preferences = if (accent == null) current else current.copy(
+                accentColor = accent.color, accentTextColor = accent.textColor
+            )
+            if (accent != null) editor.writeAccent(preferences)
+            if (access != null) editor.writeWatchStyleAccess(account.linkedUserId, access)
+            check(editor.commit()) { "Could not save the watch accent for account ${account.linkedUserId}." }
+            if (accent != null) {
+                accountPreferencesState.value = preferences
+                confirmedAccentState.value = accent
+            }
+        }
+    }
+
+    private fun SharedPreferences.Editor.writeAccent(preferences: AccountPreferences) {
         putString(accentColorKey, preferences.accentColor)
         putString(accentTextColorKey, preferences.accentTextColor.wireValue)
+        remove(confirmedAccentColorKey)
+        remove(confirmedAccentTextColorKey)
+    }
+
+    private fun SharedPreferences.Editor.writeAppearance(preferences: AccountPreferences) {
+        writeAccent(preferences)
         putString(themeKey, preferences.theme.wireValue)
         putBoolean(followSystemAppearanceKey, preferences.followSystemAppearance)
         putBoolean(reviewReactionAnimationsEnabledKey, preferences.reviewReactionAnimationsEnabled)
@@ -431,6 +493,7 @@ internal class CloudAccountPreferencesStore(
                 && metadataPreferences.getBoolean(productAnalyticsEnabledPushRefusedKey, false).not()
             commitAccountPreferencesLocked(resolvedPreferences, AnalyticsAnswerSource.ACCOUNT) {
                 writeAppearance(resolvedPreferences)
+                accentReceipts.recordLocal(this)
                 if (resolvedProductAnalyticsEnabled == null) {
                     remove(productAnalyticsEnabledKey)
                     remove(productAnalyticsEnabledIsDeviceAnswerKey)
@@ -441,6 +504,7 @@ internal class CloudAccountPreferencesStore(
                     putBoolean(productAnalyticsEnabledPendingPushKey, true)
                 }
             }
+            confirmedAccentState.value = CompanionAccent(resolvedPreferences.accentColor, resolvedPreferences.accentTextColor)
         }
     }
 
@@ -576,6 +640,9 @@ internal class CloudAccountPreferencesStore(
             metadataPreferences.edit(commit = true) {
                 remove(accentColorKey)
                 remove(accentTextColorKey)
+                remove(confirmedAccentColorKey)
+                remove(confirmedAccentTextColorKey)
+                accentReceipts.clear(this)
                 remove(themeKey)
                 remove(followSystemAppearanceKey)
                 remove(reviewReactionAnimationsEnabledKey)
@@ -586,6 +653,7 @@ internal class CloudAccountPreferencesStore(
                     remove(productAnalyticsEnabledPendingPushKey)
                 }
             }
+            confirmedAccentState.value = defaultCompanionAccent
             accountPreferencesState.value = defaultAccountPreferences().copy(
                 productAnalyticsEnabled = carriedProductAnalyticsEnabled,
                 firstReviewOnboardingCompleted = onboardingStore.currentValue()

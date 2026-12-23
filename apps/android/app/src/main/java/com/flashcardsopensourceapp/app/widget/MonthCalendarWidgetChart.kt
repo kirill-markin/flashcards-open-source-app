@@ -114,12 +114,12 @@ internal fun drawMonthCalendarDaysBitmap(
     context: Context,
     weeks: List<List<MonthCalendarCell?>>,
     accentArgb: Int,
+    reviewedLabelArgb: Int,
     firstDayOfWeek: DayOfWeek,
     size: DpSize
 ): Bitmap {
     val density: Float = context.resources.displayMetrics.density
     val locale: Locale = context.resources.configuration.locales[0]
-    val reviewedLabelArgb: Int = widgetFillLabelArgb(fillArgb = accentArgb)
     val frozenArgb: Int = monthCalendarFrozenColor.toArgb()
     val frozenLabelArgb: Int = widgetFillLabelArgb(fillArgb = frozenArgb)
     return drawWidgetBitmap(size = size, density = density) { canvas ->
