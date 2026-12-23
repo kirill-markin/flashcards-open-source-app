@@ -105,8 +105,9 @@ jobs:
         env:
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
+          # The selected source ref can predate the compile SDK increase.
           "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" "platforms;android-37.1" "build-tools;37.0.0" "ndk;28.2.13676358"
+            "platform-tools" "platforms;android-37.1" "platforms;android-37.2" "build-tools;37.0.0" "ndk;28.2.13676358"
 
       - name: Build debug app and instrumentation APKs only
         id: build
@@ -200,7 +201,7 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v3
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
-          version: '596.0.0'
+          version: '596.0.1'
           install_components: beta
 
       - name: Require selected destination in current catalog and archive diagnostics
