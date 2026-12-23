@@ -5,24 +5,28 @@ struct StudyRejectionSummary: Hashable, Sendable {
         case clockAhead
         case undoConflict
 
-        init?(_ error: String) {
+        init?(_ error: String, rejectedOperationIds: Set<UUID>) {
             if error == "Study tap exceeds server time by more than five minutes" {
                 self = .clockAhead
-            } else if error.hasPrefix(undoConflictPrefix) || Self.isUndoOnlyError(error) {
+            } else if error.hasPrefix(undoConflictPrefix)
+                || Self.isUndoOnlyError(error, rejectedOperationIds: rejectedOperationIds) {
                 self = .undoConflict
             } else {
                 return nil
             }
         }
 
-        private static func isUndoOnlyError(_ error: String) -> Bool {
+        private static func isUndoOnlyError(_ error: String, rejectedOperationIds: Set<UUID>) -> Bool {
             let parts = error.split(separator: " ", maxSplits: 2)
-            guard parts.count == 3, UUID(uuidString: String(parts[1])) != nil else { return false }
+            guard parts.count == 3, let id = UUID(uuidString: String(parts[1])) else { return false }
             switch parts[0] {
             case "Target":
+                if parts[2] == "is unavailable for this user and workspace" {
+                    // The server checks the Undo target before its dependency on a rejected action.
+                    return !rejectedOperationIds.contains(id)
+                }
                 return parts[2] == "is already cancelled" || parts[2] == "is expired"
                     || parts[2] == "is not the latest eligible action"
-                    || parts[2] == "is unavailable for this user and workspace"
                     || parts[2].hasPrefix("is invalidated by ")
                     || (parts[2].hasPrefix("or Undo ID ") && parts[2].hasSuffix(" is already cancelled or in use"))
             case "Card":
@@ -47,16 +51,18 @@ struct StudyRejectionSummary: Hashable, Sendable {
         }
     }
 
-    private var reasons: [String: Reason] = [:]
+    private let reasons: [String: Reason]
 
     init(diagnostics: [String]) {
+        var errors = [String: String]()
         for diagnostic in diagnostics {
             for receipt in diagnostic.components(separatedBy: "; ") {
-                guard let separator = receipt.range(of: ": "),
-                      let reason = Reason(String(receipt[separator.upperBound...])) else { continue }
-                reasons[String(receipt[..<separator.lowerBound])] = reason
+                guard let separator = receipt.range(of: ": ") else { continue }
+                errors[receipt[..<separator.lowerBound].lowercased()] = String(receipt[separator.upperBound...])
             }
         }
+        let rejectedOperationIds = Set(errors.keys.compactMap(UUID.init(uuidString:)))
+        reasons = errors.compactMapValues { Reason($0, rejectedOperationIds: rejectedOperationIds) }
     }
 
     static var title: String {
