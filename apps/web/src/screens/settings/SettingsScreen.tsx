@@ -14,7 +14,6 @@ import {
   canOfferPremium, useEffectiveAIChatSuggestionsEnabled, useEffectiveReviewReactionAnimationsEnabled, useStylePreview,
 } from "../../premium/styleSettings";
 import { useAccountTheme } from "../../premium/theme";
-import { alreadyHasAccess } from "../../premium/useStripeBilling";
 import type { EntitlementSnapshot } from "../../types/entitlement";
 import { getAppConfig } from "../../config";
 import { autoLocalePreference, useI18n, type TranslationKey } from "../../i18n";
@@ -69,7 +68,8 @@ export { OfflineMediaSettingsScreen } from "./OfflineMediaSettingsScreen";
 const appStoreListingUrl = "https://apps.apple.com/app/id6760538964";
 
 function premiumStatusKey(entitlement: EntitlementSnapshot | null): TranslationKey | null {
-  if (entitlement === null || !alreadyHasAccess(entitlement, "premium")) return null;
+  if (entitlement === null || entitlement.status === "none") return null;
+  if (entitlement.tier !== "premium" && entitlement.tier !== "lifetime") return null;
   if (entitlement.status === "in_grace") return "premium.gracePeriod";
   if (entitlement.isTrial) return "premium.freeTrial";
   return entitlement.tier === "lifetime" ? "premium.lifetime" : "common.active";
