@@ -82,11 +82,6 @@ struct AICompanionPane<RootToolbar: ToolbarContent, LiveChat: View>: View {
         .environment(\.aiChatPushesFullResponse, true)
         .environment(\.aiCompanionHostTab, self.hostTab)
         .environment(\.aiCompanionPaneSharesSectionBar, true)
-        .overlay(alignment: .trailing) {
-            HStack(spacing: 0) { Divider() }
-                .frame(width: 1)
-                .allowsHitTesting(false)
-        }
     }
 
     /// iPhone Duo's inner display keeps the pane's own stack beside the section's.

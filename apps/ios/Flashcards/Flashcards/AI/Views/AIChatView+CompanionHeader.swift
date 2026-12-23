@@ -22,8 +22,9 @@ extension AIChatView {
     }
 
     /// On iPad the chat's controls join its section's bar. They all lead, so they stay clear of a floating tab bar
-    /// centred over the window and of the section's own trailing controls. As above the Duo pane's pushed pages,
-    /// History and New belong to the live chat; a page's Back is in its heading.
+    /// centred over the window and of the section's own trailing controls. As above the Duo pane's pushed pages, New
+    /// belongs to the live chat; History stays while it is open, in the accent, and closes it again. A page's Back is in
+    /// its heading.
     @ToolbarContentBuilder
     private var sectionBarCompanionToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -33,17 +34,22 @@ extension AIChatView {
         if #available(iOS 26.0, *) {
             ToolbarSpacer(.fixed, placement: .topBarLeading)
         }
-        if self.navigation.aiCompanionPath.isEmpty {
+        if self.navigation.aiCompanionPath.isEmpty || self.navigation.isAICompanionHistoryOpen {
             ToolbarItemGroup(placement: .topBarLeading) {
-                self.historyButton(usesToolbarIconLabel: false)
-                    .disabled(self.isPresentationActive == false)
-                if self.accessState == .ready {
+                self.historyButton(usesToolbarIconLabel: false, isActive: self.navigation.isAICompanionHistoryOpen)
+                    .disabled(self.isCompanionPaneOnScreen == false)
+                if self.accessState == .ready && self.navigation.aiCompanionPath.isEmpty {
                     self.newCompanionChatLabelButton
                         .labelStyle(.iconOnly)
                         .disabled(self.isPresentationActive == false)
                 }
             }
         }
+    }
+
+    private var isCompanionPaneOnScreen: Bool {
+        self.navigation.isAICompanionVisible && self.navigation.selectedTab == self.companionHostTab
+            && self.companionPageIsTop
     }
 
     @ToolbarContentBuilder
