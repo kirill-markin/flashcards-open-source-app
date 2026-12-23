@@ -72,7 +72,7 @@ export async function revokeAgentApiKey(connectionId: string): Promise<AgentApiK
 
 type PreferenceIdentity = Readonly<{ userId: string; signal: AbortSignal; beforeSend?: () => Promise<void> }>;
 type SendPreferences = (request: AccountPreferencesUpdate) => Promise<AccountPreferencesEnvelope>;
-export type StylePreferenceField = "theme" | "accentColor" | "reviewReactionAnimationsEnabled" | "aiChatSuggestionsEnabled";
+export type StylePreferenceField = "theme" | "accentColor" | "accentTextColor" | "reviewReactionAnimationsEnabled" | "aiChatSuggestionsEnabled";
 
 export function stylePreferenceScope(userId: string | undefined): string {
   const accountId = getCachedSessionAccountId() ?? userId;
@@ -120,7 +120,8 @@ export async function updateAccountPreferences(
   identity?: PreferenceIdentity,
 ): Promise<AccountPreferencesEnvelope> {
   if (request.theme !== undefined || request.followSystemAppearance !== undefined
-    || request.accentColor !== undefined || request.reviewReactionAnimationsEnabled !== undefined
+    || request.accentColor !== undefined || request.accentTextColor !== undefined
+    || request.reviewReactionAnimationsEnabled !== undefined
     || request.aiChatSuggestionsEnabled !== undefined) {
     return withStylePreferenceWrite(identity, async (send, _signal, scope) => {
       const result = await send(request);
@@ -129,6 +130,7 @@ export async function updateAccountPreferences(
       if (request.followSystemAppearance === true ? preferences.followSystemAppearance
         : request.theme === preferences.theme && !preferences.followSystemAppearance) confirmed.push("theme");
       if (request.accentColor === preferences.accentColor) confirmed.push("accentColor");
+      if (request.accentTextColor === preferences.accentTextColor) confirmed.push("accentTextColor");
       if (request.reviewReactionAnimationsEnabled === preferences.reviewReactionAnimationsEnabled) confirmed.push("reviewReactionAnimationsEnabled");
       if (request.aiChatSuggestionsEnabled === preferences.aiChatSuggestionsEnabled) confirmed.push("aiChatSuggestionsEnabled");
       // A manual save supersedes only captures made before this confirmation, even in another tab.

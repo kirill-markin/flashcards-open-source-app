@@ -976,6 +976,12 @@
 "settings.accentColor.custom" = "自定义颜色";
 "settings.accentColor.invalidHex" = "请输入 #RRGGBB 格式的颜色，包含六位十六进制数字。";
 "settings.accentColor.premiumNote" = "自定义强调色适用于 Premium。Premium 生效时，将恢复您保存的颜色。";
+"settings.accentTextColor.title" = "强调色背景上的文字";
+"settings.accentTextColor.automatic" = "自动";
+"settings.accentTextColor.black" = "黑色";
+"settings.accentTextColor.white" = "白色";
+"settings.accentTextColor.warning" = "对比度较低，文字可能难以辨认。";
+"settings.accentTextColor.error" = "无法保存文字颜色。请重试。";
 "settings.reviewAnimations.premiumNote" = "关闭复习动画需要 Premium。Premium 生效时，将恢复您保存的设置。";
 "settings.aiChatSuggestions.premiumNote" = "关闭 AI 聊天建议需要 Premium。Premium 生效时，将恢复您保存的设置。";
 "settings.appIcon.title" = "应用图标";

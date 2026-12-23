@@ -122,6 +122,14 @@ const hrCatalog: TranslationCatalog = {
     gold: "Zlatna",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Tekst na boji naglaska",
+    automatic: "Automatski",
+    black: "Crna",
+    white: "Bijela",
+    warning: "Slab kontrast. Ovaj tekst može biti teško čitljiv.",
+    error: "Nije moguće spremiti boju teksta. Pokušajte ponovno.",
+  },
   premium: {
     title: "Premium stiže uskoro",
     unavailable: "Pretplate još nisu dostupne.",

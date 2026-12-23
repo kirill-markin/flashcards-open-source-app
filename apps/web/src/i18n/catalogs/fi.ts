@@ -122,6 +122,14 @@ const fiCatalog: TranslationCatalog = {
     gold: "Kulta",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Teksti korostusvärin päällä",
+    automatic: "Automaattinen",
+    black: "Musta",
+    white: "Valkoinen",
+    warning: "Heikko kontrasti. Tätä tekstiä voi olla vaikea lukea.",
+    error: "Tekstin väriä ei voitu tallentaa. Yritä uudelleen.",
+  },
   premium: {
     title: "Premium on tulossa pian",
     unavailable: "Tilauksia ei ole vielä saatavilla.",

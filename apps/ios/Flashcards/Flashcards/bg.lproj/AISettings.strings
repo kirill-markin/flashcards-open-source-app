@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Персонализиран цвят";
 "settings.accentColor.invalidHex" = "Въведете цвят във формат #RRGGBB с шест шестнадесетични цифри.";
 "settings.accentColor.premiumNote" = "Персонализираните цветове на акцента са достъпни с Premium. Запазеният цвят се връща, когато Premium е активен.";
+"settings.accentTextColor.title" = "Текст върху акцентния цвят";
+"settings.accentTextColor.automatic" = "Автоматично";
+"settings.accentTextColor.black" = "Черен";
+"settings.accentTextColor.white" = "Бял";
+"settings.accentTextColor.warning" = "Нисък контраст. Този текст може да се чете трудно.";
+"settings.accentTextColor.error" = "Цветът на текста не можа да се запази. Опитайте отново.";
 "settings.reviewAnimations.premiumNote" = "Изключването на анимациите при преговор е достъпно с Premium. Запазената настройка се връща, когато Premium е активен.";
 "settings.aiChatSuggestions.premiumNote" = "Изключването на предложенията за чат с изкуствен интелект е достъпно с Premium. Запазената настройка се връща, когато Premium е активен.";
 "settings.appIcon.title" = "Икона на приложението";

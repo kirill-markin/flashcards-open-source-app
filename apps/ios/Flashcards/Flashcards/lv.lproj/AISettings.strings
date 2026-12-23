@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Pielāgota krāsa";
 "settings.accentColor.invalidHex" = "Ievadiet krāsu formātā #RRGGBB ar sešiem heksadecimāliem cipariem.";
 "settings.accentColor.premiumNote" = "Pielāgotas akcenta krāsas ir pieejamas ar Premium. Saglabātā krāsa atgriežas, kad Premium ir aktīvs.";
+"settings.accentTextColor.title" = "Teksts uz akcenta krāsas fona";
+"settings.accentTextColor.automatic" = "Automātiski";
+"settings.accentTextColor.black" = "Melna";
+"settings.accentTextColor.white" = "Balta";
+"settings.accentTextColor.warning" = "Zems kontrasts. Šo tekstu var būt grūti izlasīt.";
+"settings.accentTextColor.error" = "Neizdevās saglabāt teksta krāsu. Mēģiniet vēlreiz.";
 "settings.reviewAnimations.premiumNote" = "Atkārtošanas animāciju izslēgšana ir pieejama ar Premium. Saglabātais iestatījums atgriežas, kad Premium ir aktīvs.";
 "settings.aiChatSuggestions.premiumNote" = "MI sarunas ieteikumu izslēgšana ir pieejama ar Premium. Saglabātais iestatījums atgriežas, kad Premium ir aktīvs.";
 "settings.appIcon.title" = "Lietotnes ikona";

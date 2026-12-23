@@ -31,8 +31,8 @@ internal suspend fun updateWidgetsOnContentChange(context: Context, appGraph: Ap
         .flatMapLatest { updates }
         .distinctUntilChanged()
         .debounce(timeoutMillis = widgetUpdateDebounceMillis)
-        .collectLatest { (update, accentHex) ->
-            val current = StyledWidgetContent(content = update.content, accentHex = accentHex)
+        .collectLatest { (update, accent) ->
+            val current = StyledWidgetContent(content = update.content, accent = accent)
             val prior = previous
             val oldQueue = prior?.content?.queue
             val queue = current.content.queue
@@ -45,7 +45,7 @@ internal suspend fun updateWidgetsOnContentChange(context: Context, appGraph: Ap
             )
             if (prior == current) return@collectLatest
             val widgets = when {
-                prior == null || prior.accentHex != current.accentHex ||
+                prior == null || prior.accent != current.accent ||
                     prior.content.progress != current.content.progress -> allWidgets
                 oldQueue?.workspaceId != queue?.workspaceId || oldQueue?.dueCount != queue?.dueCount ||
                     oldQueue?.newCount != queue?.newCount -> countWidgets

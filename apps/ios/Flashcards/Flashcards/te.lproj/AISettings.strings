@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "ఇష్టమైన రంగు";
 "settings.accentColor.invalidHex" = "ఆరు హెక్సాడెసిమల్ అంకెలతో #RRGGBB రూపంలో రంగును నమోదు చేయండి.";
 "settings.accentColor.premiumNote" = "ఇష్టమైన హైలైట్ రంగులు Premiumతో అందుబాటులో ఉంటాయి. Premium సక్రియంగా ఉన్నప్పుడు మీరు సేవ్ చేసిన రంగు తిరిగి వస్తుంది.";
+"settings.accentTextColor.title" = "హైలైట్ రంగు నేపథ్యంలో టెక్స్ట్";
+"settings.accentTextColor.automatic" = "ఆటోమేటిక్";
+"settings.accentTextColor.black" = "నలుపు";
+"settings.accentTextColor.white" = "తెలుపు";
+"settings.accentTextColor.warning" = "కాంట్రాస్ట్ తక్కువగా ఉంది. ఈ టెక్స్ట్‌ను చదవడం కష్టంగా ఉండవచ్చు.";
+"settings.accentTextColor.error" = "టెక్స్ట్ రంగును సేవ్ చేయడం సాధ్యపడలేదు. మళ్లీ ప్రయత్నించండి.";
 "settings.reviewAnimations.premiumNote" = "పునశ్చరణ యానిమేషన్‌లను ఆఫ్ చేయడం Premiumతో అందుబాటులో ఉంటుంది. Premium సక్రియంగా ఉన్నప్పుడు మీరు సేవ్ చేసిన సెట్టింగ్ తిరిగి వస్తుంది.";
 "settings.aiChatSuggestions.premiumNote" = "AI చాట్ సూచనలను ఆఫ్ చేయడం Premiumతో అందుబాటులో ఉంటుంది. Premium సక్రియంగా ఉన్నప్పుడు మీరు సేవ్ చేసిన సెట్టింగ్ తిరిగి వస్తుంది.";
 "settings.appIcon.title" = "యాప్ ఐకాన్";

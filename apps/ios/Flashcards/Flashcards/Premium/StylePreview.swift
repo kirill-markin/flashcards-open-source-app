@@ -11,6 +11,7 @@ struct StylePreview: Codable, Equatable, Identifiable, Sendable {
     let expiresAt: Date
     var theme: AccountThemeSelection?
     var accentColor: AccountAccentColor?
+    var accentTextColor: AccountAccentTextColor?
     var reviewReactionAnimationsEnabled: Bool?
     var aiChatComposerSuggestionsEnabled: Bool?
     var appIcon: AppIconOption?
@@ -24,6 +25,7 @@ struct StylePreview: Codable, Equatable, Identifiable, Sendable {
         var settings: [AnalyticsStyleEntryPoint] = []
         if self.theme != nil { settings.append(.theme) }
         if self.accentColor != nil { settings.append(.accentColor) }
+        if self.accentTextColor != nil { settings.append(.accentTextColor) }
         if self.reviewReactionAnimationsEnabled != nil { settings.append(.reviewAnimations) }
         if self.aiChatComposerSuggestionsEnabled != nil { settings.append(.aiChatSuggestions) }
         if self.appIcon != nil { settings.append(.appIcon) }
@@ -32,6 +34,7 @@ struct StylePreview: Codable, Equatable, Identifiable, Sendable {
 
     func hasSameSettings(as other: StylePreview) -> Bool {
         self.theme == other.theme && self.accentColor == other.accentColor
+            && self.accentTextColor == other.accentTextColor
             && self.reviewReactionAnimationsEnabled == other.reviewReactionAnimationsEnabled
             && self.aiChatComposerSuggestionsEnabled == other.aiChatComposerSuggestionsEnabled
             && self.appIcon == other.appIcon
@@ -42,12 +45,13 @@ struct StylePreview: Codable, Equatable, Identifiable, Sendable {
     }
 
     var accountPatch: AccountPreferencesPatchRequest? {
-        guard self.theme != nil || self.accentColor != nil || self.reviewReactionAnimationsEnabled != nil
-            || self.aiChatComposerSuggestionsEnabled != nil else {
+        guard self.theme != nil || self.accentColor != nil || self.accentTextColor != nil
+            || self.reviewReactionAnimationsEnabled != nil || self.aiChatComposerSuggestionsEnabled != nil else {
             return nil
         }
         var patch = AccountPreferencesPatchRequest(
             accentColor: self.accentColor,
+            accentTextColor: self.accentTextColor,
             reviewReactionAnimationsEnabled: self.reviewReactionAnimationsEnabled,
             aiChatSuggestionsEnabled: self.aiChatComposerSuggestionsEnabled
         )
@@ -64,12 +68,15 @@ struct StylePreview: Codable, Equatable, Identifiable, Sendable {
 struct StylePreviewWriteAttempt: Codable, Equatable, Sendable {
     let theme: AccountThemeSelection
     let accentColor: AccountAccentColor
+    private let savedAccentTextColor: AccountAccentTextColor?
+    var accentTextColor: AccountAccentTextColor { self.savedAccentTextColor ?? .automatic }
     let reviewReactionAnimationsEnabled: Bool
     var rejected = false
 
     init(_ preferences: AccountPreferences) {
         self.theme = AccountThemeSelection(theme: preferences.theme, followSystemAppearance: preferences.followSystemAppearance)
         self.accentColor = preferences.accentColor
+        self.savedAccentTextColor = preferences.accentTextColor
         self.reviewReactionAnimationsEnabled = preferences.reviewReactionAnimationsEnabled
     }
 }
@@ -111,6 +118,7 @@ struct StylePreviewPurchase: Codable, Equatable, Sendable {
 
         selection.theme = remaining(selection.theme, \.theme, "theme")
         selection.accentColor = remaining(selection.accentColor, \.accentColor, "accentColor")
+        selection.accentTextColor = remaining(selection.accentTextColor, \.accentTextColor, "accentTextColor")
         selection.reviewReactionAnimationsEnabled = remaining(
             selection.reviewReactionAnimationsEnabled, \.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled"
         )

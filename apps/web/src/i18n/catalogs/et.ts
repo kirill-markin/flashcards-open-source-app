@@ -122,6 +122,14 @@ const etCatalog: TranslationCatalog = {
     gold: "Kuldne",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Tekst rõhuvärvi taustal",
+    automatic: "Automaatne",
+    black: "Must",
+    white: "Valge",
+    warning: "Madal kontrast. Seda teksti võib olla raske lugeda.",
+    error: "Teksti värvi ei saanud salvestada. Proovi uuesti.",
+  },
   premium: {
     title: "Premium on peagi saadaval",
     unavailable: "Tellimused pole veel saadaval.",

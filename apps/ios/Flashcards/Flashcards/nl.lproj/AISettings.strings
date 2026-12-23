@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Eigen kleur";
 "settings.accentColor.invalidHex" = "Voer een kleur in als #RRGGBB, met zes hexadecimale cijfers.";
 "settings.accentColor.premiumNote" = "Eigen accentkleuren zijn beschikbaar met Premium. Je opgeslagen kleur keert terug wanneer Premium actief is.";
+"settings.accentTextColor.title" = "Tekst op de accentkleur";
+"settings.accentTextColor.automatic" = "Automatisch";
+"settings.accentTextColor.black" = "Zwart";
+"settings.accentTextColor.white" = "Wit";
+"settings.accentTextColor.warning" = "Laag contrast. Deze tekst is mogelijk moeilijk te lezen.";
+"settings.accentTextColor.error" = "De tekstkleur kon niet worden opgeslagen. Probeer het opnieuw.";
 "settings.reviewAnimations.premiumNote" = "Herhaalanimaties uitzetten is beschikbaar met Premium. Je opgeslagen instelling keert terug wanneer Premium actief is.";
 "settings.aiChatSuggestions.premiumNote" = "AI-chatsuggesties uitzetten is beschikbaar met Premium. Je opgeslagen instelling keert terug wanneer Premium actief is.";
 "settings.appIcon.title" = "Appicoon";

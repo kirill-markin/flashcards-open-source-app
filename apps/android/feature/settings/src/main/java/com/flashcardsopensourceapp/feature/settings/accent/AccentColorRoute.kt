@@ -70,7 +70,7 @@ private val accentPresets: List<AccentPreset> = listOf(
 
 @Composable
 fun AccentColorRoute(
-    uiState: AccentColorUiState,
+    uiState: AccentColorUiState<String>,
     effectiveColor: String,
     expiredPreviewId: String?,
     onSelectColor: (String) -> Unit,
@@ -87,7 +87,7 @@ fun AccentColorRoute(
 
 @Composable
 fun AccentColorRoute(
-    uiState: AccentColorUiState,
+    uiState: AccentColorUiState<String>,
     effectiveColor: String,
     currentPreviewColor: () -> String?,
     onSelectColor: (String) -> Unit,
@@ -119,6 +119,11 @@ fun AccentColorRoute(
         ) {
             item {
                 Text(stringResource(R.string.settings_accent_selected, currentColor()))
+            }
+            if (!isCustomDialogVisible) {
+                styles.manualAccentTextSample?.let { sample ->
+                    item { AccentTextSample(sample) }
+                }
             }
             uiState.errorMessage?.let { message ->
                 item {
@@ -243,7 +248,12 @@ private fun CustomAccentColorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState())
                     .testTag("settings.accent.customDialog")
             ) {
-                AccentSwatch(color = color)
+                val sample = styles.manualAccentTextSample
+                if (sample == null) {
+                    AccentSwatch(color = color)
+                } else {
+                    AccentTextSample(sample)
+                }
                 val selectedPreset = accentPresets.firstOrNull { preset -> preset.color == color }
                 Text(stringResource(selectedPreset?.label ?: R.string.settings_accent_custom))
                 Text(stringResource(R.string.settings_accent_selected, color))

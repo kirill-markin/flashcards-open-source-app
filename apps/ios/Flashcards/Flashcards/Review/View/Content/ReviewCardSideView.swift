@@ -12,6 +12,7 @@ struct ReviewCardSideCopyRequest: Equatable {
 }
 
 struct ReviewCardSideView: View {
+    @Environment(\.appAccentForeground) private var accentForeground
     let label: String
     let content: ReviewRenderedContent
     let sourceText: String
@@ -225,7 +226,7 @@ struct ReviewCardSideView: View {
                 Button(action: self.onOpenAi) {
                     Text(String(localized: "AI", table: reviewCardsStringsTableName))
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(self.aiButtonAccentColor.contrastingForegroundColor)
+                        .foregroundStyle(self.accentForeground)
                         // "AI" fits inside the shared circle; a long translation widens it at the same height.
                         .padding(.horizontal, 6)
                         .frame(minWidth: self.actionDiameter, minHeight: self.actionDiameter)

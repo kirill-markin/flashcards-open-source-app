@@ -84,12 +84,13 @@ private struct DisplayedAccountAccent: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme: ColorScheme
 
     func body(content: Content) -> some View {
-        let color = self.store.displayedAccountAccentColor(colorScheme: self.colorScheme).color
+        let accent = self.store.displayedAccountAccentColor(colorScheme: self.colorScheme)
         content
-            .appAccent(color)
+            .appAccent(accent.color)
+            .environment(\.appAccentForeground, self.store.selectedAccountAccentTextColor.resolved(on: accent).color)
             #if targetEnvironment(macCatalyst)
             .background {
-                MacWindowAccent(color: UIColor(color))
+                MacWindowAccent(color: UIColor(accent.color))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }

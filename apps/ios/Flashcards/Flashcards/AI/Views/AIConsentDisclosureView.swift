@@ -34,13 +34,15 @@ struct AIConsentDisclosureView: View {
                         .disabled(self.store.aiConsent.isSaving)
                         .accessibilityIdentifier(UITestIdentifier.aiConsentRetryButton)
                     }
-                    Button(aiSettingsLocalized("ai.consent.allowDataSharing", "Allow AI data sharing")) {
+                    Button {
                         guard self.canChangeConsent() else { return }
                         if self.store.hasAIDataSharingConsent {
                             self.onAllowed()
                         } else {
                             self.store.allowAIDataSharing(disclosure: self.disclosure)
                         }
+                    } label: {
+                        Text(aiSettingsLocalized("ai.consent.allowDataSharing", "Allow AI data sharing")).accentButtonLabel()
                     }
                     .nativeProminentActionButtonStyle()
                     .disabled(self.store.aiConsent.isSaving)

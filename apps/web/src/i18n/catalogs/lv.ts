@@ -122,6 +122,14 @@ const lvCatalog: TranslationCatalog = {
     gold: "Zeltaina",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Teksts uz akcenta krāsas fona",
+    automatic: "Automātiski",
+    black: "Melna",
+    white: "Balta",
+    warning: "Zems kontrasts. Šo tekstu var būt grūti izlasīt.",
+    error: "Neizdevās saglabāt teksta krāsu. Mēģiniet vēlreiz.",
+  },
   premium: {
     title: "Premium būs pieejams drīzumā",
     unavailable: "Abonementi vēl nav pieejami.",

@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Vlastní barva";
 "settings.accentColor.invalidHex" = "Zadejte barvu ve formátu #RRGGBB se šesti šestnáctkovými číslicemi.";
 "settings.accentColor.premiumNote" = "Vlastní barvy zvýraznění jsou dostupné s Premium. Uložená barva se vrátí, jakmile bude Premium aktivní.";
+"settings.accentTextColor.title" = "Text na barvě zvýraznění";
+"settings.accentTextColor.automatic" = "Automaticky";
+"settings.accentTextColor.black" = "Černá";
+"settings.accentTextColor.white" = "Bílá";
+"settings.accentTextColor.warning" = "Nízký kontrast. Tento text může být špatně čitelný.";
+"settings.accentTextColor.error" = "Barvu textu se nepodařilo uložit. Zkuste to znovu.";
 "settings.reviewAnimations.premiumNote" = "Vypnutí animací při opakování je dostupné s Premium. Uložené nastavení se vrátí, jakmile bude Premium aktivní.";
 "settings.aiChatSuggestions.premiumNote" = "Vypnutí návrhů pro chat s AI je dostupné s Premium. Uložené nastavení se vrátí, jakmile bude Premium aktivní.";
 "settings.appIcon.title" = "Ikona aplikace";

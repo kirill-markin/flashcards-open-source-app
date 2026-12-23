@@ -1,7 +1,6 @@
 import { appOpenLaunchMatchSql } from "./appOpenDecisions";
 import { paywallContentVersion } from "./attributionQuery";
-
-export const styleEntryPoints = "('theme', 'accent_color', 'review_animations', 'ai_chat_suggestions', 'app_icon')";
+import { styleEntryPoints } from "./query";
 
 export const trackedStepsSql = `tracked_steps AS MATERIALIZED (
   SELECT * FROM event_rows

@@ -65,6 +65,7 @@ export const settingsLanguageRoute: string = "/settings/language";
 export const settingsLeaderboardParticipationRoute: string = "/settings/leaderboard-participation";
 export const settingsThemeRoute: string = "/settings/theme";
 export const settingsAccentColorRoute: string = "/settings/accent-color";
+export const settingsAccentTextColorRoute: string = "/settings/accent-text-color";
 export const settingsReviewAnimationsRoute: string = "/settings/review-animations";
 export const settingsLaterRoute: string = "/settings/later";
 export const settingsPracticeRoute: string = "/settings/practice";

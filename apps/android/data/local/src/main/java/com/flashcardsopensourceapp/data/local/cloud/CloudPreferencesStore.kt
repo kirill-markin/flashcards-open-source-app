@@ -38,6 +38,10 @@ import com.flashcardsopensourceapp.data.local.model.sync.FirstCardAdditionReset
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.SavedAppLocale
+import com.flashcardsopensourceapp.data.local.watch.CompanionAccent
+import com.flashcardsopensourceapp.data.local.watch.WatchHandoffSignedInAccount
+import com.flashcardsopensourceapp.data.local.watch.WatchStyleReceipt
+import com.flashcardsopensourceapp.data.local.watch.defaultCompanionAccent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -99,6 +103,39 @@ internal class CloudMetadataPreferences(private val preferences: SharedPreferenc
             override fun commit(): Boolean = withWriteLock { editor.commit() }
             override fun apply() = withWriteLock { editor.apply() }
         }
+    }
+}
+
+internal class WatchStyleReceipts(private val localKey: String, private val phoneKey: String) {
+    fun recordLocal(editor: SharedPreferences.Editor) {
+        editor.putLong(localKey, System.currentTimeMillis())
+    }
+
+    fun clear(editor: SharedPreferences.Editor) {
+        editor.remove(localKey)
+        editor.remove(phoneKey)
+    }
+
+    fun current(preferences: SharedPreferences): WatchStyleReceipt? {
+        val received = preferences.getLong(localKey, 0L)
+        if (received == 0L) return null
+        return WatchStyleReceipt(received, (System.currentTimeMillis() - received).coerceAtLeast(0L))
+    }
+
+    fun acceptPhoneReceipt(
+        preferences: SharedPreferences,
+        editor: SharedPreferences.Editor,
+        receipt: WatchStyleReceipt?,
+        requestedAtMillis: Long
+    ): Boolean {
+        val local = preferences.getLong(localKey, 0L)
+        val phone = preferences.getLong(phoneKey, 0L)
+        if (receipt == null) return local == 0L && phone == 0L
+        if (receipt.receivedAtMillis <= phone) return false
+        // A watch refresh during the RPC or a blocked switch always wins.
+        if (local != 0L && receipt.ageMillis >= requestedAtMillis - local) return false
+        editor.putLong(phoneKey, receipt.receivedAtMillis)
+        return true
     }
 }
 
@@ -265,6 +302,28 @@ class CloudPreferencesStore(
     }.distinctUntilChanged()
 
     fun observeAccountPreferences(): Flow<AccountPreferences> = observedAccountPreferences
+
+    val confirmedAccent: StateFlow<CompanionAccent> = accountPreferencesStore.confirmedAccent
+
+    fun currentWatchAccent(): CompanionAccent {
+        val settings = currentCloudSettings()
+        val userId = settings.linkedUserId
+        if (settings.cloudState != CloudAccountState.LINKED || userId == null) return defaultCompanionAccent
+        return if (entitlementStore.canUseWatchStyles(userId)) confirmedAccent.value else defaultCompanionAccent
+    }
+
+    fun cacheWatchHandoffAccent(account: WatchHandoffSignedInAccount, requestedAtMillis: Long) {
+        check(currentCloudSettings().linkedUserId == account.linkedUserId) {
+            "Watch account changed before saving the accent."
+        }
+        accountPreferencesStore.saveWatchHandoffAccent(account, requestedAtMillis)
+    }
+
+    internal fun watchHandoffAccent(): Pair<CompanionAccent, WatchStyleReceipt?> =
+        accountPreferencesStore.watchHandoffAccent()
+
+    internal fun watchHandoffStyleAccess(): Pair<Boolean?, WatchStyleReceipt?> =
+        entitlementStore.watchHandoffStyleAccess()
 
     fun observeServerConfiguration(): StateFlow<CloudServiceConfiguration> {
         return serverConfigurationState.asStateFlow()
@@ -487,6 +546,7 @@ class CloudPreferencesStore(
                     authorizationHeader = authorizationHeader,
                     update = AccountPreferencesUpdate(
                         accentColor = null,
+                        accentTextColor = null,
                         theme = null,
                         followSystemAppearance = null,
                         reviewReactionAnimationsEnabled = null,

@@ -976,6 +976,12 @@
 "settings.accentColor.custom" = "पसंदीदा रंग";
 "settings.accentColor.invalidHex" = "छह हेक्साडेसिमल अंकों के साथ #RRGGBB के रूप में रंग दर्ज करें।";
 "settings.accentColor.premiumNote" = "पसंदीदा एक्सेंट रंग Premium के साथ उपलब्ध हैं। Premium सक्रिय होने पर आपका सहेजा गया रंग वापस आ जाता है।";
+"settings.accentTextColor.title" = "एक्सेंट रंग की पृष्ठभूमि पर टेक्स्ट";
+"settings.accentTextColor.automatic" = "स्वचालित";
+"settings.accentTextColor.black" = "काला";
+"settings.accentTextColor.white" = "सफ़ेद";
+"settings.accentTextColor.warning" = "कंट्रास्ट कम है। इस टेक्स्ट को पढ़ने में मुश्किल हो सकती है।";
+"settings.accentTextColor.error" = "टेक्स्ट का रंग सेव नहीं हो सका। फिर से कोशिश करें।";
 "settings.reviewAnimations.premiumNote" = "समीक्षा एनिमेशन बंद करना Premium के साथ उपलब्ध है। Premium सक्रिय होने पर आपकी सहेजी गई सेटिंग वापस आ जाती है।";
 "settings.aiChatSuggestions.premiumNote" = "AI चैट सुझाव बंद करना Premium के साथ उपलब्ध है। Premium सक्रिय होने पर आपकी सहेजी गई सेटिंग वापस आ जाती है।";
 "settings.appIcon.title" = "ऐप आइकन";

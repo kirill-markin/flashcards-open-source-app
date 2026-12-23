@@ -1,6 +1,7 @@
 import type { loadAiUsageStatus } from "../../aiUsage";
 import type { loadBrowserGuestAiTrialStatus } from "../../aiUsage/browserGuestTrial/repository";
 import type {
+  AccentTextColor,
   AccountPreferences,
   AccountTheme,
   AnalyticsConsentChoice,
@@ -85,6 +86,7 @@ export type AnalyticsPreferenceWriteOrigin = "user_action" | "reconciliation";
  */
 export type AccountPreferencesUpdate = Partial<ReviewTimingPreferences> & Readonly<{
   accentColor: string | null;
+  accentTextColor: AccentTextColor | null;
   theme: AccountTheme | null;
   followSystemAppearance: boolean | null;
   reviewReactionAnimationsEnabled: boolean | null;

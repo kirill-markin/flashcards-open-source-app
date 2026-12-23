@@ -976,6 +976,12 @@
 "settings.accentColor.custom" = "Eigene Farbe";
 "settings.accentColor.invalidHex" = "Gib eine Farbe als #RRGGBB mit sechs Hexadezimalziffern ein.";
 "settings.accentColor.premiumNote" = "Eigene Akzentfarben sind mit Premium verfügbar. Deine gespeicherte Farbe wird wieder verwendet, sobald Premium aktiv ist.";
+"settings.accentTextColor.title" = "Text auf Akzentfarbe";
+"settings.accentTextColor.automatic" = "Automatisch";
+"settings.accentTextColor.black" = "Schwarz";
+"settings.accentTextColor.white" = "Weiß";
+"settings.accentTextColor.warning" = "Geringer Kontrast. Dieser Text ist möglicherweise schwer zu lesen.";
+"settings.accentTextColor.error" = "Die Textfarbe konnte nicht gespeichert werden. Versuche es erneut.";
 "settings.reviewAnimations.premiumNote" = "Das Ausschalten der Wiederholungsanimationen ist mit Premium verfügbar. Deine gespeicherte Einstellung wird wieder verwendet, sobald Premium aktiv ist.";
 "settings.aiChatSuggestions.premiumNote" = "Das Ausschalten der KI-Chat-Vorschläge ist mit Premium verfügbar. Deine gespeicherte Einstellung wird wieder verwendet, sobald Premium aktiv ist.";
 "settings.appIcon.title" = "App-Symbol";

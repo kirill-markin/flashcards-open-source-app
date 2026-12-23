@@ -14,8 +14,8 @@ import {
   paywallContentVersion,
   paywallStepWindowDays,
 } from "./attributionQuery";
-import { openingCountsSql, playLaunchesSql, styleEntryPoints, trackedStepsSql } from "./paymentPathStepsSql";
-import { buildFreeChatCtes } from "./query";
+import { openingCountsSql, playLaunchesSql, trackedStepsSql } from "./paymentPathStepsSql";
+import { buildFreeChatCtes, styleEntryPoints } from "./query";
 
 export const paymentPathsReportLabel = "Payment paths";
 const stepWindow = `INTERVAL '${paywallStepWindowDays * 24} hours'`;

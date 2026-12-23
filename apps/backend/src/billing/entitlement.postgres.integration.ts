@@ -100,6 +100,7 @@ function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {
     userSettingsCreatedAt: "2026-01-01T00:00:00.000Z",
     preferences: {
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,

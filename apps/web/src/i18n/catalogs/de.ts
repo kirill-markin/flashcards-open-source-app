@@ -122,6 +122,14 @@ const deCatalog: TranslationCatalog = {
     gold: "Gold",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Text auf Akzentfarbe",
+    automatic: "Automatisch",
+    black: "Schwarz",
+    white: "Weiß",
+    warning: "Geringer Kontrast. Dieser Text ist möglicherweise schwer zu lesen.",
+    error: "Die Textfarbe konnte nicht gespeichert werden. Versuche es erneut.",
+  },
   premium: {
     title: "Premium kommt bald",
     unavailable: "Abonnements sind noch nicht verfügbar.",

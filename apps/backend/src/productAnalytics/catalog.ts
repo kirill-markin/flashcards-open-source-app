@@ -237,6 +237,7 @@ const productAnalyticsPurchaseErrorCodePattern = /^(storekit|play|stripe|app|nse
 const productAnalyticsStyleEntryPoints = [
   "theme",
   "accent_color",
+  "accent_text_color",
   "review_animations",
   "ai_chat_suggestions",
   "app_icon",

@@ -158,6 +158,7 @@ private fun ColumnScope.MonthCalendarWidgetLarge(content: WidgetProgressContent,
             context = context,
             weeks = weeks,
             accentArgb = widgetAccentColor().toArgb(),
+            reviewedLabelArgb = GlanceTheme.colors.onPrimary.getColor(context).toArgb(),
             firstDayOfWeek = content.firstDayOfWeek,
             size = widgetImageSize(
                 context = context,

@@ -115,6 +115,7 @@ extension FlashcardsStore {
         if case .catalogImport = reviewFilter, !request.supportsCatalogImport {
             reviewFilter = .allCards
         }
+        let accent = self.savedCompanionAccent
         return WatchHandoffReplyResult(
             reply: .signedIn(
                 WatchHandoffSignedInAccount(
@@ -122,7 +123,10 @@ extension FlashcardsStore {
                     linkedUserId: account.linkedUserId,
                     email: account.email,
                     workspaceId: account.workspaceId,
-                    reviewFilter: makePersistedReviewFilter(reviewFilter: reviewFilter)
+                    reviewFilter: makePersistedReviewFilter(reviewFilter: reviewFilter),
+                    accentColor: accent.color,
+                    accentTextColor: accent.textColor,
+                    styleAccess: self.watchStyleAccess(userId: account.linkedUserId)
                 )
             ),
             reason: .signedIn,

@@ -230,11 +230,13 @@ export async function applyConfirmedStylePreview(
       if (hasPendingStyleEdit(userId, fields)) return "pending";
       const theme = pending.includes("theme") ? changes.theme : undefined;
       const accentColor = pending.includes("accentColor") ? changes.accent_color : undefined;
+      const accentTextColor = pending.includes("accentTextColor") ? changes.accent_text_color : undefined;
       const reviewReactionAnimationsEnabled = pending.includes("reviewReactionAnimationsEnabled") ? changes.review_animations : undefined;
       const aiChatSuggestionsEnabled = pending.includes("aiChatSuggestionsEnabled") ? changes.ai_chat_suggestions : undefined;
       const update: AccountPreferencesUpdate = {
         ...(theme === undefined ? {} : themeSelectionUpdate(theme)),
         ...(accentColor === undefined ? {} : { accentColor }),
+        ...(accentTextColor === undefined ? {} : { accentTextColor }),
         ...(reviewReactionAnimationsEnabled === undefined ? {} : { reviewReactionAnimationsEnabled }),
         ...(aiChatSuggestionsEnabled === undefined ? {} : {
           aiChatSuggestionsEnabled, legacySuggestionsSource: "checkout", expectedSuggestionsRevision,
@@ -245,6 +247,7 @@ export async function applyConfirmedStylePreview(
         const { preferences } = pending.length === 0 ? await readAccountSession(userId, signal) : await send(update);
         if ((theme !== undefined && readThemeSelection(preferences) !== theme)
           || (accentColor !== undefined && preferences.accentColor !== accentColor)
+          || (accentTextColor !== undefined && preferences.accentTextColor !== accentTextColor)
           || (reviewReactionAnimationsEnabled !== undefined && preferences.reviewReactionAnimationsEnabled !== reviewReactionAnimationsEnabled)) {
           throw new Error("The server did not confirm the requested style preferences.");
         }

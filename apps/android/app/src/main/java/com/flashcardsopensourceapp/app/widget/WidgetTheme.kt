@@ -17,8 +17,10 @@ import androidx.glance.material3.ColorProviders
 import com.flashcardsopensourceapp.app.FlashcardsApplication
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsDarkColorScheme
+import com.flashcardsopensourceapp.core.ui.theme.accentContentColor
 import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
-import com.flashcardsopensourceapp.data.local.model.sync.defaultAccentColor
+import com.flashcardsopensourceapp.data.local.watch.CompanionAccent
+import com.flashcardsopensourceapp.data.local.watch.defaultCompanionAccent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -27,21 +29,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 
-internal data class StyledWidgetContent<T>(val content: T, val accentHex: String)
+internal data class StyledWidgetContent<T>(val content: T, val accent: CompanionAccent)
 
 internal fun <T> observeStyledWidgetContent(appGraph: AppGraph, content: Flow<T>): Flow<StyledWidgetContent<T>> {
-    val accountRepository = appGraph.cloudAccountRepository
     return combine(
         content,
-        accountRepository.observeAccountPreferences(),
-        accountRepository.observeEntitlement()
-    ) { widgetContent, preferences, entitlement ->
-        val accentHex: String = if (canUseLocalPremiumFeatures(entitlement = entitlement)) {
-            preferences.accentColor
-        } else {
-            defaultAccentColor
-        }
-        StyledWidgetContent(content = widgetContent, accentHex = accentHex)
+        appGraph.confirmedAccent,
+        appGraph.cloudAccountRepository.observeEntitlement()
+    ) { widgetContent, accent, entitlement ->
+        StyledWidgetContent(
+            content = widgetContent,
+            accent = if (canUseLocalPremiumFeatures(entitlement)) accent else defaultCompanionAccent
+        )
     }.distinctUntilChanged()
 }
 
@@ -62,13 +61,13 @@ internal suspend fun <T> GlanceAppWidget.provideStyledWidgetContent(
     val initialContent = contentFlow.first()
     provideContent {
         val state by contentFlow.collectAsState(initial = initialContent)
-        val accentHex: String = state?.accentHex ?: defaultAccentColor
-        val colors = remember(accentHex) {
-            val accentArgb: Int = visibleWidgetAccent(accentArgb = accentHex.toColorInt())
+        val accent = state?.accent ?: defaultCompanionAccent
+        val colors = remember(accent) {
+            val fill = Color(visibleWidgetAccent(accentArgb = accent.color.toColorInt()))
             ColorProviders(
                 scheme = FlashcardsDarkColorScheme.copy(
-                    primary = Color(accentArgb),
-                    onPrimary = Color(widgetFillLabelArgb(fillArgb = accentArgb))
+                    primary = fill,
+                    onPrimary = accentContentColor(fill, accent.textColor.overrideArgb)
                 )
             )
         }
@@ -112,14 +111,7 @@ internal fun widgetFillOnSurfaceArgb(fillArgb: Int): Int {
 }
 
 internal fun widgetFillLabelArgb(fillArgb: Int): Int {
-    val fillOnSurface: Int = widgetFillOnSurfaceArgb(fillArgb = fillArgb)
-    val black: Int = Color.Black.toArgb()
-    val white: Int = Color.White.toArgb()
-    return if (ColorUtils.calculateContrast(black, fillOnSurface) >= ColorUtils.calculateContrast(white, fillOnSurface)) {
-        black
-    } else {
-        white
-    }
+    return accentContentColor(fill = Color(widgetFillOnSurfaceArgb(fillArgb)), overrideArgb = null).toArgb()
 }
 
 internal fun widgetFillOutlineArgb(fillArgb: Int): Int {

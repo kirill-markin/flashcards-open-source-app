@@ -122,6 +122,14 @@ const daCatalog: TranslationCatalog = {
     gold: "Guld",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Tekst på accentfarven",
+    automatic: "Automatisk",
+    black: "Sort",
+    white: "Hvid",
+    warning: "Lav kontrast. Teksten kan være svær at læse.",
+    error: "Tekstfarven kunne ikke gemmes. Prøv igen.",
+  },
   premium: {
     title: "Premium kommer snart",
     unavailable: "Abonnementer er endnu ikke tilgængelige.",

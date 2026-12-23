@@ -122,6 +122,14 @@ const urCatalog: TranslationCatalog = {
     gold: "سنہری",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "نمایاں رنگ کے پس منظر پر متن",
+    automatic: "خودکار",
+    black: "سیاہ",
+    white: "سفید",
+    warning: "کنٹراسٹ کم ہے۔ یہ متن پڑھنا مشکل ہو سکتا ہے۔",
+    error: "متن کا رنگ محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+  },
   premium: {
     title: "Premium جلد آ رہا ہے",
     unavailable: "سبسکرپشنز ابھی دستیاب نہیں ہیں۔",

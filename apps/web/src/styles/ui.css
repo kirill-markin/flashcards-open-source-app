@@ -35,13 +35,13 @@
   border-color: var(--accent);
   background: var(--accent);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  color: #fff5f2;
+  color: var(--on-accent);
 }
 
 .review-progress-badge-active:hover {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff5f2;
+  color: var(--on-accent);
 }
 
 .review-leaderboard-shortcut {
@@ -93,7 +93,7 @@
 }
 
 .review-progress-badge-active .review-progress-freeze-indicator {
-  color: #e8f8ff;
+  color: inherit;
 }
 
 .review-progress-freeze-indicator .review-progress-badge-icon {
@@ -267,6 +267,9 @@
   font-family: inherit;
   cursor: pointer;
   text-decoration: none;
+}
+
+.ghost-btn {
   transition:
     transform 140ms ease,
     background 140ms ease,
@@ -276,14 +279,16 @@
 }
 
 .primary-btn {
+  transition: transform 140ms ease;
   background: var(--accent);
-  color: #fff5f2;
+  color: var(--on-accent);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-.primary-btn:hover {
+.primary-btn:hover:not(:disabled),
+.primary-btn:focus-visible {
   background: var(--accent-strong);
-  color: #fff5f2;
+  color: var(--on-accent-strong);
   transform: translateY(-1px);
 }
 
@@ -299,7 +304,18 @@
   color: var(--text);
 }
 
-.primary-btn:disabled,
+.primary-btn:focus-visible,
+.review-progress-badge-active:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.primary-btn:disabled {
+  cursor: default;
+  box-shadow: none;
+  border: 1px dashed currentColor;
+}
+
 .ghost-btn:disabled {
   opacity: 0.55;
   cursor: default;

@@ -79,7 +79,8 @@ final class FlashcardsStore {
     var firstCardAdditionOnboardingCompleted: Bool? = nil
     var serverSupportsFirstCardAdditionOnboarding: Bool? = nil
     var accountPreferences: AccountPreferences
-    var pendingAccentColor: PendingAccountAccentColor? = nil
+    var pendingAccentColor: PendingAccountAccent<AccountAccentColor>? = nil
+    var pendingAccentTextColor: PendingAccountAccent<AccountAccentTextColor>? = nil
     @ObservationIgnored var isAccentColorSaveScheduled: Bool = false
     /// Users whose app language this process already tried to save; a failure waits for the next launch.
     @ObservationIgnored var attemptedAppLanguageSaveUserIds: Set<String> = []
@@ -249,6 +250,7 @@ final class FlashcardsStore {
         didSet {
             if oldValue != self.accountPreferencesIdentityKey {
                 self.pendingAccentColor = nil
+                self.pendingAccentTextColor = nil
                 self.accentColorIdentityGeneration += 1
             }
         }
@@ -822,6 +824,17 @@ final class FlashcardsStore {
             self.captureTechnicalErrorForVisiblePresentation(error: presentationError)
         }
         self.presentedTechnicalError = presentation
+    }
+
+    func presentAccentTextColorError(_ error: Error) {
+        guard !isRequestCancellationError(error: error) else { return }
+        let presentation = self.makeTechnicalErrorPresentation(action: Flashcards.makeTechnicalErrorAction(error: error))
+        self.presentedTechnicalError = TechnicalErrorPresentation(
+            id: presentation.id,
+            title: presentation.title,
+            message: aiSettingsLocalized("settings.accentTextColor.error", "Couldn’t save the text color. Try again."),
+            technicalDetails: presentation.technicalDetails
+        )
     }
 
     func makeTechnicalErrorPresentation(action: TechnicalErrorAction) -> TechnicalErrorPresentation {

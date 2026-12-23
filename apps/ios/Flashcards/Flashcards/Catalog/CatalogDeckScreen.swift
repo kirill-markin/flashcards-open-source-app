@@ -13,6 +13,7 @@ private enum CatalogDeckPreviewState {
 /// A public deck's page: the index fields at once, then its description and first cards.
 /// "Study this deck" installs it into the current workspace and opens Review on its root tag.
 struct CatalogDeckScreen: View {
+    @Environment(\.appAccentForeground) private var accentForeground
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(CatalogIndexStore.self) private var catalog: CatalogIndexStore
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
@@ -149,12 +150,13 @@ struct CatalogDeckScreen: View {
             HStack(spacing: 8) {
                 if self.isStudying {
                     ProgressView()
-                        .tint(.white)
+                        .tint(self.accentForeground)
                 }
                 Text(String(localized: "catalog.deck.study", table: catalogStringsTableName))
                     .font(.headline)
             }
             .frame(maxWidth: .infinity, minHeight: appMinimumTouchTarget)
+            .accentButtonLabel()
         }
         .buttonStyle(.borderedProminent)
         // Not disabled while busy: the dimmed disabled fill hides the spinner, and study() ignores repeat taps.

@@ -122,6 +122,14 @@ const guCatalog: TranslationCatalog = {
     gold: "સોનેરી",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "ઍક્સેન્ટ રંગની પૃષ્ઠભૂમિ પરનું લખાણ",
+    automatic: "સ્વચાલિત",
+    black: "કાળો",
+    white: "સફેદ",
+    warning: "કોન્ટ્રાસ્ટ ઓછો છે. આ લખાણ વાંચવામાં મુશ્કેલી પડી શકે છે.",
+    error: "લખાણનો રંગ સાચવી શકાયો નથી. ફરી પ્રયાસ કરો.",
+  },
   premium: {
     title: "Premium ટૂંક સમયમાં આવી રહ્યું છે",
     unavailable: "સબ્સ્ક્રિપ્શન હજી ઉપલબ્ધ નથી.",

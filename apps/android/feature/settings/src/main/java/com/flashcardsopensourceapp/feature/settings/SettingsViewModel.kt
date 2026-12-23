@@ -247,6 +247,7 @@ class SettingsViewModel(
                 cloudAccountRepository.updateAccountPreferences(
                     update = AccountPreferencesUpdate(
                         accentColor = null,
+                        accentTextColor = null,
                         theme = null,
                         followSystemAppearance = null,
                         reviewReactionAnimationsEnabled = reviewReactionAnimationsEnabled,

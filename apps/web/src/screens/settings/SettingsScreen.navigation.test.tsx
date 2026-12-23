@@ -116,6 +116,7 @@ function createAppData(): Mutable<AppDataContextValue> {
       csrfToken: "csrf-token-1",
       preferences: {
         accentColor: "#FF6719",
+        accentTextColor: "automatic",
         theme: "dark",
         followSystemAppearance: false,
         reviewReactionAnimationsEnabled: true,
@@ -172,6 +173,7 @@ function createAppData(): Mutable<AppDataContextValue> {
     setFirstCardAdditionOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
     refreshAccountPreferences: vi.fn(async () => ({
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
@@ -368,6 +370,7 @@ describe("SettingsScreen navigation", () => {
       "settings-row-subscription",
       "settings-row-theme",
       "settings-row-accent-color",
+      "settings-row-accent-text-color",
       "settings-row-review-animations",
       "settings-row-ai-chat-suggestions",
       "settings-row-review-reminders",
@@ -403,7 +406,8 @@ describe("SettingsScreen navigation", () => {
     expect(rowIndex("settings-row-account-status")).toBeLessThan(rowIndex("settings-row-current-workspace"));
     expect(rowIndex("settings-row-current-workspace")).toBeLessThan(rowIndex("settings-row-theme"));
     expect(rowIndex("settings-row-theme")).toBeLessThan(rowIndex("settings-row-accent-color"));
-    expect(rowIndex("settings-row-accent-color")).toBeLessThan(rowIndex("settings-row-review-animations"));
+    expect(rowIndex("settings-row-accent-color")).toBeLessThan(rowIndex("settings-row-accent-text-color"));
+    expect(rowIndex("settings-row-accent-text-color")).toBeLessThan(rowIndex("settings-row-review-animations"));
     expect(rowIndex("settings-row-review-animations")).toBeLessThan(rowIndex("settings-row-ai-chat-suggestions"));
     expect(rowIndex("settings-row-ai-chat-suggestions")).toBeLessThan(rowIndex("settings-row-review-reminders"));
     expect(rowIndex("settings-row-review-reminders")).toBeLessThan(rowIndex("settings-row-leaderboard-participation"));

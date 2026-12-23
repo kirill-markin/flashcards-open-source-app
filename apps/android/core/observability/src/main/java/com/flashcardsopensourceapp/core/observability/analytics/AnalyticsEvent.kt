@@ -386,6 +386,7 @@ enum class AnalyticsPaywallEntryPoint(val wireValue: String) {
     CHAT_RESULT(wireValue = "chat_result"),
     THEME(wireValue = "theme"),
     ACCENT_COLOR(wireValue = "accent_color"),
+    ACCENT_TEXT_COLOR(wireValue = "accent_text_color"),
     REVIEW_ANIMATIONS(wireValue = "review_animations"),
     AI_CHAT_SUGGESTIONS(wireValue = "ai_chat_suggestions"),
     APP_ICON(wireValue = "app_icon"),
@@ -396,6 +397,7 @@ enum class AnalyticsPaywallEntryPoint(val wireValue: String) {
 enum class AnalyticsStyleEntryPoint(val wireValue: String) {
     THEME(AnalyticsPaywallEntryPoint.THEME.wireValue),
     ACCENT_COLOR(AnalyticsPaywallEntryPoint.ACCENT_COLOR.wireValue),
+    ACCENT_TEXT_COLOR(AnalyticsPaywallEntryPoint.ACCENT_TEXT_COLOR.wireValue),
     REVIEW_ANIMATIONS(AnalyticsPaywallEntryPoint.REVIEW_ANIMATIONS.wireValue),
     AI_CHAT_SUGGESTIONS(AnalyticsPaywallEntryPoint.AI_CHAT_SUGGESTIONS.wireValue),
     APP_ICON(AnalyticsPaywallEntryPoint.APP_ICON.wireValue)

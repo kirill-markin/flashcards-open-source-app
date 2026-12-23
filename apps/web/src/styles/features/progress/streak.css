@@ -136,12 +136,12 @@ button.progress-streak-chip:focus-visible {
 
 .progress-streak-day-complete .progress-streak-marker {
   background: var(--accent);
-  color: #fff5f2;
+  color: var(--on-accent);
 }
 
 .progress-streak-day-today .progress-streak-marker {
   background: var(--accent);
-  color: #fff5f2;
+  color: var(--on-accent);
   font-weight: 700;
 }
 

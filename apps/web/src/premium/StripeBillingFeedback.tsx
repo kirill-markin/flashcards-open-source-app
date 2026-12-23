@@ -11,6 +11,7 @@ import { useI18n } from "../i18n";
 import { GuestSignIn } from "../screens/settings/account/guest/GuestSignIn";
 import { useEntitlementSnapshot } from "./entitlementStore";
 import { usePremiumPresenter, useReviewPaywallPresenter } from "./PremiumProvider";
+import { PreviewSelection } from "./PreviewSelection";
 import { isCheckoutCountryCovered, readPricingCountry } from "./regionalCountry";
 import { clearStripeEntryParams, isSamePremiumContinuation, sameStripePrice, type StripeIntent } from "./stripeIntent";
 import { readFrozenStylePreview, sameSelection, type StylePreview } from "./stylePreview";
@@ -117,12 +118,7 @@ export function StyleSelection({ preview, continuation }: Pick<CheckoutOption, "
   const { t } = useI18n();
   const changes = selectedStyleChanges(preview, continuation);
   if (changes === null) return <p>{t("paywall.noStyleChanges")}</p>;
-  return <ul className="style-preview-selection">
-    {changes.theme === undefined ? null : <li>{t("themeSettings.title")} · {t(`themeSettings.${changes.theme}`)}</li>}
-    {changes.accent_color === undefined ? null : <li>{t("accentColorSettings.title")} · <bdi dir="ltr">{changes.accent_color}</bdi></li>}
-    {changes.review_animations === undefined ? null : <li>{t("reviewAnimationsSettings.title")} · {t(changes.review_animations ? "common.on" : "common.off")}</li>}
-    {changes.ai_chat_suggestions === undefined ? null : <li>{t("aiChatSuggestionsSettings.title")} · {t(changes.ai_chat_suggestions ? "common.on" : "common.off")}</li>}
-  </ul>;
+  return <PreviewSelection changes={changes} />;
 }
 
 export function currentStripePrice(billing: StripeBilling, product: StripeProduct): StripeIntent["price"] {

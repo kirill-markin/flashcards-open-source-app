@@ -122,6 +122,14 @@ const slCatalog: TranslationCatalog = {
     gold: "Zlata",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Besedilo na ozadju v barvi poudarka",
+    automatic: "Samodejno",
+    black: "Črna",
+    white: "Bela",
+    warning: "Nizek kontrast. To besedilo je morda težko brati.",
+    error: "Barve besedila ni bilo mogoče shraniti. Poskusite znova.",
+  },
   premium: {
     title: "Premium prihaja kmalu",
     unavailable: "Naročnine še niso na voljo.",

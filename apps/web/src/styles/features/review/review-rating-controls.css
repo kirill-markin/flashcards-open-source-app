@@ -121,12 +121,19 @@
   gap: 4px;
   padding: 8px 10px;
   text-align: center;
-  color: #fff6f3;
+  color: var(--on-accent);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-.rating-btn:hover {
+.rating-btn:enabled:hover,
+.rating-btn:focus-visible {
   background: var(--accent-strong);
+  color: var(--on-accent-strong);
+}
+
+.rating-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 .rating-btn-title-row {
@@ -153,11 +160,12 @@
 .rating-btn-subtitle {
   font-size: 0.6875rem;
   overflow-wrap: anywhere;
-  color: rgba(255, 246, 243, 0.82);
 }
 
 .rating-btn:disabled {
-  opacity: 0.55;
+  box-shadow: none;
+  outline: 1px dashed currentColor;
+  outline-offset: -2px;
   cursor: default;
 }
 

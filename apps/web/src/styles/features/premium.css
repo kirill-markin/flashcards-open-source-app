@@ -107,6 +107,11 @@
   border-inline-start: 5px solid var(--example-accent);
 }
 
+.premium-example .accent-text-sample {
+  background: var(--example-accent);
+  color: var(--example-text);
+}
+
 .premium-example-card,
 .premium-example-composer,
 .premium-example-ratings {
@@ -142,23 +147,13 @@
 }
 
 .premium-example[data-example-theme] {
-  --example-accent: var(--example-dark);
   background: #1c1c1e;
   color: #f6f6f8;
 }
 
 .premium-example[data-example-theme="light"] {
-  --example-accent: var(--example-light);
   background: #fff;
   color: #1d1d1f;
-}
-
-@media (prefers-color-scheme: light) {
-  .premium-example[data-example-theme="system"] {
-    --example-accent: var(--example-light);
-    background: #fff;
-    color: #1d1d1f;
-  }
 }
 
 .premium-example svg {
@@ -308,20 +303,27 @@
   background: var(--surface-pressed);
 }
 
-.premium-paid-button,
-.premium-dialog > .guest-sign-in-control .primary-btn {
-  background: #ff6719;
-  color: #170b04;
+.premium-paid-button {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .premium-paid-button:hover:not(:disabled),
-.premium-dialog > .guest-sign-in-control .primary-btn:hover:not(:disabled) {
-  background: #ff7a3d;
+.premium-paid-button:focus-visible {
+  background: var(--accent-strong);
+  color: var(--on-accent-strong);
 }
 
 .premium-plan-button:disabled {
-  opacity: 0.65;
   cursor: default;
+}
+
+.premium-paid-button:disabled {
+  border: 1px dashed currentColor;
+}
+
+.premium-free-button:disabled {
+  opacity: 0.65;
 }
 
 .premium-footer {

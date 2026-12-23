@@ -82,6 +82,7 @@ extension FlashcardsStore {
                 reviewHeadCards: databaseRead.reviewHeadCards,
                 pendingReviewCardIds: pendingReviewCardIds
             )
+            let accent = self.savedCompanionAccent
             let snapshot = WidgetSnapshot(
                 generatedAt: now,
                 workspaceId: workspaceId,
@@ -97,7 +98,8 @@ extension FlashcardsStore {
                     calendar: dueDayCalendar
                 ),
                 reviewSchedule: reviewSchedule,
-                accentColor: self.effectiveAccountAccentColor,
+                accentColor: accent.color,
+                accentTextColor: accent.textColor,
                 newCount: databaseRead.newCount,
                 nextCards: questions.rotating,
                 insights: widgetProgressSnapshot.flatMap { snapshot in
@@ -343,6 +345,7 @@ private func hasSameWidgetSnapshotContent(lhs: WidgetSnapshot, rhs: WidgetSnapsh
         && lhs.upcomingDueDays == rhs.upcomingDueDays
         && lhs.reviewSchedule == rhs.reviewSchedule
         && lhs.accentColor == rhs.accentColor
+        && lhs.accentTextColor == rhs.accentTextColor
         && lhs.newCount == rhs.newCount
         && lhs.nextCards == rhs.nextCards
         && lhs.insights == rhs.insights

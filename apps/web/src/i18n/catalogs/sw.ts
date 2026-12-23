@@ -122,6 +122,14 @@ const swCatalog: TranslationCatalog = {
     gold: "Dhahabu",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Maandishi kwenye mandharinyuma ya rangi ya msisitizo",
+    automatic: "Kiotomatiki",
+    black: "Nyeusi",
+    white: "Nyeupe",
+    warning: "Tofauti ya rangi ni ndogo. Huenda ikawa vigumu kusoma maandishi haya.",
+    error: "Haikuwezekana kuhifadhi rangi ya maandishi. Jaribu tena.",
+  },
   premium: {
     title: "Premium inakuja hivi karibuni",
     unavailable: "Usajili bado haupatikani.",

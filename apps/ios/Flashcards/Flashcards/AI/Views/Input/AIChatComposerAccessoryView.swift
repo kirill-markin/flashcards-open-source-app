@@ -29,6 +29,25 @@ private struct AIChatComposerInlineIcon: View {
 }
 #endif
 
+private struct AIChatComposerPrimaryIcon: View {
+    @Environment(\.appAccentColor) private var accent
+    @Environment(\.appAccentForeground) private var accentForeground
+    @Environment(\.isEnabled) private var isEnabled
+    let canStopResponse: Bool
+
+    var body: some View {
+        if self.canStopResponse {
+            Image(systemName: "stop.circle.fill").foregroundStyle(.red)
+        } else if self.isEnabled {
+            Image(systemName: "arrow.up.circle.fill")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(self.accentForeground, self.accent ?? .accentColor)
+        } else {
+            Image(systemName: "arrow.up.circle.fill").foregroundStyle(.tertiary)
+        }
+    }
+}
+
 extension View {
     /// Notices above the composer float over the transcript with nothing behind them, so they carry their own glass.
     @ViewBuilder
@@ -488,13 +507,12 @@ extension AIChatView {
                             height: aiChatComposerSendButtonVisualSize
                         )
                 } else {
-                    Image(systemName: self.chatStore.canStopResponse ? "stop.circle.fill" : "arrow.up.circle.fill")
+                    AIChatComposerPrimaryIcon(canStopResponse: self.chatStore.canStopResponse)
                         .font(.system(size: 28))
                         .frame(
                             width: aiChatComposerSendButtonVisualSize,
                             height: aiChatComposerSendButtonVisualSize
                         )
-                        .foregroundStyle(self.chatStore.canStopResponse ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tint))
                 }
             }
             #if targetEnvironment(macCatalyst)

@@ -122,6 +122,14 @@ const huCatalog: TranslationCatalog = {
     gold: "Arany",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Szöveg kiemelőszínű háttéren",
+    automatic: "Automatikus",
+    black: "Fekete",
+    white: "Fehér",
+    warning: "Alacsony kontraszt. Ez a szöveg nehezen olvasható lehet.",
+    error: "Nem sikerült menteni a szöveg színét. Próbáld újra.",
+  },
   premium: {
     title: "Hamarosan érkezik a Premium",
     unavailable: "Az előfizetések még nem érhetők el.",

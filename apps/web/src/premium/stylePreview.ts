@@ -7,7 +7,9 @@ import { parseStripeUuid } from "../apiContracts/stripeBilling";
 import { readBrowserGuestState } from "../appData/session/guest/browserGuestStorage";
 import { createBrowserUuidV4 } from "../browserUuid";
 import { getAppConfig } from "../config";
-import { defaultAccentColor, defaultAppTheme, type AppThemeSelection } from "../types/account";
+import {
+  accentTextColors, defaultAccentColor, defaultAccentTextColor, defaultAppTheme, type AccentTextColor, type AppThemeSelection,
+} from "../types/account";
 import { legacySuggestionsUnchanged } from "./legacyChatSuggestions";
 import { appThemeSelections } from "./themeSelection";
 
@@ -33,6 +35,7 @@ function purchaseKey(userId: string, captureId: string): string {
 type StyleValues = {
   theme: AppThemeSelection;
   accent_color: string;
+  accent_text_color: AccentTextColor;
   review_animations: boolean;
   ai_chat_suggestions: boolean;
 };
@@ -41,6 +44,7 @@ export type StyleSetting = keyof StyleValues;
 const defaults: StyleValues = {
   theme: defaultAppTheme,
   accent_color: defaultAccentColor,
+  accent_text_color: defaultAccentTextColor,
   review_animations: true,
   ai_chat_suggestions: true,
 };
@@ -66,6 +70,9 @@ function decodePreview(input: unknown): StylePreview {
     const color = parseString(changes.accent_color, endpoint, "accent_color");
     if (!/^#[0-9A-F]{6}$/.test(color)) throw new ApiContractError(endpoint, "accent_color", "uppercase #RRGGBB");
     parsed.accent_color = color;
+  }
+  if (changes.accent_text_color !== undefined) {
+    parsed.accent_text_color = parseEnum(changes.accent_text_color, endpoint, "accent_text_color", accentTextColors);
   }
   for (const key of ["review_animations", "ai_chat_suggestions"] as const) {
     if (changes[key] !== undefined) parsed[key] = parseBoolean(changes[key], endpoint, key);
@@ -279,6 +286,7 @@ function cloudFields({ changes }: StylePreview): ReadonlyArray<StylePreferenceFi
   const fields: Array<StylePreferenceField> = [];
   if (changes.theme !== undefined) fields.push("theme");
   if (changes.accent_color !== undefined) fields.push("accentColor");
+  if (changes.accent_text_color !== undefined) fields.push("accentTextColor");
   if (changes.review_animations !== undefined) fields.push("reviewReactionAnimationsEnabled");
   if (changes.ai_chat_suggestions !== undefined) fields.push("aiChatSuggestionsEnabled");
   return fields;
@@ -377,7 +385,7 @@ export function subscribeToStylePurchaseEnd(
     if (!event.key?.startsWith(prefix) || !event.key.endsWith(":cloud") || event.newValue !== null || event.oldValue === null) return;
     try {
       const revisions = parseObject(JSON.parse(event.oldValue), "localStorage", "stylePurchase.cloud");
-      const fields = (["theme", "accentColor", "reviewReactionAnimationsEnabled", "aiChatSuggestionsEnabled"] as const)
+      const fields = (["theme", "accentColor", "accentTextColor", "reviewReactionAnimationsEnabled", "aiChatSuggestionsEnabled"] as const)
         .filter((field) => revisions[field] !== undefined);
       if (fields.length > 0) listener(fields);
     } catch (error) {

@@ -273,8 +273,10 @@ struct AIChatHistoryView: View {
                     Text(message)
                         .textSelection(.enabled)
                 } actions: {
-                    Button(aiSettingsLocalized("common.retry", "Retry")) {
+                    Button {
                         self.model.retry()
+                    } label: {
+                        Text(aiSettingsLocalized("common.retry", "Retry")).accentButtonLabel()
                     }
                     .nativeProminentActionButtonStyle()
                 }

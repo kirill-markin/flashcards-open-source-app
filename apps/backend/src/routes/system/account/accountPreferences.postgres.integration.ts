@@ -31,15 +31,15 @@ test("accent migration preserves custom colors and accent and appearance persist
   const userId = randomUUID();
   let workspaceId: string | null = null;
   try {
-    const migrated = await ownerPool.query<Readonly<{ user_id: string; accent_color: string }>>(
-      "SELECT user_id, accent_color FROM org.user_settings WHERE user_id = ANY($1::text[]) ORDER BY user_id",
+    const migrated = await ownerPool.query<Readonly<{ user_id: string; accent_color: string; accent_text_color: string }>>(
+      "SELECT user_id, accent_color, accent_text_color FROM org.user_settings WHERE user_id = ANY($1::text[]) ORDER BY user_id",
       [["accent-migration-default", "accent-migration-old-selection", "accent-migration-custom", "accent-migration-new-selection"]],
     );
     assert.deepEqual(migrated.rows, [
-      { user_id: "accent-migration-custom", accent_color: "#4D8DFF" },
-      { user_id: "accent-migration-default", accent_color: "#FF6719" },
-      { user_id: "accent-migration-new-selection", accent_color: "#FF6719" },
-      { user_id: "accent-migration-old-selection", accent_color: "#FF6719" },
+      { user_id: "accent-migration-custom", accent_color: "#4D8DFF", accent_text_color: "automatic" },
+      { user_id: "accent-migration-default", accent_color: "#FF6719", accent_text_color: "automatic" },
+      { user_id: "accent-migration-new-selection", accent_color: "#FF6719", accent_text_color: "automatic" },
+      { user_id: "accent-migration-old-selection", accent_color: "#FF6719", accent_text_color: "automatic" },
     ]);
     const backfilled = await ownerPool.query(
       "SELECT completed FROM org.card_addition_onboarding WHERE user_id = 'accent-migration-default'",
@@ -49,13 +49,15 @@ test("accent migration preserves custom colors and accent and appearance persist
     assert.equal(profile.preferences.firstCardAdditionOnboardingCompleted, false);
     workspaceId = profile.selectedWorkspaceId;
     assert.equal(profile.preferences.accentColor, "#FF6719");
+    assert.equal(profile.preferences.accentTextColor, "automatic");
     assert.equal(profile.preferences.theme, "dark");
     assert.equal(profile.preferences.followSystemAppearance, false);
     const selected = await updateAccountPreferences(
       userId,
-      parseAccountPreferencesInput({ accentColor: "#0aB19f", theme: "light" }),
+      parseAccountPreferencesInput({ accentColor: "#0aB19f", accentTextColor: "white", theme: "light" }),
     );
     assert.equal(selected.accentColor, "#0AB19F");
+    assert.equal(selected.accentTextColor, "white");
     assert.equal(selected.theme, "light");
     assert.equal(selected.reviewReactionAnimationsEnabled, true);
 
@@ -67,12 +69,14 @@ test("accent migration preserves custom colors and accent and appearance persist
     ]) {
       const updated = await updateAccountPreferences(userId, parseAccountPreferencesInput(body));
       assert.equal(updated.accentColor, "#0AB19F");
+      assert.equal(updated.accentTextColor, "white");
       assert.equal(updated.theme, "light");
     }
     const reloaded = await ensureUserProfile(userId, null);
     assert.deepEqual(reloaded.preferences, {
       ...defaultReviewTiming,
       accentColor: "#0AB19F",
+      accentTextColor: "white",
       theme: "light",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: false,
@@ -111,6 +115,9 @@ test("accent migration preserves custom colors and accent and appearance persist
       parseAccountPreferencesInput({ accentColor: "#c44b2d" }),
     );
     assert.equal(oldOrangeSelection.accentColor, "#C44B2D");
+    assert.equal(oldOrangeSelection.accentTextColor, "white");
+    const automatic = await updateAccountPreferences(userId, parseAccountPreferencesInput({ accentTextColor: "automatic" }));
+    assert.deepEqual(automatic, { ...oldOrangeSelection, accentTextColor: "automatic" });
     const preservedOldOrange = await updateAccountPreferences(
       userId,
       parseAccountPreferencesInput({ reviewReactionAnimationsEnabled: true }),
@@ -120,6 +127,12 @@ test("accent migration preserves custom colors and accent and appearance persist
     for (const invalid of [null, "#abc", "#12345678", "123456", "#GG0000", "#123456\n"]) {
       await assert.rejects(
         ownerPool.query("UPDATE org.user_settings SET accent_color = $2 WHERE user_id = $1", [userId, invalid]),
+        (error: unknown) => error instanceof pg.DatabaseError && (error.code === "23514" || error.code === "23502"),
+      );
+    }
+    for (const invalid of [null, "auto", "Black", ""]) {
+      await assert.rejects(
+        ownerPool.query("UPDATE org.user_settings SET accent_text_color = $2 WHERE user_id = $1", [userId, invalid]),
         (error: unknown) => error instanceof pg.DatabaseError && (error.code === "23514" || error.code === "23502"),
       );
     }
@@ -242,12 +255,19 @@ test("guest HTTP preferences persist appearance and review timing and reject inv
     assert.equal(result.preferences.accentColor, "#ABC123");
     assert.equal(result.preferences.theme, "dark");
     assert.deepEqual(result.preferences, { ...result.preferences, ...defaultReviewTiming });
+    assert.equal(result.preferences.accentTextColor, "automatic");
+    const textPatch = await app.request("http://localhost/me/preferences", {
+      method: "PATCH", headers, body: JSON.stringify({ accentTextColor: "black" }),
+    });
+    assert.equal(textPatch.status, 200);
+    const textResult = await textPatch.json() as Readonly<{ preferences: AccountPreferences }>;
+    assert.deepEqual(textResult.preferences, { ...result.preferences, accentTextColor: "black" });
     const themePatch = await app.request("http://localhost/me/preferences", {
       method: "PATCH", headers, body: JSON.stringify({ theme: "light" }),
     });
     assert.equal(themePatch.status, 200);
     const themeResult = await themePatch.json() as Readonly<{ preferences: AccountPreferences }>;
-    assert.deepEqual(themeResult.preferences, { ...result.preferences, theme: "light" });
+    assert.deepEqual(themeResult.preferences, { ...textResult.preferences, theme: "light" });
     const followPatch = await app.request("http://localhost/me/preferences", {
       method: "PATCH", headers, body: JSON.stringify({ followSystemAppearance: true }),
     });
@@ -277,6 +297,8 @@ test("guest HTTP preferences persist appearance and review timing and reject inv
     const expected = { ...followResult.preferences, ...timing, practiceLaterSeconds: 420 };
     assert.deepEqual(await laterPatch.json(), { preferences: expected });
     for (const invalid of [
+      { accentTextColor: null }, { accentTextColor: 1 }, { accentTextColor: "auto" },
+      { accentTextColor: "Black" }, { accentTextColor: " white" },
       { reviewLaterEnabled: null }, { reviewLaterEnabled: 1 }, { reviewLaterEnabled: "false" },
       { reviewLaterDelaySeconds: 0 }, { practiceAgainSeconds: -1 }, { practiceHardSeconds: 1.5 },
       { practiceGoodSeconds: 2_147_483_648 }, { practiceEasySeconds: "60" }, { practiceLaterSeconds: null },
@@ -466,6 +488,7 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
     // gets back rather than by a later read.
     const afterReconciliation = await updateAccountPreferences(declinedUserId, {
       accentColor: null,
+      accentTextColor: null,
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
@@ -483,6 +506,7 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
     // The person pressing the control. A withdrawal stays reversible by the thing that took it.
     const afterUserAction = await updateAccountPreferences(reversedUserId, {
       accentColor: null,
+      accentTextColor: null,
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
@@ -502,6 +526,7 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
     // before signing in gets its answer onto an account, so refusing here would lose it silently.
     const afterUnanswered = await updateAccountPreferences(unansweredUserId, {
       accentColor: null,
+      accentTextColor: null,
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
@@ -557,6 +582,7 @@ test("a reconciliation cannot switch product analytics back on and a stored null
     // opt-out. Refused, so collection stays stopped for the credential at ingest.
     const afterReconciliation = await updateAccountPreferences(optedOutUserId, {
       accentColor: null,
+      accentTextColor: null,
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
@@ -574,6 +600,7 @@ test("a reconciliation cannot switch product analytics back on and a stored null
     // The person moving the switch back. An opt-out stays reversible by the control that took it.
     const afterUserAction = await updateAccountPreferences(reversedUserId, {
       accentColor: null,
+      accentTextColor: null,
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
@@ -594,6 +621,7 @@ test("a reconciliation cannot switch product analytics back on and a stored null
     // migration 0149 keeps apart on purpose.
     const afterUnanswered = await updateAccountPreferences(unansweredUserId, {
       accentColor: null,
+      accentTextColor: null,
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
@@ -647,6 +675,7 @@ test("a reconciliation still switches product analytics off, and one PATCH carri
     // collecting rows nobody allowed.
     const afterReconciledOptOut = await updateAccountPreferences(optedInUserId, {
       accentColor: null,
+      accentTextColor: null,
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
@@ -666,6 +695,7 @@ test("a reconciliation still switches product analytics off, and one PATCH carri
     // origin would have to refuse one of the two.
     const afterMixedOrigins = await updateAccountPreferences(mixedOriginUserId, {
       accentColor: null,
+      accentTextColor: null,
       theme: null,
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,

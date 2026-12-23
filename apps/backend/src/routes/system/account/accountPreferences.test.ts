@@ -34,6 +34,7 @@ test("GET /me includes account preferences", async () => {
     },
     preferences: {
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
@@ -71,6 +72,7 @@ test("PATCH /me/preferences persists false and GET /me returns the updated prefe
       assert.equal(userId, "user-1");
       persistedPreferences = {
         accentColor: update.accentColor ?? persistedPreferences.accentColor,
+        accentTextColor: update.accentTextColor ?? persistedPreferences.accentTextColor,
         theme: update.theme ?? persistedPreferences.theme,
         followSystemAppearance: update.followSystemAppearance ?? persistedPreferences.followSystemAppearance,
         reviewReactionAnimationsEnabled: update.reviewReactionAnimationsEnabled
@@ -93,6 +95,7 @@ test("PATCH /me/preferences persists false and GET /me returns the updated prefe
   assert.equal(initialResponse.status, 200);
   assert.deepEqual((await initialResponse.json() as Readonly<{ preferences: AccountPreferences }>).preferences, {
     accentColor: "#FF6719",
+    accentTextColor: "automatic",
     theme: "dark",
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,
@@ -117,6 +120,7 @@ test("PATCH /me/preferences persists false and GET /me returns the updated prefe
   assert.deepEqual(await patchResponse.json(), {
     preferences: {
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: false,
@@ -133,6 +137,7 @@ test("PATCH /me/preferences persists false and GET /me returns the updated prefe
   assert.equal(updatedResponse.status, 200);
   assert.deepEqual((await updatedResponse.json() as Readonly<{ preferences: AccountPreferences }>).preferences, {
     accentColor: "#FF6719",
+    accentTextColor: "automatic",
     theme: "dark",
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: false,
@@ -218,6 +223,7 @@ test("PATCH /me/preferences from a guest stores the consent on the guest session
       accountUpdates.push(update);
       return {
         accentColor: update.accentColor ?? "#FF6719",
+        accentTextColor: update.accentTextColor ?? "automatic",
         theme: update.theme ?? "dark",
         followSystemAppearance: update.followSystemAppearance ?? false,
         reviewReactionAnimationsEnabled: update.reviewReactionAnimationsEnabled ?? true,
@@ -250,6 +256,7 @@ test("PATCH /me/preferences from a guest stores the consent on the guest session
   assert.deepEqual(await response.json(), {
     preferences: {
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: false,
@@ -274,6 +281,7 @@ test("PATCH /me/preferences from a guest stores the consent on the guest session
   // The origins ride along and decide nothing while the value beside each of them is null.
   assert.deepEqual(accountUpdates, [{
     accentColor: null,
+    accentTextColor: null,
     theme: null,
     followSystemAppearance: null,
     reviewReactionAnimationsEnabled: false,
@@ -317,6 +325,7 @@ test("PATCH /me/preferences from a guest with only a consent leaves org.user_set
   assert.deepEqual(await response.json(), {
     preferences: {
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,

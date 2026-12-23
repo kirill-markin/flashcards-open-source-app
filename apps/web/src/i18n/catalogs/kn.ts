@@ -122,6 +122,14 @@ const knCatalog: TranslationCatalog = {
     gold: "ಚಿನ್ನದ",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "ಪ್ರಮುಖ ಬಣ್ಣದ ಹಿನ್ನೆಲೆಯ ಮೇಲಿನ ಪಠ್ಯ",
+    automatic: "ಸ್ವಯಂಚಾಲಿತ",
+    black: "ಕಪ್ಪು",
+    white: "ಬಿಳಿ",
+    warning: "ಕಾಂಟ್ರಾಸ್ಟ್ ಕಡಿಮೆ ಇದೆ. ಈ ಪಠ್ಯವನ್ನು ಓದಲು ಕಷ್ಟವಾಗಬಹುದು.",
+    error: "ಪಠ್ಯದ ಬಣ್ಣವನ್ನು ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+  },
   premium: {
     title: "Premium ಶೀಘ್ರದಲ್ಲೇ ಬರಲಿದೆ",
     unavailable: "ಚಂದಾದಾರಿಕೆಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ.",

@@ -100,7 +100,13 @@ struct PremiumCardExample: View {
     let selection: StylePreview?
 
     var body: some View {
-        if self.selection?.theme == .automatic {
+        let theme = self.selection.map { selection in
+            selection.theme ?? AccountThemeSelection(
+                theme: self.store.accountPreferences.theme,
+                followSystemAppearance: self.store.accountPreferences.followSystemAppearance
+            )
+        }
+        if theme == .automatic {
             Group {
                 if let systemScheme {
                     self.card(scheme: systemScheme)
@@ -114,13 +120,14 @@ struct PremiumCardExample: View {
                     .accessibilityHidden(true)
             }
         } else {
-            let theme = self.selection.map { $0.theme ?? .defaultSelection }
             self.card(scheme: theme?.colorScheme ?? self.colorScheme)
         }
     }
 
     private func card(scheme: ColorScheme) -> some View {
-        let accent = (self.selection?.accentColor ?? self.store.selectedAccountAccentColor).displayed(colorScheme: scheme)
+        let color = self.selection.map { $0.accentColor ?? self.store.accountPreferences.accentColor }
+        let accent = (color ?? self.store.selectedAccountAccentColor).displayed(colorScheme: scheme)
+        let textColor = self.selection.map { $0.accentTextColor ?? self.store.accountPreferences.accentTextColor }
         return VStack(alignment: .leading, spacing: 8) {
             if self.selection != nil, let card = self.store.presentedReviewCard ?? self.store.cards.first(where: \.isReviewable) {
                 let front = makeReviewPreviewText(text: card.frontText)
@@ -133,6 +140,11 @@ struct PremiumCardExample: View {
                 LabeledContent(String(localized: "Back", table: reviewCardsStringsTableName)) {
                     Text(verbatim: "2x")
                 }
+            }
+            if let textColor, textColor != .automatic {
+                AccentTextColorSample(accent: accent, choice: textColor)
+                AccentTextColorWarning(accent: accent, choice: textColor)
+                    .font(.footnote)
             }
         }
         .padding()
@@ -149,7 +161,7 @@ struct PremiumCardExample: View {
 @MainActor
 func styleSettingNames() -> String {
     var names = [
-        themeSettingsTitle(), accentColorSettingsTitle(),
+        themeSettingsTitle(), accentColorSettingsTitle(), accentTextColorSettingsTitle(),
         aiSettingsLocalized("settings.reviewAnimations.title", "Review Animations"),
         aiSettingsLocalized("settings.aiChatSuggestions.title", "AI Chat Suggestions")
     ]
@@ -167,6 +179,9 @@ struct PremiumStyleChoices: View {
             }
             if let accent = self.selection.accentColor {
                 LabeledContent(accentColorSettingsTitle(), value: accent.hex)
+            }
+            if let textColor = self.selection.accentTextColor {
+                LabeledContent(accentTextColorSettingsTitle(), value: textColor.title)
             }
             if let enabled = self.selection.reviewReactionAnimationsEnabled {
                 LabeledContent(aiSettingsLocalized("settings.reviewAnimations.title", "Review Animations"), value: self.toggleText(enabled))

@@ -208,7 +208,7 @@ test("a bound guest refuses a second subject and a merge into another account, a
     workspaceIds.push(otherWorkspaceId);
 
     await updateAccountPreferences(guest.userId, parseAccountPreferencesInput({
-      accentColor: "#2dd4bf", firstCardAdditionOnboardingCompleted: true,
+      accentColor: "#2dd4bf", accentTextColor: "black", firstCardAdditionOnboardingCompleted: true,
     }));
 
     const preparation = await prepareGuestUpgrade(
@@ -269,6 +269,7 @@ test("a bound guest refuses a second subject and a merge into another account, a
     assert.equal(completion.targetWorkspaceId, guest.workspaceId);
     const preferences = (await ensureCognitoUserProfile(ownerSubject, null)).preferences;
     assert.equal(preferences.accentColor, "#2DD4BF");
+    assert.equal(preferences.accentTextColor, "black");
     assert.equal(preferences.firstCardAdditionOnboardingCompleted, true);
     assert.equal((await authenticateGuestSession(guest.guestToken)).userId, guest.userId);
   } finally {
@@ -294,7 +295,7 @@ test("guest merge adopts a guest accent and appearance only for a default destin
     },
     {
       targetColor: "#C44B2D",
-      targetAppearance: { theme: "light", aiChatSuggestionsEnabled: true },
+      targetAppearance: { theme: "light", aiChatSuggestionsEnabled: true, accentTextColor: "black" },
       expectedTheme: "light",
       expectedFollowSystemAppearance: false,
     },
@@ -316,7 +317,8 @@ test("guest merge adopts a guest accent and appearance only for a default destin
       const guestChoice = await updateAccountPreferences(
         guest.userId,
         parseAccountPreferencesInput({
-          aiChatSuggestionsEnabled: false, accentColor: "#F472B6", theme: "light", followSystemAppearance: true, firstCardAdditionOnboardingCompleted: true,
+          aiChatSuggestionsEnabled: false, accentColor: "#F472B6", accentTextColor: "white",
+          theme: "light", followSystemAppearance: true, firstCardAdditionOnboardingCompleted: true,
         }),
       );
       const targetChoice = await updateAccountPreferences(
@@ -331,18 +333,22 @@ test("guest merge adopts a guest accent and appearance only for a default destin
       assert.equal(merged.aiChatSuggestionsEnabled, "aiChatSuggestionsEnabled" in targetAppearance);
       assert.equal(merged.aiChatSuggestionsRevision, targetChoice.aiChatSuggestionsRevision ?? guestChoice.aiChatSuggestionsRevision);
       assert.equal(merged.accentColor, expectedColor);
+      assert.equal(merged.accentTextColor, "accentTextColor" in targetAppearance ? "black" : "white");
       assert.equal(merged.theme, expectedTheme);
       assert.equal(merged.followSystemAppearance, expectedFollowSystemAppearance);
       assert.equal(merged.firstCardAdditionOnboardingCompleted, true);
 
       await updateAccountPreferences(
         target.userId,
-        parseAccountPreferencesInput({ accentColor: "#EAB308", theme: "dark", firstCardAdditionOnboardingCompleted: false }),
+        parseAccountPreferencesInput({
+          accentColor: "#EAB308", accentTextColor: "automatic", theme: "dark", firstCardAdditionOnboardingCompleted: false,
+        }),
       );
       const replay = await completeGuestUpgrade(guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
       assert.equal(replay.outcome, "idempotent_replay");
       const replayed = (await ensureCognitoUserProfile(subject, null)).preferences;
       assert.equal(replayed.accentColor, "#EAB308");
+      assert.equal(replayed.accentTextColor, "automatic");
       assert.equal(replayed.theme, "dark");
       assert.equal(replayed.followSystemAppearance, false);
       assert.equal(replayed.firstCardAdditionOnboardingCompleted, false);

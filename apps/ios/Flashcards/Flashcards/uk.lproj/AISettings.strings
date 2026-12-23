@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Власний колір";
 "settings.accentColor.invalidHex" = "Введіть колір у форматі #RRGGBB — шість шістнадцяткових цифр.";
 "settings.accentColor.premiumNote" = "Власні кольори акценту доступні з Premium. Збережений колір повернеться, коли Premium буде активним.";
+"settings.accentTextColor.title" = "Текст на акцентному тлі";
+"settings.accentTextColor.automatic" = "Автоматично";
+"settings.accentTextColor.black" = "Чорний";
+"settings.accentTextColor.white" = "Білий";
+"settings.accentTextColor.warning" = "Низька контрастність. Цей текст може бути важко прочитати.";
+"settings.accentTextColor.error" = "Не вдалося зберегти колір тексту. Спробуйте ще раз.";
 "settings.reviewAnimations.premiumNote" = "Вимкнення анімацій повторення доступне з Premium. Збережене налаштування повернеться, коли Premium буде активним.";
 "settings.aiChatSuggestions.premiumNote" = "Вимкнення пропозицій чату ШІ доступне з Premium. Збережене налаштування повернеться, коли Premium буде активним.";
 "settings.appIcon.title" = "Іконка застосунку";

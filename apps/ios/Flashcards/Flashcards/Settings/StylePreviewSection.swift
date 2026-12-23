@@ -29,6 +29,7 @@ extension AnalyticsStyleEntryPoint {
         switch self {
         case .theme: themeSettingsTitle()
         case .accentColor: accentColorSettingsTitle()
+        case .accentTextColor: accentTextColorSettingsTitle()
         case .reviewAnimations: aiSettingsLocalized("settings.row.reviewAnimations", "Review Animations")
         case .aiChatSuggestions: aiSettingsLocalized("settings.row.aiChatSuggestions", "AI Chat Suggestions")
         case .appIcon: appIconSettingsTitle()
@@ -39,6 +40,7 @@ extension AnalyticsStyleEntryPoint {
         switch self {
         case .theme: .theme
         case .accentColor: .accentColor
+        case .accentTextColor: .accentTextColor
         case .reviewAnimations: .reviewAnimations
         case .aiChatSuggestions: .aiChatSuggestions
         case .appIcon: .appIcon
@@ -122,6 +124,9 @@ struct StylePreviewSection: View {
                 }
                 if let color = preview.accentColor {
                     LabeledContent(AnalyticsStyleEntryPoint.accentColor.settingsTitle, value: color.hex)
+                }
+                if let textColor = preview.accentTextColor {
+                    LabeledContent(accentTextColorSettingsTitle(), value: textColor.title)
                 }
                 if let enabled = preview.reviewReactionAnimationsEnabled {
                     LabeledContent(AnalyticsStyleEntryPoint.reviewAnimations.settingsTitle, value: self.toggleValue(enabled))

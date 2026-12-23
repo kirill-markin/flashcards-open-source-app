@@ -61,6 +61,7 @@ type SystemTestAppOptions = Readonly<{
 export function createDefaultAccountPreferences(): AccountPreferences {
   return {
     accentColor: "#FF6719",
+    accentTextColor: "automatic",
     theme: "dark",
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,

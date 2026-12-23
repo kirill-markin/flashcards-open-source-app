@@ -1014,7 +1014,7 @@ extension FlashcardsStore {
         guard self.effectiveAccountAccentColor != color || self.accountPreferences.accentColor != color else {
             return
         }
-        self.pendingAccentColor = PendingAccountAccentColor(
+        self.pendingAccentColor = PendingAccountAccent(
             id: UUID(),
             identityKey: identityKey,
             identityGeneration: self.accentColorIdentityGeneration,
@@ -1050,36 +1050,47 @@ extension FlashcardsStore {
         }
     }
 
-    private func updateAccentColor(_ selection: PendingAccountAccentColor) async throws {
+    func selectAccentTextColor(_ color: AccountAccentTextColor) throws {
+        guard self.canPersistAccountPreferences, let identityKey = self.accountPreferencesIdentityKey else {
+            throw LocalStoreError.uninitialized("Cloud account is unavailable")
+        }
+        guard self.canCustomizeStyle else {
+            try self.editStylePreview { $0.accentTextColor = color == .automatic ? nil : color }
+            return
+        }
+        guard self.pendingAccentTextColor?.color != color,
+              self.effectiveAccountAccentTextColor != color || self.accountPreferences.accentTextColor != color else { return }
+        let selection = PendingAccountAccent(
+            id: UUID(), identityKey: identityKey, identityGeneration: self.accentColorIdentityGeneration, color: color
+        )
+        self.pendingAccentTextColor = selection
+        Task { @MainActor in
+            await self.serializedAccountPreferencesUpdate {
+                guard self.pendingAccentTextColor?.id == selection.id else { return }
+                defer {
+                    if self.pendingAccentTextColor?.id == selection.id { self.pendingAccentTextColor = nil }
+                }
+                do {
+                    try await self.saveAccentPreference(
+                        selection, patch: AccountPreferencesPatchRequest(accentTextColor: color), field: \.accentTextColor
+                    )
+                } catch {
+                    if self.pendingAccentTextColor?.id == selection.id {
+                        self.presentAccentTextColorError(error)
+                    }
+                }
+            }
+        }
+    }
+
+    private func updateAccentColor(_ selection: PendingAccountAccent<AccountAccentColor>) async throws {
         let outcome = AccountPreferencesUpdateOutcome()
         await self.serializedAccountPreferencesUpdate {
+            guard self.pendingAccentColor?.id == selection.id else { return }
             do {
-                guard self.pendingAccentColor?.id == selection.id else { return }
-                guard self.canCustomizeStyle else {
-                    throw LocalStoreError.validation("Style access changed before the accent color could be saved")
-                }
-                let updateGeneration = self.accountPreferencesRefreshGeneration
-                let updateResult = try await self.updateCloudAccountPreferences(
-                    patch: AccountPreferencesPatchRequest(accentColor: selection.color),
-                    validateResolvedSession: { session in
-                        let identity = AccountPreferencesIdentity(
-                            userId: session.userId,
-                            configurationMode: session.configurationMode,
-                            apiBaseUrl: session.apiBaseUrl
-                        )
-                        guard identity.storageKey == selection.identityKey,
-                              self.accountPreferencesIdentityKey == selection.identityKey,
-                              self.accentColorIdentityGeneration == selection.identityGeneration else {
-                            throw LocalStoreError.validation("The account changed before the accent color could be saved")
-                        }
-                    }
+                try await self.saveAccentPreference(
+                    selection, patch: AccountPreferencesPatchRequest(accentColor: selection.color), field: \.accentColor
                 )
-                guard self.isCurrentAccountPreferencesUpdate(
-                    identityKey: selection.identityKey,
-                    updateGeneration: updateGeneration
-                ), self.accentColorIdentityGeneration == selection.identityGeneration else { return }
-                self.applyCloudAccountPreferences(preferences: updateResult.preferences, session: updateResult.session)
-                try self.acknowledgePaidStyleEdit(\.accentColor)
             } catch {
                 outcome.failure = error
             }
@@ -1087,6 +1098,39 @@ extension FlashcardsStore {
         if let failure = outcome.failure {
             throw failure
         }
+    }
+
+    private func saveAccentPreference<Value: Sendable>(
+        _ selection: PendingAccountAccent<Value>, patch: AccountPreferencesPatchRequest, field: WritableKeyPath<StylePreview, Value?>
+    ) async throws {
+        guard self.canCustomizeStyle else {
+            throw LocalStoreError.validation("Style access changed before the accent preference could be saved")
+        }
+        let updateGeneration = self.accountPreferencesRefreshGeneration
+        let updateResult = try await self.updateCloudAccountPreferences(
+            patch: patch,
+            validateResolvedSession: { session in
+                let identity = AccountPreferencesIdentity(
+                    userId: session.userId, configurationMode: session.configurationMode, apiBaseUrl: session.apiBaseUrl
+                )
+                guard identity.storageKey == selection.identityKey,
+                      self.accountPreferencesIdentityKey == selection.identityKey,
+                      self.accentColorIdentityGeneration == selection.identityGeneration else {
+                    throw LocalStoreError.validation("The account changed before the accent preference could be saved")
+                }
+                guard self.canCustomizeStyle else {
+                    throw LocalStoreError.validation("Style access changed before the accent preference could be saved")
+                }
+            }
+        )
+        guard self.isCurrentAccountPreferencesUpdate(
+            identityKey: selection.identityKey, updateGeneration: updateGeneration
+        ), self.accentColorIdentityGeneration == selection.identityGeneration else { return }
+        if let requested = patch.accentTextColor, updateResult.preferences.accentTextColor != requested {
+            throw LocalStoreError.validation("Server did not store the text color on accent fills")
+        }
+        self.applyCloudAccountPreferences(preferences: updateResult.preferences, session: updateResult.session)
+        try self.acknowledgePaidStyleEdit(field)
     }
 
     func applyCloudAccountPreferences(account: CloudAccountSnapshot) {
@@ -1178,6 +1222,7 @@ extension FlashcardsStore {
         self.firstCardAdditionOnboardingCompleted = nil
         self.serverSupportsFirstCardAdditionOnboarding = nil
         self.pendingAccentColor = nil
+        self.pendingAccentTextColor = nil
         self.accountPreferencesRefreshGeneration += 1
         self.isAccountPreferencesUpdateInFlight = false
         self.clearProductAnalyticsPushFailureReportsForCloudIdentityReset()
@@ -1492,6 +1537,10 @@ extension FlashcardsStore {
         if let time = latest.accentColor, preferences.styleSnapshotTimes.accentColor.map({ $0 < time }) ?? true {
             merged.accentColor = cached.accentColor
             merged.styleSnapshotTimes.accentColor = time
+        }
+        if let time = latest.accentTextColor, preferences.styleSnapshotTimes.accentTextColor.map({ $0 < time }) ?? true {
+            merged.accentTextColor = cached.accentTextColor
+            merged.styleSnapshotTimes.accentTextColor = time
         }
         if let time = latest.reviewAnimations, preferences.styleSnapshotTimes.reviewAnimations.map({ $0 < time }) ?? true {
             merged.reviewReactionAnimationsEnabled = cached.reviewReactionAnimationsEnabled

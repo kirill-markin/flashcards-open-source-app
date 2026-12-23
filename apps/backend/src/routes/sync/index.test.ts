@@ -62,6 +62,7 @@ function createRequestContextWithTransport(transport: RequestContext["transport"
     userSettingsCreatedAt: "2026-04-17T00:00:00.000Z",
     preferences: {
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,

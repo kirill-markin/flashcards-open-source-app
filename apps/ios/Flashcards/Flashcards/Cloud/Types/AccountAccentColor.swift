@@ -1,6 +1,22 @@
 import Foundation
 import SwiftUI
 
+enum AccountAccentTextColor: String, Codable, Hashable, CaseIterable, Sendable {
+    case automatic
+    case black
+    case white
+
+    func resolved(on fill: AccountAccentColor) -> (color: Color, contrastRatio: Double) {
+        let luminance = fill.relativeLuminance
+        let blackRatio = (luminance + 0.05) / 0.05
+        let whiteRatio = 1.05 / (luminance + 0.05)
+        if self == .black || (self == .automatic && blackRatio >= whiteRatio) {
+            return (.black, blackRatio)
+        }
+        return (.white, whiteRatio)
+    }
+}
+
 struct AccountAccentColor: Codable, Hashable, Sendable {
     static let defaultColor = AccountAccentColor(rgb: 0xFF6719)
 
@@ -21,11 +37,11 @@ struct AccountAccentColor: Codable, Hashable, Sendable {
     }
 
     var contrastingForegroundColor: Color {
-        self.relativeLuminance > 0.179 ? .black : .white
+        AccountAccentTextColor.automatic.resolved(on: self).color
     }
 
     /// WCAG 2 relative luminance.
-    private var relativeLuminance: Double {
+    fileprivate var relativeLuminance: Double {
         let channels: [Double] = [16, 8, 0].map { shift in
             let channel = Double((self.rgb >> shift) & 0xFF) / 255
             return channel <= 0.04045
@@ -104,9 +120,9 @@ struct AccountAccentColor: Codable, Hashable, Sendable {
     }
 }
 
-struct PendingAccountAccentColor {
+struct PendingAccountAccent<Value: Sendable>: Sendable {
     let id: UUID
     let identityKey: String
     let identityGeneration: Int
-    let color: AccountAccentColor
+    let color: Value
 }

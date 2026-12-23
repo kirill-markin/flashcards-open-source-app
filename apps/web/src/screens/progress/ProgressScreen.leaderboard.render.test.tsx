@@ -158,6 +158,7 @@ describe("ProgressScreen leaderboard", () => {
         csrfToken: "csrf-token-1",
         preferences: {
           accentColor: "#FF6719",
+          accentTextColor: "automatic",
           theme: "dark",
           followSystemAppearance: false,
           reviewReactionAnimationsEnabled: true,

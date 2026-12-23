@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Egyéni szín";
 "settings.accentColor.invalidHex" = "Adj meg egy színt #RRGGBB formátumban, hat hexadecimális számjeggyel.";
 "settings.accentColor.premiumNote" = "Az egyéni kiemelőszínek a Premium részei. A mentett szín visszatér, amikor a Premium aktív.";
+"settings.accentTextColor.title" = "Szöveg kiemelőszínű háttéren";
+"settings.accentTextColor.automatic" = "Automatikus";
+"settings.accentTextColor.black" = "Fekete";
+"settings.accentTextColor.white" = "Fehér";
+"settings.accentTextColor.warning" = "Alacsony kontraszt. Ez a szöveg nehezen olvasható lehet.";
+"settings.accentTextColor.error" = "Nem sikerült menteni a szöveg színét. Próbáld újra.";
 "settings.reviewAnimations.premiumNote" = "Az ismétlési animációk kikapcsolása a Premium része. A mentett beállítás visszatér, amikor a Premium aktív.";
 "settings.aiChatSuggestions.premiumNote" = "Az AI-csevegési javaslatok kikapcsolása a Premium része. A mentett beállítás visszatér, amikor a Premium aktív.";
 "settings.appIcon.title" = "Alkalmazásikon";

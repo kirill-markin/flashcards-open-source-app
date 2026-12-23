@@ -63,6 +63,7 @@ const requestContext: RequestContext = {
   userSettingsCreatedAt: testTimestamp,
   preferences: {
     accentColor: "#FF6719",
+    accentTextColor: "automatic",
     theme: "dark",
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,

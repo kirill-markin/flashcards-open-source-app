@@ -122,6 +122,14 @@ const plCatalog: TranslationCatalog = {
     gold: "Złoty",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Tekst na tle w kolorze akcentu",
+    automatic: "Automatycznie",
+    black: "Czarny",
+    white: "Biały",
+    warning: "Niski kontrast. Ten tekst może być trudny do odczytania.",
+    error: "Nie udało się zapisać koloru tekstu. Spróbuj ponownie.",
+  },
   premium: {
     title: "Premium już wkrótce",
     unavailable: "Subskrypcje nie są jeszcze dostępne.",

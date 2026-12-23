@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-let premiumTierRank: Int = 20
-
 func hasPremiumAccess(entitlement: CloudEntitlement?) -> Bool {
     entitlement?.hasPremiumAi == true
 }
@@ -27,7 +25,7 @@ struct PremiumPresentationRequest: Identifiable, Equatable {
     var keepsStyles: Bool {
         guard case .premiumFeature = self.reason else { return false }
         switch self.analyticsEntryPoint {
-        case .theme, .accentColor, .reviewAnimations, .aiChatSuggestions, .appIcon: return true
+        case .theme, .accentColor, .accentTextColor, .reviewAnimations, .aiChatSuggestions, .appIcon: return true
         default: return false
         }
     }

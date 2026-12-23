@@ -91,6 +91,8 @@ func makeSettingsNavigationPath(destination: SettingsNavigationDestination) -> [
         return [.theme]
     case .accentColor:
         return [.accentColor]
+    case .accentTextColor:
+        return [.accentTextColor]
     case .reviewAnimations:
         return [.reviewAnimations]
     case .aiChatSuggestions:
@@ -530,6 +532,7 @@ final class AppNavigationModel {
         switch self.settingsPath {
         case SettingsNavigationPath([SettingsNavigationDestination.theme]): return .theme
         case SettingsNavigationPath([SettingsNavigationDestination.accentColor]): return .accentColor
+        case SettingsNavigationPath([SettingsNavigationDestination.accentTextColor]): return .accentTextColor
         case SettingsNavigationPath([SettingsNavigationDestination.reviewAnimations]): return .reviewAnimations
         case SettingsNavigationPath([SettingsNavigationDestination.aiChatSuggestions]): return .aiChatSuggestions
         case SettingsNavigationPath([SettingsNavigationDestination.appIcon]): return .appIcon

@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Sérsniðinn litur";
 "settings.accentColor.invalidHex" = "Sláðu inn lit sem #RRGGBB með sex sextándakerfisstöfum.";
 "settings.accentColor.premiumNote" = "Sérsniðnir áherslulitir eru í boði með Premium. Vistaði liturinn þinn kemur aftur þegar Premium er virkt.";
+"settings.accentTextColor.title" = "Texti á áherslulituðum bakgrunni";
+"settings.accentTextColor.automatic" = "Sjálfvirkt";
+"settings.accentTextColor.black" = "Svartur";
+"settings.accentTextColor.white" = "Hvítur";
+"settings.accentTextColor.warning" = "Lítil birtuskil. Erfitt gæti verið að lesa þennan texta.";
+"settings.accentTextColor.error" = "Ekki tókst að vista textalitinn. Reyndu aftur.";
 "settings.reviewAnimations.premiumNote" = "Að slökkva á hreyfimyndum við upprifjun er í boði með Premium. Vistaða stillingin þín kemur aftur þegar Premium er virkt.";
 "settings.aiChatSuggestions.premiumNote" = "Að slökkva á tillögum í gervigreindarspjalli er í boði með Premium. Vistaða stillingin þín kemur aftur þegar Premium er virkt.";
 "settings.appIcon.title" = "Forritstákn";

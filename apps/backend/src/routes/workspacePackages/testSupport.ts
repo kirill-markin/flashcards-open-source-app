@@ -26,6 +26,7 @@ export function createRequestContext(): RequestContext {
     userSettingsCreatedAt: "2026-06-30T00:00:00.000Z",
     preferences: {
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,

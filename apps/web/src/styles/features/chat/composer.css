@@ -138,7 +138,7 @@
   justify-content: center;
   gap: 8px;
   background: var(--accent);
-  color: #fff4ef;
+  color: var(--on-accent);
   border-color: transparent;
 }
 
@@ -146,8 +146,8 @@
   inline-size: 12px;
   block-size: 12px;
   flex: 0 0 12px;
-  border: 1.5px solid rgba(255, 255, 255, 0.24);
-  border-block-start-color: currentColor;
+  border: 1.5px solid currentColor;
+  border-block-start-color: transparent;
   border-radius: 999px;
   animation: chat-send-btn-spin 0.8s linear infinite;
 }
@@ -162,8 +162,18 @@
   }
 }
 
-.chat-send-btn:hover {
+.chat-send-btn:hover,
+.chat-send-btn:focus-visible,
+.chat-mic-btn-recording:hover,
+.chat-mic-btn-recording:focus-visible {
   background: var(--accent-strong);
+  color: var(--on-accent-strong);
+}
+
+.chat-send-btn:focus-visible,
+.chat-mic-btn-recording:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 .chat-send-btn:disabled {
@@ -198,19 +208,22 @@
   background: var(--surface);
 }
 
-.chat-mic-btn:hover {
+.chat-mic-btn:not(.chat-mic-btn-recording):hover {
   color: var(--text);
   background: var(--surface-hover);
 }
 
 .chat-mic-btn:disabled {
-  opacity: 0.55;
   cursor: default;
 }
 
+.chat-mic-btn:not(.chat-mic-btn-recording):disabled {
+  opacity: 0.55;
+}
+
 .chat-mic-btn-recording {
-  color: #fff4ef;
-  background: rgba(var(--accent-rgb), 0.92);
+  color: var(--on-accent);
+  background: var(--accent);
   border-color: transparent;
 }
 

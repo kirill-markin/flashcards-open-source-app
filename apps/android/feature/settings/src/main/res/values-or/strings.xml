@@ -820,6 +820,12 @@
     <string name="settings_accent_channel_value">%1$s: %2$d</string>
     <string name="settings_accent_close">ବନ୍ଦ କରନ୍ତୁ</string>
     <string name="settings_accent_update_failed">ଆପ୍‌ର ମୁଖ୍ୟ ରଙ୍ଗ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ସଂଯୋଗ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
+    <string name="settings_accent_text_title">ମୁଖ୍ୟ ରଙ୍ଗର ପୃଷ୍ଠଭୂମିରେ ଲେଖା</string>
+    <string name="settings_accent_text_automatic">ସ୍ୱୟଂଚାଳିତ</string>
+    <string name="settings_accent_text_black">କଳା</string>
+    <string name="settings_accent_text_white">ଧଳା</string>
+    <string name="settings_accent_text_warning">କଣ୍ଟ୍ରାଷ୍ଟ କମ୍ ଅଛି। ଏହି ଲେଖା ପଢ଼ିବାରେ ଅସୁବିଧା ହୋଇପାରେ।</string>
+    <string name="settings_accent_text_error">ଲେଖାର ରଙ୍ଗ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="settings_methods_title">ସାଇନ୍ ଇନ୍ ପଦ୍ଧତି</string>
     <string name="settings_methods_refresh">ପଦ୍ଧତିଗୁଡ଼ିକ ପୁଣି ଲୋଡ୍ କରନ୍ତୁ</string>
     <string name="settings_methods_refresh_failed">ପଦ୍ଧତି ବା ସୁରକ୍ଷିତ ପରିଚୟ ପ୍ରମାଣ ତାଜା କରିହେଲା ନାହିଁ। ଅନ୍ୟ ପରିବର୍ତ୍ତନ ଆଗରୁ ପୁଣି ଲୋଡ୍ କରନ୍ତୁ। ସୁରକ୍ଷିତ ଷ୍ଟୋରେଜ୍ ତଥାପି ଉପଲବ୍ଧ ନହେଲେ «ଆକାଉଣ୍ଟ ସ୍ଥିତି»ରୁ ଲଗ୍ ଆଉଟ୍ କରନ୍ତୁ।</string>

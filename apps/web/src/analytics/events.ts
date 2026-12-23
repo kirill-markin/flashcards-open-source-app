@@ -260,7 +260,7 @@ export type AnalyticsStore = "app_store" | "google_play";
 export type AnalyticsStoreDevice = "iphone" | "ipad" | "mac" | "android";
 
 const analyticsStyleEntryPoints = [
-  "accent_color", "theme", "review_animations", "ai_chat_suggestions", "app_icon",
+  "accent_color", "accent_text_color", "theme", "review_animations", "ai_chat_suggestions", "app_icon",
 ] as const;
 export type AnalyticsStyleEntryPoint = (typeof analyticsStyleEntryPoints)[number];
 

@@ -66,6 +66,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurat
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
 import com.flashcardsopensourceapp.data.local.model.cloud.hasStyleAccess
+import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.feature.ai.R as AiR
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.feature.settings.ai.OwnOpenAiKeyRoute
@@ -89,6 +90,7 @@ internal fun PremiumPresentationHost(
     presenter: PremiumPresenter,
     appGraph: AppGraph,
     cloudSettings: CloudSettings,
+    accountPreferences: AccountPreferences?,
     analyticsSurface: AnalyticsSurface?,
     onOpenSignIn: () -> Unit
 ) {
@@ -319,7 +321,7 @@ internal fun PremiumPresentationHost(
                                 }
                             }
                         } else if (products.isNotEmpty()) {
-                            PremiumExample(if (chatOnly) null else draft?.selection)
+                            PremiumExample(if (chatOnly) null else draft?.selection, accountPreferences)
                             if (!preview && !chatOnly && entitlement?.ownsStyles == true) {
                                 Text(stringResource(SettingsR.string.settings_styles_purchased))
                             }

@@ -29,6 +29,7 @@ internal val AnalyticsPaywallPresentation.isPaymentPath: Boolean
         AnalyticsPaywallEntryPoint.CHAT_RESULT,
         AnalyticsPaywallEntryPoint.THEME,
         AnalyticsPaywallEntryPoint.ACCENT_COLOR,
+        AnalyticsPaywallEntryPoint.ACCENT_TEXT_COLOR,
         AnalyticsPaywallEntryPoint.REVIEW_ANIMATIONS,
         AnalyticsPaywallEntryPoint.AI_CHAT_SUGGESTIONS,
         AnalyticsPaywallEntryPoint.APP_ICON -> true

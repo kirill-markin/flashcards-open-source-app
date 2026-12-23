@@ -32,6 +32,7 @@ test("catalog install route rejects unauthorized workspace access before install
         userSettingsCreatedAt: testTimestamp,
         preferences: {
           accentColor: "#FF6719",
+          accentTextColor: "automatic",
           theme: "dark",
           followSystemAppearance: false,
           reviewReactionAnimationsEnabled: true,
@@ -99,6 +100,7 @@ test("catalog install route rejects unsafe operation prefixes without sanitizing
         userSettingsCreatedAt: testTimestamp,
         preferences: {
           accentColor: "#FF6719",
+          accentTextColor: "automatic",
           theme: "dark",
           followSystemAppearance: false,
           reviewReactionAnimationsEnabled: true,

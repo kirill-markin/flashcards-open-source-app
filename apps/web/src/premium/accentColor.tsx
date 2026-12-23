@@ -1,8 +1,10 @@
 import { useLayoutEffect, type ReactElement } from "react";
 import { useAppData } from "../appData";
-import { defaultAccentColor, type AppTheme } from "../types/account";
-import { darkenAccentForLightTheme, parseHexColorChannels, scaleColorChannels } from "./lightThemeAccent";
-import { useCanCustomizeStyle, useStylePreview } from "./styleSettings";
+import { defaultAccentColor, defaultAccentTextColor, type AccentTextColor, type AppTheme } from "../types/account";
+import {
+  accentForeground, darkenAccentForLightTheme, mapChannels, parseHexColorChannels, scaleColorChannels, type RgbChannels,
+} from "./lightThemeAccent";
+import { useStylePreview } from "./styleSettings";
 import { useAccountTheme } from "./theme";
 
 export const accentPresets = [
@@ -19,41 +21,71 @@ export function displayedAccentColor(color: string, theme: AppTheme): string {
   return theme === "light" ? darkenAccentForLightTheme(color) : color;
 }
 
-export function useAccountAccentColor(): Readonly<{
+type AccentColors = Readonly<{
+  displayedColor: string;
+  channels: RgbChannels;
+  hoverChannels: RgbChannels;
+  foreground: ReturnType<typeof accentForeground>;
+  hoverForeground: ReturnType<typeof accentForeground>;
+  lowContrast: boolean;
+}>;
+
+export function resolveAccentColors(color: string, textColor: AccentTextColor, theme: AppTheme): AccentColors {
+  const displayedColor = displayedAccentColor(color, theme);
+  const channels = parseHexColorChannels(displayedColor);
+  // Hover moves away from the page: lighter on Dark, darker on Light.
+  const hoverChannels = theme === "light"
+    ? scaleColorChannels(channels, 0.88)
+    : color === defaultAccentColor
+      ? parseHexColorChannels("#FF7A3D")
+      : mapChannels(channels, (channel) => Math.round(channel + (255 - channel) * 0.12));
+  const foreground = accentForeground(channels, textColor);
+  const hoverForeground = accentForeground(hoverChannels, textColor);
+  return {
+    displayedColor, channels, hoverChannels, foreground, hoverForeground,
+    lowContrast: Math.min(foreground.contrast, hoverForeground.contrast) < 4.5,
+  };
+}
+
+export function useAccountAccentColor(): AccentColors & Readonly<{
   selectedColor: string;
   effectiveColor: string;
-  displayedColor: string;
+  effectiveTextColor: AccentTextColor;
   canCustomize: boolean;
 }> {
   const session = useAppData().session;
   const selectedColor = session?.preferences.accentColor ?? defaultAccentColor;
-  const canCustomize = useCanCustomizeStyle();
   const { active } = useStylePreview();
-  const { effectiveTheme } = useAccountTheme();
+  const { effectiveTheme, canCustomize } = useAccountTheme();
   const effectiveColor = canCustomize ? selectedColor : active?.changes.accent_color ?? defaultAccentColor;
-  return { selectedColor, effectiveColor, displayedColor: displayedAccentColor(effectiveColor, effectiveTheme), canCustomize };
+  const effectiveTextColor = (canCustomize ? session?.preferences.accentTextColor : active?.changes.accent_text_color)
+    ?? defaultAccentTextColor;
+  return {
+    selectedColor, effectiveColor, effectiveTextColor, canCustomize,
+    ...resolveAccentColors(effectiveColor, effectiveTextColor, effectiveTheme),
+  };
 }
 
 export function AccountAccentTheme(): ReactElement | null {
-  const { effectiveColor, displayedColor } = useAccountAccentColor();
-  const { effectiveTheme } = useAccountTheme();
+  const { displayedColor, channels, hoverChannels, foreground, hoverForeground } = useAccountAccentColor();
+  const rgb = channels.join(", ");
+  const hoverColor = `rgb(${hoverChannels.join(", ")})`;
+  const text = foreground.color;
+  const hoverText = hoverForeground.color;
   useLayoutEffect(() => {
     const style = document.documentElement.style;
-    const channels = parseHexColorChannels(displayedColor);
     style.setProperty("--accent", displayedColor);
-    style.setProperty("--accent-rgb", channels.join(", "));
-    // Hover moves away from the page: lighter on Dark, darker on Light.
-    const hoverColor = effectiveTheme === "light"
-      ? `rgb(${scaleColorChannels(channels, 0.88).join(", ")})`
-      : effectiveColor === defaultAccentColor
-        ? "#FF7A3D"
-        : `rgb(${channels.map((channel) => Math.round(channel + (255 - channel) * 0.12)).join(", ")})`;
+    style.setProperty("--accent-rgb", rgb);
     style.setProperty("--accent-strong", hoverColor);
+    style.setProperty("--on-accent", text);
+    style.setProperty("--on-accent-strong", hoverText);
     return (): void => {
       style.removeProperty("--accent");
       style.removeProperty("--accent-rgb");
       style.removeProperty("--accent-strong");
+      style.removeProperty("--on-accent");
+      style.removeProperty("--on-accent-strong");
     };
-  }, [displayedColor, effectiveColor, effectiveTheme]);
+  }, [displayedColor, rgb, hoverColor, text, hoverText]);
   return null;
 }
