@@ -93,6 +93,7 @@ import {
   settingsPracticeRoute,
   settingsReviewAnimationsRoute,
   settingsAccentColorRoute,
+  settingsAccentTextColorRoute,
   settingsResetStudyProgressRoute,
   settingsSchedulerRoute,
   settingsServerRoute,
@@ -242,6 +243,9 @@ const ThemeSettingsScreen = lazy(async () => import("./screens/settings/ThemeSet
 })));
 const AccentColorSettingsScreen = lazy(async () => import("./screens/settings/AccentColorSettingsScreen").then((module) => ({
   default: module.AccentColorSettingsScreen,
+})));
+const AccentTextColorSettingsScreen = lazy(async () => import("./screens/settings/AccentTextColorSettingsScreen").then((module) => ({
+  default: module.AccentTextColorSettingsScreen,
 })));
 const ReviewAnimationsSettingsScreen = lazy(async () => import("./screens/settings/ReviewAnimationsSettingsScreen").then((module) => ({
   default: module.ReviewAnimationsSettingsScreen,
@@ -1276,6 +1280,7 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
           <Route path={`${workspaceRoutePattern}${settingsNotificationsRoute}`} element={renderDeferredRoute(<NotificationsSettingsScreen />, "loading.notificationSettings")} />
           <Route path={`${workspaceRoutePattern}${settingsThemeRoute}`} element={renderDeferredRoute(<ThemeSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsAccentColorRoute}`} element={renderDeferredRoute(<AccentColorSettingsScreen />, "loading.settings")} />
+          <Route path={`${workspaceRoutePattern}${settingsAccentTextColorRoute}`} element={renderDeferredRoute(<AccentTextColorSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsReviewAnimationsRoute}`} element={renderDeferredRoute(<ReviewAnimationsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsAIChatSuggestionsRoute}`} element={renderDeferredRoute(<AIChatSuggestionsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsChatInstructionsRoute}`} element={renderDeferredRoute(chatInstructionsScreen, "loading.settings")} />

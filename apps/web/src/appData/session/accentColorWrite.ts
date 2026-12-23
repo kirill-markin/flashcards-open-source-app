@@ -44,9 +44,9 @@ export function readCardAdditionPreferences(preferences: AccountPreferences): Pi
   };
 }
 
-export function hasPendingAccentColorWrite(userId: string | null): boolean {
+export function hasPendingAccountPreferenceWrite(userId: string | null, field: keyof AccountPreferences): boolean {
   return pendingWrites.some((write) => write.userId === userId
-    && write.field === "accentColor"
+    && write.field === field
     && write.generation === readEntitlementIdentityGeneration());
 }
 

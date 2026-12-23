@@ -1,6 +1,7 @@
 import { expect, vi } from "vitest";
 import { INSTALLATION_ID_STORAGE_KEY } from "../clientIdentity";
 import { LOCALE_PREFERENCE_STORAGE_KEY } from "../i18n/runtime";
+import type { AccentTextColor } from "../types/account";
 import type { ChatConfig, ProgressReviewSchedule } from "../types";
 
 type SessionResponseProfile = Readonly<{
@@ -11,6 +12,7 @@ type SessionResponseProfile = Readonly<{
 
 type SessionResponsePreferences = Readonly<{
   accentColor: string;
+  accentTextColor: AccentTextColor;
   theme: "dark" | "light";
   followSystemAppearance: boolean;
   reviewReactionAnimationsEnabled: boolean;
@@ -128,6 +130,7 @@ export function createSessionResponse(overrides: SessionResponseOverrides | null
   };
   const basePreferences: SessionResponsePreferences = {
     accentColor: "#FF6719",
+    accentTextColor: "automatic",
     theme: "dark",
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,

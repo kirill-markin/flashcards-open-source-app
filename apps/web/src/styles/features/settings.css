@@ -1144,6 +1144,22 @@
   margin-inline-start: auto;
 }
 
+.accent-text-sample {
+  display: block;
+  padding: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  text-align: center;
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
+.accent-text-sample:hover {
+  background: var(--accent-strong);
+  color: var(--on-accent-strong);
+}
+
 .accent-swatch {
   width: 28px;
   height: 28px;

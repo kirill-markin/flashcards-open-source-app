@@ -131,6 +131,7 @@ export const seededSession: SessionInfo = {
   preferences: {
     ...defaultReviewTimingPreferences,
     accentColor: "#FF6719",
+    accentTextColor: "automatic",
     theme: "dark",
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,
@@ -229,6 +230,7 @@ export function buildSessionResponseForUser(userId: string, selectedWorkspaceId:
     csrfToken,
     preferences: {
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,

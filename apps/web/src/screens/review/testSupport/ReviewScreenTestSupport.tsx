@@ -298,6 +298,7 @@ function createAppData(state: ReviewScreenTestState): ReviewScreenAppData {
     setFirstCardAdditionOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
     refreshAccountPreferences: vi.fn(async () => ({
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,

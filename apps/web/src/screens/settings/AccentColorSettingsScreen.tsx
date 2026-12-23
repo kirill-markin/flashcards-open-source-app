@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type RefObject } from "react";
 import { isAuthRedirectError, updateAccountPreferences } from "../../api";
-import { hasPendingAccentColorWrite, queueAccentColorWrite, subscribeToAccountPreferenceWrites } from "../../appData/session/accentColorWrite";
+import { hasPendingAccountPreferenceWrite, queueAccentColorWrite, subscribeToAccountPreferenceWrites } from "../../appData/session/accentColorWrite";
 import { useAppData } from "../../appData";
 import { markIndexedDbOpenRecoveryFailureAndCheckActive, useAppErrorDialog } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
@@ -9,7 +9,7 @@ import { accentPresets, displayedAccentColor, useAccountAccentColor } from "../.
 import { useAccountTheme } from "../../premium/theme";
 import { defaultAccentColor } from "../../types/account";
 import { SettingsGroup, SettingsShell } from "./SettingsShared";
-import { PreviewTimerLabel, StyleIndicator, StylePreviewPanel, useStylePreviewEditor } from "./StylePreviewControls";
+import { AccentTextColorPreview, PreviewTimerLabel, StyleIndicator, StylePreviewPanel, useStylePreviewEditor } from "./StylePreviewControls";
 
 export function AccentColorSettingsScreen(): ReactElement {
   const userId = useAppData().session?.userId ?? null;
@@ -81,7 +81,7 @@ function AccentColorEditor(): ReactElement {
   sessionRef.current = session;
   const isSaving = useSyncExternalStore(
     subscribeToAccountPreferenceWrites,
-    () => hasPendingAccentColorWrite(session?.userId ?? null),
+    () => hasPendingAccountPreferenceWrite(session?.userId ?? null, "accentColor"),
   );
   const isDisabled = !isSessionVerified || session === null;
   const isCustomSelected = !accentPresets.some((preset) => preset.color === effectiveColor);
@@ -246,6 +246,7 @@ function AccentColorEditor(): ReactElement {
           <p id="accent-hex-help" className="subtitle">{t("accentColorSettings.hexHelp")}</p>
         </div>
         <p className="subtitle" data-testid="accent-current-color">{t("accentColorSettings.current", { color: effectiveColor })}</p>
+        <AccentTextColorPreview setting="accent_color" />
         {isSaving ? <p className="subtitle" role="status">{t("accentColorSettings.saving")}</p> : null}
         {errorMessage !== "" ? <p className="error-banner" role="alert">{errorMessage}</p> : null}
         {!isSessionVerified ? <p className="subtitle">{t("loading.restoringSession")}</p> : null}

@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n";
 import { useCanCustomizeStyle, useEffectiveReviewReactionAnimationsEnabled } from "../../premium/styleSettings";
 import { SettingsGroup, SettingsShell } from "./SettingsShared";
 import { StylePreviewPanel, StyleToggleCard, useStylePreviewEditor } from "./StylePreviewControls";
-import { useAccountTogglePreference } from "./useAccountTogglePreference";
+import { useAccountStylePreference } from "./useAccountStylePreference";
 
 export function ReviewAnimationsSettingsScreen(): ReactElement {
   const { isSessionVerified } = useAppData();
@@ -12,7 +12,7 @@ export function ReviewAnimationsSettingsScreen(): ReactElement {
   const { isKnownFree, change } = useStylePreviewEditor();
   const canCustomize = useCanCustomizeStyle();
   const isEnabled = useEffectiveReviewReactionAnimationsEnabled();
-  const { errorMessage, isDisabled, save } = useAccountTogglePreference("reviewReactionAnimationsEnabled");
+  const { errorMessage, isDisabled, save } = useAccountStylePreference("reviewReactionAnimationsEnabled");
 
   function chooseEnabled(nextEnabled: boolean): void {
     if (canCustomize) {

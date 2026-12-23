@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isAuthRedirectError, updateAccountPreferences } from "../../api";
-import { beginAccountPreferenceWrite, finishAccountPreferenceWrite, isCurrentAccountPreferenceWrite } from "../../appData/session/accentColorWrite";
+import {
+  beginAccountPreferenceWrite, finishAccountPreferenceWrite, hasPendingAccountPreferenceWrite,
+  isCurrentAccountPreferenceWrite, subscribeToAccountPreferenceWrites,
+} from "../../appData/session/accentColorWrite";
 import { useAppData } from "../../appData";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
@@ -8,14 +11,14 @@ import {
 } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
+import type { AccountPreferences } from "../../types/account";
 
-type AccountTogglePreference = "reviewReactionAnimationsEnabled" | "aiChatSuggestionsEnabled";
+type AccountStylePreference = "reviewReactionAnimationsEnabled" | "aiChatSuggestionsEnabled" | "accentTextColor";
 
-/** Saves one on/off account preference: applied at once, confirmed by the server, restored on failure. */
-export function useAccountTogglePreference(field: AccountTogglePreference): Readonly<{
+export function useAccountStylePreference<Field extends AccountStylePreference>(field: Field): Readonly<{
   errorMessage: string;
   isDisabled: boolean;
-  save: (nextEnabled: boolean) => void;
+  save: (nextValue: AccountPreferences[Field]) => void;
 }> {
   const {
     activeWorkspace,
@@ -28,16 +31,26 @@ export function useAccountTogglePreference(field: AccountTogglePreference): Read
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
   const { t } = useI18n();
   const [errorMessage, setErrorMessage] = useState<string>("");
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const isSubmitting = useSyncExternalStore(
+    subscribeToAccountPreferenceWrites,
+    () => hasPendingAccountPreferenceWrite(session?.userId ?? null, field),
+  );
+  const mountedRef = useRef(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const technicalErrorMessage = t("appError.technicalError.message");
+
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return (): void => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (session === null || isSessionVerified === false) {
       return;
     }
 
+    setErrorMessage("");
     let isCancelled = false;
 
     async function refreshPreferencesOnOpen(): Promise<void> {
@@ -48,9 +61,6 @@ export function useAccountTogglePreference(field: AccountTogglePreference): Read
       try {
         await refreshAccountPreferences();
         indexedDbOpenRecoveryState.throwIfFailed();
-        if (isCancelled === false) {
-          setErrorMessage("");
-        }
       } catch (error) {
         if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
           return;
@@ -114,7 +124,7 @@ export function useAccountTogglePreference(field: AccountTogglePreference): Read
     }
   }
 
-  async function persist(nextEnabled: boolean): Promise<void> {
+  async function persist(nextValue: AccountPreferences[Field]): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return;
     }
@@ -131,20 +141,22 @@ export function useAccountTogglePreference(field: AccountTogglePreference): Read
     }
 
     const targetUserId = currentSession.userId;
-    const previousEnabled = currentSession.preferences[field];
+    const previousValue = currentSession.preferences[field];
     const write = beginAccountPreferenceWrite(targetUserId, field);
 
-    setIsSubmitting(true);
     setErrorMessage("");
-    setAccountPreferences(targetUserId, { [field]: nextEnabled });
+    setAccountPreferences(targetUserId, { [field]: nextValue });
 
     try {
       const response = await updateAccountPreferences(
-        { [field]: nextEnabled }, { userId: targetUserId, signal: new AbortController().signal },
+        { [field]: nextValue }, { userId: targetUserId, signal: new AbortController().signal },
       );
       indexedDbOpenRecoveryState.throwIfFailed();
       if (!isCurrentAccountPreferenceWrite(write)) {
         return;
+      }
+      if (field === "accentTextColor" && response.preferences[field] !== nextValue) {
+        throw new Error(`The server did not confirm the requested accent text color: ${nextValue}.`);
       }
       setAccountPreferences(targetUserId, { [field]: response.preferences[field] });
       await refreshPreferencesAfterPatch();
@@ -156,29 +168,28 @@ export function useAccountTogglePreference(field: AccountTogglePreference): Read
       if (!isCurrentAccountPreferenceWrite(write)) {
         return;
       }
-      setAccountPreferences(targetUserId, { [field]: previousEnabled });
+      setAccountPreferences(targetUserId, { [field]: previousValue });
       if (isAuthRedirectError(error)) {
         return;
       }
 
       const wasCaptured = capturePreferenceOperationError(error, "account_preferences_update");
-      if (wasCaptured) {
+      if (wasCaptured || (field === "accentTextColor" && !mountedRef.current)) {
         showCapturedTechnicalError(error);
-        setErrorMessage(technicalErrorMessage);
+      }
+      if (field === "accentTextColor") {
+        if (mountedRef.current) setErrorMessage(t("accentTextColorSettings.error"));
       } else {
-        setErrorMessage(error instanceof Error ? error.message : String(error));
+        setErrorMessage(wasCaptured ? technicalErrorMessage : error instanceof Error ? error.message : String(error));
       }
     } finally {
       finishAccountPreferenceWrite(write);
-      if (indexedDbOpenRecoveryState.hasFailed() === false) {
-        setIsSubmitting(false);
-      }
     }
   }
 
   return {
     errorMessage,
     isDisabled: isSubmitting || isSessionVerified === false || session === null,
-    save: (nextEnabled) => { void persist(nextEnabled); },
+    save: (nextValue) => { void persist(nextValue); },
   };
 }

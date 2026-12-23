@@ -68,6 +68,7 @@ function createAppData(): Mutable<AppDataContextValue> {
       csrfToken: "csrf-token-1",
       preferences: {
         accentColor: "#FF6719",
+        accentTextColor: "automatic",
         theme: "dark",
         followSystemAppearance: false,
         reviewReactionAnimationsEnabled: true,
@@ -113,6 +114,7 @@ function createAppData(): Mutable<AppDataContextValue> {
     setFirstCardAdditionOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
     refreshAccountPreferences: vi.fn(async () => ({
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,

@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n";
 import { useCanCustomizeStyle, useEffectiveAIChatSuggestionsEnabled } from "../../premium/styleSettings";
 import { SettingsGroup, SettingsShell } from "./SettingsShared";
 import { StylePreviewPanel, StyleToggleCard, useStylePreviewEditor } from "./StylePreviewControls";
-import { useAccountTogglePreference } from "./useAccountTogglePreference";
+import { useAccountStylePreference } from "./useAccountStylePreference";
 
 export function AIChatSuggestionsSettingsScreen(): ReactElement {
   const { isSessionVerified } = useAppData();
@@ -12,7 +12,7 @@ export function AIChatSuggestionsSettingsScreen(): ReactElement {
   const { isKnownFree, change } = useStylePreviewEditor();
   const canCustomize = useCanCustomizeStyle();
   const isEnabled = useEffectiveAIChatSuggestionsEnabled();
-  const { errorMessage, isDisabled, save } = useAccountTogglePreference("aiChatSuggestionsEnabled");
+  const { errorMessage, isDisabled, save } = useAccountStylePreference("aiChatSuggestionsEnabled");
 
   function chooseEnabled(nextEnabled: boolean): void {
     if (canCustomize) {

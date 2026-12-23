@@ -28,12 +28,15 @@ function ExampleCard({ changes }: Readonly<{ changes: StylePreview["changes"] | 
   const { t } = useI18n();
   const showRating = changes?.review_animations === false;
   const showComposer = changes?.ai_chat_suggestions === false;
-  const showCard = !showComposer || showRating || changes?.theme !== undefined || changes?.accent_color !== undefined;
+  const textColor = changes?.accent_text_color;
+  const showCard = !showComposer || showRating || changes?.theme !== undefined
+    || changes?.accent_color !== undefined || textColor !== undefined;
   const color = changes?.accent_color ?? defaultAccentColor;
   const theme = changes === null ? undefined : changes.theme ?? defaultAppTheme;
   const style = changes === null ? undefined : {
     "--example-dark": color,
     "--example-light": displayedAccentColor(color, "light"),
+    "--example-text": textColor,
   } as CSSProperties;
   return <div className="premium-example" data-example-theme={theme} style={style} data-testid="premium-example">
     {showCard ? <div className="premium-example-card">
@@ -45,6 +48,9 @@ function ExampleCard({ changes }: Readonly<{ changes: StylePreview["changes"] | 
       </svg>
       <div><p>{t("paywall.exampleFront")}</p><strong>{t("paywall.exampleBack")}</strong></div>
     </div> : null}
+    {textColor !== undefined ? (
+      <span className="accent-text-sample">{t("reviewScreen.actions.revealAnswer")}</span>
+    ) : null}
     {showRating ? <div className="premium-example-ratings" data-testid="premium-example-rating">
       <span>{t("reviewScreen.ratings.again")}</span><span>{t("reviewScreen.ratings.hard")}</span>
       <span className="premium-example-rated">✓ {t("reviewScreen.ratings.good")}</span><span>{t("reviewScreen.ratings.easy")}</span>

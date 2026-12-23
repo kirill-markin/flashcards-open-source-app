@@ -23,6 +23,8 @@
   --accent: #ff6719;
   --accent-rgb: 255, 103, 25;
   --accent-strong: #ff7a3d;
+  --on-accent: black;
+  --on-accent-strong: black;
   --accent-muted: rgba(var(--accent-rgb), 0.18);
   --accent-soft: rgba(var(--accent-rgb), 0.12);
   --accent-tint-text: #ffd7cb;

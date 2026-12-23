@@ -27,6 +27,7 @@ import {
   accountSupportRoute,
   settingsAccessRoute,
   settingsAccentColorRoute,
+  settingsAccentTextColorRoute,
   settingsAIChatSuggestionsRoute,
   settingsAnalyticsRoute,
   settingsCurrentWorkspaceRoute,
@@ -185,7 +186,7 @@ export function SettingsScreen(): ReactElement {
     workspaceSettings,
   } = useAppData();
   const workspacePath = useWorkspacePath();
-  const { effectiveColor } = useAccountAccentColor();
+  const { effectiveColor, effectiveTextColor } = useAccountAccentColor();
   const { effectiveSelection } = useAccountTheme();
   const { active, isKnownFree } = useStylePreview();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
@@ -386,6 +387,13 @@ export function SettingsScreen(): ReactElement {
             value={effectiveColor}
             to={workspacePath(settingsAccentColorRoute)}
             testId="settings-row-accent-color"
+          />
+          <SettingsNavigationCard
+            title={styleTitle(t("accentTextColorSettings.title"), "accent_text_color")}
+            description={null}
+            value={t(`accentTextColorSettings.${effectiveTextColor}`)}
+            to={workspacePath(settingsAccentTextColorRoute)}
+            testId="settings-row-accent-text-color"
           />
           <SettingsNavigationCard
             title={styleTitle(t("reviewAnimationsSettings.title"), "review_animations")}

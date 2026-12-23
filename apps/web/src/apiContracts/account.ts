@@ -17,7 +17,7 @@ import type {
   WorkspaceResetProgressPreview,
   WorkspaceSummary,
 } from "../types";
-import { defaultReviewTimingPreferences, reviewTimingFields } from "../types/account";
+import { accentTextColors, defaultAccentTextColor, defaultReviewTimingPreferences, reviewTimingFields } from "../types/account";
 import {
   ApiContractError,
   parseArray,
@@ -137,6 +137,8 @@ function parseAccountPreferences(value: unknown, endpoint: string, path: string)
     ...defaultReviewTimingPreferences,
     ...parseReviewTimingUpdate(objectValue, endpoint, path),
     accentColor: parseRequiredField(objectValue, "accentColor", endpoint, path, parseAccentColor),
+    accentTextColor: parseOptionalField(objectValue, "accentTextColor", endpoint, path,
+      (color, source, field) => parseEnum(color, source, field, accentTextColors)) ?? defaultAccentTextColor,
     theme: parseRequiredField(objectValue, "theme", endpoint, path, parseTheme),
     followSystemAppearance: parseRequiredField(objectValue, "followSystemAppearance", endpoint, path, parseBoolean),
     reviewReactionAnimationsEnabled: parseRequiredField(
