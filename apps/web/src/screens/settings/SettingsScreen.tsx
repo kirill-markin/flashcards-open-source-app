@@ -10,6 +10,7 @@ import { useChatSession } from "../../chat/sessionController";
 import { isHeldAiUsageCurrent } from "../../chat/shared/chatAiLimitPolicy";
 import { useAccountAccentColor } from "../../premium/accentColor";
 import { useEntitlementSnapshot } from "../../premium/entitlementStore";
+import { createSettingsPremiumOffer } from "../../premium/PremiumProvider";
 import type { StyleSetting } from "../../premium/stylePreview";
 import {
   canOfferPremium, useEffectiveAIChatSuggestionsEnabled, useEffectiveReviewReactionAnimationsEnabled, useStylePreview,
@@ -80,7 +81,7 @@ function PremiumSettingsCard(): ReactElement {
         title={<>{t("stripe.offer.title")}{isKnownFree ? <PremiumCrown size={20} /> : null}</>}
         description={isKnownFree ? t("stripe.offer.description") : t("paywall.stylesPurchased")}
         value={isKnownFree ? null : t("paywall.moreAiMessages")}
-        onClick={() => openOffer({ reason: "offer", entryPoint: "subscription_settings" })}
+        onClick={() => openOffer(createSettingsPremiumOffer())}
         testId="settings-row-subscription"
       />
     );

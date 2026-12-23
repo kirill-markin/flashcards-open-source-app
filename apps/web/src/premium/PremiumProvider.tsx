@@ -27,6 +27,7 @@ type AppOpenClaim = PaywallReservation & Readonly<{ tryAttach: () => boolean }>;
 
 export type PremiumRequest = Readonly<{ product?: StripeProduct; preview?: StylePreview | null }> & (
   | Readonly<{ reason: "offer"; isTestPreview?: true; entryPoint: AnalyticsPaywallEntryPoint | null; presentation?: PaywallPresentation | null;
+    settingsPresentationId?: string;
     reviewTrigger?: ReviewPaywallTrigger; continuation?: PremiumContinuation | null; restoredIntent?: StripeIntent | null;
     appOpenClaim?: AppOpenClaim; onPriceVisible?: (presentationId: string) => void }>
   | Readonly<{ reason: "ai-limit"; isTestPreview?: true; entryPoint: AnalyticsPaywallEntryPoint | null; aiUsage: AiUsageStatus | null }>
@@ -65,6 +66,15 @@ export function hasPremiumAccess(entitlement: EntitlementSnapshot | null, requir
 
 export function usePremiumPresenter(): PremiumPresenter | null {
   return useContext(PremiumContext);
+}
+
+export function createSettingsPremiumOffer(): PremiumRequest {
+  const presentationId = createBrowserUuidV4();
+  const entryPoint = "subscription_settings";
+  if (canCollectPaywallAnalytics()) {
+    track({ name: "premium_settings_tapped", screen: "settings", entryPoint, presentationId, contentVersion: paywallContentVersion });
+  }
+  return { reason: "offer", entryPoint, product: "premium", settingsPresentationId: presentationId };
 }
 
 export function PremiumProvider(props: Readonly<{ children: ReactNode }>): ReactElement {
@@ -190,7 +200,8 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     const preview = keep ? selection : request.preview
       ?? (request.reason === "ai-limit" || (request.reason === "offer" && request.restoredIntent == null) ? active : null);
     const supplied = request.reason === "offer" ? request.presentation : null;
-    const functionalPresentationId = supplied?.presentationId ?? createBrowserUuidV4();
+    const functionalPresentationId = supplied?.presentationId
+      ?? (request.reason === "offer" ? request.settingsPresentationId : undefined) ?? createBrowserUuidV4();
     const analytics = isPreview || request.entryPoint === null || !canCollectPaywallAnalytics() ? null
       : supplied ?? { presentationId: functionalPresentationId, entryPoint: request.entryPoint, contentVersion: paywallContentVersion };
     if (keep && analytics !== null) {

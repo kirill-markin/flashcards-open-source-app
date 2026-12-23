@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router";
+import { track } from "../analytics";
 import { ApiContractError, ApiError, isAuthRedirectError, loadAiUsage } from "../api";
 import { bindSessionIdentitySignal } from "../api/transport/transport";
 import type { StripeProduct } from "../apiContracts/stripeBilling";
@@ -16,7 +17,7 @@ import { appOpenAnalytics } from "./reviewPaywall/appOpenAnalytics";
 import type { PremiumRequest } from "./PremiumProvider";
 import { OfferSignIn } from "./StripeBillingFeedback";
 import { StripeOfferContent } from "./StripeOfferContent";
-import type { PaywallPresentation } from "./stripeIntent";
+import { canCollectPaywallAnalytics, type PaywallPresentation } from "./stripeIntent";
 import { canOfferPremium } from "./styleSettings";
 import { alreadyHasAccess, useStripeBilling } from "./useStripeBilling";
 
@@ -199,6 +200,7 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
   const { t, direction } = useI18n();
   const { isSessionVerified } = useAppData();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const openedRef = useRef(false);
   const titleId = useId();
   const heading = useRef<HTMLHeadingElement | null>(null);
   const [selected, setSelected] = useState<StripeProduct>(request.product ?? "premium");
@@ -240,6 +242,41 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
   }, []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const presentation = props.presentation;
+    if (dialog === null || openedRef.current || presentation?.entryPoint !== "subscription_settings"
+      || request.reason !== "offer" || request.settingsPresentationId !== presentation.presentationId) return;
+    let active = true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!active || openedRef.current || !entry.isIntersecting || entry.intersectionRatio <= 0
+        || document.visibilityState !== "visible" || !dialog.open || !dialog.isConnected
+        || dialog.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return;
+      const { left, top, width, height } = entry.intersectionRect;
+      if (document.elementFromPoint(left + width / 2, top + height / 2)?.closest("dialog") !== dialog) return;
+      openedRef.current = true;
+      stop();
+      if (canCollectPaywallAnalytics()) {
+        track({ name: "paywall_opened", screen: "settings", entryPoint: "subscription_settings",
+          presentationId: presentation.presentationId, contentVersion: presentation.contentVersion });
+      }
+    });
+    const observe = (): void => {
+      observer.disconnect();
+      if (document.visibilityState === "visible") observer.observe(dialog);
+    };
+    const stop = (): void => {
+      active = false;
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", observe);
+      dialog.removeEventListener("focusin", observe);
+    };
+    observe();
+    document.addEventListener("visibilitychange", observe);
+    dialog.addEventListener("focusin", observe);
+    return stop;
+  }, [props.presentation, request]);
 
   return <dialog ref={dialogRef} className="panel premium-dialog" dir={direction}
     aria-labelledby={titleId} data-testid="premium-dialog"
