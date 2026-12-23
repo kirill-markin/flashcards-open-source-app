@@ -10,6 +10,7 @@ import com.flashcardsopensourceapp.data.local.model.review.StudyAction
 import com.flashcardsopensourceapp.data.local.model.review.StudyEntry
 import com.flashcardsopensourceapp.data.local.model.review.StudyPage
 import com.flashcardsopensourceapp.data.local.model.review.StudyRejectionFeedback
+import com.flashcardsopensourceapp.data.local.model.review.StudyRejectionReason
 import com.flashcardsopensourceapp.data.local.model.review.StudySettlement
 import com.flashcardsopensourceapp.data.local.model.review.kind
 import com.flashcardsopensourceapp.data.local.model.review.studyJson
@@ -32,7 +33,7 @@ internal data class StudyRejection(val reason: String?, val feedback: StudyRejec
 internal fun String?.studyRejection(): StudyRejection = when {
     this == null -> StudyRejection(null, null)
     // Plain-text rows predate typed feedback and cannot reliably distinguish mixed rejections.
-    startsWith("Study operation '") -> StudyRejection(this, StudyRejectionFeedback(null, onlyUndoConflicts = false))
+    startsWith("Study operation '") -> StudyRejection(this, StudyRejectionFeedback(null, setOf(StudyRejectionReason.OTHER)))
     else -> studyJson.decodeFromString(this)
 }
 
@@ -95,6 +96,7 @@ private fun OutboxEntryEntity.isUndoConflict(cardId: String, reason: String): Bo
     return reason == "Target $entityId is already cancelled" ||
         reason == "Target $entityId is not the latest eligible action" ||
         reason == "Target $entityId is expired" ||
+        reason == "Target $entityId is unavailable for this user and workspace" ||
         reason.startsWith("Target $entityId is invalidated by ") ||
         reason == "Card $cardId is missing, suspended or deleted" ||
         reason == "Card $cardId has a different Review hold" ||
@@ -114,7 +116,7 @@ internal suspend fun AppDatabase.settleStudy(
     var stack = state.entries()
     val refreshCards = state?.refreshCardsJson?.let { studyJson.decodeFromString<Set<String>>(it) }.orEmpty().toMutableSet()
     val rejected = failures.toMutableMap()
-    var onlyUndoConflicts = failures.isNotEmpty()
+    val reasons = mutableSetOf<StudyRejectionReason>()
     if (failures.isNotEmpty()) {
         dao.markBeforeRejection(owner, workspace)
         val affected = dao.writes(owner, workspace).filter { row ->
@@ -130,7 +132,12 @@ internal suspend fun AppDatabase.settleStudy(
         }
         for (row in affected.asReversed()) {
             val cardId = row.studyEntry().payload.cardId
-            if (!row.isUndoConflict(cardId, rejected.getValue(row.outboxEntryId))) onlyUndoConflicts = false
+            val error = rejected.getValue(row.outboxEntryId)
+            reasons += when {
+                error == "Study tap exceeds server time by more than five minutes" -> StudyRejectionReason.CLOCK_AHEAD
+                row.entityId !in rejected && row.isUndoConflict(cardId, error) -> StudyRejectionReason.UNDO_CONFLICT
+                else -> StudyRejectionReason.OTHER
+            }
             refreshCards.add(cardId)
             rollbackStudy(owner, row)
         }
@@ -178,7 +185,7 @@ internal suspend fun AppDatabase.settleStudy(
         val reason = rejected.entries.joinToString(" ") { (id, error) -> "Study operation '$id' rejected. $error" }
         StudyRejection(
             listOfNotNull(previous.reason, reason).joinToString(" "),
-            StudyRejectionFeedback(rejected.keys.first(), onlyUndoConflicts && previous.feedback?.onlyUndoConflicts != false)
+            StudyRejectionFeedback(rejected.keys.first(), previous.feedback?.reasons.orEmpty() + reasons)
         ).encode()
     }
     dao.saveState(StudyState(

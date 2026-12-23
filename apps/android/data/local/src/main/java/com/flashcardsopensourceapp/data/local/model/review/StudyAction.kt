@@ -186,11 +186,22 @@ class StudyFilterUnavailableException internal constructor(message: String) : Il
 class StudyReconciliationPendingException internal constructor(message: String) : IllegalStateException(message)
 
 @Serializable
+enum class StudyRejectionReason { UNDO_CONFLICT, CLOCK_AHEAD, OTHER }
+
+@Serializable
 @ConsistentCopyVisibility
-data class StudyRejectionFeedback internal constructor(
+data class StudyRejectionFeedback private constructor(
     internal val operationId: String?,
-    val onlyUndoConflicts: Boolean
-)
+    // Older rows stored only this flag. A false value cannot identify individual causes.
+    private val onlyUndoConflicts: Boolean,
+    val reasons: Set<StudyRejectionReason> = setOf(
+        if (onlyUndoConflicts) StudyRejectionReason.UNDO_CONFLICT else StudyRejectionReason.OTHER
+    )
+) {
+    internal constructor(operationId: String?, reasons: Set<StudyRejectionReason>) : this(
+        operationId, reasons == setOf(StudyRejectionReason.UNDO_CONFLICT), reasons
+    )
+}
 
 class StudySettlement internal constructor(
     internal val owner: String,

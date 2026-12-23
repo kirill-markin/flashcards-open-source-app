@@ -60,7 +60,8 @@
     <string name="review_undo">Buat asal</string>
     <string name="review_undo_content_description">Buat asal penilaian atau tindakan Kemudian yang terakhir</string>
     <string name="study_sync_unsupported">Pelayan ini tidak dapat menyegerakkan tindakan pembelajaran atau buat asal. Perubahan disimpan pada peranti ini.</string>
-    <string name="study_sync_rejected">Pelayan menolak beberapa tindakan pembelajaran. Baris gilir telah dikemas kini.</string>
+    <string name="study_sync_rejected">Sesetengah perubahan pada kemajuan pembelajaran anda tidak disimpan.</string>
+    <string name="study_sync_clock_ahead">Sesetengah perubahan pada kemajuan pembelajaran anda tidak disimpan kerana jam peranti anda mendahului waktu sebenar. Semak tarikh dan masa.</string>
     <string name="review_undo_conflict">Kemajuan pembelajaran anda telah berubah. Tindakan ini tidak boleh dibuat asal lagi.</string>
     <string name="review_undo_failed">Tindakan tidak dapat dibuat asal.</string>
     <string name="review_filter_unavailable">Penapis pembelajaran asal tidak lagi tersedia untuk kad ini.</string>

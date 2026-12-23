@@ -419,9 +419,8 @@ class ReviewViewModel(
                 if (!reviewScreenStarted.value || activeScope != scope || !reviewRepository.isCurrentReviewScope(scope)) {
                     return@collect
                 }
-                messageController.showMessage(
-                    if (feedback.onlyUndoConflicts) textProvider.reviewUndoConflict else textProvider.studySyncRejected
-                )
+                val message = feedback.reasons.sorted().joinToString("\n") { textProvider.studySyncRejected(it) }
+                messageController.showMessage(message)
                 reviewRepository.acknowledgeStudyRejection(scope, feedback)
             }
         } catch (error: CancellationException) {
