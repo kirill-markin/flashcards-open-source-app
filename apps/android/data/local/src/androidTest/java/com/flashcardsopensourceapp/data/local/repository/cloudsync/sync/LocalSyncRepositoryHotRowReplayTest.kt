@@ -151,6 +151,9 @@ class LocalSyncRepositoryHotRowReplayTest {
                     val operation = operations.getJSONObject(index)
                     if (operation.getString("entityType") == "card") {
                         pushedCardOperations.add(operation)
+                        if (operation.optBoolean("contentOnly")) {
+                            remoteCardPayload.put("frontText", operation.getJSONObject("payload").getString("frontText"))
+                        }
                     }
                 }
                 return RemotePushResponse(
@@ -492,8 +495,9 @@ class LocalSyncRepositoryHotRowReplayTest {
 
         val stillPending = requireNotNull(cardsRepository.observeCard(cardId).first())
         assertEquals("Newer local question", stillPending.frontText)
-        assertEquals(CardStatus.SUSPENDED, stillPending.status)
-        assertEquals(2, localStore.countOutboxEntries(workspaceId))
+        // The ignored suspension has a canonical winner. Only the newer text edit is pending.
+        assertEquals(CardStatus.ACTIVE, stillPending.status)
+        assertEquals(1, localStore.countOutboxEntries(workspaceId))
         val firstBatchStatus = pushedBatches.single().single { it.getString("entityId") == cardId }
         assertEquals(!includeTextInStatusEdit, firstBatchStatus.optBoolean("statusOnly"))
         assertEquals("suspended", firstBatchStatus.getJSONObject("payload").getString("status"))
@@ -504,8 +508,8 @@ class LocalSyncRepositoryHotRowReplayTest {
         syncRepository.syncNow()
 
         val secondBatch = pushedBatches.last()
-        assertEquals(firstBatchStatus.getString("operationId"), secondBatch.first().getString("operationId"))
-        val edit = secondBatch.last()
+        val edit = secondBatch.single()
+        assertTrue(edit.getBoolean("contentOnly"))
         assertTrue(!edit.has("statusOnly"))
         assertTrue(!edit.getJSONObject("payload").has("status"))
         assertEquals("Newer local question", edit.getJSONObject("payload").getString("frontText"))

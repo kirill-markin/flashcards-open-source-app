@@ -61,7 +61,8 @@ internal class SyncHotStateLocalStore(
         reviewOwner: String?,
         acknowledgedStatusOperations: Map<String, Set<String>>,
         preservePendingRows: Boolean,
-        fieldPath: String
+        fieldPath: String,
+        hasMoreHotChanges: Boolean = false
     ): Set<String> {
         return database.withTransaction {
             val pendingRows = if (preservePendingRows) {
@@ -81,6 +82,11 @@ internal class SyncHotStateLocalStore(
                 val reconcilesStatus = entry.entityType == SyncEntityType.CARD &&
                     (entry.entityId in acknowledgedStatusOperations || cardOperations.isNotEmpty())
                 if (reconcilesStatus) {
+                    // A replayed create can precede its deletion on the next page. Keep the receipt
+                    // until the tombstone arrives or the final canonical lookup settles a lost delete.
+                    if (hasMoreHotChanges && entry.payload.isNull("deletedAt") &&
+                        cardOperations.any { it.deleted && it.operationId in acknowledgements }
+                    ) return@forEachIndexed
                     reconcileCardStatusInTransaction(
                         workspaceId = workspaceId,
                         cardId = entry.entityId,
@@ -139,6 +145,7 @@ internal class SyncHotStateLocalStore(
                     operationId = entry.outboxEntryId,
                     statusOnly = statusOnly,
                     contentOnly = payload.optBoolean(outboxContentOnlyKey),
+                    deleted = !payload.isNull("deletedAt"),
                     status = parseOptionalCardStatus(payload, "outbox.card")
                 )
             }
@@ -504,6 +511,7 @@ private data class PendingCardOperation(
     val operationId: String,
     val statusOnly: Boolean,
     val contentOnly: Boolean,
+    val deleted: Boolean,
     val status: CardStatus?
 )
 
