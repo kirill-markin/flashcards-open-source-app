@@ -37,7 +37,7 @@ import {
   type ProgressScopeKeyRef,
   type ProgressSourceDispatch,
 } from "./progressSourcePipelineHelpers";
-import type { ProgressReportOwner } from "./summarySource";
+import type { ProgressReportOwner } from "../useProgressReportOwner";
 
 export type RefreshProgressLeaderboard = (
   targetScopeKey: ProgressScopeKey,
