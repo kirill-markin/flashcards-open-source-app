@@ -456,20 +456,6 @@ private func loadLibrarySnapshotInBackground<Result: Sendable>(
     }
 }
 
-func loadWorkspaceTagsSummaryInBackground(
-    databaseURL: URL,
-    workspaceId: String
-) async throws -> WorkspaceTagsSummary {
-    try await Task.detached(priority: .utility) {
-        try Task.checkCancellation()
-        return try withTemporaryLocalLoaderDatabase(databaseURL: databaseURL) { database in
-            try database.core.inReadTransaction {
-                try database.loadWorkspaceTagsSummary(workspaceId: workspaceId)
-            }
-        }
-    }.value
-}
-
 func loadLibraryTagsSummaryInBackground(
     databaseURL: URL,
     workspaceId: String
