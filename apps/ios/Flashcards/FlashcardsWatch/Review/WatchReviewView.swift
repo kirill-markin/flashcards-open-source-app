@@ -12,7 +12,7 @@ struct WatchReviewView: View {
         NavigationStack {
             Group {
                 if let model = self.model {
-                    WatchReviewSessionView(model: model)
+                    WatchReviewSessionView(model: model, style: self.session.reviewStyle)
                 } else {
                     ProgressView()
                 }
@@ -53,13 +53,20 @@ struct WatchReviewView: View {
 
 private struct WatchReviewSessionView: View {
     let model: WatchReviewModel
+    let style: WatchReviewStyle?
 
     var body: some View {
+        let accent = self.style?.accentColor ?? .defaultColor
         Group {
             if let card = self.model.presentedCard {
-                WatchReviewCardView(model: self.model, card: card)
-                    // A new card starts at the top instead of the previous card's scroll position.
-                    .id(card.cardId)
+                WatchReviewCardView(
+                    model: self.model,
+                    card: card,
+                    accent: accent,
+                    accentTextColor: self.style?.accentTextColor ?? .automatic
+                )
+                // A new card starts at the top instead of the previous card's scroll position.
+                .id(card.cardId)
             } else if case .failed(let message) = self.model.loadState {
                 WatchReviewFailureView(
                     message: message,
@@ -71,6 +78,7 @@ private struct WatchReviewSessionView: View {
                     nextDueAt: self.model.nextDueAt,
                     submissionFailure: self.model.reviewState.reviewSubmissionFailure
                 )
+                .tint(accent.adjustedForContrast(against: AccountAccentColor(rgb: 0), minimumRatio: 3).color)
             } else {
                 VStack(spacing: 8) {
                     WatchReviewSubmissionFailureText(failure: self.model.reviewState.reviewSubmissionFailure)
@@ -89,6 +97,8 @@ private struct WatchReviewCardView: View {
 
     let model: WatchReviewModel
     let card: Card
+    let accent: AccountAccentColor
+    let accentTextColor: AccountAccentTextColor
 
     var body: some View {
         let frontText = makeWatchReviewCardSideText(markdown: self.card.frontText)
@@ -117,10 +127,12 @@ private struct WatchReviewCardView: View {
                         self.model.revealAnswer()
                     } label: {
                         Text(String(localized: "Show answer", table: reviewCardsStringsTableName))
+                            .foregroundStyle(self.accentTextColor.resolved(on: self.accent).color)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(self.accent.color)
                     .handGestureShortcut(.primaryAction)
                 }
             }

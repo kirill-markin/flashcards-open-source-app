@@ -12,7 +12,7 @@ import { useAccountTheme } from "../../premium/theme";
 import { appThemeSelections, readThemePreferences, themeSelectionPreferences, themeSelectionUpdate } from "../../premium/themeSelection";
 import { defaultAppTheme, type AppThemeSelection } from "../../types/account";
 import { SettingsGroup, SettingsShell } from "./SettingsShared";
-import { StyleIndicator, StylePreviewPanel, useStylePreviewEditor } from "./StylePreviewControls";
+import { AccentTextColorPreview, StyleIndicator, StylePreviewPanel, useStylePreviewEditor } from "./StylePreviewControls";
 
 export function ThemeSettingsScreen(): ReactElement {
   const {
@@ -204,6 +204,7 @@ export function ThemeSettingsScreen(): ReactElement {
             </label>
           ))}
         </fieldset>
+        <AccentTextColorPreview setting="theme" />
         {errorMessage !== "" ? <p className="error-banner" role="alert">{errorMessage}</p> : null}
         {isSessionVerified === false ? <p className="subtitle">{t("loading.restoringSession")}</p> : null}
       </SettingsGroup>

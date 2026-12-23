@@ -13,6 +13,7 @@ const fields = [
   { id: "reaction-animations", label: "Review reaction animations", kind: "boolean", sql: "settings.review_reaction_animations_enabled" },
   { id: "ai-chat-suggestions", label: "AI chat suggestions", kind: "boolean", sql: "settings.ai_chat_suggestions_enabled" },
   { id: "accent-color", label: "Accent color", kind: "enum", sql: "settings.accent_color" },
+  { id: "accent-text-color", label: "Text on accent color", kind: "enum", sql: "settings.accent_text_color" },
 ] as const satisfies ReadonlyArray<UserSettingsFieldShape<string>>;
 
 export type UserSettingsFieldId = (typeof fields)[number]["id"];

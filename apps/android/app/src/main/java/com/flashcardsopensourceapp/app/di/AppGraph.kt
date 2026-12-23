@@ -109,6 +109,7 @@ import com.flashcardsopensourceapp.data.local.review.SharedPreferencesStoreRevie
 import com.flashcardsopensourceapp.data.local.review.StoreReviewRequestStore
 import com.flashcardsopensourceapp.data.local.review.prompts.RemoteReviewPromptConfig
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptConfigStore
+import com.flashcardsopensourceapp.data.local.watch.CompanionAccent
 import com.flashcardsopensourceapp.data.local.watch.WatchHandoffReplyBuilder
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
@@ -576,6 +577,7 @@ class AppGraph(
         onProductAnalyticsPreferencePushRefused = ::reportProductAnalyticsPreferencePushRefused
     )
     val cloudAccountRepository: CloudAccountRepository = localCloudAccountRepository
+    internal val confirmedAccent: StateFlow<CompanionAccent> = cloudPreferencesStore.confirmedAccent
     internal val stylePreview = StylePreview(
         noBackupDirectory = applicationContext.noBackupFilesDir,
         scope = appScope,

@@ -122,6 +122,14 @@ const faCatalog: TranslationCatalog = {
     gold: "طلایی",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "متن روی پس‌زمینه با رنگ تأکیدی",
+    automatic: "خودکار",
+    black: "سیاه",
+    white: "سفید",
+    warning: "کنتراست کم است. خواندن این متن ممکن است دشوار باشد.",
+    error: "رنگ متن ذخیره نشد. دوباره تلاش کنید.",
+  },
   premium: {
     title: "Premium به‌زودی ارائه می‌شود",
     unavailable: "اشتراک‌ها هنوز در دسترس نیستند.",

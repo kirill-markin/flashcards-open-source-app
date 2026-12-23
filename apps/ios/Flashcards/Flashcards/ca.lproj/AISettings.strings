@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Color personalitzat";
 "settings.accentColor.invalidHex" = "Introdueix un color com a #RRGGBB, amb sis dígits hexadecimals.";
 "settings.accentColor.premiumNote" = "Els colors d’accent personalitzats estan disponibles amb Premium. El color desat torna quan Premium està actiu.";
+"settings.accentTextColor.title" = "Text sobre el color d’accent";
+"settings.accentTextColor.automatic" = "Automàtic";
+"settings.accentTextColor.black" = "Negre";
+"settings.accentTextColor.white" = "Blanc";
+"settings.accentTextColor.warning" = "Contrast baix. Aquest text pot ser difícil de llegir.";
+"settings.accentTextColor.error" = "No s’ha pogut desar el color del text. Torna-ho a provar.";
 "settings.reviewAnimations.premiumNote" = "Desactivar les animacions de repàs està disponible amb Premium. La configuració desada torna quan Premium està actiu.";
 "settings.aiChatSuggestions.premiumNote" = "Desactivar els suggeriments de xat d’IA està disponible amb Premium. La configuració desada torna quan Premium està actiu.";
 "settings.appIcon.title" = "Icona de l’aplicació";

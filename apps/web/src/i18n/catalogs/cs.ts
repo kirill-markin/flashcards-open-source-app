@@ -122,6 +122,14 @@ const csCatalog: TranslationCatalog = {
     gold: "Zlatá",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Text na barvě zvýraznění",
+    automatic: "Automaticky",
+    black: "Černá",
+    white: "Bílá",
+    warning: "Nízký kontrast. Tento text může být špatně čitelný.",
+    error: "Barvu textu se nepodařilo uložit. Zkuste to znovu.",
+  },
   premium: {
     title: "Premium již brzy",
     unavailable: "Předplatné zatím není dostupné.",

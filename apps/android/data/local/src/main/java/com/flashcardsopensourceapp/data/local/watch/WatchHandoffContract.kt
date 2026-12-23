@@ -2,11 +2,14 @@ package com.flashcardsopensourceapp.data.local.watch
 
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
+import com.flashcardsopensourceapp.data.local.model.sync.AccentTextColor
+import com.flashcardsopensourceapp.data.local.model.sync.defaultAccentColor
 import com.flashcardsopensourceapp.data.local.review.decodePersistedReviewFilter
 import com.flashcardsopensourceapp.data.local.review.encodePersistedReviewFilter
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
@@ -42,7 +45,24 @@ data class WatchHandoffRequest(
     val contractVersion: Int
 )
 
-/** The linked account the phone app is signed in to, with the workspace and Review filter it shows. */
+private val companionAccentPattern = Regex("^#[0-9A-F]{6}$")
+
+data class CompanionAccent(val color: String, val textColor: AccentTextColor) {
+    init {
+        require(companionAccentPattern.matches(color)) { "Companion accent must be uppercase #RRGGBB." }
+    }
+}
+
+val defaultCompanionAccent = CompanionAccent(defaultAccentColor, AccentTextColor.AUTOMATIC)
+
+// Compare ages across devices. The original phone timestamp identifies repeats across handoffs.
+@Serializable
+data class WatchStyleReceipt(val receivedAtMillis: Long, val ageMillis: Long) {
+    init {
+        require(receivedAtMillis > 0 && ageMillis >= 0) { "Invalid watch style receipt." }
+    }
+}
+
 @Serializable
 data class WatchHandoffSignedInAccount(
     val credentials: StoredCloudCredentials,
@@ -50,8 +70,22 @@ data class WatchHandoffSignedInAccount(
     val email: String?,
     val workspaceId: String,
     @Serializable(with = PersistedReviewFilterSerializer::class)
-    val reviewFilter: ReviewFilter
-)
+    val reviewFilter: ReviewFilter,
+    private val accentColor: String?,
+    private val accentTextColor: String?,
+    val styleAccess: Boolean?,
+    val accentReceipt: WatchStyleReceipt?,
+    val styleAccessReceipt: WatchStyleReceipt?
+) {
+    // Older v1 phones omit style fields. Validate inside the handoff decoder's redacted error boundary.
+    @Transient
+    val accent: CompanionAccent? = accentColor?.let { color ->
+        CompanionAccent(
+            color = color,
+            textColor = accentTextColor?.let { AccentTextColor.parse(it) } ?: AccentTextColor.AUTOMATIC
+        )
+    }
+}
 
 /** `SignedOut` covers a phone app that is signed out or is a guest: the watch serves linked accounts only. */
 sealed interface WatchHandoffReply {

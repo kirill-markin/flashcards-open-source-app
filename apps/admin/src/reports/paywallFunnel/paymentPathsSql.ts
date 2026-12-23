@@ -14,12 +14,11 @@ import {
   paywallContentVersion,
   paywallStepWindowDays,
 } from "./attributionQuery";
-import { buildFreeChatCtes } from "./query";
+import { buildFreeChatCtes, styleEntryPoints } from "./query";
 
 export const paymentPathsReportLabel = "Payment paths";
 const stepWindow = `INTERVAL '${paywallStepWindowDays * 24} hours'`;
 const dayBoundary = `INTERVAL '${studyDepthDayStartHour} hours'`;
-const styleEntryPoints = "('theme', 'accent_color', 'review_animations', 'ai_chat_suggestions', 'app_icon')";
 
 function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
   return `offer_rollout AS MATERIALIZED (

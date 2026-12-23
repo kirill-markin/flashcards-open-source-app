@@ -49,7 +49,6 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -146,8 +145,10 @@ import com.flashcardsopensourceapp.core.ui.renderTechnicalErrorDetails
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsOrange
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsTheme
+import com.flashcardsopensourceapp.core.ui.theme.accentContentColor
 import com.flashcardsopensourceapp.core.ui.theme.displayedAccentColor
 import com.flashcardsopensourceapp.core.observability.AndroidReviewReactionSource
+import com.flashcardsopensourceapp.feature.review.R as ReviewR
 import com.flashcardsopensourceapp.feature.review.reaction.rememberReviewReactionLottieConfigurationStore
 import com.flashcardsopensourceapp.feature.settings.LocalSettingsStyles
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
@@ -197,6 +198,7 @@ fun FlashcardsApp(
             factory = appGraph.accentColorViewModelFactory
         )
         val accentColorState by accentColorViewModel.uiState.collectAsStateWithLifecycle()
+        val accentTextState by accentColorViewModel.textUiState.collectAsStateWithLifecycle()
         val themeViewModel = viewModel<ThemeViewModel>(
             viewModelStoreOwner = appGraph.themeViewModelStoreOwner,
             factory = appGraph.themeViewModelFactory
@@ -204,10 +206,10 @@ fun FlashcardsApp(
         val themeState by themeViewModel.uiState.collectAsStateWithLifecycle()
         val style by appGraph.stylePreview.state.collectAsStateWithLifecycle()
         val pendingAccentEdit by appGraph.stylePreview.pendingAccentEdit.collectAsStateWithLifecycle()
+        val pendingTextEdit by appGraph.stylePreview.pendingAccentTextEdit.collectAsStateWithLifecycle()
         val entitlement = style.entitlement
-        val effectiveAccentColor = pendingAccentEdit?.takeIf { style.isFree && it.owner == style.owner }?.color
-            ?: style.accentColor?.takeUnless { accentColorState.isSaving && !style.isFree }
-            ?: accentColorState.selectedColor
+        val effectiveAccentColor = style.effectiveAccent(pendingAccentEdit, style.accentColor, accentColorState)
+        val effectiveAccentTextColor = style.effectiveAccent(pendingTextEdit, style.accentTextColor, accentTextState)
         val effectiveTheme = style.theme?.takeUnless { themeState.isSaving && !style.isFree }
             ?: themeState.selectedTheme
         val isSystemDark: Boolean = isSystemInDarkTheme()
@@ -224,7 +226,8 @@ fun FlashcardsApp(
             accentColor = displayedAccentColor(
                 color = Color(effectiveAccentColor.toColorInt()),
                 appearance = effectiveAppearance
-            )
+            ),
+            accentTextOverrideArgb = effectiveAccentTextColor.overrideArgb
         ) {
         val signInApplication = LocalContext.current.applicationContext as FlashcardsApplication
         val appleReturn by signInApplication.appleSignInReturnState.collectAsStateWithLifecycle()
@@ -492,7 +495,14 @@ fun FlashcardsApp(
                 if (style.active != null) add(SettingsAttentionIssue.STYLE_PREVIEW)
             }
         )
-        val settingsStyle = remember(appGraph, style) { settingsStyles(appGraph, style) }
+        val manualAccentTextSample = if (effectiveAccentTextColor.overrideArgb != null) {
+            stringResource(ReviewR.string.review_show_answer)
+        } else {
+            null
+        }
+        val settingsStyle = remember(appGraph, style, manualAccentTextSample) {
+            settingsStyles(appGraph, style, manualAccentTextSample)
+        }
         // Collection restarts on every return to the foreground, so a resume re-reads the count.
         val reviewDueBadgeCountFlow = remember(appGraph) {
             appGraph.reviewRepository.observeWorkspaceReviewDueCount()
@@ -842,7 +852,7 @@ fun FlashcardsApp(
                 ) {
                     val indicatorColor = colorScheme.primary.copy(alpha = 0.18f).compositeOver(colorScheme.outline)
                     ShortNavigationBarItemDefaults.colors(
-                        selectedIconColor = if (indicatorColor.luminance() > 0.179f) Color.Black else Color.White,
+                        selectedIconColor = accentContentColor(indicatorColor, null),
                         selectedIndicatorColor = indicatorColor
                     )
                 } else {
@@ -983,6 +993,7 @@ fun FlashcardsApp(
                     presenter = premiumPresenter,
                     appGraph = appGraph,
                     cloudSettings = cloudSettings,
+                    accountPreferences = accountPreferences,
                     analyticsSurface = analyticsSurfaceForRoute(route = currentRoute),
                     onOpenSignIn = {
                         if (signInChat == null) {

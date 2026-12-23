@@ -25,6 +25,8 @@ import {
 /** A recorded analytics consent decision. No decision is null, never a third choice value. */
 export type AnalyticsConsentChoice = "granted" | "declined";
 
+export type AccentTextColor = "automatic" | "black" | "white";
+
 export type AccountTheme = "dark" | "light";
 
 export type ReviewTimingPreferences = Readonly<{
@@ -45,6 +47,7 @@ export type ReviewTimingPreferences = Readonly<{
  */
 export type AccountPreferences = Readonly<{
   accentColor: string;
+  accentTextColor: AccentTextColor;
   theme: AccountTheme;
   followSystemAppearance: boolean;
   reviewReactionAnimationsEnabled: boolean;
@@ -67,6 +70,7 @@ export type UserProfile = Readonly<{
 
 export type AccountPreferencesRow = Readonly<{
   accent_color: string;
+  accent_text_color: AccentTextColor;
   theme: AccountTheme;
   follow_system_appearance: boolean;
   review_reaction_animations_enabled: boolean;
@@ -93,7 +97,7 @@ type UserSettingsRow = AccountPreferencesRow & CardAdditionOnboardingPreferenceR
 
 export const accountPreferencesColumns = [
   "review_reaction_animations_enabled, analytics_consent, product_analytics_enabled, accent_color,",
-  "theme, follow_system_appearance, first_review_onboarding_completed,",
+  "accent_text_color, theme, follow_system_appearance, first_review_onboarding_completed,",
   "review_later_enabled, review_later_delay_seconds, practice_again_seconds, practice_hard_seconds,",
   "practice_good_seconds, practice_easy_seconds, practice_later_seconds, ai_chat_suggestions_enabled, ai_chat_suggestions_revision",
 ].join(" ");
@@ -103,6 +107,7 @@ export function mapAccountPreferencesRow(
 ): Required<AccountPreferences> {
   return {
     accentColor: row.accent_color,
+    accentTextColor: row.accent_text_color,
     theme: row.theme,
     followSystemAppearance: row.follow_system_appearance,
     reviewReactionAnimationsEnabled: row.review_reaction_animations_enabled,

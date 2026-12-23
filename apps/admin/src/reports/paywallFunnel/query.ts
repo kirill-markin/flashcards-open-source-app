@@ -25,6 +25,7 @@ import {
 export { paywallContentVersion, paywallFirstPaymentWindowDays, paywallFunnelStartDate } from "./attributionQuery";
 
 export const paywallFunnelReportLabel = "Paywall funnel";
+export const styleEntryPoints = "('theme', 'accent_color', 'accent_text_color', 'review_animations', 'ai_chat_suggestions', 'app_icon')";
 const stepWindow = `INTERVAL '${paywallStepWindowDays} days'`;
 const paymentWindow = `INTERVAL '${paywallFirstPaymentWindowDays} days'`;
 
@@ -346,7 +347,7 @@ ${buildPersonCtes(filters, rangeStart, rangeEnd)}, first_paywalls AS (
     AND kept.occurred_at BETWEEN preview.occurred_at AND preview.occurred_at + ${stepWindow}
   LEFT JOIN impressions AS shown ON shown.actor_id = kept.actor_id AND shown.presentation_id = kept.presentation_id
     AND shown.price_visible AND shown.platform = kept.platform AND shown.shown_at BETWEEN kept.occurred_at AND preview.occurred_at + ${stepWindow}
-    AND shown.entry_point IN ('theme', 'accent_color', 'review_animations', 'ai_chat_suggestions', 'app_icon')
+    AND shown.entry_point IN ${styleEntryPoints}
   LEFT JOIN linked_flow AS flow ON flow.shown_event_id = shown.event_id AND flow.occurred_at <= preview.occurred_at + ${stepWindow}
   LEFT JOIN credited_billing AS billing ON billing.started_event_id = flow.event_id AND billing.event_name = 'purchase_completed'
   WHERE preview.occurred_at >= ${rangeStart} AND preview.occurred_at < ${rangeEnd}

@@ -98,6 +98,7 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// The Progress review schedule buckets in their stable order; nil until the app has loaded them.
     let reviewSchedule: [WidgetSnapshotScheduleBucket]?
     let accentColor: AccountAccentColor?
+    let accentTextColor: AccountAccentTextColor?
     /// New cards among `dueCount`; nil in a file written before the split existed.
     var newCount: Int?
     /// The first cards of the saved Review filter's queue, `nextCard` first when there is one, at most 6.

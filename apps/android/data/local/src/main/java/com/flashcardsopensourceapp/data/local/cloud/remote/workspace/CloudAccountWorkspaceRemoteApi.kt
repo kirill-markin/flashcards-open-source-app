@@ -14,6 +14,7 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudObject
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudString
 import com.flashcardsopensourceapp.data.local.cloud.wire.toCloudStringList
 import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
+import com.flashcardsopensourceapp.data.local.model.sync.AccentTextColor
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
@@ -95,6 +96,7 @@ internal class CloudAccountWorkspaceRemoteApi(
         update.accentColor?.let { color ->
             body.put("accentColor", color)
         }
+        update.accentTextColor?.let { body.put("accentTextColor", it.wireValue) }
         update.theme?.let { theme ->
             body.put("theme", theme.wireValue)
         }
@@ -424,6 +426,9 @@ internal fun parseAccountPreferences(
 ): AccountPreferences {
     return AccountPreferences(
         accentColor = preferences.requireCloudString("accentColor", "$fieldPath.accentColor"),
+        accentTextColor = if (preferences.has("accentTextColor")) {
+            AccentTextColor.parse(preferences.requireCloudString("accentTextColor", "$fieldPath.accentTextColor"))
+        } else AccentTextColor.AUTOMATIC,
         theme = parseAccountTheme(wireValue = preferences.requireCloudString("theme", "$fieldPath.theme")),
         followSystemAppearance = preferences.requireCloudBoolean(
             "followSystemAppearance",

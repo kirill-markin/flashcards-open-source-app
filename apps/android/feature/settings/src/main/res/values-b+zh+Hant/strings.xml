@@ -805,6 +805,12 @@
     <string name="settings_accent_channel_value">%1$s：%2$d</string>
     <string name="settings_accent_close">關閉</string>
     <string name="settings_accent_update_failed">無法儲存強調色。請檢查網路連線後再試一次。</string>
+    <string name="settings_accent_text_title">強調色背景上的文字</string>
+    <string name="settings_accent_text_automatic">自動</string>
+    <string name="settings_accent_text_black">黑色</string>
+    <string name="settings_accent_text_white">白色</string>
+    <string name="settings_accent_text_warning">對比度較低，文字可能不易閱讀。</string>
+    <string name="settings_accent_text_error">無法儲存文字顏色。請再試一次。</string>
     <string name="settings_methods_title">登入方式</string>
     <string name="settings_methods_refresh">重新整理登入方式</string>
     <string name="settings_methods_refresh_failed">無法更新登入方式或受保護的驗證資料。下次變更前請先重新整理。如果仍無法使用受保護的儲存空間，請從「帳號狀態」登出。</string>

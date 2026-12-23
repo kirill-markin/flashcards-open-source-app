@@ -3,9 +3,12 @@ import { track } from "../../analytics";
 import { useAppData } from "../../appData";
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
+import { useAccountAccentColor } from "../../premium/accentColor";
+import { PreviewSelection } from "../../premium/PreviewSelection";
 import { usePremiumPresenter, type PremiumRequest } from "../../premium/PremiumProvider";
-import { changedStyleSettings, type StylePreview, type StyleSetting } from "../../premium/stylePreview";
+import { changedStyleSettings, type StyleSetting } from "../../premium/stylePreview";
 import { useStylePreview, useStylePreviewSecondsRemaining } from "../../premium/styleSettings";
+import { defaultAccentTextColor } from "../../types/account";
 
 export function useStylePreviewEditor(): ReturnType<typeof useStylePreview> {
   const preview = useStylePreview();
@@ -69,6 +72,21 @@ export function StyleIndicator({ changed }: Readonly<{ changed: boolean }>): Rea
   );
 }
 
+export function AccentTextColorPreview({ setting }: Readonly<{
+  setting: "accent_text_color" | "accent_color" | "theme";
+}>): ReactElement | null {
+  const { t } = useI18n();
+  const { effectiveTextColor, lowContrast } = useAccountAccentColor();
+  if (setting !== "accent_text_color" && effectiveTextColor === defaultAccentTextColor) return null;
+
+  return (
+    <>
+      <span className="accent-text-sample" data-testid="accent-text-color-preview">{t("reviewScreen.actions.revealAnswer")}</span>
+      {lowContrast ? <p className="warning-banner" role="status">{t("accentTextColorSettings.warning")}</p> : null}
+    </>
+  );
+}
+
 export function StyleToggleCard(props: Readonly<{
   title: string;
   description: string;
@@ -109,22 +127,6 @@ export function PreviewTimerLabel(): ReactElement {
   const { t } = useI18n();
   const time = usePreviewTime();
   return <>{t("stylePreview.timer", { time })}</>;
-}
-
-function PreviewSelection({ changes }: Pick<StylePreview, "changes">): ReactElement {
-  const { t } = useI18n();
-  return (
-    <ul className="style-preview-selection">
-      {changes.theme !== undefined ? <li>{t("themeSettings.title")} · {t(`themeSettings.${changes.theme}`)}</li> : null}
-      {changes.accent_color !== undefined ? <li>{t("accentColorSettings.title")} · <bdi dir="ltr">{changes.accent_color}</bdi></li> : null}
-      {changes.review_animations !== undefined ? (
-        <li>{t("reviewAnimationsSettings.title")} · {t(changes.review_animations ? "common.on" : "common.off")}</li>
-      ) : null}
-      {changes.ai_chat_suggestions !== undefined ? (
-        <li>{t("aiChatSuggestionsSettings.title")} · {t(changes.ai_chat_suggestions ? "common.on" : "common.off")}</li>
-      ) : null}
-    </ul>
-  );
 }
 
 export function StylePreviewPanel({ setting, keepButtonRef }: Readonly<{

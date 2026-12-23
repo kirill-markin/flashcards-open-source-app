@@ -122,6 +122,14 @@ const taCatalog: TranslationCatalog = {
     gold: "பொன்னிறம்",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "சிறப்பம்ச நிறப் பின்னணியில் உரை",
+    automatic: "தானியங்கு",
+    black: "கருப்பு",
+    white: "வெள்ளை",
+    warning: "நிற வேறுபாடு குறைவாக உள்ளது. இந்த உரையைப் படிக்கச் சிரமமாக இருக்கலாம்.",
+    error: "உரையின் நிறத்தைச் சேமிக்க முடியவில்லை. மீண்டும் முயலவும்.",
+  },
   premium: {
     title: "Premium விரைவில் வருகிறது",
     unavailable: "சந்தாக்கள் இன்னும் கிடைக்கவில்லை.",

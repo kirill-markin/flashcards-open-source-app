@@ -122,6 +122,14 @@ const isCatalog: TranslationCatalog = {
     gold: "Gullinn",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Texti á áherslulituðum bakgrunni",
+    automatic: "Sjálfvirkt",
+    black: "Svartur",
+    white: "Hvítur",
+    warning: "Lítil birtuskil. Erfitt gæti verið að lesa þennan texta.",
+    error: "Ekki tókst að vista textalitinn. Reyndu aftur.",
+  },
   premium: {
     title: "Premium kemur bráðum",
     unavailable: "Áskriftir eru ekki enn í boði.",

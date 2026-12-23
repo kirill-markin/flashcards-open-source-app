@@ -426,7 +426,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 999px;
   background: var(--accent);
-  color: #fff6f3;
+  color: var(--on-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -436,11 +436,12 @@
   letter-spacing: 0.02em;
   line-height: 1;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
-.review-card-ai-btn:hover {
+.review-card-ai-btn:hover,
+.review-card-ai-btn:focus-visible {
   background: var(--accent-strong);
+  color: var(--on-accent-strong);
 }
 
 .review-card-ai-btn:focus-visible {

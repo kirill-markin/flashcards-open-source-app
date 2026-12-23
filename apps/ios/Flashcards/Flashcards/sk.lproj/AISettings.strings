@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Vlastná farba";
 "settings.accentColor.invalidHex" = "Zadajte farbu vo formáte #RRGGBB so šiestimi šestnástkovými číslicami.";
 "settings.accentColor.premiumNote" = "Vlastné farby zvýraznenia sú dostupné s Premium. Uložená farba sa vráti, keď bude Premium aktívne.";
+"settings.accentTextColor.title" = "Text na farbe zvýraznenia";
+"settings.accentTextColor.automatic" = "Automaticky";
+"settings.accentTextColor.black" = "Čierna";
+"settings.accentTextColor.white" = "Biela";
+"settings.accentTextColor.warning" = "Nízky kontrast. Tento text môže byť ťažko čitateľný.";
+"settings.accentTextColor.error" = "Farbu textu sa nepodarilo uložiť. Skúste to znova.";
 "settings.reviewAnimations.premiumNote" = "Vypnutie animácií pri opakovaní je dostupné s Premium. Uložené nastavenie sa vráti, keď bude Premium aktívne.";
 "settings.aiChatSuggestions.premiumNote" = "Vypnutie návrhov AI chatu je dostupné s Premium. Uložené nastavenie sa vráti, keď bude Premium aktívne.";
 "settings.appIcon.title" = "Ikona aplikácie";

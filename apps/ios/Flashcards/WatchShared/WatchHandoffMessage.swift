@@ -65,6 +65,14 @@ struct WatchHandoffSignedInAccount: Codable, Hashable, Sendable {
     let email: String?
     let workspaceId: String
     let reviewFilter: PersistedReviewFilter
+    let accentColor: AccountAccentColor?
+    let accentTextColor: AccountAccentTextColor?
+    let styleAccess: WatchStyleAccess?
+}
+
+struct WatchStyleAccess: Codable, Hashable, Sendable {
+    let isAllowed: Bool
+    let observedAt: Date
 }
 
 enum WatchHandoffReplyState: String, Codable, Hashable, Sendable {

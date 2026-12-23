@@ -122,6 +122,14 @@ export const jaCatalog = {
     gold: "ゴールド",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "アクセントカラー上の文字色",
+    automatic: "自動",
+    black: "黒",
+    white: "白",
+    warning: "コントラストが低いため、文字が読みにくい場合があります。",
+    error: "文字色を保存できませんでした。もう一度お試しください。",
+  },
   premium: {
     title: "Premiumは近日公開予定です",
     unavailable: "サブスクリプションはまだ利用できません。",

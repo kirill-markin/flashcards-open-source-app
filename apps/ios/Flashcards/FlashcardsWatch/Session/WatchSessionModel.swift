@@ -4,7 +4,15 @@ import OSLog
 
 private let watchSessionLogger: Logger = Logger(subsystem: appBundleIdentifier(), category: "watch_session")
 private let pendingWatchAccountDeletionKey = "watch-pending-account-deletion"
+private let watchReviewStyleKey = "watch-review-style"
 let watchStringsTableName: String = "Watch"
+
+struct WatchReviewStyle: Codable {
+    let userId: String
+    var accentColor: AccountAccentColor
+    var accentTextColor: AccountAccentTextColor
+    var access: WatchStyleAccess?
+}
 
 enum WatchSessionState: Equatable {
     case notConnected
@@ -63,6 +71,10 @@ private struct WatchCredentialRefresh {
 final class WatchSessionModel {
     private(set) var state: WatchSessionState
     private(set) var reviewFilter: ReviewFilter
+    private var savedReviewStyle: WatchReviewStyle?
+    var reviewStyle: WatchReviewStyle? {
+        self.savedReviewStyle?.access?.isAllowed == false ? nil : self.savedReviewStyle
+    }
     private(set) var reviewRefreshVersion: Int
     private var sessionChangeId: UUID?
     private var isDeletingAccount = false
@@ -118,6 +130,7 @@ final class WatchSessionModel {
                 return
             }
             self.reviewFilter = self.loadStoredReviewFilter(workspaceId: account.workspaceId)
+            self.loadStoredReviewStyle(userId: account.userId)
             self.state = try self.storedWorkspaceState(account: account)
             setWatchObservabilityIdentity(account: account)
         } catch {
@@ -457,7 +470,13 @@ final class WatchSessionModel {
         self.activeLinkedSession = linkedSession
         let result = try await cloudSyncService.runLinkedSync(linkedSession: linkedSession)
         try Task.checkCancellation()
-        guard try self.loadStoredAccount() == account, let history = result.pendingHistory,
+        guard try self.loadStoredAccount() == account else { throw CancellationError() }
+        if let entitlement = result.entitlement {
+            var style = self.reviewStyleForUser(account.userId)
+            style.access = WatchStyleAccess(isAllowed: entitlement.hasStyleAccess, observedAt: Date())
+            self.saveReviewStyle(style)
+        }
+        guard let history = result.pendingHistory,
               try self.requireDatabase().hasLinkedHistoryOwner(scope: history.scope, session: linkedSession) else {
             throw CancellationError()
         }
@@ -773,6 +792,7 @@ final class WatchSessionModel {
             userDefaults: self.userDefaults
         )
         self.reviewFilter = try makeReviewFilter(persistedReviewFilter: account.reviewFilter)
+        self.applyReviewStyle(account: account)
         setWatchObservabilityIdentity(account: linkedAccount)
         self.blockedSwitchAccount = nil
         // Returning to the still-linked workspace keeps it reviewable while its sync runs.
@@ -802,10 +822,10 @@ final class WatchSessionModel {
             let settings = try database.workspaceSettingsStore.loadCloudSettings()
             if settings.cloudState == .linked, settings.installationId == installationId, settings.linkedUserId == userId {
                 // A restart can bootstrap a new installation before Retry can verify this owner again.
-                self.resetWorkspaceScopedState()
+                self.resetAccountScopedState()
                 guard self.signOut(reason: "account_deleted") else { return false }
             } else if !hasSettings, settings.cloudState == .disconnected {
-                self.resetWorkspaceScopedState()
+                self.resetAccountScopedState()
                 self.state = .notConnected
             }
             self.userDefaults.removeObject(forKey: pendingWatchAccountDeletionKey)
@@ -862,8 +882,14 @@ final class WatchSessionModel {
         FlashcardsObservability.setIdentity(nil)
         try self.credentialStore.clearCredentials()
         try database.resetForAccountDeletion()
-        self.resetWorkspaceScopedState()
+        self.resetAccountScopedState()
         logDroppedOutboxEntries(count: droppedOutboxEntryCount, reason: reason)
+    }
+
+    private func resetAccountScopedState() {
+        self.resetWorkspaceScopedState()
+        self.userDefaults.removeObject(forKey: watchReviewStyleKey)
+        self.savedReviewStyle = nil
     }
 
     private func resetWorkspaceScopedState() {
@@ -923,6 +949,48 @@ final class WatchSessionModel {
         }
 
         return WatchLinkedAccount(userId: linkedUserId, workspaceId: workspaceId, email: cloudSettings.linkedEmail)
+    }
+
+    private func loadStoredReviewStyle(userId: String) {
+        guard let data = self.userDefaults.data(forKey: watchReviewStyleKey) else { return }
+        do {
+            let style = try JSONDecoder().decode(WatchReviewStyle.self, from: data)
+            if style.userId == userId {
+                self.savedReviewStyle = style
+            }
+        } catch {
+            logWatchSessionFailure(event: "watch_review_style_load_failed", error: error)
+            self.userDefaults.removeObject(forKey: watchReviewStyleKey)
+        }
+    }
+
+    private func reviewStyleForUser(_ userId: String) -> WatchReviewStyle {
+        if let style = self.savedReviewStyle, style.userId == userId { return style }
+        return WatchReviewStyle(userId: userId, accentColor: .defaultColor, accentTextColor: .automatic, access: nil)
+    }
+
+    private func applyReviewStyle(account: WatchHandoffSignedInAccount) {
+        var style = self.reviewStyleForUser(account.linkedUserId)
+        // The phone may be handing off an older cached entitlement than the watch pulled directly.
+        if let access = account.styleAccess, style.access.map({ $0.observedAt < access.observedAt }) ?? true {
+            style.access = access
+        }
+        // On loss of access the phone sends defaults. Keep the saved colors for renewal.
+        if account.styleAccess?.isAllowed != false, let accentColor = account.accentColor {
+            style.accentColor = accentColor
+            style.accentTextColor = account.accentTextColor ?? .automatic
+        }
+        self.saveReviewStyle(style)
+    }
+
+    private func saveReviewStyle(_ style: WatchReviewStyle) {
+        self.savedReviewStyle = style
+        do {
+            self.userDefaults.set(try JSONEncoder().encode(style), forKey: watchReviewStyleKey)
+        } catch {
+            logWatchSessionFailure(event: "watch_review_style_save_failed", error: error)
+            self.userDefaults.removeObject(forKey: watchReviewStyleKey)
+        }
     }
 
     private func loadStoredReviewFilter(workspaceId: String) -> ReviewFilter {

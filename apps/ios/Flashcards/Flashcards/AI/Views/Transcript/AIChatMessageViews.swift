@@ -677,8 +677,10 @@ struct AIChatMessageRow: View, Equatable {
         case .accountUpgradePrompt(let message, let buttonTitle):
             VStack(alignment: .leading, spacing: 12) {
                 Text(message)
-                Button(buttonTitle) {
+                Button {
                     self.onOpenAccountStatus()
+                } label: {
+                    Text(buttonTitle).accentButtonLabel()
                 }
                 .nativeProminentActionButtonStyle()
             }

@@ -976,6 +976,12 @@
 "settings.accentColor.custom" = "لون مخصص";
 "settings.accentColor.invalidHex" = "أدخل لونًا بتنسيق #RRGGBB باستخدام ست خانات بالنظام الست عشري.";
 "settings.accentColor.premiumNote" = "ألوان التمييز المخصصة متاحة مع Premium. يعود لونك المحفوظ عندما يكون Premium نشطًا.";
+"settings.accentTextColor.title" = "النص على خلفية بلون التمييز";
+"settings.accentTextColor.automatic" = "تلقائي";
+"settings.accentTextColor.black" = "أسود";
+"settings.accentTextColor.white" = "أبيض";
+"settings.accentTextColor.warning" = "التباين منخفض. قد تصعب قراءة هذا النص.";
+"settings.accentTextColor.error" = "تعذّر حفظ لون النص. حاول مرة أخرى.";
 "settings.reviewAnimations.premiumNote" = "إيقاف رسوم المراجعة المتحركة متاح مع Premium. يعود إعدادك المحفوظ عندما يكون Premium نشطًا.";
 "settings.aiChatSuggestions.premiumNote" = "إيقاف اقتراحات دردشة الذكاء الاصطناعي متاح مع Premium. يعود إعدادك المحفوظ عندما يكون Premium نشطًا.";
 "settings.appIcon.title" = "أيقونة التطبيق";

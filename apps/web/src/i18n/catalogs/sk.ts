@@ -122,6 +122,14 @@ const skCatalog: TranslationCatalog = {
     gold: "Zlatá",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Text na farbe zvýraznenia",
+    automatic: "Automaticky",
+    black: "Čierna",
+    white: "Biela",
+    warning: "Nízky kontrast. Tento text môže byť ťažko čitateľný.",
+    error: "Farbu textu sa nepodarilo uložiť. Skúste to znova.",
+  },
   premium: {
     title: "Premium už čoskoro",
     unavailable: "Predplatné zatiaľ nie je dostupné.",

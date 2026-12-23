@@ -129,6 +129,7 @@ fun SettingsRoute(
     onOpenReviewAnimations: () -> Unit,
     onOpenTheme: () -> Unit,
     onOpenAccentColor: () -> Unit,
+    onOpenAccentTextColor: () -> Unit,
     onOpenAiChatSuggestions: () -> Unit,
     onOpenAppIcon: () -> Unit,
     onOpenOwnOpenAiKey: () -> Unit,
@@ -152,7 +153,7 @@ fun SettingsRoute(
     onOpenTest: () -> Unit
 ) {
     val styles = LocalSettingsStyles.current
-    val accountStyleRowCount = if (uiState.canManageAccountPreferences) 3 else 0
+    val accountStyleRowCount = if (uiState.canManageAccountPreferences) 4 else 0
     val styleGroupSize = accountStyleRowCount + 2
     val firstCardOnboardingRowCount = if (uiState.firstCardAdditionOnboardingCompleted != null) 1 else 0
     val advancedGroupSize = 12 + firstCardOnboardingRowCount + if (uiState.isTestModeEnabled) 1 else 0
@@ -345,6 +346,23 @@ fun SettingsRoute(
 
                 item {
                     SettingsRootRow(
+                        title = stringResource(R.string.settings_accent_text_title),
+                        titleStyle = MaterialTheme.typography.titleMedium,
+                        summary = null,
+                        trailingContent = null,
+                        icon = null,
+                        index = 2,
+                        groupSize = styleGroupSize,
+                        testTag = settingsAccentTextColorRowTag,
+                        isEnabled = true,
+                        role = Role.Button,
+                        marker = styles.marker(AnalyticsStyleEntryPoint.ACCENT_TEXT_COLOR),
+                        onClick = onOpenAccentTextColor
+                    )
+                }
+
+                item {
+                    SettingsRootRow(
                         title = stringResource(R.string.settings_review_animations_title),
                         titleStyle = MaterialTheme.typography.titleMedium,
                         summary = if (uiState.reviewReactionAnimationsEnabled) {
@@ -354,7 +372,7 @@ fun SettingsRoute(
                         },
                         trailingContent = null,
                         icon = null,
-                        index = 2,
+                        index = 3,
                         groupSize = styleGroupSize,
                         testTag = settingsReviewAnimationsRowTag,
                         isEnabled = true,

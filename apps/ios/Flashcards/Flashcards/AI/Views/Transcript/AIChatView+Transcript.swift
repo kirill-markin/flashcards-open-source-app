@@ -319,7 +319,7 @@ private struct AIChatCardBatchRow: View {
             Text(PremiumCopy.cardsReady(count: self.batch.result.createdCardCount))
                 .font(.headline)
                 .accessibilityIdentifier("ai.result.cardsReady")
-            Button(PremiumCopy.startReview) {
+            Button {
                 guard self.store.aiChatStore.currentCardBatch?.result == self.batch.result else { return }
                 self.dismissKeyboard()
                 self.navigation.isAICompanionPresented = false
@@ -329,6 +329,8 @@ private struct AIChatCardBatchRow: View {
                     self.store.selectReviewFilter(reviewFilter: .allCards)
                 }
                 self.navigation.selectTab(.review)
+            } label: {
+                Text(PremiumCopy.startReview).accentButtonLabel()
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("ai.result.startReview")

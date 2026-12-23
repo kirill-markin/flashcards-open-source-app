@@ -256,6 +256,8 @@ private struct ProgressFreezeBankChip: View {
 }
 
 private struct ProgressStreakDayCell: View {
+    @Environment(\.appAccentColor) private var accent
+    @Environment(\.appAccentForeground) private var accentForeground
     @ScaledMetric(relativeTo: .footnote) private var dayDiameter: CGFloat = 38
 
     let day: ProgressCalendarDay
@@ -298,7 +300,7 @@ private struct ProgressStreakDayCell: View {
         }
 
         if self.isActiveFlameDay {
-            return .accentColor
+            return self.accent ?? .accentColor
         }
 
         if self.isFrozenDay {
@@ -314,7 +316,7 @@ private struct ProgressStreakDayCell: View {
         }
 
         if self.isActiveFlameDay {
-            return .accentColor
+            return self.accent ?? .accentColor
         }
 
         if self.isFrozenDay {
@@ -334,7 +336,7 @@ private struct ProgressStreakDayCell: View {
         }
 
         if self.isActiveFlameDay {
-            return .white
+            return self.accentForeground
         }
 
         if self.isFrozenDay {

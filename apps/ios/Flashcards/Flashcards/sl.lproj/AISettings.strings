@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Barva po meri";
 "settings.accentColor.invalidHex" = "Vnesite barvo v obliki #RRGGBB s šestimi šestnajstiškimi števkami.";
 "settings.accentColor.premiumNote" = "Barve poudarka po meri so na voljo s Premium. Shranjena barva se vrne, ko je Premium aktiven.";
+"settings.accentTextColor.title" = "Besedilo na ozadju v barvi poudarka";
+"settings.accentTextColor.automatic" = "Samodejno";
+"settings.accentTextColor.black" = "Črna";
+"settings.accentTextColor.white" = "Bela";
+"settings.accentTextColor.warning" = "Nizek kontrast. To besedilo je morda težko brati.";
+"settings.accentTextColor.error" = "Barve besedila ni bilo mogoče shraniti. Poskusite znova.";
 "settings.reviewAnimations.premiumNote" = "Izklop animacij pri ponavljanju je na voljo s Premium. Shranjena nastavitev se vrne, ko je Premium aktiven.";
 "settings.aiChatSuggestions.premiumNote" = "Izklop predlogov klepeta z UI je na voljo s Premium. Shranjena nastavitev se vrne, ko je Premium aktiven.";
 "settings.appIcon.title" = "Ikona aplikacije";

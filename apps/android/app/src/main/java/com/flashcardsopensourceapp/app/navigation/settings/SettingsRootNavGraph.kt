@@ -99,6 +99,7 @@ import com.flashcardsopensourceapp.feature.settings.shareFlashcardsApp
 import com.flashcardsopensourceapp.feature.settings.subscription.SubscriptionRoute
 import com.flashcardsopensourceapp.feature.settings.subscription.SubscriptionViewModel
 import com.flashcardsopensourceapp.feature.settings.subscription.createSubscriptionViewModelFactory
+import com.flashcardsopensourceapp.feature.settings.accent.accentTextColorLabel
 import com.flashcardsopensourceapp.feature.settings.theme.themeChoiceLabel
 import com.flashcardsopensourceapp.feature.settings.workspace.current.CurrentWorkspaceRoute
 import com.flashcardsopensourceapp.feature.settings.workspace.current.createCurrentWorkspaceViewModelFactory
@@ -226,6 +227,9 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             },
             onOpenAccentColor = {
                 navController.navigate(route = SettingsAccentColorDestination.route)
+            },
+            onOpenAccentTextColor = {
+                navController.navigate(route = SettingsAccentTextColorDestination.route)
             },
             onOpenReviewAnimations = {
                 navController.navigate(route = SettingsReviewAnimationsDestination.route)
@@ -795,7 +799,11 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
     }
 }
 
-internal fun settingsStyles(appGraph: AppGraph, style: StylePreviewState): SettingsStyleUiState {
+internal fun settingsStyles(
+    appGraph: AppGraph,
+    style: StylePreviewState,
+    manualAccentTextSample: String?
+): SettingsStyleUiState {
     val entitlement = style.entitlement
     val panel: (@Composable (AnalyticsStyleEntryPoint?, () -> Unit) -> Unit)? = if (style.isFree && style.draft != null) {
         { field, resetEditor ->
@@ -816,6 +824,7 @@ internal fun settingsStyles(appGraph: AppGraph, style: StylePreviewState): Setti
         isFree = style.isFree,
         stylesOnly = entitlement?.ownsStyles == true && hasStyleAccess(entitlement) && !hasPremiumAccess(entitlement),
         changed = style.changed,
+        manualAccentTextSample = manualAccentTextSample,
         previewPanel = panel
     )
 }
@@ -832,6 +841,8 @@ private fun lastStyleSelection(selection: StyleSelection): List<Pair<String, Str
                 resources.getString(themeChoiceLabel(selection.theme))
             AnalyticsStyleEntryPoint.ACCENT_COLOR -> resources.getString(SettingsR.string.settings_accent_title) to
                 bidiWrap(selection.accentColor, currentResourceLocale(resources))
+            AnalyticsStyleEntryPoint.ACCENT_TEXT_COLOR -> resources.getString(SettingsR.string.settings_accent_text_title) to
+                resources.getString(accentTextColorLabel(selection.accentTextColor))
             AnalyticsStyleEntryPoint.REVIEW_ANIMATIONS -> resources.getString(SettingsR.string.settings_review_animations_title) to
                 toggle(selection.reviewReactionAnimationsEnabled)
             AnalyticsStyleEntryPoint.AI_CHAT_SUGGESTIONS -> resources.getString(SettingsR.string.settings_ai_chat_suggestions_title) to

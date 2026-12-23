@@ -92,6 +92,8 @@ class WatchHandoffReplyBuilder(
             remoteService = remoteService,
             operationCoordinator = operationCoordinator
         )
+        val (accent, accentReceipt) = preferencesStore.watchHandoffAccent()
+        val (styleAccess, styleAccessReceipt) = preferencesStore.watchHandoffStyleAccess()
         // The refresh suspends, and a sign-out or workspace switch can land in it.
         if (currentAccountState() != accountState) {
             throw WatchHandoffAccountChangedDuringCredentialRefreshException()
@@ -104,7 +106,12 @@ class WatchHandoffReplyBuilder(
                     linkedUserId = account.linkedUserId,
                     email = account.email,
                     workspaceId = account.workspaceId,
-                    reviewFilter = reviewPreferencesStore.loadSelectedReviewFilter(workspaceId = account.workspaceId)
+                    reviewFilter = reviewPreferencesStore.loadSelectedReviewFilter(workspaceId = account.workspaceId),
+                    accentColor = accent.color,
+                    accentTextColor = accent.textColor.wireValue,
+                    styleAccess = styleAccess,
+                    accentReceipt = accentReceipt,
+                    styleAccessReceipt = styleAccessReceipt
                 )
             ),
             reason = WatchHandoffReplyReason.SIGNED_IN,

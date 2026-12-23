@@ -106,6 +106,7 @@ class ThemeViewModel(
                         cloudAccountRepository.updateAccountPreferences(
                             update = AccountPreferencesUpdate(
                                 accentColor = null,
+                                accentTextColor = null,
                                 theme = when (requested.theme) {
                                     ThemeChoice.DARK -> AccountTheme.DARK
                                     ThemeChoice.LIGHT -> AccountTheme.LIGHT

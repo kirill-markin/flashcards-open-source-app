@@ -198,6 +198,7 @@ private fun StreaksWidgetDots(content: WidgetProgressContent, widgetSize: DpSize
                 context = context,
                 dots = makeStreakDots(content = content),
                 accentArgb = widgetAccentColor().toArgb(),
+                checkArgb = GlanceTheme.colors.onPrimary.getColor(context).toArgb(),
                 size = DpSize(
                     width = (widgetSize.width - widgetContentPadding * 2).coerceAtLeast(1.dp),
                     height = dotsHeight

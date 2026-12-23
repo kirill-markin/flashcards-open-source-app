@@ -1511,6 +1511,7 @@ struct ReviewView: View {
             Label(String(localized: "Show answer", table: reviewCardsStringsTableName), systemImage: "eye")
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: showAnswerButtonMinHeight)
+                .accentButtonLabel()
         }
         .nativeProminentActionButtonStyle()
         .disabled(!self.reviewScreen.ownsInput(key, in: self.store))
@@ -1576,11 +1577,11 @@ struct ReviewView: View {
 
                 Text(option.intervalDescription)
                     .font(.caption2)
-                    .opacity(0.8)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
             .frame(maxWidth: .infinity, minHeight: reviewAnswerButtonMinHeight, alignment: .center)
+            .accentButtonLabel()
         }
         .nativeProminentActionButtonStyle()
         .disabled(!self.reviewScreen.canPerform(.grade(option.rating), for: key, in: self.store))

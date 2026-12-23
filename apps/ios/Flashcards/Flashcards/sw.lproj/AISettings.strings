@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Rangi maalum";
 "settings.accentColor.invalidHex" = "Weka rangi kama #RRGGBB, ukitumia tarakimu sita za mfumo wa kumi na sita.";
 "settings.accentColor.premiumNote" = "Rangi maalum za msisitizo zinapatikana kwa Premium. Rangi uliyohifadhi itarudi Premium inapokuwa hai.";
+"settings.accentTextColor.title" = "Maandishi kwenye mandharinyuma ya rangi ya msisitizo";
+"settings.accentTextColor.automatic" = "Kiotomatiki";
+"settings.accentTextColor.black" = "Nyeusi";
+"settings.accentTextColor.white" = "Nyeupe";
+"settings.accentTextColor.warning" = "Tofauti ya rangi ni ndogo. Huenda ikawa vigumu kusoma maandishi haya.";
+"settings.accentTextColor.error" = "Haikuwezekana kuhifadhi rangi ya maandishi. Jaribu tena.";
 "settings.reviewAnimations.premiumNote" = "Kuzima uhuishaji wa marudio kunapatikana kwa Premium. Mpangilio uliouhifadhi utarudi Premium inapokuwa hai.";
 "settings.aiChatSuggestions.premiumNote" = "Kuzima mapendekezo ya gumzo la AI kunapatikana kwa Premium. Mpangilio uliouhifadhi utarudi Premium inapokuwa hai.";
 "settings.appIcon.title" = "Ikoni ya programu";

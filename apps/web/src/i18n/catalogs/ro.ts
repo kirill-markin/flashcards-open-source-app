@@ -122,6 +122,14 @@ const roCatalog: TranslationCatalog = {
     gold: "Auriu",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Text pe culoarea de accent",
+    automatic: "Automat",
+    black: "Negru",
+    white: "Alb",
+    warning: "Contrast scăzut. Acest text poate fi greu de citit.",
+    error: "Nu s-a putut salva culoarea textului. Încearcă din nou.",
+  },
   premium: {
     title: "Premium vine în curând",
     unavailable: "Abonamentele nu sunt încă disponibile.",

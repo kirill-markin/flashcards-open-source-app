@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "ಆಯ್ಕೆಯ ಬಣ್ಣ";
 "settings.accentColor.invalidHex" = "ಆರು ಹೆಕ್ಸಾಡೆಸಿಮಲ್ ಅಂಕೆಗಳೊಂದಿಗೆ #RRGGBB ರೂಪದಲ್ಲಿ ಬಣ್ಣವನ್ನು ನಮೂದಿಸಿ.";
 "settings.accentColor.premiumNote" = "ಆಯ್ಕೆಯ ಹೈಲೈಟ್ ಬಣ್ಣಗಳು Premium ಜೊತೆಗೆ ಲಭ್ಯವಿವೆ. Premium ಸಕ್ರಿಯವಾದಾಗ ಉಳಿಸಿದ ಬಣ್ಣ ಮರಳಿ ಬರುತ್ತದೆ.";
+"settings.accentTextColor.title" = "ಹೈಲೈಟ್ ಬಣ್ಣದ ಹಿನ್ನೆಲೆಯ ಮೇಲಿನ ಪಠ್ಯ";
+"settings.accentTextColor.automatic" = "ಸ್ವಯಂಚಾಲಿತ";
+"settings.accentTextColor.black" = "ಕಪ್ಪು";
+"settings.accentTextColor.white" = "ಬಿಳಿ";
+"settings.accentTextColor.warning" = "ಕಾಂಟ್ರಾಸ್ಟ್ ಕಡಿಮೆ ಇದೆ. ಈ ಪಠ್ಯವನ್ನು ಓದಲು ಕಷ್ಟವಾಗಬಹುದು.";
+"settings.accentTextColor.error" = "ಪಠ್ಯದ ಬಣ್ಣವನ್ನು ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.";
 "settings.reviewAnimations.premiumNote" = "ಪುನರಾವರ್ತನೆ ಅನಿಮೇಶನ್‌ಗಳನ್ನು ಆಫ್ ಮಾಡುವುದು Premium ಜೊತೆಗೆ ಲಭ್ಯವಿದೆ. Premium ಸಕ್ರಿಯವಾದಾಗ ಉಳಿಸಿದ ಸೆಟ್ಟಿಂಗ್ ಮರಳಿ ಬರುತ್ತದೆ.";
 "settings.aiChatSuggestions.premiumNote" = "AI ಚಾಟ್ ಸಲಹೆಗಳನ್ನು ಆಫ್ ಮಾಡುವುದು Premium ಜೊತೆಗೆ ಲಭ್ಯವಿದೆ. Premium ಸಕ್ರಿಯವಾದಾಗ ಉಳಿಸಿದ ಸೆಟ್ಟಿಂಗ್ ಮರಳಿ ಬರುತ್ತದೆ.";
 "settings.appIcon.title" = "ಆ್ಯಪ್ ಐಕಾನ್";

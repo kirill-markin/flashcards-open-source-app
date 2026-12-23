@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Warna khusus";
 "settings.accentColor.invalidHex" = "Masukkan warna sebagai #RRGGBB dengan enam digit heksadesimal.";
 "settings.accentColor.premiumNote" = "Warna aksen khusus tersedia dengan Premium. Warna tersimpan Anda kembali saat Premium aktif.";
+"settings.accentTextColor.title" = "Teks pada latar warna aksen";
+"settings.accentTextColor.automatic" = "Otomatis";
+"settings.accentTextColor.black" = "Hitam";
+"settings.accentTextColor.white" = "Putih";
+"settings.accentTextColor.warning" = "Kontras rendah. Teks ini mungkin sulit dibaca.";
+"settings.accentTextColor.error" = "Warna teks tidak dapat disimpan. Coba lagi.";
 "settings.reviewAnimations.premiumNote" = "Mematikan animasi pengulangan tersedia dengan Premium. Pengaturan tersimpan Anda kembali saat Premium aktif.";
 "settings.aiChatSuggestions.premiumNote" = "Mematikan saran obrolan AI tersedia dengan Premium. Pengaturan tersimpan Anda kembali saat Premium aktif.";
 "settings.appIcon.title" = "Ikon aplikasi";

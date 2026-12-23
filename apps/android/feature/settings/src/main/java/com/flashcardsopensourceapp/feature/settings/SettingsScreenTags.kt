@@ -95,6 +95,7 @@ fun workspacePackageExportIncludedTagToggleTag(tag: String): String {
 }
 
 const val settingsAccentColorRowTag: String = "settings.accentColor"
+const val settingsAccentTextColorRowTag: String = "settings.accentTextColor"
 
 const val settingsThemeRowTag: String = "settings.theme"
 const val settingsThemeScreenTag: String = "settings.theme.screen"

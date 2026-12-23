@@ -7,6 +7,9 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.encodeCloudEntitlement
 import com.flashcardsopensourceapp.data.local.cloud.wire.logUnreadableCloudEntitlement
 import com.flashcardsopensourceapp.data.local.cloud.wire.parseCloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
+import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
+import com.flashcardsopensourceapp.data.local.model.cloud.hasStyleAccess
+import com.flashcardsopensourceapp.data.local.watch.WatchStyleReceipt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +17,20 @@ import org.json.JSONException
 import org.json.JSONObject
 
 private const val entitlementKey: String = "entitlement"
+private const val watchStyleOwnerKey = "watch-style-owner"
+private const val watchStyleAccessKey = "watch-style-access"
+
+internal val styleAccessReceipts = WatchStyleReceipts("entitlement-received-at", "phone-entitlement-received-at")
+
+internal fun SharedPreferences.Editor.writeWatchStyleAccess(userId: String, allowed: Boolean) {
+    putString(watchStyleOwnerKey, userId)
+    putBoolean(watchStyleAccessKey, allowed)
+}
+
+private fun SharedPreferences.Editor.clearWatchStyleAccess() {
+    remove(watchStyleOwnerKey)
+    remove(watchStyleAccessKey)
+}
 
 /**
  * The last entitlement a sync pull delivered for the linked user. A pull without one leaves it in
@@ -23,6 +40,7 @@ internal class CloudEntitlementStore(
     private val metadataPreferences: SharedPreferences
 ) {
     private val entitlementState = MutableStateFlow(loadEntitlement())
+    @Volatile
     private var receiptRevision: Long = 0
 
     fun observeEntitlement(): StateFlow<CloudEntitlement?> {
@@ -31,8 +49,23 @@ internal class CloudEntitlementStore(
 
     fun currentReceiptRevision(): Long = receiptRevision
 
+    @Synchronized
+    fun watchHandoffStyleAccess(): Pair<Boolean?, WatchStyleReceipt?> =
+        entitlementState.value?.let(::hasStyleAccess) to styleAccessReceipts.current(metadataPreferences)
+
+    private fun watchStyleAccess(userId: String): Boolean? {
+        if (metadataPreferences.getString(watchStyleOwnerKey, null) != userId) return null
+        return metadataPreferences.getBoolean(watchStyleAccessKey, false)
+    }
+
+    fun canUseWatchStyles(userId: String): Boolean =
+        watchStyleAccess(userId) ?: canUseLocalPremiumFeatures(entitlementState.value)
+
+    @Synchronized
     fun saveEntitlement(entitlement: CloudEntitlement) {
         metadataPreferences.edit(commit = true) {
+            clearWatchStyleAccess()
+            styleAccessReceipts.recordLocal(this)
             putString(entitlementKey, encodeCloudEntitlement(entitlement = entitlement).toString())
         }
         entitlementState.value = entitlement
@@ -40,8 +73,11 @@ internal class CloudEntitlementStore(
         receiptRevision += 1
     }
 
+    @Synchronized
     fun clearEntitlement() {
         metadataPreferences.edit(commit = true) {
+            clearWatchStyleAccess()
+            styleAccessReceipts.clear(this)
             remove(entitlementKey)
         }
         entitlementState.value = null

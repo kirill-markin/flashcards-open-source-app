@@ -832,6 +832,12 @@
     <string name="settings_accent_channel_value">%1$s: %2$d</string>
     <string name="settings_accent_close">Close</string>
     <string name="settings_accent_update_failed">Could not save your accent color. Check your connection and try again.</string>
+    <string name="settings_accent_text_title">Text on accent color</string>
+    <string name="settings_accent_text_automatic">Automatic</string>
+    <string name="settings_accent_text_black">Black</string>
+    <string name="settings_accent_text_white">White</string>
+    <string name="settings_accent_text_warning">Low contrast. This text may be hard to read.</string>
+    <string name="settings_accent_text_error">Couldn’t save the text color. Try again.</string>
     <string name="settings_methods_title">Sign-in methods</string>
     <string name="settings_methods_refresh">Refresh methods</string>
     <string name="settings_methods_refresh_failed">Methods or protected proof could not be refreshed. Refresh before another change; if protected storage remains unavailable, sign out from Account status.</string>

@@ -122,6 +122,14 @@ const caCatalog: TranslationCatalog = {
     gold: "Daurat",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Text sobre el color d’accent",
+    automatic: "Automàtic",
+    black: "Negre",
+    white: "Blanc",
+    warning: "Contrast baix. Aquest text pot ser difícil de llegir.",
+    error: "No s’ha pogut desar el color del text. Torna-ho a provar.",
+  },
   premium: {
     title: "Premium arribarà aviat",
     unavailable: "Les subscripcions encara no estan disponibles.",

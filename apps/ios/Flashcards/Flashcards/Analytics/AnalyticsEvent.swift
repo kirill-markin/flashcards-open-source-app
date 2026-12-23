@@ -654,6 +654,7 @@ enum AnalyticsPaywallEntryPoint: String, Sendable, Equatable {
     case chatResult = "chat_result"
     case theme
     case accentColor = "accent_color"
+    case accentTextColor = "accent_text_color"
     case reviewAnimations = "review_animations"
     case aiChatSuggestions = "ai_chat_suggestions"
     case appIcon = "app_icon"
@@ -697,6 +698,7 @@ private func appOpenPaywallProperties(presentationId: UUID?, reason: String?) ->
 enum AnalyticsStyleEntryPoint: String, Sendable, Equatable {
     case theme
     case accentColor = "accent_color"
+    case accentTextColor = "accent_text_color"
     case reviewAnimations = "review_animations"
     case aiChatSuggestions = "ai_chat_suggestions"
     case appIcon = "app_icon"

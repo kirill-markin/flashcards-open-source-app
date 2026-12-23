@@ -41,7 +41,7 @@ import { loadWorkspaceManagementRowInExecutor } from "../../workspaces/queries";
 import { cleanupGuestSessionSourceInExecutor } from "../delete/index";
 import { discardGuestDemoOnlyInExecutor, mergeGuestWorkspaceIntoTargetInExecutor } from "../merge/index";
 import {
-  carryGuestAccentColorToAccountInExecutor,
+  carryGuestAccentColorsToAccountInExecutor,
   carryGuestAnalyticsConsentToAccountInExecutor,
   carryGuestCardAdditionOnboardingToAccountInExecutor,
   carryGuestFirstReviewOnboardingToAccountInExecutor,
@@ -959,7 +959,7 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
     guestUpgradeResolution.targetUserId,
   );
 
-  await carryGuestAccentColorToAccountInExecutor(
+  await carryGuestAccentColorsToAccountInExecutor(
     executor,
     guestSession.userId,
     guestUpgradeResolution.targetUserId,

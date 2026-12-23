@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Egen färg";
 "settings.accentColor.invalidHex" = "Ange en färg som #RRGGBB med sex hexadecimala siffror.";
 "settings.accentColor.premiumNote" = "Egna accentfärger är tillgängliga med Premium. Din sparade färg återkommer när Premium är aktivt.";
+"settings.accentTextColor.title" = "Text på accentfärgen";
+"settings.accentTextColor.automatic" = "Automatiskt";
+"settings.accentTextColor.black" = "Svart";
+"settings.accentTextColor.white" = "Vit";
+"settings.accentTextColor.warning" = "Låg kontrast. Den här texten kan vara svår att läsa.";
+"settings.accentTextColor.error" = "Det gick inte att spara textfärgen. Försök igen.";
 "settings.reviewAnimations.premiumNote" = "Att stänga av repetitionsanimationer är tillgängligt med Premium. Din sparade inställning återkommer när Premium är aktivt.";
 "settings.aiChatSuggestions.premiumNote" = "Att stänga av förslag i AI-chatten är tillgängligt med Premium. Din sparade inställning återkommer när Premium är aktivt.";
 "settings.appIcon.title" = "Appikon";

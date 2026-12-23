@@ -128,7 +128,7 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
   if (
     text.startsWith(
       "SELECT workspace_id, email, locale, review_reaction_animations_enabled, analytics_consent,"
-      + " product_analytics_enabled, accent_color, theme, follow_system_appearance, first_review_onboarding_completed,",
+      + " product_analytics_enabled, accent_color, accent_text_color, theme, follow_system_appearance, first_review_onboarding_completed,",
     )
     && text.includes("practice_later_seconds, ai_chat_suggestions_enabled, ai_chat_suggestions_revision, state.completed,")
     && text.includes("FROM org.user_settings")
@@ -142,6 +142,7 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       email: row.email,
       locale: "en",
       accent_color: row.accent_color,
+      accent_text_color: row.accent_text_color,
       theme: row.theme,
       follow_system_appearance: row.follow_system_appearance,
       review_reaction_animations_enabled: true,
@@ -208,16 +209,21 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
     return createQueryResult<Row>(rows);
   }
 
-  if (text === "SELECT accent_color FROM org.user_settings WHERE user_id = $1") {
+  if (text === "SELECT accent_color, accent_text_color FROM org.user_settings WHERE user_id = $1") {
     const userId = String(params[0]);
     scope.requireCurrentUserScope(userId);
     const row = state.userSettings.get(userId);
-    return createQueryResult<Row>(row === undefined ? [] : [{ accent_color: row.accent_color } as unknown as Row]);
+    return createQueryResult<Row>(row === undefined ? [] : [{
+      accent_color: row.accent_color,
+      accent_text_color: row.accent_text_color,
+    } as unknown as Row]);
   }
 
   if (
     text === "UPDATE org.user_settings SET accent_color = CASE WHEN accent_color = '#FF6719'"
-      + " THEN $2::TEXT ELSE accent_color END WHERE user_id = $1 RETURNING user_id"
+      + " THEN $2::TEXT ELSE accent_color END,"
+      + " accent_text_color = CASE WHEN accent_text_color = 'automatic' THEN $3::TEXT ELSE accent_text_color END"
+      + " WHERE user_id = $1 RETURNING user_id"
   ) {
     const userId = String(params[0]);
     scope.requireCurrentUserScope(userId);
@@ -225,8 +231,13 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
     if (current === undefined) {
       return createQueryResult<Row>([]);
     }
+    const guestTextColor = params[2];
+    if (guestTextColor !== "automatic" && guestTextColor !== "black" && guestTextColor !== "white") {
+      throw new Error(`Guest auth test harness received an invalid accent_text_color: ${String(guestTextColor)}`);
+    }
     state.userSettings.set(userId, {
       ...current,
+      accent_text_color: current.accent_text_color === "automatic" ? guestTextColor : current.accent_text_color,
       accent_color: current.accent_color === "#FF6719" ? String(params[1]) : current.accent_color,
     });
     return createQueryResult<Row>([{ user_id: userId } as unknown as Row]);

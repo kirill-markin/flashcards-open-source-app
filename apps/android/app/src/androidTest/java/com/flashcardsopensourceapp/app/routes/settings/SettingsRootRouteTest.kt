@@ -22,6 +22,7 @@ import com.flashcardsopensourceapp.feature.settings.SettingsRoute
 import com.flashcardsopensourceapp.feature.settings.SettingsUiState
 import com.flashcardsopensourceapp.feature.settings.TestSettingsRoute
 import com.flashcardsopensourceapp.feature.settings.subscription.SubscriptionUiState
+import com.flashcardsopensourceapp.feature.settings.settingsAccentTextColorRowTag
 import com.flashcardsopensourceapp.feature.settings.settingsAccessRowTag
 import com.flashcardsopensourceapp.feature.settings.settingsAccountStatusRowTag
 import com.flashcardsopensourceapp.feature.settings.settingsAgentConnectionsRowTag
@@ -105,6 +106,7 @@ class SettingsRootRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             settingsAccountStatusRowTag,
             settingsCurrentWorkspaceRowTag,
             settingsReviewRemindersRowTag,
+            settingsAccentTextColorRowTag,
             settingsReviewAnimationsRowTag,
             settingsAiChatSuggestionsRowTag,
             settingsAppIconRowTag,
@@ -168,6 +170,11 @@ class SettingsRootRouteTest : FirebaseAppInstrumentationTimeoutTest() {
         assertRowClick(
             rowTag = settingsCurrentWorkspaceRowTag,
             expectedClick = "current_workspace",
+            clickedRows = clickedRows
+        )
+        assertRowClick(
+            rowTag = settingsAccentTextColorRowTag,
+            expectedClick = "accent_text_color",
             clickedRows = clickedRows
         )
         assertRowClick(
@@ -313,6 +320,7 @@ class SettingsRootRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             clickedRows = mutableListOf()
         )
 
+        composeRule.onAllNodesWithTag(settingsAccentTextColorRowTag).assertCountEquals(0)
         composeRule.onAllNodesWithTag(settingsReviewAnimationsRowTag).assertCountEquals(0)
     }
 
@@ -388,6 +396,7 @@ class SettingsRootRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     },
                     onOpenTheme = {},
                     onOpenAccentColor = {},
+                    onOpenAccentTextColor = { clickedRows += "accent_text_color" },
                     onOpenReviewAnimations = {
                         clickedRows += "review_animations"
                     },

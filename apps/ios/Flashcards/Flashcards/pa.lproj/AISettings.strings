@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "ਪਸੰਦੀਦਾ ਰੰਗ";
 "settings.accentColor.invalidHex" = "ਛੇ ਹੈਕਸਾਡੈਸੀਮਲ ਅੰਕਾਂ ਨਾਲ #RRGGBB ਦੇ ਰੂਪ ਵਿੱਚ ਰੰਗ ਦਰਜ ਕਰੋ।";
 "settings.accentColor.premiumNote" = "ਪਸੰਦੀਦਾ ਐਕਸੈਂਟ ਰੰਗ Premium ਨਾਲ ਉਪਲਬਧ ਹਨ। Premium ਸਰਗਰਮ ਹੋਣ ਉੱਤੇ ਤੁਹਾਡਾ ਸੁਰੱਖਿਅਤ ਕੀਤਾ ਰੰਗ ਵਾਪਸ ਆ ਜਾਂਦਾ ਹੈ।";
+"settings.accentTextColor.title" = "ਐਕਸੈਂਟ ਰੰਗ ਦੀ ਪਿੱਠਭੂਮੀ ’ਤੇ ਲਿਖਤ";
+"settings.accentTextColor.automatic" = "ਸਵੈਚਲਿਤ";
+"settings.accentTextColor.black" = "ਕਾਲਾ";
+"settings.accentTextColor.white" = "ਚਿੱਟਾ";
+"settings.accentTextColor.warning" = "ਕੰਟਰਾਸਟ ਘੱਟ ਹੈ। ਇਸ ਲਿਖਤ ਨੂੰ ਪੜ੍ਹਨਾ ਔਖਾ ਹੋ ਸਕਦਾ ਹੈ।";
+"settings.accentTextColor.error" = "ਲਿਖਤ ਦਾ ਰੰਗ ਸੇਵ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।";
 "settings.reviewAnimations.premiumNote" = "ਦੁਹਰਾਈ ਐਨੀਮੇਸ਼ਨਾਂ ਬੰਦ ਕਰਨਾ Premium ਨਾਲ ਉਪਲਬਧ ਹੈ। Premium ਸਰਗਰਮ ਹੋਣ ਉੱਤੇ ਤੁਹਾਡੀ ਸੁਰੱਖਿਅਤ ਕੀਤੀ ਸੈਟਿੰਗ ਵਾਪਸ ਆ ਜਾਂਦੀ ਹੈ।";
 "settings.aiChatSuggestions.premiumNote" = "AI ਚੈਟ ਸੁਝਾਅ ਬੰਦ ਕਰਨਾ Premium ਨਾਲ ਉਪਲਬਧ ਹੈ। Premium ਸਰਗਰਮ ਹੋਣ ਉੱਤੇ ਤੁਹਾਡੀ ਸੁਰੱਖਿਅਤ ਕੀਤੀ ਸੈਟਿੰਗ ਵਾਪਸ ਆ ਜਾਂਦੀ ਹੈ।";
 "settings.appIcon.title" = "ਐਪ ਆਈਕਨ";

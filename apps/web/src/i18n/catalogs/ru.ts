@@ -122,6 +122,14 @@ export const ruCatalog = {
     gold: "Золотой",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Текст на акцентном фоне",
+    automatic: "Автоматически",
+    black: "Чёрный",
+    white: "Белый",
+    warning: "Низкая контрастность. Текст может быть трудно прочитать.",
+    error: "Не удалось сохранить цвет текста. Попробуйте ещё раз.",
+  },
   premium: {
     title: "Premium скоро появится",
     unavailable: "Подписки пока недоступны.",

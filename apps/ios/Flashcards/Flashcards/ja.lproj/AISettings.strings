@@ -976,6 +976,12 @@
 "settings.accentColor.custom" = "カスタムカラー";
 "settings.accentColor.invalidHex" = "6桁の16進数を使い、#RRGGBB 形式で色を入力してください。";
 "settings.accentColor.premiumNote" = "カスタムアクセントカラーは Premium で利用できます。Premium が有効になると、保存した色に戻ります。";
+"settings.accentTextColor.title" = "アクセントカラー上の文字色";
+"settings.accentTextColor.automatic" = "自動";
+"settings.accentTextColor.black" = "黒";
+"settings.accentTextColor.white" = "白";
+"settings.accentTextColor.warning" = "コントラストが低いため、文字が読みにくい場合があります。";
+"settings.accentTextColor.error" = "文字色を保存できませんでした。もう一度お試しください。";
 "settings.reviewAnimations.premiumNote" = "復習アニメーションをオフにするには Premium が必要です。Premium が有効になると、保存した設定に戻ります。";
 "settings.aiChatSuggestions.premiumNote" = "AIチャットの候補をオフにするには Premium が必要です。Premium が有効になると、保存した設定に戻ります。";
 "settings.appIcon.title" = "アプリアイコン";

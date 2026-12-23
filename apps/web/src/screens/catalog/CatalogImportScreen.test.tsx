@@ -90,6 +90,7 @@ function createSession(): SessionInfo {
     preferences: {
       ...defaultReviewTimingPreferences,
       accentColor: "#FF6719",
+      accentTextColor: "automatic",
       theme: "dark",
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,

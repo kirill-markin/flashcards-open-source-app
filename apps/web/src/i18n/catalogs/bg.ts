@@ -122,6 +122,14 @@ const bgCatalog: TranslationCatalog = {
     gold: "Златист",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Текст върху акцентния цвят",
+    automatic: "Автоматично",
+    black: "Черен",
+    white: "Бял",
+    warning: "Нисък контраст. Този текст може да се чете трудно.",
+    error: "Цветът на текста не можа да се запази. Опитайте отново.",
+  },
   premium: {
     title: "Premium идва скоро",
     unavailable: "Абонаментите все още не са налични.",

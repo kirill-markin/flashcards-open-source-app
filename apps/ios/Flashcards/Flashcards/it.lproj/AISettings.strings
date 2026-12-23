@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Colore personalizzato";
 "settings.accentColor.invalidHex" = "Inserisci un colore nel formato #RRGGBB, con sei cifre esadecimali.";
 "settings.accentColor.premiumNote" = "I colori di risalto personalizzati sono disponibili con Premium. Il colore salvato torna quando Premium è attivo.";
+"settings.accentTextColor.title" = "Testo sul colore di risalto";
+"settings.accentTextColor.automatic" = "Automatico";
+"settings.accentTextColor.black" = "Nero";
+"settings.accentTextColor.white" = "Bianco";
+"settings.accentTextColor.warning" = "Contrasto basso. Questo testo potrebbe essere difficile da leggere.";
+"settings.accentTextColor.error" = "Impossibile salvare il colore del testo. Riprova.";
 "settings.reviewAnimations.premiumNote" = "La disattivazione delle animazioni di ripasso è disponibile con Premium. L’impostazione salvata torna quando Premium è attivo.";
 "settings.aiChatSuggestions.premiumNote" = "La disattivazione dei suggerimenti della chat IA è disponibile con Premium. L’impostazione salvata torna quando Premium è attivo.";
 "settings.appIcon.title" = "Icona dell’app";

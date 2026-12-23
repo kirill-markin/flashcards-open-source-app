@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Prilagođena boja";
 "settings.accentColor.invalidHex" = "Unesite boju u obliku #RRGGBB sa šest heksadekadskih znamenki.";
 "settings.accentColor.premiumNote" = "Prilagođene boje naglaska dostupne su uz Premium. Spremljena boja vraća se kada je Premium aktivan.";
+"settings.accentTextColor.title" = "Tekst na boji naglaska";
+"settings.accentTextColor.automatic" = "Automatski";
+"settings.accentTextColor.black" = "Crna";
+"settings.accentTextColor.white" = "Bijela";
+"settings.accentTextColor.warning" = "Slab kontrast. Ovaj tekst može biti teško čitljiv.";
+"settings.accentTextColor.error" = "Nije moguće spremiti boju teksta. Pokušajte ponovno.";
 "settings.reviewAnimations.premiumNote" = "Isključivanje animacija ponavljanja dostupno je uz Premium. Spremljena postavka vraća se kada je Premium aktivan.";
 "settings.aiChatSuggestions.premiumNote" = "Isključivanje prijedloga AI razgovora dostupno je uz Premium. Spremljena postavka vraća se kada je Premium aktivan.";
 "settings.appIcon.title" = "Ikona aplikacije";

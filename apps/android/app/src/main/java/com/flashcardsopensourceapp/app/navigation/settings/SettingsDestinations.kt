@@ -34,6 +34,7 @@ data object SettingsLanguageDestination {
 internal fun styleEntryPointForRoute(route: String): AnalyticsStyleEntryPoint? = when (route) {
     SettingsThemeDestination.route -> AnalyticsStyleEntryPoint.THEME
     SettingsAccentColorDestination.route -> AnalyticsStyleEntryPoint.ACCENT_COLOR
+    SettingsAccentTextColorDestination.route -> AnalyticsStyleEntryPoint.ACCENT_TEXT_COLOR
     SettingsReviewAnimationsDestination.route -> AnalyticsStyleEntryPoint.REVIEW_ANIMATIONS
     SettingsAiChatSuggestionsDestination.route -> AnalyticsStyleEntryPoint.AI_CHAT_SUGGESTIONS
     SettingsAppIconDestination.route -> AnalyticsStyleEntryPoint.APP_ICON
@@ -46,6 +47,10 @@ data object SettingsThemeDestination {
 
 data object SettingsAccentColorDestination {
     const val route: String = "settings/accent-color"
+}
+
+data object SettingsAccentTextColorDestination {
+    const val route: String = "settings/accent-text-color"
 }
 
 data object SettingsReviewAnimationsDestination {

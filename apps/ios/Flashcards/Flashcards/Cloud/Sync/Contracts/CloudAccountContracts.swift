@@ -19,12 +19,13 @@ struct MeResponse: Decodable {
         let firstReviewOnboardingCompleted: Bool
         let firstCardAdditionOnboarding: FirstCardAdditionOnboardingPreferences
         let accentColor: AccountAccentColor
+        let accentTextColor: AccountAccentTextColor
         let theme: AccountTheme
         let followSystemAppearance: Bool
 
         private enum CodingKeys: String, CodingKey {
             case reviewReactionAnimationsEnabled, aiChatSuggestionsEnabled, productAnalyticsEnabled, firstReviewOnboardingCompleted
-            case accentColor, theme, followSystemAppearance, aiChatSuggestionsRevision
+            case accentColor, accentTextColor, theme, followSystemAppearance, aiChatSuggestionsRevision
         }
 
         init(from decoder: Decoder) throws {
@@ -37,6 +38,8 @@ struct MeResponse: Decodable {
             self.firstReviewOnboardingCompleted = try fields.decode(Bool.self, forKey: .firstReviewOnboardingCompleted)
             self.firstCardAdditionOnboarding = try FirstCardAdditionOnboardingPreferences(from: decoder)
             self.accentColor = try fields.decode(AccountAccentColor.self, forKey: .accentColor)
+            self.accentTextColor = fields.contains(.accentTextColor)
+                ? try fields.decode(AccountAccentTextColor.self, forKey: .accentTextColor) : .automatic
             self.theme = try fields.decode(AccountTheme.self, forKey: .theme)
             self.followSystemAppearance = try fields.decode(Bool.self, forKey: .followSystemAppearance)
         }

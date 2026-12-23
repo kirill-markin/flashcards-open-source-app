@@ -11,7 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
 
 enum class FlashcardsAppearance {
     DARK,
@@ -102,21 +103,34 @@ private val FlashcardsLightColorScheme = lightColorScheme(
 
 @Composable
 fun FlashcardsTheme(content: @Composable () -> Unit) {
-    FlashcardsTheme(appearance = FlashcardsAppearance.DARK, accentColor = FlashcardsOrange, content = content)
+    FlashcardsTheme(
+        appearance = FlashcardsAppearance.DARK,
+        accentColor = FlashcardsOrange,
+        accentTextOverrideArgb = null,
+        content = content
+    )
 }
 
 @Composable
-fun FlashcardsTheme(appearance: FlashcardsAppearance, accentColor: Color, content: @Composable () -> Unit) {
-    val colorScheme: ColorScheme = remember(appearance, accentColor) {
+fun FlashcardsTheme(
+    appearance: FlashcardsAppearance,
+    accentColor: Color,
+    accentTextOverrideArgb: Int?,
+    content: @Composable () -> Unit
+) {
+    val colorScheme: ColorScheme = remember(appearance, accentColor, accentTextOverrideArgb) {
         val baseScheme = when (appearance) {
             FlashcardsAppearance.DARK -> darkSchemeForAccent(accentColor = accentColor)
             FlashcardsAppearance.LIGHT -> FlashcardsLightColorScheme.copy(secondary = accentColor)
         }
-        val onAccent = contrastingContentColor(background = accentColor)
+        val onAccent = accentContentColor(accentColor, accentTextOverrideArgb)
         baseScheme.copy(
             primary = accentColor,
             onPrimary = onAccent,
-            onSecondary = contrastingContentColor(background = baseScheme.secondary),
+            onSecondary = when (appearance) {
+                FlashcardsAppearance.DARK -> accentContentColor(baseScheme.secondary, null)
+                FlashcardsAppearance.LIGHT -> onAccent
+            },
             tertiary = accentColor,
             onTertiary = onAccent
         )
@@ -146,6 +160,8 @@ private fun darkSchemeForAccent(accentColor: Color): ColorScheme {
     )
 }
 
-private fun contrastingContentColor(background: Color): Color {
-    return if (background.luminance() > 0.179f) Color.Black else Color.White
+fun accentContentColor(fill: Color, overrideArgb: Int?): Color {
+    if (overrideArgb != null) return Color(overrideArgb)
+    val luminance = ColorUtils.calculateLuminance(fill.toArgb())
+    return if ((luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05)) Color.Black else Color.White
 }

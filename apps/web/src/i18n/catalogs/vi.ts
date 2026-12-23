@@ -122,6 +122,14 @@ const viCatalog: TranslationCatalog = {
     gold: "Vàng kim",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Văn bản trên nền màu nhấn",
+    automatic: "Tự động",
+    black: "Đen",
+    white: "Trắng",
+    warning: "Độ tương phản thấp. Văn bản này có thể khó đọc.",
+    error: "Không thể lưu màu văn bản. Hãy thử lại.",
+  },
   premium: {
     title: "Premium sắp ra mắt",
     unavailable: "Gói đăng ký hiện chưa khả dụng.",

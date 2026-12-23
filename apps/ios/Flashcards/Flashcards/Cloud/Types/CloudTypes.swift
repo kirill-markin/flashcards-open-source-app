@@ -164,6 +164,7 @@ struct ReviewTimingPreferences: Codable, Hashable, Sendable {
 struct AccountStyleSnapshotTimes: Sendable {
     var theme: ContinuousClock.Instant?
     var accentColor: ContinuousClock.Instant?
+    var accentTextColor: ContinuousClock.Instant?
     var reviewAnimations: ContinuousClock.Instant?
     var aiChatSuggestions: ContinuousClock.Instant?
 }
@@ -180,6 +181,7 @@ struct AccountPreferences: Codable, Hashable, Sendable {
     /// snapshot would bypass both.
     let productAnalyticsEnabled: Bool?
     var accentColor: AccountAccentColor
+    var accentTextColor: AccountAccentTextColor
     var theme: AccountTheme
     var followSystemAppearance: Bool
     let firstReviewOnboardingCompleted: Bool?
@@ -197,6 +199,7 @@ struct AccountPreferences: Codable, Hashable, Sendable {
         self.styleSnapshotTimes = AccountStyleSnapshotTimes(
             theme: patch?.theme != nil || patch?.followSystemAppearance != nil ? receivedAt : requestedAt,
             accentColor: patch?.accentColor != nil ? receivedAt : requestedAt,
+            accentTextColor: patch?.accentTextColor != nil ? receivedAt : requestedAt,
             reviewAnimations: patch?.reviewReactionAnimationsEnabled != nil ? receivedAt : requestedAt,
             aiChatSuggestions: patch?.aiChatSuggestionsEnabled != nil ? receivedAt : requestedAt
         )
@@ -209,6 +212,7 @@ struct AccountPreferences: Codable, Hashable, Sendable {
             && lhs.reviewTiming == rhs.reviewTiming
             && lhs.productAnalyticsEnabled == rhs.productAnalyticsEnabled
             && lhs.accentColor == rhs.accentColor
+            && lhs.accentTextColor == rhs.accentTextColor
             && lhs.theme == rhs.theme
             && lhs.followSystemAppearance == rhs.followSystemAppearance
             && lhs.firstReviewOnboardingCompleted == rhs.firstReviewOnboardingCompleted
@@ -222,6 +226,7 @@ struct AccountPreferences: Codable, Hashable, Sendable {
         hasher.combine(self.reviewTiming)
         hasher.combine(self.productAnalyticsEnabled)
         hasher.combine(self.accentColor)
+        hasher.combine(self.accentTextColor)
         hasher.combine(self.theme)
         hasher.combine(self.followSystemAppearance)
         hasher.combine(self.firstReviewOnboardingCompleted)
@@ -231,13 +236,15 @@ struct AccountPreferences: Codable, Hashable, Sendable {
 
     init(
         reviewReactionAnimationsEnabled: Bool, aiChatSuggestionsEnabled: Bool, productAnalyticsEnabled: Bool?,
-        accentColor: AccountAccentColor, theme: AccountTheme, followSystemAppearance: Bool, firstReviewOnboardingCompleted: Bool?,
+        accentColor: AccountAccentColor, accentTextColor: AccountAccentTextColor,
+        theme: AccountTheme, followSystemAppearance: Bool, firstReviewOnboardingCompleted: Bool?,
         firstCardAdditionOnboarding: FirstCardAdditionOnboardingPreferences
     ) {
         self.reviewReactionAnimationsEnabled = reviewReactionAnimationsEnabled
         self.aiChatSuggestionsEnabled = aiChatSuggestionsEnabled
         self.productAnalyticsEnabled = productAnalyticsEnabled
         self.accentColor = accentColor
+        self.accentTextColor = accentTextColor
         self.theme = theme
         self.followSystemAppearance = followSystemAppearance
         self.firstReviewOnboardingCompleted = firstReviewOnboardingCompleted
@@ -247,7 +254,8 @@ struct AccountPreferences: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case reviewReactionAnimationsEnabled, aiChatSuggestionsEnabled, productAnalyticsEnabled, accentColor, theme, followSystemAppearance
+        case reviewReactionAnimationsEnabled, aiChatSuggestionsEnabled, productAnalyticsEnabled
+        case accentColor, accentTextColor, theme, followSystemAppearance
         case firstReviewOnboardingCompleted, firstReviewOnboardingSnapshotGeneration
     }
 
@@ -264,6 +272,8 @@ struct AccountPreferences: Codable, Hashable, Sendable {
         self.accentColor = container.contains(.accentColor)
             ? try container.decode(AccountAccentColor.self, forKey: .accentColor)
             : .defaultColor
+        self.accentTextColor = container.contains(.accentTextColor)
+            ? try container.decode(AccountAccentTextColor.self, forKey: .accentTextColor) : .automatic
         self.theme = try container.decode(AccountTheme.self, forKey: .theme)
         self.followSystemAppearance = try container.decode(Bool.self, forKey: .followSystemAppearance)
     }
@@ -274,6 +284,7 @@ struct AccountPreferences: Codable, Hashable, Sendable {
         try fields.encode(self.aiChatSuggestionsEnabled, forKey: .aiChatSuggestionsEnabled)
         try fields.encodeIfPresent(self.productAnalyticsEnabled, forKey: .productAnalyticsEnabled)
         try fields.encode(self.accentColor, forKey: .accentColor)
+        try fields.encode(self.accentTextColor, forKey: .accentTextColor)
         try fields.encode(self.theme, forKey: .theme)
         try fields.encode(self.followSystemAppearance, forKey: .followSystemAppearance)
         try fields.encodeIfPresent(self.firstReviewOnboardingCompleted, forKey: .firstReviewOnboardingCompleted)
@@ -287,7 +298,8 @@ struct LegacyCachedAccountPreferences: Decodable {
     var preferences: AccountPreferences
 
     private enum CodingKeys: String, CodingKey {
-        case reviewReactionAnimationsEnabled, aiChatSuggestionsEnabled, productAnalyticsEnabled, accentColor, theme, followSystemAppearance
+        case reviewReactionAnimationsEnabled, aiChatSuggestionsEnabled, productAnalyticsEnabled
+        case accentColor, accentTextColor, theme, followSystemAppearance
         case firstReviewOnboardingCompleted, firstReviewOnboardingSnapshotGeneration
     }
 
@@ -299,6 +311,8 @@ struct LegacyCachedAccountPreferences: Decodable {
             productAnalyticsEnabled: try fields.decodeIfPresent(Bool.self, forKey: .productAnalyticsEnabled),
             accentColor: fields.contains(.accentColor)
                 ? try fields.decode(AccountAccentColor.self, forKey: .accentColor) : .defaultColor,
+            accentTextColor: fields.contains(.accentTextColor)
+                ? try fields.decode(AccountAccentTextColor.self, forKey: .accentTextColor) : .automatic,
             theme: fields.contains(.theme)
                 ? try fields.decode(AccountTheme.self, forKey: .theme) : .defaultTheme,
             followSystemAppearance: try fields.decodeIfPresent(Bool.self, forKey: .followSystemAppearance) ?? false,
@@ -316,7 +330,8 @@ struct LegacyCachedAccountPreferences: Decodable {
 func makeDefaultAccountPreferences() -> AccountPreferences {
     AccountPreferences(
         reviewReactionAnimationsEnabled: true, aiChatSuggestionsEnabled: true, productAnalyticsEnabled: nil,
-        accentColor: .defaultColor, theme: .defaultTheme, followSystemAppearance: false, firstReviewOnboardingCompleted: nil,
+        accentColor: .defaultColor, accentTextColor: .automatic,
+        theme: .defaultTheme, followSystemAppearance: false, firstReviewOnboardingCompleted: nil,
         firstCardAdditionOnboarding: .legacy
     )
 }
@@ -344,6 +359,7 @@ struct AccountPreferencesPatchRequest: Encodable, Hashable, Sendable {
     var firstReviewOnboardingCompleted: Bool?
     var firstCardAdditionOnboardingCompleted: Bool?
     var accentColor: AccountAccentColor?
+    var accentTextColor: AccountAccentTextColor?
     var theme: AccountTheme?
     var followSystemAppearance: Bool?
     var reviewReactionAnimationsEnabled: Bool?

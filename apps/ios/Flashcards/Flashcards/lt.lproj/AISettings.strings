@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Pasirinktinė spalva";
 "settings.accentColor.invalidHex" = "Įveskite spalvą formatu #RRGGBB su šešiais šešioliktainiais skaitmenimis.";
 "settings.accentColor.premiumNote" = "Pasirinktinės akcento spalvos pasiekiamos su Premium. Išsaugota spalva grįžta, kai Premium aktyvus.";
+"settings.accentTextColor.title" = "Tekstas akcento spalvos fone";
+"settings.accentTextColor.automatic" = "Automatiškai";
+"settings.accentTextColor.black" = "Juoda";
+"settings.accentTextColor.white" = "Balta";
+"settings.accentTextColor.warning" = "Mažas kontrastas. Šį tekstą gali būti sunku perskaityti.";
+"settings.accentTextColor.error" = "Nepavyko išsaugoti teksto spalvos. Bandykite dar kartą.";
 "settings.reviewAnimations.premiumNote" = "Kartojimo animacijų išjungimas pasiekiamas su Premium. Išsaugotas nustatymas grįžta, kai Premium aktyvus.";
 "settings.aiChatSuggestions.premiumNote" = "DI pokalbio pasiūlymų išjungimas pasiekiamas su Premium. Išsaugotas nustatymas grįžta, kai Premium aktyvus.";
 "settings.appIcon.title" = "Programėlės piktograma";

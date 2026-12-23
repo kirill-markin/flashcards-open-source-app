@@ -5,6 +5,10 @@ export type AnalyticsConsentChoice = "granted" | "declined";
 
 export const defaultAccentColor = "#FF6719";
 
+export const accentTextColors = ["automatic", "black", "white"] as const;
+export type AccentTextColor = (typeof accentTextColors)[number];
+export const defaultAccentTextColor: AccentTextColor = "automatic";
+
 export type AppTheme = "dark" | "light";
 
 export const defaultAppTheme: AppTheme = "dark";
@@ -43,6 +47,7 @@ export type AccountPreferences = ReviewTimingPreferences & Readonly<{
   reviewTimingVersions?: ReviewTimingVersions;
   [reviewTimingRead]?: Readonly<{ generation: number; startedAt: number }>;
   accentColor: string;
+  accentTextColor: AccentTextColor;
   theme: AppTheme;
   followSystemAppearance: boolean;
   reviewReactionAnimationsEnabled: boolean;
@@ -75,6 +80,7 @@ export type AnalyticsPreferenceWriteOrigin = "user_action" | "reconciliation";
  */
 export type AccountPreferencesUpdate = Partial<ReviewTimingPreferences> & Readonly<{
   accentColor?: string;
+  accentTextColor?: AccentTextColor;
   theme?: AppTheme;
   followSystemAppearance?: true;
   reviewReactionAnimationsEnabled?: boolean;

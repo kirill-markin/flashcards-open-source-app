@@ -4,15 +4,17 @@ import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
 import { useI18n } from "../i18n";
 import { settingsSubscriptionRoute } from "../routes";
-import { defaultAccentColor, defaultAppTheme } from "../types/account";
+import { defaultAccentColor, defaultAccentTextColor, defaultAppTheme } from "../types/account";
 import { useWorkspacePath } from "../useWorkspacePath";
-import { displayedAccentColor } from "./accentColor";
+import { resolveAccentColors } from "./accentColor";
 import type { PremiumRequest } from "./PremiumProvider";
 import { PriceCountry } from "./PriceCountry";
 import { currentStripePrice, OfferSignIn, selectedStyleChanges, StripeBillingFeedback, StyleSelection } from "./StripeBillingFeedback";
 import { formatStripePrice, StripeAmount, StripeLegal, StripePriceTerms } from "./StripeSubscriptions";
 import type { StylePreview } from "./stylePreview";
 import type { StripeIntent } from "./stripeIntent";
+import { useResolvedTheme } from "./theme";
+import { readThemeSelection } from "./themeSelection";
 import { hasPendingCheckout, useStripeBilling, type StripeBilling } from "./useStripeBilling";
 import { useStripePriceVisibility } from "./useStripePriceVisibility";
 
@@ -26,16 +28,21 @@ type StripeOfferContentProps = Readonly<{
 
 function ExampleCard({ changes }: Readonly<{ changes: StylePreview["changes"] | null }>): ReactElement {
   const { t } = useI18n();
+  const { session } = useAppData();
+  const saved = changes === null ? undefined : session?.preferences;
+  const theme = useResolvedTheme(changes?.theme ?? (saved ? readThemeSelection(saved) : defaultAppTheme));
+  const accent = changes?.accent_color ?? saved?.accentColor ?? defaultAccentColor;
+  const textColor = changes?.accent_text_color ?? saved?.accentTextColor ?? defaultAccentTextColor;
+  const { displayedColor, foreground, lowContrast } = resolveAccentColors(accent, textColor, theme);
   const showRating = changes?.review_animations === false;
   const showComposer = changes?.ai_chat_suggestions === false;
-  const showCard = !showComposer || showRating || changes?.theme !== undefined || changes?.accent_color !== undefined;
-  const color = changes?.accent_color ?? defaultAccentColor;
-  const theme = changes === null ? undefined : changes.theme ?? defaultAppTheme;
+  const showCard = !showComposer || showRating || changes?.theme !== undefined
+    || changes?.accent_color !== undefined || changes?.accent_text_color !== undefined;
   const style = changes === null ? undefined : {
-    "--example-dark": color,
-    "--example-light": displayedAccentColor(color, "light"),
+    "--example-accent": displayedColor,
+    "--example-text": foreground.color,
   } as CSSProperties;
-  return <div className="premium-example" data-example-theme={theme} style={style} data-testid="premium-example">
+  return <div className="premium-example" data-example-theme={changes === null ? undefined : theme} style={style} data-testid="premium-example">
     {showCard ? <div className="premium-example-card">
       <svg aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="1.5">
         <circle cx="32" cy="32" r="11" fill="currentColor" />
@@ -45,6 +52,10 @@ function ExampleCard({ changes }: Readonly<{ changes: StylePreview["changes"] | 
       </svg>
       <div><p>{t("paywall.exampleFront")}</p><strong>{t("paywall.exampleBack")}</strong></div>
     </div> : null}
+    {textColor !== "automatic" ? (
+      <span className="accent-text-sample">{t("reviewScreen.actions.revealAnswer")}</span>
+    ) : null}
+    {lowContrast ? <div className="warning-banner" role="status">{t("accentTextColorSettings.warning")}</div> : null}
     {showRating ? <div className="premium-example-ratings" data-testid="premium-example-rating">
       <span>{t("reviewScreen.ratings.again")}</span><span>{t("reviewScreen.ratings.hard")}</span>
       <span className="premium-example-rated">✓ {t("reviewScreen.ratings.good")}</span><span>{t("reviewScreen.ratings.easy")}</span>
@@ -143,7 +154,7 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
       {onSwitch === undefined ? null : <li>{t("paywall.stylesIncluded")}</li>}
     </ul> : null}
     {!preview ? <StripeBillingFeedback product={product} allowPurchase={!pendingStyles} allowStyles={onSwitch !== undefined}
-      renderStyleExample={!ai && hasStyleSelection ? (changes) => <ExampleCard changes={changes} /> : undefined}
+      renderStyleExample={!ai ? (changes) => <ExampleCard changes={changes} /> : undefined}
       restoredIntent={restoring} onDismiss={onDismiss} /> : null}
     {!preview && pendingStyles && billing.status !== "delayed" ? <p role="status">{t("stripe.checkout.delayed")}</p> : null}
     {recovering ? null : <section className="premium-plan" aria-live="polite">

@@ -948,6 +948,12 @@
 "settings.accentColor.custom" = "Culoare personalizată";
 "settings.accentColor.invalidHex" = "Introdu o culoare ca #RRGGBB, cu șase cifre hexazecimale.";
 "settings.accentColor.premiumNote" = "Culorile de accent personalizate sunt disponibile cu Premium. Culoarea salvată revine când Premium este activ.";
+"settings.accentTextColor.title" = "Text pe culoarea de accent";
+"settings.accentTextColor.automatic" = "Automat";
+"settings.accentTextColor.black" = "Negru";
+"settings.accentTextColor.white" = "Alb";
+"settings.accentTextColor.warning" = "Contrast scăzut. Acest text poate fi greu de citit.";
+"settings.accentTextColor.error" = "Nu s-a putut salva culoarea textului. Încearcă din nou.";
 "settings.reviewAnimations.premiumNote" = "Dezactivarea animațiilor de recapitulare este disponibilă cu Premium. Setarea salvată revine când Premium este activ.";
 "settings.aiChatSuggestions.premiumNote" = "Dezactivarea sugestiilor pentru chatul AI este disponibilă cu Premium. Setarea salvată revine când Premium este activ.";
 "settings.appIcon.title" = "Pictograma aplicației";

@@ -144,7 +144,7 @@ struct TodayWidgetView: View {
                     )
             }
         }
-        .homeScreenWidgetStyle(accentColor: self.entry.snapshot?.accentColor)
+        .homeScreenWidgetStyle(snapshot: self.entry.snapshot)
     }
 }
 

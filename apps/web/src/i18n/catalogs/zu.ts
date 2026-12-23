@@ -122,6 +122,14 @@ const zuCatalog: TranslationCatalog = {
     gold: "Osagolide",
     hex: "HEX",
   },
+  accentTextColorSettings: {
+    title: "Umbhalo kungemuva elinombala wokugqamisa",
+    automatic: "Okuzenzakalelayo",
+    black: "Okumnyama",
+    white: "Okumhlophe",
+    warning: "Umehluko wemibala mncane. Kungase kube nzima ukufunda lo mbhalo.",
+    error: "Ayikwazanga ukulondoloza umbala wombhalo. Zama futhi.",
+  },
   premium: {
     title: "I-Premium iyeza maduze",
     unavailable: "Ukubhalisa akukatholakali.",

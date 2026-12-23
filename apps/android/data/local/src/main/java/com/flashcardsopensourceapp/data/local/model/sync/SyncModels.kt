@@ -73,6 +73,19 @@ data class SyncStatusSnapshot(
 
 const val defaultAccentColor: String = "#FF6719"
 
+enum class AccentTextColor(val wireValue: String, val overrideArgb: Int?) {
+    AUTOMATIC("automatic", null),
+    BLACK("black", android.graphics.Color.BLACK),
+    WHITE("white", android.graphics.Color.WHITE);
+
+    companion object {
+        fun parse(wireValue: String): AccentTextColor =
+            requireNotNull(entries.firstOrNull { it.wireValue == wireValue }) {
+                "Invalid account preference accentTextColor: $wireValue"
+            }
+    }
+}
+
 enum class AccountTheme(val wireValue: String) {
     DARK("dark"),
     LIGHT("light")
@@ -173,6 +186,7 @@ data class ReviewTimingEdit(val owner: String, val update: ReviewTimingUpdate)
 
 data class AccountPreferences(
     val accentColor: String,
+    val accentTextColor: AccentTextColor,
     val theme: AccountTheme,
     /** True shows the device's dark theme setting instead of [theme], which stays stored beside it. */
     val followSystemAppearance: Boolean,
@@ -223,6 +237,7 @@ enum class AnalyticsPreferenceWriteOrigin(val wireValue: String) {
 @ConsistentCopyVisibility
 data class AccountPreferencesUpdate private constructor(
     val accentColor: String?,
+    val accentTextColor: AccentTextColor?,
     /** Sent alone; the route then stores `followSystemAppearance = false`. */
     val theme: AccountTheme?,
     /** Only `true` is sent, alone; choosing Dark or Light turns it off through [theme]. */
@@ -245,6 +260,7 @@ data class AccountPreferencesUpdate private constructor(
 ) {
     constructor(
         accentColor: String?,
+        accentTextColor: AccentTextColor?,
         theme: AccountTheme?,
         followSystemAppearance: Boolean?,
         reviewReactionAnimationsEnabled: Boolean?,
@@ -257,7 +273,7 @@ data class AccountPreferencesUpdate private constructor(
         legacySuggestionsSource: String? = null,
         expectedSuggestionsRevision: String? = null
     ) : this(
-        accentColor, theme, followSystemAppearance, reviewReactionAnimationsEnabled,
+        accentColor, accentTextColor, theme, followSystemAppearance, reviewReactionAnimationsEnabled,
         aiChatSuggestionsEnabled, legacySuggestionsSource, expectedSuggestionsRevision,
         productAnalyticsEnabled, productAnalyticsEnabledOrigin, locale,
         firstReviewOnboardingCompleted, firstCardAdditionOnboardingCompleted, null
@@ -265,6 +281,7 @@ data class AccountPreferencesUpdate private constructor(
 
     constructor(reviewTiming: ReviewTimingEdit) : this(
         accentColor = null,
+        accentTextColor = null,
         theme = null,
         followSystemAppearance = null,
         reviewReactionAnimationsEnabled = null,
@@ -289,6 +306,7 @@ data class SavedAppLocale(
 fun defaultAccountPreferences(): AccountPreferences {
     return AccountPreferences(
         accentColor = defaultAccentColor,
+        accentTextColor = AccentTextColor.AUTOMATIC,
         theme = AccountTheme.DARK,
         followSystemAppearance = false,
         reviewReactionAnimationsEnabled = true,
@@ -312,6 +330,7 @@ fun applyAccountPreferencesUpdate(
 ): AccountPreferences {
     return preferences.copy(
         accentColor = update.accentColor ?: preferences.accentColor,
+        accentTextColor = update.accentTextColor ?: preferences.accentTextColor,
         theme = update.theme ?: preferences.theme,
         followSystemAppearance = update.followSystemAppearance
             ?: if (update.theme != null) false else preferences.followSystemAppearance,

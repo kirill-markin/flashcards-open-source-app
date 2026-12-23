@@ -100,6 +100,11 @@ struct AccentColorSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            if self.store.selectedAccountAccentTextColor != .automatic {
+                AccentTextColorPreviewSection()
+            }
+
             if self.isPreparingAccount {
                 Section {
                     ProgressView(aiSettingsLocalized("common.loading", "Loading..."))

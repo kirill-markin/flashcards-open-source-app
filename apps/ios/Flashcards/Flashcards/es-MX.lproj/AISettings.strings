@@ -976,6 +976,12 @@
 "settings.accentColor.custom" = "Color personalizado";
 "settings.accentColor.invalidHex" = "Ingresa un color como #RRGGBB, con seis dígitos hexadecimales.";
 "settings.accentColor.premiumNote" = "Los colores de acento personalizados están disponibles con Premium. Tu color guardado vuelve cuando Premium está activo.";
+"settings.accentTextColor.title" = "Texto sobre el color de acento";
+"settings.accentTextColor.automatic" = "Automático";
+"settings.accentTextColor.black" = "Negro";
+"settings.accentTextColor.white" = "Blanco";
+"settings.accentTextColor.warning" = "Contraste bajo. Este texto puede ser difícil de leer.";
+"settings.accentTextColor.error" = "No se pudo guardar el color del texto. Inténtalo de nuevo.";
 "settings.reviewAnimations.premiumNote" = "Desactivar las animaciones de repaso está disponible con Premium. Tu configuración guardada vuelve cuando Premium está activo.";
 "settings.aiChatSuggestions.premiumNote" = "Desactivar las sugerencias del chat con IA está disponible con Premium. Tu configuración guardada vuelve cuando Premium está activo.";
 "settings.appIcon.title" = "Ícono de la app";

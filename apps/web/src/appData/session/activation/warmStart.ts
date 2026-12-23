@@ -1,7 +1,7 @@
 import { readBrowserGuestState } from "../guest/browserGuestStorage";
 import { parsePendingReviewTiming, parseReviewTimingUpdate, parseReviewTimingVersions } from "../../../apiContracts/account";
 import { INSTALLATION_ID_STORAGE_KEY } from "../../../clientIdentity";
-import { defaultAccentColor, defaultAppTheme, defaultReviewTimingPreferences } from "../../../types/account";
+import { accentTextColors, defaultAccentColor, defaultAccentTextColor, defaultAppTheme, defaultReviewTimingPreferences } from "../../../types/account";
 import { isBrowserReauthRequired } from "../../../accountDeletion";
 import type { SessionInfo, WorkspaceSummary } from "../../../types";
 import {
@@ -41,6 +41,10 @@ function isWorkspaceSummary(value: unknown): value is WorkspaceSummary {
     && (value.isVisible === undefined || typeof value.isVisible === "boolean");
 }
 
+function isAccentTextColor(value: unknown): boolean {
+  return accentTextColors.some((choice) => choice === value);
+}
+
 function isSessionInfo(value: unknown): value is SessionInfo {
   return isRecord(value)
     && typeof value.userId === "string"
@@ -52,6 +56,7 @@ function isSessionInfo(value: unknown): value is SessionInfo {
     && typeof value.preferences.accentColor === "string"
     && value.preferences.accentColor.length === 7
     && /^#[0-9A-F]{6}$/.test(value.preferences.accentColor)
+    && isAccentTextColor(value.preferences.accentTextColor)
     && (value.preferences.theme === "dark" || value.preferences.theme === "light")
     && typeof value.preferences.followSystemAppearance === "boolean"
     && typeof value.preferences.reviewReactionAnimationsEnabled === "boolean"
@@ -82,12 +87,11 @@ function parseWarmStartSnapshot(rawValue: string | null): WarmStartSnapshot | nu
     const migratedAccentValue = isRecord(storedValue)
       && isRecord(storedValue.session)
       && isRecord(storedValue.session.preferences)
-      && !("accentColor" in storedValue.session.preferences)
       ? {
         ...storedValue,
         session: {
           ...storedValue.session,
-          preferences: { ...storedValue.session.preferences, accentColor: defaultAccentColor },
+          preferences: { accentColor: defaultAccentColor, accentTextColor: defaultAccentTextColor, ...storedValue.session.preferences },
         },
       }
       : storedValue;

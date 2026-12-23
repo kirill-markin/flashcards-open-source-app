@@ -52,6 +52,7 @@ internal fun drawStreakDotsBitmap(
     context: Context,
     dots: List<StreakDot>,
     accentArgb: Int,
+    checkArgb: Int,
     size: DpSize
 ): Bitmap {
     val displayMetrics = context.resources.displayMetrics
@@ -82,7 +83,7 @@ internal fun drawStreakDotsBitmap(
                 CloudProgressStreakDayState.REVIEWED -> {
                     fillPaint.color = accentArgb
                     canvas.drawCircle(centerX, dotCenterY, dotRadius, fillPaint)
-                    strokePaint.color = widgetFillLabelArgb(fillArgb = accentArgb)
+                    strokePaint.color = checkArgb
                     strokePaint.strokeWidth = dotRadius * streakDotsMarkStrokeFraction * 2f
                     canvas.drawPath(makeCheckPath(centerX = centerX, centerY = dotCenterY, radius = dotRadius), strokePaint)
                 }

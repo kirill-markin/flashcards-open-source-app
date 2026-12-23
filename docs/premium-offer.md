@@ -24,9 +24,9 @@ Each person can send up to the listed number of Nibomo-funded in-app chat messag
 | Both purchases | One styles payment plus the monthly Premium price | Permanent, even after Premium ends | 1,000 during Premium, then 3 | 1,000 during Premium, then 7 |
 | [Early lifetime gift](#lifetime-is-a-gift) | Free, no renewal | Permanent | 1,000 | 1,000 |
 
-Both products unlock Theme, Accent color, Review Animations, AI Chat Suggestions and
-App icon where supported. The one-time purchase covers only these settings. It has no
-renewal, trial or extra AI messages. Buying styles leaves any subscription in place.
+Both products unlock Theme, Accent color, Text on accent color, Review Animations,
+AI Chat Suggestions and App icon where supported. The one-time purchase covers only these
+settings. It has no renewal, trial or extra AI messages. Buying styles leaves any subscription in place.
 Cancelling Premium stops renewal and keeps access through the paid period. A refund
 that revokes one purchase leaves the other purchase and any gift intact. See the
 [access rules](premium-entitlements.md#access-status).
@@ -137,8 +137,8 @@ confirmed loss of all style access displays defaults while retaining the selecti
 While a person cannot customize, choosing the default writes nothing, so the retained selection survives.
 Unknown or offline entitlement follows the [cached local-feature policy](premium-entitlements.md#offline-behaviour).
 Client setting and display boundaries gate usage; the backend adds no billing gate for storing a
-selection. Theme, Accent color, Review Animations and AI Chat Suggestions are account-wide; App icon is
-stored per device. The launcher icon follows the displayed App icon on
+selection. All styles are account-wide except App icon, which is stored per device.
+The launcher icon follows the displayed App icon on
 [iOS](../apps/ios/Flashcards/Flashcards/Store/FlashcardsStore+AppIcon.swift) and
 [Android](../apps/android/app/src/main/java/com/flashcardsopensourceapp/app/appicon/LauncherAppIcon.kt).
 
@@ -169,9 +169,16 @@ color never changes, and the darkened accent is used everywhere the accent appea
 including filled controls and the Accent color screen. Alpha is unsupported. Default remains
 available to everyone. Card themes are outside this feature.
 
+### Text on accent color
+
+Automatic is the free default. For text and icons, it chooses whichever of black or white
+has higher WCAG contrast against the displayed accent fill after theme and state adjustments.
+Manual Black and White choices follow the [style preview and access rules](#style-settings).
+Show a live preview and warn below 4.5:1 without blocking the choice.
+
 The wire contract is [account preference parsing](../apps/backend/src/routes/system/support.ts) and
 [persistence](../apps/backend/src/routes/system/account/accountPreferences.ts);
-[guest merge](../apps/backend/src/guestAuth/store/identity.ts) states which accent color and theme an
+[guest merge](../apps/backend/src/guestAuth/store/identity.ts) states which colors and theme an
 upgraded guest keeps.
 
 ## Automatic offers
