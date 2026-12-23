@@ -2107,7 +2107,7 @@ class ReviewViewModel(
 
 private fun actionFailureReason(error: Exception): AnalyticsReviewActionFailureReason = when (error) {
     is SQLiteFullException -> AnalyticsReviewActionFailureReason.STORAGE_FULL
-    is CardUnavailableException -> AnalyticsReviewActionFailureReason.UNAVAILABLE
+    is CardUnavailableException, is StudyFilterUnavailableException -> AnalyticsReviewActionFailureReason.UNAVAILABLE
     is IllegalStateException -> AnalyticsReviewActionFailureReason.CONFLICT
     else -> AnalyticsReviewActionFailureReason.STORAGE_ERROR
 }
