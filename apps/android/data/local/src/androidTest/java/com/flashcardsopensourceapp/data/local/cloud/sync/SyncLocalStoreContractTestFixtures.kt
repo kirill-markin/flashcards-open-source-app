@@ -1,8 +1,6 @@
 package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import android.content.Context
-import android.util.AtomicFile
-import java.io.File
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
@@ -22,6 +20,7 @@ import com.flashcardsopensourceapp.data.local.repository.shared.SystemTimeProvid
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import com.flashcardsopensourceapp.data.local.review.SharedPreferencesReviewPreferencesStore
+import com.flashcardsopensourceapp.data.local.support.clearLocalDatabaseSharedPreferences
 
 internal const val syncLocalStoreContractWorkspaceId: String = "workspace-1"
 
@@ -35,7 +34,7 @@ internal data class SyncLocalStoreTestRuntime(
 
 internal fun createSyncLocalStoreTestRuntime(): SyncLocalStoreTestRuntime {
     val context: Context = ApplicationProvider.getApplicationContext()
-    clearSyncLocalStoreSharedPreferences(context = context)
+    clearLocalDatabaseSharedPreferences(context = context)
     val database: AppDatabase = Room.inMemoryDatabaseBuilder(
         context = context,
         klass = AppDatabase::class.java
@@ -64,7 +63,7 @@ internal fun createSyncLocalStoreTestRuntime(): SyncLocalStoreTestRuntime {
 
 internal fun closeSyncLocalStoreTestRuntime(runtime: SyncLocalStoreTestRuntime): Unit {
     runtime.database.close()
-    clearSyncLocalStoreSharedPreferences(context = runtime.context)
+    clearLocalDatabaseSharedPreferences(context = runtime.context)
 }
 
 internal suspend fun insertSyncContractWorkspaceShell(
@@ -125,11 +124,4 @@ internal suspend fun insertSyncContractCard(
             lastSyncedOperationId = null
         )
     )
-}
-
-private fun clearSyncLocalStoreSharedPreferences(context: Context): Unit {
-    context.deleteSharedPreferences("flashcards-cloud-metadata")
-    context.deleteSharedPreferences("flashcards-cloud-secrets")
-    AtomicFile(File(context.filesDir, "flashcards-cloud-secrets-encrypted.bin")).delete()
-    context.deleteSharedPreferences("flashcards-review-preferences")
 }
