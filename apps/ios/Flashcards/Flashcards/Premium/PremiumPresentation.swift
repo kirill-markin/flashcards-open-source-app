@@ -94,7 +94,7 @@ final class PremiumPresenter {
         }
     }
     @ObservationIgnored private var appOpenLoadFailure: AnalyticsPaywallFailureReason?
-    @ObservationIgnored private var recordedSettingsOpen = false
+    @ObservationIgnored private var recordedOpen = false
     @ObservationIgnored private var shownScreen: AnalyticsSurface?
     @ObservationIgnored private var displayedOfferType: AnalyticsPurchaseOfferType?
     @ObservationIgnored private var chatSignIn: (() -> Void)?
@@ -139,11 +139,12 @@ final class PremiumPresenter {
         )
     }
 
-    func recordSettingsOpen(requestId: UUID) {
-        guard self.request?.id == requestId, self.request?.analyticsEntryPoint == .subscriptionSettings,
-              !self.recordedSettingsOpen else { return }
-        self.recordedSettingsOpen = true
-        Analytics.track(.paywallOpened(presentationId: requestId))
+    func recordOpen(requestId: UUID, screen: AnalyticsSurface) {
+        guard let request = self.request, request.id == requestId, !self.recordedOpen,
+              let presentation = request.analyticsPresentation,
+              presentation.entryPoint != .review, presentation.entryPoint != .aiLowBalance else { return }
+        self.recordedOpen = true
+        Analytics.track(.paywallOpened(presentation: presentation), screen: screen)
     }
 
     func presentAppOpen(_ claim: PaywallClaim, store: FlashcardsStore) {
@@ -325,7 +326,7 @@ final class PremiumPresenter {
         self.eligibleProducts = []
         self.awaitingApple = nil
         self.restoreProgress = nil
-        self.recordedSettingsOpen = false
+        self.recordedOpen = false
         self.shownScreen = nil
         self.displayedOfferType = nil
         self.chatSignIn = nil

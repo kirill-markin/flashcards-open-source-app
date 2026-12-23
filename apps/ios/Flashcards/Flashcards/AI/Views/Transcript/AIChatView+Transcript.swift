@@ -336,8 +336,10 @@ private struct AIChatCardBatchRow: View {
             if let hint, canShowHint {
                 Button {
                     guard self.confirmHint(hint.claim) else { return }
+                    let request = hint.claim.request
                     self.hint = nil
-                    self.presenter.present(request: hint.claim.request, entitlement: self.store.cloudEntitlement)
+                    Analytics.track(.paywallHintTapped(presentationId: request.id, contentVersion: request.contentVersion))
+                    self.presenter.present(request: request, entitlement: self.store.cloudEntitlement)
                 } label: {
                     Text(PremiumCopy.messageHint(hint.limit))
                         .font(.subheadline)
