@@ -73,6 +73,7 @@ export function buildPaywallEventCtes(filters: AnalyticsFilterState, endExclusiv
 ), ${countries}${languages}event_rows AS MATERIALIZED (
   SELECT event.event_id, COALESCE(merged.account_id, event.actor_id::text) AS actor_id,
     event.event_name, event.occurred_at, event.origin, event.platform, event.app_version, event.trust_level, event.screen,
+    event.session_id, event.request_id, event.user_id, event.client_occurred_at,
     lower(event.event_properties ->> 'presentation_id') AS presentation_id,
     lower(event.event_properties ->> 'preview_id') AS preview_id,
     event.event_properties ->> 'entry_point' AS entry_point,
@@ -92,7 +93,7 @@ export function buildPaywallEventCtes(filters: AnalyticsFilterState, endExclusiv
   LEFT JOIN merged_guests AS merged ON merged.guest_id = event.actor_id::text
   WHERE event.user_id IS NOT NULL AND ${buildTrustedActorRowsFilterSql("event.trust_level")}
     ${buildPaywallExclusionSql("COALESCE(merged.account_id, event.actor_id::text)")}
-    AND event.event_name IN ('premium_settings_tapped', 'paywall_opened',
+    AND event.event_name IN ('premium_settings_tapped', 'paywall_opened', 'paywall_hint_tapped', 'checkout_launched',
       'paywall_shown', 'paywall_choice', 'purchase_started', 'purchase_finished',
       'trial_started', 'entitlement_changed', 'style_settings_opened', 'style_preview_started',
       'style_preview_keep_requested', 'style_preview_expired', 'paywall_hint_shown', 'purchase_restore_finished')
@@ -100,7 +101,7 @@ export function buildPaywallEventCtes(filters: AnalyticsFilterState, endExclusiv
     AND event.occurred_at <= now()
 ), impressions AS MATERIALIZED (
   SELECT DISTINCT ON (actor_id, COALESCE(presentation_id, 'legacy:' || event_id::text))
-    event_id, actor_id, occurred_at AS shown_at, presentation_id,
+    event_id, actor_id, occurred_at AS shown_at, client_occurred_at, presentation_id,
     platform, app_version, trust_level, entry_point, review_stage, content_version, offer_type,
     origin = 'client' AND presentation_id IS NOT NULL AND content_version = '${paywallContentVersion}' AS price_visible
   FROM event_rows

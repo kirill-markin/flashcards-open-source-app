@@ -51,6 +51,18 @@ export const appOpenDecisionsSql = `app_open_decisions AS MATERIALIZED (
   ) AS evidence GROUP BY platform
 )`;
 
+export function appOpenLaunchMatchSql(event: string): string {
+  return `(${event}.session_id = opened.session_id OR (
+      opened.platform = 'web' AND opened.session_id IS NULL AND ${event}.session_id IS NULL
+      AND opened.trust_level = 'authenticated_client' AND ${event}.trust_level = 'authenticated_client'
+      AND ${event}.user_id = opened.user_id AND opened.request_opens = 1
+      AND opened.request_id ~ '[^[:space:]]' AND ${event}.request_id = opened.request_id
+    ))
+    AND opened.launch_type IS DISTINCT FROM 'warm'
+    AND ${event}.occurred_at >= opened.occurred_at
+    AND (opened.next_open IS NULL OR ${event}.occurred_at < opened.next_open)`;
+}
+
 export const appOpenOutcomesSql = `launch_evidence AS (
   SELECT opened.actor_id, opened.launch_type, decision.event_id, decision.occurred_at,
     decision.reason, decision.presentation_id,
@@ -60,15 +72,7 @@ export const appOpenOutcomesSql = `launch_evidence AS (
   JOIN people ON people.actor_id = opened.actor_id AND people.path = 'app_open' AND NOT people.priced
   LEFT JOIN app_open_decisions AS decision ON decision.actor_id = opened.actor_id
     AND decision.platform = opened.platform
-    AND (decision.session_id = opened.session_id OR (
-      opened.platform = 'web' AND opened.session_id IS NULL AND decision.session_id IS NULL
-      AND opened.trust_level = 'authenticated_client' AND decision.trust_level = 'authenticated_client'
-      AND decision.user_id = opened.user_id AND opened.request_opens = 1
-      AND opened.request_id ~ '[^[:space:]]' AND decision.request_id = opened.request_id
-    ))
-    AND opened.launch_type IS DISTINCT FROM 'warm'
-    AND decision.occurred_at >= opened.occurred_at AND decision.occurred_at < people.closes_at
-    AND (opened.next_open IS NULL OR decision.occurred_at < opened.next_open)
+    AND ${appOpenLaunchMatchSql("decision")} AND decision.occurred_at < people.closes_at
   WINDOW launch AS (
     PARTITION BY opened.event_id
     ORDER BY (decision.event_name = 'paywall_eligible') DESC, decision.occurred_at DESC, decision.event_id

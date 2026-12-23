@@ -14,22 +14,24 @@ import {
   paywallContentVersion,
   paywallStepWindowDays,
 } from "./attributionQuery";
+import { openingCountsSql, playLaunchesSql, styleEntryPoints, trackedStepsSql } from "./paymentPathStepsSql";
 import { buildFreeChatCtes } from "./query";
 
 export const paymentPathsReportLabel = "Payment paths";
 const stepWindow = `INTERVAL '${paywallStepWindowDays * 24} hours'`;
 const dayBoundary = `INTERVAL '${studyDepthDayStartHour} hours'`;
-const styleEntryPoints = "('theme', 'accent_color', 'review_animations', 'ai_chat_suggestions', 'app_icon')";
 
 function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
-  return `offer_rollout AS MATERIALIZED (
-  -- A preview or hint proves the new experience even if nobody opened a price.
+  return `${trackedStepsSql}, offer_rollout AS MATERIALIZED (
   SELECT platform, date_trunc('day', min(occurred_at), 'UTC') AS begins_at
-  FROM event_rows
-  WHERE origin = 'client' AND platform IN ('ios', 'android', 'web')
-    AND (event_name = 'style_preview_started' OR (event_name IN ('paywall_shown', 'paywall_hint_shown')
-      AND content_version = '${paywallContentVersion}' AND presentation_id IS NOT NULL AND entry_point <> 'review'))
-  GROUP BY platform
+  FROM (
+    SELECT platform, occurred_at FROM event_rows
+    WHERE origin = 'client' AND platform IN ('ios', 'android', 'web')
+      AND (event_name = 'style_preview_started' OR (event_name IN ('paywall_shown', 'paywall_hint_shown')
+        AND content_version = '${paywallContentVersion}' AND presentation_id IS NOT NULL AND entry_point <> 'review'))
+    UNION ALL
+    SELECT platform, occurred_at FROM tracked_steps WHERE entry_point <> 'subscription_settings'
+  ) AS evidence GROUP BY platform
 ), settings_events AS MATERIALIZED (
   SELECT actor_id, platform, app_version, presentation_id, event_name, occurred_at
   FROM event_rows
@@ -193,7 +195,7 @@ function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, range
     )
 ), launches AS (
   SELECT entries.entered_at, activity.actor_id, activity.platform, activity.occurred_at, activity.event_id, activity.session_id,
-    activity.user_id, activity.trust_level, activity.request_id, activity.launch_type,
+    activity.user_id, activity.trust_level, activity.request_id, activity.launch_type, activity.app_version,
     count(*) OVER (
       PARTITION BY activity.user_id, activity.platform, activity.session_id, activity.request_id,
         (activity.launch_type IS DISTINCT FROM 'warm')
@@ -212,15 +214,16 @@ function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, range
   SELECT opened.* FROM launches AS opened JOIN eligible AS candidate USING (actor_id)
   WHERE candidate.path = 'app_open' AND candidate.occurred_at = opened.entered_at
     AND opened.launch_day > candidate.study_day
-), cues AS (
+), cues AS MATERIALIZED (
   -- Repeated previews and chats may lead to different presentations, all on the original clock.
-  SELECT path, actor_id, candidate.platform, candidate.occurred_at, NULL::text AS presentation_id
+  SELECT path, actor_id, candidate.platform, candidate.occurred_at, NULL::text AS presentation_id,
+    candidate.app_version, NULL::uuid AS launch_id, NULL::timestamptz AS client_occurred_at
   FROM entries JOIN eligible AS candidate USING (path, actor_id)
   WHERE path IN ('ai_limit', 'subscription_settings') AND candidate.occurred_at < closes_at
   UNION ALL
-  SELECT 'app_open', actor_id, platform, occurred_at, NULL FROM later_opens
+  SELECT 'app_open', actor_id, platform, occurred_at, NULL, app_version, event_id, NULL FROM later_opens
   UNION ALL
-  SELECT path, actor_id, cue.platform, cue.occurred_at, cue.presentation_id
+  SELECT path, actor_id, cue.platform, cue.occurred_at, cue.presentation_id, cue.app_version, NULL, cue.client_occurred_at
   FROM entries JOIN eligible AS candidate USING (path, actor_id)
   JOIN event_rows AS cue USING (actor_id)
   WHERE path = 'chat_result' AND cue.origin = 'client' AND cue.platform = candidate.platform
@@ -228,7 +231,7 @@ function buildEntryCtes(filters: AnalyticsFilterState, rangeStart: string, range
     AND cue.event_name = 'paywall_hint_shown' AND cue.entry_point = 'chat_result'
     AND cue.content_version = '${paywallContentVersion}' AND cue.created_card_count = candidate.cards::text
   UNION ALL
-  SELECT 'styles', actor_id, platform, kept.occurred_at, kept.presentation_id
+  SELECT 'styles', actor_id, platform, kept.occurred_at, kept.presentation_id, kept.app_version, NULL, kept.client_occurred_at
   FROM style_previews AS preview JOIN event_rows AS kept USING (actor_id, platform, preview_id)
   WHERE kept.event_name = 'style_preview_keep_requested' AND kept.origin = 'client'
     AND kept.occurred_at >= preview.occurred_at AND kept.occurred_at < preview.closes_at
@@ -296,9 +299,11 @@ function buildConfirmationCtes(): string {
       AND recovery.actor_id = request.actor_id AND recovery.platform = request.platform
       AND recovery.outcome = 'restored' AND recovery.occurred_at BETWEEN request.occurred_at AND fact.occurred_at
   )
-), actions AS MATERIALIZED (
-  SELECT flow.shown_event_id, flow.kind, flow.occurred_at, flow.chose_product, flow.checkout, matched.confirmed_at
+), ${playLaunchesSql}, actions AS MATERIALIZED (
+  SELECT flow.shown_event_id, flow.kind, flow.occurred_at, flow.chose_product, flow.checkout, matched.confirmed_at,
+    flow.event_id, flow.offer_type, flow.platform, play.launched_at, play.launch_covered
   FROM linked_flow AS flow
+  LEFT JOIN play_launches AS play ON play.event_id = flow.event_id
   LEFT JOIN matches AS matched ON matched.event_id = flow.event_id AND matched.kind = flow.kind
     AND matched.requests = 1 AND matched.results = 1
   WHERE flow.origin = 'client' AND flow.presentation_id IS NOT NULL AND flow.review_stage IS NULL
@@ -312,11 +317,19 @@ export function buildPaymentPathsSql(filters: AnalyticsFilterState): string {
   const rangeEnd = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
   return `WITH ${buildPaywallEventCtes(filters, "now()")}, ${buildFreeChatCtes(`${rangeEnd} + ${stepWindow}`)},
 ${buildActivityCtes(rangeStart, rangeEnd)}, ${buildEntryCtes(filters, rangeStart, rangeEnd)},
-${buildConfirmationCtes()}, people AS (
+${openingCountsSql}, ${buildConfirmationCtes()}, people AS (
   SELECT path, actor_id, closes_at,
     bool_or(price.actor_id IS NOT NULL) AS advanced, bool_or(price.event_id IS NOT NULL) AS priced,
     bool_or(action.chose_product) AS chosen, bool_or(action.checkout) AS checkout,
-    bool_or(action.checkout AND action.confirmed_at < closes_at) AS confirmed
+    bool_or(action.checkout AND action.confirmed_at < closes_at) AS confirmed,
+    bool_or(action.platform = 'android') FILTER (WHERE action.checkout) AS android_checkout,
+    bool_or(action.launched_at >= entered_at AND action.launched_at < closes_at) FILTER (WHERE action.checkout) AS launched,
+    bool_or(action.launch_covered IS TRUE) FILTER (WHERE action.checkout) AS any_launch_covered,
+    bool_and(action.launch_covered IS TRUE) FILTER (WHERE action.checkout) AS all_launch_covered,
+    -- Keep the matched trial's request, including an unknown offer, ahead of any later retries.
+    (array_agg(CASE WHEN action.offer_type IN ('free_trial', 'standard') THEN action.offer_type ELSE 'unknown' END
+      ORDER BY (action.confirmed_at < closes_at) IS TRUE DESC, action.occurred_at DESC, action.event_id DESC)
+      FILTER (WHERE action.checkout AND path <> 'styles'))[1] AS offer
   FROM entries LEFT JOIN path_prices AS price USING (path, actor_id)
   LEFT JOIN actions AS action ON action.shown_event_id = price.event_id AND action.occurred_at < closes_at
     AND action.kind = CASE WHEN path = 'styles' THEN 'one_time' ELSE 'subscription' END
@@ -325,9 +338,22 @@ ${buildConfirmationCtes()}, people AS (
   SELECT paths.path, count(actor_id) AS entered, count(*) FILTER (WHERE closes_at > now()) AS maturing,
     count(*) FILTER (WHERE advanced) AS advanced, count(*) FILTER (WHERE priced) AS priced,
     count(*) FILTER (WHERE chosen) AS chosen, count(*) FILTER (WHERE checkout) AS checkout,
-    count(*) FILTER (WHERE confirmed) AS confirmed
+    count(*) FILTER (WHERE confirmed) AS confirmed,
+    count(*) FILTER (WHERE android_checkout) AS android_checkout,
+    CASE WHEN bool_or(launched OR any_launch_covered) THEN count(*) FILTER (WHERE launched) END AS checkout_launched,
+    count(*) FILTER (WHERE checkout AND NOT all_launch_covered) > 0 AS launch_partial,
+    count(*) FILTER (WHERE offer = 'free_trial') AS free_trial_checkout,
+    count(*) FILTER (WHERE offer = 'free_trial' AND confirmed) AS free_trial_confirmed,
+    count(*) FILTER (WHERE offer = 'standard') AS standard_checkout,
+    count(*) FILTER (WHERE offer = 'unknown') AS unknown_checkout,
+    count(*) FILTER (WHERE offer = 'unknown' AND confirmed) AS unknown_confirmed
   FROM (VALUES ('ai_limit'), ('app_open'), ('chat_result'), ('subscription_settings'), ('styles')) AS paths(path)
   LEFT JOIN people USING (path) GROUP BY paths.path
+), path_summary AS (
+  SELECT counts.*, openings.hint_tapped, openings.paywall_opened,
+    COALESCE(openings.tap_partial, false) AS tap_partial,
+    COALESCE(openings.opening_partial, false) AS opening_partial
+  FROM counts LEFT JOIN opening_counts AS openings USING (path)
 ), direct AS (
   SELECT count(DISTINCT shown.actor_id) AS buyers FROM price_candidates AS shown
   JOIN actions AS action ON action.shown_event_id = shown.event_id AND action.kind = 'one_time' AND action.checkout
@@ -341,7 +367,7 @@ ${buildConfirmationCtes()}, people AS (
         AND kept.actor_id = shown.actor_id AND kept.presentation_id = shown.presentation_id
     )
 )
-SELECT (SELECT jsonb_object_agg(path, counts) FROM counts) AS paths, direct.buyers AS direct_styles_buyers,
+SELECT (SELECT jsonb_object_agg(path, path_summary) FROM path_summary) AS paths, direct.buyers AS direct_styles_buyers,
   settings_counts.tapped AS settings_tapped, settings_counts.opened AS settings_opened,
   (SELECT jsonb_object_agg(platform, to_char(begins_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')) FROM settings_rollout) AS settings_coverage,
   visit_coverage.settings_visits, visit_coverage.tap_covered_visits, visit_coverage.opening_covered_visits,
