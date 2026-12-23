@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "ಕಡಿಮೆ ಅವಧಿಯನ್ನು ನಮೂದಿಸಿ.";
 "settings.subscription.allowanceReset" = "ನಿಮ್ಮ AI ಸಂದೇಶಗಳ ಮಿತಿ ಪ್ರತಿ ತಿಂಗಳ ಮೊದಲ ದಿನ 00:00 UTC ಸಮಯಕ್ಕೆ ಮರುಹೊಂದಿಸಲಾಗುತ್ತದೆ.";
 
-"premium.settings.subtitle" = "ಹೆಚ್ಚಿನ AI ಸಂದೇಶಗಳು ಮತ್ತು ಎಲ್ಲ ಶೈಲಿಗಳು";
+"premium.settings.upgrade" = "ಅಪ್‌ಗ್ರೇಡ್ ಮಾಡಿ";
+"premium.settings.lifetime" = "ಜೀವಮಾನ";
 "premium.settings.stylesPurchased" = "ಶೈಲಿಗಳನ್ನು ಖರೀದಿಸಲಾಗಿದೆ";
 "premium.settings.moreAI" = "ಹೆಚ್ಚಿನ AI ಸಂದೇಶಗಳು";
 "premium.accessibility.available" = "Premium ಜೊತೆಗೆ ಲಭ್ಯ";

@@ -1097,7 +1097,8 @@
 "settings.reviewDuration.tooLong" = "Gib eine kürzere Dauer ein.";
 "settings.subscription.allowanceReset" = "Dein Kontingent für KI-Nachrichten wird am ersten Tag jedes Monats um 00:00 Uhr UTC zurückgesetzt.";
 
-"premium.settings.subtitle" = "Mehr KI-Nachrichten und alle Stile";
+"premium.settings.upgrade" = "Upgraden";
+"premium.settings.lifetime" = "Auf Lebenszeit";
 "premium.settings.stylesPurchased" = "Stile gekauft";
 "premium.settings.moreAI" = "Mehr KI-Nachrichten";
 "premium.accessibility.available" = "Mit Premium verfügbar";

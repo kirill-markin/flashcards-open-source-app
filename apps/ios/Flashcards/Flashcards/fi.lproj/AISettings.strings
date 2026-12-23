@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Anna lyhyempi aika.";
 "settings.subscription.allowanceReset" = "Tekoälyviestiesi kiintiö nollautuu kunkin kuukauden ensimmäisenä päivänä kello 00.00 UTC.";
 
-"premium.settings.subtitle" = "Enemmän tekoälyviestejä ja kaikki tyylit";
+"premium.settings.upgrade" = "Päivitä tilaus";
+"premium.settings.lifetime" = "Pysyvä";
 "premium.settings.stylesPurchased" = "Tyylit ostettu";
 "premium.settings.moreAI" = "Enemmän tekoälyviestejä";
 "premium.accessibility.available" = "Saatavilla Premiumilla";

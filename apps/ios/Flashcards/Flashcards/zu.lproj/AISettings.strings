@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Faka isikhathi esifushane.";
 "settings.subscription.allowanceReset" = "Umkhawulo wakho wemiyalezo ye-AI uqala kabusha ngosuku lokuqala lwenyanga ngayinye ngo-00:00 UTC.";
 
-"premium.settings.subtitle" = "Imilayezo ye-AI eyengeziwe nazo zonke izitayela";
+"premium.settings.upgrade" = "Thuthukisa";
+"premium.settings.lifetime" = "Okwempilo yonke";
 "premium.settings.stylesPurchased" = "Izitayela zithengiwe";
 "premium.settings.moreAI" = "Imilayezo ye-AI eyengeziwe";
 "premium.accessibility.available" = "Kutholakala nge-Premium";

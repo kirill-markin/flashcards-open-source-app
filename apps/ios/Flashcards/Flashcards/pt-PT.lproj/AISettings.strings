@@ -1097,7 +1097,8 @@
 "settings.reviewDuration.tooLong" = "Introduza uma duração mais curta.";
 "settings.subscription.allowanceReset" = "O limite de mensagens de IA é reposto no primeiro dia de cada mês às 00:00 UTC.";
 
-"premium.settings.subtitle" = "Mais mensagens de IA e todos os estilos";
+"premium.settings.upgrade" = "Melhorar plano";
+"premium.settings.lifetime" = "Vitalício";
 "premium.settings.stylesPurchased" = "Estilos comprados";
 "premium.settings.moreAI" = "Mais mensagens de IA";
 "premium.accessibility.available" = "Disponível com o Premium";

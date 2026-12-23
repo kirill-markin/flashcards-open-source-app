@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Sisesta lühem ajavahemik.";
 "settings.subscription.allowanceReset" = "Sinu AI-sõnumite limiit lähtestatakse iga kuu esimesel päeval kell 00.00 UTC.";
 
-"premium.settings.subtitle" = "Rohkem tehisintellekti sõnumeid ja kõik stiilid";
+"premium.settings.upgrade" = "Täienda paketti";
+"premium.settings.lifetime" = "Eluaegne";
 "premium.settings.stylesPurchased" = "Stiilid ostetud";
 "premium.settings.moreAI" = "Rohkem tehisintellekti sõnumeid";
 "premium.accessibility.available" = "Saadaval Premiumiga";

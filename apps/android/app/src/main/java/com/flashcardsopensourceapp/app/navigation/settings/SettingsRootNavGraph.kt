@@ -10,8 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -21,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -54,7 +51,6 @@ import com.flashcardsopensourceapp.core.ui.AppTechnicalError
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.core.ui.makeAppTechnicalError
-import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
 import com.flashcardsopensourceapp.data.local.model.cloud.hasStyleAccess
 import com.flashcardsopensourceapp.feature.friendinvite.FriendInvitationDialog
@@ -109,9 +105,6 @@ import com.flashcardsopensourceapp.feature.settings.workspace.current.createCurr
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.xmlpull.v1.XmlPullParser
 
@@ -150,11 +143,6 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
         val subscriptionUiState by subscriptionViewModel.uiState.collectAsStateWithLifecycle()
         val style = appGraph.stylePreview.state.collectAsStateWithLifecycle().value
         val styles = LocalSettingsStyles.current
-        val balance = if (style.owner != null && hasPremiumAccess(style.entitlement)) {
-            key(style.owner, style.entitlement) { premiumMessageBalance(appGraph) }
-        } else {
-            null
-        }
         val friendInvitationUiState by friendInvitationViewModel.uiState.collectAsStateWithLifecycle()
         var isFriendInvitationDialogVisible by rememberSaveable { mutableStateOf(false) }
         val shareUrl: String = stringResource(
@@ -185,9 +173,7 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
                 reviewReactionAnimationsEnabled = style.reviewReactionAnimationsEnabled ?: uiState.reviewReactionAnimationsEnabled,
                 aiChatComposerSuggestionsEnabled = style.aiChatComposerSuggestionsEnabled ?: uiState.aiChatComposerSuggestionsEnabled
             ),
-            subscriptionUiState = if (balance == null) subscriptionUiState else {
-                subscriptionUiState.copy(statusText = subscriptionUiState.statusText + "\n" + balance)
-            },
+            subscriptionUiState = subscriptionUiState,
             onOpenSubscription = {
                 if (styles.isFree || styles.stylesOnly) {
                     openPremiumOffer()
@@ -807,49 +793,6 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             }
         )
     }
-}
-
-@Composable
-private fun premiumMessageBalance(appGraph: AppGraph): String {
-    val resources = LocalResources.current
-    val destination = LocalLifecycleOwner.current
-    val loading = stringResource(R.string.premium_allowance_loading)
-    var balance by remember { mutableStateOf(loading) }
-    var expiredMonth by remember { mutableLongStateOf(0L) }
-    LifecycleResumeEffect(appGraph, resources, expiredMonth) {
-        val request = destination.lifecycleScope.launch {
-            try {
-                val workspaceId = appGraph.cloudAccountRepository.observeCloudSettings().first().activeWorkspaceId
-                val usage = appGraph.premiumAiUsage.loadUsage(workspaceId)
-                ensureActive()
-                val untilReset = usage.monthEndsAtMillis - System.currentTimeMillis()
-                check(untilReset > 0) { "AI usage belongs to an expired month." }
-                val remaining = usage.remainingMessages
-                balance = if (remaining == null) {
-                    resources.getString(R.string.premium_ai_unlimited)
-                } else {
-                    resources.getQuantityString(SettingsR.plurals.settings_ai_messages_left, remaining.toInt(), remaining)
-                }
-                delay(untilReset)
-                balance = loading
-                expiredMonth = usage.monthEndsAtMillis
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                ensureActive()
-                AiChatDiagnosticsLogger.warn(
-                    event = "settings_premium_usage_failed",
-                    fields = listOf("errorType" to error::class.java.name)
-                )
-                balance = resources.getString(R.string.premium_allowance_unavailable)
-            }
-        }
-        onPauseOrDispose {
-            request.cancel()
-            balance = loading
-        }
-    }
-    return balance
 }
 
 internal fun settingsStyles(appGraph: AppGraph, style: StylePreviewState): SettingsStyleUiState {

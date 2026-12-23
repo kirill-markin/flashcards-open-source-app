@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "കുറഞ്ഞ സമയദൈർഘ്യം നൽകുക.";
 "settings.subscription.allowanceReset" = "നിങ്ങളുടെ AI സന്ദേശങ്ങളുടെ പരിധി ഓരോ മാസത്തിന്റെയും ആദ്യ ദിവസം 00:00 UTC-യിൽ പുനഃക്രമീകരിക്കുന്നു.";
 
-"premium.settings.subtitle" = "കൂടുതൽ AI സന്ദേശങ്ങളും എല്ലാ ശൈലികളും";
+"premium.settings.upgrade" = "അപ്‌ഗ്രേഡ് ചെയ്യുക";
+"premium.settings.lifetime" = "ആജീവനാന്തം";
 "premium.settings.stylesPurchased" = "ശൈലികൾ വാങ്ങി";
 "premium.settings.moreAI" = "കൂടുതൽ AI സന്ദേശങ്ങൾ";
 "premium.accessibility.available" = "Premium-ൽ ലഭ്യമാണ്";

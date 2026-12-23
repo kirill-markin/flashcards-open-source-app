@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Wpisz krótszy czas.";
 "settings.subscription.allowanceReset" = "Twój limit wiadomości AI odnawia się pierwszego dnia każdego miesiąca o 00:00 UTC.";
 
-"premium.settings.subtitle" = "Więcej wiadomości na czacie AI i wszystkie style";
+"premium.settings.upgrade" = "Ulepsz plan";
+"premium.settings.lifetime" = "Na zawsze";
 "premium.settings.stylesPurchased" = "Style kupione";
 "premium.settings.moreAI" = "Więcej wiadomości na czacie AI";
 "premium.accessibility.available" = "Dostępne w Premium";

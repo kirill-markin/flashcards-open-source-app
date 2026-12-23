@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Masukkan durasi yang lebih singkat.";
 "settings.subscription.allowanceReset" = "Kuota pesan AI Anda direset pada hari pertama setiap bulan pukul 00.00 UTC.";
 
-"premium.settings.subtitle" = "Lebih banyak pesan AI dan semua gaya";
+"premium.settings.upgrade" = "Tingkatkan paket";
+"premium.settings.lifetime" = "Seumur hidup";
 "premium.settings.stylesPurchased" = "Gaya sudah dibeli";
 "premium.settings.moreAI" = "Lebih banyak pesan AI";
 "premium.accessibility.available" = "Tersedia dengan Premium";

@@ -93,7 +93,11 @@
     <string name="settings_product_analytics_update_refused">已儲存在此裝置，但無法儲存至帳號。應用程式不會自動重試。</string>
     <string name="settings_product_analytics_update_undeliverable">已儲存在此裝置。目前沒有可更新的帳號資料，登入後也會儲存至帳號。</string>
     <string name="settings_premium_title">Premium</string>
-    <string name="settings_premium_summary">提高 AI 訊息額度，使用所有樣式</string>
+    <string name="settings_premium_upgrade">升級</string>
+    <string name="settings_premium_grace_period">寬限期</string>
+    <string name="settings_premium_free_trial">免費試用</string>
+    <string name="settings_premium_lifetime">終身</string>
+    <string name="settings_premium_active">使用中</string>
     <string name="settings_styles_purchased">已購買樣式</string>
     <string name="settings_more_ai_messages">增加 AI 訊息額度</string>
     <string name="settings_premium_available_content_description">Premium 方案提供此功能</string>

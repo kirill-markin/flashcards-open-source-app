@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "Въведете по-кратък интервал.";
 "settings.subscription.allowanceReset" = "Лимитът ви за съобщения с ИИ се подновява на първия ден от всеки месец в 00:00 UTC.";
 
-"premium.settings.subtitle" = "Повече съобщения в чата с ИИ и всички стилове";
+"premium.settings.upgrade" = "Надграждане";
+"premium.settings.lifetime" = "Завинаги";
 "premium.settings.stylesPurchased" = "Стиловете са закупени";
 "premium.settings.moreAI" = "Повече съобщения в чата с ИИ";
 "premium.accessibility.available" = "Налично с Premium";

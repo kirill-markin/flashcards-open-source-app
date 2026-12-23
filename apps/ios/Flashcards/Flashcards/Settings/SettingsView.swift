@@ -575,80 +575,19 @@ private struct PremiumSettingsRow: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(PremiumPresenter.self) private var presenter: PremiumPresenter
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
-    @Environment(\.scenePhase) private var scenePhase
     @State private var openingPresentationId: UUID?
-    @State private var expiredMonthEnd: Date?
-
-    private struct UsageExpiry: Equatable {
-        let identity: AppleSubscriptionIdentity?
-        let monthEndsAt: Date?
-    }
-
-    private var premiumUsageIdentity: AppleSubscriptionIdentity? {
-        guard self.store.cloudEntitlement?.hasPremiumAi == true,
-              let identity = try? self.store.appleSubscriptionIdentity() else { return nil }
-        guard identity.isGuest else { return identity }
-        guard !self.store.isCloudSyncBlocked else { return nil }
-        let runtime = self.store.cloudRuntime
-        guard let session = runtime.activeCloudSession() else {
-            return runtime.state.activeGuestCloudSessionPreparation == nil ? nil : identity
-        }
-        guard session.authorization.isGuest, session.userId == identity.userId,
-              session.configurationMode == identity.configurationMode, session.apiBaseUrl == identity.apiBaseUrl else {
-            return nil
-        }
-        return identity
-    }
-
-    private func premiumUsage(for identity: AppleSubscriptionIdentity?) -> AIMonthlyUsage? {
-        guard let identity, let usage = self.store.currentAIMonthlyUsage,
-              usage.premiumAccountKind == (identity.isGuest ? .guest : .account) else { return nil }
-        return usage
-    }
-
-    private func refreshUsage(for identity: AppleSubscriptionIdentity) async {
-        if identity.isGuest, self.store.cloudRuntime.activeCloudSession() == nil,
-           let preparation = self.store.cloudRuntime.state.activeGuestCloudSessionPreparation {
-            guard case .success = await preparation.task.result else { return }
-        }
-        guard !Task.isCancelled, self.premiumUsageIdentity == identity else { return }
-        self.store.aiChatStore.refreshAIUsage()
-    }
 
     var body: some View {
         Group {
             if let entitlement = self.store.cloudEntitlement, !entitlement.canPurchasePremium {
-                let usageIdentity = self.premiumUsageIdentity
-                let usage = self.premiumUsage(for: usageIdentity)
-                let activeUsageIdentity = self.scenePhase == .active ? usageIdentity : nil
-                let expiry = UsageExpiry(identity: activeUsageIdentity, monthEndsAt: usage?.monthEndsAt)
                 NavigationLink(value: SettingsNavigationDestination.subscription) {
-                    self.label(usage: usage)
-                }
-                .task(id: activeUsageIdentity) {
-                    guard let identity = activeUsageIdentity else { return }
-                    if let usage, usage.monthEndsAt <= .now { return }
-                    await self.refreshUsage(for: identity)
-                }
-                .task(id: expiry) {
-                    guard let identity = expiry.identity, let deadline = expiry.monthEndsAt else { return }
-                    do {
-                        while deadline > .now {
-                            try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
-                        }
-                    } catch {
-                        return
-                    }
-                    guard !Task.isCancelled else { return }
-                    self.expiredMonthEnd = deadline
-                    guard self.premiumUsage(for: identity)?.monthEndsAt == deadline else { return }
-                    await self.refreshUsage(for: identity)
+                    self.label
                 }
             } else {
                 Button {
                     self.openingPresentationId = self.presenter.recordSettingsTap()
                 } label: {
-                    self.label(usage: nil)
+                    self.label
                 }
                 .disabled(self.openingPresentationId != nil)
             }
@@ -676,43 +615,42 @@ private struct PremiumSettingsRow: View {
         }
     }
 
-    private func label(usage: AIMonthlyUsage?) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 4) {
+    private var value: String? {
+        guard let entitlement = self.store.cloudEntitlement else { return nil }
+        if entitlement.canPurchasePremium { return PremiumCopy.upgrade }
+        guard entitlement.tier == "premium" || entitlement.tier == "lifetime" else { return nil }
+
+        switch entitlement.status {
+        case .noEntitlement:
+            return nil
+        case .inGrace:
+            return aiSettingsLocalized("settings.subscription.status.inGrace", "Grace period")
+        case .active:
+            if entitlement.isTrial {
+                return aiSettingsLocalized("settings.subscription.status.trial", "Free trial")
+            }
+            if entitlement.tier == "lifetime" { return PremiumCopy.lifetime }
+            return aiSettingsLocalized("settings.subscription.status.active", "Active")
+        }
+    }
+
+    private var label: some View {
+        LabeledContent {
+            if let value {
+                Text(value)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        } label: {
+            Label {
                 HStack(spacing: 6) {
-                    Text(premiumOfferTitle()).font(.headline).foregroundStyle(Color.primary)
-                    PremiumCrown(size: 20)
+                    Text(premiumOfferTitle()).foregroundStyle(Color.primary)
+                    PremiumCrown(size: 16)
                     if self.openingPresentationId != nil { ProgressView() }
                 }
-                if let entitlement = self.store.cloudEntitlement {
-                    if entitlement.isKnownFree {
-                        Text(PremiumCopy.settingsSubtitle)
-                    } else if entitlement.ownsStyles == true && entitlement.canPurchasePremium {
-                        Text(PremiumCopy.stylesPurchased)
-                        Text(PremiumCopy.moreAI).foregroundStyle(Color.primary)
-                    } else if entitlement.hasStyleAccess {
-                        if entitlement.status == .inGrace {
-                            Text(aiSettingsLocalized("settings.subscription.status.inGrace", "Grace period"))
-                        } else if entitlement.isTrial {
-                            Text(aiSettingsLocalized("settings.subscription.status.trial", "Free trial"))
-                        } else if entitlement.tierDisplayName != premiumOfferTitle() {
-                            Text(entitlement.tierDisplayName)
-                        } else {
-                            Text(aiSettingsLocalized("settings.subscription.manage", "Manage subscription"))
-                        }
-                        if let usage, usage.monthEndsAt != self.expiredMonthEnd,
-                           usage.monthEndsAt > .now, let remaining = usage.remainingMessages {
-                            LabeledContent(PremiumCopy.messagesRemaining, value: remaining.formatted())
-                        }
-                    }
-                }
+            } icon: {
+                Image(systemName: "creditcard")
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } icon: {
-            Image(systemName: "creditcard")
         }
         .contentShape(Rectangle())
     }

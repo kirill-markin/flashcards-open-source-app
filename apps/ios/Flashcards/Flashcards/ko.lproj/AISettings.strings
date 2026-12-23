@@ -1069,7 +1069,8 @@
 "settings.reviewDuration.tooLong" = "더 짧은 시간을 입력하세요.";
 "settings.subscription.allowanceReset" = "AI 메시지 한도는 매월 1일 00:00 UTC에 초기화됩니다.";
 
-"premium.settings.subtitle" = "더 많은 AI 메시지와 모든 스타일";
+"premium.settings.upgrade" = "업그레이드";
+"premium.settings.lifetime" = "평생 이용";
 "premium.settings.stylesPurchased" = "스타일 구매 완료";
 "premium.settings.moreAI" = "더 많은 AI 메시지";
 "premium.accessibility.available" = "Premium에서 사용 가능";

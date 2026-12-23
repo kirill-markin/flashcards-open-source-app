@@ -6,18 +6,18 @@ import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
 } from "../../appError/AppErrorContext";
-import { useChatSession } from "../../chat/sessionController";
-import { isHeldAiUsageCurrent } from "../../chat/shared/chatAiLimitPolicy";
 import { useAccountAccentColor } from "../../premium/accentColor";
 import { useEntitlementSnapshot } from "../../premium/entitlementStore";
 import { createSettingsPremiumOffer } from "../../premium/PremiumProvider";
+import { isKnownFreeEntitlement } from "../../premium/reviewPaywall/schedule";
 import type { StyleSetting } from "../../premium/stylePreview";
 import {
   canOfferPremium, useEffectiveAIChatSuggestionsEnabled, useEffectiveReviewReactionAnimationsEnabled, useStylePreview,
 } from "../../premium/styleSettings";
 import { useAccountTheme } from "../../premium/theme";
+import type { EntitlementSnapshot } from "../../types/entitlement";
 import { getAppConfig } from "../../config";
-import { autoLocalePreference, useI18n } from "../../i18n";
+import { autoLocalePreference, useI18n, type TranslationKey } from "../../i18n";
 import {
   accountAgentConnectionsRoute,
   accountDangerZoneRoute,
@@ -68,50 +68,38 @@ export { OfflineMediaSettingsScreen } from "./OfflineMediaSettingsScreen";
 
 const appStoreListingUrl = "https://apps.apple.com/app/id6760538964";
 
+function premiumStatusKey(entitlement: EntitlementSnapshot | null): TranslationKey | null {
+  if (entitlement === null || entitlement.status === "none") return null;
+  if (entitlement.tier !== "premium" && entitlement.tier !== "lifetime") return null;
+  if (entitlement.status === "in_grace") return "premium.gracePeriod";
+  if (entitlement.isTrial) return "premium.freeTrial";
+  return entitlement.tier === "lifetime" ? "premium.lifetime" : "common.active";
+}
+
 function PremiumSettingsCard(): ReactElement {
   const { session } = useAppData();
   const entitlement = useEntitlementSnapshot(session?.userId ?? null);
-  const { isKnownFree } = useStylePreview();
   const openOffer = useSettingsOffer();
   const { t } = useI18n();
   const workspacePath = useWorkspacePath();
   if (canOfferPremium(entitlement)) {
+    const isKnownFree = isKnownFreeEntitlement(entitlement);
     return (
       <SettingsActionCard
         title={<>{t("stripe.offer.title")}{isKnownFree ? <PremiumCrown size={20} /> : null}</>}
-        description={isKnownFree ? t("stripe.offer.description") : t("paywall.stylesPurchased")}
-        value={isKnownFree ? null : t("paywall.moreAiMessages")}
+        description={null}
+        value={t("premium.upgrade")}
         onClick={() => openOffer(createSettingsPremiumOffer())}
         testId="settings-row-subscription"
       />
     );
   }
-  if (entitlement?.hasPremiumAi === true) {
-    const status = entitlement.status === "in_grace" ? t("premium.grace")
-      : entitlement.isTrial ? t("premium.trial") : entitlement.until === null ? t("premium.noExpiry") : t("common.active");
-    return <PremiumAccessCard status={status} tier={entitlement.tier} />;
-  }
-  return (
-    <SettingsNavigationCard title={t("stripe.offer.title")} description={t("premium.subscriptionDescription")}
-      value={null} to={workspacePath(settingsSubscriptionRoute)} testId="settings-row-subscription" />
-  );
-}
-
-function PremiumAccessCard({ status, tier }: Readonly<{ status: string; tier: string }>): ReactElement {
-  const { aiUsage, aiUsageLoadStatus, refreshAiUsage } = useChatSession();
-  const { t, formatCount, messages } = useI18n();
-  const workspacePath = useWorkspacePath();
-  useEffect(() => { refreshAiUsage(); }, [refreshAiUsage]);
-  const remaining = aiUsageLoadStatus === "ready" && aiUsage?.accountKind === "account" && isHeldAiUsageCurrent(aiUsage)
-    ? aiUsage.usage.remainingMessages : null;
-  const balance = remaining === null ? null : t("chatPanel.aiUsage.remaining", {
-    count: formatCount(remaining, messages.chatPanel.aiUsage.countLabels.aiMessage),
-  });
+  const statusKey = premiumStatusKey(entitlement);
   return (
     <SettingsNavigationCard
       title={t("stripe.offer.title")}
-      description={balance === null ? status : `${status} · ${balance}`}
-      value={tier === "premium" ? t("stripe.subscription.manage") : null}
+      description={null}
+      value={statusKey === null ? null : t(statusKey)}
       to={workspacePath(settingsSubscriptionRoute)}
       testId="settings-row-subscription"
     />
@@ -307,7 +295,7 @@ export function SettingsScreen(): ReactElement {
       activeTab="general"
     >
       <SettingsGroup>
-        <div className="settings-nav-list style-settings">
+        <div className="settings-nav-list style-settings premium-settings">
           <PremiumSettingsCard />
         </div>
       </SettingsGroup>
