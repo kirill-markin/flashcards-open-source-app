@@ -1,0 +1,141 @@
+.chart-shell.user-paths-graph {
+  --path-selection: #55dfcf;
+  min-width: 0;
+  overflow: clip;
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+
+.user-paths-focus,
+.user-paths-empty {
+  margin: 0;
+  padding: 16px 18px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.user-paths-focus strong {
+  color: var(--text);
+}
+
+@container (width < 280px) {
+  .user-paths-viewport {
+    overflow-x: auto;
+  }
+}
+
+.user-paths-canvas {
+  position: relative;
+  min-width: 280px;
+  max-width: 880px;
+  margin: auto;
+  isolation: isolate;
+}
+
+.user-paths-graph button {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid var(--muted-soft);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.user-paths-graph button:hover,
+.user-paths-graph button:focus-visible {
+  border-color: var(--text);
+}
+
+.user-paths-graph button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
+
+.user-paths-node {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  border-radius: 16px;
+  line-height: 1.2;
+}
+
+.user-paths-node[aria-pressed="true"] {
+  border-color: var(--path-selection);
+  box-shadow: inset 0 0 0 1px var(--path-selection);
+  background: color-mix(in srgb, var(--path-selection) 12%, var(--bg));
+}
+
+.user-paths-node-content {
+  position: sticky;
+  top: 16px;
+  bottom: 16px;
+}
+
+.user-paths-node-label {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.user-paths-node strong {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.user-paths-node[aria-pressed="true"] strong {
+  color: var(--path-selection);
+}
+
+.user-paths-arrow {
+  color: #9299ab;
+}
+
+.user-paths-arrow svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  pointer-events: none;
+}
+
+.user-paths-arrow-hit {
+  stroke: transparent;
+  stroke-width: 20;
+  fill: none;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.user-paths-arrow button {
+  transform: translate(-50%, -50%);
+  min-width: 44px;
+  height: 34px;
+  padding: 0 7px;
+  border-radius: 18px;
+  border-color: currentColor;
+  color: inherit;
+  background: var(--panel);
+}
+
+.user-paths-arrow:hover,
+.user-paths-arrow:focus-within {
+  color: var(--text);
+}
+
+.user-paths-arrow:has(button[aria-pressed="true"]) {
+  color: var(--path-selection);
+}
+
+.user-paths-arrow button[aria-pressed="true"] {
+  background: var(--path-selection);
+  border-color: var(--path-selection);
+  color: var(--bg);
+}
