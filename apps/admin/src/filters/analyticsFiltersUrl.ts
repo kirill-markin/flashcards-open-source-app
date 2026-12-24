@@ -7,12 +7,13 @@ import {
   type ReviewEventPlatform,
 } from "../adminApi";
 import { catalogInstallPlacements, type CatalogInstallPlacement } from "../reports/catalogInstallFunnel/query";
-import {
-  allTimeReportRangePreset,
-  buildPresetReportRange,
-  defaultReportRangePreset,
-} from "../reports/reportValues";
 import type { AnalyticsArea } from "../routing";
+import {
+  buildAnalyticsAreaDefaultDateRange,
+  buildProvisionalDateBounds,
+  clampRequestedDateRangeToAvailableRange,
+  validateCalendarDateRange,
+} from "./analyticsDateRanges";
 import {
   analyticsThresholdEventTypes,
   buildDefaultAnalyticsFilterState,
@@ -49,8 +50,6 @@ import {
 // open-ended ones. Without that, re-picking a value the user had just unpicked would reorder the list
 // and write a parameter for a view that is not filtered at all.
 
-const analyticsFilterReportLabel = "Analytics filters";
-
 const dateRangeFromParamName = "from";
 const dateRangeToParamName = "to";
 const comparisonDateRangeFromParamName = "compare-from";
@@ -79,23 +78,6 @@ const appStoreSourceTypesParamName = "app-store-source-types";
 
 const listSeparator = ",";
 const minimumEventCountSeparator = ":";
-const calendarDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/u;
-
-function isCalendarDate(value: string): boolean {
-  const match = calendarDatePattern.exec(value);
-  if (match === null) {
-    return false;
-  }
-
-  const year = Number.parseInt(match[1], 10);
-  const monthIndex = Number.parseInt(match[2], 10) - 1;
-  const day = Number.parseInt(match[3], 10);
-  const parsedDate = new Date(Date.UTC(year, monthIndex, day));
-
-  return parsedDate.getUTCFullYear() === year
-    && parsedDate.getUTCMonth() === monthIndex
-    && parsedDate.getUTCDate() === day;
-}
 
 export function areStringListsEqual(
   left: ReadonlyArray<string>,
@@ -214,18 +196,6 @@ function setEnumListParam<Value extends string>(
 
 function formatMinimumEventCount(entry: AnalyticsMinimumEventCount): string {
   return `${entry.eventType}${minimumEventCountSeparator}${entry.minimumCount}`;
-}
-
-/**
- * The window an area opens on. Study depth opens on all time, because its cohort is people by their
- * first review and a recent window would hold only people who started too late to come back.
- */
-export function buildAnalyticsAreaDefaultDateRange(
-  area: AnalyticsArea,
-  availableRange: AnalyticsDateRange,
-): AnalyticsDateRange {
-  const preset = area === "study-depth" ? allTimeReportRangePreset : defaultReportRangePreset;
-  return buildPresetReportRange(preset, availableRange, analyticsFilterReportLabel);
 }
 
 /**
@@ -638,51 +608,19 @@ function readRequestedDateRange(
     return null;
   }
 
-  if (isCalendarDate(from) === false || isCalendarDate(to) === false || from > to) {
-    return null;
-  }
-
-  return { from, to };
+  const requestedRange = { from, to };
+  return validateCalendarDateRange(requestedRange) === null ? requestedRange : null;
 }
 
-// Start before the app launched so All time covers its history without asking day-by-day
-// reports to fill centuries. An older valid link must still open on its requested dates.
 export function buildProvisionalAvailableRange(
   searchParams: URLSearchParams,
   todayUtc: string,
 ): AnalyticsDateRange {
   const primary = readRequestedDateRange(searchParams, dateRangeFromParamName, dateRangeToParamName);
   const comparison = readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName);
-  const from = [primary?.from ?? todayUtc, comparison?.from ?? todayUtc, "2025-01-01", todayUtc].sort()[0];
-  return { from, to: todayUtc };
+  return buildProvisionalDateBounds(primary, comparison, todayUtc);
 }
 
-function validateRequestedRange(range: AnalyticsDateRange, availableRange: AnalyticsDateRange): string | null {
-  if (!isCalendarDate(range.from)) return "From date must be a valid calendar date.";
-  if (!isCalendarDate(range.to)) return "To date must be a valid calendar date.";
-  if (range.from > range.to) return "From date must be on or before To date.";
-  if (range.from < availableRange.from) return `From date must be on or after ${availableRange.from}.`;
-  if (range.to > availableRange.to) return `To date must be on or before ${availableRange.to}.`;
-  return null;
-}
-
-type AnalyticsDateRanges = Pick<AnalyticsFilterState, "dateRange" | "comparisonDateRange">;
-
-export function validateRequestedRanges(requested: AnalyticsDateRanges, availableRange: AnalyticsDateRange): string | null {
-  const error = validateRequestedRange(requested.dateRange, availableRange);
-  if (error !== null || requested.comparisonDateRange === null) return error;
-  const comparisonError = validateRequestedRange(requested.comparisonDateRange, availableRange);
-  return comparisonError === null ? null : `Compare with: ${comparisonError}`;
-}
-
-// A range whose days reach past the available data is clamped onto it rather than refused, so a link
-// older than the retained window still opens, on the data that does exist. Refusing it would make an
-// old bookmark unusable, and passing it through would send an arbitrary window - a hand-typed
-// `1900-01-01` to `2099-12-31` - to the report query and to the day-by-day gap filling. A window that
-// does not overlap the available data at all has nothing to clamp onto and opens on the default.
-// Both ends are `YYYY-MM-DD` here, so comparing them as text is comparing them as dates: the typed
-// ends are checked by `isCalendarDate`, and the available ends by the `assertValidDateRange` every
-// available-range loader returns them through.
 export function parseDateRange(
   searchParams: URLSearchParams,
   availableRange: AnalyticsDateRange,
@@ -694,20 +632,6 @@ export function parseDateRange(
   ) ?? defaultDateRange;
 }
 
-/** `null` when nothing was requested or the request does not overlap `availableRange`. */
-function clampRequestedDateRangeToAvailableRange(
-  requestedRange: AnalyticsDateRange | null,
-  availableRange: AnalyticsDateRange,
-): AnalyticsDateRange | null {
-  if (requestedRange === null) {
-    return null;
-  }
-
-  const clampedFrom = requestedRange.from < availableRange.from ? availableRange.from : requestedRange.from;
-  const clampedTo = requestedRange.to > availableRange.to ? availableRange.to : requestedRange.to;
-  return clampedFrom > clampedTo ? null : { from: clampedFrom, to: clampedTo };
-}
-
 export function parseComparisonDateRange(
   searchParams: URLSearchParams,
   availableRange: AnalyticsDateRange,
@@ -716,59 +640,6 @@ export function parseComparisonDateRange(
     readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
     availableRange,
   );
-}
-
-export function isSameDateRange(left: AnalyticsDateRange | null, right: AnalyticsDateRange | null): boolean {
-  return left?.from === right?.from && left?.to === right?.to;
-}
-
-// Resolve both ranges against the latest selection. Preserve unchanged object identities so
-// a bounds lookup alone does not restart reports or option queries.
-export function reconcileAnalyticsDateRanges<Selection extends AnalyticsDateRanges>(
-  current: Selection,
-  provisionalRange: AnalyticsDateRange,
-  availableRange: AnalyticsDateRange,
-  area: AnalyticsArea,
-): Selection {
-  function resolveRange(range: AnalyticsDateRange | null): AnalyticsDateRange | null {
-    if (isSameDateRange(range, provisionalRange)) return availableRange;
-    return clampRequestedDateRangeToAvailableRange(range, availableRange);
-  }
-
-  const defaultRange = buildAnalyticsAreaDefaultDateRange(area, availableRange);
-  const dateRange = isSameDateRange(current.dateRange, buildAnalyticsAreaDefaultDateRange(area, provisionalRange))
-    ? defaultRange
-    : resolveRange(current.dateRange) ?? defaultRange;
-  const comparisonDateRange = resolveRange(current.comparisonDateRange);
-  const sameMain = isSameDateRange(current.dateRange, dateRange);
-  const sameComparison = isSameDateRange(current.comparisonDateRange, comparisonDateRange);
-  if (sameMain && sameComparison) return current;
-  return {
-    ...current,
-    dateRange: sameMain ? current.dateRange : dateRange,
-    comparisonDateRange: sameComparison ? current.comparisonDateRange : comparisonDateRange,
-  };
-}
-
-// A click can come from the provisional bar while the bounds update is queued. Only the
-// ranges changed by that click should replace the ones already reconciled in the queue.
-export function applyAnalyticsDateRangeEdits(
-  current: AnalyticsDateRanges,
-  rendered: AnalyticsDateRanges,
-  requested: AnalyticsDateRanges,
-  renderedRange: AnalyticsDateRange,
-  availableRange: AnalyticsDateRange,
-  area: AnalyticsArea,
-): AnalyticsDateRanges {
-  const resolved = isSameDateRange(renderedRange, availableRange)
-    ? requested
-    : reconcileAnalyticsDateRanges(requested, renderedRange, availableRange, area);
-  return {
-    dateRange: isSameDateRange(requested.dateRange, rendered.dateRange) ? current.dateRange : resolved.dateRange,
-    comparisonDateRange: isSameDateRange(requested.comparisonDateRange, rendered.comparisonDateRange)
-      ? current.comparisonDateRange
-      : resolved.comparisonDateRange,
-  };
 }
 
 export function parseAnalyticsFilterState(

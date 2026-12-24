@@ -2,6 +2,7 @@ import { useMemo, useState, type JSX, type ReactNode } from "react";
 import type { AdminAppConfig } from "../../config";
 import { getUserColorScale } from "../../dashboard/userColors";
 import { AnalyticsFilterBar } from "../../filters/AnalyticsFilterBar";
+import { isSameDateRange } from "../../filters/analyticsDateRanges";
 import {
   analyticsFilterFieldsByArea,
   buildDefaultAnalyticsFilterState,
@@ -10,7 +11,6 @@ import {
   type AnalyticsDateRange,
   type AnalyticsFilterField,
 } from "../../filters/analyticsFilters";
-import { isSameDateRange } from "../../filters/analyticsFiltersUrl";
 import {
   loadAppVersionFilterOptions,
   noAppStoreProductPageFilterOptions,
