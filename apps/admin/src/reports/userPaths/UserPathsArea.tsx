@@ -94,13 +94,16 @@ export function UserPathsArea(props: Readonly<{
 
   const { config, filters, onTerminalAdminError } = props;
   const { dateRange, userCohorts, eventPlatforms, appVersions, connectionCountries, appUiLanguages } = filters;
-  const selection = useSettledReportSelection({
+  const hasAppPlatform = eventPlatforms.some((platform) => platform === "web" || platform === "ios" || platform === "android");
+  const hasCohort = userCohorts.length > 0;
+  const canQuery = hasAppPlatform && hasCohort;
+  const selection = useSettledReportSelection(canQuery ? {
     filters: {
       ...buildDefaultAnalyticsFilterState(dateRange),
       userCohorts, eventPlatforms, appVersions, connectionCountries, appUiLanguages,
     },
     options: controls.options,
-  }, props.isRangeLoading);
+  } : null, props.isRangeLoading);
   const load = useCallback((input: PathSelection, signal: AbortSignal) =>
     loadUserPathsReport(config, input.filters, input.options, signal), [config]);
   const { state, retry } = useReportRange(config, selection, "User paths", load, onTerminalAdminError);
@@ -125,7 +128,13 @@ export function UserPathsArea(props: Readonly<{
         <p className="state-copy">Each arrow leads to the next selected step in the same session. Other events are skipped.</p>
       </header>
       <UserPathsToolbar controls={controls} onChange={changeControls} />
-      {state.status === "loading" && (
+      {!canQuery && (
+        <div className="report-state" role="status" data-testid="user-paths-invalid-filters">
+          {!hasAppPlatform && <span>Select Web, iOS or Android to see recorded app sessions.</span>}
+          {!hasCohort && <span>Select at least one user group (New or Returning).</span>}
+        </div>
+      )}
+      {canQuery && state.status === "loading" && (
         <div className="report-state" role="status" data-testid="user-paths-loading">Loading session paths…</div>
       )}
       {state.status === "error" && (
