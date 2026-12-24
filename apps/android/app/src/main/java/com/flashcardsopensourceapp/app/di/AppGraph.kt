@@ -330,7 +330,9 @@ class AppGraph(
         appVersion = appPackageInfo.versionName,
         versionCode = appPackageInfo.longVersionCode.toInt(),
         isAutomation = automationEnvironment.isAutomation,
-        uiLocaleProvider = { currentAppUiLocaleTag(context = context) }
+        uiLocaleProvider = { configuration ->
+            currentAppUiLocaleTag(context = applicationContext.createConfigurationContext(configuration))
+        }
     )
     val analytics: Analytics = analyticsClient
     val syncFailureAnalyticsReporter = AnalyticsSyncFailureReporter(analytics = analytics)
