@@ -8,6 +8,7 @@ import { getPackageColorScale } from "../charts/chartPrimitives";
 import { formatDateRangeLabel } from "../charts/formatting";
 import type { AdminAppConfig } from "../config";
 import { AnalyticsFilterBar } from "../filters/AnalyticsFilterBar";
+import { buildAnalyticsAreaDefaultDateRange } from "../filters/analyticsDateRanges";
 import {
   analyticsFilterFieldsByArea,
   getAnalyticsFilterFieldExplanation,
@@ -15,7 +16,6 @@ import {
   type AnalyticsDateRange,
   type AnalyticsFilterState,
 } from "../filters/analyticsFilters";
-import { buildAnalyticsAreaDefaultDateRange } from "../filters/analyticsFiltersUrl";
 import {
   isAnalyticsOptionField,
   loadAppVersionFilterOptions,
