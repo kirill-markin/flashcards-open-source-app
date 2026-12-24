@@ -48,6 +48,7 @@ import { ReviewPromptDetailsHeader, ReviewPromptDetailsPage } from "../reports/r
 import { ReviewPromptsArea } from "../reports/reviewPrompts/ReviewPromptsArea";
 import { SocialConnectionsSection } from "../reports/socialConnections/SocialConnectionsSection";
 import { StudyDepthArea } from "../reports/studyDepth/StudyDepthArea";
+import { UserPathsArea } from "../reports/userPaths/UserPathsArea";
 import { WhoSawUsDatasetPage } from "../reports/whoSawUs/WhoSawUsDatasetPage";
 import { getFunnelDetailsArea, isFunnelArea, type AdminRoute, type AnalyticsArea } from "../routing";
 import { getStableUserColorDomain, getUserColorScale } from "./userColors";
@@ -307,6 +308,13 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         page={props.funnelPage}
         isReportLoading={props.isSelectionSettling}
         onNavigate={props.onNavigate}
+        onTerminalAdminError={props.onTerminalAdminError}
+      /> : null}
+
+      {props.activeArea === "user-paths" ? <UserPathsArea
+        config={props.config}
+        filters={props.filters}
+        isRangeLoading={props.isSelectionSettling}
         onTerminalAdminError={props.onTerminalAdminError}
       /> : null}
 

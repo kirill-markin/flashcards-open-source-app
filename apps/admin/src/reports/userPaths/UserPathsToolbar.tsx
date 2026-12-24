@@ -1,0 +1,168 @@
+import { useState, type JSX } from "react";
+import { parseAcceptedMinimumCount } from "../../filters/analyticsFilters";
+import { maxUserPathEvents, userPathEvents, userPathPresets, type UserPathEventId } from "./events";
+import { userPathSessions, userPathSignInStates, type UserPathsOptions } from "./query";
+import { stepLabel } from "./UserPathsDetails";
+import { userPathMetrics, type UserPathsControls } from "./userPathsUrl";
+
+function Choice<Value extends string>(props: Readonly<{
+  label: string;
+  testId: string;
+  values: ReadonlyArray<Value>;
+  labels: Readonly<Record<Value, string>>;
+  selected: Value;
+  onSelect: (value: Value) => void;
+}>): JSX.Element {
+  return (
+    <label>
+      {props.label}
+      <select
+        className="funnel-group-by-select"
+        data-testid={props.testId}
+        value={props.selected}
+        onChange={(event) => props.onSelect(props.values[event.currentTarget.selectedIndex])}
+      >
+        {props.values.map((value) => <option value={value} key={value}>{props.labels[value]}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function StepPicker(props: Readonly<{
+  eventIds: ReadonlyArray<UserPathEventId>;
+  onChange: (eventIds: ReadonlyArray<UserPathEventId>) => void;
+}>): JSX.Element {
+  const { eventIds, onChange } = props;
+  const [search, setSearch] = useState<string | null>(null);
+  const preset = userPathPresets.find((item) => item.eventIds.join() === eventIds.join());
+  const term = search?.trim().toLowerCase() ?? "";
+  const matches = userPathEvents.filter(({ id, label }) => !eventIds.includes(id)
+    && (label.toLowerCase().includes(term) || id.includes(term)));
+  const atLimit = eventIds.length === maxUserPathEvents;
+
+  return (
+    <>
+      <div className="user-paths-row">
+        <label>
+          Preset
+          <select
+            className="funnel-group-by-select"
+            data-testid="user-paths-preset"
+            value={preset?.id ?? ""}
+            onChange={(event) => {
+              const next = userPathPresets.find((item) => item.id === event.currentTarget.value);
+              if (next === undefined) throw new Error("Unknown User paths preset.");
+              setSearch(null);
+              onChange(next.eventIds);
+            }}
+          >
+            {preset === undefined && <option value="" disabled>Custom</option>}
+            {userPathPresets.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+          </select>
+        </label>
+        {eventIds.map((id) => {
+          const label = stepLabel(id);
+          return (
+            <button
+              type="button" className="filter-button filter-button-compact"
+              key={id} data-testid={`user-paths-remove-${id}`}
+              aria-label={`Remove ${label}`} title={eventIds.length === 1 ? "Keep at least one step" : id}
+              disabled={eventIds.length === 1}
+              onClick={() => onChange(eventIds.filter((step) => step !== id))}
+            >{label} ×</button>
+          );
+        })}
+        {atLimit ? <span>Remove a step to add another (max {maxUserPathEvents}).</span> : (
+          <button
+            type="button" className="filter-button filter-button-compact"
+            data-testid="user-paths-add-step" aria-expanded={search !== null}
+            onClick={() => setSearch(search === null ? "" : null)}
+          >{search === null ? "+ Add step" : "Done"}</button>
+        )}
+      </div>
+      {search !== null && !atLimit && (
+        <div className="user-paths-picker" onKeyDown={(event) => {
+          if (event.key === "Escape") setSearch(null);
+        }}>
+          <input
+            type="search" autoFocus aria-label="Search steps" placeholder="Search by step or event ID"
+            data-testid="user-paths-search" value={search} onChange={(event) => setSearch(event.currentTarget.value)}
+          />
+          <div className="user-paths-matches">
+            {matches.length === 0 && <span role="status">No more steps match this search.</span>}
+            {matches.map(({ id, label }) => (
+              <button
+                type="button" className="filter-button filter-button-compact"
+                data-testid={`user-paths-add-${id}`} key={id} title={id}
+                onClick={() => {
+                  setSearch(null);
+                  onChange([...eventIds, id]);
+                }}
+              >+ {label}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function UserPathsToolbar(props: Readonly<{
+  controls: UserPathsControls;
+  onChange: (controls: UserPathsControls) => void;
+}>): JSX.Element {
+  const { controls, onChange } = props;
+  const { options, minimum } = controls;
+  const [draft, setDraft] = useState(String(minimum));
+  const invalid = parseAcceptedMinimumCount(draft) === undefined;
+  function changeOptions(next: UserPathsOptions): void {
+    const nodeId = controls.nodeId !== null && next.eventIds.includes(controls.nodeId) ? controls.nodeId : null;
+    const edge = controls.edge;
+    const keepEdge = edge !== null && next.eventIds.includes(edge.from) && next.eventIds.includes(edge.to)
+      && (!next.collapseRepeats || edge.from !== edge.to);
+    onChange({ ...controls, options: next, nodeId, edge: keepEdge ? edge : null });
+  }
+
+  return (
+    <div className="user-paths-toolbar" data-testid="user-paths-controls">
+      <StepPicker eventIds={options.eventIds} onChange={(eventIds) => changeOptions({ ...options, eventIds })} />
+      <div className="user-paths-row">
+        <Choice
+          label="Sessions" testId="user-paths-sessions" values={userPathSessions}
+          labels={{ all: "All", first: "First only", later: "Later only" }}
+          selected={options.sessions} onSelect={(sessions) => changeOptions({ ...options, sessions })}
+        />
+        <Choice
+          label="Sign-in at entry" testId="user-paths-sign-in" values={userPathSignInStates}
+          labels={{ all: "All", guest: "Guest", "signed-in": "Signed in" }}
+          selected={options.signInState} onSelect={(signInState) => changeOptions({ ...options, signInState })}
+        />
+        <label>
+          <input
+            type="checkbox" checked={options.collapseRepeats} data-testid="user-paths-collapse"
+            onChange={(event) => changeOptions({ ...options, collapseRepeats: event.currentTarget.checked })}
+          />
+          Collapse consecutive repeats
+        </label>
+        <Choice
+          label="Count" testId="user-paths-metric" values={userPathMetrics}
+          labels={{ people: "People", sessions: "Sessions", occurrences: "Occurrences" }}
+          selected={controls.metric} onSelect={(metric) => onChange({ ...controls, metric })}
+        />
+        <label>
+          Minimum per arrow
+          <input
+            type="text" inputMode="numeric" value={draft} aria-invalid={invalid} data-testid="user-paths-minimum"
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setDraft(value);
+              const parsed = parseAcceptedMinimumCount(value);
+              if (parsed !== undefined) onChange({ ...controls, minimum: parsed });
+            }}
+          />
+        </label>
+        {invalid && <span role="alert">Enter a positive whole number. Still showing arrows from {minimum}.</span>}
+      </div>
+    </div>
+  );
+}
