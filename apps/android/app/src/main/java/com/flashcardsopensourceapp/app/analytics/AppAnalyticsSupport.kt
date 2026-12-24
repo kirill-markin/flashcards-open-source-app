@@ -6,25 +6,32 @@ import com.flashcardsopensourceapp.app.navigation.LibraryDestination
 import com.flashcardsopensourceapp.app.navigation.ProgressDestination
 import com.flashcardsopensourceapp.app.navigation.ReviewDestination
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
+import com.flashcardsopensourceapp.app.navigation.TopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.cards.CardEditorGraph
 import com.flashcardsopensourceapp.app.navigation.isWithinRoutePrefix
 import com.flashcardsopensourceapp.app.navigation.library.LibraryAllCardsDeckDetailDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryCardsDestination
+import com.flashcardsopensourceapp.app.navigation.library.LibraryCatalogDeckDestination
+import com.flashcardsopensourceapp.app.navigation.library.LibraryDeckCatalogDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryDeckDetailDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryDeckEditorDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryDecksDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryExportDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryImportDestination
+import com.flashcardsopensourceapp.app.navigation.library.LibraryTagDetailDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryTagsDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsLaterDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsPracticeDestination
+import com.flashcardsopensourceapp.app.navigation.topLevelDestinationForRoute
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCredential
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCredentialProvider
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsLaunchType
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsMediaUploadFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNavigationDestination
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNavigationEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSyncFailureReason
 import com.flashcardsopensourceapp.core.observability.shouldCaptureAndroidThrowable
@@ -377,6 +384,40 @@ internal fun analyticsSurfaceForRoute(route: String?): AnalyticsSurface? {
         normalizedRoute == ProgressDestination.route -> AnalyticsSurface.PROGRESS
         else -> null
     }
+}
+
+private val TopLevelDestination.analyticsDestination: AnalyticsNavigationDestination
+    get() = when (this) {
+        ReviewDestination -> AnalyticsNavigationDestination.REVIEW
+        ProgressDestination -> AnalyticsNavigationDestination.PROGRESS
+        AiDestination -> AnalyticsNavigationDestination.AI
+        LibraryDestination -> AnalyticsNavigationDestination.LIBRARY
+        SettingsDestination -> AnalyticsNavigationDestination.SETTINGS
+    }
+
+internal fun trackNavigationSelection(
+    analytics: Analytics,
+    sourceRoute: String?,
+    destination: TopLevelDestination,
+    entryPoint: AnalyticsNavigationEntryPoint
+) {
+    if (sourceRoute == null) return
+    val source = topLevelDestinationForRoute(sourceRoute)
+    if (source == destination) return
+
+    // Some Library screens have no screen_viewed event. Keep that visit policy separate.
+    val screen = analyticsSurfaceForRoute(sourceRoute) ?: when (sourceRoute) {
+        LibraryDeckCatalogDestination.route, LibraryCatalogDeckDestination.routePattern -> AnalyticsSurface.CATALOG
+        LibraryTagDetailDestination.routePattern -> AnalyticsSurface.TAGS
+        else -> source.analyticsDestination.surface
+    }
+    analytics.track(
+        event = AnalyticsEvent.NavigationSelected(
+            screen = screen,
+            destination = destination.analyticsDestination,
+            entryPoint = entryPoint
+        )
+    )
 }
 
 /**

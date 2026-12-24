@@ -558,20 +558,25 @@ struct RootTabView: View {
             #endif
     }
 
+    private func selectTabFromControl(_ nextTab: AppTab) {
+        self.appOpenPaywall.close(reason: .interaction)
+        self.prepareTabForPresentation(nextTab: nextTab, previousTab: self.navigation.selectedTab)
+        self.navigation.selectTab(nextTab)
+    }
+
+    #if !targetEnvironment(macCatalyst)
     private var selectedTabBinding: Binding<AppTab> {
         Binding<AppTab>(
             get: {
                 self.navigation.selectedTab
             },
             set: { nextTab in
-                self.appOpenPaywall.close(reason: .interaction)
-                self.prepareTabForPresentation(nextTab: nextTab, previousTab: self.navigation.selectedTab)
-                self.navigation.selectTab(nextTab)
+                self.navigation.trackNavigationSelection(from: self.navigation.selectedTab, to: nextTab, entryPoint: .tabBar)
+                self.selectTabFromControl(nextTab)
             }
         )
     }
 
-    #if !targetEnvironment(macCatalyst)
     private var tabRootBase: some View {
         @Bindable var navigation = self.navigation
         return TabView(selection: self.selectedTabBinding) {
@@ -696,10 +701,7 @@ struct RootTabView: View {
     }
 
     private var macPresentedTab: AppTab {
-        if self.navigation.selectedTab == .ai && self.allowsCatalogAIPresentation == false {
-            return .library
-        }
-        return self.navigation.selectedTab
+        self.navigation.macPresentedTab(in: self.macWindowPresentation.sceneID)
     }
 
     /// The detail shows only the selected section; what must survive a switch lives in
@@ -758,11 +760,13 @@ struct RootTabView: View {
             set: { selection in
                 switch selection {
                 case .tab(let tab):
-                    self.selectedTabBinding.wrappedValue = tab
+                    self.navigation.trackNavigationSelection(from: self.macPresentedTab, to: tab, entryPoint: .sidebar)
+                    self.selectTabFromControl(tab)
                 case .librarySection(let section):
+                    self.navigation.trackNavigationSelection(from: self.macPresentedTab, to: .library, entryPoint: .sidebar)
                     // Before the tab switch, so it reports the section's page.
                     self.navigation.showLibrarySection(section)
-                    self.selectedTabBinding.wrappedValue = .library
+                    self.selectTabFromControl(.library)
                 case nil:
                     break
                 }

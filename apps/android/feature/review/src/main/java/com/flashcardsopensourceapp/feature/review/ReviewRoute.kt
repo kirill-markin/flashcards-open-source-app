@@ -62,6 +62,7 @@ import com.flashcardsopensourceapp.core.observability.AndroidReviewReactionStage
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNavigationEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMenuAction
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.core.ui.bidiWrap
@@ -152,7 +153,7 @@ fun ReviewRoute(
     notificationPermissionPromptContinueAction: NotificationPermissionPromptContinueAction,
     onDismissNotificationPermissionPrompt: () -> Unit,
     onContinueNotificationPermissionPrompt: () -> Unit,
-    onOpenLeaderboard: () -> Unit,
+    onOpenLeaderboard: (AnalyticsNavigationEntryPoint) -> Unit,
     onOpenProgress: () -> Unit,
     onScreenVisible: () -> Unit,
     onReviewSurfaceBusyChanged: (Boolean) -> Unit,
@@ -647,7 +648,7 @@ fun ReviewRoute(
                         analytics.track(AnalyticsEvent.ReviewMenuOpened(screen.mode))
                     }
                 },
-                onOpenLeaderboard = onOpenLeaderboard,
+                onOpenLeaderboard = { onOpenLeaderboard(AnalyticsNavigationEntryPoint.LEADERBOARD_BADGE) },
                 onOpenProgress = onOpenProgress
             )
         },
@@ -914,7 +915,11 @@ fun ReviewRoute(
             onOpenPreview = {
                 openMenuAction(AnalyticsReviewMenuAction.QUEUE) { onOpenPreview(selection) }
             },
-            onOpenLeaderboard = { openMenuAction(AnalyticsReviewMenuAction.LEADERBOARD, onOpenLeaderboard) },
+            onOpenLeaderboard = {
+                openMenuAction(AnalyticsReviewMenuAction.LEADERBOARD) {
+                    onOpenLeaderboard(AnalyticsNavigationEntryPoint.REVIEW_MENU)
+                }
+            },
             onOpenLaterSettings = { openMenuAction(AnalyticsReviewMenuAction.SETTINGS_LATER, onOpenLaterSettings) },
             onOpenPracticeSettings = { openMenuAction(AnalyticsReviewMenuAction.SETTINGS_PRACTICE, onOpenPracticeSettings) },
             onClose = {

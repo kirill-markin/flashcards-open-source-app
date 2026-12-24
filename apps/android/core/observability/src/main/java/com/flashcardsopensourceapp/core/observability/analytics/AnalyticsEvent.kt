@@ -89,6 +89,23 @@ enum class AnalyticsSurface(val wireValue: String) {
     SHARE(wireValue = "share")
 }
 
+enum class AnalyticsNavigationDestination(val surface: AnalyticsSurface) {
+    REVIEW(AnalyticsSurface.REVIEW),
+    PROGRESS(AnalyticsSurface.PROGRESS),
+    AI(AnalyticsSurface.AI),
+    LIBRARY(AnalyticsSurface.LIBRARY),
+    SETTINGS(AnalyticsSurface.SETTINGS)
+}
+
+/** Android has no desktop top bar, web navigation menu or Mac section commands. */
+enum class AnalyticsNavigationEntryPoint(val wireValue: String) {
+    TAB_BAR(wireValue = "tab_bar"),
+    SIDEBAR(wireValue = "sidebar"),
+    STREAK_BADGE(wireValue = "streak_badge"),
+    LEADERBOARD_BADGE(wireValue = "leaderboard_badge"),
+    REVIEW_MENU(wireValue = "review_menu")
+}
+
 /** Captured when the event is created, never when the batch is flushed. */
 enum class AnalyticsNetworkState(val wireValue: String) {
     WIFI(wireValue = "wifi"),
@@ -605,6 +622,18 @@ sealed interface AnalyticsEvent {
         override val properties: Map<String, AnalyticsPropertyValue> = reviewPromptConfigVersion?.let {
             mapOf("review_prompt_config_version" to AnalyticsPropertyValue.Text(value = it))
         } ?: emptyMap()
+    }
+
+    data class NavigationSelected(
+        override val screen: AnalyticsSurface,
+        val destination: AnalyticsNavigationDestination,
+        val entryPoint: AnalyticsNavigationEntryPoint
+    ) : AnalyticsEvent {
+        override val eventName: String = "navigation_selected"
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "destination" to AnalyticsPropertyValue.Text(value = destination.surface.wireValue),
+            "entry_point" to AnalyticsPropertyValue.Text(value = entryPoint.wireValue)
+        )
     }
 
     /**

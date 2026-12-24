@@ -20,6 +20,7 @@ enum AnalyticsEvent: Sendable, Equatable {
     case appOpened(launchType: AnalyticsLaunchType)
     /// `reviewPromptConfigVersion` is set only on a prompt chosen by the after-review prompt walk.
     case screenViewed(screen: AnalyticsSurface, reviewPromptConfigVersion: String?)
+    case navigationSelected(screen: AnalyticsSurface, destination: AppTab, entryPoint: AnalyticsNavigationEntryPoint)
     /**
      * The two middle steps of the sign-in funnel, read against `signInFailed`.
      *
@@ -261,6 +262,32 @@ enum AnalyticsSurface: String, Sendable, Equatable, CaseIterable {
     // The friend-invitation creation screen. Its counterpart, the landing page the invited person
     // opens, is a web route with no iOS screen.
     case friendInvite = "friend_invite"
+}
+
+/// Maps a top-level tab onto the shared, platform-independent surface enum. A native screen name is
+/// never sent.
+func analyticsSurface(tab: AppTab) -> AnalyticsSurface {
+    switch tab {
+    case .review:
+        return .review
+    case .progress:
+        return .progress
+    case .ai:
+        return .ai
+    case .library:
+        return .library
+    case .settings:
+        return .settings
+    }
+}
+
+enum AnalyticsNavigationEntryPoint: String, Sendable, Equatable {
+    case tabBar = "tab_bar"
+    case sidebar
+    case streakBadge = "streak_badge"
+    case leaderboardBadge = "leaderboard_badge"
+    case reviewMenu = "review_menu"
+    case navigationCommand = "navigation_command"
 }
 
 /**
@@ -884,6 +911,8 @@ extension AnalyticsEvent {
             return "app_opened"
         case .screenViewed:
             return "screen_viewed"
+        case .navigationSelected:
+            return "navigation_selected"
         case .signInCodeRequested, .signInCodeRequestedWithMethod:
             return "signin_code_requested"
         case .signInSucceeded, .signInSucceededWithMethod:
@@ -1033,7 +1062,7 @@ extension AnalyticsEvent {
      */
     var declaredScreen: AnalyticsSurface? {
         switch self {
-        case .screenViewed(let screen, _):
+        case .screenViewed(let screen, _), .navigationSelected(let screen, _, _):
             return screen
         case .reviewCardRevealed, .reviewMenuOpened, .reviewMenuAction, .reviewMenuClosed,
              .reviewModeSelected, .reviewModeChanged, .reviewQueueOpened, .reviewQueueClosed,
@@ -1104,6 +1133,11 @@ extension AnalyticsEvent {
         case .screenViewed(_, let reviewPromptConfigVersion):
             guard let reviewPromptConfigVersion else { return [:] }
             return ["review_prompt_config_version": .string(reviewPromptConfigVersion)]
+        case .navigationSelected(_, let destination, let entryPoint):
+            return [
+                "destination": .string(analyticsSurface(tab: destination).rawValue),
+                "entry_point": .string(entryPoint.rawValue)
+            ]
         case .signInCodeRequested, .signInSucceeded:
             return [:]
         case .signInFailed(let reason):

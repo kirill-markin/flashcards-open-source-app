@@ -190,11 +190,7 @@ internal fun AppNavHost(
     }
 }
 
-@Composable
-fun currentTopLevelDestination(navController: NavHostController): TopLevelDestination {
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val route = backStackEntry?.destination?.route
-
+internal fun topLevelDestinationForRoute(route: String?): TopLevelDestination {
     return when {
         route == null -> ReviewDestination
         // The card editor lives outside the Library graph so any tab can push it, yet it belongs to Library.

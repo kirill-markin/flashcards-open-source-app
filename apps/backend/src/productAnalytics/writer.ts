@@ -440,6 +440,12 @@ function assertProductAnalyticsRowMatchesCatalog(row: ProductAnalyticsEventRow):
     );
   }
 
+  if (definition.appOnly && row.trustLevel !== "authenticated_client" && row.trustLevel !== "guest_client") {
+    throw new Error(
+      `Product analytics row requires an authenticated or guest app session. eventId=${row.eventId} eventName=${row.eventName} trustLevel=${row.trustLevel}`,
+    );
+  }
+
   // requiresScreen belongs to the same catalog entry as the property allowlist, so it is checked
   // here too rather than left to each producer. An event defined around a surface that arrives
   // without one is unusable, and on an append-only table it cannot be repaired afterwards.
