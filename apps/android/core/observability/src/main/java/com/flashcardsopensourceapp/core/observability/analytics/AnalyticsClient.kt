@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.core.observability.analytics
 
 import android.app.LocaleManager
 import android.content.Context
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
 import com.flashcardsopensourceapp.core.observability.AndroidAnalyticsObservationName
@@ -43,7 +44,7 @@ private sealed interface AnalyticsCommand {
         val event: AnalyticsEvent,
         val occurredAtMillis: Long,
         val networkState: AnalyticsNetworkState,
-        val uiLocale: String?,
+        val uiLocaleConfiguration: Configuration,
         /**
          * The number of identity boundaries requested when this event was created. The worker
          * refuses any event whose generation is not both the one it has applied and the one
@@ -89,7 +90,7 @@ class AnalyticsClient internal constructor(
     /** The installation runs under automation, so the backend must store none of these events. */
     private val isAutomation: Boolean,
     private val transport: AnalyticsTransport,
-    private val uiLocaleProvider: () -> String?,
+    private val uiLocaleProvider: (Configuration) -> String?,
     private val deviceContextProvider: () -> AnalyticsDeviceContext,
     private val currentTimeMillisProvider: () -> Long
 ) : Analytics {
@@ -104,7 +105,7 @@ class AnalyticsClient internal constructor(
         appVersion: String?,
         versionCode: Int?,
         isAutomation: Boolean,
-        uiLocaleProvider: () -> String?
+        uiLocaleProvider: (Configuration) -> String?
     ) : this(
         context = context,
         appScope = appScope,
@@ -187,7 +188,7 @@ class AnalyticsClient internal constructor(
         val occurredAtMillis: Long = currentTimeMillisProvider()
         // The worker can be blocked on network I/O while connectivity or the UI language changes.
         val networkState: AnalyticsNetworkState = networkStateProvider.currentNetworkState()
-        val uiLocale: String? = uiLocaleProvider()
+        val uiLocaleConfiguration = Configuration(applicationContext.resources.configuration)
         // Pin the command before checking the submission, so a concurrent reset cannot re-stamp it.
         val identityGeneration = requestedIdentityGeneration.get()
         if (timingGeneration != null && timingGeneration != reviewTimingGeneration()) return
@@ -196,7 +197,7 @@ class AnalyticsClient internal constructor(
                 event = event,
                 occurredAtMillis = occurredAtMillis,
                 networkState = networkState,
-                uiLocale = uiLocale,
+                uiLocaleConfiguration = uiLocaleConfiguration,
                 identityGeneration = identityGeneration,
                 timingGeneration = timingGeneration
             )
@@ -306,7 +307,7 @@ class AnalyticsClient internal constructor(
                             event = command.event,
                             occurredAtMillis = command.occurredAtMillis,
                             networkState = command.networkState,
-                            uiLocale = command.uiLocale,
+                            uiLocaleConfiguration = command.uiLocaleConfiguration,
                             identityGeneration = command.identityGeneration,
                             timingGeneration = command.timingGeneration
                         )
@@ -354,7 +355,7 @@ class AnalyticsClient internal constructor(
         event: AnalyticsEvent,
         occurredAtMillis: Long,
         networkState: AnalyticsNetworkState,
-        uiLocale: String?,
+        uiLocaleConfiguration: Configuration,
         identityGeneration: Int,
         timingGeneration: String?
     ) {
@@ -386,6 +387,7 @@ class AnalyticsClient internal constructor(
 
         if (timingGeneration != null && !isCurrentReviewTimingGeneration(timingGeneration)) return
 
+        val uiLocale: String? = uiLocaleProvider(uiLocaleConfiguration)
         val dao: AnalyticsQueueDao = database.analyticsQueueDao()
         val serializedEvent: AnalyticsSerializedEvent = serializeAnalyticsEvent(
             event = event,
@@ -854,7 +856,7 @@ class AnalyticsClient internal constructor(
                 eventId = newAnalyticsEventId(epochMillis = nowMillis),
                 occurredAtMillis = nowMillis,
                 networkState = networkStateProvider.currentNetworkState(),
-                uiLocale = uiLocaleProvider()
+                uiLocale = uiLocaleProvider(Configuration(applicationContext.resources.configuration))
             )
             dao.insert(
                 entity = AnalyticsQueuedEventEntity(
