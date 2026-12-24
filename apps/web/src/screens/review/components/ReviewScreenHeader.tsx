@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ComponentProps, type ReactElement } from "react";
 import { Link } from "react-router";
+import { trackNavigationClick } from "../../../analytics";
 import { formatReviewProgressBadgeValue } from "../../../appData/progress/badge/reviewProgressBadge";
 import { useI18n } from "../../../i18n";
 import { progressLeaderboardRoute, progressStreakRoute } from "../../../routes";
@@ -107,6 +108,7 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
                 aria-label={leaderboardShortcutAriaLabel}
                 title={leaderboardShortcutAriaLabel}
                 data-testid="review-leaderboard-shortcut"
+                onClick={(event) => trackNavigationClick(event, "progress", "leaderboard_badge")}
                 aria-disabled={reviewLeaderboardBadge.isInteractive ? undefined : "true"}
               >
                 <ProgressLeaderboardShortcutIcon />
@@ -120,6 +122,7 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
                 aria-label={reviewProgressBadgeAriaLabel}
                 title={reviewProgressBadgeAriaLabel}
                 data-testid="review-progress-badge"
+                onClick={(event) => trackNavigationClick(event, "progress", "streak_badge")}
                 aria-disabled={reviewProgressBadge.isInteractive ? undefined : "true"}
               >
                 <ReviewProgressBadgeIcon />

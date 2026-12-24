@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router";
-import { track } from "../../../analytics";
+import { track, trackNavigationClick } from "../../../analytics";
 import type { AnalyticsReviewMenuAction } from "../../../analytics/events";
 import { useI18n } from "../../../i18n";
 import { progressLeaderboardRoute, reviewRoute, settingsLaterRoute, settingsPracticeRoute } from "../../../routes";
@@ -145,7 +145,10 @@ export function ReviewMoreActionsMenu(props: ReviewMoreActionsMenuProps): ReactE
                 to={workspacePath(progressLeaderboardRoute)}
                 data-testid="review-more-actions-leaderboard"
                 aria-disabled={reviewLeaderboardBadge.isInteractive ? undefined : "true"}
-                onClick={() => trackAction("leaderboard")}
+                onClick={(event) => {
+                  trackAction("leaderboard");
+                  trackNavigationClick(event, "progress", "review_menu");
+                }}
               >
                 <ProgressLeaderboardShortcutIcon />
                 <span>
@@ -164,7 +167,10 @@ export function ReviewMoreActionsMenu(props: ReviewMoreActionsMenuProps): ReactE
                 to={workspacePath(settingsLaterRoute)}
                 state={{ parentPath: workspacePath(reviewRoute) }}
                 data-testid="review-more-actions-settings-later"
-                onClick={() => trackAction("settings_later")}
+                onClick={(event) => {
+                  trackAction("settings_later");
+                  trackNavigationClick(event, "settings", "review_menu");
+                }}
               >
                 <span>{t("reviewScreen.actions.later")}</span>
                 <ReviewMoreActionsChevronIcon />
@@ -174,7 +180,10 @@ export function ReviewMoreActionsMenu(props: ReviewMoreActionsMenuProps): ReactE
                 to={workspacePath(settingsPracticeRoute)}
                 state={{ parentPath: workspacePath(reviewRoute) }}
                 data-testid="review-more-actions-settings-practice"
-                onClick={() => trackAction("settings_practice")}
+                onClick={(event) => {
+                  trackAction("settings_practice");
+                  trackNavigationClick(event, "settings", "review_menu");
+                }}
               >
                 <span>{t("reviewScreen.mode.practice")}</span>
                 <ReviewMoreActionsChevronIcon />

@@ -12,6 +12,8 @@ import {
   AnalyticsLifecycle,
   PublicAnalyticsConsentLink,
   publishAnalyticsRootGate,
+  trackNavigationClick,
+  type AnalyticsNavigationDestination,
   type AnalyticsRootGate,
 } from "./analytics";
 import {
@@ -133,15 +135,16 @@ const SentryRoutes = wrapRoutesComponent(RouterRoutes);
 
 type PrimaryNavigationItem = {
   readonly route: string;
+  readonly destination: AnalyticsNavigationDestination;
   readonly labelKey: TranslationKey;
 };
 
 const primaryNavigationItems: ReadonlyArray<PrimaryNavigationItem> = [
-  { route: reviewRoute, labelKey: "navigation.review" },
-  { route: progressRoute, labelKey: "navigation.progress" },
-  { route: chatRoute, labelKey: "navigation.aiChat" },
-  { route: libraryRoute, labelKey: "navigation.library" },
-  { route: settingsHubRoute, labelKey: "navigation.settings" },
+  { route: reviewRoute, destination: "review", labelKey: "navigation.review" },
+  { route: progressRoute, destination: "progress", labelKey: "navigation.progress" },
+  { route: chatRoute, destination: "ai", labelKey: "navigation.aiChat" },
+  { route: libraryRoute, destination: "library", labelKey: "navigation.library" },
+  { route: settingsHubRoute, destination: "settings", labelKey: "navigation.settings" },
 ];
 
 function buildPrimaryNavigationBadgeTargetClassName(route: string): string {
@@ -1052,7 +1055,12 @@ export function AppShell(): ReactElement {
             <nav className="nav" aria-label={t("shell.primaryNavigation")}>
               <div className="nav-links">
                 {primaryNavigationItems.map((item) => (
-                  <NavLink key={item.route} className={({ isActive }) => `nav-link${isActive ? " nav-link-active" : ""}${buildPrimaryNavigationBadgeTargetClassName(item.route)}`} to={workspacePath(item.route)}>
+                  <NavLink
+                    key={item.route}
+                    className={({ isActive }) => `nav-link${isActive ? " nav-link-active" : ""}${buildPrimaryNavigationBadgeTargetClassName(item.route)}`}
+                    to={workspacePath(item.route)}
+                    onClick={(event) => trackNavigationClick(event, item.destination, "top_bar")}
+                  >
                     {({ isActive }) => (
                       <>
                         {t(item.labelKey)}
@@ -1117,7 +1125,10 @@ export function AppShell(): ReactElement {
                 key={item.route}
                 className={({ isActive }) => `mobile-nav-link${isActive ? " mobile-nav-link-active" : ""}${buildPrimaryNavigationBadgeTargetClassName(item.route)}`}
                 to={workspacePath(item.route)}
-                onClick={closeMobileNavigation}
+                onClick={(event) => {
+                  trackNavigationClick(event, item.destination, "navigation_menu");
+                  closeMobileNavigation();
+                }}
               >
                 {({ isActive }) => (
                   <>
