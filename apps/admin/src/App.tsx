@@ -56,6 +56,7 @@ import {
   parseStudyDepthControls,
   withStudyDepthControlSearchParams,
 } from "./reports/studyDepth/studyDepthUrl";
+import { parseUserPathsControls, withUserPathsControlSearchParams } from "./reports/userPaths/userPathsUrl";
 import { todayUtcCalendarDate } from "./reports/reportValues";
 import {
   loadReviewEventsByDateAvailableRange,
@@ -183,6 +184,10 @@ function buildAreaSearchParams(
       filterSearchParams,
       parseAiUsageControls(currentSearchParams),
     );
+  }
+
+  if (route.kind === "analyticsArea" && route.area === "user-paths") {
+    return withUserPathsControlSearchParams(filterSearchParams, parseUserPathsControls(currentSearchParams));
   }
 
   if (route.kind === "analyticsArea" && route.area === "study-depth") {

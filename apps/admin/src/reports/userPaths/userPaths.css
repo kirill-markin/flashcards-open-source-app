@@ -1,0 +1,168 @@
+.user-paths-toolbar,
+.user-paths-picker,
+.user-paths-details {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.user-paths-toolbar {
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: var(--panel);
+}
+
+.user-paths-row,
+.user-paths-matches,
+.user-paths-summary,
+.user-paths-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.user-paths-row label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 700;
+}
+
+.user-paths-toolbar input {
+  accent-color: var(--accent);
+}
+
+.user-paths-toolbar input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.user-paths-toolbar .user-paths-row input[type="text"] {
+  width: 7em;
+}
+
+.user-paths-toolbar [role="alert"] {
+  color: #ffb6a6;
+}
+
+.user-paths-toolbar .filter-button {
+  flex: none;
+  max-width: 100%;
+  height: auto;
+  min-height: 34px;
+  overflow-wrap: anywhere;
+}
+
+.user-paths-toolbar .filter-button:disabled {
+  cursor: not-allowed;
+}
+
+.user-paths-matches {
+  max-height: 190px;
+  overflow: auto;
+  gap: 6px;
+  padding: 4px;
+}
+
+.user-paths-summary,
+.user-paths-note {
+  margin: 16px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.user-paths-counts,
+.user-paths-details {
+  font-variant-numeric: tabular-nums;
+}
+
+.user-paths-counts strong,
+.user-paths-details strong {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.user-paths-explorer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 34%);
+  align-items: start;
+  gap: 24px;
+}
+
+.user-paths-explorer .user-paths-viewport {
+  max-height: 75vh;
+  overflow: auto;
+}
+
+.user-paths-details {
+  overflow-wrap: anywhere;
+}
+
+.user-paths-details h3,
+.user-paths-details p {
+  margin: 0;
+}
+
+.user-paths-details h3 {
+  color: var(--text);
+  font-size: 20px;
+}
+
+.user-paths-details table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+}
+
+.user-paths-details :is(th, td) {
+  padding: 7px 0 7px 10px;
+  border-bottom: 1px solid var(--panel-border);
+  white-space: nowrap;
+}
+
+.user-paths-details :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+
+.user-paths-details th:nth-child(2) {
+  text-transform: capitalize;
+}
+
+.user-paths-details td {
+  color: var(--text);
+}
+
+.user-paths-details button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.user-paths-details button:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+@media (max-width: 1050px) {
+  .user-paths-explorer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

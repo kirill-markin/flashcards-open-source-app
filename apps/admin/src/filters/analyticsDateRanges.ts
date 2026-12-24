@@ -2,6 +2,7 @@ import {
   allTimeReportRangePreset,
   buildPresetReportRange,
   defaultReportRangePreset,
+  reportRangePresets,
 } from "../reports/reportValues";
 import type { AnalyticsArea } from "../routing";
 import type { AnalyticsDateRange, AnalyticsFilterState } from "./analyticsFilters";
@@ -32,6 +33,11 @@ export function buildAnalyticsAreaDefaultDateRange(
   area: AnalyticsArea,
   availableRange: AnalyticsDateRange,
 ): AnalyticsDateRange {
+  if (area === "user-paths") {
+    const week = reportRangePresets.find((preset) => preset.id === "last-7-days");
+    if (week === undefined) throw new Error("User paths requires the Last 7 days preset.");
+    return buildPresetReportRange(week, availableRange, analyticsFilterReportLabel);
+  }
   const preset = area === "study-depth" ? allTimeReportRangePreset : defaultReportRangePreset;
   return buildPresetReportRange(preset, availableRange, analyticsFilterReportLabel);
 }

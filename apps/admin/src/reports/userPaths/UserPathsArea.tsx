@@ -1,0 +1,147 @@
+import { useCallback, useState, type JSX } from "react";
+import { formatGeneratedAt } from "../../charts/formatting";
+import type { AdminAppConfig } from "../../config";
+import { ExplanationTip } from "../../explanations/ExplanationTip";
+import { buildDefaultAnalyticsFilterState, type AnalyticsFilterState } from "../../filters/analyticsFilters";
+import { useReportRange, useSettledReportSelection } from "../levelOneMetrics/useReportRange";
+import { isUserPathEventId } from "./events";
+import { loadUserPathsReport, type UserPathsOptions, type UserPathsReport } from "./query";
+import { PathCounts, stepLabel, UserPathsDetails } from "./UserPathsDetails";
+import { UserPathsGraph } from "./UserPathsGraph";
+import { UserPathsToolbar } from "./UserPathsToolbar";
+import { parseUserPathsControls, withUserPathsControlSearchParams, type UserPathsControls } from "./userPathsUrl";
+import "./userPaths.css";
+
+type PathSelection = Readonly<{ filters: AnalyticsFilterState; options: UserPathsOptions }>;
+
+function PathExplorer(props: Readonly<{
+  report: UserPathsReport;
+  controls: UserPathsControls;
+  onChange: (controls: UserPathsControls) => void;
+}>): JSX.Element {
+  const { report, controls, onChange } = props;
+  const { metric, minimum, nodeId } = controls;
+  const { nodes, edges } = report;
+  if (nodes.length === 0) {
+    return (
+      <div className="report-state" role="status" data-testid="user-paths-empty">
+        No recorded sessions matched these steps and filters. Try more steps, a wider range or all sessions.
+      </div>
+    );
+  }
+
+  const selectedNode = nodes.find((item) => item.id === nodeId);
+  const node = selectedNode ?? nodes[0];
+  const edge = edges.find((item) => item.from === controls.edge?.from && item.to === controls.edge.to) ?? null;
+  const visible = edges.filter((item) => item[metric] >= minimum);
+  const hiddenCount = edges.length - visible.length;
+  const missingFocus = (nodeId !== null && !selectedNode) || (controls.edge !== null && !edge);
+
+  function selectNode(id: string): void {
+    if (!isUserPathEventId(id)) throw new Error(`Unknown User paths step: ${id}.`);
+    onChange({ ...controls, nodeId: id, edge: null });
+  }
+  function selectEdge(from: string, to: string): void {
+    if (!isUserPathEventId(from) || !isUserPathEventId(to)) throw new Error(`Unknown User paths arrow: ${from} → ${to}.`);
+    onChange({ ...controls, nodeId: node.id === to ? to : from, edge: { from, to } });
+  }
+
+  return (
+    <>
+      <div className="user-paths-summary" data-testid="user-paths-summary">
+        <PathCounts counts={report.total} />
+        <span>Select a step or arrow to explore {metric}.</span>
+        {edges.length === 0 && <span>No session has two selected steps after filtering.</span>}
+        {hiddenCount > 0 && (
+          <span data-testid="user-paths-hidden">
+            {hiddenCount} {hiddenCount === 1 ? "arrow" : "arrows"} below the minimum. Details include all traffic.
+          </span>
+        )}
+      </div>
+      {missingFocus && (
+        <p className="user-paths-note" role="status">
+          The selected path has no matches with these filters. Showing {stepLabel(node.id)}.
+        </p>
+      )}
+      <div className="user-paths-explorer">
+        <UserPathsGraph
+          nodes={nodes.map((item) => ({ id: item.id, label: stepLabel(item.id), count: item[metric] }))}
+          edges={visible.map((item) => ({ from: item.from, to: item.to, count: item[metric] }))}
+          selectedNodeId={node.id} selectedEdge={edge && edge[metric] >= minimum ? edge : null}
+          onSelectNode={selectNode} onSelectEdge={selectEdge}
+        />
+        <UserPathsDetails
+          node={node} edge={edge} edges={edges} metric={metric} minimum={minimum}
+          onSelectNode={selectNode} onSelectEdge={selectEdge}
+        />
+      </div>
+    </>
+  );
+}
+
+export function UserPathsArea(props: Readonly<{
+  config: AdminAppConfig;
+  filters: AnalyticsFilterState;
+  isRangeLoading: boolean;
+  onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
+}>): JSX.Element {
+  const [controls, setControls] = useState(() => parseUserPathsControls(new URLSearchParams(window.location.search)));
+  function changeControls(next: UserPathsControls): void {
+    setControls(next);
+    const params = withUserPathsControlSearchParams(new URLSearchParams(window.location.search), next);
+    window.history.replaceState(null, "", `${window.location.pathname}?${params}${window.location.hash}`);
+  }
+
+  const { config, filters, onTerminalAdminError } = props;
+  const { dateRange, userCohorts, eventPlatforms, appVersions, connectionCountries, appUiLanguages } = filters;
+  const selection = useSettledReportSelection({
+    filters: {
+      ...buildDefaultAnalyticsFilterState(dateRange),
+      userCohorts, eventPlatforms, appVersions, connectionCountries, appUiLanguages,
+    },
+    options: controls.options,
+  }, props.isRangeLoading);
+  const load = useCallback((input: PathSelection, signal: AbortSignal) =>
+    loadUserPathsReport(config, input.filters, input.options, signal), [config]);
+  const { state, retry } = useReportRange(config, selection, "User paths", load, onTerminalAdminError);
+
+  return (
+    <section className="dashboard-section" data-testid="user-paths-section">
+      <header className="dashboard-section-header">
+        <div className="explained-heading-row">
+          <h2>User paths</h2>
+          <ExplanationTip label="How User paths counts sessions" explanationId="user-paths-explanation">
+            <ul>
+              <li>Each path stays within one recorded session for one person on one platform. Only trusted app events with a session ID count. Web events need an app version. Server events are excluded.</li>
+              <li>First means the session containing the earliest recorded app open or screen view across all platforms, even before the date range. Tied first sessions are excluded from First. Later sessions start after that launch.</li>
+              <li>New and returning describe the person independently of session order. A new person can have later sessions in the same range.</li>
+              <li>App version and sign-in state come from session entry. Country and language filter the person.</li>
+              <li>People and sessions count once per step or arrow. Occurrences count every visit or transition. The median uses all transitions.</li>
+              <li>Only selected steps inside the date range remain. Collapsing repeats keeps the first in each consecutive run. Different selected steps at the same instant exclude that session.</li>
+              {state.status === "ready" && <li>Generated {formatGeneratedAt(state.report.generatedAtUtc)}.</li>}
+            </ul>
+          </ExplanationTip>
+        </div>
+        <p className="state-copy">Each arrow leads to the next selected step in the same session. Other events are skipped.</p>
+      </header>
+      <UserPathsToolbar controls={controls} onChange={changeControls} />
+      {state.status === "loading" && (
+        <div className="report-state" role="status" data-testid="user-paths-loading">Loading session paths…</div>
+      )}
+      {state.status === "error" && (
+        <div className="report-state report-state-error" role="alert" data-testid="user-paths-error">
+          <strong>User paths query failed.</strong><span>{state.message}</span>
+          <button type="button" className="filter-button" data-testid="user-paths-retry" onClick={retry}>Retry</button>
+        </div>
+      )}
+      {state.status === "ready" && (
+        <>
+          <PathExplorer report={state.report} controls={controls} onChange={changeControls} />
+          <p className="user-paths-note" data-testid="user-paths-excluded">
+            {state.report.excludedAmbiguousSessions.toLocaleString("en-US")} {state.report.excludedAmbiguousSessions === 1 ? "session" : "sessions"} excluded because different selected steps shared a timestamp.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

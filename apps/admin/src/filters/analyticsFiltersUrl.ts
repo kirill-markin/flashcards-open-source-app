@@ -492,7 +492,7 @@ export function readSingleParam(
  * parameter is absent or malformed. Padded, empty and repeated entries make the whole parameter
  * malformed rather than being cleaned up one by one.
  */
-function readListParam(
+export function readListParam(
   searchParams: URLSearchParams,
   paramName: string,
 ): ReadonlyArray<string> | undefined {
