@@ -474,7 +474,7 @@ struct ReviewView: View {
             title: leaderboard.rank?.formatted(),
             value: self.reviewLeaderboardButtonAccessibilityValue(badgeState: leaderboard),
             isEnabled: leaderboard.isInteractive,
-            perform: { _ in self.openProgressWithPresentationBreadcrumb(target: .leaderboard) }
+            perform: { _ in self.openProgressWithPresentationBreadcrumb(target: .leaderboard, entryPoint: .leaderboardBadge) }
         ))
         actions.append(MacToolbarAction(
             identifier: UITestIdentifier.reviewProgressBadge, symbol: badge.iconSystemName,
@@ -483,7 +483,7 @@ struct ReviewView: View {
             title: formatReviewProgressBadgeValue(badgeState: streak),
             value: self.reviewProgressBadgeAccessibilityValue(badgeState: streak),
             isEnabled: streak.isInteractive,
-            perform: { _ in self.openProgressWithPresentationBreadcrumb(target: .streak) }
+            perform: { _ in self.openProgressWithPresentationBreadcrumb(target: .streak, entryPoint: .streakBadge) }
         ))
         let options = MacToolbarAction(
             identifier: UITestIdentifier.reviewOptionsButton, symbol: "ellipsis",
@@ -1057,13 +1057,17 @@ struct ReviewView: View {
             filterTitle: self.selectedReviewFilterTitle,
             leaderboardTitle: self.showsLeaderboardInOptions
                 ? self.reviewLeaderboardButtonAccessibilityLabel(badgeState: self.store.reviewLeaderboardBadgeState) : nil,
-            openLeaderboard: { self.openProgressWithPresentationBreadcrumb(target: .leaderboard) },
+            openLeaderboard: { self.openProgressWithPresentationBreadcrumb(target: .leaderboard, entryPoint: .reviewMenu) },
             availableTagSuggestions: self.availableTagSuggestions
         )
     }
 
     @MainActor
-    private func openProgressWithPresentationBreadcrumb(target: ProgressPresentationTarget) {
+    private func openProgressWithPresentationBreadcrumb(
+        target: ProgressPresentationTarget,
+        entryPoint: AnalyticsNavigationEntryPoint
+    ) {
+        self.navigation.trackNavigationSelection(from: self.navigation.selectedTab, to: .progress, entryPoint: entryPoint)
         self.appOpenPaywall.close(reason: .interaction)
         prepareVisibleTabForPresentationWithBreadcrumb(
             store: self.store,
@@ -1083,7 +1087,7 @@ struct ReviewView: View {
         let badgePresentation = makeReviewProgressBadgePresentation(badgeState: badgeState)
 
         return Button {
-            self.openProgressWithPresentationBreadcrumb(target: .streak)
+            self.openProgressWithPresentationBreadcrumb(target: .streak, entryPoint: .streakBadge)
         } label: {
             HStack(spacing: reviewToolbarBadgeSpacing) {
                 Image(systemName: badgePresentation.iconSystemName)
@@ -1115,7 +1119,7 @@ struct ReviewView: View {
         let badgeState = self.store.reviewLeaderboardBadgeState
 
         return Button {
-            self.openProgressWithPresentationBreadcrumb(target: .leaderboard)
+            self.openProgressWithPresentationBreadcrumb(target: .leaderboard, entryPoint: .leaderboardBadge)
         } label: {
             Group {
                 if let rank = badgeState.rank {

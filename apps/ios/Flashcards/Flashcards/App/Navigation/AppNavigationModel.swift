@@ -253,6 +253,15 @@ final class AppNavigationModel {
         self.progressPresentationRequest = progressPresentationRequest
     }
 
+    func trackNavigationSelection(from source: AppTab, to destination: AppTab, entryPoint: AnalyticsNavigationEntryPoint) {
+        guard source != destination else { return }
+        Analytics.track(.navigationSelected(
+            screen: self.visibleAnalyticsSurface(tab: source),
+            destination: destination,
+            entryPoint: entryPoint
+        ))
+    }
+
     func selectTab(_ tab: AppTab) {
         #if targetEnvironment(macCatalyst)
         // The Mac has no hub.
@@ -384,6 +393,13 @@ final class AppNavigationModel {
     }
 
     #if targetEnvironment(macCatalyst)
+    func macPresentedTab(in sceneID: String?) -> AppTab {
+        if self.selectedTab == .ai && !self.allowsCatalogAIPresentation(in: sceneID) {
+            return .library
+        }
+        return self.selectedTab
+    }
+
     func allowsCatalogAIPresentation(in sceneID: String?) -> Bool {
         guard case .createCatalogDeck(let request) = self.pendingCatalogAIDeckRequest,
               let ownerSceneID = request.sceneID else {
