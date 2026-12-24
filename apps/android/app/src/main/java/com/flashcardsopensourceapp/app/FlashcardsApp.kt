@@ -82,6 +82,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.flashcardsopensourceapp.app.analytics.analyticsSurfaceForRoute
 import com.flashcardsopensourceapp.app.analytics.analyticsSyncFailureReason
+import com.flashcardsopensourceapp.app.analytics.trackNavigationSelection
 import com.flashcardsopensourceapp.app.premium.PremiumPresentationHost
 import com.flashcardsopensourceapp.app.premium.PremiumReason
 import com.flashcardsopensourceapp.app.premium.ReservedOffer
@@ -97,7 +98,6 @@ import com.flashcardsopensourceapp.app.navigation.ReviewDestination
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
 import com.flashcardsopensourceapp.app.navigation.ai.sharedAiViewModel
 import com.flashcardsopensourceapp.app.navigation.currentVisibleAppScreen
-import com.flashcardsopensourceapp.app.navigation.currentTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.isWithinRoutePrefix
 import com.flashcardsopensourceapp.app.navigation.navigateToTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.reviewDueBadgeTag
@@ -109,6 +109,7 @@ import com.flashcardsopensourceapp.app.navigation.settings.BindAiSignInDraftOwne
 import com.flashcardsopensourceapp.app.navigation.settings.navigateToAiSignIn
 import com.flashcardsopensourceapp.app.navigation.settings.settingsStyles
 import com.flashcardsopensourceapp.app.navigation.settings.styleEntryPointForRoute
+import com.flashcardsopensourceapp.app.navigation.topLevelDestinationForRoute
 import com.flashcardsopensourceapp.app.navigation.topLevelDestinations
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptContext
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptDialog
@@ -135,6 +136,7 @@ import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsR
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersReconcileTrigger
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncSource
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNavigationEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallSkipReason as Skip
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
@@ -389,7 +391,7 @@ fun FlashcardsApp(
         val currentRoute: String? = currentBackStackEntry?.destination?.route
         val applicationContext = LocalContext.current.applicationContext
         val lifecycleOwner = LocalLifecycleOwner.current
-        val currentDestination = currentTopLevelDestination(navController = navController)
+        val currentDestination = topLevelDestinationForRoute(route = currentRoute)
         val currentVisibleAppScreen = currentVisibleAppScreen(navController = navController)
         val adaptiveInfo = currentWindowAdaptiveInfoV2()
         val navigationSuiteType = if (
@@ -404,10 +406,9 @@ fun FlashcardsApp(
         val navigationSuiteState = rememberNavigationSuiteScaffoldState()
         val density = LocalDensity.current
         val isImeVisible = WindowInsets.ime.getBottom(density = density) > 0
-        val shouldHideNavigationSuite = shouldHideNavigationSuite(
-            navigationSuiteType = navigationSuiteType,
-            isImeVisible = isImeVisible
-        )
+        val isBottomNavigation = navigationSuiteType == NavigationSuiteType.NavigationBar ||
+            navigationSuiteType == NavigationSuiteType.ShortNavigationBarCompact
+        val shouldHideNavigationSuite = isImeVisible && isBottomNavigation
         val cloudSettings by appGraph.premiumAiUsage.settings.collectAsStateWithLifecycle()
         LaunchedEffect(appleReturn, cloudSettings.cloudState) {
             val managementReturn = appleReturn is AppleSignInReturnState.ManagementAccepted ||
@@ -879,6 +880,16 @@ fun FlashcardsApp(
                         navigationSuiteType = navigationSuiteType,
                         selected = isSelected,
                         onClick = {
+                            trackNavigationSelection(
+                                analytics = appGraph.analytics,
+                                sourceRoute = navController.currentDestination?.route,
+                                destination = destination,
+                                entryPoint = if (isBottomNavigation) {
+                                    AnalyticsNavigationEntryPoint.TAB_BAR
+                                } else {
+                                    AnalyticsNavigationEntryPoint.SIDEBAR
+                                }
+                            )
                             if (!isSelected && canRunImmediateAutoSync) {
                                 if (destination == ReviewDestination) {
                                     appGraph.autoSyncController.triggerImmediateAutoSync(
@@ -1147,16 +1158,6 @@ internal fun FlashcardsAppLoadingScreen() {
     FlashcardsTheme {
         StartupLoadingScreen()
     }
-}
-
-private fun shouldHideNavigationSuite(
-    navigationSuiteType: NavigationSuiteType,
-    isImeVisible: Boolean
-): Boolean {
-    return isImeVisible && (
-        navigationSuiteType == NavigationSuiteType.NavigationBar ||
-            navigationSuiteType == NavigationSuiteType.ShortNavigationBarCompact
-        )
 }
 
 @Composable
