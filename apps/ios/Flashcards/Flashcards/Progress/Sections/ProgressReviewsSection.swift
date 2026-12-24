@@ -322,6 +322,9 @@ struct ProgressReviewsSection: View {
             LazyHStack(spacing: 0) {
                 ForEach(self.chartPages) { page in
                     self.weekChart(page: page)
+                        // Only the pager slides; a chart that joined the header buttons' animation would redraw on
+                        // every frame of it.
+                        .transaction { $0.animation = nil }
                         .padding(.top, self.axisLabelOverhang)
                         .containerRelativeFrame(.horizontal)
                         // The last axis tick straddles the page edge and would show in the next week.

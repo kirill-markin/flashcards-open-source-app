@@ -3,6 +3,49 @@ import SwiftUI
 
 let progressReviewRatingChartOrder: [ReviewRating] = [.again, .hard, .good, .easy]
 
+private enum ProgressDateStyle {
+    case medium
+    case full
+    case narrowWeekday
+    case dayOfMonth
+}
+
+private struct ProgressDateFormatterKey: Hashable {
+    let style: ProgressDateStyle
+    let calendar: Calendar
+}
+
+/// Kept because creating one is slow and each week's chart has 14 date labels, enough to drop frames as a swipe ends.
+@MainActor
+private var progressDateFormatters: [ProgressDateFormatterKey: DateFormatter] = [:]
+
+@MainActor
+private func progressDateFormatter(style: ProgressDateStyle, calendar: Calendar) -> DateFormatter {
+    let key = ProgressDateFormatterKey(style: style, calendar: calendar)
+    if let formatter = progressDateFormatters[key] {
+        return formatter
+    }
+
+    let formatter = DateFormatter()
+    formatter.calendar = calendar
+    formatter.locale = calendar.locale
+    formatter.timeZone = calendar.timeZone
+    switch style {
+    case .medium:
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+    case .full:
+        formatter.dateStyle = .full
+        formatter.timeStyle = .none
+    case .narrowWeekday:
+        formatter.setLocalizedDateFormatFromTemplate("EEEEE")
+    case .dayOfMonth:
+        formatter.dateFormat = "d"
+    }
+    progressDateFormatters[key] = formatter
+    return formatter
+}
+
 func progressReviewChartPageDateRange(
     page: ProgressReviewChartPage,
     calendar: Calendar
@@ -16,42 +59,24 @@ func progressReviewChartPageDateRange(
     return formatter.string(from: page.startDate, to: page.endDate)
 }
 
+@MainActor
 func progressReviewChartDateLabel(date: Date, calendar: Calendar) -> String {
-    let formatter = DateFormatter()
-    formatter.calendar = calendar
-    formatter.locale = calendar.locale
-    formatter.timeZone = calendar.timeZone
-    formatter.dateStyle = .medium
-    formatter.timeStyle = .none
-    return formatter.string(from: date)
+    progressDateFormatter(style: .medium, calendar: calendar).string(from: date)
 }
 
+@MainActor
 func progressWeekdayLabel(date: Date, calendar: Calendar) -> String {
-    let formatter = DateFormatter()
-    formatter.calendar = calendar
-    formatter.locale = calendar.locale
-    formatter.timeZone = calendar.timeZone
-    formatter.setLocalizedDateFormatFromTemplate("EEEEE")
-    return formatter.string(from: date)
+    progressDateFormatter(style: .narrowWeekday, calendar: calendar).string(from: date)
 }
 
+@MainActor
 func progressCompleteDateLabel(date: Date, calendar: Calendar) -> String {
-    let formatter = DateFormatter()
-    formatter.calendar = calendar
-    formatter.locale = calendar.locale
-    formatter.timeZone = calendar.timeZone
-    formatter.dateStyle = .full
-    formatter.timeStyle = .none
-    return formatter.string(from: date)
+    progressDateFormatter(style: .full, calendar: calendar).string(from: date)
 }
 
+@MainActor
 func progressReviewChartDayLabel(date: Date, calendar: Calendar) -> String {
-    let formatter = DateFormatter()
-    formatter.calendar = calendar
-    formatter.locale = calendar.locale
-    formatter.timeZone = calendar.timeZone
-    formatter.dateFormat = "d"
-    return formatter.string(from: date)
+    progressDateFormatter(style: .dayOfMonth, calendar: calendar).string(from: date)
 }
 
 func progressMinutesEstimateLabel(minutes: Int) -> String {
