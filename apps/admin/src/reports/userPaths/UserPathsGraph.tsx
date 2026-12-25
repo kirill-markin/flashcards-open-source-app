@@ -89,6 +89,7 @@ function GraphArrow(props: Readonly<{
 
 export function UserPathsGraph(props: UserPathsGraphProps): JSX.Element {
   const { nodes, edges, selectedNodeId, selectedEdge } = props;
+  const viewport = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -105,6 +106,9 @@ export function UserPathsGraph(props: UserPathsGraphProps): JSX.Element {
     ? activeNode
     : nodes.find((node) => node.id === selectedEdge.from) ?? activeNode;
   const focused = nodes.length > 3;
+  useLayoutEffect(() => {
+    if (focused && viewport.current !== null) viewport.current.scrollTop = 0;
+  }, [focused, focus?.id]);
   const visible = focused ? edges.filter((edge) => edge.from === focus.id || edge.to === focus.id) : edges;
   const maximum = Math.max(1, ...edges.map((edge) => edge.count));
   const layout = focus === undefined || width === 0
@@ -119,7 +123,7 @@ export function UserPathsGraph(props: UserPathsGraphProps): JSX.Element {
           Paths to and from <strong>{focus.label}</strong>. Select another event to refocus.
         </p>
       )}
-      <div className="user-paths-viewport">
+      <div className="user-paths-viewport" ref={viewport}>
         <div className="user-paths-canvas" ref={canvas} style={{ height: layout?.height }}>
           {layout?.nodes.map((node) => (
             <GraphNodeButton
