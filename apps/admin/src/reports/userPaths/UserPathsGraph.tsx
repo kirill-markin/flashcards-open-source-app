@@ -65,7 +65,7 @@ function GraphArrow(props: Readonly<{
   const count = integer.format(edge.count);
   const label = `${props.from.label} to ${props.to.label}, ${count}`;
   const margin = `calc(${count.length / 2}ch + 12px)`;
-  const width = edge.primary ? 2.5 + 3.5 * Math.sqrt(edge.weight) : 1.2 + 4.5 * edge.weight;
+  const strength = edge.weight ** 0.6;
   const select = (): void => props.onSelect(edge.from, edge.to);
   return (
     <div
@@ -74,8 +74,8 @@ function GraphArrow(props: Readonly<{
       data-incident={props.incident}
       style={{
         "--path-layer": props.layer,
-        "--path-width": `${width}px`,
-        "--path-strength": `${44 + 56 * edge.weight}%`,
+        "--path-width": `${1.2 + 4.8 * strength}px`,
+        "--path-strength": `${44 + 56 * strength}%`,
       } as CSSProperties}
     >
       <svg aria-hidden="true">

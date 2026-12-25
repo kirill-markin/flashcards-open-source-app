@@ -96,12 +96,13 @@
 }
 
 .user-paths-arrow {
-  --ink: color-mix(in srgb, #9fcaff var(--path-strength), var(--panel));
+  --path-color: #92b3dc;
+  --ink: color-mix(in srgb, var(--path-color) var(--path-strength), var(--panel));
   color: color-mix(in srgb, var(--ink) var(--emphasis, 100%), var(--panel));
 }
 
 .user-paths-arrow[data-primary="true"] {
-  --ink: var(--path-primary);
+  --path-color: var(--path-primary);
 }
 
 .user-paths-canvas[data-selected="true"] {
