@@ -1,4 +1,4 @@
-import type { JSX, MouseEventHandler, ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
 import { formatPercentage } from "../funnels/FunnelStepsChart";
 import { userPathEvents, type UserPathEventId } from "./events";
 import type { UserPathCounts, UserPathEdge, UserPathNode } from "./query";
@@ -66,7 +66,6 @@ type TransitionProps = Readonly<{
 export function UserPathsOverview(props: TransitionProps & Readonly<{
   visible: ReadonlyArray<UserPathEdge>;
   hiddenCount: number;
-  onMouseDown: MouseEventHandler<HTMLButtonElement>;
 }>): JSX.Element {
   const { visible, metric, options, onSelectEdge } = props;
   if (visible.length === 0) {
@@ -82,7 +81,7 @@ export function UserPathsOverview(props: TransitionProps & Readonly<{
     label: (
       <button
         type="button" data-testid={`user-paths-transition-${from}-to-${to}`}
-        onMouseDown={props.onMouseDown} onClick={() => onSelectEdge(from, to)}
+        onClick={() => onSelectEdge(from, to)}
       >{stepLabel(from, options.inactiveMinutes)} → {stepLabel(to, options.inactiveMinutes)}</button>
     ),
   }));

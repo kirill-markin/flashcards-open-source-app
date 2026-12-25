@@ -26,9 +26,12 @@ function PathExplorer(props: Readonly<{
   const { inactiveMinutes } = controls.options;
   const inactivity = nodes.find((item) => item.id === "inactive")?.inactivity;
   const hasSelection = nodeId !== null || controls.edge !== null;
-  // Committing on blur would unmount the selection button before its click.
-  function keepMinutesUntilClick(event: MouseEvent<HTMLButtonElement>): void {
-    if (minutes.value !== inactiveMinutes) event.preventDefault();
+  // Committing on blur would unmount the selection target before its click.
+  function keepMinutesUntilClick(event: MouseEvent<HTMLElement>): void {
+    if (minutes.value === inactiveMinutes) return;
+    if (event.target instanceof Element && event.target.closest("button, .user-paths-arrow-hit")) {
+      event.preventDefault();
+    }
   }
   function changeSelection(selection: Pick<UserPathsControls, "nodeId" | "edge">): void {
     if (!minutes.invalid) minutes.setDraft(null);
@@ -37,13 +40,12 @@ function PathExplorer(props: Readonly<{
   const clearSelection = hasSelection && (
     <button
       type="button" className="filter-button filter-button-compact" data-testid="user-paths-clear"
-      onMouseDown={keepMinutesUntilClick}
       onClick={() => changeSelection({ nodeId: null, edge: null })}
     >Clear selection</button>
   );
   if (nodes.length === 0) {
     return (
-      <div className="report-state" role="status" data-testid="user-paths-empty">
+      <div className="report-state" role="status" data-testid="user-paths-empty" onMouseDown={keepMinutesUntilClick}>
         No recorded sessions matched these steps and filters. Try more steps, a wider range or all sessions.
         {clearSelection}
       </div>
@@ -58,7 +60,7 @@ function PathExplorer(props: Readonly<{
 
   function selectNode(id: string): void {
     if (!isUserPathEventId(id)) throw new Error(`Unknown User paths step: ${id}.`);
-    onChange({ ...controls, nodeId: id, edge: null });
+    changeSelection({ nodeId: id, edge: null });
   }
   function selectEdge(from: string, to: string): void {
     if (!isUserPathEventId(from) || !isUserPathEventId(to)) throw new Error(`Unknown User paths arrow: ${from} → ${to}.`);
@@ -95,7 +97,7 @@ function PathExplorer(props: Readonly<{
       {controls.options.eventIds.includes("inactive") && !inactivity && (
         <p className="user-paths-note">No matching session had a confirmed gap of {inactiveMinutes} min within the observed range.</p>
       )}
-      <div className="user-paths-explorer">
+      <div className="user-paths-explorer" onMouseDown={keepMinutesUntilClick}>
         <UserPathsGraph
           nodes={nodes.map((item) => ({ id: item.id, label: stepLabel(item.id, inactiveMinutes), count: item[metric] }))}
           edges={visible.map((item) => ({ from: item.from, to: item.to, count: item[metric] }))}
@@ -110,7 +112,7 @@ function PathExplorer(props: Readonly<{
           {node === null ? (
             <UserPathsOverview
               visible={visible} hiddenCount={hiddenCount} metric={metric} options={controls.options}
-              onMouseDown={keepMinutesUntilClick} onSelectEdge={selectEdge}
+              onSelectEdge={selectEdge}
             />
           ) : (
             <UserPathsDetails
