@@ -6,149 +6,130 @@ export type PositionedNode = GraphNode & Readonly<{
   y: number;
   width: number;
   height: number;
+  column: number;
+  rowSize: number;
+  outward: 1 | -1;
 }>;
 
-export type Curve = Readonly<{ path: string; x: number; y: number }>;
+type Curve = Readonly<{
+  path: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+}>;
+
 type Layout = Readonly<{
+  width: number;
   height: number;
   nodes: ReadonlyArray<PositionedNode>;
-  route: (from: PositionedNode, to: PositionedNode) => Curve;
 }>;
 
-const nodeHeight = 94;
-const loopSpace = 84;
-const inset = 6;
+const nodeHeight = 78;
+const portSpacing = 9;
+const loopWidth = 30;
+const inset = 4;
+export const arrowLength = 10;
+const laneGap = 12;
+const outerPadding = inset + arrowLength + laneGap + 20;
 
-function loop(node: PositionedNode, direction: 1 | -1): Curve {
-  const x = node.x;
-  const y = node.y + direction * (node.height / 2 + inset);
-  const reach = direction * 72;
+// Each peer has two adjacent ports, one per direction. Reserve the middle
+// pair in the outside fan for a loop, even when that edge is filtered out.
+function outerPort(node: PositionedNode, peer: PositionedNode, offset: number): number {
+  const side = Math.sign(peer.column - node.column);
+  const span = (node.rowSize - 1) * portSpacing + loopWidth / 2;
+  const nearer = Math.abs(peer.column - node.column) - 1;
+  return node.x + side * (span - (2 * nearer + offset) * portSpacing);
+}
+
+function innerPort(node: PositionedNode, peer: PositionedNode, offset: number): number {
+  const spacing = Math.min(20, (node.width - 22) / (2 * peer.rowSize - 1));
+  return node.x + (2 * peer.column - peer.rowSize + 1 + offset) * spacing;
+}
+
+function archHeight(distance: number): number {
+  return 24 + 21 * distance;
+}
+
+export function route(from: PositionedNode, to: PositionedNode): Curve {
+  const sameRow = from.outward === to.outward;
+  const direction = sameRow ? from.outward : -from.outward;
+  const targetDirection = sameRow ? to.outward : -to.outward;
+  const distance = Math.abs(to.column - from.column);
+  // Longer arches leave vertically before bending over their shorter neighbors.
+  const stem = sameRow ? 4 + distance * laneGap : 4;
+  const startY = from.y + direction * (nodeHeight / 2 + inset);
+  const y1 = startY + direction * (arrowLength + stem);
+  const targetY = to.y + targetDirection * (nodeHeight / 2 + inset);
+  const endY = targetY + targetDirection * arrowLength;
+  const y2 = endY + targetDirection * stem;
+  let x1: number;
+  let x2: number;
+  let control1: number;
+  let control2: number;
+
+  if (sameRow) {
+    const outer = to.column > from.column;
+    if (distance === 0) {
+      const center = from.x + (2 * from.column - from.rowSize + 1) * portSpacing;
+      x1 = center - loopWidth / 2;
+      x2 = center + loopWidth / 2;
+    } else {
+      x1 = outerPort(from, to, outer ? 1 : 0);
+      x2 = outerPort(to, from, outer ? 1 : 0);
+    }
+    const reach = archHeight(distance) + (outer ? laneGap : 0) - stem;
+    control1 = y1 + direction * reach * 4 / 3;
+    control2 = control1;
+  } else {
+    x1 = innerPort(from, to, direction / 2);
+    x2 = innerPort(to, from, direction / 2);
+    // Keep reciprocal diagonals apart even where their slope is shallow.
+    const bend = Math.sign(from.x - to.x) * 7;
+    control1 = y1 + (y2 - y1) / 3 + bend;
+    control2 = y2 - (y2 - y1) / 3 + bend;
+  }
+
   return {
-    path: `M${x - 24} ${y} c-20 ${reach} 68 ${reach} 48 0`,
-    x,
-    y: y + reach * 0.75,
+    path: `M${x1} ${startY} V${y1} C${x1} ${control1} ${x2} ${control2} ${x2} ${y2} V${endY}`,
+    x: (x1 + x2) / 2,
+    y: (y1 + 3 * (control1 + control2) + y2) / 8,
+    targetX: x2,
+    targetY: (targetY + endY) / 2,
   };
 }
 
-function horizontal(from: PositionedNode, to: PositionedNode, row: number): Curve {
-  const [left, right] = from.x < to.x ? [from, to] : [to, from];
-  const direction = from === left ? 1 : -1;
-  const x1 = left.x + left.width / 2 + inset;
-  const x2 = right.x - right.width / 2 - inset;
-  const midX = (x1 + x2) / 2;
-  const branch = Math.sign(right.y - row);
-  const y1 = row + branch * 22 - direction * (branch === 0 ? 17 : 11);
-  const y2 = right.y - direction * 20;
-  const bend = -direction * 12;
-  const start = `${x1} ${y1}`;
-  const end = `${x2} ${y2}`;
-  const first = `${midX} ${y1 + bend}`;
-  const second = `${midX} ${y2 + bend}`;
+export function layoutGraph(nodes: ReadonlyArray<GraphNode>, availableWidth: number): Layout {
+  if (nodes.length === 0) return { width: 0, height: 0, nodes: [] };
+  const columns = Math.ceil(nodes.length / 2);
+  const bottomSize = nodes.length - columns;
+  const minimum = Math.max(122, (columns - 1) * 2 * portSpacing + loopWidth + 22);
+  const pitch = Math.max(minimum + 16, Math.min(210, availableWidth / columns));
+  const width = pitch * columns;
+  const nodeWidth = Math.min(164, pitch - 16);
+  const top = archHeight(columns - 1) + outerPadding + nodeHeight / 2;
+  const bottom = top + nodeHeight + 98 + 17 * columns;
+  const height = bottomSize === 0
+    ? top + nodeHeight / 2 + 16
+    : bottom + nodeHeight / 2 + archHeight(bottomSize - 1) + outerPadding;
   return {
-    path: direction === 1 ? `M${start} C${first} ${second} ${end}` : `M${end} C${second} ${first} ${start}`,
-    x: midX,
-    y: (y1 + y2) / 2 + bend * 0.75,
-  };
-}
-
-function vertical(from: PositionedNode, to: PositionedNode): Curve {
-  const direction = Math.sign(to.y - from.y);
-  const x = from.x - direction * 50;
-  const start = from.y + direction * (nodeHeight / 2 + inset);
-  const end = to.y - direction * (nodeHeight / 2 + inset);
-  const controlX = x - direction * 16;
-  const midY = (start + end) / 2;
-  return {
-    path: `M${x} ${start} C${controlX} ${midY} ${controlX} ${midY} ${x} ${end}`,
-    x: x - direction * 12,
-    y: midY,
-  };
-}
-
-// On a phone the two outside arcs join the first and last steps around the middle one.
-function outside(from: PositionedNode, to: PositionedNode, width: number): Curve {
-  const side = Math.sign(to.y - from.y);
-  const x = from.x + side * (from.width / 2 + inset);
-  const outerX = side === 1 ? width - 34 : 34;
-  const offset = side * 72;
-  return {
-    path: `M${x} ${from.y} Q${outerX} ${from.y} ${outerX} ${from.y + offset} V${to.y - offset} Q${outerX} ${to.y} ${x} ${to.y}`,
-    x: outerX,
-    y: (from.y + to.y) / 2,
-  };
-}
-
-export function layoutGraph(
-  nodes: ReadonlyArray<GraphNode>,
-  focus: GraphNode,
-  width: number,
-  hasLoops: boolean,
-): Layout {
-  const top = 24 + (hasLoops ? loopSpace : 0);
-  const firstY = top + nodeHeight / 2;
-  const margin = width < 360 ? 6 : 12;
-  const nodeWidth = Math.min(196, Math.floor((width - 112) / 2) - margin, Math.floor(width * 0.31));
-  const leftX = margin + nodeWidth / 2;
-  const rightX = width - leftX;
-  function place(node: GraphNode, x: number, y: number): PositionedNode {
-    return { ...node, x, y, width: nodeWidth, height: nodeHeight };
-  }
-
-  if (nodes.length === 1) {
-    return {
-      height: firstY + nodeHeight / 2 + 24,
-      nodes: [{ ...place(focus, width / 2, firstY), width: 196 }],
-      route: (node) => loop(node, -1),
-    };
-  }
-
-  if (nodes.length > 3) {
-    const focusIndex = nodes.findIndex((node) => node.id === focus.id);
-    const spacing = 114;
-    const span = (nodes.length - 2) * spacing;
-    return {
-      height: firstY + span + nodeHeight / 2 + 24,
-      // Keep DOM order stable so selecting a new focus preserves keyboard focus.
-      nodes: nodes.map((node, index) => {
-        if (index === focusIndex) return { ...place(node, leftX, firstY + span / 2), height: span + nodeHeight };
-        const row = index < focusIndex ? index : index - 1;
-        return place(node, rightX, firstY + row * spacing);
-      }),
-      route: (from, to) => {
-        if (from === to) return loop(from, -1);
-        return horizontal(from, to, from.id === focus.id ? to.y : from.y);
-      },
-    };
-  }
-
-  if (width < 620) {
-    const spacing = nodeHeight + 112 + (hasLoops ? loopSpace : 0);
-    const lastY = firstY + spacing * (nodes.length - 1);
-    return {
-      height: lastY + nodeHeight / 2 + 24,
-      nodes: nodes.map((node, index) => ({
-        ...place(node, width / 2, firstY + index * spacing),
-        width: Math.min(196, width - 144),
-      })),
-      route: (from, to) => {
-        if (from === to) return loop(from, -1);
-        if (Math.abs(to.y - from.y) > spacing) return outside(from, to, width);
-        return vertical(from, to);
-      },
-    };
-  }
-
-  const span = nodes.length === 3 ? 290 : 0;
-  return {
-    height: firstY + span + nodeHeight / 2 + 24 + (hasLoops && span > 0 ? loopSpace : 0),
+    width,
+    height,
+    // Wrap in report order so consecutive steps stay close at both ends.
     nodes: nodes.map((node, index) => {
-      if (index === 0) return place(node, leftX, firstY + span / 2);
-      return place(node, rightX, firstY + (index - 1) * span);
+      const upper = index < columns;
+      const column = upper ? index : nodes.length - index - 1;
+      const rowSize = upper ? columns : bottomSize;
+      return {
+        ...node,
+        column,
+        rowSize,
+        outward: upper ? -1 : 1,
+        x: width / 2 + (column - (rowSize - 1) / 2) * pitch,
+        y: upper ? top : bottom,
+        width: nodeWidth,
+        height: nodeHeight,
+      };
     }),
-    route: (from, to) => {
-      if (from === to) return loop(from, from.y > firstY + span / 2 ? 1 : -1);
-      if (from.x === to.x) return vertical(from, to);
-      return horizontal(from, to, firstY + span / 2);
-    },
   };
 }

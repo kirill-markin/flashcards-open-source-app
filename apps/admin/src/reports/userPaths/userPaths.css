@@ -144,6 +144,22 @@
   font-size: 20px;
 }
 
+.user-paths-ranking {
+  max-height: 65vh;
+  overflow: auto;
+  scroll-padding-top: 40px;
+}
+
+.user-paths-ranking th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+
+.user-paths-details .filter-button {
+  justify-self: start;
+}
+
 .user-paths-details table {
   width: 100%;
   border-collapse: collapse;
@@ -170,7 +186,7 @@
   color: var(--text);
 }
 
-.user-paths-details button {
+.user-paths-details button:not(.filter-button) {
   padding: 0;
   border: 0;
   background: transparent;
@@ -182,7 +198,7 @@
   overflow-wrap: anywhere;
 }
 
-.user-paths-details button:is(:hover, :focus-visible) {
+.user-paths-details button:not(.filter-button):is(:hover, :focus-visible) {
   text-decoration: underline;
 }
 
