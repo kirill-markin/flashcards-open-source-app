@@ -6,7 +6,9 @@ import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.core.content.edit
 import androidx.room.withTransaction
+import com.flashcardsopensourceapp.core.observability.ClientDeviceType
 import com.flashcardsopensourceapp.core.observability.analytics.ProductAnalyticsRevocation
+import com.flashcardsopensourceapp.core.observability.currentClientDeviceType
 import com.flashcardsopensourceapp.data.local.ai.store.aiChatPreferencesName
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.AppLocalSettingsEntity
@@ -202,6 +204,8 @@ class CloudPreferencesStore(
     private val appScope: CoroutineScope?
 ) {
     constructor(context: Context, database: AppDatabase) : this(context, database, null)
+
+    private val applicationContext = context.applicationContext
 
     private val metadataPreferences = CloudMetadataPreferences(
         context.getSharedPreferences(cloudMetadataPreferencesName, Context.MODE_PRIVATE)
@@ -410,22 +414,9 @@ class CloudPreferencesStore(
         }
     }
 
-    fun loadCredentials(): StoredCloudCredentials? {
-        val secrets = credentialStore.load()
-        val refreshToken = secrets.refreshToken ?: return null
-        val idToken = secrets.idToken ?: return null
-        val idTokenExpiresAtMillis = secrets.idTokenExpiresAtMillis ?: return null
-        if (idTokenExpiresAtMillis <= 0L) {
-            return null
-        }
+    fun loadCredentials(): StoredCloudCredentials? = credentialStore.load().storedCredentialsOrNull()
 
-        return StoredCloudCredentials(
-            refreshToken = refreshToken,
-            idToken = idToken,
-            idTokenExpiresAtMillis = idTokenExpiresAtMillis
-        )
-    }
-
+    @Synchronized
     fun saveCredentials(credentials: StoredCloudCredentials) {
         credentialStore.update { secrets ->
             secrets.copy(
@@ -434,6 +425,67 @@ class CloudPreferencesStore(
                 idTokenExpiresAtMillis = credentials.idTokenExpiresAtMillis
             )
         }
+    }
+
+    @Synchronized
+    internal fun saveRefreshedLinkedCredentials(previous: StoredCloudCredentials, refreshed: StoredCloudCredentials) {
+        check(loadCredentials() == previous && loadCloudCredentialRecoveryState() == null) {
+            "Cloud credentials changed during session refresh."
+        }
+        saveCredentials(refreshed)
+    }
+
+    internal suspend fun hasInvalidActiveWorkspaceId(settings: CloudSettings): Boolean {
+        val activeWorkspaceId = settings.activeWorkspaceId ?: return false
+        return database.workspaceDao().loadWorkspaceById(activeWorkspaceId) == null
+    }
+
+    internal suspend fun linkedCredentialRecoveryActiveWorkspaceId(settings: CloudSettings): String? =
+        if (hasInvalidActiveWorkspaceId(settings)) settings.linkedWorkspaceId else settings.activeWorkspaceId
+
+    internal suspend fun markRejectedLinkedCredentials(
+        settings: CloudSettings,
+        configuration: CloudServiceConfiguration,
+        rejected: StoredCloudCredentials
+    ): CloudCredentialRecoveryState? {
+        // A watch gets replacement credentials by handoff and cannot complete phone sign-in recovery.
+        if (currentClientDeviceType(applicationContext) == ClientDeviceType.WATCH) return null
+        val activeWorkspaceId = linkedCredentialRecoveryActiveWorkspaceId(settings)
+        if (database.appLocalSettingsDao().loadSettings()?.toCloudSettings() != settings) return null
+        return saveRejectedLinkedCredentialRecovery(settings, configuration, rejected, activeWorkspaceId)
+    }
+
+    @Synchronized
+    private fun saveRejectedLinkedCredentialRecovery(
+        settings: CloudSettings,
+        configuration: CloudServiceConfiguration,
+        rejected: StoredCloudCredentials,
+        activeWorkspaceId: String?
+    ): CloudCredentialRecoveryState? {
+        if (settings.cloudState != CloudAccountState.LINKED || settings.linkedUserId.isNullOrBlank() ||
+            settings != currentCloudSettings() || configuration != currentServerConfiguration() ||
+            loadCloudCredentialRecoveryState() != null
+        ) return null
+        val secrets = credentialStore.load()
+        if (secrets.pendingGuestUpgrade != null || secrets.storedCredentialsOrNull() != rejected) return null
+
+        val recovery = CloudCredentialRecoveryState(
+            reason = CloudCredentialRecoveryReason.LINKED_CREDENTIALS_MISSING,
+            previousCloudState = settings.cloudState,
+            installationId = settings.installationId,
+            linkedUserId = settings.linkedUserId,
+            linkedWorkspaceId = settings.linkedWorkspaceId,
+            activeWorkspaceId = activeWorkspaceId,
+            linkedEmail = settings.linkedEmail,
+            configurationMode = configuration.mode,
+            apiBaseUrl = configuration.apiBaseUrl,
+            detectedAtMillis = System.currentTimeMillis()
+        )
+        // Keep the account binding and pending sign-in. The checkpoint gates cloud access even if
+        // the process stops between persisting the checkpoint and clearing the rejected token.
+        saveCloudCredentialRecoveryState(recovery)
+        credentialStore.update { it.copy(refreshToken = null, idToken = null, idTokenExpiresAtMillis = null) }
+        return recovery
     }
 
     internal fun credentialsForEmailLink(context: CloudWorkspaceLinkContext): StoredCloudCredentials {
@@ -485,12 +537,14 @@ class CloudPreferencesStore(
         }
     }
 
+    @Synchronized
     fun clearCredentials() {
         credentialStore.clear()
         refreshedLinkCredentials = null
         pendingGuestUpgradeStore.onCredentialsCleared()
     }
 
+    @Synchronized
     fun clearCredentialsRetainingSignInHint() {
         refreshedLinkCredentials = null
         credentialStore.update { secrets ->
@@ -500,6 +554,7 @@ class CloudPreferencesStore(
         pendingGuestUpgradeStore.onCredentialsCleared()
     }
 
+    @Synchronized
     fun updateIdToken(idToken: String, idTokenExpiresAtMillis: Long) {
         credentialStore.update { secrets ->
             secrets.copy(idToken = idToken, idTokenExpiresAtMillis = idTokenExpiresAtMillis)
@@ -1486,6 +1541,13 @@ class CloudPreferencesStore(
             putLong(updatedAtMillisKey, settings.updatedAtMillis)
         }
     }
+}
+
+private fun CloudCredentialSecrets.storedCredentialsOrNull(): StoredCloudCredentials? {
+    val refreshToken = refreshToken ?: return null
+    val idToken = idToken ?: return null
+    val expiresAtMillis = idTokenExpiresAtMillis?.takeIf { it > 0L } ?: return null
+    return StoredCloudCredentials(refreshToken, idToken, expiresAtMillis)
 }
 
 private fun AppLocalSettingsEntity.toCloudSettings(): CloudSettings {

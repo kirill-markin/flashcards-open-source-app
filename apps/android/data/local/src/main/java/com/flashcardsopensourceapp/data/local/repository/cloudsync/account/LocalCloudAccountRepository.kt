@@ -978,7 +978,9 @@ class LocalCloudAccountRepository(
             CloudAccountState.LINKED -> {
                 val refreshedCredentials = resetCoordinator.withAccountDeletionHandling(
                     configuration.apiBaseUrl, requireNotNull(cloudSettings.linkedUserId)
-                ) { preferencesStore.loadLinkedCredentials(configuration, remoteService) }
+                ) {
+                    preferencesStore.loadLinkedCredentials(configuration, cloudSettings, remoteService, operationCoordinator)
+                }
                 AccountContextSession(
                     apiBaseUrl = configuration.apiBaseUrl,
                     authorizationHeader = "Bearer ${refreshedCredentials.idToken}",

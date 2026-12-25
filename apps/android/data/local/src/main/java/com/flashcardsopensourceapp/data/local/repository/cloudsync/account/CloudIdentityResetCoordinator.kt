@@ -123,8 +123,9 @@ class CloudIdentityResetCoordinator(
     internal suspend fun changeServer(change: () -> Unit) {
         resetLocalIdentity({
             identityReplacementBlocker()?.let { error(it) }
-            change()
+            // A failed credential write must leave the credentials bound to their original server.
             cloudPreferencesStore.clearCredentials()
+            change()
         }, carriesCompletedOnboarding = false)
     }
 

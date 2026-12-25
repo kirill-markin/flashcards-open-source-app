@@ -789,6 +789,15 @@ internal class CloudWorkspaceLinkCoordinator(
         authenticatedSession: AuthenticatedCloudSession,
         selectedWorkspace: CloudWorkspaceSummary
     ): CloudWorkspaceSummary {
+        val settings = preferencesStore.requirePersistedCloudSettings()
+        if (settings.cloudState == CloudAccountState.LINKED &&
+            settings.linkedUserId == authenticatedSession.accountSnapshot.userId &&
+            settings.linkedWorkspaceId == selectedWorkspace.workspaceId &&
+            preferencesStore.hasInvalidActiveWorkspaceId(settings) &&
+            database.workspaceDao().loadWorkspaceById(selectedWorkspace.workspaceId) != null
+        ) {
+            preferencesStore.updateActiveWorkspaceId(selectedWorkspace.workspaceId)
+        }
         withContext(Dispatchers.IO) {
             preferencesStore.saveCredentials(authenticatedSession.credentials)
         }
