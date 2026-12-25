@@ -8,7 +8,7 @@ import { isUserPathEventId } from "./events";
 import { loadUserPathsReport, type UserPathsOptions, type UserPathsReport } from "./query";
 import { PathCounts, stepLabel, UserPathsDetails } from "./UserPathsDetails";
 import { UserPathsGraph } from "./UserPathsGraph";
-import { UserPathsToolbar } from "./UserPathsToolbar";
+import { useInactiveMinutesDraft, UserPathsToolbar, type InactiveMinutesDraft } from "./UserPathsToolbar";
 import { parseUserPathsControls, withUserPathsControlSearchParams, type UserPathsControls } from "./userPathsUrl";
 import "./userPaths.css";
 
@@ -16,10 +16,11 @@ type PathSelection = Readonly<{ filters: AnalyticsFilterState; options: UserPath
 
 function PathExplorer(props: Readonly<{
   report: UserPathsReport;
+  minutes: InactiveMinutesDraft;
   controls: UserPathsControls;
   onChange: (controls: UserPathsControls) => void;
 }>): JSX.Element {
-  const { report, controls, onChange } = props;
+  const { report, controls, minutes, onChange } = props;
   const { metric, minimum, nodeId } = controls;
   const { nodes, edges } = report;
   const { inactiveMinutes } = controls.options;
@@ -67,7 +68,17 @@ function PathExplorer(props: Readonly<{
           <span><strong>{inactivity.noReturnPeople.toLocaleString("en-US")}</strong> with no observed return</span>
           <button
             type="button" className="filter-button filter-button-compact" data-testid="user-paths-focus-inactive"
-            onClick={() => selectNode("inactive")}
+            // Committing on blur would unmount this button before the click.
+            onMouseDown={(event) => {
+              if (minutes.value !== inactiveMinutes) event.preventDefault();
+            }}
+            onClick={() => {
+              if (!minutes.invalid) minutes.setDraft(null);
+              onChange({
+                ...controls, options: { ...controls.options, inactiveMinutes: minutes.value },
+                nodeId: "inactive", edge: null,
+              });
+            }}
           >View next steps</button>
           <p>
             Each person counts once after their first matching gap. Returns include hidden activity across sessions and
@@ -106,6 +117,7 @@ export function UserPathsArea(props: Readonly<{
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
 }>): JSX.Element {
   const [controls, setControls] = useState(() => parseUserPathsControls(new URLSearchParams(window.location.search)));
+  const minutes = useInactiveMinutesDraft(controls.options.inactiveMinutes);
   function changeControls(next: UserPathsControls): void {
     setControls(next);
     const params = withUserPathsControlSearchParams(new URLSearchParams(window.location.search), next);
@@ -152,7 +164,7 @@ export function UserPathsArea(props: Readonly<{
           {controls.options.eventIds.includes("inactive") && " Inactivity means a gap in recorded activity. It cannot confirm an app exit."}
         </p>
       </header>
-      <UserPathsToolbar controls={controls} onChange={changeControls} />
+      <UserPathsToolbar minutes={minutes} controls={controls} onChange={changeControls} />
       {!canQuery && (
         <div className="report-state" role="status" data-testid="user-paths-invalid-filters">
           {!hasAppPlatform && <span>Select Web, iOS or Android to see recorded app sessions.</span>}
@@ -170,7 +182,7 @@ export function UserPathsArea(props: Readonly<{
       )}
       {state.status === "ready" && (
         <>
-          <PathExplorer report={state.report} controls={controls} onChange={changeControls} />
+          <PathExplorer minutes={minutes} report={state.report} controls={controls} onChange={changeControls} />
           <p className="user-paths-note" data-testid="user-paths-excluded">
             Timestamp ties affected {state.report.excludedAmbiguousSessions.toLocaleString("en-US")} {state.report.excludedAmbiguousSessions === 1 ? "session" : "sessions"}.
             {" "}Ambiguous steps are omitted and split the path into segments.

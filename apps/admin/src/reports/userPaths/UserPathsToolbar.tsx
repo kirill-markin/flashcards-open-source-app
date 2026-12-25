@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import { useRef, useState, type FocusEvent, type JSX } from "react";
 import { parseAcceptedMinimumCount } from "../../filters/analyticsFilters";
 import { maxInactiveMinutes, maxUserPathEvents, userPathEvents, userPathPresets } from "./events";
 import { userPathSessions, userPathSignInStates, type UserPathsOptions } from "./query";
@@ -28,21 +28,47 @@ function Choice<Value extends string>(props: Readonly<{
   );
 }
 
+export type InactiveMinutesDraft = Readonly<{
+  draft: string | null;
+  setDraft: (value: string | null) => void;
+  invalid: boolean;
+  value: number;
+}>;
+
+export function useInactiveMinutesDraft(inactiveMinutes: number): InactiveMinutesDraft {
+  const [draft, setDraft] = useState<string | null>(null);
+  const minutes = draft === null ? inactiveMinutes : parseAcceptedMinimumCount(draft);
+  const invalid = minutes === undefined || minutes > maxInactiveMinutes;
+  return { draft, setDraft, invalid, value: invalid ? inactiveMinutes : minutes };
+}
+
 function StepPicker(props: Readonly<{
+  minutes: InactiveMinutesDraft;
   options: UserPathsOptions;
   onChange: (options: UserPathsOptions) => void;
   onPreset: (preset: (typeof userPathPresets)[number]) => void;
 }>): JSX.Element {
-  const { options, onChange } = props;
+  const { options, onChange, minutes } = props;
   const { eventIds, crossSessions, inactiveMinutes } = options;
   const [search, setSearch] = useState<string | null>(null);
-  const [invalidMinutes, setInvalidMinutes] = useState<string | null>(null);
-  const preset = userPathPresets.find((item) => item.eventIds.join() === eventIds.join()
-    && item.crossSessions === crossSessions && item.inactiveMinutes === inactiveMinutes);
+  const presetSelect = useRef<HTMLSelectElement>(null);
+  const removeInactive = useRef<HTMLButtonElement>(null);
+  const preset = minutes.invalid || minutes.value !== inactiveMinutes ? undefined
+    : userPathPresets.find((item) => item.eventIds.join() === eventIds.join()
+      && item.crossSessions === crossSessions && item.inactiveMinutes === inactiveMinutes);
   const term = search?.trim().toLowerCase() ?? "";
   const matches = userPathEvents.filter(({ id, label }) => !eventIds.includes(id)
     && (label.toLowerCase().includes(term) || id.includes(term)));
   const atLimit = eventIds.length === maxUserPathEvents;
+
+  function commitMinutes(event: FocusEvent): void {
+    if (minutes.draft === null || minutes.invalid) return;
+    // Focus moves before click/change. Let a preset or removal discard the draft first.
+    const target = event.relatedTarget;
+    if (target !== null && (target === presetSelect.current || target === removeInactive.current)) return;
+    minutes.setDraft(null);
+    if (minutes.value !== inactiveMinutes) onChange({ ...options, inactiveMinutes: minutes.value });
+  }
 
   return (
     <>
@@ -52,12 +78,14 @@ function StepPicker(props: Readonly<{
           <select
             className="funnel-group-by-select"
             data-testid="user-paths-preset"
+            ref={presetSelect}
+            onBlur={commitMinutes}
             value={preset?.id ?? ""}
             onChange={(event) => {
               const next = userPathPresets.find((item) => item.id === event.currentTarget.value);
               if (next === undefined) throw new Error("Unknown User paths preset.");
               setSearch(null);
-              setInvalidMinutes(null);
+              minutes.setDraft(null);
               props.onPreset(next);
             }}
           >
@@ -76,36 +104,36 @@ function StepPicker(props: Readonly<{
             Inactive after
             <input
               type="text" inputMode="numeric" data-testid="user-paths-inactive-minutes"
-              value={invalidMinutes ?? String(inactiveMinutes)} aria-invalid={invalidMinutes !== null}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                const minutes = parseAcceptedMinimumCount(value);
-                if (minutes === undefined || minutes > maxInactiveMinutes) {
-                  setInvalidMinutes(value);
-                  return;
+              value={minutes.draft ?? String(inactiveMinutes)} aria-invalid={minutes.invalid}
+              onChange={(event) => minutes.setDraft(event.currentTarget.value)}
+              onBlur={commitMinutes}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing && !minutes.invalid) {
+                  event.currentTarget.blur();
                 }
-                setInvalidMinutes(null);
-                onChange({ ...options, inactiveMinutes: minutes });
               }}
             />
             min
           </label>
         )}
-        {invalidMinutes !== null && (
+        {minutes.invalid && (
           <span role="alert">Enter 1–{maxInactiveMinutes} whole minutes. Still using {inactiveMinutes} min.</span>
         )}
       </div>
       <div className="user-paths-row user-paths-steps">
         {eventIds.map((id) => {
-          const label = stepLabel(id, inactiveMinutes);
+          // Keep the buttons in place between pointer down and click when blur commits.
+          const label = stepLabel(id, minutes.value);
           return (
             <button
               type="button" className="filter-button filter-button-compact"
               key={id} data-testid={`user-paths-remove-${id}`}
+              ref={id === "inactive" ? removeInactive : null}
+              onBlur={id === "inactive" ? commitMinutes : undefined}
               aria-label={`Remove ${label}`} title={eventIds.length === 1 ? "Keep at least one step" : id}
               disabled={eventIds.length === 1}
               onClick={() => {
-                if (id === "inactive") setInvalidMinutes(null);
+                if (id === "inactive") minutes.setDraft(null);
                 onChange({ ...options, eventIds: eventIds.filter((step) => step !== id) });
               }}
             >{label} ×</button>
@@ -147,6 +175,7 @@ function StepPicker(props: Readonly<{
 }
 
 export function UserPathsToolbar(props: Readonly<{
+  minutes: InactiveMinutesDraft;
   controls: UserPathsControls;
   onChange: (controls: UserPathsControls) => void;
 }>): JSX.Element {
@@ -165,7 +194,7 @@ export function UserPathsToolbar(props: Readonly<{
   return (
     <div className="user-paths-toolbar" data-testid="user-paths-controls">
       <StepPicker
-        options={options} onChange={changeOptions}
+        minutes={props.minutes} options={options} onChange={changeOptions}
         onPreset={({ eventIds, crossSessions, inactiveMinutes }) =>
           onChange({ ...controls, options: { ...options, eventIds, crossSessions, inactiveMinutes }, nodeId: null, edge: null })}
       />
