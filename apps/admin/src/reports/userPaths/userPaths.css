@@ -18,11 +18,16 @@
 .user-paths-row,
 .user-paths-matches,
 .user-paths-summary,
+.user-paths-returns,
 .user-paths-counts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
+}
+
+.user-paths-steps {
+  gap: 6px;
 }
 
 .user-paths-row label {
@@ -49,7 +54,8 @@
 }
 
 .user-paths-toolbar .user-paths-row input[type="text"] {
-  width: 7em;
+  width: 6em;
+  height: 34px;
 }
 
 .user-paths-toolbar [role="alert"] {
@@ -76,18 +82,37 @@
 }
 
 .user-paths-summary,
+.user-paths-returns,
 .user-paths-note {
   margin: 16px 0;
   color: var(--muted);
   font-size: 13px;
 }
 
+.user-paths-returns {
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.user-paths-returns p {
+  margin: 0;
+  flex-basis: 100%;
+  line-height: 1.5;
+}
+
+.user-paths-returns button {
+  color: var(--accent-strong);
+}
+
 .user-paths-counts,
+.user-paths-returns,
 .user-paths-details {
   font-variant-numeric: tabular-nums;
 }
 
 .user-paths-counts strong,
+.user-paths-returns strong,
 .user-paths-details strong {
   color: var(--text);
   font-size: 15px;

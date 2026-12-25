@@ -1,4 +1,6 @@
 export const maxUserPathEvents = 12;
+export const defaultInactiveMinutes = 5;
+export const maxInactiveMinutes = 1440;
 
 // A screen:<surface> id matches only screen_viewed. Other events can carry the same screen.
 export const userPathEvents = [
@@ -27,7 +29,9 @@ export const userPathEvents = [
   { id: "notification_opened", label: "Notification opened" },
   { id: "widget_opened", label: "Widget opened" },
   { id: "navigation_selected", label: "Navigation selected" },
-  { id: "review_card_revealed", label: "Answer revealed" },
+  { id: "review_card_revealed", label: "Answer shown" },
+  { id: "review_answered", label: "Card answered" },
+  { id: "inactive", label: "Inactive" },
   { id: "first_review_onboarding_completed", label: "Onboarding completed" },
   { id: "review_menu_opened", label: "Review menu opened" },
   { id: "review_queue_opened", label: "Review queue opened" },
@@ -67,13 +71,27 @@ export function isUserPathEventId(value: string): value is UserPathEventId {
   return userPathEvents.some((event) => event.id === value);
 }
 
+const sessionSettings = { crossSessions: false, inactiveMinutes: defaultInactiveMinutes } as const;
+
 export const userPathPresets = [
   {
+    id: "journey",
+    label: "User journey",
+    crossSessions: true,
+    inactiveMinutes: defaultInactiveMinutes,
+    eventIds: [
+      "app_opened", "screen:review", "review_card_revealed", "review_answered",
+      "screen:ai", "screen:library", "screen:settings", "manual_card_saved", "inactive",
+    ],
+  },
+  {
+    ...sessionSettings,
     id: "navigation",
     label: "Navigation",
     eventIds: ["screen:review", "screen:ai", "screen:library"],
   },
   {
+    ...sessionSettings,
     id: "onboarding",
     label: "Onboarding",
     eventIds: [
@@ -82,6 +100,7 @@ export const userPathPresets = [
     ],
   },
   {
+    ...sessionSettings,
     id: "ai",
     label: "AI",
     eventIds: [
@@ -90,6 +109,7 @@ export const userPathPresets = [
     ],
   },
   {
+    ...sessionSettings,
     id: "premium",
     label: "Premium",
     eventIds: [
@@ -100,5 +120,7 @@ export const userPathPresets = [
 ] as const satisfies ReadonlyArray<Readonly<{
   id: string;
   label: string;
+  crossSessions: boolean;
+  inactiveMinutes: number;
   eventIds: ReadonlyArray<UserPathEventId>;
 }>>;

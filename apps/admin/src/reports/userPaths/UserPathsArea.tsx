@@ -22,6 +22,8 @@ function PathExplorer(props: Readonly<{
   const { report, controls, onChange } = props;
   const { metric, minimum, nodeId } = controls;
   const { nodes, edges } = report;
+  const { inactiveMinutes } = controls.options;
+  const inactivity = nodes.find((item) => item.id === "inactive")?.inactivity;
   if (nodes.length === 0) {
     return (
       <div className="report-state" role="status" data-testid="user-paths-empty">
@@ -51,27 +53,45 @@ function PathExplorer(props: Readonly<{
       <div className="user-paths-summary" data-testid="user-paths-summary">
         <PathCounts counts={report.total} />
         <span>Select a step or arrow to explore {metric}.</span>
-        {edges.length === 0 && <span>No session has two selected steps after filtering.</span>}
+        {edges.length === 0 && <span>No consecutive selected steps in these paths.</span>}
         {hiddenCount > 0 && (
           <span data-testid="user-paths-hidden">
             {hiddenCount} {hiddenCount === 1 ? "arrow" : "arrows"} below the minimum. Details include all traffic.
           </span>
         )}
       </div>
+      {inactivity && (
+        <div className="user-paths-returns" data-testid="user-paths-returns">
+          <strong>{stepLabel("inactive", inactiveMinutes)}</strong>
+          <span><strong>{inactivity.returnedPeople.toLocaleString("en-US")}</strong> returned</span>
+          <span><strong>{inactivity.noReturnPeople.toLocaleString("en-US")}</strong> with no observed return</span>
+          <button
+            type="button" className="filter-button filter-button-compact" data-testid="user-paths-focus-inactive"
+            onClick={() => selectNode("inactive")}
+          >View next steps</button>
+          <p>
+            Each person counts once after their first matching gap. Returns include hidden activity across sessions and
+            platforms, even without an arrow. Observation ends at the earlier of the range end and report time.
+          </p>
+        </div>
+      )}
+      {controls.options.eventIds.includes("inactive") && !inactivity && (
+        <p className="user-paths-note">No matching session had a confirmed gap of {inactiveMinutes} min within the observed range.</p>
+      )}
       {missingFocus && (
         <p className="user-paths-note" role="status">
-          The selected path has no matches with these filters. Showing {stepLabel(node.id)}.
+          The selected path has no matches with these filters. Showing {stepLabel(node.id, inactiveMinutes)}.
         </p>
       )}
       <div className="user-paths-explorer">
         <UserPathsGraph
-          nodes={nodes.map((item) => ({ id: item.id, label: stepLabel(item.id), count: item[metric] }))}
+          nodes={nodes.map((item) => ({ id: item.id, label: stepLabel(item.id, inactiveMinutes), count: item[metric] }))}
           edges={visible.map((item) => ({ from: item.from, to: item.to, count: item[metric] }))}
           selectedNodeId={node.id} selectedEdge={edge && edge[metric] >= minimum ? edge : null}
           onSelectNode={selectNode} onSelectEdge={selectEdge}
         />
         <UserPathsDetails
-          node={node} edge={edge} edges={edges} metric={metric} minimum={minimum}
+          node={node} edge={edge} edges={edges} metric={metric} minimum={minimum} options={controls.options}
           onSelectNode={selectNode} onSelectEdge={selectEdge}
         />
       </div>
@@ -113,19 +133,24 @@ export function UserPathsArea(props: Readonly<{
       <header className="dashboard-section-header">
         <div className="explained-heading-row">
           <h2>User paths</h2>
-          <ExplanationTip label="How User paths counts sessions" explanationId="user-paths-explanation">
+          <ExplanationTip label="How User paths counts steps and returns" explanationId="user-paths-explanation">
             <ul>
-              <li>Each path stays within one recorded session for one person on one platform. Only trusted app events with a session ID count. Web events need an app version. Server events are excluded.</li>
+              <li>Paths use trusted iOS, Android and web app sessions in the UTC range. Web events need an app version. Paths across sessions can span multiple selected platforms for the same person.</li>
+              <li>Card answered uses uncancelled app review grades recorded by the server. We estimate the session only when one matches the person and platform in the preceding 30 minutes with no known device or OS conflict. A path shows order and cannot identify the card.</li>
+              <li>Inactivity starts after the chosen time without recorded activity. The last activity must belong to one matching session for the gap to appear. Hidden activity, including unassigned answers and sent AI messages, can interrupt a gap or count as a return even outside the selected sessions.</li>
               <li>First means the session containing the earliest recorded app open or screen view across all platforms, even before the date range. Tied first sessions are excluded from First. Later sessions start after that launch.</li>
               <li>New and returning describe the person independently of session order. A new person can have later sessions in the same range.</li>
               <li>App version and sign-in state come from session entry. Country and language filter the person.</li>
-              <li>People and sessions count once per step or arrow. Occurrences count every visit or transition. The median uses all transitions.</li>
-              <li>Only selected steps inside the date range remain. Collapsing repeats keeps the first in each consecutive run. Different selected steps at the same instant exclude that session.</li>
+              <li>People and sessions count once per step or arrow. Arrows use the starting session. Occurrences count every visible visit or transition. The median uses all transitions on the arrow.</li>
+              <li>Collapsing repeats keeps the first in each consecutive run of a selected step. Conflicting steps or sessions at the same instant break the path. Only that instant is omitted.</li>
               {state.status === "ready" && <li>Generated {formatGeneratedAt(state.report.generatedAtUtc)}.</li>}
             </ul>
           </ExplanationTip>
         </div>
-        <p className="state-copy">Each arrow leads to the next selected step in the same session. Other events are skipped.</p>
+        <p className="state-copy">
+          Arrows lead to the next selected step {controls.options.crossSessions ? "for the same person across matching sessions" : "within the same session"}.
+          {controls.options.eventIds.includes("inactive") && " Inactivity means a gap in recorded activity. It cannot confirm an app exit."}
+        </p>
       </header>
       <UserPathsToolbar controls={controls} onChange={changeControls} />
       {!canQuery && (
@@ -135,7 +160,7 @@ export function UserPathsArea(props: Readonly<{
         </div>
       )}
       {canQuery && state.status === "loading" && (
-        <div className="report-state" role="status" data-testid="user-paths-loading">Loading session paths…</div>
+        <div className="report-state" role="status" data-testid="user-paths-loading">Loading user paths…</div>
       )}
       {state.status === "error" && (
         <div className="report-state report-state-error" role="alert" data-testid="user-paths-error">
@@ -147,7 +172,8 @@ export function UserPathsArea(props: Readonly<{
         <>
           <PathExplorer report={state.report} controls={controls} onChange={changeControls} />
           <p className="user-paths-note" data-testid="user-paths-excluded">
-            {state.report.excludedAmbiguousSessions.toLocaleString("en-US")} {state.report.excludedAmbiguousSessions === 1 ? "session" : "sessions"} excluded because different selected steps shared a timestamp.
+            Timestamp ties affected {state.report.excludedAmbiguousSessions.toLocaleString("en-US")} {state.report.excludedAmbiguousSessions === 1 ? "session" : "sessions"}.
+            {" "}Ambiguous steps are omitted and split the path into segments.
           </p>
         </>
       )}

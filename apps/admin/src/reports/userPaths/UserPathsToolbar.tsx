@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 import { parseAcceptedMinimumCount } from "../../filters/analyticsFilters";
-import { maxUserPathEvents, userPathEvents, userPathPresets, type UserPathEventId } from "./events";
+import { maxInactiveMinutes, maxUserPathEvents, userPathEvents, userPathPresets } from "./events";
 import { userPathSessions, userPathSignInStates, type UserPathsOptions } from "./query";
 import { stepLabel } from "./UserPathsDetails";
 import { userPathMetrics, type UserPathsControls } from "./userPathsUrl";
@@ -29,12 +29,16 @@ function Choice<Value extends string>(props: Readonly<{
 }
 
 function StepPicker(props: Readonly<{
-  eventIds: ReadonlyArray<UserPathEventId>;
-  onChange: (eventIds: ReadonlyArray<UserPathEventId>) => void;
+  options: UserPathsOptions;
+  onChange: (options: UserPathsOptions) => void;
+  onPreset: (preset: (typeof userPathPresets)[number]) => void;
 }>): JSX.Element {
-  const { eventIds, onChange } = props;
+  const { options, onChange } = props;
+  const { eventIds, crossSessions, inactiveMinutes } = options;
   const [search, setSearch] = useState<string | null>(null);
-  const preset = userPathPresets.find((item) => item.eventIds.join() === eventIds.join());
+  const [invalidMinutes, setInvalidMinutes] = useState<string | null>(null);
+  const preset = userPathPresets.find((item) => item.eventIds.join() === eventIds.join()
+    && item.crossSessions === crossSessions && item.inactiveMinutes === inactiveMinutes);
   const term = search?.trim().toLowerCase() ?? "";
   const matches = userPathEvents.filter(({ id, label }) => !eventIds.includes(id)
     && (label.toLowerCase().includes(term) || id.includes(term)));
@@ -53,22 +57,57 @@ function StepPicker(props: Readonly<{
               const next = userPathPresets.find((item) => item.id === event.currentTarget.value);
               if (next === undefined) throw new Error("Unknown User paths preset.");
               setSearch(null);
-              onChange(next.eventIds);
+              setInvalidMinutes(null);
+              props.onPreset(next);
             }}
           >
             {preset === undefined && <option value="" disabled>Custom</option>}
             {userPathPresets.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
           </select>
         </label>
+        <Choice
+          label="Paths" testId="user-paths-scope" values={["person", "session"] as const}
+          labels={{ person: "Across sessions", session: "Within each session" }}
+          selected={crossSessions ? "person" : "session"}
+          onSelect={(scope) => onChange({ ...options, crossSessions: scope === "person" })}
+        />
+        {eventIds.includes("inactive") && (
+          <label>
+            Inactive after
+            <input
+              type="text" inputMode="numeric" data-testid="user-paths-inactive-minutes"
+              value={invalidMinutes ?? String(inactiveMinutes)} aria-invalid={invalidMinutes !== null}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                const minutes = parseAcceptedMinimumCount(value);
+                if (minutes === undefined || minutes > maxInactiveMinutes) {
+                  setInvalidMinutes(value);
+                  return;
+                }
+                setInvalidMinutes(null);
+                onChange({ ...options, inactiveMinutes: minutes });
+              }}
+            />
+            min
+          </label>
+        )}
+        {invalidMinutes !== null && (
+          <span role="alert">Enter 1–{maxInactiveMinutes} whole minutes. Still using {inactiveMinutes} min.</span>
+        )}
+      </div>
+      <div className="user-paths-row user-paths-steps">
         {eventIds.map((id) => {
-          const label = stepLabel(id);
+          const label = stepLabel(id, inactiveMinutes);
           return (
             <button
               type="button" className="filter-button filter-button-compact"
               key={id} data-testid={`user-paths-remove-${id}`}
               aria-label={`Remove ${label}`} title={eventIds.length === 1 ? "Keep at least one step" : id}
               disabled={eventIds.length === 1}
-              onClick={() => onChange(eventIds.filter((step) => step !== id))}
+              onClick={() => {
+                if (id === "inactive") setInvalidMinutes(null);
+                onChange({ ...options, eventIds: eventIds.filter((step) => step !== id) });
+              }}
             >{label} ×</button>
           );
         })}
@@ -96,7 +135,7 @@ function StepPicker(props: Readonly<{
                 data-testid={`user-paths-add-${id}`} key={id} title={id}
                 onClick={() => {
                   setSearch(null);
-                  onChange([...eventIds, id]);
+                  onChange({ ...options, eventIds: [...eventIds, id] });
                 }}
               >+ {label}</button>
             ))}
@@ -125,7 +164,11 @@ export function UserPathsToolbar(props: Readonly<{
 
   return (
     <div className="user-paths-toolbar" data-testid="user-paths-controls">
-      <StepPicker eventIds={options.eventIds} onChange={(eventIds) => changeOptions({ ...options, eventIds })} />
+      <StepPicker
+        options={options} onChange={changeOptions}
+        onPreset={({ eventIds, crossSessions, inactiveMinutes }) =>
+          onChange({ ...controls, options: { ...options, eventIds, crossSessions, inactiveMinutes }, nodeId: null, edge: null })}
+      />
       <div className="user-paths-row">
         <Choice
           label="Sessions" testId="user-paths-sessions" values={userPathSessions}
