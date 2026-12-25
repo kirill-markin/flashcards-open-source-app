@@ -45,7 +45,6 @@ import com.flashcardsopensourceapp.data.local.model.ai.OwnOpenAiKeySettings
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatSessionsPageLimit
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
-import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
 import com.flashcardsopensourceapp.data.local.model.sync.preservingLocalAccountIdentity
 import com.flashcardsopensourceapp.data.local.model.ai.buildAiChatRequestContent
@@ -59,7 +58,7 @@ import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGuestSessionCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.GuestCloudSessionRestoreResult
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.refreshExpiredStoredCloudCredentials
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.loadLinkedCredentials
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -445,19 +444,7 @@ class LocalAiChatRepository(
     }
 
     override suspend fun warmUpLinkedSession() {
-        val cloudSettings = preferencesStore.currentCloudSettings()
-        require(cloudSettings.cloudState == CloudAccountState.LINKED) {
-            "AI warm-up requires a linked cloud account."
-        }
-        val configuration = preferencesStore.currentServerConfiguration()
-        val storedCredentials = requireNotNull(preferencesStore.loadCredentials()) {
-            "Cloud account is not signed in."
-        }
-
-        refreshedCredentials(
-            storedCredentials = storedCredentials,
-            authBaseUrl = configuration.authBaseUrl
-        )
+        loadLinkedAiChatSession()
     }
 
     override suspend fun startRun(
@@ -877,14 +864,10 @@ class LocalAiChatRepository(
     }
 
     private suspend fun loadLinkedAiChatSession(): AuthorizedAiChatSession {
+        val settings = preferencesStore.currentCloudSettings()
         val configuration = preferencesStore.currentServerConfiguration()
-        val credentials = refreshedCredentials(
-            storedCredentials = requireNotNull(
-                withContext(Dispatchers.IO) { preferencesStore.loadCredentials() }
-            ) {
-                "Cloud account is not signed in."
-            },
-            authBaseUrl = configuration.authBaseUrl
+        val credentials = preferencesStore.loadLinkedCredentials(
+            configuration, settings, cloudRemoteService, operationCoordinator
         )
         return AuthorizedAiChatSession(
             apiBaseUrl = configuration.apiBaseUrl,
@@ -957,19 +940,6 @@ class LocalAiChatRepository(
         return requireNotNull(workspaceId?.trim()?.ifEmpty { null }) {
             "AI remote request requires an active workspace. Reopen AI from a workspace and try again."
         }
-    }
-
-    private suspend fun refreshedCredentials(
-        storedCredentials: StoredCloudCredentials,
-        authBaseUrl: String
-    ): StoredCloudCredentials {
-        return refreshExpiredStoredCloudCredentials(
-            storedCredentials = storedCredentials,
-            authBaseUrl = authBaseUrl,
-            preferencesStore = preferencesStore,
-            remoteService = cloudRemoteService,
-            operationCoordinator = operationCoordinator
-        )
     }
 }
 

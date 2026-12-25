@@ -8,13 +8,12 @@ import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
-import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isRemoteAccountDeletedError
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.refreshExpiredStoredCloudCredentials
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.loadLinkedCredentials
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -48,9 +47,8 @@ internal class AnalyticsGuestIdentityLinkCoordinator(
             } ?: return@withLock
             val configuration = context.configuration
             val guestSession = context.guestSession
-            val credentials = analyticsGuestIdentityLinkCredentials(
-                configuration = configuration,
-                storedCredentials = context.credentials
+            val credentials = preferencesStore.loadLinkedCredentials(
+                configuration, context.settings, remoteService, operationCoordinator
             )
 
             try {
@@ -105,7 +103,8 @@ internal class AnalyticsGuestIdentityLinkCoordinator(
     }
 
     private fun loadAnalyticsGuestLinkContextOrNull(): AnalyticsGuestLinkContext? {
-        if (preferencesStore.currentCloudSettings().cloudState != CloudAccountState.LINKED ||
+        val settings = preferencesStore.currentCloudSettings()
+        if (settings.cloudState != CloudAccountState.LINKED ||
             preferencesStore.loadCloudCredentialRecoveryState() != null
         ) {
             return null
@@ -113,11 +112,11 @@ internal class AnalyticsGuestIdentityLinkCoordinator(
         val configuration = preferencesStore.currentServerConfiguration()
         val guestSession = guestSessionStore.loadAnySession(configuration = configuration)
             ?.takeIf { session -> session.isAnalyticsOnly } ?: return null
-        val credentials = preferencesStore.loadCredentials() ?: return null
+        if (preferencesStore.loadCredentials() == null) return null
         return AnalyticsGuestLinkContext(
             configuration = configuration,
             guestSession = guestSession,
-            credentials = credentials
+            settings = settings
         )
     }
 
@@ -172,32 +171,6 @@ internal class AnalyticsGuestIdentityLinkCoordinator(
     }
 
     /**
-     * The stored credential for the signed-in account, refreshed only when it has expired.
-     *
-     * Deliberately **not** [CloudSessionProvider.authenticatedSession]. That helper turns a
-     * `410 ACCOUNT_DELETED`, and a `linkedUserId` that does not match the fetched account, into a
-     * `CloudIdentityResetCoordinator` reset — which runs `database.clearAllTables()`. This path
-     * is the only unattended caller in the app: it runs on every app start and after every sign-in,
-     * with no user action behind it and no way back, so it must never reach a destructive reset.
-     * A deleted account is sync's business, and sync answers it by preserving local data.
-     *
-     * The account preferences [CloudSessionProvider.authenticatedSession] also saves are not
-     * written here.
-     */
-    private suspend fun analyticsGuestIdentityLinkCredentials(
-        configuration: CloudServiceConfiguration,
-        storedCredentials: StoredCloudCredentials
-    ): StoredCloudCredentials {
-        return refreshExpiredStoredCloudCredentials(
-            storedCredentials = storedCredentials,
-            authBaseUrl = configuration.authBaseUrl,
-            preferencesStore = preferencesStore,
-            remoteService = remoteService,
-            operationCoordinator = operationCoordinator
-        )
-    }
-
-    /**
      * `409 GUEST_IDENTITY_LINK_UPGRADE_REQUIRED` says the guest owns data only
      * `/guest-auth/upgrade/complete` can transfer, so the stored marker was wrong and is corrected
      * to match the server. The token is kept — dropping it would lose that data's owner.
@@ -240,5 +213,5 @@ internal class AnalyticsGuestIdentityLinkCoordinator(
 private data class AnalyticsGuestLinkContext(
     val configuration: CloudServiceConfiguration,
     val guestSession: StoredGuestAiSession,
-    val credentials: StoredCloudCredentials
+    val settings: CloudSettings
 )

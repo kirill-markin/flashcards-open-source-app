@@ -7,6 +7,7 @@ import com.flashcardsopensourceapp.app.observability.renderSanitizedThrowableLog
 import com.flashcardsopensourceapp.core.observability.AndroidBreadcrumbEvent
 import com.flashcardsopensourceapp.core.observability.AndroidExceptionIssueEvent
 import com.flashcardsopensourceapp.core.observability.shouldCaptureAndroidThrowable
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.network.isLikelyTransientNetworkIoException
 import com.flashcardsopensourceapp.data.local.watch.WatchHandoffReplyResult
 import com.flashcardsopensourceapp.data.local.watch.decodeWatchHandoffRequest
@@ -106,10 +107,9 @@ private fun recordWatchHandoffFailure(
     error: Exception,
     isAlreadyReported: Boolean
 ) {
-    // Startup already reported its own failure, an offline phone fails every watch request the same way, and
-    // the HTTP layer reports what it already observed; none is worth another issue.
     if (
         isAlreadyReported ||
+        error is CloudCredentialRecoveryRequiredException ||
         isTransientNetworkTransportFailure(error = error) ||
         shouldCaptureAndroidThrowable(throwable = error).not()
     ) {
