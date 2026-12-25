@@ -2,11 +2,9 @@
   --path-selection: #55dfcf;
   min-width: 0;
   overflow: clip;
-  container-type: inline-size;
   font-variant-numeric: tabular-nums;
 }
 
-.user-paths-focus,
 .user-paths-empty {
   margin: 0;
   padding: 16px 18px;
@@ -16,27 +14,19 @@
   overflow-wrap: anywhere;
 }
 
-.user-paths-focus strong {
-  color: var(--text);
-}
-
-@container (width < 280px) {
-  .user-paths-viewport {
-    overflow-x: auto;
-  }
+.user-paths-viewport {
+  overflow: auto;
 }
 
 .user-paths-canvas {
   position: relative;
-  min-width: 280px;
-  max-width: 880px;
   margin: auto;
   isolation: isolate;
 }
 
-.user-paths-graph button {
+.user-paths-node {
   position: absolute;
-  z-index: 1;
+  z-index: 4;
   border: 1px solid var(--muted-soft);
   background: var(--bg);
   color: var(--text);
@@ -44,10 +34,15 @@
   font: inherit;
   font-size: 13px;
   font-weight: 700;
+  display: grid;
+  place-items: center;
+  padding: 3px 6px;
+  border-radius: 12px;
+  line-height: 1.2;
 }
 
-.user-paths-graph button:hover,
-.user-paths-graph button:focus-visible {
+.user-paths-node:hover,
+.user-paths-node:focus-visible {
   border-color: var(--text);
 }
 
@@ -56,24 +51,10 @@
   outline-offset: 3px;
 }
 
-.user-paths-node {
-  display: grid;
-  place-items: center;
-  padding: 6px;
-  border-radius: 16px;
-  line-height: 1.2;
-}
-
 .user-paths-node[aria-pressed="true"] {
   border-color: var(--path-selection);
   box-shadow: inset 0 0 0 1px var(--path-selection);
   background: color-mix(in srgb, var(--path-selection) 12%, var(--bg));
-}
-
-.user-paths-node-content {
-  position: sticky;
-  top: 16px;
-  bottom: 16px;
 }
 
 .user-paths-node-label {
@@ -86,7 +67,7 @@
 
 .user-paths-node strong {
   display: block;
-  margin-top: 5px;
+  margin-top: 3px;
   color: var(--muted);
   font-size: 16px;
 }
@@ -96,46 +77,81 @@
 }
 
 .user-paths-arrow {
-  color: #9299ab;
+  color: var(--path-default, #969eb0);
+}
+
+.user-paths-canvas[data-selected="true"] {
+  --path-default: #646b7a;
 }
 
 .user-paths-arrow svg {
   position: absolute;
   inset: 0;
   height: 100%;
+  z-index: var(--path-layer, 0);
   pointer-events: none;
 }
 
 .user-paths-arrow-hit {
   stroke: transparent;
-  stroke-width: 20;
+  stroke-width: 18;
   fill: none;
   pointer-events: stroke;
   cursor: pointer;
 }
 
+/* Leave a keyboard and pointer target on every arrowhead, including at crossings. */
 .user-paths-arrow button {
+  position: absolute;
+  z-index: 3;
   transform: translate(-50%, -50%);
-  min-width: 44px;
-  height: 34px;
-  padding: 0 7px;
-  border-radius: 18px;
-  border-color: currentColor;
-  color: inherit;
-  background: var(--panel);
+  width: 18px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
 }
 
-.user-paths-arrow:hover,
-.user-paths-arrow:focus-within {
-  color: var(--text);
+.user-paths-arrow-count {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  width: max-content;
+  transform: translate(-50%, -50%);
+  padding: 5px 9px;
+  border-radius: 16px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
 }
 
-.user-paths-arrow:has(button[aria-pressed="true"]) {
+.user-paths-arrow:is([data-incident="true"], :has(button[aria-pressed="true"])) {
+  --path-layer: 1;
   color: var(--path-selection);
 }
 
-.user-paths-arrow button[aria-pressed="true"] {
+.user-paths-arrow:is(:hover, :has(button:focus-visible)) {
+  --path-layer: 2;
+  color: var(--text);
+}
+
+.user-paths-arrow button[aria-pressed="true"] + .user-paths-arrow-count {
   background: var(--path-selection);
-  border-color: var(--path-selection);
-  color: var(--bg);
+}
+
+.user-paths-arrow button:focus-visible + .user-paths-arrow-count {
+  --count-x: var(--focus-x);
+  --count-y: var(--focus-y);
+  /* Keep the arrowhead and its focus ring in view alongside the count. */
+  scroll-margin: 38px 8px;
+}
+
+.user-paths-arrow button:focus-visible + .user-paths-arrow-count,
+.user-paths-canvas:not(:has(.user-paths-arrow button:focus-visible)) .user-paths-arrow:hover .user-paths-arrow-count,
+.user-paths-canvas:not(:has(.user-paths-arrow:hover, .user-paths-arrow button:focus-visible))
+  button[aria-pressed="true"] + .user-paths-arrow-count {
+  display: block;
 }

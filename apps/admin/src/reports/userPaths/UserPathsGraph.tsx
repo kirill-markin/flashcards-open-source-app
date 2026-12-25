@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type JSX } from "react";
-import { layoutGraph, type Curve, type GraphEdge, type GraphNode, type PositionedNode } from "./userPathsGraphLayout";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from "react";
+import { arrowLength, layoutGraph, route, type GraphEdge, type GraphNode, type PositionedNode } from "./userPathsGraphLayout";
 import "./userPathsGraph.css";
 
 export type UserPathsGraphProps = Readonly<{
@@ -44,28 +44,35 @@ function GraphArrow(props: Readonly<{
   edge: GraphEdge;
   from: PositionedNode;
   to: PositionedNode;
-  curve: Curve;
+  incident: boolean;
   maximum: number;
   selected: boolean;
   onSelect: UserPathsGraphProps["onSelectEdge"];
 }>): JSX.Element {
   const marker = useId();
-  const { edge, curve } = props;
-  const label = `${props.from.label} to ${props.to.label}, ${integer.format(edge.count)}`;
+  const countLabel = useRef<HTMLSpanElement>(null);
+  const { edge } = props;
+  const curve = route(props.from, props.to);
+  const count = integer.format(edge.count);
+  const label = `${props.from.label} to ${props.to.label}, ${count}`;
+  const margin = `calc(${count.length / 2}ch + 12px)`;
   const select = (): void => props.onSelect(edge.from, edge.to);
   return (
-    <div className="user-paths-arrow">
+    <div className="user-paths-arrow" data-incident={props.incident}>
       <svg aria-hidden="true">
         <defs>
-          <marker id={marker} markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="14" refX="11" refY="7" orient="auto">
-            <path d="M0 0 L12 7 L0 14 Z" fill="currentColor" />
+          <marker
+            id={marker} markerUnits="userSpaceOnUse" markerWidth={arrowLength} markerHeight="9"
+            refX="0" refY="4.5" orient="auto"
+          >
+            <path d={`M0 0 L${arrowLength} 4.5 L0 9 Z`} fill="currentColor" />
           </marker>
         </defs>
         <path
           d={curve.path}
           fill="none"
           stroke="currentColor"
-          strokeWidth={2 + 5 * Math.sqrt(edge.count / props.maximum)}
+          strokeWidth={1 + 4 * Math.sqrt(edge.count / props.maximum)}
           markerEnd={`url(#${marker})`}
         />
         <path className="user-paths-arrow-hit" d={curve.path} onClick={select}>
@@ -78,11 +85,27 @@ function GraphArrow(props: Readonly<{
         aria-pressed={props.selected}
         aria-label={label}
         title={label}
-        style={{ left: curve.x, top: curve.y }}
+        style={{ left: curve.targetX, top: curve.targetY }}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) {
+            countLabel.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }
+        }}
         onClick={select}
+      />
+      <span
+        ref={countLabel}
+        className="user-paths-arrow-count"
+        style={{
+          "--focus-x": `clamp(${margin}, ${curve.targetX}px, 100% - ${margin})`,
+          "--focus-y": `${curve.targetY + Math.sign(curve.targetY - props.to.y) * 32}px`,
+          left: `var(--count-x, clamp(${margin}, ${curve.x}px, 100% - ${margin}))`,
+          top: `var(--count-y, ${curve.y}px)`,
+        } as CSSProperties}
+        aria-hidden="true"
       >
-        {edge.count >= 10000 ? compact.format(edge.count) : integer.format(edge.count)}
-      </button>
+        {count}
+      </span>
     </div>
   );
 }
@@ -90,50 +113,36 @@ function GraphArrow(props: Readonly<{
 export function UserPathsGraph(props: UserPathsGraphProps): JSX.Element {
   const { nodes, edges, selectedNodeId, selectedEdge } = props;
   const viewport = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
-    const element = canvas.current;
+    const element = viewport.current;
     if (element === null) return;
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
 
-  // Selecting an incoming arrow should leave its destination in focus.
-  const activeNode = nodes.find((node) => node.id === selectedNodeId) ?? nodes[0];
-  const focus = selectedEdge === null || selectedEdge.to === activeNode?.id
-    ? activeNode
-    : nodes.find((node) => node.id === selectedEdge.from) ?? activeNode;
-  const focused = nodes.length > 3;
-  useLayoutEffect(() => {
-    if (focused && viewport.current !== null) viewport.current.scrollTop = 0;
-  }, [focused, focus?.id]);
-  const visible = focused ? edges.filter((edge) => edge.from === focus.id || edge.to === focus.id) : edges;
   const maximum = Math.max(1, ...edges.map((edge) => edge.count));
-  const layout = focus === undefined || width === 0
-    ? null
-    : layoutGraph(nodes, focus, width, edges.some((edge) => edge.from === edge.to));
-  const positions = new Map(layout?.nodes.map((node) => [node.id, node]));
+  const layout = layoutGraph(nodes, width);
+  const positions = new Map(layout.nodes.map((node) => [node.id, node]));
 
   return (
     <div className="chart-shell user-paths-graph" data-testid="user-paths-graph" role="group" aria-label="Event paths">
-      {focused && (
-        <p className="user-paths-focus" aria-live="polite">
-          Paths to and from <strong>{focus.label}</strong>. Select another event to refocus.
-        </p>
-      )}
       <div className="user-paths-viewport" ref={viewport}>
-        <div className="user-paths-canvas" ref={canvas} style={{ height: layout?.height }}>
-          {layout?.nodes.map((node) => (
+        <div
+          className="user-paths-canvas"
+          data-selected={selectedNodeId !== null || selectedEdge !== null}
+          style={{ width: layout.width, height: layout.height }}
+        >
+          {layout.nodes.map((node) => (
             <GraphNodeButton
               key={node.id}
               node={node}
-              selected={selectedEdge === null && node.id === (focused ? focus.id : selectedNodeId)}
+              selected={selectedEdge === null && node.id === selectedNodeId}
               onSelect={props.onSelectNode}
             />
           ))}
-          {layout !== null && visible.map((edge) => {
+          {edges.map((edge) => {
             const from = positions.get(edge.from);
             const to = positions.get(edge.to);
             if (from === undefined || to === undefined) {
@@ -145,7 +154,7 @@ export function UserPathsGraph(props: UserPathsGraphProps): JSX.Element {
                 edge={edge}
                 from={from}
                 to={to}
-                curve={layout.route(from, to)}
+                incident={selectedEdge === null && (edge.from === selectedNodeId || edge.to === selectedNodeId)}
                 maximum={maximum}
                 selected={edge.from === selectedEdge?.from && edge.to === selectedEdge.to}
                 onSelect={props.onSelectEdge}
@@ -154,9 +163,9 @@ export function UserPathsGraph(props: UserPathsGraphProps): JSX.Element {
           })}
         </div>
       </div>
-      {visible.length === 0 && (
+      {edges.length === 0 && (
         <p className="user-paths-empty" role="status">
-          {nodes.length === 0 ? "No events to display." : focused ? "No visible paths for this event." : "No visible paths."}
+          {nodes.length === 0 ? "No events to display." : "No visible paths."}
         </p>
       )}
     </div>
