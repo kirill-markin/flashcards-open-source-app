@@ -1,4 +1,4 @@
-import { useCallback, useState, type JSX, type MouseEvent } from "react";
+import { useCallback, useMemo, useState, type JSX, type MouseEvent } from "react";
 import { formatGeneratedAt } from "../../charts/formatting";
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
@@ -24,6 +24,10 @@ function PathExplorer(props: Readonly<{
   const { metric, minimum, nodeId } = controls;
   const { nodes, edges } = report;
   const { inactiveMinutes } = controls.options;
+  const graph = useMemo(() => ({
+    nodes: nodes.map((item) => ({ id: item.id, label: stepLabel(item.id, inactiveMinutes), count: item[metric] })),
+    edges: edges.map((item) => ({ from: item.from, to: item.to, count: item[metric] })),
+  }), [nodes, edges, metric, inactiveMinutes]);
   const inactivity = nodes.find((item) => item.id === "inactive")?.inactivity;
   const hasSelection = nodeId !== null || controls.edge !== null;
   // Committing on blur would unmount the selection target before its click.
@@ -99,8 +103,7 @@ function PathExplorer(props: Readonly<{
       )}
       <div className="user-paths-explorer" onMouseDown={keepMinutesUntilClick}>
         <UserPathsGraph
-          nodes={nodes.map((item) => ({ id: item.id, label: stepLabel(item.id, inactiveMinutes), count: item[metric] }))}
-          edges={visible.map((item) => ({ from: item.from, to: item.to, count: item[metric] }))}
+          graph={graph} minimum={minimum}
           selectedNodeId={node && edge === null ? node.id : null} selectedEdge={visibleEdge}
           onSelectNode={selectNode} onSelectEdge={selectEdge}
         />

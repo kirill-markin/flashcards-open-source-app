@@ -120,14 +120,9 @@
 
 .user-paths-explorer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 34%);
+  grid-template-columns: minmax(0, 1fr) minmax(312px, 25%);
   align-items: start;
-  gap: 24px;
-}
-
-.user-paths-explorer .user-paths-viewport {
-  max-height: 75vh;
-  overflow: auto;
+  gap: 20px;
 }
 
 .user-paths-details {
@@ -202,7 +197,7 @@
   text-decoration: underline;
 }
 
-@media (max-width: 1050px) {
+@media (max-width: 1279px) {
   .user-paths-explorer {
     grid-template-columns: minmax(0, 1fr);
   }

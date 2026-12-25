@@ -1,5 +1,8 @@
 .chart-shell.user-paths-graph {
+  --path-primary: #ff955d;
   --path-selection: #55dfcf;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   overflow: clip;
   font-variant-numeric: tabular-nums;
@@ -14,8 +17,19 @@
   overflow-wrap: anywhere;
 }
 
+.user-paths-pending,
+.user-paths-viewport {
+  grid-area: 1 / 1;
+}
+
 .user-paths-viewport {
   overflow: auto;
+}
+
+@media (max-width: 768px) {
+  .user-paths-viewport {
+    max-height: 75vh;
+  }
 }
 
 .user-paths-canvas {
@@ -32,13 +46,18 @@
   color: var(--text);
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   display: grid;
   place-items: center;
   padding: 3px 6px;
   border-radius: 12px;
   line-height: 1.2;
+}
+
+.user-paths-node[data-primary="true"] {
+  border-color: color-mix(in srgb, var(--path-primary) 72%, var(--panel));
+  background: color-mix(in srgb, var(--path-primary) 9%, var(--bg));
 }
 
 .user-paths-node:hover,
@@ -77,19 +96,35 @@
 }
 
 .user-paths-arrow {
-  color: var(--path-default, #969eb0);
+  --ink: color-mix(in srgb, #9fcaff var(--path-strength), var(--panel));
+  color: color-mix(in srgb, var(--ink) var(--emphasis, 100%), var(--panel));
+}
+
+.user-paths-arrow[data-primary="true"] {
+  --ink: var(--path-primary);
 }
 
 .user-paths-canvas[data-selected="true"] {
-  --path-default: #646b7a;
+  --emphasis: 78%;
 }
 
 .user-paths-arrow svg {
   position: absolute;
   inset: 0;
   height: 100%;
-  z-index: var(--path-layer, 0);
+  z-index: var(--highlight-layer, var(--path-layer));
   pointer-events: none;
+  fill: none;
+}
+
+.user-paths-arrow-gap {
+  stroke: var(--panel);
+  stroke-width: calc(var(--line-width, var(--path-width)) + 3px);
+}
+
+.user-paths-arrow-line {
+  stroke: currentColor;
+  stroke-width: var(--line-width, var(--path-width));
 }
 
 .user-paths-arrow-hit {
@@ -105,8 +140,6 @@
   position: absolute;
   z-index: 3;
   transform: translate(-50%, -50%);
-  width: 18px;
-  height: 24px;
   padding: 0;
   border: none;
   background: transparent;
@@ -117,6 +150,8 @@
   display: none;
   position: absolute;
   z-index: 5;
+  left: clamp(calc(var(--left) + var(--margin)), var(--anchor-x), min(100%, var(--right)) - var(--margin));
+  top: clamp(var(--top) + 16px, var(--anchor-y), min(100%, var(--bottom)) - 16px);
   width: max-content;
   transform: translate(-50%, -50%);
   padding: 5px 9px;
@@ -128,13 +163,20 @@
   pointer-events: none;
 }
 
-.user-paths-arrow:is([data-incident="true"], :has(button[aria-pressed="true"])) {
-  --path-layer: 1;
+.user-paths-arrow[data-incident="true"] {
+  color: color-mix(in srgb, var(--path-selection) var(--path-strength), #245453);
+}
+
+.user-paths-arrow:has(button[aria-pressed="true"]) {
+  --highlight-layer: 1;
+  --line-width: max(4px, var(--path-width));
   color: var(--path-selection);
 }
 
-.user-paths-arrow:is(:hover, :has(button:focus-visible)) {
-  --path-layer: 2;
+.user-paths-canvas:not(:has(.user-paths-arrow button:focus-visible)) .user-paths-arrow:hover,
+.user-paths-arrow:has(button:focus-visible) {
+  --highlight-layer: 2;
+  --line-width: max(4px, var(--path-width));
   color: var(--text);
 }
 
@@ -142,11 +184,17 @@
   background: var(--path-selection);
 }
 
+/* A ranked selection may be outside the viewport. Keep its count on its own route. */
+.user-paths-arrow:not(:hover) button[aria-pressed="true"]:not(:focus-visible) + .user-paths-arrow-count {
+  left: clamp(var(--margin), var(--anchor-x), 100% - var(--margin));
+  top: clamp(16px, var(--anchor-y), 100% - 16px);
+}
+
 .user-paths-arrow button:focus-visible + .user-paths-arrow-count {
-  --count-x: var(--focus-x);
-  --count-y: var(--focus-y);
+  left: clamp(var(--margin), var(--focus-x), 100% - var(--margin));
+  top: clamp(16px, var(--focus-y), 100% - 16px);
   /* Keep the arrowhead and its focus ring in view alongside the count. */
-  scroll-margin: 38px 8px;
+  scroll-margin: 40px 38px;
 }
 
 .user-paths-arrow button:focus-visible + .user-paths-arrow-count,
