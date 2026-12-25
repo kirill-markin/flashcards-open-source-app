@@ -1,6 +1,7 @@
 import type { AdminQueryResponse, AdminQueryRow, AdminQueryValue } from "../../adminApi";
 import { parseActivityCount } from "../reportValues";
 import { isUserPathEventId, type UserPathEventId } from "./events";
+import type { UserPathsOptions } from "./query";
 
 export type UserPathCounts = Readonly<{
   people: number;
@@ -11,6 +12,8 @@ export type UserPathCounts = Readonly<{
 export type UserPathNode = UserPathCounts & Readonly<{
   id: UserPathEventId;
   lastVisible: UserPathCounts;
+  // Each person counts once, by whether any activity followed their first confirmed gap.
+  inactivity: Readonly<{ returnedPeople: number; noReturnPeople: number }> | null;
 }>;
 
 export type UserPathNextStep = UserPathCounts & Readonly<{
@@ -54,7 +57,7 @@ function sumOccurrences(rows: ReadonlyArray<UserPathCounts>): number {
 
 export function parseUserPathsReport(
   response: AdminQueryResponse,
-  eventIds: ReadonlyArray<UserPathEventId>,
+  { eventIds, crossSessions }: UserPathsOptions,
 ): UserPathsReport {
   if (response.resultSets.length !== 1) throw new Error("User paths requires one result set.");
   if (typeof response.executedAtUtc !== "string" || !Number.isFinite(Date.parse(response.executedAtUtc))) {
@@ -68,6 +71,7 @@ export function parseUserPathsReport(
   };
 
   let summary: Pick<UserPathsReport, "total" | "excludedAmbiguousSessions"> | undefined;
+  let terminalCount = 0;
   const nodes: Array<UserPathNode> = [];
   const pairs: Array<Omit<UserPathEdge, "nextSteps">> = [];
   const continuations = new Map<string, Array<UserPathNextStep>>();
@@ -76,13 +80,26 @@ export function parseUserPathsReport(
     if (row.kind === "total") {
       if (summary) throw new Error("User paths returned duplicate totals.");
       summary = { total: counts, excludedAmbiguousSessions: count(row, "excluded_sessions") };
+      terminalCount = count(row, "last_occurrences");
+      const paths = crossSessions ? counts.people : counts.sessions;
+      if (terminalCount < paths || (summary.excludedAmbiguousSessions === 0 && terminalCount !== paths)) {
+        throw new Error("User paths returned invalid path endings.");
+      }
     } else if (row.kind === "node") {
       const people = count(row, "last_people");
       const sessions = count(row, "last_sessions");
-      if (people > sessions || (people === 0 && sessions > 0) || people > counts.people || sessions > counts.sessions) {
+      const occurrences = count(row, "last_occurrences");
+      if (people > sessions || sessions > occurrences || (people === 0 && occurrences > 0)
+        || people > counts.people || sessions > counts.sessions || occurrences > counts.occurrences) {
         throw new Error(`User paths returned invalid last-step counts for ${row.step}.`);
       }
-      nodes.push({ id: readId(row.step), ...counts, lastVisible: { people, sessions, occurrences: sessions } });
+      const id = readId(row.step);
+      const returnedPeople = count(row, "returned_people");
+      if (returnedPeople > counts.people || (id !== "inactive" && returnedPeople > 0)) {
+        throw new Error(`User paths returned invalid return counts for ${id}.`);
+      }
+      const inactivity = id === "inactive" ? { returnedPeople, noReturnPeople: counts.people - returnedPeople } : null;
+      nodes.push({ id, ...counts, lastVisible: { people, sessions, occurrences }, inactivity });
     } else if (row.kind === "edge") {
       const medianSeconds = row.median_seconds;
       if (typeof medianSeconds !== "number" || !Number.isFinite(medianSeconds) || medianSeconds < 0) {
@@ -101,8 +118,9 @@ export function parseUserPathsReport(
 
   const visible = new Set(nodes.map((node) => node.id));
   if (!summary || visible.size !== nodes.length || sumOccurrences(nodes) !== summary.total.occurrences
-    || sumOccurrences(nodes.map((node) => node.lastVisible)) !== summary.total.sessions
-    || sumOccurrences(pairs) + summary.total.sessions !== summary.total.occurrences) {
+    || sumOccurrences(nodes.map((node) => node.lastVisible)) !== terminalCount
+    || nodes.some((node) => sumOccurrences(pairs.filter((pair) => pair.from === node.id))
+      + node.lastVisible.occurrences !== node.occurrences)) {
     throw new Error("User paths totals do not match the visible steps and transitions.");
   }
   const edges = pairs.map((pair): UserPathEdge => {

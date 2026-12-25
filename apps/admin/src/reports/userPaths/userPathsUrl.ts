@@ -1,6 +1,6 @@
 import { parseAcceptedMinimumCount } from "../../filters/analyticsFilters";
 import { readListParam, readSingleParam } from "../../filters/analyticsFiltersUrl";
-import { isUserPathEventId, maxUserPathEvents, type UserPathEventId } from "./events";
+import { isUserPathEventId, maxInactiveMinutes, maxUserPathEvents, type UserPathEventId } from "./events";
 import {
   defaultUserPathsOptions,
   userPathSessions,
@@ -22,8 +22,13 @@ export type UserPathsControls = Readonly<{
 
 export function parseUserPathsControls(params: URLSearchParams): UserPathsControls {
   const events = readListParam(params, "steps");
-  const eventIds = events && events.length > 0 && events.length <= maxUserPathEvents && events.every(isUserPathEventId)
-    ? events : defaultUserPathsOptions.eventIds;
+  const validSteps = events && events.length > 0 && events.length <= maxUserPathEvents && events.every(isUserPathEventId);
+  const eventIds = validSteps ? events : defaultUserPathsOptions.eventIds;
+  const scope = readSingleParam(params, "scope");
+  // Preserve old shared links with explicit client steps. New custom selections always name their scope.
+  const legacySteps = validSteps && !eventIds.includes("inactive") && !eventIds.includes("review_answered");
+  const crossSessions = scope === "person" || (scope !== "session" && !legacySteps && defaultUserPathsOptions.crossSessions);
+  const minutes = parseAcceptedMinimumCount(readSingleParam(params, "inactive-minutes") ?? "");
   const nodeId = eventIds.find((id) => id === readSingleParam(params, "node")) ?? null;
   const pair = readSingleParam(params, "edge")?.split(",");
   const from = eventIds.find((id) => id === pair?.[0]);
@@ -33,6 +38,8 @@ export function parseUserPathsControls(params: URLSearchParams): UserPathsContro
   return {
     options: {
       eventIds,
+      crossSessions,
+      inactiveMinutes: minutes !== undefined && minutes <= maxInactiveMinutes ? minutes : defaultUserPathsOptions.inactiveMinutes,
       sessions: userPathSessions.find((value) => value === readSingleParam(params, "sessions"))
         ?? defaultUserPathsOptions.sessions,
       signInState: userPathSignInStates.find((value) => value === readSingleParam(params, "sign-in"))
@@ -52,9 +59,13 @@ export function withUserPathsControlSearchParams(
 ): URLSearchParams {
   const next = new URLSearchParams(params);
   const { options, metric, minimum, nodeId, edge } = controls;
-  const steps = options.eventIds.join(",");
+  const selected = options.eventIds.join(",");
+  const steps = selected === defaultUserPathsOptions.eventIds.join(",") ? null : selected;
+  const defaultScope = steps === null && options.crossSessions === defaultUserPathsOptions.crossSessions;
   const values = {
-    steps: steps === defaultUserPathsOptions.eventIds.join(",") ? null : steps,
+    steps,
+    scope: defaultScope ? null : options.crossSessions ? "person" : "session",
+    "inactive-minutes": options.inactiveMinutes === defaultUserPathsOptions.inactiveMinutes ? null : String(options.inactiveMinutes),
     sessions: options.sessions === defaultUserPathsOptions.sessions ? null : options.sessions,
     "sign-in": options.signInState === defaultUserPathsOptions.signInState ? null : options.signInState,
     repeats: options.collapseRepeats ? null : "keep",

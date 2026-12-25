@@ -1,3 +1,4 @@
+import { excludedActorIdsSqlLines } from "../../../../backend/src/reviewMetricsSql";
 import { reviewEventCohorts, reviewEventPlatforms, runAdminQuery } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
@@ -6,15 +7,16 @@ import {
   buildAppVersionsFilterSql,
   buildConnectionCountriesActorIdsSqlLines,
   buildEventPlatformsFilterSql,
-  buildExcludedActorSqlLines,
   buildInPredicateSql,
+  buildSubqueryMembershipSql,
   buildTrustedActorRowsFilterSql,
   buildUserCohortsFilterSql,
   isEveryUserCohortSelected,
 } from "../../filters/filterSql";
 import { escapeSqlStringLiteral } from "../../sql";
 import { assertValidDateRange } from "../reportValues";
-import { isUserPathEventId, maxUserPathEvents, userPathPresets, type UserPathEventId } from "./events";
+import { buildPathStepsSql } from "./activitySql";
+import { isUserPathEventId, maxInactiveMinutes, maxUserPathEvents, userPathPresets, type UserPathEventId } from "./events";
 import { parseUserPathsReport, type UserPathsReport } from "./result";
 export type { UserPathCounts, UserPathNode, UserPathEdge, UserPathNextStep, UserPathsReport } from "./result";
 
@@ -26,10 +28,14 @@ export type UserPathsOptions = Readonly<{
   sessions: (typeof userPathSessions)[number];
   signInState: (typeof userPathSignInStates)[number];
   collapseRepeats: boolean;
+  crossSessions: boolean;
+  inactiveMinutes: number;
 }>;
 
 export const defaultUserPathsOptions: UserPathsOptions = {
   eventIds: userPathPresets[0].eventIds,
+  crossSessions: userPathPresets[0].crossSessions,
+  inactiveMinutes: userPathPresets[0].inactiveMinutes,
   sessions: "all",
   signInState: "all",
   collapseRepeats: true,
@@ -52,8 +58,11 @@ function validateInputs(filters: AnalyticsFilterState, options: UserPathsOptions
     }
   }
   if (!userPathSessions.includes(options.sessions) || !userPathSignInStates.includes(options.signInState)
-    || typeof options.collapseRepeats !== "boolean") {
+    || typeof options.collapseRepeats !== "boolean" || typeof options.crossSessions !== "boolean") {
     throw new Error("User paths requires valid session, sign-in and repeat settings.");
+  }
+  if (!Number.isInteger(options.inactiveMinutes) || options.inactiveMinutes < 1 || options.inactiveMinutes > maxInactiveMinutes) {
+    throw new Error(`User paths requires a whole number of inactive minutes from 1 to ${maxInactiveMinutes}.`);
   }
   const { eventIds } = options;
   if (!Array.isArray(eventIds) || eventIds.length < 1 || eventIds.length > maxUserPathEvents
@@ -64,7 +73,7 @@ function validateInputs(filters: AnalyticsFilterState, options: UserPathsOptions
 
 // Only narrowed filters need history. A selected date, platform or step must never promote a later
 // launch to first. Tied first launches in different sessions cannot identify a unique first session.
-function buildHistoryJoinSql(filters: AnalyticsFilterState, options: UserPathsOptions, rangeStart: string): string {
+function buildHistoryFilterSql(filters: AnalyticsFilterState, options: UserPathsOptions, rangeStart: string): string {
   const conditions: Array<string> = [];
   if (!isEveryUserCohortSelected(filters)) {
     conditions.push(buildUserCohortsFilterSql(
@@ -88,7 +97,9 @@ function buildHistoryJoinSql(filters: AnalyticsFilterState, options: UserPathsOp
     "signed-in": "trust_level = 'authenticated_client'",
   };
   const entryVersion = buildAppVersionsFilterSql("app_version", filters.appVersions);
-  return `JOIN (
+  // IS TRUE keeps this an uncorrelated membership test. A join can re-scan all session
+  // history per step when the planner underestimates the number of selected rows.
+  return `AND ((event.actor_id, event.platform, event.session_id) IN (
     WITH sessions AS (
       SELECT actor_id, platform, session_id, MIN(occurred_at) AS entered_at,
         MIN(occurred_at) FILTER (WHERE event_name IN ('app_opened', 'screen_viewed')) AS launch_at,
@@ -104,53 +115,69 @@ function buildHistoryJoinSql(filters: AnalyticsFilterState, options: UserPathsOp
     SELECT actor_id, platform, session_id
     FROM history
     WHERE ${conditions.join("\n      AND ")}
-  ) AS eligible USING (actor_id, platform, session_id)`;
+  )) IS TRUE`;
 }
 
 export function buildUserPathsSql(filters: AnalyticsFilterState, options: UserPathsOptions): string {
   validateInputs(filters, options);
   const { dateRange, connectionCountries, appUiLanguages } = filters;
   const rangeStart = `(${escapeSqlStringLiteral(dateRange.from)}::date::timestamp AT TIME ZONE 'UTC')`;
-  const rangeEnd = `((${escapeSqlStringLiteral(dateRange.to)}::date + 1)::timestamp AT TIME ZONE 'UTC')`;
-  // Membership uses sets: the language source in particular repeats a person once per matching event.
-  const country = connectionCountries.length === 0 ? "" :
-    `AND event.actor_id::text IN (\n${buildConnectionCountriesActorIdsSqlLines(connectionCountries, dateRange).join("\n")}\n  )`;
-  const language = appUiLanguages.length === 0 ? "" :
-    `AND event.actor_id::text IN (\n${buildAppUiLanguagesActorIdsSqlLines(appUiLanguages, dateRange).join("\n")}\n  )`;
+  const rangeEnd = `LEAST(now(), ((${escapeSqlStringLiteral(dateRange.to)}::date + 1)::timestamp AT TIME ZONE 'UTC'))`;
+  const country = connectionCountries.length === 0 ? "" : `AND ${buildSubqueryMembershipSql(
+    "event.actor_id::text", buildConnectionCountriesActorIdsSqlLines(connectionCountries, dateRange),
+  )}`;
+  const language = appUiLanguages.length === 0 ? "" : `AND ${buildSubqueryMembershipSql(
+    "event.actor_id::text", buildAppUiLanguagesActorIdsSqlLines(appUiLanguages, dateRange),
+  )}`;
 
-  return `WITH app_events AS NOT MATERIALIZED (
-  SELECT actor_id, platform, session_id, occurred_at, trust_level, app_version, event_name,
+  const partition = options.crossSessions ? "actor_id" : "actor_id, platform, session_id";
+  // Ambiguous instants break adjacency without discarding either side of the path.
+  // A return exactly at the threshold comes immediately after the derived marker.
+  const order = "occurred_at, (step = 'inactive') DESC";
+
+  // Materialize the shared exclusions once. With narrow filters a nested loop can otherwise
+  // repeat the entire automation history scan for every step.
+  return `WITH excluded(actor_id) AS MATERIALIZED (
+${excludedActorIdsSqlLines.join("\n")}
+), app_events AS NOT MATERIALIZED (
+  SELECT actor_id, platform, session_id::text AS session_id, occurred_at, trust_level, app_version, event_name,
+    device_type, os_name,
     CASE WHEN event_name = 'screen_viewed' THEN 'screen:' || screen ELSE event_name END AS step
   FROM analytics.product_events_resolved
   WHERE origin = 'client' AND actor_id IS NOT NULL AND session_id IS NOT NULL
     AND platform IN ('ios', 'android', 'web') AND (platform <> 'web' OR app_version IS NOT NULL)
     AND ${buildTrustedActorRowsFilterSql("trust_level")}
     AND occurred_at < ${rangeEnd}
-), selected AS (
-  SELECT actor_id, platform, session_id, occurred_at, step
-  FROM app_events AS event
-  ${buildHistoryJoinSql(filters, options, rangeStart)}
-  WHERE occurred_at >= ${rangeStart}
+), ${buildPathStepsSql(options, rangeStart, rangeEnd)}, selected AS (
+  SELECT actor_id, platform, session_id, occurred_at, step, returned
+  FROM steps AS event
+  WHERE session_id IS NOT NULL
+    ${buildHistoryFilterSql(filters, options, rangeStart)}
     AND ${buildEventPlatformsFilterSql("event.platform", filters.eventPlatforms)}
     AND ${buildInPredicateSql("step", options.eventIds)}
     ${country}
     ${language}
-${buildExcludedActorSqlLines("event.actor_id::text").join("\n")}
+    AND NOT EXISTS (SELECT 1 FROM excluded WHERE excluded.actor_id = event.actor_id::text)
 ), instants AS (
-  SELECT selected.*, MIN(step) OVER instant <> MAX(step) OVER instant AS tied
+  SELECT selected.*,
+    MIN(step) OVER instant <> MAX(step) OVER instant
+      OR MIN(platform) OVER instant <> MAX(platform) OVER instant
+      OR MIN(session_id) OVER instant <> MAX(session_id) OVER instant AS tied
   FROM selected
-  WINDOW instant AS (PARTITION BY actor_id, platform, session_id, occurred_at)
+  WINDOW instant AS (PARTITION BY ${partition}, occurred_at, (step = 'inactive'))
 ), checked AS (
-  SELECT instants.*, BOOL_OR(tied) OVER (PARTITION BY actor_id, platform, session_id) AS ambiguous,
-    LAG(step) OVER (PARTITION BY actor_id, platform, session_id ORDER BY occurred_at) AS previous_step
+  SELECT instants.*,
+    COUNT(*) FILTER (WHERE tied) OVER journey AS segment,
+    LAG(CASE WHEN NOT tied THEN step END) OVER journey AS previous_step
   FROM instants
+  WINDOW journey AS (PARTITION BY ${partition} ORDER BY ${order})
 ), paths AS (
-  SELECT actor_id, platform, session_id, step,
+  SELECT actor_id, platform, session_id, step, returned,
     LEAD(step) OVER path AS destination, LEAD(step, 2) OVER path AS next_step,
     EXTRACT(EPOCH FROM (LEAD(occurred_at) OVER path - occurred_at)) AS seconds
   FROM checked
-  WHERE NOT ambiguous${options.collapseRepeats ? " AND step IS DISTINCT FROM previous_step" : ""}
-  WINDOW path AS (PARTITION BY actor_id, platform, session_id ORDER BY occurred_at)
+  WHERE NOT tied${options.collapseRepeats ? " AND step IS DISTINCT FROM previous_step" : ""}
+  WINDOW path AS (PARTITION BY ${partition}, segment ORDER BY ${order})
 )
 SELECT CASE WHEN GROUPING(step) = 1 THEN 'total'
     WHEN GROUPING(destination) = 1 THEN 'node'
@@ -160,10 +187,12 @@ SELECT CASE WHEN GROUPING(step) = 1 THEN 'total'
   COUNT(DISTINCT (actor_id, platform, session_id)) AS sessions,
   COUNT(*) AS occurrences,
   COUNT(DISTINCT actor_id) FILTER (WHERE destination IS NULL) AS last_people,
-  COUNT(*) FILTER (WHERE destination IS NULL) AS last_sessions,
+  COUNT(DISTINCT (actor_id, platform, session_id)) FILTER (WHERE destination IS NULL) AS last_sessions,
+  COUNT(*) FILTER (WHERE destination IS NULL) AS last_occurrences,
+  COUNT(DISTINCT actor_id) FILTER (WHERE returned) AS returned_people,
   percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds) AS median_seconds,
   CASE WHEN GROUPING(step) = 1 THEN (
-    SELECT COUNT(DISTINCT (actor_id, platform, session_id)) FROM checked WHERE ambiguous
+    SELECT COUNT(DISTINCT (actor_id, platform, session_id)) FROM checked WHERE tied
   ) END AS excluded_sessions
 FROM paths
 GROUP BY ROLLUP (step, destination, next_step)
@@ -178,5 +207,5 @@ export async function loadUserPathsReport(
   signal: AbortSignal,
 ): Promise<UserPathsReport> {
   const response = await runAdminQuery(config, buildUserPathsSql(filters, options), signal);
-  return parseUserPathsReport(response, options.eventIds);
+  return parseUserPathsReport(response, options);
 }
