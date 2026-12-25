@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from "react";
+import type { JSX, MouseEventHandler, ReactNode } from "react";
 import { formatPercentage } from "../funnels/FunnelStepsChart";
 import { userPathEvents, type UserPathEventId } from "./events";
 import type { UserPathCounts, UserPathEdge, UserPathNode } from "./query";
@@ -57,15 +57,52 @@ function Breakdown(props: Readonly<{
   );
 }
 
-export function UserPathsDetails(props: Readonly<{
+type TransitionProps = Readonly<{
+  metric: UserPathsControls["metric"];
+  options: UserPathsControls["options"];
+  onSelectEdge: (from: UserPathEventId, to: UserPathEventId) => void;
+}>;
+
+export function UserPathsOverview(props: TransitionProps & Readonly<{
+  visible: ReadonlyArray<UserPathEdge>;
+  hiddenCount: number;
+  onMouseDown: MouseEventHandler<HTMLButtonElement>;
+}>): JSX.Element {
+  const { visible, metric, options, onSelectEdge } = props;
+  if (visible.length === 0) {
+    return (
+      <p role="status">
+        {props.hiddenCount > 0 ? "No arrows meet the minimum. Try a lower count." : "No consecutive selected steps in these paths."}
+      </p>
+    );
+  }
+  const rows = [...visible].sort((a, b) => b[metric] - a[metric]).map(({ from, to, [metric]: count }) => ({
+    key: `${from}>${to}`,
+    count,
+    label: (
+      <button
+        type="button" data-testid={`user-paths-transition-${from}-to-${to}`}
+        onMouseDown={props.onMouseDown} onClick={() => onSelectEdge(from, to)}
+      >{stepLabel(from, options.inactiveMinutes)} → {stepLabel(to, options.inactiveMinutes)}</button>
+    ),
+  }));
+  return (
+    <>
+      <h3>Transitions ({integer.format(rows.length)})</h3>
+      {options.crossSessions && metric === "sessions" && <p>Each arrow counts sessions at its starting step.</p>}
+      <div className="user-paths-ranking">
+        <Breakdown testId="user-paths-transitions" title="From → To" metric={metric} total={null} rows={rows} />
+      </div>
+    </>
+  );
+}
+
+export function UserPathsDetails(props: TransitionProps & Readonly<{
   node: UserPathNode;
   edge: UserPathEdge | null;
   edges: ReadonlyArray<UserPathEdge>;
-  metric: UserPathsControls["metric"];
   minimum: number;
-  options: UserPathsControls["options"];
   onSelectNode: (id: UserPathEventId) => void;
-  onSelectEdge: (from: UserPathEventId, to: UserPathEventId) => void;
 }>): JSX.Element {
   const { node, edge, edges, metric, options } = props;
   const label = (id: UserPathEventId): string => stepLabel(id, options.inactiveMinutes);
@@ -92,7 +129,7 @@ export function UserPathsDetails(props: Readonly<{
   const base = `${integer.format(node[metric])} ${unit(metric, node[metric])} at ${label(node.id)}`;
 
   return (
-    <section className="user-paths-details" data-testid="user-paths-details" aria-live="polite">
+    <>
       {edge === null ? (
         <h3 data-testid="user-paths-node-title">{label(node.id)}</h3>
       ) : (
@@ -143,6 +180,6 @@ export function UserPathsDetails(props: Readonly<{
         <p>People and sessions can appear in several rows. Shares may add up to more than 100%.</p>
       )}
       <p>A segment ends at the last visible step or a timestamp tie. Activity may continue afterward.</p>
-    </section>
+    </>
   );
 }

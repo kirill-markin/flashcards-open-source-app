@@ -1,4 +1,4 @@
-import { useCallback, useState, type JSX } from "react";
+import { useCallback, useState, type JSX, type MouseEvent } from "react";
 import { formatGeneratedAt } from "../../charts/formatting";
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
@@ -6,7 +6,7 @@ import { buildDefaultAnalyticsFilterState, type AnalyticsFilterState } from "../
 import { useReportRange, useSettledReportSelection } from "../levelOneMetrics/useReportRange";
 import { isUserPathEventId } from "./events";
 import { loadUserPathsReport, type UserPathsOptions, type UserPathsReport } from "./query";
-import { PathCounts, stepLabel, UserPathsDetails } from "./UserPathsDetails";
+import { PathCounts, stepLabel, UserPathsDetails, UserPathsOverview } from "./UserPathsDetails";
 import { UserPathsGraph } from "./UserPathsGraph";
 import { useInactiveMinutesDraft, UserPathsToolbar, type InactiveMinutesDraft } from "./UserPathsToolbar";
 import { parseUserPathsControls, withUserPathsControlSearchParams, type UserPathsControls } from "./userPathsUrl";
@@ -25,20 +25,36 @@ function PathExplorer(props: Readonly<{
   const { nodes, edges } = report;
   const { inactiveMinutes } = controls.options;
   const inactivity = nodes.find((item) => item.id === "inactive")?.inactivity;
+  const hasSelection = nodeId !== null || controls.edge !== null;
+  // Committing on blur would unmount the selection button before its click.
+  function keepMinutesUntilClick(event: MouseEvent<HTMLButtonElement>): void {
+    if (minutes.value !== inactiveMinutes) event.preventDefault();
+  }
+  function changeSelection(selection: Pick<UserPathsControls, "nodeId" | "edge">): void {
+    if (!minutes.invalid) minutes.setDraft(null);
+    onChange({ ...controls, options: { ...controls.options, inactiveMinutes: minutes.value }, ...selection });
+  }
+  const clearSelection = hasSelection && (
+    <button
+      type="button" className="filter-button filter-button-compact" data-testid="user-paths-clear"
+      onMouseDown={keepMinutesUntilClick}
+      onClick={() => changeSelection({ nodeId: null, edge: null })}
+    >Clear selection</button>
+  );
   if (nodes.length === 0) {
     return (
       <div className="report-state" role="status" data-testid="user-paths-empty">
         No recorded sessions matched these steps and filters. Try more steps, a wider range or all sessions.
+        {clearSelection}
       </div>
     );
   }
 
-  const selectedNode = nodes.find((item) => item.id === nodeId);
-  const node = selectedNode ?? nodes[0];
   const edge = edges.find((item) => item.from === controls.edge?.from && item.to === controls.edge.to) ?? null;
+  const node = controls.edge !== null && edge === null ? null : nodes.find((item) => item.id === nodeId) ?? null;
   const visible = edges.filter((item) => item[metric] >= minimum);
   const hiddenCount = edges.length - visible.length;
-  const missingFocus = (nodeId !== null && !selectedNode) || (controls.edge !== null && !edge);
+  const visibleEdge = edge && edge[metric] >= minimum ? edge : null;
 
   function selectNode(id: string): void {
     if (!isUserPathEventId(id)) throw new Error(`Unknown User paths step: ${id}.`);
@@ -46,18 +62,17 @@ function PathExplorer(props: Readonly<{
   }
   function selectEdge(from: string, to: string): void {
     if (!isUserPathEventId(from) || !isUserPathEventId(to)) throw new Error(`Unknown User paths arrow: ${from} → ${to}.`);
-    onChange({ ...controls, nodeId: node.id === to ? to : from, edge: { from, to } });
+    changeSelection({ nodeId: node?.id === to ? to : from, edge: { from, to } });
   }
 
   return (
     <>
       <div className="user-paths-summary" data-testid="user-paths-summary">
         <PathCounts counts={report.total} />
-        <span>Select a step or arrow to explore {metric}.</span>
-        {edges.length === 0 && <span>No consecutive selected steps in these paths.</span>}
+        <span>Select a step{visible.length > 0 && " or arrow"} to explore {metric}.</span>
         {hiddenCount > 0 && (
           <span data-testid="user-paths-hidden">
-            {hiddenCount} {hiddenCount === 1 ? "arrow" : "arrows"} below the minimum. Details include all traffic.
+            {hiddenCount} {hiddenCount === 1 ? "arrow" : "arrows"} below the minimum. Step breakdowns include all arrows.
           </span>
         )}
       </div>
@@ -68,17 +83,8 @@ function PathExplorer(props: Readonly<{
           <span><strong>{inactivity.noReturnPeople.toLocaleString("en-US")}</strong> with no observed return</span>
           <button
             type="button" className="filter-button filter-button-compact" data-testid="user-paths-focus-inactive"
-            // Committing on blur would unmount this button before the click.
-            onMouseDown={(event) => {
-              if (minutes.value !== inactiveMinutes) event.preventDefault();
-            }}
-            onClick={() => {
-              if (!minutes.invalid) minutes.setDraft(null);
-              onChange({
-                ...controls, options: { ...controls.options, inactiveMinutes: minutes.value },
-                nodeId: "inactive", edge: null,
-              });
-            }}
+            onMouseDown={keepMinutesUntilClick}
+            onClick={() => changeSelection({ nodeId: "inactive", edge: null })}
           >View next steps</button>
           <p>
             Each person counts once after their first matching gap. Returns include hidden activity across sessions and
@@ -89,22 +95,30 @@ function PathExplorer(props: Readonly<{
       {controls.options.eventIds.includes("inactive") && !inactivity && (
         <p className="user-paths-note">No matching session had a confirmed gap of {inactiveMinutes} min within the observed range.</p>
       )}
-      {missingFocus && (
-        <p className="user-paths-note" role="status">
-          The selected path has no matches with these filters. Showing {stepLabel(node.id, inactiveMinutes)}.
-        </p>
-      )}
       <div className="user-paths-explorer">
         <UserPathsGraph
           nodes={nodes.map((item) => ({ id: item.id, label: stepLabel(item.id, inactiveMinutes), count: item[metric] }))}
           edges={visible.map((item) => ({ from: item.from, to: item.to, count: item[metric] }))}
-          selectedNodeId={node.id} selectedEdge={edge && edge[metric] >= minimum ? edge : null}
+          selectedNodeId={node && edge === null ? node.id : null} selectedEdge={visibleEdge}
           onSelectNode={selectNode} onSelectEdge={selectEdge}
         />
-        <UserPathsDetails
-          node={node} edge={edge} edges={edges} metric={metric} minimum={minimum} options={controls.options}
-          onSelectNode={selectNode} onSelectEdge={selectEdge}
-        />
+        <section className="user-paths-details" data-testid="user-paths-details" aria-live="polite">
+          {clearSelection}
+          {hasSelection && node === null && (
+            <p role="status">The selected {controls.edge ? "arrow" : "step"} has no matches with these filters.</p>
+          )}
+          {node === null ? (
+            <UserPathsOverview
+              visible={visible} hiddenCount={hiddenCount} metric={metric} options={controls.options}
+              onMouseDown={keepMinutesUntilClick} onSelectEdge={selectEdge}
+            />
+          ) : (
+            <UserPathsDetails
+              node={node} edge={edge} edges={edges} metric={metric} minimum={minimum} options={controls.options}
+              onSelectNode={selectNode} onSelectEdge={selectEdge}
+            />
+          )}
+        </section>
       </div>
     </>
   );
