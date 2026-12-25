@@ -66,6 +66,9 @@ function GraphArrow(props: Readonly<{
   const label = `${props.from.label} to ${props.to.label}, ${count}`;
   const margin = `calc(${count.length / 2}ch + 12px)`;
   const strength = edge.weight ** 0.6;
+  const width = 1 + 9 * edge.weight ** 1.2;
+  const headHeight = Math.max(9, width + 3);
+  const headCenter = headHeight / 2;
   const select = (): void => props.onSelect(edge.from, edge.to);
   return (
     <div
@@ -74,17 +77,17 @@ function GraphArrow(props: Readonly<{
       data-incident={props.incident}
       style={{
         "--path-layer": props.layer,
-        "--path-width": `${1.2 + 4.8 * strength}px`,
+        "--path-width": `${width}px`,
         "--path-strength": `${44 + 56 * strength}%`,
       } as CSSProperties}
     >
       <svg aria-hidden="true">
         <defs>
           <marker
-            id={marker} markerUnits="userSpaceOnUse" markerWidth={arrowLength} markerHeight="9"
-            refX="0" refY="4.5" orient="auto"
+            id={marker} markerUnits="userSpaceOnUse" markerWidth={arrowLength} markerHeight={headHeight}
+            refX="0" refY={headCenter} orient="auto"
           >
-            <path d={`M0 0 L${arrowLength} 4.5 L0 9 Z`} fill="currentColor" />
+            <path d={`M0 0 L${arrowLength} ${headCenter} L0 ${headHeight} Z`} fill="currentColor" />
           </marker>
         </defs>
         <path className="user-paths-arrow-gap" d={edge.path} />
