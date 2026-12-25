@@ -16,7 +16,7 @@ import {
 import { settleStudyBatch } from "../../../localDb/sync/studySync";
 import type { SyncPushResult } from "../../../types";
 import { getErrorMessage } from "../../domain";
-import { ensureReviewDeferralSnapshot, pullReviewDeferralSnapshot, recoverAcknowledgedHotWrites } from "./bootstrapHotState";
+import { recoverAcknowledgedHotWrites } from "./bootstrapHotState";
 import {
   matchesReviewModeSyncIssue,
   publishReviewDeferralChanges,
@@ -24,6 +24,7 @@ import {
   reviewModeErrorDetail,
   reviewModeSyncUnavailable,
 } from "./hotSyncEntries";
+import { ensureReviewDeferralSnapshot, pullReviewDeferralSnapshot } from "./reviewDeferralSnapshot";
 import { createEmptyRemoteSyncFlags, mergeRemoteSyncFlags } from "./syncFlags";
 import type { RemoteSyncFlags, ReviewModeSyncIssue, WorkspaceRemoteSyncInput } from "./types";
 

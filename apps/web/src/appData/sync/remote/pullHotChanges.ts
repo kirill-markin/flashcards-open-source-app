@@ -8,7 +8,7 @@ import {
 import { withCancellationWriter } from "../../../localDb/progress/effectiveHistory";
 import { StudySyncChangedError } from "../../../localDb/sync/studySync";
 import { loadStudyState } from "../../../localDb/reviews/studyState";
-import { ensureReviewDeferralSnapshot, rebootstrapHotState, recoverAcknowledgedHotWrites } from "./bootstrapHotState";
+import { rebootstrapHotState, recoverAcknowledgedHotWrites } from "./bootstrapHotState";
 import { syncIncrementalPageSize } from "./constants";
 import {
   publishReviewDeferralChanges,
@@ -16,6 +16,7 @@ import {
   reportReviewModeSyncIssue,
   reviewModeSyncUnavailable,
 } from "./hotSyncEntries";
+import { ensureReviewDeferralSnapshot } from "./reviewDeferralSnapshot";
 import type {
   RemoteSyncFlags,
   WorkspaceRemoteSyncInput,

@@ -58,9 +58,10 @@ import {
 import { useSyncEngine } from "../engine/useSyncEngine";
 import { buildDemoCardText } from "../local/demoCard";
 import { createCardLocally, createOnboardingDemoCardLocally, deleteCardLocally, submitReviewLocally, updateCardLocally, updateDeckLocally } from "../local/syncLocalMutations";
-import { bootstrapHotState, ensureReviewDeferralSnapshot, rebootstrapHotState, recoverAcknowledgedHotWrites } from "./bootstrapHotState";
+import { bootstrapHotState, rebootstrapHotState, recoverAcknowledgedHotWrites } from "./bootstrapHotState";
 import { pullHotChanges } from "./pullHotChanges";
 import { pushOutbox } from "./pushOutbox";
+import { ensureReviewDeferralSnapshot } from "./reviewDeferralSnapshot";
 import { runWorkspaceRemoteSync, type WorkspaceRemoteSyncInput } from "./syncRemote";
 import type { ReviewModeSyncIssue } from "./types";
 
