@@ -3,7 +3,7 @@ import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
 import { buildEventPlatformsFilterSql, buildTrustedActorRowsFilterSql } from "../../filters/filterSql";
 import { escapeSqlStringLiteral } from "../../sql";
 import { assertValidDateRange } from "../reportValues";
-import { studyDepthDayStartHour } from "../studyDepth/query";
+import { reviewEventIdSql, studyDepthDayStartHour } from "../studyDepth/query";
 import { buildOneTimePaymentEventsCteSql, buildPaymentProviderPlatformSql } from "../whoPaidUs/paymentHistorySql";
 import { appOpenDecisionsSql, appOpenOutcomesSql } from "./appOpenDecisions";
 import {
@@ -97,7 +97,7 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
     AND usage.occurred_at >= date_trunc('month', ${rangeStart}, 'UTC')
     AND usage.occurred_at < ${rangeEnd} + ${stepWindow} AND usage.occurred_at <= now()
   ORDER BY actor_id, usage_month, usage.request_id, usage.occurred_at, usage.usage_event_id
-), monthly_turns AS (
+), monthly_turns AS MATERIALIZED (
   SELECT turn.*, row_number() OVER (
     PARTITION BY actor_id, usage_month ORDER BY occurred_at, request_id
   ) AS messages
@@ -115,7 +115,7 @@ function buildActivityCtes(rangeStart: string, rangeEnd: string): string {
     AND ((sent.guest_session_id IS NULL AND turn.messages = 7)
       OR (sent.guest_session_id IS NOT NULL AND run.client_platform IN ('ios', 'android') AND turn.messages = 3))
 ), answer_zones AS (
-  SELECT analytics.derive_server_event_id('review_answered', ARRAY[review_event_id::text]) AS event_id,
+  SELECT ${reviewEventIdSql} AS event_id,
     reviewed_time_zone AS zone FROM content.review_events WHERE reviewed_time_zone IS NOT NULL
   UNION ALL
   SELECT analytics.derive_server_event_id('practice_answered', ARRAY[attempt_id::text]), time_zone
