@@ -35,6 +35,7 @@ private struct ProgressReviewRatingLegendEntry: Identifiable {
 struct ProgressReviewsSection: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let chartDays: [ProgressChartDay]
     let chartPages: [ProgressReviewChartPage]
     /// The rolling last 7 days against the usual, whatever week the chart pages to.
@@ -45,6 +46,8 @@ struct ProgressReviewsSection: View {
     let selectionResetKey: String
     @Binding var pageSelection: ProgressReviewChartPageSelection?
     @State private var selection: ProgressReviewsSelection? = nil
+    /// Room for the top axis label, whose upper half stands above the plot, inside the pager's clipping edge.
+    @ScaledMetric(relativeTo: .caption2) private var axisLabelOverhang: CGFloat = 8
 
     private var gridLineColor: Color {
         if self.colorSchemeContrast == .increased {
@@ -93,6 +96,21 @@ struct ProgressReviewsSection: View {
         }
 
         return self.chartPages[self.selectedPageIndex]
+    }
+
+    private var visiblePageBinding: Binding<String?> {
+        Binding(
+            get: {
+                self.visiblePage?.id
+            },
+            set: { newValue in
+                guard let newValue, newValue != self.visiblePage?.id else {
+                    return
+                }
+
+                self.selectPage(startLocalDate: newValue)
+            }
+        )
     }
 
     private var selectedRating: ReviewRating? {
@@ -158,18 +176,14 @@ struct ProgressReviewsSection: View {
         )
     }
 
-    private var visiblePageUpperBound: Int {
-        guard let visiblePage else {
-            return 1
-        }
-
+    private func pageUpperBound(page: ProgressReviewChartPage) -> Int {
         let maximumReviewCount: Int
         if let selectedRating = self.selectedRating {
-            maximumReviewCount = visiblePage.days.map { day in
+            maximumReviewCount = page.days.map { day in
                 progressReviewRatingCount(day: day, rating: selectedRating)
             }.max() ?? 0
         } else {
-            maximumReviewCount = visiblePage.days.map(\.reviewCount).max() ?? 0
+            maximumReviewCount = page.days.map(\.reviewCount).max() ?? 0
         }
         guard self.selectedRating == nil, let baseline = self.pace.baseline else {
             return progressChartUpperBound(maximumReviewCount: maximumReviewCount)
@@ -180,13 +194,9 @@ struct ProgressReviewsSection: View {
         )
     }
 
-    private var visibleChartSegments: [ProgressReviewChartSegment] {
-        guard let visiblePage else {
-            return []
-        }
-
-        return makeProgressReviewChartSegments(
-            days: visiblePage.days,
+    private func chartSegments(page: ProgressReviewChartPage) -> [ProgressReviewChartSegment] {
+        makeProgressReviewChartSegments(
+            days: page.days,
             selectedRating: self.selectedRating
         )
     }
@@ -282,75 +292,8 @@ struct ProgressReviewsSection: View {
 
             ProgressReviewsPaceRows(pace: self.pace, studyMinutes: self.studyMinutes)
 
-            if let visiblePage = self.visiblePage {
-                Chart {
-                    ForEach(self.visibleChartSegments) { segment in
-                        if segment.count > 0 {
-                            BarMark(
-                                x: .value("Day", segment.day.localDate),
-                                yStart: .value("Start", segment.yStart),
-                                yEnd: .value("End", segment.yEnd)
-                            )
-                            .foregroundStyle(self.segmentForegroundStyle(segment: segment))
-                            .cornerRadius(6)
-                            .accessibilityLabel(
-                                "\(progressCompleteDateLabel(date: segment.day.date, calendar: self.chartCalendar)), \(progressReviewRatingTitle(rating: segment.rating))"
-                            )
-                            .accessibilityValue(segment.count.formatted())
-                        }
-                    }
-                    // The usual daily average, the baseline the pace compares against.
-                    if let baseline = self.pace.baseline, self.selectedRating == nil {
-                        RuleMark(y: .value("Usual", baseline.usualReviewsPerDay))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                            .foregroundStyle(Color.secondary)
-                    }
-                }
-                .chartLegend(.hidden)
-                .chartXSelection(value: self.chartDaySelectionBinding)
-                .chartXScale(domain: visiblePage.xAxisValues)
-                .chartYScale(domain: 0 ... self.visiblePageUpperBound)
-                .chartXAxis {
-                    AxisMarks(values: visiblePage.xAxisValues) { value in
-                        AxisTick()
-                            .foregroundStyle(Color(uiColor: .separator).opacity(0.35))
-                        AxisValueLabel {
-                            if let localDate = value.as(String.self), let day = visiblePage.day(localDate: localDate) {
-                                VStack(spacing: 2) {
-                                    Text(
-                                        progressWeekdayLabel(
-                                            date: day.date,
-                                            calendar: self.chartCalendar
-                                        )
-                                    )
-                                    Text(
-                                        progressReviewChartDayLabel(
-                                            date: day.date,
-                                            calendar: self.chartCalendar
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(position: .leading) {
-                        AxisGridLine()
-                            .foregroundStyle(self.gridLineColor)
-                        AxisTick()
-                            .foregroundStyle(Color(uiColor: .separator).opacity(0.35))
-                        AxisValueLabel()
-                    }
-                }
-                .chartPlotStyle { plotArea in
-                    plotArea.clipShape(RoundedRectangle(cornerRadius: progressReviewPlotCornerRadius))
-                }
-                .chartBackground { chart in
-                    // The opaque Today highlight sits behind the chart's grid lines.
-                    self.reviewPlotBackground(page: visiblePage, chart: chart)
-                }
-                .frame(height: progressChartHeight)
+            if self.visiblePage != nil {
+                self.weekPager
 
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(self.visibleRatingLegendEntries) { entry in
@@ -370,6 +313,121 @@ struct ProgressReviewsSection: View {
         .onChange(of: self.pageSelectionResetToken) { _, _ in
             self.pageSelection = nil
             self.selection = nil
+        }
+    }
+
+    /// One page per week, following the finger; the header's buttons move the same pages.
+    private var weekPager: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(self.chartPages) { page in
+                    self.weekChart(page: page)
+                        // Only the pager slides; a chart that joined the header buttons' animation would redraw on
+                        // every frame of it.
+                        .transaction { $0.animation = nil }
+                        .padding(.top, self.axisLabelOverhang)
+                        .containerRelativeFrame(.horizontal)
+                        // The last axis tick straddles the page edge and would show in the next week.
+                        .clipped()
+                        // VoiceOver stays on the visible week, as the header's buttons change it.
+                        .accessibilityHidden(page.id != self.visiblePage?.id)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: self.visiblePageBinding)
+        .scrollIndicators(.hidden)
+        .frame(height: progressChartHeight + self.axisLabelOverhang)
+        .padding(.top, -self.axisLabelOverhang)
+    }
+
+    private func weekChart(page: ProgressReviewChartPage) -> some View {
+        Chart {
+            ForEach(self.chartSegments(page: page)) { segment in
+                if segment.count > 0 {
+                    BarMark(
+                        x: .value("Day", segment.day.localDate),
+                        yStart: .value("Start", segment.yStart),
+                        yEnd: .value("End", segment.yEnd)
+                    )
+                    .foregroundStyle(self.segmentForegroundStyle(segment: segment))
+                    .cornerRadius(6)
+                    .accessibilityLabel(
+                        "\(progressCompleteDateLabel(date: segment.day.date, calendar: self.chartCalendar)), \(progressReviewRatingTitle(rating: segment.rating))"
+                    )
+                    .accessibilityValue(segment.count.formatted())
+                }
+            }
+            // The usual daily average, the baseline the pace compares against.
+            if let baseline = self.pace.baseline, self.selectedRating == nil {
+                RuleMark(y: .value("Usual", baseline.usualReviewsPerDay))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .chartLegend(.hidden)
+        #if targetEnvironment(macCatalyst)
+        .chartXSelection(value: self.chartDaySelectionBinding)
+        #else
+        // `chartXSelection` takes horizontal drags from the pager; a system long press yields to its swipe.
+        .chartOverlay { chart in
+            GeometryReader { geometry in
+                if let plotFrame = chart.plotFrame {
+                    let plot = geometry[plotFrame]
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(ProgressChartHoldGesture { location in
+                            self.chartDaySelectionBinding.wrappedValue = location.flatMap {
+                                chart.value(atX: $0.x - plot.minX, as: String.self)
+                            }
+                        })
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        #endif
+        .chartXScale(domain: page.xAxisValues)
+        .chartYScale(domain: 0 ... self.pageUpperBound(page: page))
+        .chartXAxis {
+            AxisMarks(values: page.xAxisValues) { value in
+                AxisTick()
+                    .foregroundStyle(Color(uiColor: .separator).opacity(0.35))
+                AxisValueLabel {
+                    if let localDate = value.as(String.self), let day = page.day(localDate: localDate) {
+                        VStack(spacing: 2) {
+                            Text(
+                                progressWeekdayLabel(
+                                    date: day.date,
+                                    calendar: self.chartCalendar
+                                )
+                            )
+                            Text(
+                                progressReviewChartDayLabel(
+                                    date: day.date,
+                                    calendar: self.chartCalendar
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading) {
+                AxisGridLine()
+                    .foregroundStyle(self.gridLineColor)
+                AxisTick()
+                    .foregroundStyle(Color(uiColor: .separator).opacity(0.35))
+                AxisValueLabel()
+            }
+        }
+        .chartPlotStyle { plotArea in
+            plotArea.clipShape(RoundedRectangle(cornerRadius: progressReviewPlotCornerRadius))
+        }
+        .chartBackground { chart in
+            // The opaque Today highlight sits behind the chart's grid lines.
+            self.reviewPlotBackground(page: page, chart: chart)
         }
     }
 
@@ -404,8 +462,7 @@ struct ProgressReviewsSection: View {
             return
         }
 
-        self.selectPage(startLocalDate: self.chartPages[self.selectedPageIndex - 1].startLocalDate)
-        self.selection = nil
+        self.showPage(startLocalDate: self.chartPages[self.selectedPageIndex - 1].startLocalDate)
     }
 
     private func showNextPage() {
@@ -413,11 +470,17 @@ struct ProgressReviewsSection: View {
             return
         }
 
-        self.selectPage(startLocalDate: self.chartPages[self.selectedPageIndex + 1].startLocalDate)
-        self.selection = nil
+        self.showPage(startLocalDate: self.chartPages[self.selectedPageIndex + 1].startLocalDate)
+    }
+
+    private func showPage(startLocalDate: String) {
+        withAnimation(self.reduceMotion ? nil : .snappy) {
+            self.selectPage(startLocalDate: startLocalDate)
+        }
     }
 
     private func selectPage(startLocalDate: String) {
+        self.selection = nil
         self.pageSelection = ProgressReviewChartPageSelection(
             startLocalDate: startLocalDate,
             resetToken: self.pageSelectionResetToken
@@ -441,6 +504,28 @@ struct ProgressReviewsSection: View {
         }
     }
 }
+
+#if !targetEnvironment(macCatalyst)
+/// Reports where a held finger is, then nil once it lifts or the system cancels it.
+private struct ProgressChartHoldGesture: UIGestureRecognizerRepresentable {
+    let onChange: (CGPoint?) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.2
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began, .changed:
+            self.onChange(context.converter.localLocation)
+        default:
+            self.onChange(nil)
+        }
+    }
+}
+#endif
 
 /// "Last 7 days · 13.1 a day ↑ 64%" and the time studied in those days, both rolling, never a calendar week.
 private struct ProgressReviewsPaceRows: View {

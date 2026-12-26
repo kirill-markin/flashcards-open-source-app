@@ -460,11 +460,15 @@ struct AIChatFollowUpTapAnchor: UIViewRepresentable {
 }
 
 /// Text scrolled under the bar controls fades out beneath them, as under any Liquid Glass bar; iOS 18 bars carry
-/// their own material.
+/// their own material. The opaque band both iPad columns share cuts it off cleanly instead, as it cuts the section.
 private struct AIChatTranscriptTopEdgeEffect: ViewModifier {
+    @Environment(\.showsAICompanionBarBackground) private var showsBarBackground
+
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.scrollEdgeEffectStyle(.soft, for: .top)
+            content
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .scrollEdgeEffectHidden(self.showsBarBackground, for: .top)
         } else {
             content
         }
