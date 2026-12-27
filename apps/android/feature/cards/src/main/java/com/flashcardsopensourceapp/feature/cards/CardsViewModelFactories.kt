@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
 import com.flashcardsopensourceapp.core.ui.TransientMessageController
 import com.flashcardsopensourceapp.core.ui.VisibleAppScreenRepository
@@ -23,6 +24,7 @@ import com.flashcardsopensourceapp.feature.cards.library.LibraryViewModel
 import com.flashcardsopensourceapp.feature.cards.list.CardsViewModel
 
 fun createCardsViewModelFactory(
+    analytics: Analytics,
     cardsRepository: CardsRepository,
     workspaceRepository: WorkspaceRepository,
     autoSyncEventRepository: AutoSyncEventRepository,
@@ -33,6 +35,7 @@ fun createCardsViewModelFactory(
         initializer {
             val application = requireApplication()
             CardsViewModel(
+                analytics = analytics,
                 cardsRepository = cardsRepository,
                 autoSyncEventRepository = autoSyncEventRepository,
                 messageController = messageController,
@@ -73,6 +76,7 @@ fun createLibraryViewModelFactory(
 }
 
 fun createCatalogViewModelFactory(
+    analytics: Analytics,
     catalogBrowseIndexRepository: CatalogBrowseIndexRepository,
     catalogDeckPageRepository: CatalogDeckPageRepository,
     messageController: TransientMessageController
@@ -81,6 +85,7 @@ fun createCatalogViewModelFactory(
         initializer {
             val application = requireApplication()
             CatalogViewModel(
+                analytics = analytics,
                 catalogBrowseIndexRepository = catalogBrowseIndexRepository,
                 catalogDeckPageRepository = catalogDeckPageRepository,
                 messageController = messageController,

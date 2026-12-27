@@ -64,6 +64,7 @@ private fun spreadsheetImportViewModel(
     return viewModel(
         viewModelStoreOwner = graphEntry,
         factory = createSpreadsheetImportViewModelFactory(
+            analytics = appGraph.analytics,
             cardsRepository = appGraph.cardsRepository,
             workspaceRepository = appGraph.workspaceRepository,
             technicalErrorController = appGraph.appMessageBus,

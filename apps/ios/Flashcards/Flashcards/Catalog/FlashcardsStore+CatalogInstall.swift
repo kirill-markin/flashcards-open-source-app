@@ -17,10 +17,14 @@ extension FlashcardsStore {
     /// Installs a public deck version into the current workspace with the default options, unless
     /// that workspace already holds the package, then syncs so its cards are local before Review.
     /// A person without a cloud session gets a guest one, the same way AI chat does.
-    func installCatalogDeckIntoCurrentWorkspace(packageVersionId: String) async throws {
+    func installCatalogDeckIntoCurrentWorkspace(
+        packageVersionId: String,
+        onStage: (AnalyticsCatalogInstallStage) -> Void
+    ) async throws {
         let trigger = self.technicalErrorModalCloudSyncTrigger(now: Date())
         let cloudSyncService = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
         let session = try await self.cloudSessionForCatalogInstall(trigger: trigger)
+        onStage(.preview)
         let workspaceId = try requireWorkspaceId(workspace: self.workspace)
         guard workspaceId == session.workspaceId else {
             throw LocalStoreError.validation(
@@ -35,6 +39,7 @@ extension FlashcardsStore {
         var didStartSync = false
         do {
             try await self.withCloudSessionPreservingStableContext(linkedSession: session) { refreshedSession in
+                onStage(.preview)
                 let installContext = try await withCatalogDeckUnavailableMapping(packageVersionId: packageVersionId) {
                     try await cloudSyncService.loadCatalogPackageInstallContext(
                         apiBaseUrl: refreshedSession.apiBaseUrl,
@@ -51,6 +56,7 @@ extension FlashcardsStore {
                     return
                 }
 
+                onStage(.preinstallSync)
                 if refreshedSession.authorization.isGuest,
                    try requireLocalDatabase(database: self.database)
                     .guestFirstCardAdditionAdoption(session: refreshedSession) != nil {
@@ -61,6 +67,7 @@ extension FlashcardsStore {
                     }
                     try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: refreshedSession)
                 }
+                onStage(.install)
                 let installId = UUID().uuidString.lowercased()
                 let installedAt = formatIsoTimestamp(date: Date())
                 let response = try await withCatalogDeckUnavailableMapping(packageVersionId: packageVersionId) {
@@ -90,6 +97,7 @@ extension FlashcardsStore {
                 }
             }
 
+            onStage(.postinstallSync)
             self.syncStatus = .syncing
             didStartSync = true
             // A sync already running may have pulled before the install, so this waits for a new one.
@@ -118,6 +126,55 @@ extension FlashcardsStore {
                 action: "catalog_deck_install"
             )
             throw didCapture ? markTechnicalErrorObserved(error: error) : error
+        }
+    }
+
+    func catalogInstallFailureReason(error: Error, stage: AnalyticsCatalogInstallStage) -> AnalyticsCatalogInstallFailureReason {
+        let source = technicalErrorPresentationSource(error: error)
+        if source is CatalogDeckInstallError { return .packageUnavailable }
+        if isRequestCancellationError(error: source) { return .cancelled }
+        if let code = flashcardsURLErrorCode(error: source, remainingDepth: 4) {
+            switch code {
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: return .offline
+            case .timedOut: return .timeout
+            default: return .networkError
+            }
+        }
+
+        let diagnostics = CloudSyncFailurePolicy.diagnostics(error: source)
+        if diagnostics.backendCode == "WORKSPACE_NOT_FOUND" || diagnostics.backendCode == "WORKSPACE_SELECTION_REQUIRED" {
+            return .workspaceUnavailable
+        }
+        if let status = diagnostics.statusCode {
+            switch status {
+            case 401, 403: return .unauthorized
+            case 408, 504: return .timeout
+            case 409: return .conflict
+            case 429: return .rateLimited
+            case 507: return .storageError
+            case 500...: return .serverError
+            default: return .contractError
+            }
+        }
+
+        switch source {
+        case LocalStoreError.database, LocalStoreError.storageFull:
+            return .storageError
+        case LocalStoreError.validation(let message):
+            if self.cloudCredentialRecoveryState?.reason == .linkedWorkspaceUnavailable,
+               self.isCloudCredentialRecoveryValidation(source) {
+                return .workspaceUnavailable
+            }
+            if self.isCustomGuestWorkspacePaused, message == localizedCustomGuestWorkspacePauseMessage() {
+                return .workspaceUnavailable
+            }
+            return stage == .preview ? .workspaceUnavailable : .contractError
+        case LocalStoreError.uninitialized, LocalStoreError.notFound:
+            return stage == .preview ? .workspaceUnavailable : .contractError
+        case is DecodingError, is EncodingError, is CloudConfigurationError, is CloudSyncError, is CloudAuthError, is GuestCloudAuthError:
+            return .contractError
+        default:
+            return .serverError
         }
     }
 

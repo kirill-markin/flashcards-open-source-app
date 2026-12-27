@@ -1,4 +1,5 @@
 import type { BrowserDeviceType } from "../browserDevice";
+import type { AiImportSourceId } from "../screens/settings/workspace/packages/aiImportSources";
 
 /**
  * Hand-written mirror of the backend product analytics catalog
@@ -23,20 +24,10 @@ import type { BrowserDeviceType } from "../browserDevice";
  * observes neither a sign-in attempt nor its dismissal.
  */
 
-/**
- * Mirrors `productAnalyticsSurfaces` in catalog order. Three values are kept only so the mirror
- * stays comparable to the catalog by eye: `notifications_pre_prompt`, the prompt above that this app
- * does not have, `oauth_consent`, the auth origin's own page, and `settings_legal`, a screen this
- * app does have but never reports under its own value.
- *
- * `signin` and `credential_recovery` are reachable, from `resolveRootGateReport` in `App.tsx`.
- * The email and code steps of signing in do live on the auth service's origin, but the catalog
- * counts the workspace choice as part of the same screen, and this app hosts that; the account-
- * deleted gate that takes over the app root is this client's `credential_recovery`.
- */
 export type AnalyticsSurface =
   | "review"
   | "catalog"
+  | "catalog_deck"
   | "deck_detail"
   | "card_editor"
   | "cards"
@@ -45,11 +36,54 @@ export type AnalyticsSurface =
   | "settings_legal"
   | "settings_later"
   | "settings_practice"
+  | "settings_subscription"
+  | "settings_current_workspace"
+  | "settings_chat_instructions"
+  | "settings_theme"
+  | "settings_accent_color"
+  | "settings_accent_text_color"
+  | "settings_review_animations"
+  | "settings_ai_chat_suggestions"
+  | "settings_app_icon"
+  | "settings_text_size"
+  | "settings_own_openai_key"
+  | "settings_leaderboard_participation"
+  | "settings_analytics"
+  | "settings_offline_media"
+  | "settings_language"
+  | "settings_feedback"
+  | "settings_device"
+  | "settings_access"
+  | "settings_access_detail"
+  | "settings_access_camera"
+  | "settings_access_microphone"
+  | "settings_access_photo_library"
+  | "settings_access_notifications"
+  | "settings_notifications"
+  | "settings_scheduling"
+  | "settings_account"
+  | "settings_account_methods"
+  | "settings_support"
+  | "settings_open_source"
+  | "settings_server"
+  | "settings_agent_connections"
+  | "settings_danger_zone"
+  | "settings_reset_study_progress"
+  | "settings_delete_current_workspace"
+  | "settings_first_review_onboarding"
+  | "settings_first_card_addition_onboarding"
   | "ai"
   | "decks"
   | "deck_editor"
   | "tags"
   | "library"
+  | "library_import"
+  | "library_import_source"
+  | "library_import_nibomo"
+  | "library_import_spreadsheet"
+  | "library_export"
+  | "library_export_nibomo"
+  | "library_export_anki"
   | "signin"
   | "credential_recovery"
   | "oauth_consent"
@@ -310,12 +344,64 @@ export type AnalyticsStorePlacement =
   | "friend_invite"
   | "share_app";
 
-/**
- * `screen` is a top-level event field on the wire, legal on every event and required on the ones
- * the catalog marks `requiresScreen`. Every member below that names a `screen` of its own is one of
- * those; every other event is stamped with the surface the user is on when it is tracked.
- */
+export type AnalyticsImportSource = AiImportSourceId | "nibomo" | "spreadsheet";
+export type AnalyticsExportFormat = "nibomo" | "anki";
+
+const attachmentFormats = [
+  "apkg", "colpkg", "csv", "ofc", "pdf", "md", "txt", "mochi", "xml", "zip", "xlsx", "xls",
+  "json", "docx", "html", "py", "js", "ts", "yaml", "image", "nibomo", "other",
+] as const;
+export type AnalyticsAttachmentFormat = (typeof attachmentFormats)[number];
+
+export function toAnalyticsAttachmentFormat(fileName: string): AnalyticsAttachmentFormat {
+  const extension = /\.([^.\/\\]+)$/u.exec(fileName.trim())?.[1].toLowerCase();
+  switch (extension) {
+    case "htm": return "html";
+    case "markdown": return "md";
+    case "text": return "txt";
+    case "yml": return "yaml";
+    case "png": case "jpeg": case "jpg": case "gif": case "webp": case "heic": case "heif": return "image";
+    default: return attachmentFormats.find((format) => format === extension) ?? "other";
+  }
+}
+
+type AnalyticsFileOrigin =
+  | Readonly<{ origin: "import"; source?: AnalyticsImportSource }>
+  | Readonly<{ origin: "chat"; source?: never }>;
+
+type AnalyticsInteractionEvent = Readonly<{ screen?: AnalyticsSurface }> & (
+  | Readonly<{ name: "import_opened" }>
+  | Readonly<{ name: "import_source_selected"; source: AnalyticsImportSource }>
+  | Readonly<{ name: "import_started"; source: AnalyticsImportSource; fileCount: number }>
+  | Readonly<{ name: "export_opened" }>
+  | Readonly<{ name: "export_format_selected" | "export_started"; format: AnalyticsExportFormat }>
+  | (AnalyticsFileOrigin & Readonly<{ name: "file_picker_opened"; kind: "document" | AnalyticsMediaSource }>)
+  | (AnalyticsFileOrigin & Readonly<{ name: "file_attached"; format: AnalyticsAttachmentFormat; sizeBytes?: number }>)
+  | Readonly<{ name: "catalog_opened"; entryPoint: "review" | "library" }>
+  | Readonly<{ name: "catalog_searched"; queryLength: number; resultCount: number; queryText?: string }>
+  | Readonly<{ name: "catalog_filtered"; resultCount: number }>
+  | Readonly<{ name: "catalog_sorted"; sort: "relevance" | "title" | "newest"; resultCount: number }>
+  | Readonly<{ name: "catalog_deck_opened"; packageSlug: string }>
+  | Readonly<{ name: "library_searched"; queryLength: number; resultCount: number }>
+  | Readonly<{ name: "library_filtered" }>
+  | Readonly<{ name: "library_sorted" }>
+  | Readonly<{ name: "review_filter_selected"; kind: "all_cards" | "deck" | "tags" }>
+  | Readonly<{ name: "review_undo_requested" }>
+  | Readonly<{ name: "review_speech_requested"; side: "front" | "back" }>
+  | Readonly<{ name: "deck_review_requested" }>
+  | Readonly<{ name: "review_card_ai_requested" }>
+  | Readonly<{ name: "chat_review_requested" }>
+  | Readonly<{ name: "chat_suggestions_shown"; count: number }>
+  | Readonly<{ name: "chat_suggestion_selected"; index: number }>
+  | Readonly<{ name: "ai_consent_shown" }>
+  | Readonly<{ name: "chat_new_requested" }>
+  | Readonly<{ name: "chat_history_opened" }>
+  | Readonly<{ name: "chat_switched" }>
+  | Readonly<{ name: "chat_stop_requested" }>
+);
+
 export type AnalyticsEvent =
+  | AnalyticsInteractionEvent
   | Readonly<{ name: "first_review_onboarding_completed"; source: "review" | "settings" }>
   | Readonly<{ name: "first_review_onboarding_reset" }>
   | Readonly<{
@@ -766,6 +852,17 @@ function buildAnalyticsBrowserSignalProperties(signals: AnalyticsBrowserSignals)
   };
 }
 
+// Matches the website's public-catalog query contract. Never truncate a rejected query.
+const publicCatalogQueryPattern =
+  /^[\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd}](?:[\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd} -]{0,62}[\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd}])?$/u;
+
+function requireNonNegativeInteger(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError("Analytics counts, byte sizes and indices must be nonnegative integers.");
+  }
+  return value;
+}
+
 function requireReviewDelaySeconds(seconds: number): number {
   if (Number.isInteger(seconds) === false || seconds < 1 || seconds > 2_147_483_647) {
     throw new RangeError("Review delay must be a whole number of seconds between 1 and 2147483647.");
@@ -791,6 +888,67 @@ function buildReviewActionFailureProperties(event: AnalyticsReviewActionFailure)
 /** Catalog property names are snake_case on the wire; the union carries them as camelCase. */
 export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsEventProperties | null {
   switch (event.name) {
+    case "import_opened":
+    case "export_opened":
+    case "library_filtered":
+    case "library_sorted":
+    case "review_undo_requested":
+    case "deck_review_requested":
+    case "review_card_ai_requested":
+    case "chat_review_requested":
+    case "ai_consent_shown":
+    case "chat_new_requested":
+    case "chat_history_opened":
+    case "chat_switched":
+    case "chat_stop_requested":
+      return null;
+    case "import_source_selected":
+      return { source: event.source };
+    case "import_started":
+      return { source: event.source, file_count: requireNonNegativeInteger(event.fileCount) };
+    case "export_format_selected":
+    case "export_started":
+      return { format: event.format };
+    case "file_picker_opened":
+    case "file_attached":
+      return {
+        origin: event.origin,
+        ...(event.origin === "import" && event.source !== undefined ? { source: event.source } : {}),
+        ...(event.name === "file_picker_opened" ? { kind: event.kind } : {
+          format: attachmentFormats.includes(event.format) ? event.format : "other",
+          ...(event.sizeBytes === undefined ? {} : { size_bytes: requireNonNegativeInteger(event.sizeBytes) }),
+        }),
+      };
+    case "catalog_opened":
+      return { entry_point: event.entryPoint };
+    case "catalog_searched":
+    case "library_searched": {
+      const query = event.name === "catalog_searched"
+        ? event.queryText?.trim().toLowerCase().replace(/\s+/gu, " ")
+        : undefined;
+      return {
+        query_length: requireNonNegativeInteger(event.queryLength),
+        result_count: requireNonNegativeInteger(event.resultCount),
+        ...(query !== undefined && publicCatalogQueryPattern.test(query) ? { query_text: query } : {}),
+      };
+    }
+    case "catalog_filtered":
+      return { result_count: requireNonNegativeInteger(event.resultCount) };
+    case "catalog_sorted":
+      return { sort: event.sort, result_count: requireNonNegativeInteger(event.resultCount) };
+    case "catalog_deck_opened":
+      if (!analyticsCatalogSlugPattern.test(event.packageSlug)) {
+        throw new RangeError("Catalog analytics requires a valid public package slug.");
+      }
+      return { package_slug: event.packageSlug };
+    case "review_filter_selected":
+      return { kind: event.kind };
+    case "review_speech_requested":
+      return { side: event.side };
+    case "chat_suggestions_shown":
+      return { count: requireNonNegativeInteger(event.count) };
+    case "chat_suggestion_selected":
+      return { index: requireNonNegativeInteger(event.index) };
     case "first_review_onboarding_completed":
       return { source: event.source };
     case "first_review_onboarding_reset":

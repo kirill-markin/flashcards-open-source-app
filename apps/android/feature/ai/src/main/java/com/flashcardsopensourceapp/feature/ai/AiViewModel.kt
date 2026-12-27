@@ -346,8 +346,8 @@ class AiViewModel(
         chatRuntime.warmUpLinkedSessionIfNeeded(resumeDiagnostics = null)
     }
 
-    fun addPendingAttachment(attachment: com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment) {
-        chatRuntime.addPendingAttachment(attachment = attachment)
+    fun addPendingAttachment(attachment: com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment): Boolean {
+        return chatRuntime.addPendingAttachment(attachment = attachment)
     }
 
     fun importPendingAttachment(

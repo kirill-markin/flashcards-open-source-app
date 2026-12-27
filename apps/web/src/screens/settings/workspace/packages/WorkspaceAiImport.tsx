@@ -1,5 +1,5 @@
-import { useState, type ReactElement } from "react";
-import { track } from "../../../../analytics";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { toAnalyticsAttachmentFormat, track } from "../../../../analytics";
 import { useAppData } from "../../../../appData";
 import { useAppErrorDialog } from "../../../../appError/AppErrorContext";
 import { normalizeChatAttachmentFileMediaType } from "../../../../chat/attachments/attachmentMediaTypes";
@@ -40,13 +40,21 @@ export function WorkspaceAiImport({ source }: WorkspaceAiImportProps): ReactElem
   const { isSessionVerified } = useAppData();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
   const { t, formatNumber } = useI18n();
-  const { isOpening, errorMessage, start } = useOpenAiImportChat();
+  const { isOpening, errorMessage, start } = useOpenAiImportChat(source);
   const [attachments, setAttachments] = useState<ReadonlyArray<BinaryPendingAttachment>>([]);
   const [pastedText, setPastedText] = useState("");
   const [selectionError, setSelectionError] = useState("");
   const [isValidating, setIsValidating] = useState(false);
   const isDisabled = !isSessionVerified || isOpening || isValidating || indexedDbOpenRecoveryState.hasFailed();
   const canStart = source.inputKind === "text" ? pastedText.trim() !== "" : attachments.length > 0;
+
+  const scopeActiveRef = useRef(false);
+  useLayoutEffect(() => {
+    scopeActiveRef.current = true;
+    return () => {
+      scopeActiveRef.current = false;
+    };
+  }, []);
 
   function fileTooLargeMessage(fileName: string): string {
     return t("workspaceImport.ai.fileTooLarge", {
@@ -97,6 +105,9 @@ export function WorkspaceAiImport({ source }: WorkspaceAiImportProps): ReactElem
           return;
         }
       }
+      if (!scopeActiveRef.current) {
+        return;
+      }
       setAttachments([
         ...attachments,
         ...files.map((file): BinaryPendingAttachment => ({
@@ -106,6 +117,16 @@ export function WorkspaceAiImport({ source }: WorkspaceAiImportProps): ReactElem
           blob: file,
         })),
       ]);
+      for (const file of files) {
+        track({
+          name: "file_attached",
+          screen: "library_import_source",
+          origin: "import",
+          source: fileSource.id,
+          format: toAnalyticsAttachmentFormat(file.name),
+          sizeBytes: file.size,
+        });
+      }
     } finally {
       setIsValidating(false);
     }
@@ -160,6 +181,7 @@ export function WorkspaceAiImport({ source }: WorkspaceAiImportProps): ReactElem
           </label>
         ) : (
           <WorkspaceImportFileField
+            source={source.id}
             accept={source.extensions.map((extension) => `.${extension}`).join(",")}
             multiple
             label={t("workspaceImport.ai.chooseFiles")}

@@ -62,6 +62,7 @@ import com.flashcardsopensourceapp.app.notifications.hasNotificationPermission
 import com.flashcardsopensourceapp.app.widget.WidgetTapDestination
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCardCreateEntryPoint
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCatalogEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNavigationEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermission
@@ -347,7 +348,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
             fun trackShortcut(destination: TopLevelDestination, entryPoint: AnalyticsNavigationEntryPoint) {
                 trackNavigationSelection(
                     analytics = appGraph.analytics,
-                    sourceRoute = navController.currentDestination?.route,
+                    sourceEntry = navController.currentBackStackEntry,
                     destination = destination,
                     entryPoint = entryPoint
                 )
@@ -403,6 +404,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         appGraph.appHandoffCoordinator.requestCardEditor(cardId = cardId)
                     },
                     onOpenCurrentCardWithAi = { cardId, frontText, backText, tags ->
+                        appGraph.analytics.track(AnalyticsEvent.ReviewCardAiRequested(AnalyticsSurface.REVIEW))
                         AiChatDiagnosticsLogger.info(
                             event = "review_ai_handoff_requested",
                             fields = listOf(
@@ -458,6 +460,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         }
                     },
                     onBrowsePublicDecks = {
+                        appGraph.analytics.track(AnalyticsEvent.CatalogOpened(AnalyticsCatalogEntryPoint.REVIEW))
                         appGraph.appHandoffCoordinator.requestLibraryNavigation(
                             target = LibraryNavigationTarget.CATALOG
                         )

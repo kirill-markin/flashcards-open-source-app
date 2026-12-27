@@ -1,4 +1,5 @@
 import { useRef, type ReactElement } from "react";
+import { track } from "../../analytics/client";
 import { useI18n } from "../../i18n";
 import {
   AI_CHAT_MAXIMUM_FILE_UPLOAD_BYTES,
@@ -263,6 +264,7 @@ export function FileAttachment(props: Props): ReactElement {
         multiple
         style={{ display: "none" }}
         disabled={disabled}
+        onClick={() => track({ name: "file_picker_opened", origin: "chat", kind: "document" })}
         onChange={() => void handleChange()}
       />
       <button

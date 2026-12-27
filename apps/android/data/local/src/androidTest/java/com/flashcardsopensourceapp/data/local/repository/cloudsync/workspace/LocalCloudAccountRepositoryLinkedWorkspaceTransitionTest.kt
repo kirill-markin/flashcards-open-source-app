@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace
 
+import com.flashcardsopensourceapp.core.observability.analytics.NoOpAnalytics
 import com.flashcardsopensourceapp.data.local.cloud.CardAdditionGuidePreference
 import com.flashcardsopensourceapp.data.local.cloud.recordCardAdditionGuideRefresh
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteService
@@ -250,7 +251,8 @@ class LocalCloudAccountRepositoryLinkedWorkspaceTransitionTest {
         }
         rejectGuideDebtInsert()
         val repository = CloudCatalogDeckInstallRepository(
-            environment.database, preferences, catalogService, environment.createCloudGuestSessionCoordinator(gateway),
+            NoOpAnalytics, environment.database, preferences, catalogService,
+            environment.createCloudGuestSessionCoordinator(gateway),
             environment.operationCoordinator, environment.createSyncRepository(gateway)
         )
         withTimeout(5_000) {

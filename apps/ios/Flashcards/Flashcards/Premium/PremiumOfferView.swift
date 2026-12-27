@@ -158,7 +158,12 @@ struct PremiumOfferView: View {
                     PremiumLegalLinks()
                 }
             }
-            .onAppear { self.isOfferPageVisible = true }
+            .onAppear {
+                self.isOfferPageVisible = true
+                if !self.isPreview {
+                    Analytics.trackScreenViewedOnDismiss(of: .settingsOwnOpenAIKey, restoring: self.store.currentVisibleAnalyticsSurface)
+                }
+            }
             .onDisappear { self.isOfferPageVisible = false }
             .onChange(of: self.visibleOfferId, initial: true) { _, id in
                 if let id { self.presenter.recordOpen(requestId: id, screen: self.store.currentVisibleAnalyticsSurface) }
@@ -167,6 +172,9 @@ struct PremiumOfferView: View {
                 switch destination {
                 case .ownOpenAIKey:
                     OwnOpenAIKeySettingsView()
+                        .onAppear {
+                            if !self.isPreview { Analytics.trackScreenViewed(.settingsOwnOpenAIKey) }
+                        }
                         .toolbar { self.closeToolbar }
                 }
             }

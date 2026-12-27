@@ -54,16 +54,6 @@ export function readCurrentAnalyticsSurface(): AnalyticsSurface | null {
   return currentSurface;
 }
 
-/**
- * Reports one entry into a screen: stamps it as the current surface, so every event tracked from it
- * carries it, and emits the `screen_viewed` that records the entry.
- *
- * This is where the web side of the `screen_viewed` contract stated on `AnalyticsEvent` is
- * enforced: a repeat of the surface already being viewed stamps and stays silent, so two routes
- * that collapse into one surface — the settings hub and every settings leaf — are one visit here as
- * they are on iOS and Android. The stamp still runs on the silent path, because a caller may be
- * taking the surface back from a screen that covered it.
- */
 export function trackScreenViewed(surface: AnalyticsSurface): void {
   enterScreen({ name: "screen_viewed", screen: surface });
 }

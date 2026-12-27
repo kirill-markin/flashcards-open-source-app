@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef } from "react";
+import { track } from "../../analytics/client";
 import {
   createChatControllerDebugId,
   createClientChatSessionId,
@@ -313,6 +314,14 @@ export function useChatSessionController(
     return sessionId;
   }, [actions, indexedDbOpenRecoveryState]);
 
+  // History selection and Back change the active session synchronously. Archive and recovery bypass these controls.
+  function switchChatFromHistory(open: () => void): void {
+    const { currentSessionIdRef } = snapshotSync.runtimeRefs;
+    const previous = currentSessionIdRef.current;
+    open();
+    if (currentSessionIdRef.current !== previous) track({ name: "chat_switched", screen: "ai" });
+  }
+
   const canStartCatalogConversation = isRemoteReady && workspaceId !== null
     && state.isHistoryLoaded && snapshotSync.isWorkspaceRunReconciled
     && !state.isStopping && !selectIsAssistantRunActive(state) && !state.pendingToolRunPostSync;
@@ -352,10 +361,10 @@ export function useChatSessionController(
     canStartCatalogConversation,
     startCatalogConversation,
     clearConversation,
-    openHistorySession: actions.openHistorySession,
+    openHistorySession: (sessionId) => switchChatFromHistory(() => actions.openHistorySession(sessionId)),
     retryOpenConversation: actions.retryOpenConversation,
     canReturnToDefaultConversation: actions.canReturnToDefaultConversation,
-    returnToDefaultConversation: actions.returnToDefaultConversation,
+    returnToDefaultConversation: () => switchChatFromHistory(actions.returnToDefaultConversation),
     isCurrentSessionStartPending: actions.isCurrentSessionStartPending,
     isCurrentSessionArchiving: actions.isCurrentSessionArchiving,
     archivedSessionIds: actions.archivedSessionIds,

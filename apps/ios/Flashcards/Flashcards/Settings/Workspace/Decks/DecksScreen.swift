@@ -944,6 +944,7 @@ struct DeckDetailScreen: View {
             return
         }
 
+        Analytics.track(.deckReviewRequested, screen: .deckDetail)
         store.selectReviewFilter(reviewFilter: reviewFilter)
         navigation.selectTab(.review)
     }

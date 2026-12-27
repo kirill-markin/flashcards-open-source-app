@@ -1,11 +1,16 @@
 import {
+  accountAgentConnectionsRoute,
+  accountDangerZoneRoute,
+  accountLegalRoute,
+  accountOpenSourceRoute,
+  accountStatusRoute,
+  accountSupportRoute,
   buildLibraryAiImportRoute,
+  buildSettingsAccessDetailRoute,
   cardsRoute,
   catalogImportRoutePrefix,
   chatRoute,
-  devPreviewsRoutePrefix,
   friendInviteRoutePrefix,
-  legacySettingsLibraryRoutes,
   libraryAnkiExportRoute,
   libraryDecksRoute,
   libraryExportRoute,
@@ -19,23 +24,88 @@ import {
   normalizeRoutePath,
   progressRoute,
   reviewRoute,
+  settingsAIChatSuggestionsRoute,
+  settingsAccentColorRoute,
+  settingsAccentTextColorRoute,
+  settingsAccessRoute,
+  settingsAnalyticsRoute,
+  settingsChatInstructionsRoute,
+  settingsCurrentWorkspaceRoute,
+  settingsDeleteCurrentWorkspaceRoute,
+  settingsDeviceRoute,
+  settingsFeedbackRoute,
   settingsHubRoute,
+  settingsLanguageRoute,
   settingsLaterRoute,
+  settingsLeaderboardParticipationRoute,
+  settingsNotificationsRoute,
+  settingsOfflineMediaRoute,
+  settingsOwnOpenAIKeyRoute,
   settingsPracticeRoute,
+  settingsResetStudyProgressRoute,
+  settingsReviewAnimationsRoute,
+  settingsSchedulerRoute,
+  settingsServerRoute,
+  settingsSubscriptionRoute,
+  settingsThemeRoute,
   shareRoute,
   splitWorkspaceRoutePath,
 } from "../routes";
 import { aiImportSources } from "../screens/settings/workspace/packages/aiImportSources";
 import type { AnalyticsSurface } from "./events";
 
-/**
- * Whether `pathname` is `prefix` followed by exactly one non-empty segment.
- *
- * Every route this is asked about is a `:param` pattern with one segment after the prefix, and a
- * bare prefix match would claim the deeper paths too — `/invite/a/b` matches no `<Route>` at all and
- * falls through to the shell's empty content area, which is the same "renders nothing" case that
- * maps to null below.
- */
+const destinationSurfaces = new Map<string, AnalyticsSurface>([
+  [reviewRoute, "review"],
+  [cardsRoute, "cards"],
+  [progressRoute, "progress"],
+  [chatRoute, "ai"],
+  [shareRoute, "share"],
+  [libraryDecksRoute, "decks"],
+  [libraryTagsRoute, "tags"],
+  [libraryTagDetailRoute, "tags"],
+  [libraryRoute, "library"],
+  [libraryImportRoute, "library_import"],
+  [libraryNibomoImportRoute, "library_import_nibomo"],
+  [librarySpreadsheetImportRoute, "library_import_spreadsheet"],
+  [libraryExportRoute, "library_export"],
+  [libraryNibomoExportRoute, "library_export_nibomo"],
+  [libraryAnkiExportRoute, "library_export_anki"],
+  [settingsHubRoute, "settings"],
+  [settingsSubscriptionRoute, "settings_subscription"],
+  [settingsCurrentWorkspaceRoute, "settings_current_workspace"],
+  [settingsChatInstructionsRoute, "settings_chat_instructions"],
+  [settingsThemeRoute, "settings_theme"],
+  [settingsAccentColorRoute, "settings_accent_color"],
+  [settingsAccentTextColorRoute, "settings_accent_text_color"],
+  [settingsReviewAnimationsRoute, "settings_review_animations"],
+  [settingsAIChatSuggestionsRoute, "settings_ai_chat_suggestions"],
+  [settingsLaterRoute, "settings_later"],
+  [settingsPracticeRoute, "settings_practice"],
+  [settingsOwnOpenAIKeyRoute, "settings_own_openai_key"],
+  [settingsLeaderboardParticipationRoute, "settings_leaderboard_participation"],
+  [settingsAnalyticsRoute, "settings_analytics"],
+  [settingsOfflineMediaRoute, "settings_offline_media"],
+  [settingsLanguageRoute, "settings_language"],
+  [settingsFeedbackRoute, "settings_feedback"],
+  [settingsDeviceRoute, "settings_device"],
+  [settingsAccessRoute, "settings_access"],
+  [buildSettingsAccessDetailRoute("camera"), "settings_access_camera"],
+  [buildSettingsAccessDetailRoute("microphone"), "settings_access_microphone"],
+  [buildSettingsAccessDetailRoute("photos-and-files"), "settings_access_photo_library"],
+  [settingsNotificationsRoute, "settings_notifications"],
+  [settingsSchedulerRoute, "settings_scheduling"],
+  [accountStatusRoute, "settings_account"],
+  [accountLegalRoute, "settings_legal"],
+  [accountSupportRoute, "settings_support"],
+  [accountOpenSourceRoute, "settings_open_source"],
+  [settingsServerRoute, "settings_server"],
+  [accountAgentConnectionsRoute, "settings_agent_connections"],
+  [accountDangerZoneRoute, "settings_danger_zone"],
+  [settingsResetStudyProgressRoute, "settings_reset_study_progress"],
+  [settingsDeleteCurrentWorkspaceRoute, "settings_delete_current_workspace"],
+  ...aiImportSources.map(({ id }) => [buildLibraryAiImportRoute(id), "library_import_source"] as const),
+]);
+
 function isSingleSegmentRoute(pathname: string, prefix: string): boolean {
   if (pathname.startsWith(`${prefix}/`) === false) {
     return false;
@@ -68,67 +138,12 @@ function isDeckEditorRoute(pathname: string): boolean {
   return deckSegments.length === 2 && deckSegments[0] !== "" && deckSegments[1] === "edit";
 }
 
-/**
- * Maps a web route onto the platform-independent surface enum shared with iOS and Android. Routes
- * with no shared surface return null and emit no `screen_viewed`; a route path is never sent.
- *
- * A route that renders no screen maps to null, redirect-only routes included. `/` is redirect-only —
- * `LegacyFlatPathRedirect` forwards it to the review route — so counting it as `review` would emit
- * `screen_viewed` twice for every cold start at the site root — permanently, on an append-only table, and only on
- * web, where iOS and Android have no such route. The legacy `/decks`, `/decks/:deckId`,
- * `/decks/:deckId/edit`, `/tags`, `/cards`, `/cards/new` and `/cards/:cardId` redirects reach the
- * same null by falling through; the legacy settings addresses of the Library screens, which the
- * settings catch-all below would otherwise claim, are turned away by name.
- *
- * Two more kinds of route fall through to null on purpose:
- * - `/dev/previews/...` renders real panels out of a developer harness that only mounts under
- *   `import.meta.env.DEV` or `VITE_ENABLE_DEV_PREVIEWS`. Reporting it would file developer traffic
- *   into the same series as the screen it imitates.
- * - a path no `<Route>` matches renders nothing at all, because the app has no not-found screen.
- *   Every `:param` route here is matched on its segment count for that reason, so
- *   `/library/cards/a/b`, `/invite/a/b` and `/catalog/import/a/b` report nothing rather than the
- *   screen their first segment looks like. `/settings/...` is the one prefix that stays a
- *   catch-all: an unmatched path under it reports `settings`, which is wrong but cheap, and the
- *   alternative is a second copy of the ~25 settings route patterns here that would drift from
- *   `routes.ts`.
- *
- * `/catalog/import/:packageVersionId` is the route's own loading, not-found and error states. The
- * three steps of the install flow behind it are component state rather than routes, so they report
- * themselves through `useAnalyticsScreenView`, as does the sign-in gate a signed-out visitor sees.
- */
+/** Redirects, diagnostics and unmatched paths have no screen. Catalog install steps report themselves. */
 export function resolveAnalyticsSurface(rawPathname: string): AnalyticsSurface | null {
-  // Matched on the path left once `splitWorkspaceRoutePath` strips the workspace segment, normalized
-  // here because the comparisons below are against the workspace-relative route constants: a raw
-  // `/Review` or `/review/`, and a path under `/w/:workspaceId` once the app mounts there, would
-  // report no surface at all while React Router renders the screen.
   const pathname = normalizeRoutePath(splitWorkspaceRoutePath(rawPathname).appPath);
-
-  if (pathname === reviewRoute) {
-    return "review";
-  }
-
-  if (pathname === cardsRoute) {
-    return "cards";
-  }
 
   if (isSingleSegmentRoute(pathname, cardsRoute)) {
     return "card_editor";
-  }
-
-  if (pathname === progressRoute) {
-    return "progress";
-  }
-
-  if (pathname === chatRoute) {
-    return "ai";
-  }
-
-  if (pathname === shareRoute) {
-    return "share";
-  }
-
-  if (pathname.startsWith(devPreviewsRoutePrefix)) {
-    return null;
   }
 
   if (isSingleSegmentRoute(pathname, friendInviteRoutePrefix)) {
@@ -139,23 +154,6 @@ export function resolveAnalyticsSurface(rawPathname: string): AnalyticsSurface |
     return "catalog";
   }
 
-  if (
-    pathname === libraryRoute
-    || pathname === libraryImportRoute
-    || pathname === libraryNibomoImportRoute
-    || aiImportSources.some((source) => pathname === buildLibraryAiImportRoute(source.id))
-    || pathname === librarySpreadsheetImportRoute
-    || pathname === libraryExportRoute
-    || pathname === libraryNibomoExportRoute
-    || pathname === libraryAnkiExportRoute
-  ) {
-    return "library";
-  }
-
-  if (pathname === libraryDecksRoute) {
-    return "decks";
-  }
-
   if (isDeckEditorRoute(pathname)) {
     return "deck_editor";
   }
@@ -164,28 +162,5 @@ export function resolveAnalyticsSurface(rawPathname: string): AnalyticsSurface |
     return "deck_detail";
   }
 
-  if (pathname === libraryTagsRoute || pathname === libraryTagDetailRoute) {
-    return "tags";
-  }
-
-  if (legacySettingsLibraryRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`))) {
-    return null;
-  }
-
-  if (pathname === settingsLaterRoute) {
-    return "settings_later";
-  }
-
-  if (pathname === settingsPracticeRoute) {
-    return "settings_practice";
-  }
-
-  // Every remaining settings route, the app preference and account leaves included, collapses into
-  // `settings` on all three clients. `/settings/test/...` is a test-mode-only harness that sits
-  // under the settings screen and is reported as part of it rather than as a screen of its own.
-  if (pathname === settingsHubRoute || pathname.startsWith(`${settingsHubRoute}/`)) {
-    return "settings";
-  }
-
-  return null;
+  return destinationSurfaces.get(pathname) ?? null;
 }

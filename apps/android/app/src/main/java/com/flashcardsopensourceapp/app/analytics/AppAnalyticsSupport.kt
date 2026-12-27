@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.app.analytics
 
 import android.database.sqlite.SQLiteFullException
+import androidx.navigation.NavBackStackEntry
 import com.flashcardsopensourceapp.app.navigation.AiDestination
 import com.flashcardsopensourceapp.app.navigation.LibraryDestination
 import com.flashcardsopensourceapp.app.navigation.ProgressDestination
@@ -8,8 +9,9 @@ import com.flashcardsopensourceapp.app.navigation.ReviewDestination
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
 import com.flashcardsopensourceapp.app.navigation.TopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.cards.CardEditorGraph
-import com.flashcardsopensourceapp.app.navigation.isWithinRoutePrefix
 import com.flashcardsopensourceapp.app.navigation.library.LibraryAllCardsDeckDetailDestination
+import com.flashcardsopensourceapp.app.navigation.library.LibraryAnkiExportDestination
+import com.flashcardsopensourceapp.app.navigation.library.LibraryBrandImportDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryCardsDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryCatalogDeckDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryDeckCatalogDestination
@@ -18,11 +20,12 @@ import com.flashcardsopensourceapp.app.navigation.library.LibraryDeckEditorDesti
 import com.flashcardsopensourceapp.app.navigation.library.LibraryDecksDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryExportDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryImportDestination
+import com.flashcardsopensourceapp.app.navigation.library.LibraryNibomoExportDestination
+import com.flashcardsopensourceapp.app.navigation.library.LibraryNibomoImportDestination
+import com.flashcardsopensourceapp.app.navigation.library.LibrarySpreadsheetImportGraph
 import com.flashcardsopensourceapp.app.navigation.library.LibraryTagDetailDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryTagsDestination
-import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
-import com.flashcardsopensourceapp.app.navigation.settings.SettingsLaterDestination
-import com.flashcardsopensourceapp.app.navigation.settings.SettingsPracticeDestination
+import com.flashcardsopensourceapp.app.navigation.settings.settingsAnalyticsSurface
 import com.flashcardsopensourceapp.app.navigation.topLevelDestinationForRoute
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCredential
@@ -325,64 +328,33 @@ private fun isSilentAnalyticsGuestMintFailure(error: Throwable): Boolean {
     return false
 }
 
-/**
- * Maps a Compose navigation route onto the shared cross-platform surface enum. Native destination
- * names are never sent: cross-platform funnel comparison is the only reason the enum is shared.
- *
- * Every destination registered in `navigation/` is covered today except the two `library/catalog…`
- * screens, which deliberately report no surface and fall through to `null`: `review` and
- * `review/preview`; `library` and every other `library/…` leaf; `ai`; `progress`; the three
- * `cards/editor/…` steps; `settings` and every `settings/…` leaf.
- *
- * The sign-in flow reports `signin` for all three steps, which is `screen` in its ordinary
- * reading, where the person is now. That is *not* the
- * entry-point reading `signin_failed` needs: the surface that owned the tapped sign-in control rides
- * in on the route's `origin` argument instead, so nothing here may be used to attribute a sign-in
- * failure.
- *
- * The order below is load-bearing: the specific `settings/…` branches must stay above the catch-all
- * one, and the two `library/decks/…` sub-screens above the exact `library/decks` list.
- *
- * Two surfaces this client does reach are deliberately absent, because neither is a route.
- * `credential_recovery` is the gate that replaces the whole app root, reported by `FlashcardsApp`
- * from the gate branch itself, and `friend_invite` is a dialog, reported by each of its two render
- * sites — the settings screen and the progress leaderboard.
- *
- * The catalog import steps, `share` and `friend_invite_accept` have no Android surface at all. When
- * one is added, map it here: an unmapped route ends the previous surface's visit at the call site,
- * so leaving it unmapped costs the view rather than corrupting the counts, but it still costs it.
- */
-internal fun analyticsSurfaceForRoute(route: String?): AnalyticsSurface? {
-    val normalizedRoute: String = route?.trim().orEmpty()
-    if (normalizedRoute.isEmpty()) {
-        return null
-    }
-
-    return when {
-        normalizedRoute.startsWith(prefix = CardEditorGraph.routePrefix) -> AnalyticsSurface.CARD_EDITOR
-        normalizedRoute.startsWith(prefix = LibraryDeckDetailDestination.routePrefix) ||
-            normalizedRoute == LibraryAllCardsDeckDetailDestination.route -> AnalyticsSurface.DECK_DETAIL
-        normalizedRoute.startsWith(prefix = LibraryDeckEditorDestination.routePrefix) ->
-            AnalyticsSurface.DECK_EDITOR
-        normalizedRoute == LibraryDecksDestination.route -> AnalyticsSurface.DECKS
-        normalizedRoute == LibraryTagsDestination.route -> AnalyticsSurface.TAGS
-        normalizedRoute == LibraryCardsDestination.route -> AnalyticsSurface.CARDS
-        normalizedRoute == LibraryDestination.route ||
-            normalizedRoute.isWithinRoutePrefix(routePrefix = LibraryImportDestination.route) ||
-            normalizedRoute.isWithinRoutePrefix(routePrefix = LibraryExportDestination.route) ->
-            AnalyticsSurface.LIBRARY
-        normalizedRoute.isWithinRoutePrefix(routePrefix = SettingsAccountSignInEmailDestination.routePrefix) ->
-            AnalyticsSurface.SIGNIN
-        normalizedRoute == SettingsLaterDestination.route -> AnalyticsSurface.SETTINGS_LATER
-        normalizedRoute == SettingsPracticeDestination.route -> AnalyticsSurface.SETTINGS_PRACTICE
-        normalizedRoute == SettingsDestination.route ||
-            normalizedRoute.startsWith(prefix = "${SettingsDestination.route}/") -> AnalyticsSurface.SETTINGS
-        normalizedRoute == ReviewDestination.route ||
-            normalizedRoute.startsWith(prefix = "${ReviewDestination.route}/") -> AnalyticsSurface.REVIEW
-        normalizedRoute == AiDestination.route ||
-            normalizedRoute.startsWith(prefix = "${AiDestination.route}/") -> AnalyticsSurface.AI
-        normalizedRoute == ProgressDestination.route -> AnalyticsSurface.PROGRESS
-        else -> null
+internal fun analyticsSurfaceForEntry(entry: NavBackStackEntry?): AnalyticsSurface? {
+    val route = entry?.destination?.route ?: return null
+    return when (route) {
+        LibraryDestination.route -> AnalyticsSurface.LIBRARY
+        LibraryCardsDestination.route -> AnalyticsSurface.CARDS
+        LibraryDecksDestination.route -> AnalyticsSurface.DECKS
+        LibraryDeckDetailDestination.routePattern,
+        LibraryAllCardsDeckDetailDestination.route -> AnalyticsSurface.DECK_DETAIL
+        LibraryDeckEditorDestination.routePattern -> AnalyticsSurface.DECK_EDITOR
+        LibraryTagsDestination.route -> AnalyticsSurface.TAGS
+        LibraryDeckCatalogDestination.route -> AnalyticsSurface.CATALOG
+        LibraryCatalogDeckDestination.routePattern -> AnalyticsSurface.CATALOG_DECK
+        LibraryImportDestination.route -> AnalyticsSurface.LIBRARY_IMPORT
+        LibraryBrandImportDestination.routePattern -> AnalyticsSurface.LIBRARY_IMPORT_SOURCE
+        LibraryNibomoImportDestination.route -> AnalyticsSurface.LIBRARY_IMPORT_NIBOMO
+        LibrarySpreadsheetImportGraph.editorRoute,
+        LibrarySpreadsheetImportGraph.tagsRoute -> AnalyticsSurface.LIBRARY_IMPORT_SPREADSHEET
+        LibraryExportDestination.route -> AnalyticsSurface.LIBRARY_EXPORT
+        LibraryNibomoExportDestination.route -> AnalyticsSurface.LIBRARY_EXPORT_NIBOMO
+        LibraryAnkiExportDestination.route -> AnalyticsSurface.LIBRARY_EXPORT_ANKI
+        ProgressDestination.route -> AnalyticsSurface.PROGRESS
+        else -> settingsAnalyticsSurface(route, entry) ?: when {
+            route.startsWith(CardEditorGraph.routePrefix) -> AnalyticsSurface.CARD_EDITOR
+            route == ReviewDestination.route || route.startsWith("${ReviewDestination.route}/") -> AnalyticsSurface.REVIEW
+            route == AiDestination.route || route.startsWith("${AiDestination.route}/") -> AnalyticsSurface.AI
+            else -> null
+        }
     }
 }
 
@@ -397,17 +369,16 @@ private val TopLevelDestination.analyticsDestination: AnalyticsNavigationDestina
 
 internal fun trackNavigationSelection(
     analytics: Analytics,
-    sourceRoute: String?,
+    sourceEntry: NavBackStackEntry?,
     destination: TopLevelDestination,
     entryPoint: AnalyticsNavigationEntryPoint
 ) {
-    if (sourceRoute == null) return
+    val sourceRoute = sourceEntry?.destination?.route ?: return
     val source = topLevelDestinationForRoute(sourceRoute)
     if (source == destination) return
 
     // Some Library screens have no screen_viewed event. Keep that visit policy separate.
-    val screen = analyticsSurfaceForRoute(sourceRoute) ?: when (sourceRoute) {
-        LibraryDeckCatalogDestination.route, LibraryCatalogDeckDestination.routePattern -> AnalyticsSurface.CATALOG
+    val screen = analyticsSurfaceForEntry(sourceEntry) ?: when (sourceRoute) {
         LibraryTagDetailDestination.routePattern -> AnalyticsSurface.TAGS
         else -> source.analyticsDestination.surface
     }

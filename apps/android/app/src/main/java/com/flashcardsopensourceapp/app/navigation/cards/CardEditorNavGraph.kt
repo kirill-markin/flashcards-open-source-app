@@ -110,6 +110,7 @@ internal fun NavGraphBuilder.registerCardEditorNavGraph(
                 } else {
                     {
                         val handoffCardId = requireNotNull(editingCardId)
+                        appGraph.analytics.track(AnalyticsEvent.ReviewCardAiRequested(AnalyticsSurface.CARD_EDITOR))
                         coroutineScope.launch {
                             val savedCardDraft = editorViewModel.save(editingCardId = handoffCardId)
                             if (savedCardDraft == null) {

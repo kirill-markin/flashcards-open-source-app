@@ -713,7 +713,7 @@ struct ReviewView: View {
                     comment: "Alert button that switches the review filter to the tapped tag"
                 )
             ) {
-                store.selectReviewFilter(reviewFilter: makeReviewTagsFilter(tags: [request.tag]))
+                self.applyReviewFilter(makeReviewTagsFilter(tags: [request.tag]))
             }
         }
     }
@@ -803,8 +803,21 @@ struct ReviewView: View {
 
     private func finishReviewFiltering() {
         if let candidate = self.reviewFilterEditSession.finish(in: self.reviewFilterScope) {
-            self.store.selectReviewFilter(reviewFilter: candidate)
+            self.applyReviewFilter(candidate)
         }
+    }
+
+    private func applyReviewFilter(_ filter: ReviewFilter) {
+        let kind: AnalyticsReviewFilterKind? = switch filter {
+        case .allCards: .allCards
+        case .deck: .deck
+        case .tags: .tags
+        case .catalogImport: nil
+        }
+        if let kind {
+            Analytics.track(.reviewFilterSelected(kind: kind), screen: .review)
+        }
+        self.store.selectReviewFilter(reviewFilter: filter)
     }
 
     private func dismissReviewFilterPopover() {
@@ -962,6 +975,7 @@ struct ReviewView: View {
                     aiButtonAccentColor: self.store.displayedAccountAccentColor(colorScheme: self.colorScheme),
                     onOpenAi: {
                         guard key == self.reviewPresentationKey else { return }
+                        Analytics.track(.reviewCardAIRequested, screen: .review)
                         self.navigation.openAICardHandoff(card: makeAIChatCardReference(card: card))
                     },
                     surfaceStyle: .back,
@@ -1465,6 +1479,7 @@ struct ReviewView: View {
                     ) {
                         self.reviewSpeechController.stopSpeech()
                         self.screenErrorMessage = ""
+                        Analytics.track(.reviewUndoRequested, screen: .review)
                         self.reviewScreen.undo(undo, in: self.store)
                     }
                 }
@@ -1659,7 +1674,7 @@ struct ReviewView: View {
                             guard self.reviewEmptyWorkspaceDueCount != nil else {
                                 return
                             }
-                            self.store.selectReviewFilter(reviewFilter: .allCards)
+                            self.applyReviewFilter(.allCards)
                         }
                     }
 
@@ -1670,6 +1685,7 @@ struct ReviewView: View {
                         systemImage: LibrarySection.deckCatalog.systemImage,
                         identifier: UITestIdentifier.reviewEmptyBrowsePublicDecksButton
                     ) {
+                        Analytics.track(.catalogOpened(entryPoint: .review), screen: .review)
                         self.navigation.openLibrary(destination: .deckCatalog)
                     }
 

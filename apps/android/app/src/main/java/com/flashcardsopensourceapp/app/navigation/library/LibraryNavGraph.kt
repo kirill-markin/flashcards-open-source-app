@@ -9,6 +9,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navigation
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.navigation.LibraryDestination
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCatalogEntryPoint
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsImportSource
+import com.flashcardsopensourceapp.feature.ai.brandimport.analyticsSource
 import com.flashcardsopensourceapp.feature.cards.createLibraryViewModelFactory
 import com.flashcardsopensourceapp.feature.cards.library.LibraryImportRoute
 import com.flashcardsopensourceapp.feature.cards.library.LibraryRoute
@@ -42,12 +46,15 @@ internal fun NavGraphBuilder.registerLibraryNavGraph(
                     navController.navigate(route = LibraryDecksDestination.route)
                 },
                 onOpenDeckCatalog = {
+                    appGraph.analytics.track(AnalyticsEvent.CatalogOpened(AnalyticsCatalogEntryPoint.LIBRARY))
                     navController.navigate(route = LibraryDeckCatalogDestination.route)
                 },
                 onOpenImport = {
+                    appGraph.analytics.track(event = AnalyticsEvent.ImportOpened)
                     navController.navigate(route = LibraryImportDestination.route)
                 },
                 onOpenExport = {
+                    appGraph.analytics.track(event = AnalyticsEvent.ExportOpened)
                     navController.navigate(route = LibraryExportDestination.route)
                 }
             )
@@ -55,16 +62,25 @@ internal fun NavGraphBuilder.registerLibraryNavGraph(
         composable(route = LibraryImportDestination.route) {
             LibraryImportRoute(
                 onOpenNibomoImport = {
+                    appGraph.analytics.track(
+                        event = AnalyticsEvent.ImportSourceSelected(source = AnalyticsImportSource.NIBOMO)
+                    )
                     navController.navigate(route = LibraryNibomoImportDestination.route) {
                         launchSingleTop = true
                     }
                 },
                 onOpenBrandImport = { source ->
+                    appGraph.analytics.track(
+                        event = AnalyticsEvent.ImportSourceSelected(source = source.analyticsSource())
+                    )
                     navController.navigate(route = LibraryBrandImportDestination.createRoute(source = source)) {
                         launchSingleTop = true
                     }
                 },
                 onOpenSpreadsheetImport = {
+                    appGraph.analytics.track(
+                        event = AnalyticsEvent.ImportSourceSelected(source = AnalyticsImportSource.SPREADSHEET)
+                    )
                     navController.navigate(route = LibrarySpreadsheetImportGraph.route) {
                         launchSingleTop = true
                     }

@@ -42,6 +42,7 @@ extension FlashcardsStore {
 
     func visibleAnalyticsSurface(tab: AppTab) -> AnalyticsSurface {
         switch tab {
+        case .ai: self.currentAIAnalyticsSurface
         case .library: self.currentLibraryAnalyticsSurface
         case .settings: self.currentSettingsAnalyticsSurface
         default: analyticsSurface(tab: tab)

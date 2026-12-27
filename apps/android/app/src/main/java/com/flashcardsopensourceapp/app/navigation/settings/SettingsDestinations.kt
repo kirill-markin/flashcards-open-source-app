@@ -1,7 +1,12 @@
 package com.flashcardsopensourceapp.app.navigation.settings
 
+import androidx.navigation.NavBackStackEntry
+import com.flashcardsopensourceapp.app.navigation.SettingsDestination
+import com.flashcardsopensourceapp.app.navigation.ai.AiChatCustomInstructionsDestination
+import com.flashcardsopensourceapp.app.navigation.isWithinRoutePrefix
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
+import com.flashcardsopensourceapp.feature.settings.access.AccessCapability
 
 internal data object SettingsRootGraph {
     const val route: String = "settings/root"
@@ -31,14 +36,49 @@ data object SettingsLanguageDestination {
     const val route: String = "settings/language"
 }
 
-internal fun styleEntryPointForRoute(route: String): AnalyticsStyleEntryPoint? = when (route) {
-    SettingsThemeDestination.route -> AnalyticsStyleEntryPoint.THEME
-    SettingsAccentColorDestination.route -> AnalyticsStyleEntryPoint.ACCENT_COLOR
-    SettingsAccentTextColorDestination.route -> AnalyticsStyleEntryPoint.ACCENT_TEXT_COLOR
-    SettingsReviewAnimationsDestination.route -> AnalyticsStyleEntryPoint.REVIEW_ANIMATIONS
-    SettingsAiChatSuggestionsDestination.route -> AnalyticsStyleEntryPoint.AI_CHAT_SUGGESTIONS
-    SettingsAppIconDestination.route -> AnalyticsStyleEntryPoint.APP_ICON
-    else -> null
+internal fun settingsAnalyticsSurface(route: String, entry: NavBackStackEntry): AnalyticsSurface? {
+    if (route.isWithinRoutePrefix(SettingsAccountSignInEmailDestination.routePrefix)) {
+        return AnalyticsSurface.SIGNIN
+    }
+    return when (route) {
+        SettingsDestination.route -> AnalyticsSurface.SETTINGS
+        SettingsSubscriptionDestination.route -> AnalyticsSurface.SETTINGS_SUBSCRIPTION
+        SettingsCurrentWorkspaceDestination.route -> AnalyticsSurface.SETTINGS_CURRENT_WORKSPACE
+        AiChatCustomInstructionsDestination.SETTINGS.route,
+        AiChatCustomInstructionsDestination.AI.route -> AnalyticsSurface.SETTINGS_CHAT_INSTRUCTIONS
+        SettingsThemeDestination.route -> AnalyticsStyleEntryPoint.THEME.screen
+        SettingsAccentColorDestination.route -> AnalyticsStyleEntryPoint.ACCENT_COLOR.screen
+        SettingsAccentTextColorDestination.route -> AnalyticsStyleEntryPoint.ACCENT_TEXT_COLOR.screen
+        SettingsReviewAnimationsDestination.route -> AnalyticsStyleEntryPoint.REVIEW_ANIMATIONS.screen
+        SettingsAiChatSuggestionsDestination.route -> AnalyticsStyleEntryPoint.AI_CHAT_SUGGESTIONS.screen
+        SettingsAppIconDestination.route -> AnalyticsStyleEntryPoint.APP_ICON.screen
+        SettingsLaterDestination.route -> AnalyticsSurface.SETTINGS_LATER
+        SettingsPracticeDestination.route -> AnalyticsSurface.SETTINGS_PRACTICE
+        SettingsOwnOpenAiKeyDestination.route -> AnalyticsSurface.SETTINGS_OWN_OPENAI_KEY
+        SettingsLeaderboardParticipationDestination.route -> AnalyticsSurface.SETTINGS_LEADERBOARD_PARTICIPATION
+        SettingsProductAnalyticsDestination.route -> AnalyticsSurface.SETTINGS_ANALYTICS
+        SettingsOfflineMediaDestination.route -> AnalyticsSurface.SETTINGS_OFFLINE_MEDIA
+        SettingsLanguageDestination.route -> AnalyticsSurface.SETTINGS_LANGUAGE
+        SettingsFeedbackDestination.route -> AnalyticsSurface.SETTINGS_FEEDBACK
+        SettingsDeviceDestination.route -> AnalyticsSurface.SETTINGS_DEVICE
+        SettingsAccessDestination.route -> AnalyticsSurface.SETTINGS_ACCESS
+        SettingsAccessDetailDestination.routePattern -> entry.accessCapability().analyticsSurface
+        SettingsNotificationsDestination.route -> AnalyticsSurface.SETTINGS_NOTIFICATIONS
+        SettingsWorkspaceSchedulerDestination.route -> AnalyticsSurface.SETTINGS_SCHEDULING
+        SettingsAccountStatusDestination.route -> AnalyticsSurface.SETTINGS_ACCOUNT
+        SettingsAccountMethodsDestination.route -> AnalyticsSurface.SETTINGS_ACCOUNT_METHODS
+        SettingsAccountLegalDestination.route -> AnalyticsSurface.SETTINGS_LEGAL
+        SettingsAccountSupportDestination.route -> AnalyticsSurface.SETTINGS_SUPPORT
+        SettingsAccountOpenSourceDestination.route -> AnalyticsSurface.SETTINGS_OPEN_SOURCE
+        SettingsAccountServerDestination.route -> AnalyticsSurface.SETTINGS_SERVER
+        SettingsAccountAgentConnectionsDestination.route -> AnalyticsSurface.SETTINGS_AGENT_CONNECTIONS
+        SettingsAccountDangerZoneDestination.route -> AnalyticsSurface.SETTINGS_DANGER_ZONE
+        SettingsWorkspaceResetStudyProgressDestination.route -> AnalyticsSurface.SETTINGS_RESET_STUDY_PROGRESS
+        SettingsWorkspaceDeleteCurrentDestination.route -> AnalyticsSurface.SETTINGS_DELETE_CURRENT_WORKSPACE
+        SettingsFirstReviewOnboardingDestination.route -> AnalyticsSurface.SETTINGS_FIRST_REVIEW_ONBOARDING
+        SettingsFirstCardAdditionOnboardingDestination.route -> AnalyticsSurface.SETTINGS_FIRST_CARD_ADDITION_ONBOARDING
+        else -> null
+    }
 }
 
 data object SettingsThemeDestination {
@@ -122,15 +162,6 @@ data object SettingsAccountStatusDestination {
  * from settings, the progress screen, the AI screen and the after-review guest prompt alike, so the
  * surface that owns the tapped control rides along as an optional query argument and ends up on the
  * graph's back stack entry, which is where `signin_failed` reads it from.
- *
- * [routePrefix] is not navigable on its own: navigating it still matches this destination, but the
- * origin stays unset and `signin_failed` then reports no surface. Navigate with [createRoute]; the
- * bare prefix is only for the `isWithinRoutePrefix` checks in `FlashcardsApp` and
- * `analyticsSurfaceForRoute`, which match this destination's own `?` boundary as well as the `/`
- * boundary of the code and post-auth steps nested under this path, so the after-review and feedback
- * prompts stay held back for the whole sign-in flow rather than only its first screen and every
- * step of the flow reports the same surface. A sibling route that merely opened with the same
- * characters would not be matched by them.
  */
 data object SettingsAccountSignInEmailDestination {
     const val routePrefix: String = "settings/account/sign-in"
@@ -193,6 +224,21 @@ data object SettingsNotificationDiagnosticsDestination {
 data object SettingsLocalSyncDiagnosticsDestination {
     const val route: String = "settings/test/local-sync-diagnostics"
 }
+
+internal fun NavBackStackEntry.accessCapability(): AccessCapability {
+    val argument = requireNotNull(arguments?.getString(SettingsAccessDetailDestination.routeArgument)) {
+        "Access detail route requires capability."
+    }
+    return AccessCapability.valueOf(argument.uppercase())
+}
+
+internal val AccessCapability.analyticsSurface: AnalyticsSurface
+    get() = when (this) {
+        AccessCapability.CAMERA -> AnalyticsSurface.SETTINGS_ACCESS_CAMERA
+        AccessCapability.MICROPHONE -> AnalyticsSurface.SETTINGS_ACCESS_MICROPHONE
+        AccessCapability.PHOTOS -> AnalyticsSurface.SETTINGS_ACCESS_PHOTO_LIBRARY
+        AccessCapability.FILES -> AnalyticsSurface.SETTINGS_ACCESS_DETAIL
+    }
 
 data object SettingsAccessDetailDestination {
     const val routePrefix: String = "settings/access/detail"

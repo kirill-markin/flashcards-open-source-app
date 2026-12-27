@@ -13,6 +13,7 @@ import {
   PublicAnalyticsConsentLink,
   publishAnalyticsRootGate,
   trackNavigationClick,
+  useAnalyticsScreenView,
   type AnalyticsNavigationDestination,
   type AnalyticsRootGate,
 } from "./analytics";
@@ -469,6 +470,14 @@ function AppCrashFallback(): ReactElement {
   );
 }
 
+function SettingsDestination({ surface, children }: Readonly<{
+  surface: "settings_chat_instructions" | "settings_subscription" | "settings_account";
+  children: ReactElement;
+}>): ReactElement {
+  useAnalyticsScreenView(surface);
+  return children;
+}
+
 function renderDeferredRoute(
   element: ReactElement,
   messageKey: TranslationKey,
@@ -904,8 +913,8 @@ export function AppShell(): ReactElement {
     isEntryWorkspaceUnreachable ? "workspace_unavailable" : "none",
   );
   useEffect(() => {
-    publishAnalyticsRootGate(rootGateReport);
-  }, [rootGateReport]);
+    publishAnalyticsRootGate(rootGateReport.status === "open" && isGuest ? { status: "open_guest" } : rootGateReport);
+  }, [isGuest, rootGateReport]);
 
   if (sessionLoadState === "loading" || sessionLoadState === "redirecting") {
     return <StandaloneLoadingPage messageKey={sessionLoadState === "redirecting" ? "loading.redirectingToLogin" : "loading.generic"} />;
@@ -1204,7 +1213,9 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
   const instructionsScope = useWorkspaceChatInstructionsScope(session, sessionVerificationState, activeWorkspace?.workspaceId ?? null);
   const chatInstructionsScreen = instructionsScope === null
     ? <RouteContentFallback messageKey="loading.restoringSession" />
-    : <ChatInstructionsScreen key={instructionsScope.editorKey} scope={instructionsScope} />;
+    : <SettingsDestination surface="settings_chat_instructions">
+      <ChatInstructionsScreen key={instructionsScope.editorKey} scope={instructionsScope} />
+    </SettingsDestination>;
   const location = useLocation();
   const { isOpen } = useChatLayout();
   const appPath = normalizeRoutePath(splitWorkspaceRoutePath(location.pathname).appPath);
@@ -1301,7 +1312,11 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
           <Route path={`${workspaceRoutePattern}${settingsAIChatSuggestionsRoute}`} element={renderDeferredRoute(<AIChatSuggestionsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsChatInstructionsRoute}`} element={renderDeferredRoute(chatInstructionsScreen, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsSubscriptionRoute}`} element={renderDeferredRoute(
-            <StripeCheckoutEntry>{isGuest ? <AccountStatusScreen /> : <SubscriptionSettingsScreen />}</StripeCheckoutEntry>, "loading.settings")} />
+            <StripeCheckoutEntry>
+              <SettingsDestination surface={isGuest ? "settings_account" : "settings_subscription"}>
+                {isGuest ? <AccountStatusScreen /> : <SubscriptionSettingsScreen />}
+              </SettingsDestination>
+            </StripeCheckoutEntry>, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsOwnOpenAIKeyRoute}`} element={renderDeferredRoute(<OwnOpenAIKeySettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsAnalyticsRoute}`} element={renderDeferredRoute(<AnalyticsSettingsScreen />, "loading.settings")} />
           <Route path={`${workspaceRoutePattern}${settingsSchedulerRoute}`} element={renderDeferredRoute(<WorkspaceSchedulerScreen />, "loading.schedulerSettings")} />

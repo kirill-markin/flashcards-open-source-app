@@ -26,6 +26,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywall
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFileOrigin
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermission
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermissionOutcome
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
@@ -303,16 +304,22 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             onComposerFocusApplied = aiViewModel::acknowledgeComposerFocusRequest,
             onApplyComposerSuggestion = aiViewModel::applyComposerSuggestion,
             onSendMessage = aiViewModel::sendMessage,
-            onCancelStreaming = aiViewModel::cancelStreaming,
+            onCancelStreaming = {
+                appGraph.analytics.track(AnalyticsEvent.ChatStopRequested)
+                aiViewModel.cancelStreaming()
+            },
             onNewChat = {
+                appGraph.analytics.track(AnalyticsEvent.ChatNewRequested)
                 abandonCreateCardPrefill()
                 aiViewModel.clearConversation()
             },
             onRecoverDraft = {
+                appGraph.analytics.track(AnalyticsEvent.ChatNewRequested)
                 abandonCreateCardPrefill()
                 aiViewModel.recoverUnavailableDraft()
             },
             onOpenHistory = {
+                appGraph.analytics.track(AnalyticsEvent.ChatHistoryOpened)
                 navController.navigate(route = AiChatHistoryDestination.route) {
                     launchSingleTop = true
                 }
@@ -336,8 +343,11 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             onImportPendingAttachment = aiViewModel::importPendingAttachment,
             onCancelAttachmentImport = aiViewModel::cancelAttachmentImport,
             onRemovePendingAttachment = aiViewModel::removePendingAttachment,
-            // The attachment itself, reported from here for the same reason the permission results
-            // below are: this is where the surface the person is on is known.
+            onFilePickerOpened = { kind ->
+                appGraph.analytics.track(
+                    event = AnalyticsEvent.FilePickerOpened(origin = AnalyticsFileOrigin.Chat, kind = kind)
+                )
+            },
             onMediaAttached = { source ->
                 appGraph.analytics.track(
                     event = AnalyticsEvent.MediaAttached(
@@ -460,7 +470,9 @@ private fun NavGraphBuilder.registerAiChatHistoryDestination(
             onRetry = historyViewModel::retry,
             onLoadMore = historyViewModel::loadMore,
             onOpenSession = { sessionId, isKnownRemote ->
+                val isDifferentChat = sessionId != aiUiState.chatSessionId
                 if (aiViewModel.selectHistorySession(workspaceId = workspaceId, sessionId = sessionId, isKnownRemote = isKnownRemote)) {
+                    if (isDifferentChat) appGraph.analytics.track(AnalyticsEvent.ChatSwitched)
                     navController.popBackStack(route = AiDestination.route, inclusive = false)
                 }
             },

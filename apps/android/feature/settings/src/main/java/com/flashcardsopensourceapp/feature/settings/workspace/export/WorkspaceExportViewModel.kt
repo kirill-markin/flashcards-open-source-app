@@ -6,6 +6,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsExportFormat
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
 import com.flashcardsopensourceapp.core.ui.makeAppTechnicalError
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -68,6 +71,7 @@ private data class WorkspaceExportDraftState(
 )
 
 class WorkspaceExportViewModel(
+    private val analytics: Analytics,
     private val cloudAccountRepository: CloudAccountRepository,
     private val technicalErrorController: AppTechnicalErrorController,
     private val strings: SettingsStringResolver,
@@ -345,6 +349,11 @@ class WorkspaceExportViewModel(
             )
         }
 
+        val exportFormat = when (format) {
+            WorkspacePackageExportFormat.NIBOMO -> AnalyticsExportFormat.NIBOMO
+            WorkspacePackageExportFormat.ANKI -> AnalyticsExportFormat.ANKI
+        }
+        analytics.track(event = AnalyticsEvent.ExportStarted(format = exportFormat))
         var archiveFile: File? = null
         var didPrepareExport = false
         return try {
@@ -709,6 +718,7 @@ private fun workspacePackageExportAvailabilityMessage(
 }
 
 fun createWorkspaceExportViewModelFactory(
+    analytics: Analytics,
     cloudAccountRepository: CloudAccountRepository,
     technicalErrorController: AppTechnicalErrorController,
     applicationContext: Context,
@@ -717,6 +727,7 @@ fun createWorkspaceExportViewModelFactory(
     return viewModelFactory {
         initializer {
             WorkspaceExportViewModel(
+                analytics = analytics,
                 cloudAccountRepository = cloudAccountRepository,
                 technicalErrorController = technicalErrorController,
                 strings = createSettingsStringResolver(context = applicationContext),

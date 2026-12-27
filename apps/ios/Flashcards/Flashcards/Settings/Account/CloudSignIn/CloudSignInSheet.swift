@@ -917,10 +917,7 @@ struct CloudSignInSheetModifier: ViewModifier {
                         .environment(self.store)
                 }
             )
-            .sheet(isPresented: self.$isConnectionSuggestionPresented) {
-                AccountMethodsView(store: self.store, entry: .suggestedConnection)
-                    .environment(self.store)
-            }
+            .accountMethodsSheet(isPresented: self.$isConnectionSuggestionPresented, store: self.store, entry: .suggestedConnection)
     }
 
     private func openAttemptForPresentationIfNeeded(isNowPresented: Bool) {

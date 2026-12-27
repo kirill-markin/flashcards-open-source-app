@@ -118,7 +118,7 @@ internal fun NavGraphBuilder.registerSettingsNotificationsDestination(
                         } else {
                             AnalyticsPermissionOutcome.DENIED
                         },
-                        screen = AnalyticsSurface.SETTINGS
+                        screen = AnalyticsSurface.SETTINGS_NOTIFICATIONS
                     )
                 )
             },

@@ -8,7 +8,7 @@ import type { AnalyticsSurface } from "./events";
  * - `undecided`: nothing has answered yet whether a gate will replace the route, so the route's
  *   screen may never render. Nothing is reported from here, because `analytics.product_events` is
  *   append-only and has no repair path for a screen view that never happened.
- * - `open`: no gate stands, so the route's own screen is what is rendering and reports itself.
+ * - `open` and `open_guest`: the route is visible. Some settings routes render Account for guests.
  * - `gated`: a gate replaced the app root, and `surface` is what that gate reports. `null` is a gate
  *   no value in the closed cross-client `screen` enum names: it reports nothing and leaves no
  *   surface standing for the events tracked underneath it.
@@ -25,7 +25,7 @@ import type { AnalyticsSurface } from "./events";
  */
 export type AnalyticsRootGate =
   | Readonly<{ status: "undecided" }>
-  | Readonly<{ status: "open" }>
+  | Readonly<{ status: "open" | "open_guest" }>
   | Readonly<{ status: "gated"; surface: AnalyticsSurface | null }>
   | Readonly<{ status: "gated_keeping_route_stamp" }>;
 

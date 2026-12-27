@@ -45,6 +45,7 @@ struct AIChatView: View {
     @State var transcriptRestore: AIChatScrollAnchor? = nil
     @State var composerWindowScene: AIChatComposerWindowScene = AIChatComposerWindowScene()
     @State var followUpTapTargets = AIChatFollowUpTapTargets()
+    @State var isFollowUpRowVisible: Bool?
     /// The transcript a chat off screen keeps showing. Every section mounts its own side chat beside the AI tab's, so
     /// without this each one would diff and lay out every streamed token.
     @State var frozenTranscriptMessages: [AIChatMessage]? = nil
@@ -145,8 +146,35 @@ struct AIChatView: View {
             }
     }
 
+    private var liveChatImpression: AIChatImpression? {
+        guard self.isPresentationActive else { return nil }
+        if self.accessState == .consentRequired { return .consent(.current()) }
+        let suggestions = self.chatStore.visibleComposerSuggestions
+        guard !suggestions.isEmpty else { return .hidden }
+        if !self.chatStore.messages.isEmpty {
+            guard self.frozenTranscriptMessages == nil, let visible = self.isFollowUpRowVisible else {
+                return .pendingSuggestions
+            }
+            if !visible { return .hidden }
+        }
+        return .suggestions(suggestions)
+    }
+
     var bodyLifecycleModifiers: some View {
         self.chatQuotaPresentation
+            .onChange(of: self.liveChatImpression, initial: true) {
+                guard let impression = self.liveChatImpression else { return }
+                if case .suggestions = impression,
+                   self.navigation.aiChatPresentationRequest != nil || self.navigation.aiImportRequest != nil {
+                    // Let synchronous handoffs replace the composer, but count suggestions still usable while waiting.
+                    DispatchQueue.main.async {
+                        guard self.liveChatImpression == impression else { return }
+                        self.navigation.updateLiveChatImpression(impression)
+                    }
+                } else {
+                    self.navigation.updateLiveChatImpression(impression)
+                }
+            }
             .onAppear(perform: self.handleViewAppear)
             .onDisappear {
                 #if targetEnvironment(macCatalyst)
@@ -647,6 +675,7 @@ struct AIChatView: View {
             return
         }
         #endif
+        Analytics.track(.chatHistoryOpened, screen: .ai)
         self.dismissComposerFocus()
         self.chatStore.cancelDictation()
         let route = AIChatHistoryListRoute(model: AIChatHistoryListModel(chatStore: self.chatStore))
@@ -657,8 +686,8 @@ struct AIChatView: View {
             return
         }
         #endif
-        if self.isCompanion { self.navigation.selectTab(.ai) }
         self.navigation.aiPath.append(route)
+        if self.isCompanion { self.navigation.selectTab(.ai) }
     }
 
     var newChatToolbarButton: some View {
@@ -804,8 +833,8 @@ struct AIChatView: View {
     private func openCustomInstructions() {
         guard self.chatStore.currentCustomInstructionsScope != nil else { return }
         self.dismissComposerFocus()
-        if self.isCompanion { self.navigation.selectTab(.ai) }
         self.navigation.aiPath.append(AIChatCustomInstructionsRoute())
+        if self.isCompanion { self.navigation.selectTab(.ai) }
     }
 
     func acceptExternalAIConsent() {
@@ -1041,6 +1070,7 @@ struct AIChatView: View {
             return
         }
         if self.chatStore.canStopResponse {
+            Analytics.track(.chatStopRequested, screen: .ai)
             self.chatStore.stopResponse()
             return
         }
@@ -1098,6 +1128,7 @@ struct AIChatView: View {
               self.isNewChatDisabled == false else {
             return
         }
+        Analytics.track(.chatNewRequested, screen: .ai)
         self.dismissComposerFocus()
         self.chatStore.clearHistory()
         self.navigation.popAIToLiveChat()
@@ -1308,6 +1339,7 @@ struct AIChatView: View {
             self.restoresMacComposerFocus = false
             #endif
             self.frozenTranscriptMessages = self.chatStore.messages
+            self.isFollowUpRowVisible = nil
             #if !targetEnvironment(macCatalyst)
             if self.navigation.isLiveAIChatVisible == false {
                 AIChatComposerUITextView.releaseKeyboard(in: self.composerWindowScene.scene)

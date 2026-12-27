@@ -343,7 +343,7 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             billingActions = {
                 PremiumBillingActions(
                     connector = appGraph.googlePlaySubscriptionConnector,
-                    analyticsSurface = AnalyticsSurface.SETTINGS
+                    analyticsSurface = AnalyticsSurface.SETTINGS_SUBSCRIPTION
                 )
             },
             onManageSubscription = {
@@ -354,7 +354,7 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
                 appGraph.analytics.track(
                     event = AnalyticsEvent.SubscriptionManagementOpened(
                         destination = AnalyticsSubscriptionManagementDestination.GOOGLE_PLAY,
-                        screen = AnalyticsSurface.SETTINGS
+                        screen = AnalyticsSurface.SETTINGS_SUBSCRIPTION
                     )
                 )
             },
@@ -583,7 +583,9 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
                     message = manageSignInMessage
                 )
                 navController.navigate(
-                    route = SettingsAccountSignInEmailDestination.createRoute(origin = AnalyticsSurface.SETTINGS)
+                    route = SettingsAccountSignInEmailDestination.createRoute(
+                        origin = AnalyticsSurface.SETTINGS_CURRENT_WORKSPACE
+                    )
                 )
             },
             onRetryLastWorkspaceAction = {
@@ -810,7 +812,7 @@ internal fun settingsStyles(
             SettingsStylePreviewPanel(
                 remainingSeconds = appGraph.stylePreview.remainingSeconds.takeIf { style.active != null },
                 lastSelection = style.expired?.let { lastStyleSelection(it.selection) }.orEmpty(),
-                onKeep = stylePreviewKeepAction(appGraph, style.owner, field, AnalyticsSurface.SETTINGS),
+                onKeep = stylePreviewKeepAction(appGraph, style.owner, field, field?.screen ?: AnalyticsSurface.SETTINGS),
                 onReset = {
                     resetEditor()
                     appGraph.stylePreview.reset(style.owner)

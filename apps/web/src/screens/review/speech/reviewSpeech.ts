@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { track } from "../../../analytics";
 import { replaceMarkdownImagesWithAltText } from "../../../components/cardPreviewMarkdown";
 import { normalizeLanguageTag } from "../../../i18n/locales";
 import type { Locale } from "../../../i18n/types";
@@ -498,6 +499,10 @@ export function useReviewSpeech(params: UseReviewSpeechParams): UseReviewSpeechR
 
     if (segments.length === 0) {
       return;
+    }
+
+    if (activeSideRef.current !== side) {
+      track({ name: "review_speech_requested", screen: "review", side });
     }
 
     if (typeof window.speechSynthesis === "undefined" || typeof window.SpeechSynthesisUtterance === "undefined") {

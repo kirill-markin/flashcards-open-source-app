@@ -6,6 +6,7 @@ import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceTagSummar
 
 data class CardsUiState(
     val isLoading: Boolean,
+    val hasMatchingResults: Boolean,
     val searchQuery: String,
     val activeFilter: CardFilter,
     val availableTagSuggestions: List<WorkspaceTagSummary>,

@@ -34,7 +34,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
+import com.flashcardsopensourceapp.feature.ai.AiChatImpression
 import com.flashcardsopensourceapp.feature.ai.AiPendingImport
+import com.flashcardsopensourceapp.feature.ai.LocalAiChatAnalytics
 import com.flashcardsopensourceapp.feature.ai.R
 import com.flashcardsopensourceapp.feature.ai.aiConsentAcceptTag
 import com.flashcardsopensourceapp.feature.ai.formatAiConsentWorkspaceDisclosureText
@@ -56,6 +60,11 @@ internal fun ConsentGate(
     val termsUrl = stringResource(id = SettingsR.string.flashcards_terms_of_service_url)
     val supportUrl = stringResource(id = SettingsR.string.flashcards_support_url)
     val workspaceDisclosureTemplate = stringResource(id = R.string.ai_consent_workspace_disclosure)
+    LocalAiChatAnalytics.current?.let { chat ->
+        AiChatImpression(reported = chat.consentReported) {
+            chat.tracker.track(AnalyticsEvent.AiConsentShown(AnalyticsSurface.AI))
+        }
+    }
 
     Box(
         contentAlignment = Alignment.Center,

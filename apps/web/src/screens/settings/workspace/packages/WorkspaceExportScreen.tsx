@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { combineAbortSignals } from "../../../../abortSignals";
+import { track } from "../../../../analytics";
 import {
   ApiError,
   bindSessionIdentitySignal,
@@ -380,6 +381,7 @@ function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>
     const identityBinding = isAnkiExport ? bindSessionIdentitySignal(requestSignal) : null;
     const signal = identityBinding?.signal ?? requestSignal;
 
+    track({ name: "export_started", format });
     setIsPackageExporting(true);
     setErrorMessage("");
     setSuccessMessage("");

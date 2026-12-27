@@ -211,7 +211,7 @@ struct AccountMethodsView: View {
                     CloudBrandedProviderButton(provider: provider, onPress: { presenter in
                         guard !self.busy else { return }
                         self.proofMethod = provider.analyticsMethod
-                        Analytics.track(.authMethodSelected(method: self.proofMethod, screen: .settings))
+                        Analytics.track(.authMethodSelected(method: self.proofMethod, screen: .settingsAccountMethods))
                         self.run {
                             try await self.coordinator.beginProviderReauthentication(provider: provider,
                                 operation: operation, presentation: try CloudNativeAuthPresentation(viewController: presenter))
@@ -224,7 +224,7 @@ struct AccountMethodsView: View {
                 Button {
                     guard !self.busy else { return }
                     self.proofMethod = .email
-                    Analytics.track(.authMethodSelected(method: .email, screen: .settings))
+                    Analytics.track(.authMethodSelected(method: .email, screen: .settingsAccountMethods))
                     self.requestCode { try await self.coordinator.beginCurrentEmailReauthentication(operation: operation) }
                 } label: { Label(aiSettingsLocalized("common.email", "Email"), systemImage: "envelope") }
                 .accessibilityIdentifier("accountMethods.reauth.email")
@@ -445,7 +445,7 @@ struct AccountMethodsView: View {
         self.run {
             try await action()
             guard self.epoch == epoch, self.identity == identity else { throw CancellationError() }
-            Analytics.track(.authCodeFormShown(method: method, screen: .settings))
+            Analytics.track(.authCodeFormShown(method: method, screen: .settingsAccountMethods))
         }
     }
 
@@ -454,7 +454,7 @@ struct AccountMethodsView: View {
         let code = normalizedOtpCode(self.code)
         let currentEmail: Bool
         if case .currentEmailCodeSent = self.coordinator.stage { currentEmail = true } else { currentEmail = false }
-        Analytics.track(.authCodeSubmitted(method: self.proofMethod, screen: .settings))
+        Analytics.track(.authCodeSubmitted(method: self.proofMethod, screen: .settingsAccountMethods))
         self.run {
             if currentEmail { try await self.coordinator.verifyCurrentEmailCode(code) }
             else { try await self.coordinator.verifyMailboxCode(code) }
@@ -493,3 +493,17 @@ struct AccountMethodsView: View {
     }
 }
 
+extension View {
+    func accountMethodsSheet(isPresented: Binding<Bool>, store: FlashcardsStore, entry: AccountMethodsEntry) -> some View {
+        self.sheet(isPresented: isPresented, onDismiss: {
+            Analytics.trackScreenViewedOnDismiss(
+                of: .settingsAccountMethods,
+                restoring: store.cloudCredentialRecoveryState != nil ? .credentialRecovery : store.currentVisibleAnalyticsSurface
+            )
+        }) {
+            AccountMethodsView(store: store, entry: entry)
+                .environment(store)
+                .onAppear { Analytics.trackScreenViewed(.settingsAccountMethods) }
+        }
+    }
+}

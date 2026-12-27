@@ -233,18 +233,16 @@ struct AccountStatusView: View {
         .listStyle(.insetGrouped)
         .accessibilityIdentifier(UITestIdentifier.accountStatusScreen)
         .nativeNavigationTitle(aiSettingsLocalized("settings.account.status.title", "Account Status"))
-        .sheet(isPresented: self.$isAccountMethodsPresented) {
-            AccountMethodsView(store: self.store, entry: self.accountMethodsEntry).environment(self.store)
-        }
+        .accountMethodsSheet(isPresented: self.$isAccountMethodsPresented, store: self.store, entry: self.accountMethodsEntry)
         .cloudSignInSheet(
             isPresented: self.$isCloudSignInPresented,
-            presentationContext: .standard(originSurface: .settings)
+            presentationContext: .standard(originSurface: .settingsAccount)
         )
         .alert(aiSettingsLocalized("settings.account.status.logoutAlertTitle", "Log out and clear this device?"), isPresented: self.$isLogoutConfirmationPresented) {
             Button(aiSettingsLocalized("common.cancel", "Cancel"), role: .cancel) {}
             Button(aiSettingsLocalized("settings.account.status.logOut", "Log out"), role: .destructive) {
                 self.logoutCloudAccount {
-                    try await self.store.signOutCloudAccountFromPressedControl(screen: .settings)
+                    try await self.store.signOutCloudAccountFromPressedControl(screen: .settingsAccount)
                 }
             }
             .accessibilityIdentifier(UITestIdentifier.accountStatusLogoutConfirmButton)

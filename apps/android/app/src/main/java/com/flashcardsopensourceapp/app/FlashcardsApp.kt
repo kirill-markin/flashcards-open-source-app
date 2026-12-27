@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.autoSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -80,7 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.flashcardsopensourceapp.app.analytics.analyticsSurfaceForRoute
+import com.flashcardsopensourceapp.app.analytics.analyticsSurfaceForEntry
 import com.flashcardsopensourceapp.app.analytics.analyticsSyncFailureReason
 import com.flashcardsopensourceapp.app.analytics.trackNavigationSelection
 import com.flashcardsopensourceapp.app.premium.PremiumPresentationHost
@@ -108,7 +109,6 @@ import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignIn
 import com.flashcardsopensourceapp.app.navigation.settings.BindAiSignInDraftOwner
 import com.flashcardsopensourceapp.app.navigation.settings.navigateToAiSignIn
 import com.flashcardsopensourceapp.app.navigation.settings.settingsStyles
-import com.flashcardsopensourceapp.app.navigation.settings.styleEntryPointForRoute
 import com.flashcardsopensourceapp.app.navigation.topLevelDestinationForRoute
 import com.flashcardsopensourceapp.app.navigation.topLevelDestinations
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptContext
@@ -121,7 +121,9 @@ import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackTrigger
+import com.flashcardsopensourceapp.feature.ai.AiChatAnalytics
 import com.flashcardsopensourceapp.feature.ai.AiViewModel
+import com.flashcardsopensourceapp.feature.ai.LocalAiChatAnalytics
 import com.flashcardsopensourceapp.feature.ai.runtime.AiChatStudyResult
 import com.flashcardsopensourceapp.feature.ai.ui.AiStudyResultContent
 import com.flashcardsopensourceapp.feature.ai.R as AiR
@@ -139,6 +141,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNavigationEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallSkipReason as Skip
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.core.ui.AppTechnicalError
 import com.flashcardsopensourceapp.core.ui.VisibleAppScreen
@@ -589,20 +592,17 @@ fun FlashcardsApp(
         // gives both edges for free — showing it reports the prompt, answering it reports whatever
         // the person lands back on, and neither edge can double-fire across a rotation because the
         // slot below is saved.
+        val routeSurface = analyticsSurfaceForEntry(currentBackStackEntry)
         val currentAnalyticsSurface: AnalyticsSurface? = if (isGuestSignInAfterReviewPromptShown) {
             AnalyticsSurface.SIGNIN_AFTER_REVIEW_PROMPT
         } else {
-            analyticsSurfaceForRoute(route = currentRoute)
+            routeSurface
         }
 
         LaunchedEffect(currentAnalyticsSurface, currentRoute) {
             val visitedSurface: AnalyticsSurface? = currentAnalyticsSurface
             if (visitedSurface == null) {
-                // A route that exists but maps onto no shared surface still ends the previous
-                // surface's visit, so `review -> unmapped -> review` records two views rather than
-                // one. Every destination registered today does map; this keeps the count honest
-                // when one is added that does not. A null route is the frame before the graph
-                // settles — not a visit, and clearing on it would re-emit on every rotation.
+                // A null route during recreation must not restart the saved visit.
                 if (currentRoute.isNullOrBlank().not()) {
                     lastEmittedAnalyticsSurfaceName = null
                 }
@@ -621,18 +621,9 @@ fun FlashcardsApp(
                 AnalyticsEvent.ScreenViewed(screen = visitedSurface)
             }
             appGraph.analytics.track(event = event)
-        }
-
-        var lastStyleEntryPoint: String? by rememberSaveable { mutableStateOf<String?>(null) }
-        LaunchedEffect(currentRoute, currentAnalyticsSurface) {
-            if (currentRoute == null) return@LaunchedEffect
-            val setting = if (currentAnalyticsSurface == AnalyticsSurface.SETTINGS) {
-                styleEntryPointForRoute(currentRoute)
-            } else null
-            if (setting != null && setting.wireValue != lastStyleEntryPoint) {
+            AnalyticsStyleEntryPoint.entries.firstOrNull { it.screen == visitedSurface }?.let { setting ->
                 appGraph.analytics.track(AnalyticsEvent.StyleSettingsOpened(setting))
             }
-            lastStyleEntryPoint = setting?.wireValue
         }
 
         LaunchedEffect(
@@ -882,7 +873,7 @@ fun FlashcardsApp(
                         onClick = {
                             trackNavigationSelection(
                                 analytics = appGraph.analytics,
-                                sourceRoute = navController.currentDestination?.route,
+                                sourceEntry = navController.currentBackStackEntry,
                                 destination = destination,
                                 entryPoint = if (isBottomNavigation) {
                                     AnalyticsNavigationEntryPoint.TAB_BAR
@@ -935,6 +926,12 @@ fun FlashcardsApp(
             }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                // Keep impressions outside the saved tab stack and snapshot their values before disposal.
+                val chatAnalytics = if (currentRoute == AiDestination.route) {
+                    val consentReported = rememberSaveable(stateSaver = autoSaver<Boolean>()) { mutableStateOf(false) }
+                    val suggestionsReported = rememberSaveable(stateSaver = autoSaver<Boolean>()) { mutableStateOf(false) }
+                    remember(appGraph) { AiChatAnalytics(appGraph.analytics, consentReported, suggestionsReported) }
+                } else null
                 val studyResult = currentBackStackEntry?.takeIf { currentRoute == AiDestination.route }?.let { entry ->
                     val chat = sharedAiViewModel(appGraph, entry)
                     DisposableEffect(chat) {
@@ -957,7 +954,11 @@ fun FlashcardsApp(
                     }
                 }
                 SideEffect { appGraph.reviewPaywallScheduler.hasCurrentChatResult = studyResult != null }
-                CompositionLocalProvider(LocalSettingsStyles provides settingsStyle, LocalAiStudyResult provides studyResult) {
+                CompositionLocalProvider(
+                    LocalSettingsStyles provides settingsStyle,
+                    LocalAiStudyResult provides studyResult,
+                    LocalAiChatAnalytics provides chatAnalytics
+                ) {
                     AppNavHost(
                         appGraph = appGraph,
                         navController = navController,
@@ -1005,7 +1006,7 @@ fun FlashcardsApp(
                     appGraph = appGraph,
                     cloudSettings = cloudSettings,
                     accountPreferences = accountPreferences,
-                    analyticsSurface = analyticsSurfaceForRoute(route = currentRoute),
+                    analyticsSurface = routeSurface,
                     onOpenSignIn = {
                         if (signInChat == null) {
                             appGraph.appMessageBus.showMessage(
@@ -1076,6 +1077,7 @@ private fun ChatStudyResult(
     ) {
         StudyResultActions(count) {
             if (isCurrent()) {
+                appGraph.analytics.track(AnalyticsEvent.ChatReviewRequested)
                 chat.clearStudyResult()
                 appGraph.appHandoffCoordinator.requestStudyReview(result.scope)
             }

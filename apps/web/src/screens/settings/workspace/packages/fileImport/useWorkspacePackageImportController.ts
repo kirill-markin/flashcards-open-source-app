@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { track } from "../../../../../analytics";
 import { ApiError, previewWorkspacePackageImport } from "../../../../../api";
 import { isWorkspaceSyncDiscardedError } from "../../../../../appData/sync/observation/syncErrorObservation";
 import { markIndexedDbOpenRecoveryFailureAndCheckActive } from "../../../../../appError/AppErrorContext";
@@ -157,6 +158,14 @@ export function useWorkspacePackageImportController(actions: ReturnType<typeof u
       const initialTagSource = pending?.options.addImportTag ? pending.tagSource : "suggested";
       importTagChoiceBeforePreviewRef.current = null;
       setPreviewState({ stage: "ready", file, result, draft, initialTag, initialTagSource });
+      track({
+        name: "file_attached",
+        screen: "library_import_nibomo",
+        origin: "import",
+        source: "nibomo",
+        format: "nibomo",
+        sizeBytes: file.size,
+      });
       setOptions({
         addImportTag,
         importTag: initialTag,
@@ -227,6 +236,7 @@ export function useWorkspacePackageImportController(actions: ReturnType<typeof u
       return;
     }
 
+    track({ name: "import_started", source: "nibomo", fileCount: 1 });
     const { file } = previewState;
     setErrorMessage("");
     updateImportState({ stage: "confirming", fileName: file.name });
