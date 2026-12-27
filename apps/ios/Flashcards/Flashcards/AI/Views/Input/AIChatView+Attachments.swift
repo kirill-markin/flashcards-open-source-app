@@ -125,7 +125,20 @@ extension AIChatView {
     }
 
     func handleImportedFiles(_ urls: [URL]) {
-        guard !urls.isEmpty, self.chatStore.canAttachToDraft, self.ensureExternalAIConsent(), self.canAddUploads(urls.count) else {
+        guard !urls.isEmpty, self.chatStore.canAttachToDraft, self.ensureExternalAIConsent() else {
+            return
+        }
+        guard self.canAddUploads(urls.count) else {
+            guard let owner = AnalyticsInteractionOwner() else { return }
+            Task.detached(priority: .utility) {
+                for url in urls {
+                    guard owner.isCurrent else { return }
+                    owner.track(
+                        .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: aiChatSelectedFileSize(url: url)),
+                        screen: .ai
+                    )
+                }
+            }
             return
         }
         self.loadAttachmentTransfer { scope in
