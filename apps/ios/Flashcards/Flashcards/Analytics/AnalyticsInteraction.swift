@@ -86,7 +86,7 @@ struct AnalyticsCatalogQuery: Sendable, Equatable {
         self.text = Self.isAllowed(normalized) ? normalized : nil
     }
 
-    // Match productAnalyticsSiteSearchQueryPattern in Unicode scalars, including combining marks.
+    // Match productAnalyticsCatalogSearchQueryPattern in Unicode scalars, including combining marks.
     private static func isAllowed(_ text: String) -> Bool {
         let scalars = text.unicodeScalars
         guard (1...64).contains(scalars.count), scalars.first != "-", scalars.last != "-" else {
