@@ -21,6 +21,7 @@ import { appleBundleId } from "./apple/contracts";
 import { lockPurchase } from "./apple/store";
 import { persistAppleTransactionInExecutor } from "./history/apple";
 import { lockGooglePurchaseOwners, readGooglePurchase } from "./google/store";
+import { resolveStripeOffer } from "./regionalPricing/offers";
 import { findStripeCustomerIdentityInExecutor, listStripeCustomerIdentitiesInExecutor,
   getStripeAccountTrialEligibilityInExecutor, hasStripeTrialConsumptionInExecutor, loadStripeCheckoutAttemptInExecutor,
   reserveStripeCheckoutAttemptInExecutor } from "./stripe/identityStore";
@@ -1065,9 +1066,9 @@ test("private account billing union retains aliases, paid history and every mont
         VALUES ($1, $2, 'production', $3, 7, 'en', now() + interval '1 hour')`,
       [sourceAttemptId, sourceIdentityId, source]);
       await client.query(`INSERT INTO billing.stripe_checkout_attempts
-        (attempt_id, identity_id, environment, user_id, session_id, status, trial_days, locale, expires_at)
-        VALUES ($1, $2, 'production', $3, 'cs_FrozenTarget', 'open', 7, 'fr', now() + interval '2 hours')`,
-      [targetAttemptId, targetIdentityId, target]);
+        (attempt_id, identity_id, environment, user_id, session_id, status, trial_days, locale, created_at, expires_at)
+        VALUES ($1, $2, 'production', $3, 'cs_FrozenTarget', 'open', 7, 'fr', $4, $4::timestamptz + interval '2 hours')`,
+      [targetAttemptId, targetIdentityId, target, now]);
       await client.query(`INSERT INTO billing.purchases
         (provider, provider_purchase_id, environment, kind, tier, user_id, previous_user_id,
           status, until, provider_status_raw)
@@ -1179,7 +1180,8 @@ test("private account billing union retains aliases, paid history and every mont
       assert.equal(await hasStripeTrialConsumptionInExecutor(executor, targetIdentityId, "production"), false);
       const primary = customers.find((identity) => identity.identityId === targetIdentityId);
       assert.ok(primary);
-      const frozenOffer = await reserveStripeCheckoutAttemptInExecutor(executor, primary, "en");
+      const monthly = resolveStripeOffer("production", null, "monthly");
+      const frozenOffer = await reserveStripeCheckoutAttemptInExecutor(executor, primary, "en", monthly, undefined);
       assert.deepEqual(frozenOffer, openAttemptBefore);
       await client.query(`UPDATE billing.stripe_checkout_attempts SET status = 'complete'
         WHERE attempt_id = $1`, [targetAttemptId]);
@@ -1193,9 +1195,19 @@ test("private account billing union retains aliases, paid history and every mont
       await client.query("UPDATE billing.stripe_customer_identities SET is_primary = false WHERE identity_id = $1", [targetIdentityId]);
       assert.equal(await getStripeAccountTrialEligibilityInExecutor(executor, target, "production"), false);
       await client.query("ROLLBACK TO SAVEPOINT future_trial_offer");
-      const futureOffer = await reserveStripeCheckoutAttemptInExecutor(executor, primary, "en");
+      const futureOffer = await reserveStripeCheckoutAttemptInExecutor(executor, primary, "en", monthly, "monthly");
       assert.equal(futureOffer.trialDays, 0);
       assert.equal((await loadStripeCheckoutAttemptInExecutor(executor, sourceAttemptId, "production"))?.trialDays, 7);
+      await client.query(`INSERT INTO billing.stripe_customer_identities (environment, user_id, customer_id)
+        VALUES ('sandbox', $1, $2)`, [target, targetCustomer]);
+      const [sandbox] = await listStripeCustomerIdentitiesInExecutor(executor, target, "sandbox");
+      const sandboxOffer = resolveStripeOffer("sandbox", null, "monthly");
+      const staleCheckout = () => reserveStripeCheckoutAttemptInExecutor(executor, sandbox, "en", sandboxOffer, undefined);
+      await assert.rejects(staleCheckout, { code: "STRIPE_STORAGE_CONFLICT", retryable: false });
+      const confirmed = await reserveStripeCheckoutAttemptInExecutor(executor, sandbox, "en", sandboxOffer, "monthly");
+      assert.equal(confirmed.trialDays, 0);
+      await assert.rejects(staleCheckout, { code: "STRIPE_STORAGE_CONFLICT", retryable: false });
+      assert.deepEqual(await loadStripeCheckoutAttemptInExecutor(executor, confirmed.attemptId, "sandbox"), confirmed);
       const state = await client.query<{ trial_consumed_at: Date; trial_provider: string; ever_purchased_at: Date }>(
         "SELECT trial_consumed_at, trial_provider, ever_purchased_at FROM billing.user_billing_state WHERE user_id = $1", [target]);
       assert.deepEqual(state.rows[0], { trial_consumed_at: new Date("2026-01-01"),

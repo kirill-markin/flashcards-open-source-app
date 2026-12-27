@@ -6,10 +6,10 @@ import { applyUserDatabaseScopeInExecutor, type DatabaseExecutor } from "../../d
 import { unsafeTransaction } from "../../database/unsafe";
 import { usesAnnualPremiumTerms } from "../limits";
 import { requireStripePremiumPrice, stripeCatalog, stripeTrialDays } from "./catalog";
-import { requireStripeOfferAvailable, resolveStripeOffer, type StripeResolvedOffer,
+import { requireStripeOfferAvailable, type StripeResolvedOffer,
   type RegionalPricingBand } from "../regionalPricing/offers";
 import { StripeBillingError, type StripeCheckoutAttempt, type StripeCheckoutProduct, type StripeCheckoutStatus,
-  type StripeCustomerIdentity, type StripeEnvironment } from "./contracts";
+  type StripeCustomerIdentity, type StripeEnvironment, type StripePremiumPeriod } from "./contracts";
 import type { StripeProvider } from "./provider";
 
 type IdentityRow = Readonly<{
@@ -210,11 +210,21 @@ export async function listRevokedStripeStylesPaymentsInExecutor(
   return new Set(result.rows.map((row) => row.provider_purchase_id));
 }
 
+export function requireStripeCheckoutPeriod(
+  offer: Pick<StripeResolvedOffer, "environment" | "product" | "priceId">, period: StripePremiumPeriod | undefined, termsAt: Date,
+): void {
+  if (offer.product === "premium" && period === undefined && (usesAnnualPremiumTerms(offer.environment, termsAt)
+    || requireStripePremiumPrice(stripeCatalog[offer.environment], offer.priceId).period === "annual")) {
+    throw new StripeBillingError("STRIPE_STORAGE_CONFLICT", false,
+      "Premium terms changed. Reload the page and confirm the monthly AI allowance and billing period before continuing.");
+  }
+}
+
 // Caller holds lockStripeAccountInExecutor and commits this reservation before calling Stripe.
 // Reconciliation must close the prior attempt and record any consumed trial before reserving again.
 export async function reserveStripeCheckoutAttemptInExecutor(
   executor: DatabaseExecutor, identity: StripeCustomerIdentity, locale: Stripe.Checkout.SessionCreateParams.Locale,
-  selectedOffer?: StripeResolvedOffer,
+  offer: StripeResolvedOffer, requestedPeriod: StripePremiumPeriod | undefined,
 ): Promise<StripeCheckoutAttempt> {
   const identities = await executor.query<IdentityRow>(`SELECT identity_id, environment, auth.canonical_account_id(user_id) AS user_id, customer_id,
     is_primary, created_at, account_deleted_at FROM billing.stripe_customer_identities
@@ -222,7 +232,6 @@ export async function reserveStripeCheckoutAttemptInExecutor(
   const row = identities.rows[0];
   if (row === undefined || row.customer_id === null || row.user_id !== identity.userId
     || row.account_deleted_at !== null || !row.is_primary) return storageConflict();
-  const offer = selectedOffer ?? resolveStripeOffer(identity.environment, null, "monthly");
   if (offer.environment !== identity.environment) return storageConflict();
   const pending = await executor.query<{ attempt_id: string }>(`SELECT attempt_id FROM billing.stripe_checkout_attempts
     WHERE identity_id = $1 AND environment = $2 AND status IN ('pending', 'open')
@@ -230,6 +239,7 @@ export async function reserveStripeCheckoutAttemptInExecutor(
   if (pending.rows[0] !== undefined) {
     const attempt = await loadStripeCheckoutAttemptInExecutor(executor, pending.rows[0].attempt_id, identity.environment);
     if (attempt === null || attempt.product !== offer.product) return storageConflict();
+    requireStripeCheckoutPeriod(attempt, requestedPeriod, attempt.createdAt);
     return attempt;
   }
   const attemptId = randomUUID();
@@ -239,6 +249,7 @@ export async function reserveStripeCheckoutAttemptInExecutor(
   const eligible = period !== null && await getStripeAccountTrialEligibilityInExecutor(executor, identity.userId, identity.environment);
   // PostgreSQL now() predates reconciliation. Persist the same instant that selects the purchased terms.
   const createdAt = new Date();
+  requireStripeCheckoutPeriod(offer, requestedPeriod, createdAt);
   const annualEnabled = usesAnnualPremiumTerms(identity.environment, createdAt);
   if (period === "annual" && !annualEnabled) throw new StripeBillingError(
     "STRIPE_BILLING_UNAVAILABLE", false, "Annual Premium is unavailable. Refresh the offer.");

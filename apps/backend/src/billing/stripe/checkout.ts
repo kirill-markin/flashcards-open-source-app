@@ -21,7 +21,7 @@ import { abandonStripeCheckoutAttemptInExecutor, getOrCreateStripeCustomer,
   listStripeCheckoutAttemptsInExecutor, loadStripeCheckoutAttemptInExecutor,
   lockStripeAccountInExecutor, lockStripePersonIdentitiesInExecutor,
   recordStripeCheckoutSessionInExecutor, recordStripeTrialConsumptionInExecutor,
-  requireOwnedStripeCheckout, reserveStripeCheckoutAttemptInExecutor } from "./identityStore";
+  requireOwnedStripeCheckout, requireStripeCheckoutPeriod, reserveStripeCheckoutAttemptInExecutor } from "./identityStore";
 import { loadStripeProvider, type StripeProvider } from "./provider";
 import { reconcileStripeCheckoutsInExecutor, reconcileStripeSubscriptionsInExecutor } from "./service";
 import { reconcileStripeStylesInExecutor } from "./styles";
@@ -266,9 +266,8 @@ function requireCompatibleCheckout(
 ): void {
   if (attempt.product === "styles") {
     if (requestedProduct === undefined && period === undefined) throw legacyCheckoutConflict();
-  } else if (requestedProduct !== "styles" && period === undefined && isAnnualPremiumCheckout(attempt)) {
-    throw new StripeBillingError("STRIPE_STORAGE_CONFLICT", false,
-      "This Checkout is annual. Refresh Subscription settings and confirm the billing period before continuing.");
+  } else if (requestedProduct !== "styles" && (attempt.status === "pending" || attempt.status === "open")) {
+    requireStripeCheckoutPeriod(attempt, period, attempt.createdAt);
   }
 }
 
@@ -341,6 +340,7 @@ export async function createStripeCheckout(
   if (reservedAttempt === null) {
     requireCheckoutEnabled(prepared.context);
     const offer = resolveCheckoutOffer(prepared.context.environment, country ?? null, product, period);
+    requireStripeCheckoutPeriod(offer, period, new Date());
     requireStripeOfferAvailable(offer);
     const provider = await loadStripeProvider(offer.environment);
     await provider.retrieveCheckoutPrice(offer.priceId);
@@ -354,7 +354,7 @@ export async function createStripeCheckout(
       if (current.context.environment !== identity.environment) throw new StripeBillingError("STRIPE_STORAGE_CONFLICT", true,
         "Billing account eligibility changed. Refresh Subscription settings.");
       return { ...current, attempt: await reserveStripeCheckoutAttemptInExecutor(executor, identity,
-        stripeHostedLocale(current.context.locale), offer) };
+        stripeHostedLocale(current.context.locale), offer, period) };
     });
     await publishCheckoutTransitions(reserved.transitions);
     if (reserved.existing !== null) return reserved.existing;
@@ -433,6 +433,9 @@ export async function requoteStripeCheckout(
     }
     if (attempt.status === "pending" || attempt.status === "open") {
       if (matchesCheckoutOffer(attempt, requested)) return { existing: null, transitions: current.transitions };
+      // Expiration is irreversible. Cover the full BackendHandler invocation through replacement reservation.
+      const backendLambdaTimeoutMs = 15 * 60_000;
+      requireStripeCheckoutPeriod(requested, period, new Date(Date.now() + backendLambdaTimeoutMs));
       const provider = await loadStripeProvider(attempt.environment);
       await provider.retrieveCheckoutPrice(requested.priceId);
       const recovered = attempt.checkoutMode === "managed"
