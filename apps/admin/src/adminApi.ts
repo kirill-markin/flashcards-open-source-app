@@ -10,6 +10,7 @@ import {
   type AdminFirstLaunchSnapshot,
 } from "../../backend/src/levelOneReports/firstLaunchSnapshot";
 import type { AdminAppConfig } from "./config";
+import type { FirstLaunchFunnelStepId } from "./reports/firstLaunchFunnel/firstLaunchFunnelAnchor";
 import { reviewEventPlatforms, type ReviewEventPlatform } from "../../backend/src/levelOneReports/reportFilters";
 export {
   productEventDeviceTypes,
@@ -417,13 +418,14 @@ export async function runAdminQuery(
   config: AdminAppConfig,
   sql: string,
   signal: AbortSignal,
+  minimumFunnelStep?: FirstLaunchFunnelStepId,
 ): Promise<AdminQueryResponse> {
   await acquireAdminQuerySlot(signal);
   try {
     signal.throwIfAborted();
     await ensureAdminSessionLoaded(config);
     const response = await fetchWithAdminRecovery(config, "POST", signal, () =>
-      dispatchAdminQuery(config, sql, signal));
+      dispatchAdminQuery(config, sql, signal, minimumFunnelStep));
     if (response.status === 204) {
       throw new AdminApiError(204, "Admin report query cancelled.", "ADMIN_QUERY_CANCELLED", response.headers.get("X-Request-Id"));
     }
@@ -517,6 +519,7 @@ async function dispatchAdminQuery(
   config: AdminAppConfig,
   sql: string,
   signal: AbortSignal,
+  minimumFunnelStep: FirstLaunchFunnelStepId | undefined,
 ): Promise<Response> {
   const queryId = crypto.randomUUID();
   const cancel = (): void => {
@@ -536,7 +539,7 @@ async function dispatchAdminQuery(
     // Keep the slot until the actual response even when the cancel endpoint is unavailable.
     const response = await performAdminFetch(config, adminQueryPath, {
       method: "POST",
-      body: JSON.stringify({ sql, queryId }),
+      body: JSON.stringify({ sql, queryId, minimumFunnelStep }),
     });
     // Gateway errors and lost responses can leave the Lambda running past the browser request.
     if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 408)) {

@@ -16,6 +16,7 @@ import {
 } from "../reviewMetricsSql";
 import { buildEventDeviceSql } from "./eventDeviceSql";
 import { escapeSqlStringLiteral } from "./sql";
+import { firstLaunchFunnelStepIds, type FirstLaunchFunnelStepId } from "./firstLaunchProgress";
 import { funnelConversionWindowDays } from "./funnelConversionWindow";
 import {
   buildReportBucketColumnsSql,
@@ -247,7 +248,7 @@ export function buildFirstLaunchCohortSql(filters: FirstLaunchFilters, studyScop
 
 const windowSql = `INTERVAL '${funnelConversionWindowDays} days'`;
 
-// Without report filters, Users covers every eligible launch through the current UTC day.
+// Without report filters, include every eligible launch through the current UTC day.
 function buildFirstLaunchStagesSql(
   filters: FirstLaunchFilters | null,
   studyScope: FirstLaunchStudyScope,
@@ -535,28 +536,54 @@ const twoReviewDaysSql = "activation.has_follow_up AND activation.review_day_cou
 const engagedReturningSql =
   `activation.has_follow_up AND activation.review_count >= ${firstLaunchEngagedReviewThreshold} AND activation.review_day_count >= 3`;
 
-const firstLaunchStepSources = {
-  "first-launch": "cohort",
-  "review-screen": "review_screens",
-  revealed: "reveals",
-  "one-review": "review_stats",
-  "review-and-card-added": "activations",
-  "two-reviews": `activations AS activation WHERE ${twoReviewsSql}`,
-  "two-review-days": `activations AS activation WHERE ${twoReviewDaysSql}`,
-  "engaged-returning": `activations AS activation WHERE ${engagedReturningSql}`,
-} as const;
+const firstLaunchStepJoins = [
+  "LEFT JOIN review_screens AS review_screen ON review_screen.actor_id = cohort.actor_id",
+  "LEFT JOIN reveals AS revealed ON revealed.actor_id = cohort.actor_id",
+  "LEFT JOIN review_stats AS first_review ON first_review.actor_id = cohort.actor_id",
+  "LEFT JOIN activations AS activation ON activation.actor_id = cohort.actor_id",
+];
 
-export type FirstLaunchFunnelStepId = keyof typeof firstLaunchStepSources;
+const firstLaunchStepConditions = {
+  "first-launch": "cohort.actor_id IS NOT NULL",
+  "review-screen": "review_screen.review_screen_at IS NOT NULL",
+  revealed: "revealed.revealed_at IS NOT NULL",
+  "one-review": "first_review.first_review_at IS NOT NULL",
+  "review-and-card-added": "activation.actor_id IS NOT NULL",
+  "two-reviews": twoReviewsSql,
+  "two-review-days": twoReviewDaysSql,
+  "engaged-returning": engagedReturningSql,
+} satisfies Record<FirstLaunchFunnelStepId, string>;
 
-export function buildFirstLaunchFunnelActorIdsSql(minimumStep: FirstLaunchFunnelStepId): string {
-  if (typeof minimumStep !== "string" || !Object.hasOwn(firstLaunchStepSources, minimumStep)) {
-    throw new Error(`Unsupported first launch funnel step: ${minimumStep}`);
-  }
+function buildFirstLaunchCountsSql(inRangeSql: string): ReadonlyArray<string> {
+  const count = (condition: string): string => `COUNT(*) FILTER (WHERE ${inRangeSql} AND ${condition})::int`;
+  return [
+    ...firstLaunchFunnelStepIds.map((id) => (
+      `  ${count(firstLaunchStepConditions[id])} AS ${id.replaceAll("-", "_")}_count,`
+    )),
+    `  ${count(`cohort.first_launch_at + ${windowSql} > now()`)} AS maturing_count`,
+  ];
+}
+
+export function buildAdminFirstLaunchSnapshotsSql(dateRange: AnalyticsDateRange): string {
+  const { from, to } = assertValidDateRange(dateRange, firstLaunchFunnelReportLabel);
   const { ctesSql } = buildFirstLaunchStagesSql(null, "review-and-practice");
+  // Only the totals roll forward. Users retains earlier launches and their full conversion windows.
   return [
     `WITH ${ctesSql}`,
-    "SELECT DISTINCT actor_id::text AS actor_id",
-    `FROM ${firstLaunchStepSources[minimumStep]}`,
+    "SELECT",
+    `  ${escapeSqlStringLiteral(ungroupedFirstLaunchGroupKey)}::text AS group_key,`,
+    "  COALESCE(json_agg(json_build_object('actorId', cohort.actor_id::text, 'highestStep', CASE",
+    ...[...firstLaunchFunnelStepIds].reverse().map((id) => (
+      `    WHEN ${firstLaunchStepConditions[id]} THEN ${escapeSqlStringLiteral(id)}`
+    )),
+    "  END)), '[]'::json) AS actors,",
+    ...buildFirstLaunchCountsSql("cohort.in_range"),
+    "FROM (",
+    "  SELECT actor_id, first_launch_at, (first_launch_at AT TIME ZONE 'UTC')::date",
+    `    BETWEEN ${escapeSqlStringLiteral(from)}::date AND ${escapeSqlStringLiteral(to)}::date AS in_range`,
+    "  FROM cohort",
+    ") AS cohort",
+    ...firstLaunchStepJoins,
   ].join("\n");
 }
 
@@ -587,25 +614,12 @@ function buildFirstLaunchReportSql(
     ...(groupSourceSql === undefined ? [] : [", group_source AS MATERIALIZED (", groupSourceSql, ")"]),
     "SELECT",
     isWeeklyCohort ? `  ${buildReportBucketColumnsSql("report_buckets")},` : `  ${groupKeySql} AS group_key,`,
-    `  COUNT(${isWeeklyCohort ? "cohort.actor_id" : "*"})::int AS first_launch_count,`,
-    "  COUNT(review_screen.review_screen_at)::int AS review_screen_count,",
-    "  COUNT(revealed.revealed_at)::int AS revealed_count,",
-    "  COUNT(first_review.first_review_at)::int AS one_review_count,",
-    "  COUNT(activation.actor_id)::int AS review_and_card_added_count,",
-    `  (COUNT(*) FILTER (WHERE ${twoReviewsSql}))::int AS two_reviews_count,`,
-    `  (COUNT(*) FILTER (WHERE ${twoReviewDaysSql}))::int AS two_review_days_count,`,
-    `  (COUNT(*) FILTER (WHERE ${engagedReturningSql}))::int AS engaged_returning_count,`,
-    "  (COUNT(*) FILTER (",
-    `    WHERE cohort.first_launch_at + ${windowSql} > now()`,
-    "  ))::int AS maturing_count",
+    ...buildFirstLaunchCountsSql("TRUE"),
     ...(isWeeklyCohort ? [
       "FROM report_buckets",
       `LEFT JOIN cohort ON report_buckets.bucket_date = ${buildReportBucketSql("week", "cohort.first_launch_at AT TIME ZONE 'UTC'")}`,
     ] : ["FROM cohort"]),
-    "LEFT JOIN review_screens AS review_screen ON review_screen.actor_id = cohort.actor_id",
-    "LEFT JOIN reveals AS revealed ON revealed.actor_id = cohort.actor_id",
-    "LEFT JOIN review_stats AS first_review ON first_review.actor_id = cohort.actor_id",
-    "LEFT JOIN activations AS activation ON activation.actor_id = cohort.actor_id",
+    ...firstLaunchStepJoins,
     ...(groupSourceSql === undefined ? [] : ["LEFT JOIN group_source ON group_source.actor_id = cohort.actor_id"]),
     ...(isWeeklyCohort ? [
       "GROUP BY report_buckets.bucket_date, report_buckets.selected_from, report_buckets.selected_to",

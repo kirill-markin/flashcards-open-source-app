@@ -643,7 +643,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       globalMetricsSnapshotBucket: globalMetricsResult.snapshotBucket,
       globalMetricsSnapshotObjectKey: globalMetricsResult.snapshotObjectKey,
       levelOneDashboardObjectKey: globalMetricsResult.levelOneDashboardObjectKey,
-      adminFirstLaunchSnapshotObjectKey: globalMetricsResult.adminFirstLaunchSnapshotObjectKey,
+      adminFirstLaunchObjectKeys: globalMetricsResult.adminFirstLaunchObjectKeys,
       mediaAssetsBucket: mediaAssetsResult.bucket,
       catalogDumpFunction: catalogDumpResult.dumpFunction,
       catalogDumpArtifact: {

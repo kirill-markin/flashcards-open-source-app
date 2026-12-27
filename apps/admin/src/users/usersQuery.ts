@@ -1,6 +1,7 @@
 import { runAdminQuery, type AdminQueryRow, type AdminQueryValue } from "../adminApi";
 import type { AdminAppConfig } from "../config";
 import { buildInPredicateSql } from "../filters/filterSql";
+import type { FirstLaunchFunnelStepId } from "../reports/firstLaunchFunnel/firstLaunchFunnelAnchor";
 import { escapeSqlStringLiteral } from "../sql";
 import { buildDataTableSqlClauses } from "../table/dataTableSql";
 import {
@@ -44,6 +45,7 @@ export function utcInstantSql(sqlExpression: string): string {
 
 export type UsersPageResult = Readonly<{
   generatedAtUtc: string;
+  funnelGeneratedAtUtc: string | null;
   /** The users matching the filters across every page. */
   totalCount: number;
   rows: ReadonlyArray<UserRow>;
@@ -52,7 +54,7 @@ export type UsersPageResult = Readonly<{
 function buildUsersPageSql<Row>(
   state: DataTableState,
   columns: ReadonlyArray<DataTableColumn<Row>>,
-  funnelActorsSql: string | null,
+  minimumStep: FirstLaunchFunnelStepId | null,
 ): string {
   const clauses = buildDataTableSqlClauses(state, columns, columnSqlById, "settings.created_at DESC", "settings.user_id");
   const required = new Set(columns.filter(({ id }) => {
@@ -61,11 +63,7 @@ function buildUsersPageSql<Row>(
   }).map(({ id }) => id));
   if (state.sort !== null) required.add(state.sort.columnId);
   const { ctes, fromSql } = buildUsersSourceSql(required, null);
-  const membership = funnelActorsSql === null ? "" : `AND ${actorIdSql} IN (
-      SELECT funnel.actor_id::text FROM (
-        ${funnelActorsSql}
-      ) AS funnel
-    )`;
+  const membership = minimumStep === null ? "" : `AND ${actorIdSql} = ANY($1::text[])`;
 
   // Keep the count even for an offset past the last page. Format dates and look up kind only on the page.
   const matchedUsers = `matched_users AS MATERIALIZED (
@@ -103,15 +101,27 @@ function parseUserRow(value: AdminQueryValue, index: number): UserRow {
   };
 }
 
-/** funnelActorsSql is a trusted report SELECT returning actor_id, never a URL parameter. */
+function parseFunnelGeneratedAtUtc(value: unknown): string {
+  if (typeof value !== "string") {
+    throw new Error("Users query did not return a funnel progress timestamp for the selected step.");
+  }
+  const date = new Date(value);
+  const iso = Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  if (iso === null || (value !== iso && value !== iso.replace(".000Z", "Z"))) {
+    throw new Error(`Users query returned an invalid UTC funnel timestamp: ${value}`);
+  }
+  return value;
+}
+
 export async function loadUsersPage<Row>(
   config: AdminAppConfig,
   state: DataTableState,
   columns: ReadonlyArray<DataTableColumn<Row>>,
-  funnelActorsSql: string | null,
+  minimumStep: FirstLaunchFunnelStepId | null,
   signal: AbortSignal,
 ): Promise<UsersPageResult> {
-  const response = await runAdminQuery(config, buildUsersPageSql(state, columns, funnelActorsSql), signal);
+  const sql = buildUsersPageSql(state, columns, minimumStep);
+  const response = await runAdminQuery(config, sql, signal, minimumStep ?? undefined);
   const result = response.resultSets[0];
   if (response.resultSets.length !== 1 || result.rows.length !== 1) {
     throw new Error(`${reportLabel} query must return exactly one result set with one row.`);
@@ -120,6 +130,7 @@ export async function loadUsersPage<Row>(
   if (!Array.isArray(page.page_rows)) throw new Error(`${reportLabel} page rows must be an array.`);
   return {
     generatedAtUtc: response.executedAtUtc,
+    funnelGeneratedAtUtc: minimumStep === null ? null : parseFunnelGeneratedAtUtc(response.funnelGeneratedAtUtc),
     totalCount: parsePageTotal(page.total_count, reportLabel),
     rows: page.page_rows.map(parseUserRow),
   };
