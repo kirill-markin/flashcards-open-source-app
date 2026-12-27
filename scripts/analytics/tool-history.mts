@@ -139,7 +139,8 @@ function normalize({ primary, sql, restError, batch }: Evidence) {
     outcome: result,
     durationMs: ambiguous || provider ? null : integer(primary.durationMs ?? sql?.durationMs),
     errorCode: code && /^(?:[A-Z][A-Z0-9_]{0,95}|-?\d{1,8})$/.test(code) ? code : null,
-    sqlOperation: operation && (operation === "batch" || read.has(operation) || write.has(operation)) ? operation : null,
+    sqlOperation: operation && (operation === "batch" || read.has(operation) || write.has(operation))
+      ? operation : primary.action === "agent_sql" || sql !== undefined ? "unknown" : null,
     sqlResource: resource && resources.has(resource) ? resource : null,
     rowCount: integer(primary.rowOrAffectedCount ?? sql?.rowOrAffectedCount),
     guideTopic: tool === "get_guide" && primary.topic && topics.has(primary.topic) ? primary.topic : null,

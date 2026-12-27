@@ -763,7 +763,7 @@ const agentToolProperties = {
   duration_ms: { kind: "nonNegativeInteger", optional: true },
   error_code: { kind: "string", pattern: /^(?:[A-Z][A-Z0-9_]{0,95}|-32[0-9]{3})$/u, optional: true },
   sql_operation: {
-    kind: "enum", values: ["select", "show_tables", "describe", "insert", "update", "delete", "batch"], optional: true,
+    kind: "enum", values: ["select", "show_tables", "describe", "insert", "update", "delete", "batch", "unknown"], optional: true,
   },
   sql_resource: { kind: "enum", values: ["workspace", "cards", "decks", "review_events"], optional: true },
   row_count: { kind: "nonNegativeInteger", optional: true },

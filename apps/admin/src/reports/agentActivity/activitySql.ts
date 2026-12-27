@@ -72,7 +72,8 @@ export function buildAgentCallRowsSql(actorCondition: string): string {
       THEN e.event_properties ->> 'outcome' ELSE 'unknown' END AS outcome,
     CASE WHEN e.event_properties ->> 'outcome' IN ('error', 'refused') OR e.event_properties ? 'error_code'
       THEN COALESCE(NULLIF(e.event_properties ->> 'error_code', ''), 'unknown') END AS error,
-    CASE WHEN e.event_properties ->> 'tool' IN ('sql_query', 'sql_execute')
+    CASE WHEN e.event_properties ->> 'tool' = 'sql_batch_status' THEN NULL
+      WHEN e.event_properties ->> 'tool' IN ('sql_query', 'sql_execute', 'sandbox_sql_query', 'sandbox_sql_execute')
         OR e.event_properties ?| ARRAY['sql_operation', 'sql_resource']
       THEN COALESCE(e.event_properties ->> 'sql_operation', 'unknown') || ' · ' ||
         COALESCE(e.event_properties ->> 'sql_resource', 'unknown') END AS sql,
