@@ -63,8 +63,11 @@ async function main({ account, stack, cutoff, until, mode }: Options): Promise<v
       throw new Error("Invalid marker or live invocation before --cutoff. Check the rollout.");
     }
     if (record.surface === "mcp" && caller === "nibomo-mcp-smoke/1") return count(record, "smoke");
-    if (record.sourceAction === "mcp_request" && evidence.handlerExecuted !== true) {
-      return count(record, evidence.handlerExecuted === false ? "notExecuted" : "executionUnproven");
+    if (record.sourceAction === "mcp_request") {
+      if (evidence.handlerExecuted === false) return count(record, "notExecuted");
+      if (evidence.handlerExecuted === null && (!before || record.sqlSourceEventId === null)) {
+        return count(record, "executionUnproven");
+      }
     }
     if (id) {
       const prior = marked.get(id);
