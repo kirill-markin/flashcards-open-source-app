@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type JSX } from "react";
-import { buildFirstLaunchFunnelActorIdsSql } from "../../../backend/src/levelOneReports/firstLaunch";
 import { ExplanationTip } from "../explanations/ExplanationTip";
 import { AdminLink } from "../navigation/AdminLink";
 import { AdminNavigation } from "../navigation/AdminNavigation";
@@ -42,8 +41,7 @@ function useUsersPage(
     const { signal } = controller;
     async function loadPage(): Promise<void> {
       try {
-        const funnel = minimumStep === null ? null : buildFirstLaunchFunnelActorIdsSql(minimumStep);
-        const result = await loadUsersPage(config, table, userFields, funnel, signal);
+        const result = await loadUsersPage(config, table, userFields, minimumStep, signal);
         if (signal.aborted) return;
         const page = clampDataTablePage(table.page, result.totalCount);
         if (page !== table.page) {
@@ -78,6 +76,23 @@ function useUsersPage(
     loadState: response?.request === request ? response.loadState : { status: "loading" },
     navigationPageCount,
   };
+}
+
+function FunnelProgressBadge({ generatedAtUtc }: Readonly<{ generatedAtUtc: string | null }>): JSX.Element {
+  const staleAt = generatedAtUtc === null ? null : Date.parse(generatedAtUtc) + 15 * 60 * 1000;
+  const [isStale, setIsStale] = useState(() => staleAt !== null && Date.now() >= staleAt);
+
+  useEffect(() => {
+    if (staleAt === null || isStale) return;
+    const timer = window.setTimeout(() => setIsStale(true), Math.max(0, staleAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [isStale, staleAt]);
+
+  return (
+    <span className={`hero-badge users-funnel-progress${isStale ? " stale" : ""}`} role="status" data-testid="users-funnel-progress">
+      Funnel progress {generatedAtUtc ?? "—"}{isStale ? " · Stale (over 15 minutes old)" : null}
+    </span>
+  );
 }
 
 export function UsersPage(props: UsersQueryContext & Readonly<{
@@ -147,7 +162,7 @@ export function UsersPage(props: UsersQueryContext & Readonly<{
                   <strong>What it shows:</strong> live accounts and guests, newest first by default
                   <ul>
                     <li>A deleted account is not listed</li>
-                    <li>A guest merged into an account is hidden by default. Choose <strong>Any</strong> in Merged guest to include it.</li>
+                    <li>Highlighted filters differ from the defaults. Choose <strong>Clear all filters</strong> to include merged guests and people at any funnel step.</li>
                     <li>Dimmed rows show why usage reports exclude a person. The Main funnel filter only includes eligible people.</li>
                   </ul>
                 </li>
@@ -161,7 +176,10 @@ export function UsersPage(props: UsersQueryContext & Readonly<{
         <div className="hero-meta">
           <span className="hero-badge">Signed in as {props.adminEmail}</span>
           <span className="hero-badge">All dates and times in UTC</span>
-          <span className="hero-badge users-generated">Generated {page?.generatedAtUtc ?? "—"}</span>
+          <span className="hero-badge users-generated" data-testid="users-live-query">Live query {page?.generatedAtUtc ?? "—"}</span>
+          {state.minimumStep === null ? null : (
+            <FunnelProgressBadge key={page?.funnelGeneratedAtUtc} generatedAtUtc={page?.funnelGeneratedAtUtc ?? null} />
+          )}
         </div>
       </section>
 

@@ -2,10 +2,11 @@ import { Hono } from "hono";
 import { requireAdminRequest, type AdminRequestContext } from "../admin/authz";
 import { parseChartAnnotationFilters, parseChartAnnotationId, readChartAnnotationInput } from "../admin/chartAnnotationInput";
 import { createChartAnnotation, deleteChartAnnotation, listChartAnnotations, updateChartAnnotation } from "../admin/chartAnnotations";
-import { executeAdminQuery, type AdminQueryResponse } from "../admin/query";
+import { executeAdminQuery } from "../admin/query";
 import { adminQueryTag, cancelAdminQueries } from "../admin/queryCancellation";
 import { expectRecord, expectUuidString, parseJsonBodyWithByteLimit } from "../server/requestParsing";
 import { loadAdminFirstLaunchSnapshotFromS3 } from "../globalMetrics/storage";
+import { isFirstLaunchFunnelStepId, type FirstLaunchFunnelStepId } from "../levelOneReports/firstLaunchProgress";
 import { adminFirstLaunchSnapshotNotReadyCode } from "../levelOneReports/firstLaunchSnapshot";
 import { createBackendObservationScope } from "../observability/sentry";
 import { HttpError } from "../shared/errors";
@@ -19,13 +20,7 @@ type AdminRoutesOptions = Readonly<{
     request: Request,
     allowedOrigins: ReadonlyArray<string>,
   ) => Promise<AdminRequestContext>;
-  executeAdminQueryFn?: (params: Readonly<{
-    sql: string;
-    queryTag?: string;
-    adminEmail: string;
-    requestId: string;
-    executedAt: Date;
-  }>) => Promise<AdminQueryResponse>;
+  executeAdminQueryFn?: typeof executeAdminQuery;
   now?: () => Date;
 }>;
 
@@ -36,7 +31,7 @@ const chartAnnotationPath = `${chartAnnotationsPath}/:annotationId` as const;
 async function parseAdminQueryRequestBody(
   request: Request,
   maxAdminQueryBodyBytes: number,
-): Promise<Readonly<{ sql: string; queryId?: string }>> {
+): Promise<Readonly<{ sql: string; queryId?: string; minimumFunnelStep?: FirstLaunchFunnelStepId }>> {
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader !== null && contentLengthHeader !== "") {
     const contentLength = Number.parseInt(contentLengthHeader, 10);
@@ -61,13 +56,18 @@ async function parseAdminQueryRequestBody(
     throw new HttpError(400, "Admin query body must include sql.", "ADMIN_QUERY_INVALID_REQUEST");
   }
 
-  const sql = (parsedBody as Readonly<{ sql?: unknown }>).sql;
+  const { sql } = parsedBody;
   if (typeof sql !== "string") {
     throw new HttpError(400, "Admin query sql must be a string.", "ADMIN_QUERY_INVALID_REQUEST");
+  }
+  const minimumFunnelStep = "minimumFunnelStep" in parsedBody ? parsedBody.minimumFunnelStep : undefined;
+  if (minimumFunnelStep !== undefined && !isFirstLaunchFunnelStepId(minimumFunnelStep)) {
+    throw new HttpError(400, "Unsupported minimumFunnelStep for the Main funnel.", "ADMIN_QUERY_INVALID_REQUEST");
   }
 
   return {
     sql,
+    minimumFunnelStep,
     queryId: "queryId" in parsedBody ? expectUuidString(parsedBody.queryId, "queryId") : undefined,
   };
 }
@@ -93,9 +93,11 @@ export function createAdminRoutes(options: AdminRoutesOptions): Hono<AppEnv> {
 
   app.post("/admin/reports/query", async (context) => {
     const adminContext = await requireAdminRequestFn(context.req.raw, options.allowedOrigins);
-    const { sql, queryId } = await parseAdminQueryRequestBody(context.req.raw, maxAdminQueryBodyBytes);
+    const { sql, queryId, minimumFunnelStep } = await parseAdminQueryRequestBody(context.req.raw, maxAdminQueryBodyBytes);
     const report = await executeAdminQueryFn({
       sql,
+      minimumFunnelStep,
+      adminTransport: adminContext.transport,
       queryTag: queryId === undefined ? undefined : adminQueryTag(adminContext.subjectUserId, queryId),
       adminEmail: adminContext.email,
       requestId: context.get("requestId") ?? "unknown",

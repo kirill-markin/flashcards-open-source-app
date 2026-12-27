@@ -16,7 +16,15 @@ import {
   v2ObjectKeySuffix as levelOneDashboardV2ObjectKeySuffix,
   v3ObjectKeySuffix as levelOneDashboardV3ObjectKeySuffix,
 } from "./levelOneDashboardSnapshotStorage.json";
-import { objectKey as adminFirstLaunchSnapshotObjectKey } from "./adminFirstLaunchSnapshotStorage.json";
+import {
+  objectKey as adminFirstLaunchSnapshotObjectKey,
+  progressObjectKey as adminFunnelProgressObjectKey,
+} from "./adminFirstLaunchSnapshotStorage.json";
+import {
+  adminFunnelProgressSchemaVersion,
+  parseAdminFunnelProgress,
+  type AdminFunnelProgress,
+} from "../levelOneReports/firstLaunchProgress";
 import { parseGlobalMetricsSnapshotJson, type GlobalMetricsSnapshot } from "./snapshot";
 import { parseGlobalMetricsSnapshotV3Json, type GlobalMetricsSnapshotV3 } from "./snapshotV3";
 import {
@@ -143,7 +151,9 @@ async function runS3OperationWithRetries<Result>(params: Readonly<{
           objectKey: params.objectKey,
           statusCode: getS3ErrorStatusCode(error),
           errorClass: getS3ErrorName(error),
-          errorMessage: getS3ErrorMessage(error),
+          errorMessage: params.objectKey === adminFunnelProgressObjectKey
+            ? "Private funnel progress request failed."
+            : getS3ErrorMessage(error),
         },
       });
     }
@@ -155,6 +165,12 @@ async function runS3OperationWithRetries<Result>(params: Readonly<{
     );
   }
 
+  if (params.objectKey === adminFunnelProgressObjectKey) {
+    // Keep service messages and request bodies out of the publisher's failure logs.
+    const status = getS3ErrorStatusCode(lastError);
+    const statusSuffix = status === null ? "" : ` (S3 HTTP ${status})`;
+    throw new Error(`Admin funnel progress S3 ${params.operation} failed: ${getS3ErrorName(lastError)}${statusSuffix}.`);
+  }
   throw lastError;
 }
 
@@ -466,24 +482,54 @@ async function writeConditionalSnapshotToS3<Snapshot>(
   throw new Error(`Concurrent writes prevented publishing s3://${config.bucketName}/${config.objectKey}.`);
 }
 
-function getAdminFirstLaunchStorageConfig(): GlobalMetricsStorageConfig {
+type AdminSnapshotStorage<Snapshot> = Readonly<{
+  objectKey: string;
+  label: string;
+  unavailableCode: string;
+  schemaVersion: number;
+  parse: (value: unknown) => Snapshot;
+  generatedAtUtc: (snapshot: Snapshot) => string;
+}>;
+
+const firstLaunchStorage: AdminSnapshotStorage<AdminFirstLaunchSnapshot> = {
+  objectKey: adminFirstLaunchSnapshotObjectKey,
+  label: "Admin First launch snapshot",
+  unavailableCode: "ADMIN_FIRST_LAUNCH_SNAPSHOT_UNAVAILABLE",
+  schemaVersion: adminFirstLaunchSnapshotSchemaVersion,
+  parse: parseAdminFirstLaunchSnapshot,
+  generatedAtUtc: (snapshot) => snapshot.report.generatedAtUtc,
+};
+
+const funnelProgressStorage: AdminSnapshotStorage<AdminFunnelProgress> = {
+  objectKey: adminFunnelProgressObjectKey,
+  label: "Admin funnel progress",
+  unavailableCode: "ADMIN_FUNNEL_PROGRESS_UNAVAILABLE",
+  schemaVersion: adminFunnelProgressSchemaVersion,
+  parse: parseAdminFunnelProgress,
+  generatedAtUtc: (progress) => progress.generatedAtUtc,
+};
+
+function getAdminFirstLaunchStorageConfig(objectKey: string): GlobalMetricsStorageConfig {
   return {
     bucketName: getRequiredGlobalMetricsEnv("GLOBAL_METRICS_S3_BUCKET_NAME"),
-    objectKey: adminFirstLaunchSnapshotObjectKey,
+    objectKey,
   };
 }
 
-function parseAdminFirstLaunchSnapshotJson(body: string): AdminFirstLaunchSnapshot {
+function parseAdminSnapshotJson<Snapshot>(storage: AdminSnapshotStorage<Snapshot>, body: string): Snapshot {
   let value: unknown;
   try {
     value = JSON.parse(body);
   } catch {
-    throw new Error("Admin First launch snapshot is not valid JSON.");
+    throw new Error(`${storage.label} is not valid JSON.`);
   }
-  return parseAdminFirstLaunchSnapshot(value);
+  return storage.parse(value);
 }
 
-function parsePreviousAdminFirstLaunchSnapshot(body: string): AdminFirstLaunchSnapshot | null {
+function parsePreviousAdminSnapshot<Snapshot>(
+  storage: AdminSnapshotStorage<Snapshot>,
+  body: string,
+): Snapshot | null {
   let value: unknown;
   try {
     value = JSON.parse(body);
@@ -492,12 +538,12 @@ function parsePreviousAdminFirstLaunchSnapshot(body: string): AdminFirstLaunchSn
   }
   if (
     typeof value === "object" && value !== null && "schemaVersion" in value
-    && typeof value.schemaVersion === "number" && value.schemaVersion > adminFirstLaunchSnapshotSchemaVersion
+    && typeof value.schemaVersion === "number" && value.schemaVersion > storage.schemaVersion
   ) {
-    throw new Error("The stored Admin First launch snapshot uses a newer schema version.");
+    throw new Error(`The stored ${storage.label} uses a newer schema version.`);
   }
   try {
-    return parseAdminFirstLaunchSnapshot(value);
+    return storage.parse(value);
   } catch {
     // The writer still requires the ETag of this malformed object to replace it.
     return null;
@@ -527,12 +573,13 @@ async function isAdminFirstLaunchObjectAbsent(
   throw new Error("S3 did not confirm whether the Admin First launch snapshot exists.");
 }
 
-export async function loadAdminFirstLaunchSnapshotFromS3(
+async function loadAdminSnapshotFromS3<Snapshot>(
   observationScope: BackendObservationScope,
-): Promise<AdminFirstLaunchSnapshot | null> {
+  storage: AdminSnapshotStorage<Snapshot>,
+): Promise<Snapshot | null> {
   let operation = "configure snapshot storage";
   try {
-    const config = getAdminFirstLaunchStorageConfig();
+    const config = getAdminFirstLaunchStorageConfig(storage.objectKey);
     const client = getGlobalMetricsS3Client();
     operation = "read the S3 object";
     const readObject = () => runS3OperationWithRetries({
@@ -563,33 +610,68 @@ export async function loadAdminFirstLaunchSnapshotFromS3(
     }
     if (response === null) return null;
     if ("accessDenied" in response) throw response.accessDenied;
-    if (response.Body === undefined) throw new Error("S3 returned an empty Admin First launch snapshot body.");
+    if (response.Body === undefined) throw new Error(`S3 returned an empty ${storage.label} body.`);
     const body = await response.Body.transformToString();
     operation = "validate the stored snapshot";
-    return parseAdminFirstLaunchSnapshotJson(body);
+    return parseAdminSnapshotJson(storage, body);
   } catch (error) {
     const s3Status = getS3ErrorStatusCode(error);
     const status = s3Status === null ? "" : ` (S3 HTTP ${s3Status})`;
     throw new HttpError(
       503,
-      `Admin First launch snapshot could not ${operation}${status}. Retry shortly and use requestId if the failure persists.`,
-      "ADMIN_FIRST_LAUNCH_SNAPSHOT_UNAVAILABLE",
+      `${storage.label} could not ${operation}${status}. Retry shortly and use requestId if the failure persists.`,
+      storage.unavailableCode,
       undefined,
-      error,
+      storage.objectKey === adminFunnelProgressObjectKey ? undefined : error,
     );
   }
+}
+
+export async function loadAdminFirstLaunchSnapshotFromS3(
+  observationScope: BackendObservationScope,
+): Promise<AdminFirstLaunchSnapshot | null> {
+  return loadAdminSnapshotFromS3(observationScope, firstLaunchStorage);
+}
+
+export async function loadAdminFunnelProgressFromS3(
+  observationScope: BackendObservationScope,
+): Promise<AdminFunnelProgress> {
+  const progress = await loadAdminSnapshotFromS3(observationScope, funnelProgressStorage);
+  if (progress === null) {
+    throw new HttpError(
+      503,
+      "Admin funnel progress has not been generated yet. Retry after the next ten-minute refresh.",
+      "ADMIN_FUNNEL_PROGRESS_NOT_READY",
+    );
+  }
+  return progress;
+}
+
+async function writeAdminSnapshotToS3<Snapshot>(
+  observationScope: BackendObservationScope,
+  storage: AdminSnapshotStorage<Snapshot>,
+  snapshot: Snapshot,
+): Promise<GlobalMetricsSnapshotWriteResult<Snapshot>> {
+  return writeConditionalSnapshotToS3(observationScope, getAdminFirstLaunchStorageConfig(storage.objectKey), {
+    parse: (body) => parseAdminSnapshotJson(storage, body),
+    parsePrevious: (body) => parsePreviousAdminSnapshot(storage, body),
+    conflictAction: "admin_first_launch_snapshot_write_conflict",
+    project: (previous) => previous !== null && storage.generatedAtUtc(previous) >= storage.generatedAtUtc(snapshot)
+      ? previous
+      : snapshot,
+  });
 }
 
 export async function writeAdminFirstLaunchSnapshotToS3(
   observationScope: BackendObservationScope,
   snapshot: AdminFirstLaunchSnapshot,
 ): Promise<GlobalMetricsSnapshotWriteResult<AdminFirstLaunchSnapshot>> {
-  return writeConditionalSnapshotToS3(observationScope, getAdminFirstLaunchStorageConfig(), {
-    parse: parseAdminFirstLaunchSnapshotJson,
-    parsePrevious: parsePreviousAdminFirstLaunchSnapshot,
-    conflictAction: "admin_first_launch_snapshot_write_conflict",
-    project: (previous) => previous !== null && previous.report.generatedAtUtc >= snapshot.report.generatedAtUtc
-      ? previous
-      : snapshot,
-  });
+  return writeAdminSnapshotToS3(observationScope, firstLaunchStorage, snapshot);
+}
+
+export async function writeAdminFunnelProgressToS3(
+  observationScope: BackendObservationScope,
+  progress: AdminFunnelProgress,
+): Promise<void> {
+  await writeAdminSnapshotToS3(observationScope, funnelProgressStorage, progress);
 }

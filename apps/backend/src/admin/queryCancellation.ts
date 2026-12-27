@@ -12,6 +12,12 @@ export function adminQueryTag(subjectUserId: string, queryId: string): string {
   return `admin-report:${digest}`;
 }
 
+export async function prepareAdminQueryPrefix(client: pg.PoolClient, tag: string | undefined): Promise<string> {
+  if (tag === undefined) return "";
+  await client.query("SELECT set_config('application_name', $1, true)", [tag]);
+  return "/* admin-report */ ";
+}
+
 function cancelledQueryError(): HttpError {
   return new HttpError(409, "Admin report query cancelled.", "ADMIN_QUERY_CANCELLED");
 }

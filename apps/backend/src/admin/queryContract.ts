@@ -19,5 +19,6 @@ export type AdminQueryResultSet = Readonly<{
 
 export type AdminQueryResponse = Readonly<{
   executedAtUtc: string;
+  funnelGeneratedAtUtc?: string;
   resultSets: ReadonlyArray<AdminQueryResultSet>;
 }>;

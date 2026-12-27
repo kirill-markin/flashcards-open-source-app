@@ -10,11 +10,18 @@ import {
   type DataTableColumn,
   type DataTableFilter,
 } from "../table/dataTableModel";
-import { parseUsersListState, userFields, type UsersListState } from "./usersListState";
+import {
+  defaultMinimumStep,
+  isDefaultUserFilter,
+  mergedGuestColumnId,
+  parseUsersListState,
+  userFields,
+  type UsersListState,
+} from "./usersListState";
 import { loadUsersEnumOptions } from "./usersQuery";
 import { useUsersLookup, type UsersQueryContext } from "./useUsersLookup";
 
-const commonFields = new Set(["user-id", "email", "kind", "merged-guest", "excluded", "created", "last-active", "platforms", "countries"]);
+const commonFields = new Set(["user-id", "email", "kind", mergedGuestColumnId, "excluded", "created", "last-active", "platforms", "countries"]);
 const funnelId = "main-funnel-step";
 const moreId = "more";
 const funnelLabel = "Minimum Main funnel step";
@@ -162,6 +169,7 @@ function FunnelPicker(props: UsersFiltersProps): JSX.Element {
       <p className="filter-option-empty">
         Reached this step or further within {funnelConversionWindowDays} days of first launch.
         Includes all eligible first launches since {firstLaunchFunnelStartDate}, even if the window is still open.
+        Funnel progress updates every 10 minutes. Choose Any to include users regardless of progress.
       </p>
       <div className="filter-option-list" role="radiogroup" aria-label={funnelLabel}>
         {[{ id: null, label: "Any" }, ...firstLaunchSteps].map(({ id, label }) => (
@@ -216,20 +224,20 @@ export function UsersFilters(props: UsersFiltersProps): JSX.Element {
     target?.focus();
   }
 
-  function button(id: string, label: string, summary: string, active: boolean): JSX.Element {
+  function button(id: string, label: string, summary: string, changed: boolean): JSX.Element {
     const name = `${label}: ${summary}`;
     const expanded = open === id || (id === moreId && field !== undefined
       && !commonFields.has(field.id) && table.filters[field.id] === undefined);
     return (
-      <button key={id} ref={id === moreId ? moreButton : undefined} type="button" className={`filter-menu-button${expanded ? " active" : ""}${active ? " filtered" : ""}`}
+      <button key={id} ref={id === moreId ? moreButton : undefined} type="button" className={`filter-menu-button${expanded ? " active" : ""}${changed ? " filtered" : ""}`}
         aria-expanded={expanded} aria-label={name} title={name} data-testid={`users-filter-${id}`}
         aria-controls={expanded ? "users-filter-editor" : undefined}
         onClick={(event) => {
           trigger.current = event.currentTarget;
           setOpen(open === id ? null : id);
         }}>
-        {active ? <span className="filter-menu-dot" aria-hidden="true" /> : null}
-        {label}
+        {changed ? <span className="filter-menu-dot" aria-hidden="true" /> : null}
+        {id === funnelId || id === mergedGuestColumnId ? name : label}
       </button>
     );
   }
@@ -245,9 +253,9 @@ export function UsersFilters(props: UsersFiltersProps): JSX.Element {
       <div className="filter-bar">
         <h2 className="eyebrow">Filters</h2>
         {userFields.filter(({ id }) => commonFields.has(id) || table.filters[id] !== undefined).map(({ id, label }) => (
-          button(id, label, filterSummary(table.filters[id]), table.filters[id] !== undefined)
+          button(id, label, filterSummary(table.filters[id]), !isDefaultUserFilter(id, table.filters[id]))
         ))}
-        {button(funnelId, funnelLabel, step?.label ?? "Any", step !== undefined)}
+        {button(funnelId, funnelLabel, step?.label ?? "Any", minimumStep !== defaultMinimumStep)}
         {button(moreId, "More filters", "Search all fields", false)}
         <button className="filter-button filter-button-reset-all" type="button" data-testid="users-table-clear-filters"
           onClick={() => {

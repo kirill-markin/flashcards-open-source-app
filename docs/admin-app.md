@@ -31,6 +31,8 @@ The browser sends live report SQL to `POST /v1/admin/reports/query`. The backend
 
 The private First launch snapshot serves the exact default report at `GET /v1/admin/reports/first-launch-snapshot` after the active admin check. The release seeds it and the scheduled job recomputes it every ten minutes. Generation failures leave the last successful report available. Before the first success the API returns `ADMIN_FIRST_LAUNCH_SNAPSHOT_NOT_READY`. [Snapshot producer](../apps/backend/src/admin/firstLaunchSnapshot.ts) · [Schedule](../infra/aws/lib/scheduled-jobs/global-metrics.ts)
 
+The same job records each eligible person's highest Main funnel step in a separate private snapshot. It covers all eligible first launches, including those before the default chart range, and uses the same seven-day conversion window. For a minimum step, the backend binds matching IDs to the live Users query before counting and paging. The list shows the progress snapshot's own UTC time alongside the live query time and marks progress stale at 15 minutes. A missing or unreadable snapshot fails the filtered query. `Any` skips the snapshot entirely. [Local admin](../apps/admin/README.md#local-admin-on-production-data-read-only) on loopback without a snapshot bucket computes progress on demand using the read-only reporting role.
+
 Use **Chart annotations** to manage UTC notes for selected reports in the current instance. The editor writes through the authenticated admin API, so exercise its write actions against the [writable local stack](../apps/admin/README.md#local-development).
 
 ## Who counts as a person
@@ -189,9 +191,9 @@ Run it locally with `make local-admin` on `http://localhost:3001` before merge; 
 
 ### Users and Events ([Users](../apps/admin/src/users/UsersPage.tsx), [user page](../apps/admin/src/users/userPage/UserPage.tsx), [Events](../apps/admin/src/events/EventsPage.tsx))
 
-- `Users` opens newest first with merged guests hidden. ID and email open the profile as soon as the page arrives. Platform, Country, Last active and exclusion reasons load separately. Move between pages before they arrive and check that only the current page gets details.
-- Open `More filters` and search for a field outside the seven columns. Only opening a field with a list of values requests its options. Check that filters, sort and page survive reload. `Clear all filters` includes merged guests and keeps the sort. `Reset all` restores the default list.
-- `Minimum Main funnel step` uses all eligible first launches and the Level 1 seven-day window. Check a step, then return to `Any` to remove the cohort restriction.
+- `Users` opens newest first with merged guests hidden and `Minimum Main funnel step` set to `1+ saved answer + 1+ card added`. ID and email open the profile as soon as the page arrives. Platform, Country, Last active and exclusion reasons load separately. Move between pages before they arrive and check that only the current page gets details.
+- Open `More filters` and search for a field outside the seven columns. Only opening a field with a list of values requests its options. Check that filters, sort and page survive reload. `Clear all filters` includes merged guests, selects `Any` and keeps the sort. `Reset all` restores the default list.
+- Choose a later step and check the total and first page together. Check both timestamps and the stale warning with older progress. Select `Any`, reload and verify that only `Live query` remains. If progress is unavailable, check that a filtered page offers `Retry` and `Any` still loads.
 - The four tabs switch without reloading one already opened; a chat opens on its own URL that Back leaves, and `← Users` returns to the list as it was left.
 - On a user page, a filter, sort or Next on Activity, Cards, the Chats list or a device list reloads only that table; a Cards text filter matches past the cut preview; a device list reopens as left after a reload; the Users access filters match the profile's `Current access`.
 - A user page's `Home Screen widgets` lists one row per installation and widget kind with any widget placement report or tap: the latest counts by size with their `Reported` time (empty for a kind never reported), and the tap count with `Last tap`.

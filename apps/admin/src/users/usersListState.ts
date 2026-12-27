@@ -1,16 +1,18 @@
-import type { FirstLaunchFunnelStepId } from "../reports/firstLaunchFunnel/firstLaunchFunnelAnchor";
-import { firstLaunchSteps } from "../reports/firstLaunchFunnel/FirstLaunchFunnelSection";
+import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "../reports/firstLaunchFunnel/firstLaunchFunnelAnchor";
 import {
   parseDataTableState,
   toDataTableSearchParams,
   type DataTableColumn,
   type DataTableColumnKind,
+  type DataTableFilter,
   type DataTableState,
 } from "../table/dataTableModel";
 import { userSettingsFields, type UserSettingsFieldId } from "./userSettingsFields";
 import type { userColumnSql } from "./usersSourceSql";
 
-const mergedGuestColumnId = "merged-guest";
+export const mergedGuestColumnId = "merged-guest";
+export const defaultMinimumStep: FirstLaunchFunnelStepId = "review-and-card-added";
+const defaultMergedGuestFilter = { kind: "boolean", value: false } as const;
 const mergedGuestFilterParam = `f.${mergedGuestColumnId}`;
 const minimumStepParam = "f.main-funnel-step";
 
@@ -116,28 +118,37 @@ export type UsersListState = Readonly<{
   minimumStep: FirstLaunchFunnelStepId | null;
 }>;
 
+export function isDefaultUserFilter(id: string, filter: DataTableFilter | undefined): boolean {
+  return id === mergedGuestColumnId
+    ? filter?.kind === "boolean" && filter.value === defaultMergedGuestFilter.value
+    : filter === undefined;
+}
+
 export function parseUsersListState(searchParams: URLSearchParams): UsersListState {
   const table = parseDataTableState(searchParams, userFields, "");
   const steps = searchParams.getAll(minimumStepParam);
+  const step = steps.length === 1 ? steps[0] : undefined;
+  const mergedGuest = searchParams.getAll(mergedGuestFilterParam);
+  const hasMergedGuestFilter = mergedGuest.length === 1
+    && (mergedGuest[0] === "any" || table.filters[mergedGuestColumnId] !== undefined);
   return {
-    table: searchParams.has(mergedGuestFilterParam) ? table : {
+    table: hasMergedGuestFilter ? table : {
       ...table,
-      filters: { ...table.filters, [mergedGuestColumnId]: { kind: "boolean", value: false } },
+      filters: { ...table.filters, [mergedGuestColumnId]: defaultMergedGuestFilter },
     },
-    minimumStep: steps.length === 1 ? firstLaunchSteps.find(({ id }) => id === steps[0])?.id ?? null : null,
+    minimumStep: step === "any" ? null : firstLaunchFunnelAnchor.stepIds.find((id) => id === step) ?? defaultMinimumStep,
   };
 }
 
 export function buildUsersListSearch(state: UsersListState): string {
   const params = toDataTableSearchParams(state.table, userFields, "");
-  // Absence hides merged guests. Explicit "any" keeps a cleared filter cleared on reload.
   const mergedGuest = state.table.filters[mergedGuestColumnId];
   if (mergedGuest === undefined) {
     params.set(mergedGuestFilterParam, "any");
-  } else if (mergedGuest.kind === "boolean" && !mergedGuest.value) {
+  } else if (isDefaultUserFilter(mergedGuestColumnId, mergedGuest)) {
     params.delete(mergedGuestFilterParam);
   }
-  if (state.minimumStep !== null) params.set(minimumStepParam, state.minimumStep);
+  if (state.minimumStep !== defaultMinimumStep) params.set(minimumStepParam, state.minimumStep ?? "any");
   const search = params.toString();
   return search === "" ? "" : `?${search}`;
 }
