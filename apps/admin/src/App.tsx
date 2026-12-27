@@ -11,19 +11,21 @@ import {
 import { EventPage } from "./events/eventPage/EventPage";
 import { EventsPage } from "./events/EventsPage";
 import {
+  applyAnalyticsDateRangeEdits,
+  buildAnalyticsAreaDefaultDateRange,
+  isSameDateRange,
+  reconcileAnalyticsDateRanges,
+  validateRequestedRanges,
+} from "./filters/analyticsDateRanges";
+import {
   type AnalyticsDateRange,
   type AnalyticsFilterState,
 } from "./filters/analyticsFilters";
 import {
-  applyAnalyticsDateRangeEdits,
-  buildAnalyticsAreaDefaultDateRange,
   buildProvisionalAvailableRange,
-  isSameDateRange,
   normalizeAnalyticsFilterState,
   parseAnalyticsFilterState,
-  reconcileAnalyticsDateRanges,
   toAnalyticsFilterSearchParams,
-  validateRequestedRanges,
 } from "./filters/analyticsFiltersUrl";
 import {
   loadAnalyticsFilterOptions,
@@ -54,6 +56,7 @@ import {
   parseStudyDepthControls,
   withStudyDepthControlSearchParams,
 } from "./reports/studyDepth/studyDepthUrl";
+import { parseUserPathsControls, withUserPathsControlSearchParams } from "./reports/userPaths/userPathsUrl";
 import { todayUtcCalendarDate } from "./reports/reportValues";
 import {
   loadReviewEventsByDateAvailableRange,
@@ -181,6 +184,10 @@ function buildAreaSearchParams(
       filterSearchParams,
       parseAiUsageControls(currentSearchParams),
     );
+  }
+
+  if (route.kind === "analyticsArea" && route.area === "user-paths") {
+    return withUserPathsControlSearchParams(filterSearchParams, parseUserPathsControls(currentSearchParams));
   }
 
   if (route.kind === "analyticsArea" && route.area === "study-depth") {

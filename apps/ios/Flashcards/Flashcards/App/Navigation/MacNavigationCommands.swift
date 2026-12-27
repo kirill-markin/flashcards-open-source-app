@@ -140,7 +140,7 @@ struct MacNavigationCommands: Commands {
             Button(AppTab.settings.localizedTitle) {
                 self.perform {
                     self.navigation.settingsPath = SettingsNavigationPath()
-                    self.navigation.selectTab(.settings)
+                    self.open(.settings)
                 }
             }
             .keyboardShortcut(macAppSettingsShortcutKey, modifiers: .command)
@@ -176,16 +176,23 @@ struct MacNavigationCommands: Commands {
     }
 
     private func open(_ shortcut: MacNavigationShortcut) {
-        switch shortcut {
-        case .review: self.navigation.selectTab(.review)
-        case .progress: self.navigation.selectTab(.progress)
-        case .ai: self.navigation.selectTab(.ai)
-        case .cards:
+        let tab: AppTab = switch shortcut {
+        case .review: .review
+        case .progress: .progress
+        case .ai: .ai
+        case .cards: .library
+        case .settings: .settings
+        }
+        self.navigation.trackNavigationSelection(
+            from: self.navigation.macPresentedTab(in: self.sidebarTarget?.sceneID),
+            to: tab,
+            entryPoint: .navigationCommand
+        )
+        if shortcut == .cards {
             // Before the tab switch, so it reports the section's page.
             self.navigation.showLibrarySection(.cards)
-            self.navigation.selectTab(.library)
-        case .settings: self.navigation.selectTab(.settings)
         }
+        self.navigation.selectTab(tab)
     }
 
     private var canControlCatalogAI: Bool {

@@ -49,23 +49,6 @@ extension FlashcardsStore {
     }
 }
 
-/// Maps a top-level tab onto the shared, platform-independent surface enum. A native screen name is
-/// never sent.
-func analyticsSurface(tab: AppTab) -> AnalyticsSurface {
-    switch tab {
-    case .review:
-        return .review
-    case .progress:
-        return .progress
-    case .ai:
-        return .ai
-    case .library:
-        return .library
-    case .settings:
-        return .settings
-    }
-}
-
 /**
  * Maps a failed attachment onto the shared `media_upload_failed` reasons.
  *

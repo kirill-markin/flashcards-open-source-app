@@ -642,6 +642,7 @@ type ProductAnalyticsIdentityBearingPropertyName = "install_journey_id";
 type ProductAnalyticsEventSpecIdentity =
   | Readonly<{
     identityFree: true;
+    appOnly?: undefined;
     properties: Readonly<Record<string, ProductAnalyticsPropertySpec>>
       & Readonly<Partial<Record<ProductAnalyticsIdentityBearingPropertyName, never>>>;
   }>
@@ -662,7 +663,7 @@ type ProductAnalyticsEventSpec = ProductAnalyticsEventSpecIdentity &
     | Readonly<{ serverOnly: true; requiresScreen: false }>
     // requiresScreen is a required surface, carried by the event's own screen field rather than
     // duplicated into properties.
-    | Readonly<{ serverOnly: false; requiresScreen: boolean }>
+    | Readonly<{ serverOnly: false; requiresScreen: boolean; appOnly?: true }>
   );
 
 const productAnalyticsBrowserRawSignalProperties = {
@@ -763,6 +764,45 @@ export const productAnalyticsEventCatalog = {
     requiresScreen: true,
     properties: {
       review_prompt_config_version: { kind: "string", pattern: productAnalyticsReviewPromptConfigVersionPattern, optional: true },
+    },
+  },
+  // The selection happens on the source screen, before the destination becomes visible.
+  navigation_selected: {
+    serverOnly: false,
+    appOnly: true,
+    requiresScreen: true,
+    properties: {
+      destination: { kind: "enum", values: ["review", "progress", "ai", "library", "settings"] },
+      entry_point: {
+        kind: "enum",
+        values: [
+          "tab_bar", "sidebar", "top_bar", "navigation_menu",
+          "streak_badge", "leaderboard_badge", "review_menu", "navigation_command",
+        ],
+      },
+    },
+    validateEvent: (screen, { destination, entry_point }, platform) => {
+      if (screen === destination) {
+        return false;
+      }
+
+      switch (entry_point) {
+        case "streak_badge":
+        case "leaderboard_badge":
+          return isReviewScreen(screen) && destination === "progress";
+        case "review_menu":
+          return isReviewScreen(screen);
+        case "tab_bar":
+        case "sidebar":
+          return platform === "ios" || platform === "android";
+        case "top_bar":
+        case "navigation_menu":
+          return platform === "web";
+        case "navigation_command":
+          return platform === "ios";
+        default:
+          return false;
+      }
     },
   },
   // Our own in-app prompts, which are ours to decide when to show. The OS-level result of the
@@ -2819,6 +2859,7 @@ export type ProductAnalyticsEventName = keyof typeof productAnalyticsEventCatalo
 export type ProductAnalyticsEventDefinition = Readonly<{
   eventName: ProductAnalyticsEventName;
   serverOnly: boolean;
+  appOnly: boolean;
   requiresScreen: boolean;
   identityFree: boolean;
   propertyNames: ReadonlySet<string>;
@@ -2931,6 +2972,7 @@ function createEventDefinitions(): ReadonlyMap<string, ProductAnalyticsEventDefi
     definitions.set(eventName, {
       eventName: eventName as ProductAnalyticsEventName,
       serverOnly: spec.serverOnly,
+      appOnly: "appOnly" in spec && spec.appOnly,
       requiresScreen: spec.requiresScreen,
       identityFree: isIdentityFreeEventSpec(spec),
       propertyNames: new Set(Object.keys(spec.properties)),

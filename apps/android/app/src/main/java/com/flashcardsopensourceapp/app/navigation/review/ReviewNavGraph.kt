@@ -41,12 +41,15 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navigation
+import com.flashcardsopensourceapp.app.analytics.trackNavigationSelection
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.navigation.LibraryNavigationTarget
 import com.flashcardsopensourceapp.app.navigation.ProgressDestination
 import com.flashcardsopensourceapp.app.navigation.ProgressNavigationTarget
 import com.flashcardsopensourceapp.app.navigation.ReviewDestination
 import com.flashcardsopensourceapp.app.navigation.ReviewWidgetTapHandoffRequest
+import com.flashcardsopensourceapp.app.navigation.SettingsDestination
+import com.flashcardsopensourceapp.app.navigation.TopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.navigateToAiChat
 import com.flashcardsopensourceapp.app.navigation.navigateToTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
@@ -59,6 +62,7 @@ import com.flashcardsopensourceapp.app.widget.WidgetTapDestination
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCardCreateEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNavigationEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermission
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermissionOutcome
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
@@ -338,6 +342,15 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                 val state = ReviewScreenState(presentation)
                 if (uiState === observedUiState) state else state.copy(uiState = uiState, presentationId = null)
             }
+            fun trackShortcut(destination: TopLevelDestination, entryPoint: AnalyticsNavigationEntryPoint) {
+                trackNavigationSelection(
+                    analytics = appGraph.analytics,
+                    sourceRoute = navController.currentDestination?.route,
+                    destination = destination,
+                    entryPoint = entryPoint
+                )
+            }
+
             val stylePreviewAction: @Composable () -> Unit = { ReviewStylePreviewButton(appGraph) }
             CompositionLocalProvider(
                 LocalReviewRecentTagBadges provides appGraph.recentTagBadges,
@@ -376,9 +389,11 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         }
                     },
                     onOpenLaterSettings = {
+                        trackShortcut(SettingsDestination, AnalyticsNavigationEntryPoint.REVIEW_MENU)
                         navController.navigate(route = SettingsLaterDestination.route) { launchSingleTop = true }
                     },
                     onOpenPracticeSettings = {
+                        trackShortcut(SettingsDestination, AnalyticsNavigationEntryPoint.REVIEW_MENU)
                         navController.navigate(route = SettingsPracticeDestination.route) { launchSingleTop = true }
                     },
                     onOpenCurrentCard = { cardId ->
@@ -477,7 +492,8 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                             }
                         }
                     },
-                    onOpenLeaderboard = {
+                    onOpenLeaderboard = { entryPoint ->
+                        trackShortcut(ProgressDestination, entryPoint)
                         appGraph.appHandoffCoordinator.requestProgressNavigation(
                             target = ProgressNavigationTarget.LEADERBOARD
                         )
@@ -487,6 +503,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         )
                     },
                     onOpenProgress = {
+                        trackShortcut(ProgressDestination, AnalyticsNavigationEntryPoint.STREAK_BADGE)
                         appGraph.appHandoffCoordinator.requestProgressNavigation(
                             target = ProgressNavigationTarget.STREAK
                         )

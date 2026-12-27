@@ -8,7 +8,7 @@ export type PeopleBreakdownDimension = (typeof peopleBreakdownDimensions)[number
 
 /** Where a breakdown of a unique-people chart places each person counted in a bar. */
 export type PeopleBreakdownSource = Readonly<{
-  /** Every CTE the statement reads, `report_buckets` and `placementsCte` among them. */
+  /** The chart's CTEs, including `report_buckets` and `placementsCte`. */
   ctesSql: string;
   /**
    * One row per bucket and person the chart counts in it: `bucket_date`, `actor_id`, and the
@@ -29,27 +29,30 @@ export type PeopleBreakdownSource = Readonly<{
 function buildDimensionSql(
   dimension: PeopleBreakdownDimension,
   range: AnalyticsDateRange,
-): Readonly<{ valueSql: string; joinSql: string }> {
+): Readonly<{ ctesSql: string; valueSql: string; joinSql: string }> {
   switch (dimension) {
     case "platform":
-      return { valueSql: "placement.platform", joinSql: "" };
+      return { ctesSql: "", valueSql: "placement.platform", joinSql: "" };
     case "country":
+      // An inline aggregate can run once per placement and exceed the reporting timeout.
       return {
-        valueSql: "actor_country.country",
-        joinSql: `LEFT JOIN (
+        ctesSql: `, actor_connection_country AS MATERIALIZED (
 ${buildActorConnectionCountrySql(range, null)}
-  ) AS actor_country ON actor_country.actor_id::text = placement.actor_id`,
+)`,
+        valueSql: "actor_country.country",
+        joinSql: "LEFT JOIN actor_connection_country AS actor_country ON actor_country.actor_id::text = placement.actor_id",
       };
     case "app-ui-language":
-      return { valueSql: "placement.ui_locale", joinSql: "" };
+      return { ctesSql: "", valueSql: "placement.ui_locale", joinSql: "" };
     case "sign-in-state":
       return {
+        ctesSql: "",
         valueSql: `CASE placement.trust_level WHEN 'guest_client' THEN 'Guest'
       WHEN 'authenticated_client' THEN 'Signed in' ELSE placement.trust_level END`,
         joinSql: "",
       };
     case "app-version":
-      return { valueSql: "placement.app_version", joinSql: "" };
+      return { ctesSql: "", valueSql: "placement.app_version", joinSql: "" };
   }
 }
 
@@ -61,7 +64,7 @@ export function buildPeopleBreakdownSql(
   range: AnalyticsDateRange,
 ): string {
   const dimensionSql = buildDimensionSql(dimension, range);
-  return buildBreakdownSql(`${source.ctesSql}, measured_buckets AS (
+  return buildBreakdownSql(`${source.ctesSql}${dimensionSql.ctesSql}, measured_buckets AS (
   SELECT buckets.bucket_date
   FROM report_buckets AS buckets
   CROSS JOIN ${source.coverageCte} AS coverage

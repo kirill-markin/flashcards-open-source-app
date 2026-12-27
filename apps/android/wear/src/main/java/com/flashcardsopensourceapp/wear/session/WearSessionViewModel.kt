@@ -199,7 +199,7 @@ class WearSessionViewModel(
         } catch (error: Exception) {
             logWearSessionFailure(event = "watch_sync_failed", error = error)
             if (isRefreshTokenRejected(error = error)) {
-                signOut(reason = "refresh_token_rejected")
+                setStateUnlessSwitchBlocked(state = WearSessionState.PhoneSignInRequired)
                 return WearSyncOutcome.Failed(error = error)
             }
             setStateUnlessSwitchBlocked(state = stateAfterSyncFailure(error = error, workspaceId = account.workspaceId))
@@ -389,7 +389,6 @@ class WearSessionViewModel(
             }
         }
 
-        // A rejected refresh during the flush has already signed the watch out.
         val outboxDropReason = if (appGraph.cloudPreferencesStore.currentCloudSettings().linkedUserId != account.linkedUserId) {
             "linked_user_changed"
         } else {

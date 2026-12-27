@@ -380,7 +380,7 @@ class CloudGuestSessionCoordinator(
         var currentCloudSettings = preferencesStore.currentCloudSettings()
         // Linked sync verifies the server selection before repairing an interrupted workspace transition.
         if (currentCloudSettings.cloudState != CloudAccountState.LINKED &&
-            hasInvalidActiveWorkspaceId(cloudSettings = currentCloudSettings)
+            preferencesStore.hasInvalidActiveWorkspaceId(currentCloudSettings)
         ) {
             normalizeActiveWorkspaceIdToLocalShell()
             currentCloudSettings = preferencesStore.currentCloudSettings()
@@ -421,12 +421,9 @@ class CloudGuestSessionCoordinator(
         return when (reconciledCloudSettings.cloudState) {
             CloudAccountState.LINKED -> {
                 if (storedCredentials == null) {
-                    // A missing local selection cannot be verified without a credential.
-                    val recoverySettings = if (hasInvalidActiveWorkspaceId(reconciledCloudSettings)) {
-                        reconciledCloudSettings.copy(activeWorkspaceId = reconciledCloudSettings.linkedWorkspaceId)
-                    } else {
-                        reconciledCloudSettings
-                    }
+                    val recoverySettings = reconciledCloudSettings.copy(
+                        activeWorkspaceId = preferencesStore.linkedCredentialRecoveryActiveWorkspaceId(reconciledCloudSettings)
+                    )
                     markCloudCredentialRecoveryRequired(
                         reason = CloudCredentialRecoveryReason.LINKED_CREDENTIALS_MISSING,
                         cloudSettings = recoverySettings
@@ -990,11 +987,6 @@ class CloudGuestSessionCoordinator(
             createdAtMillis = createdAtMillis,
             isSelected = true
         )
-    }
-
-    private suspend fun hasInvalidActiveWorkspaceId(cloudSettings: CloudSettings): Boolean {
-        val activeWorkspaceId = cloudSettings.activeWorkspaceId ?: return false
-        return database.workspaceDao().loadWorkspaceById(activeWorkspaceId) == null
     }
 
     private suspend fun normalizeActiveWorkspaceIdToLocalShell() {

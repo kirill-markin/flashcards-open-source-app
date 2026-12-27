@@ -306,7 +306,9 @@ class CloudReviewMediaAssetDownloadUrlLoader(
             val owner = preferencesStore.mediaOwner()
             check(owner.workspaceId == workspaceId) { "Automatic media workspace changed." }
             if (owner.state != CloudAccountState.LINKED) return@runExclusive openSession(workspaceId)
-            val credentials = preferencesStore.loadLinkedCredentials(owner.server, remoteService)
+            val credentials = preferencesStore.loadLinkedCredentials(
+                owner.server, preferencesStore.currentCloudSettings(), remoteService, operationCoordinator
+            )
             // A background transfer must fail closed without resetting local work on mismatch.
             val account = sessionProvider.fetchCloudAccount(credentials, owner.server)
             check(account.userId == owner.userId) { "Media credentials belong to another account." }

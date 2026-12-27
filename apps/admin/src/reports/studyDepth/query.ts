@@ -19,6 +19,7 @@ export const studyDepthDayStartHour = 4;
 
 // Inline the canonical Review ID hash to avoid a SQL function call for each historical Review row.
 const reviewEventIdPrefix = "flashcards-open-source-app:product-analytics:server-derived-event-id:v1:review_answered:";
+export const reviewEventIdSql = `left(encode(sha256(convert_to(${escapeSqlStringLiteral(reviewEventIdPrefix)} || review_event_id::text, 'UTF8')), 'hex'), 32)::uuid`;
 
 export type StudyDepthCell = Readonly<{
   reviewCount: number;
@@ -75,7 +76,7 @@ ${personFilter.actorIdsSqlLines.join("\n")}
 
   return `WITH ${personFilterCtesSql}answer_time_zones AS (
   SELECT 'review_answered' AS event_name,
-    left(encode(sha256(convert_to(${escapeSqlStringLiteral(reviewEventIdPrefix)} || review_event_id::text, 'UTF8')), 'hex'), 32)::uuid AS event_id,
+    ${reviewEventIdSql} AS event_id,
     reviewed_time_zone AS time_zone
   FROM content.review_events
   WHERE reviewed_time_zone IS NOT NULL

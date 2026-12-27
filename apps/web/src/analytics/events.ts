@@ -67,6 +67,14 @@ export type AnalyticsSurface =
 
 export type AnalyticsNetworkState = "wifi" | "cellular" | "offline" | "unknown";
 
+export type AnalyticsNavigationDestination = "review" | "progress" | "ai" | "library" | "settings";
+export type AnalyticsNavigationEntryPoint =
+  | "top_bar"
+  | "navigation_menu"
+  | "streak_badge"
+  | "leaderboard_badge"
+  | "review_menu";
+
 /**
  * Deliberately narrower than the catalog's `launch_type`, which also accepts `unknown`. That third
  * value exists for a day reconstructed from stored activity long after the fact, which is written by
@@ -351,6 +359,12 @@ export type AnalyticsEvent =
     screen: AnalyticsSurface;
     // The `version` of the review prompt config that chose an after-review prompt surface.
     reviewPromptConfigVersion?: string;
+  }>
+  | Readonly<{
+    name: "navigation_selected";
+    screen: AnalyticsSurface;
+    destination: AnalyticsNavigationDestination;
+    entryPoint: AnalyticsNavigationEntryPoint;
   }>
   | Readonly<{
     name: "auth_method_selected";
@@ -787,6 +801,8 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
       return event.reviewPromptConfigVersion === undefined
         ? null
         : { review_prompt_config_version: event.reviewPromptConfigVersion };
+    case "navigation_selected":
+      return { destination: event.destination, entry_point: event.entryPoint };
     case "auth_method_selected":
       return { method: event.method };
     case "auth_code_form_shown":

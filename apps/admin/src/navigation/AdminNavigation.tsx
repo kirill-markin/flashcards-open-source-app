@@ -19,6 +19,7 @@ const analyticsAreaTestIds: Readonly<Record<AnalyticsArea, string | undefined>> 
   general: undefined,
   "payment-paths": "analytics-payment-paths-tab",
   journeys: "analytics-journeys-tab",
+  "user-paths": "analytics-user-paths-tab",
   "review-prompts": "analytics-review-prompts-tab",
   "study-depth": "analytics-study-depth-tab",
   audience: "analytics-audience-tab",

@@ -718,7 +718,9 @@ class LocalSyncRepository(
 
     private suspend fun authenticatedSession(): AuthenticatedCloudSession {
         val configuration = preferencesStore.currentServerConfiguration()
-        val refreshedCredentials = preferencesStore.loadLinkedCredentials(configuration, remoteService)
+        val refreshedCredentials = preferencesStore.loadLinkedCredentials(
+            configuration, preferencesStore.currentCloudSettings(), remoteService, operationCoordinator
+        )
         val guideAccount = preferencesStore.firstCardAdditionAccount(
             configuration.apiBaseUrl, preferencesStore.currentCloudSettings().linkedUserId
         )

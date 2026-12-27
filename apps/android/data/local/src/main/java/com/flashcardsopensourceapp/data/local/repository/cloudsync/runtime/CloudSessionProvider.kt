@@ -30,24 +30,6 @@ internal data class AuthenticatedCloudSession(
     val accountSnapshot: CloudAccountSnapshot
 )
 
-// Called under the cloud operation lock. Once a refresh spends a token, save its replacement even on cancellation.
-internal suspend fun CloudPreferencesStore.loadLinkedCredentials(
-    configuration: CloudServiceConfiguration,
-    remoteService: CloudRemoteGateway
-): StoredCloudCredentials {
-    val settings = requirePersistedCloudSettings()
-    check(settings.cloudState == CloudAccountState.LINKED && !settings.linkedUserId.isNullOrBlank() &&
-        configuration == currentServerConfiguration()
-    ) { "Cloud account or server changed before session refresh." }
-    val stored = requireNotNull(withContext(Dispatchers.IO) { loadCredentials() }) { "Cloud account is not signed in." }
-    if (!shouldRefreshCloudIdToken(stored.idTokenExpiresAtMillis, System.currentTimeMillis())) return stored
-    return withContext(NonCancellable) {
-        val refreshed = remoteService.refreshIdToken(stored.refreshToken, configuration.authBaseUrl)
-        withContext(Dispatchers.IO) { saveCredentials(refreshed) }
-        refreshed
-    }
-}
-
 internal class CloudSessionProvider(
     private val preferencesStore: CloudPreferencesStore,
     private val remoteService: CloudRemoteGateway,
@@ -82,7 +64,9 @@ internal class CloudSessionProvider(
 
     private suspend fun loadAuthenticatedSession(): AuthenticatedCloudSession {
         val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
-        val refreshedCredentials = preferencesStore.loadLinkedCredentials(configuration, remoteService)
+        val refreshedCredentials = preferencesStore.loadLinkedCredentials(
+            configuration, preferencesStore.currentCloudSettings(), remoteService, operationCoordinator
+        )
         val guideAccount = preferencesStore.firstCardAdditionAccount(
             configuration.apiBaseUrl, preferencesStore.currentCloudSettings().linkedUserId
         )

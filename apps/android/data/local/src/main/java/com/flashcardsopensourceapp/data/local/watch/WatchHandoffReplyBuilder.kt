@@ -3,10 +3,15 @@ package com.flashcardsopensourceapp.data.local.watch
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
+import com.flashcardsopensourceapp.data.local.model.cloud.shouldRefreshCloudIdToken
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.refreshExpiredStoredCloudCredentials
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.loadLinkedCredentials
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Why the phone answered the watch the way it did; logged with every handled request. */
 enum class WatchHandoffReplyReason(
@@ -20,8 +25,7 @@ enum class WatchHandoffReplyReason(
      * The contract carries no server configuration, so a custom server's tokens never reach the watch,
      * which talks to the official API only.
      */
-    CUSTOM_SERVER(wireValue = "custom_server"),
-    CREDENTIAL_RECOVERY_REQUIRED(wireValue = "credential_recovery_required")
+    CUSTOM_SERVER(wireValue = "custom_server")
 }
 
 data class WatchHandoffReplyResult(
@@ -72,10 +76,12 @@ class WatchHandoffReplyBuilder(
     private val remoteService: CloudRemoteGateway,
     private val operationCoordinator: CloudOperationCoordinator
 ) {
-    suspend fun buildReply(): WatchHandoffReplyResult {
-        val accountState = currentAccountState()
+    suspend fun buildReply(): WatchHandoffReplyResult = operationCoordinator.runExclusive {
+        val configuration = preferencesStore.currentServerConfiguration()
+        val settings = preferencesStore.currentCloudSettings()
+        val accountState = accountState(settings, configuration.mode)
         val account = when (accountState) {
-            is WatchHandoffAccountState.SignedOut -> return WatchHandoffReplyResult(
+            is WatchHandoffAccountState.SignedOut -> return@runExclusive WatchHandoffReplyResult(
                 reply = WatchHandoffReply.SignedOut,
                 reason = accountState.reason,
                 workspaceId = null
@@ -84,29 +90,31 @@ class WatchHandoffReplyBuilder(
             is WatchHandoffAccountState.Linked -> accountState.account
         }
 
-        val credentials = refreshExpiredStoredCloudCredentials(
-            storedCredentials = preferencesStore.loadCredentials()
-                ?: throw WatchHandoffLinkedCredentialsUnavailableException(),
-            authBaseUrl = preferencesStore.currentServerConfiguration().authBaseUrl,
-            preferencesStore = preferencesStore,
-            remoteService = remoteService,
-            operationCoordinator = operationCoordinator
-        )
+        val stored = withContext(Dispatchers.IO) { preferencesStore.loadCredentials() }
+            ?: throw WatchHandoffLinkedCredentialsUnavailableException()
+        val credentials = if (shouldRefreshCloudIdToken(stored.idTokenExpiresAtMillis, System.currentTimeMillis())) {
+            preferencesStore.loadLinkedCredentials(configuration, settings, remoteService, operationCoordinator)
+        } else {
+            stored
+        }
         val (accent, accentReceipt) = preferencesStore.watchHandoffAccent()
         val (styleAccess, styleAccessReceipt) = preferencesStore.watchHandoffStyleAccess()
-        // The refresh suspends, and a sign-out or workspace switch can land in it.
-        if (currentAccountState() != accountState) {
+        val reviewFilter = reviewPreferencesStore.loadSelectedReviewFilter(workspaceId = account.workspaceId)
+        if (preferencesStore.currentCloudSettings() != settings ||
+            preferencesStore.currentServerConfiguration() != configuration
+        ) {
             throw WatchHandoffAccountChangedDuringCredentialRefreshException()
         }
+        requireAvailableLinkedIdentity(settings)
 
-        return WatchHandoffReplyResult(
+        WatchHandoffReplyResult(
             reply = WatchHandoffReply.SignedIn(
                 account = WatchHandoffSignedInAccount(
                     credentials = credentials,
                     linkedUserId = account.linkedUserId,
                     email = account.email,
                     workspaceId = account.workspaceId,
-                    reviewFilter = reviewPreferencesStore.loadSelectedReviewFilter(workspaceId = account.workspaceId),
+                    reviewFilter = reviewFilter,
                     accentColor = accent.color,
                     accentTextColor = accent.textColor.wireValue,
                     styleAccess = styleAccess,
@@ -119,13 +127,20 @@ class WatchHandoffReplyBuilder(
         )
     }
 
-    private fun currentAccountState(): WatchHandoffAccountState {
-        if (preferencesStore.currentServerConfiguration().mode == CloudServiceConfigurationMode.CUSTOM) {
+    private fun requireAvailableLinkedIdentity(settings: CloudSettings) {
+        val recovery = preferencesStore.loadCloudCredentialRecoveryState() ?: return
+        if (settings.cloudState == CloudAccountState.LINKED || recovery.previousCloudState == CloudAccountState.LINKED) {
+            throw CloudCredentialRecoveryRequiredException(recovery)
+        }
+    }
+
+    private fun accountState(settings: CloudSettings, mode: CloudServiceConfigurationMode): WatchHandoffAccountState {
+        requireAvailableLinkedIdentity(settings)
+        if (mode == CloudServiceConfigurationMode.CUSTOM) {
             return WatchHandoffAccountState.SignedOut(reason = WatchHandoffReplyReason.CUSTOM_SERVER)
         }
 
-        val cloudSettings = preferencesStore.currentCloudSettings()
-        when (cloudSettings.cloudState) {
+        when (settings.cloudState) {
             CloudAccountState.GUEST -> {
                 return WatchHandoffAccountState.SignedOut(reason = WatchHandoffReplyReason.GUEST)
             }
@@ -137,14 +152,11 @@ class WatchHandoffReplyBuilder(
             CloudAccountState.LINKED -> Unit
         }
 
-        if (preferencesStore.loadCloudCredentialRecoveryState() != null) {
-            return WatchHandoffAccountState.SignedOut(reason = WatchHandoffReplyReason.CREDENTIAL_RECOVERY_REQUIRED)
-        }
-        val linkedUserId = cloudSettings.linkedUserId
+        val linkedUserId = settings.linkedUserId
         if (linkedUserId.isNullOrEmpty()) {
             throw WatchHandoffLinkedUserUnavailableException()
         }
-        val workspaceId = cloudSettings.activeWorkspaceId ?: cloudSettings.linkedWorkspaceId
+        val workspaceId = settings.activeWorkspaceId ?: settings.linkedWorkspaceId
         if (workspaceId.isNullOrEmpty()) {
             throw WatchHandoffLinkedWorkspaceUnavailableException()
         }
@@ -152,7 +164,7 @@ class WatchHandoffReplyBuilder(
         return WatchHandoffAccountState.Linked(
             account = WatchHandoffLinkedAccount(
                 linkedUserId = linkedUserId,
-                email = cloudSettings.linkedEmail,
+                email = settings.linkedEmail,
                 workspaceId = workspaceId
             )
         )

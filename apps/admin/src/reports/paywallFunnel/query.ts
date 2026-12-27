@@ -80,17 +80,21 @@ export function buildFreeChatCtes(endExclusive: string): string {
     count(*) OVER (PARTITION BY COALESCE(merged.account_id, lower(session.user_id)), session.workspace_id, run.request_id) AS matches
   FROM ai.chat_runs AS run JOIN ai.chat_sessions AS session USING (session_id)
   LEFT JOIN merged_guests AS merged ON merged.guest_id = lower(session.user_id)
-), free_chats AS MATERIALIZED (
-  SELECT turn.*, run.client_platform AS platform, run.finished_at,
+), free_chat_results AS MATERIALIZED (
+  SELECT turn.*, run.client_platform AS platform, run.finished_at, run.run_id,
     CASE WHEN run.status = 'completed' AND item.state = 'completed' AND run.cancel_requested_at IS NULL
-      AND item.payload->'runResult'->>'runId' = run.run_id::text
-      AND item.payload->'runResult'->>'workspaceId' = turn.workspace_id::text
-      AND jsonb_typeof(item.payload->'runResult'->'createdCardCount') = 'number'
-      THEN (item.payload->'runResult'->>'createdCardCount')::bigint END AS cards
+      THEN item.payload->'runResult' END AS run_result
   FROM free_turns AS turn
   LEFT JOIN run_candidates AS run ON run.actor_id = turn.actor_id AND run.workspace_id = turn.workspace_id
     AND run.request_id = turn.request_id AND run.matches = 1
   LEFT JOIN ai.chat_items AS item ON item.item_id = run.assistant_item_id AND item.session_id = run.session_id
+), free_chats AS MATERIALIZED (
+  SELECT actor_id, request_id, workspace_id, occurred_at, platform, finished_at,
+    CASE WHEN run_result->>'runId' = run_id::text
+      AND run_result->>'workspaceId' = workspace_id::text
+      AND jsonb_typeof(run_result->'createdCardCount') = 'number'
+      THEN (run_result->>'createdCardCount')::bigint END AS cards
+  FROM free_chat_results
 )`;
 }
 

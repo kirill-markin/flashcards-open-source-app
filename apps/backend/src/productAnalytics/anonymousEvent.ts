@@ -14,12 +14,6 @@ import {
 import type { ProductAnalyticsEventRow } from "./types";
 import { correctProductAnalyticsClockSkew, productAnalyticsUiLocaleSchema } from "./validation";
 
-// Every rule this collector applies per event comes off the catalog entry, read through
-// findProductAnalyticsEventDefinition below: the accepted names are the entries that are already
-// `serverOnly: false`, and the entries that may not be stored beside an identity are the ones that
-// declare `identityFree`. A second list beside the catalog would drift from it silently, and a
-// consent-shaped event added later would lose the guard without anything saying so.
-
 const anonymousEventUuidSchema = z.string().uuid().transform((value) => value.toLowerCase());
 const anonymousEventDeviceLocaleMaximumLength = 64;
 
@@ -124,6 +118,14 @@ function findClientReportableDefinition(eventName: string): ProductAnalyticsEven
     throw new HttpError(
       400,
       "Anonymous analytics eventName names a server-derived event no client may report.",
+      "ANONYMOUS_ANALYTICS_INVALID_EVENT",
+    );
+  }
+
+  if (definition.appOnly) {
+    throw new HttpError(
+      400,
+      "This analytics event requires an authenticated or guest app session.",
       "ANONYMOUS_ANALYTICS_INVALID_EVENT",
     );
   }

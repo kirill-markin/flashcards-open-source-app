@@ -13,7 +13,6 @@ import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackPrompt
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackState
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackSubmissionRequest
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackTrigger
-import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.model.feedback.cloudFeedbackMessageMaximumLength
 import com.flashcardsopensourceapp.data.local.model.feedback.toFeedbackPromptOwner
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
@@ -22,7 +21,7 @@ import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGuestSessionCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.GuestCloudSessionRestoreResult
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.refreshExpiredStoredCloudCredentials
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.loadLinkedCredentials
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.androidClientPlatform
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
 import java.time.ZoneId
@@ -130,18 +129,14 @@ class LocalFeedbackRepository(
         val reconciliation = cloudGuestSessionCoordinator.reconcilePersistedCloudState()
         val configuration = preferencesStore.currentServerConfiguration()
         if (reconciliation.cloudSettings.cloudState == CloudAccountState.LINKED) {
-            val credentials = refreshedCredentials(
-                storedCredentials = requireNotNull(preferencesStore.loadCredentials()) {
-                    "Cloud account is not signed in."
-                },
-                authBaseUrl = configuration.authBaseUrl
+            val credentials = preferencesStore.loadLinkedCredentials(
+                configuration, reconciliation.cloudSettings, remoteService, operationCoordinator
             )
-            val cloudSettings = preferencesStore.currentCloudSettings()
             return AuthorizedFeedbackSession(
                 apiBaseUrl = configuration.apiBaseUrl,
                 authorizationHeader = "Bearer ${credentials.idToken}",
                 workspaceId = currentWorkspace?.workspaceId,
-                installationId = cloudSettings.installationId
+                installationId = reconciliation.cloudSettings.installationId
             )
         }
         if (createGuestSessionIfMissing.not() && reconciliation.cloudSettings.cloudState != CloudAccountState.GUEST) {
@@ -171,19 +166,6 @@ class LocalFeedbackRepository(
             authorizationHeader = "Guest ${guestSession.session.guestToken}",
             workspaceId = guestSession.session.workspaceId,
             installationId = cloudSettings.installationId
-        )
-    }
-
-    private suspend fun refreshedCredentials(
-        storedCredentials: StoredCloudCredentials,
-        authBaseUrl: String
-    ): StoredCloudCredentials {
-        return refreshExpiredStoredCloudCredentials(
-            storedCredentials = storedCredentials,
-            authBaseUrl = authBaseUrl,
-            preferencesStore = preferencesStore,
-            remoteService = remoteService,
-            operationCoordinator = operationCoordinator
         )
     }
 }

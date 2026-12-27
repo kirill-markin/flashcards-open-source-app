@@ -23,12 +23,14 @@ export type {
   AnalyticsEvent,
   AnalyticsMediaSource,
   AnalyticsMediaUploadFailureReason,
+  AnalyticsNavigationDestination,
   AnalyticsPaywallEntryPoint,
   AnalyticsPurchaseErrorCode,
   AnalyticsPurchaseOutcome,
   AnalyticsSurface,
   AnalyticsSyncFailureReason,
 } from "./events";
+export { trackNavigationClick } from "./navigation";
 export {
   toAnalyticsAuthGuestUpgradeFailureOutcome,
   toAnalyticsMediaUploadFailureReason,
