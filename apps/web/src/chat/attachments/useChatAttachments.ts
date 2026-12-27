@@ -42,7 +42,7 @@ import {
  * underneath it, so nothing was attempted for a person to see fail and nothing is reported.
  */
 type ChatAttachOutcome =
-  | Readonly<{ kind: "attached" }>
+  | Readonly<{ kind: "attached"; sizeBytes: number | undefined }>
   | Readonly<{ kind: "failed"; reason: AnalyticsMediaUploadFailureReason }>
   | Readonly<{ kind: "abandoned" }>;
 
@@ -209,7 +209,14 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
       return { kind: "failed", reason: "too_large" };
     }
 
-    return setPendingAttachmentsState(candidateAttachments) ? { kind: "attached" } : { kind: "abandoned" };
+    if (!setPendingAttachmentsState(candidateAttachments)) {
+      return { kind: "abandoned" };
+    }
+
+    return {
+      kind: "attached",
+      sizeBytes: isBinaryPendingAttachment(finalAttachment) ? finalAttachment.blob.size : undefined,
+    };
   }
 
   async function ingestFiles(
@@ -269,7 +276,7 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
             screen: ingestScreen ?? undefined,
             origin: "chat",
             format: isImage ? "image" : toAnalyticsAttachmentFormat(file.name),
-            sizeBytes: file.size,
+            sizeBytes: outcome.sizeBytes,
           });
           if (fileReport !== null) {
             track({ name: "media_attached", source: fileReport.source, screen: fileReport.screen });
