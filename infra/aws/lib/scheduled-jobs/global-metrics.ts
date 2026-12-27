@@ -32,7 +32,7 @@ export interface GlobalMetricsResult {
   snapshotFreshnessCheckerFunction: lambdaNodejs.NodejsFunction;
   snapshotObjectKey: string;
   levelOneDashboardObjectKey: string;
-  adminFirstLaunchSnapshotObjectKey: string;
+  adminFirstLaunchObjectKeys: ReadonlyArray<string>;
 }
 
 export const globalMetricsSnapshotObjectKey = "v1/global-snapshot.json";
@@ -40,9 +40,10 @@ const levelOneDashboardObjectKey = "v1/level-1-dashboard.json";
 const { v2ObjectKeySuffix, v3ObjectKeySuffix } = require(
   resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "levelOneDashboardSnapshotStorage.json"),
 ) as Readonly<{ v2ObjectKeySuffix: string; v3ObjectKeySuffix: string }>;
-const { objectKey: adminFirstLaunchSnapshotObjectKey } = require(
+const { objectKey, progressObjectKey } = require(
   resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "adminFirstLaunchSnapshotStorage.json"),
-) as Readonly<{ objectKey: string }>;
+) as Readonly<{ objectKey: string; progressObjectKey: string }>;
+const adminFirstLaunchObjectKeys = [objectKey, progressObjectKey];
 export const globalMetricsSnapshotFreshnessMetricNamespace = "FlashcardsOpenSourceApp/GlobalMetrics";
 export const globalMetricsSnapshotFreshnessMetricName = "GlobalMetricsSnapshotAgeHours";
 export const globalMetricsSnapshotFreshnessMetricStackDimensionName = "StackName";
@@ -149,15 +150,15 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
     snapshotBucket.arnForObjects(`${globalMetricsSnapshotObjectKey}.v3`),
     ...levelOneDashboardObjectArns,
   ];
-  const adminFirstLaunchSnapshotObjectArn = snapshotBucket.arnForObjects(adminFirstLaunchSnapshotObjectKey);
+  const adminFirstLaunchObjectArns = adminFirstLaunchObjectKeys.map((key) => snapshotBucket.arnForObjects(key));
   snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
     actions: ["s3:PutObject"],
-    resources: [...publicObjectArns, adminFirstLaunchSnapshotObjectArn],
+    resources: [...publicObjectArns, ...adminFirstLaunchObjectArns],
   }));
 
   snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
     actions: ["s3:GetObject"],
-    resources: [...levelOneDashboardObjectArns, adminFirstLaunchSnapshotObjectArn],
+    resources: [...levelOneDashboardObjectArns, ...adminFirstLaunchObjectArns],
   }));
   // S3 distinguishes an unseeded key from denied access only for a principal that can list this bucket.
   snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
@@ -253,6 +254,6 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
     snapshotFreshnessCheckerFunction,
     snapshotObjectKey: globalMetricsSnapshotObjectKey,
     levelOneDashboardObjectKey,
-    adminFirstLaunchSnapshotObjectKey,
+    adminFirstLaunchObjectKeys,
   };
 }

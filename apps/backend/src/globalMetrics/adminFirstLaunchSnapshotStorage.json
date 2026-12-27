@@ -1,3 +1,4 @@
 {
-  "objectKey": "admin/first-launch-v1.json"
+  "objectKey": "admin/first-launch-v1.json",
+  "progressObjectKey": "admin/funnel-progress-v1.json"
 }

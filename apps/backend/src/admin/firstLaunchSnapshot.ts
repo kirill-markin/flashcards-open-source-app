@@ -1,5 +1,5 @@
 import { getDatabaseErrorFields } from "../database/transient";
-import { writeAdminFirstLaunchSnapshotToS3 } from "../globalMetrics/storage";
+import { writeAdminFirstLaunchSnapshotToS3, writeAdminFunnelProgressToS3 } from "../globalMetrics/storage";
 import { buildAdminFirstLaunchSnapshotsSql, parseFirstLaunchFunnelReport } from "../levelOneReports/firstLaunch";
 import {
   adminFunnelProgressSchemaVersion,
@@ -53,7 +53,8 @@ export async function generateAdminFirstLaunchSnapshots(): Promise<Readonly<{
 export async function publishAdminFirstLaunchSnapshot(
   observationScope: BackendObservationScope,
 ): Promise<AdminFirstLaunchSnapshotPublication> {
-  const { snapshot: generated } = await generateAdminFirstLaunchSnapshots();
+  const { snapshot: generated, progress } = await generateAdminFirstLaunchSnapshots();
+  await writeAdminFunnelProgressToS3(observationScope, progress);
   const { objectKey, snapshot } = await writeAdminFirstLaunchSnapshotToS3(observationScope, generated);
 
   return {
