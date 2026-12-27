@@ -1,8 +1,7 @@
-import { parseChatFileUploadResponse } from "../../apiContracts/chat";
+import { getSafeChatFileUploadId, parseChatFileUploadResponse } from "../../apiContracts/chat";
 import type {
   ChatFileUploadRequestBody,
   ChatFileUploadResponse,
-  ChatFileUploadTarget,
 } from "../../types";
 import { parseContractResponse } from "../transport/response";
 import {
@@ -15,15 +14,43 @@ import { waitForTransportDelay } from "../transport/transportSignals";
 const chatFileUploadPutMaximumAttemptCount = 3;
 const chatFileUploadPutRetryDelayMs = 500;
 const s3ErrorCodePattern = /<Code>([A-Za-z0-9.]{1,64})<\/Code>/u;
+const knownS3UploadErrorCodes: ReadonlySet<string> = new Set([
+  "AccessDenied",
+  "AuthorizationHeaderMalformed",
+  "BadDigest",
+  "ExpiredToken",
+  "IncompleteBody",
+  "InternalError",
+  "InvalidArgument",
+  "InvalidRequest",
+  "InvalidToken",
+  "MissingContentLength",
+  "NoSuchBucket",
+  "RequestExpired",
+  "RequestTimeout",
+  "RequestTimeTooSkewed",
+  "ServiceUnavailable",
+  "SignatureDoesNotMatch",
+  "SlowDown",
+  "XAmzContentSHA256Mismatch",
+]);
 
-/** The pre-signed PUT of a chat file upload failed; `statusCode` is null when no response arrived. */
 export class ChatFileUploadTransferError extends Error {
+  readonly uploadId: string | null;
   readonly statusCode: number | null;
+  readonly s3ErrorCode: string | null;
+  readonly sizeBytes: number;
 
-  constructor(statusCode: number | null, message: string, cause: unknown) {
-    super(message, { cause });
+  constructor(uploadId: string, statusCode: number | null, s3ErrorCode: string | null, sizeBytes: number) {
+    // Sentry can capture linked causes, which may contain signing credentials.
+    super(statusCode === null
+      ? "Chat file PUT failed without a browser-readable HTTP response"
+      : "Chat file PUT received an unsuccessful HTTP response");
     this.name = "ChatFileUploadTransferError";
+    this.uploadId = getSafeChatFileUploadId(uploadId);
     this.statusCode = statusCode;
+    this.s3ErrorCode = s3ErrorCode;
+    this.sizeBytes = sizeBytes;
   }
 }
 
@@ -54,24 +81,17 @@ function isRetryableChatFileUploadStatus(statusCode: number): boolean {
   return statusCode === 408 || statusCode === 429 || statusCode >= 500;
 }
 
-function readErrorName(error: unknown): string {
-  return error instanceof Error ? error.name : typeof error;
-}
-
-async function readS3ErrorCode(response: Response): Promise<string> {
+async function readS3ErrorCode(response: Response): Promise<string | null> {
   try {
-    return s3ErrorCodePattern.exec(await response.text())?.[1] ?? "none";
-  } catch (error) {
-    throw new ChatFileUploadTransferError(
-      response.status,
-      `Chat file upload was rejected and its error body could not be read: status=${response.status}, errorName=${readErrorName(error)}`,
-      error,
-    );
+    const code = s3ErrorCodePattern.exec(await response.text())?.[1];
+    return code !== undefined && knownS3UploadErrorCodes.has(code) ? code : null;
+  } catch {
+    return null;
   }
 }
 
 async function putChatFileUploadOnce(
-  upload: ChatFileUploadTarget,
+  { uploadId, upload }: ChatFileUploadResponse,
   body: Blob,
   signal: AbortSignal,
 ): Promise<void> {
@@ -83,35 +103,26 @@ async function putChatFileUploadOnce(
       body,
       signal,
     });
-  } catch (error) {
+  } catch {
     signal.throwIfAborted();
-    throw new ChatFileUploadTransferError(
-      null,
-      `Chat file upload request failed: sizeBytes=${body.size}, errorName=${readErrorName(error)}`,
-      error,
-    );
+    throw new ChatFileUploadTransferError(uploadId, null, null, body.size);
   }
 
   if (response.ok === false) {
-    const errorCode = await readS3ErrorCode(response);
-    throw new ChatFileUploadTransferError(
-      response.status,
-      `Chat file upload was rejected: status=${response.status}, errorCode=${errorCode}, sizeBytes=${body.size}`,
-      null,
-    );
+    throw new ChatFileUploadTransferError(uploadId, response.status, await readS3ErrorCode(response), body.size);
   }
 }
 
 /** Sends `upload.headers` unchanged with the exact bytes: the signature binds their content type and length. */
 export async function putChatFileUpload(
-  upload: ChatFileUploadTarget,
+  target: ChatFileUploadResponse,
   body: Blob,
   signal: AbortSignal,
 ): Promise<void> {
   for (let attemptCount = 1; ; attemptCount += 1) {
     signal.throwIfAborted();
     try {
-      await putChatFileUploadOnce(upload, body, signal);
+      await putChatFileUploadOnce(target, body, signal);
       return;
     } catch (error) {
       signal.throwIfAborted();
@@ -127,6 +138,8 @@ export async function putChatFileUpload(
         attemptCount,
         maximumAttemptCount: chatFileUploadPutMaximumAttemptCount,
         statusCode: error.statusCode,
+        s3ErrorCode: error.s3ErrorCode,
+        sizeBytes: error.sizeBytes,
         errorMessage: error.message,
       });
       await waitForTransportDelay(chatFileUploadPutRetryDelayMs * attemptCount, signal);

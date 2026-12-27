@@ -316,13 +316,24 @@ export type ChatSnapshotFailureDetails = Readonly<{
 
 export type ChatRunRequestFailureDetails = Readonly<{
   operation:
-    | "chat_attachment_upload_failed"
     | "chat_remote_session_failed"
     | "chat_start_run_failed"
     | "chat_fresh_session_failed"
     | "chat_stop_run_failed";
   sessionId: string | null;
   workspaceId: string | null;
+}>;
+
+export type ChatAttachmentUploadFailureDetails = Readonly<{
+  sessionId: string;
+  workspaceId: string;
+  phase: "request_target" | "put_to_s3";
+  uploadId: string | null;
+  s3ErrorCode: string | null;
+  sizeBytes: number | null;
+  endpoint?: string;
+  fieldPath?: string;
+  expected?: string;
 }>;
 
 export type ChatLiveStreamFailureDetails = Readonly<{
@@ -495,6 +506,12 @@ export type WebExceptionEvent =
     error: Error;
     scope: WebObservationScope;
     details: ChatRunRequestFailureDetails;
+  }>
+  | Readonly<{
+    action: "chat_attachment_upload_failed";
+    error: Error;
+    scope: WebObservationScope;
+    details: ChatAttachmentUploadFailureDetails;
   }>
   | Readonly<{
     action: "chat_live_stream_failed";

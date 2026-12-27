@@ -23,7 +23,7 @@ import type {
 import { getLatestLocalUserMessage } from "../lifecycle/freshness";
 import { loadChatSessionWarmStartSnapshot, refreshChatSessionWarmStartActivity, withChatSessionWarmStartLock } from "../lifecycle/warmStart";
 import { checkoutChatDraftScope, readCheckoutChatDraft, replaceCheckoutChatDraft } from "../../composer/drafts/chatDraftStorage";
-import { captureChatRunRequestError } from "../support/apiObservation";
+import { captureChatAttachmentUploadError, captureChatRunRequestError } from "../support/apiObservation";
 import { loadStoredChatConfig, storeChatConfig } from "../support/config";
 import {
   createClientChatSessionId,
@@ -679,16 +679,7 @@ export function useChatSessionActions(
       }
     };
 
-    const showAttachmentUploadFailure = (
-      error: unknown,
-      requestSessionId: string,
-      resultSessionId: string | null,
-    ): SendChatMessageResult => {
-      captureChatRunRequestError(error, {
-        operation: "chat_attachment_upload_failed",
-        sessionId: requestSessionId,
-        workspaceId,
-      });
+    const showAttachmentUploadFailure = (resultSessionId: string | null): SendChatMessageResult => {
       dispatch({
         type: "error_shown",
         message: uiMessages.attachmentUploadFailed,
@@ -724,7 +715,11 @@ export function useChatSessionActions(
         return createRejectedSendResult(resultSessionId);
       }
 
-      return showAttachmentUploadFailure(error, requestSessionId, resultSessionId);
+      captureChatAttachmentUploadError(error, {
+        sessionId: requestSessionId,
+        workspaceId,
+      });
+      return showAttachmentUploadFailure(resultSessionId);
     };
 
     const failStartRunRequest = (
@@ -799,12 +794,6 @@ export function useChatSessionActions(
         return createRejectedSendResult(resultSessionId);
       }
 
-      // This client stages every upload right before this request and the backend keeps staged objects for a
-      // day, so a missing one means the staging pipeline broke.
-      if (isChatApiError(error) && error.code === CHAT_FILE_UPLOAD_NOT_FOUND_CODE) {
-        return showAttachmentUploadFailure(error, requestSessionId, resultSessionId);
-      }
-
       if (
         isChatApiError(error)
         && isAiChatAttachmentUnsupportedTypeError({
@@ -824,6 +813,12 @@ export function useChatSessionActions(
         sessionId: requestSessionId,
         workspaceId,
       });
+
+      // The backend keeps staged files for a day, so a missing one immediately after staging is unexpected.
+      if (isChatApiError(error) && error.code === CHAT_FILE_UPLOAD_NOT_FOUND_CODE) {
+        return showAttachmentUploadFailure(resultSessionId);
+      }
+
       dispatch({
         type: "error_shown",
         message: `${uiMessages.requestFailedPrefix} ${toErrorMessage(error, uiMessages.errorFallbacks)}`,
