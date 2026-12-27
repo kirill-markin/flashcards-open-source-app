@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.TextRange
 
 /**
  * The field's own text state, kept in step with the ViewModel draft that stays the source of truth.
@@ -24,7 +25,9 @@ internal fun rememberAiComposerDraftTextState(
     draftMessage: String,
     onDraftMessageChange: (String) -> Unit
 ): TextFieldState {
-    val textFieldState = remember { TextFieldState(initialText = draftMessage) }
+    val textFieldState = remember {
+        TextFieldState(initialText = draftMessage, initialSelection = TextRange(draftMessage.length))
+    }
     val currentDraftMessage by rememberUpdatedState(draftMessage)
     val currentOnDraftMessageChange by rememberUpdatedState(onDraftMessageChange)
     val draftSync = remember { AiComposerDraftSync(viewModelDraft = draftMessage) }

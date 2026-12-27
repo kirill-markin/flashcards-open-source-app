@@ -51,6 +51,7 @@ data class AiUiState(
     val isImportingAttachment: Boolean,
     val draftMessage: String,
     val composerSelection: AiComposerSelection,
+    val createCardPrefillVersion: Long?,
     val pendingComposerFocusRequestVersion: Long?,
     val composerSuggestions: List<AiChatComposerSuggestion>,
     val chatConfig: AiChatServerConfig,

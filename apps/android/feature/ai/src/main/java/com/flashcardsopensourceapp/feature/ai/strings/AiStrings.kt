@@ -506,7 +506,7 @@ fun testAiTextProvider(): AiTextProvider {
         serverChatCustomUnavailable = "AI is unavailable on this server. Contact the server operator.",
         serverDictationOfficialUnavailable = "AI dictation is temporarily unavailable on the official server. Try again later.",
         serverDictationCustomUnavailable = "AI dictation is unavailable on this server. Contact the server operator.",
-        entryPrefillCreateCard = "Help me create a card.",
+        entryPrefillCreateCard = "Help me create a card about",
         entryPrefillCreateCatalogDeckFormat = "Help me create a flashcard deck about %1\$s.",
         microphoneSettingsTitle = "Microphone access needed",
         microphoneSettingsMessage = "Microphone access is turned off for Nibomo. Open Settings to allow it.",

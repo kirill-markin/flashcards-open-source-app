@@ -111,6 +111,8 @@ internal data class AiDraftState(
     val importRequest: AiChatImportRequest?,
     /** A picked attachment is being copied into the app cache or waits for the draft; the send waits for it. */
     val isImportingAttachment: Boolean,
+    /** Retained after focus so edits from the replaced field can still be rejected. */
+    val createCardPrefillVersion: Long?,
     val pendingComposerFocusRequestVersion: Long?,
     val serverComposerSuggestions: List<AiChatComposerSuggestion>,
     val composerPhase: AiComposerPhase,
@@ -231,6 +233,7 @@ internal fun makeDefaultAiDraftState(): AiDraftState {
         pendingAttachments = emptyList(),
         importRequest = null,
         isImportingAttachment = false,
+        createCardPrefillVersion = null,
         pendingComposerFocusRequestVersion = null,
         serverComposerSuggestions = emptyList(),
         composerSelection = AiComposerSelection(),
@@ -272,6 +275,7 @@ internal fun makeAiDraftState(
         pendingAttachments = emptyList(),
         importRequest = null,
         isImportingAttachment = false,
+        createCardPrefillVersion = null,
         pendingComposerFocusRequestVersion = null,
         serverComposerSuggestions = normalizedPersistedState.composerSuggestions,
         composerSelection = AiComposerSelection(),

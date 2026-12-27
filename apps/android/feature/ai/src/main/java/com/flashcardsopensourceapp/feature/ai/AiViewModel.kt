@@ -317,8 +317,8 @@ class AiViewModel(
         }
     }
 
-    fun updateDraftMessage(draftMessage: String) {
-        chatRuntime.updateDraftMessage(draftMessage = draftMessage)
+    fun updateDraftMessage(draftMessage: String, createCardPrefillVersion: Long?) {
+        chatRuntime.updateDraftMessage(draftMessage = draftMessage, createCardPrefillVersion = createCardPrefillVersion)
     }
 
     fun acknowledgeComposerFocusRequest(version: Long) {

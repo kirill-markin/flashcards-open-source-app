@@ -1,5 +1,6 @@
 <resources>
     <string name="ai_new_chat_content_description">Nouveau clavardage</string>
+    <string name="ai_entry_prefill_create_card">Aide-moi à créer une carte mémoire sur</string>
     <string name="ai_entry_prefill_create_catalog_deck">Aide-moi à créer un paquet de cartes mémoire sur %1$s.</string>
     <string name="ai_catalog_deck_prompt_queued">La demande de création de paquet s’ouvrira lorsque le clavardage actuel sera prêt.</string>
     <string name="ai_loading_chat_title">Chargement du clavardage</string>

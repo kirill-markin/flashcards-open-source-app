@@ -1063,6 +1063,7 @@ private fun makeAiUiState(
         isImportingAttachment = false,
         draftMessage = draftMessage,
         composerSelection = AiComposerSelection(),
+        createCardPrefillVersion = null,
         pendingComposerFocusRequestVersion = pendingComposerFocusRequestVersion,
         chatConfig = defaultAiChatServerConfig,
         isConsentRequired = isConsentRequired,

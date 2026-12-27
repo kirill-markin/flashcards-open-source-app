@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.ai.runtime
 
+import androidx.compose.ui.text.TextRange
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPhase
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAssistantStatusMessage
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeUserMessage
@@ -13,6 +14,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -132,11 +134,35 @@ class AiChatRuntimeActiveRunComposerGuardTest {
         runtime.sendMessage()
         advanceUntilIdle()
 
+        val firstPrefill = runtime.state.value
+        val firstVersion = requireNotNull(firstPrefill.createCardPrefillVersion)
+        val prompt = "Help me create a card about "
         assertTrue(didApplyPrefill)
-        assertEquals("Help me create a card.", runtime.state.value.draftMessage)
-        assertEquals("run-1", runtime.state.value.activeRun?.runId)
-        assertEquals(AiComposerPhase.RUNNING, runtime.state.value.composerPhase)
+        assertEquals(prompt, firstPrefill.draftMessage)
+        assertEquals("run-1", firstPrefill.activeRun?.runId)
+        assertEquals(AiComposerPhase.RUNNING, firstPrefill.composerPhase)
         assertEquals(1, repository.startRunCalls)
+
+        runtime.acknowledgeComposerFocusRequest(version = firstVersion)
+        assertNull(runtime.state.value.pendingComposerFocusRequestVersion)
+        firstPrefill.composerSelection.save(sessionId = "session-1", text = prompt, range = TextRange(3))
+        assertTrue(runtime.applyEntryPrefill(prefill = AiEntryPrefill.CreateCard))
+        val secondPrefill = runtime.state.value
+        val secondVersion = requireNotNull(secondPrefill.createCardPrefillVersion)
+        assertTrue(secondVersion > firstVersion)
+        assertEquals(
+            TextRange(prompt.length),
+            secondPrefill.composerSelection.forDraft(sessionId = "session-1", text = prompt)
+        )
+
+        runtime.acknowledgeComposerFocusRequest(version = firstVersion)
+        runtime.updateDraftMessage(draftMessage = "Late edit", createCardPrefillVersion = firstVersion)
+        assertEquals(secondVersion, runtime.state.value.pendingComposerFocusRequestVersion)
+        assertEquals(prompt, runtime.state.value.draftMessage)
+
+        runtime.updateDraftMessage(draftMessage = "${prompt}Saturn", createCardPrefillVersion = secondVersion)
+        assertEquals("${prompt}Saturn", runtime.state.value.draftMessage)
+        assertNull(runtime.state.value.pendingComposerFocusRequestVersion)
 
         runtime.onScreenHidden()
         advanceUntilIdle()

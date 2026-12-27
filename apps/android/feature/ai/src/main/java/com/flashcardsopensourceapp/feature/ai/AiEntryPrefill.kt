@@ -12,7 +12,7 @@ fun aiEntryPrefillPrompt(
     textProvider: AiTextProvider
 ): String {
     return when (prefill) {
-        AiEntryPrefill.CreateCard -> textProvider.entryPrefillCreateCard
+        AiEntryPrefill.CreateCard -> textProvider.entryPrefillCreateCard.trimEnd() + " "
         is AiEntryPrefill.CatalogDeck -> textProvider.entryPrefillCreateCatalogDeckFormat.format(prefill.topic)
     }
 }

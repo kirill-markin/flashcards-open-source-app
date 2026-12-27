@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.ai.runtime
 
+import androidx.compose.ui.text.TextRange
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFileUploadOutcome
@@ -23,6 +24,7 @@ import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
 import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
 import com.flashcardsopensourceapp.feature.ai.AiCardHandoffResult
+import com.flashcardsopensourceapp.feature.ai.AiComposerSelection
 import com.flashcardsopensourceapp.feature.ai.AiEntryPrefill
 import com.flashcardsopensourceapp.feature.ai.aiEntryPrefillPrompt
 import com.flashcardsopensourceapp.feature.ai.AiImport
@@ -211,12 +213,22 @@ internal class AiChatRuntime(
     }
 
     fun updateDraftMessage(draftMessage: String) {
-        if (canEditAiDraftText(state = runtimeStateMutable.value).not()) {
-            return
-        }
+        updateDraftMessage(
+            draftMessage = draftMessage,
+            createCardPrefillVersion = runtimeStateMutable.value.createCardPrefillVersion
+        )
+    }
+
+    fun updateDraftMessage(draftMessage: String, createCardPrefillVersion: Long?) {
         runtimeStateMutable.update { state ->
+            if (state.createCardPrefillVersion != createCardPrefillVersion || !canEditAiDraftText(state = state)) {
+                return
+            }
             state.copy(
                 draftMessage = draftMessage,
+                pendingComposerFocusRequestVersion = state.pendingComposerFocusRequestVersion?.takeUnless {
+                    it == createCardPrefillVersion && state.draftMessage != draftMessage
+                },
                 activeAlert = null,
                 errorMessage = ""
             )
@@ -536,12 +548,18 @@ internal class AiChatRuntime(
         }
 
         val composerFocusRequestVersion = context.nextComposerFocusRequestVersion()
+        val draftMessage = aiEntryPrefillPrompt(prefill = prefill, textProvider = context.textProvider)
         runtimeStateMutable.update { state ->
             state.copy(
-                draftMessage = aiEntryPrefillPrompt(
-                    prefill = prefill,
-                    textProvider = context.textProvider
-                ),
+                draftMessage = draftMessage,
+                composerSelection = AiComposerSelection().apply {
+                    save(
+                        sessionId = state.persistedState.chatSessionId.trim().ifEmpty { null },
+                        text = draftMessage,
+                        range = TextRange(draftMessage.length)
+                    )
+                },
+                createCardPrefillVersion = composerFocusRequestVersion,
                 pendingComposerFocusRequestVersion = composerFocusRequestVersion,
                 activeAlert = null,
                 errorMessage = ""
