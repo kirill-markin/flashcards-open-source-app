@@ -419,7 +419,7 @@ export async function runAdminQuery(
   sql: string,
   signal: AbortSignal,
   minimumFunnelStep?: FirstLaunchFunnelStepId,
-): Promise<AdminQueryResponse & Readonly<{ funnelGeneratedAtUtc?: string }>> {
+): Promise<AdminQueryResponse> {
   await acquireAdminQuerySlot(signal);
   try {
     signal.throwIfAborted();

@@ -13,6 +13,7 @@ import {
 } from "../levelOneReports/firstLaunchSnapshot";
 import type { BackendObservationScope } from "../observability/sentry";
 import type { AdminQueryRow } from "./queryContract";
+import { prepareAdminQueryPrefix } from "./queryCancellation";
 import { readReportingTransactionTimestamp, withReportingReadOnlyTransaction } from "./reportingDb";
 
 type AdminFirstLaunchSnapshotPublication = Readonly<{
@@ -23,7 +24,10 @@ type AdminFirstLaunchSnapshotPublication = Readonly<{
   outcome: "published" | "kept-current";
 }>;
 
-export async function generateAdminFirstLaunchSnapshots(): Promise<Readonly<{
+export async function generateAdminFirstLaunchSnapshots(
+  queryTag?: string,
+  signal?: AbortSignal,
+): Promise<Readonly<{
   snapshot: AdminFirstLaunchSnapshot;
   progress: AdminFunnelProgress;
 }>> {
@@ -31,7 +35,9 @@ export async function generateAdminFirstLaunchSnapshots(): Promise<Readonly<{
     return await withReportingReadOnlyTransaction(async (client) => {
       const generatedAtUtc = await readReportingTransactionTimestamp(client);
       const range = buildAdminFirstLaunchSnapshotRange(generatedAtUtc);
-      const { rows } = await client.query<AdminQueryRow>(buildAdminFirstLaunchSnapshotsSql(range));
+      const prefix = await prepareAdminQueryPrefix(client, queryTag);
+      signal?.throwIfAborted();
+      const { rows } = await client.query<AdminQueryRow>(prefix + buildAdminFirstLaunchSnapshotsSql(range));
       if (rows.length !== 1) throw new Error("Expected one Admin First launch snapshot row.");
       const { actors, ...totals } = rows[0];
       const progress = parseAdminFunnelProgress({ schemaVersion: adminFunnelProgressSchemaVersion, generatedAtUtc, actors });
@@ -41,8 +47,9 @@ export async function generateAdminFirstLaunchSnapshots(): Promise<Readonly<{
       });
 
       return { snapshot: { schemaVersion: adminFirstLaunchSnapshotSchemaVersion, ...range, report }, progress };
-    });
+    }, signal);
   } catch (error) {
+    signal?.throwIfAborted();
     const { sqlState, errorCode, errorClass } = getDatabaseErrorFields(error);
     // Database errors can carry row data in their messages or details.
     const code = [sqlState, errorCode, errorClass].find((value) => value !== null && /^[A-Za-z0-9_]{1,64}$/u.test(value));

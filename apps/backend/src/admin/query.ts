@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import { withTransientDatabaseRetry } from "../database/transient";
+import { loadAdminFunnelProgressFromS3 } from "../globalMetrics/storage";
+import { selectAdminFunnelActorIds, type FirstLaunchFunnelStepId } from "../levelOneReports/firstLaunchProgress";
 import { HttpError } from "../shared/errors";
-import { createBackendObservationScope } from "../observability/sentry";
+import { createBackendObservationScope, type BackendObservationScope } from "../observability/sentry";
 import { logAdminQueryEvent } from "../server/logging";
-import { withAdminQueryCancellation } from "./queryCancellation";
+import type { AdminRequestContext } from "./authz";
+import { generateAdminFirstLaunchSnapshots } from "./firstLaunchSnapshot";
+import { prepareAdminQueryPrefix, withAdminQueryCancellation } from "./queryCancellation";
 import { withReportingReadOnlyTransaction } from "./reportingDb";
 
 import type { AdminQueryResponse, AdminQueryResultSet, AdminQueryRow, AdminQueryValue } from "./queryContract";
@@ -20,14 +24,14 @@ export type {
 } from "./queryContract";
 
 type AdminQueryExecutionDependencies = Readonly<{
-  executeStatementBatchFn?: (
-    statementSqlList: ReadonlyArray<string>,
-  ) => Promise<ReadonlyArray<pg.QueryResult<pg.QueryResultRow>>>;
+  executeStatementBatchFn?: typeof executeReportingStatementBatch;
   logAdminQueryEventFn?: typeof logAdminQueryEvent;
 }>;
 
 type ExecuteAdminQueryParams = Readonly<{
   sql: string;
+  minimumFunnelStep?: FirstLaunchFunnelStepId;
+  adminTransport?: AdminRequestContext["transport"];
   queryTag?: string;
   adminEmail: string;
   requestId: string;
@@ -335,20 +339,12 @@ function getAdminQueryFingerprint(sql: string): string {
     .digest("hex");
 }
 
-function getLeadingSqlKeyword(sql: string): string | null {
-  const normalizedSql = stripSqlCommentsAndLiterals(sql).trim().toUpperCase();
-  const match = /^[A-Z]+/u.exec(normalizedSql);
-  return match === null ? null : match[0];
-}
-
-function assertSupportedAdminStatement(statementSql: string): void {
-  const normalizedSql = stripSqlCommentsAndLiterals(statementSql).trim().toUpperCase();
-  const leadingKeyword = getLeadingSqlKeyword(statementSql);
-
+function assertSupportedAdminStatement(normalizedSql: string): void {
   if (normalizedSql === "") {
     throw new HttpError(400, "SQL statement must not be empty.", "ADMIN_QUERY_INVALID_REQUEST");
   }
 
+  const leadingKeyword = /^[A-Z]+/u.exec(normalizedSql)?.[0];
   if (leadingKeyword !== "SELECT" && leadingKeyword !== "WITH") {
     throw new HttpError(
       400,
@@ -361,6 +357,17 @@ function assertSupportedAdminStatement(statementSql: string): void {
     throw new HttpError(
       400,
       "The SQL statement uses unsupported admin reporting syntax.",
+      "ADMIN_QUERY_INVALID_REQUEST",
+    );
+  }
+}
+
+function assertFunnelMembershipBinding(normalizedSql: string): void {
+  const parts = normalizedSql.split(/=\s*ANY\s*\(\s*\$1\s*::\s*TEXT\[\]\s*\)/u);
+  if (parts.length !== 2 || parts.some((part) => /\$\d/u.test(part))) {
+    throw new HttpError(
+      400,
+      "minimumFunnelStep requires $1 only for = ANY($1::text[]).",
       "ADMIN_QUERY_INVALID_REQUEST",
     );
   }
@@ -483,21 +490,36 @@ function createAdminQueryResultSet(
   };
 }
 
+async function loadFunnelBinding(
+  params: ExecuteAdminQueryParams,
+  scope: BackendObservationScope,
+  signal: AbortSignal | undefined,
+): Promise<Readonly<{ actorIds: ReadonlyArray<string>; generatedAtUtc: string }> | undefined> {
+  if (params.minimumFunnelStep === undefined) return undefined;
+  const progress = params.adminTransport === "none" && !process.env.GLOBAL_METRICS_S3_BUCKET_NAME?.trim()
+    ? (await generateAdminFirstLaunchSnapshots(params.queryTag, signal)).progress
+    : await loadAdminFunnelProgressFromS3(scope);
+  signal?.throwIfAborted();
+  return {
+    actorIds: selectAdminFunnelActorIds(progress, params.minimumFunnelStep),
+    generatedAtUtc: progress.generatedAtUtc,
+  };
+}
+
 async function executeReportingStatementBatch(
   statementSqlList: ReadonlyArray<string>,
   tag: string | undefined,
   signal: AbortSignal | undefined,
+  actorIds: ReadonlyArray<string> | undefined,
 ): Promise<ReadonlyArray<pg.QueryResult<pg.QueryResultRow>>> {
   return withReportingReadOnlyTransaction(async (client) => {
     signal?.throwIfAborted();
-    if (tag !== undefined) {
-      await client.query("SELECT set_config('application_name', $1, true)", [tag]);
-    }
+    const prefix = await prepareAdminQueryPrefix(client, tag);
+    const values = actorIds === undefined ? undefined : [actorIds];
     const results: Array<pg.QueryResult<pg.QueryResultRow>> = [];
     for (const statementSql of statementSqlList) {
       signal?.throwIfAborted();
-      const sql = tag === undefined ? statementSql : `/* admin-report */ ${statementSql}`;
-      results.push(await client.query<pg.QueryResultRow>(sql));
+      results.push(await client.query<pg.QueryResultRow>(prefix + statementSql, values));
     }
 
     return results;
@@ -532,19 +554,26 @@ export async function executeAdminQuery(
       throw new HttpError(400, "sql must not be empty.", "ADMIN_QUERY_INVALID_REQUEST");
     }
 
+    if (params.minimumFunnelStep !== undefined && statementCount !== 1) {
+      throw new HttpError(400, "minimumFunnelStep requires one SQL statement.", "ADMIN_QUERY_INVALID_REQUEST");
+    }
+
     for (const statementSql of statementSqlList) {
-      assertSupportedAdminStatement(statementSql);
+      const normalizedSql = stripSqlCommentsAndLiterals(statementSql).trim().toUpperCase();
+      assertSupportedAdminStatement(normalizedSql);
+      if (params.minimumFunnelStep !== undefined) assertFunnelMembershipBinding(normalizedSql);
     }
 
     const resultSets: Array<AdminQueryResultSet> = [];
-    const statementResults = await withAdminQueryCancellation(params.queryTag, (signal) =>
-      withTransientDatabaseRetry(async () => {
+    const executeBatch = params.executeStatementBatchFn ?? executeReportingStatementBatch;
+    const { statementResults, funnelGeneratedAtUtc } = await withAdminQueryCancellation(params.queryTag, async (signal) => {
+      const binding = await loadFunnelBinding(params, observationScope, signal);
+      const statementResults = await withTransientDatabaseRetry(async () => {
         signal?.throwIfAborted();
-        return params.executeStatementBatchFn === undefined
-          ? executeReportingStatementBatch(statementSqlList, params.queryTag, signal)
-          : params.executeStatementBatchFn(statementSqlList);
-      }, () => observationScope),
-    );
+        return executeBatch(statementSqlList, params.queryTag, signal, binding?.actorIds);
+      }, () => observationScope);
+      return { statementResults, funnelGeneratedAtUtc: binding?.generatedAtUtc };
+    });
     if (statementResults.length !== statementSqlList.length) {
       throw new Error("Admin query executor returned a mismatched number of statement results.");
     }
@@ -564,6 +593,7 @@ export async function executeAdminQuery(
 
     return {
       executedAtUtc: serializeAdminQueryDate(params.executedAt),
+      ...(funnelGeneratedAtUtc === undefined ? {} : { funnelGeneratedAtUtc }),
       resultSets,
     };
   } catch (error) {

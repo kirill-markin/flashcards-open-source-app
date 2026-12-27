@@ -16,7 +16,7 @@ import {
 } from "../reviewMetricsSql";
 import { buildEventDeviceSql } from "./eventDeviceSql";
 import { escapeSqlStringLiteral } from "./sql";
-import { firstLaunchFunnelStepIds, isFirstLaunchFunnelStepId, type FirstLaunchFunnelStepId } from "./firstLaunchProgress";
+import { firstLaunchFunnelStepIds, type FirstLaunchFunnelStepId } from "./firstLaunchProgress";
 import { funnelConversionWindowDays } from "./funnelConversionWindow";
 import {
   buildReportBucketColumnsSql,
@@ -535,31 +535,6 @@ const twoReviewsSql = "activation.has_follow_up AND activation.review_count >= 2
 const twoReviewDaysSql = "activation.has_follow_up AND activation.review_day_count >= 2";
 const engagedReturningSql =
   `activation.has_follow_up AND activation.review_count >= ${firstLaunchEngagedReviewThreshold} AND activation.review_day_count >= 3`;
-
-const firstLaunchStepSources = {
-  "first-launch": "cohort",
-  "review-screen": "review_screens",
-  revealed: "reveals",
-  "one-review": "review_stats",
-  "review-and-card-added": "activations",
-  "two-reviews": `activations AS activation WHERE ${twoReviewsSql}`,
-  "two-review-days": `activations AS activation WHERE ${twoReviewDaysSql}`,
-  "engaged-returning": `activations AS activation WHERE ${engagedReturningSql}`,
-} satisfies Record<FirstLaunchFunnelStepId, string>;
-
-export type { FirstLaunchFunnelStepId } from "./firstLaunchProgress";
-
-export function buildFirstLaunchFunnelActorIdsSql(minimumStep: FirstLaunchFunnelStepId): string {
-  if (!isFirstLaunchFunnelStepId(minimumStep)) {
-    throw new Error(`Unsupported first launch funnel step: ${minimumStep}`);
-  }
-  const { ctesSql } = buildFirstLaunchStagesSql(null, "review-and-practice");
-  return [
-    `WITH ${ctesSql}`,
-    "SELECT DISTINCT actor_id::text AS actor_id",
-    `FROM ${firstLaunchStepSources[minimumStep]}`,
-  ].join("\n");
-}
 
 const firstLaunchStepJoins = [
   "LEFT JOIN review_screens AS review_screen ON review_screen.actor_id = cohort.actor_id",
