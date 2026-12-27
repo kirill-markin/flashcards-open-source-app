@@ -36,7 +36,7 @@ import { countryRetention } from "./scheduled-jobs/country-retention";
 import { dailyVisitorHashSaltExpiry } from "./scheduled-jobs/daily-visitor-hash-salt-expiry";
 import { syntheticActorDetector } from "./scheduled-jobs/synthetic-actor-detector";
 import { probableAndroidBurstRefresh } from "./scheduled-jobs/probable-android-burst-refresh";
-import { storeAnalyticsImport } from "./scheduled-jobs/store-analytics-import";
+import { storeAnalyticsImport, type StoreImportInputs } from "./scheduled-jobs/store-analytics-import";
 import { webGuestReaper } from "./scheduled-jobs/web-guest-reaper";
 import type { AlternateHeartbeatHosts } from "./scheduled-jobs/public-endpoint-heartbeat";
 import { publicEndpointHeartbeat } from "./scheduled-jobs/public-endpoint-heartbeat";
@@ -170,7 +170,9 @@ function validateBackendSentryContext(context: BackendSentryContextInput): Backe
 }
 
 export class FlashcardsOpenSourceAppStack extends cdk.Stack {
-  readonly monitoringInputs: MonitoringProps;
+  readonly monitoringInputs: Omit<MonitoringProps, "appleAdsLogGroup">;
+  readonly storeImportInputs: StoreImportInputs;
+  readonly deployRole: iam.Role;
   readonly authStageArn: string;
 
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -422,16 +424,19 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       ...sentryContext,
       schedulerRole,
     });
-    const storeAnalyticsImportResult = storeAnalyticsImport(this, {
-      appleIapSecretArn,
-      googlePlayReportsConfig,
+    this.storeImportInputs = {
       vpc: net.vpc,
       lambdaSg: net.lambdaSg,
       db: dbResult.db,
       backendDbSecret: dbResult.backendDbSecret,
-      stripeBillingSecretArn,
       ...sentryContext,
       schedulerRole,
+    };
+    const storeAnalyticsImportResult = storeAnalyticsImport(this, {
+      ...this.storeImportInputs,
+      appleIapSecretArn,
+      googlePlayReportsConfig,
+      stripeBillingSecretArn,
     });
     publicEndpointHeartbeat(this, { baseDomain, alternateHeartbeatHosts, schedulerRole });
     // Both distributions are resolved here, before either is constructed and
@@ -677,7 +682,6 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
     addDatabaseMigrationDependency(storeAnalyticsImportResult.importFunction, migrationGate);
     addDatabaseMigrationDependency(storeAnalyticsImportResult.sandboxFunction, migrationGate);
     addDatabaseMigrationDependency(storeAnalyticsImportResult.discoveryFunction, migrationGate);
-    addDatabaseMigrationDependency(storeAnalyticsImportResult.appleAdsFunction, migrationGate);
     addDatabaseMigrationDependency(generatedMediaPromotionResult.promotionFunction, migrationGate);
     addDatabaseMigrationDependency(multipartCompletionReconciliationResult.reconciliationFunction, migrationGate);
     const web = webApp(this, {
@@ -732,7 +736,6 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       probableAndroidBurstRefreshFn: probableAndroidBurstRefreshResult.refreshFunction,
       storeAnalyticsImportLogGroup: storeAnalyticsImportResult.importLogGroup,
       storeSandboxImportLogGroup: storeAnalyticsImportResult.sandboxLogGroup,
-      appleAdsLogGroup: storeAnalyticsImportResult.appleAdsLogGroup,
       googleBillingDiscoveryLogGroup: storeAnalyticsImportResult.discoveryLogGroup,
       webGuestReaperFn: webGuestReaperResult.reaperFunction,
       generatedMediaPromotionFn: generatedMediaPromotionResult.promotionFunction,
@@ -752,7 +755,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       alternateHeartbeatHosts,
     };
 
-    ciCd(this, {
+    this.deployRole = ciCd(this, {
       nativeProofGateFn,
       stackId: this.stackId,
       geoLiteCountryBucket,

@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from typing import Iterator
 import zipfile
 
 
@@ -130,6 +131,13 @@ def sizes(directory: Path) -> dict[str, int]:
     return {"unpackedBytes": unpacked, "diagnosticZipBytes": compressed}
 
 
+def stack_resources(assembly: Path) -> Iterator[tuple[str, str, dict]]:
+    for stack in ("FlashcardsOpenSourceApp", "FlashcardsOpenSourceAppAppleAds"):
+        resources = json.loads((assembly / f"{stack}.template.json").read_text())["Resources"]
+        for logical_id, resource in resources.items():
+            yield stack, logical_id, resource
+
+
 def main() -> None:
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Final Lambda packaging inspection runs only in CI")
@@ -145,12 +153,11 @@ def main() -> None:
     report = {"status": "failed", "sourceSha": os.environ["GITHUB_SHA"], "assets": []}
     try:
         uploads = {upload.directory: upload for upload in source_maps.emitted_source_maps(assembly)}
-        resources = json.loads((assembly / "FlashcardsOpenSourceApp.template.json").read_text())["Resources"]
         sentry_assets = set()
         measured = {}
         sandbox_count = 0
         instrumented_assets = 0
-        for logical_id, resource in resources.items():
+        for stack, logical_id, resource in stack_resources(assembly):
             properties = resource.get("Properties", {})
             sentry = "SENTRY_RELEASE" in properties.get("Environment", {}).get("Variables", {})
             sandbox = logical_id.startswith("ChatSandboxHandler")
@@ -159,7 +166,7 @@ def main() -> None:
             asset = (assembly / resource["Metadata"]["aws:asset:path"]).resolve()
             if not asset.is_relative_to(assembly) or not asset.is_dir():
                 raise ValueError(f"Final asset is absent or outside the assembly: {logical_id}")
-            entry = {"logicalId": logical_id, "asset": asset.name, "sentry": sentry}
+            entry = {"stack": stack, "logicalId": logical_id, "asset": asset.name, "sentry": sentry}
             report["assets"].append(entry)
             reference = json.loads((assembly / "lambda-cache-references" / f"{asset.name.removeprefix('asset.')}.json").read_text())
             reference_project = (root / reference["projectRoot"]).resolve()
@@ -214,7 +221,7 @@ def main() -> None:
             entry["remainingUnpackedBytes"] = 250 * 1024 * 1024 - entry["combinedUnpackedBytes"]
         if sentry_assets != set(uploads) or not sentry_assets or sandbox_count != 1 or instrumented_assets == 0:
             raise ValueError("Incomplete coverage: expected every Sentry asset, build-time instrumentation and exactly one ChatSandbox")
-        for prefix in ("AuthHandler", "StoreSandboxImportHandler"):
+        for prefix in ("AuthHandler", "StoreSandboxImportHandler", "AppleAdsImportHandler"):
             if not any(entry["logicalId"].startswith(prefix) for entry in report["assets"]):
                 raise ValueError(f"Required Sentry asset is absent: {prefix}")
         report["status"] = "passed"

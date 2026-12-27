@@ -17,6 +17,8 @@ Neither financial importer classifies unknown Google tokens. Discovery failures 
 
 ## Apple Ads
 
+The importer deploys after the core migration gate. Run `aws cloudformation list-stack-resources --stack-name FlashcardsOpenSourceAppAppleAds` and match logical ID prefixes `AppleAdsImportHandler` (Lambda), `AppleAdsImportLogs` (log group) and `AppleAdsHourlySchedule` (Scheduler) to their physical IDs. The freshness alarm belongs to `FlashcardsOpenSourceAppMonitoring`.
+
 ### Before buying traffic
 
 1. Keep the Account Admin. Invite a dedicated [API Read Only user](https://ads.apple.com/app-store/help/get-started/0011-invite-users-to-your-account) for the campaign group and register its [OAuth public key](https://developer.apple.com/documentation/apple-ads-platform-api/implementing-oauth-for-the-apple-ads-platform-api). Use [`GET /v1/acls`](https://developer.apple.com/documentation/apple-ads-platform-api/access-overview) to find `adAccount.id` (which can differ from `orgId`). Verify the account supports App Store campaigns in USD and UTC and check the promoted app.

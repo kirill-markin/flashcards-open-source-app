@@ -5,6 +5,7 @@ import * as path from "path";
 import { FlashcardsOpenSourceAppStack } from "../lib/stack";
 import { activatePatchedNodeRuntime } from "../lib/patched-node-runtime";
 import { FlashcardsOpenSourceAppMonitoringStack } from "../lib/monitoring-stack";
+import { AppleAdsStack } from "../lib/apple-ads-stack";
 import { AuthWafStack } from "../lib/auth-waf-stack";
 
 const app = new cdk.App();
@@ -45,9 +46,17 @@ const core = new FlashcardsOpenSourceAppStack(app, "FlashcardsOpenSourceApp", {
   description: `Offline-first flashcards backend: API Gateway + Lambda + RDS (${domainName})`,
 });
 
+const appleAds = new AppleAdsStack(app, "FlashcardsOpenSourceAppAppleAds", {
+  env: { account: core.account, region: core.region },
+  inputs: core.storeImportInputs,
+  deployRole: core.deployRole,
+});
+// The core deployment must finish its database migration gate before the importer can run.
+appleAds.addStackDependency(core);
+
 const monitoringStack = new FlashcardsOpenSourceAppMonitoringStack(app, "FlashcardsOpenSourceAppMonitoring", {
   env: { account: core.account, region: core.region },
-  monitoringInputs: core.monitoringInputs,
+  monitoringInputs: { ...core.monitoringInputs, appleAdsLogGroup: appleAds.logGroup },
 });
 monitoringStack.addStackDependency(core);
 
@@ -57,4 +66,4 @@ const authWafStack = new AuthWafStack(app, "FlashcardsOpenSourceAppAuthWaf", {
 });
 authWafStack.addStackDependency(core);
 
-activatePatchedNodeRuntime(core);
+activatePatchedNodeRuntime(core, ["x86_64", "arm64"]);
