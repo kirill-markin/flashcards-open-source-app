@@ -100,6 +100,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(isConsentRequired = consentRequired),
                     onAcceptConsent = {
@@ -167,6 +168,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(
                         messages = listOf(
@@ -255,6 +257,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(
                         messages = listOf(
@@ -324,6 +327,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(),
                     onAcceptConsent = {},
@@ -376,6 +380,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(
                         draftMessage = "hello",
@@ -441,6 +446,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                 FlashcardsTheme {
                     AiRoute(
                         pendingImport = null,
+                        hasPendingCreateCardPrefill = false,
                         onCancelCatalogDeckDraft = null,
                         uiState = makeAiUiState(
                             draftMessage = "hello",
@@ -514,6 +520,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(),
                     onAcceptConsent = {},
@@ -585,6 +592,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(
                         isConversationReady = false,
@@ -643,6 +651,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(
                         messages = listOf(
@@ -722,6 +731,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(
                         messages = listOf(
@@ -802,6 +812,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     composable(route = "ai") {
                         AiRoute(
                             pendingImport = null,
+                            hasPendingCreateCardPrefill = false,
                             onCancelCatalogDeckDraft = null,
                             uiState = makeAiUiState(
                                 messages = listOf(
@@ -886,6 +897,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(
                         conversationErrorPresentation = AiBootstrapErrorPresentation(
@@ -958,6 +970,7 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             FlashcardsTheme {
                 AiRoute(
                     pendingImport = null,
+                    hasPendingCreateCardPrefill = false,
                     onCancelCatalogDeckDraft = null,
                     uiState = makeAiUiState(
                         messages = listOf(
