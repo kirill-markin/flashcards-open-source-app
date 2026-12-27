@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
+import { performance } from "node:perf_hooks";
 import type { FsStat, IFileSystem } from "just-bash";
 import { downloadPresignedObject } from "./presignedTransfer";
 
@@ -32,13 +33,33 @@ function normalizeMountPath(path: string): string {
 /** just-bash's `DefenseInDepthBox.runTrustedAsync`. */
 export type RunTrustedAsync = <Result>(run: () => Promise<Result>) => Promise<Result>;
 
+type DownloadTiming = {
+  startedAt: number;
+  settled: Readonly<{ endedAt: number; bytes: number | null }> | null;
+};
+
+export type PresignedReadSummary = Readonly<{
+  started: number;
+  completed: number;
+  failed: number;
+  pending: number;
+  completedBytes: number;
+  activeMs: number;
+  completedTotalMs: number;
+  failedTotalMs: number;
+  pendingTotalMs: number;
+}>;
+
 /**
  * Downloads each session file at most once per call, keyed by its virtual path. A failed download fails
  * the command that read it, and is also kept so that the whole call fails instead of returning output
  * computed without that file.
  */
 export class PresignedObjectReader {
-  private readonly downloads = new Map<string, Promise<Uint8Array>>();
+  private readonly downloads = new Map<string, Readonly<{
+    bytes: Promise<Uint8Array>;
+    timing: DownloadTiming;
+  }>>();
   private failure: Error | null = null;
 
   /**
@@ -50,23 +71,71 @@ export class PresignedObjectReader {
   public read(path: string, file: PresignedFile): Promise<Uint8Array> {
     const existing = this.downloads.get(path);
     if (existing !== undefined) {
-      return existing;
+      return existing.bytes;
     }
 
-    const download = this.runTrustedAsync(() => downloadPresignedObject(file.getUrl, path, file.sizeBytes)).catch(
+    const timing: DownloadTiming = { startedAt: performance.now(), settled: null };
+    const bytes = this.runTrustedAsync(() => downloadPresignedObject(file.getUrl, path, file.sizeBytes)).then(
+      (downloaded) => {
+        timing.settled = { endedAt: performance.now(), bytes: downloaded.byteLength };
+        return downloaded;
+      },
       (error: unknown) => {
+        timing.settled = { endedAt: performance.now(), bytes: null };
         this.failure ??= error instanceof Error ? error : new Error(String(error));
         throw error;
       },
     );
-    this.downloads.set(path, download);
-    return download;
+    this.downloads.set(path, { bytes, timing });
+    return bytes;
+  }
+
+  public summarizeDownloads(now: number): PresignedReadSummary {
+    let completed = 0;
+    let failed = 0;
+    let pending = 0;
+    let completedBytes = 0;
+    let activeMs = 0;
+    let completedTotalMs = 0;
+    let failedTotalMs = 0;
+    let pendingTotalMs = 0;
+    let coveredUntil = 0;
+    for (const { timing: { startedAt, settled } } of this.downloads.values()) {
+      const endedAt = settled?.endedAt ?? now;
+      const elapsedMs = endedAt - startedAt;
+      // Downloads are in start order. Count overlapping time once in activeMs.
+      activeMs += Math.max(0, endedAt - Math.max(startedAt, coveredUntil));
+      coveredUntil = Math.max(coveredUntil, endedAt);
+      if (settled === null) {
+        pending += 1;
+        pendingTotalMs += elapsedMs;
+      } else if (settled.bytes === null) {
+        failed += 1;
+        failedTotalMs += elapsedMs;
+      } else {
+        completed += 1;
+        completedBytes += settled.bytes;
+        completedTotalMs += elapsedMs;
+      }
+    }
+
+    return {
+      started: this.downloads.size,
+      completed,
+      failed,
+      pending,
+      completedBytes,
+      activeMs: Math.round(activeMs),
+      completedTotalMs: Math.round(completedTotalMs),
+      failedTotalMs: Math.round(failedTotalMs),
+      pendingTotalMs: Math.round(pendingTotalMs),
+    };
   }
 
   /** Lowercase hex SHA-256 of a file this call downloaded, or null when nothing read it. */
   public async readDownloadedSha256(path: string): Promise<string | null> {
     const download = this.downloads.get(path);
-    return download === undefined ? null : createHash("sha256").update(await download).digest("hex");
+    return download === undefined ? null : createHash("sha256").update(await download.bytes).digest("hex");
   }
 
   public throwIfAnyDownloadFailed(): void {
