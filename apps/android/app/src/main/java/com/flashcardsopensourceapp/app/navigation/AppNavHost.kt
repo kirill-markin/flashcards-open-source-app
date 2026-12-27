@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -57,6 +58,16 @@ internal fun AppNavHost(
     val reviewFilterRequest by appGraph.appHandoffCoordinator.observeReviewFilter().collectAsStateWithLifecycle()
     val libraryNavigationRequest by appGraph.appHandoffCoordinator.observeLibraryNavigation().collectAsStateWithLifecycle()
     val packageInfo = appGraph.appPackageInfo
+
+    DisposableEffect(navController, appGraph) {
+        val listener = NavController.OnDestinationChangedListener { controller, _, _ ->
+            appGraph.appHandoffCoordinator.discardCreateCardPrefillOutside(
+                destinationEntryId = controller.currentBackStackEntry?.id
+            )
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
 
     LaunchedEffect(cardEditorRequest?.requestId) {
         val request = cardEditorRequest ?: return@LaunchedEffect

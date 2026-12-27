@@ -31,6 +31,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.AiChatRuntime
 import com.flashcardsopensourceapp.feature.ai.runtime.AiChatStudyResult
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiAccessContext
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.feature.ai.runtime.initialAiAppMetadataSummary
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -427,8 +429,42 @@ class AiViewModel(
         chatRuntime.stopStreaming()
     }
 
-    fun applyEntryPrefill(prefill: AiEntryPrefill): Boolean {
+    fun applyCatalogDeckPrefill(prefill: AiEntryPrefill.CatalogDeck): Boolean {
         return chatRuntime.applyEntryPrefill(prefill = prefill)
+    }
+
+    suspend fun applyCreateCardPrefillWhenReady(
+        prefill: AiEntryPrefill.CreateCard,
+        scope: CloudSettings,
+        isCurrent: () -> Boolean
+    ): Boolean {
+        val workspaceId = requireNotNull(scope.activeWorkspaceId)
+        fun canApply(state: AiChatRuntimeState, cloudSettings: CloudSettings, hasConsent: Boolean): Boolean {
+            val loadedAccess = state.loadedAccessKey ?: return false
+            val sessionId = state.persistedState.chatSessionId
+            // A cold restore can report READY before opening the chat. Restored imports still report their conflict.
+            return hasConsent &&
+                cloudSettings == scope &&
+                state.workspaceId == workspaceId &&
+                loadedAccess.workspaceId == workspaceId &&
+                loadedAccess.cloudState == scope.cloudState &&
+                loadedAccess.linkedUserId == scope.linkedUserId &&
+                sessionId.isNotBlank() &&
+                (state.conversationScopeId == sessionId || state.importRequest != null) &&
+                canEditAiDraft(state = state)
+        }
+
+        val readiness = combine(chatRuntime.state, cloudSettingsState, consentState, ::canApply)
+        while (true) {
+            readiness.first { it }
+            if (!isCurrent()) return false
+            if (canApply(chatRuntime.state.value, cloudSettingsState.value, consentState.value) &&
+                chatRuntime.applyEntryPrefill(prefill = prefill)
+            ) {
+                return true
+            }
+            // Recollect the current state if readiness changed before delivery.
+        }
     }
 
     fun handoffImportToChat(aiImport: AiImport, workspace: AiImportTarget?): Boolean {
