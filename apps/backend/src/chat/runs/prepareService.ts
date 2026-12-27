@@ -27,7 +27,7 @@ import { HttpError } from "../../shared/errors";
 import type { ChatComposerSuggestionsLocale } from "../composerSuggestions";
 import { CHAT_MODEL_ID, CHAT_MODEL_REASONING_EFFORT } from "../config";
 import { decideChatCostPolicyWithExecutor } from "../costPolicy";
-import { isEligibleChatGuestInExecutor, type ChatGuestCredential } from "../customInstructions";
+import { readActiveChatGuestInExecutor, type ChatGuestCredential } from "../customInstructions";
 import { assertStandaloneChatTurnAdmissible, type StandaloneChatFunding } from "../deployment";
 import { ChatSessionNotCurrentError } from "../errors";
 import { assertPersonalOpenAIKeyAllowed } from "../openai/client";
@@ -155,8 +155,8 @@ export async function prepareChatRun(
     if (browserGuestTrial !== undefined) {
       await acquireBrowserGuestTrialLifecycleInExecutor(executor, browserGuestTrial);
     }
-    const initiatingGuestSessionId = guestCredential !== undefined
-      && await isEligibleChatGuestInExecutor(executor, userId, guestCredential) ? guestCredential.sessionId : null;
+    const guest = guestCredential === undefined ? null
+      : await readActiveChatGuestInExecutor(executor, userId, guestCredential);
     const scope = { userId, workspaceId };
     const session = requestedSessionId === undefined
       ? await resolveLatestOrCreateChatSessionWithExecutor(executor, scope)
@@ -228,7 +228,7 @@ export async function prepareChatRun(
     }
 
     if (standaloneSponsoredGuest) {
-      const admission = requireStandaloneGuestChatAdmission(initiatingGuestSessionId);
+      const admission = requireStandaloneGuestChatAdmission(guest?.eligible ? guest.sessionId : null);
       if (content.length === 0 || content.some((part) => part.type !== "text" || part.text.trim() === "")) {
         throw new HttpError(400, "This server funds guest chat for plain text only. Remove the attachments and send a text message.",
           "AI_STANDALONE_GUEST_CHAT_TEXT_ONLY");
@@ -273,7 +273,7 @@ export async function prepareChatRun(
       uiLocale,
       turnInput: storedContent,
       initiatingAuthIsSignedIn,
-      initiatingGuestSessionId,
+      initiatingGuestSessionId: guest?.sessionId ?? null,
       browserGuestAiTrial: browserGuestTrial !== undefined,
       clientPlatform,
       clientOsName,

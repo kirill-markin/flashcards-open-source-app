@@ -34,7 +34,7 @@ import {
 } from "../../chatFiles/repository";
 import { buildChatFileS3Key } from "../../chatFiles/storage";
 import { runDatabaseOperationsWithPerCallCap, transactionWithWorkspaceScope, type WorkspaceDatabaseScope } from "../../database";
-import { createGuestSession } from "../../guestAuth";
+import { authenticateGuestSession, createGuestSession } from "../../guestAuth";
 import { buildMediaBlobStorageKey, buildMediaUploadStagingStorageKey } from "../../mediaAssets/storageKeys";
 import { createChatRoutes } from "../../routes/chat";
 import { updateAccountPreferences } from "../../routes/system/account/accountPreferences";
@@ -52,7 +52,11 @@ type SqlExecute = Readonly<{ sql: string; batchKey?: string; workspaceId?: strin
 type KeyedExecute = SqlExecute & Readonly<{ batchKey: string }>;
 type CardRow = Readonly<{ card_id: string; back_text: string; last_operation_id: string }>;
 
-async function claimRun(scope: WorkspaceDatabaseScope, sessionId: string | undefined) {
+async function claimRun(
+  scope: WorkspaceDatabaseScope & Readonly<{ guestToken?: string }>,
+  sessionId: string | undefined,
+) {
+  const guest = scope.guestToken === undefined ? undefined : await authenticateGuestSession(scope.guestToken);
   const prepared = await prepareChatRun(
     scope.userId,
     scope.workspaceId,
@@ -61,11 +65,14 @@ async function claimRun(scope: WorkspaceDatabaseScope, sessionId: string | undef
     randomUUID(),
     "UTC",
     null,
-    true,
-    "web",
+    guest === undefined,
+    guest === undefined ? "web" : guest.platform,
     null,
     null,
     async () => undefined,
+    null,
+    undefined,
+    guest,
   );
   const claim = await claimChatRun(scope.userId, scope.workspaceId, prepared.runId);
   assert.ok(claim);
@@ -763,10 +770,17 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
           + `UPDATE cards SET back_text = 'Must stay unchanged' WHERE card_id = '${inserted[0].card_id}'`,
         batchKey: "stop-during-mutations",
       };
-      const readWriteCounts = async () => (await ownerPool.query<{ sync_changes: number; analytics_facts: number }>(
+      const readWriteCounts = async () => (await ownerPool.query<{
+        sync_changes: number; analytics_facts: number; failed_calls: number;
+      }>(
         `SELECT
            (SELECT count(*)::int FROM sync.hot_changes WHERE workspace_id = $1) AS sync_changes,
-           (SELECT count(*)::int FROM analytics.product_events WHERE workspace_id = $1) AS analytics_facts`,
+           count(*)::int AS analytics_facts,
+           count(*) FILTER (WHERE event_name = 'agent_tool_called'
+             AND event_properties->>'tool' = 'sandbox_sql_execute'
+             AND event_properties->>'outcome' = 'error'
+             AND event_properties->>'error_code' = 'CHAT_SANDBOX_SQL_RUN_INACTIVE')::int AS failed_calls
+         FROM analytics.product_events WHERE workspace_id = $1`,
         [workspaceId],
       )).rows[0];
       const before = await readWriteCounts();
@@ -795,7 +809,11 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
       assert.match(String(result.reason), /HTTP 403.*CHAT_SANDBOX_SQL_RUN_INACTIVE/);
       assert.deepEqual(await cards("Stop during the batch?"), []);
       assert.deepEqual(await cards("Identical question?"), edited);
-      assert.deepEqual(await readWriteCounts(), before);
+      assert.deepEqual(await readWriteCounts(), {
+        sync_changes: before.sync_changes,
+        analytics_facts: before.analytics_facts + 1,
+        failed_calls: before.failed_calls + 1,
+      });
       assert.equal((await ownerPool.query(
         "SELECT 1 FROM ai.chat_sql_batch_receipts WHERE session_id = $1 AND batch_key = $2",
         [active.sessionId, batch.batchKey],

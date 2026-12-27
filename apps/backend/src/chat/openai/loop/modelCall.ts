@@ -121,6 +121,7 @@ export type RunOneToolCall = (params: Readonly<{
   clientOsName: ProductAnalyticsOsName | null;
   clientDeviceType: ProductAnalyticsDeviceType | null;
   initiatingAuthIsSignedIn: boolean;
+  initiatingGuestSessionId: string | null;
   userOpenAIApiKey: UserOpenAIApiKey | null;
   aiConsentId?: string | null;
 }>) => Promise<ExecutedChatToolCall>;
@@ -146,6 +147,7 @@ type ExecuteToolCallsParams = Readonly<{
   clientOsName: ProductAnalyticsOsName | null;
   clientDeviceType: ProductAnalyticsDeviceType | null;
   initiatingAuthIsSignedIn: boolean;
+  initiatingGuestSessionId: string | null;
   userOpenAIApiKey: UserOpenAIApiKey | null;
   aiConsentId?: string | null;
   onExecutionPhaseChanged: ((phase: "idle" | "model" | "tool", toolName: string | null) => void) | undefined;
@@ -504,6 +506,7 @@ export async function executeToolCalls(
         clientOsName: params.clientOsName,
         clientDeviceType: params.clientDeviceType,
         initiatingAuthIsSignedIn: params.initiatingAuthIsSignedIn,
+        initiatingGuestSessionId: params.initiatingGuestSessionId,
         userOpenAIApiKey: params.userOpenAIApiKey,
         aiConsentId: params.aiConsentId ?? null,
       });

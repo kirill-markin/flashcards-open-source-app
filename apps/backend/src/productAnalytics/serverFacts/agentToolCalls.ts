@@ -9,6 +9,7 @@ import {
   type ProductAnalyticsClientReportablePlatform,
 } from "../catalog";
 import { analyticsWriteAllowanceMs, type ServerProductAnalyticsEventRow } from "../writer";
+import { calls, type AgentToolSql, type CallContext, type ToolBatch } from "./agentToolContext";
 import { createToolAnalyticsQueue, type PostCommitAnalyticsBudget } from "./postCommitBudget";
 import {
   createServerDerivedProductAnalyticsRow,
@@ -17,14 +18,11 @@ import {
   type ServerDerivedProductAnalyticsEvent,
 } from "./serverEvents";
 
+export { getAgentToolCallId, type AgentToolSql } from "./agentToolContext";
+
 const properties = productAnalyticsEventCatalog.agent_tool_called.properties;
 export type AgentToolName = (typeof agentToolNames)[number];
 export type AgentToolOutcome = (typeof properties.outcome.values)[number];
-export type AgentToolSql = Readonly<{
-  operation: (typeof properties.sql_operation.values)[number] | null;
-  resource: (typeof properties.sql_resource.values)[number] | null;
-  rowCount: number | null;
-}>;
 
 type AgentToolMetadata = Readonly<{
   userId: string;
@@ -62,22 +60,6 @@ export type AgentToolFact = AgentToolMetadata & AgentToolResult & Readonly<{
   sql?: AgentToolSql | null;
 }>;
 
-type ToolBatch = {
-  enqueue: ReturnType<typeof createToolAnalyticsQueue>;
-  events: Array<ServerDerivedProductAnalyticsEvent>;
-  closed: boolean;
-};
-
-type CallContext = {
-  batch: ToolBatch;
-  guestSessionId: string | null;
-  requestId: string;
-  workspaceId: string | null;
-  sql: AgentToolSql | null;
-  sqlErrorCode: string | null;
-};
-
-const calls = new AsyncLocalStorage<CallContext>();
 const batches = new AsyncLocalStorage<ToolBatch>();
 // The legacy MCP SDK accepts up to 100 messages in one transport request.
 const maxToolEventsPerBatch = 100;
@@ -136,10 +118,6 @@ export function getAgentToolEffect(): AgentToolEffect | null {
 
 export function readAgentToolName(name: string): AgentToolName {
   return agentToolNames.find((tool) => tool === name) ?? "unknown";
-}
-
-export function getAgentToolCallId(): string | null {
-  return calls.getStore()?.requestId ?? null;
 }
 
 /** Record the workspace only after access resolution, including cross-workspace calls. */
