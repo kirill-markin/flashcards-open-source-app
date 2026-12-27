@@ -16,14 +16,16 @@ const refusalCodes = new Set([
   "SEARCH_LIMIT", "IMAGE_LIMIT", "UNVERIFIED_PUBLIC_QUERY", "REFUSED",
 ]);
 
-function readChatToolResult(result: ExecutedChatToolCall | ChatSandboxSqlCall): AgentToolResult {
+type ChatToolResult = Pick<ExecutedChatToolCall, "succeeded" | "errorCode" | "sqlTelemetry"> | ChatSandboxSqlCall;
+
+function readChatToolResult(result: ChatToolResult): AgentToolResult {
   const status = "succeeded" in result ? result : result.sqlTelemetry;
   if (status.succeeded) return { outcome: "success" };
   const errorCode = result.sqlTelemetry?.errorCode ?? status.errorCode?.toUpperCase() ?? null;
   return { outcome: errorCode !== null && refusalCodes.has(errorCode) ? "refused" : "error", errorCode };
 }
 
-export function runWithChatToolCall<Result extends ExecutedChatToolCall | ChatSandboxSqlCall>(
+export function runWithChatToolCall<Result extends ChatToolResult>(
   deadlineAtMs: number | null,
   actor: Pick<ClaimedChatRun, "initiatingAuthIsSignedIn" | "initiatingGuestSessionId">,
   input: ChatTool,

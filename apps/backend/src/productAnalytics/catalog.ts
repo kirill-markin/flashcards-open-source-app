@@ -749,7 +749,7 @@ export const agentToolNames = [
   "list_workspaces", "get_guide", "get_usage_limits", "upload_media",
   "sql_query", "sql_execute", "next_review_card", "reveal_answer", "submit_review",
   "bash", "view_file", "add_generated_image_to_card", "search_web", "find_web_images",
-  "sandbox_sql_query", "sandbox_sql_execute", "sql_batch_status",
+  "sandbox_sql_query", "sandbox_sql_execute", "sql_batch_status", "sandbox_anki_import",
   "unknown",
 ] as const;
 
