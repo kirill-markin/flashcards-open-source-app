@@ -62,31 +62,48 @@ both paths before activation.
 The [regional resolver](../apps/backend/src/billing/regionalPricing/offers.ts) owns
 country-to-band-to-Price selection for both products. New reservations use Managed Payments,
 including when country is omitted. Deploy [migration 0281](../db/migrations/0281_stripe_styles_checkout.sql)
-before the backend reads or writes the product. Legacy Premium attempts without a period
-retain monthly billing, including retries. Existing subscriptions keep their Prices.
+before the backend reads or writes the product. Existing subscriptions keep their Prices.
 
 Check the deployed regional offer for current availability per country. The US monthly offer
 returned `salesAvailable=true` on 2026-12-18. A catalog readback alone cannot establish
 whether a new purchase is available.
 
-Offer and subscription queries accept optional `country=XX`; Checkout accepts optional
-`{ "country": "XX" }`, with `{}` still valid. Codes are normalized to uppercase and unknown
-codes fail explicitly. `basePrice` remains available to old clients. `selectedOffer` describes
-the monthly choice; pending Checkout `offer` identifies its frozen original selection
+Offer and subscription queries accept optional `country=XX`. Checkout also accepts an
+optional `country`. Requote requires both `country` and the original `attemptId` (UUID).
+Codes are normalized to uppercase and unknown codes fail explicitly.
+`basePrice` remains available to old clients. `selectedOffer` describes the monthly choice.
+The pending Checkout `offer` identifies its frozen original selection
 and provider amount, and each subscription's `basePrice` describes its actual purchased Price.
 On new terms, `annualOffer` and `annualTrialEligible` describe the separate annual
 choice.
-Premium Checkout and requote accept `period` (`monthly` or `annual`). Omit it for Styles.
+
+Send the selected Premium `period` to both [human-only routes](../apps/backend/src/routes/stripeBilling.ts).
+For Styles, send `"product": "styles"` and omit `period`.
+
+| POST route | Premium request body |
+| --- | --- |
+| `/v1/billing/stripe/checkout` | `{"country":"US","period":"monthly"}` |
+| `/v1/billing/stripe/checkout` | `{"country":"US","period":"annual"}` |
+| `/v1/billing/stripe/checkout/requote` | `{"attemptId":"a971dea0-23c8-4c60-8376-193a830a6721","country":"US","period":"monthly"}` |
+| `/v1/billing/stripe/checkout/requote` | `{"attemptId":"a971dea0-23c8-4c60-8376-193a830a6721","country":"US","period":"annual"}` |
+
+An older client can omit `period` to resume a matching protected monthly attempt
+reserved before cutover. On new terms, omitting it for a new
+[Premium reservation](../apps/backend/src/billing/stripe/identityStore.ts) returns
+HTTP 409 `STRIPE_STORAGE_CONFLICT`. For [replacements](../apps/backend/src/billing/stripe/checkout.ts),
+the server starts requiring `period` 15 minutes before cutover and checks it before
+expiring the original Session. On conflict, reload and confirm the billing period and
+monthly AI allowance.
+
 Product, period, country, band, Price and mode commit with locale, trial and expiry
 before the first Session POST.
 Retries retain the original attempt and its idempotency key. Never infer a different
 period or country for an existing reservation from an omitted field.
 
 A changed country or period never silently replaces an open offer. The Checkout response includes
-its original `offer` and `requoteRequired`. The human-only
-`POST /v1/billing/stripe/checkout/requote` accepts `{ "attemptId": "...", "country": "XX" }`.
-It rechecks ownership and subscriptions, recovers the original attempt if necessary, confirms
-provider expiration, then reserves a new offer through the ordinary Checkout flow. Completion
+its original `offer` and `requoteRequired`. Requote rechecks ownership and subscriptions,
+recovers the original attempt if necessary, confirms provider expiration, then reserves
+a new offer through the ordinary Checkout flow. Completion
 races require reconciliation. Country changes do not reset account trial history. The shared
 resolver performs no identity/subscription reads. The display-only
 [public offer](regional-subscription-pricing.md#public-web-offer) uses the same resolver.
