@@ -39,7 +39,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashcardsopensourceapp.core.ui.ImportFileField
-import com.flashcardsopensourceapp.data.local.model.ai.AiImportSource
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportSourceInput
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatMaximumUploadedAttachmentsPerMessage
 import com.flashcardsopensourceapp.feature.ai.AiImport
@@ -68,18 +67,14 @@ fun BrandImportRoute(
     )
     val source = viewModel.source
     val brandName = source.brandName
-    val prompt = if (brandName == null) {
-        stringResource(id = R.string.ai_import_other_prompt)
-    } else {
-        stringResource(id = R.string.ai_import_brand_prompt, brandName)
-    }
+    val prompt = stringResource(id = R.string.ai_import_other_prompt)
+    val coroutineScope = rememberCoroutineScope()
     val progressMessage = when {
-        uiState.isPreparing -> R.string.ai_import_preparing
+        uiState.isPreparing || uiState.isStarting -> R.string.ai_import_preparing
         uiState.isCheckingFiles -> R.string.ai_import_checking_files
         else -> null
     }
     val origin = uiState.origin
-    val input = source.input
 
     Scaffold(
         topBar = {
@@ -115,28 +110,33 @@ fun BrandImportRoute(
         ) {
             item {
                 Text(
-                    text = brandImportDescription(source = source),
+                    text = stringResource(R.string.ai_import_description, aiChatMaximumUploadedAttachmentsPerMessage),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            when (input) {
-                is AiImportSourceInput.Files -> brandImportFilesInput(
-                    activity = activity,
-                    viewModel = viewModel,
-                    uiState = uiState,
-                    files = input,
-                    onChooseFiles = {
-                        if (viewModel.beginFilePicker()) {
-                            try {
-                                openDocuments.launch(aiChatDocumentPickerMimeTypes())
-                                viewModel.onFilePickerOpened()
-                            } catch (_: ActivityNotFoundException) {
-                                viewModel.onFilePickerUnavailable()
-                            }
+            brandImportFilesInput(
+                activity = activity,
+                viewModel = viewModel,
+                uiState = uiState,
+                onChooseFiles = {
+                    if (viewModel.beginFilePicker()) {
+                        try {
+                            openDocuments.launch(aiChatDocumentPickerMimeTypes())
+                            viewModel.onFilePickerOpened()
+                        } catch (_: ActivityNotFoundException) {
+                            viewModel.onFilePickerUnavailable()
                         }
                     }
-                )
-                is AiImportSourceInput.PastedText -> item {
+                }
+            )
+            if (source.input is AiImportSourceInput.PastedText) {
+                item {
+                    Text(
+                        text = stringResource(R.string.ai_import_quizlet_description),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                item {
                     OutlinedTextField(
                         value = uiState.pastedText,
                         onValueChange = viewModel::updatePastedText,
@@ -162,27 +162,23 @@ fun BrandImportRoute(
                 }
             }
             item {
-                BrandImportStartButton(
-                    viewModel = viewModel,
-                    uiState = uiState,
-                    input = input,
-                    prompt = prompt,
-                    onStartImport = onStartImport
-                )
+                Button(
+                    onClick = {
+                        if (origin != null) {
+                            coroutineScope.launch {
+                                val request = viewModel.takeImport(message = prompt)
+                                if (request != null) {
+                                    onStartImport(request, origin)
+                                }
+                            }
+                        }
+                    },
+                    enabled = uiState.canStart,
+                    modifier = Modifier.testTag(brandImportStartButtonTag)
+                ) {
+                    Text(stringResource(id = R.string.ai_import_start))
+                }
             }
-        }
-    }
-}
-
-@Composable
-private fun brandImportDescription(source: AiImportSource): String {
-    val brandName = source.brandName
-    return when (val input = source.input) {
-        is AiImportSourceInput.PastedText -> stringResource(R.string.ai_import_quizlet_description)
-        is AiImportSourceInput.Files -> if (brandName == null) {
-            stringResource(R.string.ai_import_other_description)
-        } else {
-            stringResource(R.string.ai_import_brand_description, input.formats, brandName)
         }
     }
 }
@@ -191,17 +187,14 @@ private fun LazyListScope.brandImportFilesInput(
     activity: Activity?,
     viewModel: BrandImportViewModel,
     uiState: BrandImportUiState,
-    files: AiImportSourceInput.Files,
     onChooseFiles: () -> Unit
 ) {
     item {
         ImportFileField(
             activity = activity,
-            label = files.formats,
+            label = stringResource(R.string.ai_import_choose_files),
             supportingContent = {
-                if (uiState.files.isEmpty()) {
-                    Text(stringResource(R.string.ai_import_choose_files))
-                } else {
+                if (uiState.files.isNotEmpty()) {
                     BrandImportFileNames(
                         files = uiState.files,
                         enabled = !uiState.isBusy,
@@ -210,55 +203,13 @@ private fun LazyListScope.brandImportFilesInput(
                 }
             },
             onClick = onChooseFiles,
-            enabled = uiState.origin != null && uiState.isBusy.not() &&
-                uiState.files.size < aiChatMaximumUploadedAttachmentsPerMessage,
+            enabled = uiState.canChooseFiles,
             onDrop = viewModel::onFilesDropped,
             modifier = Modifier.testTag(brandImportChooseFilesButtonTag),
             trailingContent = {
                 Icon(imageVector = Icons.Outlined.FolderOpen, contentDescription = null)
             }
         )
-    }
-}
-
-@Composable
-private fun BrandImportStartButton(
-    viewModel: BrandImportViewModel,
-    uiState: BrandImportUiState,
-    input: AiImportSourceInput,
-    prompt: String,
-    onStartImport: (AiImport, AiImportOrigin) -> Unit
-) {
-    val coroutineScope = rememberCoroutineScope()
-    val origin = uiState.origin
-    val hasInput = when (input) {
-        is AiImportSourceInput.Files -> uiState.files.isNotEmpty()
-        is AiImportSourceInput.PastedText -> uiState.pastedText.isNotBlank()
-    }
-    Button(
-        onClick = {
-            if (origin == null) {
-                return@Button
-            }
-            when (input) {
-                is AiImportSourceInput.Files -> {
-                    val request = viewModel.takeFilesImport(message = prompt)
-                    if (request != null) {
-                        onStartImport(request, origin)
-                    }
-                }
-                is AiImportSourceInput.PastedText -> coroutineScope.launch {
-                    val request = viewModel.takePastedTextImport(message = prompt)
-                    if (request != null) {
-                        onStartImport(request, origin)
-                    }
-                }
-            }
-        },
-        enabled = origin != null && uiState.isBusy.not() && hasInput,
-        modifier = Modifier.testTag(brandImportStartButtonTag)
-    ) {
-        Text(stringResource(id = R.string.ai_import_start))
     }
 }
 

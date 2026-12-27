@@ -1,20 +1,16 @@
 <resources>
     <string name="ai_import_brand_title">%1$sରୁ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ</string>
     <string name="ai_import_other_title">ଅନ୍ୟ ଆପ୍‌ରୁ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ</string>
-    <string name="ai_import_brand_description">%2$sରୁ ଏକ୍ସପୋର୍ଟ କରିଥିବା %1$s ଫାଇଲ୍ ବାଛନ୍ତୁ। AI ଚାଟ୍ କାର୍ଡଗୁଡ଼ିକୁ ଏହି ୱର୍କସ୍ପେସ୍‌କୁ ଇମ୍ପୋର୍ଟ କରିବ।</string>
-    <string name="ai_import_other_description">ଅନ୍ୟ ଏକ ଫ୍ଲାସ୍‌କାର୍ଡ ଆପ୍‌ରୁ ଏକ୍ସପୋର୍ଟ କରିଥିବା ଫାଇଲ୍ ବାଛନ୍ତୁ। AI ଚାଟ୍ କାର୍ଡଗୁଡ଼ିକୁ ଏହି ୱର୍କସ୍ପେସ୍‌କୁ ଇମ୍ପୋର୍ଟ କରିବ।</string>
-    <string name="ai_import_quizlet_description">Quizletରେ ଆପଣଙ୍କ ସେଟ୍ ଖୋଲନ୍ତୁ, ‘Export’ ବାଛନ୍ତୁ ଓ ଲେଖା କପି କରି ଏଠାରେ ପେଷ୍ଟ କରନ୍ତୁ। AI ଚାଟ୍ କାର୍ଡଗୁଡ଼ିକୁ ଏହି ୱର୍କସ୍ପେସ୍‌କୁ ଇମ୍ପୋର୍ଟ କରିବ।</string>
+    <string name="ai_import_description">ସର୍ବାଧିକ %1$dଟି ଫାଇଲ୍ ସଂଲଗ୍ନ କରନ୍ତୁ। ଆପଣ ଭିନ୍ନ ଭିନ୍ନ ଫର୍ମାଟ୍‌ର ଫାଇଲ୍ ଏକାଠି ବ୍ୟବହାର କରିପାରିବେ। AI ଚାଟ୍ କାର୍ଡଗୁଡ଼ିକୁ ଏହି ୱର୍କସ୍ପେସ୍‌କୁ ଇମ୍ପୋର୍ଟ କରିବ।</string>
+    <string name="ai_import_quizlet_description">Quizletରେ ଆପଣଙ୍କ ସେଟ୍ ଖୋଲନ୍ତୁ, ‘Export’ ବାଛନ୍ତୁ ଓ ଲେଖା କପି କରି ଏଠାରେ ପେଷ୍ଟ କରନ୍ତୁ। ପେଷ୍ଟ କରାଯାଇଥିବା ଲେଖାକୁ ଗୋଟିଏ ଫାଇଲ୍ ଭାବେ ଗଣାଯିବ।</string>
     <string name="ai_import_quizlet_text_label">ଏକ୍ସପୋର୍ଟ ହୋଇଥିବା ଲେଖା</string>
     <string name="ai_import_choose_files">ଫାଇଲ୍ ବାଛନ୍ତୁ</string>
     <string name="ai_import_preparing">ଇମ୍ପୋର୍ଟ ପାଇଁ ପ୍ରସ୍ତୁତି ଚାଲିଛି…</string>
     <string name="ai_import_choose_files_again">ଜାରି ରଖିବା ପାଇଁ ଫାଇଲ୍‌ଗୁଡ଼ିକୁ ପୁଣି ବାଛନ୍ତୁ।</string>
     <string name="ai_import_pending">ଇମ୍ପୋର୍ଟ ବାକି ଅଛି</string>
     <string name="ai_import_cancel">ଇମ୍ପୋର୍ଟ ବାତିଲ କରନ୍ତୁ</string>
-    <string name="ai_import_brand_invalid_file">“%1$s” ଫାଇଲ୍‌ଟି %2$sରୁ ଏକ୍ସପୋର୍ଟ ହୋଇଥିବା ବ୍ୟବହାରଯୋଗ୍ୟ ଫାଇଲ୍ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ %3$s ଫାଇଲ୍ ବାଛନ୍ତୁ।</string>
-    <string name="ai_import_other_invalid_file">“%1$s” ଫାଇଲ୍‌ଟି ଏଠାରେ ସମର୍ଥିତ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ %2$s ଫାଇଲ୍ ବାଛନ୍ତୁ।</string>
     <string name="ai_import_file_too_large">“%1$s”ର ଆକାର %2$d MBରୁ ଅଧିକ। କମ୍ ଆକାରର ଏକ୍ସପୋର୍ଟ ବ୍ୟବହାର କରନ୍ତୁ।</string>
     <string name="ai_import_too_many_files">ପ୍ରତି ଇମ୍ପୋର୍ଟ ପାଇଁ ସର୍ବାଧିକ %1$dଟି ଫାଇଲ୍ ବାଛନ୍ତୁ।</string>
-    <string name="ai_import_brand_prompt">%1$sରୁ ଏହି ୱର୍କସ୍ପେସ୍‌କୁ କାର୍ଡ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।</string>
     <string name="ai_import_other_prompt">ସଂଲଗ୍ନ ଫାଇଲ୍‌ରୁ ଏହି ୱର୍କସ୍ପେସ୍‌କୁ କାର୍ଡ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।</string>
     <string name="ai_import_workspace_unavailable">ଏକ ୱର୍କସ୍ପେସ୍ ଖୋଲନ୍ତୁ, ତା’ପରେ ଲାଇବ୍ରେରିରୁ ଇମ୍ପୋର୍ଟ ପୁଣି ଆରମ୍ଭ କରନ୍ତୁ।</string>
     <string name="ai_import_chat_replaced">ସକ୍ରିୟ ଚାଟ୍ ବଦଳିଗଲା। ଲାଇବ୍ରେରିକୁ ଫେରି ଇମ୍ପୋର୍ଟ ପୁଣି ଆରମ୍ଭ କରନ୍ତୁ।</string>

@@ -1,20 +1,16 @@
 <resources>
     <string name="ai_import_brand_title">從 %1$s 匯入</string>
     <string name="ai_import_other_title">從其他 App 匯入</string>
-    <string name="ai_import_brand_description">請選擇從 %2$s 匯出的 %1$s 檔案。AI 對話會將卡片匯入這個工作區。</string>
-    <string name="ai_import_other_description">請選擇從其他學習卡 App 匯出的檔案。AI 對話會將卡片匯入這個工作區。</string>
-    <string name="ai_import_quizlet_description">在 Quizlet 中開啟學習集，選擇「匯出」，複製文字後貼到這裡。AI 對話會將卡片匯入這個工作區。</string>
+    <string name="ai_import_description">最多可附加 %1$d 個檔案，格式可以不同。AI 對話會將卡片匯入這個工作區。</string>
+    <string name="ai_import_quizlet_description">在 Quizlet 中開啟學習集，選擇「匯出」，複製文字後貼到這裡。貼上的文字算作一個檔案。</string>
     <string name="ai_import_quizlet_text_label">匯出的文字</string>
     <string name="ai_import_choose_files">選擇檔案</string>
     <string name="ai_import_preparing">正在準備匯入…</string>
     <string name="ai_import_choose_files_again">請重新選擇檔案以繼續。</string>
     <string name="ai_import_pending">匯入待完成</string>
     <string name="ai_import_cancel">取消匯入</string>
-    <string name="ai_import_brand_invalid_file">「%1$s」不是可用的 %2$s 匯出檔案。請選擇含有資料的 %3$s 檔案。</string>
-    <string name="ai_import_other_invalid_file">不支援「%1$s」。請選擇含有資料的 %2$s 檔案。</string>
     <string name="ai_import_file_too_large">「%1$s」超過 %2$d MB。請選擇較小的匯出檔案。</string>
     <string name="ai_import_too_many_files">每次匯入最多可選擇 %1$d 個檔案。</string>
-    <string name="ai_import_brand_prompt">請將 %1$s 的卡片匯入這個工作區。</string>
     <string name="ai_import_other_prompt">請將附件中的卡片匯入這個工作區。</string>
     <string name="ai_import_workspace_unavailable">請先開啟工作區，再從資料庫重新開始匯入。</string>
     <string name="ai_import_chat_replaced">目前的對話已變更。請返回資料庫，重新開始匯入。</string>

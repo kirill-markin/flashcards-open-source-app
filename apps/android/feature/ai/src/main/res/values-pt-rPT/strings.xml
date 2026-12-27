@@ -1,20 +1,16 @@
 <resources>
     <string name="ai_import_brand_title">Importar de %1$s</string>
     <string name="ai_import_other_title">Importar de outra aplicação</string>
-    <string name="ai_import_brand_description">Escolha os ficheiros que exportou de %2$s (%1$s). A conversa com a IA importa os cartões para este espaço de trabalho.</string>
-    <string name="ai_import_other_description">Escolha os ficheiros que exportou de outra aplicação de cartões de estudo. A conversa com a IA importa os cartões para este espaço de trabalho.</string>
-    <string name="ai_import_quizlet_description">No Quizlet, abra a sua lista de cartões, escolha «Exportar», copie o texto e cole-o aqui. A conversa com a IA importa os cartões para este espaço de trabalho.</string>
+    <string name="ai_import_description">Anexe até %1$d ficheiros. Pode combinar formatos diferentes. A conversa com a IA importa os cartões para este espaço de trabalho.</string>
+    <string name="ai_import_quizlet_description">No Quizlet, abra a sua lista de cartões, escolha «Exportar», copie o texto e cole-o aqui. O texto colado conta como um ficheiro.</string>
     <string name="ai_import_quizlet_text_label">Texto exportado</string>
     <string name="ai_import_choose_files">Escolher ficheiros</string>
     <string name="ai_import_preparing">A preparar a importação…</string>
     <string name="ai_import_choose_files_again">Escolha novamente os ficheiros para continuar.</string>
     <string name="ai_import_pending">Importação pendente</string>
     <string name="ai_import_cancel">Cancelar importação</string>
-    <string name="ai_import_brand_invalid_file">«%1$s» não é um ficheiro de exportação válido de %2$s. Escolha um ficheiro que não esteja vazio (%3$s).</string>
-    <string name="ai_import_other_invalid_file">«%1$s» não é um ficheiro compatível. Escolha um ficheiro que não esteja vazio (%2$s).</string>
     <string name="ai_import_file_too_large">«%1$s» excede %2$d MB. Escolha um ficheiro de exportação mais pequeno.</string>
     <string name="ai_import_too_many_files">Escolha até %1$d ficheiros por importação.</string>
-    <string name="ai_import_brand_prompt">Importa os cartões de %1$s para este espaço de trabalho.</string>
     <string name="ai_import_other_prompt">Importa os cartões dos ficheiros anexados para este espaço de trabalho.</string>
     <string name="ai_import_workspace_unavailable">Abra um espaço de trabalho e volte a iniciar a importação a partir da Biblioteca.</string>
     <string name="ai_import_chat_replaced">A conversa ativa mudou. Volte à Biblioteca e inicie novamente a importação.</string>

@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 struct WorkspaceAIImportFile: Identifiable, Sendable {
     let url: URL
@@ -15,45 +16,32 @@ struct WorkspaceAIImportFile: Identifiable, Sendable {
 }
 
 enum AIImportFileError: LocalizedError {
-    case invalidFile(fileName: String, source: AIImportSource)
-    case tooLarge(fileName: String)
+    case invalidAttachment(fileName: String)
     case unreadable(fileName: String, underlyingError: any Error)
 
     var errorDescription: String? {
         switch self {
-        case .invalidFile(let fileName, let source):
-            return source.localizedInvalidFileMessage(fileName: fileName)
-        case .tooLarge(let fileName):
+        case .invalidAttachment(let fileName):
             return aiSettingsLocalizedFormat(
-                "settings.workspace.import.aiImport.fileTooLarge",
-                "“%1$@” exceeds %2$d MB. Choose a smaller export.",
-                fileName,
-                aiChatMaximumFileAttachmentBytes / (1024 * 1024)
+                "settings.workspace.import.aiImport.invalidAttachment",
+                "%@ is empty or unsupported.",
+                fileName
             )
         case .unreadable(let fileName, let underlyingError):
-            return "\(fileName): \(Flashcards.errorMessage(error: underlyingError))"
+            return "\(fileName): \(underlyingError.localizedDescription)"
         }
     }
 }
 
-func validateAIImportFileExtension(fileName: String, source: AIImportSource) throws {
-    guard case .files(let extensions) = source.input,
-          extensions.contains((fileName as NSString).pathExtension.lowercased()) else {
-        throw AIImportFileError.invalidFile(fileName: fileName, source: source)
+func validateAIImportFileExtension(fileName: String) throws {
+    let fileExtension = (fileName as NSString).pathExtension.lowercased()
+    guard aiChatSupportedFileExtensions.contains(fileExtension) || aiChatImageFileType(fileExtension: fileExtension) != nil else {
+        throw AIImportFileError.invalidAttachment(fileName: fileName)
     }
 }
 
-private func validateAIImportFileSize(fileName: String, source: AIImportSource, byteCount: Int) throws {
-    guard byteCount > 0 else {
-        throw AIImportFileError.invalidFile(fileName: fileName, source: source)
-    }
-    guard byteCount <= aiChatMaximumFileAttachmentBytes else {
-        throw AIImportFileError.tooLarge(fileName: fileName)
-    }
-}
-
-func stageAIImportDropFile(url: URL, fileName: String, source: AIImportSource) throws -> WorkspaceAIImportFile {
-    try validateAIImportFileExtension(fileName: fileName, source: source)
+func stageAIImportDropFile(url: URL, fileName: String) throws -> WorkspaceAIImportFile {
+    try validateAIImportFileExtension(fileName: fileName)
     let didAccess = url.startAccessingSecurityScopedResource()
     defer {
         if didAccess {
@@ -67,12 +55,13 @@ func stageAIImportDropFile(url: URL, fileName: String, source: AIImportSource) t
     } catch {
         throw AIImportFileError.unreadable(fileName: fileName, underlyingError: error)
     }
-    guard values.isRegularFile == true, let size = values.fileSize else {
-        throw AIImportFileError.invalidFile(fileName: fileName, source: source)
+    guard values.isRegularFile == true, let size = values.fileSize, size > 0 else {
+        throw AIImportFileError.invalidAttachment(fileName: fileName)
     }
-    try validateAIImportFileSize(fileName: fileName, source: source, byteCount: size)
-
     do {
+        if aiChatImageFileType(fileExtension: (fileName as NSString).pathExtension) == nil {
+            try aiChatValidateAttachmentSize(byteCount: size, maximumByteCount: aiChatMaximumFileAttachmentBytes)
+        }
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString.lowercased(), isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -122,56 +111,48 @@ func collectAIImportDropFiles(
     return files
 }
 
-func stageAIImportFiles(urls: [URL], source: AIImportSource) throws -> [AIChatAttachment] {
+func stageAIImportFiles(urls: [URL], quizletText: String?) throws -> [AIChatAttachment] {
     var attachments: [AIChatAttachment] = []
     do {
         for url in urls {
             try Task.checkCancellation()
-            let fileName = url.lastPathComponent
             let attachment: AIChatAttachment
             do {
-                attachment = try aiChatMakeAttachmentFromFile(url: url)
+                attachment = try aiChatMakeAttachmentFromFileURL(url: url)
             } catch let failure {
-                let error = failure.underlyingError
                 Analytics.track(
                     .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: failure.sizeBytes),
                     screen: .libraryImportSource
                 )
-                switch aiChatAttachmentErrorCode(error: error) {
-                case .tooLarge:
-                    throw AIImportFileError.tooLarge(fileName: fileName)
-                case .unsupportedType:
-                    throw AIImportFileError.invalidFile(fileName: fileName, source: source)
-                case .imageEncodeFailed, .imageDimensionsInvalid, nil:
-                    throw AIImportFileError.unreadable(fileName: fileName, underlyingError: error)
-                }
+                throw AIImportFileError.unreadable(fileName: url.lastPathComponent, underlyingError: failure.underlyingError)
             }
             attachments.append(attachment)
-            if case .localFile(_, _, let sizeBytes) = attachment.payload {
-                do {
-                    try validateAIImportFileSize(fileName: fileName, source: source, byteCount: sizeBytes)
-                } catch {
-                    Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: sizeBytes), screen: .libraryImportSource)
-                    throw error
-                }
+            if case .localFile(_, _, let sizeBytes) = attachment.payload, sizeBytes == 0 {
+                Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: sizeBytes), screen: .libraryImportSource)
+                throw AIImportFileError.invalidAttachment(fileName: url.lastPathComponent)
             }
+        }
+        if let quizletText {
+            try Task.checkCancellation()
+            attachments.append(try stageAIImportPastedText(text: quizletText))
         }
         try validateAIChatOutgoingAttachments(attachments: attachments)
         return attachments
     } catch {
+        if let limit = error as? AIChatAttachmentLimitError, limit == .imagesTooLarge {
+            Analytics.track(.chatAttachmentSendRejected(reason: .imagesTooLarge), screen: .libraryImportSource)
+        }
         aiChatRemoveAttachmentFiles(attachments: attachments)
         throw error
     }
 }
 
-func stageAIImportPastedText(text: String, fileName: String) throws -> AIChatAttachment {
+private func stageAIImportPastedText(text: String) throws -> AIChatAttachment {
+    let fileName = "quizlet.txt"
     let sizeBytes = text.utf8.count
-    guard sizeBytes <= aiChatMaximumFileAttachmentBytes else {
-        Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: sizeBytes), screen: .libraryImportSource)
-        throw AIImportFileError.tooLarge(fileName: fileName)
-    }
     let attachmentId = UUID().uuidString.lowercased()
     do {
+        try aiChatValidateAttachmentSize(byteCount: sizeBytes, maximumByteCount: aiChatMaximumFileAttachmentBytes)
         try Data(text.utf8).write(to: try aiChatAttachmentFileURL(attachmentId: attachmentId), options: .atomic)
     } catch {
         Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: sizeBytes), screen: .libraryImportSource)
