@@ -64,6 +64,7 @@ data class AiTextProvider(
     val audioRecordingStartFailed: String,
     val selectedAttachmentCouldNotBeAdded: String,
     val attachmentBatchNotAdded: String,
+    private val attachmentBatchItemErrorFormat: String,
     val selectedAttachmentNotAddedChatBusy: String,
     val cameraUnavailableOnDevice: String,
     val microphoneUnavailableOnDevice: String,
@@ -178,6 +179,10 @@ data class AiTextProvider(
             },
             technicalError = null
         )
+    }
+
+    fun attachmentBatchItemError(position: Int, total: Int, reason: String): String {
+        return attachmentBatchItemErrorFormat.format(bidiLocale, position, total, reason)
     }
 
     fun attachmentUnsupportedAlert(): AiAlertState {
@@ -363,6 +368,7 @@ fun aiTextProvider(context: Context): AiTextProvider {
         audioRecordingStartFailed = context.getString(R.string.ai_audio_recording_start_failed),
         selectedAttachmentCouldNotBeAdded = context.getString(R.string.ai_selected_attachment_could_not_be_added),
         attachmentBatchNotAdded = context.getString(R.string.ai_attachment_batch_not_added),
+        attachmentBatchItemErrorFormat = context.getString(R.string.ai_attachment_batch_item_error),
         selectedAttachmentNotAddedChatBusy = context.getString(R.string.ai_selected_attachment_not_added_chat_busy),
         cameraUnavailableOnDevice = context.getString(R.string.ai_camera_unavailable_on_device),
         microphoneUnavailableOnDevice = context.getString(R.string.ai_microphone_unavailable_on_device),
@@ -478,6 +484,7 @@ fun testAiTextProvider(): AiTextProvider {
         audioRecordingStartFailed = "Audio recording could not be started.",
         selectedAttachmentCouldNotBeAdded = "The selected attachment could not be added.",
         attachmentBatchNotAdded = "No new attachments added",
+        attachmentBatchItemErrorFormat = "Item %1\$d of %2\$d\n%3\$s",
         selectedAttachmentNotAddedChatBusy = "The selected attachment was not added because the chat was busy. Wait a moment, then attach it again.",
         cameraUnavailableOnDevice = "Camera is not available on this device.",
         microphoneUnavailableOnDevice = "Microphone is not available on this device.",
