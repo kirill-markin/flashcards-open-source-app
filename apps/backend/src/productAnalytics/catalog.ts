@@ -765,26 +765,6 @@ function isOneTimePurchase({ tier, provider, product_id, environment, purchase_i
     && (provider === "stripe" ? /^prod_[A-Za-z0-9]+$/u.test(product_id) : product_id === "styles_lifetime");
 }
 
-const reviewModeProperty = { kind: "enum", values: ["review", "practice"] } as const;
-const practiceTimingFields = ["practice_again", "practice_hard", "practice_good", "practice_easy", "practice_later"] as const;
-const reviewTimingFieldProperty = { kind: "enum", values: ["review_later", ...practiceTimingFields] } as const;
-export const productAnalyticsReviewRatings = ["again", "hard", "good", "easy"] as const;
-
-function isReviewScreen(screen: ProductAnalyticsSurface | null): boolean {
-  return screen === "review";
-}
-
-function isReviewTimingControl(
-  screen: ProductAnalyticsSurface | null,
-  { field }: ProductAnalyticsEventProperties,
-): boolean {
-  if (screen === "settings_later") {
-    return field === "review_later" || field === "practice_later";
-  }
-
-  return screen === "settings_practice" && practiceTimingFields.some((value) => value === field);
-}
-
 const appInteraction = {
   serverOnly: false,
   appOnly: true,
@@ -823,6 +803,26 @@ const catalogSortProperties = {
   sort: { kind: "enum", values: ["relevance", "title", "newest"] },
   result_count: { kind: "nonNegativeInteger" },
 } as const;
+
+const reviewModeProperty = { kind: "enum", values: ["review", "practice"] } as const;
+const practiceTimingFields = ["practice_again", "practice_hard", "practice_good", "practice_easy", "practice_later"] as const;
+const reviewTimingFieldProperty = { kind: "enum", values: ["review_later", ...practiceTimingFields] } as const;
+export const productAnalyticsReviewRatings = ["again", "hard", "good", "easy"] as const;
+
+function isReviewScreen(screen: ProductAnalyticsSurface | null): boolean {
+  return screen === "review";
+}
+
+function isReviewTimingControl(
+  screen: ProductAnalyticsSurface | null,
+  { field }: ProductAnalyticsEventProperties,
+): boolean {
+  if (screen === "settings_later") {
+    return field === "review_later" || field === "practice_later";
+  }
+
+  return screen === "settings_practice" && practiceTimingFields.some((value) => value === field);
+}
 
 export const productAnalyticsEventCatalog = {
   app_opened: {
