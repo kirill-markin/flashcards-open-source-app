@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import { createContext, useContext, type JSX } from "react";
 import { FunnelsLink } from "../reports/funnels/FunnelsLink";
 import {
   analyticsAreaLabels,
@@ -25,7 +25,10 @@ const analyticsAreaTestIds: Readonly<Record<AnalyticsArea, string | undefined>> 
   audience: "analytics-audience-tab",
   "ai-usage": "analytics-ai-usage-tab",
   "agent-activity": "analytics-agent-activity-tab",
+  mcp: "analytics-mcp-tab",
 };
+
+export const McpSearchContext = createContext("");
 
 export function AdminNavigation(props: Readonly<{
   activePage: AdminNavigationPage;
@@ -33,11 +36,12 @@ export function AdminNavigation(props: Readonly<{
   levelOneMetricsSearch: string;
   onNavigate: (path: string) => void;
 }>): JSX.Element {
+  const mcpSearch = useContext(McpSearchContext);
   return (
     <nav className="analytics-navigation" aria-label="Admin sections">
       {analyticsAreas.map((area) => {
         const Link = isFunnelArea(props.activePage) && isFunnelArea(area) ? FunnelsLink : AdminLink;
-        const search = area === "level-1-metrics" ? props.levelOneMetricsSearch : "";
+        const search = area === "level-1-metrics" ? props.levelOneMetricsSearch : area === "mcp" ? mcpSearch : "";
         return (
           <Link
             key={area}

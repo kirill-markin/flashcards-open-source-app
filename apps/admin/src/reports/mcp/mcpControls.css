@@ -1,0 +1,32 @@
+.filter-bar.mcp-controls {
+  position: relative;
+  display: flex;
+  overflow-wrap: anywhere;
+}
+
+.mcp-controls .filter-menu-button {
+  width: auto;
+  white-space: normal;
+}
+
+.mcp-controls .filter-popover {
+  width: min(360px, 100%);
+  max-height: min(540px, 80dvh);
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 55%);
+}
+
+.mcp-controls .filter-popover-content,
+.mcp-controls .filter-option-list {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+}
+
+.mcp-controls .filter-popover-header span:last-child {
+  text-transform: none;
+}
+
+.mcp-controls .filter-checkbox-option {
+  min-height: 34px;
+  text-align: left;
+}

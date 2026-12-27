@@ -15,6 +15,7 @@ Each area's contract lives beside the code that computes it:
 - `General`: [dashboard](../apps/admin/src/dashboard/AdminDashboard.tsx), with queries under `src/reports/`. The social connections query is `buildReviewEventsByDateCommunitySql` in [`reviewEventsByDate/query.ts`](../apps/admin/src/reports/reviewEventsByDate/query.ts).
 - `Audience`: [query](../apps/admin/src/reports/audience/query.ts); collection and retention are in [Audience analytics](analytics-audience.md).
 - `Study vs AI`: how study and AI chat use shift together over time ([query](../apps/admin/src/reports/aiUsageCohorts/query.ts), [periods](../apps/admin/src/reports/aiUsageCohorts/reportModel.ts)).
+- [MCP](../apps/admin/src/reports/mcp/McpArea.tsx) shows daily tool calls, active and repeat users, outcomes and linked actions. The [query](../apps/admin/src/reports/mcp/sql.ts) separates live calls from partial backfill.
 - `Users` and `Events`: raw inspection at every trust level, where people the exclusion rule drops are listed, dimmed, with the reason ([`usersQuery.ts`](../apps/admin/src/users/usersQuery.ts), [`profileQuery.ts`](../apps/admin/src/users/userPage/profileQuery.ts), [`eventsQuery.ts`](../apps/admin/src/events/eventsQuery.ts)). The user page deliberately shows chat transcripts and card text, not only counts; [analytics-db-access.md](analytics-db-access.md) names the grants and the privacy-policy disclosure.
 
 ## Authentication and authorization
@@ -180,6 +181,13 @@ Run it locally with `make local-admin` on `http://localhost:3001` before merge; 
 - Select a range with no retained samples, one older than 90 days, and an empty cohort: coverage is unknown, the unavailable-history notice shows, and nothing invents a historical country.
 - A person with several countries or languages counts once in the denominator and in several buckets; known plus unknown coverage equals the denominator.
 - Agent-only activity stays labelled separately with unknown geography, and an older client without an event UI locale stays unknown.
+
+### MCP
+
+- Open `/analytics/mcp` at desktop and phone widths. Verify daily grouping, then compare unequal date ranges by week and month. Check the first and last partial periods against the chart tables. People count once per range, even when active on multiple days.
+- Pick a tool from its chart legend, then combine user, client, plugin, outcome, error code and data source. Reload, visit Agent activity and return. Check that the selection survives, the other tab makes no MCP report request and Reset all clears the comparison and filters.
+- Focus a success-rate bar and compare it with the table. Divide successes by successes, errors and refusals combined. Check a fractional rate, a known zero and an unavailable rate. Check the incomplete history notice and the number of linkable calls.
+- Sort and page through usage by person, open a profile, go back and filter to that person. On a phone, check that horizontal scrolling stays inside charts and tables.
 
 ### Users and Events ([Users](../apps/admin/src/users/UsersPage.tsx), [user page](../apps/admin/src/users/userPage/UserPage.tsx), [Events](../apps/admin/src/events/EventsPage.tsx))
 

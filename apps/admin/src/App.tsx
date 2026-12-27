@@ -32,6 +32,7 @@ import {
   type AnalyticsFilterOptions,
   type AnalyticsOptionList,
 } from "./filters/optionsQuery";
+import { McpSearchContext } from "./navigation/AdminNavigation";
 import { MessagePage } from "./navigation/MessagePage";
 import { NotFoundPage } from "./navigation/NotFoundPage";
 import { parseAgentControls, withAgentControlSearchParams } from "./reports/agentActivity/agentActivityUrl";
@@ -133,7 +134,7 @@ function buildUnionRange(
 function getAnalyticsFilterArea(route: AdminRoute): AnalyticsArea | null {
   switch (route.kind) {
     case "analyticsArea":
-      return route.area === "level-1-metrics" ? null : route.area;
+      return route.area === "level-1-metrics" || route.area === "mcp" ? null : route.area;
     case "funnelDetails":
       return getFunnelDetailsArea(route.funnelId);
     case "retentionDetails":
@@ -261,6 +262,15 @@ function getErrorMessage(error: unknown): string {
 }
 
 export default function App(): JSX.Element {
+  const [mcpSearch, setMcpSearch] = useState("");
+  return (
+    <McpSearchContext.Provider value={mcpSearch}>
+      <AdminApp onMcpSearchChange={setMcpSearch} />
+    </McpSearchContext.Provider>
+  );
+}
+
+function AdminApp(props: Readonly<{ onMcpSearchChange: (search: string) => void }>): JSX.Element {
   const [appState, setAppState] = useState<AppState>({ status: "loading" });
   const [reportState, setReportState] = useState<AdminReportState>({ status: "loading" });
   const [route, setRoute] = useState<AdminRoute>(() => parseAdminRoute(window.location.pathname));
@@ -766,6 +776,7 @@ export default function App(): JSX.Element {
     <ChartAnnotationsContext.Provider value={chartAnnotations.state}>
       <AdminDashboard
         route={route}
+        onMcpSearchChange={props.onMcpSearchChange}
         onNavigate={navigateToPath}
         config={appState.config}
         adminEmail={appState.session.email}
