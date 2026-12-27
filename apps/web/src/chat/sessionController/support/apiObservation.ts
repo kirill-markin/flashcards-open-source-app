@@ -4,10 +4,13 @@ import {
   AuthRedirectError,
   ChatFileUploadTransferError,
 } from "../../../api";
+import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
+import { ChatFileUploadTargetContractError } from "../../../apiContracts/chat";
 import { isBrowserApiNetworkError } from "../../../observability/apiNetworkErrorPolicy";
 import {
   captureWebException,
   normalizeCaughtError,
+  type ChatAttachmentUploadFailureDetails,
   type ChatRunRequestFailureDetails,
   type ChatSnapshotFailureDetails,
   type WebObservationScope,
@@ -102,16 +105,53 @@ function isExpectedChatRequestError(error: Error, isExpectedResponseError: (erro
   return isExpectedResponseError(error);
 }
 
+export function captureChatAttachmentUploadError(
+  caughtError: unknown,
+  context: Pick<ChatAttachmentUploadFailureDetails, "sessionId" | "workspaceId">,
+): void {
+  const error = normalizeCaughtError(caughtError);
+  if (
+    error.name === "AbortError"
+    || error instanceof BrowserGuestSessionInvalidatedError
+    || isExpectedChatRequestError(error, isExpectedChatRunResponseError)
+    || (error instanceof ApiError && (error.code === "ACCOUNT_SCOPE_CHANGED" || error.code === "SESSION_ACCOUNT_CHANGED"))
+  ) {
+    return;
+  }
+
+  const transferError = error instanceof ChatFileUploadTransferError ? error : null;
+  const contractError = error instanceof ApiContractError ? error : null;
+  const scope = buildChatApiScope(context.workspaceId, error);
+  const statusCode = transferError?.statusCode ?? scope.statusCode;
+  captureWebException({
+    action: "chat_attachment_upload_failed",
+    error: transferError ?? contractError ?? new Error("Chat file upload target request failed"),
+    scope: { ...scope, statusCode: statusCode === 0 ? null : statusCode },
+    details: {
+      ...context,
+      phase: transferError === null ? "request_target" : "put_to_s3",
+      uploadId: contractError instanceof ChatFileUploadTargetContractError
+        ? contractError.uploadId
+        : transferError?.uploadId ?? null,
+      s3ErrorCode: transferError?.s3ErrorCode ?? null,
+      sizeBytes: transferError?.sizeBytes ?? null,
+      ...(contractError === null ? {} : {
+        endpoint: contractError.endpoint,
+        fieldPath: contractError.fieldPath,
+        expected: contractError.expected,
+      }),
+    },
+  });
+}
+
 export function captureChatRunRequestError(caughtError: unknown, details: ChatRunRequestFailureDetails): void {
   const error = normalizeCaughtError(caughtError);
   if (captureChatApiContractError(error, details.workspaceId, details.operation)) {
     return;
   }
 
-  // A PUT without a response is a connection failure. A response means storage refused a signed PUT.
   if (
     isBrowserApiNetworkError(error)
-    || (error instanceof ChatFileUploadTransferError && error.statusCode === null)
     || isExpectedChatRequestError(error, isExpectedChatRunResponseError)
   ) {
     return;

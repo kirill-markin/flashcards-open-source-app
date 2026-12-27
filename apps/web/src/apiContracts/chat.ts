@@ -39,6 +39,23 @@ import {
 } from "./core";
 import { parseLegacyEffortLevel } from "./studyData";
 
+const chatFileUploadIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+export function getSafeChatFileUploadId(uploadId: string): string | null {
+  return chatFileUploadIdPattern.test(uploadId) ? uploadId : null;
+}
+
+export class ChatFileUploadTargetContractError extends ApiContractError {
+  readonly uploadId: string | null;
+
+  constructor(error: ApiContractError, uploadId: string) {
+    // Headers are keyed by the response, so only report the fixed field path.
+    const fieldPath = error.fieldPath.startsWith("upload.headers.") ? "upload.headers" : error.fieldPath;
+    super(error.endpoint, fieldPath, error.expected);
+    this.uploadId = getSafeChatFileUploadId(uploadId);
+  }
+}
+
 function parseChatConfig(value: unknown, endpoint: string, path: string): ChatConfig {
   const objectValue = parseObject(value, endpoint, path);
   const featuresValue = parseRequiredField(objectValue, "features", endpoint, path, parseObject);
@@ -334,10 +351,18 @@ function parseChatFileUploadTarget(value: unknown, endpoint: string, path: strin
 
 export function parseChatFileUploadResponse(value: unknown, endpoint: string): ChatFileUploadResponse {
   const objectValue = parseObject(value, endpoint, "");
-  return {
-    uploadId: parseRequiredField(objectValue, "uploadId", endpoint, "", parseString),
-    upload: parseRequiredField(objectValue, "upload", endpoint, "", parseChatFileUploadTarget),
-  };
+  const uploadId = parseRequiredField(objectValue, "uploadId", endpoint, "", parseString);
+  try {
+    return {
+      uploadId,
+      upload: parseRequiredField(objectValue, "upload", endpoint, "", parseChatFileUploadTarget),
+    };
+  } catch (error) {
+    if (error instanceof ApiContractError) {
+      throw new ChatFileUploadTargetContractError(error, uploadId);
+    }
+    throw error;
+  }
 }
 
 export function parseNewChatSessionResponse(value: unknown, endpoint: string): NewChatSessionResponse {

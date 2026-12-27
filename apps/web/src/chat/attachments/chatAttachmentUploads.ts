@@ -43,7 +43,7 @@ export async function uploadPendingAttachments(
         sizeBytes,
       }, account, signingSignal);
       signal.throwIfAborted();
-      await putChatFileUpload(response.upload, attachment.blob, signal);
+      await putChatFileUpload(response, attachment.blob, signal);
       signal.throwIfAborted();
       uploads.set(attachment, response.uploadId);
     } catch (error) {
