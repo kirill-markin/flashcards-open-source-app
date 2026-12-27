@@ -546,6 +546,10 @@ struct WorkspacePackageExportSection: View {
             return
         }
 
+        Analytics.track(
+            .exportStarted(format: self.format),
+            screen: self.format == .anki ? .libraryExportAnki : .libraryExportNibomo
+        )
         self.isExporting = true
         defer { self.isExporting = false }
 

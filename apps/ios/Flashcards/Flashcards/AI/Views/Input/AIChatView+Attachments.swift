@@ -209,9 +209,11 @@ extension AIChatView {
             self.selectedPhotoItem = nil
             self.photoPickerScope = pickerScope
             self.isPhotoPickerPresented = true
+            Analytics.track(.filePickerOpened(origin: .chat, kind: .photoLibrary), screen: .ai)
         case .chooseFile:
             self.fileImporterScope = pickerScope
             self.isFileImporterPresented = true
+            Analytics.track(.filePickerOpened(origin: .chat, kind: .document), screen: .ai)
         }
     }
 
@@ -233,6 +235,7 @@ extension AIChatView {
         case .present:
             self.cameraPickerScope = scope
             self.isCameraPresented = true
+            Analytics.track(.filePickerOpened(origin: .chat, kind: .camera), screen: .ai)
         case .stopSilently:
             return
         case .showAlert(let alert):

@@ -625,7 +625,7 @@ struct RootTabView: View {
             .accessibilityIdentifier(UITestIdentifier.rootTabAIItem, isEnabled: true)
 
             Tab(value: AppTab.library) {
-                self.libraryTab(libraryPath: $navigation.libraryPath)
+                self.libraryTab(libraryPath: $navigation.libraryLinkPath)
                     .background {
                         if UIDevice.current.userInterfaceIdiom == .phone {
                             RootTabAccessibilityMetadataAdapter()
@@ -745,7 +745,7 @@ struct RootTabView: View {
             get: { self.navigation.libraryPath },
             set: { nextPath in
                 guard self.navigation.selectedTab == .library, self.navigation.librarySection == section else { return }
-                self.navigation.libraryPath = nextPath
+                self.navigation.libraryLinkPath = nextPath
             }
         )
     }
@@ -764,6 +764,9 @@ struct RootTabView: View {
                     self.navigation.trackNavigationSelection(from: self.macPresentedTab, to: tab, entryPoint: .sidebar)
                     self.selectTabFromControl(tab)
                 case .librarySection(let section):
+                    if self.macPresentedTab != .library || self.navigation.librarySection != section {
+                        self.navigation.trackLibraryTransferSelection(section.destination, from: self.macPresentedTab)
+                    }
                     self.navigation.trackNavigationSelection(from: self.macPresentedTab, to: .library, entryPoint: .sidebar)
                     // Before the tab switch, so it reports the section's page.
                     self.navigation.showLibrarySection(section)

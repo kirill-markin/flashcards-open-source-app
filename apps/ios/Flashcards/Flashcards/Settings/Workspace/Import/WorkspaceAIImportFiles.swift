@@ -3,6 +3,7 @@ import Foundation
 struct WorkspaceAIImportFile: Identifiable, Sendable {
     let url: URL
     let stagedDirectory: URL?
+    let sizeBytes: Int?
 
     var id: URL { self.url }
 
@@ -82,7 +83,7 @@ func stageAIImportDropFile(url: URL, fileName: String, source: AIImportSource) t
             removeAIImportDirectory(url: directory)
             throw error
         }
-        return WorkspaceAIImportFile(url: copy, stagedDirectory: directory)
+        return WorkspaceAIImportFile(url: copy, stagedDirectory: directory, sizeBytes: size)
     } catch {
         throw AIImportFileError.unreadable(fileName: fileName, underlyingError: error)
     }

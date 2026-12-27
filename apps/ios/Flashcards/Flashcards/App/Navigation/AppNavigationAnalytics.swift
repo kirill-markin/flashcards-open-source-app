@@ -74,6 +74,51 @@ extension AppNavigationModel {
         return Self.settingsAnalyticsPaths.first { $0.0 == path }?.1 ?? .settings
     }
 
+    // Only NavigationStack writes through this binding. Programmatic routes set libraryPath directly.
+    var libraryLinkPath: LibraryNavigationPath {
+        get { self.libraryPath }
+        set {
+            if newValue.count == self.libraryPath.count + 1, let destination = self.transferDestination(in: newValue) {
+                self.trackLibraryTransferSelection(destination, from: .library)
+            }
+            self.libraryPath = newValue
+        }
+    }
+
+    private func transferDestination(in path: LibraryNavigationPath) -> LibraryNavigationDestination? {
+        #if targetEnvironment(macCatalyst)
+        guard path.count == 1 else { return nil }
+        let destinations: [LibraryNavigationDestination]
+        switch self.librarySection {
+        case .importData:
+            destinations = [.importFormat(.nibomo), .importFormat(.spreadsheet)]
+                + AIImportSource.allCases.map { .importFormat(.aiImport($0)) }
+        case .exportData:
+            destinations = [.exportFormat(.nibomo), .exportFormat(.anki)]
+        default:
+            return nil
+        }
+        return destinations.first { path == LibraryNavigationPath([$0]) }
+        #else
+        return path.last
+        #endif
+    }
+
+    func trackLibraryTransferSelection(_ destination: LibraryNavigationDestination, from tab: AppTab) {
+        switch destination {
+        case .importData:
+            Analytics.track(.importOpened, screen: self.visibleAnalyticsSurface(tab: tab))
+        case .exportData:
+            Analytics.track(.exportOpened, screen: self.visibleAnalyticsSurface(tab: tab))
+        case .importFormat(let source):
+            Analytics.track(.importSourceSelected(source: source), screen: .libraryImport)
+        case .exportFormat(let format):
+            Analytics.track(.exportFormatSelected(format: format), screen: .libraryExport)
+        default:
+            break
+        }
+    }
+
     var visibleLibraryAnalyticsSurface: AnalyticsSurface {
         #if targetEnvironment(macCatalyst)
         let root = self.librarySection?.destination
