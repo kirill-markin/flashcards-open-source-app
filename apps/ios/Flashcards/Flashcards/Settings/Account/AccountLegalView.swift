@@ -3,6 +3,7 @@ import SwiftUI
 struct AccountLegalView: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @State private var isDisclosurePresented: Bool = false
+    @State private var didTrackDisclosure = false
 
     var body: some View {
         List {
@@ -113,13 +114,18 @@ struct AccountLegalView: View {
         }
         .listStyle(.insetGrouped)
         .nativeNavigationTitle(aiSettingsLocalized("settings.account.legal.title", "Legal"))
-        .sheet(isPresented: self.$isDisclosurePresented) {
+        .sheet(isPresented: self.$isDisclosurePresented, onDismiss: { self.didTrackDisclosure = false }) {
             NavigationStack {
                 AIConsentDisclosureView(
                     canChangeConsent: { true },
                     onAllowed: { self.isDisclosurePresented = false },
                     onNotNow: { self.isDisclosurePresented = false }
                 )
+                .onAppear {
+                    guard !self.didTrackDisclosure else { return }
+                    self.didTrackDisclosure = true
+                    Analytics.track(.aiConsentShown, screen: .settingsLegal)
+                }
             }
         }
     }

@@ -962,6 +962,7 @@ struct ReviewView: View {
                     aiButtonAccentColor: self.store.displayedAccountAccentColor(colorScheme: self.colorScheme),
                     onOpenAi: {
                         guard key == self.reviewPresentationKey else { return }
+                        Analytics.track(.reviewCardAIRequested, screen: .review)
                         self.navigation.openAICardHandoff(card: makeAIChatCardReference(card: card))
                     },
                     surfaceStyle: .back,

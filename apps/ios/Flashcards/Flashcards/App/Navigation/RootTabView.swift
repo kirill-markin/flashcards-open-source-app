@@ -952,6 +952,7 @@ struct RootTabView: View {
             guard self.allowsCatalogAIPresentation else { return }
             #endif
             if isVisible == false {
+                self.navigation.updateLiveChatImpression(.hidden)
                 self.store.aiChatStore.cancelDictation()
             }
         }

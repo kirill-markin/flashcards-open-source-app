@@ -158,6 +158,13 @@ func makeSettingsNavigationPath(destination: SettingsNavigationDestination) -> [
     }
 }
 
+enum AIChatImpression: Equatable {
+    case hidden
+    case consent(AIConsentDisclosure)
+    case pendingSuggestions
+    case suggestions([AIChatComposerSuggestion])
+}
+
 @MainActor
 @Observable
 final class AppNavigationModel {
@@ -169,6 +176,7 @@ final class AppNavigationModel {
     #endif
     var settingsPath: SettingsNavigationPath
     @ObservationIgnored private var lastTrackedStyleSetting: AnalyticsStyleEntryPoint?
+    @ObservationIgnored private var liveChatImpression: AIChatImpression = .hidden
     #if targetEnvironment(macCatalyst)
     /// The Mac sidebar section at the bottom of the Library stack, below `libraryPath`; nil until
     /// Library is first shown.
@@ -542,6 +550,21 @@ final class AppNavigationModel {
         }
     }
     #endif
+
+    func updateLiveChatImpression(_ impression: AIChatImpression) {
+        guard impression != self.liveChatImpression else { return }
+        // A new host waiting on layout has left consent, but may still show the same suggestions.
+        if impression == .pendingSuggestions, case .suggestions = self.liveChatImpression { return }
+        self.liveChatImpression = impression
+        switch impression {
+        case .hidden, .pendingSuggestions:
+            break
+        case .consent:
+            Analytics.track(.aiConsentShown, screen: .ai)
+        case .suggestions(let suggestions):
+            Analytics.track(.chatSuggestionsShown(count: suggestions.count), screen: .ai)
+        }
+    }
 
     var visibleStyleSetting: AnalyticsStyleEntryPoint? {
         guard self.selectedTab == .settings, self.settingsPath.count == 1 else { return nil }

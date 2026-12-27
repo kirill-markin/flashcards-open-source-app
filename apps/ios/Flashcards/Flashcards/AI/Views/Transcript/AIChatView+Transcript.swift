@@ -57,6 +57,9 @@ extension AIChatView {
                     // app-driven and should not flip the latch while assistant content grows.
                     if nextScrollState.isUserInitiatedScroll {
                         if self.transcriptRestore != nil {
+                            if self.isPresentationActive, self.isFollowUpRowVisible == nil {
+                                self.isFollowUpRowVisible = false
+                            }
                             self.transcriptRestore = nil
                         }
                         self.hasActiveUserScrollGesture = true
@@ -173,6 +176,20 @@ extension AIChatView {
         }
     }
 
+    private func updateFollowUpRowVisibility(_ visible: Bool) {
+        guard self.isPresentationActive, visible || self.isFollowUpRowVisible == true else { return }
+        self.isFollowUpRowVisible = visible
+    }
+
+    private func resolveRestoredFollowUpVisibility(rowID: String) {
+        // List may never mount an offscreen follow-up. Let the restored row's layout deliver visibility first.
+        DispatchQueue.main.async {
+            guard self.isPresentationActive, self.transcriptRestore?.rowID == rowID,
+                  self.transcriptLayout.hasPlacedRestoreRow(rowID), self.isFollowUpRowVisible == nil else { return }
+            self.isFollowUpRowVisible = false
+        }
+    }
+
     private var transcriptFollowUpSuggestions: [AIChatComposerSuggestion] {
         guard self.frozenTranscriptMessages == nil, self.chatStore.messages.isEmpty == false else {
             return []
@@ -228,6 +245,13 @@ extension AIChatView {
                                 : nil,
                             canRestore: { true }
                         ))
+                        .onChange(
+                            of: self.isPresentationActive && self.frozenTranscriptMessages == nil
+                                && self.transcriptRestore?.rowID == message.id,
+                            initial: true
+                        ) { _, restoring in
+                            if restoring { self.resolveRestoredFollowUpVisibility(rowID: message.id) }
+                        }
                         .macToolbarScrollSurface("chat")
                         .id(message.id)
                         .listRowInsets(rowInsets)
@@ -251,6 +275,8 @@ extension AIChatView {
                         suggestions: followUpSuggestions,
                         followUpTapTargets: self.followUpTapTargets
                     )
+                        .onScrollVisibilityChange(threshold: 0.1) { self.updateFollowUpRowVisibility($0) }
+                        .onDisappear { self.updateFollowUpRowVisibility(false) }
                         .macToolbarScrollSurface("chat")
                         .listRowInsets(rowInsets)
                         .listRowSeparator(.hidden)
@@ -320,6 +346,7 @@ private struct AIChatCardBatchRow: View {
             premiumLimit: canShowHint ? self.hint?.limit : nil,
             startReview: {
                 guard self.store.aiChatStore.currentCardBatch?.result == self.batch.result else { return }
+                Analytics.track(.chatReviewRequested, screen: .ai)
                 self.dismissKeyboard()
                 self.navigation.isAICompanionPresented = false
                 self.reviewScreen.commitMode(.review, in: self.store)

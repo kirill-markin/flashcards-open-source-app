@@ -318,6 +318,7 @@ struct CardsScreen: View {
                                 }
                                 Button {
                                     self.withCurrentCard(card) { currentCard in
+                                        Analytics.track(.reviewCardAIRequested, screen: .cards)
                                         self.navigation.openAICardHandoff(card: AIChatCardReference(
                                             cardId: currentCard.cardId,
                                             frontText: currentCard.frontText,
