@@ -49,14 +49,15 @@ import com.flashcardsopensourceapp.app.R
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionFailurePhase
 import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionOperationState as Operation
+import com.flashcardsopensourceapp.app.store.PremiumQuote
 import com.flashcardsopensourceapp.app.store.googlePlaySubscriptionManagementUrl
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallAccountKind
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallChoice
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallAccountKind
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallFailureReason as Failure
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallSkipReason as Skip
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPurchaseOfferType
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPremiumPrices
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSubscriptionManagementDestination
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
@@ -113,7 +114,7 @@ internal fun PremiumPresentationHost(
         val originSurface = remember { analyticsSurface }
         val context = LocalContext.current
         var isEditingOwnKey by remember { mutableStateOf(false) }
-        var shownOfferType by remember { mutableStateOf<AnalyticsPurchaseOfferType?>(null) }
+        var shownQuote by remember { mutableStateOf<PremiumQuote?>(null) }
         val connector = appGraph.googlePlaySubscriptionConnector
         val operation by connector.operation.collectAsStateWithLifecycle()
         val configuration by appGraph.premiumAiUsage.configuration.collectAsStateWithLifecycle()
@@ -164,7 +165,7 @@ internal fun PremiumPresentationHost(
                 if (presenter.appOpenOffer === pending) scheduler.cancelPending(block)
             }
         } else {
-            fun reportShown(offerType: AnalyticsPurchaseOfferType?) {
+            fun reportShown(quote: PremiumQuote?, prices: AnalyticsPremiumPrices?) {
                 if (presentation == null || !presenter.isCurrent(presentation) || presenter.hasReportedShown ||
                     !sheetState.isVisible || dismissing || lifecycle != Lifecycle.State.RESUMED || isEditingOwnKey
                 ) return
@@ -188,7 +189,6 @@ internal fun PremiumPresentationHost(
                     }
                 }
                 presenter.markVisible(presentation.id)
-                shownOfferType = offerType
                 appGraph.analytics.track(
                     AnalyticsEvent.PaywallShown(
                         presentation = presentation,
@@ -201,21 +201,26 @@ internal fun PremiumPresentationHost(
                             CloudAccountState.LINKED -> AnalyticsPaywallAccountKind.REGISTERED
                             else -> null
                         },
-                        offerType = offerType,
+                        offerType = quote?.offerType,
+                        period = quote?.period,
+                        prices = prices,
                         reviewPromptConfigVersion = presenter.reviewPromptConfigVersion
                     )
                 )
             }
 
-            fun reportChoice(choice: AnalyticsPaywallChoice, offerType: AnalyticsPurchaseOfferType?) {
+            fun reportChoice(choice: AnalyticsPaywallChoice, quote: PremiumQuote?) {
                 if (presentation != null && presenter.isCurrent(presentation) && presenter.hasReportedShown) {
-                    appGraph.analytics.track(AnalyticsEvent.PaywallChoice(presentation, choice, originSurface, offerType))
+                    appGraph.analytics.track(AnalyticsEvent.PaywallChoice(
+                        presentation, choice, originSurface, quote?.offerType,
+                        quote?.period
+                    ))
                 }
             }
 
             fun close(choice: AnalyticsPaywallChoice) {
                 if (presenter.reason != reason || presenter.presentation != presentation) return
-                if (!isEditingOwnKey) reportChoice(choice, shownOfferType)
+                if (!isEditingOwnKey) reportChoice(choice, shownQuote)
                 presenter.dismiss()
             }
 
@@ -283,7 +288,7 @@ internal fun PremiumPresentationHost(
                         onOpenSignIn()
                     },
                     onEditKey = {
-                        reportChoice(AnalyticsPaywallChoice.DISMISSED, shownOfferType)
+                        reportChoice(AnalyticsPaywallChoice.DISMISSED, shownQuote)
                         isEditingOwnKey = true
                     },
                     onOpenMcp = {
@@ -315,6 +320,7 @@ internal fun PremiumPresentationHost(
                                     presenter.appOpenOffer == null && !dismissing && !isEditingOwnKey &&
                                         sheetState.targetValue != SheetValue.Hidden
                                 },
+                                onSelection = { shownQuote = it },
                                 onPriceVisible = if (sheetVisible) ::reportShown else null,
                                 onChoice = ::reportChoice
                             )

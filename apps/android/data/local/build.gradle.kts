@@ -15,6 +15,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    buildTypes.configureEach {
+        val sandboxOffers = name == "debug" && providers.gradleProperty("NIBOMO_SANDBOX_OFFERS").orNull == "true"
+        buildConfigField("boolean", "NIBOMO_SANDBOX_OFFERS", sandboxOffers.toString())
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

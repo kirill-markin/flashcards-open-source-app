@@ -121,6 +121,7 @@ internal fun serializeAnalyticsEvent(
             is AnalyticsPropertyValue.Text -> properties.put(propertyName, propertyValue.value)
             is AnalyticsPropertyValue.Flag -> properties.put(propertyName, propertyValue.value)
             is AnalyticsPropertyValue.Count -> properties.put(propertyName, propertyValue.value)
+            is AnalyticsPropertyValue.PriceMicros -> properties.put(propertyName, propertyValue.value)
             is AnalyticsPropertyValue.Bytes -> properties.put(propertyName, propertyValue.value)
         }
     }
