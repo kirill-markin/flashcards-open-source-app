@@ -9,7 +9,7 @@ import { validateIanaTimeZone } from "../progress/timeZone";
 // a client-controlled channel into a column that is retained indefinitely and that account
 // anonymization deliberately keeps intact.
 //
-// `site_catalog_searched.query_text` is the one deliberate exception, taken knowingly: what people
+// `query_text` on public catalog searches in the app and on the site is the first exception: what people
 // look for in the public catalog and do not find is unanswerable from a query length alone, and the
 // question is worth the narrowest possible breach. The bound is a shape and not merely a length cap:
 // the producer normalizes the query and sends it only when it fits the pattern below - lowercase,
@@ -132,7 +132,7 @@ const productAnalyticsScreenWidthBuckets = ["xs", "sm", "md", "lg", "xl", "xxl"]
 // nothing else. Format characters stay outside the bound, so the U+200C in `کتاب‌ها` still costs
 // the text, as do punctuation and symbols. A query that misses the shape is never trimmed into it:
 // the producer sends no text at all for that search.
-const productAnalyticsSiteSearchQueryPattern =
+const productAnalyticsCatalogSearchQueryPattern =
   /^[\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd}](?:[\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd} -]{0,62}[\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd}])?$/u;
 
 // Acquisition context the marketing site reports on its own facts, derived on the site from the
@@ -388,7 +388,7 @@ export type ProductAnalyticsBillingPeriodType = (typeof productAnalyticsBillingP
 // Android apps actually have. One granularity rule keeps it a surface enum rather than a route
 // table: a screen earns a value when it is a destination of its own, meaning a tab, a public route,
 // a prompt a person has to answer or close, an abandonable step of a flow, or one of the content
-// objects the enum already names. Settings leaves collapse into `settings` unless named below.
+// objects the enum already names.
 // A client whose screen has no value here sends no `screen` at all
 // rather than the nearest wrong one.
 //
@@ -403,6 +403,7 @@ export type ProductAnalyticsBillingPeriodType = (typeof productAnalyticsBillingP
 export const productAnalyticsSurfaces = [
   "review",
   "catalog",
+  "catalog_deck",
   "deck_detail",
   "card_editor",
   "cards",
@@ -412,6 +413,42 @@ export const productAnalyticsSurfaces = [
   // Both editors can change practice_later. The screen identifies which one was used.
   "settings_later",
   "settings_practice",
+  "settings_subscription",
+  "settings_current_workspace",
+  "settings_chat_instructions",
+  "settings_theme",
+  "settings_accent_color",
+  "settings_accent_text_color",
+  "settings_review_animations",
+  "settings_ai_chat_suggestions",
+  "settings_app_icon",
+  "settings_text_size",
+  "settings_own_openai_key",
+  "settings_leaderboard_participation",
+  "settings_analytics",
+  "settings_offline_media",
+  "settings_language",
+  "settings_feedback",
+  "settings_device",
+  "settings_access",
+  "settings_access_detail",
+  "settings_access_camera",
+  "settings_access_microphone",
+  "settings_access_photo_library",
+  "settings_access_notifications",
+  "settings_notifications",
+  "settings_scheduling",
+  "settings_account",
+  "settings_account_methods",
+  "settings_support",
+  "settings_open_source",
+  "settings_server",
+  "settings_agent_connections",
+  "settings_danger_zone",
+  "settings_reset_study_progress",
+  "settings_delete_current_workspace",
+  "settings_first_review_onboarding",
+  "settings_first_card_addition_onboarding",
   "ai",
   // Workspace content management under the Library tab on all three clients. They act on the
   // person's own decks, cards and tags, which is the same object family `cards`, `card_editor` and
@@ -419,8 +456,14 @@ export const productAnalyticsSurfaces = [
   "decks",
   "deck_editor",
   "tags",
-  // The Library hub itself and its import and export leaves.
   "library",
+  "library_import",
+  "library_import_source",
+  "library_import_nibomo",
+  "library_import_spreadsheet",
+  "library_export",
+  "library_export_nibomo",
+  "library_export_anki",
   // Authentication. `signin` is the sign-in screen itself whatever the client splits it into: the
   // email step, the code step and the workspace choice are one screen here.
   // `credential_recovery` is the gate that replaces the whole app root on iOS and Android when
@@ -742,6 +785,45 @@ function isReviewTimingControl(
   return screen === "settings_practice" && practiceTimingFields.some((value) => value === field);
 }
 
+const appInteraction = {
+  serverOnly: false,
+  appOnly: true,
+  requiresScreen: false,
+  properties: {},
+} as const;
+const importSourceProperty = {
+  kind: "enum",
+  values: [
+    "quizlet", "anki", "noji", "knowt", "remnote", "brainscape", "studysmarter", "cram",
+    "mochi", "supermemo", "ankiapp", "gizmo", "other", "nibomo", "spreadsheet",
+  ],
+} as const;
+const exportFormatProperty = { kind: "enum", values: ["nibomo", "anki"] } as const;
+const fileOriginProperties = {
+  origin: { kind: "enum", values: ["import", "chat"] },
+  source: { ...importSourceProperty, optional: true },
+} as const;
+
+function isValidFileOrigin(
+  _screen: ProductAnalyticsSurface | null,
+  { origin, source }: ProductAnalyticsEventProperties,
+): boolean {
+  return origin === "import" || source === undefined;
+}
+
+const searchCountProperties = {
+  query_length: { kind: "nonNegativeInteger" },
+  result_count: { kind: "nonNegativeInteger" },
+} as const;
+const catalogSearchProperties = {
+  ...searchCountProperties,
+  query_text: { kind: "string", pattern: productAnalyticsCatalogSearchQueryPattern, optional: true },
+} as const;
+const catalogSortProperties = {
+  sort: { kind: "enum", values: ["relevance", "title", "newest"] },
+  result_count: { kind: "nonNegativeInteger" },
+} as const;
+
 export const productAnalyticsEventCatalog = {
   app_opened: {
     serverOnly: false,
@@ -805,6 +887,101 @@ export const productAnalyticsEventCatalog = {
       }
     },
   },
+  import_opened: appInteraction,
+  import_source_selected: {
+    ...appInteraction,
+    properties: { source: importSourceProperty },
+  },
+  import_started: {
+    ...appInteraction,
+    properties: {
+      source: importSourceProperty,
+      file_count: { kind: "nonNegativeInteger" },
+    },
+  },
+  export_opened: appInteraction,
+  export_format_selected: {
+    ...appInteraction,
+    properties: { format: exportFormatProperty },
+  },
+  export_started: {
+    ...appInteraction,
+    properties: { format: exportFormatProperty },
+  },
+  file_picker_opened: {
+    ...appInteraction,
+    properties: {
+      ...fileOriginProperties,
+      kind: { kind: "enum", values: ["document", "photo_library", "camera"] },
+    },
+    validateEvent: isValidFileOrigin,
+  },
+  file_attached: {
+    ...appInteraction,
+    properties: {
+      ...fileOriginProperties,
+      format: {
+        kind: "enum",
+        values: [
+          "apkg", "colpkg", "csv", "ofc", "pdf", "md", "txt", "mochi", "xml", "zip", "xlsx",
+          "xls", "json", "docx", "html", "py", "js", "ts", "yaml", "image", "nibomo", "other",
+        ],
+      },
+      size_bytes: { kind: "nonNegativeInteger", optional: true },
+    },
+    validateEvent: isValidFileOrigin,
+  },
+  catalog_opened: {
+    ...appInteraction,
+    properties: { entry_point: { kind: "enum", values: ["review", "library"] } },
+  },
+  catalog_searched: {
+    ...appInteraction,
+    properties: catalogSearchProperties,
+  },
+  catalog_filtered: {
+    ...appInteraction,
+    properties: { result_count: { kind: "nonNegativeInteger" } },
+  },
+  catalog_sorted: {
+    ...appInteraction,
+    properties: catalogSortProperties,
+  },
+  catalog_deck_opened: {
+    ...appInteraction,
+    properties: { package_slug: { kind: "string", pattern: productAnalyticsSlugPattern } },
+  },
+  library_searched: {
+    ...appInteraction,
+    properties: searchCountProperties,
+  },
+  library_filtered: appInteraction,
+  library_sorted: appInteraction,
+  review_filter_selected: {
+    ...appInteraction,
+    properties: { kind: { kind: "enum", values: ["all_cards", "deck", "tags"] } },
+  },
+  review_undo_requested: appInteraction,
+  review_speech_requested: {
+    ...appInteraction,
+    properties: { side: { kind: "enum", values: ["front", "back"] } },
+  },
+  deck_review_requested: appInteraction,
+  review_card_ai_requested: appInteraction,
+  chat_review_requested: appInteraction,
+  chat_suggestions_shown: {
+    ...appInteraction,
+    properties: { count: { kind: "nonNegativeInteger" } },
+  },
+  chat_suggestion_selected: {
+    ...appInteraction,
+    properties: { index: { kind: "nonNegativeInteger" } },
+  },
+  ai_consent_shown: appInteraction,
+  chat_new_requested: appInteraction,
+  chat_history_opened: appInteraction,
+  chat_switched: appInteraction,
+  chat_stop_requested: appInteraction,
   // Our own in-app prompts, which are ours to decide when to show. The OS-level result of the
   // permission dialog a person may then be handed is a separate event, because a person can accept
   // this prompt and still deny the system one. `prompt` is spelled exactly as the prompt's own
@@ -1800,24 +1977,8 @@ export const productAnalyticsEventCatalog = {
     requiresScreen: false,
     properties: {},
   },
-  // The product's own portability path, which nothing else in this catalog reports. An import also
-  // produces one `card_created` per card carrying source `package_import`, so the two are readable
-  // against each other everywhere the key below holds; an export produces no other fact at all,
-  // because it writes nothing.
-  //
-  // `card_count` is what the import actually persisted, which makes it comparable with
-  // `catalog_deck_installed.card_count`. The export carries nothing: the bytes leave the server and
-  // what they hold is the person's own content, while the decision to take them is the fact.
-  //
-  // Neither operation is idempotent, so each entry counts what its key can enforce rather than what
-  // a person decided. An import is keyed on the client's import id and counts distinct import ids:
-  // the import mints fresh card ids on every call, so a client that retries one id writes a second
-  // full library of cards and stores no second row here, and that is the one case where
-  // `card_count` covers less than the creations carrying `package_import`. An export has no id and
-  // no server state that makes a repeat a no-op, so it is keyed on the workspace and the instant
-  // and counts export requests that produced bytes: a deliberate second export and a transport
-  // retry of one whose response never arrived are alike two rows, and only two exports of one
-  // workspace inside the same millisecond would collapse into one.
+  // An import retry with the same import id can create fresh cards but cannot add a second
+  // import fact, so card_count can undercount card_created rows with source package_import.
   workspace_package_imported: {
     serverOnly: true,
     requiresScreen: false,
@@ -1828,7 +1989,9 @@ export const productAnalyticsEventCatalog = {
   workspace_package_exported: {
     serverOnly: true,
     requiresScreen: false,
-    properties: {},
+    properties: {
+      format: { ...exportFormatProperty, optional: true },
+    },
   },
   // A person creating an API key for the terminal / AI-agent client, which is the moment that client
   // becomes usable for them at all. It is the connection being created and never a request the agent
@@ -2509,11 +2672,7 @@ export const productAnalyticsEventCatalog = {
   site_catalog_searched: {
     serverOnly: false,
     requiresScreen: false,
-    properties: {
-      query_length: { kind: "nonNegativeInteger" },
-      result_count: { kind: "nonNegativeInteger" },
-      query_text: { kind: "string", pattern: productAnalyticsSiteSearchQueryPattern, optional: true },
-    },
+    properties: catalogSearchProperties,
   },
   // `action` is what the visitor did to the filter set, and `category` which facet it was.
   // `selected_count` is how many filters stand after the action, so a `clear` reports the set it
@@ -2535,10 +2694,7 @@ export const productAnalyticsEventCatalog = {
   site_catalog_sorted: {
     serverOnly: false,
     requiresScreen: false,
-    properties: {
-      sort: { kind: "enum", values: ["relevance", "title", "newest"] },
-      result_count: { kind: "nonNegativeInteger" },
-    },
+    properties: catalogSortProperties,
   },
   // `total_pages` travels with `page` because how deep someone went only means anything against how
   // deep they could have gone.
