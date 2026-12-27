@@ -177,6 +177,7 @@
     <string name="ai_audio_recording_start_failed">Não foi possível iniciar a gravação de áudio.</string>
     <string name="ai_selected_attachment_could_not_be_added">Não foi possível adicionar o anexo selecionado.</string>
     <string name="ai_attachment_batch_not_added">Não foram adicionados novos anexos</string>
+    <string name="ai_attachment_batch_item_error">Item %1$d de %2$d\n%3$s</string>
     <string name="ai_selected_attachment_not_added_chat_busy">O anexo selecionado não foi adicionado porque a conversa estava ocupada. Aguarde um momento e volte a anexá-lo.</string>
     <string name="ai_attachment_importing">A adicionar ficheiro…</string>
     <string name="ai_cancel_attachment_import_content_description">Cancelar a adição do ficheiro</string>

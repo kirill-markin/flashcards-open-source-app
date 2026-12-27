@@ -359,7 +359,16 @@ internal class AiChatRuntime(
                 )
                 showAttachmentImportAlert(
                     if (batch.items.size > 1 && alert is AiAlertState.GeneralError) {
-                        alert.copy(title = context.textProvider.attachmentBatchNotAdded)
+                        val message = if (staged.size < batch.items.size) {
+                            context.textProvider.attachmentBatchItemError(
+                                position = staged.size + 1,
+                                total = batch.items.size,
+                                reason = alert.message
+                            )
+                        } else {
+                            alert.message
+                        }
+                        alert.copy(title = context.textProvider.attachmentBatchNotAdded, message = message)
                     } else {
                         alert
                     }
