@@ -181,8 +181,10 @@ Run it locally with `make local-admin` on `http://localhost:3001` before merge; 
 
 ### Users and Events ([Users](../apps/admin/src/users/UsersPage.tsx), [user page](../apps/admin/src/users/userPage/UserPage.tsx), [Events](../apps/admin/src/events/EventsPage.tsx))
 
-- `Users` opens newest first without waiting for its filter options; a column filter, a sort and Next each reload from the server and survive a reload; a row's ID or email opens that person's page.
+- `Users` opens newest first with merged guests hidden. ID and email open the profile as soon as the page arrives. Platform, Country, Last active and exclusion reasons load separately. Move between pages before they arrive and check that only the current page gets details.
+- Open `More filters` and search for a field outside the seven columns. Only opening a field with a list of values requests its options. Check that filters, sort and page survive reload. `Clear all filters` includes merged guests and keeps the sort. `Reset all` restores the default list.
+- `Minimum Main funnel step` uses all eligible first launches and the Level 1 seven-day window. Check a step, then return to `Any` to remove the cohort restriction.
 - The four tabs switch without reloading one already opened; a chat opens on its own URL that Back leaves, and `← Users` returns to the list as it was left.
-- On a user page, a filter, sort or Next on Activity, Cards, the Chats list or a device list reloads only that table; a Cards text filter matches past the cut preview; a device list reopens as left after a reload; the Users access columns match the profile's `Current access`.
+- On a user page, a filter, sort or Next on Activity, Cards, the Chats list or a device list reloads only that table; a Cards text filter matches past the cut preview; a device list reopens as left after a reload; the Users access filters match the profile's `Current access`.
 - A user page's `Home Screen widgets` lists one row per installation and widget kind with any widget placement report or tap: the latest counts by size with their `Reported` time (empty for a kind never reported), and the tap count with `Last tap`.
 - `Events` opens newest first by `occurred_at`; filters, sort and Next reload from the server and survive a reload; an event ID opens its page, whose user IDs open user pages, and `← Events` returns as left; an event name in a user's Activity tab opens the same event page.
