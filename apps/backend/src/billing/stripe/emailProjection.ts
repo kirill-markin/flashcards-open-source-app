@@ -10,6 +10,8 @@ export const stripeEmailNoticeSchema = z.object({
   kind: z.enum(["trial", "payment", "refund"]),
   entityId: z.string().regex(/^[A-Za-z0-9_:]+$/).max(180),
   subscriptionId: z.string().regex(/^sub_[A-Za-z0-9]+$/),
+  // Frozen deliveries without a period predate annual sales and were exclusively monthly.
+  period: z.enum(["monthly", "annual"]).default("monthly"),
   amount: minorAmount, currency,
   url: z.url().refine((value) => {
     const url = new URL(value);

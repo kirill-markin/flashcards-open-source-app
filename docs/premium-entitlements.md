@@ -50,6 +50,21 @@ A verified `kind=one_time`, `tier=styles` purchase is `active` without an end da
 Pending payments grant nothing. A confirmed full refund or revocation sets that purchase to
 `revoked`. Reconcile against current provider state so a replay cannot undo a revocation.
 
+## Protected subscriptions
+
+Both billing periods use `premium`. Apply the [offer table](premium-offer.md#price-and-products)
+by verified purchase history. The production cutoff is a single UTC instant in
+[limits.ts](../apps/backend/src/billing/limits.ts). With no cutoff, production continues
+selling the existing terms. Sandbox uses new terms independently of production.
+
+Keep the purchased price, trial and allowance for subscriptions already in force at
+cutover, including ongoing trials that convert to paid access and continuous renewals.
+Honor earlier Checkout commitments even if completion arrives later. Use original
+purchase or reservation evidence, never the latest renewal, notification, restore,
+attachment or sync date. A transfer carries those terms with the purchase. Cancellation
+alone does not remove access. A fresh sale after lapse uses the current offer.
+Do not migrate subscriptions, reset trial history or change the lifetime gift.
+
 ## Combining ownership and Premium access
 
 The [resolver](../apps/backend/src/billing/resolver.ts) considers all attached purchases and
@@ -182,7 +197,9 @@ are subject to consent. Access and cooldowns work independently of those reports
 
 ## Trials
 
-Apple and Google decide trial eligibility, and we cannot override it. Stripe eligibility is ours:
+Require both a trial on the selected period and verified eligibility. An eligible
+customer on another period does not qualify by association. Apple and Google decide
+native eligibility. Stripe eligibility is ours:
 [`getStripeAccountTrialEligibilityInExecutor`](../apps/backend/src/billing/stripe/identityStore.ts) and
 the customer trial history read in [`provider.ts`](../apps/backend/src/billing/stripe/provider.ts).
 `trial_consumed_at` and `trial_provider` are recorded for support and reporting, and nothing is
@@ -195,6 +212,12 @@ each person. Use that number directly. A null value means uncapped. The
 [usage report](../apps/backend/src/aiUsage/status.ts) shares this resolution with enforcement,
 sync, MCP `get_usage_limits` and `/agent/usage-limits`. Reporting the in-app allowance imposes
 no message limit on external assistants.
+
+In `/me/ai-usage`, the top-level `premiumAiMonthlyMessages` field describes the offer for a new
+buyer (1,000 under the existing offer, 100 on new terms). It can differ from the
+person's effective `aiMonthlyMessages`, including for protected subscribers and lifetime
+holders. Use the latter for their balance. Switching periods, starting or ending a trial,
+restoring a purchase and changing the offer never reset the UTC usage counter.
 
 ## Sandbox and production are separated by a column
 

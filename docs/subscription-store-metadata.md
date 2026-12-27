@@ -7,14 +7,18 @@ Related app listings: [App Store Connect](app-store-connect-metadata.md) and
 Stripe configuration, web source copy and media references live in
 [Stripe subscriptions](stripe-subscriptions.md).
 
-This file owns the configuration and source texts of the Premium subscription in
-App Store Connect and Google Play. These sections are repository inputs, not
-evidence that the products exist in either console.
+Choose inputs by operation. Nothing here activates sales.
+
+| Operation | Apple subscription, group names and App Review notes | Play subscription listing |
+| --- | --- | --- |
+| Existing monthly terms | [Current texts](#app-store-connect-texts) and [notes](#canonical-english-app-review-notes) | [Current texts](#google-play-texts) |
+| Stage annual privately | [Annual draft](subscription-store-metadata/annual.md) | Preserve the saved listing |
+| Public cutover only | [Monthly release](subscription-store-metadata/release.md) and the annual draft | [Shared release listing](subscription-store-metadata/release.md#google-play-texts) and [reviewer instructions](subscription-store-metadata/release.md#google-play-reviewer-instructions) |
 
 ## Product configuration
 
-The mobile subscription pages compile these IDs in and check them, so create
-each product, base plan, and offer exactly as written.
+Use the existing app, group and monthly identities. Compare regional prices with
+the [pricing runbook](regional-subscription-pricing-stores.md).
 
 ### App Store Connect
 
@@ -22,14 +26,17 @@ each product, base plan, and offer exactly as written.
 | --- | --- |
 | Apple app ID | `6760538964` |
 | Apple subscription group ID | `22415526` |
-| Apple subscription ID | `6816418042` |
 | Subscription group reference name | `Premium` |
-| Subscription group display name | Localized per locale in [App Store Connect texts](#app-store-connect-texts); required before the first subscription is submitted |
-| Product ID | `premium_monthly` |
-| Reference name | `Premium Monthly` |
-| Duration | 1 month |
-| Base price | USD 6.99; Apple derives the other storefront prices |
-| Introductory offer | Free trial, 1 week, new subscribers |
+| Group display names | [Existing localized names](#app-store-connect-texts) for both products |
+
+| Level | Product ID | Reference name | Apple subscription ID | Renewal | US price | Introductory offer |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `premium_monthly` | `Premium Monthly` | `6816418042` | 1 month | USD 6.99 | 1 week free if eligible until cutover, then none for new sales |
+| 1 | `premium_annual` | `Premium Annual` | Resolve from the group by product ID | 1 year | USD 31.99 | 1 week free if eligible |
+
+Keep both at the [same level](https://developer.apple.com/help/app-store-connect/manage-subscriptions/offer-auto-renewable-subscriptions/).
+Apple limits [introductory offers](https://developer.apple.com/help/app-store-connect/manage-subscriptions/set-up-introductory-offers-for-auto-renewable-subscriptions/)
+to one redemption per group.
 
 ### Google Play
 
@@ -38,15 +45,52 @@ Verified implementation/deployment status and pending store gates live in
 catalog setup and the [manual acceptance matrix](google-play-subscriptions.md#runtime-and-real-device-acceptance-gates)
 are maintained there. The configuration below is not evidence of an active catalog.
 
-| Setting | Value |
-| --- | --- |
-| Subscription product ID | `premium` |
-| Base plan ID | `monthly` |
-| Base plan type | Auto-renewing, 1 month |
-| Base price | USD 6.99; Play converts it to regional prices |
-| Offer ID | `free-trial-7d` |
-| Offer phase | Free trial, 1 week |
-| Offer eligibility | New customers |
+Keep one [subscription listing](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.subscriptions)
+on `premium`. Match [offers](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.subscriptions.basePlans.offers)
+by base plan **and** offer ID. Both use a single free week for people who have never
+had this subscription.
+
+| Base plan ID | Auto-renewal | US price | Offer ID | Availability |
+| --- | --- | --- | --- | --- |
+| `monthly` | `P1M` | USD 6.99 | `free-trial-7d` | Keep plan active. Deactivate this offer for new sales only at cutover. |
+| `annual` | `P1Y` | USD 31.99 | `free-trial-7d` | Keep plan and offer inactive until cutover. |
+
+## Public cutover
+
+1. **Prepare without changing sales.** Follow the [release gates](release/README.md)
+   on reviewed `main` after green Repository static checks. Capture the
+   [provider baselines](regional-subscription-pricing-stores.md#annual-catalog-preflight)
+   and [Stripe inventory](stripe-subscriptions.md#annual-prices). Stage only the annual
+   draft where isolated from sale. Preserve all active prices, metadata, eligibility,
+   offers and availability. Leave the production cutoff unset.
+2. **Verify before scheduling.** Deploy backward-compatible verification, restoration
+   and renewal handling first. Require evidence for protected renewals, transfers,
+   trials and outstanding Checkout attempts across the boundary. Test the
+   [Apple](apple-subscriptions.md#ordinary-ios-purchase-acceptance),
+   [Play](google-play-subscriptions.md#runtime-and-real-device-acceptance-gates) and
+   [Stripe](stripe-subscriptions.md#annual-prices) flows where available. Record
+   checks that require activation as pending. Verify approvals, candidate builds,
+   localized listings, website offers, terms, reviewer access and cancellation paths.
+   Refresh [app listing drafts](app-store-connect-metadata.md) under the
+   [release-note policy](release/release-notes.md). Replace generic trial claims in
+   every locale with annual-only eligibility wherever a trial is mentioned.
+3. **Coordinate one authorized public release.** Only on explicit approval set the
+   [production cutoff](premium-entitlements.md#protected-subscriptions) through reviewed
+   CI/CD. Plan around store review, regional effective times, propagation, older clients
+   and cached offers. Require the price, allowance and trial shown to agree with the
+   provider and server at purchase. If that cannot be ensured, hold the cutover.
+   At the agreed boundary publish the release inputs above, retire only the monthly
+   introductory offers for new buyers, make annual and its eligible trial available, and
+   verify production offers switch together. Leave existing subscriptions alone.
+4. **Read back and monitor.** Check every market, period, trial and locale in fresh
+   provider reads and representative real storefronts. Verify new and existing
+   clients, the public quote, personalized usage, Restore, pending Checkout returns
+   and provider notifications. Record UTC times, versions and exceptions separately.
+   On disagreement stop affected new sales and reconcile from saved evidence. Preserve
+   completed purchases, renewals, trial promises, outstanding commitments and management.
+   Never move a cutoff after sales to reclassify buyers or rerun a writer blindly.
+
+The notes and localized sections below are **only for the existing monthly terms**.
 
 ## Canonical English App Review notes
 

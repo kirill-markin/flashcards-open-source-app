@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type pg from "pg";
 import { applyUserDatabaseScopeInExecutor, type DatabaseExecutor } from "../../database";
 import type { GoogleNotification } from "./notifications";
 import type { AccountKind } from "../limits";
@@ -22,13 +23,16 @@ export type StoredGooglePurchase = Readonly<{
   provider_status_raw: string | null;
   google_latest_order_id: string | null;
   google_last_paid_order_id: string | null;
+  google_paid_predecessor_order_id: string | null;
+  google_resubscribed_after_expiry: boolean;
+  google_deferred_base_plan_id: GooglePurchaseState["deferredBasePlanId"];
+  premium_terms_at: Date | null;
   google_acknowledgement_state: GoogleAcknowledgementState | null;
   google_verified_at: Date | null;
 }>;
 export type GooglePurchaseLink = Readonly<{
   purchaseToken: string;
   predecessorToken: string | null;
-  // Only unknown ancestors need provider data; stored links already establish their lineage.
   state: GooglePurchaseState | null;
 }>;
 export type LockedGooglePurchase = Readonly<{
@@ -40,8 +44,9 @@ export type LockedGooglePurchase = Readonly<{
 const purchaseColumns = `purchase_id, provider_purchase_id, auth.canonical_account_id(user_id) AS user_id,
   status, is_trial, will_renew,
   linked_from_purchase_id, invalidated_at, account_deleted_at, environment, until,
-  provider_status_raw, google_latest_order_id, google_last_paid_order_id, google_acknowledgement_state,
-  google_verified_at`;
+  provider_status_raw, google_latest_order_id, google_last_paid_order_id, google_paid_predecessor_order_id,
+  google_resubscribed_after_expiry, google_deferred_base_plan_id, premium_terms_at,
+  google_acknowledgement_state, google_verified_at`;
 
 export async function lockGoogleAccount(executor: DatabaseExecutor, userId: string): Promise<GoogleAccount | null> {
   await applyUserDatabaseScopeInExecutor(executor, { userId });
@@ -160,38 +165,112 @@ export async function lockGooglePurchaseOwners(
   return { previous, ancestors, accounts, ownerUserId };
 }
 
+type GooglePurchaseEvidence = Readonly<{
+  resubscribed: boolean; predecessorOrderId: string | null; paidOrderId: string | null;
+  termsAt: Date | null; deferredBasePlanId: GooglePurchaseState["deferredBasePlanId"];
+}>;
+
+function googlePurchaseEvidence(
+  state: GooglePurchaseState, previous: StoredGooglePurchase | null, predecessor: StoredGooglePurchase | null,
+): GooglePurchaseEvidence {
+  // Acknowledgement removes the expired-purchase context, but can leave the ownership link.
+  const resubscribed = state.outOfAppPurchaseContext !== null || previous?.google_resubscribed_after_expiry === true;
+  // An ownership link alone cannot reclassify an established first payment as a renewal.
+  const priorOrder = previous?.google_last_paid_order_id != null ? null
+    : predecessor?.google_last_paid_order_id ?? predecessor?.google_paid_predecessor_order_id ?? null;
+  const predecessorOrderId = resubscribed ? null : previous?.google_paid_predecessor_order_id
+    ?? (state.linkedPurchaseToken !== null || previous?.google_latest_order_id === priorOrder ? priorOrder : null);
+  const paidOrderId = state.paid && state.latestSuccessfulOrderId !== predecessorOrderId
+    ? state.latestSuccessfulOrderId : null;
+
+  // Play starts the replacement token at agreement time, while the old period is still in force.
+  const switched = state.completed && state.basePlanId === previous?.google_deferred_base_plan_id;
+  const deferredBasePlanId = switched ? null : state.deferredBasePlanId ?? previous?.google_deferred_base_plan_id ?? null;
+  // The predecessor may have switched plans since its last reconciliation.
+  const inheritedTerms = predecessor?.google_deferred_base_plan_id === state.basePlanId
+    ? null : predecessor?.premium_terms_at ?? null;
+  const periodTerms = deferredBasePlanId !== null && !resubscribed ? inheritedTerms : state.startedAt;
+  const termsAt = switched ? state.startedAt
+    : previous?.premium_terms_at ?? (state.completed ? periodTerms : null);
+  return { resubscribed, predecessorOrderId, paidOrderId, termsAt, deferredBasePlanId };
+}
+
+export function resolveGooglePurchaseEvidence(
+  state: GooglePurchaseState, locked: LockedGooglePurchase, predecessor: StoredGooglePurchase | null,
+): GooglePurchaseEvidence | null {
+  const { previous } = locked;
+  const evidence = googlePurchaseEvidence(state, previous, predecessor);
+  if (evidence.deferredBasePlanId === null || (state.status !== "active" && state.status !== "in_grace")
+    || previous?.status === "revoked" || previous?.invalidated_at != null) return evidence;
+
+  // A second replacement can arrive before we recorded the first switch. Any terms
+  // inherited before that switch belong to the previous period.
+  if (locked.ancestors[0]?.google_deferred_base_plan_id === state.basePlanId) {
+    if (predecessor?.google_deferred_base_plan_id != null || predecessor?.premium_terms_at == null) return null;
+    return { ...evidence, termsAt: predecessor.premium_terms_at };
+  }
+  return evidence.termsAt === null ? null : evidence;
+}
+
 async function invalidateGoogleAncestors(
   executor: DatabaseExecutor, state: GooglePurchaseState, lineage: ReadonlyArray<GooglePurchaseLink>,
-): Promise<void> {
-  for (const link of lineage.slice(1)) {
-    const ancestor = link.state;
+  ancestors: LockedGooglePurchase["ancestors"],
+): Promise<StoredGooglePurchase | null> {
+  let predecessor: StoredGooglePurchase | null = null;
+  for (let index = lineage.length - 1; index > 0; index -= 1) {
+    const link = lineage[index];
+    const previous = ancestors[index - 1];
+    // A competing writer may have reconciled this period after discovery.
+    const ancestor = previous?.premium_terms_at != null && previous.google_deferred_base_plan_id === null
+      ? null : link.state;
+    const evidence = ancestor === null ? null : googlePurchaseEvidence(ancestor, previous, predecessor);
     // A predecessor beyond Play's lookup window still needs a durable invalidation marker.
-    await executor.query(`INSERT INTO billing.purchases
+    const result: pg.QueryResult<StoredGooglePurchase> = await executor.query(`INSERT INTO billing.purchases
         (provider, provider_purchase_id, environment, kind, tier, status, is_trial, will_renew,
-         until, grace_until, provider_status_raw, linked_from_purchase_id, invalidated_at)
-        VALUES ('google', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, $8, $9, $10)
-        ON CONFLICT (provider, provider_purchase_id, environment) DO NOTHING`,
+         until, grace_until, provider_status_raw, linked_from_purchase_id, invalidated_at,
+         google_last_paid_order_id, google_paid_predecessor_order_id, premium_terms_at,
+         google_deferred_base_plan_id, google_resubscribed_after_expiry)
+        VALUES ('google', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        ON CONFLICT (provider, provider_purchase_id, environment) DO UPDATE SET
+          google_last_paid_order_id = COALESCE(billing.purchases.google_last_paid_order_id,
+            NULLIF(EXCLUDED.google_last_paid_order_id, billing.purchases.google_paid_predecessor_order_id)),
+          linked_from_purchase_id = COALESCE(billing.purchases.linked_from_purchase_id, EXCLUDED.linked_from_purchase_id),
+          premium_terms_at = EXCLUDED.premium_terms_at,
+          google_deferred_base_plan_id = EXCLUDED.google_deferred_base_plan_id,
+          invalidated_at = COALESCE(billing.purchases.invalidated_at, EXCLUDED.invalidated_at), updated_at = now()
+        RETURNING ${purchaseColumns}`,
     [link.purchaseToken, state.environment, ancestor?.status ?? "expired", ancestor?.isTrial ?? false,
       ancestor?.willRenew ?? false, ancestor?.until ?? null, ancestor?.graceUntil ?? null,
-      ancestor?.providerStatus ?? null, link.predecessorToken, state.verifiedAt]);
-    await executor.query(`UPDATE billing.purchases SET invalidated_at = COALESCE(invalidated_at, $3), updated_at = now()
-      WHERE provider = 'google' AND provider_purchase_id = $1 AND environment = $2`,
-    [link.purchaseToken, state.environment, state.verifiedAt]);
+      ancestor?.providerStatus ?? null, link.predecessorToken, state.verifiedAt,
+      evidence?.paidOrderId ?? null, evidence?.predecessorOrderId ?? null,
+      evidence?.termsAt ?? previous?.premium_terms_at ?? null,
+      evidence === null ? previous?.google_deferred_base_plan_id ?? null : evidence.deferredBasePlanId,
+      evidence?.resubscribed ?? false]);
+    predecessor = result.rows[0];
   }
+  return predecessor;
 }
 
 export async function persistGooglePurchase(
   executor: DatabaseExecutor, state: GooglePurchaseState, lineage: ReadonlyArray<GooglePurchaseLink>,
   locked: LockedGooglePurchase, presentingUserId: string | null,
 ): Promise<StoredGooglePurchase> {
-  if (state.completed) await invalidateGoogleAncestors(executor, state, lineage);
+  const predecessor = state.completed ? await invalidateGoogleAncestors(executor, state, lineage, locked.ancestors)
+    : locked.ancestors[0] ?? null;
+  const evidence = resolveGooglePurchaseEvidence(state, locked, predecessor);
+  if (evidence === null) {
+    throw new GoogleBillingError("GOOGLE_DEFERRED_TERMS_UNRESOLVED", true, null,
+      "Google Play has not confirmed the current period of the previous subscription. Retry the same purchase.");
+  }
+  const { paidOrderId, predecessorOrderId, termsAt, deferredBasePlanId, resubscribed } = evidence;
   const result = await executor.query<StoredGooglePurchase>(`
     INSERT INTO billing.purchases
       (provider, provider_purchase_id, environment, kind, tier, user_id, status, is_trial,
        will_renew, until, grace_until, provider_status_raw, linked_from_purchase_id,
        google_verified_at, google_last_attempt_at, google_acknowledgement_state, google_latest_order_id,
-       google_last_paid_order_id)
-    VALUES ('google', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, $8, $9, $10, $12, $12, $13, $14, $15)
+       google_last_paid_order_id, premium_terms_at, google_paid_predecessor_order_id,
+       google_deferred_base_plan_id, google_resubscribed_after_expiry)
+    VALUES ('google', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, $8, $9, $10, $12, $12, $13, $14, $15, $16, $17, $18, $19)
     ON CONFLICT (provider, provider_purchase_id, environment) DO UPDATE SET
       previous_user_id = CASE WHEN billing.purchases.user_id IS DISTINCT FROM EXCLUDED.user_id
         THEN billing.purchases.user_id ELSE billing.purchases.previous_user_id END,
@@ -203,18 +282,22 @@ export async function persistGooglePurchase(
       provider_status_raw = EXCLUDED.provider_status_raw,
       linked_from_purchase_id = EXCLUDED.linked_from_purchase_id,
       account_deleted_at = CASE WHEN $11::text IS NOT NULL THEN NULL ELSE billing.purchases.account_deleted_at END,
+      premium_terms_at = EXCLUDED.premium_terms_at,
+      google_deferred_base_plan_id = EXCLUDED.google_deferred_base_plan_id,
+      google_resubscribed_after_expiry = EXCLUDED.google_resubscribed_after_expiry,
       google_verified_at = EXCLUDED.google_verified_at,
       google_last_attempt_at = EXCLUDED.google_last_attempt_at,
       google_acknowledgement_state = EXCLUDED.google_acknowledgement_state,
       google_latest_order_id = EXCLUDED.google_latest_order_id,
       google_last_paid_order_id = COALESCE(EXCLUDED.google_last_paid_order_id, billing.purchases.google_last_paid_order_id),
+      google_paid_predecessor_order_id = EXCLUDED.google_paid_predecessor_order_id,
       google_reconcile_stopped_at = NULL,
       updated_at = now()
     RETURNING ${purchaseColumns}`,
   [state.purchaseToken, state.environment, locked.ownerUserId, state.status, state.isTrial, state.willRenew,
     state.until, state.graceUntil, state.providerStatus, lineage[0].predecessorToken, presentingUserId,
     state.verifiedAt, state.acknowledgementState, state.latestSuccessfulOrderId,
-    state.paid ? state.latestSuccessfulOrderId : null]);
+    paidOrderId, termsAt, predecessorOrderId, deferredBasePlanId, resubscribed]);
   const purchase = result.rows[0];
   if (state.completed && purchase.invalidated_at === null && purchase.status !== "revoked"
     && purchase.account_deleted_at === null && locked.accounts.some((account) => account.userId === purchase.user_id)) {
@@ -228,7 +311,8 @@ export async function persistGooglePurchase(
         trial_consumed_at = LEAST(billing.user_billing_state.trial_consumed_at, EXCLUDED.trial_consumed_at),
         ever_purchased_at = LEAST(billing.user_billing_state.ever_purchased_at, EXCLUDED.ever_purchased_at),
         updated_at = now()`,
-    [purchase.user_id, state.isTrial ? state.startedAt ?? state.verifiedAt : null, state.paid ? state.verifiedAt : null]);
+    [purchase.user_id, state.isTrial && state.deferredBasePlanId === null ? state.startedAt ?? state.verifiedAt : null,
+      paidOrderId === null ? null : state.verifiedAt]);
   }
   return purchase;
 }

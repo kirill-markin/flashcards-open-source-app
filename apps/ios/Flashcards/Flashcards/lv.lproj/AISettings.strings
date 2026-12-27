@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Zulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1000 MI ziņojumu mēnesī un pielāgoti stili. Sinhronizācija visiem ir bez maksas.";
 "premium.aiLimit.title" = "Sasniegts MI ziņojumu limits";
 
 "settings.theme.title" = "Motīvs";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS katru ikonas maiņu apstiprina ar brīdinājumu.";
 
 "premium.apple.monthlyProduct" = "%@ · Katru mēnesi";
+"premium.apple.annualProduct" = "%@ · Katru gadu";
 "premium.apple.renewal" = "Automātiska atjaunošana. Pārvaldiet vai atceliet App Store abonementos.";
 "premium.apple.trial" = "%@ bez maksas, pēc tam";
 "premium.apple.loadFailed" = "Neizdevās ielādēt App Store piedāvājumu. Pārbaudiet savienojumu un mēģiniet vēlreiz.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Ar Premium — viens ziņojums mēnesī";
 "premium.aiResult.messageHint.other" = "Ar Premium mēnesī var nosūtīt līdz %@ ziņojumiem";
 "premium.apple.monthlyPrice" = "%@ mēnesī";
+"premium.apple.annualPrice" = "%@ gadā";
+"premium.apple.monthlyEquivalent" = "Aptuveni %@ mēnesī";
+"premium.apple.annualSavings" = "Salīdzinājumā ar 12 ikmēneša maksājumiem ietaupīsiet %@.";
 "premium.apple.chargeToday" = "Šodien maksāsiet %@.";
 "premium.apple.renewsOn" = "Abonementa atjaunošanas datums — %@.";
 "premium.apple.trialTerms" = "%1$@ bez maksas, pēc tam no %3$@ — %2$@ mēnesī.";
+"premium.apple.annualTrialTerms" = "%1$@ bez maksas, pēc tam no %3$@ — %2$@ gadā.";
+"premium.apple.termsChanged" = "Piedāvājums ir mainījies. Pirms pirkuma pārbaudiet pašreizējo cenu un nosacījumus.";
 "premium.apple.noPurchases" = "Nav atjaunojamu pirkumu.";
 "premium.apple.stylesUnavailable" = "App Store nevar iegādāties stilus uz visiem laikiem.";
 "premium.apple.subscriptionUnavailable" = "Premium abonements nav pieejams App Store.";

@@ -1,5 +1,5 @@
 import { ApiContractError, parseObject } from "../apiContracts/core";
-import { parseStripeProduct, parseStripeSessionId, parseStripeUuid, type StripeProduct } from "../apiContracts/stripeBilling";
+import { readPremiumPeriod, parseStripeProduct, parseStripeSessionId, parseStripeUuid, type StripeProduct } from "../apiContracts/stripeBilling";
 import { getAppConfig } from "../config";
 import { settingsSubscriptionRoute } from "../routes";
 import { getLoadedTranslationCatalog, type TranslationKey, type TranslationMessages } from "./catalog";
@@ -68,7 +68,7 @@ export function rememberCheckoutLocale(storageKey: string, userId: string, inten
 // The locale provider boots before the account. A clean URL needs this tab's reference.
 // A provider return can open in another tab, but identifies one exact saved reservation.
 function readCheckoutLocale(query: URLSearchParams): Locale | null {
-  if (query.has("offer") || query.has("premium") || query.has("portal") || query.has("premium_checkout_token")) return null;
+  if (readPremiumPeriod(query) !== null || query.has("offer") || query.has("premium") || query.has("portal") || query.has("premium_checkout_token")) return null;
   try {
     const returning = query.has("checkout") || query.has("checkout_attempt_id") || query.has("checkout_session_id") || query.has("product");
     if (!returning) {
@@ -127,7 +127,7 @@ function readWebsiteEntry(): Readonly<{ locale: Locale; checkout: boolean }> | n
   const styles = query.getAll("offer").length === 1 && query.get("offer") === "styles";
   const returning = query.getAll("premium").length === 1 && query.get("premium") === "checkout"
     && query.getAll("premium_checkout_token").length === 1 && Boolean(query.get("premium_checkout_token"));
-  const checkout = subscription && (styles || returning);
+  const checkout = subscription && (styles || returning || readPremiumPeriod(query) !== null);
   return { locale, checkout };
 }
 

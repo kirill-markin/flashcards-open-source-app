@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Zulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1.000 de mesaje AI pe lună și stiluri personalizate. Sincronizarea este gratuită pentru toată lumea.";
 "premium.aiLimit.title" = "Ai atins limita de mesaje AI";
 
 "settings.theme.title" = "Temă";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS confirmă fiecare schimbare a pictogramei printr-o alertă.";
 
 "premium.apple.monthlyProduct" = "%@ · Lunar";
+"premium.apple.annualProduct" = "%@ · Anual";
 "premium.apple.renewal" = "Reînnoire automată. Gestionează sau anulează din abonamentele App Store.";
 "premium.apple.trial" = "%@ gratuit, apoi";
 "premium.apple.loadFailed" = "Oferta App Store nu a putut fi încărcată. Verifică conexiunea și încearcă din nou.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Cu Premium ai un mesaj pe lună";
 "premium.aiResult.messageHint.other" = "Cu Premium, limita lunară de mesaje ajunge la %@";
 "premium.apple.monthlyPrice" = "%@ pe lună";
+"premium.apple.annualPrice" = "%@ pe an";
+"premium.apple.monthlyEquivalent" = "Aproximativ %@ pe lună";
+"premium.apple.annualSavings" = "Economisești %@ față de 12 plăți lunare.";
 "premium.apple.chargeToday" = "Astăzi plătești %@.";
 "premium.apple.renewsOn" = "Abonamentul se reînnoiește pe %@.";
 "premium.apple.trialTerms" = "%1$@ gratuit, apoi %2$@ pe lună începând cu %3$@.";
+"premium.apple.annualTrialTerms" = "%1$@ gratuit, apoi %2$@ pe an începând cu %3$@.";
+"premium.apple.termsChanged" = "Oferta s-a schimbat. Verifică prețul și condițiile actuale înainte de a cumpăra.";
 "premium.apple.noPurchases" = "Nu există achiziții de restaurat.";
 "premium.apple.stylesUnavailable" = "Achiziția de stiluri pe viață nu este disponibilă în App Store.";
 "premium.apple.subscriptionUnavailable" = "Abonamentul Premium nu este disponibil în App Store.";

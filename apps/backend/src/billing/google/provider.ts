@@ -4,7 +4,7 @@ import { GoogleHistoryResponseInvalidError, readGoogleOrder, type GoogleOrder } 
 import { nativeStylesProductId } from "../oneTime/store";
 import { loadGoogleAuthClient } from "./config";
 import {
-  GoogleBillingError, GoogleResponseInvalidError, googleBasePlanId, googlePackageName, googleProductId, googleTrialOfferId,
+  GoogleBillingError, GoogleResponseInvalidError, googleBasePlanIds, googlePackageName, googleProductId, googleTrialOfferId,
   GoogleExpiredSubscriptionLookup, googleStylesOptionId, type GoogleOfferPhase, type GooglePurchaseState, type GoogleStylesState,
 } from "./contracts";
 
@@ -74,12 +74,18 @@ const subscriptionSchema = z.object({
     productId: z.literal(googleProductId),
     expiryTime: timestampSchema.optional(),
     latestSuccessfulOrderId: z.string().min(1).optional(),
-    autoRenewingPlan: z.object({ autoRenewEnabled: z.boolean().optional(), recurringPrice: moneySchema.optional() }),
-    offerDetails: z.object({ basePlanId: z.literal(googleBasePlanId), offerId: z.literal(googleTrialOfferId).optional() }),
+    prepaidPlan: z.never().optional(),
+    autoRenewingPlan: z.object({
+      autoRenewEnabled: z.boolean().optional(), recurringPrice: moneySchema.optional(), installmentDetails: z.never().optional(),
+    }),
+    offerDetails: z.object({ basePlanId: z.enum(googleBasePlanIds), offerId: z.literal(googleTrialOfferId).optional() }),
+    deferredItemReplacement: z.object({ productId: z.literal(googleProductId) }).optional(),
     offerPhase: phaseSchema.optional(),
-  })).length(1),
+  }).refine((item) => item.offerPhase?.freeTrial === undefined || item.offerDetails.offerId === googleTrialOfferId,
+    { path: ["offerDetails", "offerId"] })).min(1).max(2),
 });
 type GoogleSubscription = z.infer<typeof subscriptionSchema>;
+type GoogleLineItem = GoogleSubscription["lineItems"][number];
 // CANCEL_SURVEY_REASON_UNSPECIFIED and any value Play adds later stay unrecorded rather than failing
 // the verification the answer rides on.
 const cancelSurveyReasons: ReadonlyMap<string, ProductAnalyticsCancellationSurveyReason> = new Map<
@@ -144,8 +150,31 @@ async function callGoogle<Result>(operation: string, callback: () => Promise<Res
   }
 }
 
-function offerPhase(subscription: GoogleSubscription): GoogleOfferPhase {
-  const phase = subscription.lineItems[0].offerPhase;
+function subscriptionItems(subscription: GoogleSubscription, verifiedAt: Date): Readonly<{
+  item: GoogleLineItem; deferred: GoogleLineItem | null;
+}> {
+  const [first, second] = subscription.lineItems;
+  if (second === undefined) return { item: first, deferred: null };
+
+  // A deferred switch transfers the current period to a new token. Play can keep both
+  // lines after the switch, with the old line expired. Their order has no significance.
+  if (subscription.linkedPurchaseToken !== undefined && first.offerDetails.basePlanId !== second.offerDetails.basePlanId) {
+    for (const [current, other] of [[first, second], [second, first]]) {
+      if (current.expiryTime === undefined || other.deferredItemReplacement !== undefined) continue;
+      if (current.deferredItemReplacement !== undefined && other.expiryTime === undefined
+        && other.latestSuccessfulOrderId === undefined) {
+        return { item: current, deferred: other };
+      }
+      if (current.deferredItemReplacement === undefined && other.expiryTime !== undefined
+        && Date.parse(other.expiryTime) <= verifiedAt.getTime() && Date.parse(other.expiryTime) < Date.parse(current.expiryTime)) {
+        return { item: current, deferred: null };
+      }
+    }
+  }
+  throw new GoogleResponseInvalidError(["lineItems"], "Google Premium replacement has no unambiguous current period.");
+}
+
+function offerPhase(phase: GoogleLineItem["offerPhase"]): GoogleOfferPhase {
   if (phase?.freeTrial !== undefined) return "free_trial";
   if (phase?.basePrice !== undefined) return "base_price";
   if (phase?.introductoryPrice !== undefined) return "introductory_price";
@@ -154,17 +183,16 @@ function offerPhase(subscription: GoogleSubscription): GoogleOfferPhase {
 }
 
 function purchaseState(purchaseToken: string, subscription: GoogleSubscription, verifiedAt: Date): GooglePurchaseState {
-  const item = subscription.lineItems[0];
+  const { item, deferred } = subscriptionItems(subscription, verifiedAt);
   const providerStatus = subscription.subscriptionState;
   const completed = providerStatus !== "SUBSCRIPTION_STATE_PENDING"
     && providerStatus !== "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED";
   const until = item.expiryTime === undefined ? null : new Date(item.expiryTime);
-  const currentPhase = offerPhase(subscription);
+  const currentPhase = offerPhase(item.offerPhase);
   if (completed && (until === null || subscription.startTime === undefined)) {
     throw new GoogleBillingError("GOOGLE_RESPONSE_INVALID", false, null,
       "Google completed subscription is missing startTime or expiryTime.");
   }
-  // CANCELED only stops renewal: access runs to expiryTime (docs/premium-entitlements.md, "Access status").
   const grantsAccess = providerStatus === "SUBSCRIPTION_STATE_ACTIVE"
     || providerStatus === "SUBSCRIPTION_STATE_CANCELED" || providerStatus === "SUBSCRIPTION_STATE_IN_GRACE_PERIOD";
   if (grantsAccess && currentPhase === "unknown") {
@@ -181,7 +209,8 @@ function purchaseState(purchaseToken: string, subscription: GoogleSubscription, 
   const canceled = subscription.canceledStateContext;
   const surveyReason = canceled?.userInitiatedCancellation?.cancelSurveyResult?.reason;
   return {
-    purchaseToken, productId: googleProductId, basePlanId: googleBasePlanId, offerId: item.offerDetails.offerId ?? null,
+    purchaseToken, productId: item.productId, basePlanId: item.offerDetails.basePlanId,
+    deferredBasePlanId: deferred?.offerDetails.basePlanId ?? null, offerId: item.offerDetails.offerId ?? null,
     price: price === undefined ? null : {
       amountMicros: Number(price.units ?? "0") * 1_000_000 + Math.round((price.nanos ?? 0) / 1000),
       currency: price.currencyCode,
@@ -189,12 +218,12 @@ function purchaseState(purchaseToken: string, subscription: GoogleSubscription, 
     status: inGrace ? "in_grace" : active ? "active" : "expired", providerStatus, environment, currentPhase,
     isTrial: currentPhase === "free_trial",
     // Play omits default values, so a missing autoRenewEnabled is false.
-    willRenew: item.autoRenewingPlan.autoRenewEnabled === true && providerStatus !== "SUBSCRIPTION_STATE_CANCELED",
+    willRenew: (deferred ?? item).autoRenewingPlan.autoRenewEnabled === true && providerStatus !== "SUBSCRIPTION_STATE_CANCELED",
     autorenewDisabledReason: canceled?.userInitiatedCancellation !== undefined ? "voluntary"
       : canceled?.systemInitiatedCancellation !== undefined ? "billing_error" : "unknown",
     cancellationSurveyReason: surveyReason === undefined ? null : cancelSurveyReasons.get(surveyReason) ?? null,
     // A failed first post-trial charge can enter grace with the trial's last successful order.
-    paid: environment === "production" && active && currentPhase === "base_price"
+    paid: environment === "production" && active && deferred === null && currentPhase === "base_price"
       && positivePrice && item.latestSuccessfulOrderId !== undefined,
     completed, until, graceUntil: inGrace ? until : null,
     startedAt: subscription.startTime === undefined ? null : new Date(subscription.startTime), verifiedAt,
@@ -302,7 +331,7 @@ export class GoogleProvider {
     const subscription = subscriptionSchema.safeParse(response.data);
     if (!subscription.success) {
       throw new GoogleResponseInvalidError(subscription.error.issues.map((issue) => issue.path.join(".")),
-        "Google response must contain one premium/monthly auto-renewing subscription with valid state, acknowledgement and offer fields.");
+        "Expected an auto-renewing monthly or annual Google Premium subscription with valid state, acknowledgement and offer fields.");
     }
     return purchaseState(token, subscription.data, new Date());
   }

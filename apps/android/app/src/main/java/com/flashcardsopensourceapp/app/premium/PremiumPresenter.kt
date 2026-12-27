@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewPaywallTrigger
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSubscriptionPeriod
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
@@ -62,6 +63,7 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         private set
     var entitlement: CloudEntitlement? by mutableStateOf(null)
         private set
+    var selectedPeriod by mutableStateOf<AnalyticsSubscriptionPeriod?>(null)
     private var hasReportedOpened = false
     var hasReportedShown: Boolean = false
         private set
@@ -183,6 +185,7 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         onFeatureResult = null
         reason = null
         presentation = null
+        selectedPeriod = null
         hasReportedOpened = false
         hasReportedShown = false
         confirmedAiLimit = false

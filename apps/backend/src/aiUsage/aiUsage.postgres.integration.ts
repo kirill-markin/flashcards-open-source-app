@@ -273,6 +273,24 @@ test("the monthly allowance counts this UTC month's chat messages and refuses th
       assert.equal(exhausted.usage.usedMessages, 7);
       assert.equal(exhausted.usage.remainingMessages, 0);
 
+      await fixture.ownerPool.query(
+        `INSERT INTO billing.purchases (provider, provider_purchase_id, kind, user_id, tier, status,
+           environment, premium_terms_at, until)
+         VALUES ('google', $1, 'subscription', $2, 'premium', 'active', 'sandbox', $3, '2027-09-15')`,
+        [randomUUID(), fixture.userId, now],
+      );
+      const premium = await resolveAiUsageAllowance(fixture.userId, "account", now);
+      assert.equal(premium.monthlyMessages, 100);
+      assert.equal((await loadAiUsageStatus(fixture.userId, "account", now)).usage.remainingMessages, 93);
+      for (let index = 7; index < premium.monthlyMessages; index += 1) {
+        await appendAiUsageEvent(createChatUsageEvent(
+          fixture.userId, fixture.workspaceId, now, `premium-${index}`, createCounters({ inputTokens: 1 }),
+        ));
+      }
+      await assert.rejects(() => assertAiUsageAllowanceNotReached(premium, fixture.userId, now),
+        { statusCode: 429, code: aiLimitReachedCode });
+      assert.equal((await loadAiUsageStatus(fixture.userId, "account", now)).usage.remainingMessages, 0);
+
       // The window moves with the clock rather than with the rows: the next UTC month starts clear.
       await assertAiUsageAllowanceNotReached(
         allowance,
@@ -280,6 +298,7 @@ test("the monthly allowance counts this UTC month's chat messages and refuses th
         new Date("2026-10-01T00:00:00.000Z"),
       );
     } finally {
+      await fixture.ownerPool.query("DELETE FROM billing.purchases WHERE user_id = $1", [fixture.userId]);
       await deleteStoredRows(fixture);
     }
   });

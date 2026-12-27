@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -49,10 +50,14 @@ import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionFailure as Fa
 import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionFailurePhase as Phase
 import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionOfferState
 import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionOperationState as Operation
+import com.flashcardsopensourceapp.app.store.PremiumQuote
+import com.flashcardsopensourceapp.app.store.annualOfferMessages
+import com.flashcardsopensourceapp.app.store.offersFor
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallChoice
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallFailureReason
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallPresentation
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPurchaseOfferType
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPremiumPrices
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSubscriptionPeriod as Period
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePlayProduct
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -82,13 +87,15 @@ internal fun PremiumStoreOffer(
     draft: StylePreviewDraft?,
     usage: PremiumUsage,
     canLaunch: () -> Boolean,
-    onPriceVisible: ((AnalyticsPurchaseOfferType?) -> Unit)?,
-    onChoice: (AnalyticsPaywallChoice, AnalyticsPurchaseOfferType?) -> Unit
+    onSelection: (PremiumQuote?) -> Unit,
+    onPriceVisible: ((PremiumQuote?, AnalyticsPremiumPrices?) -> Unit)?,
+    onChoice: (AnalyticsPaywallChoice, PremiumQuote?) -> Unit
 ) {
     val connector = appGraph.googlePlaySubscriptionConnector
     val subscription by connector.offer.collectAsStateWithLifecycle()
     val styles by connector.stylesOffer.collectAsStateWithLifecycle()
     val operation by connector.operation.collectAsStateWithLifecycle()
+    val offerRefresh by connector.offerRefresh.collectAsStateWithLifecycle()
     val pending by connector.pendingProducts.collectAsStateWithLifecycle()
     val source = appGraph.premiumAiUsage
     val owner = source.billingIdentity()
@@ -106,18 +113,25 @@ internal fun PremiumStoreOffer(
     }
     LaunchedEffect(connector, presentation) { connector.loadOffer() }
 
-    val monthly = (subscription as? GooglePlaySubscriptionOfferState.Available)?.offer
-    val monthlyLoading = subscription == GooglePlaySubscriptionOfferState.Loading ||
+    val allowance = usage.status?.premiumAiMonthlyMessages
+    val offers = subscription.offersFor(allowance)
+    val quotes = offers.mapValues { it.value.quote }
+    val presenter = appGraph.premiumPresenter
+    val period = presenter.selectedPeriod ?: if (Period.ANNUAL in offers) Period.ANNUAL else Period.MONTHLY
+    val selected = offers[period]
+    val quote = selected?.quote
+    val subscriptionLoading = subscription == GooglePlaySubscriptionOfferState.Loading ||
         subscription == GooglePlaySubscriptionOfferState.NotLoaded
-    val monthlyDetails = monthly?.takeIf { GooglePlayProduct.PREMIUM in products }?.let {
-        premiumOfferDetails(it, resources, today)
+    val visible: (() -> Unit)? = onPriceVisible?.let { report ->
+        { report(quote, quote?.displayedPrices(quotes)) }
     }
-    val appOpen = appGraph.premiumPresenter.appOpenOffer
+    SideEffect { onSelection(quote) }
+    val appOpen = presenter.appOpenOffer
     if (appOpen != null && appOpen.presentation == presentation) {
-        val noMonthlyPrice = monthlyDetails == null && !monthlyLoading
+        val noPremiumPrice = offers.isEmpty() && !subscriptionLoading
         val noStylesPrice = styles is GooglePlayStylesOfferState.Failed || styles == GooglePlayStylesOfferState.Unavailable
         SideEffect {
-            appOpen.loadingFailure = if (noMonthlyPrice && noStylesPrice) AnalyticsPaywallFailureReason.PRICE else null
+            appOpen.loadingFailure = if (noPremiumPrice && noStylesPrice) AnalyticsPaywallFailureReason.PRICE else null
         }
     }
 
@@ -137,13 +151,46 @@ internal fun PremiumStoreOffer(
             loading = styles == GooglePlayStylesOfferState.Loading || styles == GooglePlayStylesOfferState.NotLoaded
             problem = R.string.premium_styles_unavailable
         } else {
-            offer = monthly
-            details = monthlyDetails
-            loading = monthlyLoading
+            if (usage.status == null) return@PremiumPlans
+            offer = selected
+            details = quote?.let { premiumOfferDetails(it, resources, today) }
+            loading = subscriptionLoading
             problem = when {
-                monthly != null -> R.string.premium_offer_terms_unavailable
+                subscription is GooglePlaySubscriptionOfferState.Available -> R.string.premium_offer_terms_unavailable
                 subscription is GooglePlaySubscriptionOfferState.Failed -> R.string.premium_store_unavailable
                 else -> R.string.premium_offer_unavailable
+            }
+        }
+        val showPeriods = !isStyles && offers.isNotEmpty() && (allowance == annualOfferMessages || selected == null)
+        if (showPeriods) {
+            PremiumPeriodOptions(
+                quotes, period, enabled = !requesting,
+                onSelect = { if (!requesting) presenter.selectedPeriod = it },
+                onVisible = visible
+            )
+        }
+        if (!loading && (offer == null || showPeriods && quotes.size < Period.entries.size)) {
+            if (!showPeriods) {
+                Text(
+                    stringResource(problem),
+                    modifier = Modifier.testTag("${tag}_offer_unavailable"),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            TextButton(
+                onClick = {
+                    if (connector.offerRefresh.value == null) {
+                        if (!isStyles && !showPeriods) usage.retry()
+                        connector.loadOffer()
+                    }
+                },
+                enabled = !requesting && offerRefresh == null,
+                modifier = Modifier.testTag("${tag}_offer_retry")
+            ) {
+                if (offerRefresh != null) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+                Text(stringResource(if (offerRefresh == null) R.string.premium_retry_offer else R.string.premium_offer_loading))
             }
         }
         when {
@@ -155,33 +202,35 @@ internal fun PremiumStoreOffer(
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 Text(stringResource(R.string.premium_offer_loading))
             }
-            offer == null || details == null -> {
-                Text(
-                    stringResource(problem),
-                    modifier = Modifier.testTag("${tag}_offer_unavailable"),
-                    color = MaterialTheme.colorScheme.error
-                )
-                TextButton(onClick = { connector.loadOffer() }, modifier = Modifier.testTag("${tag}_offer_retry")) {
-                    Text(stringResource(R.string.premium_retry_offer))
-                }
-            }
-            else -> {
+            offer != null && details != null -> {
                 val canBuy = activity != null && owner != null && !requesting && canLaunch() &&
                     (isStyles || usage.status != null) && !operation.blocks(product, owner, pending)
                 val buy = {
                     if (activity != null && owner != null && !requesting && canLaunch() &&
-                        appGraph.premiumPresenter.isCurrent(presentation) && source.billingIdentity() == owner &&
+                        presenter.isCurrent(presentation) && source.billingIdentity() == owner &&
+                        (isStyles || presenter.selectedPeriod == null || presenter.selectedPeriod == period) &&
                         !connector.operation.value.blocks(product, owner, connector.pendingProducts.value)
                     ) {
                         requesting = true
-                        onChoice(if (isStyles) AnalyticsPaywallChoice.STYLES else AnalyticsPaywallChoice.PREMIUM, details.offerType)
+                        if (isStyles) {
+                            onChoice(AnalyticsPaywallChoice.STYLES, null)
+                        } else {
+                            presenter.selectedPeriod = checkNotNull(quote).period
+                            onChoice(AnalyticsPaywallChoice.PREMIUM, quote)
+                        }
                         val preparation = purchaseOffer(
                             appGraph, activity, offer, presentation, analyticsSurface, today,
-                            draft, owner
+                            draft, owner, allowance
                         ) { checkoutScope.coroutineContext.job.isActive && canLaunch() }
                         checkoutScope.launch {
                             preparation.join()
                             requesting = false
+                            val refreshUsage = when (val result = connector.operation.value) {
+                                is Operation.Failed -> result.identity == owner && result.failure == Failure.OFFER_CHANGED
+                                is Operation.Complete -> result.identity == owner
+                                else -> false
+                            }
+                            if (!isStyles && refreshUsage) usage.retry()
                         }
                     }
                     Unit
@@ -192,7 +241,8 @@ internal fun PremiumStoreOffer(
                 ) {
                     stringResource(R.string.premium_retry) + " · " + details.purchaseLabel
                 } else details.purchaseLabel
-                PremiumPlanPurchase(details, tag, label, product == primary, canBuy, onPriceVisible, buy)
+                if (!showPeriods) PremiumPrice(details, tag, visible)
+                PremiumPlanPurchase(details, tag, label, product == primary, canBuy, visible, buy)
             }
         }
     }
@@ -246,12 +296,18 @@ internal fun PremiumPlanPurchase(
     label: String,
     primary: Boolean,
     canBuy: Boolean,
-    onPriceVisible: ((AnalyticsPurchaseOfferType?) -> Unit)?,
+    onPriceVisible: (() -> Unit)?,
     buy: () -> Unit
 ) {
-    OfferPrice(details, tag, onPriceVisible)
+    details.chargeToday?.let { Text(it, modifier = Modifier.observePrice(it, details.formattedPrice, onPriceVisible)) }
+    Text(
+        details.terms,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("${tag}_renewal_terms").observePrice(details.terms, details.formattedPrice, onPriceVisible)
+    )
     val button = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("${tag}_purchase")
-        .observePrice(label, details, onPriceVisible)
+        .observePrice(label, details.formattedPrice, onPriceVisible)
     if (primary) {
         Button(onClick = buy, enabled = canBuy, modifier = button) {
             Text(label, textAlign = TextAlign.Center)
@@ -264,35 +320,29 @@ internal fun PremiumPlanPurchase(
 }
 
 @Composable
-private fun Modifier.observePrice(
+internal fun Modifier.observePrice(
     text: String,
-    details: PremiumOfferDetails,
-    onVisible: ((AnalyticsPurchaseOfferType?) -> Unit)?
+    formattedPrice: String,
+    onVisible: (() -> Unit)?
 ): Modifier {
-    if (!text.contains(details.formattedPrice)) return this
+    if (!text.contains(formattedPrice)) return this
     var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(visible, onVisible != null, details) {
-        if (visible && onVisible != null) {
+    val report by rememberUpdatedState(onVisible)
+    LaunchedEffect(visible, onVisible != null, text) {
+        if (visible && report != null) {
             withFrameNanos { }
-            if (visible) onVisible(details.offerType)
+            if (visible) report?.invoke()
         }
     }
     return onVisibilityChanged(minFractionVisible = 0.9f) { visible = it }
 }
 
 @Composable
-private fun OfferPrice(details: PremiumOfferDetails, tag: String, onVisible: ((AnalyticsPurchaseOfferType?) -> Unit)?) {
+internal fun PremiumPrice(details: PremiumOfferDetails, tag: String, onVisible: (() -> Unit)?) {
     Text(
         details.price,
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.testTag("${tag}_price").observePrice(details.price, details, onVisible)
-    )
-    details.chargeToday?.let { Text(it, modifier = Modifier.observePrice(it, details, onVisible)) }
-    Text(
-        details.terms,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.testTag("${tag}_renewal_terms").observePrice(details.terms, details, onVisible)
+        modifier = Modifier.testTag("${tag}_price").observePrice(details.price, details.formattedPrice, onVisible)
     )
 }
 
@@ -305,10 +355,12 @@ private fun purchaseOffer(
     today: LocalDate,
     draft: StylePreviewDraft?,
     owner: GoogleBillingIdentity,
+    allowance: Int?,
     isSheetActive: () -> Boolean
 ): Job = appGraph.googlePlaySubscriptionConnector.purchase(
     activity = activity,
     displayedOffer = offer,
+    premiumAiMonthlyMessages = allowance,
     analyticsSurface = analyticsSurface,
     presentation = presentation,
     isAlreadyCovered = when (offer.product) {
@@ -377,6 +429,7 @@ internal fun PremiumBillingActions(
     onRefreshEntitlement: () -> Job?
 ) {
     val operation by connector.operation.collectAsStateWithLifecycle()
+    val offerRefresh by connector.offerRefresh.collectAsStateWithLifecycle()
     val pending by connector.pendingProducts.collectAsStateWithLifecycle()
     val settings = source.settings.collectAsStateWithLifecycle().value
     val configuration = source.configuration.collectAsStateWithLifecycle().value
@@ -408,7 +461,8 @@ internal fun PremiumBillingActions(
             color = if (state is Operation.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("premium_billing_status")
         )
-        if (busy) CircularProgressIndicator(modifier = Modifier.testTag("premium_billing_loading"))
+        val reloadingOffer = state is Operation.Failed && state.failure == Failure.OFFER_CHANGED && offerRefresh != null
+        if (busy || reloadingOffer) CircularProgressIndicator(modifier = Modifier.testTag("premium_billing_loading"))
         if (state is Operation.Failed &&
             (state.phase != Phase.PURCHASE_PREPARATION || state.failure == Failure.OFFER_CHANGED)
         ) {
@@ -422,7 +476,7 @@ internal fun PremiumBillingActions(
                         }
                     }
                 },
-                enabled = !busy,
+                enabled = !busy && !reloadingOffer,
                 modifier = Modifier.fillMaxWidth().testTag("premium_billing_retry")
             ) { Text(stringResource(R.string.premium_retry)) }
         }

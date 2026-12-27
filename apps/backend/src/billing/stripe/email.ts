@@ -46,10 +46,13 @@ function buildRequest(notice: StripeEmailNotice, email: string, locale: string):
     "Billing email requires a valid RESEND_FROM_EMAIL in the HTTP backend runtime.");
   const copy = stripeEmailCopy(locale);
   const template = notice.kind === "trial" ? "trialReminder" : notice.kind === "payment" ? "paymentReceipt" : "refundReceipt";
+  const body = copy[`email.${template}Body`];
+  const message = notice.period === "monthly" ? body
+    : notice.kind === "trial" ? copy["email.annualTrialReminderBody"] : `${copy["subscription.annualPlan"]}\n\n${body}`;
   const date = notice.trialEnd === null ? "" : new Intl.DateTimeFormat(locale, {
     dateStyle: "full", timeStyle: "long", timeZone: "UTC",
   }).format(new Date(notice.trialEnd * 1000));
-  const text = copy[`email.${template}Body`].replaceAll("{price}", formatAmount(notice, locale))
+  const text = message.replaceAll("{price}", formatAmount(notice, locale))
     .replaceAll("{date}", date).replaceAll("{url}", notice.url);
   const request = requestSchema.safeParse({ from: `Nibomo <${sender.data}>`, to: [email],
     subject: copy[`email.${template}Subject`], text });
@@ -188,7 +191,7 @@ async function deliverNotice(
       requireStripeEmailData(delivery.identity_id === recipient.identityId);
       const request = requestSchema.safeParse(delivery.request_body);
       const original = stripeEmailNoticeSchema.safeParse(delivery.notice);
-      requireStripeEmailData(request.success && original.success);
+      requireStripeEmailData(request.success && original.success && original.data.period === notice.period);
       const billingEmail = await provider.retrieveBillingEmail(customerId);
       requireStripeEmailData(billingEmail === request.data.to[0]);
       if (notice.kind === "trial") {
@@ -198,7 +201,8 @@ async function deliverNotice(
           return null;
         }
         requireStripeEmailData(current.entityId === original.data.entityId && current.trialEnd === original.data.trialEnd
-          && current.amount === original.data.amount && current.currency === original.data.currency);
+          && current.period === original.data.period && current.amount === original.data.amount
+          && current.currency === original.data.currency);
       }
       // Provider reads may consume the connection's idle budget; the bounded send starts a fresh one.
       await executor.query("SELECT 1", []);

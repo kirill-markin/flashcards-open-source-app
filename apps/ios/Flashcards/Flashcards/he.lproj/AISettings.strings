@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "זולו";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1,000 הודעות AI בחודש וסגנונות מותאמים אישית. הסנכרון חינם לכולם.";
 "premium.aiLimit.title" = "הגעת למגבלת הודעות ה-AI";
 
 "settings.theme.title" = "ערכת נושא";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "מערכת iOS מאשרת כל שינוי סמל באמצעות התראה.";
 
 "premium.apple.monthlyProduct" = "%@ · חודשי";
+"premium.apple.annualProduct" = "%@ · שנתי";
 "premium.apple.renewal" = "חידוש אוטומטי. ניהול או ביטול במינויים ב-App Store.";
 "premium.apple.trial" = "%@ בחינם, ואז";
 "premium.apple.loadFailed" = "לא ניתן לטעון את הצעת App Store. יש לבדוק את החיבור ולנסות שוב.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "עם Premium אפשר לשלוח הודעה אחת בחודש";
 "premium.aiResult.messageHint.other" = "עם Premium אפשר לשלוח עד %@ הודעות בחודש";
 "premium.apple.monthlyPrice" = "%@ לחודש";
+"premium.apple.annualPrice" = "%@ לשנה";
+"premium.apple.monthlyEquivalent" = "כ־%@ לחודש";
+"premium.apple.annualSavings" = "חיסכון של %@ בהשוואה ל־12 תשלומים חודשיים.";
 "premium.apple.chargeToday" = "היום יתבצע חיוב בסך %@.";
 "premium.apple.renewsOn" = "המינוי יתחדש ב־%@.";
 "premium.apple.trialTerms" = "%1$@ בחינם, ולאחר מכן %2$@ לחודש החל מ־%3$@.";
+"premium.apple.annualTrialTerms" = "%1$@ בחינם, ולאחר מכן %2$@ לשנה החל מ־%3$@.";
+"premium.apple.termsChanged" = "ההצעה השתנתה. לפני הרכישה יש לבדוק את המחיר והתנאים העדכניים.";
 "premium.apple.noPurchases" = "אין רכישות לשחזור.";
 "premium.apple.stylesUnavailable" = "רכישת סגנונות לכל החיים אינה זמינה ב־App Store.";
 "premium.apple.subscriptionUnavailable" = "מינוי Premium אינו זמין ב־App Store.";

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseExecutor } from "../../database";
 import { unsafeTransaction } from "../../database/unsafe";
 import {
-  GoogleBillingError, GoogleExpiredSubscriptionLookup, googleProductId, googleBasePlanId,
+  GoogleBillingError, GoogleExpiredSubscriptionLookup,
   type GooglePresenter, type GooglePurchaseState, type GoogleStylesState,
 } from "./contracts";
 import { GoogleProvider } from "./provider";
@@ -10,6 +10,7 @@ import { GoogleStylesPendingRefund, syncGoogleStyles } from "./styles";
 import { nativeStylesProductId } from "../oneTime/store";
 import {
   googleAccountId, googlePredecessorToken, lockGooglePurchaseOwners, lockGooglePurchaseTokens,
+  resolveGooglePurchaseEvidence, type LockedGooglePurchase,
   persistGooglePurchase, readGooglePurchase, type GooglePurchaseLink,
   readGoogleNotification, recordGoogleNotification, readGooglePurchaseByToken,
   lockKnownGooglePurchase, revokeGooglePurchase,
@@ -26,6 +27,29 @@ export type GoogleBillingService = Readonly<{
   verifyStylesPurchase: (purchaseToken: string, presenter: GooglePresenter | null) => Promise<Readonly<{ attached: true }>>;
 }>;
 
+async function readGooglePredecessor(
+  provider: GoogleProvider, token: string, environment: GooglePurchaseState["environment"],
+): Promise<GooglePurchaseState | null> {
+  let verified: GooglePurchaseState;
+  try {
+    verified = await provider.currentState(token);
+  } catch (error) {
+    if (!(error instanceof GoogleBillingError)) throw error;
+    // A missing predecessor proves nothing about the successor's expiry.
+    if (error.code === "GOOGLE_PROVIDER_FAILED" && (error.httpStatus === 404 || error.httpStatus === 410)) {
+      console.info(JSON.stringify({ event: "google_predecessor_unavailable", environment, httpStatus: error.httpStatus }));
+      return null;
+    }
+    throw new GoogleBillingError("GOOGLE_PREDECESSOR_FAILED", true, error.httpStatus,
+      `Google predecessor verification failed (${error.code}). ${error.message}`);
+  }
+  if (verified.environment !== environment) {
+    throw new GoogleBillingError("GOOGLE_LINEAGE_ENVIRONMENT_MISMATCH", false, null,
+      "Google predecessor belongs to a different purchase environment.");
+  }
+  return verified;
+}
+
 async function discoverGoogleLineage(
   provider: GoogleProvider, state: GooglePurchaseState,
 ): Promise<ReadonlyArray<GooglePurchaseLink>> {
@@ -38,23 +62,10 @@ async function discoverGoogleLineage(
           "Google purchase lineage is cyclic or exceeds 32 purchases. Contact support.");
       }
       const stored = await readGooglePurchase(executor, token, state.environment);
-      let verified: GooglePurchaseState | null = token === state.purchaseToken ? state : null;
-      if (verified === null && stored === null) {
-        try {
-          verified = await provider.currentState(token);
-        } catch (error) {
-          // Play stops serving sufficiently old expired tokens; the current verified link still
-          // proves supersession. Retain a tombstone without inventing historical provider state.
-          if (!(error instanceof GoogleBillingError) || error.code !== "GOOGLE_PROVIDER_FAILED"
-            || (error.httpStatus !== 404 && error.httpStatus !== 410)) throw error;
-          console.info(JSON.stringify({ event: "google_predecessor_unavailable",
-            environment: state.environment, httpStatus: error.httpStatus }));
-        }
-      }
-      if (verified !== null && verified.environment !== state.environment) {
-        throw new GoogleBillingError("GOOGLE_LINEAGE_ENVIRONMENT_MISMATCH", false, null,
-          "Google predecessor belongs to a different purchase environment.");
-      }
+      const missingLink: boolean = state.completed && state.deferredBasePlanId !== null && token === state.linkedPurchaseToken
+        && stored?.premium_terms_at == null && stored?.linked_from_purchase_id == null;
+      const verified: GooglePurchaseState | null = token === state.purchaseToken ? state
+        : stored === null || missingLink ? await readGooglePredecessor(provider, token, state.environment) : null;
       const providerLink: string | null = verified === null ? null : googlePredecessorToken(verified);
       if (providerLink !== null && stored?.linked_from_purchase_id != null
         && providerLink !== stored.linked_from_purchase_id) {
@@ -69,14 +80,34 @@ async function discoverGoogleLineage(
   });
 }
 
+async function verifyDeferredPredecessor(
+  provider: GoogleProvider, state: GooglePurchaseState, lineage: ReadonlyArray<GooglePurchaseLink>,
+  locked: LockedGooglePurchase,
+): Promise<ReadonlyArray<GooglePurchaseLink>> {
+  const link = lineage[1];
+  const stored = locked.ancestors[0];
+  if (link === undefined || (stored === null && link.state === null)
+    || resolveGooglePurchaseEvidence(state, locked, stored) !== null) return lineage;
+  const verified = await readGooglePredecessor(provider, link.purchaseToken, state.environment);
+  const predecessor = verified === null ? null : googlePredecessorToken(verified);
+  if (predecessor !== null && predecessor !== link.predecessorToken) {
+    throw new GoogleBillingError("GOOGLE_LINEAGE_CHANGED", true, null,
+      "Google purchase lineage changed during verification. Retry the same purchase.");
+  }
+  const current = verified?.completed && verified.basePlanId === state.basePlanId ? verified : null;
+  return [lineage[0], { ...link, state: current }, ...lineage.slice(2)];
+}
+
+type GoogleVerifiedTransition = GoogleCommittedTransition & Readonly<{ state: GooglePurchaseState }>;
+
 async function commitGoogleCurrentState(
   provider: GoogleProvider, purchaseToken: string, presentingUserId: string | null,
   notification: GoogleNotification | null,
-): Promise<GoogleCommittedTransition | null> {
+): Promise<GoogleVerifiedTransition | null> {
   const receivedAt = new Date();
   const observed = await provider.currentState(purchaseToken);
   const lineage = await discoverGoogleLineage(provider, observed);
-  const transition = await unsafeTransaction(async (executor): Promise<GoogleCommittedTransition | null> => {
+  const transition = await unsafeTransaction(async (executor): Promise<GoogleVerifiedTransition | null> => {
     await lockGooglePurchaseTokens(executor, lineage, observed.environment);
     if (notification !== null && await readGoogleNotification(executor, notification)) return null;
     const latest = await provider.currentState(purchaseToken);
@@ -92,9 +123,11 @@ async function commitGoogleCurrentState(
         "Google purchase lineage changed during verification. Retry the same purchase.");
     }
     // Preserve the pre-acknowledgement context if another verified acknowledgement removed it.
-    const attributedState = { ...state, outOfAppPurchaseContext: state.outOfAppPurchaseContext ?? observed.outOfAppPurchaseContext };
+    const attributedState = { ...state, linkedPurchaseToken: state.linkedPurchaseToken ?? observed.linkedPurchaseToken,
+      outOfAppPurchaseContext: state.outOfAppPurchaseContext ?? observed.outOfAppPurchaseContext };
     const locked = await lockGooglePurchaseOwners(executor, attributedState, lineage, presentingUserId);
-    const purchase = await persistGooglePurchase(executor, attributedState, lineage, locked, presentingUserId);
+    const verifiedLineage = await verifyDeferredPredecessor(provider, attributedState, lineage, locked);
+    const purchase = await persistGooglePurchase(executor, attributedState, verifiedLineage, locked, presentingUserId);
     let previous = locked.previous;
     if (notification !== null) {
       await recordGoogleNotification(executor, notification, purchase, previous);
@@ -120,7 +153,7 @@ async function commitGoogleCurrentState(
 
 export async function persistGoogleCurrentState(
   provider: GoogleProvider, purchaseToken: string, presentingUserId: string | null,
-): Promise<GoogleCommittedTransition> {
+): Promise<GoogleVerifiedTransition> {
   const transition = await commitGoogleCurrentState(provider, purchaseToken, presentingUserId, null);
   if (transition === null) {
     throw new GoogleBillingError("GOOGLE_TRANSITION_MISSING", true, null, "Google purchase was not persisted.");
@@ -205,23 +238,14 @@ function storedTerminalTransition(
   previous: StoredGooglePurchase, purchase: StoredGooglePurchase, occurredAt: Date, eventId: string,
   revokedReason: ProductAnalyticsSubscriptionRevokedReason, affectedUserIds: ReadonlyArray<string>,
 ): GoogleCommittedTransition {
-  const state: GooglePurchaseState = {
-    purchaseToken: purchase.provider_purchase_id, productId: googleProductId, basePlanId: googleBasePlanId,
-    offerId: null, price: null, status: purchase.status, providerStatus: purchase.provider_status_raw ?? "SUBSCRIPTION_STATE_EXPIRED",
-    environment: purchase.environment, currentPhase: "unknown", isTrial: false, willRenew: false,
-    autorenewDisabledReason: "unknown", cancellationSurveyReason: null, paid: false,
-    completed: true, until: purchase.until, graceUntil: null, startedAt: null, verifiedAt: occurredAt,
-    latestSuccessfulOrderId: purchase.google_latest_order_id, linkedPurchaseToken: purchase.linked_from_purchase_id,
-    acknowledgementState: purchase.google_acknowledgement_state ?? "pending",
-    obfuscatedExternalAccountId: null, outOfAppPurchaseContext: null,
-  };
+  const state = { basePlanId: null, verifiedAt: occurredAt };
   return { previous, purchase, state, eventId, revokedReason, receivedAt: new Date(), affectedUserIds };
 }
 
 export async function acknowledgeGoogleTransition(
   provider: GoogleProvider, transition: GoogleCommittedTransition,
 ): Promise<void> {
-  if (!transition.state.completed || transition.purchase.status === "revoked"
+  if (transition.state.basePlanId === null || !transition.state.completed || transition.purchase.status === "revoked"
     || transition.purchase.invalidated_at !== null || transition.state.acknowledgementState !== "pending") return;
   try {
     await provider.acknowledge(transition.state.purchaseToken);
@@ -244,7 +268,7 @@ async function verifyAndAcknowledge(
   provider: GoogleProvider, purchaseToken: string, presentingUserId: string | null,
 ): Promise<Readonly<{ attached: true }>> {
   const lookupStartedAt = new Date();
-  let transition: GoogleCommittedTransition;
+  let transition: GoogleVerifiedTransition;
   try {
     transition = await persistGoogleCurrentState(provider, purchaseToken, presentingUserId);
   } catch (error) {

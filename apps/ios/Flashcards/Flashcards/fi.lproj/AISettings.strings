@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Zulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1 000 tekoälyviestiä kuukaudessa ja omat tyylit. Synkronointi on kaikille ilmaista.";
 "premium.aiLimit.title" = "Tekoälyviestien raja saavutettu";
 
 "settings.theme.title" = "Teema";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS vahvistaa jokaisen kuvakkeen vaihdon ilmoituksella.";
 
 "premium.apple.monthlyProduct" = "%@ · Kuukausittain";
+"premium.apple.annualProduct" = "%@ · Vuosittain";
 "premium.apple.renewal" = "Uusiutuu automaattisesti. Hallitse tai peruuta App Store -tilauksissa.";
 "premium.apple.trial" = "%@ ilmaiseksi, sitten";
 "premium.apple.loadFailed" = "App Storen tarjousta ei voitu ladata. Tarkista yhteys ja yritä uudelleen.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Premiumilla yksi viesti kuukaudessa";
 "premium.aiResult.messageHint.other" = "Premiumilla jopa %@ viestiä kuukaudessa";
 "premium.apple.monthlyPrice" = "%@ kuukaudessa";
+"premium.apple.annualPrice" = "%@ vuodessa";
+"premium.apple.monthlyEquivalent" = "Noin %@ kuukaudessa";
+"premium.apple.annualSavings" = "Säästät %@ verrattuna 12 kuukausimaksuun.";
 "premium.apple.chargeToday" = "Sinulta veloitetaan tänään %@.";
 "premium.apple.renewsOn" = "Tilaus uusiutuu %@.";
 "premium.apple.trialTerms" = "%1$@ maksutta, sen jälkeen %2$@ kuukaudessa alkaen %3$@.";
+"premium.apple.annualTrialTerms" = "%1$@ maksutta, sen jälkeen %2$@ vuodessa alkaen %3$@.";
+"premium.apple.termsChanged" = "Tarjous on muuttunut. Tarkista nykyinen hinta ja ehdot ennen ostamista.";
 "premium.apple.noPurchases" = "Ei palautettavia ostoja.";
 "premium.apple.stylesUnavailable" = "Tyylejä ei voi ostaa pysyvästi App Storesta.";
 "premium.apple.subscriptionUnavailable" = "Premium-tilausta ei ole saatavilla App Storessa.";

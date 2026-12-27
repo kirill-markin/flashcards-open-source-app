@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Zoeloe";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1.000 AI-berichten per maand en eigen stijlen. Synchronisatie is gratis voor iedereen.";
 "premium.aiLimit.title" = "Limiet voor AI-berichten bereikt";
 
 "settings.theme.title" = "Thema";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS bevestigt elke icoonwijziging met een melding.";
 
 "premium.apple.monthlyProduct" = "%@ · Maandelijks";
+"premium.apple.annualProduct" = "%@ · Jaarlijks";
 "premium.apple.renewal" = "Automatische verlenging. Beheer of annuleer via App Store-abonnementen.";
 "premium.apple.trial" = "%@ gratis, daarna";
 "premium.apple.loadFailed" = "De App Store-aanbieding kon niet worden geladen. Controleer je verbinding en probeer opnieuw.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Eén bericht per maand met Premium";
 "premium.aiResult.messageHint.other" = "Tot %@ berichten per maand met Premium";
 "premium.apple.monthlyPrice" = "%@ per maand";
+"premium.apple.annualPrice" = "%@ per jaar";
+"premium.apple.monthlyEquivalent" = "Ongeveer %@ per maand";
+"premium.apple.annualSavings" = "Je bespaart %@ vergeleken met 12 maandelijkse betalingen.";
 "premium.apple.chargeToday" = "Je betaalt vandaag %@.";
 "premium.apple.renewsOn" = "Je abonnement wordt op %@ verlengd.";
 "premium.apple.trialTerms" = "%1$@ gratis, daarna %2$@ per maand vanaf %3$@.";
+"premium.apple.annualTrialTerms" = "%1$@ gratis, daarna %2$@ per jaar vanaf %3$@.";
+"premium.apple.termsChanged" = "Het aanbod is gewijzigd. Controleer de huidige prijs en voorwaarden voordat je koopt.";
 "premium.apple.noPurchases" = "Er zijn geen aankopen om te herstellen.";
 "premium.apple.stylesUnavailable" = "Levenslange toegang tot stijlen is niet beschikbaar in de App Store.";
 "premium.apple.subscriptionUnavailable" = "Het Premium-abonnement is niet beschikbaar in de App Store.";

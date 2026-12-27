@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.data.local.ai.remote
 
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.ClientDeviceType
+import com.flashcardsopensourceapp.data.local.BuildConfig
 import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatArchivedSession
 import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatBootstrapResponse
 import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatCustomInstructions
@@ -622,7 +623,7 @@ class AiChatRemoteService private constructor(
         val responseBody = readResponseBody(
             request = buildRequest(
                 apiBaseUrl = apiBaseUrl,
-                path = "/me/ai-usage",
+                path = if (BuildConfig.NIBOMO_SANDBOX_OFFERS) "/me/ai-usage?offerEnvironment=sandbox" else "/me/ai-usage",
                 method = "GET",
                 authorizationHeader = authorizationHeader,
                 requestBody = null,

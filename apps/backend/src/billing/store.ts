@@ -23,6 +23,7 @@ import type {
  */
 type PurchaseJson = Readonly<{
   purchase_id: string;
+  terms_at: string;
   provider: string;
   environment: string;
   kind: string;
@@ -36,6 +37,7 @@ type PurchaseJson = Readonly<{
 
 type GrantJson = Readonly<{
   grant_id: string;
+  granted_at: string;
   tier: string;
   expires_at: string | null;
   revoked_at: string | null;
@@ -123,17 +125,17 @@ function requirePurchaseEnvironment(value: string, purchaseId: string): Purchase
  * A timestamp that arrived inside a JSON aggregate. Postgres renders a timestamptz there as ISO 8601
  * with its UTC offset, which is why reading it back needs nothing but a Date.
  */
-function readNullableTimestamp(value: string | null, fieldDescription: string): Date | null {
-  if (value === null) {
-    return null;
-  }
-
+function readTimestamp(value: string, fieldDescription: string): Date {
   const parsedValue = new Date(value);
   if (Number.isNaN(parsedValue.getTime())) {
     throw new Error(`Billing ${fieldDescription} is not a readable timestamp: ${value}`);
   }
 
   return parsedValue;
+}
+
+function readNullableTimestamp(value: string | null, fieldDescription: string): Date | null {
+  return value === null ? null : readTimestamp(value, fieldDescription);
 }
 
 /**
@@ -155,6 +157,7 @@ const entitlementResolutionInputsQuery = [
   "SELECT COALESCE((",
   "SELECT json_agg(json_build_object(",
   "'purchase_id', purchases.purchase_id::text,",
+  "'terms_at', COALESCE(purchases.premium_terms_at, purchases.created_at),",
   "'provider', purchases.provider,",
   "'environment', purchases.environment,",
   "'kind', purchases.kind,",
@@ -173,6 +176,7 @@ const entitlementResolutionInputsQuery = [
   "COALESCE((",
   "SELECT json_agg(json_build_object(",
   "'grant_id', grants.grant_id::text,",
+  "'granted_at', grants.granted_at,",
   "'tier', grants.tier,",
   "'expires_at', grants.expires_at,",
   "'revoked_at', grants.revoked_at",
@@ -206,6 +210,7 @@ function toEntitlementResolutionInputs(
   return {
     purchases: row.purchases.map((purchase) => ({
       purchaseId: purchase.purchase_id,
+      termsAt: readTimestamp(purchase.terms_at, `purchase ${purchase.purchase_id} terms_at`),
       provider: requirePurchaseProvider(purchase.provider, purchase.purchase_id),
       environment: requirePurchaseEnvironment(purchase.environment, purchase.purchase_id),
       kind: requirePurchaseKind(purchase.kind, purchase.purchase_id),
@@ -218,6 +223,7 @@ function toEntitlementResolutionInputs(
     })),
     grants: row.grants.map((grant) => ({
       grantId: grant.grant_id,
+      grantedAt: readTimestamp(grant.granted_at, `grant ${grant.grant_id} granted_at`),
       tier: requireEntitlementTier(grant.tier, `grant ${grant.grant_id}`),
       expiresAt: readNullableTimestamp(grant.expires_at, `grant ${grant.grant_id} expires_at`),
       revokedAt: readNullableTimestamp(grant.revoked_at, `grant ${grant.grant_id} revoked_at`),

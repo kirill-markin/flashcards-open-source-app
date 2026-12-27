@@ -69,6 +69,11 @@ export const googleSubscriptionHistorySchema = z.object({
     offerDetails: z.object({
       basePlanId: z.string().optional(), offerId: z.string().optional(), offerTags: z.array(z.string()).optional(),
     }).optional(), offerPhase: subscriptionPhaseSchema.optional(),
+    deferredItemReplacement: z.object({ productId: nativeIdSchema }).optional(),
+    itemReplacement: z.object({
+      productId: nativeIdSchema.optional(), basePlanId: z.string().optional(), offerId: z.string().optional(),
+      replacementMode: z.string().optional(),
+    }).optional(),
   })),
   canceledStateContext: z.object({
     userInitiatedCancellation: z.object({

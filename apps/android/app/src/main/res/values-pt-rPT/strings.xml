@@ -182,6 +182,13 @@
     <string name="premium_charge_today">Hoje paga <xliff:g id="price_today">%1$s</xliff:g>.</string>
     <string name="premium_monthly_renewal">Renovação automática a <xliff:g id="renewal_date">%2$s</xliff:g> por <xliff:g id="monthly_price">%1$s</xliff:g> mensais. Cancele a subscrição no Google Play antes da renovação para evitar a próxima cobrança.</string>
     <string name="premium_trial_renewal">Teste gratuito de <xliff:g id="trial_duration">%3$s</xliff:g> e, a partir de <xliff:g id="first_charge_date">%2$s</xliff:g>, <xliff:g id="monthly_price">%1$s</xliff:g> por mês. A subscrição renova-se automaticamente. Cancele no Google Play antes do fim do teste para evitar cobranças.</string>
+    <string name="premium_annual_price"><xliff:g id="annual_price">%1$s</xliff:g> por ano</string>
+    <string name="premium_annual_renewal">Renovação automática a <xliff:g id="renewal_date">%2$s</xliff:g> pelo valor anual de <xliff:g id="annual_price">%1$s</xliff:g>. Cancele a subscrição no Google Play antes da renovação para evitar a próxima cobrança.</string>
+    <string name="premium_annual_trial_renewal">Teste gratuito de <xliff:g id="trial_duration">%3$s</xliff:g>. A <xliff:g id="first_charge_date">%2$s</xliff:g>, paga <xliff:g id="annual_price">%1$s</xliff:g> pelo ano inteiro. A subscrição renova-se automaticamente todos os anos. Cancele no Google Play antes do fim do teste para evitar cobranças.</string>
+    <string name="premium_annual_equivalent">Cerca de <xliff:g id="monthly_equivalent">%1$s</xliff:g> por mês, com cobrança anual.</string>
+    <string name="premium_annual_savings">Cerca de <xliff:g id="monthly_equivalent">%1$s</xliff:g> por mês, com cobrança anual. Poupe <xliff:g id="annual_savings">%2$s</xliff:g> em comparação com 12 mensalidades.</string>
+    <string name="premium_annual_unavailable">Plano anual indisponível</string>
+    <string name="premium_monthly_unavailable">Plano mensal indisponível</string>
     <string name="premium_styles_unavailable">O acesso vitalício aos estilos não está disponível no Google Play neste momento. Tente novamente ou restaure uma compra.</string>
     <string name="premium_styles_pending">O pagamento está pendente no Google Play. Os estilos ficarão disponíveis assim que a compra for verificada.</string>
     <string name="premium_styles_active">Compra verificada. Tem agora acesso vitalício a todos os estilos.</string>

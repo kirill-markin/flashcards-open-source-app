@@ -1,6 +1,6 @@
 # Regional pricing for Premium and styles
 
-Use the same country groups for the monthly Premium subscription and the permanent
+Use the same country groups for the two Premium renewal periods and the permanent
 one-time styles purchase. The [offer table](premium-offer.md#price-and-products) sets
 the USD targets for both. Sales availability is checked separately for each product.
 
@@ -23,14 +23,16 @@ Some entries have no independent storefront or cannot be sold to through a parti
 
 ## Products and providers
 
-- Keep existing subscription products and prices. On Apple and Google, use `styles_lifetime`
+- Preserve existing monthly prices and use the
+  [annual setup](regional-subscription-pricing-stores.md#annual-catalog-preflight)
+  for the new period. On Apple and Google, use `styles_lifetime`
   for a separate, non-consumable purchase. For discounted storefronts choose the allowed
   price point nearest half the comparable local full price for that product. Verify
   provider previews and show the storefront's formatted price, including local rounding
   and tax treatment.
 - For new web purchases use [Stripe Managed Payments](stripe-subscriptions.md#regional-offers-and-managed-activation-gate)
   and the [regional resolver](../apps/backend/src/billing/regionalPricing/offers.ts).
-  Each band has a recurring Premium price and a separate one-time styles price.
+  Each band has monthly and annual Premium prices and a separate one-time styles price.
   Keep existing subscriptions on their purchased terms. Check
   [tax coverage](../apps/backend/src/billing/regionalPricing/taxCoverage.json) independently
   of the pricing band.
@@ -56,6 +58,13 @@ publish the canonical `supportedCountryCodes`, `selectedCountry` and `countrySou
 
 - `state: "offer"` has source `explicit` or `ip` and one country band. Existing
   `offer.basePrice`, trial terms and sale availability describe monthly Premium.
+  Request `allowPartial=true` to handle unavailable quotes independently. On new terms
+  monthly has `trialDays=0` and `trialEligibility="none"`. The offer includes
+  `premiumAiMonthlyMessages=100` and `annual` with its own `basePrice` (interval `year`,
+  null if unavailable), `trialDays=7`, `trialEligibility="eligible_new_subscribers"`,
+  `salesAvailable` and `salesUnavailableReason`. An unavailable price does not remove
+  the annual option. Under existing terms there is no annual option and the eligible
+  seven-day trial remains on monthly.
   Optional `offer.styles` contains its own `price` (`currency`, `unitAmount`, `taxBehavior`),
   `salesAvailable` and `salesUnavailableReason`. Show the verified tax-inclusive total
   once, without an interval or trial. If this field is absent, omit the styles offer.
@@ -75,6 +84,8 @@ eligibility.
 
 IP is a suggestion and selection is a commercial preference. Neither proves billing
 jurisdiction or provider/tax eligibility. The public quote grants no purchase authorization.
-Authenticated Checkout selects styles with `product=styles`. Omitting the product keeps
-the monthly path. The reservation freezes product, country, band and price. A change
-requires explicit confirmation of the replacement offer.
+Authenticated Checkout selects styles with `product=styles`. Premium links carry
+`premiumPeriod=annual` or `premiumPeriod=monthly` to `/settings/subscription` alongside
+`pricing_country` and `locale`. Premium Checkout and requote use `period` with the same
+values. Omission defaults to monthly for new Premium attempts. The reservation freezes
+product, period, country, band and price. Confirm any replacement offer explicitly.

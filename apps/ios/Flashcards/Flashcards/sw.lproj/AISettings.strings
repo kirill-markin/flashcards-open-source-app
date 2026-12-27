@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Kizulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "Ujumbe 1,000 wa AI kwa mwezi na mitindo maalum. Usawazishaji ni bure kwa kila mtu.";
 "premium.aiLimit.title" = "Umefikia kikomo cha ujumbe wa AI";
 
 "settings.theme.title" = "Mandhari";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS huthibitisha kila badiliko la ikoni kwa arifa.";
 
 "premium.apple.monthlyProduct" = "%@ · Kila mwezi";
+"premium.apple.annualProduct" = "%@ · Kila mwaka";
 "premium.apple.renewal" = "Hujisasisha kiotomatiki. Dhibiti au ghairi katika usajili wa App Store.";
 "premium.apple.trial" = "%@ bila malipo, kisha";
 "premium.apple.loadFailed" = "Imeshindwa kupakia ofa ya App Store. Angalia muunganisho wako na ujaribu tena.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Ujumbe mmoja kwa mwezi ukitumia Premium";
 "premium.aiResult.messageHint.other" = "Hadi ujumbe %@ kwa mwezi ukitumia Premium";
 "premium.apple.monthlyPrice" = "%@ kwa mwezi";
+"premium.apple.annualPrice" = "%@ kwa mwaka";
+"premium.apple.monthlyEquivalent" = "Takriban %@ kwa mwezi";
+"premium.apple.annualSavings" = "Unaokoa %@ ukilinganisha na malipo 12 ya kila mwezi.";
 "premium.apple.chargeToday" = "Utatozwa %@ leo.";
 "premium.apple.renewsOn" = "Usajili utasasishwa tarehe %@.";
 "premium.apple.trialTerms" = "Bila malipo kwa %1$@, kisha %2$@ kwa mwezi kuanzia tarehe %3$@.";
+"premium.apple.annualTrialTerms" = "Bila malipo kwa %1$@, kisha %2$@ kwa mwaka kuanzia tarehe %3$@.";
+"premium.apple.termsChanged" = "Ofa imebadilika. Angalia bei na masharti ya sasa kabla ya kununua.";
 "premium.apple.noPurchases" = "Hakuna ununuzi wa kurejesha.";
 "premium.apple.stylesUnavailable" = "Huwezi kununua mitindo ya kudumu kwenye App Store kwa sasa.";
 "premium.apple.subscriptionUnavailable" = "Usajili wa Premium haupatikani kwenye App Store kwa sasa.";

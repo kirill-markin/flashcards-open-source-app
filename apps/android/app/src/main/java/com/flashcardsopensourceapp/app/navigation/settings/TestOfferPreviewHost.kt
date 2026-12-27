@@ -41,22 +41,27 @@ import com.flashcardsopensourceapp.app.StudyPremiumHint
 import com.flashcardsopensourceapp.app.StudyResultActions
 import com.flashcardsopensourceapp.app.premium.PremiumExample
 import com.flashcardsopensourceapp.app.premium.PremiumManage
+import com.flashcardsopensourceapp.app.premium.PremiumPeriodOptions
 import com.flashcardsopensourceapp.app.premium.PremiumPlanPurchase
 import com.flashcardsopensourceapp.app.premium.PremiumPlans
+import com.flashcardsopensourceapp.app.premium.PremiumPrice
 import com.flashcardsopensourceapp.app.premium.PremiumReason
 import com.flashcardsopensourceapp.app.premium.PremiumRestore
 import com.flashcardsopensourceapp.app.premium.PremiumSheetBody
 import com.flashcardsopensourceapp.app.premium.PremiumUsage
 import com.flashcardsopensourceapp.app.premium.PremiumUsageSummary
 import com.flashcardsopensourceapp.app.premium.StyleSelection
-import com.flashcardsopensourceapp.app.premium.monthlyOfferDetails
+import com.flashcardsopensourceapp.app.premium.premiumOfferDetails
 import com.flashcardsopensourceapp.app.premium.premiumOfferProducts
 import com.flashcardsopensourceapp.app.premium.premiumSheetTag
 import com.flashcardsopensourceapp.app.premium.previewDurationMillis
 import com.flashcardsopensourceapp.app.premium.secondsLeft
 import com.flashcardsopensourceapp.app.premium.stylesOfferDetails
+import com.flashcardsopensourceapp.app.store.PremiumQuote
+import com.flashcardsopensourceapp.app.store.annualOfferMessages
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint as Entry
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPurchaseOfferType
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSubscriptionPeriod as Period
 import com.flashcardsopensourceapp.data.local.appicon.AppIcon
 import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePlayProduct
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
@@ -78,8 +83,6 @@ import java.util.Currency
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
-private const val premiumMessages = 1_000
-
 private val sampleStyle = StyleSelection(
     theme = ThemeChoice.LIGHT,
     accentColor = "#A78BFA",
@@ -100,7 +103,7 @@ private fun sampleUsage(scenario: Scenario, now: ZonedDateTime, plan: String): P
     val guest = scenario == Scenario.GUEST_LIMIT
     val allowance = when {
         guest -> 3L
-        premium -> premiumMessages.toLong()
+        premium -> annualOfferMessages.toLong()
         else -> 7L
     }
     val used = when {
@@ -126,7 +129,7 @@ private fun sampleUsage(scenario: Scenario, now: ZonedDateTime, plan: String): P
         monthEndsAtMillis = reset.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         remainingMessages = allowance - used,
         ownKeyMessages = 0,
-        premiumAiMonthlyMessages = premiumMessages,
+        premiumAiMonthlyMessages = annualOfferMessages,
         usedMessages = used,
         entitlement = access,
         canContinueWithFreeAccount = guest
@@ -219,7 +222,7 @@ private fun TestOfferContext(
         when (scenario) {
             Scenario.CARDS_CREATED -> {
                 StudyResultActions(count = 5, onReview = explain)
-                StudyPremiumHint(limit = premiumMessages, modifier = Modifier, onClick = onOffer)
+                StudyPremiumHint(limit = annualOfferMessages, modifier = Modifier, onClick = onOffer)
             }
             Scenario.ACTIVE_STYLE, Scenario.EXPIRED_STYLE -> TestStylePreview(scenario, deadline, onOffer, dismiss)
             else -> TestAiComposer(
@@ -280,6 +283,11 @@ private fun TestOffer(
     }
     val type = if (scenario == Scenario.WITHOUT_TRIAL) AnalyticsPurchaseOfferType.STANDARD
         else AnalyticsPurchaseOfferType.FREE_TRIAL
+    val quotes = mapOf(
+        Period.ANNUAL to PremiumQuote(Period.ANNUAL, type, usd.format(31.99), 31_990_000L, "USD"),
+        Period.MONTHLY to PremiumQuote(Period.MONTHLY, AnalyticsPurchaseOfferType.STANDARD, usd.format(6.99), 6_990_000L, "USD")
+    )
+    var period by rememberSaveable(scenario) { mutableStateOf(Period.ANNUAL) }
     PremiumSheetBody(
         reason = reason,
         products = products,
@@ -299,9 +307,13 @@ private fun TestOffer(
         plans = { primary ->
             PremiumPlans(products, primary, usage) { product, tag ->
                 val details = when (product) {
-                    GooglePlayProduct.PREMIUM -> monthlyOfferDetails(usd.format(6.99), resources, now.toLocalDate(), type)
+                    GooglePlayProduct.PREMIUM -> {
+                        PremiumPeriodOptions(quotes, period, true, { period = it }, null)
+                        premiumOfferDetails(quotes.getValue(period), resources, now.toLocalDate())
+                    }
                     GooglePlayProduct.STYLES -> stylesOfferDetails(usd.format(9.99), resources)
                 }
+                if (product == GooglePlayProduct.STYLES) PremiumPrice(details, tag, null)
                 PremiumPlanPurchase(details, tag, details.purchaseLabel, product == primary, true, null, onPurchase)
             }
         },

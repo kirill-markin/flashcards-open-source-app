@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { Hono } from "hono";
 import type pg from "pg";
 import { loadAiUsageStatus } from "../aiUsage/status";
@@ -17,8 +17,11 @@ import {
   transferBillingToUpgradedAccountInExecutor,
   resolveBillingOwnerInExecutor,
 } from "./identity";
+import { appleBundleId } from "./apple/contracts";
 import { lockPurchase } from "./apple/store";
+import { persistAppleTransactionInExecutor } from "./history/apple";
 import { lockGooglePurchaseOwners, readGooglePurchase } from "./google/store";
+import { resolveStripeOffer } from "./regionalPricing/offers";
 import { findStripeCustomerIdentityInExecutor, listStripeCustomerIdentitiesInExecutor,
   getStripeAccountTrialEligibilityInExecutor, hasStripeTrialConsumptionInExecutor, loadStripeCheckoutAttemptInExecutor,
   reserveStripeCheckoutAttemptInExecutor } from "./stripe/identityStore";
@@ -89,6 +92,15 @@ const stripeStylesCheckoutMigrationSql = readFileSync(resolve(
 const oneTimePurchaseEvidenceMigrationSql = readFileSync(resolve(
   __dirname, "../../../../db/migrations/0283_one_time_purchase_evidence.sql",
 ), "utf8");
+
+// Keep the private transfer functions at 0206 while exercising today's entitlement reader.
+before(async () => {
+  await withPostgresIntegrationFixture(async ({ ownerPool }) => {
+    for (const migration of ["0292_premium_terms.sql", "0294_google_paid_continuity.sql"]) {
+      await ownerPool.query(readFileSync(resolve(__dirname, "../../../../db/migrations", migration), "utf8"));
+    }
+  });
+});
 
 function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {
   const requestContext: RequestContext = {
@@ -234,11 +246,11 @@ test("sync preserves purchased styles independently of a lifetime grant and a su
       const purchase = await fixture.ownerPool.query<PurchaseUntilRow>(
         [
           "INSERT INTO billing.purchases (",
-          "provider, provider_purchase_id, kind, user_id, tier, status, is_trial, will_renew, until, environment",
+          "provider, provider_purchase_id, kind, user_id, tier, status, is_trial, will_renew, until, environment, created_at",
           ") VALUES ('stripe', $1, 'subscription', $2, 'premium', 'active', FALSE, TRUE,",
           // Truncated to milliseconds so the stored paid-through date survives a round trip through a
           // JavaScript Date unchanged, which is what the wire field carries.
-          "date_trunc('milliseconds', now() + interval '30 days'), 'production')",
+          "date_trunc('milliseconds', now() + interval '30 days'), 'production', '2026-09-01T00:00:00Z')",
           "RETURNING until",
         ].join(" "),
         [`entitlement-integration-${randomUUID()}`, fixture.userId],
@@ -304,6 +316,26 @@ test("sync preserves purchased styles independently of a lifetime grant and a su
       assert.equal(cachedAfterRevoke.rows[0]?.tier, "premium");
       assert.equal(cachedAfterRevoke.rows[0]?.source, "purchase");
       assert.equal(cachedAfterRevoke.rows[0]?.will_renew, true);
+
+      // Later expiry wins the displayed status. Only a still-live prior subscription protects the larger cap.
+      await fixture.ownerPool.query(
+        `INSERT INTO billing.purchases (provider, provider_purchase_id, kind, user_id, tier, status,
+            is_trial, will_renew, until, environment, premium_terms_at)
+         VALUES ('google', $1, 'subscription', $2, 'premium', 'active', TRUE, TRUE, $3::timestamptz + interval '1 day',
+            'sandbox', now())`,
+        [randomUUID(), fixture.userId, purchaseUntil],
+      );
+      const overlap = await pullEntitlement(app, fixture.workspaceId, installationId);
+      assert.equal(overlap.isTrial, true);
+      assert.equal(overlap.limits.aiMonthlyMessages, 1000);
+      await fixture.ownerPool.query(
+        "UPDATE billing.purchases SET invalidated_at = now() WHERE user_id = $1 AND provider = 'stripe'", [fixture.userId],
+      );
+      const trial = { ...overlap, limits: { aiMonthlyMessages: 100, aiMonthlyWeightedTokens: null } };
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), trial);
+      assert.deepEqual((await loadAiUsageStatus(fixture.userId, "guest", new Date())).entitlement, trial);
+      await fixture.ownerPool.query("DELETE FROM billing.purchases WHERE user_id = $1 AND provider = 'google'", [fixture.userId]);
+      await fixture.ownerPool.query("UPDATE billing.purchases SET invalidated_at = NULL WHERE user_id = $1", [fixture.userId]);
 
       await fixture.ownerPool.query(
         `INSERT INTO billing.purchases (provider, provider_purchase_id, kind, user_id, tier, status, environment)
@@ -1034,9 +1066,9 @@ test("private account billing union retains aliases, paid history and every mont
         VALUES ($1, $2, 'production', $3, 7, 'en', now() + interval '1 hour')`,
       [sourceAttemptId, sourceIdentityId, source]);
       await client.query(`INSERT INTO billing.stripe_checkout_attempts
-        (attempt_id, identity_id, environment, user_id, session_id, status, trial_days, locale, expires_at)
-        VALUES ($1, $2, 'production', $3, 'cs_FrozenTarget', 'open', 7, 'fr', now() + interval '2 hours')`,
-      [targetAttemptId, targetIdentityId, target]);
+        (attempt_id, identity_id, environment, user_id, session_id, status, trial_days, locale, created_at, expires_at)
+        VALUES ($1, $2, 'production', $3, 'cs_FrozenTarget', 'open', 7, 'fr', $4, $4::timestamptz + interval '2 hours')`,
+      [targetAttemptId, targetIdentityId, target, now]);
       await client.query(`INSERT INTO billing.purchases
         (provider, provider_purchase_id, environment, kind, tier, user_id, previous_user_id,
           status, until, provider_status_raw)
@@ -1051,13 +1083,22 @@ test("private account billing union retains aliases, paid history and every mont
         (provider, event_id, user_id, provider_purchase_id, environment, payload_raw, payload)
         VALUES ('apple', $1, $2, $3, 'production', 'original-fact', '{"original":true}')`,
       [providerEventId, source, `apple-${sourceIdentityId}`]);
-      await client.query(`INSERT INTO billing.apple_transactions
-        (environment, transaction_id, subject_id, original_transaction_id, product_id, purchased_at,
-          source_signed_at, native_fields, observed_at)
-        SELECT 'production', $1, subject_id, $2, 'premium_monthly', '2026-02-01',
-          '2026-02-01', '{"price":6990}', '2026-02-01'
-        FROM billing.history_subjects WHERE provider = 'apple' AND user_id = $3`,
-      [randomUUID(), `apple-${sourceIdentityId}`, source]);
+      const originalTransactionId = `apple-${sourceIdentityId}`;
+      const monthlyStart = Date.parse("2026-02-01");
+      const annualStart = Date.parse("2026-03-01");
+      const appleSubscription = { originalTransactionId, environment: "Production", bundleId: appleBundleId,
+        currency: "USD" } as const;
+      await persistAppleTransactionInExecutor(executor, {
+        ...appleSubscription, transactionId: originalTransactionId, productId: "premium_monthly",
+        purchaseDate: monthlyStart, expiresDate: annualStart, signedDate: monthlyStart, price: 6990,
+        renewalInfo: { originalTransactionId, environment: "Production", productId: "premium_monthly",
+          autoRenewProductId: "premium_annual", signedDate: monthlyStart, autoRenewStatus: 1 },
+      }, { environment: "production", observedAt: new Date(monthlyStart) });
+      await persistAppleTransactionInExecutor(executor, {
+        ...appleSubscription, transactionId: randomUUID(), productId: "premium_annual",
+        purchaseDate: annualStart, expiresDate: Date.parse("2027-03-01"), signedDate: annualStart,
+        transactionReason: "RENEWAL", price: 31990,
+      }, { environment: "production", observedAt: new Date(annualStart) });
       await client.query(`INSERT INTO billing.entitlement_snapshots(user_id, tier, status, source)
         VALUES ($1, 'lifetime', 'active', 'grant'), ($2, 'premium', 'active', 'purchase')`, [source, target]);
       await client.query(`INSERT INTO ai.usage_events
@@ -1077,9 +1118,14 @@ test("private account billing union retains aliases, paid history and every mont
       const grantsBefore = await client.query<{ facts: ReadonlyArray<object> }>(`SELECT jsonb_agg(
         to_jsonb(grant_row) - 'user_id' ORDER BY grant_id) AS facts
         FROM billing.grants AS grant_row WHERE user_id IN ($1, $2)`, [source, target]);
-      const nativeBefore = await client.query<{ facts: ReadonlyArray<object> }>(`SELECT jsonb_agg(
-        to_jsonb(transaction_row)) AS facts FROM billing.apple_transactions AS transaction_row
-        WHERE original_transaction_id = $1`, [`apple-${sourceIdentityId}`]);
+      const appleHistoryQuery = `SELECT to_jsonb(transaction_row) AS fact
+        FROM billing.apple_transactions AS transaction_row WHERE original_transaction_id = $1 ORDER BY purchased_at`;
+      type AppleHistoryRow = Readonly<{
+        fact: { product_id: string; native_fields: { renewalInfo?: { autoRenewProductId: string } } };
+      }>;
+      const nativeBefore = await client.query<AppleHistoryRow>(appleHistoryQuery, [originalTransactionId]);
+      assert.deepEqual(nativeBefore.rows.map(({ fact }) => fact.product_id), ["premium_monthly", "premium_annual"]);
+      assert.equal(nativeBefore.rows[0].fact.native_fields.renewalInfo?.autoRenewProductId, "premium_annual");
       // Preserve 0206's transfer functions while supplying the current Stripe reader's schema.
       await client.query(stripeRegionalCheckoutMigrationSql);
       await client.query(stripeStylesCheckoutMigrationSql);
@@ -1111,7 +1157,7 @@ test("private account billing union retains aliases, paid history and every mont
       assert.equal(apple.ownerUserId, target);
       const googleToken = `unknown-${randomUUID()}`;
       const google = await lockGooglePurchaseOwners(executor, {
-        purchaseToken: googleToken, productId: "premium", basePlanId: "monthly", offerId: null,
+        purchaseToken: googleToken, productId: "premium", basePlanId: "annual", deferredBasePlanId: null, offerId: null,
         price: null, status: "active", providerStatus: "ACTIVE", environment: "production", currentPhase: "base_price",
         isTrial: false, willRenew: true, autorenewDisabledReason: "unknown", cancellationSurveyReason: null,
         paid: true, completed: true, until: new Date("2030-01-01"), graceUntil: null, startedAt: now, verifiedAt: now,
@@ -1134,7 +1180,8 @@ test("private account billing union retains aliases, paid history and every mont
       assert.equal(await hasStripeTrialConsumptionInExecutor(executor, targetIdentityId, "production"), false);
       const primary = customers.find((identity) => identity.identityId === targetIdentityId);
       assert.ok(primary);
-      const frozenOffer = await reserveStripeCheckoutAttemptInExecutor(executor, primary, "en");
+      const monthly = resolveStripeOffer("production", null, "monthly");
+      const frozenOffer = await reserveStripeCheckoutAttemptInExecutor(executor, primary, "en", monthly, undefined);
       assert.deepEqual(frozenOffer, openAttemptBefore);
       await client.query(`UPDATE billing.stripe_checkout_attempts SET status = 'complete'
         WHERE attempt_id = $1`, [targetAttemptId]);
@@ -1148,9 +1195,19 @@ test("private account billing union retains aliases, paid history and every mont
       await client.query("UPDATE billing.stripe_customer_identities SET is_primary = false WHERE identity_id = $1", [targetIdentityId]);
       assert.equal(await getStripeAccountTrialEligibilityInExecutor(executor, target, "production"), false);
       await client.query("ROLLBACK TO SAVEPOINT future_trial_offer");
-      const futureOffer = await reserveStripeCheckoutAttemptInExecutor(executor, primary, "en");
+      const futureOffer = await reserveStripeCheckoutAttemptInExecutor(executor, primary, "en", monthly, "monthly");
       assert.equal(futureOffer.trialDays, 0);
       assert.equal((await loadStripeCheckoutAttemptInExecutor(executor, sourceAttemptId, "production"))?.trialDays, 7);
+      await client.query(`INSERT INTO billing.stripe_customer_identities (environment, user_id, customer_id)
+        VALUES ('sandbox', $1, $2)`, [target, targetCustomer]);
+      const [sandbox] = await listStripeCustomerIdentitiesInExecutor(executor, target, "sandbox");
+      const sandboxOffer = resolveStripeOffer("sandbox", null, "monthly");
+      const staleCheckout = () => reserveStripeCheckoutAttemptInExecutor(executor, sandbox, "en", sandboxOffer, undefined);
+      await assert.rejects(staleCheckout, { code: "STRIPE_STORAGE_CONFLICT", retryable: false });
+      const confirmed = await reserveStripeCheckoutAttemptInExecutor(executor, sandbox, "en", sandboxOffer, "monthly");
+      assert.equal(confirmed.trialDays, 0);
+      await assert.rejects(staleCheckout, { code: "STRIPE_STORAGE_CONFLICT", retryable: false });
+      assert.deepEqual(await loadStripeCheckoutAttemptInExecutor(executor, confirmed.attemptId, "sandbox"), confirmed);
       const state = await client.query<{ trial_consumed_at: Date; trial_provider: string; ever_purchased_at: Date }>(
         "SELECT trial_consumed_at, trial_provider, ever_purchased_at FROM billing.user_billing_state WHERE user_id = $1", [target]);
       assert.deepEqual(state.rows[0], { trial_consumed_at: new Date("2026-01-01"),
@@ -1174,9 +1231,7 @@ test("private account billing union retains aliases, paid history and every mont
         to_jsonb(grant_row) - 'user_id' ORDER BY grant_id) AS facts
         FROM billing.grants AS grant_row WHERE user_id = $1`, [target]);
       assert.deepEqual(grantsAfter.rows, grantsBefore.rows);
-      const nativeAfter = await client.query<{ facts: ReadonlyArray<object> }>(`SELECT jsonb_agg(
-        to_jsonb(transaction_row)) AS facts FROM billing.apple_transactions AS transaction_row
-        WHERE original_transaction_id = $1`, [`apple-${sourceIdentityId}`]);
+      const nativeAfter = await client.query<AppleHistoryRow>(appleHistoryQuery, [originalTransactionId]);
       assert.deepEqual(nativeAfter.rows, nativeBefore.rows);
       const subjects = await client.query<{ user_id: string }>(`SELECT user_id FROM billing.history_subjects
         WHERE subject_hash = encode(sha256(convert_to($1::text, 'UTF8')), 'hex')`, [`apple-${sourceIdentityId}`]);

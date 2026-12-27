@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Zuluština";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1 000 zpráv AI měsíčně a vlastní styly. Synchronizace je zdarma pro všechny.";
 "premium.aiLimit.title" = "Byl dosažen limit zpráv AI";
 
 "settings.theme.title" = "Motiv";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS každou změnu ikony potvrdí upozorněním.";
 
 "premium.apple.monthlyProduct" = "%@ · Měsíčně";
+"premium.apple.annualProduct" = "%@ · Ročně";
 "premium.apple.renewal" = "Automatické obnovení. Spravujte nebo zrušte v předplatných App Storu.";
 "premium.apple.trial" = "%@ zdarma, poté";
 "premium.apple.loadFailed" = "Nabídku App Storu se nepodařilo načíst. Zkontrolujte připojení a zkuste to znovu.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "S Premium jedna zpráva měsíčně";
 "premium.aiResult.messageHint.other" = "S Premium je měsíční limit zpráv až %@";
 "premium.apple.monthlyPrice" = "%@ měsíčně";
+"premium.apple.annualPrice" = "%@ ročně";
+"premium.apple.monthlyEquivalent" = "Přibližně %@ měsíčně";
+"premium.apple.annualSavings" = "Oproti 12 měsíčním platbám ušetříte %@.";
 "premium.apple.chargeToday" = "Dnes zaplatíte %@.";
 "premium.apple.renewsOn" = "Datum obnovení předplatného je %@.";
 "premium.apple.trialTerms" = "%1$@ zdarma, poté od %3$@ za %2$@ měsíčně.";
+"premium.apple.annualTrialTerms" = "%1$@ zdarma, poté od %3$@ za %2$@ ročně.";
+"premium.apple.termsChanged" = "Nabídka se změnila. Před nákupem si zkontrolujte aktuální cenu a podmínky.";
 "premium.apple.noPurchases" = "Žádné nákupy k obnovení.";
 "premium.apple.stylesUnavailable" = "Nákup stylů natrvalo není v App Storu dostupný.";
 "premium.apple.subscriptionUnavailable" = "Předplatné Premium není v App Storu dostupné.";

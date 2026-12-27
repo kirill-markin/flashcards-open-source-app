@@ -1,5 +1,6 @@
 import { readStandaloneAccountAiMonthlyMessages } from "../deployment/standalone";
-import { tierIncludesPremiumAi, type EntitlementTier } from "./tiers";
+import type { PurchaseEnvironment, WinningPurchase } from "./resolver";
+import type { EntitlementTier } from "./tiers";
 
 /**
  * `guest` is an account property rather than a tier: a guest can hold any tier, and a free guest and
@@ -25,14 +26,41 @@ const freeAiMonthlyMessages: Readonly<Record<AccountKind, number>> = {
   guest: 3,
   account: 7,
 };
-const premiumAiMonthlyMessages = 1000;
+const legacyPremiumAiMonthlyMessages = 1000;
+const newPremiumAiMonthlyMessages = 100;
 
-export function resolveEntitlementLimits(
-  tier: EntitlementTier,
-  accountKind: AccountKind,
+// Set once at public release with Date.UTC(...). Purchase provenance depends on this exact instant.
+const annualPremiumProductionStartsAt: number | null = null;
+
+export function usesAnnualPremiumTerms(environment: PurchaseEnvironment, agreedAt: Date): boolean {
+  return environment === "sandbox"
+    || (annualPremiumProductionStartsAt !== null && agreedAt.getTime() >= annualPremiumProductionStartsAt);
+}
+
+export function isAnnualPremiumEnabled(environment: PurchaseEnvironment): boolean {
+  return usesAnnualPremiumTerms(environment, new Date());
+}
+
+export function getPremiumOfferAiMonthlyMessages(environment: PurchaseEnvironment): number {
+  return isAnnualPremiumEnabled(environment) ? newPremiumAiMonthlyMessages : legacyPremiumAiMonthlyMessages;
+}
+
+export function resolveFreeEntitlementLimits(accountKind: AccountKind): EntitlementLimits {
+  return { aiMonthlyMessages: freeAiMonthlyMessages[accountKind], aiMonthlyWeightedTokens: null };
+}
+
+export function resolvePremiumEntitlementLimits(
+  candidates: ReadonlyArray<Readonly<{
+    tier: EntitlementTier;
+    winningPurchase: WinningPurchase | null;
+    termsAt: Date;
+  }>>,
 ): EntitlementLimits {
+  // A second subscription must never reduce the allowance of a still-valid one.
+  const protectedAccess = candidates.some(({ tier, winningPurchase, termsAt }) =>
+    tier === "lifetime" || !usesAnnualPremiumTerms(winningPurchase?.environment ?? "production", termsAt));
   return {
-    aiMonthlyMessages: tierIncludesPremiumAi(tier) ? premiumAiMonthlyMessages : freeAiMonthlyMessages[accountKind],
+    aiMonthlyMessages: protectedAccess ? legacyPremiumAiMonthlyMessages : newPremiumAiMonthlyMessages,
     aiMonthlyWeightedTokens: null,
   };
 }

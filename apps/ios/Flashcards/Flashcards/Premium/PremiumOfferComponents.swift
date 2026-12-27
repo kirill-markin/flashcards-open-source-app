@@ -109,23 +109,50 @@ struct PremiumLegalLinks: View {
     }
 }
 
+struct PremiumOfferChoice {
+    var wantsStyles: Bool?
+    var period: AnalyticsSubscriptionPeriod?
+
+    func product(options: PremiumPriceOptions, stylesFirst: Bool) -> AppleStoreProduct {
+        if self.wantsStyles == true { return .styles }
+        if let period { return period == .annual ? .annual : .monthly }
+        if self.wantsStyles == nil, options.styles != nil, stylesFirst || !options.hasSubscription { return .styles }
+        return options.annual != nil ? .annual : .monthly
+    }
+}
+
+struct PremiumPriceOptions {
+    let annual: PremiumPriceText?
+    let monthly: PremiumPriceText?
+    let styles: PremiumPriceText?
+    let comparison: PremiumPriceComparison?
+
+    var hasSubscription: Bool { self.annual != nil || self.monthly != nil }
+
+    subscript(product: AppleStoreProduct) -> PremiumPriceText? {
+        switch product {
+        case .annual: self.annual
+        case .monthly: self.monthly
+        case .styles: self.styles
+        }
+    }
+}
+
 struct PremiumPurchaseSection: View {
     let product: AppleStoreProduct
-    let price: PremiumPriceText?
+    let options: PremiumPriceOptions
     let messageLimit: String?
     let offersStyles: Bool
     let hasSelection: Bool
-    let hasStylesPrice: Bool
-    let hasPremiumPrice: Bool
     let isBusy: Bool
     let isPurchasing: Bool
     let checkoutBlocked: Bool
-    @Binding var selectedProduct: AppleStoreProduct?
+    @Binding var choice: PremiumOfferChoice
     let purchase: () -> Void
-    let onPriceVisibility: (Bool) -> Void
+    let onPriceVisibility: (AppleStoreProduct, Bool) -> Void
 
     var body: some View {
-        if self.product == .premium {
+        if self.product != .styles {
             if let messageLimit {
                 Label(messageLimit, systemImage: "message")
             }
@@ -139,17 +166,24 @@ struct PremiumPurchaseSection: View {
             }
         }
 
+        let price = self.options[self.product]
+        if self.product != .styles, self.options.hasSubscription,
+           price == nil || (self.options.annual != nil && self.options.monthly != nil) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let annual = self.options.annual { self.periodButton(.annual, price: annual) }
+                if let monthly = self.options.monthly { self.periodButton(.monthly, price: monthly) }
+            }
+        } else if let price {
+            VStack(alignment: .leading, spacing: 12) {
+                self.priceLabel(price, product: self.product)
+                    .accessibilityIdentifier(UITestIdentifier.premiumPrice)
+                if self.product == .annual { self.annualComparison }
+            }
+        }
         if let price {
-            Text(price.price)
-                .font(.title2.bold())
-                .accessibilityIdentifier(UITestIdentifier.premiumPrice)
-                .onScrollVisibilityChange(threshold: 0.5) { visible in
-                    self.onPriceVisibility(visible)
-                }
-                .id(self.product)
             VStack(alignment: .leading, spacing: 6) {
                 Text(price.terms)
-                if self.product == .premium {
+                if self.product != .styles {
                     Text(aiSettingsLocalized("premium.apple.renewal", "Auto-renews. Manage or cancel in App Store subscriptions."))
                 }
             }
@@ -163,19 +197,56 @@ struct PremiumPurchaseSection: View {
             }
             .nativeProminentActionButtonStyle()
             .controlSize(.large)
-            .disabled(self.checkoutBlocked || (self.product == .premium && self.messageLimit == nil))
+            .disabled(self.checkoutBlocked || (self.product != .styles && self.messageLimit == nil))
             .accessibilityIdentifier(UITestIdentifier.premiumPurchaseButton)
         }
-        if self.offersStyles {
-            if self.product == .premium, self.hasStylesPrice {
-                Button(PremiumCopy.stylesOnly) { self.selectedProduct = .styles }
-                    .disabled(self.isBusy)
-                    .accessibilityIdentifier("premium.showStyles")
-            } else if self.product == .styles, self.hasPremiumPrice {
-                Button(PremiumCopy.stylesIncluded) { self.selectedProduct = .premium }
-                    .disabled(self.isBusy)
-                    .accessibilityIdentifier("premium.showSubscription")
+        if self.product != .styles, self.options.styles != nil {
+            Button(PremiumCopy.stylesOnly) { self.choice.wantsStyles = true }
+                .disabled(self.isBusy)
+                .accessibilityIdentifier("premium.showStyles")
+        } else if self.product == .styles, self.options.hasSubscription {
+            Button(PremiumCopy.stylesIncluded) { self.choice.wantsStyles = false }
+                .disabled(self.isBusy)
+                .accessibilityIdentifier("premium.showSubscription")
+        }
+    }
+
+    private func priceLabel(_ price: PremiumPriceText, product: AppleStoreProduct) -> some View {
+        Text(price.price)
+            .font(.title2.bold())
+            .onScrollVisibilityChange(threshold: 0.5) { self.onPriceVisibility(product, $0) }
+            .onDisappear { self.onPriceVisibility(product, false) }
+            .id(product)
+    }
+
+    private func periodButton(_ period: AnalyticsSubscriptionPeriod, price: PremiumPriceText) -> some View {
+        let selected = self.product.period == period
+        return Button {
+            self.choice.wantsStyles = false
+            self.choice.period = period
+        } label: {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                VStack(alignment: .leading, spacing: 4) {
+                    self.priceLabel(price, product: period == .annual ? .annual : .monthly)
+                    if period == .annual { self.annualComparison }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.bordered)
+        .disabled(self.isBusy)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("premium.period." + period.rawValue)
+    }
+
+    @ViewBuilder
+    private var annualComparison: some View {
+        if let comparison = self.options.comparison {
+            Text(comparison.equivalent).font(.subheadline)
+            if let savings = comparison.savings { Text(savings).font(.subheadline) }
         }
     }
 }

@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Zulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1.000 AI-beskeder om måneden og brugerdefinerede stilarter. Synkronisering er gratis for alle.";
 "premium.aiLimit.title" = "Grænsen for AI-beskeder er nået";
 
 "settings.theme.title" = "Tema";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS bekræfter hvert ikonskift med en besked.";
 
 "premium.apple.monthlyProduct" = "%@ · Månedligt";
+"premium.apple.annualProduct" = "%@ · Årligt";
 "premium.apple.renewal" = "Fornyes automatisk. Administrer eller opsig under App Store-abonnementer.";
 "premium.apple.trial" = "%@ gratis, derefter";
 "premium.apple.loadFailed" = "App Store-tilbuddet kunne ikke indlæses. Kontroller forbindelsen, og prøv igen.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Én besked om måneden med Premium";
 "premium.aiResult.messageHint.other" = "Op til %@ beskeder om måneden med Premium";
 "premium.apple.monthlyPrice" = "%@ om måneden";
+"premium.apple.annualPrice" = "%@ om året";
+"premium.apple.monthlyEquivalent" = "Ca. %@ om måneden";
+"premium.apple.annualSavings" = "Spar %@ i forhold til 12 månedlige betalinger.";
 "premium.apple.chargeToday" = "Du betaler %@ i dag.";
 "premium.apple.renewsOn" = "Abonnementet fornys den %@.";
 "premium.apple.trialTerms" = "%1$@ gratis, derefter %2$@ om måneden fra den %3$@.";
+"premium.apple.annualTrialTerms" = "%1$@ gratis, derefter %2$@ om året fra den %3$@.";
+"premium.apple.termsChanged" = "Tilbuddet er ændret. Tjek den aktuelle pris og vilkårene, før du køber.";
 "premium.apple.noPurchases" = "Der er ingen køb at gendanne.";
 "premium.apple.stylesUnavailable" = "Stilarter for altid kan ikke købes i App Store.";
 "premium.apple.subscriptionUnavailable" = "Premium-abonnementet er ikke tilgængeligt i App Store.";

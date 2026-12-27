@@ -354,6 +354,21 @@ enum PremiumCopy {
         )
     }
 
+    static let monthlyProduct = aiSettingsLocalizedFormat("premium.apple.monthlyProduct", "%@ · Monthly", premiumOfferTitle())
+    static let annualProduct = aiSettingsLocalizedFormat("premium.apple.annualProduct", "%@ · Annual", premiumOfferTitle())
+
+    static func annualPrice(displayPrice: String) -> String {
+        aiSettingsLocalizedFormat("premium.apple.annualPrice", "%@ per year", displayPrice)
+    }
+
+    static func monthlyEquivalent(_ amount: String) -> String {
+        aiSettingsLocalizedFormat("premium.apple.monthlyEquivalent", "About %@ per month", amount)
+    }
+
+    static func annualSavings(_ amount: String) -> String {
+        aiSettingsLocalizedFormat("premium.apple.annualSavings", "Save %@ compared with 12 monthly payments.", amount)
+    }
+
     static func monthlyPrice(displayPrice: String) -> String {
         aiSettingsLocalizedFormat("premium.apple.monthlyPrice", "%@ per month", displayPrice)
     }
@@ -376,6 +391,20 @@ enum PremiumCopy {
         )
     }
 
+    static func annualTrialTerms(duration: String, displayPrice: String, firstChargeDate: Date) -> String {
+        aiSettingsLocalizedFormat(
+            "premium.apple.annualTrialTerms",
+            "%1$@ free, then %2$@ per year starting %3$@.",
+            duration,
+            displayPrice,
+            firstChargeDate.formatted(date: .long, time: .omitted)
+        )
+    }
+
+    static let termsChanged = aiSettingsLocalized(
+        "premium.apple.termsChanged",
+        "The offer changed. Review the current price and terms before buying."
+    )
     static let noPurchases = aiSettingsLocalized("premium.apple.noPurchases", "No purchases to restore.")
     static let stylesUnavailable = aiSettingsLocalized(
         "premium.apple.stylesUnavailable",

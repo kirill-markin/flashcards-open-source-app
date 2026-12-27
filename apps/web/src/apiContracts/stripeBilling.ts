@@ -5,7 +5,9 @@ import {
 
 export type StripeEnvironment = "production" | "sandbox";
 export type StripeProduct = "premium" | "styles";
-export type StripePrice = Readonly<{ currency: string; unitAmount: number; interval: "month"; taxBehavior: "inclusive" }>;
+export type PremiumPeriod = "monthly" | "annual";
+export type StripePurchase = Readonly<{ product: "premium"; period: PremiumPeriod }> | Readonly<{ product: "styles"; period?: never }>;
+export type StripePrice = Readonly<{ currency: string; unitAmount: number; interval: "month" | "year"; taxBehavior: "inclusive" }>;
 export type StripeStylesPrice = Readonly<{ currency: "usd"; unitAmount: number; taxBehavior: "inclusive" }>;
 export type StripeStylesOffer = Readonly<{
   price: StripeStylesPrice | null; salesAvailable: boolean;
@@ -15,22 +17,34 @@ export type StripeStylesOffer = Readonly<{
 type StripeSelection = Readonly<{ selectedCountry: string | null; pricingBand: "full" | "discounted";
   priceId: string; checkoutMode: "legacy" | "managed" }>;
 export type StripeSelectedOffer = StripeSelection & Readonly<{ basePrice: StripePrice }>;
-type PremiumReservation = StripeSelectedOffer & Readonly<{ product: "premium" }>;
+type PremiumReservation = StripeSelectedOffer & Readonly<{ product: "premium"; premiumAiMonthlyMessages: number }>;
 type StylesReservation = StripeSelection & Readonly<{ product: "styles"; checkoutMode: "managed"; basePrice: StripeStylesPrice }>;
 export type StripeReservedOffer = PremiumReservation | StylesReservation;
+type PublicPrice = Readonly<{
+  basePrice: StripePrice | null;
+  salesAvailable: boolean;
+  salesUnavailableReason: "purchases_disabled" | "country_unavailable" | "price_unavailable" | null;
+}>;
+type PublicTrial = Readonly<{ trialDays: 7; trialEligibility: "eligible_new_subscribers" }>;
 export type PublicRegionalOffer = Readonly<{ supportedCountryCodes: ReadonlyArray<string> }> & (
   Readonly<{ state: "needs_country"; selectedCountry: null; countrySource: null; reason: "unknown_country" | "detection_unavailable"; offer: null }>
-  | Readonly<{ state: "offer"; selectedCountry: string; countrySource: "explicit" | "ip"; offer: Readonly<{
-    pricingBand: "full" | "discounted"; basePrice: StripePrice | null; trialDays: 7; trialEligibility: "eligible_new_subscribers";
-    styles: StripeStylesOffer | null;
-    salesAvailable: boolean; salesUnavailableReason: "purchases_disabled" | "country_unavailable" | "price_unavailable" | null }> }>);
+  | Readonly<{ state: "offer"; selectedCountry: string; countrySource: "explicit" | "ip";
+    offer: PublicPrice & Readonly<{ pricingBand: "full" | "discounted"; styles: StripeStylesOffer | null }> & (
+      PublicTrial | Readonly<{ trialDays: 0; trialEligibility: "none"; premiumAiMonthlyMessages: number; annual: PublicPrice & PublicTrial }>
+    ) }>);
+type CheckoutReason = "purchases_disabled" | "existing_subscription" | "checkout_pending" | "country_unavailable";
 export type StripeOffer = Readonly<{
   environment: StripeEnvironment;
   checkoutAvailable: boolean;
   premiumAiMonthlyMessages: number | null;
   premiumPriceUnavailable: boolean;
   styles: StripeStylesOffer | null;
-  checkoutUnavailableReason: "purchases_disabled" | "existing_subscription" | "checkout_pending" | "country_unavailable" | null;
+  stylesSettlementPending?: boolean;
+  checkoutUnavailableReason: CheckoutReason | null;
+  annualOffer?: StripeSelectedOffer | null;
+  annualTrialEligible?: boolean | null;
+  annualCheckoutAvailable?: boolean;
+  annualCheckoutUnavailableReason?: CheckoutReason | "price_unavailable" | null;
   basePrice: StripePrice | null;
   selectedOffer: StripeSelectedOffer | null;
   trialEligible: boolean | null;
@@ -53,7 +67,7 @@ export type StripeDetails = StripeOffer & Readonly<{
   customers: ReadonlyArray<StripeCustomer>;
   pendingCheckouts: ReadonlyArray<PendingAttempt & Readonly<{ offer: PremiumReservation }>>;
   pendingStylesCheckouts: ReadonlyArray<PendingAttempt & Readonly<{ offer: StylesReservation }>>;
-  unpricedPendingCheckouts: ReadonlyArray<PendingAttempt & Readonly<{ product: StripeProduct }>>;
+  unpricedPendingCheckouts: ReadonlyArray<PendingAttempt & StripePurchase>;
 }>;
 export type StripeCheckout =
   | Readonly<{ outcome: "checkout"; attemptId: string; sessionId: string; url: string; expiresAt: string; trialDays: 0 | 7; offer: StripeReservedOffer; requoteRequired: boolean }>
@@ -62,6 +76,15 @@ export type StripeCheckout =
   | Readonly<{ outcome: "existing_access"; product: StripeProduct }>
   | Readonly<{ outcome: "complete"; product: StripeProduct; attemptId: string; sessionId: string }>;
 export type StripeCheckoutReturn = Readonly<{ attemptId: string; sessionId: string; product: StripeProduct; status: "open" | "complete" | "expired" }>;
+
+export function readPremiumPeriod(query: URLSearchParams): PremiumPeriod | null {
+  const values = query.getAll("premiumPeriod");
+  return values.length === 1 && (values[0] === "annual" || values[0] === "monthly") ? values[0] : null;
+}
+
+export function pricePeriod(price: StripePrice | StripeStylesPrice | null): PremiumPeriod | undefined {
+  return price === null || !("interval" in price) ? undefined : price.interval === "year" ? "annual" : "monthly";
+}
 
 export function parseStripeProduct(value: unknown, endpoint: string, path: string): StripeProduct {
   return parseEnum(value, endpoint, path, ["premium", "styles"]);
@@ -119,13 +142,27 @@ function parseCountry(value: unknown, endpoint: string, path: string): string {
   return code;
 }
 
+function parsePositiveInteger(value: unknown, endpoint: string, path: string): number {
+  const amount = parseNonNegativeInteger(value, endpoint, path);
+  if (!Number.isSafeInteger(amount) || amount === 0) throw new ApiContractError(endpoint, path, "positive integer");
+  return amount;
+}
+
 export function parseStripePrice(value: unknown, endpoint: string, path: string): StripePrice {
   const price = parseObject(value, endpoint, path);
   const currency = parseRequiredField(price, "currency", endpoint, path, parseString);
   if (!/^[a-z]{3}$/.test(currency)) throw new ApiContractError(endpoint, `${path}.currency`, "three-letter currency");
-  return { currency, unitAmount: parseRequiredField(price, "unitAmount", endpoint, path, parseNonNegativeInteger),
-    interval: parseRequiredField(price, "interval", endpoint, path, (v, e, p) => parseLiteral(v, e, p, "month")),
+  return { currency, unitAmount: parseRequiredField(price, "unitAmount", endpoint, path, parsePositiveInteger),
+    interval: parseRequiredField(price, "interval", endpoint, path, (v, e, p) => parseEnum(v, e, p, ["month", "year"] as const)),
     taxBehavior: parseRequiredField(price, "taxBehavior", endpoint, path, (v, e, p) => parseLiteral(v, e, p, "inclusive")) };
+}
+
+function priceFor(interval: StripePrice["interval"]): ValueParser<StripePrice> {
+  return (value, endpoint, path) => {
+    const price = parseStripePrice(value, endpoint, path);
+    parseLiteral(price.interval, endpoint, path + ".interval", interval);
+    return price;
+  };
 }
 
 export function parseStripeStylesPrice(value: unknown, endpoint: string, path: string): StripeStylesPrice {
@@ -157,18 +194,44 @@ function parseSelection(value: unknown, endpoint: string, path: string): StripeS
     priceId: field("priceId", parseNonemptyString), checkoutMode: field("checkoutMode", (v, e, p) => parseEnum(v, e, p, ["legacy", "managed"])) };
 }
 
-function parseSelectedOffer(value: unknown, endpoint: string, path: string): StripeSelectedOffer {
-  const offer = parseObject(value, endpoint, path);
-  return { ...parseSelection(offer, endpoint, path), basePrice: parseRequiredField(offer, "basePrice", endpoint, path, parseStripePrice) };
+function selectedOfferFor(interval: StripePrice["interval"]): ValueParser<StripeSelectedOffer> {
+  return (value, endpoint, path) => {
+    const offer = parseObject(value, endpoint, path);
+    const selection = parseSelection(offer, endpoint, path);
+    if (interval === "year") parseLiteral(selection.checkoutMode, endpoint, path + ".checkoutMode", "managed");
+    return { ...selection, basePrice: parseRequiredField(offer, "basePrice", endpoint, path, priceFor(interval)) };
+  };
 }
 
 function parseReservedOffer(value: unknown, endpoint: string, path: string): StripeReservedOffer {
   const offer = parseObject(value, endpoint, path);
   const product = parseOptionalField(offer, "product", endpoint, path, parseStripeProduct) ?? "premium";
-  if (product === "premium") return { product, ...parseSelectedOffer(offer, endpoint, path) };
+  if (product === "premium") return { product, ...parseSelection(offer, endpoint, path),
+    premiumAiMonthlyMessages: parseRequiredField(offer, "premiumAiMonthlyMessages", endpoint, path, parsePositiveInteger),
+    basePrice: parseRequiredField(offer, "basePrice", endpoint, path, parseStripePrice) };
   const selection = parseSelection(offer, endpoint, path);
   return { ...selection, product, checkoutMode: parseLiteral(selection.checkoutMode, endpoint, path, "managed"),
     basePrice: parseRequiredField(offer, "basePrice", endpoint, path, parseStripeStylesPrice) };
+}
+
+function publicPriceFor(interval: StripePrice["interval"]): ValueParser<PublicPrice> {
+  return (value, endpoint, path) => {
+    const offer = parseObject(value, endpoint, path);
+    return {
+      basePrice: parseRequiredField(offer, "basePrice", endpoint, path, nullable(priceFor(interval))),
+      salesAvailable: parseRequiredField(offer, "salesAvailable", endpoint, path, parseBoolean),
+      salesUnavailableReason: parseRequiredField(offer, "salesUnavailableReason", endpoint, path, nullable((v, e, p) =>
+        parseEnum(v, e, p, ["purchases_disabled", "country_unavailable", "price_unavailable"]))),
+    };
+  };
+}
+
+function parsePublicTrial(value: unknown, endpoint: string, path: string): PublicTrial {
+  const offer = parseObject(value, endpoint, path);
+  return {
+    trialDays: parseRequiredField(offer, "trialDays", endpoint, path, (v, e, p) => parseLiteral(v, e, p, 7)),
+    trialEligibility: parseRequiredField(offer, "trialEligibility", endpoint, path, (v, e, p) => parseLiteral(v, e, p, "eligible_new_subscribers")),
+  };
 }
 
 export function parsePublicRegionalOffer(value: unknown, endpoint: string, path: string): PublicRegionalOffer {
@@ -185,14 +248,16 @@ export function parsePublicRegionalOffer(value: unknown, endpoint: string, path:
   if (!supportedCountryCodes.includes(selectedCountry)) throw new ApiContractError(endpoint, path, "supported selected country");
   const offer = field("offer", parseObject);
   const offerField = <Value,>(key: string, parser: ValueParser<Value>): Value => parseRequiredField(offer, key, endpoint, `${path}.offer`, parser);
+  const terms = offer.trialDays === 0 ? {
+    trialDays: 0 as const, trialEligibility: offerField("trialEligibility", (v, e, p) => parseLiteral(v, e, p, "none")),
+    premiumAiMonthlyMessages: offerField("premiumAiMonthlyMessages", parsePositiveInteger),
+    annual: offerField("annual", (v, e, p) => ({ ...publicPriceFor("year")(v, e, p), ...parsePublicTrial(v, e, p) })),
+  } : parsePublicTrial(offer, endpoint, `${path}.offer`);
   return { state, supportedCountryCodes, selectedCountry,
     countrySource: field("countrySource", (v, e, p) => parseEnum(v, e, p, ["explicit", "ip"])),
     offer: { pricingBand: offerField("pricingBand", (v, e, p) => parseEnum(v, e, p, ["full", "discounted"])),
-      basePrice: offerField("basePrice", nullable(parseStripePrice)), trialDays: offerField("trialDays", (v, e, p) => parseLiteral(v, e, p, 7)),
-      styles: parseOptionalField(offer, "styles", endpoint, `${path}.offer`, parseStylesOffer) ?? null,
-      trialEligibility: offerField("trialEligibility", (v, e, p) => parseLiteral(v, e, p, "eligible_new_subscribers")),
-      salesAvailable: offerField("salesAvailable", parseBoolean),
-      salesUnavailableReason: offerField("salesUnavailableReason", nullable((v, e, p) => parseEnum(v, e, p, ["purchases_disabled", "country_unavailable", "price_unavailable"]))) } };
+      ...publicPriceFor("month")(offer, endpoint, `${path}.offer`), ...terms,
+      styles: parseOptionalField(offer, "styles", endpoint, `${path}.offer`, parseStylesOffer) ?? null } };
 }
 
 export function parseStripeOffer(value: unknown, endpoint: string, path: string): StripeOffer {
@@ -203,10 +268,20 @@ export function parseStripeOffer(value: unknown, endpoint: string, path: string)
     premiumAiMonthlyMessages: field("premiumAiMonthlyMessages", nullable(parseNonNegativeInteger)),
     premiumPriceUnavailable: parseOptionalField(object, "premiumPriceUnavailable", endpoint, path, parseBoolean) ?? false,
     styles: parseOptionalField(object, "styles", endpoint, path, parseStylesOffer) ?? null,
+    stylesSettlementPending: parseOptionalField(object, "stylesSettlementPending", endpoint, path, parseBoolean),
     checkoutUnavailableReason: field("checkoutUnavailableReason", nullable((v, e, p) => parseEnum(v, e, p,
       ["purchases_disabled", "existing_subscription", "checkout_pending", "country_unavailable"]))),
-    trialEligible: field("trialEligible", parseNullableBoolean), basePrice: field("basePrice", nullable(parseStripePrice)),
-    selectedOffer: field("selectedOffer", nullable(parseSelectedOffer)),
+    trialEligible: object.annualOffer === undefined ? field("trialEligible", parseNullableBoolean)
+      : field("trialEligible", (v, e, p) => parseLiteral(v, e, p, false)),
+    basePrice: field("basePrice", nullable(priceFor("month"))),
+    selectedOffer: field("selectedOffer", nullable(selectedOfferFor("month"))),
+    ...(object.annualOffer === undefined ? {} : {
+      annualOffer: field("annualOffer", nullable(selectedOfferFor("year"))),
+      annualTrialEligible: field("annualTrialEligible", parseNullableBoolean),
+      annualCheckoutAvailable: field("annualCheckoutAvailable", parseBoolean),
+      annualCheckoutUnavailableReason: field("annualCheckoutUnavailableReason", nullable((v, e, p) => parseEnum(v, e, p,
+        ["purchases_disabled", "existing_subscription", "checkout_pending", "country_unavailable", "price_unavailable"] as const))),
+    }),
   };
 }
 
@@ -245,6 +320,23 @@ function parsePendingCheckout(value: unknown, endpoint: string, path: string): S
   return { ...parsePendingAttempt(attempt, endpoint, path), offer, ...(trialDays === undefined ? {} : { trialDays }) };
 }
 
+function subscriptionsFor(interval: StripePrice["interval"]): ValueParser<StripeCustomer["subscriptions"]> {
+  return (value, endpoint, path) => parseArray(value, endpoint, path, (v, e, p) => {
+    const subscription = parseSubscription(v, e, p);
+    parseLiteral(subscription.basePrice.interval, e, p + ".basePrice.interval", interval);
+    return subscription;
+  });
+}
+
+function pendingFor(interval: StripePrice["interval"]): ValueParser<StripeDetails["pendingCheckouts"]> {
+  return (value, endpoint, path) => parseArray(value, endpoint, path, (v, e, p) => {
+    const attempt = parsePendingCheckout(v, e, p);
+    if (attempt.offer.product !== "premium") throw new ApiContractError(e, p, "Premium reservation");
+    parseLiteral(attempt.offer.basePrice.interval, e, p + ".offer.basePrice.interval", interval);
+    return { ...attempt, offer: attempt.offer };
+  });
+}
+
 export function parseStripeDetails(value: unknown, endpoint: string, path: string): StripeDetails {
   const object = parseObject(value, endpoint, path);
   return {
@@ -255,14 +347,16 @@ export function parseStripeDetails(value: unknown, endpoint: string, path: strin
         identityId: parseRequiredField(customer, "identityId", e1, p1, parseStripeUuid),
         environment: parseRequiredField(customer, "environment", e1, p1, parseEnvironment),
         managementAvailable: parseRequiredField(customer, "managementAvailable", e1, p1, parseBoolean),
-        subscriptions: parseRequiredField(customer, "subscriptions", e1, p1, (v2, e2, p2) => parseArray(v2, e2, p2, parseSubscription)),
+        subscriptions: [
+          ...parseRequiredField(customer, "subscriptions", e1, p1, subscriptionsFor("month")),
+          ...(parseOptionalField(customer, "annualSubscriptions", e1, p1, subscriptionsFor("year")) ?? []),
+        ],
       };
     })),
-    pendingCheckouts: parseRequiredField(object, "pendingCheckouts", endpoint, path, (v, e, p) => parseArray(v, e, p, (v1, e1, p1) => {
-      const attempt = parsePendingCheckout(v1, e1, p1);
-      if (attempt.offer.product !== "premium") throw new ApiContractError(e1, p1, "Premium reservation");
-      return { ...attempt, offer: attempt.offer };
-    })),
+    pendingCheckouts: [
+      ...parseRequiredField(object, "pendingCheckouts", endpoint, path, pendingFor("month")),
+      ...(parseOptionalField(object, "pendingAnnualCheckouts", endpoint, path, pendingFor("year")) ?? []),
+    ],
     pendingStylesCheckouts: parseOptionalField(object, "pendingStylesCheckouts", endpoint, path, (v, e, p) => parseArray(v, e, p, (v1, e1, p1) => {
       const attempt = parsePendingCheckout(v1, e1, p1);
       if (attempt.offer.product !== "styles") throw new ApiContractError(e1, p1, "styles reservation");
@@ -270,7 +364,10 @@ export function parseStripeDetails(value: unknown, endpoint: string, path: strin
     })) ?? [],
     unpricedPendingCheckouts: parseOptionalField(object, "unpricedPendingCheckouts", endpoint, path, (v, e, p) => parseArray(v, e, p, (v1, e1, p1) => {
       const attempt = parseObject(v1, e1, p1);
-      return { ...parsePendingAttempt(attempt, e1, p1), product: parseRequiredField(attempt, "product", e1, p1, parseStripeProduct) };
+      const product = parseRequiredField(attempt, "product", e1, p1, parseStripeProduct);
+      const pending = parsePendingAttempt(attempt, e1, p1);
+      return product === "styles" ? { ...pending, product } : { ...pending, product,
+        period: parseRequiredField(attempt, "period", e1, p1, (v, e, p) => parseEnum(v, e, p, ["monthly", "annual"] as const)) };
     })) ?? [],
   };
 }

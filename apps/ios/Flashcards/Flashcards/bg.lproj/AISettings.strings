@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Зулуски";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1000 AI съобщения месечно и персонализирани стилове. Синхронизирането е безплатно за всички.";
 "premium.aiLimit.title" = "Достигнат е лимитът за съобщения с ИИ";
 
 "settings.theme.title" = "Тема";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS потвърждава всяка смяна на иконата с известие.";
 
 "premium.apple.monthlyProduct" = "%@ · Месечно";
+"premium.apple.annualProduct" = "%@ · Годишно";
 "premium.apple.renewal" = "Автоматично подновяване. Управление или отказване в абонаментите в App Store.";
 "premium.apple.trial" = "%@ безплатно, след това";
 "premium.apple.loadFailed" = "Офертата от App Store не можа да се зареди. Проверете връзката си и опитайте отново.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "С Premium получавате едно съобщение на месец";
 "premium.aiResult.messageHint.other" = "С Premium получавате до %@ съобщения на месец";
 "premium.apple.monthlyPrice" = "%@ на месец";
+"premium.apple.annualPrice" = "%@ на година";
+"premium.apple.monthlyEquivalent" = "Около %@ на месец";
+"premium.apple.annualSavings" = "Спестявате %@ в сравнение с 12 месечни плащания.";
 "premium.apple.chargeToday" = "Днес ще платите %@.";
 "premium.apple.renewsOn" = "Абонаментът се подновява на %@";
 "premium.apple.trialTerms" = "%1$@ безплатно, а от %3$@ — %2$@ на месец.";
+"premium.apple.annualTrialTerms" = "%1$@ безплатно, а от %3$@ — %2$@ на година.";
+"premium.apple.termsChanged" = "Офертата се промени. Прегледайте актуалната цена и условията, преди да купите.";
 "premium.apple.noPurchases" = "Няма покупки за възстановяване.";
 "premium.apple.stylesUnavailable" = "В App Store не се предлага покупка на стилове завинаги.";
 "premium.apple.subscriptionUnavailable" = "Абонаментът за Premium не е наличен в App Store.";

@@ -1,7 +1,7 @@
 import { useLayoutEffect, type RefObject } from "react";
 import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
-import { useStripeBilling, type StripeBilling } from "./useStripeBilling";
+import { useStripeBilling, type DisplayedStripePrice, type StripeBilling } from "./useStripeBilling";
 
 type PriceVisibility = NonNullable<StripeBilling["selection"]>["setPriceVisible"];
 
@@ -29,7 +29,28 @@ function isCurrentAmount(node: Element, verified: StripeBilling["verifiedPrices"
   return expiry == null || Date.parse(expiry) > Date.now();
 }
 
-// Observe amounts themselves, including those in action labels below the fold.
+function displayedPrice(visible: Element): DisplayedStripePrice {
+  // A short viewport may only show the unselected row. Report the actual choice for this offer.
+  const selector = visible.closest("[data-selected-period]");
+  const period = selector?.getAttribute("data-selected-period") ?? visible.getAttribute("data-paywall-period");
+  if (period !== "annual" && period !== "monthly") return { product: "styles", trialEligible: null };
+  // Only combine prices in the same selector. A frozen reservation can have different terms.
+  const amount = (value: string): Element | null => visible.getAttribute("data-paywall-period") === value
+    ? visible : selector?.querySelector(`[data-paywall-period="${value}"]`) ?? null;
+  const selected = amount(period);
+  const trial = selected?.getAttribute("data-paywall-trial");
+  const priceCurrency = (selected ?? visible).getAttribute("data-paywall-currency")?.toUpperCase();
+  const micros = (value: string): number | undefined => {
+    const node = amount(value);
+    if (node == null || node.getAttribute("data-paywall-currency")?.toUpperCase() !== priceCurrency) return undefined;
+    return Number(node.getAttribute("data-paywall-amount")) * 10_000;
+  };
+  return {
+    product: "premium", period, trialEligible: trial === "true" || trial === "false" ? trial === "true" : null,
+    monthlyPriceMicros: micros("monthly"), annualPriceMicros: micros("annual"), priceCurrency,
+  };
+}
+
 export function useStripePriceVisibility(
   ref: RefObject<HTMLElement | null>, product: StripeProduct | undefined, premiumOnly: boolean, report: PriceVisibility | undefined,
 ): void {
@@ -58,13 +79,10 @@ export function useStripePriceVisibility(
       const amounts = [...visible].filter((node) => root.contains(node) && node.matches(selector)
         && isCurrentAmount(node, billing.verifiedPrices, blockers));
       const selected = amounts.filter((node) => product === undefined || node.getAttribute("data-paywall-price") === product);
-      const amount = selected.find((node) => node.hasAttribute("data-paywall-trial")) ?? selected[0] ?? amounts[0];
+      const amount = selected.find((node) => node.closest('[data-selected="true"]') !== null)
+        ?? selected.find((node) => node.hasAttribute("data-paywall-trial")) ?? selected[0] ?? amounts[0];
       if (amount === undefined) return report(false);
-      const trial = amount.getAttribute("data-paywall-trial");
-      report(true, {
-        product: amount.getAttribute("data-paywall-price") === "styles" ? "styles" : "premium",
-        trialEligible: trial === "true" || trial === "false" ? trial === "true" : null,
-      });
+      report(true, displayedPrice(amount));
     };
     const observe = (): void => {
       stop();
@@ -85,7 +103,8 @@ export function useStripePriceVisibility(
     const show = (): void => { pageActive = true; observe(); };
     const updates = new MutationObserver(observe);
     updates.observe(root, { subtree: true, childList: true, characterData: true,
-      attributeFilter: ["data-paywall-price", "data-paywall-trial", "data-checkout-expires", "data-unverified-price", "data-price-source"] });
+      attributeFilter: ["data-paywall-price", "data-paywall-trial", "data-selected", "data-selected-period", "data-paywall-period",
+        "data-paywall-amount", "data-paywall-currency", "data-checkout-expires", "data-unverified-price", "data-price-source"] });
     const modals = new MutationObserver(() => {
       if (!pageActive) return;
       if (canSeePrices(root, product) !== (observer !== null)) observe();

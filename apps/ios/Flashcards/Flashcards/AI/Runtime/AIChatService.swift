@@ -1071,12 +1071,11 @@ enum AIUsageRequestError: LocalizedError {
     }
 }
 
-/// Reads `GET /me/ai-usage` for the caller the session authenticates.
 func loadAIMonthlyUsage(
     urlSession: URLSession,
     session: CloudLinkedSession
 ) async throws -> AIMonthlyUsage {
-    let data = try await loadAIUsageStatusData(urlSession: urlSession, session: session)
+    let data = try await loadAIUsageStatusData(urlSession: urlSession, session: session, path: "/me/ai-usage")
     return try makeFlashcardsRemoteJSONDecoder().decode(AIUsageStatusResponse.self, from: data).usage
 }
 
@@ -1084,16 +1083,19 @@ func loadPremiumAIUsageStatus(
     urlSession: URLSession,
     session: CloudLinkedSession
 ) async throws -> PremiumAIUsageStatusResponse {
-    let data = try await loadAIUsageStatusData(urlSession: urlSession, session: session)
+    let data = try await loadAIUsageStatusData(
+        urlSession: urlSession, session: session, path: PremiumUsageReport.offerPath(for: session)
+    )
     return try makeFlashcardsRemoteJSONDecoder().decode(PremiumAIUsageStatusResponse.self, from: data)
 }
 
 private func loadAIUsageStatusData(
     urlSession: URLSession,
-    session: CloudLinkedSession
+    session: CloudLinkedSession,
+    path: String
 ) async throws -> Data {
     let trimmedBaseUrl = session.apiBaseUrl.hasSuffix("/") ? String(session.apiBaseUrl.dropLast()) : session.apiBaseUrl
-    guard let url = URL(string: "\(trimmedBaseUrl)/me/ai-usage") else {
+    guard let url = URL(string: "\(trimmedBaseUrl)\(path)") else {
         throw AIUsageRequestError.invalidBaseUrl(session.apiBaseUrl)
     }
 

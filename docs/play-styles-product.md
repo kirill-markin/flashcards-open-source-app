@@ -30,8 +30,8 @@ apply across stores.
    [one-time product model](https://support.google.com/googleplay/android-developer/answer/16430488?hl=en)
    throughout. Do not use legacy `inappproducts`. Capture the existing
    [subscription](subscription-store-metadata.md#google-play) including all regional
-   prices, availability and trial terms. Leave `premium`, its only base plan
-   `monthly` and offer `free-trial-7d` unchanged.
+   prices, availability and trial terms. Leave `premium`, all its base plans
+   and their offers unchanged.
 3. If the ID exists, read it and compare with the prepared values. Reuse an
    exact match and stop on conflicts. Only a successful, fully paginated
    inventory of the correct package can establish absence.

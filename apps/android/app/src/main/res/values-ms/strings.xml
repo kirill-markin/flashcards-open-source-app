@@ -151,6 +151,13 @@
     <string name="premium_charge_today">Anda akan dicaj <xliff:g id="price_today">%1$s</xliff:g> hari ini.</string>
     <string name="premium_monthly_renewal">Langganan diperbaharui secara automatik pada <xliff:g id="renewal_date">%2$s</xliff:g> dengan caj <xliff:g id="monthly_price">%1$s</xliff:g> sebulan. Batalkan langganan di Google Play sebelum pembaharuan untuk mengelakkan caj seterusnya.</string>
     <string name="premium_trial_renewal">Percuma selama <xliff:g id="trial_duration">%3$s</xliff:g>, kemudian <xliff:g id="monthly_price">%1$s</xliff:g> sebulan mulai <xliff:g id="first_charge_date">%2$s</xliff:g>. Langganan diperbaharui secara automatik. Batalkan langganan di Google Play sebelum tempoh percubaan tamat untuk mengelakkan caj.</string>
+    <string name="premium_annual_price"><xliff:g id="annual_price">%1$s</xliff:g> setahun</string>
+    <string name="premium_annual_renewal">Langganan diperbaharui secara automatik pada <xliff:g id="renewal_date">%2$s</xliff:g> dengan caj <xliff:g id="annual_price">%1$s</xliff:g> setahun. Batalkan langganan di Google Play sebelum pembaharuan untuk mengelakkan caj seterusnya.</string>
+    <string name="premium_annual_trial_renewal">Percuma selama <xliff:g id="trial_duration">%3$s</xliff:g>. Pada <xliff:g id="first_charge_date">%2$s</xliff:g>, anda akan dicaj <xliff:g id="annual_price">%1$s</xliff:g> untuk setahun penuh. Langganan diperbaharui secara automatik setiap tahun. Batalkan langganan di Google Play sebelum tempoh percubaan tamat untuk mengelakkan caj.</string>
+    <string name="premium_annual_equivalent">Kira-kira <xliff:g id="monthly_equivalent">%1$s</xliff:g> sebulan, dengan bayaran sekali setahun.</string>
+    <string name="premium_annual_savings">Kira-kira <xliff:g id="monthly_equivalent">%1$s</xliff:g> sebulan, dengan bayaran sekali setahun. Jimat <xliff:g id="annual_savings">%2$s</xliff:g> berbanding 12 bayaran bulanan.</string>
+    <string name="premium_annual_unavailable">Pelan tahunan tidak tersedia</string>
+    <string name="premium_monthly_unavailable">Pelan bulanan tidak tersedia</string>
     <string name="premium_styles_unavailable">Akses seumur hidup kepada gaya tidak tersedia di Google Play buat masa ini. Cuba lagi atau pulihkan pembelian.</string>
     <string name="premium_styles_pending">Bayaran masih belum selesai di Google Play. Anda boleh menggunakan gaya pilihan anda selepas pembelian disahkan.</string>
     <string name="premium_styles_active">Pembelian disahkan. Kini anda boleh menggunakan semua gaya seumur hidup.</string>

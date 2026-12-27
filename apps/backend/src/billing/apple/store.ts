@@ -11,6 +11,7 @@ import {
 
 export type StoredApplePurchase = Readonly<{
   purchase_id: string;
+  terms_at: Date;
   user_id: string | null;
   status: PurchaseStatus;
   is_trial: boolean;
@@ -46,7 +47,8 @@ export async function accountToken(executor: DatabaseExecutor, userId: string): 
 
 async function readPurchase(executor: DatabaseExecutor, identity: ApplePurchaseIdentity): Promise<StoredApplePurchase | null> {
   const result = await executor.query<StoredApplePurchase>(`
-    SELECT purchase_id, auth.canonical_account_id(user_id) AS user_id, status, is_trial,
+    SELECT purchase_id, COALESCE(premium_terms_at, created_at) AS terms_at,
+      auth.canonical_account_id(user_id) AS user_id, status, is_trial,
       will_renew, until, provider_status_raw, account_deleted_at
     FROM billing.purchases WHERE provider = 'apple' AND provider_purchase_id = $1 AND environment = $2`,
   [identity.originalTransactionId, identity.environment]);
@@ -211,27 +213,28 @@ export async function readStylesPurchase(
 }
 
 export async function persistPurchase(
-  executor: DatabaseExecutor, state: ApplePurchaseState, presentingUserId: string | null,
+  executor: DatabaseExecutor, state: ApplePurchaseState, termsAt: Date, presentingUserId: string | null,
   previous: StoredApplePurchase | null, accounts: ReadonlyArray<AppleAccount>,
 ): Promise<StoredApplePurchase> {
   const userId = presentingUserId ?? previous?.user_id ?? null;
   const result = await executor.query<StoredApplePurchase>(`
     INSERT INTO billing.purchases
       (provider, provider_purchase_id, environment, kind, tier, user_id, status, is_trial,
-       will_renew, until, grace_until, provider_status_raw)
-    VALUES ('apple', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, $8, $9)
+       will_renew, until, grace_until, provider_status_raw, premium_terms_at)
+    VALUES ('apple', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, $8, $9, $11)
     ON CONFLICT (provider, provider_purchase_id, environment) DO UPDATE SET
       previous_user_id = CASE WHEN billing.purchases.user_id IS DISTINCT FROM EXCLUDED.user_id
         THEN billing.purchases.user_id ELSE billing.purchases.previous_user_id END,
       user_id = EXCLUDED.user_id, status = EXCLUDED.status, is_trial = EXCLUDED.is_trial,
       will_renew = EXCLUDED.will_renew, until = EXCLUDED.until, grace_until = EXCLUDED.grace_until,
-      provider_status_raw = EXCLUDED.provider_status_raw,
+      provider_status_raw = EXCLUDED.provider_status_raw, premium_terms_at = EXCLUDED.premium_terms_at,
       account_deleted_at = CASE WHEN $10::text IS NOT NULL THEN NULL ELSE billing.purchases.account_deleted_at END,
       updated_at = now()
     WHERE billing.purchases.kind = 'subscription'
-    RETURNING purchase_id, user_id, status, is_trial, will_renew, until, provider_status_raw, account_deleted_at`,
+    RETURNING purchase_id, premium_terms_at AS terms_at, user_id, status, is_trial, will_renew, until,
+      provider_status_raw, account_deleted_at`,
   [state.originalTransactionId, state.environment, userId, state.status, state.isTrial, state.willRenew,
-    state.until, state.graceUntil, state.providerStatus, presentingUserId]);
+    state.until, state.graceUntil, state.providerStatus, presentingUserId, termsAt]);
   if (result.rowCount !== 1) {
     throw new AppleBillingError("APPLE_IDENTITY_MISMATCH", false, "Apple subscription ID already identifies a one-time purchase.");
   }

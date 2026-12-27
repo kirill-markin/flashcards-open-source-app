@@ -31,6 +31,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPurchas
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPurchaseOfferType
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPurchaseOutcome
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPurchaseRestoreOutcome
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSubscriptionPeriod
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.repository.billing.GoogleBillingAccount
 import com.flashcardsopensourceapp.data.local.repository.billing.GoogleBillingIdentity
@@ -41,12 +42,12 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchas
 import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePurchaseTerminatedException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
-import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
 import com.flashcardsopensourceapp.data.local.model.cloud.hasStyleAccess
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -76,6 +77,7 @@ private class GooglePlayBillingException(val responseCode: Int) : IllegalStateEx
 
 private data class GooglePlayPurchaseReport(
     val product: GooglePlayProduct,
+    val period: AnalyticsSubscriptionPeriod?,
     val analyticsSurface: AnalyticsSurface?,
     val presentation: AnalyticsPaywallPresentation?
 )
@@ -88,6 +90,7 @@ private data class GooglePlayPurchaseResult(
 private data class GooglePlayPurchasePreparationReport(
     val identity: GoogleBillingIdentity?,
     val offer: GooglePlayOffer,
+    val premiumAiMonthlyMessages: Int?,
     val isAlreadyCovered: (CloudEntitlement) -> Boolean,
     val purchaseReport: GooglePlayPurchaseReport,
     val draft: StylePreviewDraft?,
@@ -118,6 +121,8 @@ class GooglePlaySubscriptionConnector(
     private val pendingProductsState = MutableStateFlow<Set<GooglePlayPendingProduct>>(emptySet())
     internal val pendingProducts: StateFlow<Set<GooglePlayPendingProduct>> = pendingProductsState.asStateFlow()
     private val offerState = MutableStateFlow<GooglePlaySubscriptionOfferState>(GooglePlaySubscriptionOfferState.NotLoaded)
+    private val offerRefreshState = MutableStateFlow<Job?>(null)
+    internal val offerRefresh = offerRefreshState.asStateFlow()
     private val stylesOfferState = MutableStateFlow<GooglePlayStylesOfferState>(GooglePlayStylesOfferState.NotLoaded)
     private val operationState = MutableStateFlow<GooglePlaySubscriptionOperationState>(GooglePlaySubscriptionOperationState.Idle)
     val offer: StateFlow<GooglePlaySubscriptionOfferState> = offerState.asStateFlow()
@@ -238,7 +243,16 @@ class GooglePlaySubscriptionConnector(
         scope.coroutineContext.job.join()
     }
 
-    fun loadOffer(): Job = scope.launch {
+    fun loadOffer(): Job {
+        offerRefreshState.value?.let { return it }
+        val refresh = scope.launch(start = CoroutineStart.LAZY) { loadOffers() }
+        offerRefreshState.value = refresh
+        refresh.invokeOnCompletion { offerRefreshState.compareAndSet(refresh, null) }
+        refresh.start()
+        return refresh
+    }
+
+    private suspend fun loadOffers() {
         mutex.withLock {
             if (offerState.value !is GooglePlaySubscriptionOfferState.Available) {
                 offerState.value = GooglePlaySubscriptionOfferState.Loading
@@ -258,19 +272,18 @@ class GooglePlaySubscriptionConnector(
         }
     }
 
+    private suspend fun querySubscriptions(): GooglePlaySubscriptionOfferState = queryOffer(
+        product = GooglePlayProduct.PREMIUM,
+        failed = if (offerState.value == GooglePlaySubscriptionOfferState.NotLoaded) offerState.value
+            else GooglePlaySubscriptionOfferState.Failed(GooglePlaySubscriptionFailure.STORE_UNAVAILABLE)
+    ) { details ->
+        val offers = details?.let(::googlePlaySubscriptionOffers).orEmpty()
+        if (offers.isEmpty()) GooglePlaySubscriptionOfferState.Unavailable
+        else GooglePlaySubscriptionOfferState.Available(offers)
+    }
+
     private suspend fun refreshOffers() {
-        // Keep the displayed instance when its terms are unchanged, including a tap during refresh.
-        offerState.value = queryOffer(
-            product = GooglePlayProduct.PREMIUM,
-            failed = if (offerState.value == GooglePlaySubscriptionOfferState.NotLoaded) offerState.value
-                else GooglePlaySubscriptionOfferState.Failed(GooglePlaySubscriptionFailure.STORE_UNAVAILABLE)
-        ) { details ->
-            val selected = details?.let(::selectGooglePlaySubscriptionOffer)
-                ?: return@queryOffer GooglePlaySubscriptionOfferState.Unavailable
-            val current = offerState.value as? GooglePlaySubscriptionOfferState.Available
-            if (current != null && isSameGooglePlayOffer(current.offer, selected)) current
-                else GooglePlaySubscriptionOfferState.Available(selected)
-        }
+        offerState.value = querySubscriptions()
         stylesOfferState.value = queryOffer(
             product = GooglePlayProduct.STYLES,
             failed = if (stylesOfferState.value == GooglePlayStylesOfferState.NotLoaded) stylesOfferState.value
@@ -327,27 +340,10 @@ class GooglePlaySubscriptionConnector(
         onRefreshed(entitlement)
     }
 
-    fun purchase(
-        activity: Activity,
-        displayedOffer: GooglePlaySubscriptionOffer,
-        analyticsSurface: AnalyticsSurface?,
-        presentation: AnalyticsPaywallPresentation?
-    ): Job = purchase(activity, displayedOffer, analyticsSurface, presentation, ::hasPremiumAccess)
-
-    // The paywall supplies its product-specific access check to repeat on the fresh snapshot.
-    fun purchase(
-        activity: Activity,
-        displayedOffer: GooglePlayOffer,
-        analyticsSurface: AnalyticsSurface?,
-        presentation: AnalyticsPaywallPresentation?,
-        isAlreadyCovered: (CloudEntitlement) -> Boolean
-    ): Job = purchase(activity, displayedOffer, analyticsSurface, presentation, isAlreadyCovered, null) {
-        presentation == null || application.appGraph.premiumPresenter.isCurrent(presentation)
-    }
-
     internal fun purchase(
         activity: Activity,
         displayedOffer: GooglePlayOffer,
+        premiumAiMonthlyMessages: Int?,
         analyticsSurface: AnalyticsSurface?,
         presentation: AnalyticsPaywallPresentation?,
         isAlreadyCovered: (CloudEntitlement) -> Boolean,
@@ -364,8 +360,12 @@ class GooglePlaySubscriptionConnector(
             GooglePlayPurchasePreparationReport(
                 identity = repository.currentIdentity(),
                 offer = displayedOffer,
+                premiumAiMonthlyMessages = premiumAiMonthlyMessages,
                 isAlreadyCovered = isAlreadyCovered,
-                purchaseReport = GooglePlayPurchaseReport(displayedOffer.product, analyticsSurface, presentation),
+                purchaseReport = GooglePlayPurchaseReport(
+                    displayedOffer.product, (displayedOffer as? GooglePlaySubscriptionOffer)?.quote?.period,
+                    analyticsSurface, presentation
+                ),
                 draft = draft,
                 canLaunch = canLaunch
             )
@@ -379,13 +379,14 @@ class GooglePlaySubscriptionConnector(
     ) {
         if (openSheet != null) return
         val available = when (displayedOffer) {
-            is GooglePlaySubscriptionOffer -> (offerState.value as? GooglePlaySubscriptionOfferState.Available)?.offer
+            is GooglePlaySubscriptionOffer -> offerState.value
+                .offersFor(preparationReport.premiumAiMonthlyMessages)[displayedOffer.quote.period]
             is GooglePlayStylesOffer -> (stylesOfferState.value as? GooglePlayStylesOfferState.Available)?.offer
         }
         val product = displayedOffer.product
         operationProduct = product
         operationIdentity = preparationReport.identity
-        if (available !== displayedOffer || preparationReport.offer !== displayedOffer) {
+        if (!displayedOffer.matches(available) || preparationReport.offer !== displayedOffer) {
             operationState.value = GooglePlaySubscriptionOperationState.Failed(
                 GooglePlaySubscriptionFailure.OFFER_CHANGED, null, GooglePlaySubscriptionFailurePhase.PURCHASE_PREPARATION,
                 product, preparationReport.identity
@@ -411,19 +412,21 @@ class GooglePlaySubscriptionConnector(
             val entitlement = checkNotNull(repository.refreshEntitlement()) {
                 "The server did not return the current account entitlement."
             }
-            val access = product.confirmedAccess(entitlement)
-            if (access != false || preparationReport.isAlreadyCovered(entitlement)) {
+            fun stopIfCovered(accessSnapshot: CloudEntitlement): Boolean {
+                val access = product.confirmedAccess(accessSnapshot)
+                if (access == false && !preparationReport.isAlreadyCovered(accessSnapshot)) return false
                 purchasePreparationReport = null
                 operationState.value = if (access == true) {
-                    GooglePlaySubscriptionOperationState.Complete(account.identity, product, entitlement)
+                    GooglePlaySubscriptionOperationState.Complete(account.identity, product, accessSnapshot)
                 } else {
                     GooglePlaySubscriptionOperationState.Failed(
                         GooglePlaySubscriptionFailure.VERIFICATION_FAILED, null,
                         GooglePlaySubscriptionFailurePhase.ENTITLEMENT, product, account.identity
                     )
                 }
-                return@withCurrentIdentity
+                return true
             }
+            if (stopIfCovered(entitlement)) return@withCurrentIdentity
             val pending = loadPending()
             val existing = pending.purchases.firstOrNull { it.identity == account.identity && it.product == product }
             if (existing != null) {
@@ -439,7 +442,26 @@ class GooglePlaySubscriptionConnector(
                 return@withCurrentIdentity
             }
             val preparation = if (hasStyleAccess(entitlement)) preparationReport.copy(draft = null) else preparationReport
-            launchPurchase(activity, account, preparation, pending)
+            if (displayedOffer is GooglePlaySubscriptionOffer) {
+                val source = application.appGraph.premiumAiUsage
+                val usage = source.loadUsage(source.settings.value.activeWorkspaceId)
+                if (usage.entitlement?.let(::stopIfCovered) == true) return@withCurrentIdentity
+                val allowance = usage.premiumAiMonthlyMessages
+                val catalog = querySubscriptions()
+                offerState.value = catalog
+                val fresh = catalog.offersFor(allowance)[displayedOffer.quote.period]
+                if (allowance != preparation.premiumAiMonthlyMessages || fresh == null || !displayedOffer.matches(fresh)) {
+                    purchasePreparationReport = null
+                    operationState.value = GooglePlaySubscriptionOperationState.Failed(
+                        GooglePlaySubscriptionFailure.OFFER_CHANGED, null,
+                        GooglePlaySubscriptionFailurePhase.PURCHASE_PREPARATION, product, account.identity
+                    )
+                    return@withCurrentIdentity
+                }
+                launchPurchase(activity, account, preparation.copy(offer = fresh), pending)
+            } else {
+                launchPurchase(activity, account, preparation, pending)
+            }
         }
     }
 
@@ -486,7 +508,8 @@ class GooglePlaySubscriptionConnector(
                 }
                 failurePhase = GooglePlaySubscriptionFailurePhase.PURCHASE_RECOVERY
                 analytics.track(event = AnalyticsEvent.PurchaseStarted(
-                    offerType = purchaseOfferType(offer),
+                    offerType = (offer as? GooglePlaySubscriptionOffer)?.quote?.offerType ?: AnalyticsPurchaseOfferType.STANDARD,
+                    period = report.period,
                     presentation = report.presentation,
                     screen = report.analyticsSurface,
                     kind = offer.product.analyticsKind
@@ -906,7 +929,8 @@ class GooglePlaySubscriptionConnector(
             errorCode = result.errorCode,
             presentation = report.presentation,
             screen = report.analyticsSurface,
-            kind = report.product.analyticsKind
+            kind = report.product.analyticsKind,
+            period = report.period
         ))
     }
 
@@ -1189,15 +1213,9 @@ private fun billingResponseCodeName(responseCode: Int): String {
     }
 }
 
-private fun purchaseOfferType(offer: GooglePlayOffer): AnalyticsPurchaseOfferType {
-    return if (offer is GooglePlaySubscriptionOffer && googlePlaySubscriptionOfferHasFreeTrial(offer)) AnalyticsPurchaseOfferType.FREE_TRIAL
-        else AnalyticsPurchaseOfferType.STANDARD
-}
-
-private fun isSameGooglePlayOffer(first: GooglePlaySubscriptionOffer, second: GooglePlaySubscriptionOffer): Boolean {
-    return first.offerToken == second.offerToken && first.offerId == second.offerId &&
-        first.pricingPhases == second.pricingPhases
-}
+private fun GooglePlayOffer.matches(available: GooglePlayOffer?): Boolean =
+    this === available || this is GooglePlaySubscriptionOffer && available is GooglePlaySubscriptionOffer &&
+        quote == available.quote
 
 private fun isSameGooglePlayOffer(first: GooglePlayStylesOffer, second: GooglePlayStylesOffer): Boolean {
     return first.offerToken == second.offerToken && first.purchaseOptionId == second.purchaseOptionId &&

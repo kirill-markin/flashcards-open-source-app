@@ -16,6 +16,13 @@
     <string name="premium_charge_today">Vous paierez <xliff:g id="price_today">%1$s</xliff:g> aujourd’hui.</string>
     <string name="premium_monthly_renewal">Renouvellement automatique le <xliff:g id="renewal_date">%2$s</xliff:g> à <xliff:g id="monthly_price">%1$s</xliff:g> par mois. Annulez l’abonnement dans Google Play avant le renouvellement pour éviter le prochain paiement.</string>
     <string name="premium_trial_renewal">Essai gratuit de <xliff:g id="trial_duration">%3$s</xliff:g>, puis <xliff:g id="monthly_price">%1$s</xliff:g> par mois à compter du <xliff:g id="first_charge_date">%2$s</xliff:g>. L’abonnement se renouvelle automatiquement. Pour éviter les frais, annulez-le dans Google Play avant la fin de l’essai.</string>
+    <string name="premium_annual_price"><xliff:g id="annual_price">%1$s</xliff:g> par an</string>
+    <string name="premium_annual_renewal">Renouvellement automatique le <xliff:g id="renewal_date">%2$s</xliff:g> à <xliff:g id="annual_price">%1$s</xliff:g> par an. Annulez l’abonnement dans Google Play avant le renouvellement pour éviter le prochain paiement.</string>
+    <string name="premium_annual_trial_renewal">Essai gratuit de <xliff:g id="trial_duration">%3$s</xliff:g>. Le <xliff:g id="first_charge_date">%2$s</xliff:g>, vous paierez <xliff:g id="annual_price">%1$s</xliff:g> pour l’année entière. L’abonnement se renouvelle automatiquement chaque année. Pour éviter les frais, annulez-le dans Google Play avant la fin de l’essai.</string>
+    <string name="premium_annual_equivalent">Environ <xliff:g id="monthly_equivalent">%1$s</xliff:g> par mois, avec facturation annuelle.</string>
+    <string name="premium_annual_savings">Environ <xliff:g id="monthly_equivalent">%1$s</xliff:g> par mois, avec facturation annuelle. Vous économisez <xliff:g id="annual_savings">%2$s</xliff:g> par rapport à 12 paiements mensuels.</string>
+    <string name="premium_annual_unavailable">Forfait annuel non offert</string>
+    <string name="premium_monthly_unavailable">Forfait mensuel non offert</string>
     <string name="premium_styles_unavailable">L’accès à vie aux styles n’est pas offert sur Google Play pour le moment. Réessayez ou restaurez un achat.</string>
     <string name="premium_styles_pending">Le paiement est en attente dans Google Play. Vos styles seront disponibles une fois l’achat vérifié.</string>
     <string name="premium_styles_active">Achat vérifié. Vous avez maintenant accès à tous les styles à vie.</string>
@@ -24,4 +31,16 @@
     <string name="premium_purchase_account_changed">Vous avez changé de compte Nibomo. Revenez au compte d’origine ou restaurez votre achat dans ce compte.</string>
     <string name="premium_purchase_access_missing">Ce compte ne vous donne pas accès à votre achat. Vérifiez l’achat dans Google Play ou restaurez-le ici.</string>
     <string name="premium_purchase_access_unknown">Vérifiez vos droits d’accès avant d’acheter. Vous pouvez quand même restaurer vos achats.</string>
+    <string name="premium_subscribe">S’abonner — %1$s</string>
+    <plurals name="premium_period_days">
+        <item quantity="one">%1$d jour</item>
+        <item quantity="many">%1$d jours</item>
+        <item quantity="other">%1$d jours</item>
+    </plurals>
+    <plurals name="premium_period_months">
+        <item quantity="one">%1$d mois</item>
+        <item quantity="many">%1$d mois</item>
+        <item quantity="other">%1$d mois</item>
+    </plurals>
+    <string name="premium_start_seven_day_trial">Commencer l’essai gratuit de 7 jours</string>
 </resources>

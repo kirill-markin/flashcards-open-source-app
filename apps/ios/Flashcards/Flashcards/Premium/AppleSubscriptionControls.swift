@@ -24,7 +24,7 @@ struct AppleSubscriptionControls: View {
     private var statusMessage: String? {
         var messages = [self.restoreError, self.message].compactMap { $0 }
         if let pendingRestore {
-            let titles = pendingRestore.result.unconfirmed.map { $0 == .premium ? premiumOfferTitle() : PremiumCopy.stylesTitle }
+            let titles = pendingRestore.result.unconfirmed.values.map(\.title)
             let pending = titles.sorted().formatted(.list(type: .and)) + "\n" + AppleSubscriptionError.entitlementNotConfirmed.localizedDescription
             messages.insert(pending, at: 0)
         }
@@ -34,12 +34,8 @@ struct AppleSubscriptionControls: View {
     var body: some View {
         Section {
             ForEach(self.subscriptions.currentStorePurchases, id: \.id) { purchase in
-                LabeledContent("App Store") {
-                    if purchase.productType == .nonConsumable {
-                        Text(PremiumCopy.stylesTitle)
-                    } else {
-                        Text(aiSettingsLocalizedFormat("premium.apple.monthlyProduct", "%@ · Monthly", premiumOfferTitle()))
-                    }
+                if let product = AppleStoreProduct(rawValue: purchase.productID) {
+                    LabeledContent("App Store", value: product.title)
                 }
                 if let expiration = purchase.expirationDate, expiration != self.summaryEndDate {
                     LabeledContent("App Store · \(aiSettingsLocalized("settings.subscription.ends", "Ends"))") {
@@ -72,12 +68,9 @@ struct AppleSubscriptionControls: View {
     private func reconcilePendingRestore() {
         guard let pendingRestore else { return }
         let pending = pendingRestore.result
-        let confirmed = pending.unconfirmed.intersection(self.subscriptions.confirmedProducts(after: pendingRestore.revision))
-        guard !confirmed.isEmpty else { return }
-        self.showRestored(AppleSubscriptionRestoreResult(
-            confirmed: pending.confirmed.union(confirmed),
-            unconfirmed: pending.unconfirmed.subtracting(confirmed)
-        ))
+        let restored = pending.reconciling(self.subscriptions.confirmedPurchases(after: pendingRestore.revision))
+        guard restored.unconfirmed.count < pending.unconfirmed.count else { return }
+        self.showRestored(restored)
     }
 
     private func showRestored(_ restored: AppleSubscriptionRestoreResult) {

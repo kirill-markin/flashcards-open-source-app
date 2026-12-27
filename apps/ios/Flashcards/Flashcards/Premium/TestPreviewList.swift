@@ -221,7 +221,7 @@ private struct TestSubscriptionPreview: View {
                 }
                 Section {
                     LabeledContent("App Store") {
-                        Text(aiSettingsLocalizedFormat("premium.apple.monthlyProduct", "%@ · Monthly", premiumOfferTitle()))
+                        Text(PremiumCopy.annualProduct)
                     }
                     AppleSubscriptionButtons(isRestoreDisabled: true, restore: {}, manage: {}).disabled(true)
                 }

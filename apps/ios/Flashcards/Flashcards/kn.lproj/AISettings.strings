@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "ಜುಲು";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "ಪ್ರತಿ ತಿಂಗಳು 1,000 AI ಸಂದೇಶಗಳು ಮತ್ತು ನಿಮ್ಮ ಆಯ್ಕೆಯ ಶೈಲಿಗಳು. ಸಿಂಕ್ ಎಲ್ಲರಿಗೂ ಉಚಿತ.";
 "premium.aiLimit.title" = "AI ಸಂದೇಶಗಳ ಮಿತಿಯನ್ನು ತಲುಪಲಾಗಿದೆ";
 
 "settings.theme.title" = "ಥೀಮ್";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "ಪ್ರತಿ ಐಕಾನ್ ಬದಲಾವಣೆಯನ್ನು iOS ಒಂದು ಎಚ್ಚರಿಕೆಯ ಮೂಲಕ ದೃಢೀಕರಿಸುತ್ತದೆ.";
 
 "premium.apple.monthlyProduct" = "%@ · ಮಾಸಿಕ";
+"premium.apple.annualProduct" = "%@ · ವಾರ್ಷಿಕ";
 "premium.apple.renewal" = "ಸ್ವಯಂಚಾಲಿತ ನವೀಕರಣ. App Store ಚಂದಾದಾರಿಕೆಗಳಲ್ಲಿ ನಿರ್ವಹಿಸಿ ಅಥವಾ ರದ್ದುಮಾಡಿ.";
 "premium.apple.trial" = "%@ ಉಚಿತ, ನಂತರ";
 "premium.apple.loadFailed" = "App Store ಕೊಡುಗೆಯನ್ನು ಲೋಡ್ ಮಾಡಲು ಆಗಲಿಲ್ಲ. ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Premium ಜೊತೆಗೆ ತಿಂಗಳಿಗೆ ಒಂದು ಸಂದೇಶ";
 "premium.aiResult.messageHint.other" = "Premium ಜೊತೆಗೆ ತಿಂಗಳಿಗೆ ಗರಿಷ್ಠ %@ ಸಂದೇಶಗಳು";
 "premium.apple.monthlyPrice" = "ತಿಂಗಳಿಗೆ %@";
+"premium.apple.annualPrice" = "ವರ್ಷಕ್ಕೆ %@";
+"premium.apple.monthlyEquivalent" = "ತಿಂಗಳಿಗೆ ಸುಮಾರು %@";
+"premium.apple.annualSavings" = "12 ಮಾಸಿಕ ಪಾವತಿಗಳಿಗೆ ಹೋಲಿಸಿದರೆ %@ ಉಳಿತಾಯವಾಗುತ್ತದೆ.";
 "premium.apple.chargeToday" = "ಇಂದು ನಿಮ್ಮಿಂದ %@ ಶುಲ್ಕ ಪಡೆಯಲಾಗುತ್ತದೆ.";
 "premium.apple.renewsOn" = "ಚಂದಾದಾರಿಕೆ ನವೀಕರಣದ ದಿನಾಂಕ: %@.";
 "premium.apple.trialTerms" = "%1$@ ಉಚಿತ, ನಂತರ %3$@ ರಿಂದ ತಿಂಗಳಿಗೆ %2$@.";
+"premium.apple.annualTrialTerms" = "%1$@ ಉಚಿತ, ನಂತರ %3$@ ರಿಂದ ವರ್ಷಕ್ಕೆ %2$@.";
+"premium.apple.termsChanged" = "ಕೊಡುಗೆ ಬದಲಾಗಿದೆ. ಖರೀದಿಸುವ ಮೊದಲು ಪ್ರಸ್ತುತ ಬೆಲೆ ಮತ್ತು ಷರತ್ತುಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.";
 "premium.apple.noPurchases" = "ಮರುಸ್ಥಾಪಿಸಲು ಯಾವುದೇ ಖರೀದಿಗಳಿಲ್ಲ.";
 "premium.apple.stylesUnavailable" = "App Store ನಲ್ಲಿ ಶೈಲಿಗಳನ್ನು ಶಾಶ್ವತವಾಗಿ ಖರೀದಿಸುವ ಆಯ್ಕೆ ಲಭ್ಯವಿಲ್ಲ.";
 "premium.apple.subscriptionUnavailable" = "App Store ನಲ್ಲಿ Premium ಚಂದಾದಾರಿಕೆ ಲಭ್ಯವಿಲ್ಲ.";

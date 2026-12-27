@@ -81,7 +81,6 @@ async function resolveStripeEventTarget(
           "The adjustment does not match the Styles Checkout payment.");
       }
       const subscriptionId = objectId(checkout.subscription);
-      if (subscriptionId !== null) await provider.retrieveSubscription(subscriptionId, customerId);
       return { checkout: { session: checkout, attempt }, subscriptionIds: subscriptionId === null ? [] : [subscriptionId] };
     }
     if (identity.accountDeletedAt !== null || attempt?.product === "styles"
@@ -139,6 +138,7 @@ export async function retrieveStableStripePurchaseState(
   const item = subscription.items.data[0];
   const confirmedItem = confirmed.items.data[0];
   if (confirmed.status !== subscription.status || objectId(confirmed.latest_invoice) !== objectId(subscription.latest_invoice)
+    || confirmedItem.id !== item.id || confirmedItem.price.id !== item.price.id
     || confirmedItem.current_period_start !== item.current_period_start
     || confirmedItem.current_period_end !== item.current_period_end
     || confirmed.trial_start !== subscription.trial_start || confirmed.trial_end !== subscription.trial_end

@@ -225,9 +225,6 @@ const productAnalyticsBillingProviders = ["apple", "google", "stripe"] as const;
 const productAnalyticsBillingEnvironments = ["sandbox", "production"] as const;
 const productAnalyticsPurchaseKinds = ["subscription", "one_time"] as const;
 
-// The billing period sold, which no column stores: a store rail reads it off the product identifier
-// the person bought. A `one_time` purchase has none, which is why the property is optional wherever
-// it appears.
 const productAnalyticsSubscriptionPeriods = ["monthly", "annual"] as const;
 
 // A store product id (`premium_monthly`, `premium`, `prod_...`) and an ISO 4217 currency code.
@@ -752,13 +749,24 @@ const appOpenPaywallProperties = {
   entry_point: { kind: "enum", values: ["app_open"] },
   content_version: premiumOfferContentVersionProperty,
 } as const;
+const subscriptionPeriodProperty = { kind: "enum", values: productAnalyticsSubscriptionPeriods, optional: true } as const;
+const priceMicrosProperty = { kind: "nonNegativeInteger", optional: true } as const;
+const priceCurrencyProperty = { kind: "string", pattern: productAnalyticsCurrencyPattern, optional: true } as const;
 const purchaseContextProperties = {
   presentation_id: { ...presentationIdProperty, optional: true },
   entry_point: { kind: "enum", values: productAnalyticsPaywallEntryPoints, optional: true },
   review_trigger: { kind: "enum", values: productAnalyticsPaywallReviewTriggers, optional: true },
   content_version: { ...contentVersionProperty, optional: true },
   kind: { kind: "enum", values: productAnalyticsPurchaseKinds, optional: true },
+  period: subscriptionPeriodProperty,
 } as const;
+
+function isValidPurchaseOffer(
+  _screen: ProductAnalyticsSurface | null,
+  { kind, offer_type, period }: ProductAnalyticsEventProperties,
+): boolean {
+  return kind !== "one_time" || (period === undefined && offer_type !== "free_trial");
+}
 
 function isOneTimePurchase({ tier, provider, product_id, environment, purchase_id }: ProductAnalyticsEventProperties): boolean {
   return tier === "styles" && environment === "production" && typeof purchase_id === "string"
@@ -2154,7 +2162,9 @@ export const productAnalyticsEventCatalog = {
     properties: {
       tier: { kind: "enum", values: productAnalyticsEntitlementTiers },
       provider: { kind: "enum", values: productAnalyticsBillingProviders },
+      period: subscriptionPeriodProperty,
     },
+    validateEvent: (_, { tier, period }) => period === undefined || tier === "premium",
   },
   // One purchase that completed and was paid for, which is the conversion fact. A renewal of it is
   // `subscription_renewed` instead. A resubscribe after a lapse is a new decision and reported again.
@@ -2168,16 +2178,17 @@ export const productAnalyticsEventCatalog = {
       tier: { kind: "enum", values: productAnalyticsEntitlementTiers },
       provider: { kind: "enum", values: productAnalyticsBillingProviders },
       kind: { kind: "enum", values: productAnalyticsPurchaseKinds },
-      period: { kind: "enum", values: productAnalyticsSubscriptionPeriods, optional: true },
+      period: subscriptionPeriodProperty,
       product_id: { kind: "string", pattern: productAnalyticsStoreProductIdPattern },
       purchase_id: { kind: "string", pattern: productAnalyticsUuidPattern, optional: true },
       environment: { kind: "enum", values: ["production"], optional: true },
-      price_amount_micros: { kind: "nonNegativeInteger", optional: true },
-      price_currency: { kind: "string", pattern: productAnalyticsCurrencyPattern, optional: true },
+      price_amount_micros: priceMicrosProperty,
+      price_currency: priceCurrencyProperty,
     },
     validateEvent: (_, properties) => {
+      if (properties.kind === "one_time" && properties.period !== undefined) return false;
       if (properties.purchase_id === undefined && properties.environment === undefined) return true;
-      return properties.kind === "one_time" && isOneTimePurchase(properties) && properties.period === undefined
+      return properties.kind === "one_time" && isOneTimePurchase(properties)
         && (properties.price_amount_micros === undefined) === (properties.price_currency === undefined);
     },
   },
@@ -2208,11 +2219,11 @@ export const productAnalyticsEventCatalog = {
     properties: {
       tier: { kind: "enum", values: productAnalyticsEntitlementTiers },
       provider: { kind: "enum", values: productAnalyticsBillingProviders },
-      kind: { kind: "enum", values: productAnalyticsPurchaseKinds },
-      period: { kind: "enum", values: productAnalyticsSubscriptionPeriods, optional: true },
+      kind: { kind: "enum", values: ["subscription"] },
+      period: subscriptionPeriodProperty,
       product_id: { kind: "string", pattern: productAnalyticsStoreProductIdPattern },
-      price_amount_micros: { kind: "nonNegativeInteger", optional: true },
-      price_currency: { kind: "string", pattern: productAnalyticsCurrencyPattern, optional: true },
+      price_amount_micros: priceMicrosProperty,
+      price_currency: priceCurrencyProperty,
     },
   },
   // A provider pulling a purchase it had granted: a refund, a chargeback or a family-sharing removal.
@@ -2387,8 +2398,14 @@ export const productAnalyticsEventCatalog = {
       content_version: { ...contentVersionProperty, optional: true },
       account_kind: { kind: "enum", values: ["guest", "registered"], optional: true },
       offer_type: { kind: "enum", values: ["free_trial", "standard"], optional: true },
+      period: subscriptionPeriodProperty,
+      monthly_price_micros: priceMicrosProperty,
+      annual_price_micros: priceMicrosProperty,
+      price_currency: priceCurrencyProperty,
       review_prompt_config_version: { kind: "string", pattern: productAnalyticsReviewPromptConfigVersionPattern, optional: true },
     },
+    validateEvent: (_, { monthly_price_micros, annual_price_micros, price_currency }) =>
+      (monthly_price_micros !== undefined || annual_price_micros !== undefined) === (price_currency !== undefined),
   },
   // Only an observed action: closing/back/swiping is dismissed, never an inferred free choice.
   // A presentation with no observed action has no choice event; accepted retries are separate actions.
@@ -2402,9 +2419,10 @@ export const productAnalyticsEventCatalog = {
       outcome: { kind: "enum", values: ["free", "premium", "styles", "dismissed"] },
       offer_type: { kind: "enum", values: ["free_trial", "standard"], optional: true },
     },
-    validateEvent: (_, { outcome, kind, offer_type }) => {
-      if (outcome === "styles") return kind === "one_time" && offer_type !== "free_trial";
+    validateEvent: (_, { outcome, kind, offer_type, period }) => {
       if (outcome === "premium") return kind === undefined || kind === "subscription";
+      if (period !== undefined) return false;
+      if (outcome === "styles") return kind === "one_time" && offer_type !== "free_trial";
       return kind === undefined;
     },
   },
@@ -2418,7 +2436,7 @@ export const productAnalyticsEventCatalog = {
       offer_type: { kind: "enum", values: ["free_trial", "standard"], optional: true },
       ...purchaseContextProperties,
     },
-    validateEvent: (_, { kind, offer_type }) => kind !== "one_time" || offer_type !== "free_trial",
+    validateEvent: isValidPurchaseOffer,
   },
   // Google Play accepted launchBillingFlow. Visibility of the provider UI is unknown.
   checkout_launched: {
@@ -2444,6 +2462,7 @@ export const productAnalyticsEventCatalog = {
       // error as `<domain>.<code>`. Grouping and normalization happen in queries, never in clients.
       error_code: { kind: "string", pattern: productAnalyticsPurchaseErrorCodePattern, optional: true },
     },
+    validateEvent: isValidPurchaseOffer,
   },
   // A store restore finishing, which only the iOS and Android apps offer.
   purchase_restore_finished: {

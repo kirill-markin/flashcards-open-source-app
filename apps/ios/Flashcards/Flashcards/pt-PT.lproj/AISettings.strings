@@ -958,7 +958,6 @@
 "settings.language.supported.zulu" = "Zulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1000 mensagens de IA por mês e estilos personalizados. A sincronização é gratuita para todos.";
 "premium.aiLimit.title" = "Limite de mensagens de IA atingido";
 
 "settings.theme.title" = "Tema";
@@ -993,6 +992,7 @@
 "settings.appIcon.systemAlertNote" = "O iOS confirma cada alteração do ícone com um aviso.";
 
 "premium.apple.monthlyProduct" = "%@ · Mensal";
+"premium.apple.annualProduct" = "%@ · Anual";
 "premium.apple.renewal" = "Renovação automática. Faça a gestão ou cancele a subscrição na App Store.";
 "premium.apple.trial" = "%@ grátis, depois";
 "premium.apple.loadFailed" = "Não foi possível carregar a oferta da App Store. Verifique a ligação e tente novamente.";
@@ -1133,9 +1133,14 @@
 "premium.aiResult.messageHint.one" = "Uma mensagem por mês com o Premium";
 "premium.aiResult.messageHint.other" = "Até %@ mensagens por mês com o Premium";
 "premium.apple.monthlyPrice" = "%@ por mês";
+"premium.apple.annualPrice" = "%@ por ano";
+"premium.apple.monthlyEquivalent" = "Cerca de %@ por mês";
+"premium.apple.annualSavings" = "Poupe %@ em comparação com 12 mensalidades.";
 "premium.apple.chargeToday" = "Hoje paga %@.";
 "premium.apple.renewsOn" = "A subscrição renova-se a %@.";
 "premium.apple.trialTerms" = "%1$@ de utilização gratuita. A partir de %3$@, paga %2$@ por mês.";
+"premium.apple.annualTrialTerms" = "%1$@ de utilização gratuita. A partir de %3$@, paga %2$@ por ano.";
+"premium.apple.termsChanged" = "A oferta mudou. Confirme o preço e as condições em vigor antes de comprar.";
 "premium.apple.noPurchases" = "Não há compras para restaurar.";
 "premium.apple.stylesUnavailable" = "A compra de estilos para sempre não está disponível na App Store.";
 "premium.apple.subscriptionUnavailable" = "A subscrição Premium não está disponível na App Store.";

@@ -49,7 +49,8 @@ export async function publishStripeTransitions(transitions: ReadonlyArray<Stripe
       // Existing producers deduplicate by purchase. Historical trial/payment observations survive
       // a refund, retry or missing delivery without turning renewals into additional first purchases.
       if (state.trialStartedAt !== null) {
-        await recordTrialStartedAnalytics({ ...fact, occurredAt: state.trialStartedAt });
+        const trial = { ...fact, occurredAt: state.trialStartedAt, period: state.period };
+        await recordTrialStartedAnalytics(trial);
       }
       if (state.firstPaidAt !== null) {
         // A later current invoice never carries the first price, and the writer normally stored this fact already.
@@ -58,13 +59,13 @@ export async function publishStripeTransitions(transitions: ReadonlyArray<Stripe
             purchaseId: purchase.purchase_id }));
         }
         await recordPurchaseCompletedAnalytics({ ...fact, occurredAt: state.firstPaidAt,
-          kind: "subscription", period: "monthly", productId: state.productId, price: state.firstPaidPrice,
+          kind: "subscription", period: state.period, productId: state.productId, price: state.firstPaidPrice,
           resubscribeTransactionId: null });
       }
       // Read off the current invoice on every reconcile; its id collapses the repeats.
       if (state.renewal !== null) {
         await recordSubscriptionRenewedAnalytics({ ...fact, occurredAt: state.renewal.paidAt,
-          kind: "subscription", period: "monthly", productId: state.productId, price: state.renewal.price,
+          kind: "subscription", period: state.period, productId: state.productId, price: state.renewal.price,
           renewalTransactionId: state.renewal.invoiceId });
       }
       if (state.revokedReason !== null) {

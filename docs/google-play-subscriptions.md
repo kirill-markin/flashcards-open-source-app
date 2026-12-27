@@ -187,6 +187,29 @@ delivery or access diverges; each run's `google_reconciliation_run` outcome feed
 its alarm. A green deployment or an empty reconciliation run
 does not prove purchase recovery; record actual affected-purchase readbacks.
 
+## Annual base plan
+
+Run the [annual preflight](regional-subscription-pricing-stores.md#annual-catalog-preflight).
+Verify the package, existing subscription, both plan IDs and plan-specific offers
+against the [catalog table](subscription-store-metadata.md#google-play). Stage only the
+annual base plan and its one-week offer as drafts. Preserve monthly and its active
+offer, backward-compatible selections, listing, tax settings and subscriber cohorts.
+Do not enable annual to test discovery.
+
+The release input contains 60 authored locales. The planning readback found 51 saved
+listings. Compare exact locale IDs on a fresh read, verify support for additions in
+the subscription picker and record exclusions. Stop on unexplained differences,
+unsupported writes or a missing default locale. Never drop a saved locale or copy
+the subscription listing onto a base plan.
+
+Only at [public cutover](subscription-store-metadata.md#public-cutover), apply the
+[shared listing](subscription-store-metadata/release.md#google-play-texts), deactivate
+`monthly/free-trial-7d` for new sales and activate `annual` and its own
+`free-trial-7d`. Read back both plans and offers by full ID, all listing fields,
+regions, prices, eligibility, billing periods and active states. Confirm monthly
+remains available at its existing prices, ongoing trials convert as agreed and
+legacy renewals keep their allowance. Do not migrate price cohorts.
+
 ## Finish merchant verification and read back the catalog
 
 1. In Play Console payment settings, open the linked EUR payout method. Once
@@ -198,8 +221,9 @@ does not prove purchase recovery; record actual affected-purchase readbacks.
    build. For later releases, follow [Android CI/CD](android-ci-cd.md) and the
    [release authorization runbook](release/README.md); keep public production in draft.
 3. In **Monetize with Play > Products > Subscriptions**, reopen `premium`,
-   `monthly` and `free-trial-7d`; compare their settings with the snapshot above.
-   Use the [current Google Play locale inputs](subscription-store-metadata.md#google-play-texts).
+   `monthly` and `free-trial-7d`; compare their settings with the saved baseline.
+   Choose the [Google Play locale inputs](subscription-store-metadata.md) for the
+   active terms.
    During the authorized catalog check, inspect the subscription's language picker for Odia
    and record the result.
    Google's [catalog procedure](https://support.google.com/googleplay/android-developer/answer/140504?hl=en)
@@ -229,26 +253,60 @@ disclosures: Google payment handling, server billing events, Google as recipient
 history, and the account-deletion cancellation notice linking to
 [Play subscription management](https://play.google.com/store/account/subscriptions).
 
-For Play reviewer access instructions, describe the actual build: launch as a
-guest or sign in, open **Settings > Subscription**, then the Premium offer.
-No email is mandatory. Free users can also change a style setting in **Settings >
-Style**, for example a premium color in Accent color; an actual AI allowance refusal
-opens the same offer.
-Restore is available on the offer and Subscription screen; Manage subscription
-opens Play. Explain eligible trial versus ordinary monthly pricing, the
-unavailable state when Play returns no offer, and the existing Terms/Privacy
-links. Verify these steps in the Play-delivered candidate before saving reviewer
-instructions. Account deletion does not cancel the Play subscription.
+Verify guest access, Settings → Premium, Restore, Manage subscription, Terms and
+Privacy against the Play-delivered candidate. Use the
+[release reviewer instructions](subscription-store-metadata/release.md#google-play-reviewer-instructions)
+only with the matching offer. Verify reviewer access to paid features and keep
+any account details in Play's private fields.
 
 ## Runtime and real-device acceptance gates
 
-The saved license tester configuration uses `RESPOND_NORMALLY`; verify its
-account matches the eventual device Google account. License testing does not
-itself grant track access. On the Play device, enroll that account in the internal track,
-and install its billing-enabled build from Play. Confirm the purchase sheet
-offers test payment instruments. Use Google's
-[billing testing guide and Play Billing Lab](https://developer.android.com/google/play/billing/test)
-for accelerated lifecycle scenarios.
+### Internal testing before cutover
+
+The app cannot identify a license tester before checkout. The sandbox switch
+requests only the new offer from `/me/ai-usage?offerEnvironment=sandbox` for
+guests and signed-in users. Play controls catalog availability and charges.
+The backend verifies the purchase environment from Play.
+
+For an authorized internal test, complete the [Android preflight](android-ci-cd.md)
+and use a clean local checkout. Supply the usual upload key inputs
+(`ANDROID_RELEASE_STORE_FILE`, `ANDROID_RELEASE_STORE_PASSWORD`,
+`ANDROID_RELEASE_KEY_ALIAS`, `ANDROID_RELEASE_KEY_PASSWORD`), a fresh
+`ANDROID_VERSION_CODE` and the [release Sentry inputs](../.github/workflows/android-release.yml).
+Run the following command outside CI from `apps/android/`.
+
+```sh
+./gradlew -PNIBOMO_PLAY_INTERNAL_SANDBOX_OFFERS=true :app:bundleRelease
+```
+
+Upload only `app/build/playInternal/outputs/bundle/release/app-release.aab` to
+the **internal testing** track restricted to dedicated license testers. Verify
+the audience before upload. Never promote this bundle or reuse its version code.
+The [command-line flag](https://docs.gradle.org/current/javadoc/org/gradle/StartParameter.html#getProjectProperties())
+cannot be enabled through `gradle.properties`. For local Debug only, use
+`./gradlew -PNIBOMO_SANDBOX_OFFERS=true :app:assembleDebug`.
+
+Verify each account is both a license tester (`RESPOND_NORMALLY`) and enrolled
+in the track. Install from Play with that account and confirm the version code.
+Check the purchasing account and [test payment instrument](https://developer.android.com/google/play/billing/test)
+on every purchase sheet. Stop if either is wrong. Purchases on a test track can
+incur real charges. Verify that Play reports each test order as a test purchase
+and that the backend records `sandbox`.
+
+Check the 100-message quote and immediate monthly charge. If Play withholds the
+draft annual plan or trial, leave the affected discovery, purchase and lifecycle
+checks pending until [authorized cutover](subscription-store-metadata.md#public-cutover).
+Never activate a plan or offer just to test it.
+
+### Final signed candidate
+
+Repeat the applicable checks below on the actual Play-delivered production
+candidate with a higher version code and no sandbox flag. Before cutover verify
+the monthly-only 1,000-message quote and eligible monthly trial without buying.
+Test purchases already grant new terms. After cutover verify 100 messages,
+immediate monthly billing and eligible annual trials, then complete outstanding
+gates with license testers and test instruments. Keep internal test evidence
+separate from candidate results.
 
 Use an Android 17/API 37 device and the final signed candidate. Record commit
 SHA, version code, AAB digest, track/release identifier, device/OS, test time,
@@ -262,8 +320,8 @@ snapshot.
 | Manual action | Required observation |
 | --- | --- |
 | Fresh guest and email account: open Settings, accent color and actual AI-refusal offers. | Native offer is reachable without mandatory email; immediate loading/status feedback, Terms/Privacy and Restore work. Unknown entitlement disables checkout and offers refresh; an existing Premium/lifetime account is not offered another purchase. |
-| Query the activated catalog; compare eligible and ineligible store accounts, using Billing Lab's trial controls where needed. | IDs and localized price/phases match Play; eligible accounts see seven-day trial terms, ineligible accounts see ordinary monthly terms. No hardcoded regional price or universal trial promise. Missing catalog shows unavailable/retry. |
-| Buy with the approving test instrument as guest, then as an email account. | Backend verifies and acknowledges; a fresh synced entitlement unlocks Premium and resumes the originating action. `sandbox` access works in production; test purchases do not produce production revenue facts. |
+| Query the activated catalog; compare eligible and ineligible store accounts, using Billing Lab's trial controls where needed. | Check the selected token against the base plan, offer and localized phases. On new terms annual defaults to the full year with a free week only if eligible. Monthly charges today. Verify a missing option leaves the other usable and monthly selection survives refresh. |
+| Buy annual with and without trial and immediate monthly on separate eligible test identities. Cover guest and email accounts. | Backend verifies and acknowledges; a fresh synced entitlement unlocks Premium and resumes the originating action. `sandbox` access works in production; test purchases do not produce production revenue facts. |
 | Cancel the purchase sheet; use declining and delayed approve/decline instruments, restarting while pending. | Cancellation/decline does not grant access. Pending stays pending without acknowledgment or grant; completion grants only after verification, while a canceled pending payment clears recovery without starting a new charge. |
 | Interrupt connectivity before checkout preparation; retry. Then interrupt after Play payment, restart and retry verification. | Preparation can restart safely; a completed payment is reconciled, never replaced with another purchase. Restore/startup/resume recover the same token; failures remain actionable until fresh server entitlement arrives. |
 | In a controlled test, exercise verification, acknowledgment and fresh-entitlement sync failures, then restore service. | No false success from a stale snapshot; durable acknowledgment retry/readback completes; UI verification retry and scheduled reconciliation converge without duplicate billing facts. Record unexercised faults as pending rather than inventing failure results. |

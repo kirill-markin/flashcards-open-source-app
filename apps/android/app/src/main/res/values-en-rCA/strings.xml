@@ -12,6 +12,13 @@
     <string name="premium_charge_today">You’ll be charged <xliff:g id="price_today">%1$s</xliff:g> today.</string>
     <string name="premium_monthly_renewal">Renews automatically on <xliff:g id="renewal_date">%2$s</xliff:g> at <xliff:g id="monthly_price">%1$s</xliff:g> a month. Cancel in Google Play before renewal to avoid the next charge.</string>
     <string name="premium_trial_renewal">Free for <xliff:g id="trial_duration">%3$s</xliff:g>, then <xliff:g id="monthly_price">%1$s</xliff:g> a month starting <xliff:g id="first_charge_date">%2$s</xliff:g>. Renews automatically. Cancel in Google Play before the trial ends to avoid being charged.</string>
+    <string name="premium_annual_price"><xliff:g id="annual_price">%1$s</xliff:g> per year</string>
+    <string name="premium_annual_renewal">Renews automatically on <xliff:g id="renewal_date">%2$s</xliff:g> at <xliff:g id="annual_price">%1$s</xliff:g> a year. Cancel in Google Play before renewal to avoid the next charge.</string>
+    <string name="premium_annual_trial_renewal">Free for <xliff:g id="trial_duration">%3$s</xliff:g>, then <xliff:g id="annual_price">%1$s</xliff:g> for the full year on <xliff:g id="first_charge_date">%2$s</xliff:g>. Renews automatically each year. Cancel in Google Play before the trial ends to avoid being charged.</string>
+    <string name="premium_annual_equivalent">About <xliff:g id="monthly_equivalent">%1$s</xliff:g> a month, billed yearly.</string>
+    <string name="premium_annual_savings">About <xliff:g id="monthly_equivalent">%1$s</xliff:g> a month, billed yearly. Save <xliff:g id="annual_savings">%2$s</xliff:g> compared with 12 monthly payments.</string>
+    <string name="premium_annual_unavailable">Annual plan unavailable</string>
+    <string name="premium_monthly_unavailable">Monthly plan unavailable</string>
     <string name="premium_styles_unavailable">Lifetime access to styles is currently unavailable on Google Play. Try again or restore a purchase.</string>
     <string name="premium_styles_pending">Payment is pending in Google Play. Your styles will be available once your purchase is verified.</string>
     <string name="premium_styles_active">Purchase verified. You now have lifetime access to all styles.</string>

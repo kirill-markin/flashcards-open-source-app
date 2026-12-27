@@ -958,7 +958,6 @@
 "settings.language.supported.zulu" = "祖魯語";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "每月 1,000 條 AI 訊息和自訂樣式。所有人均可免費同步。";
 "premium.aiLimit.title" = "已達到 AI 訊息上限";
 
 "settings.theme.title" = "主題";
@@ -993,6 +992,7 @@
 "settings.appIcon.systemAlertNote" = "每次變更圖示時，iOS 都會顯示提示進行確認。";
 
 "premium.apple.monthlyProduct" = "%@ · 每月";
+"premium.apple.annualProduct" = "%@ · 每年";
 "premium.apple.renewal" = "自動續訂。可在 App Store 的訂閱設定管理或取消。";
 "premium.apple.trial" = "免費 %@，之後";
 "premium.apple.loadFailed" = "無法載入 App Store 方案。請檢查網路連線後再試一次。";
@@ -1133,9 +1133,14 @@
 "premium.aiResult.messageHint.one" = "使用 Premium 每月可傳送一則訊息";
 "premium.aiResult.messageHint.other" = "使用 Premium 每月最多可傳送 %@ 則訊息";
 "premium.apple.monthlyPrice" = "每月 %@";
+"premium.apple.annualPrice" = "每年 %@";
+"premium.apple.monthlyEquivalent" = "平均每月約 %@";
+"premium.apple.annualSavings" = "與按月付款 12 次相比，可省下 %@。";
 "premium.apple.chargeToday" = "今天將收取 %@。";
 "premium.apple.renewsOn" = "將於 %@ 續訂。";
 "premium.apple.trialTerms" = "免費試用 %1$@，之後自 %3$@ 起每月收取 %2$@。";
+"premium.apple.annualTrialTerms" = "免費試用 %1$@，之後自 %3$@ 起每年收取 %2$@。";
+"premium.apple.termsChanged" = "方案內容已變更。購買前請確認最新價格和條款。";
 "premium.apple.noPurchases" = "沒有可回復的購買項目。";
 "premium.apple.stylesUnavailable" = "App Store 目前未提供樣式的永久購買選項。";
 "premium.apple.subscriptionUnavailable" = "App Store 目前未提供 Premium 訂閱。";

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { unsafeTransaction } from "../../database/unsafe";
 import { addBackendBreadcrumb, type BackendObservationScope } from "../../observability/sentry";
 import { loadAppleSigningSecret } from "../apple/config";
-import { AppleBillingError, appleBundleId, appleProductId, type AppleEnvironment } from "../apple/contracts";
+import { AppleBillingError, appleBundleId, applePremiumProductId, type AppleEnvironment } from "../apple/contracts";
 import { AppleProvider } from "../apple/provider";
 import { persistAppleTransactionInExecutor, type AppleTransactionHistory } from "./apple";
 import {
@@ -16,6 +16,7 @@ const notificationDiscoveryKey = appleBundleId + ":notification-discovery";
 const discoveryScopeHash = historyScopeHash("provider:" + historyScopeHash(notificationDiscoveryKey));
 const lookbackMs = 24 * 60 * 60 * 1000;
 const maximumPagesPerEnvironment = 120;
+const productFilter = applePremiumProductId.options.join(",");
 const failedSubjectSchema = z.object({
   subject: z.string(), revision: z.string().nullable(), transactionIds: z.array(z.string()),
   historyComplete: z.boolean(),
@@ -27,10 +28,18 @@ const checkpointSchema = z.object({
   afterSubject: z.string().nullable(), subject: z.string().nullable(),
   subjectRunId: z.uuid().nullable(), revision: z.string().nullable(),
   transactionIds: z.array(z.string()),
-  historyComplete: z.boolean().optional(),
+  historyComplete: z.boolean().optional(), productFilter: z.string().optional(),
   failedSubjects: z.array(failedSubjectSchema).optional(),
-}).transform((checkpoint) => ({ ...checkpoint, historyComplete: checkpoint.historyComplete ?? false,
-  failedSubjects: checkpoint.failedSubjects ?? [] }));
+}).transform((checkpoint) => {
+  // Apple binds history revisions to the original filters. Re-read changed pages, retaining counted IDs.
+  const sameFilter = checkpoint.productFilter === productFilter;
+  const failedSubjects = checkpoint.failedSubjects ?? [];
+  return { ...checkpoint, productFilter, revision: sameFilter ? checkpoint.revision : null,
+    historyComplete: sameFilter && checkpoint.historyComplete === true,
+    failedSubjects: sameFilter ? failedSubjects : failedSubjects.map((subject) => ({
+      ...subject, revision: null, historyComplete: false,
+    })) };
+});
 type Checkpoint = z.infer<typeof checkpointSchema>;
 type Attempt = Readonly<{ run: HistoryImportRun; checkpoint: Checkpoint }>;
 type EnvironmentSummary = Readonly<{
@@ -91,7 +100,7 @@ async function loadAttempt(environment: AppleEnvironment): Promise<Attempt> {
       stage: "notifications", notificationFrom: new Date(Math.max(to.getTime() - retentionMs, continuousFrom)).toISOString(),
       notificationTo: to.toISOString(), notificationToken: null, notificationTransactionIds: [],
       afterSubject: null, subject: null, subjectRunId: null, revision: null, transactionIds: [],
-      historyComplete: false, failedSubjects: [],
+      productFilter, historyComplete: false, failedSubjects: [],
     };
     const runId = await beginHistoryImportInExecutor(executor, {
       source: "apple_transactions", environment, scope: { kind: "provider", key: notificationDiscoveryKey },
@@ -111,16 +120,16 @@ async function nextSubject(environment: AppleEnvironment, after: string | null):
         SELECT provider_purchase_id AS source_id FROM billing.purchases
           WHERE provider = 'apple' AND environment = $1 AND kind = 'subscription'
         UNION SELECT original_transaction_id FROM billing.apple_transactions
-          WHERE environment = $1 AND product_id = $3
+          WHERE environment = $1 AND product_id = ANY($3::text[])
         UNION SELECT provider_purchase_id FROM billing.provider_events
           WHERE provider = 'apple' AND environment = $1 AND provider_purchase_id IS NOT NULL
             AND event_type IS DISTINCT FROM 'ONE_TIME_CHARGE'
         EXCEPT SELECT provider_purchase_id FROM billing.purchases
           WHERE provider = 'apple' AND environment = $1 AND kind = 'one_time'
         EXCEPT SELECT original_transaction_id FROM billing.apple_transactions
-          WHERE environment = $1 AND product_id <> $3
+          WHERE environment = $1 AND product_id <> ALL($3::text[])
       ) AS subjects WHERE ($2::text IS NULL OR source_id COLLATE "C" > $2 COLLATE "C")
-      ORDER BY source_id COLLATE "C" LIMIT 1`, [environment, after, appleProductId]);
+      ORDER BY source_id COLLATE "C" LIMIT 1`, [environment, after, applePremiumProductId.options]);
     return result.rows[0]?.source_id ?? null;
   });
 }

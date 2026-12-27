@@ -5,10 +5,7 @@ enum PremiumNavigationDestination: Hashable {
     case ownOpenAIKey
 }
 
-private struct PremiumTermsChanged: Error {
-    let offer: AppleCheckoutOffer
-    let price: PremiumOfferPrice
-}
+private struct PremiumTermsChanged: Error {}
 
 struct PremiumOfferView: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
@@ -19,9 +16,8 @@ struct PremiumOfferView: View {
 
     let request: PremiumPresentationRequest
     @State private var selection: StylePreview?
-    @State private var selectedProduct: AppleStoreProduct?
-    @State private var offers: AppleStoreOffers?
-    @State private var premiumPrice: PremiumOfferPrice?
+    @State private var choice = PremiumOfferChoice()
+    @State private var prices: PremiumOfferPrices?
     @State private var allowance: PremiumAIUsageStatusResponse?
     @State private var report: PremiumUsageReport?
     @State private var isLoading = true
@@ -32,7 +28,7 @@ struct PremiumOfferView: View {
     @State private var deliveryError: String?
     @State private var purchaseError: String?
     @State private var isOfferPageVisible = false
-    @State private var visiblePrice: PremiumOfferPrice?
+    @State private var visibleProducts: Set<AppleStoreProduct> = []
     @State private var message: String?
     @State private var errorMessage: String?
     @State private var allowanceError: String?
@@ -85,20 +81,32 @@ struct PremiumOfferView: View {
         guard self.isAILimit, !self.isPreview, self.request.identity?.isGuest == true,
               let report = self.currentReport else { return false }
         if !self.isOfficial { return report.standaloneGuestChatCanSignIn == true }
-        return report.usage.remainingMessages == 0 && report.canContinueWithFreeAccount == true && self.selectedProduct == nil
+        return report.usage.remainingMessages == 0 && report.canContinueWithFreeAccount == true && self.choice.wantsStyles == nil
+    }
+    private var options: PremiumPriceOptions {
+        PremiumPriceOptions(
+            annual: self.prices?.annual?.text, monthly: self.prices?.monthly?.text,
+            styles: self.offersStyles ? self.prices?.styles?.text : nil, comparison: self.prices?.comparison
+        )
     }
     private var product: AppleStoreProduct {
-        guard self.offersStyles else { return .premium }
-        return self.selectedProduct ?? (self.request.keepsStyles ? .styles : .premium)
+        self.choice.product(options: self.options, stylesFirst: self.request.keepsStyles)
     }
-    private var price: PremiumOfferPrice? {
-        switch self.product {
-        case .premium: return self.premiumPrice
-        case .styles: return self.offers?.styles.map(PremiumOfferPrice.init(styles:))
+    private var price: PremiumOfferPrice? { self.prices?[self.product] }
+    private var visiblePrice: PremiumOfferPrice? {
+        guard let prices else { return nil }
+        if self.product == .styles {
+            return self.offersStyles && self.visibleProducts.contains(.styles) ? prices.styles : nil
         }
+        if self.visibleProducts.contains(.annual), let annual = prices.annual { return annual }
+        return self.visibleProducts.contains(.monthly) ? prices.monthly : nil
+    }
+    private var requiresRestore: Bool {
+        self.subscriptions.needsPurchaseRestore || !self.subscriptions.currentPurchases.isEmpty
+            || (self.product == .styles && !self.subscriptions.currentStorePurchases.isEmpty)
     }
     private var checkoutBlocked: Bool {
-        self.isBusy || self.subscriptions.isCheckoutInProgress || self.subscriptions.needsPurchaseRestore || self.awaitingConfirmation
+        self.isBusy || self.subscriptions.isCheckoutInProgress || self.requiresRestore || self.awaitingConfirmation
     }
     private var title: String {
         if self.isAILimit { return PremiumCopy.resumeChat }
@@ -135,13 +143,13 @@ struct PremiumOfferView: View {
                 if self.showsPurchaseSection {
                     self.purchaseSection
                 }
-                if self.isLoading, self.price == nil || (self.product == .premium && self.allowance == nil) {
+                if self.isLoading, self.price == nil {
                     ProgressView(aiSettingsLocalized("common.loading", "Loading..."))
                         .accessibilityIdentifier(UITestIdentifier.premiumPurchaseLoadingButton)
                 }
                 if let message {
                     Text(message).accessibilityIdentifier(UITestIdentifier.premiumPurchaseMessage)
-                } else if self.subscriptions.needsPurchaseRestore && self.canShowOffer && !self.isPurchasing {
+                } else if self.requiresRestore && self.canShowOffer && !self.isPurchasing {
                     Text(AppleSubscriptionError.entitlementNotConfirmed.localizedDescription)
                 }
                 self.problems
@@ -202,12 +210,18 @@ struct PremiumOfferView: View {
                 self.presenter.cancelUnshownAppOpen(block)
             }
         }
-        .onChange(of: self.entitlement) { self.refreshOffer() }
+        .onChange(of: self.entitlement) {
+            if !self.offersStyles, self.choice.wantsStyles == true { self.choice.wantsStyles = nil }
+            self.refreshOffer()
+        }
         .onChange(of: self.isBusy) { _, busy in
             if !busy && self.reloadAfterCheckout {
                 self.reloadAfterCheckout = false
                 self.loadAttempt += 1
             }
+        }
+        .onChange(of: self.showsPurchaseSection ? self.price : nil) { _, selectedPrice in
+            self.presenter.updateSelectedPrice(requestId: self.request.id, price: selectedPrice)
         }
         .onChange(of: self.scenePhase) { old, phase in
             if self.isAILimit {
@@ -272,57 +286,62 @@ struct PremiumOfferView: View {
                 self.presenter.signIn(requestId: self.request.id) {
                     self.navigation.openSettings(destination: .accountStatus)
                 }
-            }, viewPremium: self.canShowOffer ? { self.selectedProduct = .premium } : nil)
+            }, viewPremium: self.canShowOffer ? { self.choice.wantsStyles = false } : nil)
         }
     }
 
     private var purchaseSection: some View {
         let price = self.price
         return PremiumPurchaseSection(
-            product: self.product, price: price?.text,
-            messageLimit: self.allowance.map { allowance in
-                allowance.premiumAiMonthlyMessages.map(PremiumCopy.messageLimit)
-                    ?? aiSettingsLocalized("premium.offer.unlimitedAI", "AI messages with no monthly cap")
-            },
+            product: self.product, options: self.options,
+            messageLimit: price?.messageLimit.map(PremiumCopy.messageLimit),
             offersStyles: self.offersStyles, hasSelection: self.selection != nil,
-            hasStylesPrice: self.offers?.styles != nil, hasPremiumPrice: self.premiumPrice != nil,
             isBusy: self.isBusy, isPurchasing: self.isPurchasing, checkoutBlocked: self.checkoutBlocked,
-            selectedProduct: self.$selectedProduct,
+            choice: self.$choice,
             purchase: { if let price { self.purchase(price: price) } },
-            onPriceVisibility: { visible in
-                guard let price else { return }
+            onPriceVisibility: { product, visible in
                 if visible {
-                    self.visiblePrice = price
-                    self.showPrice(price)
-                } else if self.visiblePrice == price {
-                    self.visiblePrice = nil
+                    self.visibleProducts.insert(product)
+                    if let visiblePrice { self.showPrice(visiblePrice) }
+                } else {
+                    self.visibleProducts.remove(product)
                 }
             }
         )
     }
 
     private func showPrice(_ price: PremiumOfferPrice) {
-        guard self.scenePhase == .active, self.canShowOffer, price == self.price, !self.leadsWithSignIn else { return }
+        guard self.scenePhase == .active, self.showsPurchaseSection,
+              price == self.price || price == self.visiblePrice else { return }
         self.presenter.recordShown(
-            requestId: self.request.id, offerType: price.offerType,
+            requestId: self.request.id, selectedPrice: self.price,
+            quotes: self.prices?.analyticsQuotes(for: self.price ?? price),
             screen: self.store.currentVisibleAnalyticsSurface, store: self.store
         )
     }
 
     @ViewBuilder
     private var problems: some View {
-        let missingPremium = self.canShowOffer && self.offers != nil && self.offers?.premium == nil
-        let missingStyles = self.canShowOffer && self.offersStyles && self.offers != nil && self.offers?.styles == nil
+        let loaded = self.canShowOffer && self.prices != nil
+        let expectsAnnual = self.product == .annual || self.allowance?.premiumAiMonthlyMessages == ApplePremiumTerms.current.rawValue
+        let missingAnnual = loaded && expectsAnnual && self.prices?.annual == nil
+        let missingMonthly = loaded && self.allowance != nil && self.prices?.monthly == nil
+        let missingStyles = loaded && self.offersStyles && self.prices?.styles == nil
         let error = self.deliveryError ?? self.purchaseError ?? self.errorMessage ?? self.subscriptions.runtimeErrorMessage
         if let error {
             Text(error).foregroundStyle(.red)
                 .accessibilityIdentifier(UITestIdentifier.premiumPurchaseError)
         }
         if let allowanceError { Text(allowanceError).foregroundStyle(.red) }
-        if missingPremium { Text(PremiumCopy.subscriptionUnavailable) }
+        if missingAnnual {
+            LabeledContent(PremiumCopy.annualProduct, value: aiSettingsLocalized("common.unavailable", "Unavailable"))
+        }
+        if missingMonthly {
+            LabeledContent(PremiumCopy.monthlyProduct, value: aiSettingsLocalized("common.unavailable", "Unavailable"))
+        }
         if missingStyles { Text(PremiumCopy.stylesUnavailable) }
         let missingUsage = self.isAILimit && !self.isLoading && self.currentReport == nil
-        if error != nil || self.allowanceError != nil || missingPremium || missingStyles || missingUsage {
+        if error != nil || self.allowanceError != nil || missingAnnual || missingMonthly || missingStyles || missingUsage {
             Button(aiSettingsLocalized("common.retry", "Retry")) {
                 self.purchaseError = nil
                 self.loadAttempt += 1
@@ -337,9 +356,8 @@ struct PremiumOfferView: View {
         self.isLoading = true
         self.errorMessage = nil
         self.allowanceError = nil
-        self.offers = nil
-        self.visiblePrice = nil
-        self.premiumPrice = nil
+        self.prices = nil
+        self.visibleProducts.removeAll()
         self.allowance = nil
         self.report = nil
         defer { if !Task.isCancelled { self.isLoading = false } }
@@ -390,13 +408,10 @@ struct PremiumOfferView: View {
             async let allowanceLoad: Void = self.loadAllowanceIfNeeded(identity: identity)
             failure = .price
             let offers = try await self.subscriptions.loadOffers()
-            try self.store.requireAppleSubscriptionIdentity(identity)
-            self.offers = offers
-            if let premium = offers.premium {
-                self.premiumPrice = try PremiumOfferPrice(premium: premium, now: Date())
-            }
-            self.presenter.updateAppOpenLoadFailure(requestId: self.request.id, failure: self.price == nil ? .price : nil)
             await allowanceLoad
+            try self.store.requireAppleSubscriptionIdentity(identity)
+            self.prices = PremiumOfferPrices(offers: offers, messageLimit: self.allowance?.premiumAiMonthlyMessages, now: Date())
+            self.presenter.updateAppOpenLoadFailure(requestId: self.request.id, failure: self.price == nil ? .price : nil)
         } catch {
             guard !Task.isCancelled, self.presenter.request?.id == self.request.id else { return }
             if self.request.analyticsEntryPoint == .appOpen, !isRequestCancellationError(error: error) {
@@ -426,13 +441,14 @@ struct PremiumOfferView: View {
 
     private func purchase(price: PremiumOfferPrice) {
         guard self.presenter.request?.id == self.request.id, self.canShowOffer, !self.checkoutBlocked,
-              price == self.price, price.product == .styles || self.allowance != nil,
-              let offers, let identity = self.request.identity else { return }
+              price == self.price, let prices, let identity = self.request.identity else { return }
         if self.isPreview {
             self.purchaseNotice = aiSettingsLocalized("premium.offer.previewPurchaseMessage", "This is a test preview. No purchase will be made.")
             return
         }
         let product = price.product
+        self.choice.wantsStyles = product == .styles
+        if let period = product.period { self.choice.period = period }
         let selection = self.selection ?? self.store.activeStylePreview
         self.showPrice(price)
         self.presenter.recordChoice(requestId: self.request.id, outcome: product == .styles ? .styles : .premium)
@@ -453,21 +469,16 @@ struct PremiumOfferView: View {
                 try self.store.requireAppleSubscriptionIdentity(identity)
                 let suggestionsRevision = selection?.aiChatComposerSuggestionsEnabled == false
                     ? try await self.store.checkoutSuggestionsRevision(identity: identity) : nil
-                let beforePurchase: @MainActor (AppleCheckoutOffer) throws -> StylePreviewPurchaseIntent? = { offer in
+                let beforePurchase: @MainActor (PremiumOfferPrices) throws -> StylePreviewPurchaseIntent? = { current in
                     try self.store.requireAppleSubscriptionIdentity(identity)
                     guard self.presenter.request?.id == self.request.id else { throw CancellationError() }
                     guard self.canShowOffer, price == self.price,
                           selection != nil || self.store.activeStylePreview == nil else {
                         throw AppleSubscriptionError.entitlementNotConfirmed
                     }
-                    let current: PremiumOfferPrice
-                    switch offer {
-                    case .premium(let premium):
-                        current = try PremiumOfferPrice(premium: premium, now: Date())
-                    case .styles(let styles):
-                        current = PremiumOfferPrice(styles: styles)
+                    guard current[product] == price, product != .annual || current.comparison == prices.comparison else {
+                        throw PremiumTermsChanged()
                     }
-                    guard current == price else { throw PremiumTermsChanged(offer: offer, price: current) }
                     capture = try self.store.captureStylePreviewForPurchase(
                         selection, expectedSuggestionsRevision: suggestionsRevision
                     )
@@ -476,19 +487,9 @@ struct PremiumOfferView: View {
                     self.purchasePreparation = nil
                     return capture
                 }
-                let result: AppleSubscriptionPurchaseResult
-                switch product {
-                case .premium:
-                    guard let offer = offers.premium else { throw AppleSubscriptionError.productUnavailable }
-                    result = try await self.subscriptions.purchasePremium(
-                        offer: offer, presentation: self.request.analyticsPresentation, beforePurchase: beforePurchase
-                    )
-                case .styles:
-                    guard let offer = offers.styles else { throw AppleSubscriptionError.productUnavailable }
-                    result = try await self.subscriptions.purchaseStyles(
-                        offer: offer, presentation: self.request.analyticsPresentation, beforePurchase: beforePurchase
-                    )
-                }
+                let result = try await self.subscriptions.purchase(
+                    selection: product, presentation: self.request.analyticsPresentation, beforePurchase: beforePurchase
+                )
                 switch result {
                 case .attached, .pending:
                     try self.store.requireAppleSubscriptionIdentity(identity)
@@ -501,25 +502,12 @@ struct PremiumOfferView: View {
                     guard self.presenter.request?.id == self.request.id, identity == (try? self.store.appleBillingIdentity()) else { return }
                     self.message = aiSettingsLocalized("premium.apple.cancelled", "Purchase cancelled. You have not been charged.")
                 }
-            } catch let change as PremiumTermsChanged {
-                switch change.offer {
-                case .premium(let premium):
-                    self.offers = AppleStoreOffers(premium: premium, styles: offers.styles)
-                    self.premiumPrice = change.price
-                case .styles(let styles):
-                    self.offers = AppleStoreOffers(premium: offers.premium, styles: styles)
-                }
-                self.purchaseNotice = change.price.text.price + "\n" + change.price.text.terms
-            } catch AppleSubscriptionError.productUnavailable where !self.awaitingConfirmation {
+            } catch is PremiumTermsChanged, AppleSubscriptionError.productUnavailable {
                 guard !Task.isCancelled, self.presenter.request?.id == self.request.id,
                       identity == (try? self.store.appleBillingIdentity()) else { return }
-                switch product {
-                case .premium:
-                    self.offers = AppleStoreOffers(premium: nil, styles: offers.styles)
-                    self.premiumPrice = nil
-                case .styles:
-                    self.offers = AppleStoreOffers(premium: offers.premium, styles: nil)
-                }
+                self.prices = nil
+                self.reloadAfterCheckout = true
+                self.purchaseNotice = PremiumCopy.termsChanged
             } catch let refusal as ApplePurchaseRefusal {
                 var detail = refusal.localizedDescription
                 do {

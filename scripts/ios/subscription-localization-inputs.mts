@@ -39,3 +39,28 @@ export function loadSubscriptionLocalizations(path: string): SubscriptionLocaliz
     groupName: field(section, "Subscription group display name", 30, locale),
   }));
 }
+
+export function loadSubscriptionReviewNote(path: string): string {
+  const document = readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+  const notes = [...document.matchAll(/^## Canonical English App Review notes\n\n```text\n([\s\S]*?)\n```$/gm)];
+  if (notes.length !== 1 || !notes[0][1].trim() || Array.from(notes[0][1]).length > 4000) {
+    throw new Error(`${path}: expected one English App Review note up to 4000 characters`);
+  }
+  return notes[0][1];
+}
+
+export function loadPlayListings(path: string) {
+  const document = readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+  const sections = [...document.matchAll(/^## Google Play texts\n([\s\S]*?)(?=^## |$(?![\s\S]))/gm)];
+  if (sections.length !== 1) throw new Error(`${path}: expected one Google Play texts section`);
+  const entries = [...sections[0][1].matchAll(/^### .+ - ([\w-]+)\n([\s\S]*?)(?=^### |$(?![\s\S]))/gm)];
+  const locales = new Set(entries.map((entry) => entry[1]));
+  if (!locales.has("en-US") || locales.size !== 60 || entries.length !== locales.size) {
+    throw new Error(`${path}: expected 60 unique Play listing languages including en-US`);
+  }
+  return entries.map(([, languageCode, section]) => ({
+    languageCode, title: field(section, "Name", 55, languageCode),
+    benefits: [field(section, "Benefit 1", 40, languageCode)],
+    description: field(section, "Description", 80, languageCode),
+  }));
+}

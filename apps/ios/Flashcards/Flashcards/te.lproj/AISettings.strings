@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "జులు";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "నెలకు 1,000 AI సందేశాలు మరియు మీకు నచ్చిన శైలులు. సింక్ అందరికీ ఉచితం.";
 "premium.aiLimit.title" = "AI సందేశాల పరిమితిని చేరుకున్నారు";
 
 "settings.theme.title" = "థీమ్";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "ప్రతి ఐకాన్ మార్పును iOS ఒక హెచ్చరికతో నిర్ధారిస్తుంది.";
 
 "premium.apple.monthlyProduct" = "%@ · నెలవారీ";
+"premium.apple.annualProduct" = "%@ · వార్షిక";
 "premium.apple.renewal" = "స్వయంచాలక పునరుద్ధరణ. App Store సభ్యత్వాల్లో నిర్వహించండి లేదా రద్దు చేయండి.";
 "premium.apple.trial" = "%@ ఉచితం, తర్వాత";
 "premium.apple.loadFailed" = "App Store ఆఫర్ లోడ్ కాలేదు. మీ కనెక్షన్‌ను తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Premiumతో నెలకు ఒక సందేశం";
 "premium.aiResult.messageHint.other" = "Premiumతో నెలకు గరిష్ఠంగా %@ సందేశాలు";
 "premium.apple.monthlyPrice" = "నెలకు %@";
+"premium.apple.annualPrice" = "సంవత్సరానికి %@";
+"premium.apple.monthlyEquivalent" = "నెలకు సుమారు %@";
+"premium.apple.annualSavings" = "నెలవారీ రుసుమును 12 సార్లు చెల్లించడంతో పోలిస్తే %@ ఆదా అవుతుంది.";
 "premium.apple.chargeToday" = "ఈ రోజు మీ నుంచి %@ వసూలు చేస్తారు.";
 "premium.apple.renewsOn" = "సబ్‌స్క్రిప్షన్ పునరుద్ధరణ తేదీ %@.";
 "premium.apple.trialTerms" = "%1$@ ఉచితం. ఆ తర్వాత %3$@ నుంచి నెలకు %2$@.";
+"premium.apple.annualTrialTerms" = "%1$@ ఉచితం. ఆ తర్వాత %3$@ నుంచి సంవత్సరానికి %2$@.";
+"premium.apple.termsChanged" = "ఆఫర్ మారింది. కొనుగోలు చేసే ముందు ప్రస్తుత ధర, నిబంధనలు చూసుకోండి.";
 "premium.apple.noPurchases" = "పునరుద్ధరించడానికి కొనుగోళ్లు ఏవీ లేవు.";
 "premium.apple.stylesUnavailable" = "App Storeలో శైలులను శాశ్వతంగా కొనుగోలు చేసే అవకాశం అందుబాటులో లేదు.";
 "premium.apple.subscriptionUnavailable" = "App Storeలో Premium సబ్‌స్క్రిప్షన్ అందుబాటులో లేదు.";

@@ -6,9 +6,8 @@ Build dispatch, App Review submission, and publication remain separate authoriza
 
 [Subscription store metadata](subscription-store-metadata.md) owns product identity and the Apple
 subscription and group locale inputs. [Premium offer](premium-offer.md) owns price, trial,
-allowance, and the completed early-user lifetime gift. The
-[canonical English App Review notes](subscription-store-metadata.md#canonical-english-app-review-notes)
-are the only source for the subscription's reviewer text.
+allowance, and the completed early-user lifetime gift. Use the
+[review notes for the selected product and sale terms](subscription-store-metadata.md).
 
 Regional changes to an existing subscription follow the
 [native-store pricing runbook](regional-subscription-pricing-stores.md), including
@@ -25,7 +24,30 @@ a preview. Choosing to keep it opens the one-time offer with a separate Premium 
 [provider](../apps/backend/src/billing/apple/), and on iOS the
 [StoreKit service](../apps/ios/Flashcards/Flashcards/Premium/AppleSubscriptionService.swift).
 
+## Annual subscription
+
+Use the [annual preflight](regional-subscription-pricing-stores.md#annual-catalog-preflight)
+and the [annual draft](subscription-store-metadata/annual.md). Verify the app, bundle,
+existing group, level and monthly product against the
+[identity table](subscription-store-metadata.md#app-store-connect). Resolve the annual
+resource ID by exact product ID, including on retries. Stop on collisions. Configure
+only the annual draft, with `ONE_YEAR`, Family Sharing off, level 1, and one
+`FREE_TRIAL` of `ONE_WEEK` per intended storefront. Check every localization, price,
+trial and availability by fresh reads. Compare group names without writing them.
+Keep the product off sale through review until the authorized release.
+
+At [public cutover](subscription-store-metadata.md#public-cutover), verify the
+[monthly release copy](subscription-store-metadata/release.md#app-store-connect-texts)
+and retire monthly introductory offers for new purchases only. Check both current
+and scheduled introductions in every storefront, accounting for effective times.
+Confirm existing trials continue. Check annual availability, full-year charge and
+group eligibility separately. Do not edit monthly prices, reorder levels or replace
+the group.
+
 ## Configure the catalog after merge
+
+The initial writer and price fallback below apply only to an original monthly-only
+draft. Never run them against the approved catalog or for the annual release.
 
 1. Wait until the catalog patch has been reviewed, merged into `main`, and passed
    `Repository static checks`. Run from that clean committed checkout with Node 24.
@@ -38,9 +60,8 @@ a preview. Choosing to keep it opens the one-time offer with a separate Premium 
    and Premium group localization pickers in App Store Connect without saving. Confirm
    Odia (`or-IN`) is available in both and record the result before applying the locale inputs.
 4. For the current `APPROVED` product, use an authorized localization-only path. Save only the
-   intended product and group texts from the
-   [current inputs](subscription-store-metadata.md#app-store-connect-texts). Read back both
-   sets of saved localizations and compare the intended entries with those inputs.
+   intended product and group texts for the [active terms](subscription-store-metadata.md).
+   Read back both sets of saved localizations and compare them with those inputs.
 5. For initial catalog setup or an unsubmitted draft (`MISSING_METADATA` or `READY_TO_SUBMIT`),
    execute the reviewed source:
 
@@ -181,22 +202,49 @@ price differs, stop for an explicit commercial correction instead of overwriting
 
 ## Ordinary iOS purchase acceptance
 
+Apply the [automation marker](ios-ci-cd.md#automation-marker) before every Apple test.
 Run these steps after the iOS offer and these materials are merged to `main` with green
 `Repository static checks`, using a separately authorized TestFlight build and a real
 Apple sandbox account. Local StoreKit configuration transactions are insufficient.
 Static CI does not compile Swift or prove StoreKit acceptance. Record unrun checks as
 pending. This procedure does not authorize Xcode Cloud dispatch or app/product submission.
 
-1. As a free user, open Settings → Subscription and its Premium offer, then independently
-   Settings → Style and change each style setting, for example a premium color in Accent
-   color. All must open the same ordinary purchase sheet with Apple's localized price and
-   billing period, a trial only when Apple reports eligibility, automatic renewal terms,
-   Privacy Policy, Apple's Standard EULA, and a top-right Close control. Check an eligible
-   and an ineligible sandbox account. Purchase must not depend on Settings → Tests or a
-   sandbox-only entry.
-2. As a fresh iOS guest without a lifetime gift, fetch the account token and complete
-   the premium_monthly trial with that `appAccountToken`. Submit the verified StoreKit
-   transaction JWS to `POST /v1/billing/apple/transactions` as
+### Before public cutover
+
+For a separately authorized **TestFlight Internal Only** Release archive, add
+`'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) NIBOMO_TESTFLIGHT_SANDBOX_OFFERS'`
+to that one `xcodebuild archive` invocation. Verify the app's Swift compiler flags in
+the archive log. Distribute with [TestFlight Internal Only](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
+and verify the Internal indicator in App Store Connect. Never promote or re-export
+this archive for App Review or sale. Keep shared settings and release workflows
+unchanged. Build a separate release candidate without the flag.
+
+On the official backend, record the SHA, build number and `apple_subscription`
+log for `offer_app_transaction_verified` with environment `Sandbox` at offer load
+and again at checkout. An unavailable, unverified or non-sandbox app transaction
+blocks the opted-in Premium quote. Stop if evidence is missing. For a free guest,
+require the [new offer](premium-offer.md#price-and-products) with 100 messages,
+then verify the synced allowance after purchase. Use a trial-ineligible tester
+for immediate monthly payment while the live monthly trial remains available.
+
+Check an unflagged Release build separately without purchasing. It should show
+the existing monthly offer and 1,000 messages before cutover, then follow the
+server's new offer after cutover. Debug keeps its separate launch environment
+opt-in, `NIBOMO_SANDBOX_OFFERS=1`.
+
+### Purchase checks
+
+1. As a free user, open Settings → Premium. Also change a style setting and choose
+   Premium from the one-time offer when keeping the preview. Check localized totals,
+   periods, trial eligibility, first charge, automatic renewal terms, Privacy Policy,
+   Apple's Standard EULA and Close. On new terms check annual selection by default,
+   monthly selection after refresh, and a missing product with the other still usable.
+   Use eligible and ineligible accounts. Verify the period against StoreKit.
+   Purchase must not depend on Settings → Tests or a sandbox-only entry.
+2. With separate free guests, purchase annual with and without a trial and monthly
+   with immediate payment using each guest's `appAccountToken`. Check the protected
+   monthly trial and renewal separately, including the original allowance on Restore.
+   Submit the verified StoreKit transaction JWS to `POST /v1/billing/apple/transactions` as
    `{"signedTransaction":"<private JWS>","intent":"explicit"}`. Require HTTP 200 with `{"attached":true}`
    before finishing the transaction and a sync-confirmed premium rank of 20 with
    Apple's actual trial state before dismissing the sheet. It must return to its source
@@ -209,7 +257,7 @@ pending. This procedure does not authorize Xcode Cloud dispatch or app/product s
    cancellation, or a newly confirmed entitlement; no close or access callback may
    automatically send another billable turn. A pending style change may continue
    once only after its request receives confirmed access for the same account.
-4. In the ordinary offer and Settings → Subscription, use **Restore purchases** and
+4. In the ordinary offer and Settings → Premium, use **Restore purchases** and
    **Manage subscription**. Check immediate progress, retryable failures, and return to
    the source screen. Retry the same transaction and restore repeatedly without duplicate
    purchases. Restore into a second authenticated test account B with `intent: "explicit"`
@@ -263,7 +311,7 @@ from the reviewed checkout. Read fresh product, screenshot, and app-version stat
 An empty review note, missing screenshot, or `MISSING_METADATA` product state is an open
 preparation gap; this checklist is not evidence that those gaps have been closed.
 
-1. Capture a screenshot of the real compiled offer from Settings → Subscription in the
+1. Capture a screenshot of the selected period from Settings → Premium in the
    accepted build, using a free guest without a lifetime gift. Wait for the real StoreKit
    product and price to load. Show the offer and purchase control clearly; keep account
    details and Apple's payment confirmation out of the image. Use a PNG or JPEG meeting
@@ -271,9 +319,9 @@ preparation gap; this checklist is not evidence that those gaps have been closed
    Save build, device, locale, and capture time with the operational evidence. Until this
    image exists, leave screenshot preparation pending. Do not substitute a mockup,
    coming-soon screen, marketing composite, or a locally fabricated StoreKit price.
-2. Read `GET /v1/subscriptions/<subscriptionId>` and confirm `productId: premium_monthly`.
-   Extract only the fenced text from the
-   [canonical notes](subscription-store-metadata.md#canonical-english-app-review-notes),
+2. Read `GET /v1/subscriptions/<subscriptionId>` and confirm the intended product ID
+   and group. Use the [input table](subscription-store-metadata.md) to select the
+   matching file. Extract only the fenced text under **Canonical English App Review notes**,
    confirm it still matches the compiled offer and is at most 4000 characters, and JSON
    encode it as `reviewNote`. Send `PATCH /v1/subscriptions/<subscriptionId>` with
    `data.type: subscriptions`, `data.id: <subscriptionId>` (a string), and
@@ -305,7 +353,9 @@ preparation gap; this checklist is not evidence that those gaps have been closed
    Information screenshot field in the console, then perform the same API readbacks.
    This review-only image is separate from the optional 1024-pixel promotional image;
    subscription promotion is outside this procedure.
-6. Read `GET /v1/subscriptions/<subscriptionId>` again and require `state: READY_TO_SUBMIT`.
+6. For a new draft read `GET /v1/subscriptions/<subscriptionId>` again and require
+   `state: READY_TO_SUBMIT`. For an approved product review the localization states
+   and verify the existing subscription remains available.
    Recheck notes and screenshot plus the [catalog readback](#required-readback). If Apple
    still reports `MISSING_METADATA`, inspect the remaining fields in App Store Connect
    rather than treating a successful upload as product readiness. In Business, verify
@@ -314,22 +364,18 @@ preparation gap; this checklist is not evidence that those gaps have been closed
    Verify the app listing's Terms of Use and Privacy Policy using the canonical
    [app metadata and upload procedure](app-store-connect-metadata.md); subscription
    review notes do not replace those public listing fields.
-7. During authorized preparation, create or select the editable new iOS version for the
-   intended build using the [release runbook](release/README.md). Keep the
-   version/build, manual acceptance results, screenshot ID, notes and catalog readbacks,
-   and agreement/banking/tax readiness in the pending submission checklist. Apple's
-   [first-subscription procedure](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/)
-   requires this first subscription, its unapproved group, and the new iOS app version
-   in the same submission. When submission is separately authorized, add the version,
-   Premium group, and subscription to the same draft submission and verify all three
-   before Submit for Review. Metadata preparation stops before Add for Review,
-   Submit for Review, or publication; `READY_TO_SUBMIT` is not approval or evidence of
-   a production purchase.
+7. Follow Apple's [submission procedure](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/).
+   Verify the existing app, monthly and group approvals. Include the supporting
+   version when the approved app cannot present annual. Include the group if still
+   unapproved. Keep the candidate build, manual results, screenshot ID, notes, catalog
+   readbacks and agreement readiness in the submission checklist. Preparation stops
+   before Add for Review. Follow the [release runbook](release/README.md) for submission
+   and publication.
 
 ## One-time styles purchase
 
 The release owner prepares [one non-consumable](apple-styles-product.md) for iPhone,
-iPad and Mac Catalyst. Leave `premium_monthly`, its group, prices and trial untouched.
+iPad and Mac Catalyst. Leave both Premium products, their group, prices and trials untouched.
 Never run the subscription writer for this product.
 
 ### Identify or create the product

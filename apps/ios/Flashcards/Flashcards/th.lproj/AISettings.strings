@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "ซูลู";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "ข้อความ AI 1,000 ข้อความต่อเดือนและสไตล์ที่กำหนดเอง ทุกคนซิงค์ได้ฟรี";
 "premium.aiLimit.title" = "ใช้ข้อความ AI ถึงขีดจำกัดแล้ว";
 
 "settings.theme.title" = "ธีม";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS จะแสดงการแจ้งเตือนเพื่อยืนยันทุกครั้งที่เปลี่ยนไอคอน";
 
 "premium.apple.monthlyProduct" = "%@ · รายเดือน";
+"premium.apple.annualProduct" = "%@ · รายปี";
 "premium.apple.renewal" = "ต่ออายุอัตโนมัติ จัดการหรือยกเลิกได้ในการสมัครสมาชิก App Store";
 "premium.apple.trial" = "ฟรี %@ จากนั้น";
 "premium.apple.loadFailed" = "โหลดข้อเสนอจาก App Store ไม่สำเร็จ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "ส่งได้เดือนละ 1 ข้อความด้วย Premium";
 "premium.aiResult.messageHint.other" = "ส่งได้สูงสุด %@ ข้อความต่อเดือนด้วย Premium";
 "premium.apple.monthlyPrice" = "%@ ต่อเดือน";
+"premium.apple.annualPrice" = "%@ ต่อปี";
+"premium.apple.monthlyEquivalent" = "ประมาณ %@ ต่อเดือน";
+"premium.apple.annualSavings" = "ประหยัด %@ เมื่อเทียบกับการจ่ายรายเดือน 12 ครั้ง";
 "premium.apple.chargeToday" = "วันนี้จะเรียกเก็บเงิน %@";
 "premium.apple.renewsOn" = "ต่ออายุในวันที่ %@";
 "premium.apple.trialTerms" = "ใช้ฟรี %1$@ จากนั้นชำระเดือนละ %2$@ ตั้งแต่วันที่ %3$@";
+"premium.apple.annualTrialTerms" = "ใช้ฟรี %1$@ จากนั้นชำระปีละ %2$@ ตั้งแต่วันที่ %3$@";
+"premium.apple.termsChanged" = "ข้อเสนอเปลี่ยนแปลงแล้ว โปรดตรวจสอบราคาและเงื่อนไขปัจจุบันก่อนซื้อ";
 "premium.apple.noPurchases" = "ไม่มีรายการซื้อให้กู้คืน";
 "premium.apple.stylesUnavailable" = "ไม่สามารถซื้อสไตล์ตลอดชีพได้ใน App Store";
 "premium.apple.subscriptionUnavailable" = "ไม่สามารถสมัคร Premium ได้ใน App Store";

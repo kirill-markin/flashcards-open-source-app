@@ -36,13 +36,34 @@ verified fulfillment.
 The live account's historical default API version is preserved for its other
 integrations; this integration always sends its pinned version. Catalog and endpoint readiness do not establish a Live purchase or email delivery.
 
+## Annual Prices
+
+The [inventory](stripe-subscriptions/configuration.json) records verified full and
+discounted annual Prices under the existing Premium Product in each environment.
+Before [public cutover](subscription-store-metadata.md#public-cutover), compare each
+`annualPriceId` and `discountedAnnualPriceId` with fresh provider reads and the
+[runtime catalog](../apps/backend/src/billing/stripe/catalog.ts). Require exact account,
+mode, Product, active Price, lookup key, inclusive USD amount and licensed yearly
+recurrence with interval count one. Keep monthly defaults and Styles untouched.
+The inventory's original copy values and email delivery evidence describe the monthly
+catalog only. Neither live Prices nor the Live Checkout flag enables annual sales.
+
+Exercise both bands in Sandbox. Verify the full annual charge and renewal with and
+without a trial, immediate monthly payment, reminder and invoice amounts, management,
+refunds, and an unavailable option alongside a working one. Verify an existing monthly
+trial, renewal and pre-cutover Session retry retain their original terms. Compare
+the hosted text for a new sale with a protected buyer's Portal, reminder and pending
+Checkout. Product copy is shared. Never replace a live allowance claim during staging
+or let a shared description contradict a prior commitment. Require accurate copy on
+both paths before activation.
+
 ## Regional offers and Managed activation gate
 
 The [regional resolver](../apps/backend/src/billing/regionalPricing/offers.ts) owns
 country-to-band-to-Price selection for both products. New reservations use Managed Payments,
 including when country is omitted. Deploy [migration 0281](../db/migrations/0281_stripe_styles_checkout.sql)
-before the backend reads or writes the product. Existing attempts and inserts without a
-product retain monthly Premium, including legacy retries. Existing subscriptions keep their Prices.
+before the backend reads or writes the product. Legacy Premium attempts without a period
+retain monthly billing, including retries. Existing subscriptions keep their Prices.
 
 Check the deployed regional offer for current availability per country. The US monthly offer
 returned `salesAvailable=true` on 2026-12-18. A catalog readback alone cannot establish
@@ -50,14 +71,18 @@ whether a new purchase is available.
 
 Offer and subscription queries accept optional `country=XX`; Checkout accepts optional
 `{ "country": "XX" }`, with `{}` still valid. Codes are normalized to uppercase and unknown
-codes fail explicitly. `basePrice` remains available to old clients. `selectedOffer` identifies
-the requested new sale; pending Checkout `offer` identifies its frozen original selection
+codes fail explicitly. `basePrice` remains available to old clients. `selectedOffer` describes
+the monthly choice; pending Checkout `offer` identifies its frozen original selection
 and provider amount, and each subscription's `basePrice` describes its actual purchased Price.
-Product, country, band, Price and mode commit with locale, trial and expiry before the first Session POST.
-Retries retain that attempt and its idempotency key. An omitted country resumes an
-existing attempt unchanged.
+On new terms, `annualOffer` and `annualTrialEligible` describe the separate annual
+choice.
+Premium Checkout and requote accept `period` (`monthly` or `annual`). Omit it for Styles.
+Product, period, country, band, Price and mode commit with locale, trial and expiry
+before the first Session POST.
+Retries retain the original attempt and its idempotency key. Never infer a different
+period or country for an existing reservation from an omitted field.
 
-A changed country never silently replaces an open offer: the Checkout response includes
+A changed country or period never silently replaces an open offer. The Checkout response includes
 its original `offer` and `requoteRequired`. The human-only
 `POST /v1/billing/stripe/checkout/requote` accepts `{ "attemptId": "...", "country": "XX" }`.
 It rechecks ownership and subscriptions, recovers the original attempt if necessary, confirms
@@ -107,8 +132,8 @@ permanent legacy hosts use a host-only cookie. Automatic IP suggestions never wr
 Website links carry `pricing_country` across hosts; neither preference authorizes sign-in or payment.
 Storage denial keeps the current selection usable and reports a diagnostic.
 
-The existing Premium intent carries only the country through sign-in and guest conversion. The
-backend resolves it again after sign-in. Public offers describe production; authenticated billing
+Preserve the selected Premium period and country through sign-in and guest conversion. The
+backend rechecks both after sign-in. Public offers describe production; authenticated billing
 alone determines account availability and trial eligibility, including the configured Sandbox account.
 Pending Checkout displays its frozen provider offer; changing it requires the explicit replacement
 button and backend requote action. Purchased subscriptions keep their actual management destination.
@@ -122,8 +147,8 @@ every [web locale catalog](../apps/web/src/i18n/catalogs/) imports its own map f
 [billing email dispatcher](../apps/backend/src/billing/stripe/email.ts) reads the same maps.
 
 Keep `{count}`, `{price}`, `{date}`, `{provider}`, `{url}` and `{country}` verbatim in translations.
-`{count}` is a locale-formatted backend allowance (currently 1000 for Premium and
-lifetime); Stripe product text is rendered with that selected offer value before
+`{count}` is the locale-formatted offer allowance in sales copy and the personal
+allowance in usage views. Render product text for the applicable offer before
 upload, never with a literal placeholder. `{price}` is the provider-derived,
 locale-formatted amount and currency for the offer or renewal being described,
 or the actual successful payment/refund amount in receipt emails.
@@ -133,7 +158,7 @@ or, in receipt emails, a trusted provider receipt/invoice URL; never a customer-
 redirect. Do not hardcode USD formatting in translated copy.
 
 Use trial copy only for eligible customers; show the payment-method requirement,
-post-trial monthly amount, automatic renewal, cancellation path and inclusive tax
+post-trial total and billing period, automatic renewal, cancellation path and inclusive tax
 notice before purchase. A currency selection in hosted Checkout can change the
 presented amount; disclose the final amount there and use actual provider values
 for subsequent renewal views. Never promise a converted amount that Stripe has
@@ -298,7 +323,8 @@ review account and a controlled real inbox:
    then complete the eligible trial through the actual owned flow. Confirm its
    verified billing email differs safely from any synthetic review login.
 2. Trigger Stripe's real trial-will-end event and inspect the inbox: exact end
-   date/time, verified monthly price, final billing currency disclosure,
+   date/time, verified price and billing period (including protected monthly trials),
+   final billing currency disclosure,
    localized text and fixed settings URL. Shorten/end/cancel the trial and
    replay the old event; no stale future charge reminder may arrive.
 3. Complete first payment and renewal, including a converted currency. Compare
@@ -330,7 +356,7 @@ distinguishes those observations from application work:
 | Tax | Tax active in both environments. Sandbox defaults use Stripe, inclusive pricing and the Premium tax code | Exercise implemented session automatic tax and customer-location collection |
 | Registrations | Existing live BG standard and Union OSS registrations read back; their configuration and head office copied into the isolated sandbox only. Live global Tax settings preserved | Verify applicable collection in real sandbox flows; these test copies create no new real-world registration |
 | Receipts | Shared live successful-payment and refund emails off; Nibomo dispatch uses the existing private Resend sender | Verify real localized payment/refund delivery and customer presentment amounts using the procedure above |
-| Trial reminders | Shared live trial reminder off; Nibomo handles `customer.subscription.trial_will_end` | Verify future-trial guards, the verified monthly price and sender delivery |
+| Trial reminders | Shared live trial reminder off; Nibomo handles `customer.subscription.trial_will_end` | Verify future-trial guards, the actual renewal total, period and sender delivery |
 | Other billing emails | Live renewal, expiring-card, failed-card-payment and failed-bank-debit emails on | Inspect the actual messages and management destination for Nibomo before launch |
 | Recovery | Smart retries enabled, maximum 4 attempts over 3 weeks; first failure leaves overdue, exhaustion cancels; incomplete authentication cancels after 15 days; disputed payment leaves overdue | Exercise grace, recovery, terminal cancellation and explicit refund/dispute handling against the entitlement mapping |
 | Billing defaults | Live Classic and sandbox Flexible Dashboard billing modes; live upcoming-invoice event 7 days before and shared Checkout one-subscription limit off | Exercise explicit flexible mode and owned trial/session orchestration |
@@ -401,6 +427,8 @@ a test clock through a test-only account/database binding.
 
 ### CI-only Live activation
 
+This gate controls all new Live Checkout, separately from the
+[annual release](#annual-prices). Leave existing production sales enabled during staging.
 For deployments with Live Checkout disabled, enable it only after essential real acceptance,
 legal/email/security checks and the reviewed metadata patch have merged. A GitHub
 variable readback alone does not deploy a runtime flag.

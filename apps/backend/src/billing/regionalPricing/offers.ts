@@ -1,8 +1,9 @@
 import type Stripe from "stripe";
 import countries from "./countries.json";
 import taxCoverage from "./taxCoverage.json";
-import { matchesStripeStylesCatalogPrice, stripeCatalog } from "../stripe/catalog";
-import { StripeBillingError, type StripeCheckoutProduct, type StripeEnvironment } from "../stripe/contracts";
+import { isAnnualPremiumEnabled } from "../limits";
+import { matchesStripeCatalogPrice, matchesStripeStylesCatalogPrice, requireStripePremiumPrice, stripeCatalog, stripePremiumIntervals } from "../stripe/catalog";
+import { StripeBillingError, type StripeCheckoutProduct, type StripeEnvironment, type StripePremiumPeriod } from "../stripe/contracts";
 
 export type RegionalPricingBand = "full" | "discounted";
 export type StripeOfferSelection = Readonly<{
@@ -10,21 +11,32 @@ export type StripeOfferSelection = Readonly<{
   priceId: string; checkoutMode: "legacy" | "managed";
 }>;
 export type StripeOfferPrice = Readonly<{
-  currency: string; unitAmount: number; interval: "month"; taxBehavior: "inclusive";
+  currency: "usd"; unitAmount: number; interval: "month" | "year"; taxBehavior: "inclusive";
 }>;
 export type StripeStylesPrice = Readonly<{
   currency: "usd"; unitAmount: number; taxBehavior: "inclusive";
 }>;
 export type StripeOfferDetails = StripeOfferSelection & Readonly<{ basePrice: StripeOfferPrice }>;
 
-export function describeStripeOffer(offer: StripeOfferSelection, price: Stripe.Price): StripeOfferDetails {
-  if (price.id !== offer.priceId || price.unit_amount === null || price.type !== "recurring") throw new StripeBillingError(
-    "STRIPE_RESPONSE_INVALID", false, "Stripe returned no verified amount for the reserved offer.");
-  return { selectedCountry: offer.selectedCountry, pricingBand: offer.pricingBand,
-    priceId: offer.priceId, checkoutMode: offer.checkoutMode,
-    basePrice: { currency: price.currency, unitAmount: price.unit_amount, interval: "month", taxBehavior: "inclusive" } };
+export function describeStripePrice(environment: StripeEnvironment, price: Stripe.Price): StripeOfferPrice {
+  const catalog = stripeCatalog[environment];
+  if (price.unit_amount === null || !matchesStripeCatalogPrice(catalog, price)) {
+    throw new StripeBillingError("STRIPE_RESPONSE_INVALID", false, "Stripe returned a mismatched Premium Price.");
+  }
+  const { period } = requireStripePremiumPrice(catalog, price.id);
+  return { currency: "usd", unitAmount: price.unit_amount, interval: stripePremiumIntervals[period], taxBehavior: "inclusive" };
 }
-type StripeOfferRegion = Readonly<{
+
+export function describeStripeOffer(
+  offer: StripeOfferSelection & Readonly<{ environment: StripeEnvironment }>, price: Stripe.Price,
+): StripeOfferDetails {
+  if (price.id !== offer.priceId) throw new StripeBillingError(
+    "STRIPE_RESPONSE_INVALID", false, "Stripe returned a different Price for the selected Premium offer.");
+  return { selectedCountry: offer.selectedCountry, pricingBand: offer.pricingBand,
+    priceId: offer.priceId, checkoutMode: offer.checkoutMode, basePrice: describeStripePrice(offer.environment, price) };
+}
+
+export type StripeOfferRegion = Readonly<{
   selectedCountry: string | null;
   pricingBand: RegionalPricingBand;
   salesAvailable: boolean;
@@ -36,7 +48,7 @@ export type StripeResolvedOffer = StripeOfferRegion & Readonly<{
   checkoutMode: "managed";
 }>;
 
-function resolveStripeOfferRegion(country: string | null): StripeOfferRegion {
+export function resolveStripeOfferRegion(country: string | null): StripeOfferRegion {
   const selectedCountry = country === null ? null : country.trim().toUpperCase();
   const full = selectedCountry === null || countries.fullPriceCountries.some((entry) => entry.code === selectedCountry);
   if (!full && !countries.discountedCountries.some((entry) => entry.code === selectedCountry)) {
@@ -46,12 +58,17 @@ function resolveStripeOfferRegion(country: string | null): StripeOfferRegion {
     salesAvailable: selectedCountry === null || taxCoverage.codes.includes(selectedCountry) };
 }
 
-export function resolveStripeOffer(environment: StripeEnvironment, country: string | null): StripeResolvedOffer {
+export function resolveStripeOffer(
+  environment: StripeEnvironment, country: string | null, period: StripePremiumPeriod,
+): StripeResolvedOffer {
   const region = resolveStripeOfferRegion(country);
-  const catalog = stripeCatalog[environment];
-  const prices = catalog.knownPrices.filter((entry) => (entry.priceId === catalog.priceId) === (region.pricingBand === "full"));
+  if (period === "annual" && !isAnnualPremiumEnabled(environment)) {
+    throw new StripeBillingError("STRIPE_BILLING_UNAVAILABLE", false, "Annual Premium is unavailable. Refresh the offer.");
+  }
+  const prices = stripeCatalog[environment].premiumPrices.filter((entry) =>
+    entry.period === period && entry.pricingBand === region.pricingBand);
   if (prices.length !== 1) throw new StripeBillingError("STRIPE_CONFIGURATION_INVALID", false,
-    "Configure exactly one known subscription Price for each regional offer.");
+    "Configure exactly one Premium Price for each period and regional offer.");
   return { ...region, environment, product: "premium", priceId: prices[0].priceId, checkoutMode: "managed" };
 }
 

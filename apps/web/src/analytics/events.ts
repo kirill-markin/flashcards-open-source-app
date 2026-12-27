@@ -1,3 +1,4 @@
+import type { PremiumPeriod } from "../apiContracts/stripeBilling";
 import type { BrowserDeviceType } from "../browserDevice";
 import type { AiImportSourceId } from "../screens/settings/workspace/packages/aiImportSources";
 
@@ -317,6 +318,7 @@ export type AppOpenSkipReason = "navigation" | "interaction" | "review_active" |
 export type AppOpenFailureReason = "state" | "claim" | "price" | "presentation";
 
 type AnalyticsPurchaseContext = Readonly<{
+  period?: PremiumPeriod;
   presentationId?: string;
   entryPoint?: AnalyticsPaywallEntryPoint;
   contentVersion?: string;
@@ -728,6 +730,10 @@ export type AnalyticsEvent =
   }>
   | Readonly<{
     name: "paywall_shown";
+    period?: PremiumPeriod;
+    monthlyPriceMicros?: number;
+    annualPriceMicros?: number;
+    priceCurrency?: string;
     entryPoint: AnalyticsPaywallEntryPoint;
     presentationId?: string;
     reviewTrigger?: "initial" | "day3" | "weekly";
@@ -740,6 +746,7 @@ export type AnalyticsEvent =
   }>
   | Readonly<{
     name: "paywall_choice";
+    period?: PremiumPeriod;
     presentationId: string;
     entryPoint: AnalyticsPaywallEntryPoint;
     contentVersion?: string;
@@ -1077,6 +1084,10 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
       return { entry_point: event.entryPoint, presentation_id: event.presentationId, content_version: event.contentVersion };
     case "paywall_shown":
       return {
+        ...(event.period === undefined ? {} : { period: event.period }),
+        ...(event.monthlyPriceMicros === undefined ? {} : { monthly_price_micros: event.monthlyPriceMicros }),
+        ...(event.annualPriceMicros === undefined ? {} : { annual_price_micros: event.annualPriceMicros }),
+        ...(event.priceCurrency === undefined ? {} : { price_currency: event.priceCurrency }),
         entry_point: event.entryPoint,
         ...(event.presentationId === undefined ? {} : { presentation_id: event.presentationId }),
         ...(event.reviewTrigger === undefined ? {} : { review_trigger: event.reviewTrigger }),
@@ -1095,6 +1106,7 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
         ...(event.contentVersion === undefined ? {} : { content_version: event.contentVersion }),
         ...(event.outcome === "styles" ? { kind: "one_time" } : {}),
         ...(event.outcome === "premium" ? { kind: "subscription" } : {}),
+        ...(event.outcome === "premium" && event.period !== undefined ? { period: event.period } : {}),
         ...(event.offerType === undefined || event.outcome === "styles" ? {} : { offer_type: event.offerType }),
       };
     case "purchase_started":
@@ -1104,6 +1116,7 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
         ...(event.entryPoint === undefined ? {} : { entry_point: event.entryPoint }),
         ...(event.contentVersion === undefined ? {} : { content_version: event.contentVersion }),
         ...(event.kind === undefined ? {} : { kind: event.kind }),
+        ...(event.kind === "one_time" || event.period === undefined ? {} : { period: event.period }),
         ...(event.name === "purchase_started" && event.offerType !== undefined ? { offer_type: event.offerType } : {}),
         ...(event.name === "purchase_finished" ? { outcome: event.outcome } : {}),
         ...(event.name === "purchase_finished" && event.outcome === "failed" ? { error_code: event.errorCode } : {}),

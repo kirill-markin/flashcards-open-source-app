@@ -7,7 +7,6 @@ import type {
   ProductAnalyticsEntitlementSource,
   ProductAnalyticsEntitlementStatus,
   ProductAnalyticsEntitlementTier,
-  ProductAnalyticsPurchaseKind,
   ProductAnalyticsSubscriptionPeriod,
   ProductAnalyticsSubscriptionRevokedReason,
 } from "../catalog";
@@ -142,7 +141,9 @@ type ProviderPurchaseFact = Readonly<{
   receivedAt: Date;
 }>;
 
-export type TrialStartedFact = ProviderPurchaseFact;
+export type TrialStartedFact = ProviderPurchaseFact & Readonly<{
+  period?: ProductAnalyticsSubscriptionPeriod | null;
+}>;
 
 /**
  * Reports one provider-granted free trial starting, keyed on the purchase that carries it.
@@ -152,6 +153,7 @@ export type TrialStartedFact = ProviderPurchaseFact;
  * reported by the purchase fact below instead.
  */
 export async function recordTrialStartedAnalytics(fact: TrialStartedFact): Promise<void> {
+  const period = fact.period;
   await emitServerDerivedProductAnalyticsEvent({
     eventId: deriveServerDerivedProductAnalyticsEventId("trial_started", [fact.purchaseId]),
     eventName: "trial_started",
@@ -168,6 +170,7 @@ export async function recordTrialStartedAnalytics(fact: TrialStartedFact): Promi
     properties: {
       tier: fact.tier,
       provider: fact.provider,
+      ...(period === undefined || period === null ? {} : { period }),
     },
     details: null,
   });
@@ -283,7 +286,7 @@ export async function recordOneTimePurchaseRevokedAnalytics(
 }
 
 export type SubscriptionRenewedFact = ProviderPurchaseFact & Readonly<{
-  kind: ProductAnalyticsPurchaseKind;
+  kind: "subscription";
   period: ProductAnalyticsSubscriptionPeriod | null;
   productId: string;
   price: PurchasePrice | null;

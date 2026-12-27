@@ -958,7 +958,6 @@
 "settings.language.supported.zulu" = "ज़ुलु";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "हर महीने 1,000 AI संदेश और अपनी पसंद की शैलियाँ। सिंक सभी के लिए मुफ़्त है।";
 "premium.aiLimit.title" = "AI संदेशों की सीमा पूरी हो गई है";
 
 "settings.theme.title" = "थीम";
@@ -993,6 +992,7 @@
 "settings.appIcon.systemAlertNote" = "iOS हर आइकन बदलाव की पुष्टि एक अलर्ट से करता है।";
 
 "premium.apple.monthlyProduct" = "%@ · मासिक";
+"premium.apple.annualProduct" = "%@ · वार्षिक";
 "premium.apple.renewal" = "अपने आप नवीनीकृत होता है। App Store सदस्यताओं में प्रबंधित या रद्द करें।";
 "premium.apple.trial" = "%@ मुफ़्त, फिर";
 "premium.apple.loadFailed" = "App Store ऑफ़र लोड नहीं हो सका। अपना कनेक्शन जाँचें और फिर कोशिश करें।";
@@ -1133,9 +1133,14 @@
 "premium.aiResult.messageHint.one" = "Premium के साथ हर महीने एक संदेश";
 "premium.aiResult.messageHint.other" = "Premium के साथ हर महीने ज़्यादा से ज़्यादा %@ संदेश";
 "premium.apple.monthlyPrice" = "%@ प्रति माह";
+"premium.apple.annualPrice" = "%@ प्रति वर्ष";
+"premium.apple.monthlyEquivalent" = "हर महीने लगभग %@";
+"premium.apple.annualSavings" = "12 मासिक भुगतानों की तुलना में %@ बचाएँ।";
 "premium.apple.chargeToday" = "आज आपसे %@ लिए जाएँगे।";
 "premium.apple.renewsOn" = "सदस्यता का नवीनीकरण %@ को होगा।";
 "premium.apple.trialTerms" = "%1$@ तक मुफ़्त, फिर %3$@ से हर महीने %2$@।";
+"premium.apple.annualTrialTerms" = "%1$@ तक मुफ़्त, फिर %3$@ से हर साल %2$@।";
+"premium.apple.termsChanged" = "ऑफ़र बदल गया है। खरीदने से पहले मौजूदा कीमत और शर्तें देख लें।";
 "premium.apple.noPurchases" = "बहाल करने के लिए कोई खरीदारी नहीं है।";
 "premium.apple.stylesUnavailable" = "App Store में शैलियाँ हमेशा के लिए खरीदने का विकल्प उपलब्ध नहीं है।";
 "premium.apple.subscriptionUnavailable" = "App Store में Premium सदस्यता उपलब्ध नहीं है।";

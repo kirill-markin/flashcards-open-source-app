@@ -37,10 +37,15 @@ export function TestOfferPreviews(): ReactElement {
       ["cards-created", `${t("settingsTest.cardsCreated")} · ${premium}`],
     ] },
     { id: "premium", title: premium, scenarios: [
-      ["trial", t("premium.freeTrial")],
-      ["no-trial", t("settingsTest.withoutTrial")],
+      ["annual-trial", `${t("paywall.annual")} · ${t("premium.freeTrial")}`],
+      ["annual-no-trial", `${t("paywall.annual")} · ${t("settingsTest.withoutTrial")}`],
+      ["annual-unavailable", `${t("paywall.annual")} · ${t("common.unavailable")}`],
+      ["monthly-unavailable", `${t("paywall.monthly")} · ${t("common.unavailable")}`],
+      ["trial", `${t("paywall.monthly")} · ${t("premium.freeTrial")}`],
+      ["no-trial", `${t("paywall.monthly")} · ${t("settingsTest.withoutTrial")}`],
       ["styles-owner", `${t("paywall.stylesPurchased")} · ${t("premium.upgrade")}`],
-      ["subscription", `${t("premium.subscription")} · ${t("common.active")}`],
+      ["annual-subscription", `${t("stripe.subscription.annualPlan")} · ${t("common.active")}`],
+      ["subscription", `${t("paywall.monthly")} · ${t("common.active")}`],
     ] },
     { id: "styles", title: t("settingsHome.groups.style"), scenarios: [
       ["active-preview", t("settingsTest.activePreview")],
@@ -121,6 +126,7 @@ function TestScenarioPreview({ scenario, onClose }: Readonly<{
   const { t } = useI18n();
   const [now] = useState(() => new Date());
   const [{ usage, entitlement, premiumAllowance, billing }] = useState(() => createTestOfferState(scenario, now));
+  const [period, selectPeriod] = useState(billing.period);
   const [showOffer, setShowOffer] = useState(scenario === "premium-limit" || scenario === "free-limit");
   const openOffer = (): void => setShowOffer(true);
   const preview: StylePreview = {
@@ -164,12 +170,17 @@ function TestScenarioPreview({ scenario, onClose }: Readonly<{
           </TestDialog>
           {showOffer ? offer({ reason: "offer", entryPoint: "chat_result" }, dismissOffer) : null}
         </>;
+      case "annual-trial":
+      case "annual-no-trial":
+      case "annual-unavailable":
+      case "monthly-unavailable":
       case "trial":
       case "no-trial":
       case "styles-owner":
       case "buy-styles":
         return offer({ reason: "offer", entryPoint: "subscription_settings",
           product: scenario === "buy-styles" ? "styles" : "premium" }, onClose);
+      case "annual-subscription":
       case "subscription":
         return (
           <TestDialog title={t("premium.subscription")} onClose={onClose}>
@@ -188,5 +199,5 @@ function TestScenarioPreview({ scenario, onClose }: Readonly<{
     }
   }
 
-  return <StripeBillingContext.Provider value={billing}>{content()}</StripeBillingContext.Provider>;
+  return <StripeBillingContext.Provider value={{ ...billing, period, selectPeriod }}>{content()}</StripeBillingContext.Provider>;
 }

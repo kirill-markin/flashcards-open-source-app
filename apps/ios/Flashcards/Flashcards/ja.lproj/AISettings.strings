@@ -958,7 +958,6 @@
 "settings.language.supported.zulu" = "ズールー語";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "毎月1,000件のAIメッセージとカスタムスタイル。同期はすべての方が無料で利用できます。";
 "premium.aiLimit.title" = "AIメッセージの上限に達しました";
 
 "settings.theme.title" = "テーマ";
@@ -993,6 +992,7 @@
 "settings.appIcon.systemAlertNote" = "アイコンを変更するたびに、iOS が確認のアラートを表示します。";
 
 "premium.apple.monthlyProduct" = "%@ · 月額";
+"premium.apple.annualProduct" = "%@ · 年額";
 "premium.apple.renewal" = "自動更新。App Storeのサブスクリプションで管理・キャンセル。";
 "premium.apple.trial" = "%@無料、その後";
 "premium.apple.loadFailed" = "App Storeのオファーを読み込めませんでした。接続を確認して再試行してください。";
@@ -1133,9 +1133,14 @@
 "premium.aiResult.messageHint.one" = "Premiumなら月にメッセージ1件";
 "premium.aiResult.messageHint.other" = "Premiumなら月に最大%@件のメッセージ";
 "premium.apple.monthlyPrice" = "月額%@";
+"premium.apple.annualPrice" = "年額%@";
+"premium.apple.monthlyEquivalent" = "月あたり約%@";
+"premium.apple.annualSavings" = "月払いを12回続ける場合に比べて%@お得です。";
 "premium.apple.chargeToday" = "本日%@が請求されます。";
 "premium.apple.renewsOn" = "更新日は%@です。";
 "premium.apple.trialTerms" = "%1$@の無料体験後、%3$@から月額%2$@が請求されます。";
+"premium.apple.annualTrialTerms" = "%1$@の無料体験後、%3$@から年額%2$@が請求されます。";
+"premium.apple.termsChanged" = "オファーの内容が変更されました。購入前に最新の価格と条件をご確認ください。";
 "premium.apple.noPurchases" = "復元できる購入履歴はありません。";
 "premium.apple.stylesUnavailable" = "現在、App Storeでスタイルの永久利用権を購入できません。";
 "premium.apple.subscriptionUnavailable" = "現在、App StoreでPremiumに登録できません。";

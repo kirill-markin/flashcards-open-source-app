@@ -1,6 +1,6 @@
 import type Stripe from "stripe";
 import type { RegionalPricingBand } from "../regionalPricing/offers";
-import type { StripeEnvironment } from "./contracts";
+import { StripeBillingError, type StripeEnvironment, type StripePremiumPeriod } from "./contracts";
 
 // Public inventory: docs/stripe-subscriptions/configuration.json. Do not import its audit payload.
 export const stripeApiVersion = "2026-09-30.endive";
@@ -9,12 +9,19 @@ export const stripeTrialDays = 7;
 export const stripeSubscriptionReturnUrl = "https://app.nibomo.com/settings/subscription";
 export const stripeCheckoutSuccessUrl = `${stripeSubscriptionReturnUrl}?checkout_session_id={CHECKOUT_SESSION_ID}`;
 export type StripeKnownPrice = Readonly<{ priceId: string; unitAmount: number }>;
+export type StripePremiumPrice = StripeKnownPrice & Readonly<{
+  period: StripePremiumPeriod;
+  pricingBand: RegionalPricingBand;
+}>;
+export const stripePremiumIntervals = { monthly: "month", annual: "year" } as const;
+
 export type StripeCatalog = Readonly<{
   accountId: string;
   livemode: boolean;
   productId: string;
   priceId: string;
-  knownPrices: ReadonlyArray<StripeKnownPrice>;
+  knownPrices: ReadonlyArray<StripePremiumPrice>;
+  premiumPrices: ReadonlyArray<StripePremiumPrice>;
   styles: Readonly<{
     productId: string;
     prices: Readonly<Record<RegionalPricingBand, StripeKnownPrice>>;
@@ -22,14 +29,28 @@ export type StripeCatalog = Readonly<{
   portalConfigurationId: string;
   iconFileId: string;
 }>;
+
+function premiumCatalog(
+  ids: Readonly<Record<StripePremiumPeriod, Readonly<Record<RegionalPricingBand, string>>>>,
+): Pick<StripeCatalog, "priceId" | "knownPrices" | "premiumPrices"> {
+  const premiumPrices: ReadonlyArray<StripePremiumPrice> = [
+    { period: "monthly", pricingBand: "full", priceId: ids.monthly.full, unitAmount: stripePremiumMonthlyAmount },
+    { period: "monthly", pricingBand: "discounted", priceId: ids.monthly.discounted, unitAmount: 349 },
+    { period: "annual", pricingBand: "full", priceId: ids.annual.full, unitAmount: 3199 },
+    { period: "annual", pricingBand: "discounted", priceId: ids.annual.discounted, unitAmount: 1599 },
+  ];
+  // The monthly offer resolver treats every non-default Price in knownPrices as discounted.
+  return { priceId: ids.monthly.full, knownPrices: premiumPrices.filter((price) => price.period === "monthly"), premiumPrices };
+}
+
 export const stripeCatalog: Readonly<Record<StripeEnvironment, StripeCatalog>> = {
   sandbox: {
     accountId: "acct_1UMQBkCVkVWAch1V", livemode: false,
-    productId: "prod_VNApGSuXOif51N", priceId: "price_1UMQUDCVkVWAch1VJzr1hELW",
-    knownPrices: [
-      { priceId: "price_1UMQUDCVkVWAch1VJzr1hELW", unitAmount: stripePremiumMonthlyAmount },
-      { priceId: "price_1UWZpMCVkVWAch1VvqKgvUc1", unitAmount: 349 },
-    ],
+    productId: "prod_VNApGSuXOif51N",
+    ...premiumCatalog({
+      monthly: { full: "price_1UMQUDCVkVWAch1VJzr1hELW", discounted: "price_1UWZpMCVkVWAch1VvqKgvUc1" },
+      annual: { full: "price_1UrNN6CVkVWAch1VLV6euUsc", discounted: "price_1UrNN7CVkVWAch1VxqEH2hS6" },
+    }),
     styles: {
       productId: "prod_VpmBDMer4aqN1G",
       prices: {
@@ -41,11 +62,11 @@ export const stripeCatalog: Readonly<Record<StripeEnvironment, StripeCatalog>> =
   },
   production: {
     accountId: "acct_1KrGW6E3K3xV54Nr", livemode: true,
-    productId: "prod_VNAqU0IRKOL0TD", priceId: "price_1UMQUtE3K3xV54NrvU8rT8ef",
-    knownPrices: [
-      { priceId: "price_1UMQUtE3K3xV54NrvU8rT8ef", unitAmount: stripePremiumMonthlyAmount },
-      { priceId: "price_1UWZpNE3K3xV54NrDlTNJoIl", unitAmount: 349 },
-    ],
+    productId: "prod_VNAqU0IRKOL0TD",
+    ...premiumCatalog({
+      monthly: { full: "price_1UMQUtE3K3xV54NrvU8rT8ef", discounted: "price_1UWZpNE3K3xV54NrDlTNJoIl" },
+      annual: { full: "price_1UrNN8E3K3xV54Nr6TU14bNh", discounted: "price_1UrNN9E3K3xV54NrxuLYQkvG" },
+    }),
     styles: {
       productId: "prod_VpmB3GtkKWJ4N4",
       prices: {
@@ -57,13 +78,20 @@ export const stripeCatalog: Readonly<Record<StripeEnvironment, StripeCatalog>> =
   },
 };
 
+export function requireStripePremiumPrice(catalog: StripeCatalog, priceId: string): StripePremiumPrice {
+  const price = catalog.premiumPrices.find((entry) => entry.priceId === priceId);
+  if (price === undefined) throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
+    "The subscription Price is outside this environment's Nibomo Premium catalog.");
+  return price;
+}
+
 export function matchesStripeCatalogPrice(catalog: StripeCatalog, price: Stripe.Price): boolean {
-  const known = catalog.knownPrices.find((entry) => entry.priceId === price.id);
+  const known = catalog.premiumPrices.find((entry) => entry.priceId === price.id);
   const productId = typeof price.product === "string" ? price.product : price.product.id;
   return known !== undefined && price.livemode === catalog.livemode && productId === catalog.productId
     && price.currency === "usd" && price.unit_amount === known.unitAmount
     && price.tax_behavior === "inclusive" && price.type === "recurring"
-    && price.recurring?.interval === "month" && price.recurring.interval_count === 1
+    && price.recurring?.interval === stripePremiumIntervals[known.period] && price.recurring.interval_count === 1
     && price.recurring.usage_type === "licensed";
 }
 

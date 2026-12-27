@@ -10,9 +10,9 @@ import {
   readProductGuestSessionId,
 } from "../../guestAuth/webPlatform";
 import type { AiUsageStatus, loadAiUsageStatus } from "../../aiUsage";
-import { resolveEntitlementLimits } from "../../billing/limits";
+import { isConfiguredDemoEmail } from "../../auth/demoEmailAccess";
+import { getPremiumOfferAiMonthlyMessages, resolveFreeEntitlementLimits } from "../../billing/limits";
 import { resolveAccountKindForTransport } from "../../billing/snapshot";
-import { freeEntitlementTier } from "../../billing/tiers";
 import type { AppEnv } from "../../server/app";
 import type { loadRequestContextFromRequest } from "../../server/requestContext";
 import { HttpError } from "../../shared/errors";
@@ -26,7 +26,7 @@ type AiUsageRouteOptions = Readonly<{
 }>;
 
 function canContinueWithFreeAccount(status: AiUsageStatus): boolean {
-  const freeAccountLimit = resolveEntitlementLimits(freeEntitlementTier, "account").aiMonthlyMessages;
+  const freeAccountLimit = resolveFreeEntitlementLimits("account").aiMonthlyMessages;
   return status.entitlement.hasPremiumAi === false
     && status.usage.remainingMessages === 0
     && (freeAccountLimit === null || status.usage.usedMessages < freeAccountLimit);
@@ -64,6 +64,10 @@ export function registerAiUsageRoute(
     const guestSessionId = readProductGuestSessionId(requestContext);
     const hostedNativeGuest = !standalone && guestSessionId !== null
       && !isWebGuestSessionPlatform(requestContext.guestPlatform);
+    // This opt-in changes only the quote. Native purchase environments come from the stores.
+    const sandboxOffer = requestContext.transport === "session"
+      ? isConfiguredDemoEmail(requestContext.email)
+      : (hostedNativeGuest || requestContext.transport === "bearer") && context.req.query("offerEnvironment") === "sandbox";
     const limits = standaloneGuest ? readStandaloneGuestChatBudgetLimits() : null;
     const standaloneGuestChatBudget = limits === null || guestSessionId === null ? null : {
       ...limits,
@@ -86,7 +90,8 @@ export function registerAiUsageRoute(
           monthEndsAt: standaloneGuestChatBudget?.monthEndsAt ?? status.usage.monthEndsAt,
         },
       } : {}),
-      premiumAiMonthlyMessages: standalone ? null : resolveEntitlementLimits("premium", accountKind).aiMonthlyMessages,
+      premiumAiMonthlyMessages: standalone ? null
+        : getPremiumOfferAiMonthlyMessages(sandboxOffer ? "sandbox" : "production"),
       browserGuestCapabilities: getBrowserGuestCapabilities(requestContext),
     });
   });
