@@ -17,6 +17,7 @@ export type BackendService =
   | "probable-android-burst-refresh"
   | "store-analytics-import"
   | "store-sandbox-import"
+  | "apple-ads-import"
   | "google-billing-discovery"
   | "generated-media-promotion"
   | "multipart-completion-reconciliation"

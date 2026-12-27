@@ -36,6 +36,8 @@ export interface StoreAnalyticsImportResult {
   sandboxLogGroup: logs.ILogGroup;
   discoveryFunction: lambdaNodejs.NodejsFunction;
   discoveryLogGroup: logs.ILogGroup;
+  appleAdsFunction: lambdaNodejs.NodejsFunction;
+  appleAdsLogGroup: logs.ILogGroup;
 }
 
 export const storeAnalyticsImportScheduleHours = 1;
@@ -137,6 +139,22 @@ export function storeAnalyticsImport(scope: Construct, props: StoreAnalyticsImpo
       APP_STORE_CONNECT_REPORTS_SECRET_ID: appStoreConnectReportsSecretName,
     },
   });
+  const adsSecretName = "flashcards-open-source-app/apple-ads-reports";
+  const adsFunction = createCachedNodejsFunction(scope, "AppleAdsImportHandler", {
+    ...sharedFunctionProps,
+    role: undefined, // Keep the Ads credential off the shared Google WIF role.
+    entry: resolveFromRepoRoot("apps", "backend", "src", "entrypoints", "scheduledJobs", "lambda-apple-ads-import.ts"),
+    environment: {
+      NODE_EXTRA_CA_CERTS: databaseEnvironment.NODE_EXTRA_CA_CERTS,
+      DB_SECRET_ARN: databaseEnvironment.DB_SECRET_ARN,
+      DB_HOST: databaseEnvironment.DB_HOST,
+      DB_NAME: databaseEnvironment.DB_NAME,
+      APPLE_ADS_SECRET_ID: adsSecretName,
+    },
+  });
+  props.backendDbSecret.grantRead(adsFunction);
+  cdk.aws_secretsmanager.Secret.fromSecretNameV2(scope, "AppleAdsReportsSecret", adsSecretName).grantRead(adsFunction);
+  addOptionalSentryEnvironment(scope, "AppleAdsImport", adsFunction, props);
   const sandboxFunction = createCachedNodejsFunction(scope, "StoreSandboxImportHandler", {
     ...sharedFunctionProps,
     entry: resolveFromRepoRoot("apps", "backend", "src", "entrypoints", "scheduledJobs", "lambda-store-sandbox-import.ts"),
@@ -179,13 +197,13 @@ export function storeAnalyticsImport(scope: Construct, props: StoreAnalyticsImpo
   }
 
   // No automatic retry: an instance or file left unimported is picked up by the next hourly run.
-  for (const fn of [importFunction, sandboxFunction, discoveryFunction]) {
+  for (const fn of [importFunction, sandboxFunction, discoveryFunction, adsFunction]) {
     fn.configureAsyncInvoke({ retryAttempts: 0 });
   }
 
   props.schedulerRole.addToPolicy(new iam.PolicyStatement({
     actions: ["lambda:InvokeFunction"],
-    resources: [importFunction.functionArn, sandboxFunction.functionArn, discoveryFunction.functionArn],
+    resources: [importFunction.functionArn, sandboxFunction.functionArn, discoveryFunction.functionArn, adsFunction.functionArn],
   }));
 
   new scheduler.CfnSchedule(scope, "StoreAnalyticsImportHourlySchedule", {
@@ -203,6 +221,8 @@ export function storeAnalyticsImport(scope: Construct, props: StoreAnalyticsImpo
   });
 
   for (const job of [
+    { id: "AppleAdsHourlySchedule", fn: adsFunction, minute: 10,
+      description: "Import Apple Ads delivery, cost and search query reports" },
     { id: "GoogleBillingDiscoveryHourlySchedule", fn: discoveryFunction, minute: 0,
       description: "Classify Google notification tokens with an unknown billing environment" },
     { id: "StoreSandboxImportHourlySchedule", fn: sandboxFunction, minute: 40,
@@ -226,5 +246,7 @@ export function storeAnalyticsImport(scope: Construct, props: StoreAnalyticsImpo
     sandboxLogGroup: sandboxFunction.logGroup,
     discoveryFunction,
     discoveryLogGroup: discoveryFunction.logGroup,
+    appleAdsFunction: adsFunction,
+    appleAdsLogGroup: adsFunction.logGroup,
   };
 }

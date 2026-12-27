@@ -677,6 +677,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
     addDatabaseMigrationDependency(storeAnalyticsImportResult.importFunction, migrationGate);
     addDatabaseMigrationDependency(storeAnalyticsImportResult.sandboxFunction, migrationGate);
     addDatabaseMigrationDependency(storeAnalyticsImportResult.discoveryFunction, migrationGate);
+    addDatabaseMigrationDependency(storeAnalyticsImportResult.appleAdsFunction, migrationGate);
     addDatabaseMigrationDependency(generatedMediaPromotionResult.promotionFunction, migrationGate);
     addDatabaseMigrationDependency(multipartCompletionReconciliationResult.reconciliationFunction, migrationGate);
     const web = webApp(this, {
@@ -731,6 +732,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       probableAndroidBurstRefreshFn: probableAndroidBurstRefreshResult.refreshFunction,
       storeAnalyticsImportLogGroup: storeAnalyticsImportResult.importLogGroup,
       storeSandboxImportLogGroup: storeAnalyticsImportResult.sandboxLogGroup,
+      appleAdsLogGroup: storeAnalyticsImportResult.appleAdsLogGroup,
       googleBillingDiscoveryLogGroup: storeAnalyticsImportResult.discoveryLogGroup,
       webGuestReaperFn: webGuestReaperResult.reaperFunction,
       generatedMediaPromotionFn: generatedMediaPromotionResult.promotionFunction,

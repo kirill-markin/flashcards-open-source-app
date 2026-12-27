@@ -58,6 +58,7 @@ export interface MonitoringProps extends ScheduledDataJobMonitoringInputs {
   globalMetricsSnapshotFn: lambda.IFunction;
   storeAnalyticsImportLogGroup: logs.ILogGroup;
   storeSandboxImportLogGroup: logs.ILogGroup;
+  appleAdsLogGroup: logs.ILogGroup;
   googleBillingDiscoveryLogGroup: logs.ILogGroup;
   generatedMediaPromotionFn: lambda.IFunction;
   multipartCompletionReconciliationFn: lambda.IFunction;
@@ -793,6 +794,7 @@ export function monitoring(scope: Construct, props: MonitoringProps): void {
   for (const job of [
     { id: "StoreAnalyticsImport", logGroup: props.storeAnalyticsImportLogGroup, description: "Production store reports or billing history import" },
     { id: "StoreSandboxImport", logGroup: props.storeSandboxImportLogGroup, description: "Sandbox billing history import" },
+    { id: "AppleAdsImport", logGroup: props.appleAdsLogGroup, description: "Apple Ads reporting" },
     { id: "GoogleBillingDiscovery", logGroup: props.googleBillingDiscoveryLogGroup, description: "Google billing token discovery" },
   ]) {
     const outcomeMetricFilter = new logs.MetricFilter(
