@@ -304,16 +304,22 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             onComposerFocusApplied = aiViewModel::acknowledgeComposerFocusRequest,
             onApplyComposerSuggestion = aiViewModel::applyComposerSuggestion,
             onSendMessage = aiViewModel::sendMessage,
-            onCancelStreaming = aiViewModel::cancelStreaming,
+            onCancelStreaming = {
+                appGraph.analytics.track(AnalyticsEvent.ChatStopRequested)
+                aiViewModel.cancelStreaming()
+            },
             onNewChat = {
+                appGraph.analytics.track(AnalyticsEvent.ChatNewRequested)
                 abandonCreateCardPrefill()
                 aiViewModel.clearConversation()
             },
             onRecoverDraft = {
+                appGraph.analytics.track(AnalyticsEvent.ChatNewRequested)
                 abandonCreateCardPrefill()
                 aiViewModel.recoverUnavailableDraft()
             },
             onOpenHistory = {
+                appGraph.analytics.track(AnalyticsEvent.ChatHistoryOpened)
                 navController.navigate(route = AiChatHistoryDestination.route) {
                     launchSingleTop = true
                 }
@@ -464,7 +470,9 @@ private fun NavGraphBuilder.registerAiChatHistoryDestination(
             onRetry = historyViewModel::retry,
             onLoadMore = historyViewModel::loadMore,
             onOpenSession = { sessionId, isKnownRemote ->
+                val isDifferentChat = sessionId != aiUiState.chatSessionId
                 if (aiViewModel.selectHistorySession(workspaceId = workspaceId, sessionId = sessionId, isKnownRemote = isKnownRemote)) {
+                    if (isDifferentChat) appGraph.analytics.track(AnalyticsEvent.ChatSwitched)
                     navController.popBackStack(route = AiDestination.route, inclusive = false)
                 }
             },

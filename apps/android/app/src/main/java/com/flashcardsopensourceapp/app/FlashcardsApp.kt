@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.autoSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -120,7 +121,9 @@ import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackTrigger
+import com.flashcardsopensourceapp.feature.ai.AiChatAnalytics
 import com.flashcardsopensourceapp.feature.ai.AiViewModel
+import com.flashcardsopensourceapp.feature.ai.LocalAiChatAnalytics
 import com.flashcardsopensourceapp.feature.ai.runtime.AiChatStudyResult
 import com.flashcardsopensourceapp.feature.ai.ui.AiStudyResultContent
 import com.flashcardsopensourceapp.feature.ai.R as AiR
@@ -923,6 +926,12 @@ fun FlashcardsApp(
             }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                // Keep impressions outside the saved tab stack and snapshot their values before disposal.
+                val chatAnalytics = if (currentRoute == AiDestination.route) {
+                    val consentReported = rememberSaveable(stateSaver = autoSaver<Boolean>()) { mutableStateOf(false) }
+                    val suggestionsReported = rememberSaveable(stateSaver = autoSaver<Boolean>()) { mutableStateOf(false) }
+                    remember(appGraph) { AiChatAnalytics(appGraph.analytics, consentReported, suggestionsReported) }
+                } else null
                 val studyResult = currentBackStackEntry?.takeIf { currentRoute == AiDestination.route }?.let { entry ->
                     val chat = sharedAiViewModel(appGraph, entry)
                     DisposableEffect(chat) {
@@ -945,7 +954,11 @@ fun FlashcardsApp(
                     }
                 }
                 SideEffect { appGraph.reviewPaywallScheduler.hasCurrentChatResult = studyResult != null }
-                CompositionLocalProvider(LocalSettingsStyles provides settingsStyle, LocalAiStudyResult provides studyResult) {
+                CompositionLocalProvider(
+                    LocalSettingsStyles provides settingsStyle,
+                    LocalAiStudyResult provides studyResult,
+                    LocalAiChatAnalytics provides chatAnalytics
+                ) {
                     AppNavHost(
                         appGraph = appGraph,
                         navController = navController,
@@ -1064,6 +1077,7 @@ private fun ChatStudyResult(
     ) {
         StudyResultActions(count) {
             if (isCurrent()) {
+                appGraph.analytics.track(AnalyticsEvent.ChatReviewRequested)
                 chat.clearStudyResult()
                 appGraph.appHandoffCoordinator.requestStudyReview(result.scope)
             }

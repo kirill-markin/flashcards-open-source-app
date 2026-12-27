@@ -403,6 +403,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         appGraph.appHandoffCoordinator.requestCardEditor(cardId = cardId)
                     },
                     onOpenCurrentCardWithAi = { cardId, frontText, backText, tags ->
+                        appGraph.analytics.track(AnalyticsEvent.ReviewCardAiRequested(AnalyticsSurface.REVIEW))
                         AiChatDiagnosticsLogger.info(
                             event = "review_ai_handoff_requested",
                             fields = listOf(
