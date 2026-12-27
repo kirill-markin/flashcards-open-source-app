@@ -9,7 +9,7 @@ import { createSettingsPremiumOffer, usePremiumPresenter } from "../../premium/P
 import { StripeBillingFeedback } from "../../premium/StripeBillingFeedback";
 import { clearStripeEntryParams, readPaywallReturn, readPremiumReturnContinuation } from "../../premium/stripeIntent";
 import { canOfferPremium } from "../../premium/styleSettings";
-import { StripeLegal, StripeSubscriptions } from "../../premium/StripeSubscriptions";
+import { StripeLegal, StripeSubscriptions, SubscriptionStatus } from "../../premium/StripeSubscriptions";
 import { useStripeBilling } from "../../premium/useStripeBilling";
 import { settingsOwnOpenAIKeyRoute } from "../../routes";
 import { useWorkspacePath } from "../../useWorkspacePath";
@@ -27,7 +27,7 @@ export function SubscriptionSettingsScreen(): ReactElement {
   }, [billing.busy, billing.details, billing.error, billing.refresh, isSessionVerified, session?.profile.email]);
   const snapshot = useEntitlementSnapshot(userId);
   const presentPremium = usePremiumPresenter();
-  const { t, formatDate, formatNumber, messages, formatCount } = useI18n();
+  const { t } = useI18n();
   const workspacePath = useWorkspacePath();
   const { usage, accountChanged, matchesEntitlement, refreshUsage } = usePremiumUsage(session?.profile.email == null ? null : session, snapshot);
   const canUseBilling = isSessionVerified && session?.profile.email != null && usage !== undefined && !accountChanged;
@@ -52,36 +52,7 @@ export function SubscriptionSettingsScreen(): ReactElement {
   return (
     <SettingsShell title={t("premium.subscription")} subtitle={t("premium.subscriptionDescription")} activeTab="account">
       <SettingsGroup>
-        <article className="content-card content-card-section" data-testid="subscription-status">
-          {accountChanged ? <p className="error-banner" role="alert">{t("stripe.subscription.accountChanged")}</p>
-            : entitlement === null ? <p className="subtitle">{t("premium.unknown")}</p> : (
-            <>
-              <h2 className="panel-subtitle">{entitlement.tier === "styles" ? t("paywall.stylesPurchased") : entitlement.tierDisplayName}</h2>
-              {entitlement.ownsStyles && entitlement.tier !== "styles" ? <p className="subtitle">{t("paywall.stylesPurchased")}</p> : null}
-              <p className="subtitle">
-                {entitlement.status === "none" ? t("premium.statusNone")
-                  : entitlement.status === "in_grace" ? t("premium.grace") : t("common.active")}
-              </p>
-              {entitlement.isTrial ? <p className="subtitle">{t("premium.trial")}</p> : null}
-              {entitlement.status === "none" ? null : entitlement.until !== null ? (
-                <p className="subtitle">
-                  {t(entitlement.willRenew && entitlement.status === "active" ? "premium.renews" : "premium.until", {
-                    date: formatDate(entitlement.until, { dateStyle: "long" }),
-                  })}
-                </p>
-              ) : entitlement.status === "active" ? <p className="subtitle">{t("premium.noExpiry")}</p> : null}
-              {entitlement.limits.aiMonthlyMessages !== null ? (
-                <p className="subtitle">
-                  {t("premium.monthlyMessages", { count: formatNumber(entitlement.limits.aiMonthlyMessages) })}
-                </p>
-              ) : null}
-            </>
-          )}
-          {remaining === null ? null : <p className="subtitle">{t("chatPanel.aiUsage.remaining", {
-            count: formatCount(remaining, messages.chatPanel.aiUsage.countLabels.aiMessage),
-          })}</p>}
-          <p className="subtitle">{t("stripe.offer.allowanceWindow")}</p>
-        </article>
+        <SubscriptionStatus entitlement={entitlement} accountChanged={accountChanged} remaining={remaining} />
         {showOffer ? (
           <button type="button" className="ghost-btn" data-testid="subscription-offer" aria-haspopup="dialog"
             disabled={presentPremium === null || billing.busy}

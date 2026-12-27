@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { usePremiumPresenter } from "../../premium/PremiumProvider";
 import { useAppData } from "../../appData";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
 } from "../../appError/AppErrorContext";
-import { webReviewMobilePromptStoreLinks } from "../../appPlatformLinks";
 import { createBrowserUuidV4 } from "../../browserUuid";
 import { type TranslationKey, type TranslationValues, useI18n } from "../../i18n";
 import {
@@ -19,7 +17,6 @@ import {
   loadLocalSyncDiagnosticsReport,
   type LocalSyncDiagnosticsReport,
 } from "../../localDb/diagnostics/localSyncDiagnostics";
-import { MobileAppPromotionDialog } from "../review/mobileAppPromo/MobileAppPromotionDialog";
 import {
   allReviewReactionVariantDistributionEntries,
   appendReviewReactionEvent,
@@ -46,6 +43,8 @@ import {
   startReviewReactionLottiePrewarm,
 } from "../review/reactions/lottie/reviewReactionLottie";
 import { SettingsActionCard, SettingsGroup, SettingsNavigationCard, SettingsShell } from "./SettingsShared";
+import { TestGroup } from "./TestGroup";
+import { TestOfferPreviews } from "./TestOfferPreviews";
 import { TestReviewPromptsGroup } from "./TestReviewPromptsGroup";
 
 type Translate = (key: TranslationKey, values?: TranslationValues) => string;
@@ -75,11 +74,9 @@ const probabilityFormatOptions: Readonly<Intl.NumberFormatOptions> = {
 };
 
 export function TestSettingsScreen(): ReactElement {
-  const presentPremium = usePremiumPresenter();
   const { t, formatNumber } = useI18n();
   const workspacePath = useWorkspacePath();
   const { showTechnicalErrorPreview } = useAppErrorDialog();
-  const [isMobileAppPromotionDialogOpen, setIsMobileAppPromotionDialogOpen] = useState<boolean>(false);
 
   return (
     <SettingsShell
@@ -87,75 +84,47 @@ export function TestSettingsScreen(): ReactElement {
       subtitle={t("settingsTest.subtitle")}
       activeTab="test"
     >
-      <div data-testid="test-settings-screen">
-        <SettingsGroup title={t("settingsTest.toolsGroupTitle")}>
-          <div className="settings-nav-list">
-            <SettingsActionCard
-              title={t("premium.previewOffer")}
-              description={t("stripe.offer.description")}
-              value={null}
-              onClick={() => { presentPremium?.({ reason: "offer", isTestPreview: true, entryPoint: null }); }}
-              testId="test-settings-premium-offer"
-            />
-            <SettingsActionCard
-              title={t("premium.previewAi")}
-              description={t("premium.retryManually")}
-              value={null}
-              onClick={() => { presentPremium?.({ reason: "ai-limit", isTestPreview: true, entryPoint: null, aiUsage: null }); }}
-              testId="test-settings-premium-ai-limit"
-            />
-            <SettingsNavigationCard
-              title={t("settingsTest.animations.title")}
-              description={t("settingsTest.animations.description")}
-              value={formatNumber(allReviewReactionVariantDistributionEntries.length)}
-              to={workspacePath(settingsTestAnimationsRoute)}
-              testId="test-settings-animations-row"
-            />
-            <SettingsNavigationCard
-              title={t("settingsTest.localSyncDiagnostics.title")}
-              description={t("settingsTest.localSyncDiagnostics.description")}
-              value={t("settingsTest.localSyncDiagnostics.value")}
-              to={workspacePath(settingsTestLocalSyncDiagnosticsRoute)}
-              testId="test-settings-local-sync-diagnostics-row"
-            />
-            <SettingsNavigationCard
-              title={t("settingsTest.appPlatformLinks.title")}
-              description={t("settingsTest.appPlatformLinks.description")}
-              value={t("settingsTest.appPlatformLinks.value")}
-              to={workspacePath(settingsTestAppPlatformLinksRoute)}
-              testId="test-settings-app-platform-links-row"
-            />
-            <SettingsNavigationCard
-              title={t("settingsTest.catalogImportSuccess.title")}
-              description={t("settingsTest.catalogImportSuccess.description")}
-              value={t("settingsTest.catalogImportSuccess.value")}
-              to={workspacePath(settingsTestCatalogImportSuccessRoute)}
-              testId="test-settings-catalog-import-success-row"
-            />
-            <SettingsActionCard
-              title={t("settingsTest.technicalError.title")}
-              description={t("settingsTest.technicalError.description")}
-              value={t("settingsTest.technicalError.value")}
-              onClick={showTechnicalErrorPreview}
-              testId="test-settings-technical-error-row"
-            />
-            <SettingsActionCard
-              title={t("settingsTest.mobileAppPromo.title")}
-              description={t("settingsTest.mobileAppPromo.description")}
-              value={t("settingsTest.mobileAppPromo.value")}
-              onClick={() => setIsMobileAppPromotionDialogOpen(true)}
-              testId="test-settings-mobile-app-promo-row"
-            />
-          </div>
-        </SettingsGroup>
+      <div className="settings-nav-list" data-testid="test-settings-screen">
+        <TestOfferPreviews />
+        <TestGroup id="tools" title={t("settingsTest.toolsGroupTitle")}>
+          <SettingsNavigationCard
+            title={t("settingsTest.animations.title")}
+            description={t("settingsTest.animations.description")}
+            value={formatNumber(allReviewReactionVariantDistributionEntries.length)}
+            to={workspacePath(settingsTestAnimationsRoute)}
+            testId="test-settings-animations-row"
+          />
+          <SettingsNavigationCard
+            title={t("settingsTest.localSyncDiagnostics.title")}
+            description={t("settingsTest.localSyncDiagnostics.description")}
+            value={t("settingsTest.localSyncDiagnostics.value")}
+            to={workspacePath(settingsTestLocalSyncDiagnosticsRoute)}
+            testId="test-settings-local-sync-diagnostics-row"
+          />
+          <SettingsNavigationCard
+            title={t("settingsTest.appPlatformLinks.title")}
+            description={t("settingsTest.appPlatformLinks.description")}
+            value={t("settingsTest.appPlatformLinks.value")}
+            to={workspacePath(settingsTestAppPlatformLinksRoute)}
+            testId="test-settings-app-platform-links-row"
+          />
+          <SettingsNavigationCard
+            title={t("settingsTest.catalogImportSuccess.title")}
+            description={t("settingsTest.catalogImportSuccess.description")}
+            value={t("settingsTest.catalogImportSuccess.value")}
+            to={workspacePath(settingsTestCatalogImportSuccessRoute)}
+            testId="test-settings-catalog-import-success-row"
+          />
+          <SettingsActionCard
+            title={t("settingsTest.technicalError.title")}
+            description={t("settingsTest.technicalError.description")}
+            value={t("settingsTest.technicalError.value")}
+            onClick={showTechnicalErrorPreview}
+            testId="test-settings-technical-error-row"
+          />
+        </TestGroup>
         <TestReviewPromptsGroup />
       </div>
-      <MobileAppPromotionDialog
-        isOpen={isMobileAppPromotionDialogOpen}
-        onDismiss={() => setIsMobileAppPromotionDialogOpen(false)}
-        onStoreLinkClick={null}
-        storeLinks={webReviewMobilePromptStoreLinks}
-      />
     </SettingsShell>
   );
 }

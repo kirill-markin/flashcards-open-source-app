@@ -150,8 +150,6 @@ const enCatalog = {
     close: "Close",
     back: "Back",
     limitTitle: "AI message limit reached",
-    previewOffer: "Preview Premium offer",
-    previewAi: "Preview AI limit",
     previewNoPurchase: "Test mode: no purchase is made and you will not be charged.",
     retryManually: "Return to chat and send your message again when ready. Your key settings are saved automatically.",
   },
@@ -756,6 +754,11 @@ const enCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Hidden testing tools for this browser.",
+    signedInFree: "Signed-in free account",
+    cardsCreated: "5 or more cards created",
+    withoutTrial: "Without a free trial",
+    activePreview: "5-minute preview",
+    expiredPreview: "Preview expired",
     toolsGroupTitle: "Tools",
     animations: {
       title: "Animations",

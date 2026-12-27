@@ -37,23 +37,17 @@ internal val AnalyticsPaywallPresentation.isPaymentPath: Boolean
     }
 
 internal sealed interface PremiumReason {
-    val paywallEntryPoint: AnalyticsPaywallEntryPoint?
+    val paywallEntryPoint: AnalyticsPaywallEntryPoint
 
     data class OfferPreview(override val paywallEntryPoint: AnalyticsPaywallEntryPoint) : PremiumReason
-    data object TestOfferPreview : PremiumReason {
-        override val paywallEntryPoint: AnalyticsPaywallEntryPoint? = null
-    }
     data class Feature(override val paywallEntryPoint: AnalyticsPaywallEntryPoint) : PremiumReason
-    data object AiLimitPreview : PremiumReason {
-        override val paywallEntryPoint: AnalyticsPaywallEntryPoint? = null
-    }
     data class AiLimit(val refusal: AiAlertState.AiLimitReached) : PremiumReason {
         override val paywallEntryPoint: AnalyticsPaywallEntryPoint = AnalyticsPaywallEntryPoint.AI_LIMIT
     }
 }
 
 internal val PremiumReason.isAiOnly: Boolean
-    get() = this == PremiumReason.AiLimitPreview || paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LIMIT ||
+    get() = paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LIMIT ||
         paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LOW_BALANCE
 
 internal enum class PremiumResult {
@@ -99,15 +93,6 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         }
     }
 
-    fun showOfferPreview(paywallEntryPoint: AnalyticsPaywallEntryPoint?) {
-        if (paywallEntryPoint == null) {
-            dismiss()
-            reason = PremiumReason.TestOfferPreview
-        } else {
-            showOffer(premiumPresentation(paywallEntryPoint))
-        }
-    }
-
     fun showOffer(offer: AnalyticsPaywallPresentation) {
         require(offer.contentVersion == premiumOfferContentVersion) { "Unexpected Premium offer version." }
         dismiss()
@@ -124,11 +109,6 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
 
     fun cancelUnshownAppOpen() {
         if (appOpenOffer != null) dismiss()
-    }
-
-    fun showAiLimitPreview() {
-        dismiss()
-        reason = PremiumReason.AiLimitPreview
     }
 
     fun showAiLimit(refusal: AiAlertState.AiLimitReached) {
@@ -159,7 +139,7 @@ internal class PremiumPresenter(private val accountIdentityProvider: () -> Strin
         val returnToAction = when (val current = reason) {
             is PremiumReason.Feature -> hasStyleAccess(value)
             is PremiumReason.OfferPreview -> current.isAiOnly && gainedAi
-            is PremiumReason.AiLimit, PremiumReason.TestOfferPreview, PremiumReason.AiLimitPreview, null -> false
+            is PremiumReason.AiLimit, null -> false
         }
         if (returnToAction) finish(result = PremiumResult.ACCESS_GRANTED)
     }

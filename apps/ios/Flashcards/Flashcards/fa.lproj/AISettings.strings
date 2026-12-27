@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "فضای ذخیره‌سازی";
 "settings.thisDevice.installationId" = "شناسهٔ نصب";
 "settings.thisDevice.note.localOnly" = "برای ساخت کارت، ذخیرهٔ دسته یا مرور، ورود لازم نیست.";
+"settings.test.aiChat" = "گفت‌وگو با هوش مصنوعی";
+"settings.test.freeAccount" = "حساب رایگان";
+"settings.test.noTrial" = "بدون دورهٔ آزمایشی رایگان";
+"settings.test.styles" = "سبک‌ها";
+"settings.test.samplePrompt" = "۵ کارت دربارهٔ مشتق‌ها بساز.";
 "settings.test.title" = "آزمایش";
 "settings.test.section.tools" = "ابزارها";
 "settings.test.animations" = "پویانمایی‌ها";

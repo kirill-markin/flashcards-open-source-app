@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Shramba";
 "settings.thisDevice.installationId" = "ID namestitve";
 "settings.thisDevice.note.localOnly" = "Za ustvarjanje kartic, shranjevanje kompletov ali ponavljanje prijava ni potrebna.";
+"settings.test.aiChat" = "Klepet z UI";
+"settings.test.freeAccount" = "Brezplačni račun";
+"settings.test.noTrial" = "Brez brezplačnega preizkusa";
+"settings.test.styles" = "Slogi";
+"settings.test.samplePrompt" = "Ustvari 5 kartic o odvodih.";
 "settings.test.title" = "Preizkus";
 "settings.test.section.tools" = "Orodja";
 "settings.test.animations" = "Animacije";

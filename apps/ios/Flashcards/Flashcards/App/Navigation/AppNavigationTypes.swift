@@ -90,6 +90,8 @@ enum SettingsNavigationDestination: Hashable, Sendable {
     case access
     case accessPermissionDetail(AccessPermissionKind)
     case test
+    case testPreviews(TestPreviewGroup)
+    case testReviewPrompts
     case testAnimations
     case notificationDiagnostics
     case localSyncDiagnostics

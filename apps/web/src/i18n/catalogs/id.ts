@@ -151,8 +151,6 @@ const idCatalog: TranslationCatalog = {
     close: "Tutup",
     back: "Kembali",
     limitTitle: "Batas pesan AI tercapai",
-    previewOffer: "Pratinjau penawaran Premium",
-    previewAi: "Pratinjau batas AI",
     previewNoPurchase: "Mode uji: tidak ada pembelian yang dilakukan dan Anda tidak akan dikenai biaya.",
     retryManually: "Kembali ke chat dan kirim ulang pesan saat Anda siap. Pengaturan kunci Anda disimpan otomatis.",
   },
@@ -757,6 +755,11 @@ const idCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Uji",
     subtitle: "Alat pengujian tersembunyi untuk peramban ini.",
+    signedInFree: "Masuk dengan akun gratis",
+    cardsCreated: "5 kartu atau lebih dibuat",
+    withoutTrial: "Tanpa uji coba gratis",
+    activePreview: "Pratinjau 5 menit",
+    expiredPreview: "Pratinjau berakhir",
     toolsGroupTitle: "Alat",
     animations: {
       title: "Animasi",

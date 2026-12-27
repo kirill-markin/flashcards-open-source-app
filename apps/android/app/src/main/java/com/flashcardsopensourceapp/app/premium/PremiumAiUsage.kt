@@ -20,15 +20,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashcardsopensourceapp.app.R
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
-import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteService
-import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.paywallIdentity
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import com.flashcardsopensourceapp.feature.ai.R as AiR
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import java.time.Instant
@@ -37,19 +34,14 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal class PremiumAiUsage(
     private val appScope: CoroutineScope,
     private val aiChatRepository: AiChatRepository,
-    private val aiChatRemoteService: AiChatRemoteService,
-    private val cloudPreferencesStore: CloudPreferencesStore,
-    private val cloudOperationCoordinator: CloudOperationCoordinator,
-    private val guestAiSessionStore: GuestAiSessionStore
+    private val cloudPreferencesStore: CloudPreferencesStore
 ) {
     val settings = cloudPreferencesStore.observeCloudSettings()
     val configuration = cloudPreferencesStore.observeServerConfiguration()
@@ -101,42 +93,6 @@ internal class PremiumAiUsage(
             }
         }
     }
-
-    suspend fun loadPreviewUsage(): AiUsageStatus = cloudOperationCoordinator.runExclusive {
-        withContext(Dispatchers.IO) {
-            check(cloudPreferencesStore.loadCloudCredentialRecoveryState() == null) {
-                "Premium preview requires an established cloud session. Restore your session and retry."
-            }
-            val settings = cloudPreferencesStore.currentCloudSettings()
-            val configuration = cloudPreferencesStore.currentServerConfiguration()
-            val authorizationHeader = when (settings.cloudState) {
-                CloudAccountState.LINKED -> {
-                    aiChatRepository.warmUpLinkedSession()
-                    val credentials = checkNotNull(cloudPreferencesStore.loadCredentials()) {
-                        "Premium preview cannot load the current account credentials. Sign in and retry."
-                    }
-                    "Bearer ${credentials.idToken}"
-                }
-                CloudAccountState.GUEST -> {
-                    val workspaceId = checkNotNull(settings.activeWorkspaceId ?: settings.linkedWorkspaceId) {
-                        "Premium preview requires the current guest workspace. Reopen your workspace and retry."
-                    }
-                    val session = checkNotNull(guestAiSessionStore.loadSession(workspaceId, configuration)) {
-                        "Premium preview cannot load the current guest credentials. Restore your session and retry."
-                    }
-                    check(session.userId == settings.linkedUserId && !session.isAnalyticsOnly) {
-                        "Premium preview guest credentials do not match the current account. Restore your session and retry."
-                    }
-                    "Guest ${session.guestToken}"
-                }
-                else -> error("Premium preview requires an established cloud session. Connect your account and retry.")
-            }
-            aiChatRemoteService.loadAiUsage(
-                apiBaseUrl = configuration.apiBaseUrl,
-                authorizationHeader = authorizationHeader
-            )
-        }
-    }
 }
 
 internal data class PremiumUsage(
@@ -155,7 +111,6 @@ internal fun rememberPremiumUsage(
     val configuration by source.configuration.collectAsStateWithLifecycle()
     val owner = paywallIdentity(settings, configuration.apiBaseUrl)
     val workspace = settings.activeWorkspaceId
-    val preview = reason == PremiumReason.TestOfferPreview || reason == PremiumReason.AiLimitPreview
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle(
         minActiveState = Lifecycle.State.CREATED
     )
@@ -169,7 +124,7 @@ internal fun rememberPremiumUsage(
         if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
         failed = false
         try {
-            val result = if (preview) source.loadPreviewUsage() else source.loadUsage(workspace)
+            val result = source.loadUsage(workspace)
             val remainingMillis = result.monthEndsAtMillis - System.currentTimeMillis()
             check(remainingMillis > 0) { "The AI allowance period has ended." }
             status = result

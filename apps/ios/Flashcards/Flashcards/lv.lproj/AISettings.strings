@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Krātuve";
 "settings.thisDevice.installationId" = "Instalācijas ID";
 "settings.thisDevice.note.localOnly" = "Lai veidotu kartītes, saglabātu kavas vai atkārtotu, nav jāpierakstās.";
+"settings.test.aiChat" = "Tērzēšana ar MI";
+"settings.test.freeAccount" = "Bezmaksas konts";
+"settings.test.noTrial" = "Bez bezmaksas izmēģinājuma";
+"settings.test.styles" = "Stili";
+"settings.test.samplePrompt" = "Izveido 5 kartītes par atvasinājumiem.";
 "settings.test.title" = "Tests";
 "settings.test.section.tools" = "Rīki";
 "settings.test.animations" = "Animācijas";

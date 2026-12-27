@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Penyimpanan";
 "settings.thisDevice.installationId" = "ID Instalasi";
 "settings.thisDevice.note.localOnly" = "Tidak perlu masuk untuk membuat kartu, menyimpan dek, atau mengulang.";
+"settings.test.aiChat" = "Obrolan AI";
+"settings.test.freeAccount" = "Akun gratis";
+"settings.test.noTrial" = "Tanpa uji coba gratis";
+"settings.test.styles" = "Gaya";
+"settings.test.samplePrompt" = "Buat 5 kartu tentang turunan fungsi.";
 "settings.test.title" = "Uji";
 "settings.test.section.tools" = "Alat";
 "settings.test.animations" = "Animasi";

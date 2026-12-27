@@ -151,8 +151,6 @@ const taCatalog: TranslationCatalog = {
     close: "மூடு",
     back: "பின்செல்",
     limitTitle: "AI செய்திகளின் வரம்பை எட்டிவிட்டீர்கள்",
-    previewOffer: "Premium சலுகை முன்னோட்டம்",
-    previewAi: "AI வரம்பு முன்னோட்டம்",
     previewNoPurchase: "சோதனை முறை: எந்தக் கொள்முதலும் செய்யப்படாது, உங்களிடம் கட்டணம் வசூலிக்கப்படாது.",
     retryManually: "அரட்டைக்குத் திரும்பி, தயாரானதும் செய்தியை மீண்டும் அனுப்பவும். உங்கள் விசி அமைப்புகள் தானாகச் சேமிக்கப்படும்.",
   },
@@ -757,6 +755,11 @@ const taCatalog: TranslationCatalog = {
   settingsTest: {
     title: "சோதனை",
     subtitle: "இந்த உலாவிக்கான மறைக்கப்பட்ட சோதனைக் கருவிகள்.",
+    signedInFree: "இலவசக் கணக்கில் உள்நுழைந்துள்ளீர்கள்",
+    cardsCreated: "குறைந்தது 5 கார்டுகள் உருவாக்கப்பட்டன",
+    withoutTrial: "இலவசச் சோதனைக் காலம் இல்லாமல்",
+    activePreview: "5 நிமிட முன்னோட்டம்",
+    expiredPreview: "முன்னோட்டம் முடிந்தது",
     toolsGroupTitle: "கருவிகள்",
     animations: {
       title: "அசைவூட்டங்கள்",

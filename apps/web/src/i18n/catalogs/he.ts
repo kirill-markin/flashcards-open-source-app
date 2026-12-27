@@ -151,8 +151,6 @@ const heCatalog: TranslationCatalog = {
     close: "סגירה",
     back: "חזרה",
     limitTitle: "הגעת למגבלת הודעות ה-AI",
-    previewOffer: "תצוגה מקדימה של הצעת Premium",
-    previewAi: "תצוגה מקדימה של מגבלת AI",
     previewNoPurchase: "מצב בדיקה: לא תתבצע רכישה ולא ייגבה ממך תשלום.",
     retryManually: "אפשר לחזור לצ׳אט ולשלוח שוב את ההודעה כשמוכנים. הגדרות המפתח נשמרות אוטומטית.",
   },
@@ -757,6 +755,11 @@ const heCatalog: TranslationCatalog = {
   settingsTest: {
     title: "בדיקה",
     subtitle: "כלי בדיקה מוסתרים לדפדפן הזה.",
+    signedInFree: "כניסה עם חשבון חינמי",
+    cardsCreated: "נוצרו לפחות 5 כרטיסיות",
+    withoutTrial: "ללא תקופת ניסיון בחינם",
+    activePreview: "תצוגה מקדימה למשך 5 דקות",
+    expiredPreview: "התצוגה המקדימה הסתיימה",
     toolsGroupTitle: "כלים",
     animations: {
       title: "אנימציות",

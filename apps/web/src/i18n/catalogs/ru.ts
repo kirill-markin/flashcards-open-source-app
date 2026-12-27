@@ -151,8 +151,6 @@ export const ruCatalog = {
     close: "Закрыть",
     back: "Назад",
     limitTitle: "Достигнут лимит сообщений ИИ",
-    previewOffer: "Предпросмотр предложения Premium",
-    previewAi: "Предпросмотр лимита ИИ",
     previewNoPurchase: "Тестовый режим: покупка не совершается, деньги не списываются.",
     retryManually: "Вернитесь в чат и отправьте сообщение снова, когда будете готовы. Настройки ключа сохраняются автоматически.",
   },
@@ -764,6 +762,11 @@ export const ruCatalog = {
   settingsTest: {
     title: "Тест",
     subtitle: "Скрытые инструменты тестирования для этого браузера.",
+    signedInFree: "Вход с бесплатным аккаунтом",
+    cardsCreated: "Создано 5 или больше карточек",
+    withoutTrial: "Без бесплатного пробного периода",
+    activePreview: "Предпросмотр на 5 минут",
+    expiredPreview: "Предпросмотр завершён",
     toolsGroupTitle: "Инструменты",
     animations: {
       title: "Анимации",

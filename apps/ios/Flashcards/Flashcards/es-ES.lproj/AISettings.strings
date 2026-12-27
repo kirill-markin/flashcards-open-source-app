@@ -351,6 +351,11 @@
 "settings.thisDevice.installationId" = "ID de instalacion";
 "settings.thisDevice.note.localOnly" = "No hace falta iniciar sesion para crear tarjetas, guardar mazos o repasar.";
 
+"settings.test.aiChat" = "Chat con IA";
+"settings.test.freeAccount" = "Cuenta gratuita";
+"settings.test.noTrial" = "Sin prueba gratuita";
+"settings.test.styles" = "Estilos";
+"settings.test.samplePrompt" = "Crea 5 tarjetas sobre derivadas.";
 "settings.test.title" = "Prueba";
 "settings.test.section.tools" = "Herramientas";
 "settings.test.animations" = "Animaciones";

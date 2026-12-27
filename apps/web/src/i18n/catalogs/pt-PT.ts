@@ -151,8 +151,6 @@ const ptPtCatalog: TranslationCatalog = {
     close: "Fechar",
     back: "Voltar",
     limitTitle: "Limite de mensagens de IA atingido",
-    previewOffer: "Pré-visualização da oferta Premium",
-    previewAi: "Pré-visualização do limite de IA",
     previewNoPurchase: "Modo de teste. Não será efetuada qualquer compra nem lhe será cobrado qualquer valor.",
     retryManually: "Volte ao chat e reenvie a mensagem quando quiser. As definições da chave são guardadas automaticamente.",
   },
@@ -765,6 +763,11 @@ const ptPtCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Teste",
     subtitle: "Ferramentas de teste ocultas para este browser.",
+    signedInFree: "Sessão iniciada com conta gratuita",
+    cardsCreated: "5 ou mais cartões criados",
+    withoutTrial: "Sem avaliação gratuita",
+    activePreview: "Pré-visualização de 5 minutos",
+    expiredPreview: "Pré-visualização terminada",
     toolsGroupTitle: "Ferramentas",
     animations: {
       title: "Animações",

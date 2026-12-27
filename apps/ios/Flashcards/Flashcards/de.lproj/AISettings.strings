@@ -351,6 +351,11 @@
 "settings.thisDevice.installationId" = "Installations-ID";
 "settings.thisDevice.note.localOnly" = "Du musst dich nicht anmelden, um Karten zu erstellen, Decks zu speichern oder zu wiederholen.";
 
+"settings.test.aiChat" = "KI-Chat";
+"settings.test.freeAccount" = "Kostenloses Konto";
+"settings.test.noTrial" = "Ohne kostenlose Testphase";
+"settings.test.styles" = "Stile";
+"settings.test.samplePrompt" = "Erstelle 5 Karten zu Ableitungen.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Werkzeuge";
 "settings.test.animations" = "Animationen";

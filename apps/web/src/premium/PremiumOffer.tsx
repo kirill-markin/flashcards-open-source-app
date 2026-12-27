@@ -126,8 +126,8 @@ function AiOffer({ request, entitlement, onDismiss }: Pick<PremiumOfferProps, "r
   const { session, activeWorkspace, isSessionVerified } = useAppData();
   const workspacePath = useWorkspacePath();
   const billing = useStripeBilling();
-  const guest = session?.profile.email === null;
   const isPreview = request.reason !== "feature" && request.isTestPreview === true;
+  const guest = !isPreview && session?.profile.email === null;
   const { usage: loaded, accountChanged, refreshUsage, revision } = usePremiumUsage(isPreview ? null : session, entitlement);
   const usage = isPreview && request.reason === "ai-limit" ? request.aiUsage : loaded;
   const current = usage?.accountKind === (guest ? "guest" : "account") && isHeldAiUsageCurrent(usage)
@@ -180,14 +180,15 @@ function AiOffer({ request, entitlement, onDismiss }: Pick<PremiumOfferProps, "r
       ) : null}
     </div>
     {canSignIn && !isPreview ? <OfferSignIn label={t("paywall.signInAndContinue")} returnPath={chatRoute} onDismiss={onDismiss} /> : null}
-    {canUpgrade || isPreview ? <StripeOfferContent request={request} product="premium" onDismiss={onDismiss}
+    {canUpgrade ? <StripeOfferContent request={request} product="premium" onDismiss={onDismiss}
       refreshUsage={refreshUsage} /> : null}
     <div className="premium-key-context" inert={billing.busy && billing.status === "opening"}>
       <p className="subtitle">{t(guest ? "guest.ownKeySignIn" : "stripe.ownKey.explanation")}</p>
-      {!guest && !isPreview && activeWorkspace !== null ? <Link className="ghost-btn" to={workspacePath(settingsOwnOpenAIKeyRoute)}
+      {isPreview ? <button type="button" disabled className="ghost-btn" data-testid="premium-own-key">{t("stripe.ownKey.action")}</button>
+        : !guest && activeWorkspace !== null ? <Link className="ghost-btn" to={workspacePath(settingsOwnOpenAIKeyRoute)}
         data-testid="premium-own-key" onClick={onDismiss}>{t("stripe.ownKey.action")}</Link> : null}
-      <a className="ghost-btn" href={getPublicSiteHomeUrl(locale) + "mcp/"} target="_blank" rel="noreferrer"
-        data-testid="premium-mcp" onClick={onDismiss}>{t("paywall.externalAi")}</a>
+      <a className="ghost-btn" aria-disabled={isPreview || undefined} href={isPreview ? undefined : getPublicSiteHomeUrl(locale) + "mcp/"} target="_blank" rel="noreferrer"
+        data-testid="premium-mcp" onClick={isPreview ? undefined : onDismiss}>{t("paywall.externalAi")}</a>
       <button type="button" className="ghost-btn" data-testid="premium-back-to-draft" onClick={onDismiss}>{t("paywall.backToDraft")}</button>
     </div>
   </>;
@@ -205,7 +206,7 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
   const preview = request.reason !== "feature" && request.isTestPreview === true;
   const opening = !preview && billing.busy && billing.status === "opening";
   const ai = request.reason === "ai-limit" || request.entryPoint === "ai_limit" || request.entryPoint === "ai_low_balance";
-  const ownsStyles = !preview && (entitlement?.ownsStyles === true || entitlement?.tier === "styles");
+  const ownsStyles = entitlement?.ownsStyles === true || entitlement?.tier === "styles";
   const product = ownsStyles ? "premium" : selected;
   function switchProduct(next: StripeProduct): void {
     setSelected(next);

@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Saugykla";
 "settings.thisDevice.installationId" = "Diegimo ID";
 "settings.thisDevice.note.localOnly" = "Norint kurti korteles, išsaugoti kalades ar kartoti, prisijungti nereikia.";
+"settings.test.aiChat" = "Pokalbis su DI";
+"settings.test.freeAccount" = "Nemokama paskyra";
+"settings.test.noTrial" = "Be nemokamo bandomojo laikotarpio";
+"settings.test.styles" = "Stiliai";
+"settings.test.samplePrompt" = "Sukurk 5 korteles apie išvestines.";
 "settings.test.title" = "Bandymas";
 "settings.test.section.tools" = "Įrankiai";
 "settings.test.animations" = "Animacijos";

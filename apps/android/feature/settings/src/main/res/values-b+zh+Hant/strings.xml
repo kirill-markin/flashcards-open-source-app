@@ -47,7 +47,7 @@
     <string name="settings_share_app_chooser_title">分享 Nibomo</string>
     <string name="settings_share_app_text">用 Nibomo 學習。你可以在 iOS、Android 和網頁版使用自己的卡片。</string>
     <string name="settings_root_test_title">測試</string>
-    <string name="settings_root_test_summary">3 個項目</string>
+    <string name="settings_root_test_summary">預覽與診斷</string>
     <string name="settings_review_reminders_title">通知</string>
     <string name="settings_review_reminders_summary">此裝置上的學習通知</string>
     <string name="settings_review_animations_title">複習動畫</string>
@@ -159,6 +159,27 @@
     <string name="settings_test_mode_enabled_message">已啟用測試版。</string>
     <string name="settings_test_mode_disabled_message">已停用測試版。</string>
     <string name="settings_test_title">測試</string>
+    <string name="settings_test_previews">預覽</string>
+    <string name="settings_test_ai_chat">AI 聊天</string>
+    <string name="settings_test_styles">樣式</string>
+    <string name="settings_test_one_left">剩最後一則訊息</string>
+    <string name="settings_test_guest_limit">訪客已達上限 · 登入</string>
+    <string name="settings_test_free_limit">免費帳號已達上限 · 升級</string>
+    <string name="settings_test_premium_limit">Premium 已達上限 · 其他選項</string>
+    <string name="settings_test_cards_created">已建立至少 5 張卡片 · Premium 提示</string>
+    <string name="settings_test_with_trial">可免費試用</string>
+    <string name="settings_test_without_trial">不提供試用</string>
+    <string name="settings_test_styles_upgrade">永久買斷樣式後升級</string>
+    <string name="settings_test_subscription">訂閱中</string>
+    <string name="settings_test_active_style">五分鐘預覽</string>
+    <string name="settings_test_expired_style">預覽已結束</string>
+    <string name="settings_test_buy_style">一次性購買</string>
+    <string name="settings_test_hard_reminder">如何使用「困難」</string>
+    <string name="settings_test_notification_dialog">通知 · 權限對話框</string>
+    <string name="settings_test_notification_settings">通知 · 開啟設定</string>
+    <string name="settings_test_guest_sign_in">訪客登入</string>
+    <string name="settings_test_draft">請製作五張有關太陽系的卡片。</string>
+    <string name="settings_test_notice">這是預覽，不會有任何變更。</string>
     <string name="settings_test_tools_section">工具</string>
     <string name="settings_test_animations_title">動畫</string>
     <string name="settings_test_technical_error_title">技術錯誤對話框</string>
@@ -779,8 +800,6 @@
     <plurals name="settings_notifications_duration_hours">
         <item quantity="other">%d 小時</item>
     </plurals>
-    <string name="settings_premium_preview">預覽 Premium</string>
-    <string name="settings_ai_limit_preview">預覽 AI 訊息上限</string>
     <string name="settings_theme_title">主題</string>
     <string name="settings_theme_dark">深色</string>
     <string name="settings_theme_light">淺色</string>

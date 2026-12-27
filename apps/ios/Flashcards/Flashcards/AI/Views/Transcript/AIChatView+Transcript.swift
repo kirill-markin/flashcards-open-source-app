@@ -315,11 +315,10 @@ private struct AIChatCardBatchRow: View {
 
     var body: some View {
         let canShowHint = self.canShowHint(at: Date())
-        VStack(alignment: .leading, spacing: 8) {
-            Text(PremiumCopy.cardsReady(count: self.batch.result.createdCardCount))
-                .font(.headline)
-                .accessibilityIdentifier("ai.result.cardsReady")
-            Button {
+        AIChatCardResultView(
+            count: self.batch.result.createdCardCount,
+            premiumLimit: canShowHint ? self.hint?.limit : nil,
+            startReview: {
                 guard self.store.aiChatStore.currentCardBatch?.result == self.batch.result else { return }
                 self.dismissKeyboard()
                 self.navigation.isAICompanionPresented = false
@@ -329,33 +328,19 @@ private struct AIChatCardBatchRow: View {
                     self.store.selectReviewFilter(reviewFilter: .allCards)
                 }
                 self.navigation.selectTab(.review)
-            } label: {
-                Text(PremiumCopy.startReview).accentButtonLabel()
+            },
+            openPremium: {
+                guard let hint else { return }
+                guard self.confirmHint(hint.claim) else { return }
+                let request = hint.claim.request
+                self.hint = nil
+                Analytics.track(.paywallHintTapped(presentationId: request.id, contentVersion: request.contentVersion))
+                self.presenter.present(request: request, entitlement: self.store.cloudEntitlement)
+            },
+            hintVisible: {
+                if let hint { _ = self.confirmHint(hint.claim) }
             }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("ai.result.startReview")
-
-            if let hint, canShowHint {
-                Button {
-                    guard self.confirmHint(hint.claim) else { return }
-                    let request = hint.claim.request
-                    self.hint = nil
-                    Analytics.track(.paywallHintTapped(presentationId: request.id, contentVersion: request.contentVersion))
-                    self.presenter.present(request: request, entitlement: self.store.cloudEntitlement)
-                } label: {
-                    Text(PremiumCopy.messageHint(hint.limit))
-                        .font(.subheadline)
-                        .multilineTextAlignment(.leading)
-                        .frame(minHeight: appMinimumTouchTarget)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("ai.result.premiumHint")
-                .onScrollVisibilityChange(threshold: 0.5) { visible in
-                    if visible { _ = self.confirmHint(hint.claim) }
-                }
-            }
-        }
+        )
         .onScrollVisibilityChange(threshold: 0.1) { self.visible = $0 }
         .task(id: self.confirmed ? nil : self.hint?.claim.request.id) {
             guard !self.confirmed, let claim = self.hint?.claim, await claim.waitForExpiry(),
@@ -471,6 +456,46 @@ private struct AIChatTranscriptTopEdgeEffect: ViewModifier {
                 .scrollEdgeEffectHidden(self.showsBarBackground, for: .top)
         } else {
             content
+        }
+    }
+}
+
+struct AIChatCardResultView: View {
+    let count: Int
+    let premiumLimit: Int?
+    let startReview: () -> Void
+    let openPremium: () -> Void
+    let hintVisible: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(PremiumCopy.cardsReady(count: self.count))
+                .font(.headline)
+                .accessibilityIdentifier("ai.result.cardsReady")
+            Button {
+                self.startReview()
+            } label: {
+                Text(PremiumCopy.startReview).accentButtonLabel()
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("ai.result.startReview")
+
+            if let premiumLimit {
+                Button {
+                    self.openPremium()
+                } label: {
+                    Text(PremiumCopy.messageHint(premiumLimit))
+                        .font(.subheadline)
+                        .multilineTextAlignment(.leading)
+                        .frame(minHeight: appMinimumTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("ai.result.premiumHint")
+                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                    if visible { self.hintVisible() }
+                }
+            }
         }
     }
 }

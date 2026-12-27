@@ -151,8 +151,6 @@ const skCatalog: TranslationCatalog = {
     close: "Zavrieť",
     back: "Späť",
     limitTitle: "Dosiahnutý limit správ AI",
-    previewOffer: "Náhľad ponuky Premium",
-    previewAi: "Náhľad limitu AI",
     previewNoPurchase: "Testovací režim: nákup sa neuskutoční a nič vám nebude účtované.",
     retryManually: "Vráťte sa do chatu a keď budete pripravení, odošlite správu znova. Nastavenia kľúča sa ukladajú automaticky.",
   },
@@ -764,6 +762,11 @@ const skCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Skryté testovacie nástroje pre tento prehliadač.",
+    signedInFree: "Prihlásenie s bezplatným účtom",
+    cardsCreated: "Vytvorených aspoň 5 kariet",
+    withoutTrial: "Bez bezplatnej skúšobnej doby",
+    activePreview: "Náhľad na 5 minút",
+    expiredPreview: "Náhľad sa skončil",
     toolsGroupTitle: "Nástroje",
     animations: {
       title: "Animácie",

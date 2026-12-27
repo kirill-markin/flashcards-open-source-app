@@ -151,8 +151,6 @@ const mrCatalog: TranslationCatalog = {
     close: "बंद करा",
     back: "मागे",
     limitTitle: "AI संदेशांची मर्यादा गाठली",
-    previewOffer: "Premium ऑफरचे पूर्वावलोकन",
-    previewAi: "AI मर्यादेचे पूर्वावलोकन",
     previewNoPurchase: "चाचणी मोड: कोणतीही खरेदी केली जाणार नाही आणि तुमच्याकडून कोणतेही शुल्क आकारले जाणार नाही.",
     retryManually: "चॅटवर परत जा आणि तयार झाल्यावर संदेश पुन्हा पाठवा. तुमच्या कीची सेटिंग्ज आपोआप जतन होतात.",
   },
@@ -757,6 +755,11 @@ const mrCatalog: TranslationCatalog = {
   settingsTest: {
     title: "चाचणी",
     subtitle: "या ब्राउझरसाठी लपवलेली चाचणी साधने.",
+    signedInFree: "मोफत खात्यात साइन इन केले आहे",
+    cardsCreated: "किमान ५ कार्डे तयार केली",
+    withoutTrial: "मोफत चाचणीशिवाय",
+    activePreview: "५ मिनिटांचे पूर्वावलोकन",
+    expiredPreview: "पूर्वावलोकन संपले",
     toolsGroupTitle: "साधने",
     animations: {
       title: "ॲनिमेशन",

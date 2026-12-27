@@ -151,8 +151,6 @@ const daCatalog: TranslationCatalog = {
     close: "Luk",
     back: "Tilbage",
     limitTitle: "Grænsen for AI-beskeder er nået",
-    previewOffer: "Forhåndsvis Premium-tilbud",
-    previewAi: "Forhåndsvis AI-grænse",
     previewNoPurchase: "Testtilstand: der foretages intet køb, og du bliver ikke opkrævet noget.",
     retryManually: "Vend tilbage til chatten, og send din besked igen, når du er klar. Dine nøgleindstillinger gemmes automatisk.",
   },
@@ -757,6 +755,11 @@ const daCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Skjulte testværktøjer for denne browser.",
+    signedInFree: "Logget ind med gratis konto",
+    cardsCreated: "Mindst 5 kort oprettet",
+    withoutTrial: "Uden gratis prøveperiode",
+    activePreview: "Forhåndsvisning i 5 minutter",
+    expiredPreview: "Forhåndsvisning udløbet",
     toolsGroupTitle: "Værktøjer",
     animations: {
       title: "Animationer",

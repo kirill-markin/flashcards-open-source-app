@@ -151,8 +151,6 @@ const bnCatalog: TranslationCatalog = {
     close: "বন্ধ করুন",
     back: "ফিরে যান",
     limitTitle: "AI বার্তার সীমা পূর্ণ হয়েছে",
-    previewOffer: "Premium অফারের প্রিভিউ",
-    previewAi: "AI সীমার প্রিভিউ",
     previewNoPurchase: "পরীক্ষামূলক মোড: কোনো কেনাকাটা হবে না এবং আপনার কাছ থেকে কোনো অর্থ নেওয়া হবে না।",
     retryManually: "চ্যাটে ফিরে যান এবং প্রস্তুত হলে বার্তাটি আবার পাঠান। আপনার কী-এর সেটিংস স্বয়ংক্রিয়ভাবে সেভ হয়।",
   },
@@ -757,6 +755,11 @@ const bnCatalog: TranslationCatalog = {
   settingsTest: {
     title: "পরীক্ষা",
     subtitle: "এই ব্রাউজারের জন্য লুকানো পরীক্ষার টুল।",
+    signedInFree: "বিনামূল্যের অ্যাকাউন্টে সাইন ইন করা আছে",
+    cardsCreated: "অন্তত ৫টি কার্ড তৈরি হয়েছে",
+    withoutTrial: "বিনামূল্যে ট্রায়াল ছাড়া",
+    activePreview: "৫ মিনিটের প্রিভিউ",
+    expiredPreview: "প্রিভিউ শেষ হয়েছে",
     toolsGroupTitle: "টুলস",
     animations: {
       title: "অ্যানিমেশন",

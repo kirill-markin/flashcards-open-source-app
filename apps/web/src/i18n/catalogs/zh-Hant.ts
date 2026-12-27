@@ -151,8 +151,6 @@ export const zhHantCatalog = {
     close: "關閉",
     back: "返回",
     limitTitle: "已達到 AI 訊息上限",
-    previewOffer: "預覽 Premium 方案",
-    previewAi: "預覽 AI 額度上限",
     previewNoPurchase: "測試模式：不會購買，也不會收費。",
     retryManually: "準備好後，回到聊天並重新傳送訊息。金鑰設定會自動儲存。",
   },
@@ -765,6 +763,11 @@ export const zhHantCatalog = {
   settingsTest: {
     title: "測試",
     subtitle: "此瀏覽器的隱藏測試工具。",
+    signedInFree: "已登入免費帳號",
+    cardsCreated: "已建立至少 5 張卡片",
+    withoutTrial: "無免費試用",
+    activePreview: "預覽 5 分鐘",
+    expiredPreview: "預覽已結束",
     toolsGroupTitle: "工具",
     animations: {
       title: "動畫",

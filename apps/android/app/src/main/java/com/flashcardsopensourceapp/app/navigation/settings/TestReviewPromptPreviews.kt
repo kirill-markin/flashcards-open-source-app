@@ -120,9 +120,6 @@ internal fun TestReviewPromptPreviewDialogs(
             onSubmit = onDismiss,
             onDismiss = onDismiss
         )
-        TestReviewPromptPreview.PAYWALL_INITIAL,
-        TestReviewPromptPreview.PAYWALL_SECOND,
-        TestReviewPromptPreview.PAYWALL_PERIODIC,
         TestReviewPromptPreview.RATING_REQUEST,
         null -> Unit
     }

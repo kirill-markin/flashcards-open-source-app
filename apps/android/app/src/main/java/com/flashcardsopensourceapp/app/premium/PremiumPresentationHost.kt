@@ -52,6 +52,7 @@ import com.flashcardsopensourceapp.app.store.GooglePlaySubscriptionOperationStat
 import com.flashcardsopensourceapp.app.store.googlePlaySubscriptionManagementUrl
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallChoice
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallAccountKind
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallFailureReason as Failure
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallSkipReason as Skip
@@ -118,9 +119,7 @@ internal fun PremiumPresentationHost(
         val configuration by appGraph.premiumAiUsage.configuration.collectAsStateWithLifecycle()
         val official = configuration.mode == CloudServiceConfigurationMode.OFFICIAL
         val usage = rememberPremiumUsage(appGraph.premiumAiUsage, reason, presenter.entitlement)
-        val isLimit = reason is PremiumReason.AiLimit || reason == PremiumReason.AiLimitPreview
-        val chatOnly = reason.isAiOnly
-        val preview = reason == PremiumReason.TestOfferPreview
+        val isLimit = reason is PremiumReason.AiLimit
         val usageAccess = usage.status?.entitlement?.takeIf { it.hasPremiumAi != null && it.ownsStyles != null }
         var refreshed by remember(lifecycle, cloudSettings.linkedUserId, configuration, usage.status, usage.failed) {
             mutableStateOf<CloudEntitlement?>(null)
@@ -128,7 +127,7 @@ internal fun PremiumPresentationHost(
         val currentAccess = refreshed ?: usageAccess
         val entitlement = currentAccess ?: presenter.entitlement
         val known = currentAccess?.hasPremiumAi != null && currentAccess.ownsStyles != null
-        val paid = !preview && hasPremiumAccess(entitlement)
+        val paid = hasPremiumAccess(entitlement)
         val keep = reason is PremiumReason.Feature
         val draft = remember {
             val state = appGraph.stylePreview.state.value
@@ -141,14 +140,10 @@ internal fun PremiumPresentationHost(
         } == true
         val showSignIn = reason is PremiumReason.AiLimit && official && !paid &&
             cloudSettings.cloudState == CloudAccountState.GUEST && (usage.status == null || usage.status.remainingMessages == 0L)
-        val signInHelps = showSignIn && usage.status?.canContinueWithFreeAccount == true
         val products = when {
-            preview -> listOf(GooglePlayProduct.PREMIUM, GooglePlayProduct.STYLES)
             presentation == null || !official || !known || paid || noQuotaBenefit -> emptyList()
             keep && draft == null || isLimit && usage.status == null -> emptyList()
-            chatOnly || entitlement?.ownsStyles == true || hasStyleAccess(entitlement) -> listOf(GooglePlayProduct.PREMIUM)
-            keep -> listOf(GooglePlayProduct.STYLES, GooglePlayProduct.PREMIUM)
-            else -> listOf(GooglePlayProduct.PREMIUM, GooglePlayProduct.STYLES)
+            else -> premiumOfferProducts(reason, entitlement)
         }
 
         val scheduler = appGraph.reviewPaywallScheduler
@@ -269,71 +264,34 @@ internal fun PremiumPresentationHost(
                         }
                     }
                 }
-                Column(modifier = if (isEditingOwnKey) Modifier.fillMaxHeight(0.9f) else Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (!isEditingOwnKey && (isLimit || !paid)) {
-                            TextButton(
-                                onClick = { if (isLimit) dismiss() else close(AnalyticsPaywallChoice.FREE) },
-                                modifier = Modifier.weight(1f, fill = false).testTag("premium_continue_free")
-                            ) {
-                                Text(stringResource(if (isLimit) AiR.string.ai_back_to_draft else R.string.premium_continue_free))
-                            }
-                        } else {
-                            Text(stringResource(R.string.premium_title), modifier = Modifier.weight(1f))
-                        }
-                        IconButton(onClick = dismiss, modifier = Modifier.size(48.dp).testTag(premiumCloseButtonTag)) {
-                            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.premium_close))
-                        }
-                    }
-                    if (isEditingOwnKey) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            PremiumOwnKeyEditor(appGraph = appGraph, onDone = dismiss)
-                        }
-                        return@Column
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth()
-                            .verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (isLimit || products.isNotEmpty()) PremiumOfferHeading(reason)
-                        if (isLimit) {
-                            Column(modifier = Modifier.testTag(premiumAiRefusalTag), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                PremiumUsageSummary(usage)
-                            }
-                            if (paid && entitlement != null) SubscriptionStatusCard(entitlement)
-                            if (showSignIn) {
-                                val signIn = {
-                                    dismiss()
-                                    onOpenSignIn()
-                                }
-                                val modifier = Modifier.fillMaxWidth().testTag(premiumSignInButtonTag)
-                                if (signInHelps) {
-                                    Button(onClick = signIn, modifier = modifier) {
-                                        Text(stringResource(AiR.string.ai_sign_in_and_continue))
-                                    }
-                                } else {
-                                    TextButton(onClick = signIn, modifier = modifier) {
-                                        Text(stringResource(R.string.premium_sign_in))
-                                    }
-                                }
-                            }
-                        } else if (products.isNotEmpty()) {
-                            PremiumExample(if (chatOnly) null else draft?.selection, accountPreferences)
-                            if (!preview && !chatOnly && entitlement?.ownsStyles == true) {
-                                Text(stringResource(SettingsR.string.settings_styles_purchased))
-                            }
-                        } else if (paid || !official || keep && hasStyleAccess(entitlement)) {
-                            if (entitlement != null) SubscriptionStatusCard(entitlement)
-                            else Text(stringResource(SettingsR.string.settings_subscription_status_unknown))
-                            PremiumUsageSummary(usage)
-                        } else if (!usageReady || usage.failed) {
-                            PremiumUsageLoading(usage)
-                        }
+                PremiumSheetBody(
+                    reason = reason,
+                    products = products,
+                    entitlement = entitlement,
+                    usage = usage,
+                    selection = draft?.selection,
+                    accountPreferences = accountPreferences,
+                    showStatus = paid || !official || keep && hasStyleAccess(entitlement),
+                    showSignIn = showSignIn,
+                    keyEditor = if (isEditingOwnKey) {
+                        { PremiumOwnKeyEditor(appGraph = appGraph, onDone = dismiss) }
+                    } else null,
+                    dismiss = dismiss,
+                    onContinueFree = { close(AnalyticsPaywallChoice.FREE) },
+                    onOpenSignIn = {
+                        dismiss()
+                        onOpenSignIn()
+                    },
+                    onEditKey = {
+                        reportChoice(AnalyticsPaywallChoice.DISMISSED, shownOfferType)
+                        isEditingOwnKey = true
+                    },
+                    onOpenMcp = {
+                        dismiss()
+                        openExternalUrl(context, "https://nibomo.com/docs/mcp-connector/")
+                    },
+                    onOpenLegal = { url -> openExternalUrl(context, url) },
+                    plans = { primary ->
                         if (presentation != null && official && usageReady && !known) {
                             Text(stringResource(R.string.premium_purchase_access_unknown), Modifier.testTag("premium_entitlement_unknown"))
                             TextButton(
@@ -344,13 +302,13 @@ internal fun PremiumPresentationHost(
                         } else if (keep && draft == null && !hasStyleAccess(entitlement)) {
                             Text(stringResource(R.string.premium_purchase_preparation_failed), color = MaterialTheme.colorScheme.error)
                         }
-                        if (products.isNotEmpty()) {
+                        if (products.isNotEmpty() && presentation != null) {
                             PremiumStoreOffer(
                                 appGraph = appGraph,
                                 presentation = presentation,
                                 analyticsSurface = originSurface,
                                 products = products,
-                                primary = if (signInHelps) null else products.first(),
+                                primary = primary,
                                 draft = draft,
                                 usage = usage,
                                 canLaunch = {
@@ -361,52 +319,149 @@ internal fun PremiumPresentationHost(
                                 onChoice = ::reportChoice
                             )
                         }
-                        if (isLimit) {
-                            val edit = {
-                                reportChoice(AnalyticsPaywallChoice.DISMISSED, shownOfferType)
-                                isEditingOwnKey = true
-                            }
-                            val keyButton = Modifier.fillMaxWidth().testTag(premiumOwnKeyButtonTag)
-                            if (products.isEmpty() && !showSignIn) {
-                                Button(onClick = edit, enabled = presentation != null, modifier = keyButton) {
-                                    Text(stringResource(AiR.string.ai_use_own_openai_key))
-                                }
-                            } else {
-                                OutlinedButton(onClick = edit, modifier = keyButton) {
-                                    Text(stringResource(AiR.string.ai_use_own_openai_key))
-                                }
-                            }
-                            TextButton(
-                                onClick = {
-                                    dismiss()
-                                    openExternalUrl(context, "https://nibomo.com/docs/mcp-connector/")
-                                },
-                                enabled = presentation != null,
-                                modifier = Modifier.fillMaxWidth().testTag("premium_mcp")
-                            ) { Text(stringResource(AiR.string.ai_external_ai_mcp)) }
-                        }
+                    },
+                    billing = {
                         if (presentation != null && official) {
                             Column {
                                 PremiumBillingActions(
                                     connector, originSurface, appGraph.premiumAiUsage, entitlement, usage,
                                     presentation = presentation, onRefreshEntitlement = ::checkAccess
                                 )
-                                TextButton(
-                                    onClick = {
-                                        openExternalUrl(context, googlePlaySubscriptionManagementUrl(context.packageName))
-                                        appGraph.analytics.track(AnalyticsEvent.SubscriptionManagementOpened(
-                                            destination = AnalyticsSubscriptionManagementDestination.GOOGLE_PLAY,
-                                            screen = originSurface
-                                        ))
-                                    },
-                                    modifier = Modifier.fillMaxWidth().testTag("premium_manage")
-                                ) { Text(stringResource(R.string.premium_manage)) }
+                                PremiumManage {
+                                    openExternalUrl(context, googlePlaySubscriptionManagementUrl(context.packageName))
+                                    appGraph.analytics.track(AnalyticsEvent.SubscriptionManagementOpened(
+                                        destination = AnalyticsSubscriptionManagementDestination.GOOGLE_PLAY,
+                                        screen = originSurface
+                                    ))
+                                }
                             }
                         }
-                        PremiumLegalLinks()
+                    }
+                )
+            }
+        }
+    }
+}
+
+internal fun premiumOfferProducts(reason: PremiumReason, entitlement: CloudEntitlement?): List<GooglePlayProduct> =
+    when {
+        reason.isAiOnly || entitlement?.ownsStyles == true || hasStyleAccess(entitlement) -> listOf(GooglePlayProduct.PREMIUM)
+        reason is PremiumReason.Feature -> listOf(GooglePlayProduct.STYLES, GooglePlayProduct.PREMIUM)
+        else -> listOf(GooglePlayProduct.PREMIUM, GooglePlayProduct.STYLES)
+    }
+
+@Composable
+internal fun PremiumManage(onManage: () -> Unit) {
+    TextButton(onClick = onManage, modifier = Modifier.fillMaxWidth().testTag("premium_manage")) {
+        Text(stringResource(R.string.premium_manage))
+    }
+}
+
+@Composable
+internal fun PremiumSheetBody(
+    reason: PremiumReason,
+    products: List<GooglePlayProduct>,
+    entitlement: CloudEntitlement?,
+    usage: PremiumUsage,
+    selection: StyleSelection?,
+    accountPreferences: AccountPreferences?,
+    showStatus: Boolean,
+    showSignIn: Boolean,
+    keyEditor: (@Composable () -> Unit)?,
+    dismiss: () -> Unit,
+    onContinueFree: () -> Unit,
+    onOpenSignIn: () -> Unit,
+    onEditKey: () -> Unit,
+    onOpenMcp: () -> Unit,
+    onOpenLegal: (String) -> Unit,
+    plans: @Composable (GooglePlayProduct?) -> Unit,
+    billing: @Composable () -> Unit
+) {
+    val isEditingOwnKey = keyEditor != null
+    val isLimit = reason.paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LIMIT
+    val chatOnly = reason.isAiOnly
+    val paid = hasPremiumAccess(entitlement)
+    val signInHelps = showSignIn && usage.status?.canContinueWithFreeAccount == true
+    Column(modifier = if (isEditingOwnKey) Modifier.fillMaxHeight(0.9f) else Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!isEditingOwnKey && (isLimit || !paid)) {
+                TextButton(
+                    onClick = { if (isLimit) dismiss() else onContinueFree() },
+                    modifier = Modifier.weight(1f, fill = false).testTag("premium_continue_free")
+                ) {
+                    Text(stringResource(if (isLimit) AiR.string.ai_back_to_draft else R.string.premium_continue_free))
+                }
+            } else {
+                Text(stringResource(R.string.premium_title), modifier = Modifier.weight(1f))
+            }
+            IconButton(onClick = dismiss, modifier = Modifier.size(48.dp).testTag(premiumCloseButtonTag)) {
+                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.premium_close))
+            }
+        }
+        if (keyEditor != null) {
+            Box(modifier = Modifier.weight(1f)) {
+                keyEditor()
+            }
+            return@Column
+        }
+        Column(
+            modifier = Modifier.weight(1f, fill = false).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (isLimit || products.isNotEmpty()) PremiumOfferHeading(reason)
+            if (isLimit) {
+                Column(modifier = Modifier.testTag(premiumAiRefusalTag), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PremiumUsageSummary(usage)
+                }
+                if (paid && entitlement != null) SubscriptionStatusCard(entitlement)
+                if (showSignIn) {
+                    val modifier = Modifier.fillMaxWidth().testTag(premiumSignInButtonTag)
+                    if (signInHelps) {
+                        Button(onClick = onOpenSignIn, modifier = modifier) {
+                            Text(stringResource(AiR.string.ai_sign_in_and_continue))
+                        }
+                    } else {
+                        TextButton(onClick = onOpenSignIn, modifier = modifier) {
+                            Text(stringResource(R.string.premium_sign_in))
+                        }
                     }
                 }
+            } else if (products.isNotEmpty()) {
+                PremiumExample(if (chatOnly) null else selection, accountPreferences)
+                if (!chatOnly && entitlement?.ownsStyles == true) {
+                    Text(stringResource(SettingsR.string.settings_styles_purchased))
+                }
+            } else if (showStatus) {
+                if (entitlement != null) SubscriptionStatusCard(entitlement)
+                else Text(stringResource(SettingsR.string.settings_subscription_status_unknown))
+                PremiumUsageSummary(usage)
+            } else if (usage.status == null) {
+                PremiumUsageLoading(usage)
             }
+            plans(if (signInHelps) null else products.firstOrNull())
+            if (isLimit) {
+                val keyButton = Modifier.fillMaxWidth().testTag(premiumOwnKeyButtonTag)
+                if (products.isEmpty() && !showSignIn) {
+                    Button(onClick = onEditKey, modifier = keyButton) {
+                        Text(stringResource(AiR.string.ai_use_own_openai_key))
+                    }
+                } else {
+                    OutlinedButton(onClick = onEditKey, modifier = keyButton) {
+                        Text(stringResource(AiR.string.ai_use_own_openai_key))
+                    }
+                }
+                TextButton(
+                    onClick = onOpenMcp,
+                    modifier = Modifier.fillMaxWidth().testTag("premium_mcp")
+                ) { Text(stringResource(AiR.string.ai_external_ai_mcp)) }
+            }
+            billing()
+            PremiumLegalLinks(onOpenLegal)
         }
     }
 }

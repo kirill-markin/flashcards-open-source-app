@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Pamięć";
 "settings.thisDevice.installationId" = "ID instalacji";
 "settings.thisDevice.note.localOnly" = "Tworzenie fiszek, zapisywanie talii i powtórki nie wymagają logowania.";
+"settings.test.aiChat" = "Czat z AI";
+"settings.test.freeAccount" = "Darmowe konto";
+"settings.test.noTrial" = "Bez bezpłatnego okresu próbnego";
+"settings.test.styles" = "Style";
+"settings.test.samplePrompt" = "Utwórz 5 fiszek o pochodnych.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Narzędzia";
 "settings.test.animations" = "Animacje";

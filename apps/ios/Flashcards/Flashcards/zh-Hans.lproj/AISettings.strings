@@ -351,6 +351,11 @@
 "settings.thisDevice.installationId" = "安装ID";
 "settings.thisDevice.note.localOnly" = "无需登录即可创建卡片、保存牌组或复习。";
 
+"settings.test.aiChat" = "AI 聊天";
+"settings.test.freeAccount" = "免费账户";
+"settings.test.noTrial" = "无免费试用";
+"settings.test.styles" = "样式";
+"settings.test.samplePrompt" = "创建 5 张关于导数的卡片。";
 "settings.test.title" = "测试";
 "settings.test.section.tools" = "工具";
 "settings.test.animations" = "动画";

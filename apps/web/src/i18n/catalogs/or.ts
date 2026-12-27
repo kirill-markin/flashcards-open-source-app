@@ -151,8 +151,6 @@ const orCatalog: TranslationCatalog = {
     close: "ବନ୍ଦ କରନ୍ତୁ",
     back: "ପଛକୁ",
     limitTitle: "AI ବାର୍ତ୍ତା ସୀମାରେ ପହଞ୍ଚିଛନ୍ତି",
-    previewOffer: "Premium ଅଫର୍‌ର ପୂର୍ବଦୃଶ୍ୟ",
-    previewAi: "AI ସୀମାର ପୂର୍ବଦୃଶ୍ୟ",
     previewNoPurchase: "ପରୀକ୍ଷଣ ମୋଡ୍‌ରେ କୌଣସି କିଣାକିଣି ହେବ ନାହିଁ ଓ ଆପଣଙ୍କଠାରୁ ଟଙ୍କା ନିଆଯିବ ନାହିଁ।",
     retryManually: "ପ୍ରସ୍ତୁତ ହେଲେ ଚାଟ୍‌କୁ ଫେରି ବାର୍ତ୍ତାଟି ପୁଣି ପଠାନ୍ତୁ। କୀ ସେଟିଂସ୍ ସ୍ୱତଃ ସଞ୍ଚୟ ହୁଏ।",
   },
@@ -765,6 +763,11 @@ const orCatalog: TranslationCatalog = {
   settingsTest: {
     title: "ପରୀକ୍ଷଣ",
     subtitle: "ଏହି ବ୍ରାଉଜର୍‌ର ଲୁକ୍କାୟିତ ପରୀକ୍ଷଣ ଟୁଲ୍।",
+    signedInFree: "ମାଗଣା ଆକାଉଣ୍ଟରେ ସାଇନ୍ ଇନ୍ ହୋଇଛି",
+    cardsCreated: "ଅତି କମରେ ୫ଟି କାର୍ଡ ତିଆରି ହୋଇଛି",
+    withoutTrial: "ମାଗଣା ଟ୍ରାଏଲ୍ ବିନା",
+    activePreview: "୫ ମିନିଟର ପୂର୍ବାବଲୋକନ",
+    expiredPreview: "ପୂର୍ବାବଲୋକନ ସମାପ୍ତ ହୋଇଛି",
     toolsGroupTitle: "ଟୁଲ୍",
     animations: {
       title: "ଆନିମେସନ୍",

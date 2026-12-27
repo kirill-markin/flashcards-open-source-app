@@ -843,10 +843,7 @@ class AppGraph(
     internal val premiumAiUsage = PremiumAiUsage(
         appScope = appScope,
         aiChatRepository = aiChatRepository,
-        aiChatRemoteService = aiChatRemoteService,
-        cloudPreferencesStore = cloudPreferencesStore,
-        cloudOperationCoordinator = cloudOperationCoordinator,
-        guestAiSessionStore = guestAiSessionStore
+        cloudPreferencesStore = cloudPreferencesStore
     )
     val startupState: StateFlow<AppStartupState> = startupStateMutable.asStateFlow()
 

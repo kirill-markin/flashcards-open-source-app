@@ -151,8 +151,6 @@ const lvCatalog: TranslationCatalog = {
     close: "Aizvērt",
     back: "Atpakaļ",
     limitTitle: "Sasniegts MI ziņojumu limits",
-    previewOffer: "Premium piedāvājuma priekšskatījums",
-    previewAi: "MI limita priekšskatījums",
     previewNoPurchase: "Testa režīms: pirkums netiek veikts un no jums netiks iekasēta maksa.",
     retryManually: "Atgriezieties tērzēšanā un nosūtiet ziņojumu vēlreiz, kad būsiet gatavs. Atslēgas iestatījumi tiek saglabāti automātiski.",
   },
@@ -757,6 +755,11 @@ const lvCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Tests",
     subtitle: "Slēptie testēšanas rīki šim pārlūkam.",
+    signedInFree: "Pieteicies ar bezmaksas kontu",
+    cardsCreated: "Izveidotas vismaz 5 kartītes",
+    withoutTrial: "Bez bezmaksas izmēģinājuma",
+    activePreview: "5 minūšu priekšskatījums",
+    expiredPreview: "Priekšskatījums beidzies",
     toolsGroupTitle: "Rīki",
     animations: {
       title: "Animācijas",

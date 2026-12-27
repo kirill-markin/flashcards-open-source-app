@@ -47,7 +47,7 @@
     <string name="settings_share_app_chooser_title">Kongsi Nibomo</string>
     <string name="settings_share_app_text">Belajar dengan Nibomo. Kad anda boleh diakses pada iOS, Android dan web.</string>
     <string name="settings_root_test_title">Ujian</string>
-    <string name="settings_root_test_summary">3 item</string>
+    <string name="settings_root_test_summary">Pratonton dan diagnostik</string>
     <string name="settings_review_reminders_title">Pemberitahuan</string>
     <string name="settings_review_reminders_summary">Pemberitahuan belajar pada peranti ini</string>
     <string name="settings_review_animations_title">Animasi ulang kaji</string>
@@ -159,6 +159,27 @@
     <string name="settings_test_mode_enabled_message">Versi ujian dihidupkan.</string>
     <string name="settings_test_mode_disabled_message">Versi ujian dimatikan.</string>
     <string name="settings_test_title">Ujian</string>
+    <string name="settings_test_previews">Pratonton</string>
+    <string name="settings_test_ai_chat">Sembang AI</string>
+    <string name="settings_test_styles">Gaya</string>
+    <string name="settings_test_one_left">Tinggal satu mesej</string>
+    <string name="settings_test_guest_limit">Had tetamu dicapai · Log masuk</string>
+    <string name="settings_test_free_limit">Had akaun percuma dicapai · Naik taraf</string>
+    <string name="settings_test_premium_limit">Had Premium dicapai · Pilihan lain</string>
+    <string name="settings_test_cards_created">5 kad atau lebih dicipta · Petua Premium</string>
+    <string name="settings_test_with_trial">Dengan percubaan percuma</string>
+    <string name="settings_test_without_trial">Tanpa percubaan</string>
+    <string name="settings_test_styles_upgrade">Naik taraf selepas membeli gaya seumur hidup</string>
+    <string name="settings_test_subscription">Langganan aktif</string>
+    <string name="settings_test_active_style">Pratonton lima minit</string>
+    <string name="settings_test_expired_style">Pratonton tamat</string>
+    <string name="settings_test_buy_style">Pembelian sekali sahaja</string>
+    <string name="settings_test_hard_reminder">Cara menggunakan “Sukar”</string>
+    <string name="settings_test_notification_dialog">Pemberitahuan · Dialog kebenaran</string>
+    <string name="settings_test_notification_settings">Pemberitahuan · Buka tetapan</string>
+    <string name="settings_test_guest_sign_in">Log masuk tetamu</string>
+    <string name="settings_test_draft">Buat lima kad tentang sistem suria.</string>
+    <string name="settings_test_notice">Ini hanya pratonton. Tiada perubahan akan dibuat.</string>
     <string name="settings_test_tools_section">Alat</string>
     <string name="settings_test_animations_title">Animasi</string>
     <string name="settings_test_technical_error_title">Dialog ralat teknikal</string>
@@ -779,8 +800,6 @@
     <plurals name="settings_notifications_duration_hours">
         <item quantity="other">%d jam</item>
     </plurals>
-    <string name="settings_premium_preview">Pratonton Premium</string>
-    <string name="settings_ai_limit_preview">Pratonton had mesej AI</string>
     <string name="settings_theme_title">Tema</string>
     <string name="settings_theme_dark">Gelap</string>
     <string name="settings_theme_light">Cerah</string>
