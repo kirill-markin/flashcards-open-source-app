@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { track } from "../../../../analytics";
 import { ApiError, previewWorkspacePackageImport } from "../../../../api";
 import { markIndexedDbOpenRecoveryFailureAndCheckActive } from "../../../../appError/AppErrorContext";
 import { useI18n } from "../../../../i18n";
@@ -120,6 +121,7 @@ export function WorkspaceTextImportScreen(): ReactElement {
       return false;
     }
 
+    track({ name: "import_started", source: "spreadsheet", fileCount: 0 });
     setIsTextImporting(true);
     setErrorMessage("");
     setSuccessMessage("");

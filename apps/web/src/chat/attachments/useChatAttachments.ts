@@ -27,6 +27,7 @@ import { isChatAttachmentUnsupportedTypeError } from "./attachmentMediaTypes";
 import { isImageFileCandidate } from "../../media/imagePreparation";
 import {
   readCurrentAnalyticsSurface,
+  toAnalyticsAttachmentFormat,
   toAnalyticsMediaUploadFailureReason,
   track,
   type AnalyticsMediaSource,
@@ -45,16 +46,7 @@ type ChatAttachOutcome =
   | Readonly<{ kind: "failed"; reason: AnalyticsMediaUploadFailureReason }>
   | Readonly<{ kind: "abandoned" }>;
 
-/**
- * What this client reports about one attachment, or null where it reports nothing about it.
- *
- * Holding both fields together is what keeps the two halves of the pair from drifting apart: a
- * success this client cannot report and a failure it can would be read later as a failure rate
- * rather than as the one-sided count it is, permanently, in an append-only table.
- *
- * Only the file chooser is reported, and only for an image. A drag and a clipboard paste have no
- * honest `source` in the shared vocabulary, and a document is not the fact these two events record.
- */
+/** Only picker images have a source for the media_attached / media_upload_failed pair. */
 type ChatAttachReport = Readonly<{
   source: AnalyticsMediaSource;
   screen: AnalyticsSurface;
@@ -238,11 +230,7 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
     files: ReadonlyArray<File>,
     attachSource: AnalyticsMediaSource | null,
   ): Promise<void> {
-    // The surface is read once, here, rather than at each report: the composer is the sidebar of
-    // whatever route is open, and preparing a large image spans seconds, so a route change mid-
-    // ingest would otherwise file the attachment against a screen the person had already left. A
-    // null surface names nothing the catalog accepts on `media_attached`, so an ingest started from
-    // one reports neither half rather than the failures alone.
+    // The sidebar can stay open across route changes while a large image is being prepared.
     const ingestScreen = readCurrentAnalyticsSurface();
     const ingestReport: ChatAttachReport | null = attachSource !== null && ingestScreen !== null
       ? { source: attachSource, screen: ingestScreen }
@@ -253,12 +241,8 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
         return;
       }
 
-      // The same predicate the preparation path decides image-ness with. A media type alone is
-      // narrower than it: a `.heic` or `.jpg` arrives with an empty `file.type` in several desktop
-      // browsers, and it is attached as an image, so it has to be counted as one.
-      const fileReport: ChatAttachReport | null = isImageFileCandidate(file)
-        ? ingestReport
-        : null;
+      const isImage = isImageFileCandidate(file);
+      const fileReport = isImage ? ingestReport : null;
 
       const reportSelectionFailure = (): void => {
         track({ name: "chat_file_upload_attempted", outcome: "selection_failed", sizeBytes: file.size });
@@ -279,13 +263,17 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
         indexedDbOpenRecoveryState.throwIfFailed();
         const outcome = await handleAttach(attachment);
         indexedDbOpenRecoveryState.throwIfFailed();
-        if (fileReport !== null && outcome.kind === "attached") {
-          // Emitted where the asset reaches the draft, never where the chooser opened.
+        if (outcome.kind === "attached") {
           track({
-            name: "media_attached",
-            source: fileReport.source,
-            screen: fileReport.screen,
+            name: "file_attached",
+            screen: ingestScreen ?? undefined,
+            origin: "chat",
+            format: isImage ? "image" : toAnalyticsAttachmentFormat(file.name),
+            sizeBytes: file.size,
           });
+          if (fileReport !== null) {
+            track({ name: "media_attached", source: fileReport.source, screen: fileReport.screen });
+          }
         }
         if (outcome.kind === "failed") {
           reportSelectionFailure();
@@ -392,8 +380,6 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
       return;
     }
 
-    // A dropped file is neither `photo_library` nor `camera`, so neither half of the pair is
-    // reported for it; see `ChatAttachReport`.
     await ingestFiles(Array.from(event.dataTransfer.files), null);
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return;
@@ -447,7 +433,6 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
     }
 
     event.preventDefault();
-    // A pasted file has no origin the shared vocabulary can name either.
     void ingestFiles(files, null);
   }
 

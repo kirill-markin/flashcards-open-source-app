@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { track } from "../../analytics";
 import { useAppData } from "../../appData";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
@@ -175,6 +176,7 @@ export function LibraryScreen(): ReactElement {
             value={null}
             to={workspacePath(libraryImportRoute)}
             parentPath={workspacePath(libraryRoute)}
+            onClick={() => track({ name: "import_opened" })}
             testId="library-row-import"
           />
         </div>
@@ -188,6 +190,7 @@ export function LibraryScreen(): ReactElement {
             value={null}
             to={workspacePath(libraryExportRoute)}
             parentPath={workspacePath(libraryRoute)}
+            onClick={() => track({ name: "export_opened" })}
             testId="library-row-export"
           />
         </div>

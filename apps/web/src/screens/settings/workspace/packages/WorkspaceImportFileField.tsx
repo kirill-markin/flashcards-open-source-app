@@ -1,7 +1,9 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
+import { track, type AnalyticsImportSource } from "../../../../analytics";
 import { useI18n } from "../../../../i18n";
 
 type WorkspaceImportFileFieldProps = Readonly<{
+  source: AnalyticsImportSource;
   accept: string;
   multiple: boolean;
   label: string;
@@ -45,6 +47,7 @@ export function WorkspaceImportFileField(props: WorkspaceImportFileFieldProps): 
         hidden
         disabled={isDisabled}
         data-testid={inputTestId}
+        onClick={() => track({ name: "file_picker_opened", origin: "import", kind: "document", source: props.source })}
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";

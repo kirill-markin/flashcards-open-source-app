@@ -114,6 +114,7 @@ export function WorkspaceImportPresentation({ state, commands }: WorkspaceImport
       >
         <p className="subtitle">{t("workspaceImport.packageDescription")}</p>
         <WorkspaceImportFileField
+          source="nibomo"
           accept=".zip,application/zip,application/x-zip-compressed"
           multiple={false}
           label={t("workspaceImport.packageImportButton")}

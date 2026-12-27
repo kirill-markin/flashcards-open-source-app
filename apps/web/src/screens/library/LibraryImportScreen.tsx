@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { track } from "../../analytics";
 import { useI18n } from "../../i18n";
 import {
   buildLibraryAiImportRoute,
@@ -38,6 +39,7 @@ export function LibraryImportScreen(): ReactElement {
               value={null}
               to={workspacePath(buildLibraryAiImportRoute(source.id))}
               parentPath={importPath}
+              onClick={() => track({ name: "import_source_selected", source: source.id })}
               testId={`library-import-${source.id}`}
             />
           ))}
@@ -51,6 +53,7 @@ export function LibraryImportScreen(): ReactElement {
             value={null}
             to={workspacePath(libraryNibomoImportRoute)}
             parentPath={importPath}
+            onClick={() => track({ name: "import_source_selected", source: "nibomo" })}
             testId="library-import-nibomo"
           />
           <SettingsNavigationCard
@@ -59,6 +62,7 @@ export function LibraryImportScreen(): ReactElement {
             value={null}
             to={workspacePath(librarySpreadsheetImportRoute)}
             parentPath={importPath}
+            onClick={() => track({ name: "import_source_selected", source: "spreadsheet" })}
             testId="library-import-spreadsheet"
           />
         </div>
