@@ -151,8 +151,6 @@ const zuCatalog: TranslationCatalog = {
     close: "Vala",
     back: "Emuva",
     limitTitle: "Umkhawulo wemiyalezo ye-AI ufinyelelwe",
-    previewOffer: "Buka kuqala okunikezwa yi-Premium",
-    previewAi: "Buka kuqala umkhawulo we-AI",
     previewNoPurchase: "Imodi yokuhlola: akukho kuthenga okuzokwenziwa futhi ngeke ukhokhiswe.",
     retryManually: "Buyela engxoxweni bese uthumela umyalezo futhi uma usulungile. Izilungiselelo zokhiye wakho zigcinwa ngokuzenzakalelayo.",
   },
@@ -757,6 +755,11 @@ const zuCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Ukuhlola",
     subtitle: "Amathuluzi okuhlola afihliwe alesi siphequluli.",
+    signedInFree: "Ungene nge-akhawunti yamahhala",
+    cardsCreated: "Kudalwe amakhadi angu-5 noma ngaphezulu",
+    withoutTrial: "Ngaphandle kwesikhathi sesivivinyo samahhala",
+    activePreview: "Ukubuka kuqala kwemizuzu engu-5",
+    expiredPreview: "Ukubuka kuqala kuphelile",
     toolsGroupTitle: "Amathuluzi",
     animations: {
       title: "Opopayi",

@@ -151,8 +151,6 @@ const frCatalog: TranslationCatalog = {
     close: "Fermer",
     back: "Retour",
     limitTitle: "Limite de messages d’IA atteinte",
-    previewOffer: "Aperçu de l’offre Premium",
-    previewAi: "Aperçu de la limite d’IA",
     previewNoPurchase: "Mode test : aucun achat ne sera effectué et rien ne vous sera facturé.",
     retryManually: "Revenez au chat et renvoyez votre message quand vous le souhaitez. Les paramètres de votre clé sont enregistrés automatiquement.",
   },
@@ -757,6 +755,11 @@ const frCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Outils de test masqués pour ce navigateur.",
+    signedInFree: "Compte gratuit connecté",
+    cardsCreated: "Au moins 5 cartes créées",
+    withoutTrial: "Sans essai gratuit",
+    activePreview: "Aperçu de 5 minutes",
+    expiredPreview: "Aperçu terminé",
     toolsGroupTitle: "Outils",
     animations: {
       title: "Animations",

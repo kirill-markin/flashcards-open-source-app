@@ -151,8 +151,6 @@ const elCatalog: TranslationCatalog = {
     close: "Κλείσιμο",
     back: "Πίσω",
     limitTitle: "Συμπληρώθηκε το όριο μηνυμάτων AI",
-    previewOffer: "Προεπισκόπηση προσφοράς Premium",
-    previewAi: "Προεπισκόπηση ορίου AI",
     previewNoPurchase: "Δοκιμαστική λειτουργία: δεν πραγματοποιείται αγορά και δεν θα χρεωθείτε.",
     retryManually: "Επιστρέψτε στη συνομιλία και στείλτε ξανά το μήνυμά σας όταν είστε έτοιμοι. Οι ρυθμίσεις του κλειδιού αποθηκεύονται αυτόματα.",
   },
@@ -757,6 +755,11 @@ const elCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Δοκιμή",
     subtitle: "Κρυφά εργαλεία δοκιμών για αυτό το πρόγραμμα περιήγησης.",
+    signedInFree: "Σύνδεση με δωρεάν λογαριασμό",
+    cardsCreated: "Δημιουργήθηκαν τουλάχιστον 5 κάρτες",
+    withoutTrial: "Χωρίς δωρεάν δοκιμή",
+    activePreview: "Προεπισκόπηση 5 λεπτών",
+    expiredPreview: "Η προεπισκόπηση έληξε",
     toolsGroupTitle: "Εργαλεία",
     animations: {
       title: "Κινούμενα σχέδια",

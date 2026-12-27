@@ -151,8 +151,6 @@ const esMxCatalog: TranslationCatalog = {
     close: "Cerrar",
     back: "Volver",
     limitTitle: "Límite de mensajes de IA alcanzado",
-    previewOffer: "Vista previa de la oferta Premium",
-    previewAi: "Vista previa del límite de IA",
     previewNoPurchase: "Modo de prueba: no se realizará ninguna compra ni se te cobrará.",
     retryManually: "Vuelve al chat y envía tu mensaje de nuevo cuando quieras. La configuración de tu clave se guarda automáticamente.",
   },
@@ -757,6 +755,11 @@ const esMxCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Prueba",
     subtitle: "Herramientas de prueba ocultas para este navegador.",
+    signedInFree: "Sesión iniciada con cuenta gratuita",
+    cardsCreated: "Se crearon 5 tarjetas o más",
+    withoutTrial: "Sin prueba gratis",
+    activePreview: "Vista previa de 5 minutos",
+    expiredPreview: "Vista previa finalizada",
     toolsGroupTitle: "Herramientas",
     animations: {
       title: "Animaciones",

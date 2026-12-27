@@ -151,8 +151,6 @@ const mlCatalog: TranslationCatalog = {
     close: "അടയ്ക്കുക",
     back: "തിരികെ",
     limitTitle: "AI സന്ദേശങ്ങളുടെ പരിധിയിലെത്തി",
-    previewOffer: "Premium ഓഫർ പ്രിവ്യൂ",
-    previewAi: "AI പരിധി പ്രിവ്യൂ",
     previewNoPurchase: "ടെസ്റ്റ് മോഡ്: വാങ്ങൽ നടത്തുകയോ നിങ്ങളിൽ നിന്ന് പണം ഈടാക്കുകയോ ചെയ്യില്ല.",
     retryManually: "ചാറ്റിലേക്ക് മടങ്ങി തയ്യാറാകുമ്പോൾ സന്ദേശം വീണ്ടും അയയ്ക്കുക. കീ ക്രമീകരണങ്ങൾ സ്വയമേവ സംരക്ഷിക്കും.",
   },
@@ -757,6 +755,11 @@ const mlCatalog: TranslationCatalog = {
   settingsTest: {
     title: "പരീക്ഷണം",
     subtitle: "ഈ ബ്രൗസറിനുള്ള മറഞ്ഞിരിക്കുന്ന പരീക്ഷണ ഉപകരണങ്ങൾ.",
+    signedInFree: "സൗജന്യ അക്കൗണ്ടിൽ സൈൻ ഇൻ ചെയ്തു",
+    cardsCreated: "കുറഞ്ഞത് 5 കാർഡുകൾ സൃഷ്ടിച്ചു",
+    withoutTrial: "സൗജന്യ ട്രയൽ ഇല്ലാതെ",
+    activePreview: "5 മിനിറ്റ് പ്രിവ്യൂ",
+    expiredPreview: "പ്രിവ്യൂ അവസാനിച്ചു",
     toolsGroupTitle: "ഉപകരണങ്ങൾ",
     animations: {
       title: "ആനിമേഷനുകൾ",

@@ -151,8 +151,6 @@ const ukCatalog: TranslationCatalog = {
     close: "Закрити",
     back: "Назад",
     limitTitle: "Досягнуто ліміту повідомлень ШІ",
-    previewOffer: "Попередній перегляд пропозиції Premium",
-    previewAi: "Попередній перегляд ліміту ШІ",
     previewNoPurchase: "Тестовий режим: покупка не здійснюється, кошти не списуються.",
     retryManually: "Поверніться до чату й надішліть повідомлення знову, коли будете готові. Налаштування ключа зберігаються автоматично.",
   },
@@ -764,6 +762,11 @@ const ukCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Тест",
     subtitle: "Приховані інструменти тестування для цього браузера.",
+    signedInFree: "Вхід із безкоштовним обліковим записом",
+    cardsCreated: "Створено щонайменше 5 карток",
+    withoutTrial: "Без безкоштовного пробного періоду",
+    activePreview: "Попередній перегляд на 5 хвилин",
+    expiredPreview: "Попередній перегляд завершено",
     toolsGroupTitle: "Інструменти",
     animations: {
       title: "Анімації",

@@ -151,8 +151,6 @@ const msCatalog: TranslationCatalog = {
     close: "Tutup",
     back: "Kembali",
     limitTitle: "Had mesej AI telah dicapai",
-    previewOffer: "Pratonton tawaran Premium",
-    previewAi: "Pratonton had AI",
     previewNoPurchase: "Mod ujian: tiada pembelian dibuat dan anda tidak akan dikenakan caj.",
     retryManually: "Kembali ke sembang dan hantar semula mesej apabila anda bersedia. Tetapan kunci anda disimpan secara automatik.",
   },
@@ -765,6 +763,11 @@ const msCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Ujian",
     subtitle: "Alat ujian tersembunyi untuk pelayar ini.",
+    signedInFree: "Log masuk dengan akaun percuma",
+    cardsCreated: "Sekurang-kurangnya 5 kad dicipta",
+    withoutTrial: "Tanpa percubaan percuma",
+    activePreview: "Pratonton 5 minit",
+    expiredPreview: "Pratonton tamat",
     toolsGroupTitle: "Alat",
     animations: {
       title: "Animasi",

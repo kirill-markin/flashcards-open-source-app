@@ -14,7 +14,7 @@ import { legacySuggestionsUnchanged } from "./legacyChatSuggestions";
 import { appThemeSelections } from "./themeSelection";
 
 const previewEvent = "flashcards-style-preview";
-const previewDurationMs = 300_000;
+export const previewDurationMs = 300_000;
 
 function ownerKey(userId: string): string {
   return JSON.stringify([getAppConfig().apiBaseUrl, userId]);

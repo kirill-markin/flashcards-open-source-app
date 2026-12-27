@@ -56,6 +56,8 @@ type ReviewPaywallPresenter = Readonly<{
   appOpenBlocker: AppOpenBlocker;
   premiumAiMonthlyMessages: number | null;
   isPresented: boolean;
+  isTestOfferPreviewOpen: boolean;
+  setTestOfferPreviewOpen: (open: boolean) => void;
   isBusy: () => boolean;
   hasConsentPrompt: boolean;
   presentAppOpen: (claim: AppOpenClaim) => boolean;
@@ -132,6 +134,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
   const billingGeneration = readStripeBillingGeneration();
   const entitlement = useEntitlementSnapshot(userId);
   const { active, expired } = useStylePreview();
+  const [isTestOfferPreviewOpen, setTestOfferPreviewOpen] = useState(false);
   const [presentation, setPresentation] = useState<Presentation | null>(null);
   const pendingRef = useRef<Presentation | null>(null);
   const openedIdRef = useRef<string | null>(null);
@@ -432,6 +435,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
       <PremiumContext.Provider value={present}>
         <ReviewPaywallContext.Provider value={{
           reserve: paywallState.reserve, isPresented: presentation !== null, isBusy: isReviewPaywallBusy,
+          isTestOfferPreviewOpen, setTestOfferPreviewOpen,
           appOpenStatus, appOpenBlocker,
           premiumAiMonthlyMessages: automaticAccess && !billing.busy && billing.offer?.premiumAiMonthlyMessages != null
             && billing.offer.premiumAiMonthlyMessages > 0 ? billing.offer.premiumAiMonthlyMessages : null,

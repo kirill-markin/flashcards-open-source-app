@@ -151,8 +151,6 @@ const deCatalog: TranslationCatalog = {
     close: "Schließen",
     back: "Zurück",
     limitTitle: "KI-Nachrichtenlimit erreicht",
-    previewOffer: "Premium-Angebot ansehen",
-    previewAi: "KI-Limit ansehen",
     previewNoPurchase: "Testmodus: Es wird kein Kauf getätigt und dir wird nichts berechnet.",
     retryManually: "Kehre zum Chat zurück und sende deine Nachricht erneut, wenn du bereit bist. Deine Schlüsseleinstellungen werden automatisch gespeichert.",
   },
@@ -757,6 +755,11 @@ const deCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Versteckte Testwerkzeuge für diesen Browser.",
+    signedInFree: "Angemeldet mit kostenlosem Konto",
+    cardsCreated: "Mindestens 5 Karten erstellt",
+    withoutTrial: "Ohne kostenlose Testphase",
+    activePreview: "5-Minuten-Vorschau",
+    expiredPreview: "Vorschau abgelaufen",
     toolsGroupTitle: "Werkzeuge",
     animations: {
       title: "Animationen",

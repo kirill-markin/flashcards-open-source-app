@@ -151,8 +151,6 @@ const nlCatalog: TranslationCatalog = {
     close: "Sluiten",
     back: "Terug",
     limitTitle: "Limiet voor AI-berichten bereikt",
-    previewOffer: "Premium-aanbod bekijken",
-    previewAi: "AI-limiet bekijken",
     previewNoPurchase: "Testmodus: er wordt geen aankoop gedaan en er worden geen kosten in rekening gebracht.",
     retryManually: "Ga terug naar de chat en stuur je bericht opnieuw wanneer je klaar bent. Je sleutelinstellingen worden automatisch opgeslagen.",
   },
@@ -757,6 +755,11 @@ const nlCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Verborgen testtools voor deze browser.",
+    signedInFree: "Ingelogd met een gratis account",
+    cardsCreated: "Minstens 5 kaarten gemaakt",
+    withoutTrial: "Zonder gratis proefperiode",
+    activePreview: "Voorbeeld van 5 minuten",
+    expiredPreview: "Voorbeeld verlopen",
     toolsGroupTitle: "Tools",
     animations: {
       title: "Animaties",

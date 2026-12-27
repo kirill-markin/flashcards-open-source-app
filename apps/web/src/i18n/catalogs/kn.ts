@@ -151,8 +151,6 @@ const knCatalog: TranslationCatalog = {
     close: "ಮುಚ್ಚಿ",
     back: "ಹಿಂದೆ",
     limitTitle: "AI ಸಂದೇಶಗಳ ಮಿತಿ ತಲುಪಿದೆ",
-    previewOffer: "Premium ಕೊಡುಗೆಯ ಪೂರ್ವವೀಕ್ಷಣೆ",
-    previewAi: "AI ಮಿತಿಯ ಪೂರ್ವವೀಕ್ಷಣೆ",
     previewNoPurchase: "ಪರೀಕ್ಷಾ ಮೋಡ್: ಯಾವುದೇ ಖರೀದಿ ನಡೆಯುವುದಿಲ್ಲ ಮತ್ತು ನಿಮಗೆ ಯಾವುದೇ ಶುಲ್ಕ ವಿಧಿಸಲಾಗುವುದಿಲ್ಲ.",
     retryManually: "ಚಾಟ್‌ಗೆ ಹಿಂತಿರುಗಿ ಮತ್ತು ಸಿದ್ಧವಾದಾಗ ಸಂದೇಶವನ್ನು ಮತ್ತೆ ಕಳುಹಿಸಿ. ನಿಮ್ಮ ಕೀ ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಉಳಿಯುತ್ತವೆ.",
   },
@@ -757,6 +755,11 @@ const knCatalog: TranslationCatalog = {
   settingsTest: {
     title: "ಪರೀಕ್ಷೆ",
     subtitle: "ಈ ಬ್ರೌಸರ್‌ಗಾಗಿ ಮರೆಯಾದ ಪರೀಕ್ಷಾ ಪರಿಕರಗಳು.",
+    signedInFree: "ಉಚಿತ ಖಾತೆಗೆ ಸೈನ್ ಇನ್ ಆಗಿದೆ",
+    cardsCreated: "ಕನಿಷ್ಠ 5 ಕಾರ್ಡ್‌ಗಳನ್ನು ರಚಿಸಲಾಗಿದೆ",
+    withoutTrial: "ಉಚಿತ ಪ್ರಯೋಗವಿಲ್ಲದೆ",
+    activePreview: "5 ನಿಮಿಷಗಳ ಪೂರ್ವವೀಕ್ಷಣೆ",
+    expiredPreview: "ಪೂರ್ವವೀಕ್ಷಣೆ ಮುಗಿದಿದೆ",
     toolsGroupTitle: "ಪರಿಕರಗಳು",
     animations: {
       title: "ಅನಿಮೇಶನ್‌ಗಳು",

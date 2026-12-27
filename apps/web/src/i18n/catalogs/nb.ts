@@ -151,8 +151,6 @@ const nbCatalog: TranslationCatalog = {
     close: "Lukk",
     back: "Tilbake",
     limitTitle: "Grensen for AI-meldinger er nådd",
-    previewOffer: "Forhåndsvis Premium-tilbud",
-    previewAi: "Forhåndsvis AI-grense",
     previewNoPurchase: "Testmodus: ingen kjøp blir gjennomført, og du blir ikke belastet.",
     retryManually: "Gå tilbake til chatten og send meldingen på nytt når du er klar. Nøkkelinnstillingene lagres automatisk.",
   },
@@ -757,6 +755,11 @@ const nbCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Skjulte testverktøy for denne nettleseren.",
+    signedInFree: "Logget inn med gratiskonto",
+    cardsCreated: "Minst 5 kort opprettet",
+    withoutTrial: "Uten gratis prøveperiode",
+    activePreview: "Forhåndsvisning i 5 minutter",
+    expiredPreview: "Forhåndsvisningen er utløpt",
     toolsGroupTitle: "Verktøy",
     animations: {
       title: "Animasjoner",

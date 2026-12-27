@@ -151,8 +151,6 @@ const plCatalog: TranslationCatalog = {
     close: "Zamknij",
     back: "Wstecz",
     limitTitle: "Osiągnięto limit wiadomości AI",
-    previewOffer: "Podgląd oferty Premium",
-    previewAi: "Podgląd limitu AI",
     previewNoPurchase: "Tryb testowy: zakup nie zostanie dokonany i nie zostaną naliczone żadne opłaty.",
     retryManually: "Wróć do czatu i wyślij wiadomość ponownie, gdy zechcesz. Ustawienia klucza są zapisywane automatycznie.",
   },
@@ -764,6 +762,11 @@ const plCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Ukryte narzędzia testowe dla tej przeglądarki.",
+    signedInFree: "Zalogowano na bezpłatne konto",
+    cardsCreated: "Utworzono co najmniej 5 kart",
+    withoutTrial: "Bez bezpłatnego okresu próbnego",
+    activePreview: "5-minutowy podgląd",
+    expiredPreview: "Podgląd zakończony",
     toolsGroupTitle: "Narzędzia",
     animations: {
       title: "Animacje",

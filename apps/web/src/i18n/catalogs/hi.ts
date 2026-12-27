@@ -151,8 +151,6 @@ const hiCatalog: TranslationCatalog = {
     close: "बंद करें",
     back: "वापस",
     limitTitle: "AI संदेशों की सीमा पूरी हो गई",
-    previewOffer: "Premium प्रस्ताव का पूर्वावलोकन",
-    previewAi: "AI सीमा का पूर्वावलोकन",
     previewNoPurchase: "टेस्ट मोड: कोई खरीदारी नहीं होगी और आपसे कोई शुल्क नहीं लिया जाएगा।",
     retryManually: "चैट पर लौटें और तैयार होने पर अपना संदेश फिर भेजें। आपकी कुंजी की सेटिंग अपने-आप सहेजी जाती हैं।",
   },
@@ -757,6 +755,11 @@ const hiCatalog: TranslationCatalog = {
   settingsTest: {
     title: "टेस्ट",
     subtitle: "इस ब्राउज़र के लिए छिपे हुए टेस्ट टूल्स।",
+    signedInFree: "मुफ़्त खाते में साइन इन है",
+    cardsCreated: "कम से कम 5 कार्ड बनाए गए",
+    withoutTrial: "मुफ़्त ट्रायल के बिना",
+    activePreview: "5 मिनट का प्रीव्यू",
+    expiredPreview: "प्रीव्यू खत्म हो गया",
     toolsGroupTitle: "टूल्स",
     animations: {
       title: "ऐनिमेशन",

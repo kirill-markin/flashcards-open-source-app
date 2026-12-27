@@ -151,8 +151,6 @@ const ltCatalog: TranslationCatalog = {
     close: "Uždaryti",
     back: "Atgal",
     limitTitle: "Pasiektas DI žinučių limitas",
-    previewOffer: "Premium pasiūlymo peržiūra",
-    previewAi: "DI limito peržiūra",
     previewNoPurchase: "Bandymo režimas: pirkimas nebus atliktas ir mokestis nebus taikomas.",
     retryManually: "Grįžkite į pokalbį ir vėl išsiųskite žinutę, kai būsite pasiruošę. Rakto nustatymai išsaugomi automatiškai.",
   },
@@ -764,6 +762,11 @@ const ltCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Bandymai",
     subtitle: "Paslėpti šios naršyklės bandymų įrankiai.",
+    signedInFree: "Prisijungta su nemokama paskyra",
+    cardsCreated: "Sukurtos bent 5 kortelės",
+    withoutTrial: "Be nemokamo bandomojo laikotarpio",
+    activePreview: "5 minučių peržiūra",
+    expiredPreview: "Peržiūra baigėsi",
     toolsGroupTitle: "Įrankiai",
     animations: {
       title: "Animacijos",

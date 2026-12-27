@@ -151,8 +151,6 @@ const teCatalog: TranslationCatalog = {
     close: "మూసివేయి",
     back: "వెనుకకు",
     limitTitle: "AI సందేశాల పరిమితిని చేరుకున్నారు",
-    previewOffer: "Premium ఆఫర్ ప్రివ్యూ",
-    previewAi: "AI పరిమితి ప్రివ్యూ",
     previewNoPurchase: "పరీక్ష మోడ్: ఎటువంటి కొనుగోలు జరగదు మరియు మీకు ఎటువంటి ఛార్జీ విధించబడదు.",
     retryManually: "చాట్‌కు తిరిగి వెళ్లి, సిద్ధమైనప్పుడు సందేశాన్ని మళ్లీ పంపండి. మీ కీ సెట్టింగ్‌లు స్వయంచాలకంగా సేవ్ అవుతాయి.",
   },
@@ -757,6 +755,11 @@ const teCatalog: TranslationCatalog = {
   settingsTest: {
     title: "పరీక్ష",
     subtitle: "ఈ బ్రౌజర్ కోసం దాచిన పరీక్ష సాధనాలు.",
+    signedInFree: "ఉచిత ఖాతాలో సైన్ ఇన్ చేశారు",
+    cardsCreated: "కనీసం 5 కార్డ్‌లు సృష్టించబడ్డాయి",
+    withoutTrial: "ఉచిత ట్రయల్ లేకుండా",
+    activePreview: "5 నిమిషాల ప్రివ్యూ",
+    expiredPreview: "ప్రివ్యూ ముగిసింది",
     toolsGroupTitle: "సాధనాలు",
     animations: {
       title: "యానిమేషన్‌లు",

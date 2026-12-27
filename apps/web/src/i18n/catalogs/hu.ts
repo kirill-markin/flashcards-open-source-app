@@ -151,8 +151,6 @@ const huCatalog: TranslationCatalog = {
     close: "Bezárás",
     back: "Vissza",
     limitTitle: "Elérted az MI-üzenetek korlátját",
-    previewOffer: "Premium-ajánlat előnézete",
-    previewAi: "MI-korlát előnézete",
     previewNoPurchase: "Tesztmód: nem történik vásárlás, és nem számítunk fel díjat.",
     retryManually: "Térj vissza a csevegéshez, és küldd el újra az üzenetet, amikor készen állsz. A kulcsbeállítások automatikusan mentődnek.",
   },
@@ -757,6 +755,11 @@ const huCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Teszt",
     subtitle: "Rejtett tesztelőeszközök ehhez a böngészőhöz.",
+    signedInFree: "Bejelentkezve ingyenes fiókkal",
+    cardsCreated: "Legalább 5 kártya elkészült",
+    withoutTrial: "Ingyenes próbaidőszak nélkül",
+    activePreview: "5 perces előnézet",
+    expiredPreview: "Az előnézet lejárt",
     toolsGroupTitle: "Eszközök",
     animations: {
       title: "Animációk",

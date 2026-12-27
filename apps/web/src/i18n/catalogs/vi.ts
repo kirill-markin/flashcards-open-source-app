@@ -151,8 +151,6 @@ const viCatalog: TranslationCatalog = {
     close: "Đóng",
     back: "Quay lại",
     limitTitle: "Đã đạt giới hạn tin nhắn AI",
-    previewOffer: "Xem trước ưu đãi Premium",
-    previewAi: "Xem trước giới hạn AI",
     previewNoPurchase: "Chế độ thử nghiệm: không có giao dịch mua nào được thực hiện và bạn sẽ không bị tính phí.",
     retryManually: "Quay lại cuộc trò chuyện và gửi lại tin nhắn khi bạn sẵn sàng. Cài đặt khóa được lưu tự động.",
   },
@@ -757,6 +755,11 @@ const viCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Thử nghiệm",
     subtitle: "Các công cụ thử nghiệm ẩn cho trình duyệt này.",
+    signedInFree: "Đã đăng nhập bằng tài khoản miễn phí",
+    cardsCreated: "Đã tạo ít nhất 5 thẻ",
+    withoutTrial: "Không dùng thử miễn phí",
+    activePreview: "Xem trước trong 5 phút",
+    expiredPreview: "Đã kết thúc xem trước",
     toolsGroupTitle: "Công cụ",
     animations: {
       title: "Hoạt ảnh",

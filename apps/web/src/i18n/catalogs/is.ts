@@ -151,8 +151,6 @@ const isCatalog: TranslationCatalog = {
     close: "Loka",
     back: "Til baka",
     limitTitle: "Hámarki gervigreindarskilaboða náð",
-    previewOffer: "Forskoða Premium-tilboð",
-    previewAi: "Forskoða gervigreindarmörk",
     previewNoPurchase: "Prófunarhamur: engin kaup fara fram og ekkert verður rukkað.",
     retryManually: "Farðu aftur í spjallið og sendu skilaboðin aftur þegar þú ert tilbúin(n). Stillingar lykilsins vistast sjálfkrafa.",
   },
@@ -757,6 +755,11 @@ const isCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Prófun",
     subtitle: "Falin prófunartól fyrir þennan vafra.",
+    signedInFree: "Skráð inn á ókeypis reikning",
+    cardsCreated: "Að minnsta kosti 5 spjöld búin til",
+    withoutTrial: "Án ókeypis prufutíma",
+    activePreview: "5 mínútna forskoðun",
+    expiredPreview: "Forskoðun lokið",
     toolsGroupTitle: "Tól",
     animations: {
       title: "Hreyfimyndir",
