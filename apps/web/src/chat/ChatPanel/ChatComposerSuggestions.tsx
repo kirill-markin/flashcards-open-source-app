@@ -5,7 +5,8 @@ import { useI18n } from "../../i18n";
 import type { ChatComposerSuggestion } from "../../types";
 import { areComposerSuggestionsEqual } from "../sessionController/support/helpers";
 
-export function ChatComposerSuggestions({ suggestions, onSelect }: Readonly<{
+export function ChatComposerSuggestions({ isHiddenByInstructions, suggestions, onSelect }: Readonly<{
+  isHiddenByInstructions: boolean;
   suggestions: ReadonlyArray<ChatComposerSuggestion>;
   onSelect: (text: string) => void;
 }>): ReactElement {
@@ -20,6 +21,11 @@ export function ChatComposerSuggestions({ suggestions, onSelect }: Readonly<{
   }
 
   useLayoutEffect(() => {
+    if (isHiddenByInstructions) {
+      shown.current = [];
+      return;
+    }
+
     const element = row.current;
     if (element === null || typeof IntersectionObserver === "undefined"
       || areComposerSuggestionsEqual(shown.current, suggestions)) return;
@@ -42,7 +48,7 @@ export function ChatComposerSuggestions({ suggestions, onSelect }: Readonly<{
     observe();
     document.addEventListener("visibilitychange", observe);
     return stop;
-  }, [suggestions]);
+  }, [isHiddenByInstructions, suggestions]);
 
   return (
     <div
