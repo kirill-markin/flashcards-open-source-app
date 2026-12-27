@@ -1,13 +1,13 @@
 # Premium Offer
 
-These are the approved product rules for one release to everyone. Use them as the target
-for implementation and translations. The [entitlement contract](premium-entitlements.md)
-defines how clients and the server apply them.
-
 ## Plan name
 
-**Premium** is the monthly subscription. The separate one-time purchase is for permanent
-access to [custom styles](#style-settings) only. Review and sync are free for everyone.
+**Premium** is one subscription with two renewal periods. Review and sync stay free.
+The separate one-time purchase grants permanent access to [custom styles](#style-settings).
+
+Production keeps the existing monthly offer until the explicitly authorized
+[public cutover](subscription-store-metadata.md#public-cutover). Sandbox uses the new terms.
+The [entitlement contract](premium-entitlements.md) protects prior purchases.
 
 ## Price and products
 
@@ -20,8 +20,9 @@ Each person can send up to the listed number of Nibomo-funded in-app chat messag
 | --- | --- | --- | ---: | ---: |
 | Free | Free | Defaults and previews | 3 | 7 |
 | Styles only | $9.99 / $4.99 once | Permanent | 3 | 7 |
-| Premium, including an eligible trial | $6.99 / $3.49 per month after any trial | During Premium access | 1,000 | 1,000 |
-| Both purchases | One styles payment plus the monthly Premium price | Permanent, even after Premium ends | 1,000 during Premium, then 3 | 1,000 during Premium, then 7 |
+| Premium annual, including eligible trial | $31.99 / $15.99 per year | During Premium access | 100 | 100 |
+| Premium monthly, new terms | $6.99 / $3.49 per month | During Premium access | 100 | 100 |
+| Premium monthly, protected terms including trial | Existing monthly price | During Premium access | 1,000 | 1,000 |
 | [Early lifetime gift](#lifetime-is-a-gift) | Free, no renewal | Permanent | 1,000 | 1,000 |
 
 Both products unlock Theme, Accent color, Text on accent color, Review Animations,
@@ -31,8 +32,12 @@ Cancelling Premium stops renewal and keeps access through the paid period. A ref
 that revokes one purchase leaves the other purchase and any gift intact. See the
 [access rules](premium-entitlements.md#access-status).
 
-Premium renews monthly. Only [eligible subscribers](premium-entitlements.md#trials) get
-7 days free. The [monthly store products](subscription-store-metadata.md) stay the same.
+Annual renews once a year, paid in full up front. Only
+[eligible](premium-entitlements.md#trials) annual buyers get seven days free on the new
+terms. Monthly renews once a month and charges immediately. Until cutover, eligible
+monthly buyers still get seven days free and the protected allowance. Owning both
+products keeps styles permanently and follows the subscription's AI allowance until
+it ends, then the free allowance. No purchase adds a second message budget.
 
 ## The AI limit counts messages
 
@@ -106,6 +111,14 @@ upsell, crowns or preview prompts.
   else, including [their own key](#own-openai-key), external AI via MCP and returning to
   the draft to wait for the reset.
 
+Wherever Premium is offered on the new terms, show both periods. Preselect annual
+when available unless the person already chose a period. Keep that choice across
+refreshes and sign-in. Give the localized total and frequency the most prominence.
+The monthly equivalent of annual is the yearly total divided by 12. Show comparisons
+only from current quotes in the same currency and band. Compare the annual total
+with 12 monthly payments, omit nonpositive savings and keep both calculations
+secondary. Never present the equivalent as a monthly charge.
+
 Show a close action and “Continue free” immediately. Use neutral, localized wording. Before
 confirmation show the provider's actual total, payment frequency, renewal and cancellation
 terms where applicable, recovery options, terms and privacy links. Show the trial and first
@@ -113,9 +126,11 @@ charge date and amount only after confirming eligibility. Otherwise show today's
 Disable only the purchase whose price is missing and offer retry.
 
 Apple and Google supply localized prices and Restore Purchases. For Stripe, carry the web
-guest's choice and country through sign-in. Recheck access, price and trial eligibility before
-Checkout, confirm any changed price and skip payment for access already held. Web buyers
-recover access by signing in to the purchasing account.
+guest's product, period and country through sign-in. Recheck access, price and trial
+eligibility before Checkout, confirm any changed price and skip payment for access already held. Web buyers
+recover access by signing in to the purchasing account. Show current subscribers their
+provider's management action, including during trials and grace. Never sell another
+subscription to someone who already has Premium access.
 
 ## Style settings
 

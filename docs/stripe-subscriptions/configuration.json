@@ -45,6 +45,24 @@
       "unitAmount": 349,
       "interval": "month",
       "taxBehavior": "inclusive"
+    },
+    "annualPrice": {
+      "currency": "usd",
+      "unitAmount": 3199,
+      "interval": "year",
+      "intervalCount": 1,
+      "usageType": "licensed",
+      "taxBehavior": "inclusive",
+      "lookupKey": "nibomo_premium_annual"
+    },
+    "discountedAnnualPrice": {
+      "currency": "usd",
+      "unitAmount": 1599,
+      "interval": "year",
+      "intervalCount": 1,
+      "usageType": "licensed",
+      "taxBehavior": "inclusive",
+      "lookupKey": "nibomo_premium_annual_discounted_usd"
     }
   },
   "stylesCatalog": {
@@ -168,6 +186,8 @@
         "eventTypesSource": "../../apps/backend/src/billing/stripe/state.ts"
       },
       "discountedPriceId": "price_1UWZpMCVkVWAch1VvqKgvUc1",
+      "annualPriceId": "price_1UrNN6CVkVWAch1VLV6euUsc",
+      "discountedAnnualPriceId": "price_1UrNN7CVkVWAch1VxqEH2hS6",
       "styles": {
         "productId": "prod_VpmBDMer4aqN1G",
         "defaultPriceId": "price_1Uo6dFCVkVWAch1V1OhXqKky",
@@ -244,6 +264,8 @@
         "eventTypesSource": "../../apps/backend/src/billing/stripe/state.ts"
       },
       "discountedPriceId": "price_1UWZpNE3K3xV54NrDlTNJoIl",
+      "annualPriceId": "price_1UrNN8E3K3xV54Nr6TU14bNh",
+      "discountedAnnualPriceId": "price_1UrNN9E3K3xV54NrxuLYQkvG",
       "styles": {
         "productId": "prod_VpmB3GtkKWJ4N4",
         "defaultPriceId": "price_1Uo6dNE3K3xV54NrIBk8gp2o",
@@ -299,5 +321,9 @@
     "productTaxCode": "txcd_10105001",
     "sdkVersion": "23.0.1",
     "apiVersion": "2026-09-30.endive"
+  },
+  "annualPreparation": {
+    "priceReadbackVerified": true,
+    "existingProductsPreserved": true
   }
 }

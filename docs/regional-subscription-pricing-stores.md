@@ -1,18 +1,42 @@
 # Native-store regional subscription pricing
 
-Operating procedure for existing Apple and Google monthly subscriptions. Use the
-reviewed runbook on `main` after green `Repository static checks`, within the
-owner-authorized price operation. This file records no executed price changes.
-Each provider can be applied and verified independently; no mobile release is needed.
+Use reviewed `main` after green `Repository static checks` within an authorized catalog
+operation. Native prices follow the store account's storefront. The
+[regional policy](regional-subscription-pricing.md) owns the country bands.
 
-The [regional policy](regional-subscription-pricing.md) owns the country bands;
-its [country lists](../apps/backend/src/billing/regionalPricing/countries.json) are
-canonical. Keep the existing products, monthly period, Premium entitlement and
-seven-day trial. Native prices follow the store account's storefront, not a web
-country selector. App publication and purchase acceptance remain separate gates in
-[Apple subscriptions](apple-subscriptions.md) and [Google Play subscriptions](google-play-subscriptions.md).
+## Annual catalog preflight
 
-## Capture the baseline and preview
+Follow the [public cutover](subscription-store-metadata.md#public-cutover) separately from
+the monthly repricing procedure below. Leave monthly prices, trial, legacy cohorts,
+localizations and availability untouched during staging.
+
+1. Capture the [baseline and evidence table](#capture-the-baseline-and-preview) for both stores. Confirm the
+   [product identities](subscription-store-metadata.md#product-configuration), including
+   the existing Apple group and level, and the complete monthly market set. The latest
+   planning input has 174 Play monthly regional configs. Count explicit rows separately
+   from other-regions settings and reconcile differences against fresh reads.
+2. Use the US annual anchor from the [offer table](premium-offer.md#price-and-products).
+   Obtain Apple's annual subscription price-point equalizations and Play's regional
+   conversions for that anchor. Use those local full prices for full-price markets and
+   select the nearest permitted price to half the full local amount for discounted
+   ones, targeting USD 15.99 in discounted USD markets. Record rounding differences.
+   Never multiply monthly by 12 or discount a discounted amount again.
+3. Preview each annual market against verified availability, currency, tax basis,
+   mapped band, provider point or amount, and matching one-week offer eligibility.
+   Stop on unmapped or conflicting markets, missing or ambiguous prices, unintended
+   future-region enrollment, an existing schedule conflict or any change to monthly.
+   Do not expand sales into unverified markets.
+4. Save only authorized draft changes, then read back the plan, prices, trial regions,
+   state and unchanged baseline. Use the [Apple](apple-subscriptions.md#annual-subscription)
+   and [Play](google-play-subscriptions.md#annual-base-plan) release checks for activation.
+   Keep the same evidence for the fresh active readback.
+
+## Monthly repricing only
+
+The following procedure changes regional prices under the existing monthly terms.
+It does not stage annual or change trial eligibility.
+
+### Capture the baseline and preview
 
 1. Read provider state through supported APIs first, using existing operator access;
    use the main Chrome session with existing logins for unsupported operations.
@@ -26,8 +50,8 @@ country selector. App publication and purchase acceptance remain separate gates 
 
 2. Capture all current and scheduled prices, currencies, availability, trial regions
    and eligibility, and preserved/legacy cohort prices before changing either store.
-   The planning inventory is 175 storefronts/regions per store; obtain the live list,
-   paginate API reads, and reconcile differences before proceeding. Apple's catalog
+   Obtain the live market list, paginate API reads and reconcile differences
+   before proceeding. Apple's catalog
    reads and credentials are in [Apple subscriptions](apple-subscriptions.md); Google's
    existing catalog can be read with Android Publisher `monetization.subscriptions.get`
    and `monetization.subscriptions.basePlans.offers.get`, where operator access permits.
@@ -62,7 +86,7 @@ trial/availability comparison, exceptions and provider confirmation. Keep creden
 account details, subscriber identities, purchase tokens and raw billing payloads out of
 shared evidence. An empty template or saved preview is not evidence of activation.
 
-## Apple: preview, apply and read back
+### Apple: preview, apply and read back
 
 Follow Apple's [subscription pricing procedure](https://developer.apple.com/help/app-store-connect/manage-subscriptions/manage-pricing-for-auto-renewable-subscriptions/).
 
@@ -86,7 +110,7 @@ Follow Apple's [subscription pricing procedure](https://developer.apple.com/help
    Record scheduled versus active status separately. A save is not proof that the
    lower price is already available; record any unverified storefront as pending.
 
-## Google: preview, apply and read back
+### Google: preview, apply and read back
 
 Use Google's [base-plan editor](https://support.google.com/googleplay/android-developer/answer/140504?hl=en)
 and [price-change rules](https://developer.android.com/google/play/billing/price-changes).
@@ -106,7 +130,7 @@ and [price-change rules](https://developer.android.com/google/play/billing/price
    that effect explicitly. Do not end a legacy cohort or invoke `migratePrices`;
    cohort migration requires a separate decision and operation.
 
-## Recovery and completion
+### Recovery and completion
 
 - Before saving, discard an incorrect preview. After an uncertain save, read fresh
   state before retrying; resume only missing rows from the original baseline.
