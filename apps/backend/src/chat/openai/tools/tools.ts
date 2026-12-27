@@ -8,6 +8,7 @@ import type {
   ProductAnalyticsDeviceType,
   ProductAnalyticsOsName,
 } from "../../../productAnalytics/catalog";
+import { setAgentToolWorkspaceId } from "../../../productAnalytics/serverFacts/agentToolCalls";
 import { captureCommittedContentWrite } from "../../../productAnalytics/serverFacts/contentWrites";
 import type { AiChatRunClientDevice } from "../../../productAnalytics/serverFacts/reviewAnswers";
 import { resolveAccessibleChatWorkspaceId } from "../../../server/requestContext";
@@ -124,6 +125,7 @@ export type ExecutedChatToolCall = Readonly<{
   persistOutputOnStop?: true;
   sqlTelemetry: SqlToolTelemetry | null;
   toolErrorClass: string | null;
+  errorCode?: string | null;
   /**
    * What the model receives in place of `output` during this run, such as the image `view_file` shows.
    * Stored replay items keep only its text (`stripViewedContentFromReplayItems`), so later turns see
@@ -571,10 +573,14 @@ function buildChatAgentToolContext(
     connectionId: chatSqlConnectionId,
     caller: null,
     sqlSurface: "chat-tool",
-    resolveWorkspaceId: async (explicitWorkspaceId) => dependencies.resolveAccessibleChatWorkspaceId(
-      { userId: context.userId, selectedWorkspaceId: context.workspaceId },
-      explicitWorkspaceId,
-    ),
+    resolveWorkspaceId: async (explicitWorkspaceId) => {
+      const workspaceId = await dependencies.resolveAccessibleChatWorkspaceId(
+        { userId: context.userId, selectedWorkspaceId: context.workspaceId },
+        explicitWorkspaceId,
+      );
+      setAgentToolWorkspaceId(workspaceId);
+      return workspaceId;
+    },
     actions: {
       runSqlQuery: async (sqlContext, sql) => dependencies.runChatSqlQuery(
         sqlContext,
@@ -787,6 +793,37 @@ export type ChatSandboxSqlCall = Readonly<{
   sqlTelemetry: SqlToolTelemetry;
 }>;
 
+function sandboxSqlToolName(kind: ChatSandboxSqlRequest["kind"]): string {
+  return kind === "batchStatus"
+    ? "sql_batch_status"
+    : kind === "query" ? SQL_QUERY_TOOL_SPEC.name : SQL_EXECUTE_TOOL_SPEC.name;
+}
+
+export function createChatSandboxSqlFailure(
+  request: ChatSandboxSqlRequest,
+  error: unknown,
+  startedAt: number,
+): ChatSandboxSqlCall {
+  if (error instanceof InactiveChatRunClaimError || error instanceof ChatRunClaimBusyError) {
+    throw error;
+  }
+  const { kind, sql, batchKey } = request;
+  const toolName = sandboxSqlToolName(kind);
+  if (kind === "batchStatus" && error instanceof HttpError
+    && (error.code === "QUERY_TIME_LIMIT_EXCEEDED" || error.code === "DATABASE_COMMIT_OUTCOME_UNKNOWN")
+  ) {
+    const statusError = new HttpError(
+      error.statusCode,
+      "The receipt check did not return a confirmed result. Retry tools.sql.batchStatus with the original key and byte-for-byte SQL.",
+      error.code === "QUERY_TIME_LIMIT_EXCEEDED" ? "CHAT_SANDBOX_SQL_BATCH_STATUS_TIMEOUT" : "CHAT_SANDBOX_SQL_BATCH_STATUS_UNCONFIRMED",
+      undefined,
+      error,
+    );
+    return createSqlToolFailure(toolName, sql, statusError, startedAt, undefined);
+  }
+  return createSqlToolFailure(toolName, sql, error, startedAt, kind === "execute" ? batchKey : undefined);
+}
+
 /**
  * A read answer above this would exceed Lambda's 6 MB response limit and reach the sandbox as an
  * opaque gateway error. Only a read is refused for it: a write has already committed by then.
@@ -806,9 +843,7 @@ export async function executeChatSandboxSqlCall(
   runClientDevice: AiChatRunClientDevice | null,
 ): Promise<ChatSandboxSqlCall> {
   const { kind, sql, workspaceId: explicitWorkspaceId, batchKey } = request;
-  const toolName = kind === "batchStatus"
-    ? "sql_batch_status"
-    : kind === "query" ? SQL_QUERY_TOOL_SPEC.name : SQL_EXECUTE_TOOL_SPEC.name;
+  const toolName = sandboxSqlToolName(kind);
   const startedAt = Date.now();
   try {
     const rawInput = explicitWorkspaceId === null ? { sql } : { sql, workspaceId: explicitWorkspaceId };
@@ -828,6 +863,7 @@ export async function executeChatSandboxSqlCall(
       { userId: claim.userId, selectedWorkspaceId: claim.workspaceId },
       batchKey === undefined ? parsed.workspaceId : undefined,
     );
+    setAgentToolWorkspaceId(workspaceId);
     if (kind === "batchStatus") {
       const status = await readChatSqlBatchStatus(claim, batchKey, sql);
       return {
@@ -885,22 +921,7 @@ export async function executeChatSandboxSqlCall(
 
     return { output, sqlTelemetry: createSqlToolSuccessTelemetry(result.data, startedAt) };
   } catch (error) {
-    if (error instanceof InactiveChatRunClaimError || error instanceof ChatRunClaimBusyError) {
-      throw error;
-    }
-    if (kind === "batchStatus" && error instanceof HttpError
-      && (error.code === "QUERY_TIME_LIMIT_EXCEEDED" || error.code === "DATABASE_COMMIT_OUTCOME_UNKNOWN")
-    ) {
-      const statusError = new HttpError(
-        error.statusCode,
-        "The receipt check did not return a confirmed result. Retry tools.sql.batchStatus with the original key and byte-for-byte SQL.",
-        error.code === "QUERY_TIME_LIMIT_EXCEEDED" ? "CHAT_SANDBOX_SQL_BATCH_STATUS_TIMEOUT" : "CHAT_SANDBOX_SQL_BATCH_STATUS_UNCONFIRMED",
-        undefined,
-        error,
-      );
-      return createSqlToolFailure(toolName, sql, statusError, startedAt, undefined);
-    }
-    return createSqlToolFailure(toolName, sql, error, startedAt, kind === "execute" ? batchKey : undefined);
+    return createChatSandboxSqlFailure(request, error, startedAt);
   }
 }
 
@@ -941,6 +962,7 @@ async function executeReadOnlyChatToolCall<Data>(
       stopReason: null,
       sqlTelemetry: null,
       toolErrorClass: serializeToolError(error).name,
+      errorCode: error instanceof HttpError ? error.code : null,
       modelContent: null,
     };
   }
@@ -993,6 +1015,7 @@ async function executeReviewChatToolCall(
       stopReason: null,
       sqlTelemetry: null,
       toolErrorClass: serializeToolError(error).name,
+      errorCode: error instanceof HttpError ? error.code : null,
       modelContent: null,
     };
   }
@@ -1043,6 +1066,7 @@ async function executeUploadMediaChatToolCall(
       output: createToolErrorResult(toolName, createChatToolErrorPayload(toolName, failure)),
       succeeded: false,
       toolErrorClass: failure.name,
+      errorCode: failure.code,
     };
   }
 }

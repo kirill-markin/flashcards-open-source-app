@@ -24,6 +24,7 @@ import type {
   productAnalyticsEventCatalog,
 } from "../catalog";
 import { productAnalyticsMaxEventAgeMs } from "../validation";
+import { drainAgentToolEffects, getAgentToolEffect, type AgentToolEffect } from "./agentToolCalls";
 import type { PostCommitAnalyticsBudget } from "./postCommitBudget";
 import {
   collectPostCommitFact,
@@ -155,7 +156,8 @@ export type ReviewAnswer = Readonly<{
 // Reporting inline would hold the product's hottest write path across a second database transaction
 // per answer, and a failed sync push, history import or guest merge could leave analytics rows for a
 // product transaction that rolled back. The shared lifecycle waits for the commit before draining.
-const collectedReviewAnswers = createPostCommitFactBuffer<ReviewAnswer>();
+type CollectedReviewAnswer = ReviewAnswer & Readonly<{ toolEffect: AgentToolEffect | null }>;
+const collectedReviewAnswers = createPostCommitFactBuffer<CollectedReviewAnswer>();
 
 /**
  * Records that this transaction appended one review event, to be reported once it commits.
@@ -182,7 +184,7 @@ const collectedReviewAnswers = createPostCommitFactBuffer<ReviewAnswer>();
  * any new caller, which is where a fifth review write path is caught.
  */
 export function collectReviewAnswer(executor: DatabaseExecutor, answer: ReviewAnswer): void {
-  collectPostCommitFact(collectedReviewAnswers, executor, answer);
+  collectPostCommitFact(collectedReviewAnswers, executor, { ...answer, toolEffect: getAgentToolEffect() });
 }
 
 /**
@@ -407,7 +409,7 @@ async function resolveReviewAnswerReplicas(
 }
 
 function toReviewAnsweredEvent(
-  answer: ReviewAnswer,
+  answer: CollectedReviewAnswer,
   recordedAt: Date,
   platform: ProductAnalyticsPlatform | null,
   osName: ProductAnalyticsOsName | null,
@@ -423,6 +425,7 @@ function toReviewAnsweredEvent(
     // under that same id.
     eventId: deriveServerDerivedProductAnalyticsEventId("review_answered", [answer.reviewEventId]),
     eventName: "review_answered",
+    requestId: answer.toolEffect?.requestId ?? null,
     occurredAt: resolveReviewAnsweredOccurredAt(answer.reviewedAtClient, serverAnchor),
     // When the backend learned of the answer, kept apart from occurredAt so the device skew and the
     // offline interval stay recoverable as the difference between the two - which is the whole
@@ -445,10 +448,7 @@ function toReviewAnsweredEvent(
     // mapped account", silently excludes every review_answered row.
     userId: answer.reviewedByUserId,
     subjectUserId: answer.reviewedByUserId,
-    // The guest session behind the review is an auth-layer value no review write path sees. A
-    // guest's rows stay identifiable as one actor through subject_user_id above, so what is lost
-    // here is the guest/account split on the row itself, not the attribution.
-    guestSessionId: null,
+    guestSessionId: answer.toolEffect?.guestSessionId ?? null,
     workspaceId: answer.workspaceId,
     anonymousId: null,
     // Derived from sync.workspace_replicas for the replica that recorded the review and resolved
@@ -551,9 +551,9 @@ function reportAbandonedReviewAnswers(
  * firing instead of as a producer that stopped working.
  */
 function dropAutomationReviewAnswers(
-  answers: ReadonlyArray<ReviewAnswer>,
+  answers: ReadonlyArray<CollectedReviewAnswer>,
   attributionByReplicaId: ReadonlyMap<string, ReviewAnswerReplicaAttribution>,
-): ReadonlyArray<ReviewAnswer> {
+): ReadonlyArray<CollectedReviewAnswer> {
   const reportable = answers.filter(
     (answer) => attributionByReplicaId.get(answer.replicaId)?.isAutomation !== true,
   );
@@ -690,10 +690,7 @@ export async function runTransactionReportingReviewAnswers<Result>(
   return runTransactionWithPostCommitDrain(
     openTransaction,
     body,
-    async (committed) => emitCollectedReviewAnswers(
-      committed.executor,
-      budget,
-      aiChatClient,
-    ),
+    (committed) => drainAgentToolEffects(budget, (sharedBudget) =>
+      emitCollectedReviewAnswers(committed.executor, sharedBudget, aiChatClient)),
   );
 }

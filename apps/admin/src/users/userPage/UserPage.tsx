@@ -75,7 +75,7 @@ export function UserPage(props: Readonly<{
           />
         );
       case "activity":
-        return <ActivityTab config={config} userId={userId} onNavigate={props.onNavigate} onTerminalAdminError={onTerminalAdminError} />;
+        return <ActivityTab isActive={props.tab === "activity"} config={config} userId={userId} onNavigate={props.onNavigate} onTerminalAdminError={onTerminalAdminError} />;
       case "chats":
         return (
           <ChatsTab

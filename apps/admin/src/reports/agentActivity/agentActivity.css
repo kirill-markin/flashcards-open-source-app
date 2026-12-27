@@ -1,0 +1,43 @@
+.agent-controls,
+.agent-controls > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.agent-controls {
+  gap: 12px 28px;
+}
+
+.agent-controls .filter-button {
+  width: auto;
+}
+
+.agent-controls [aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent-strong);
+}
+
+.agent-table + .agent-table {
+  margin-top: 24px;
+}
+
+.agent-table .funnel-group-table thead th:nth-child(2) {
+  text-align: right;
+}
+
+.agent-drilldown {
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  font: inherit;
+  cursor: pointer;
+}
+
+.agent-drilldown:hover {
+  text-decoration: underline;
+}

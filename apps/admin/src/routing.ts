@@ -10,6 +10,7 @@ export const analyticsAreas = [
   "general",
   "audience",
   "ai-usage",
+  "agent-activity",
 ] as const;
 
 export type AnalyticsArea = (typeof analyticsAreas)[number];
@@ -27,6 +28,7 @@ export const analyticsAreaLabels: Readonly<Record<AnalyticsArea, string>> = {
   "study-depth": "Study depth",
   audience: "Audience",
   "ai-usage": "Study vs AI",
+  "agent-activity": "Agent activity",
 };
 
 /** The Level 1 charts that have a Details page, by the slug of its path. */

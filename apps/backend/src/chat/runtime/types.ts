@@ -73,6 +73,7 @@ export type StartPersistedChatRunParams = Readonly<{
    * account kind the route enforced with, not ask the identity tables a question of its own.
    */
   initiatingAuthIsSignedIn: boolean;
+  initiatingGuestSessionId: string | null;
   /**
    * The person's own OpenAI key when the turn was sent with one: every model call and card image of the run
    * is paid with it, its usage facts are marked as user-supplied, and no follow-up suggestions are generated.

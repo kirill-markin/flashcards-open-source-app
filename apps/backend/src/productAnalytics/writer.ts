@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
+import { lockAccountLifecyclesInExecutor } from "../auth/userIdentities";
 import { sampleInstallationCountryInTransaction } from "./installationCountry";
 import { applyUserDatabaseScopeInExecutor, type DatabaseExecutor } from "../database";
-import { getDatabaseUrl } from "../database/config";
+import { getDatabaseUrl, getDatabaseUrlWithAbortSignal } from "../database/config";
+import { resolvePostgresPoolUntilDeadline } from "../database/deadline";
 import {
   getDatabaseErrorFields,
   logDatabasePoolError,
@@ -30,9 +32,11 @@ import type {
 // The analytics writer owns its own small pool so an analytics spike can never starve product
 // requests of database connections. Events are written on the request that carried them: a Lambda
 // container is frozen and killed unpredictably, so an in-memory buffer between invocations would
-// lose data silently. Client-side batching is the only batching.
+// lose data silently.
 const analyticsPoolMaxConnections = 4;
 const analyticsPoolConnectionTimeoutMs = 2_000;
+const analyticsStatementTimeoutSeconds = 2;
+export const analyticsWriteAllowanceMs = analyticsPoolConnectionTimeoutMs + analyticsStatementTimeoutSeconds * 1_000;
 
 // pg-pool answers a failed acquisition with a bare Error carrying no code and no SQLSTATE, so it
 // matches nothing isTransientDatabaseError recognises and would otherwise reach a caller as an
@@ -243,12 +247,14 @@ const upsertInstallationProfileSql = `
 
 let analyticsPool: pg.Pool | undefined;
 
-async function getAnalyticsPool(): Promise<pg.Pool> {
+async function getAnalyticsPool(timing?: Readonly<{ signal: AbortSignal; deadlineAtMs: number }>): Promise<pg.Pool> {
   if (analyticsPool !== undefined) {
     return analyticsPool;
   }
 
-  const connectionString = await getDatabaseUrl();
+  const connectionString = timing === undefined
+    ? await getDatabaseUrl()
+    : await getDatabaseUrlWithAbortSignal(timing.signal, timing.deadlineAtMs);
   if (analyticsPool !== undefined) {
     return analyticsPool;
   }
@@ -333,9 +339,16 @@ async function connectAnalyticsClient(pool: pg.Pool): Promise<pg.PoolClient> {
   }
 }
 
-async function rollbackAnalyticsTransaction(client: pg.PoolClient): Promise<Error | null> {
+async function rollbackAnalyticsTransaction(
+  client: pg.PoolClient,
+  deadlineAtMs: number | undefined,
+): Promise<Error | null> {
   try {
-    await client.query("ROLLBACK");
+    // After an error pg may queue ROLLBACK until ReadyForQuery, even during pool eviction.
+    const rollback = deadlineAtMs === undefined
+      ? "ROLLBACK"
+      : { text: "ROLLBACK", query_timeout: Math.max(1, deadlineAtMs - Date.now()) };
+    await client.query(rollback);
     return null;
   } catch (rollbackError) {
     return rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError));
@@ -356,23 +369,43 @@ function buildInsertParameters<Row extends ProductAnalyticsEventRow>(
 // connection while the request that carried it waits.
 async function runAnalyticsWrite<Result>(
   write: (client: pg.PoolClient) => Promise<Result>,
+  transportDeadlineAtMs?: number,
 ): Promise<Result> {
-  const pool = await getAnalyticsPool();
+  const deadlineAtMs = transportDeadlineAtMs === undefined
+    ? undefined
+    : Math.min(transportDeadlineAtMs, Date.now() + analyticsWriteAllowanceMs);
+  const pool = deadlineAtMs === undefined
+    ? await getAnalyticsPool()
+    : await resolvePostgresPoolUntilDeadline(
+      deadlineAtMs - analyticsPoolConnectionTimeoutMs,
+      (signal) => getAnalyticsPool({ signal, deadlineAtMs }),
+    );
   assertAnalyticsPoolCapacity(pool);
 
   const client = await connectAnalyticsClient(pool);
+  if (deadlineAtMs !== undefined && Date.now() >= deadlineAtMs) {
+    client.release();
+    throw new Error("Analytics write deadline expired during checkout.");
+  }
+  // PostgreSQL's statement timeout cannot bound client round trips or a stalled COMMIT.
+  let expired = false;
+  const timer = deadlineAtMs === undefined ? undefined : setTimeout(() => {
+    expired = true;
+    client.release(true);
+  }, deadlineAtMs - Date.now());
   let releaseError: Error | null = null;
   try {
     await client.query("BEGIN");
-    await client.query("SET LOCAL statement_timeout = '2s'");
+    await client.query(`SET LOCAL statement_timeout = '${analyticsStatementTimeoutSeconds}s'`);
     const writeResult = await write(client);
     await client.query("COMMIT");
     return writeResult;
   } catch (error) {
-    releaseError = await rollbackAnalyticsTransaction(client);
+    if (!expired) releaseError = await rollbackAnalyticsTransaction(client, deadlineAtMs);
     throw toDatabaseBoundaryError(error);
   } finally {
-    client.release(releaseError === null ? undefined : releaseError);
+    clearTimeout(timer);
+    if (!expired) client.release(releaseError === null ? undefined : releaseError);
   }
 }
 
@@ -494,25 +527,25 @@ function assertProductAnalyticsRowMatchesCatalog(row: ProductAnalyticsEventRow):
 
 // Match the guest lifecycle's user-settings -> session lock order. A linked guest keeps its
 // user_settings row after account deletion, so its revoked session must also be checked here.
-async function lockInstallationOwnerInTransaction(
-  client: pg.PoolClient,
-  installation: Pick<ProductAnalyticsInstallationObservation, "userId" | "guestSessionId">,
+async function lockAnalyticsOwnerInTransaction(
+  client: DatabaseExecutor,
+  owner: Pick<ProductAnalyticsInstallationObservation, "userId" | "guestSessionId">,
 ): Promise<void> {
-  await applyUserDatabaseScopeInExecutor(client, { userId: installation.userId });
-  const owner = await client.query(
+  await applyUserDatabaseScopeInExecutor(client, { userId: owner.userId });
+  const profile = await client.query(
     "SELECT user_id FROM org.user_settings WHERE user_id = $1 FOR KEY SHARE",
-    [installation.userId],
+    [owner.userId],
   );
-  if (owner.rowCount !== 1) {
+  if (profile.rowCount !== 1) {
     throw new HttpError(403, "The analytics installation owner no longer exists.", "ANALYTICS_OWNER_DELETED");
   }
 
-  if (installation.guestSessionId !== null) {
+  if (owner.guestSessionId !== null) {
     const session = await client.query(
       `SELECT session_id FROM auth.guest_sessions
        WHERE ${activeGuestSessionOwnerPredicateSql}
        FOR SHARE`,
-      [installation.guestSessionId, installation.userId],
+      [owner.guestSessionId, owner.userId],
     );
     if (session.rowCount !== 1) {
       throw new HttpError(401, "Guest session is invalid.", "GUEST_AUTH_INVALID");
@@ -539,10 +572,60 @@ async function upsertInstallationProfileInTransaction(
   ]);
 }
 
+function isLiveToolFact(row: ServerProductAnalyticsEventRow): boolean {
+  return row.origin === "server" && (
+    row.eventName === "mcp_tool_called" || row.eventName === "agent_tool_called"
+    || (row.requestId !== null && (row.eventName === "card_created" || row.eventName === "review_answered"))
+  );
+}
+
+// The deletion event itself is emitted while its caller holds the account lock.
+async function lockToolFactOwner(
+  client: pg.PoolClient,
+  rows: ReadonlyArray<ServerProductAnalyticsEventRow>,
+  owner: ServerProductAnalyticsEventRow,
+): Promise<void> {
+  const { userId, guestSessionId } = owner;
+  if (userId === null || rows.some((row) => row.userId !== userId
+    || (isLiveToolFact(row) && row.guestSessionId !== guestSessionId))) {
+    throw new Error("Tool analytics require one authenticated owner per batch.");
+  }
+
+  // Share the original insert's two seconds across the lifecycle checks and the insert.
+  const deadline = Date.now() + analyticsStatementTimeoutSeconds * 1_000;
+  const armTimeout = async (): Promise<void> => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new Error("Tool analytics write deadline expired during owner validation.");
+    }
+    await client.query("SELECT set_config('statement_timeout', $1, true)", [String(remaining)]);
+  };
+  const executor: DatabaseExecutor = {
+    async query(text, params) {
+      await armTimeout();
+      return client.query(text, [...params]);
+    },
+  };
+  await lockAccountLifecyclesInExecutor(executor, [userId]);
+  const identity = await executor.query<{ guest_only: boolean }>(
+    `SELECT auth.assert_account_live($1),
+       EXISTS (SELECT 1 FROM auth.guest_sessions WHERE user_id = $1)
+         AND NOT EXISTS (SELECT 1 FROM auth.user_identities WHERE user_id = $1 AND provider_type = 'cognito')
+         AS guest_only`,
+    [userId],
+  );
+  if (guestSessionId === null && identity.rows[0]?.guest_only) {
+    throw new HttpError(401, "Tool analytics require the initiating guest session.", "GUEST_AUTH_INVALID");
+  }
+  await lockAnalyticsOwnerInTransaction(executor, { userId, guestSessionId });
+  await armTimeout();
+}
+
 // Returns the number of rows actually stored. A redelivered batch conflicts on event_id and stores
 // nothing, so a smaller number than the input length means the events were already ingested.
 export async function insertProductAnalyticsEvents(
   rows: ReadonlyArray<ServerProductAnalyticsEventRow>,
+  transportDeadlineAtMs?: number,
 ): Promise<number> {
   if (rows.length === 0) {
     return 0;
@@ -554,7 +637,13 @@ export async function insertProductAnalyticsEvents(
     assertProductAnalyticsRowMatchesCatalog(row);
   }
 
-  return runAnalyticsWrite((client) => insertEventRowsInTransaction(client, rows));
+  return runAnalyticsWrite(async (client) => {
+    const owner = rows.find(isLiveToolFact);
+    if (owner !== undefined) {
+      await lockToolFactOwner(client, rows, owner);
+    }
+    return insertEventRowsInTransaction(client, rows);
+  }, transportDeadlineAtMs);
 }
 
 // The credential-free collector's write.
@@ -639,7 +728,7 @@ export async function insertProductAnalyticsClientBatch(
 
   return runAnalyticsWrite(async (client) => {
     if (installation !== null) {
-      await lockInstallationOwnerInTransaction(client, installation);
+      await lockAnalyticsOwnerInTransaction(client, installation);
     } else {
       // Missing installation metadata must not let a revoked guest persist event locales.
       const guestRow = rows.find((row) => row.authTransport === "guest");
@@ -647,7 +736,7 @@ export async function insertProductAnalyticsClientBatch(
         if (guestRow.userId === null || guestRow.guestSessionId === null) {
           throw new HttpError(401, "Guest session is invalid.", "GUEST_AUTH_INVALID");
         }
-        await lockInstallationOwnerInTransaction(client, {
+        await lockAnalyticsOwnerInTransaction(client, {
           userId: guestRow.userId,
           guestSessionId: guestRow.guestSessionId,
         });

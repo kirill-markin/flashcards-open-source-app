@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Context } from "hono";
 import { completeServerCardAdditionOnboardingInExecutor } from "../../cards/additionOnboarding";
 import { insertImportedCardInExecutor } from "../../cards/snapshotWrites";
+import { runWithChatToolCall } from "../../chat/openai/tools/toolAnalytics";
 import { getActiveChatRunClientDeviceWithExecutor } from "../../chat/runs";
 import {
   ChatRunClaimBusyError,
@@ -18,6 +19,7 @@ import {
 } from "../../productAnalytics/serverFacts/contentWrites";
 import { buildAnkiCardSchedule } from "../../scheduling/ankiImport";
 import { getWorkspaceSchedulerConfig } from "../../scheduling/workspaceSettings";
+import { agentToolDeadlineAtMs } from "../../server/agentToolDeadline";
 import type { AppEnv } from "../../server/app";
 import { parseJsonBodyWithByteLimit } from "../../server/requestParsing";
 import { HttpError } from "../../shared/errors";
@@ -46,6 +48,16 @@ type AnkiImportedCard = Readonly<{ sourceCardId: number; cardId: string; created
 
 function createInactiveRunError(): HttpError {
   return new HttpError(403, "The chat run is no longer active", "CHAT_SANDBOX_ANKI_IMPORT_RUN_INACTIVE");
+}
+
+function rethrowClaimError(error: unknown): never {
+  if (error instanceof InactiveChatRunClaimError) {
+    throw createInactiveRunError();
+  }
+  if (error instanceof ChatRunClaimBusyError) {
+    throw new HttpError(409, "The chat session is busy. Retry the same Anki batch when it settles.", "CHAT_SANDBOX_ANKI_IMPORT_CLAIM_BUSY");
+  }
+  throw error;
 }
 
 async function requireActiveRun(executor: DatabaseExecutor, capability: ChatSandboxSqlCapability): Promise<void> {
@@ -136,14 +148,18 @@ export async function handleAnkiImportRequest(context: Context<AppEnv>): Promise
     });
     return context.json({ ok: true, ...inspection });
   }
-  const cards = await writeAnkiImportBatch(capability, input).catch((error: unknown) => {
-    if (error instanceof InactiveChatRunClaimError) {
-      throw createInactiveRunError();
-    }
-    if (error instanceof ChatRunClaimBusyError) {
-      throw new HttpError(409, "The chat session is busy. Retry the same Anki batch when it settles.", "CHAT_SANDBOX_ANKI_IMPORT_CLAIM_BUSY");
-    }
-    throw error;
+  // Resolve the actor without locking ahead of the receipt. The write still fences the claim at commit.
+  const actor = await transactionWithWorkspaceScope(capability, (executor) =>
+    readActiveChatRunClaimWithoutRowLocksWithExecutor(executor, capability)).catch(rethrowClaimError);
+  const { cards } = await runWithChatToolCall(agentToolDeadlineAtMs(context.env), actor, {
+    userId: capability.userId,
+    workspaceId: capability.workspaceId,
+    platform: actor.platform,
+    transportRequestId: context.get("requestId"),
+    tool: "sandbox_anki_import",
+  }, async () => {
+    const cards = await writeAnkiImportBatch(capability, input).catch(rethrowClaimError);
+    return { cards, succeeded: true, sqlTelemetry: null };
   });
   return context.json({ ok: true, cards });
 }

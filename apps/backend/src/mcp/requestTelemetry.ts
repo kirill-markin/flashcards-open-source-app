@@ -49,35 +49,23 @@ export function serializeMcpToolCallArguments(validatedInput: unknown): string {
   return cutHeadAtCodePoint(JSON.stringify(validatedInput), MAX_MCP_TOOL_CALL_ARGUMENTS_CHARS);
 }
 
-function readCallToolName(payload: unknown): string | null {
-  if (typeof payload !== "object" || payload === null) {
-    return null;
+export function inspectMcpToolAttempts(payload: unknown): Readonly<{ count: number; name: string | null }> {
+  const messages: ReadonlyArray<unknown> = Array.isArray(payload) ? payload : [payload];
+  let count = 0;
+  let name: string | null = null;
+  for (const message of messages) {
+    if (typeof message !== "object" || message === null || !("method" in message) || message.method !== "tools/call") {
+      continue;
+    }
+    count += 1;
+    if (count === 1 && "params" in message) {
+      const params = message.params;
+      if (typeof params === "object" && params !== null && "name" in params && typeof params.name === "string") {
+        name = normalizeMcpTelemetryValue(params.name);
+      }
+    }
   }
-
-  const message = payload as Readonly<{ method?: unknown; params?: unknown }>;
-  if (message.method !== "tools/call") {
-    return null;
-  }
-
-  const params = message.params;
-  if (typeof params !== "object" || params === null) {
-    return null;
-  }
-
-  const toolName = (params as Readonly<{ name?: unknown }>).name;
-  return normalizeMcpTelemetryValue(typeof toolName === "string" ? toolName : null);
-}
-
-export function readCallToolNameFromPayload(payload: unknown): string | null {
-  if (Array.isArray(payload)) {
-    const messages: ReadonlyArray<unknown> = payload;
-    return messages.reduce<string | null>(
-      (lastToolName, message) => readCallToolName(message) ?? lastToolName,
-      null,
-    );
-  }
-
-  return readCallToolName(payload);
+  return { count, name: count === 1 ? name : null };
 }
 
 export async function inspectMcpRequestBody(request: Request): Promise<unknown> {
@@ -91,7 +79,7 @@ export async function inspectMcpRequestBody(request: Request): Promise<unknown> 
 }
 
 export async function readCallToolNameFromRequestBody(request: Request): Promise<string | null> {
-  return readCallToolNameFromPayload(await inspectMcpRequestBody(request));
+  return inspectMcpToolAttempts(await inspectMcpRequestBody(request)).name;
 }
 
 /**

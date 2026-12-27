@@ -78,6 +78,7 @@ function createGeneratedImageResult(
   return {
     output: JSON.stringify({ tool: GENERATED_IMAGE_TOOL_NAME, ...payload }),
     ...execution,
+    ...(typeof payload.code === "string" && { errorCode: payload.code }),
     sqlTelemetry: null,
     toolErrorClass: null,
     modelContent: null,

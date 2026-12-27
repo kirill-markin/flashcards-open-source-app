@@ -318,6 +318,7 @@ export const analyticsFilterFieldsByArea: Readonly<
   "study-depth": studyDepthAnalyticsFilterFields,
   audience: userScopedAnalyticsFilterFields,
   "ai-usage": aiUsageAnalyticsFilterFields,
+  "agent-activity": ["dateRange", "users", "eventPlatforms", "minimumEventCounts", "connectionCountries", "appUiLanguages"],
 };
 
 // The wordings of the user-scoped areas, read through `getAnalyticsFilterFieldLabel` below rather
@@ -599,6 +600,9 @@ const analyticsFilterFieldExplanationOverridesByArea: Readonly<
   "study-depth": studyDepthAnalyticsFilterFieldExplanations,
   audience: audienceAnalyticsFilterFieldExplanations,
   "ai-usage": aiUsageAnalyticsFilterFieldExplanations,
+  "agent-activity": {
+    eventPlatforms: "MCP and REST use Agent API. In-app AI uses the recorded app platform or Unresolved. The coverage table uses each action’s own platform.",
+  },
 };
 
 /** What one filter means in one area, because the same field can count people or site visits. */
@@ -647,6 +651,7 @@ const analyticsFilterFieldLabelOverridesByArea: Readonly<
   "study-depth": { dateRange: "First review of the person" },
   audience: {},
   "ai-usage": aiUsageAnalyticsFilterFieldLabels,
+  "agent-activity": {},
 };
 
 /** What one filter is called in one area, for the reason the explanation accessor above exists. */

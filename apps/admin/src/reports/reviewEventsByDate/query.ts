@@ -20,6 +20,7 @@ import {
   isCohortOrPlatformNarrowed,
 } from "../../filters/filterSql";
 import { escapeSqlStringLiteral } from "../../sql";
+import { buildAgentActionSourceSql, buildAgentFactFilterSql } from "../agentActivity/activitySql";
 import {
   assertIsString,
   assertValidDateRange,
@@ -151,6 +152,13 @@ export function buildReviewEventsByDateAvailableRangeSql(): string {
     "            FROM analytics.product_events_resolved AS resolved",
     "            WHERE resolved.event_name = 'friendship_created'",
     "          ),",
+    ...["mcp_tool_called", "agent_tool_called", "card_created"].map((name) =>
+      `          (SELECT MIN(resolved.occurred_at)
+            FROM analytics.product_events_resolved AS resolved
+            WHERE resolved.event_name = '${name}'
+              AND ${buildAgentFactFilterSql("resolved")}
+              AND resolved.actor_id IS NOT NULL${name === "card_created" ? ` AND ${buildAgentActionSourceSql("resolved")}` : ""}),`
+    ),
     // `0121` reconstructed this event's history back past the first review, so this is normally the
     // subquery that decides the available range.
     "          (",

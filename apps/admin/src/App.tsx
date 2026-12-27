@@ -34,6 +34,7 @@ import {
 } from "./filters/optionsQuery";
 import { MessagePage } from "./navigation/MessagePage";
 import { NotFoundPage } from "./navigation/NotFoundPage";
+import { parseAgentControls, withAgentControlSearchParams } from "./reports/agentActivity/agentActivityUrl";
 import {
   parseAiUsageControls,
   withAiUsageControlSearchParams,
@@ -177,6 +178,10 @@ function buildAreaSearchParams(
       parseFunnelAnchorStepId(currentSearchParams, anchor),
     );
     return withReportPeriodSearchParams(anchoredSearchParams, parseReportPeriodSearchParams(currentSearchParams));
+  }
+
+  if (route.kind === "analyticsArea" && route.area === "agent-activity") {
+    return withAgentControlSearchParams(filterSearchParams, parseAgentControls(currentSearchParams));
   }
 
   if (route.kind === "analyticsArea" && route.area === "ai-usage") {

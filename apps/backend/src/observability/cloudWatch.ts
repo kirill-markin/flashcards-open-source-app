@@ -1,3 +1,4 @@
+import { getAgentToolCallId } from "../productAnalytics/serverFacts/agentToolContext";
 import {
   sanitizeBackendTelemetryValue,
   type SanitizedTelemetryValue,
@@ -8,9 +9,17 @@ import type {
 } from "./sentry/events";
 import { sanitizeInternalErrorText } from "./sentry/redaction";
 
+// Only records that can also appear in historical tool imports need the live invocation ID.
+const toolObservations = new Set<BackendLogEvent["action"]>([
+  "agent_sql", "chat_sandbox_sql", "chat_sandbox_command", "chat_view_file", "chat_web_search_failed",
+  "generated_card_image_provider_complete", "generated_card_image_provider_failed",
+  "generated_card_image_provider_outcome_unknown",
+]);
+
 export function createCloudWatchRecord(
   event: BackendLogEvent,
 ): SanitizedTelemetryValue {
+  const agentToolCallId = toolObservations.has(event.action) ? getAgentToolCallId() : null;
   const errorContext = "error" in event ? getBackendErrorLogDetails(event.error) : {};
   const message = "message" in event ? { message: event.message } : {};
   return sanitizeBackendTelemetryValue({
@@ -18,6 +27,7 @@ export function createCloudWatchRecord(
     action: event.action,
     ...event.scope,
     ...event.details,
+    ...(agentToolCallId !== null && { agentToolCallId }),
     ...message,
     ...errorContext,
   });
