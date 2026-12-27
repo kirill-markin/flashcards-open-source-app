@@ -19,33 +19,37 @@ struct WorkspaceAIImportView: View {
         self.stagingTask != nil || self.dropTask != nil
     }
 
-    private var hasInput: Bool {
-        switch self.source.input {
-        case .files:
-            return self.selectedFiles.isEmpty == false
-        case .pastedText:
-            return self.pastedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    private var quizletText: String? {
+        guard self.source == .quizlet, !self.pastedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
         }
+        return self.pastedText
+    }
+
+    private var attachmentCount: Int {
+        self.selectedFiles.count + (self.quizletText == nil ? 0 : 1)
+    }
+
+    private var canStartImport: Bool {
+        !self.isBusy && self.navigation.aiImportRequest == nil && (1...aiChatMaximumUploadsPerTurn).contains(self.attachmentCount)
     }
 
     private var importerContentTypes: [UTType] {
-        guard case .files(let extensions) = self.source.input else {
-            return []
-        }
-        return extensions.flatMap(aiChatFileImporterContentTypes(fileExtension:))
+        aiChatImporterContentTypes() + [.image]
     }
 
     var body: some View {
         List {
-            if let errorMessage = self.errorMessage {
+            if self.attachmentCount > aiChatMaximumUploadsPerTurn {
+                Text(aiChatTooManyUploadsMessage())
+                    .foregroundStyle(.red)
+            } else if let errorMessage = self.errorMessage {
                 Text(errorMessage)
                     .foregroundStyle(.red)
             }
 
-            switch self.source.input {
-            case .files:
-                self.filesSection
-            case .pastedText:
+            self.filesSection
+            if self.source == .quizlet {
                 self.pastedTextSection
             }
 
@@ -58,7 +62,7 @@ struct WorkspaceAIImportView: View {
                         Text(aiSettingsLocalized("settings.workspace.import.anki.start", "Start Import"))
                     }
                 }
-                .disabled(self.hasInput == false || self.isBusy || self.navigation.aiImportRequest != nil)
+                .disabled(!self.canStartImport)
             }
         }
         .listStyle(.insetGrouped)
@@ -131,7 +135,11 @@ struct WorkspaceAIImportView: View {
                 }
             }
         } footer: {
-            Text(self.source.localizedDescription)
+            Text(aiSettingsLocalizedFormat(
+                "settings.workspace.import.aiImport.filesHint",
+                "Attach up to %d files. You can mix formats. AI chat imports the cards into this workspace.",
+                aiChatMaximumUploadsPerTurn
+            ))
         }
     }
 
@@ -151,7 +159,10 @@ struct WorkspaceAIImportView: View {
         } header: {
             Text(label)
         } footer: {
-            Text(self.source.localizedDescription)
+            Text(aiSettingsLocalized(
+                "settings.workspace.import.aiImport.descriptionQuizlet",
+                "In Quizlet, open your set, choose Export, copy the text, and paste it here."
+            ))
         }
     }
 
@@ -160,7 +171,7 @@ struct WorkspaceAIImportView: View {
         do {
             let files = try result.get().map { url in
                 do {
-                    try validateAIImportFileExtension(fileName: url.lastPathComponent, source: self.source)
+                    try validateAIImportFileExtension(fileName: url.lastPathComponent)
                 } catch {
                     Analytics.track(
                         .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: aiChatSelectedFileSize(url: url)),
@@ -173,7 +184,7 @@ struct WorkspaceAIImportView: View {
             var selectedURLs = Set(self.selectedFiles.map(\.url))
             let addedFiles = files.filter { selectedURLs.insert($0.url).inserted }
             do {
-                try self.validateSelectionCount(count: self.selectedFiles.count + addedFiles.count)
+                try self.validateSelectionCount(adding: addedFiles.count)
             } catch {
                 for file in addedFiles {
                     Analytics.track(
@@ -195,10 +206,12 @@ struct WorkspaceAIImportView: View {
         }
     }
 
-    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard !self.isBusy, !providers.isEmpty else { return false }
+    private func handleDrop(_ items: [NSItemProvider]) -> Bool {
+        guard !self.isBusy else { return false }
+        let providers = items.filter(aiChatItemProviderCanMakeAttachment(itemProvider:))
+        guard !providers.isEmpty else { return false }
         do {
-            try self.validateSelectionCount(count: self.selectedFiles.count + providers.count)
+            try self.validateSelectionCount(adding: providers.count)
         } catch {
             for _ in providers {
                 Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .libraryImportSource)
@@ -207,12 +220,20 @@ struct WorkspaceAIImportView: View {
             return false
         }
 
-        let source = self.source
         let contentTypes = self.importerContentTypes
         let drops = providers.map { provider in
-            loadWorkspaceImportDrop(
+            let types = provider.registeredContentTypes
+            let candidates: [UTType]
+            if types.contains(where: { $0.conforms(to: .fileURL) }) {
+                candidates = types.filter(aiChatIsSupportedDocumentType(contentType:))
+            } else if provider.registeredContentTypesForOpenInPlace.isEmpty {
+                candidates = Array(types.prefix(1))
+            } else {
+                candidates = contentTypes
+            }
+            return loadWorkspaceImportDrop(
                 provider: provider,
-                contentTypes: contentTypes,
+                contentTypes: candidates,
                 onFailure: { error, url in
                     if !isRequestCancellationError(error: error) {
                         Analytics.track(
@@ -220,10 +241,9 @@ struct WorkspaceAIImportView: View {
                             screen: .libraryImportSource
                         )
                     }
-                }
-            ) { url, fileName in
-                try stageAIImportDropFile(url: url, fileName: fileName, source: source)
-            }
+                },
+                readFile: stageAIImportDropFile(url:fileName:)
+            )
         }
         let fileTask = Task.detached(priority: .userInitiated) {
             try await collectAIImportDropFiles(drops: drops)
@@ -261,8 +281,8 @@ struct WorkspaceAIImportView: View {
         )
     }
 
-    private func validateSelectionCount(count: Int) throws {
-        guard count <= aiChatMaximumUploadsPerTurn else {
+    private func validateSelectionCount(adding count: Int) throws {
+        guard self.attachmentCount + count <= aiChatMaximumUploadsPerTurn else {
             throw AIChatAttachmentLimitError.tooManyUploads
         }
     }
@@ -278,7 +298,7 @@ struct WorkspaceAIImportView: View {
     }
 
     private func startImport() {
-        guard !self.isBusy, self.navigation.aiImportRequest == nil, self.hasInput else {
+        guard self.canStartImport else {
             return
         }
         self.errorMessage = nil
@@ -291,21 +311,10 @@ struct WorkspaceAIImportView: View {
 
         let source = self.source
         let files = self.selectedFiles
-        let fileTask: Task<[AIChatAttachment], any Error>
-        switch source.input {
-        case .files:
-            let urls = files.map(\.url)
-            Analytics.track(.importStarted(source: .aiImport(source), fileCount: urls.count), screen: .libraryImportSource)
-            fileTask = Task.detached(priority: .userInitiated) {
-                try stageAIImportFiles(urls: urls, source: source)
-            }
-        case .pastedText(let fileName):
-            let text = self.pastedText
-            Analytics.track(.importStarted(source: .aiImport(source), fileCount: 1), screen: .libraryImportSource)
-            fileTask = Task.detached(priority: .userInitiated) {
-                let attachment = try stageAIImportPastedText(text: text, fileName: fileName)
-                return [attachment]
-            }
+        let text = self.quizletText
+        Analytics.track(.importStarted(source: .aiImport(source), fileCount: self.attachmentCount), screen: .libraryImportSource)
+        let fileTask = Task.detached(priority: .userInitiated) {
+            try stageAIImportFiles(urls: files.map(\.url), quizletText: text)
         }
         self.stagingTask = Task {
             defer { self.stagingTask = nil }
@@ -329,7 +338,10 @@ struct WorkspaceAIImportView: View {
                     id: UUID(),
                     accessContext: accessContext,
                     attachments: attachments,
-                    requestText: source.localizedRequestText
+                    requestText: aiSettingsLocalized(
+                        "settings.workspace.import.aiImport.requestOther",
+                        "Import cards from the attached files into this workspace."
+                    )
                 )
                 switch self.navigation.openAIImport(request: request) {
                 case .opened:
@@ -339,7 +351,7 @@ struct WorkspaceAIImportView: View {
                             self.trackFileAttached(file, sizeBytes: sizeBytes)
                         }
                     }
-                    if case .pastedText = source.input, let attachment = attachments.first,
+                    if text != nil, let attachment = attachments.last,
                        case .localFile(_, _, let sizeBytes) = attachment.payload {
                         Analytics.track(
                             .fileAttached(origin: .importData(.aiImport(source)), format: .txt, sizeBytes: sizeBytes),
