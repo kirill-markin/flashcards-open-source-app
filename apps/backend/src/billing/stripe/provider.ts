@@ -5,7 +5,7 @@ import { stripeCheckoutCustomText, stripeCheckoutParameters } from "./checkoutPr
 import { z } from "zod";
 import { loadStripeEnvironmentSecret, parseStripeBillingSecret } from "./config";
 import {
-  matchesStripeCatalogPrice, matchesStripeStylesCatalogPrice, stripeApiVersion, stripeCatalog,
+  matchesStripeCatalogPrice, matchesStripeStylesCatalogPrice, requireStripePremiumPrice, stripeApiVersion, stripeCatalog,
   stripeSubscriptionReturnUrl, type StripeCatalog,
 } from "./catalog";
 import {
@@ -111,7 +111,7 @@ export class StripeProvider {
   }
 
   async retrieveReservedPrice(priceId: string, deadlineAtMs?: number): Promise<Stripe.Price> {
-    const premium = this.#catalog.knownPrices.some((price) => price.priceId === priceId);
+    const premium = this.#catalog.premiumPrices.some((price) => price.priceId === priceId);
     requireMatch(premium || Object.values(this.#catalog.styles.prices).some((price) => price.priceId === priceId));
     const price = await callStripe("retrieve price", () => this.#client.prices.retrieve(priceId, {},
       priceReadOptions(deadlineAtMs)));
@@ -189,14 +189,25 @@ export class StripeProvider {
     const price = lines.data[0].price;
     if (price === null) throw new StripeBillingError("STRIPE_RESPONSE_INVALID", false,
       "Stripe Checkout returned no price.");
+    requireMatch(expectedPriceId === null || price.id === expectedPriceId);
     if (session.mode === "payment") {
       requireMatch(session.managed_payments?.enabled === true && session.subscription === null);
       this.requireStylesPrice(price);
     } else {
       requireMatch(session.mode === "subscription");
       this.requirePrice(price);
+      if (session.status === "complete" && session.subscription === null) {
+        throw new StripeBillingError("STRIPE_RESPONSE_INVALID", true,
+          "Stripe has not identified the completed Premium subscription. Retry Checkout reconciliation.");
+      }
+      if (session.subscription !== null) {
+        const subscription = typeof session.subscription === "string"
+          ? await this.retrieveSubscription(session.subscription, customerId)
+          : this.validateSubscription(session.subscription, customerId);
+        requireMatch(subscription.items.data[0].price.id === price.id
+          && (subscription.managed_payments?.enabled === true) === (session.managed_payments?.enabled === true));
+      }
     }
-    requireMatch(expectedPriceId === null || price.id === expectedPriceId);
     return { ...session, line_items: lines };
   }
 
@@ -234,7 +245,9 @@ export class StripeProvider {
   async listCheckouts(customerId: string): Promise<ReadonlyArray<Stripe.Checkout.Session>> {
     const sessions = await callStripe("list checkouts", async () => {
       const result: Array<Stripe.Checkout.Session> = [];
-      for await (const session of this.#client.checkout.sessions.list({ customer: customerId, limit: 100 })) {
+      for await (const session of this.#client.checkout.sessions.list({
+        customer: customerId, limit: 100, expand: ["data.subscription"],
+      })) {
         this.requireEnvironment(session);
         if (session.metadata?.application === "nibomo") result.push(session);
       }
@@ -262,20 +275,9 @@ export class StripeProvider {
   ): Promise<Stripe.Checkout.Session> {
     requireMatch(attempt.checkoutMode === "managed" && (attempt.product === "styles"
       ? attempt.trialDays === 0 && attempt.priceId === this.#catalog.styles.prices[attempt.pricingBand].priceId
-      : this.#catalog.knownPrices.some((price) => price.priceId === attempt.priceId)));
+      : requireStripePremiumPrice(this.#catalog, attempt.priceId).pricingBand === attempt.pricingBand));
     const session = await this.createCheckoutSession(attempt, verifiedAccountEmail, stripeCheckoutParameters(attempt, this.#catalog));
-    return this.validateManagedCheckout(session, attempt.customerId, attempt.priceId);
-  }
-
-  private async validateManagedCheckout(
-    session: Stripe.Checkout.Session, customerId: string, priceId: string,
-  ): Promise<Stripe.Checkout.Session> {
     requireMatch(session.managed_payments?.enabled === true);
-    const subscriptionId = objectId(session.subscription);
-    if (subscriptionId !== null) {
-      const subscription = await this.retrieveSubscription(subscriptionId, customerId);
-      requireMatch(subscription.managed_payments?.enabled === true && subscription.items.data[0].price.id === priceId);
-    }
     return session;
   }
 
@@ -283,8 +285,8 @@ export class StripeProvider {
     sessionId: string, customerId: string, priceId: string,
   ): Promise<Stripe.Checkout.Session> {
     const session = await callStripe("retrieve checkout", () => this.#client.checkout.sessions.retrieve(sessionId));
-    const verified = await this.validateCheckout(session, customerId, priceId);
-    return this.validateManagedCheckout(verified, customerId, priceId);
+    requireMatch(session.id === sessionId && session.managed_payments?.enabled === true);
+    return this.validateCheckout(session, customerId, priceId);
   }
 
   private async createCheckoutSession(
@@ -379,6 +381,7 @@ export class StripeProvider {
 
   async retrieveSubscription(subscriptionId: string, customerId: string): Promise<Stripe.Subscription> {
     const subscription = await callStripe("retrieve subscription", () => this.#client.subscriptions.retrieve(subscriptionId));
+    requireMatch(subscription.id === subscriptionId);
     return this.validateSubscription(subscription, customerId);
   }
 
@@ -387,7 +390,7 @@ export class StripeProvider {
       const result: Array<Stripe.Subscription> = [];
       for await (const subscription of this.#client.subscriptions.list({ customer: customerId, status: "all", limit: 100 })) {
         this.requireEnvironment(subscription);
-        if (subscription.items.data.some((item) => this.#catalog.knownPrices.some((price) => price.priceId === item.price.id)
+        if (subscription.items.data.some((item) => this.#catalog.premiumPrices.some((price) => price.priceId === item.price.id)
           || objectId(item.price.product) === this.#catalog.productId)) {
           result.push(this.validateSubscription(subscription, customerId));
         }
@@ -429,7 +432,7 @@ export class StripeProvider {
   async retrieveInvoice(invoiceId: string, customerId: string): Promise<Stripe.Invoice> {
     const invoice = await callStripe("retrieve invoice", () => this.#client.invoices.retrieve(invoiceId));
     this.requireEnvironment(invoice);
-    requireMatch(objectId(invoice.customer) === customerId);
+    requireMatch(invoice.id === invoiceId && objectId(invoice.customer) === customerId);
     const subscriptionId = objectId(invoice.parent?.subscription_details?.subscription ?? null);
     if (subscriptionId === null) throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
       "Stripe invoice is not linked to a Nibomo subscription.");
@@ -544,6 +547,18 @@ export class StripeProvider {
         this.requireEnvironment(invoice);
         requireMatch(objectId(invoice.customer) === customerId
           && objectId(invoice.parent?.subscription_details?.subscription ?? null) === subscription.id);
+        const lines: Array<Stripe.InvoiceLineItem> = [];
+        if (invoice.lines.has_more) {
+          for await (const line of this.#client.invoices.listLineItems(invoice.id, { limit: 100 })) lines.push(line);
+        } else lines.push(...invoice.lines.data);
+        const recurring = lines.filter((line) => line.parent?.subscription_item_details?.subscription_item === item.id
+          && !line.parent.subscription_item_details.proration);
+        if (recurring.length === 0) continue;
+        for (const line of recurring) {
+          const details = line.pricing?.price_details;
+          requireMatch(details != null && objectId(details.price) === item.price.id
+            && details.product === this.#catalog.productId);
+        }
         if (invoice.status === "paid" && invoice.amount_paid > 0 && invoice.status_transitions.paid_at !== null) {
           requireMatch(Number.isSafeInteger(invoice.status_transitions.paid_at) && invoice.status_transitions.paid_at > 0);
           const paidAt = new Date(invoice.status_transitions.paid_at * 1000);
@@ -552,13 +567,8 @@ export class StripeProvider {
             firstPaidInvoiceId = invoice.id;
           }
         }
-        const lines: Array<Stripe.InvoiceLineItem> = [];
-        if (invoice.lines.has_more) {
-          for await (const line of this.#client.invoices.listLineItems(invoice.id, { limit: 100 })) lines.push(line);
-        } else lines.push(...invoice.lines.data);
-        if (lines.some((line) => line.parent?.subscription_item_details?.subscription_item === item.id
-          && !line.parent.subscription_item_details.proration
-          && line.period.start === item.current_period_start && line.period.end === item.current_period_end)
+        if (recurring.some((line) => line.period.start === item.current_period_start
+          && line.period.end === item.current_period_end)
           && (currentInvoice === null || invoice.created > currentInvoice.created)) {
           currentInvoice = invoice;
         }
@@ -657,6 +667,7 @@ export class StripeProvider {
     });
     const notice = stripeEmailNoticeSchema.safeParse({
       kind: "payment", entityId: invoice.id, subscriptionId,
+      period: requireStripePremiumPrice(this.#catalog, subscription.items.data[0].price.id).period,
       amount: amounts.reduce((sum, value) => sum + value.amount, 0), currency: amounts[0].currency,
       url: invoice.hosted_invoice_url, trialEnd: null,
     });
@@ -667,7 +678,8 @@ export class StripeProvider {
   async retrieveRefundNotices(chargeId: string, customerId: string): Promise<ReadonlyArray<StripeEmailNotice>> {
     const subscriptionIds = await this.retrieveChargeSubscriptionIds(chargeId, customerId);
     requireStripeEmailData(subscriptionIds.length === 1);
-    await this.retrieveSubscription(subscriptionIds[0], customerId);
+    const subscription = await this.retrieveSubscription(subscriptionIds[0], customerId);
+    const { period } = requireStripePremiumPrice(this.#catalog, subscription.items.data[0].price.id);
     return callStripe("retrieve refund receipt amounts", async () => {
       const charge = await this.#client.charges.retrieve(chargeId);
       this.requireEnvironment(charge);
@@ -681,7 +693,7 @@ export class StripeProvider {
         requireStripeEmailData(charge.presentment_details === undefined || refund.presentment_details !== undefined);
         const amount = stripeTransactionAmount(refund.amount, refund.currency, refund.presentment_details);
         const notice = stripeEmailNoticeSchema.safeParse({ kind: "refund", entityId: refund.id,
-          subscriptionId: subscriptionIds[0], ...amount, url: charge.receipt_url, trialEnd: null });
+          subscriptionId: subscriptionIds[0], period, ...amount, url: charge.receipt_url, trialEnd: null });
         requireStripeEmailData(notice.success && notice.data.amount > 0);
         notices.push(notice.data);
       }
@@ -709,9 +721,11 @@ export class StripeProvider {
     if (confirmed.status !== "trialing" || confirmed.trial_end !== subscription.trial_end
       || confirmed.trial_end * 1000 <= Date.now() || confirmed.cancel_at_period_end
       || confirmed.cancel_at !== null || confirmed.pause_collection !== null
-      || objectId(confirmed.latest_invoice) !== latestInvoiceId) return null;
+      || confirmed.trial_start !== subscription.trial_start || objectId(confirmed.latest_invoice) !== latestInvoiceId) return null;
+    requireStripeEmailData(confirmed.items.data[0].price.id === price.id);
     const notice = stripeEmailNoticeSchema.safeParse({ kind: "trial",
       entityId: `${subscription.id}:${subscription.trial_start}`, subscriptionId: subscription.id,
+      period: requireStripePremiumPrice(this.#catalog, price.id).period,
       amount: price.unit_amount, currency: price.currency, url: stripeSubscriptionReturnUrl, trialEnd: subscription.trial_end });
     requireStripeEmailData(notice.success);
     return notice.data;

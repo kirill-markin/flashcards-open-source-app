@@ -5,6 +5,7 @@ import type { PurchaseStatus } from "../resolver";
 import {
   StripeBillingError, type StripeEnvironment, type StripeInvoiceFinancialState, type StripePurchaseState,
 } from "./contracts";
+import { requireStripePremiumPrice, stripeCatalog } from "./catalog";
 import { stripePresentmentSchema } from "./emailProjection";
 
 export const stripeLifecycleEventTypes = [
@@ -111,6 +112,7 @@ export function normalizeStripePurchase(
   const item = subscription.items.data[0];
   if (item === undefined) throw new StripeBillingError("STRIPE_RESPONSE_INVALID", false,
     "Stripe subscription has no recurring item.");
+  const price = requireStripePremiumPrice(stripeCatalog[environment], item.price.id);
   const trialStartedAt = subscription.trial_start !== null && subscription.trial_end !== null
     && subscription.trial_end > subscription.trial_start && subscription.trial_start * 1000 <= verifiedAt.getTime()
     ? stripeTimestamp(subscription.trial_start) : null;
@@ -153,7 +155,7 @@ export function normalizeStripePurchase(
       || subscription.status === "past_due") && !subscription.cancel_at_period_end && subscription.cancel_at === null,
     until, trialStartedAt, firstPaidAt: financial.firstPaidAt,
     productId: typeof item.price.product === "string" ? item.price.product : item.price.product.id,
-    firstPaidInvoiceIsCurrent,
+    priceId: price.priceId, period: price.period, firstPaidInvoiceIsCurrent,
     firstPaidPrice: firstPaidInvoiceIsCurrent ? stripeChargedPrice(financial.payments) : null,
     renewal,
     canceledAt: subscription.canceled_at === null ? null : stripeTimestamp(subscription.canceled_at),

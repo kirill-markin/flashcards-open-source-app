@@ -116,7 +116,7 @@ export class StripeHistoryProvider {
   }
 
   private matchesPrice(price: Readonly<{ id: string; product: string | Readonly<{ id: string }> }>): boolean {
-    const matchesId = this.catalog.knownPrices.some((entry) => entry.priceId === price.id);
+    const matchesId = this.catalog.premiumPrices.some((entry) => entry.priceId === price.id);
     const matchesProduct = objectId(price.product) === this.catalog.productId;
     if (matchesId !== matchesProduct) throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
       "Stripe history contains an unconfigured price for the Nibomo product. Verify the catalog before importing.");

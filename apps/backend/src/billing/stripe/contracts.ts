@@ -6,6 +6,7 @@ import type {
 import type { PurchasePrice } from "../../productAnalytics/serverFacts/billingFacts";
 import type { PurchaseStatus } from "../resolver";
 
+export type StripePremiumPeriod = "monthly" | "annual";
 export type StripeEnvironment = "production" | "sandbox";
 export type StripeEnvironmentSecret = Readonly<{ apiKey: string; webhookSigningSecret: string }>;
 export type StripeBillingSecret = Readonly<{
@@ -83,6 +84,8 @@ export type StripePurchaseState = Readonly<{
   trialStartedAt: Date | null;
   firstPaidAt: Date | null;
   productId: string;
+  priceId: string;
+  period: StripePremiumPeriod;
   firstPaidInvoiceIsCurrent: boolean;
   // What the first paid invoice charged, known only while that invoice is the current one.
   firstPaidPrice: PurchasePrice | null;
