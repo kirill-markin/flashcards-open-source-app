@@ -245,32 +245,19 @@ export function buildFirstLaunchCohortSql(filters: FirstLaunchFilters, studyScop
   return buildFirstLaunchReportSql(filters, "cohort-week", studyScope);
 }
 
-function buildFirstLaunchReportSql(
-  filters: FirstLaunchFilters,
-  grouping: FirstLaunchGrouping | "cohort-week" | null,
+const windowSql = `INTERVAL '${funnelConversionWindowDays} days'`;
+
+// Without report filters, Users covers every eligible launch through the current UTC day.
+function buildFirstLaunchStagesSql(
+  filters: FirstLaunchFilters | null,
   studyScope: FirstLaunchStudyScope,
-): string {
-  const selectedRange = assertValidDateRange(filters.dateRange, firstLaunchFunnelReportLabel);
-  const { from: selectedFrom, to } = selectedRange;
-  // A range ending before the start date leaves `from` after `to`, so nobody enters.
-  const from = laterCalendarDate(selectedFrom, firstLaunchFunnelStartDate);
+): Readonly<{ ctesSql: string; rangeStartSql: string; rangeEndSql: string }> {
+  const range = filters === null ? null : assertValidDateRange(filters.dateRange, firstLaunchFunnelReportLabel);
+  const from = range === null ? firstLaunchFunnelStartDate : laterCalendarDate(range.from, firstLaunchFunnelStartDate);
+  const toSql = range === null ? "(now() AT TIME ZONE 'UTC')::date" : `${escapeSqlStringLiteral(range.to)}::date`;
   const rangeStartSql = `(${escapeSqlStringLiteral(from)}::date)::timestamp AT TIME ZONE 'UTC'`;
-  const rangeEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
-  const stepWindowEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '${funnelConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
-  const windowSql = `INTERVAL '${funnelConversionWindowDays} days'`;
-  const isWeeklyCohort = grouping === "cohort-week";
-  const dimension = grouping === null || isWeeklyCohort ? null : {
-    ...firstLaunchGroupByDimensions[grouping.id],
-    unresolvedKey: grouping.unresolvedKey,
-  };
-  // `::text` on both branches, deliberately rather than by default: the key is also the `GROUP BY`
-  // target and is read back as a string, so nothing here depends on how Postgres resolves the type
-  // of a bare literal or of a `COALESCE` over one.
-  const groupKeySql = dimension === null
-    ? `${escapeSqlStringLiteral(ungroupedFirstLaunchGroupKey)}::text`
-    : `COALESCE(${dimension.keySql}, ${escapeSqlStringLiteral(dimension.unresolvedKey)})::text`;
-  const groupSourceSql = dimension?.buildSourceSql?.(filters, rangeStartSql, rangeEndSql);
-  const reportBucketsSql = isWeeklyCohort ? `${buildReportBucketsCteSql("week", selectedRange)}, ` : "";
+  const rangeEndSql = `(${toSql} + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
+  const stepWindowEndSql = `(${toSql} + INTERVAL '${funnelConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
   const launchEventSql = buildLaunchEventSql("resolved");
   const studyStepEventNamesSql = studyScope === "scheduled-review"
     ? "('review_card_revealed', 'review_answered')"
@@ -284,10 +271,10 @@ function buildFirstLaunchReportSql(
   const liveCardCreationSql = "(event.event_name = 'card_created' AND event.origin = 'server')";
   const cardAdditionSourceSql = "event.event_properties->>'source' IN ('ai_chat', 'agent', 'package_import')";
 
-  return [
+  const ctesSql = [
     // Resolve history once for launch eligibility, study steps and demo recovery. Project the
     // step clock here so neither a short range nor a small cohort causes a rescan per person.
-    `WITH ${reportBucketsSql}trusted_events AS MATERIALIZED (`,
+    "trusted_events AS MATERIALIZED (",
     "  SELECT event.actor_id, event.event_id, event.event_name, event.origin, event.platform, event.app_version,",
     "    event.occurred_at, event.server_received_at, event.client_occurred_at, event.subject_user_id, event.workspace_id,",
     "    CASE WHEN event.event_name = 'card_created' THEN event.event_properties->>'source' END AS card_source,",
@@ -313,7 +300,7 @@ function buildFirstLaunchReportSql(
     "    END AS step_at",
     "  FROM analytics.product_events_resolved AS event",
     "  WHERE event.actor_id IS NOT NULL",
-    ...(isWeeklyCohort && to < firstLaunchFunnelStartDate ? ["    AND FALSE"] : []),
+    ...(range !== null && range.to < firstLaunchFunnelStartDate ? ["    AND FALSE"] : []),
     `    AND ${buildTrustedActorRowsFilterSql("event.trust_level")}`,
     `    AND (event.occurred_at < ${stepWindowEndSql}`,
     `      OR (${liveCardCreationSql} AND event.server_received_at < ${stepWindowEndSql}))`,
@@ -324,7 +311,7 @@ function buildFirstLaunchReportSql(
     "    MIN(resolved.occurred_at) FILTER (",
     `      WHERE ${launchEventSql}`,
     "        AND resolved.platform IN ('ios', 'android', 'web')",
-    `        AND ${buildEventPlatformsFilterSql("resolved.platform", filters.eventPlatforms)}`,
+    `        AND ${buildEventPlatformsFilterSql("resolved.platform", filters?.eventPlatforms ?? reviewEventPlatforms)}`,
     "    ) AS first_selected_launch_at,",
     // Only the `platform` group key reads these two: they name which platform the first launch was
     // on, without a second pass over the events to find that one row again.
@@ -359,8 +346,10 @@ function buildFirstLaunchReportSql(
     "  FROM first_launches AS candidate",
     "  WHERE TRUE",
     ...buildExcludedActorSqlLines("candidate.actor_id::text"),
-    `    AND ${buildConnectionCountriesFilterSql("candidate.actor_id::text", filters.connectionCountries, filters.dateRange)}`,
-    `    AND ${buildAppUiLanguagesFilterSql("candidate.actor_id::text", filters.appUiLanguages, filters.dateRange)}`,
+    ...(filters === null ? [] : [
+      `    AND ${buildConnectionCountriesFilterSql("candidate.actor_id::text", filters.connectionCountries, filters.dateRange)}`,
+      `    AND ${buildAppUiLanguagesFilterSql("candidate.actor_id::text", filters.appUiLanguages, filters.dateRange)}`,
+    ]),
     "), step_events AS MATERIALIZED (",
     "  SELECT",
     "    cohort.actor_id, cohort.first_launch_at,",
@@ -536,10 +525,66 @@ function buildFirstLaunchReportSql(
     "    reviews.last_timed_review_at > GREATEST(reviews.first_review_at, addition.first_addition_ordering_at) AS has_follow_up",
     "  FROM review_stats AS reviews",
     "  INNER JOIN first_card_additions AS addition ON addition.actor_id = reviews.actor_id",
+    ")",
+  ].join("\n");
+  return { ctesSql, rangeStartSql, rangeEndSql };
+}
+
+const twoReviewsSql = "activation.has_follow_up AND activation.review_count >= 2";
+const twoReviewDaysSql = "activation.has_follow_up AND activation.review_day_count >= 2";
+const engagedReturningSql =
+  `activation.has_follow_up AND activation.review_count >= ${firstLaunchEngagedReviewThreshold} AND activation.review_day_count >= 3`;
+
+const firstLaunchStepSources = {
+  "first-launch": "cohort",
+  "review-screen": "review_screens",
+  revealed: "reveals",
+  "one-review": "review_stats",
+  "review-and-card-added": "activations",
+  "two-reviews": `activations AS activation WHERE ${twoReviewsSql}`,
+  "two-review-days": `activations AS activation WHERE ${twoReviewDaysSql}`,
+  "engaged-returning": `activations AS activation WHERE ${engagedReturningSql}`,
+} as const;
+
+export type FirstLaunchFunnelStepId = keyof typeof firstLaunchStepSources;
+
+export function buildFirstLaunchFunnelActorIdsSql(minimumStep: FirstLaunchFunnelStepId): string {
+  if (typeof minimumStep !== "string" || !Object.hasOwn(firstLaunchStepSources, minimumStep)) {
+    throw new Error(`Unsupported first launch funnel step: ${minimumStep}`);
+  }
+  const { ctesSql } = buildFirstLaunchStagesSql(null, "review-and-practice");
+  return [
+    `WITH ${ctesSql}`,
+    "SELECT DISTINCT actor_id::text AS actor_id",
+    `FROM ${firstLaunchStepSources[minimumStep]}`,
+  ].join("\n");
+}
+
+function buildFirstLaunchReportSql(
+  filters: FirstLaunchFilters,
+  grouping: FirstLaunchGrouping | "cohort-week" | null,
+  studyScope: FirstLaunchStudyScope,
+): string {
+  const { ctesSql, rangeStartSql, rangeEndSql } = buildFirstLaunchStagesSql(filters, studyScope);
+  const isWeeklyCohort = grouping === "cohort-week";
+  const dimension = grouping === null || isWeeklyCohort ? null : {
+    ...firstLaunchGroupByDimensions[grouping.id],
+    unresolvedKey: grouping.unresolvedKey,
+  };
+  // `::text` on both branches, deliberately rather than by default: the key is also the `GROUP BY`
+  // target and is read back as a string, so nothing here depends on how Postgres resolves the type
+  // of a bare literal or of a `COALESCE` over one.
+  const groupKeySql = dimension === null
+    ? `${escapeSqlStringLiteral(ungroupedFirstLaunchGroupKey)}::text`
+    : `COALESCE(${dimension.keySql}, ${escapeSqlStringLiteral(dimension.unresolvedKey)})::text`;
+  const groupSourceSql = dimension?.buildSourceSql?.(filters, rangeStartSql, rangeEndSql);
+  const reportBucketsSql = isWeeklyCohort ? `${buildReportBucketsCteSql("week", filters.dateRange)}, ` : "";
+
+  return [
+    `WITH ${reportBucketsSql}${ctesSql}`,
     // A one-row cohort estimate can otherwise repeat the country aggregate or launch
     // tie-breaking for every person.
-    ...(groupSourceSql === undefined ? [] : ["), group_source AS MATERIALIZED (", groupSourceSql]),
-    ")",
+    ...(groupSourceSql === undefined ? [] : [", group_source AS MATERIALIZED (", groupSourceSql, ")"]),
     "SELECT",
     isWeeklyCohort ? `  ${buildReportBucketColumnsSql("report_buckets")},` : `  ${groupKeySql} AS group_key,`,
     `  COUNT(${isWeeklyCohort ? "cohort.actor_id" : "*"})::int AS first_launch_count,`,
@@ -547,12 +592,9 @@ function buildFirstLaunchReportSql(
     "  COUNT(revealed.revealed_at)::int AS revealed_count,",
     "  COUNT(first_review.first_review_at)::int AS one_review_count,",
     "  COUNT(activation.actor_id)::int AS review_and_card_added_count,",
-    "  (COUNT(*) FILTER (WHERE activation.has_follow_up AND activation.review_count >= 2))::int AS two_reviews_count,",
-    "  (COUNT(*) FILTER (WHERE activation.has_follow_up AND activation.review_day_count >= 2))::int AS two_review_days_count,",
-    "  (COUNT(*) FILTER (",
-    `    WHERE activation.has_follow_up AND activation.review_count >= ${firstLaunchEngagedReviewThreshold}`,
-    "      AND activation.review_day_count >= 3",
-    "  ))::int AS engaged_returning_count,",
+    `  (COUNT(*) FILTER (WHERE ${twoReviewsSql}))::int AS two_reviews_count,`,
+    `  (COUNT(*) FILTER (WHERE ${twoReviewDaysSql}))::int AS two_review_days_count,`,
+    `  (COUNT(*) FILTER (WHERE ${engagedReturningSql}))::int AS engaged_returning_count,`,
     "  (COUNT(*) FILTER (",
     `    WHERE cohort.first_launch_at + ${windowSql} > now()`,
     "  ))::int AS maturing_count",
