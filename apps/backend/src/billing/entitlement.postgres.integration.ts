@@ -94,8 +94,11 @@ const oneTimePurchaseEvidenceMigrationSql = readFileSync(resolve(
 
 // Keep the private transfer functions at 0206 while exercising today's entitlement reader.
 before(async () => {
-  const migration = readFileSync(resolve(__dirname, "../../../../db/migrations/0292_premium_terms.sql"), "utf8");
-  await withPostgresIntegrationFixture(async ({ ownerPool }) => { await ownerPool.query(migration); });
+  await withPostgresIntegrationFixture(async ({ ownerPool }) => {
+    for (const migration of ["0292_premium_terms.sql", "0294_google_paid_continuity.sql"]) {
+      await ownerPool.query(readFileSync(resolve(__dirname, "../../../../db/migrations", migration), "utf8"));
+    }
+  });
 });
 
 function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {
@@ -1153,7 +1156,7 @@ test("private account billing union retains aliases, paid history and every mont
       assert.equal(apple.ownerUserId, target);
       const googleToken = `unknown-${randomUUID()}`;
       const google = await lockGooglePurchaseOwners(executor, {
-        purchaseToken: googleToken, productId: "premium", basePlanId: "monthly", offerId: null,
+        purchaseToken: googleToken, productId: "premium", basePlanId: "annual", deferredBasePlanId: null, offerId: null,
         price: null, status: "active", providerStatus: "ACTIVE", environment: "production", currentPhase: "base_price",
         isTrial: false, willRenew: true, autorenewDisabledReason: "unknown", cancellationSurveyReason: null,
         paid: true, completed: true, until: new Date("2030-01-01"), graceUntil: null, startedAt: now, verifiedAt: now,

@@ -6,7 +6,7 @@ import type { PurchaseStatus } from "../resolver";
 
 export const googlePackageName = "com.flashcardsopensourceapp.app";
 export const googleProductId = "premium";
-export const googleBasePlanId = "monthly";
+export const googleBasePlanIds = ["monthly", "annual"] as const;
 export const googleTrialOfferId = "free-trial-7d";
 export const googleStylesOptionId = "buy";
 export type GoogleEnvironment = "production" | "sandbox";
@@ -30,7 +30,8 @@ export type GoogleOutOfAppPurchaseContext = Readonly<{
 export type GooglePurchaseState = Readonly<{
   purchaseToken: string;
   productId: typeof googleProductId;
-  basePlanId: typeof googleBasePlanId;
+  basePlanId: typeof googleBasePlanIds[number];
+  deferredBasePlanId: typeof googleBasePlanIds[number] | null;
   offerId: typeof googleTrialOfferId | null;
   // The base plan's regional recurring price, not the amount of any one order.
   price: PurchasePrice | null;

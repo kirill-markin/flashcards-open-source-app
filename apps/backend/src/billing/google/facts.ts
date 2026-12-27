@@ -14,9 +14,8 @@ import type { GooglePurchaseState } from "./contracts";
 export type GoogleCommittedTransition = Readonly<{
   previous: StoredGooglePurchase | null;
   purchase: StoredGooglePurchase;
-  state: GooglePurchaseState;
+  state: GooglePurchaseState | Readonly<{ basePlanId: null; verifiedAt: Date }>;
   eventId: string;
-  // What this transition's notification says revoked the purchase; read only when it is revoked.
   revokedReason: ProductAnalyticsSubscriptionRevokedReason;
   receivedAt: Date;
   affectedUserIds: ReadonlyArray<string>;
@@ -37,49 +36,48 @@ export async function publishGoogleTransition(transition: GoogleCommittedTransit
       } catch (error) {
         const diagnostic = z.string().regex(/^[A-Z0-9_]{1,64}$/).safeParse(getDatabaseErrorFields(error).errorCode);
         console.warn(JSON.stringify({ event: "google_post_commit_snapshot_refresh_failed", userId,
-          purchaseId: transition.purchase.purchase_id, environment: transition.state.environment,
+          purchaseId: transition.purchase.purchase_id, environment: transition.purchase.environment,
           errorCode: diagnostic.success ? diagnostic.data : null }));
       }
-      if (userId !== transition.purchase.user_id || transition.state.environment !== "production") continue;
-      const current = await readGooglePurchase(executor, transition.state.purchaseToken, transition.state.environment);
+      if (userId !== transition.purchase.user_id || transition.purchase.environment !== "production") continue;
+      const current = await readGooglePurchase(executor, transition.purchase.provider_purchase_id, transition.purchase.environment);
       if (current === null || current.user_id !== userId || current.account_deleted_at !== null
         || current.invalidated_at !== null) continue;
       const { state, previous, purchase, receivedAt } = transition;
       const fact = { userId, purchaseId: purchase.purchase_id, tier: "premium" as const,
         provider: "google" as const, occurredAt: state.verifiedAt, receivedAt };
-      if (state.completed && current.status !== "revoked") {
-        // Producers deduplicate by purchase id. Retrying after a failed post-commit emission can
-        // safely emit again; paid time is first observation, never original subscription signup.
-        if (state.isTrial) await recordTrialStartedAnalytics({ ...fact, occurredAt: state.startedAt ?? state.verifiedAt });
-        if (state.paid) {
-          await recordPurchaseCompletedAnalytics({ ...fact, kind: "subscription", period: "monthly",
-            productId: state.productId, price: state.price, resubscribeTransactionId: null });
-        }
-      }
-      // A paid order other than the last one already observed paid is a later paid period. The first
-      // paid charge, including one recovered after a failed post-trial charge, has no paid order before it.
-      if (state.paid && current.status !== "revoked" && previous !== null
-        && previous.google_last_paid_order_id !== null && state.latestSuccessfulOrderId !== null
-        && state.latestSuccessfulOrderId !== previous.google_last_paid_order_id) {
-        await recordSubscriptionRenewedAnalytics({ ...fact, kind: "subscription", period: "monthly",
-          productId: state.productId, price: state.price, renewalTransactionId: state.latestSuccessfulOrderId });
-      }
       if (purchase.status === "revoked") {
         await recordSubscriptionRevokedAnalytics({ ...fact, reason: transition.revokedReason });
       }
-      if (previous?.will_renew === true && !purchase.will_renew && state.completed && current.status !== "revoked") {
+      if (state.basePlanId === null || current.status === "revoked" || !state.completed) continue;
+      if (state.isTrial && state.deferredBasePlanId === null) {
+        const trial = { ...fact, period: state.basePlanId, occurredAt: state.startedAt ?? state.verifiedAt };
+        await recordTrialStartedAnalytics(trial);
+      }
+      if (state.paid && state.latestSuccessfulOrderId !== null) {
+        const sale = { ...fact, kind: "subscription" as const, period: state.basePlanId,
+          productId: state.productId, price: state.price };
+        // A replacement gets a new purchase ID. Replay its renewals by order ID, even on first attachment.
+        if (purchase.google_paid_predecessor_order_id === null) {
+          await recordPurchaseCompletedAnalytics({ ...sale, resubscribeTransactionId: null });
+        }
+        const priorPaidOrderId = purchase.google_paid_predecessor_order_id ?? previous?.google_last_paid_order_id;
+        if (priorPaidOrderId != null && priorPaidOrderId !== state.latestSuccessfulOrderId) {
+          await recordSubscriptionRenewedAnalytics({ ...sale, renewalTransactionId: state.latestSuccessfulOrderId });
+        }
+      }
+      if (previous?.will_renew === true && !purchase.will_renew) {
         await recordAutorenewDisabledAnalytics({ ...fact, providerEventId: transition.eventId,
           reason: state.autorenewDisabledReason, periodType: state.isTrial ? "trial" : "paid",
           surveyReason: state.cancellationSurveyReason });
       }
-      if (previous?.will_renew === false && purchase.will_renew && state.completed && current.status !== "revoked"
+      if (previous?.will_renew === false && purchase.will_renew
         && (previous.status === "active" || previous.status === "in_grace")) {
         await recordAutorenewEnabledAnalytics({ ...fact, providerEventId: transition.eventId });
       }
       // Play may already report the base-price phase while the first post-trial charge is failing,
       // so the period that failed to renew is the one the stored row last described.
-      if (previous !== null && !inBillingIssue(previous.provider_status_raw) && inBillingIssue(state.providerStatus)
-        && current.status !== "revoked") {
+      if (previous !== null && !inBillingIssue(previous.provider_status_raw) && inBillingIssue(state.providerStatus)) {
         await recordBillingIssueStartedAnalytics({ ...fact, providerEventId: transition.eventId,
           periodType: previous.is_trial ? "trial" : "paid" });
       }

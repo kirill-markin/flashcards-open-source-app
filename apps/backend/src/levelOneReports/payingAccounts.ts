@@ -97,14 +97,15 @@ ${excludeActors(paymentFactActorIdsSql)} AS identified,
 )`;
 }
 
-function buildGooglePayingAccountsSql(): string {
-  // Restore can publish a renewal under the new owner. A disputed order with an earlier matching
-  // attachment can rule out a later first payment, but cannot establish a verified payer.
-  return `SELECT 'google' AS provider, orders.order_id AS payment_id,
-    orders.paid_at AS event_at, fact_actor.id AS actor_id,
-    attachment.no_transfer AND fact_actor.id = lower(purchase.user_id) AS attributed,
-    fact_actor.recorded_id, ${paymentFactActorIdsSql} AS actor_ids
-  FROM google_subscription_orders AS orders
+function buildGoogleRenewalsCteSql(excludeActors: BuildChargeExclusionSql): string {
+  return `google_renewals AS (
+  SELECT orders.order_id, orders.subject_id, orders.root_id, orders.paid_at, purchase.purchase_id,
+    purchase.linked_from_purchase_id IS NOT NULL AS linked, lower(purchase.user_id) AS owner_id,
+    fact_actor.id AS actor_id, fact_actor.no_transfer, fact_actor.recorded_id, ${paymentFactActorIdsSql} AS actor_ids,
+    fact.user_id IS NOT NULL AND fact.identity_state = 'active'
+${excludeActors(paymentFactActorIdsSql)} AS identified,
+    GREATEST(fact.server_received_at, fact.ingested_at) AS observed_at
+  FROM google_periods AS orders
   JOIN billing.history_subjects AS subject
     ON subject.subject_id = orders.subject_id AND subject.provider = 'google'
     AND subject.environment = 'production' AND subject.account_deleted_at IS NULL
@@ -117,22 +118,40 @@ function buildGooglePayingAccountsSql(): string {
       ARRAY[purchase.purchase_id::text, orders.order_id])
     AND fact.event_name = 'subscription_renewed' AND fact.origin = 'server'
     AND fact.trust_level = 'server_derived' AND fact.event_properties->>'provider' = 'google'
-    AND fact.user_id IS NOT NULL AND fact.identity_state = 'active'
   ${buildPaymentFactActorSql()}
+  WHERE orders.amount > 0 AND orders.paid_at IS NOT NULL
+)`;
+}
+
+function buildGooglePayingAccountsSql(): string {
+  // A paid replacement can have only renewal facts. Restore can change the owner, so require
+  // independent evidence observed by charge time and agreement across all attachments.
+  return `SELECT 'google' AS provider, renewal.order_id AS payment_id,
+    renewal.paid_at AS event_at, renewal.actor_id,
+    attachment.no_transfer AND renewal.actor_id = renewal.owner_id AS attributed,
+    renewal.recorded_id, renewal.actor_ids
+  FROM google_renewals AS renewal
   JOIN LATERAL (
-    SELECT bool_or(proof.no_transfer AND proof.observed_at <= orders.paid_at) AS no_transfer
-    FROM native_attachments AS proof WHERE proof.purchase_id = purchase.purchase_id
-    HAVING bool_or(proof.observed_at <= orders.paid_at)
-      AND bool_and(proof.identified AND proof.actor_id IS NOT DISTINCT FROM fact_actor.id)
+    SELECT bool_or(proof.no_transfer AND proof.observed_at <= renewal.paid_at) AS no_transfer
+    FROM (
+      SELECT actor_id, no_transfer, identified, observed_at FROM native_attachments
+      WHERE purchase_id = renewal.purchase_id
+      UNION ALL
+      SELECT actor_id, no_transfer, identified, observed_at FROM google_renewals AS prior
+      WHERE renewal.linked AND prior.purchase_id = renewal.purchase_id
+        AND prior.subject_id = renewal.subject_id AND prior.root_id = renewal.root_id
+        AND prior.paid_at < renewal.paid_at
+    ) AS proof
+    HAVING bool_or(proof.observed_at <= renewal.paid_at)
+      AND bool_and(proof.identified AND proof.actor_id IS NOT DISTINCT FROM renewal.actor_id)
   ) AS attachment ON true
-  WHERE orders.amount > 0
-    AND ${buildDurablePayerSql("fact_actor.id")}`;
+  WHERE renewal.identified AND ${buildDurablePayerSql("renewal.actor_id")}`;
 }
 
 // Rank all retained charges before filtering. A renewal or an unclassified charge can rule out a
 // later first payment, but neither establishes one. Native history ownership alone is not proof.
 export function buildIncludedChargesCtesSql(excludeActors: BuildChargeExclusionSql): string {
-  return `${buildNativeAttachmentsCteSql(excludeActors)}, subscription_charges AS (
+  return `${buildNativeAttachmentsCteSql(excludeActors)}, ${buildGoogleRenewalsCteSql(excludeActors)}, subscription_charges AS (
   ${buildApplePayingAccountsSql()}
   UNION ALL
   ${buildGooglePayingAccountsSql()}

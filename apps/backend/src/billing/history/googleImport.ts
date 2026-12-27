@@ -99,8 +99,10 @@ function expandInventory(tasks: ReadonlyArray<OrderTask>): ReadonlyArray<OrderTa
 }
 
 async function readInventory(environment: HistoryEnvironment): Promise<ReadonlyArray<InventoryRow>> {
+  // Until a linked token has its own paid order, its latest line can still belong to its predecessor.
   const result = await unsafeQuery<InventoryRow>(`WITH inventory AS (
-    SELECT environment, provider_purchase_id AS purchase_token, google_latest_order_id AS order_id,
+    SELECT environment, CASE WHEN linked_from_purchase_id IS NULL OR google_last_paid_order_id IS NOT NULL
+      THEN provider_purchase_id END AS purchase_token, google_latest_order_id AS order_id,
       false AS sales_evidence FROM billing.purchases WHERE provider = 'google' AND environment = $3 AND kind = 'subscription'
     UNION SELECT environment, provider_purchase_id, google_last_paid_order_id, false
       FROM billing.purchases WHERE provider = 'google' AND environment = $3 AND kind = 'subscription'
@@ -290,8 +292,10 @@ async function collectOrders(
     }
     const orderIds = subscription?.subscription.lineItems.flatMap((item) =>
       item.latestSuccessfulOrderId === undefined ? [] : [item.latestSuccessfulOrderId]) ?? [];
+    // A linked replacement can also show the old token's order. Bind those lines via orders.get.
+    const linkedItems = subscription?.linkedPurchaseToken != null && subscription.subscription.lineItems.length > 1;
     const additions = [...expandOrder({ ...task, purchaseToken: read.purchaseToken }),
-      ...orderIds.flatMap((orderId) => expandOrder({ orderId, purchaseToken: read.purchaseToken,
+      ...orderIds.flatMap((orderId) => expandOrder({ orderId, purchaseToken: linkedItems ? null : read.purchaseToken,
         salesEvidence: false, verifiedEnvironment: true }))];
     const handledOrderIds = [...checkpoint.handledOrderIds, task.orderId];
     const next: Checkpoint = { ...checkpoint, handledOrderIds,
