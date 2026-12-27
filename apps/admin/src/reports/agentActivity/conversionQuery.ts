@@ -44,6 +44,7 @@ export type ConversionReport = Readonly<{
 
 export function buildConversionSql(selection: AgentSelection): string {
   const { from, to } = assertValidDateRange(selection.filters.dateRange, label);
+  const fromUtcSql = `${escapeSqlStringLiteral(from)}::date::timestamp AT TIME ZONE 'UTC'`;
   return `WITH agent_calls AS (
   ${buildAgentCallsSql(selection.filters)}
 ), first_success AS (
@@ -56,17 +57,20 @@ export function buildConversionSql(selection: AgentSelection): string {
     c.occurred_at + INTERVAL '${reviewDays * 24} hours' AS review_end,
     c.occurred_at + INTERVAL '${paymentDays * 24} hours' AS payment_end
   FROM first_success AS c
-  WHERE c.occurred_at >= ${escapeSqlStringLiteral(from)}::date::timestamp AT TIME ZONE 'UTC'
+  WHERE c.occurred_at >= ${fromUtcSql}
     AND c.occurred_at < (${escapeSqlStringLiteral(to)}::date + 1)::timestamp AT TIME ZONE 'UTC'
     AND ${buildAgentCallFilterSql("c", selection)}
-), first_review AS (
-  SELECT DISTINCT ON (c.event_id) c.event_id, r.occurred_at AS review_at, r.event_id AS review_id
-  FROM cohort AS c
-  JOIN analytics.product_events_resolved AS r ON r.actor_id = c.actor_id
-    AND r.occurred_at > c.first_at AND r.occurred_at <= now()
+), app_reviews AS MATERIALIZED (
+  SELECT r.actor_id, r.occurred_at, r.event_id
+  FROM analytics.product_events_resolved AS r
   WHERE ${buildReviewAnsweredEventFilterSql("r")} AND ${buildAgentFactFilterSql("r")}
     AND r.event_properties->>'source' = 'app' AND r.platform IS DISTINCT FROM 'agent'
-    AND NOT EXISTS (SELECT 1 FROM agent_calls AS t WHERE ${buildAgentEffectJoinSql("r", "t")})
+    AND (r.request_id IS NULL OR NOT EXISTS (SELECT 1 FROM agent_calls AS t WHERE ${buildAgentEffectJoinSql("r", "t")}))
+    AND r.occurred_at > ${fromUtcSql} AND r.occurred_at <= now()
+), first_review AS MATERIALIZED (
+  SELECT DISTINCT ON (c.event_id) c.event_id, r.occurred_at AS review_at, r.event_id AS review_id
+  FROM cohort AS c
+  JOIN app_reviews AS r ON r.actor_id = c.actor_id AND r.occurred_at > c.first_at
   ORDER BY c.event_id, r.occurred_at, r.event_id
 ), trials AS (
   SELECT c.event_id, min(t.occurred_at) AS trial_at
