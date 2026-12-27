@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "ਜ਼ੁਲੂ";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "ਹਰ ਮਹੀਨੇ 1,000 AI ਸੁਨੇਹੇ ਅਤੇ ਤੁਹਾਡੀ ਪਸੰਦ ਦੀਆਂ ਸ਼ੈਲੀਆਂ। ਸਿੰਕ ਸਾਰਿਆਂ ਲਈ ਮੁਫ਼ਤ ਹੈ।";
 "premium.aiLimit.title" = "AI ਸੁਨੇਹਿਆਂ ਦੀ ਸੀਮਾ ਪੂਰੀ ਹੋ ਗਈ ਹੈ";
 
 "settings.theme.title" = "ਥੀਮ";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS ਹਰ ਆਈਕਨ ਤਬਦੀਲੀ ਦੀ ਪੁਸ਼ਟੀ ਇੱਕ ਸੂਚਨਾ ਨਾਲ ਕਰਦਾ ਹੈ।";
 
 "premium.apple.monthlyProduct" = "%@ · ਮਹੀਨਾਵਾਰ";
+"premium.apple.annualProduct" = "%@ · ਸਾਲਾਨਾ";
 "premium.apple.renewal" = "ਆਪਣੇ ਆਪ ਨਵਿਆਈ ਜਾਂਦੀ ਹੈ। App Store ਸਬਸਕ੍ਰਿਪਸ਼ਨਾਂ ਵਿੱਚ ਪ੍ਰਬੰਧਿਤ ਜਾਂ ਰੱਦ ਕਰੋ।";
 "premium.apple.trial" = "%@ ਮੁਫ਼ਤ, ਫਿਰ";
 "premium.apple.loadFailed" = "App Store ਪੇਸ਼ਕਸ਼ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀ। ਆਪਣਾ ਕਨੈਕਸ਼ਨ ਜਾਂਚੋ ਅਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Premium ਨਾਲ ਹਰ ਮਹੀਨੇ ਇੱਕ ਸੁਨੇਹਾ";
 "premium.aiResult.messageHint.other" = "Premium ਨਾਲ ਹਰ ਮਹੀਨੇ ਵੱਧ ਤੋਂ ਵੱਧ %@ ਸੁਨੇਹੇ";
 "premium.apple.monthlyPrice" = "%@ ਪ੍ਰਤੀ ਮਹੀਨਾ";
+"premium.apple.annualPrice" = "%@ ਪ੍ਰਤੀ ਸਾਲ";
+"premium.apple.monthlyEquivalent" = "ਹਰ ਮਹੀਨੇ ਲਗਭਗ %@";
+"premium.apple.annualSavings" = "12 ਮਹੀਨਾਵਾਰ ਭੁਗਤਾਨਾਂ ਦੇ ਮੁਕਾਬਲੇ %@ ਬਚਾਓ।";
 "premium.apple.chargeToday" = "ਅੱਜ ਤੁਹਾਡੇ ਤੋਂ %@ ਲਏ ਜਾਣਗੇ।";
 "premium.apple.renewsOn" = "ਸਬਸਕ੍ਰਿਪਸ਼ਨ ਦਾ ਨਵੀਨੀਕਰਨ %@ ਨੂੰ ਹੋਵੇਗਾ।";
 "premium.apple.trialTerms" = "%1$@ ਮੁਫ਼ਤ, ਫਿਰ %3$@ ਤੋਂ ਹਰ ਮਹੀਨੇ %2$@।";
+"premium.apple.annualTrialTerms" = "%1$@ ਮੁਫ਼ਤ, ਫਿਰ %3$@ ਤੋਂ ਹਰ ਸਾਲ %2$@।";
+"premium.apple.termsChanged" = "ਪੇਸ਼ਕਸ਼ ਬਦਲ ਗਈ ਹੈ। ਖਰੀਦਣ ਤੋਂ ਪਹਿਲਾਂ ਮੌਜੂਦਾ ਕੀਮਤ ਅਤੇ ਸ਼ਰਤਾਂ ਦੇਖੋ।";
 "premium.apple.noPurchases" = "ਬਹਾਲ ਕਰਨ ਲਈ ਕੋਈ ਖਰੀਦ ਨਹੀਂ ਹੈ।";
 "premium.apple.stylesUnavailable" = "App Store ਵਿੱਚ ਸ਼ੈਲੀਆਂ ਹਮੇਸ਼ਾ ਲਈ ਖਰੀਦਣ ਦਾ ਵਿਕਲਪ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।";
 "premium.apple.subscriptionUnavailable" = "App Store ਵਿੱਚ Premium ਸਬਸਕ੍ਰਿਪਸ਼ਨ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।";

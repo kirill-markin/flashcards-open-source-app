@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "IsiZulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "Imiyalezo ye-AI engu-1,000 ngenyanga nezitayela ozikhethayo. Ukuvumelanisa kumahhala kubo bonke.";
 "premium.aiLimit.title" = "Usufinyelele emkhawulweni wemiyalezo ye-AI";
 
 "settings.theme.title" = "Itimu";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "I-iOS iqinisekisa ushintsho ngalunye lwesithonjana ngesexwayiso.";
 
 "premium.apple.monthlyProduct" = "%@ · Nyanga zonke";
+"premium.apple.annualProduct" = "%@ · Minyaka yonke";
 "premium.apple.renewal" = "Kuvuselelwa ngokuzenzakalelayo. Phatha noma ukhansele ekubhaliseni kwe-App Store.";
 "premium.apple.trial" = "%@ mahhala, bese";
 "premium.apple.loadFailed" = "Ayikwazanga ukulayisha okunikezwa yi-App Store. Hlola uxhumano lwakho bese uzama futhi.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Nge-Premium uthola umlayezo owodwa ngenyanga";
 "premium.aiResult.messageHint.other" = "Nge-Premium uthola imilayezo efika ku-%@ ngenyanga";
 "premium.apple.monthlyPrice" = "%@ ngenyanga";
+"premium.apple.annualPrice" = "%@ ngonyaka";
+"premium.apple.monthlyEquivalent" = "Cishe %@ ngenyanga";
+"premium.apple.annualSavings" = "Wonga %@ uma kuqhathaniswa nokukhokha nyanga zonke izinyanga eziyi-12.";
 "premium.apple.chargeToday" = "Uzokhokhiswa %@ namuhla.";
 "premium.apple.renewsOn" = "Ukubhalisa kuzovuselelwa ngomhla ka-%@.";
 "premium.apple.trialTerms" = "Mahhala isikhathi esingu-%1$@, bese ukhokha %2$@ ngenyanga kusukela ngomhla ka-%3$@.";
+"premium.apple.annualTrialTerms" = "Mahhala isikhathi esingu-%1$@, bese ukhokha %2$@ ngonyaka kusukela ngomhla ka-%3$@.";
+"premium.apple.termsChanged" = "Okunikezwayo kushintshile. Hlola intengo nemigomo yamanje ngaphambi kokuthenga.";
 "premium.apple.noPurchases" = "Akukho okuthengiwe okungabuyiselwa.";
 "premium.apple.stylesUnavailable" = "Izitayela zaphakade azitholakali ku-App Store.";
 "premium.apple.subscriptionUnavailable" = "Ukubhalisela i-Premium akutholakali ku-App Store.";

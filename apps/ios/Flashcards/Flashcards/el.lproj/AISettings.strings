@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Ζουλού";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1.000 μηνύματα AI τον μήνα και προσαρμοσμένα στυλ. Ο συγχρονισμός είναι δωρεάν για όλους.";
 "premium.aiLimit.title" = "Συμπληρώθηκε το όριο μηνυμάτων AI";
 
 "settings.theme.title" = "Θέμα";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "Το iOS επιβεβαιώνει κάθε αλλαγή εικονιδίου με μια ειδοποίηση.";
 
 "premium.apple.monthlyProduct" = "%@ · Μηνιαία";
+"premium.apple.annualProduct" = "%@ · Ετήσια";
 "premium.apple.renewal" = "Αυτόματη ανανέωση. Διαχείριση ή ακύρωση στις συνδρομές App Store.";
 "premium.apple.trial" = "%@ δωρεάν, έπειτα";
 "premium.apple.loadFailed" = "Δεν ήταν δυνατή η φόρτωση της προσφοράς του App Store. Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Ένα μήνυμα τον μήνα με το Premium";
 "premium.aiResult.messageHint.other" = "Έως %@ μηνύματα τον μήνα με το Premium";
 "premium.apple.monthlyPrice" = "%@ τον μήνα";
+"premium.apple.annualPrice" = "%@ τον χρόνο";
+"premium.apple.monthlyEquivalent" = "Περίπου %@ τον μήνα";
+"premium.apple.annualSavings" = "Εξοικονομείτε %@ σε σύγκριση με 12 μηνιαίες πληρωμές.";
 "premium.apple.chargeToday" = "Σήμερα θα χρεωθείτε %@.";
 "premium.apple.renewsOn" = "Ημερομηνία ανανέωσης: %@.";
 "premium.apple.trialTerms" = "%1$@ δωρεάν και στη συνέχεια %2$@ τον μήνα από %3$@.";
+"premium.apple.annualTrialTerms" = "%1$@ δωρεάν και στη συνέχεια %2$@ τον χρόνο από %3$@.";
+"premium.apple.termsChanged" = "Η προσφορά άλλαξε. Ελέγξτε την τρέχουσα τιμή και τους όρους πριν από την αγορά.";
 "premium.apple.noPurchases" = "Δεν υπάρχουν αγορές για επαναφορά.";
 "premium.apple.stylesUnavailable" = "Η μόνιμη αγορά στυλ δεν είναι διαθέσιμη στο App Store.";
 "premium.apple.subscriptionUnavailable" = "Η συνδρομή στο Premium δεν είναι διαθέσιμη στο App Store.";

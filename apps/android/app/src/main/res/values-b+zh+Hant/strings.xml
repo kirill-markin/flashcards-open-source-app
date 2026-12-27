@@ -174,6 +174,13 @@
     <string name="premium_charge_today">今天將收取 <xliff:g id="price_today">%1$s</xliff:g>。</string>
     <string name="premium_monthly_renewal">訂閱將於 <xliff:g id="renewal_date">%2$s</xliff:g> 自動續訂，每月 <xliff:g id="monthly_price">%1$s</xliff:g>。如要避免下次扣款，請在續訂前到 Google Play 取消訂閱。</string>
     <string name="premium_trial_renewal">免費試用 <xliff:g id="trial_duration">%3$s</xliff:g>，從 <xliff:g id="first_charge_date">%2$s</xliff:g> 起每月收取 <xliff:g id="monthly_price">%1$s</xliff:g>。訂閱會自動續訂。如要避免扣款，請在試用期結束前到 Google Play 取消訂閱。</string>
+    <string name="premium_annual_price">每年 <xliff:g id="annual_price">%1$s</xliff:g></string>
+    <string name="premium_annual_renewal">訂閱將於 <xliff:g id="renewal_date">%2$s</xliff:g> 自動續訂，每年 <xliff:g id="annual_price">%1$s</xliff:g>。如要避免下次扣款，請在續訂前到 Google Play 取消訂閱。</string>
+    <string name="premium_annual_trial_renewal">免費試用 <xliff:g id="trial_duration">%3$s</xliff:g>，並於 <xliff:g id="first_charge_date">%2$s</xliff:g> 一次收取全年費用 <xliff:g id="annual_price">%1$s</xliff:g>。訂閱每年自動續訂。如要避免扣款，請在試用期結束前到 Google Play 取消訂閱。</string>
+    <string name="premium_annual_equivalent">平均每月約 <xliff:g id="monthly_equivalent">%1$s</xliff:g>，按年收費。</string>
+    <string name="premium_annual_savings">平均每月約 <xliff:g id="monthly_equivalent">%1$s</xliff:g>，按年收費。與按月付款 12 次相比，可省下 <xliff:g id="annual_savings">%2$s</xliff:g>。</string>
+    <string name="premium_annual_unavailable">目前無法使用年繳方案</string>
+    <string name="premium_monthly_unavailable">目前無法使用月繳方案</string>
     <string name="premium_styles_unavailable">目前無法透過 Google Play 買斷樣式。請再試一次，或恢復購買項目。</string>
     <string name="premium_styles_pending">Google Play 仍在等待付款。購買驗證完成後，你就能使用所選的樣式。</string>
     <string name="premium_styles_active">購買驗證完成。你現在可以永久使用所有樣式。</string>

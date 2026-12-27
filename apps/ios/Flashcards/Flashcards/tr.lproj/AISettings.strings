@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Zuluca";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "Ayda 1.000 yapay zekâ mesajı ve özel stiller. Senkronizasyon herkes için ücretsizdir.";
 "premium.aiLimit.title" = "Yapay zekâ mesaj sınırına ulaşıldı";
 
 "settings.theme.title" = "Tema";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS her simge değişikliğini bir uyarıyla onaylar.";
 
 "premium.apple.monthlyProduct" = "%@ · Aylık";
+"premium.apple.annualProduct" = "%@ · Yıllık";
 "premium.apple.renewal" = "Otomatik yenilenir. App Store aboneliklerinden yönetin veya iptal edin.";
 "premium.apple.trial" = "%@ ücretsiz, ardından";
 "premium.apple.loadFailed" = "App Store teklifi yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Premium ile ayda bir mesaj";
 "premium.aiResult.messageHint.other" = "Premium ile ayda en fazla %@ mesaj";
 "premium.apple.monthlyPrice" = "Aylık %@";
+"premium.apple.annualPrice" = "Yıllık %@";
+"premium.apple.monthlyEquivalent" = "Ayda yaklaşık %@";
+"premium.apple.annualSavings" = "12 ay boyunca her ay ayrı ödeme yapmaya kıyasla %@ tasarruf edersiniz.";
 "premium.apple.chargeToday" = "Bugün %@ ödersiniz.";
 "premium.apple.renewsOn" = "Yenileme tarihi: %@.";
 "premium.apple.trialTerms" = "%1$@ ücretsiz, ardından %3$@ tarihinden itibaren aylık %2$@.";
+"premium.apple.annualTrialTerms" = "%1$@ ücretsiz, ardından %3$@ tarihinden itibaren yıllık %2$@.";
+"premium.apple.termsChanged" = "Teklif değişti. Satın almadan önce güncel fiyatı ve koşulları kontrol edin.";
 "premium.apple.noPurchases" = "Geri yüklenecek satın alma yok.";
 "premium.apple.stylesUnavailable" = "App Store’da ömür boyu stil erişimi şu anda sunulmuyor.";
 "premium.apple.subscriptionUnavailable" = "App Store’da Premium aboneliği şu anda sunulmuyor.";

@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Zulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1.000 AI poruka mjesečno i prilagođeni stilovi. Sinkronizacija je besplatna za sve.";
 "premium.aiLimit.title" = "Dosegnuto je ograničenje AI poruka";
 
 "settings.theme.title" = "Tema";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS svaku promjenu ikone potvrđuje upozorenjem.";
 
 "premium.apple.monthlyProduct" = "%@ · Mjesečno";
+"premium.apple.annualProduct" = "%@ · Godišnje";
 "premium.apple.renewal" = "Automatska obnova. Upravljajte ili otkažite u pretplatama App Storea.";
 "premium.apple.trial" = "%@ besplatno, zatim";
 "premium.apple.loadFailed" = "Ponudu App Storea nije moguće učitati. Provjerite vezu i pokušajte ponovno.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Uz Premium jedna poruka mjesečno";
 "premium.aiResult.messageHint.other" = "Uz Premium do %@ poruka mjesečno";
 "premium.apple.monthlyPrice" = "%@ mjesečno";
+"premium.apple.annualPrice" = "%@ godišnje";
+"premium.apple.monthlyEquivalent" = "Oko %@ mjesečno";
+"premium.apple.annualSavings" = "Uštedite %@ u odnosu na 12 mjesečnih uplata.";
 "premium.apple.chargeToday" = "Danas ćete platiti %@.";
 "premium.apple.renewsOn" = "Pretplata se obnavlja %@";
 "premium.apple.trialTerms" = "Besplatno razdoblje traje %1$@, a od %3$@ plaćate %2$@ mjesečno.";
+"premium.apple.annualTrialTerms" = "Besplatno razdoblje traje %1$@, a od %3$@ plaćate %2$@ godišnje.";
+"premium.apple.termsChanged" = "Ponuda se promijenila. Prije kupnje provjerite trenutačnu cijenu i uvjete.";
 "premium.apple.noPurchases" = "Nema kupnji za obnovu.";
 "premium.apple.stylesUnavailable" = "Trajna kupnja stilova nije dostupna u App Storeu.";
 "premium.apple.subscriptionUnavailable" = "Pretplata na Premium nije dostupna u App Storeu.";

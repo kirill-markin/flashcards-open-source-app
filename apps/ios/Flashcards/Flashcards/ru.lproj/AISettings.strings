@@ -958,7 +958,6 @@
 "settings.language.supported.zulu" = "Зулусский";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1 000 сообщений ИИ в месяц и собственные стили. Синхронизация бесплатна для всех.";
 "premium.aiLimit.title" = "Достигнут лимит сообщений ИИ";
 
 "settings.theme.title" = "Тема";
@@ -993,6 +992,7 @@
 "settings.appIcon.systemAlertNote" = "iOS подтверждает каждую смену иконки уведомлением.";
 
 "premium.apple.monthlyProduct" = "%@ · Ежемесячно";
+"premium.apple.annualProduct" = "%@ · Ежегодно";
 "premium.apple.renewal" = "Автопродление. Управление и отмена в подписках App Store.";
 "premium.apple.trial" = "%@ бесплатно, затем";
 "premium.apple.loadFailed" = "Не удалось загрузить предложение App Store. Проверьте соединение и повторите попытку.";
@@ -1077,7 +1077,7 @@
 "premium.offer.themes" = "Тёмная и светлая темы";
 "premium.offer.reviewAnimations" = "Управление анимациями повторения";
 "premium.offer.appIcon" = "Своя иконка приложения";
-"premium.offer.startSevenDayTrial" = "Начать 7-дневный пробный период";
+"premium.offer.startSevenDayTrial" = "Попробовать 7 дней бесплатно";
 "premium.offer.subscribeWithPrice" = "Подписаться — %@";
 "premium.offer.noCreatorSupport" = "Не поддерживает создателя приложения";
 "premium.offer.limitedAI" = "Ограниченный AI-чат";
@@ -1133,9 +1133,14 @@
 "premium.aiResult.messageHint.one" = "С Premium — одно сообщение в месяц";
 "premium.aiResult.messageHint.other" = "С Premium лимит сообщений — до %@ в месяц";
 "premium.apple.monthlyPrice" = "%@ в месяц";
+"premium.apple.annualPrice" = "%@ в год";
+"premium.apple.monthlyEquivalent" = "Около %@ в месяц";
+"premium.apple.annualSavings" = "Экономия по сравнению с 12 ежемесячными платежами — %@.";
 "premium.apple.chargeToday" = "Сегодня к оплате — %@";
 "premium.apple.renewsOn" = "Дата продления — %@";
 "premium.apple.trialTerms" = "%1$@ бесплатно, затем с %3$@ — %2$@ в месяц.";
+"premium.apple.annualTrialTerms" = "%1$@ бесплатно, затем с %3$@ — %2$@ в год.";
+"premium.apple.termsChanged" = "Предложение изменилось. Перед покупкой проверьте актуальную цену и условия.";
 "premium.apple.noPurchases" = "Нет покупок для восстановления.";
 "premium.apple.stylesUnavailable" = "Покупка «Оформление навсегда» сейчас недоступна в App Store.";
 "premium.apple.subscriptionUnavailable" = "Подписка Premium недоступна в App Store.";

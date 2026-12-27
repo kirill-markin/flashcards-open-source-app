@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "झुलू";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "दरमहा १,००० AI संदेश आणि तुमच्या आवडीच्या शैली. सिंक सर्वांसाठी मोफत आहे.";
 "premium.aiLimit.title" = "AI संदेशांची मर्यादा गाठली आहे";
 
 "settings.theme.title" = "थीम";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "प्रत्येक चिन्ह बदलाची पुष्टी iOS एका सूचनेद्वारे करते.";
 
 "premium.apple.monthlyProduct" = "%@ · मासिक";
+"premium.apple.annualProduct" = "%@ · वार्षिक";
 "premium.apple.renewal" = "आपोआप नूतनीकरण होते. App Store सदस्यतांमध्ये व्यवस्थापित करा किंवा रद्द करा.";
 "premium.apple.trial" = "%@ मोफत, त्यानंतर";
 "premium.apple.loadFailed" = "App Store ऑफर लोड करता आली नाही. कनेक्शन तपासा आणि पुन्हा प्रयत्न करा.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Premium सह दर महिन्याला एक संदेश";
 "premium.aiResult.messageHint.other" = "Premium सह दर महिन्याला जास्तीत जास्त %@ संदेश";
 "premium.apple.monthlyPrice" = "दर महिन्याला %@";
+"premium.apple.annualPrice" = "दर वर्षी %@";
+"premium.apple.monthlyEquivalent" = "दर महिन्याला सुमारे %@";
+"premium.apple.annualSavings" = "१२ मासिक देयकांच्या तुलनेत %@ वाचवा.";
 "premium.apple.chargeToday" = "आज तुमच्याकडून %@ आकारले जातील.";
 "premium.apple.renewsOn" = "सदस्यतेचे नूतनीकरण %@ रोजी होईल.";
 "premium.apple.trialTerms" = "%1$@ मोफत, त्यानंतर %3$@ पासून दर महिन्याला %2$@.";
+"premium.apple.annualTrialTerms" = "%1$@ मोफत, त्यानंतर %3$@ पासून दर वर्षी %2$@.";
+"premium.apple.termsChanged" = "ऑफर बदलली आहे. खरेदी करण्यापूर्वी सध्याची किंमत आणि अटी तपासा.";
 "premium.apple.noPurchases" = "पुनर्संचयित करण्यासाठी कोणतीही खरेदी नाही.";
 "premium.apple.stylesUnavailable" = "App Store मध्ये शैली कायमसाठी खरेदी करण्याचा पर्याय उपलब्ध नाही.";
 "premium.apple.subscriptionUnavailable" = "App Store मध्ये Premium सदस्यता उपलब्ध नाही.";

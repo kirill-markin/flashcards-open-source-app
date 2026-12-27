@@ -182,6 +182,13 @@
     <string name="premium_charge_today">ଆଜି <xliff:g id="price_today">%1$s</xliff:g> କଟିବ।</string>
     <string name="premium_monthly_renewal"><xliff:g id="renewal_date">%2$s</xliff:g>ରେ ମାସକୁ <xliff:g id="monthly_price">%1$s</xliff:g> ହାରରେ ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ଆପେଆପେ ନବୀକରଣ ହେବ। ପରବର୍ତ୍ତୀ ଦେୟ ଏଡ଼ାଇବାକୁ ନବୀକରଣ ଆଗରୁ Google Playରେ ବାତିଲ କରନ୍ତୁ।</string>
     <string name="premium_trial_renewal">ପ୍ରଥମ <xliff:g id="trial_duration">%3$s</xliff:g> ମାଗଣା। <xliff:g id="first_charge_date">%2$s</xliff:g>ରୁ ମାସକୁ <xliff:g id="monthly_price">%1$s</xliff:g> କଟିବ। ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ଆପେଆପେ ନବୀକରଣ ହେବ। ଟଙ୍କା କଟିବା ଏଡ଼ାଇବାକୁ ଟ୍ରାଏଲ୍ ସରିବା ଆଗରୁ Google Playରେ ବାତିଲ କରନ୍ତୁ।</string>
+    <string name="premium_annual_price">ବର୍ଷକୁ <xliff:g id="annual_price">%1$s</xliff:g></string>
+    <string name="premium_annual_renewal"><xliff:g id="renewal_date">%2$s</xliff:g>ରେ ବର୍ଷକୁ <xliff:g id="annual_price">%1$s</xliff:g> ହାରରେ ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ଆପେଆପେ ନବୀକରଣ ହେବ। ପରବର୍ତ୍ତୀ ଦେୟ ଏଡ଼ାଇବାକୁ ନବୀକରଣ ଆଗରୁ Google Playରେ ବାତିଲ କରନ୍ତୁ।</string>
+    <string name="premium_annual_trial_renewal">ପ୍ରଥମ <xliff:g id="trial_duration">%3$s</xliff:g> ମାଗଣା। <xliff:g id="first_charge_date">%2$s</xliff:g>ରେ ପୂରା ବର୍ଷ ପାଇଁ <xliff:g id="annual_price">%1$s</xliff:g> କଟିବ। ସବ୍‌ସ୍କ୍ରିପ୍ସନ୍ ପ୍ରତିବର୍ଷ ଆପେଆପେ ନବୀକରଣ ହେବ। ଟଙ୍କା କଟିବା ଏଡ଼ାଇବାକୁ ଟ୍ରାଏଲ୍ ସରିବା ଆଗରୁ Google Playରେ ବାତିଲ କରନ୍ତୁ।</string>
+    <string name="premium_annual_equivalent">ମାସକୁ ପ୍ରାୟ <xliff:g id="monthly_equivalent">%1$s</xliff:g>। ବର୍ଷକୁ ଥରେ ଦେୟ କଟିବ।</string>
+    <string name="premium_annual_savings">ମାସକୁ ପ୍ରାୟ <xliff:g id="monthly_equivalent">%1$s</xliff:g>। ବର୍ଷକୁ ଥରେ ଦେୟ କଟିବ। ୧୨ ଥର ମାସିକ ଦେୟ ଦେବା ତୁଳନାରେ <xliff:g id="annual_savings">%2$s</xliff:g> ସଞ୍ଚୟ କରନ୍ତୁ।</string>
+    <string name="premium_annual_unavailable">ବାର୍ଷିକ ପ୍ଲାନ୍ ଉପଲବ୍ଧ ନାହିଁ</string>
+    <string name="premium_monthly_unavailable">ମାସିକ ପ୍ଲାନ୍ ଉପଲବ୍ଧ ନାହିଁ</string>
     <string name="premium_styles_unavailable">Google Playରେ ଏବେ ସବୁଦିନ ପାଇଁ ଷ୍ଟାଇଲ୍ କିଣିହେବ ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ କିମ୍ବା ଆଗରୁ କିଣିଥିବା ସୁବିଧା ଫେରାଇ ଆଣନ୍ତୁ।</string>
     <string name="premium_styles_pending">Google Playରେ ଦେୟ ପ୍ରକ୍ରିୟା ଏଯାଏ ସରିନାହିଁ। କିଣାକିଣି ଯାଞ୍ଚ ସରିଲେ ଆପଣଙ୍କ ପସନ୍ଦର ଷ୍ଟାଇଲ୍ ବ୍ୟବହାର କରିପାରିବେ।</string>
     <string name="premium_styles_active">କିଣାକିଣି ଯାଞ୍ଚ ସରିଛି। ଏବେ ସବୁ ଷ୍ଟାଇଲ୍ ସବୁଦିନ ପାଇଁ ବ୍ୟବହାର କରିପାରିବେ।</string>

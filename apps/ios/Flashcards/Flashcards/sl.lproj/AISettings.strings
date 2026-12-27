@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Zulujščina";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1.000 sporočil UI na mesec in slogi po meri. Sinhronizacija je brezplačna za vse.";
 "premium.aiLimit.title" = "Dosežena je omejitev sporočil UI";
 
 "settings.theme.title" = "Tema";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS vsako spremembo ikone potrdi z opozorilom.";
 
 "premium.apple.monthlyProduct" = "%@ · Mesečno";
+"premium.apple.annualProduct" = "%@ · Letno";
 "premium.apple.renewal" = "Samodejno podaljševanje. Upravljajte ali prekličite v naročninah App Store.";
 "premium.apple.trial" = "%@ brezplačno, nato";
 "premium.apple.loadFailed" = "Ponudbe App Store ni bilo mogoče naložiti. Preverite povezavo in poskusite znova.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "S paketom Premium eno sporočilo na mesec";
 "premium.aiResult.messageHint.other" = "S paketom Premium do %@ sporočil na mesec";
 "premium.apple.monthlyPrice" = "%@ na mesec";
+"premium.apple.annualPrice" = "%@ na leto";
+"premium.apple.monthlyEquivalent" = "Približno %@ na mesec";
+"premium.apple.annualSavings" = "V primerjavi z 12 mesečnimi plačili prihranite %@.";
 "premium.apple.chargeToday" = "Danes boste plačali %@.";
 "premium.apple.renewsOn" = "Naročnina se obnovi %@.";
 "premium.apple.trialTerms" = "%1$@ brezplačno, nato od %3$@ dalje %2$@ na mesec.";
+"premium.apple.annualTrialTerms" = "%1$@ brezplačno, nato od %3$@ dalje %2$@ na leto.";
+"premium.apple.termsChanged" = "Ponudba se je spremenila. Pred nakupom preverite trenutno ceno in pogoje.";
 "premium.apple.noPurchases" = "Ni nakupov za obnovitev.";
 "premium.apple.stylesUnavailable" = "Trajni nakup slogov ni na voljo v trgovini App Store.";
 "premium.apple.subscriptionUnavailable" = "Naročnina na Premium ni na voljo v trgovini App Store.";

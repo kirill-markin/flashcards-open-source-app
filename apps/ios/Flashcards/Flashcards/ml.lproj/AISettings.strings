@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "സുലു";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "പ്രതിമാസം 1,000 AI സന്ദേശങ്ങളും ഇഷ്ടാനുസൃത ശൈലികളും. സിങ്ക് എല്ലാവർക്കും സൗജന്യമാണ്.";
 "premium.aiLimit.title" = "AI സന്ദേശങ്ങളുടെ പരിധിയിലെത്തി";
 
 "settings.theme.title" = "തീം";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "ഓരോ ഐക്കൺ മാറ്റവും iOS ഒരു അലേർട്ടിലൂടെ സ്ഥിരീകരിക്കുന്നു.";
 
 "premium.apple.monthlyProduct" = "%@ · പ്രതിമാസം";
+"premium.apple.annualProduct" = "%@ · വാർഷികം";
 "premium.apple.renewal" = "സ്വയമേവ പുതുക്കും. App Store സബ്‌സ്‌ക്രിപ്‌ഷനുകളിൽ നിയന്ത്രിക്കുകയോ റദ്ദാക്കുകയോ ചെയ്യാം.";
 "premium.apple.trial" = "%@ സൗജന്യം, തുടർന്ന്";
 "premium.apple.loadFailed" = "App Store ഓഫർ ലോഡ് ചെയ്യാനായില്ല. കണക്ഷൻ പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കുക.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Premium ഉപയോഗിച്ച് മാസത്തിൽ ഒരു സന്ദേശം";
 "premium.aiResult.messageHint.other" = "Premium ഉപയോഗിച്ച് മാസത്തിൽ പരമാവധി %@ സന്ദേശങ്ങൾ";
 "premium.apple.monthlyPrice" = "മാസത്തിൽ %@";
+"premium.apple.annualPrice" = "വർഷത്തിൽ %@";
+"premium.apple.monthlyEquivalent" = "മാസത്തിൽ ഏകദേശം %@";
+"premium.apple.annualSavings" = "12 തവണ മാസവരി അടയ്ക്കുന്നതിനെ അപേക്ഷിച്ച് %@ ലാഭിക്കാം.";
 "premium.apple.chargeToday" = "ഇന്ന് നിങ്ങളിൽ നിന്ന് %@ ഈടാക്കും.";
 "premium.apple.renewsOn" = "സബ്സ്ക്രിപ്ഷൻ പുതുക്കുന്ന തീയതി: %@.";
 "premium.apple.trialTerms" = "%1$@ സൗജന്യം. തുടർന്ന് %3$@ മുതൽ മാസത്തിൽ %2$@.";
+"premium.apple.annualTrialTerms" = "%1$@ സൗജന്യം. തുടർന്ന് %3$@ മുതൽ വർഷത്തിൽ %2$@.";
+"premium.apple.termsChanged" = "ഓഫർ മാറിയിരിക്കുന്നു. വാങ്ങുന്നതിന് മുമ്പ് നിലവിലെ വിലയും നിബന്ധനകളും പരിശോധിക്കുക.";
 "premium.apple.noPurchases" = "പുനഃസ്ഥാപിക്കാൻ വാങ്ങലുകളൊന്നുമില്ല.";
 "premium.apple.stylesUnavailable" = "App Store-ൽ ശൈലികൾ എന്നേക്കുമായി വാങ്ങാനുള്ള സൗകര്യം ലഭ്യമല്ല.";
 "premium.apple.subscriptionUnavailable" = "App Store-ൽ Premium സബ്സ്ക്രിപ്ഷൻ ലഭ്യമല്ല.";

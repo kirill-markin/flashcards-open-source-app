@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "زولو";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "۱٬۰۰۰ پیام هوش مصنوعی در ماه و سبک‌های دلخواه. همگام‌سازی برای همه رایگان است.";
 "premium.aiLimit.title" = "به سقف پیام‌های هوش مصنوعی رسیده‌اید";
 
 "settings.theme.title" = "پوسته";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS هر تغییر نماد را با یک هشدار تأیید می‌کند.";
 
 "premium.apple.monthlyProduct" = "%@ · ماهانه";
+"premium.apple.annualProduct" = "%@ · سالانه";
 "premium.apple.renewal" = "تمدید خودکار. مدیریت یا لغو در اشتراک‌های App Store.";
 "premium.apple.trial" = "%@ رایگان، سپس";
 "premium.apple.loadFailed" = "پیشنهاد App Store بارگیری نشد. اتصال خود را بررسی کنید و دوباره تلاش کنید.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "با Premium ماهانه یک پیام";
 "premium.aiResult.messageHint.other" = "با Premium ماهانه تا %@ پیام";
 "premium.apple.monthlyPrice" = "ماهانه %@";
+"premium.apple.annualPrice" = "سالانه %@";
+"premium.apple.monthlyEquivalent" = "حدود %@ در ماه";
+"premium.apple.annualSavings" = "در مقایسه با ۱۲ پرداخت ماهانه، %@ صرفه‌جویی می‌کنید.";
 "premium.apple.chargeToday" = "امروز مبلغ %@ از حسابتان کسر می‌شود.";
 "premium.apple.renewsOn" = "اشتراک در تاریخ %@ تمدید می‌شود.";
 "premium.apple.trialTerms" = "%1$@ رایگان، سپس از %3$@ ماهانه %2$@.";
+"premium.apple.annualTrialTerms" = "%1$@ رایگان، سپس از %3$@ سالانه %2$@.";
+"premium.apple.termsChanged" = "پیشنهاد تغییر کرده است. پیش از خرید، قیمت و شرایط فعلی را بررسی کنید.";
 "premium.apple.noPurchases" = "خریدی برای بازیابی وجود ندارد.";
 "premium.apple.stylesUnavailable" = "خرید همیشگی سبک‌ها در App Store در دسترس نیست.";
 "premium.apple.subscriptionUnavailable" = "اشتراک Premium در App Store در دسترس نیست.";

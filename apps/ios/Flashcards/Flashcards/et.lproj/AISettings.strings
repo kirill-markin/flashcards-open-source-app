@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Suulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1000 tehisintellekti sõnumit kuus ja kohandatud stiilid. Sünkroonimine on kõigile tasuta.";
 "premium.aiLimit.title" = "AI-sõnumite limiit on täis";
 
 "settings.theme.title" = "Teema";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS kinnitab iga ikoonimuudatuse teatega.";
 
 "premium.apple.monthlyProduct" = "%@ · Igakuine";
+"premium.apple.annualProduct" = "%@ · Aastane";
 "premium.apple.renewal" = "Uueneb automaatselt. Halda või tühista App Store’i tellimustes.";
 "premium.apple.trial" = "%@ tasuta, seejärel";
 "premium.apple.loadFailed" = "App Store’i pakkumist ei saanud laadida. Kontrolli ühendust ja proovi uuesti.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Premiumiga üks sõnum kuus";
 "premium.aiResult.messageHint.other" = "Premiumiga kuni %@ sõnumit kuus";
 "premium.apple.monthlyPrice" = "%@ kuus";
+"premium.apple.annualPrice" = "%@ aastas";
+"premium.apple.monthlyEquivalent" = "Umbes %@ kuus";
+"premium.apple.annualSavings" = "Võrreldes 12 kuumaksega säästad %@.";
 "premium.apple.chargeToday" = "Täna maksad %@.";
 "premium.apple.renewsOn" = "Tellimus uueneb %@.";
 "premium.apple.trialTerms" = "%1$@ tasuta, seejärel alates %3$@ tasu %2$@ kuus.";
+"premium.apple.annualTrialTerms" = "%1$@ tasuta, seejärel maksad alates %3$@ %2$@ aastas.";
+"premium.apple.termsChanged" = "Pakkumine on muutunud. Enne ostmist vaata üle kehtiv hind ja tingimused.";
 "premium.apple.noPurchases" = "Taastatavaid oste pole.";
 "premium.apple.stylesUnavailable" = "Stiilide püsiv ost pole App Store’is saadaval.";
 "premium.apple.subscriptionUnavailable" = "Premiumi tellimus pole App Store’is saadaval.";

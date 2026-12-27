@@ -930,7 +930,6 @@
 "settings.language.supported.zulu" = "Tiếng Zulu";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "1.000 tin nhắn AI mỗi tháng và phong cách tùy chỉnh. Đồng bộ miễn phí cho mọi người.";
 "premium.aiLimit.title" = "Đã đạt giới hạn tin nhắn AI";
 
 "settings.theme.title" = "Chủ đề";
@@ -965,6 +964,7 @@
 "settings.appIcon.systemAlertNote" = "iOS xác nhận mỗi lần đổi biểu tượng bằng một thông báo.";
 
 "premium.apple.monthlyProduct" = "%@ · Hằng tháng";
+"premium.apple.annualProduct" = "%@ · Hằng năm";
 "premium.apple.renewal" = "Tự động gia hạn. Quản lý hoặc hủy trong mục đăng ký App Store.";
 "premium.apple.trial" = "Miễn phí %@, sau đó";
 "premium.apple.loadFailed" = "Không thể tải ưu đãi App Store. Kiểm tra kết nối và thử lại.";
@@ -1105,9 +1105,14 @@
 "premium.aiResult.messageHint.one" = "Một tin nhắn mỗi tháng với Premium";
 "premium.aiResult.messageHint.other" = "Tối đa %@ tin nhắn mỗi tháng với Premium";
 "premium.apple.monthlyPrice" = "%@ mỗi tháng";
+"premium.apple.annualPrice" = "%@ mỗi năm";
+"premium.apple.monthlyEquivalent" = "Khoảng %@ mỗi tháng";
+"premium.apple.annualSavings" = "Tiết kiệm %@ so với 12 lần thanh toán hằng tháng.";
 "premium.apple.chargeToday" = "Hôm nay bạn sẽ thanh toán %@.";
 "premium.apple.renewsOn" = "Gói đăng ký sẽ gia hạn vào %@.";
 "premium.apple.trialTerms" = "Miễn phí trong %1$@, sau đó là %2$@ mỗi tháng kể từ %3$@.";
+"premium.apple.annualTrialTerms" = "Miễn phí trong %1$@, sau đó là %2$@ mỗi năm kể từ %3$@.";
+"premium.apple.termsChanged" = "Ưu đãi đã thay đổi. Hãy xem lại giá và điều kiện hiện tại trước khi mua.";
 "premium.apple.noPurchases" = "Không có giao dịch mua nào để khôi phục.";
 "premium.apple.stylesUnavailable" = "Bạn không thể mua phong cách trọn đời trên App Store lúc này.";
 "premium.apple.subscriptionUnavailable" = "Gói Premium hiện không có trên App Store.";

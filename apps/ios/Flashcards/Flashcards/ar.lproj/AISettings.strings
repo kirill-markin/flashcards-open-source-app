@@ -958,7 +958,6 @@
 "settings.language.supported.zulu" = "الزولو";
 
 "premium.offer.title" = "Premium";
-"premium.offer.benefits" = "١٬٠٠٠ رسالة ذكاء اصطناعي شهريًا وأنماط مخصصة. المزامنة مجانية للجميع.";
 "premium.aiLimit.title" = "تم بلوغ حد رسائل الذكاء الاصطناعي";
 
 "settings.theme.title" = "السمة";
@@ -993,6 +992,7 @@
 "settings.appIcon.systemAlertNote" = "يؤكد iOS كل تغيير للأيقونة بتنبيه.";
 
 "premium.apple.monthlyProduct" = "%@ · شهري";
+"premium.apple.annualProduct" = "%@ · سنوي";
 "premium.apple.renewal" = "يتجدد تلقائيًا. الإدارة أو الإلغاء من اشتراكات App Store.";
 "premium.apple.trial" = "%@ مجانًا، ثم";
 "premium.apple.loadFailed" = "تعذر تحميل عرض App Store. تحقق من اتصالك وأعد المحاولة.";
@@ -1133,9 +1133,14 @@
 "premium.aiResult.messageHint.one" = "مع Premium، رسالة واحدة شهريًا";
 "premium.aiResult.messageHint.other" = "مع Premium، يصل حد الرسائل الشهري إلى %@";
 "premium.apple.monthlyPrice" = "%@ شهريًا";
+"premium.apple.annualPrice" = "%@ سنويًا";
+"premium.apple.monthlyEquivalent" = "حوالي %@ شهريًا";
+"premium.apple.annualSavings" = "وفّر %@ مقارنةً بـ 12 دفعة شهرية.";
 "premium.apple.chargeToday" = "سيُخصم منك %@ اليوم.";
 "premium.apple.renewsOn" = "يتجدد الاشتراك في %@.";
 "premium.apple.trialTerms" = "%1$@ مجانًا، ثم %2$@ شهريًا بدءًا من %3$@.";
+"premium.apple.annualTrialTerms" = "%1$@ مجانًا، ثم %2$@ سنويًا بدءًا من %3$@.";
+"premium.apple.termsChanged" = "تغيّر العرض. راجع السعر والشروط الحالية قبل الشراء.";
 "premium.apple.noPurchases" = "لا توجد مشتريات لاستعادتها.";
 "premium.apple.stylesUnavailable" = "شراء الأنماط مدى الحياة غير متاح في App Store.";
 "premium.apple.subscriptionUnavailable" = "اشتراك Premium غير متاح في App Store.";
