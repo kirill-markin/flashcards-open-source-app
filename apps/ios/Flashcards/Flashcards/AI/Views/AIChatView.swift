@@ -36,7 +36,6 @@ struct AIChatView: View {
     @State var fileImporterScope: AIChatAttachmentTransferScope?
     @State var photoPickerScope: AIChatAttachmentTransferScope?
     @State var cameraPickerScope: AIChatAttachmentTransferScope?
-    @State var selectedPhotoItem: PhotosPickerItem?
     @State var isDropTargeted: Bool
     @State var isComposerDropHovering: Bool
     @State var isAutoFollowEnabled: Bool
@@ -69,7 +68,6 @@ struct AIChatView: View {
         self.isCameraPresented = false
         self.isFileImporterPresented = false
         self.isPhotoPickerPresented = false
-        self.selectedPhotoItem = nil
         self.isDropTargeted = false
         self.isComposerDropHovering = false
         self.isAutoFollowEnabled = true
@@ -98,22 +96,9 @@ struct AIChatView: View {
             }
             .photosPicker(
                 isPresented: self.$isPhotoPickerPresented,
-                selection: Binding(
-                    get: { self.selectedPhotoItem },
-                    set: { item in
-                        guard let item, let pickerScope = self.photoPickerScope else { return }
-                        self.photoPickerScope = nil
-                        guard self.isAttachmentTransferScopeCurrent(scope: pickerScope) else { return }
-
-                        self.selectedPhotoItem = item
-                        let started = self.loadAttachmentTransfer { scope in
-                            await self.handleSelectedPhotoItem(item, scope: scope)
-                        }
-                        if started == false {
-                            self.selectedPhotoItem = nil
-                        }
-                    }
-                ),
+                selection: Binding(get: { [] }, set: self.handleSelectedPhotoItems),
+                maxSelectionCount: max(1, self.remainingUploadSlots),
+                selectionBehavior: .ordered,
                 matching: .images,
                 preferredItemEncoding: .current,
                 photoLibrary: .shared()
@@ -1275,7 +1260,6 @@ struct AIChatView: View {
             self.fileImporterScope = nil
             self.photoPickerScope = nil
             self.cameraPickerScope = nil
-            self.selectedPhotoItem = nil
             self.dismissComposerFocus()
             self.syncChatSurface(refreshConsent: false)
             return

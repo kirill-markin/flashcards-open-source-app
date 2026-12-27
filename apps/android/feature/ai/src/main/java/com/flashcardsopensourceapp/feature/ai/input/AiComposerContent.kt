@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -32,10 +34,11 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -63,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
@@ -205,20 +209,28 @@ internal fun AiComposer(
                         .fillMaxWidth()
                         .horizontalScroll(state = rememberScrollState())
                 ) {
+                    val removeLabel = stringResource(id = R.string.ai_remove_attachment_content_description)
+                    val labelModifier = Modifier.widthIn(max = 152.dp)
                     uiState.pendingAttachments.forEach { attachment ->
-                        FilterChip(
+                        InputChip(
                             selected = true,
-                            onClick = {},
-                            modifier = Modifier.testTag(tag = aiComposerPendingAttachmentTag),
+                            onClick = { onRemovePendingAttachment(attachment.id) },
+                            enabled = uiState.canManageDraftAttachments,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .testTag(tag = aiComposerPendingAttachmentTag)
+                                .semantics { onClick(label = removeLabel, action = null) },
                             label = {
                                 if (attachment is AiChatAttachment.Card) {
                                     MarkdownPreviewText(
+                                        modifier = labelModifier,
                                         markdown = attachment.frontText,
                                         formatText = cardAttachmentTextFormatter(),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 } else Text(
+                                    modifier = labelModifier,
                                     text = when (attachment) {
                                         is AiChatAttachment.Binary -> attachment.fileName
                                         is AiChatAttachment.Card -> attachment.frontText
@@ -230,6 +242,7 @@ internal fun AiComposer(
                             },
                             leadingIcon = {
                                 Icon(
+                                    modifier = Modifier.size(InputChipDefaults.IconSize),
                                     imageVector = when (attachment) {
                                         is AiChatAttachment.Binary -> {
                                             if (attachment.isImage) {
@@ -246,28 +259,25 @@ internal fun AiComposer(
                                 )
                             },
                             trailingIcon = {
-                                IconButton(
-                                    onClick = {
-                                        onRemovePendingAttachment(attachment.id)
-                                    },
-                                    enabled = uiState.canManageDraftAttachments,
-                                    modifier = Modifier.size(aiComposerActionSize)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = stringResource(id = R.string.ai_remove_attachment_content_description)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(InputChipDefaults.IconSize)
+                                )
                             }
                         )
                     }
 
                     if (uiState.isImportingAttachment) {
-                        FilterChip(
+                        val cancelLabel = stringResource(id = R.string.ai_cancel_attachment_import_content_description)
+                        InputChip(
                             selected = true,
-                            onClick = {},
+                            onClick = onCancelAttachmentImport,
+                            shape = CircleShape,
+                            modifier = Modifier.semantics { onClick(label = cancelLabel, action = null) },
                             label = {
                                 Text(
+                                    modifier = labelModifier,
                                     text = stringResource(id = R.string.ai_attachment_importing),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -280,15 +290,11 @@ internal fun AiComposer(
                                 )
                             },
                             trailingIcon = {
-                                IconButton(
-                                    onClick = onCancelAttachmentImport,
-                                    modifier = Modifier.size(aiComposerActionSize)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = stringResource(id = R.string.ai_cancel_attachment_import_content_description)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(InputChipDefaults.IconSize)
+                                )
                             }
                         )
                     }

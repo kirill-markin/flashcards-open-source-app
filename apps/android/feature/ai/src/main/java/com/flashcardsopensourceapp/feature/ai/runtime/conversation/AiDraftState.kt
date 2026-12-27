@@ -61,6 +61,13 @@ internal fun AiAccessContext.runtimeKey(): AiAccessContextRuntimeKey {
     )
 }
 
+internal fun AiChatRuntimeState.attachmentDraftKey(): String? {
+    val access = loadedAccessKey ?: return null
+    val sessionId = persistedState.chatSessionId.trim()
+    if (workspaceId == null || workspaceId != access.workspaceId || sessionId.isEmpty()) return null
+    return "${access.cloudState}:${access.linkedUserId}:$workspaceId:$sessionId"
+}
+
 internal fun AiChatRuntimeState.isPausedForGuestSignIn(): Boolean {
     return (conversationBootstrapState == AiConversationBootstrapState.FAILED &&
         conversationBootstrapErrorPresentation.requiresAccountStatus) ||
@@ -121,6 +128,8 @@ internal data class AiDraftState(
     val conversationBootstrapErrorPresentation: AiBootstrapErrorPresentation,
     val guestAccessPreparationError: AiBootstrapErrorPresentation?,
     val repairStatus: AiChatRepairAttemptStatus?,
+    // A resume bootstrap resets conversation alerts while a picker result can still be arriving.
+    val attachmentImportAlert: AiAlertState?,
     val activeAlert: AiAlertState?,
     val errorMessage: String
 )
@@ -243,6 +252,7 @@ internal fun makeDefaultAiDraftState(): AiDraftState {
         conversationBootstrapErrorPresentation = emptyAiBootstrapErrorPresentation(),
         guestAccessPreparationError = null,
         repairStatus = null,
+        attachmentImportAlert = null,
         activeAlert = null,
         errorMessage = ""
     )
@@ -285,6 +295,7 @@ internal fun makeAiDraftState(
         conversationBootstrapErrorPresentation = emptyAiBootstrapErrorPresentation(),
         guestAccessPreparationError = null,
         repairStatus = null,
+        attachmentImportAlert = null,
         activeAlert = null,
         errorMessage = ""
     )

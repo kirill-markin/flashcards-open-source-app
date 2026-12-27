@@ -15,6 +15,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsMediaSo
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
+import com.flashcardsopensourceapp.feature.ai.input.AiAttachmentImport
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.feature.ai.ui.AiRouteContent
 
@@ -66,7 +67,7 @@ fun AiRoute(
     onDismissErrorMessage: () -> Unit,
     onDismissAlert: () -> Unit,
     onAddPendingAttachment: (AiChatAttachment) -> Boolean,
-    onImportPendingAttachment: (suspend () -> AiChatAttachment) -> Unit,
+    onImportPendingAttachment: (AiAttachmentImport) -> Unit,
     onCancelAttachmentImport: () -> Unit,
     onRemovePendingAttachment: (String) -> Unit,
     onFilePickerOpened: (AnalyticsFilePickerKind) -> Unit,

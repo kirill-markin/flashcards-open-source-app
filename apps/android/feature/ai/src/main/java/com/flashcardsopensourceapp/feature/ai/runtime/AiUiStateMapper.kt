@@ -19,6 +19,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiAccessConte
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPhase
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversationBootstrapState
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.attachmentDraftKey
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraftText
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canLeaveAiChat
@@ -132,6 +133,7 @@ internal fun mapToAiUiState(
         unavailableSessionIds = runtimeState.unavailableSessionIds,
         pendingAttachments = if (isSendingImport) emptyList() else runtimeState.pendingAttachments,
         isImportingAttachment = runtimeState.isImportingAttachment,
+        attachmentDraftKey = runtimeState.attachmentDraftKey(),
         draftMessage = if (isSendingImport) "" else runtimeState.draftMessage,
         composerSelection = runtimeState.composerSelection,
         createCardPrefillVersion = runtimeState.createCardPrefillVersion,
@@ -183,7 +185,7 @@ internal fun mapToAiUiState(
         customInstructions = customInstructions,
         repairStatus = runtimeState.repairStatus,
         remainingAiMessagesNotice = remaining?.takeIf { it == 0L || it == 1L }?.toInt(),
-        activeAlert = runtimeState.activeAlert,
+        activeAlert = runtimeState.attachmentImportAlert ?: runtimeState.activeAlert,
         errorMessage = runtimeState.errorMessage
     )
 }
@@ -200,6 +202,7 @@ internal fun makeInitialAiUiState(hasConsent: Boolean, textProvider: AiTextProvi
         unavailableSessionIds = emptySet(),
         pendingAttachments = emptyList(),
         isImportingAttachment = false,
+        attachmentDraftKey = null,
         draftMessage = "",
         composerSelection = AiComposerSelection(),
         createCardPrefillVersion = null,

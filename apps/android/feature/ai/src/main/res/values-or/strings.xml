@@ -173,6 +173,7 @@
     <string name="ai_microphone_permission_unavailable">ମାଇକ୍ରୋଫୋନ୍ ପାଇଁ ଅନୁମତି ମିଳୁନାହିଁ।</string>
     <string name="ai_audio_recording_start_failed">ଅଡିଓ ରେକର୍ଡିଂ ଆରମ୍ଭ ହୋଇପାରିଲା ନାହିଁ।</string>
     <string name="ai_selected_attachment_could_not_be_added">ବଛାଯାଇଥିବା ଫାଇଲ୍ ଯୋଡ଼ିହେଲା ନାହିଁ।</string>
+    <string name="ai_attachment_batch_not_added">କୌଣସି ନୂଆ ଫାଇଲ୍ ଯୋଡ଼ାଗଲା ନାହିଁ</string>
     <string name="ai_selected_attachment_not_added_chat_busy">ଚାଟ୍ ବ୍ୟସ୍ତ ଥିବାରୁ ବଛାଯାଇଥିବା ଫାଇଲ୍ ଯୋଡ଼ିହେଲା ନାହିଁ। ଟିକେ ଅପେକ୍ଷା କରି ପୁଣି ଯୋଡ଼ନ୍ତୁ।</string>
     <string name="ai_attachment_importing">ଫାଇଲ୍ ଯୋଡ଼ାଯାଉଛି…</string>
     <string name="ai_cancel_attachment_import_content_description">ଫାଇଲ୍ ଯୋଡ଼ିବା ବାତିଲ କରନ୍ତୁ</string>

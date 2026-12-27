@@ -7,11 +7,39 @@ import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.feature.ai.strings.AiTextProvider
 import com.flashcardsopensourceapp.feature.settings.access.AccessCapability
 
-/**
- * Attaches one content URI handed over outside the pickers, such as a drop or a paste: an image
- * takes the Choose Photo path and anything else the Choose File path, so both keep the pickers'
- * type, size, and error handling.
- */
+class AiAttachmentImport internal constructor(
+    internal val draftKey: String?,
+    internal val items: List<AiAttachmentImportItem>,
+    internal val photoEvents: AiPhotoPickerEvents?
+)
+
+internal class AiPhotoPickerEvents(
+    val onAttached: () -> Unit,
+    val onFailure: (Throwable) -> Unit
+)
+
+internal class AiAttachmentImportItem(
+    val sizeBytes: () -> Long?,
+    val stage: suspend () -> AiChatAttachment
+)
+
+internal fun aiChatDocumentImport(
+    context: Context,
+    uri: Uri,
+    textProvider: AiTextProvider
+): suspend () -> AiChatAttachment {
+    val applicationContext = context.applicationContext
+    return {
+        stageAiChatSelectedDocument(context = applicationContext, uri = uri) {
+            makeAiChatDocumentAttachmentFromUri(
+                context = applicationContext,
+                uri = uri,
+                textProvider = textProvider
+            )
+        }
+    }
+}
+
 private fun attachAiChatContentUri(
     context: Context,
     uri: Uri,
@@ -31,19 +59,10 @@ private fun attachAiChatContentUri(
         return
     }
 
-    importAiChatDocumentAttachmentFromUri(
-        context = context,
-        uri = uri,
-        textProvider = textProvider,
-        onImportPendingAttachment = onImportPendingAttachment
-    )
+    onImportPendingAttachment(aiChatDocumentImport(context = context, uri = uri, textProvider = textProvider))
 }
 
-/**
- * Attaches every content URI of one paste or drop. Images are copied before their routing returns, so
- * they go first: the runtime refuses new attachments while a document is staging, and it stages one
- * document at a time, refusing the rest with its busy alert. That staging is the last read of [uris].
- */
+// Paste and drop read images before handing the drag permissions to document staging.
 internal fun attachAiChatContentUris(
     context: Context,
     uris: List<Uri>,
@@ -72,14 +91,14 @@ internal fun isAiChatImageContentUri(context: Context, uri: Uri): Boolean {
     return context.contentResolver.getType(uri)?.trim()?.startsWith(prefix = "image/") == true
 }
 
-internal fun addAiChatImageAttachmentFromUri(
+private fun addAiChatImageAttachmentFromUri(
     context: Context,
     uri: Uri,
     textProvider: AiTextProvider,
     onAddPendingAttachment: (AiChatAttachment) -> Unit,
     onShowAlert: (AiAlertState) -> Unit
-): Result<Unit> {
-    return try {
+) {
+    try {
         onAddPendingAttachment(
             makeAiChatImageAttachmentFromUri(
                 context = context,
@@ -87,7 +106,6 @@ internal fun addAiChatImageAttachmentFromUri(
                 textProvider = textProvider
             )
         )
-        Result.success(value = Unit)
     } catch (error: Exception) {
         onShowAlert(
             aiAttachmentImportAlert(
@@ -96,25 +114,5 @@ internal fun addAiChatImageAttachmentFromUri(
                 textProvider = textProvider
             )
         )
-        Result.failure(exception = error)
-    }
-}
-
-internal fun importAiChatDocumentAttachmentFromUri(
-    context: Context,
-    uri: Uri,
-    textProvider: AiTextProvider,
-    onImportPendingAttachment: (suspend () -> AiChatAttachment) -> Unit
-) {
-    // The staging outlives this screen, so it holds the application context, never the activity.
-    val applicationContext = context.applicationContext
-    onImportPendingAttachment {
-        stageAiChatSelectedDocument(context = applicationContext, uri = uri) {
-            makeAiChatDocumentAttachmentFromUri(
-                context = applicationContext,
-                uri = uri,
-                textProvider = textProvider
-            )
-        }
     }
 }

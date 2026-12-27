@@ -49,6 +49,7 @@ data class AiUiState(
     val unavailableSessionIds: Set<String>,
     val pendingAttachments: List<AiChatAttachment>,
     val isImportingAttachment: Boolean,
+    val attachmentDraftKey: String?,
     val draftMessage: String,
     val composerSelection: AiComposerSelection,
     val createCardPrefillVersion: Long?,

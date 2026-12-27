@@ -128,13 +128,14 @@ extension AIChatView {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(self.chatStore.pendingAttachments) { attachment in
+                                let label = self.composerAttachmentLabel(attachment)
                                 HStack(spacing: 6) {
                                     switch attachment.payload {
-                                    case .localFile(let fileName, _, _):
+                                    case .localFile:
                                         Image(systemName: attachment.isImage ? "photo" : "doc")
                                             .foregroundStyle(.secondary)
                                             .fixedSize()
-                                        Text(fileName)
+                                        Text(label)
                                             .font(.caption)
                                             .lineLimit(1)
                                             .truncationMode(.tail)
@@ -142,19 +143,13 @@ extension AIChatView {
                                         Image(systemName: "square.stack")
                                             .foregroundStyle(.secondary)
                                             .fixedSize()
-                                        MathContentText(text: aiChatCardAttachmentLabel(card: card), textStyle: .caption1, lineLimit: 1, parsedBlocks: aiChatCardAttachmentMathBlocks(card: card))
+                                        MathContentText(text: label, textStyle: .caption1, lineLimit: 1, parsedBlocks: aiChatCardAttachmentMathBlocks(card: card))
                                             .accessibilityIdentifier(UITestIdentifier.aiComposerCardAttachmentChip)
-                                    case .unknown(let unknownAttachment):
+                                    case .unknown:
                                         Image(systemName: "questionmark.square.dashed")
                                             .foregroundStyle(.secondary)
                                             .fixedSize()
-                                        Text(
-                                            aiSettingsLocalizedFormat(
-                                                "ai.composer.attachment.unsupported",
-                                                "Unsupported attachment (%@)",
-                                                unknownAttachment.originalType
-                                            )
-                                        )
+                                        Text(label)
                                             .font(.caption)
                                             .lineLimit(1)
                                             .truncationMode(.tail)
@@ -164,24 +159,17 @@ extension AIChatView {
                                     } label: {
                                         Image(systemName: "xmark.circle.fill")
                                             .foregroundStyle(.secondary)
-                                            #if !targetEnvironment(macCatalyst)
-                                            .frame(minWidth: 44, minHeight: 44)
-                                            #endif
+                                            .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
                                             .contentShape(Rectangle())
                                     }
                                     .nativeInlineActionButtonStyle()
                                     .fixedSize()
                                     .disabled(self.chatStore.canModifyDraftAttachments == false)
                                     .accessibilityLabel(aiSettingsLocalized("common.delete", "Delete"))
-                                    .accessibilityValue(self.composerAttachmentAccessibilityValue(attachment))
+                                    .accessibilityValue(label)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .frame(
-                                    idealWidth: self.composerAttachmentViewportWidth,
-                                    maxWidth: self.composerAttachmentViewportWidth,
-                                    alignment: .leading
-                                )
+                                .padding(.leading, 10)
+                                .frame(maxWidth: self.composerAttachmentViewportWidth.map { $0 * 0.8 }, alignment: .leading)
                                 .background(.thinMaterial, in: Capsule())
                             }
                         }
@@ -536,7 +524,9 @@ extension AIChatView {
     }
 
     private var composerAttachmentMenu: some View {
-        Menu {
+        let isLoading = self.chatStore.activeAttachmentTransferCount > 0
+        let loadingLabel = String(localized: "catalog.list.ai_deck.loading_attachment", table: "Foundation")
+        return Menu {
             ForEach(aiChatAttachmentMenuActions()) { action in
                 Button {
                     self.handleAttachmentMenuAction(action)
@@ -546,6 +536,12 @@ extension AIChatView {
             }
         } label: {
             aiChatComposerAccessoryIcon(systemName: "paperclip")
+                .opacity(isLoading ? 0 : 1)
+                .overlay {
+                    if isLoading {
+                        ProgressView().controlSize(.small)
+                    }
+                }
         }
         #if targetEnvironment(macCatalyst)
         .nativeActionButtonStyle()
@@ -554,9 +550,9 @@ extension AIChatView {
         .nativeInlineActionButtonStyle()
         #endif
         .tint(.accentColor)
-        .disabled(self.chatStore.canAttachToDraft == false)
+        .disabled(self.chatStore.canAttachToDraft == false || isLoading)
         .accessibilityIdentifier(UITestIdentifier.aiComposerAttachmentButton)
-        .accessibilityLabel(aiSettingsLocalized("ai.composer.addAttachment", "Add attachment"))
+        .accessibilityLabel(isLoading ? loadingLabel : aiSettingsLocalized("ai.composer.addAttachment", "Add attachment"))
         .accessibilityHint(
             aiSettingsLocalized(
                 "ai.composer.addAttachment.hint",
@@ -714,10 +710,17 @@ extension AIChatView {
         }
     }
 
-    private func composerAttachmentAccessibilityValue(_ attachment: AIChatAttachment) -> String {
+    private func composerAttachmentLabel(_ attachment: AIChatAttachment) -> String {
         switch attachment.payload {
         case .localFile(let fileName, _, _):
-            return fileName
+            let matches = self.chatStore.pendingAttachments.filter { candidate in
+                guard case .localFile(let name, _, _) = candidate.payload else { return false }
+                return name == fileName
+            }
+            guard matches.count > 1, let index = matches.firstIndex(where: { $0.id == attachment.id }) else {
+                return fileName
+            }
+            return "\((index + 1).formatted()) · \(fileName)"
         case .card(let card):
             return aiChatCardAttachmentLabel(card: card)
         case .unknown(let unknownAttachment):

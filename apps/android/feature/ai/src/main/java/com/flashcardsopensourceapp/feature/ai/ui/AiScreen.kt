@@ -4,8 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +70,7 @@ import com.flashcardsopensourceapp.core.ui.nextAppTechnicalErrorReportId
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDictationState
+import com.flashcardsopensourceapp.data.local.model.ai.aiChatMaximumUploadedAttachmentsPerMessage
 import com.flashcardsopensourceapp.feature.ai.AiBootstrapErrorPresentation
 import com.flashcardsopensourceapp.feature.ai.AiPendingImport
 import com.flashcardsopensourceapp.feature.ai.AiUiState
@@ -77,22 +81,26 @@ import com.flashcardsopensourceapp.feature.ai.aiConversationRetryTag
 import com.flashcardsopensourceapp.feature.ai.aiHistoryButtonTag
 import com.flashcardsopensourceapp.feature.ai.aiNewChatButtonTag
 import com.flashcardsopensourceapp.feature.ai.aiRecoverDraftButtonTag
+import com.flashcardsopensourceapp.feature.ai.input.AiAttachmentImport
+import com.flashcardsopensourceapp.feature.ai.input.AiAttachmentImportItem
 import com.flashcardsopensourceapp.feature.ai.input.AiCapabilityPresentationResult
 import com.flashcardsopensourceapp.feature.ai.input.AiComposer
+import com.flashcardsopensourceapp.feature.ai.input.AiPhotoPickerEvents
 import com.flashcardsopensourceapp.feature.ai.input.AndroidAiChatDictationRecorder
 import com.flashcardsopensourceapp.feature.ai.input.AttachmentAction
 import com.flashcardsopensourceapp.feature.ai.input.AttachmentSheet
-import com.flashcardsopensourceapp.feature.ai.input.addAiChatImageAttachmentFromUri
 import com.flashcardsopensourceapp.feature.ai.input.aiAttachmentImportAlert
 import com.flashcardsopensourceapp.feature.ai.input.aiCapabilityPresentationResult
+import com.flashcardsopensourceapp.feature.ai.input.aiChatDocumentImport
 import com.flashcardsopensourceapp.feature.ai.input.aiChatDocumentPickerMimeTypes
+import com.flashcardsopensourceapp.feature.ai.input.aiChatSelectedUriSize
 import com.flashcardsopensourceapp.feature.ai.input.attachAiChatContentUris
 import com.flashcardsopensourceapp.feature.ai.input.deleteAiChatCameraCapture
 import com.flashcardsopensourceapp.feature.ai.input.dictationAccessAlertFailureReason
 import com.flashcardsopensourceapp.feature.ai.input.handleAttachmentAction
 import com.flashcardsopensourceapp.feature.ai.input.handleCameraAction
 import com.flashcardsopensourceapp.feature.ai.input.handleDictationToggle
-import com.flashcardsopensourceapp.feature.ai.input.importAiChatDocumentAttachmentFromUri
+import com.flashcardsopensourceapp.feature.ai.input.makeAiChatImageAttachmentFromUri
 import com.flashcardsopensourceapp.feature.ai.input.makeAiChatAttachmentFromCameraUri
 import com.flashcardsopensourceapp.feature.ai.input.makeAiChatCameraCaptureUri
 import com.flashcardsopensourceapp.feature.ai.input.startDictationRecording
@@ -103,6 +111,25 @@ import com.flashcardsopensourceapp.feature.settings.access.AccessStatus
 import com.flashcardsopensourceapp.feature.settings.access.hasRequestedAccessPermission
 import com.flashcardsopensourceapp.feature.settings.access.openApplicationSettings
 import com.flashcardsopensourceapp.feature.settings.access.resolveAccessStatus
+
+// A cold start can reopen Review with a new navigation graph. The activity must still
+// deliver the result when chat opens, even if its saved draft key is gone.
+@Composable
+private fun <Input> rememberAiPicker(
+    key: String,
+    contract: ActivityResultContract<Input, List<Uri>>,
+    onResult: (List<Uri>) -> Unit
+): (Input) -> Unit {
+    val registry = checkNotNull(LocalActivityResultRegistryOwner.current).activityResultRegistry
+    val currentResult by rememberUpdatedState(onResult)
+    var launcher by remember { mutableStateOf<ActivityResultLauncher<Input>?>(null) }
+    DisposableEffect(registry, key) {
+        val registered = registry.register(key, contract) { currentResult(it) }
+        launcher = registered
+        onDispose { registered.unregister() }
+    }
+    return { input -> checkNotNull(launcher).launch(input) }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,8 +153,7 @@ internal fun AiRouteContent(
     onDismissErrorMessage: () -> Unit,
     onDismissAlert: () -> Unit,
     onAddPendingAttachment: (AiChatAttachment) -> Boolean,
-    /** Runs the given staging of a picked document off the main thread, outliving this screen. */
-    onImportPendingAttachment: (suspend () -> AiChatAttachment) -> Unit,
+    onImportPendingAttachment: (AiAttachmentImport) -> Unit,
     onCancelAttachmentImport: () -> Unit,
     onRemovePendingAttachment: (String) -> Unit,
     onFilePickerOpened: (AnalyticsFilePickerKind) -> Unit,
@@ -251,40 +277,57 @@ internal fun AiRouteContent(
         takePictureLauncher.launch(captureUri)
         onFilePickerOpened(AnalyticsFilePickerKind.CAMERA)
     }
-    val choosePhotoLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri == null) {
-            return@rememberLauncherForActivityResult
-        }
-
-        addAiChatImageAttachmentFromUri(
-            context = context,
-            uri = uri,
-            textProvider = textProvider,
-            onAddPendingAttachment = { attachment ->
-                if (onAddPendingAttachment(attachment)) {
-                    onMediaAttached(AnalyticsMediaSource.PHOTO_LIBRARY)
-                }
-            },
-            onShowAlert = currentShowAlertAction
-        ).onFailure { error ->
-            onMediaAttachmentFailed(error)
-        }
-    }
-    val chooseDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) {
-            return@rememberLauncherForActivityResult
-        }
-
-        importAiChatDocumentAttachmentFromUri(
-            context = context,
-            uri = uri,
-            textProvider = textProvider,
-            onImportPendingAttachment = onImportPendingAttachment
+    val applicationContext = context.applicationContext
+    var pendingPickerDraftKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val choosePhoto = rememberAiPicker(
+        key = "ai.chat.photos",
+        contract = ActivityResultContracts.PickMultipleVisualMedia(aiChatMaximumUploadedAttachmentsPerMessage)
+    ) { uris ->
+        val origin = pendingPickerDraftKey
+        pendingPickerDraftKey = null
+        if (uris.isEmpty()) return@rememberAiPicker
+        onImportPendingAttachment(
+            AiAttachmentImport(
+                draftKey = origin,
+                items = uris.map { uri ->
+                    AiAttachmentImportItem(sizeBytes = { aiChatSelectedUriSize(applicationContext, uri) }) {
+                        makeAiChatImageAttachmentFromUri(
+                            context = applicationContext,
+                            uri = uri,
+                            textProvider = textProvider
+                        )
+                    }
+                },
+                photoEvents = AiPhotoPickerEvents(
+                    onAttached = { onMediaAttached(AnalyticsMediaSource.PHOTO_LIBRARY) },
+                    onFailure = onMediaAttachmentFailed
+                )
+            )
         )
+    }
+    val chooseDocument = rememberAiPicker(
+        key = "ai.chat.documents",
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        val origin = pendingPickerDraftKey
+        pendingPickerDraftKey = null
+        if (uris.isEmpty()) return@rememberAiPicker
+        onImportPendingAttachment(
+            AiAttachmentImport(
+                draftKey = origin,
+                items = uris.map { uri ->
+                    AiAttachmentImportItem(
+                        sizeBytes = { aiChatSelectedUriSize(applicationContext, uri) },
+                        stage = aiChatDocumentImport(context = applicationContext, uri = uri, textProvider = textProvider)
+                    )
+                },
+                photoEvents = null
+            )
+        )
+    }
+    val importSingleDocument: (suspend () -> AiChatAttachment) -> Unit = { stage ->
+        val item = AiAttachmentImportItem(sizeBytes = { null }, stage = stage)
+        onImportPendingAttachment(AiAttachmentImport(draftKey = uiState.attachmentDraftKey, items = listOf(item), photoEvents = null))
     }
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -453,7 +496,7 @@ internal fun AiRouteContent(
                 event = event,
                 textProvider = textProvider,
                 onAddPendingAttachment = { onAddPendingAttachment(it) },
-                onImportPendingAttachment = onImportPendingAttachment,
+                onImportPendingAttachment = importSingleDocument,
                 onShowAlert = currentShowAlertAction
             )
         },
@@ -671,7 +714,7 @@ internal fun AiRouteContent(
                                     uris = uris,
                                     textProvider = textProvider,
                                     onAddPendingAttachment = { onAddPendingAttachment(it) },
-                                    onImportPendingAttachment = onImportPendingAttachment,
+                                    onImportPendingAttachment = importSingleDocument,
                                     onShowAlert = currentShowAlertAction
                                 )
                             },
@@ -690,6 +733,10 @@ internal fun AiRouteContent(
             },
             onSelectAction = { action ->
                 isAttachmentSheetVisible = false
+                if (action != AttachmentAction.TAKE_PHOTO && uiState.attachmentDraftKey == null) {
+                    onShowAlert(textProvider.generalError(textProvider.selectedAttachmentNotAddedChatBusy))
+                    return@AttachmentSheet
+                }
                 when (action) {
                     AttachmentAction.TAKE_PHOTO -> {
                         handleCameraAction(
@@ -708,8 +755,12 @@ internal fun AiRouteContent(
                             textProvider = textProvider,
                             onShowAlert = onShowAlert,
                             onPresent = {
-                                choosePhotoLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                pendingPickerDraftKey = uiState.attachmentDraftKey
+                                choosePhoto(
+                                    PickVisualMediaRequest.Builder()
+                                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        .setOrderedSelection(true)
+                                        .build()
                                 )
                                 onFilePickerOpened(AnalyticsFilePickerKind.PHOTO_LIBRARY)
                             }
@@ -722,7 +773,8 @@ internal fun AiRouteContent(
                             textProvider = textProvider,
                             onShowAlert = onShowAlert,
                             onPresent = {
-                                chooseDocumentLauncher.launch(aiChatDocumentPickerMimeTypes())
+                                pendingPickerDraftKey = uiState.attachmentDraftKey
+                                chooseDocument(aiChatDocumentPickerMimeTypes())
                                 onFilePickerOpened(AnalyticsFilePickerKind.DOCUMENT)
                             }
                         )

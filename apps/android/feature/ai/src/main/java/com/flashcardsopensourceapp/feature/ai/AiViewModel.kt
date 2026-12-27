@@ -27,6 +27,7 @@ import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepos
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.WorkspaceRepository
+import com.flashcardsopensourceapp.feature.ai.input.AiAttachmentImport
 import com.flashcardsopensourceapp.feature.ai.runtime.AiChatRuntime
 import com.flashcardsopensourceapp.feature.ai.runtime.AiChatStudyResult
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiAccessContext
@@ -350,11 +351,9 @@ class AiViewModel(
         return chatRuntime.addPendingAttachment(attachment = attachment)
     }
 
-    fun importPendingAttachment(
-        stageAttachment: suspend () -> com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
-    ) {
+    fun importPendingAttachment(batch: AiAttachmentImport) {
         guestSignInPreparation?.cancel()
-        chatRuntime.importPendingAttachment(stageAttachment = stageAttachment)
+        chatRuntime.importPendingAttachment(batch = batch)
     }
 
     fun cancelAttachmentImport() {
