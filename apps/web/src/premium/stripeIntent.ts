@@ -2,7 +2,7 @@ import { isWorkspaceId } from "../../../backend/src/workspaces/identity";
 import { createBrowserUuidV4 } from "../browserUuid";
 import { isAnalyticsEnabledForCurrentRuntime, isAwaitingAnalyticsConsentDecision, isProductAnalyticsCollectionEnabled, type AnalyticsPaywallEntryPoint } from "../analytics";
 import { analyticsPaywallEntryPoints } from "../analytics/events";
-import { ApiContractError, parseEnum, parseNullableBoolean, parseObject, parseString, type JsonObject } from "../apiContracts/core";
+import { ApiContractError, parseEnum, parseNonNegativeInteger, parseNullableBoolean, parseObject, parseString, type JsonObject } from "../apiContracts/core";
 import { parseStripePrice, parseStripeProduct, parseStripeSessionId, parseStripeStylesPrice, parseStripeUuid,
   type StripePrice, type StripeProduct, type StripeStylesPrice } from "../apiContracts/stripeBilling";
 import { readPendingGuestConversion, type PendingGuestConversion } from "../appData/session/guest/browserGuestStorage";
@@ -128,6 +128,7 @@ export type StripeIntent = Readonly<{
   captureId: string | null;
   price: StripePrice | StripeStylesPrice | null;
   trialEligible: boolean | null;
+  premiumAiMonthlyMessages?: number | null;
   locale: Locale | null;
   checkoutAfterSignIn?: string | null;
   guestStyleSourceUserId?: string;
@@ -165,7 +166,7 @@ export function withStripeCheckoutLock<T>(userId: string, signal: AbortSignal, o
 
 export function sameStripePrice(left: StripeIntent["price"], right: StripeIntent["price"]): boolean {
   return left !== null && right !== null && left.currency === right.currency && left.unitAmount === right.unitAmount
-    && left.taxBehavior === right.taxBehavior && ("interval" in left) === ("interval" in right);
+    && left.taxBehavior === right.taxBehavior && ("interval" in left ? "interval" in right && left.interval === right.interval : !("interval" in right));
 }
 
 export function clearStripeIntent(): void {
@@ -257,6 +258,8 @@ function readStoredStripeIntent(key: string, userId: string, conversionDestinati
       captureId: value.captureId == null ? null : parseStripeUuid(value.captureId, "localStorage", "stripeIntent.captureId"),
       price: value.price == null ? null : (product === "styles" ? parseStripeStylesPrice : parseStripePrice)(value.price, "localStorage", "stripeIntent.price"),
       locale: value.locale == null ? null : resolveSupportedLocale(parseString(value.locale, "localStorage", "stripeIntent.locale")),
+      premiumAiMonthlyMessages: value.premiumAiMonthlyMessages == null ? value.premiumAiMonthlyMessages
+        : parseNonNegativeInteger(value.premiumAiMonthlyMessages, "localStorage", "stripeIntent.premiumAiMonthlyMessages"),
       trialEligible: parseNullableBoolean(value.trialEligible ?? null, "localStorage", "stripeIntent.trialEligible"),
       expiresAt: value.expiresAt == null ? null : parseString(value.expiresAt, "localStorage", "stripeIntent.expiresAt"),
       continuation: value.continuation === null ? null : parsePremiumContinuation(value.continuation),
@@ -334,6 +337,7 @@ export function isCurrentStripeIntent(expected: StripeIntent): boolean {
     && current.guestChatTransfer?.sourceWorkspaceId === expected.guestChatTransfer?.sourceWorkspaceId
     && current.guestChatTransfer?.destinationWorkspaceId === expected.guestChatTransfer?.destinationWorkspaceId
     && current.replacementFor === expected.replacementFor
+    && current.premiumAiMonthlyMessages === expected.premiumAiMonthlyMessages
     && current.trialEligible === expected.trialEligible && current.expiresAt === expected.expiresAt
     && (current.price === expected.price || sameStripePrice(current.price, expected.price))
     && (current.checkoutAfterSignIn ?? null) === (expected.checkoutAfterSignIn ?? null)
@@ -426,7 +430,7 @@ export function bindGuestStripeCheckout(sourceUserId: string, destinationUserId:
 
 export function clearStripeEntryParams(query: URLSearchParams): URLSearchParams {
   const next = new URLSearchParams(query);
-  for (const key of ["offer", "pricing_country", "premium", "premium_checkout_token", "premium_presentation_id",
+  for (const key of ["offer", "pricing_country", "premiumPeriod", "premium", "premium_checkout_token", "premium_presentation_id",
     "premium_entry_point", "premium_content_version", "premium_accent_color"]) next.delete(key);
   return next;
 }

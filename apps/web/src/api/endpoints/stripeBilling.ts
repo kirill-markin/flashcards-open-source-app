@@ -1,6 +1,6 @@
 import {
   parsePublicRegionalOffer, type PublicRegionalOffer, parseStripeCheckout, parseStripeCheckoutReturn, parseStripeDetails, parseStripeOffer, parseStripePortal,
-  type StripeCheckout, type StripeCheckoutReturn, type StripeDetails, type StripeOffer, type StripeProduct,
+  type StripeCheckout, type StripeCheckoutReturn, type StripeDetails, type StripeOffer, type StripeProduct, type StripePurchase,
 } from "../../apiContracts/stripeBilling";
 import { parseContractResponse } from "../transport/response";
 import { allowAuthRecoveryWithTransientNetworkRetry, requestCredentialFreeJson, skipAuthRecoveryWithTransientNetworkRetry, requestJson } from "../transport/transport";
@@ -19,9 +19,9 @@ export async function loadStripeSubscriptions(identity: StripeRequestIdentity, c
   }, { ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId: identity.userId }), "GET /billing/stripe/subscriptions", (value, endpoint) => parseStripeDetails(value, endpoint, ""));
 }
 
-export async function createStripeCheckout(identity: StripeRequestIdentity, country: string | null, product: StripeProduct): Promise<StripeCheckout> {
+export async function createStripeCheckout(identity: StripeRequestIdentity, country: string | null, purchase: StripePurchase): Promise<StripeCheckout> {
   return parseContractResponse(await requestJson("/billing/stripe/checkout", {
-    method: "POST", body: JSON.stringify({ product, country: country ?? undefined }), cache: "no-store", signal: identity.signal,
+    method: "POST", body: JSON.stringify({ ...purchase, country: country ?? undefined }), cache: "no-store", signal: identity.signal,
   }, { ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId: identity.userId }), "POST /billing/stripe/checkout", (value, endpoint) => parseStripeCheckout(value, endpoint, ""));
 }
 
@@ -45,8 +45,8 @@ export async function loadPublicRegionalOffer(country: string | null, signal: Ab
     skipAuthRecoveryWithTransientNetworkRetry), "GET /billing/regional-offer", (value, endpoint) => parsePublicRegionalOffer(value, endpoint, ""));
 }
 
-export async function requoteStripeCheckout(identity: StripeRequestIdentity, attemptId: string, country: string, product: StripeProduct): Promise<StripeCheckout> {
+export async function requoteStripeCheckout(identity: StripeRequestIdentity, attemptId: string, country: string, purchase: StripePurchase): Promise<StripeCheckout> {
   return parseContractResponse(await requestJson("/billing/stripe/checkout/requote", {
-    method: "POST", body: JSON.stringify({ attemptId, country, product }), cache: "no-store", signal: identity.signal,
+    method: "POST", body: JSON.stringify({ attemptId, country, ...purchase }), cache: "no-store", signal: identity.signal,
   }, { ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId: identity.userId }), "POST /billing/stripe/checkout/requote", (value, endpoint) => parseStripeCheckout(value, endpoint, ""));
 }

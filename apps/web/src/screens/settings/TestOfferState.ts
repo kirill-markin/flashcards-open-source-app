@@ -4,42 +4,54 @@ import type { AiUsageStatus } from "../../types";
 import type { EntitlementSnapshot } from "../../types/entitlement";
 
 export type TestScenario = "one-left" | "guest-limit" | "free-limit" | "premium-limit" | "cards-created"
+  | "annual-trial" | "annual-no-trial" | "annual-subscription" | "annual-unavailable" | "monthly-unavailable"
   | "trial" | "no-trial" | "styles-owner" | "subscription" | "active-preview" | "expired-preview" | "buy-styles";
 
-const premiumAllowance = 1_000;
+const annualPrice: StripePrice = { currency: "usd", unitAmount: 3199, interval: "year", taxBehavior: "inclusive" };
 const monthlyPrice: StripePrice = { currency: "usd", unitAmount: 699, interval: "month", taxBehavior: "inclusive" };
 
 function unavailableInPreview(): never {
   throw new Error("Live billing is unavailable in a Test preview.");
 }
 
-function previewBilling(entitlement: EntitlementSnapshot, trialEligible: boolean): StripeBilling {
+function previewBilling(entitlement: EntitlementSnapshot, scenario: TestScenario, premiumAllowance: number): StripeBilling {
+  const annual = premiumAllowance === 100;
+  const monthlyMissing = scenario === "monthly-unavailable";
+  const annualMissing = scenario === "annual-unavailable";
   const subscribed = entitlement.hasPremiumAi === true;
   const offer: StripeOffer = {
     environment: "sandbox",
-    checkoutAvailable: !subscribed,
-    checkoutUnavailableReason: subscribed ? "existing_subscription" : null,
+    checkoutAvailable: !subscribed && !monthlyMissing,
+    checkoutUnavailableReason: subscribed ? "existing_subscription" : monthlyMissing ? "purchases_disabled" : null,
     premiumAiMonthlyMessages: premiumAllowance,
-    premiumPriceUnavailable: false,
-    basePrice: monthlyPrice,
-    selectedOffer: {
+    premiumPriceUnavailable: monthlyMissing,
+    basePrice: monthlyMissing ? null : monthlyPrice,
+    selectedOffer: monthlyMissing ? null : {
       selectedCountry: "US", pricingBand: "full", priceId: "test-monthly", checkoutMode: "managed", basePrice: monthlyPrice,
     },
-    trialEligible,
+    trialEligible: !annual && !subscribed && scenario !== "no-trial",
+    ...(annual ? {
+      annualCheckoutAvailable: !subscribed && !annualMissing,
+      annualCheckoutUnavailableReason: subscribed ? "existing_subscription" as const : annualMissing ? "price_unavailable" as const : null,
+      annualTrialEligible: !subscribed && scenario !== "annual-no-trial",
+      annualOffer: annualMissing ? null : {
+        selectedCountry: "US", pricingBand: "full" as const, priceId: "test-annual", checkoutMode: "managed" as const, basePrice: annualPrice,
+      },
+    } : {}),
     styles: subscribed || entitlement.ownsStyles ? null : {
       price: { currency: "usd", unitAmount: 999, taxBehavior: "inclusive" },
       salesAvailable: true, salesUnavailableReason: null,
     },
   };
   return {
-    offer,
+    offer, period: offer.annualCheckoutAvailable ? "annual" : "monthly", selectPeriod: unavailableInPreview,
     details: entitlement.until === null ? null : {
       ...offer,
       customers: [{
         identityId: "test-customer", environment: "sandbox", managementAvailable: false,
         subscriptions: [{
-          subscriptionId: "test-monthly", status: "active", providerStatus: "active", isTrial: false,
-          willRenew: true, until: entitlement.until, trialEnd: null, cancelAt: null, invalidated: false, basePrice: monthlyPrice,
+          subscriptionId: annual ? "test-annual" : "test-monthly", status: "active", providerStatus: "active", isTrial: false,
+          willRenew: true, until: entitlement.until, trialEnd: null, cancelAt: null, invalidated: false, basePrice: annual ? annualPrice : monthlyPrice,
         }],
       }],
       pendingCheckouts: [], pendingStylesCheckouts: [], unpricedPendingCheckouts: [],
@@ -65,7 +77,9 @@ export function createTestOfferState(scenario: TestScenario, now: Date): Readonl
   billing: StripeBilling;
   premiumAllowance: number;
 }> {
-  const premium = scenario === "premium-limit" || scenario === "subscription";
+  const legacy = scenario === "trial" || scenario === "no-trial" || scenario === "subscription";
+  const premiumAllowance = legacy ? 1_000 : 100;
+  const premium = scenario === "premium-limit" || scenario === "subscription" || scenario === "annual-subscription";
   const ownsStyles = scenario === "styles-owner";
   const limit = premium ? premiumAllowance : 7;
   const used = scenario === "one-left" ? limit - 1
@@ -82,7 +96,7 @@ export function createTestOfferState(scenario: TestScenario, now: Date): Readonl
   const monthEndsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
   return {
     entitlement, premiumAllowance,
-    billing: previewBilling(entitlement, !premium && scenario !== "no-trial"),
+    billing: previewBilling(entitlement, scenario, premiumAllowance),
     usage: {
       accountKind: "account", entitlement, premiumAiMonthlyMessages: premiumAllowance, browserGuestAiTrial: null,
       usage: { monthEndsAt, usedMessages: used, remainingMessages: limit - used, ownKeyMessages: 0 },

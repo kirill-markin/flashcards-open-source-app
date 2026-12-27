@@ -49,6 +49,7 @@ export type StripeBillingDetails = Readonly<{
   basePrice: StripeOfferPrice | null;
   selectedOffer: StripeOfferDetails | null;
   styles: StripeStylesOffer;
+  stylesSettlementPending?: boolean;
   trialEligible: boolean | null;
   customers: ReadonlyArray<StripeSubscriptionDetails>;
   pendingCheckouts: ReadonlyArray<PricedCheckout>;
@@ -75,8 +76,9 @@ async function getStripeOffer(
   if (country !== null) requireStripeOfferCountry(country);
   const { restrictions, pending } = stripeCheckoutState(environment, customers, access);
   const hasPending = pending.length > 0;
+  const stylesSettlementPending = restrictions.styles?.outcome === "complete";
   const stylesRestriction = access?.ownsStyles || access?.tier === "lifetime" ? "already_owned"
-    : restrictions.styles?.outcome === "complete" ? "checkout_pending"
+    : stylesSettlementPending ? "checkout_pending"
       : restrictions.styles !== null ? "existing_subscription" : hasPending ? "checkout_pending" : null;
   const quotes = checkoutEnabled
     ? await getStripeProductOffers(environment, country, stylesRestriction, quoteDeadlineAtMs) : null;
@@ -98,6 +100,7 @@ async function getStripeOffer(
       annualOffer, annualTrialEligible: restrictions.premium === null ? trialEligible : false, annualCheckoutUnavailableReason,
       annualCheckoutAvailable: annualCheckoutUnavailableReason === null,
     } : {}),
+    stylesSettlementPending,
     styles: quotes?.styles ?? { price: null, salesAvailable: false, salesUnavailableReason: "purchases_disabled" },
   };
   return { offer, pending };

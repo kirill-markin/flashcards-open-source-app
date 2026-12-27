@@ -75,6 +75,7 @@ const billingOfferSchema = z.object({
   basePrice: monthlyPriceSchema.nullable(),
   selectedOffer: offerDetailsSchema.nullable(),
   styles: stripeStylesOfferSchema,
+  stylesSettlementPending: z.boolean().optional(),
   trialEligible: z.boolean().nullable(),
 });
 const pendingCheckoutSchema = z.object({ attemptId: z.uuid(), identityId: z.uuid(), sessionId: sessionIdSchema.nullable(),

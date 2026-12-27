@@ -6,7 +6,7 @@ import { isAnalyticsConsentBannerVisible, subscribeToAnalyticsConsent } from "..
 import { getCachedSessionAccountId, getCachedSessionAuthKind } from "../api/transport/transport";
 import { useAppData } from "../appData";
 import type { ReviewPaywallTrigger } from "../apiContracts/paywallState";
-import type { StripeProduct } from "../apiContracts/stripeBilling";
+import type { PremiumPeriod, StripeProduct } from "../apiContracts/stripeBilling";
 import { buildProgressDateContext } from "../progress/progressDates";
 import { appOpenAnalytics, type AppOpenBlocker } from "./reviewPaywall/appOpenAnalytics";
 import { canShowAutomaticPaywall, isKnownFreeEntitlement } from "./reviewPaywall/schedule";
@@ -16,7 +16,8 @@ import type { EntitlementSnapshot } from "../types/entitlement";
 import { useEntitlementSnapshot } from "./entitlementStore";
 import { useRegionalCountry, type RegionalCountry } from "./regionalCountry";
 import { PremiumOffer } from "./PremiumOffer";
-import { isStripeOfferLoading, stripeOfferPrices } from "./StripeOfferContent";
+import { isStripeOfferLoading } from "./StripeOfferContent";
+import { periodPrice, stripeOfferPrices } from "./StripePeriods";
 import { canOfferPremium, useStylePreview } from "./styleSettings";
 import { changedStyleSettings, type StylePreview } from "./stylePreview";
 import { hasPendingCheckout, StripeBillingContext, useAccountStripeBilling, type DisplayedStripePrice } from "./useStripeBilling";
@@ -98,6 +99,12 @@ function offerMetadata(price: DisplayedStripePrice | undefined): Readonly<{ offe
   return { offerType: price.trialEligible ? "free_trial" : "standard" };
 }
 
+function shownMetadata(price: DisplayedStripePrice | undefined) {
+  if (price?.product !== "premium") return {};
+  const { period, monthlyPriceMicros, annualPriceMicros, priceCurrency } = price;
+  return { period, monthlyPriceMicros, annualPriceMicros, priceCurrency, ...offerMetadata(price) };
+}
+
 // A return URL can carry any original entry point. Match live claims before a visible price consumes them.
 function paywallOpenedEvent(
   request: PremiumRequest, analytics: PaywallPresentation | null, confirmedHint: PaywallPresentation | null,
@@ -176,7 +183,8 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
   const prices = stripeOfferPrices(billing, "account");
   const appOpenStatus = isStripeOfferLoading(billing) || billing.busy ? "loading"
     : automaticAccess && billing.error === null && !hasPendingCheckout(billing.details ?? billing.offer)
-      && (prices.premium !== null || prices.styles !== null) ? "ready" : "unavailable";
+      && (prices.premium !== null || prices.styles !== null
+        || periodPrice(billing, billing.period === "annual" ? "monthly" : "annual", "account") !== null) ? "ready" : "unavailable";
   function unavailableReason(): AppOpenBlocker {
     if (billing.accountChanged || isStripeBillingInvalidated()) return "interrupted";
     if (!isSessionVerified || session === null) return "not_ready";
@@ -286,7 +294,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     paywallState.recordVisible({ presentationId, shownAt: now.toISOString(), localDate, timeZone, reviewTrigger: null });
     if (canCollectPaywallAnalytics()) {
       track({ name: "paywall_shown", presentationId, entryPoint, contentVersion: paywallContentVersion,
-        localDate, timeZone, accountKind: "registered", ...offerMetadata(price) });
+        localDate, timeZone, accountKind: "registered", ...shownMetadata(price) });
     }
     return true;
   }
@@ -331,7 +339,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     track({ name: "paywall_shown", ...pending.analytics, localDate, timeZone,
       ...(reviewTrigger === null ? {} : { reviewTrigger, reviewPromptConfigVersion: reviewPromptConfig.version }),
       accountKind: session?.profile.email === null ? "guest" : "registered",
-      ...offerMetadata(pricedRef.current.price) });
+      ...shownMetadata(pricedRef.current.price) });
   }
 
   useEffect(() => {
@@ -366,14 +374,14 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
     return true;
   }, [isReviewPaywallBusy, paywallState.recordVisible]);
 
-  function reportChoice(outcome: "free" | StripeProduct | "dismissed", trialEligible?: boolean | null): void {
+  function reportChoice(outcome: "free" | StripeProduct | "dismissed", trialEligible?: boolean | null, period?: PremiumPeriod): void {
     const pending = pendingRef.current;
     if (pending?.analytics !== null && pending?.analytics !== undefined && shownRef.current === pending
       && pending.userId === currentUserIdRef.current && pending.billingGeneration === readStripeBillingGeneration()
       && canCollectPaywallAnalytics()) {
       const price = outcome === "styles" || outcome === "premium" ? { product: outcome, trialEligible: trialEligible ?? null }
         : pricedRef.current?.presentation === pending ? pricedRef.current.price : undefined;
-      track({ name: "paywall_choice", ...pending.analytics, outcome, ...offerMetadata(price) });
+      track({ name: "paywall_choice", ...pending.analytics, outcome, period, ...offerMetadata(price) });
     }
     if (outcome === "dismissed" || outcome === "free") {
       if (pending?.request.reason === "offer" && pending.request.restoredIntent != null) {
@@ -425,9 +433,9 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
   const allowsProduct = (product: StripeProduct): boolean => !testPreview && (product === "premium"
     || (request?.reason !== "ai-limit" && request?.entryPoint !== "ai_limit" && request?.entryPoint !== "ai_low_balance"));
   const continuation = request?.reason === "ai-limit" ? null : request?.continuation ?? null;
-  async function confirmChoice(product: StripeProduct, trialEligible: boolean | null, run: () => Promise<void>): Promise<void> {
+  async function confirmChoice(product: StripeProduct, trialEligible: boolean | null, period: PremiumPeriod | undefined, run: () => Promise<void>): Promise<void> {
     if (presentation === null || pendingRef.current !== presentation || billing.busy || !allowsProduct(product)) return;
-    reportChoice(product, trialEligible);
+    reportChoice(product, trialEligible, period);
     await run();
   }
   return (
@@ -462,7 +470,7 @@ function PremiumSession(props: Readonly<{ children: ReactNode; regional: Regiona
               },
               currentLook: request?.preview == null && continuation === null ? null : { preview: request?.preview ?? null, continuation },
               confirm: confirmChoice,
-              choose: (product, trialEligible) => confirmChoice(product, trialEligible ?? null,
+              choose: (product, trialEligible) => confirmChoice(product, trialEligible ?? null, product === "premium" ? billing.period : undefined,
                 () => billing.purchase(continuation, presentation.analytics, product)),
             } }}>
             <PremiumOffer key={presentation.revision} request={presentation.request} entitlement={entitlement}
