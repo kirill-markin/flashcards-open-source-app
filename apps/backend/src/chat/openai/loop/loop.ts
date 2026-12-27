@@ -362,6 +362,7 @@ async function runModelCallWithOverflowRetry(
   let retriedTransport = false;
   const callModel = async (
     input: ReadonlyArray<OpenAI.Responses.ResponseInputItem>,
+    overflowReplayIndex: 0 | 1,
   ): Promise<ModelCallResult> => {
     const modelCall = await runOneModelCallWithPhase({
       client,
@@ -371,6 +372,7 @@ async function runModelCallWithOverflowRetry(
       onEvent,
       request: buildRequest(input),
       callIndex,
+      overflowReplayIndex,
       getNextResponseIndex,
       userOpenAIApiKey: params.userOpenAIApiKey,
       observationScope: createChatLoopObservationScope(params),
@@ -386,7 +388,7 @@ async function runModelCallWithOverflowRetry(
   };
 
   try {
-    return { baseInput, modelCall: await callModel(baseInput) };
+    return { baseInput, modelCall: await callModel(baseInput, 0) };
   } catch (error) {
     if (!isContextLengthExceededError(error)) {
       return { error, retriedTransport };
@@ -406,7 +408,7 @@ async function runModelCallWithOverflowRetry(
       fileDerivatives,
       REDUCED_HISTORY_REPLAY_TOKEN_BUDGET,
     );
-    return { baseInput: reducedBaseInput, modelCall: await callModel(reducedBaseInput) };
+    return { baseInput: reducedBaseInput, modelCall: await callModel(reducedBaseInput, 1) };
   } catch (error) {
     return { error, retriedTransport };
   }

@@ -48,6 +48,7 @@ type CollectResponseStreamParams = Readonly<{
   stream: ResponseStreamWithOptionalFinalResponse;
   signal: AbortSignal | undefined;
   onEvent: OpenAILoopEventSink;
+  onProviderIncomplete?: () => void;
   callIndex: number;
   responseIndex: number;
   userSuppliedKey: boolean;
@@ -390,8 +391,15 @@ export async function collectResponseStream(
       sequenceByOutputIndex.set(event.output_index, event.sequence_number);
     }
 
-    if (isResponseCompletedEvent(event)) {
+    if (isResponseCompletedEvent(event) || isResponseIncompleteEvent(event)) {
       completedResponse = event.response;
+      const isIncompleteEvent = event.type === "response.incomplete";
+      if (isIncompleteEvent || completedResponse.status === "incomplete") {
+        params.onProviderIncomplete?.();
+      }
+      if (isIncompleteEvent) {
+        break;
+      }
       continue;
     }
 
@@ -402,11 +410,6 @@ export async function collectResponseStream(
         type: event.response.error?.type ?? null,
         streamDiagnostics: toStreamDiagnostics(streamCounters, streamedText.length),
       });
-    }
-
-    if (isResponseIncompleteEvent(event)) {
-      completedResponse = event.response;
-      break;
     }
 
     if (isResponseErrorEvent(event)) {
@@ -548,6 +551,9 @@ export async function collectResponseStream(
     streamDiagnostics,
   );
   const isIncomplete = streamCounters.sawIncompleteEvent || observedResponse.status === "incomplete";
+  if (isIncomplete && completedResponse === null) {
+    params.onProviderIncomplete?.();
+  }
   const response = isIncomplete ? restoreIncompleteResponseOutput(observedResponse, streamedText) : observedResponse;
   if (isIncomplete) {
     const reason = response.incomplete_details?.reason;

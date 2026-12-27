@@ -135,6 +135,19 @@ export type ChatWorkerProviderCallRetriedDetails = Readonly<{
   retryDelayMs: number;
 }>;
 
+export type ChatWorkerProviderAttemptDetails = Readonly<{
+  modelId: string;
+  callIndex: number;
+  overflowReplayIndex: 0 | 1;
+  responseIndex: number;
+  attempt: number;
+  elapsedMs: number;
+  requestElapsedMs: number;
+  streamCollectionElapsedMsIncludingCallbacks: number | null;
+  providerStatus: "incomplete" | null;
+  outcome: "completed" | "incomplete" | "cancelled" | "failed";
+}>;
+
 /** A run heartbeat that threw; enough of them in a row and the run is repaired as interrupted. */
 export type ChatWorkerHeartbeatFailedDetails = Readonly<{
   lambdaRequestId: string | null;
@@ -481,6 +494,7 @@ export type ChatBreadcrumbEvent =
   | EventByAction<"chat_worker_abort_requested", ChatWorkerLifecycleDetails>
   | EventByAction<"chat_worker_provider_call_started", ChatWorkerLifecycleDetails>
   | EventByAction<"chat_worker_provider_call_aborted", ChatWorkerLifecycleDetails>
+  | EventByAction<"chat_worker_provider_attempt_finished", ChatWorkerProviderAttemptDetails>
   | EventByAction<"chat_worker_terminal_state_persisted", ChatWorkerTerminalStateDetails>
   | EventByAction<"chat_worker_composer_suggestions_failed", ChatWorkerLifecycleDetails>
   | EventByAction<"chat_transcription_invalid_audio", ChatTranscriptionFailureDetails>
