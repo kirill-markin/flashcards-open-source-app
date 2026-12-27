@@ -80,6 +80,9 @@ optional values are JSON null. For full caller evidence import
 The first argument to the callback is identical to a JSONL row. Pass the second
 only to the smoke check and client classifier in memory and discard it.
 `evidence` carries run ID, session workspace and handler execution evidence.
+Direct chat SQL can use a single `chat_worker_claimed` record from the same
+log group, Lambda invocation and owner. Claims never contribute calls, source
+IDs or request IDs.
 Use the session workspace to verify the run even when SQL targets another
 workspace or the target is unknown. JSONL carries just an
 allowlisted leading product token in `callerSignal`. Neither signal proves
@@ -100,7 +103,8 @@ installation or OAuth identity.
   when only one tool is visible. It can span multiple calls and never proves
   an effect link. Lambda IDs stay internal to extraction.
 - `surface` is `mcp`, `agent_rest` or `ai_chat`. For chat, `clientPlatform` carries
-  a recorded `ios`, `android` or `web` value. It is null otherwise.
+  a recorded `ios`, `android` or `web` value. If absent from the log, the importer
+  uses the matching signed-in run’s platform when available.
 - `tool` uses canonical names or `unknown` when direction is unproven.
   Omitted rows prove a write. A wrong-tool rejection identifies the tool
   opposite to the rejected statement type. Neither adds a SQL operation.

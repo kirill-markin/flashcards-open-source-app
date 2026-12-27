@@ -89,6 +89,7 @@ function surfaceOf(row: LogRow) {
 
 type Evidence = Readonly<{
   primary: LogRow;
+  workerClaim?: LogRow;
   sql?: LogRow;
   restError?: LogRow;
   batch?: Readonly<{ transportRequestId: string | null }>;
@@ -108,7 +109,7 @@ function workspaceOf(primary: LogRow, sql: LogRow | undefined, result: Outcome):
   return flag(primary.explicitWorkspaceId) ? null : uuid(primary.workspaceId);
 }
 
-function normalize({ primary, sql, restError, batch }: Evidence) {
+function normalize({ primary, workerClaim, sql, restError, batch }: Evidence) {
   const userId = uuid(primary.userId);
   if (!userId) return null;
   const surface = surfaceOf(primary);
@@ -148,8 +149,9 @@ function normalize({ primary, sql, restError, batch }: Evidence) {
   return {
     record, caller,
     evidence: {
-      runId: uuid(primary.runId),
-      sessionWorkspaceId: surface === "ai_chat" && primary.action !== "agent_sql" ? uuid(primary.workspaceId) : null,
+      runId: uuid(primary.runId ?? workerClaim?.runId),
+      sessionWorkspaceId: surface === "ai_chat"
+        ? uuid(primary.action === "agent_sql" ? workerClaim?.workspaceId : primary.workspaceId) : null,
       handlerExecuted: flag(primary.toolExecuted),
     },
   };
@@ -270,14 +272,27 @@ function* expandBatches(rows: readonly LogRow[]): Generator<LogRow> {
 }
 
 export function* toolCalls(rows: readonly LogRow[], start: number, end: number) {
+  const claims = Map.groupBy(
+    rows.filter((row) => row.action === "chat_worker_claimed" && uuid(row.invocation)),
+    (row) => `${row.log}/${row.invocation}`,
+  );
   const groups = new Map<string, LogRow[]>();
   for (const row of expandBatches(rows)) {
+    if (row.action === "chat_worker_claimed") continue;
+    if (row.action === "agent_sql" && row.surface === "chat-tool") {
+      if (row.time < start || row.time >= end) continue;
+      const matches = claims.get(`${row.log}/${row.invocation}`);
+      const claim = matches?.length === 1 ? matches[0] : undefined;
+      const workerClaim = claim && claim.userId === row.userId && uuid(claim.runId) && uuid(claim.workspaceId)
+        && (!row.runId || row.runId === claim.runId) ? claim : undefined;
+      yield normalize({ primary: row, workerClaim });
+      continue;
+    }
     if (row.action === "mcp_request" && !isMcpCall(row)) continue;
     if (row.action === "generated_card_image_provider_outcome_unknown"
       || row.action === "chat_view_file" || row.action === "chat_sandbox_command"
       || row.action === "chat_web_search_failed" || row.action === "generated_card_image_provider_complete"
-      || row.action === "generated_card_image_provider_failed"
-      || (row.action === "agent_sql" && row.surface === "chat-tool")) {
+      || row.action === "generated_card_image_provider_failed") {
       if (row.time >= start && row.time < end) yield normalize({ primary: row });
       continue;
     }

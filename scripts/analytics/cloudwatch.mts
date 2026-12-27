@@ -117,7 +117,7 @@ function projection({ start, end }: Window): string {
     | fields if(endpoint in ["/agent/sql/query", "/v1/agent/sql/query"], "sql_query",
         if(endpoint in ["/agent/sql/execute", "/v1/agent/sql/execute"], "sql_execute", "")) as v_restTool
     | filter coalesce(message.domain, domain) = "backend" and
-      (v_action in ["agent_sql", "chat_sandbox_sql", "chat_sandbox_command", "chat_view_file",
+      (v_action in ["agent_sql", "chat_worker_claimed", "chat_sandbox_sql", "chat_sandbox_command", "chat_view_file",
         "generated_card_image_provider_complete", "generated_card_image_provider_failed"]
       or (v_action = "chat_web_search_failed" and coalesce(message.tool, tool) in ["search_web", "find_web_images"])
       or (v_action = "request_error" and coalesce(message.method, method) = "POST" and v_restTool != "")
@@ -227,8 +227,8 @@ async function readRows(groups: readonly string[], range: Window): Promise<LogRo
   return identify(rows);
 }
 
-// Both sides of a join run in one Lambda invocation, even across a window boundary.
-const overlapMs = 15 * 60_000;
+// Cover the full chat worker timeout when a claim and its SQL span a window boundary.
+const overlapMs = 30 * 60_000;
 const windowMs = 14 * 86_400_000;
 
 async function* readWindow(workers: readonly Worker[], start: number, end: number): AsyncGenerator<{

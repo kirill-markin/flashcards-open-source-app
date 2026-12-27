@@ -73,8 +73,12 @@ async function readOwner(client: pg.Client, userId: string, mode: Mode): Promise
   return owner;
 }
 
-async function signedChatCalls(client: pg.Client, batch: readonly Observation[]): Promise<Set<Observation>> {
-  const verified = new Set<Observation>();
+type SignedChatRun = Readonly<{ run_id: string; client_platform: ToolHistoryRecord["clientPlatform"] }>;
+
+async function signedChatCalls(
+  client: pg.Client, batch: readonly Observation[],
+): Promise<ReadonlyMap<Observation, SignedChatRun>> {
+  const verified = new Map<Observation, SignedChatRun>();
   const byWorkspace = Map.groupBy(
     batch.filter(({ record, runId }) => record.surface === "ai_chat" && runId !== null),
     ({ sessionWorkspaceId }) => sessionWorkspaceId,
@@ -82,14 +86,15 @@ async function signedChatCalls(client: pg.Client, batch: readonly Observation[])
   for (const [workspaceId, calls] of byWorkspace) {
     if (!workspaceId) continue;
     await applyWorkspaceDatabaseScopeInExecutor(executor(client), { userId: batch[0].record.userId, workspaceId });
-    const { rows } = await client.query<{ run_id: string }>(
-      `SELECT run_id FROM ai.chat_runs
+    const { rows } = await client.query<SignedChatRun>(
+      `SELECT run_id, client_platform FROM ai.chat_runs
        WHERE run_id = ANY($1::uuid[]) AND initiating_auth_is_signed_in AND initiating_guest_session_id IS NULL`,
       [calls.map(({ runId }) => runId)],
     );
-    const runs = new Set(rows.map(({ run_id }) => run_id));
+    const runs = new Map(rows.map((run) => [run.run_id, run]));
     for (const call of calls) {
-      if (call.runId && runs.has(call.runId.toLowerCase())) verified.add(call);
+      const run = call.runId && runs.get(call.runId.toLowerCase());
+      if (run) verified.set(call, run);
     }
   }
   return verified;
@@ -136,7 +141,9 @@ async function registeredClients(
   }]));
 }
 
-function factFor({ record, client }: Observation, registered: AgentClient | undefined, backfillId: string): Fact {
+function factFor(
+  { record, client }: Observation, registered: AgentClient | undefined, run: SignedChatRun | undefined, backfillId: string,
+): Fact {
   const properties = productAnalyticsEventCatalog.agent_tool_called.properties;
   return createAgentToolBackfillRow({
     sourceEventId: record.sourceEventId, backfillId, userId: record.userId, workspaceId: record.workspaceId,
@@ -150,7 +157,7 @@ function factFor({ record, client }: Observation, registered: AgentClient | unde
       rowCount: record.rowCount,
     },
     ...(record.surface === "ai_chat"
-      ? { surface: record.surface, platform: record.clientPlatform }
+      ? { surface: record.surface, platform: record.clientPlatform ?? run?.client_platform ?? null }
       : { surface: record.surface, connectionId: record.connectionId }),
   });
 }
@@ -233,21 +240,23 @@ export async function processBatch(
       await applyUserDatabaseScopeInExecutor(executor(client), { userId });
       const registered = await registeredClients(client, batch);
       const smokeConnections = await restSmokeConnections(client, batch);
-      const signedCalls = await needsChatProof(client, owner, batch) ? await signedChatCalls(client, batch) : null;
+      const proofRequired = await needsChatProof(client, owner, batch);
+      const signedCalls = await signedChatCalls(client, batch);
       const candidates: Array<{ record: ToolHistoryRecord; fact: Fact }> = [];
       for (const observation of batch) {
         const { record } = observation;
+        const run = signedCalls.get(observation);
         const time = new Date(record.occurredAt);
         if (!owner.signed_since || time <= owner.signed_since) {
           count(record, "beforeBinding");
         } else if (record.surface === "agent_rest" && record.connectionId && smokeConnections.has(record.connectionId.toLowerCase())) {
           count(record, "smoke");
-        } else if (record.surface === "ai_chat" && signedCalls && !signedCalls.has(observation)) {
+        } else if (record.surface === "ai_chat" && proofRequired && !run) {
           count(record, "unprovenChat");
         } else {
           const oauth = record.connectionId ? registered.get(record.connectionId) : undefined;
           const clientName = oauth && oauth.created < time && record.surface === "mcp" ? oauth.client : undefined;
-          candidates.push({ record, fact: factFor(observation, clientName, backfillId) });
+          candidates.push({ record, fact: factFor(observation, clientName, run, backfillId) });
         }
       }
       const facts = candidates.map(({ fact }) => fact);
