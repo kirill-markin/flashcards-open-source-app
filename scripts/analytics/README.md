@@ -54,8 +54,9 @@ importer=(apps/backend/node_modules/.bin/tsx apps/backend/scripts/import-tool-hi
   smoke, unproven execution, deleted, retired and linked guest IDs, and calls
   without an original Cognito binding predating the event. When guest credentials
   could also identify the chat account, only an exact signed-in run qualifies.
-  REST smoke requires the [demo account and connection label prefix](../../.github/workflows/aws-web-release.yml)
-  on the exact API key, including revoked keys. See `byGroup` for smoke counts.
+  REST and untagged MCP smoke require the exact API key, including revoked
+  keys, to match the [demo account and surface-specific label prefix](../../.github/workflows/aws-web-release.yml).
+  See `byGroup` for smoke counts.
   A matching OAuth connection can refine the client family. Historical
   `request_id` stays null.
 - The transition interval [`CUTOFF`, `UNTIL`) is read-only. Compare unique
