@@ -209,6 +209,31 @@ Apple sandbox account. Local StoreKit configuration transactions are insufficien
 Static CI does not compile Swift or prove StoreKit acceptance. Record unrun checks as
 pending. This procedure does not authorize Xcode Cloud dispatch or app/product submission.
 
+### Before public cutover
+
+For a separately authorized **TestFlight Internal Only** Release archive, add
+`'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) NIBOMO_TESTFLIGHT_SANDBOX_OFFERS'`
+to that one `xcodebuild archive` invocation. Verify the app's Swift compiler flags in
+the archive log. Distribute with [TestFlight Internal Only](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
+and verify the Internal indicator in App Store Connect. Never promote or re-export
+this archive for App Review or sale. Keep shared settings and release workflows
+unchanged. Build a separate release candidate without the flag.
+
+On the official backend, record the SHA, build number and `apple_subscription`
+log for `offer_app_transaction_verified` with environment `Sandbox` at offer load
+and again at checkout. An unavailable, unverified or non-sandbox app transaction
+blocks the opted-in Premium quote. Stop if evidence is missing. For a free guest,
+require the [new offer](premium-offer.md#price-and-products) with 100 messages,
+then verify the synced allowance after purchase. Use a trial-ineligible tester
+for immediate monthly payment while the live monthly trial remains available.
+
+Check an unflagged Release build separately without purchasing. It should show
+the existing monthly offer and 1,000 messages before cutover, then follow the
+server's new offer after cutover. Debug keeps its separate launch environment
+opt-in, `NIBOMO_SANDBOX_OFFERS=1`.
+
+### Purchase checks
+
 1. As a free user, open Settings → Premium. Also change a style setting and choose
    Premium from the one-time offer when keeping the preview. Check localized totals,
    periods, trial eligibility, first charge, automatic renewal terms, Privacy Policy,

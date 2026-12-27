@@ -1,3 +1,5 @@
+import OSLog
+import StoreKit
 import SwiftUI
 
 private let reviewCardsStringsTableName = "ReviewCards"
@@ -28,13 +30,23 @@ struct PremiumUsageReport: Decodable, Sendable {
         }
     }
 
-    static func offerPath(for session: CloudLinkedSession) -> String {
+    static func offerPath(for session: CloudLinkedSession) async throws -> String {
+        let path = "/me/ai-usage"
+        #if DEBUG || NIBOMO_TESTFLIGHT_SANDBOX_OFFERS
+        guard session.configurationMode == .official else { return path }
         #if DEBUG
-        if session.configurationMode == .official, ProcessInfo.processInfo.environment["NIBOMO_SANDBOX_OFFERS"] == "1" {
-            return "/me/ai-usage?offerEnvironment=sandbox"
-        }
+        guard ProcessInfo.processInfo.environment["NIBOMO_SANDBOX_OFFERS"] == "1" else { return path }
+        #else
+        let environment = try await AppTransaction.shared.payloadValue.environment
+        Logger(subsystem: appBundleIdentifier(), category: "apple_subscription").log(
+            "event=offer_app_transaction_verified environment=\(environment.rawValue, privacy: .public)"
+        )
+        guard environment == .sandbox else { throw AppleSubscriptionError.productUnavailable }
         #endif
-        return "/me/ai-usage"
+        return "\(path)?offerEnvironment=sandbox"
+        #else
+        return path
+        #endif
     }
 
     @MainActor
