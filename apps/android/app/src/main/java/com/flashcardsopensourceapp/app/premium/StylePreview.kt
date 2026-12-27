@@ -4,7 +4,6 @@ import android.util.AtomicFile
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.appicon.AppIcon
 import com.flashcardsopensourceapp.data.local.appicon.AppIconPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
@@ -288,9 +287,8 @@ internal class StylePreview(
             publish(StylePreviewState(owner, entitlement.value, after.draft, null))
             val draft = after.draft
             if (draft != null && draft.previewId != before.draft?.previewId) {
-                analytics.track(AnalyticsEvent.StylePreviewStarted(
-                    draft.previewId, draft.selection.changed.single(), AnalyticsSurface.SETTINGS
-                ))
+                val entryPoint = draft.selection.changed.single()
+                analytics.track(AnalyticsEvent.StylePreviewStarted(draft.previewId, entryPoint, entryPoint.screen))
             }
         }
     }

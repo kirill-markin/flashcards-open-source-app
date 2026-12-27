@@ -346,7 +346,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
             fun trackShortcut(destination: TopLevelDestination, entryPoint: AnalyticsNavigationEntryPoint) {
                 trackNavigationSelection(
                     analytics = appGraph.analytics,
-                    sourceRoute = navController.currentDestination?.route,
+                    sourceEntry = navController.currentBackStackEntry,
                     destination = destination,
                     entryPoint = entryPoint
                 )

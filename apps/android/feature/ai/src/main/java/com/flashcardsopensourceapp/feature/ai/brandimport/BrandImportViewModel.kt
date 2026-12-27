@@ -272,7 +272,7 @@ class BrandImportViewModel(
             event = AnalyticsEvent.ChatFileUploadAttempted(
                 outcome = AnalyticsChatFileUploadOutcome.SELECTION_FAILED,
                 sizeBytes = sizeBytes,
-                screen = AnalyticsSurface.LIBRARY
+                screen = AnalyticsSurface.LIBRARY_IMPORT_SOURCE
             )
         )
     }
