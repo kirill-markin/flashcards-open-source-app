@@ -1,3 +1,11 @@
+.users-section .report-reload-banner-text span {
+  display: block;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+  max-height: 6lh;
+  overflow: auto;
+}
+
 .users-section .users-filters {
   position: relative;
   grid-template-columns: minmax(0, 1fr);
