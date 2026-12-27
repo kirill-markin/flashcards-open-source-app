@@ -38,6 +38,7 @@ export const analyticsThresholdEventTypes = [
   "app_opened",
   "review_answered",
   "catalog_deck_installed",
+  "apple_ads_attribution",
 ] as const;
 
 export type AnalyticsThresholdEventType = (typeof analyticsThresholdEventTypes)[number];
@@ -48,6 +49,7 @@ export const analyticsThresholdEventTypeLabels: Readonly<
   app_opened: "App opens",
   review_answered: "Cards answered",
   catalog_deck_installed: "Catalog deck installs",
+  apple_ads_attribution: "Apple Ads matches",
 };
 
 /** One threshold: the user must have produced at least `minimumCount` of `eventType` in range. */
@@ -432,7 +434,7 @@ const analyticsFilterFieldExplanations: Readonly<Record<AnalyticsFilterField, st
   //   collector row - is already gone from every set of users a threshold is applied to, by
   //   `buildExcludedActorSqlLines` in `apps/admin/src/filters/filterSql.ts`.
   minimumEventCounts:
-    "Keeps only users who clear every listed threshold inside the selected date range. Cards answered counts saved answers in Review and Practice together. Thresholds ignore the platform filter, so one app open on iOS and two on the web still clear a threshold of three app opens while only iOS is picked. App open counts mix live events with reconstructed history, so no range is free of people whose launches are under-counted.",
+    "Keeps only users who clear every listed threshold inside the selected date range. Apple Ads matches count each matched installation once, including redownloads, impressions and matches without a keyword. Cards answered counts saved answers in Review and Practice together. Thresholds ignore the platform filter, so one app open on iOS and two on the web still clear a threshold of three app opens while only iOS is picked. App open counts mix live events with reconstructed history, so no range is free of people whose launches are under-counted.",
   // Cut from the on-screen text: a country is read from a retained connection sample matched to the
   // events uploaded in the same accepted batch, taken across every client platform whatever the
   // platform filter says, and one retained sample is enough for a user to match a country. The
