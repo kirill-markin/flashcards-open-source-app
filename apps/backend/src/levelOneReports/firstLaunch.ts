@@ -16,7 +16,7 @@ import {
 } from "../reviewMetricsSql";
 import { buildEventDeviceSql } from "./eventDeviceSql";
 import { escapeSqlStringLiteral } from "./sql";
-import { firstLaunchFunnelStepIds, type FirstLaunchFunnelStepId } from "./firstLaunchProgress";
+import { firstLaunchFunnelStepIds, type FirstLaunchFunnelStepId } from "./firstLaunchSteps";
 import { funnelConversionWindowDays } from "./funnelConversionWindow";
 import {
   buildReportBucketColumnsSql,

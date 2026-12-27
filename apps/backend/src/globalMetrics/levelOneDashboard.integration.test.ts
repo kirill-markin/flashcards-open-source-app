@@ -3,13 +3,13 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
+import { firstLaunchSteps } from "../levelOneReports/firstLaunchSteps";
 import { createBackendObservationScope } from "../observability/sentry";
 import { createApp } from "../server/app";
 import { projectLevelOneDashboardSnapshot } from "./levelOneDashboardProjection";
 import { projectLevelOneDashboardSnapshotV2 } from "./levelOneDashboardProjectionV2";
 import { projectLevelOneDashboardSnapshotV3 } from "./levelOneDashboardProjectionV3";
 import { buildLevelOneSnapshotRange } from "./levelOneDashboardSnapshot";
-import { firstLaunchSteps } from "./levelOneFunnelSteps";
 import type { LevelOneDashboardReportInputsV1, LevelOneDashboardReportInputsV2 } from "./levelOneReportInputs";
 import {
   confirmLevelOneDashboardWrites,

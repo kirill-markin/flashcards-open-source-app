@@ -1,8 +1,8 @@
-import { firstLaunchSteps } from "../globalMetrics/levelOneFunnelSteps";
+import { firstLaunchFunnelStepIds, type FirstLaunchFunnelStepId } from "./firstLaunchSteps";
+
+export type { FirstLaunchFunnelStepId };
 
 export const adminFunnelProgressSchemaVersion = 1;
-export type FirstLaunchFunnelStepId = (typeof firstLaunchSteps)[number][0];
-export const firstLaunchFunnelStepIds: ReadonlyArray<FirstLaunchFunnelStepId> = firstLaunchSteps.map(([id]) => id);
 
 type ActorProgress = Readonly<{
   actorId: string;

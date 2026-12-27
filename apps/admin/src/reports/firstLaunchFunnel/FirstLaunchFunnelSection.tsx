@@ -1,4 +1,5 @@
 import { useMemo, type JSX } from "react";
+import { firstLaunchSteps as firstLaunchStepFields } from "../../../../backend/src/levelOneReports/firstLaunchSteps";
 import type { AdminAppConfig } from "../../config";
 import { productEventDeviceTypes } from "../../adminApi";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
@@ -61,24 +62,18 @@ function buildStartDateNote(dateRange: AnalyticsFilterState["dateRange"]): strin
 export function buildFirstLaunchFunnelStages(
   counts: FirstLaunchFunnelCounts,
 ): ReadonlyArray<FunnelStage<FirstLaunchFunnelStepId>> {
-  // Keyed by id, so the compiler demands every step exactly once; the order comes from `funnelStepIds`.
-  const stages: Readonly<
-    Record<FirstLaunchFunnelStepId, Readonly<{ label: string; count: number }>>
-  > = {
-    "first-launch": { label: "First app launch", count: counts.firstLaunchCount },
-    "review-screen": { label: "Review screen", count: counts.reviewScreenCount },
-    revealed: { label: "Answer revealed", count: counts.revealedCount },
-    "one-review": { label: "1+ saved answer", count: counts.oneReviewCount },
-    "review-and-card-added": { label: "1+ saved answer + 1+ card added", count: counts.reviewAndCardAddedCount },
-    "two-reviews": { label: "2+ saved answers", count: counts.twoReviewsCount },
-    "two-review-days": { label: "Saved answers on 2+ days", count: counts.twoReviewDaysCount },
-    "engaged-returning": {
-      label: `${firstLaunchEngagedReviewThreshold}+ saved answers on 3+ days`,
-      count: counts.engagedReturningCount,
-    },
+  const labels: Readonly<Record<FirstLaunchFunnelStepId, string>> = {
+    "first-launch": "First app launch",
+    "review-screen": "Review screen",
+    revealed: "Answer revealed",
+    "one-review": "1+ saved answer",
+    "review-and-card-added": "1+ saved answer + 1+ card added",
+    "two-reviews": "2+ saved answers",
+    "two-review-days": "Saved answers on 2+ days",
+    "engaged-returning": `${firstLaunchEngagedReviewThreshold}+ saved answers on 3+ days`,
   };
 
-  return firstLaunchFunnelAnchor.stepIds.map((id) => ({ id, ...stages[id] }));
+  return firstLaunchStepFields.map(([id, field]) => ({ id, label: labels[id], count: counts[field] }));
 }
 
 /** The funnel as a whole: the groups are a partition of the cohort, so it is their sum. */
