@@ -486,14 +486,16 @@ describe("WorkspaceImportScreen package import", () => {
     ...aiImportSources.filter((source) => source.id === "anki" || source.id === "quizlet").map((source) => ({
       form: () => <WorkspaceAiImport source={source} />,
       container: "workspace-ai-import-card",
-      control: source.inputKind === "text" ? "workspace-ai-import-text-input" : "workspace-ai-import-select",
+      controls: source.id === "quizlet"
+        ? ["workspace-ai-import-text-input", "workspace-ai-import-select"]
+        : ["workspace-ai-import-select"],
     })),
     {
       form: WorkspaceTextImportScreen,
       container: "workspace-text-import-editor",
-      control: "workspace-text-import-input",
+      controls: ["workspace-text-import-input"],
     },
-  ])("shows session restoration while $control is disabled", async ({ form: Form, container, control }) => {
+  ])("shows session restoration while $controls are disabled", async ({ form: Form, container, controls }) => {
     const appData = getAppData();
     appData.isSessionVerified = false;
     appData.sessionVerificationState = "unverified";
@@ -501,14 +503,18 @@ describe("WorkspaceImportScreen package import", () => {
 
     const form = requireElement(`[data-testid='${container}']`, HTMLElement);
     expect(form.querySelector("[role='status']")).not.toBeNull();
-    expect(form.querySelector(`[data-testid='${control}']`)?.hasAttribute("disabled")).toBe(true);
+    for (const control of controls) {
+      expect(form.querySelector(`[data-testid='${control}']`)?.hasAttribute("disabled")).toBe(true);
+    }
 
     appData.isSessionVerified = true;
     appData.sessionVerificationState = "verified";
     await renderScreen(<Form />);
 
     expect(form.querySelector("[role='status']")).toBeNull();
-    expect(form.querySelector(`[data-testid='${control}']`)?.hasAttribute("disabled")).toBe(false);
+    for (const control of controls) {
+      expect(form.querySelector(`[data-testid='${control}']`)?.hasAttribute("disabled")).toBe(false);
+    }
   });
 
   it("imports edited pasted cards through package preview and confirm", async () => {
