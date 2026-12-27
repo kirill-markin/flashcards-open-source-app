@@ -60,38 +60,23 @@ export type AgentSqlDetails = Readonly<{
   errorMessage: string | null;
 }>;
 
+export type McpToolOutcome = Readonly<{
+  agentToolCallId: string | null;
+  toolName: string;
+  toolIsError: boolean;
+  toolErrorCode: string | null;
+}>;
+
 /**
- * One record per authenticated `/mcp` request, emitted whatever the request
- * turned out to be -- a transport response, a transport fault, or the 405 that
- * rejects a non-POST request -- so protocol traffic (`initialize`,
- * `tools/list`), non-SQL tools, and requests that never reach the transport are
- * visible instead of being invisible between the `agent_sql` records. The scope
- * `requestId` is what joins this record to the `agent_sql` records the SQL tools
- * emit underneath it.
- *
- * `protocolVersion` and `jsonRpcMethod` come from the `MCP-Protocol-Version`
- * and `Mcp-Method` request headers, so both are null when the client sends
- * them empty or not at all (`Mcp-Method` is only REQUIRED from MCP revision
- * 2026-07-28). `toolName` is observed in process from the tool handler, so it
- * is present for a tool call regardless of the client's protocol revision, and
- * falls back to the tool the `tools/call` body names and then to the client's
- * unvalidated `Mcp-Name` header when no handler ran. `toolExecuted` separates
- * those cases: true when a handler ran, false when a tool was named but none
- * did -- the SDK validates a call's arguments against the tool's input schema
- * ahead of the handler, so a refused call never reaches it -- and null when the
- * request named no tool. `toolIsError` and `toolErrorCode` are the outcome the
- * handler reported -- whether its result was an error and the `error.code` it
- * sent -- and both are null when no handler ran.
- *
- * `toolCallArguments` is the compact JSON of the validated arguments the
- * handler of the named tool received, cut at a few KB, so a session's tool
- * calls can be read in full; it is null when no handler ran and for `sql_query`
- * and `sql_execute`, whose SQL text never reaches this log group because the
- * group never expires. The request body itself is read only for a `tools/call`
- * tool name, tool results are never recorded, and `responseChars` is a length
- * measured off the response and never any of what it contains.
+ * One record per authenticated request. requestId identifies the transport. Only
+ * agentToolCallId identifies a handler invocation and its product effects.
+ * For multiple tool attempts, scalar call fields are null and toolCalls contains
+ * only the handlers that ran, without arguments. toolExecuted means any ran.
  */
 export type McpRequestDetails = Readonly<{
+  agentToolCallId: string | null;
+  toolCalls: ReadonlyArray<McpToolOutcome>;
+  unexecutedToolCount: number;
   protocolVersion: string | null;
   jsonRpcMethod: string | null;
   toolName: string | null;

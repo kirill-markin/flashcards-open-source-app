@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { validateIanaTimeZone } from "../progress/timeZone";
+import { agentClients, agentPlugins } from "./agentClient";
 
 // The product analytics contract. Every client mirrors this file by hand and the server
 // rejects anything that is not declared here, which is what keeps event_properties free of
@@ -754,16 +755,9 @@ export const agentToolNames = [
 
 const agentToolProperties = {
   tool: { kind: "enum", values: agentToolNames },
-  client: {
-    kind: "enum",
-    values: [
-      "unknown", "openai", "chatgpt", "codex", "claude", "claude_code", "claude_desktop", "claude_sdk",
-      "google", "gemini", "antigravity", "cursor", "grok", "executor", "opencode", "mistral", "perplexity",
-      "omp", "python_httpx2", "python_urllib", "undici",
-    ],
-  },
+  client: { kind: "enum", values: agentClients },
   outcome: { kind: "enum", values: ["success", "error", "refused", "unknown"] },
-  plugin: { kind: "enum", values: ["claude", "portable", "gemini", "antigravity"], optional: true },
+  plugin: { kind: "enum", values: agentPlugins, optional: true },
   connection_id: { kind: "string", pattern: productAnalyticsUuidPattern, optional: true },
   transport_request_id: { kind: "string", pattern: productAnalyticsUuidPattern, optional: true },
   duration_ms: { kind: "nonNegativeInteger", optional: true },
