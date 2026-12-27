@@ -476,6 +476,7 @@ export function useReviewScreenController(
     if (presentationToken === null) {
       return;
     }
+    track({ name: "review_card_ai_requested", screen: "card_editor" });
     const cardForHandoff = isCardFormStateDirty(editingCard, editorFormState)
       ? await handleEditorSaveForAiHandoff()
       : editingCard;
@@ -941,7 +942,10 @@ export function useReviewScreenController(
       lastSubmittedReview,
       localReadVersion,
       loadingReviewCurrentCard,
-      onAiHandoff: handleReviewPaneAiHandoff,
+      onAiHandoff: (card) => {
+        track({ name: "review_card_ai_requested", screen: "review" });
+        return handleReviewPaneAiHandoff(card);
+      },
       onEditCard: (card, trigger, fallback) => handleOpenEditor(card, { surface: "reviewPane", trigger, fallback }),
       onRequestTagFilter: handleRequestTagFilter,
       onRequestTextSelection: handleRequestTextSelection,

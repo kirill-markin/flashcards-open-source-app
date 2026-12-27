@@ -50,7 +50,13 @@ export function ReviewEmptyPane(props: ReviewEmptyPaneProps & Readonly<{
             {t("reviewScreen.actions.reviewAllCards", { count: formatNumber(allCardsDueCount) })}
           </button>
         ) : null}
-        <Link className="ghost-btn" data-testid="review-empty-create-with-ai" to={workspacePath(chatRoute)} ref={setAiLink}>
+        <Link
+          className="ghost-btn"
+          data-testid="review-empty-create-with-ai"
+          to={workspacePath(chatRoute)}
+          ref={setAiLink}
+          onClick={() => track({ name: "card_create_started", entryPoint: "ai" })}
+        >
           {t("reviewScreen.actions.createWithAi")}
         </Link>
         <a

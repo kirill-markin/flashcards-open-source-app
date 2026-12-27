@@ -142,6 +142,7 @@ export function ChatCardResult({ isRequestingPermission }: Readonly<{ isRequesti
     || last?.role !== "assistant" || last.itemId !== result.assistantItemId || last.isError || last.isStopped) return null;
 
   const startReview = (): void => {
+    track({ name: "chat_review_requested", screen: "ai" });
     const path = workspacePath(reviewRoute);
     setIsOpen(false);
     review.start();

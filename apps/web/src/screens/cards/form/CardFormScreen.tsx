@@ -587,6 +587,7 @@ export function CardFormScreen(): ReactElement {
       return;
     }
 
+    track({ name: "review_card_ai_requested", screen: "card_editor" });
     if (isCardFormStateDirty(currentCard, formStateRef.current) === false) {
       const didHandoff = await handoffCardToAi(currentCard);
       if (didHandoff === false || indexedDbOpenRecoveryState.hasFailed()) {
