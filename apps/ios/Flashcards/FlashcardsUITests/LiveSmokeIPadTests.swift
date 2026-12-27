@@ -146,7 +146,7 @@ final class LiveSmokeIPadTests: LiveSmokeTestCase {
             try self.tapButton(identifier: LiveSmokeIdentifier.aiHistoryButton, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.assertElementExists(identifier: LiveSmokeIdentifier.aiHistoryList, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.assertElementExists(identifier: LiveSmokeIdentifier.aiHistorySearchField, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
-            try self.assertCompanionRow(controls: reviewRow)
+            try self.assertCompanionRow(controls: reviewRow + [LiveSmokeIdentifier.aiHistoryButton])
             try self.tapButton(identifier: LiveSmokeIdentifier.aiCompanionBackButton, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.assertElementDoesNotExist(identifier: LiveSmokeIdentifier.aiHistoryList, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.assertCompanionRow(controls: reviewRow + [LiveSmokeIdentifier.aiHistoryButton])

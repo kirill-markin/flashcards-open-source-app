@@ -18,7 +18,7 @@ struct AIChatView: View {
     @Environment(\.tabBarPlacement) var tabBarPlacement
     @Environment(\.isKeyboardDocked) private var isKeyboardDocked
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
-    @Environment(\.aiCompanionPageIsTop) private var companionPageIsTop
+    @Environment(\.aiCompanionPageIsTop) var companionPageIsTop
     let chatStore: AIChatStore
     let isCompanion: Bool
     let companionHostTab: AppTab?
@@ -624,7 +624,7 @@ struct AIChatView: View {
     }
 
     @ViewBuilder
-    func historyButton(usesToolbarIconLabel: Bool) -> some View {
+    func historyButton(usesToolbarIconLabel: Bool, isActive: Bool = false) -> some View {
         Button(action: self.openChatHistory) {
             if usesToolbarIconLabel {
                 Image(systemName: self.historySymbol)
@@ -636,9 +636,17 @@ struct AIChatView: View {
         .accessibilityLabel(aiSettingsLocalized("ai.history.button", "History"))
         .accessibilityIdentifier(UITestIdentifier.aiHistoryButton)
         .disabled(self.chatStore.dictationState != .idle)
+        .tint(isActive ? Color.accentColor : Color.primary)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private func openChatHistory() {
+        #if !targetEnvironment(macCatalyst)
+        if self.isCompanion && self.navigation.isAICompanionHistoryOpen {
+            self.navigation.aiCompanionPath = []
+            return
+        }
+        #endif
         self.dismissComposerFocus()
         self.chatStore.cancelDictation()
         let route = AIChatHistoryListRoute(model: AIChatHistoryListModel(chatStore: self.chatStore))
