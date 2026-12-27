@@ -1,4 +1,5 @@
-import { runChatSandboxBash } from "./bashOperation";
+import { performance } from "node:perf_hooks";
+import { createBashOperationProgress, runChatSandboxBash, type BashOperationProgress } from "./bashOperation";
 import { chatSandboxRequestSchema, type ChatSandboxRequest, type ChatSandboxResponse } from "./contract";
 import { runChatSandboxPdfPage } from "./pdfPageOperation";
 import { runChatSandboxPrepare } from "./prepareOperation";
@@ -12,9 +13,9 @@ type CompletedOperation = Readonly<{
   details: OperationLogDetails;
 }>;
 
-async function runOperation(request: ChatSandboxRequest): Promise<CompletedOperation> {
+async function runOperation(request: ChatSandboxRequest, bashProgress: BashOperationProgress): Promise<CompletedOperation> {
   if (request.operation === "bash") {
-    const response = await runChatSandboxBash(request);
+    const response = await runChatSandboxBash(request, bashProgress);
     return {
       response,
       details: {
@@ -87,25 +88,30 @@ export async function handleChatSandboxRequest(
   lambdaRequestId: string,
 ): Promise<ChatSandboxResponse> {
   const request = chatSandboxRequestSchema.parse(event);
-  const startedAt = Date.now();
-  try {
-    const { response, details } = await runOperation(request);
-    console.log({
-      action: "chat_sandbox_operation_completed",
+  const startedAt = performance.now();
+  const bashProgress = createBashOperationProgress(startedAt);
+  const operationLog = () => {
+    const now = performance.now();
+    return {
       lambdaRequestId,
       operation: request.operation,
       sessionId: request.sessionId,
-      durationMs: Date.now() - startedAt,
+      durationMs: Math.round(now - startedAt),
+      ...(request.operation === "bash" ? { bashDiagnostics: bashProgress.summarize(now) } : {}),
+    };
+  };
+  try {
+    const { response, details } = await runOperation(request, bashProgress);
+    console.log({
+      action: "chat_sandbox_operation_completed",
+      ...operationLog(),
       ...details,
     });
     return response;
   } catch (error) {
     console.error({
       action: "chat_sandbox_operation_failed",
-      lambdaRequestId,
-      operation: request.operation,
-      sessionId: request.sessionId,
-      durationMs: Date.now() - startedAt,
+      ...operationLog(),
       errorName: error instanceof Error ? error.name : "NonErrorThrown",
       errorMessage: error instanceof Error ? error.message : String(error),
       uploadedSlotIds: error instanceof ChatSandboxUploadError ? error.uploadedSlotIds : [],

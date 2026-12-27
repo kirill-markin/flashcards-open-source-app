@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { performance } from "node:perf_hooks";
 import type { Bash, BashOptions, Command, InMemoryFs } from "just-bash";
 import { cutHeadAtCodePoint } from "../shared/codePointCuts";
 import { createAnkiImportCommand } from "./ankiImport/command";
@@ -13,8 +14,8 @@ import {
 } from "./contract";
 import { createMagickCommand } from "./magick/command";
 import { createPdfRenderCommand } from "./pdfRenderCommand";
-import { PresignedObjectReader, PresignedReadOnlyFs, type PresignedFile } from "./presignedFs";
-import { sha256Hex, uploadToWriteSlots, type SlotFile } from "./slotUploads";
+import { PresignedObjectReader, PresignedReadOnlyFs, type PresignedFile, type PresignedReadSummary } from "./presignedFs";
+import { sha256Hex, uploadToWriteSlots, type SlotFile, type UploadedSlotFile } from "./slotUploads";
 import { ChatSandboxMediaBridgeClient } from "./mediaBridge/sandboxClient";
 import { ChatSandboxSqlBridgeClient } from "./sqlBridge/sandboxClient";
 import { createZstdCommand } from "./zstdCommand";
@@ -78,6 +79,63 @@ type WorkChanges = Readonly<{
   deletedPaths: ReadonlyArray<string>;
   fileCount: number;
 }>;
+
+type BashPhase = "setup" | "shell" | "collectWork" | "uploadWork" | "response";
+type WorkSaveStatus = "refused" | "noUploads" | "uploaded";
+
+type BashOperationDetails = Readonly<{
+  lastPhase: BashPhase;
+  phaseMs: Partial<Record<BashPhase, number>>;
+  shellBudgetMs: number;
+  shellExitCode: number | null;
+  objectReads: PresignedReadSummary | null;
+  objectReadsAtShellExit124?: PresignedReadSummary;
+  changedWorkFileCount: number | null;
+  workSaveStatus: WorkSaveStatus | null;
+}>;
+
+export type BashOperationProgress = {
+  reader: PresignedObjectReader | null;
+  shellExitCode: number | null;
+  readsAtShellExit124: PresignedReadSummary | null;
+  changedWorkFileCount: number | null;
+  workSaveStatus: WorkSaveStatus | null;
+  startPhase: (phase: BashPhase) => void;
+  summarize: (now: number) => BashOperationDetails;
+};
+
+export function createBashOperationProgress(startedAt: number): BashOperationProgress {
+  let phase: BashPhase = "setup";
+  let phaseStartedAt = startedAt;
+  const phaseMs: Partial<Record<BashPhase, number>> = {};
+  const progress: BashOperationProgress = {
+    reader: null,
+    shellExitCode: null,
+    readsAtShellExit124: null,
+    changedWorkFileCount: null,
+    workSaveStatus: null,
+    startPhase(nextPhase) {
+      const now = performance.now();
+      phaseMs[phase] = Math.round(now - phaseStartedAt);
+      phase = nextPhase;
+      phaseStartedAt = now;
+    },
+    summarize(now) {
+      return {
+        lastPhase: phase,
+        // Shell time includes lazy reads, so object read times are reported alongside it.
+        phaseMs: { ...phaseMs, [phase]: Math.round(now - phaseStartedAt) },
+        shellBudgetMs: commandTimeoutMs,
+        shellExitCode: progress.shellExitCode,
+        objectReads: progress.reader?.summarizeDownloads(now) ?? null,
+        ...(progress.readsAtShellExit124 === null ? {} : { objectReadsAtShellExit124: progress.readsAtShellExit124 }),
+        changedWorkFileCount: progress.changedWorkFileCount,
+        workSaveStatus: progress.workSaveStatus,
+      };
+    },
+  };
+  return progress;
+}
 
 /** Session files keyed by their path inside the mount, such as `/book.pdf` for `/files/book.pdf`. */
 function selectMountedFiles(
@@ -234,7 +292,10 @@ function describeBridgeFailures(failures: ReadonlyMap<string, number>): string {
  * with the session's work files, which load only when read. Afterwards the changed `/work` files are
  * uploaded to the write slots, all of them or, when a limit refuses the save, none.
  */
-export async function runChatSandboxBash(request: ChatSandboxBashRequest): Promise<ChatSandboxBashResponse> {
+export async function runChatSandboxBash(
+  request: ChatSandboxBashRequest,
+  progress: BashOperationProgress,
+): Promise<ChatSandboxBashResponse> {
   // The package's CommonJS build cannot locate its python3 and sqlite3 workers, so its ES module
   // build is loaded; esbuild keeps this import() as it is in the CommonJS bundle.
   const { Bash, DefenseInDepthBox, InMemoryFs, MountableFs, decodeBytesToUtf8 } = await import("just-bash");
@@ -242,6 +303,7 @@ export async function runChatSandboxBash(request: ChatSandboxBashRequest): Promi
   const mountedAt = new Date(startedAt);
   const runTrustedAsync = DefenseInDepthBox.runTrustedAsync;
   const reader = new PresignedObjectReader(runTrustedAsync);
+  progress.reader = reader;
   const scan: WorkScanState = { readingPath: null };
 
   const seededWorkFiles = selectMountedFiles(request, workMountPoint);
@@ -303,12 +365,27 @@ export async function runChatSandboxBash(request: ChatSandboxBashRequest): Promi
     executionLimitProfile: "hardened",
     executionLimits,
   });
+  progress.startPhase("shell");
   const result = await execCommand(bash, request.command);
+  progress.shellExitCode = result.exitCode;
+  if (result.exitCode === 124) {
+    progress.readsAtShellExit124 = reader.summarizeDownloads(performance.now());
+  }
   reader.throwIfAnyDownloadFailed();
 
+  progress.startPhase("collectWork");
   const changes = await collectWorkChanges(work, seededWorkFiles, reader, scan);
+  progress.changedWorkFileCount = changes.changedFiles.length;
   const refusal = findWorkSaveRefusal(changes, request.writeSlots.length);
-  const writtenFiles = refusal === null ? await uploadToWriteSlots(changes.changedFiles, request.writeSlots) : [];
+  let writtenFiles: ReadonlyArray<UploadedSlotFile> = [];
+  if (refusal === null) {
+    progress.startPhase("uploadWork");
+    writtenFiles = await uploadToWriteSlots(changes.changedFiles, request.writeSlots);
+    progress.workSaveStatus = writtenFiles.length === 0 ? "noUploads" : "uploaded";
+  } else {
+    progress.workSaveStatus = "refused";
+  }
+  progress.startPhase("response");
   // A command that already failed keeps its own exit code; one that ended with 0 still fails for a
   // failed bridge call or a refused save.
   const hidesBridgeFailure = result.exitCode === 0 && bridgeFailures.size > 0;
