@@ -5,6 +5,7 @@ import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFileUploadOutcome
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFileOrigin
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
@@ -31,6 +32,7 @@ import com.flashcardsopensourceapp.feature.ai.AiImport
 import com.flashcardsopensourceapp.feature.ai.input.aiAttachmentImportAlert
 import com.flashcardsopensourceapp.feature.ai.input.deleteAiChatAttachmentStagedFiles
 import com.flashcardsopensourceapp.feature.ai.input.isAiChatAttachmentStaged
+import com.flashcardsopensourceapp.feature.ai.input.trackAiFileAttached
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiAccessContext
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPhase
@@ -267,11 +269,11 @@ internal class AiChatRuntime(
         persistCurrentDraft()
     }
 
-    fun addPendingAttachment(attachment: AiChatAttachment) {
+    fun addPendingAttachment(attachment: AiChatAttachment): Boolean {
         if (canAddPendingAttachment(state = runtimeStateMutable.value).not()) {
             deleteAiChatAttachmentStagedFiles(attachments = listOf(attachment))
             showAttachmentNotAddedAlert()
-            return
+            return false
         }
         runtimeStateMutable.update { state ->
             state.copy(
@@ -280,7 +282,9 @@ internal class AiChatRuntime(
                 errorMessage = ""
             )
         }
+        context.analytics.trackAiFileAttached(origin = AnalyticsFileOrigin.Chat, attachment = attachment)
         persistCurrentDraft()
+        return true
     }
 
     /**
@@ -313,6 +317,7 @@ internal class AiChatRuntime(
                 }
                 if (landImportedAttachment(attachment = attachment)) {
                     unlandedAttachment = null
+                    context.analytics.trackAiFileAttached(origin = AnalyticsFileOrigin.Chat, attachment = attachment)
                     true
                 } else {
                     showAlert(

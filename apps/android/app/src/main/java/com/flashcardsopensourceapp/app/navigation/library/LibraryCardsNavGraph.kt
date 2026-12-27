@@ -24,6 +24,7 @@ internal fun NavGraphBuilder.registerLibraryCardsDestination(
     composable(route = LibraryCardsDestination.route) {
         val cardsViewModel = viewModel<CardsViewModel>(
             factory = createCardsViewModelFactory(
+                analytics = appGraph.analytics,
                 cardsRepository = appGraph.cardsRepository,
                 workspaceRepository = appGraph.workspaceRepository,
                 autoSyncEventRepository = appGraph.autoSyncEventRepository,

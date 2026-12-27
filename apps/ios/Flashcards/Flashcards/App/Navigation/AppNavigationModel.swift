@@ -158,6 +158,13 @@ func makeSettingsNavigationPath(destination: SettingsNavigationDestination) -> [
     }
 }
 
+enum AIChatImpression: Equatable {
+    case hidden
+    case consent(AIConsentDisclosure)
+    case pendingSuggestions
+    case suggestions([AIChatComposerSuggestion])
+}
+
 @MainActor
 @Observable
 final class AppNavigationModel {
@@ -169,12 +176,14 @@ final class AppNavigationModel {
     #endif
     var settingsPath: SettingsNavigationPath
     @ObservationIgnored private var lastTrackedStyleSetting: AnalyticsStyleEntryPoint?
+    @ObservationIgnored private var liveChatImpression: AIChatImpression = .hidden
     #if targetEnvironment(macCatalyst)
     /// The Mac sidebar section at the bottom of the Library stack, below `libraryPath`; nil until
     /// Library is first shown.
     private(set) var librarySection: LibrarySection? = nil
     #endif
     var libraryPath: LibraryNavigationPath
+    @ObservationIgnored private var pendingCatalogDeckOpen: AnalyticsInteractionOwner?
     var aiPath: NavigationPath
     /// The side chat pane's own pages on iOS, above its live chat. Every section's pane shows this one path, so a page
     /// stays open across section switches; the Mac pane opens history in the AI tab.
@@ -385,10 +394,10 @@ final class AppNavigationModel {
     }
 
     private func presentLiveAIChat() {
+        self.popAIToLiveChat()
         if self.isAICompanionVisible == false {
             self.selectTab(.ai)
         }
-        self.popAIToLiveChat()
     }
 
     var canOpenCatalogAIDeck: Bool {
@@ -421,7 +430,8 @@ final class AppNavigationModel {
         prompt: String,
         resultCount: Int,
         originatingScene: UIWindowScene?,
-        accessContext: AICatalogDeckAccessContext
+        accessContext: AICatalogDeckAccessContext,
+        commitSearch: () -> Void
     ) {
         guard self.canOpenCatalogAIDeck else { return }
 
@@ -446,6 +456,7 @@ final class AppNavigationModel {
                 }
         }
         #endif
+        commitSearch()
         Analytics.track(.catalogAIDeckClicked(resultCount: resultCount), screen: .catalog)
         self.aiChatPresentationRequest = request
         #if !targetEnvironment(macCatalyst)
@@ -515,6 +526,17 @@ final class AppNavigationModel {
         self.selectTab(.settings)
     }
 
+    // Catalyst's opaque NavigationPath only reveals the chosen deck in the destination.
+    func beginCatalogDeckOpen() {
+        self.pendingCatalogDeckOpen = AnalyticsInteractionOwner()
+    }
+
+    func trackCatalogDeckOpen(deck: CatalogBrowseIndexDeck) {
+        let owner = self.pendingCatalogDeckOpen
+        self.pendingCatalogDeckOpen = nil
+        owner?.track(.catalogDeckOpened(packageSlug: deck.slug), screen: .catalog)
+    }
+
     func openLibrary(destination: LibraryNavigationDestination) {
         // The path goes first so the tab switch reports the page it lands on.
         #if targetEnvironment(macCatalyst)
@@ -543,23 +565,30 @@ final class AppNavigationModel {
     }
     #endif
 
-    func visibleAnalyticsSurface(tab: AppTab) -> AnalyticsSurface {
-        switch tab {
-        case .library: self.visibleLibraryAnalyticsSurface
-        case .settings: self.visibleSettingsAnalyticsSurface
-        default: analyticsSurface(tab: tab)
+    func updateLiveChatImpression(_ impression: AIChatImpression) {
+        guard impression != self.liveChatImpression else { return }
+        // A new host waiting on layout has left consent, but may still show the same suggestions.
+        if impression == .pendingSuggestions, case .suggestions = self.liveChatImpression { return }
+        self.liveChatImpression = impression
+        switch impression {
+        case .hidden, .pendingSuggestions:
+            break
+        case .consent:
+            Analytics.track(.aiConsentShown, screen: .ai)
+        case .suggestions(let suggestions):
+            Analytics.track(.chatSuggestionsShown(count: suggestions.count), screen: .ai)
         }
     }
 
     var visibleStyleSetting: AnalyticsStyleEntryPoint? {
         guard self.selectedTab == .settings, self.settingsPath.count == 1 else { return nil }
-        switch self.settingsPath {
-        case SettingsNavigationPath([SettingsNavigationDestination.theme]): return .theme
-        case SettingsNavigationPath([SettingsNavigationDestination.accentColor]): return .accentColor
-        case SettingsNavigationPath([SettingsNavigationDestination.accentTextColor]): return .accentTextColor
-        case SettingsNavigationPath([SettingsNavigationDestination.reviewAnimations]): return .reviewAnimations
-        case SettingsNavigationPath([SettingsNavigationDestination.aiChatSuggestions]): return .aiChatSuggestions
-        case SettingsNavigationPath([SettingsNavigationDestination.appIcon]): return .appIcon
+        switch self.visibleSettingsAnalyticsSurface {
+        case .settingsTheme: return .theme
+        case .settingsAccentColor: return .accentColor
+        case .settingsAccentTextColor: return .accentTextColor
+        case .settingsReviewAnimations: return .reviewAnimations
+        case .settingsAIChatSuggestions: return .aiChatSuggestions
+        case .settingsAppIcon: return .appIcon
         default: return nil
         }
     }
@@ -571,38 +600,6 @@ final class AppNavigationModel {
         if let setting {
             Analytics.track(.styleSettingsOpened(entryPoint: setting))
         }
-    }
-
-    var visibleSettingsAnalyticsSurface: AnalyticsSurface {
-        if self.settingsPath == SettingsNavigationPath([SettingsNavigationDestination.later]) {
-            return .settingsLater
-        }
-        if self.settingsPath == SettingsNavigationPath([SettingsNavigationDestination.practice]) {
-            return .settingsPractice
-        }
-        return .settings
-    }
-
-    /// The catalog list and its deck pages report `catalog`; the hub, Import and Export report
-    /// `library`.
-    var visibleLibraryAnalyticsSurface: AnalyticsSurface {
-        if self.isLibraryPathRoot(.deckCatalog) {
-            return .catalog
-        }
-        if self.isLibraryPathRoot(.cards) {
-            return .cards
-        }
-        if self.isLibraryPathRoot(.tags) {
-            return .tags
-        }
-        if self.isLibraryPathRoot(.decks) {
-            #if targetEnvironment(macCatalyst)
-            return self.libraryPath.isEmpty ? .decks : .deckDetail
-            #else
-            return self.libraryPath.count == 1 ? .decks : .deckDetail
-            #endif
-        }
-        return .library
     }
 
     /// Whether the Cards list is still on the Library stack.

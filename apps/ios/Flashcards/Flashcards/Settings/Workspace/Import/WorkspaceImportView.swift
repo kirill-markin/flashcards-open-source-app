@@ -110,6 +110,7 @@ struct WorkspaceImportView: View {
             Section {
                 Button {
                     self.isFileImporterPresented = true
+                    Analytics.track(.filePickerOpened(origin: .importData(.nibomo), kind: .document), screen: .libraryImportNibomo)
                 } label: {
                     Label {
                         if self.previewTask != nil {
@@ -402,6 +403,10 @@ struct WorkspaceImportView: View {
                 )
                 try Task.checkCancellation()
                 self.selectedFile = selectedFile
+                Analytics.track(
+                    .fileAttached(origin: .importData(.nibomo), format: .nibomo, sizeBytes: selectedFile.packageBytes.count),
+                    screen: .libraryImportNibomo
+                )
                 self.preview = preview
                 self.importTag = preview.defaultOptions.suggestedImportTag
                 self.removedTags = Set(preview.defaultOptions.removedTags)
@@ -431,6 +436,7 @@ struct WorkspaceImportView: View {
             return
         }
 
+        Analytics.track(.importStarted(source: .nibomo, fileCount: 1), screen: .libraryImportNibomo)
         self.isImporting = true
         self.errorMessage = ""
         self.successMessage = ""

@@ -41,6 +41,7 @@ export function createParams(
     clientDeviceType: null,
     tierAtCall: "free",
     initiatingAuthIsSignedIn: true,
+    initiatingGuestSessionId: null,
     userOpenAIApiKey: null,
     modelId: "gpt-6.1-sol",
     reasoningEffort: "medium",

@@ -178,6 +178,10 @@ export async function handleModernMcpRequest(
       // No requestState verifier is configured in the SDK. It exposes the original untrusted string.
       const requestState = mcpReq.requestState<string>();
       const signal = AbortSignal.any([mcpReq.signal, mediaRequest.signal]);
+      const validateResult = async (result: McpToolResult): Promise<McpToolResult> => {
+        const output = await tool.config.outputSchema.safeParseAsync(result.structuredContent);
+        return output.success ? result : completeToolError(`Invalid structured content for tool ${params.name}`);
+      };
       let result: McpToolResult | ModernMcpUploadRequired;
       if (params.name === UPLOAD_MEDIA_TOOL_NAME && nativeUpload) {
         result = await registry.runTool({
@@ -192,7 +196,7 @@ export async function handleModernMcpRequest(
             context: registry.buildToolContext(signal),
             signal,
           });
-          return "resultType" in outcome ? outcome : buildMcpToolSuccessResult(outcome);
+          return "resultType" in outcome ? outcome : validateResult(buildMcpToolSuccessResult(outcome));
         });
       } else {
         if (requestState !== undefined) {
@@ -200,14 +204,14 @@ export async function handleModernMcpRequest(
         }
         const validated = await tool.config.inputSchema.safeParseAsync(args ?? {});
         if (!validated.success) return completeToolError(`Invalid arguments for tool ${params.name}: ${validated.error.message}`);
-        result = await tool.execute(validated.data, signal);
+        result = await registry.runTool(
+          { surface: "mcp", toolName: params.name },
+          validated.data,
+          async () => validateResult(await tool.execute(validated.data, signal)),
+        );
       }
 
       if ("resultType" in result) return result;
-      if (!result.isError) {
-        const output = await tool.config.outputSchema.safeParseAsync(result.structuredContent);
-        if (!output.success) return completeToolError(`Invalid structured content for tool ${params.name}`);
-      }
       return { resultType: "complete", ...result };
     }));
     return server;
@@ -221,6 +225,12 @@ export async function handleModernMcpRequest(
 
   try {
     const response = await handler.fetch(request, { parsedBody });
+    // A notification can make the SDK return an SSE response before the terminal
+    // result. Keep the server and the analytics batch alive until it finishes.
+    if (request.headers.get("mcp-method") === "tools/call"
+      && response.headers.get("content-type")?.startsWith("text/event-stream")) {
+      await response.clone().arrayBuffer();
+    }
     if (failures.handler !== undefined) {
       reportUnexpectedFailure(failures.handler.error);
     } else if (response.status >= 500 && failures.sdk !== undefined) {

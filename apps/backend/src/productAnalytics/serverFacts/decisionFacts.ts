@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { productAnalyticsEventCatalog } from "../catalog";
 import {
   deriveServerDerivedProductAnalyticsEventId,
   emitServerDerivedProductAnalyticsEvent,
@@ -183,6 +184,7 @@ export type WorkspacePackageExportedFact = Readonly<{
   subjectUserId: string;
   guestSessionId: string | null;
   workspaceId: string;
+  format: (typeof productAnalyticsEventCatalog)["workspace_package_exported"]["properties"]["format"]["values"][number];
 }>;
 
 /**
@@ -214,7 +216,7 @@ export async function recordWorkspacePackageExportedAnalytics(
     platform: null,
     osName: null,
     deviceType: null,
-    properties: {},
+    properties: { format: fact.format },
     details: null,
   });
 }

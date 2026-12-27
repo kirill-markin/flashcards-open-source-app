@@ -40,6 +40,7 @@ final class ReviewSpeechController: NSObject, ObservableObject, @preconcurrency 
             return
         }
 
+        Analytics.track(.reviewSpeechRequested(side: side), screen: .review)
         self.stopSpeech()
         self.activeSide = side
         let generation = self.playbackGeneration

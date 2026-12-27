@@ -92,6 +92,7 @@ struct TagDetailScreen: View {
                         return
                     }
 
+                    Analytics.track(.reviewFilterSelected(kind: .tags), screen: .tags)
                     self.store.selectReviewFilter(reviewFilter: makeReviewTagsFilter(tags: [self.tag]))
                     self.navigation.selectTab(.review)
                 } label: {

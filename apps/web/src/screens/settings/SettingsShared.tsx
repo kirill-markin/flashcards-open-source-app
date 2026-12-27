@@ -30,6 +30,7 @@ type SettingsNavigationCardProps = Readonly<{
   value: string | null;
   to: string;
   parentPath?: string;
+  onClick?: () => void;
   testId?: string;
   guestAccountAttention?: boolean;
 }>;
@@ -52,6 +53,7 @@ type SettingsExternalLinkCardProps = Readonly<{
   href: string;
   testId: string;
   opensInNewTab: boolean;
+  onClick?: () => void;
 }>;
 
 type SettingsGroupProps = Readonly<{
@@ -119,7 +121,13 @@ export function SettingsNavigationCard(props: SettingsNavigationCardProps): Reac
   const state: SettingsNavigationState | undefined = parentPath === undefined ? undefined : { parentPath };
 
   return (
-    <Link className={`settings-nav-card content-card${description === null ? " settings-nav-card-inline" : ""}${guestAccountAttention ? " guest-account-attention-target" : ""}`} to={to} state={state} data-testid={testId}>
+    <Link
+      className={`settings-nav-card content-card${description === null ? " settings-nav-card-inline" : ""}${guestAccountAttention ? " guest-account-attention-target" : ""}`}
+      to={to}
+      state={state}
+      onClick={props.onClick}
+      data-testid={testId}
+    >
       <div className="settings-nav-card-copy">
         <strong className="panel-subtitle">{title}</strong>
         {description === null ? null : <p className="subtitle">{description}</p>}
@@ -162,6 +170,10 @@ export function SettingsExternalLinkCard(props: SettingsExternalLinkCardProps): 
       href={href}
       target={opensInNewTab ? "_blank" : undefined}
       rel={opensInNewTab ? "noreferrer" : undefined}
+      onClick={props.onClick}
+      onAuxClick={(event) => {
+        if (event.button === 1) props.onClick?.();
+      }}
       data-testid={testId}
     >
       <div className="settings-nav-card-copy">

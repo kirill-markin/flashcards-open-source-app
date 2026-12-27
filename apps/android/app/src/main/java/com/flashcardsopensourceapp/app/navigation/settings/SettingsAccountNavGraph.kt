@@ -55,7 +55,7 @@ internal fun NavGraphBuilder.registerSettingsAccountNavGraph(
             onOpenMethods = { navController.navigate(SettingsAccountMethodsDestination.route) },
             onOpenSignIn = {
                 navController.navigate(
-                    route = SettingsAccountSignInEmailDestination.createRoute(origin = AnalyticsSurface.SETTINGS)
+                    route = SettingsAccountSignInEmailDestination.createRoute(origin = AnalyticsSurface.SETTINGS_ACCOUNT)
                 )
             },
             onSyncNow = {

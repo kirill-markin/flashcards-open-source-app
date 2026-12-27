@@ -19,8 +19,12 @@ export {
   trackScreenViewed,
   trackScreenViewedOnDismiss,
 } from "./client";
+export { toAnalyticsAttachmentFormat } from "./events";
 export type {
+  AnalyticsAttachmentFormat,
   AnalyticsEvent,
+  AnalyticsExportFormat,
+  AnalyticsImportSource,
   AnalyticsMediaSource,
   AnalyticsMediaUploadFailureReason,
   AnalyticsNavigationDestination,

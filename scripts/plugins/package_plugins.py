@@ -34,9 +34,10 @@ def main(root: Path) -> None:
     antigravity = destination / f"nibomo-{version}-antigravity.zip"
     write_archive(root, antigravity, shared)
     endpoint = json.loads((root / "mcp.json").read_text())["mcpServers"]["nibomo"]["url"]
+    server = {"serverUrl": endpoint, "headers": {"X-Nibomo-Plugin": "antigravity"}}
     with ZipFile(antigravity, "a", compression=ZIP_DEFLATED) as archive:
         archive.writestr("plugin.json", json.dumps({field: portable[field] for field in ["name", "description"]}, indent=2) + "\n")
-        archive.writestr("mcp_config.json", json.dumps({"mcpServers": {"nibomo": {"serverUrl": endpoint}}}, indent=2) + "\n")
+        archive.writestr("mcp_config.json", json.dumps({"mcpServers": {"nibomo": server}}, indent=2) + "\n")
 
 
 if __name__ == "__main__":

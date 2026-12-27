@@ -269,8 +269,9 @@ fun ReviewRoute(
     val reviewSpeechFallbackLanguageTag = configuration.locales[0].toLanguageTag()
     val currentScreenVisibleAction = rememberUpdatedState(newValue = onScreenVisible)
     val reviewSpeechUnavailableMessage = stringResource(R.string.review_speech_unavailable)
-    val reviewSpeechController = remember(context, observability) {
+    val reviewSpeechController = remember(context, observability, analytics) {
         ReviewSpeechController(
+            analytics = analytics,
             context = context,
             unavailableMessage = reviewSpeechUnavailableMessage,
             observability = observability

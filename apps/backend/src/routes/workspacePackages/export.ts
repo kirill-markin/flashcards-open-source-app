@@ -239,6 +239,7 @@ export function createWorkspacePackageExportRoutes(options: WorkspacePackageExpo
           observationScope: scope,
         };
         const { archive, downloadUrl } = await prepareDownload(requestContext.userId, workspaceId, input);
+        const isAnkiExport = archive.contentType === ankiExportContentType;
         addBackendBreadcrumb({
           action: "workspace_package_export",
           scope,
@@ -252,9 +253,10 @@ export function createWorkspacePackageExportRoutes(options: WorkspacePackageExpo
           subjectUserId: requestContext.subjectUserId,
           guestSessionId: requestContext.guestSessionId,
           workspaceId,
+          format: isAnkiExport ? "anki" : "nibomo",
         });
 
-        if (archive.contentType === ankiExportContentType) {
+        if (isAnkiExport) {
           context.header("Cache-Control", "private, no-store");
         }
         if (downloadUrl !== undefined) {

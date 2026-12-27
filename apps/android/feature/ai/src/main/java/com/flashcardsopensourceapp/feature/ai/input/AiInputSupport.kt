@@ -11,6 +11,10 @@ import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsAttachmentFormat
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFileOrigin
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatStagedAttachmentStore
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportSource
@@ -334,11 +338,11 @@ suspend fun makeAiChatDocumentAttachmentFromUri(
 ): AiChatAttachment {
     val displayName = requireAiChatDocumentDisplayName(context = context, uri = uri, textProvider = textProvider)
     val mediaType = resolveMimeType(context = context, uri = uri)
-    val fileExtension = resolveFileExtension(
-        fileName = displayName,
-        mediaType = mediaType,
-        textProvider = textProvider
-    )
+    val fileExtension = resolveFileExtension(fileName = displayName, mediaType = mediaType)
+        ?: throw AiAttachmentImportUserException(
+            message = textProvider.selectedFileTypeUnsupported,
+            cause = null
+        )
     requireSupportedAiChatAttachmentExtension(
         fileExtension = fileExtension,
         textProvider = textProvider
@@ -624,11 +628,18 @@ private fun resolveMimeType(
         ?: "application/octet-stream"
 }
 
-private fun resolveFileExtension(
-    fileName: String,
-    mediaType: String,
-    textProvider: AiTextProvider
-): String {
+internal fun Analytics.trackAiFileAttached(origin: AnalyticsFileOrigin, attachment: AiChatAttachment) {
+    if (attachment !is AiChatAttachment.Binary) return
+    val format = if (attachment.isImage) {
+        AnalyticsAttachmentFormat.IMAGE
+    } else {
+        val extension = resolveFileExtension(fileName = attachment.fileName, mediaType = attachment.mediaType)
+        AnalyticsAttachmentFormat.fromExtension(extension = extension.orEmpty())
+    }
+    track(event = AnalyticsEvent.FileAttached(origin = origin, format = format, sizeBytes = attachment.sizeBytes))
+}
+
+private fun resolveFileExtension(fileName: String, mediaType: String): String? {
     val fileNameExtension = fileName.substringAfterLast(delimiter = '.', missingDelimiterValue = "")
         .trim()
         .lowercase()
@@ -637,10 +648,6 @@ private fun resolveFileExtension(
     }
 
     return fileExtensionFromMimeType(mediaType = mediaType)
-        ?: throw AiAttachmentImportUserException(
-            message = textProvider.selectedFileTypeUnsupported,
-            cause = null
-        )
 }
 
 private fun requireAiChatImageAttachmentSize(

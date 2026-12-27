@@ -121,6 +121,7 @@ function toolFailure(
     stopReason,
     sqlTelemetry: null,
     toolErrorClass: code,
+    errorCode: code,
     modelContent: null,
   };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { Link, useLocation } from "react-router";
+import { track } from "../../analytics";
 import { GuestSignIn } from "../../screens/settings/account/guest/GuestSignIn";
 import { useAppData } from "../../appData";
 import { startGuestChatDictation } from "../../appData/session/guest/browserGuestStorage";
@@ -17,7 +18,6 @@ import { useChatDraft } from "../composer/drafts/ChatDraftContext";
 import { useChatLayout } from "../layout/ChatLayoutContext";
 import { FileAttachment } from "../attachments/FileAttachment";
 import { ChatDraftFile } from "../attachments/ChatDraftFile";
-import { MathText } from "../../components/MathText";
 import { formatChatAttachmentLimitMessages } from "../shared/chatSizePolicy";
 import {
   formatAiLimitReachedMessageForHeldUsage,
@@ -55,6 +55,7 @@ import {
 import { settingsChatInstructionsRoute, splitWorkspaceRoutePath } from "../../routes";
 import { useWorkspacePath } from "../../useWorkspacePath";
 import { ChatCardResult } from "./ChatCardResult";
+import { ChatComposerSuggestions } from "./ChatComposerSuggestions";
 import { ChatUsageNotice, GuestChatRefusal } from "./ChatUsageNotice";
 
 type Props = Readonly<{
@@ -548,35 +549,15 @@ export function ChatPanel(props: Props): ReactElement {
     sendPhase,
   });
   const composerSuggestionsRow = canShowComposerSuggestions ? (
-    <div
-      className="chat-composer-suggestions"
-      aria-label={t("chatPanel.suggestedReplies")}
-      data-testid="chat-composer-suggestions"
-      data-suggestion-count={composerSuggestions.length}
-    >
-      {composerSuggestions.map((suggestion, index) => (
-        <button
-          key={suggestion.id}
-          type="button"
-          className="chat-composer-suggestion"
-          data-testid="chat-composer-suggestion"
-          data-suggestion-id={suggestion.id}
-          data-suggestion-index={index}
-          onClick={() => {
-            if (indexedDbOpenRecoveryState.hasFailed()) {
-              return;
-            }
-            updateInputText((currentText) =>
-              currentText.length === 0
-                ? suggestion.text
-                : `${currentText}${currentText.endsWith(" ") ? "" : " "}${suggestion.text}`);
-            requestComposerFocusRestore();
-          }}
-        >
-          <MathText text={suggestion.text} />
-        </button>
-      ))}
-    </div>
+    <ChatComposerSuggestions
+      suggestions={composerSuggestions}
+      onSelect={(text) => {
+        if (indexedDbOpenRecoveryState.hasFailed()) return;
+        updateInputText((currentText) =>
+          currentText.length === 0 ? text : `${currentText}${currentText.endsWith(" ") ? "" : " "}${text}`);
+        requestComposerFocusRestore();
+      }}
+    />
   ) : null;
   const balance = hasOwnOpenAIKey || aiUsageLoadStatus !== "ready" ? null : getChatMessageBalance(aiUsage);
   const isRefusedDraft = refusedSend !== null && refusedSend.sessionId === currentSessionId
@@ -661,6 +642,7 @@ export function ChatPanel(props: Props): ReactElement {
 
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
+      track({ name: "chat_new_requested", screen: "ai" });
       suppressNextSessionDraftCarryover(currentSessionId);
       resetComposerForSessionChange();
       clearDraftForSession(null);
@@ -711,6 +693,7 @@ export function ChatPanel(props: Props): ReactElement {
 
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
+      track({ name: "chat_stop_requested", screen: "ai" });
       await stopMessage();
       indexedDbOpenRecoveryState.throwIfFailed();
     } catch (error) {
@@ -766,7 +749,10 @@ export function ChatPanel(props: Props): ReactElement {
             className="chat-close-btn chat-icon-btn"
             aria-label={t("chatPanel.actions.history")}
             title={t("chatPanel.actions.history")}
-            onClick={() => setIsHistoryOpen(true)}
+            onClick={() => {
+              if (!isHistoryPanelVisible) track({ name: "chat_history_opened", screen: "ai" });
+              setIsHistoryOpen(true);
+            }}
             disabled={isChatActionLocked || activeWorkspaceId === null || isDictationVisible}
             data-testid="chat-history-button"
           >

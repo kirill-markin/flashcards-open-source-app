@@ -202,6 +202,7 @@ final class AIChatHistoryListModel {
         guard self.chatStore.canSwitchChat, let workspaceId = context.activeWorkspaceId ?? context.workspaceId,
               let entry = self.draftEntries.first(where: { $0.id == sessionId }) else { return false }
         self.chatStore.selectHistoryDraft(entry, workspaceId: workspaceId)
+        Analytics.track(.chatSwitched, screen: .ai)
         return true
     }
 
@@ -358,6 +359,9 @@ final class AIChatHistoryListModel {
               self.chatStore.canSwitchChat,
               self.sessions.contains(where: { $0.sessionId == summary.sessionId }) else {
             return false
+        }
+        if self.chatStore.chatSessionId != summary.sessionId {
+            Analytics.track(.chatSwitched, screen: .ai)
         }
         self.chatStore.selectHistorySession(
             AIChatHistorySelection(workspaceId: workspaceId, sessionId: summary.sessionId)

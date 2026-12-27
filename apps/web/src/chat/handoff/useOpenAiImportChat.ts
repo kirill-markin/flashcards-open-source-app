@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { track } from "../../analytics";
 import { useAppData } from "../../appData";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
@@ -7,6 +8,7 @@ import {
 } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
 import { buildWorkspaceRoute, chatRoute } from "../../routes";
+import type { AiImportSource } from "../../screens/settings/workspace/packages/aiImportSources";
 import { useOptionalChatDraft } from "../composer/drafts/ChatDraftContext";
 import type { ChatDraftContent } from "../composer/drafts/chatDraftStorage";
 import { useOptionalChatSession } from "../sessionController";
@@ -22,7 +24,7 @@ type OpenAiImportChat = Readonly<{
   start: (draft: ChatDraftContent) => void;
 }>;
 
-export function useOpenAiImportChat(): OpenAiImportChat {
+export function useOpenAiImportChat(source: AiImportSource): OpenAiImportChat {
   const { activeWorkspace, isSessionVerified } = useAppData();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
   const { t } = useI18n();
@@ -58,6 +60,7 @@ export function useOpenAiImportChat(): OpenAiImportChat {
       setErrorMessage(t("chatPanel.transientErrors.remoteNotReady"));
       return;
     }
+    track({ name: "import_started", source: source.id, fileCount: draft.pendingAttachments.length });
     const nextRequest = { workspaceId, draft };
     pendingRequestRef.current = nextRequest;
     setErrorMessage("");
@@ -97,6 +100,19 @@ export function useOpenAiImportChat(): OpenAiImportChat {
       if (!draftContext.stageAiImportDraft(sessionId, nextRequest.draft)) {
         setErrorMessage(t("chatPanel.transientErrors.remoteNotReady"));
         return;
+      }
+
+      // Picked files were counted on selection. A pasted export first becomes an attachment here.
+      const [attachment] = nextRequest.draft.pendingAttachments;
+      if (source.inputKind === "text" && attachment?.type === "binary") {
+        track({
+          name: "file_attached",
+          screen: "library_import_source",
+          origin: "import",
+          source: source.id,
+          format: "txt",
+          sizeBytes: attachment.blob.size,
+        });
       }
 
       finishPreparation();

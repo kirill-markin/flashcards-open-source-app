@@ -186,7 +186,39 @@ enum AnalyticsEvent: Sendable, Equatable {
     /// Emit only through `Analytics.reportSyncFailure(reason:)`. Sync is retried on a timer, so a
     /// direct `track` measures poll cadence instead of failure incidence.
     case syncFailed(reason: AnalyticsSyncFailureReason)
-    case catalogDeckInstallStarted(packageSlug: String)
+    #if !os(watchOS)
+    case importOpened
+    case importSourceSelected(source: WorkspaceImportFormat)
+    case importStarted(source: WorkspaceImportFormat, fileCount: Int)
+    case exportOpened
+    case exportFormatSelected(format: WorkspacePackageExportFormat)
+    case exportStarted(format: WorkspacePackageExportFormat)
+    case filePickerOpened(origin: AnalyticsFileOrigin, kind: AnalyticsFilePickerKind)
+    case fileAttached(origin: AnalyticsFileOrigin, format: AnalyticsAttachmentFormat, sizeBytes: Int?)
+    case catalogOpened(entryPoint: AnalyticsCatalogEntryPoint)
+    case catalogSearched(query: AnalyticsCatalogQuery, resultCount: Int)
+    case catalogFiltered(resultCount: Int)
+    case catalogSorted(sort: CatalogSortOrder, resultCount: Int)
+    case catalogDeckOpened(packageSlug: String)
+    case catalogInstallFailed(packageVersionId: String, stage: AnalyticsCatalogInstallStage, reason: AnalyticsCatalogInstallFailureReason)
+    case librarySearched(queryLength: Int, resultCount: Int)
+    case libraryFiltered
+    case librarySorted
+    case reviewFilterSelected(kind: AnalyticsReviewFilterKind)
+    case reviewUndoRequested
+    case reviewSpeechRequested(side: ReviewSpeechSide)
+    case deckReviewRequested
+    case reviewCardAIRequested
+    case chatReviewRequested
+    case chatSuggestionsShown(count: Int)
+    case chatSuggestionSelected(index: Int)
+    case aiConsentShown
+    case chatNewRequested
+    case chatHistoryOpened
+    case chatSwitched
+    case chatStopRequested
+    #endif
+    case catalogDeckInstallStarted(packageSlug: String, packageVersionId: String?)
     case catalogAIDeckClicked(resultCount: Int)
     case styleSettingsOpened(entryPoint: AnalyticsStyleEntryPoint)
     case stylePreviewStarted(previewId: UUID, entryPoint: AnalyticsStyleEntryPoint)
@@ -232,10 +264,53 @@ enum AnalyticsSurface: String, Sendable, Equatable, CaseIterable {
     case deckDetail = "deck_detail"
     case cardEditor = "card_editor"
     case cards
-    // The Library hub and the import and export screens under it.
     case library
+    case libraryImport = "library_import"
+    case libraryImportSource = "library_import_source"
+    case libraryImportNibomo = "library_import_nibomo"
+    case libraryImportSpreadsheet = "library_import_spreadsheet"
+    case libraryExport = "library_export"
+    case libraryExportNibomo = "library_export_nibomo"
+    case libraryExportAnki = "library_export_anki"
+    case catalogDeck = "catalog_deck"
     case progress
     case settings
+    case settingsSubscription = "settings_subscription"
+    case settingsCurrentWorkspace = "settings_current_workspace"
+    case settingsChatInstructions = "settings_chat_instructions"
+    case settingsTheme = "settings_theme"
+    case settingsAccentColor = "settings_accent_color"
+    case settingsAccentTextColor = "settings_accent_text_color"
+    case settingsReviewAnimations = "settings_review_animations"
+    case settingsAIChatSuggestions = "settings_ai_chat_suggestions"
+    case settingsAppIcon = "settings_app_icon"
+    case settingsTextSize = "settings_text_size"
+    case settingsOwnOpenAIKey = "settings_own_openai_key"
+    case settingsLeaderboardParticipation = "settings_leaderboard_participation"
+    case settingsAnalytics = "settings_analytics"
+    case settingsOfflineMedia = "settings_offline_media"
+    case settingsLanguage = "settings_language"
+    case settingsFeedback = "settings_feedback"
+    case settingsDevice = "settings_device"
+    case settingsAccess = "settings_access"
+    case settingsAccessDetail = "settings_access_detail"
+    case settingsAccessCamera = "settings_access_camera"
+    case settingsAccessMicrophone = "settings_access_microphone"
+    case settingsAccessPhotoLibrary = "settings_access_photo_library"
+    case settingsAccessNotifications = "settings_access_notifications"
+    case settingsNotifications = "settings_notifications"
+    case settingsScheduling = "settings_scheduling"
+    case settingsAccount = "settings_account"
+    case settingsAccountMethods = "settings_account_methods"
+    case settingsSupport = "settings_support"
+    case settingsOpenSource = "settings_open_source"
+    case settingsServer = "settings_server"
+    case settingsAgentConnections = "settings_agent_connections"
+    case settingsDangerZone = "settings_danger_zone"
+    case settingsResetStudyProgress = "settings_reset_study_progress"
+    case settingsDeleteCurrentWorkspace = "settings_delete_current_workspace"
+    case settingsFirstReviewOnboarding = "settings_first_review_onboarding"
+    case settingsFirstCardAdditionOnboarding = "settings_first_card_addition_onboarding"
     case settingsLegal = "settings_legal"
     case settingsLater = "settings_later"
     case settingsPractice = "settings_practice"
@@ -893,6 +968,10 @@ enum AnalyticsPropertyValue: Sendable, Equatable, Codable {
 }
 
 extension AnalyticsEvent {
+    static func catalogDeckInstallStarted(packageSlug: String) -> Self {
+        .catalogDeckInstallStarted(packageSlug: packageSlug, packageVersionId: nil)
+    }
+
     static func purchaseStarted(offerType: AnalyticsPurchaseOfferType, presentation: AnalyticsPaywallPresentation?) -> Self {
         .purchaseStarted(offerType: offerType, presentation: presentation, kind: .subscription)
     }
@@ -1009,6 +1088,68 @@ extension AnalyticsEvent {
             return "dictation_failed"
         case .syncFailed:
             return "sync_failed"
+        #if !os(watchOS)
+        case .importOpened:
+            return "import_opened"
+        case .importSourceSelected:
+            return "import_source_selected"
+        case .importStarted:
+            return "import_started"
+        case .exportOpened:
+            return "export_opened"
+        case .exportFormatSelected:
+            return "export_format_selected"
+        case .exportStarted:
+            return "export_started"
+        case .filePickerOpened:
+            return "file_picker_opened"
+        case .fileAttached:
+            return "file_attached"
+        case .catalogOpened:
+            return "catalog_opened"
+        case .catalogSearched:
+            return "catalog_searched"
+        case .catalogFiltered:
+            return "catalog_filtered"
+        case .catalogSorted:
+            return "catalog_sorted"
+        case .catalogDeckOpened:
+            return "catalog_deck_opened"
+        case .catalogInstallFailed:
+            return "catalog_install_failed"
+        case .librarySearched:
+            return "library_searched"
+        case .libraryFiltered:
+            return "library_filtered"
+        case .librarySorted:
+            return "library_sorted"
+        case .reviewFilterSelected:
+            return "review_filter_selected"
+        case .reviewUndoRequested:
+            return "review_undo_requested"
+        case .reviewSpeechRequested:
+            return "review_speech_requested"
+        case .deckReviewRequested:
+            return "deck_review_requested"
+        case .reviewCardAIRequested:
+            return "review_card_ai_requested"
+        case .chatReviewRequested:
+            return "chat_review_requested"
+        case .chatSuggestionsShown:
+            return "chat_suggestions_shown"
+        case .chatSuggestionSelected:
+            return "chat_suggestion_selected"
+        case .aiConsentShown:
+            return "ai_consent_shown"
+        case .chatNewRequested:
+            return "chat_new_requested"
+        case .chatHistoryOpened:
+            return "chat_history_opened"
+        case .chatSwitched:
+            return "chat_switched"
+        case .chatStopRequested:
+            return "chat_stop_requested"
+        #endif
         case .catalogDeckInstallStarted:
             return "catalog_deck_install_started"
         case .catalogAIDeckClicked:
@@ -1255,8 +1396,62 @@ extension AnalyticsEvent {
             return ["reason": .string(reason.rawValue)]
         case .syncFailed(let reason):
             return ["reason": .string(reason.rawValue)]
-        case .catalogDeckInstallStarted(let packageSlug):
+        #if !os(watchOS)
+        case .importOpened, .exportOpened, .libraryFiltered, .librarySorted, .reviewUndoRequested,
+             .deckReviewRequested, .reviewCardAIRequested, .chatReviewRequested, .aiConsentShown,
+             .chatNewRequested, .chatHistoryOpened, .chatSwitched, .chatStopRequested:
+            return [:]
+        case .importSourceSelected(let source):
+            return ["source": .string(source.analyticsSource)]
+        case .importStarted(let source, let fileCount):
+            return ["source": .string(source.analyticsSource), "file_count": .integer(max(0, fileCount))]
+        case .exportFormatSelected(let format), .exportStarted(let format):
+            return ["format": .string(format.analyticsFormat)]
+        case .filePickerOpened(let origin, let kind):
+            var properties = origin.properties
+            properties["kind"] = .string(kind.rawValue)
+            return properties
+        case .fileAttached(let origin, let format, let sizeBytes):
+            var properties = origin.properties
+            properties["format"] = .string(format.rawValue)
+            if let sizeBytes { properties["size_bytes"] = .integer(max(0, sizeBytes)) }
+            return properties
+        case .catalogOpened(let entryPoint):
+            return ["entry_point": .string(entryPoint.rawValue)]
+        case .catalogSearched(let query, let resultCount):
+            var properties: [String: AnalyticsPropertyValue] = [
+                "query_length": .integer(query.length),
+                "result_count": .integer(max(0, resultCount))
+            ]
+            if let text = query.text { properties["query_text"] = .string(text) }
+            return properties
+        case .catalogFiltered(let resultCount):
+            return ["result_count": .integer(max(0, resultCount))]
+        case .catalogSorted(let sort, let resultCount):
+            return ["sort": .string(sort.analyticsSort), "result_count": .integer(max(0, resultCount))]
+        case .catalogDeckOpened(let packageSlug):
             return ["package_slug": .string(packageSlug)]
+        case .catalogInstallFailed(let packageVersionId, let stage, let reason):
+            return [
+                "package_version_id": .string(packageVersionId),
+                "stage": .string(stage.rawValue),
+                "reason": .string(reason.rawValue)
+            ]
+        case .librarySearched(let queryLength, let resultCount):
+            return ["query_length": .integer(max(0, queryLength)), "result_count": .integer(max(0, resultCount))]
+        case .reviewFilterSelected(let kind):
+            return ["kind": .string(kind.rawValue)]
+        case .reviewSpeechRequested(let side):
+            return ["side": .string(side == .front ? "front" : "back")]
+        case .chatSuggestionsShown(let count):
+            return ["count": .integer(max(0, count))]
+        case .chatSuggestionSelected(let index):
+            return ["index": .integer(max(0, index))]
+        #endif
+        case .catalogDeckInstallStarted(let packageSlug, let packageVersionId):
+            var properties: [String: AnalyticsPropertyValue] = ["package_slug": .string(packageSlug)]
+            if let packageVersionId { properties["package_version_id"] = .string(packageVersionId) }
+            return properties
         case .catalogAIDeckClicked(let resultCount):
             return ["result_count": .integer(max(0, resultCount))]
         case .styleSettingsOpened(let entryPoint):
@@ -1343,12 +1538,23 @@ extension AnalyticsEvent {
             return createdCardCount >= 0
         case .purchaseStarted(let offerType, _, let kind):
             return kind != .oneTime || offerType != .freeTrial
-        case .catalogDeckInstallStarted(let packageSlug):
+        #if !os(watchOS)
+        case .catalogDeckOpened(let packageSlug):
             return isAnalyticsCatalogSlug(value: packageSlug)
+        case .catalogInstallFailed(let packageVersionId, _, _):
+            return isAnalyticsPackageVersionId(packageVersionId)
+        #endif
+        case .catalogDeckInstallStarted(let packageSlug, let packageVersionId):
+            return isAnalyticsCatalogSlug(value: packageSlug) && (packageVersionId.map(isAnalyticsPackageVersionId) ?? true)
         default:
             return true
         }
     }
+}
+
+private func isAnalyticsPackageVersionId(_ value: String) -> Bool {
+    guard isAnalyticsUuidString(value: value), let uuid = UUID(uuidString: value) else { return false }
+    return (1...8).contains(uuid.uuid.6 >> 4) && uuid.uuid.8 >> 6 == 2
 }
 
 /// Mirrors `productAnalyticsSlugPattern`: `^[a-z0-9](?:[a-z0-9-]{0,118}[a-z0-9])?$`.

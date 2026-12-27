@@ -17,6 +17,11 @@ import { resolveAnalyticsSurface } from "./surfaces";
 export function AnalyticsLifecycle(): null {
   const location = useLocation();
   const rootGate = useSyncExternalStore(subscribeToAnalyticsRootGate, readAnalyticsRootGate);
+  const routeSurface = resolveAnalyticsSurface(location.pathname);
+  const visibleRouteSurface = rootGate.status === "open_guest"
+    && (routeSurface === "settings_subscription" || routeSurface === "settings_agent_connections" || routeSurface === "settings_danger_zone")
+    ? "settings_account"
+    : routeSurface;
   const hasTrackedColdOpenRef = useRef<boolean>(false);
   const hasLeftForegroundRef = useRef<boolean>(false);
 
@@ -26,13 +31,13 @@ export function AnalyticsLifecycle(): null {
   // was: the cold open below is filed against the route this document was opened on, and a gate that
   // replaced that route corrects the stamp in the effect after this one.
   useEffect(() => {
-    setCurrentAnalyticsSurface(resolveAnalyticsSurface(location.pathname));
+    setCurrentAnalyticsSurface(visibleRouteSurface);
 
     if (hasTrackedColdOpenRef.current === false) {
       hasTrackedColdOpenRef.current = true;
       trackAppOpened("cold");
     }
-  }, [location.pathname]);
+  }, [location.pathname, visibleRouteSurface]);
 
   // What the person is actually looking at, which is the route's own screen only while no gate
   // replaced it. `App.tsx` publishes that (`resolveRootGateReport`), rather than this reading it off
@@ -48,22 +53,16 @@ export function AnalyticsLifecycle(): null {
       return;
     }
 
-    // Re-asserted rather than merely left alone: a gate before this one may have taken the surface
-    // down on this same address — the workspace-unavailable panel stands at `{ status: "gated",
-    // surface: null }` and a session revalidation under it drops the shell back to its loading
-    // panel — and the effect above re-stamps only when `location.pathname` changes, so the take-down
-    // would otherwise outlive the gate that made it and file every later event with no surface.
-    // Strictly above the reporting path: no visit is opened here, the route's screen having still
-    // not rendered. `undecided` deliberately does not get this, because the address itself may yet
-    // be rewritten there by `LegacyFlatPathRedirect` or the unrecognised-workspace `<Navigate>`.
-    if (rootGate.status === "gated_keeping_route_stamp") {
-      setCurrentAnalyticsSurface(resolveAnalyticsSurface(location.pathname));
+    // SettingsDestination reports these views only after the session or checkout gate renders its child.
+    if (rootGate.status === "gated_keeping_route_stamp"
+      || (rootGate.status !== "gated" && (routeSurface === "settings_chat_instructions" || routeSurface === "settings_subscription"))) {
+      setCurrentAnalyticsSurface(visibleRouteSurface);
       return;
     }
 
     const surface = rootGate.status === "gated"
       ? rootGate.surface
-      : resolveAnalyticsSurface(location.pathname);
+      : visibleRouteSurface;
     setCurrentAnalyticsSurface(surface);
 
     // A screen with no shared surface emits nothing: `screen` is a closed cross-client enum and a
@@ -77,18 +76,7 @@ export function AnalyticsLifecycle(): null {
     }
 
     trackScreenViewed(surface);
-    // A gate resolving late re-runs this in a store-change render of this component alone, which
-    // React flushes after every screen-level `useAnalyticsScreenView` effect of the commit before
-    // it — so a screen-level caller that can mount under `AppShell` while the gate is still
-    // undecided would have its stamp overwritten here. The overwrite is unconditional — unlike the
-    // ref-guarded handover in `useAnalyticsScreenView`, this effect does not ask who set the stamp
-    // before taking it, and since the dependency array now carries `rootGate` it can take it on a
-    // gate change alone rather than only when the route moves. None of today's callers are exposed:
-    // the two catalog install ones sit on a public top-level route, where this store never changes,
-    // and the friend invitation dialog opens only on a user action, long after the gate has
-    // answered. The ordering is load-bearing for any future caller mounted under `AppShell`, and
-    // nothing in the type system enforces it.
-  }, [location.pathname, rootGate]);
+  }, [location.pathname, rootGate, routeSurface, visibleRouteSurface]);
 
   // `warm` is a return to the foreground after actually having left it, which is what `app_opened`
   // has to mean on all three clients for the counts to be comparable. `visible` on its own is not

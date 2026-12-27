@@ -2,13 +2,45 @@ package com.flashcardsopensourceapp.feature.ai
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsDictationFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFilePickerKind
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsMediaSource
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.feature.ai.ui.AiRouteContent
+
+class AiChatAnalytics(
+    val tracker: Analytics,
+    val consentReported: MutableState<Boolean>,
+    val suggestionsReported: MutableState<Boolean>
+)
+
+val LocalAiChatAnalytics = compositionLocalOf<AiChatAnalytics?> { null }
+
+@Composable
+internal fun AiChatImpression(reported: MutableState<Boolean>, onShown: () -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(reported) {
+        onDispose { reported.value = false }
+    }
+    LaunchedEffect(reported, lifecycle) {
+        lifecycle.withResumed {
+            if (!reported.value) {
+                onShown()
+                reported.value = true
+            }
+        }
+    }
+}
 
 data class AiPendingImport(val fileNames: List<String>, val onCancel: () -> Unit)
 
@@ -33,10 +65,11 @@ fun AiRoute(
     onViewPremium: (() -> Unit)?,
     onDismissErrorMessage: () -> Unit,
     onDismissAlert: () -> Unit,
-    onAddPendingAttachment: (AiChatAttachment) -> Unit,
+    onAddPendingAttachment: (AiChatAttachment) -> Boolean,
     onImportPendingAttachment: (suspend () -> AiChatAttachment) -> Unit,
     onCancelAttachmentImport: () -> Unit,
     onRemovePendingAttachment: (String) -> Unit,
+    onFilePickerOpened: (AnalyticsFilePickerKind) -> Unit,
     onMediaAttached: (AnalyticsMediaSource) -> Unit,
     onMediaAttachmentFailed: (Throwable) -> Unit,
     onStartDictationPermissionRequest: () -> Unit,
@@ -78,6 +111,7 @@ fun AiRoute(
         onImportPendingAttachment = onImportPendingAttachment,
         onCancelAttachmentImport = onCancelAttachmentImport,
         onRemovePendingAttachment = onRemovePendingAttachment,
+        onFilePickerOpened = onFilePickerOpened,
         onMediaAttached = onMediaAttached,
         onMediaAttachmentFailed = onMediaAttachmentFailed,
         onStartDictationPermissionRequest = onStartDictationPermissionRequest,

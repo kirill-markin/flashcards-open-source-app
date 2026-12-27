@@ -3,19 +3,6 @@ package com.flashcardsopensourceapp.core.observability.analytics
 /**
  * Hand-written mirror of the backend product-analytics catalog.
  *
- * The server keeps a closed allowlist of event names, property names and property values, so this
- * file is deliberately type-strict: there is no `track(name, properties)` anywhere. Every event is
- * its own data class whose constructor arguments are exactly the properties the server declares,
- * which means an event missing a property or inventing one does not compile.
- *
- * Every enum value below is now a value the catalog declares, so an event that compiles carries a
- * `screen` and property values the server accepts. `AnalyticsSurface` mirrors the catalog whole,
- * including values no Android screen reaches yet, because it is the contract rather than an
- * inventory of what happens to be wired today.
- *
- * A narrower enum is allowed, and every omission is deliberate and documented at the enum itself.
- * A value being absent here is therefore not on its own evidence that the server rejects it.
- *
  * Only the server can report a committed answer, including one submitted offline.
  */
 
@@ -23,43 +10,73 @@ package com.flashcardsopensourceapp.core.observability.analytics
 internal const val analyticsEventsDroppedEventName: String = "analytics_events_dropped"
 
 /**
- * Shared cross-platform surface enum for the top-level `screen` field, in the catalog's own order.
- *
  * `screen` carries two readings. On `screen_viewed` and on every other event it is where the person
  * is now. On `signin_failed` alone it is the entry point that owned the sign-in control the person
  * tapped, never `SIGNIN` itself, which is why that value arrives on the sign-in route as an origin
  * argument rather than being read off the current destination.
- *
- * Values with no Android destination today — the catalog import steps, `SHARE` and
- * `FRIEND_INVITE_ACCEPT`, which are web landing pages, `MOBILE_APP_PROMPT`, the web prompt that
- * offers the mobile apps, plus `CATALOG` — are mirrored anyway so the list stays comparable to the
- * server's line for line.
- *
- * `FRIEND_INVITE` is not one of them. It is the friend invitation dialog, which this app renders
- * from the settings screen and from the progress leaderboard, and both sites report it. Being a
- * dialog rather than a destination, it is reported from those two render sites instead of from the
- * route map.
  */
 enum class AnalyticsSurface(val wireValue: String) {
     REVIEW(wireValue = "review"),
     CATALOG(wireValue = "catalog"),
+    CATALOG_DECK(wireValue = "catalog_deck"),
     DECK_DETAIL(wireValue = "deck_detail"),
     CARD_EDITOR(wireValue = "card_editor"),
     CARDS(wireValue = "cards"),
     PROGRESS(wireValue = "progress"),
     SETTINGS(wireValue = "settings"),
 
+    SETTINGS_SUBSCRIPTION(wireValue = "settings_subscription"),
+    SETTINGS_CURRENT_WORKSPACE(wireValue = "settings_current_workspace"),
+    SETTINGS_CHAT_INSTRUCTIONS(wireValue = "settings_chat_instructions"),
+    SETTINGS_THEME(wireValue = "settings_theme"),
+    SETTINGS_ACCENT_COLOR(wireValue = "settings_accent_color"),
+    SETTINGS_ACCENT_TEXT_COLOR(wireValue = "settings_accent_text_color"),
+    SETTINGS_REVIEW_ANIMATIONS(wireValue = "settings_review_animations"),
+    SETTINGS_AI_CHAT_SUGGESTIONS(wireValue = "settings_ai_chat_suggestions"),
+    SETTINGS_APP_ICON(wireValue = "settings_app_icon"),
+    SETTINGS_TEXT_SIZE(wireValue = "settings_text_size"),
+    SETTINGS_OWN_OPENAI_KEY(wireValue = "settings_own_openai_key"),
+    SETTINGS_LEADERBOARD_PARTICIPATION(wireValue = "settings_leaderboard_participation"),
+    SETTINGS_ANALYTICS(wireValue = "settings_analytics"),
+    SETTINGS_OFFLINE_MEDIA(wireValue = "settings_offline_media"),
+    SETTINGS_LANGUAGE(wireValue = "settings_language"),
+    SETTINGS_FEEDBACK(wireValue = "settings_feedback"),
+    SETTINGS_DEVICE(wireValue = "settings_device"),
+    SETTINGS_ACCESS(wireValue = "settings_access"),
+    SETTINGS_ACCESS_DETAIL(wireValue = "settings_access_detail"),
+    SETTINGS_NOTIFICATIONS(wireValue = "settings_notifications"),
+    SETTINGS_SCHEDULING(wireValue = "settings_scheduling"),
+    SETTINGS_ACCOUNT(wireValue = "settings_account"),
+    SETTINGS_ACCOUNT_METHODS(wireValue = "settings_account_methods"),
+    SETTINGS_SUPPORT(wireValue = "settings_support"),
+    SETTINGS_OPEN_SOURCE(wireValue = "settings_open_source"),
+    SETTINGS_SERVER(wireValue = "settings_server"),
+    SETTINGS_AGENT_CONNECTIONS(wireValue = "settings_agent_connections"),
+    SETTINGS_DANGER_ZONE(wireValue = "settings_danger_zone"),
+    SETTINGS_RESET_STUDY_PROGRESS(wireValue = "settings_reset_study_progress"),
+    SETTINGS_DELETE_CURRENT_WORKSPACE(wireValue = "settings_delete_current_workspace"),
+    SETTINGS_FIRST_REVIEW_ONBOARDING(wireValue = "settings_first_review_onboarding"),
+    SETTINGS_FIRST_CARD_ADDITION_ONBOARDING(wireValue = "settings_first_card_addition_onboarding"),
+    SETTINGS_ACCESS_CAMERA(wireValue = "settings_access_camera"),
+    SETTINGS_ACCESS_MICROPHONE(wireValue = "settings_access_microphone"),
+    SETTINGS_ACCESS_PHOTO_LIBRARY(wireValue = "settings_access_photo_library"),
+    SETTINGS_ACCESS_NOTIFICATIONS(wireValue = "settings_access_notifications"),
     SETTINGS_LEGAL(wireValue = "settings_legal"),
     SETTINGS_LATER(wireValue = "settings_later"),
     SETTINGS_PRACTICE(wireValue = "settings_practice"),
     AI(wireValue = "ai"),
 
-    // Workspace content management: the person's own decks, cards and tags. `LIBRARY` is the hub
-    // that opens them, together with its Import and Export screens.
     DECKS(wireValue = "decks"),
     DECK_EDITOR(wireValue = "deck_editor"),
     TAGS(wireValue = "tags"),
     LIBRARY(wireValue = "library"),
+    LIBRARY_IMPORT(wireValue = "library_import"),
+    LIBRARY_IMPORT_SOURCE(wireValue = "library_import_source"),
+    LIBRARY_IMPORT_NIBOMO(wireValue = "library_import_nibomo"),
+    LIBRARY_IMPORT_SPREADSHEET(wireValue = "library_import_spreadsheet"),
+    LIBRARY_EXPORT(wireValue = "library_export"),
+    LIBRARY_EXPORT_NIBOMO(wireValue = "library_export_nibomo"),
+    LIBRARY_EXPORT_ANKI(wireValue = "library_export_anki"),
 
     // Authentication. `SIGNIN` is the sign-in screen itself, whatever the client splits it into:
     // the email step, the code step and the workspace choice are one screen here.
@@ -411,13 +428,13 @@ enum class AnalyticsPaywallEntryPoint(val wireValue: String) {
     AI_LOW_BALANCE(wireValue = "ai_low_balance")
 }
 
-enum class AnalyticsStyleEntryPoint(val wireValue: String) {
-    THEME(AnalyticsPaywallEntryPoint.THEME.wireValue),
-    ACCENT_COLOR(AnalyticsPaywallEntryPoint.ACCENT_COLOR.wireValue),
-    ACCENT_TEXT_COLOR(AnalyticsPaywallEntryPoint.ACCENT_TEXT_COLOR.wireValue),
-    REVIEW_ANIMATIONS(AnalyticsPaywallEntryPoint.REVIEW_ANIMATIONS.wireValue),
-    AI_CHAT_SUGGESTIONS(AnalyticsPaywallEntryPoint.AI_CHAT_SUGGESTIONS.wireValue),
-    APP_ICON(AnalyticsPaywallEntryPoint.APP_ICON.wireValue)
+enum class AnalyticsStyleEntryPoint(val wireValue: String, val screen: AnalyticsSurface) {
+    THEME(AnalyticsPaywallEntryPoint.THEME.wireValue, AnalyticsSurface.SETTINGS_THEME),
+    ACCENT_COLOR(AnalyticsPaywallEntryPoint.ACCENT_COLOR.wireValue, AnalyticsSurface.SETTINGS_ACCENT_COLOR),
+    ACCENT_TEXT_COLOR(AnalyticsPaywallEntryPoint.ACCENT_TEXT_COLOR.wireValue, AnalyticsSurface.SETTINGS_ACCENT_TEXT_COLOR),
+    REVIEW_ANIMATIONS(AnalyticsPaywallEntryPoint.REVIEW_ANIMATIONS.wireValue, AnalyticsSurface.SETTINGS_REVIEW_ANIMATIONS),
+    AI_CHAT_SUGGESTIONS(AnalyticsPaywallEntryPoint.AI_CHAT_SUGGESTIONS.wireValue, AnalyticsSurface.SETTINGS_AI_CHAT_SUGGESTIONS),
+    APP_ICON(AnalyticsPaywallEntryPoint.APP_ICON.wireValue, AnalyticsSurface.SETTINGS_APP_ICON)
 }
 
 data class AnalyticsPaywallPresentation(
@@ -916,7 +933,7 @@ sealed interface AnalyticsEvent {
 
     data object FirstReviewOnboardingReset : AnalyticsEvent {
         override val eventName: String = "first_review_onboarding_reset"
-        override val screen: AnalyticsSurface = AnalyticsSurface.SETTINGS
+        override val screen: AnalyticsSurface = AnalyticsSurface.SETTINGS_FIRST_REVIEW_ONBOARDING
         override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
     }
 
@@ -1575,14 +1592,274 @@ sealed interface AnalyticsEvent {
         )
     }
 
-    data class CatalogDeckInstallStarted(
-        val packageSlug: String,
-        override val screen: AnalyticsSurface? = AnalyticsSurface.CATALOG
+    data object ImportOpened : AnalyticsEvent {
+        override val eventName: String = "import_opened"
+        override val screen: AnalyticsSurface = AnalyticsSurface.LIBRARY
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data class ImportSourceSelected(val source: AnalyticsImportSource) : AnalyticsEvent {
+        override val eventName: String = "import_source_selected"
+        override val screen: AnalyticsSurface = AnalyticsSurface.LIBRARY_IMPORT
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "source" to AnalyticsPropertyValue.Text(source.wireValue)
+        )
+    }
+
+    data class ImportStarted(val source: AnalyticsImportSource, val fileCount: Int) : AnalyticsEvent {
+        override val eventName: String = "import_started"
+        override val screen: AnalyticsSurface = source.screen
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "source" to AnalyticsPropertyValue.Text(source.wireValue),
+            "file_count" to AnalyticsPropertyValue.Count(fileCount.coerceAtLeast(0))
+        )
+    }
+
+    data object ExportOpened : AnalyticsEvent {
+        override val eventName: String = "export_opened"
+        override val screen: AnalyticsSurface = AnalyticsSurface.LIBRARY
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data class ExportFormatSelected(val format: AnalyticsExportFormat) : AnalyticsEvent {
+        override val eventName: String = "export_format_selected"
+        override val screen: AnalyticsSurface = AnalyticsSurface.LIBRARY_EXPORT
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "format" to AnalyticsPropertyValue.Text(format.wireValue)
+        )
+    }
+
+    data class ExportStarted(val format: AnalyticsExportFormat) : AnalyticsEvent {
+        override val eventName: String = "export_started"
+        override val screen: AnalyticsSurface = format.screen
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "format" to AnalyticsPropertyValue.Text(format.wireValue)
+        )
+    }
+
+    data class FilePickerOpened(
+        val origin: AnalyticsFileOrigin,
+        val kind: AnalyticsFilePickerKind
+    ) : AnalyticsEvent {
+        override val eventName: String = "file_picker_opened"
+        override val screen: AnalyticsSurface = origin.screen
+        override val properties: Map<String, AnalyticsPropertyValue> = origin.properties +
+            ("kind" to AnalyticsPropertyValue.Text(kind.wireValue))
+    }
+
+    data class FileAttached(
+        val origin: AnalyticsFileOrigin,
+        val format: AnalyticsAttachmentFormat,
+        val sizeBytes: Long?
+    ) : AnalyticsEvent {
+        override val eventName: String = "file_attached"
+        override val screen: AnalyticsSurface = origin.screen
+        override val properties: Map<String, AnalyticsPropertyValue> = buildMap {
+            putAll(origin.properties)
+            put("format", AnalyticsPropertyValue.Text(format.wireValue))
+            if (sizeBytes != null && sizeBytes >= 0L) {
+                put("size_bytes", AnalyticsPropertyValue.Bytes(sizeBytes))
+            }
+        }
+    }
+
+    data class CatalogOpened(val entryPoint: AnalyticsCatalogEntryPoint) : AnalyticsEvent {
+        override val eventName: String = "catalog_opened"
+        override val screen: AnalyticsSurface = entryPoint.screen
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "entry_point" to AnalyticsPropertyValue.Text(entryPoint.screen.wireValue)
+        )
+    }
+
+    class CatalogSearched(publicQuery: String, resultCount: Int) : AnalyticsEvent {
+        override val eventName: String = "catalog_searched"
+        override val screen: AnalyticsSurface = AnalyticsSurface.CATALOG
+        override val properties: Map<String, AnalyticsPropertyValue> = catalogSearchProperties(publicQuery, resultCount)
+    }
+
+    data class CatalogFiltered(val resultCount: Int) : AnalyticsEvent {
+        override val eventName: String = "catalog_filtered"
+        override val screen: AnalyticsSurface = AnalyticsSurface.CATALOG
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "result_count" to AnalyticsPropertyValue.Count(resultCount.coerceAtLeast(0))
+        )
+    }
+
+    data class CatalogSorted(val sort: AnalyticsCatalogSort, val resultCount: Int) : AnalyticsEvent {
+        override val eventName: String = "catalog_sorted"
+        override val screen: AnalyticsSurface = AnalyticsSurface.CATALOG
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "sort" to AnalyticsPropertyValue.Text(sort.wireValue),
+            "result_count" to AnalyticsPropertyValue.Count(resultCount.coerceAtLeast(0))
+        )
+    }
+
+    class CatalogDeckOpened private constructor(packageSlug: String) : AnalyticsEvent {
+        override val eventName: String = "catalog_deck_opened"
+        override val screen: AnalyticsSurface = AnalyticsSurface.CATALOG
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "package_slug" to AnalyticsPropertyValue.Text(packageSlug)
+        )
+
+        companion object {
+            fun create(packageSlug: String): CatalogDeckOpened? {
+                if (!analyticsCatalogSlugPattern.matches(packageSlug)) return null
+                return CatalogDeckOpened(packageSlug)
+            }
+        }
+    }
+
+    class CatalogDeckInstallStarted private constructor(
+        packageSlug: String,
+        packageVersionId: String
     ) : AnalyticsEvent {
         override val eventName: String = "catalog_deck_install_started"
+        override val screen: AnalyticsSurface = AnalyticsSurface.CATALOG_DECK
+        override val properties: Map<String, AnalyticsPropertyValue> = buildMap {
+            put("package_slug", AnalyticsPropertyValue.Text(packageSlug))
+            if (analyticsCatalogVersionIdPattern.matches(packageVersionId)) {
+                put("package_version_id", AnalyticsPropertyValue.Text(packageVersionId))
+            }
+        }
+
+        companion object {
+            fun create(packageSlug: String, packageVersionId: String): CatalogDeckInstallStarted? {
+                if (!analyticsCatalogSlugPattern.matches(packageSlug)) return null
+                return CatalogDeckInstallStarted(packageSlug, packageVersionId)
+            }
+        }
+    }
+
+    class CatalogInstallFailed private constructor(
+        packageVersionId: String,
+        stage: AnalyticsCatalogInstallStage,
+        reason: AnalyticsCatalogInstallFailureReason
+    ) : AnalyticsEvent {
+        override val eventName: String = "catalog_install_failed"
+        override val screen: AnalyticsSurface = AnalyticsSurface.CATALOG_DECK
         override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
-            "package_slug" to AnalyticsPropertyValue.Text(value = packageSlug)
+            "package_version_id" to AnalyticsPropertyValue.Text(packageVersionId),
+            "stage" to AnalyticsPropertyValue.Text(stage.wireValue),
+            "reason" to AnalyticsPropertyValue.Text(reason.wireValue)
         )
+
+        companion object {
+            fun create(
+                packageVersionId: String,
+                stage: AnalyticsCatalogInstallStage,
+                reason: AnalyticsCatalogInstallFailureReason
+            ): CatalogInstallFailed? {
+                if (!analyticsCatalogVersionIdPattern.matches(packageVersionId)) return null
+                return CatalogInstallFailed(packageVersionId, stage, reason)
+            }
+        }
+    }
+
+    data class LibrarySearched(val queryLength: Int, val resultCount: Int) : AnalyticsEvent {
+        override val eventName: String = "library_searched"
+        override val screen: AnalyticsSurface = AnalyticsSurface.CARDS
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "query_length" to AnalyticsPropertyValue.Count(queryLength.coerceAtLeast(0)),
+            "result_count" to AnalyticsPropertyValue.Count(resultCount.coerceAtLeast(0))
+        )
+    }
+
+    data object LibraryFiltered : AnalyticsEvent {
+        override val eventName: String = "library_filtered"
+        override val screen: AnalyticsSurface = AnalyticsSurface.CARDS
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data object LibrarySorted : AnalyticsEvent {
+        override val eventName: String = "library_sorted"
+        override val screen: AnalyticsSurface = AnalyticsSurface.CARDS
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data class ReviewFilterSelected(
+        val kind: AnalyticsReviewFilterKind,
+        override val screen: AnalyticsSurface
+    ) : AnalyticsEvent {
+        override val eventName: String = "review_filter_selected"
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "kind" to AnalyticsPropertyValue.Text(kind.wireValue)
+        )
+    }
+
+    data object ReviewUndoRequested : AnalyticsEvent {
+        override val eventName: String = "review_undo_requested"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data class ReviewSpeechRequested(val side: AnalyticsReviewSpeechSide) : AnalyticsEvent {
+        override val eventName: String = "review_speech_requested"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "side" to AnalyticsPropertyValue.Text(side.wireValue)
+        )
+    }
+
+    data object DeckReviewRequested : AnalyticsEvent {
+        override val eventName: String = "deck_review_requested"
+        override val screen: AnalyticsSurface = AnalyticsSurface.DECK_DETAIL
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data class ReviewCardAiRequested(override val screen: AnalyticsSurface) : AnalyticsEvent {
+        override val eventName: String = "review_card_ai_requested"
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data object ChatReviewRequested : AnalyticsEvent {
+        override val eventName: String = "chat_review_requested"
+        override val screen: AnalyticsSurface = AnalyticsSurface.AI
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data class ChatSuggestionsShown(val count: Int) : AnalyticsEvent {
+        override val eventName: String = "chat_suggestions_shown"
+        override val screen: AnalyticsSurface = AnalyticsSurface.AI
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "count" to AnalyticsPropertyValue.Count(count.coerceAtLeast(0))
+        )
+    }
+
+    data class ChatSuggestionSelected(val index: Int) : AnalyticsEvent {
+        override val eventName: String = "chat_suggestion_selected"
+        override val screen: AnalyticsSurface = AnalyticsSurface.AI
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "index" to AnalyticsPropertyValue.Count(index.coerceAtLeast(0))
+        )
+    }
+
+    data class AiConsentShown(override val screen: AnalyticsSurface) : AnalyticsEvent {
+        override val eventName: String = "ai_consent_shown"
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data object ChatNewRequested : AnalyticsEvent {
+        override val eventName: String = "chat_new_requested"
+        override val screen: AnalyticsSurface = AnalyticsSurface.AI
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data object ChatHistoryOpened : AnalyticsEvent {
+        override val eventName: String = "chat_history_opened"
+        override val screen: AnalyticsSurface = AnalyticsSurface.AI
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data object ChatSwitched : AnalyticsEvent {
+        override val eventName: String = "chat_switched"
+        override val screen: AnalyticsSurface = AnalyticsSurface.AI
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data object ChatStopRequested : AnalyticsEvent {
+        override val eventName: String = "chat_stop_requested"
+        override val screen: AnalyticsSurface = AnalyticsSurface.AI
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
     }
 
     data class AnalyticsEventsDropped(
@@ -1610,5 +1887,5 @@ private fun nonNegativeAnalyticsCount(value: Long): Int {
 
 enum class FirstReviewOnboardingSource(val wireValue: String, val screen: AnalyticsSurface) {
     REVIEW("review", AnalyticsSurface.REVIEW),
-    SETTINGS("settings", AnalyticsSurface.SETTINGS)
+    SETTINGS("settings", AnalyticsSurface.SETTINGS_FIRST_REVIEW_ONBOARDING)
 }

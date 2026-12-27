@@ -40,6 +40,7 @@ internal fun NavGraphBuilder.registerLibraryCatalogDestinations(
     composable(route = LibraryDeckCatalogDestination.route) { backStackEntry ->
         val catalogViewModel = viewModel<CatalogViewModel>(
             factory = createCatalogViewModelFactory(
+                analytics = appGraph.analytics,
                 catalogBrowseIndexRepository = appGraph.catalogBrowseIndexRepository,
                 catalogDeckPageRepository = appGraph.catalogDeckPageRepository,
                 messageController = appGraph.appMessageBus
@@ -71,6 +72,7 @@ internal fun NavGraphBuilder.registerLibraryCatalogDestinations(
             onSelectLanguageFilter = catalogViewModel::selectLanguageFilter,
             onSelectSortOrder = catalogViewModel::selectSortOrder,
             onOpenDeck = { deck ->
+                AnalyticsEvent.CatalogDeckOpened.create(deck.slug)?.let(appGraph.analytics::track)
                 navController.navigate(route = LibraryCatalogDeckDestination.createRoute(packageId = deck.packageId))
             },
             onCreateDeckWithAi = createDeck@{ topic, resultCount ->

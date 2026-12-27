@@ -193,8 +193,11 @@ struct CardEditorScreen: View {
 
                 if let onEditWithAI {
                     Section {
-                        Button(String(localized: "Edit with AI", table: reviewCardsStringsTableName), action: onEditWithAI)
-                            .accessibilityIdentifier(UITestIdentifier.cardEditorEditWithAIButton)
+                        Button(String(localized: "Edit with AI", table: reviewCardsStringsTableName)) {
+                            Analytics.track(.reviewCardAIRequested, screen: .cardEditor)
+                            onEditWithAI()
+                        }
+                        .accessibilityIdentifier(UITestIdentifier.cardEditorEditWithAIButton)
                     }
                 }
 

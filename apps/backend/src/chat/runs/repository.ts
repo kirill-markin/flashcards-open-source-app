@@ -59,7 +59,7 @@ export type ChatLiveAttachOwnershipRow = Readonly<{
   live_attach_seq: string;
 }>;
 
-export type ChatRunClaimRow = Readonly<{
+export type ChatRunClaimRow = Pick<ChatRunRow, "initiating_auth_is_signed_in" | "initiating_guest_session_id"> & Readonly<{
   run_id: string;
   session_id: string;
   status: ChatRunStatus;
@@ -175,6 +175,8 @@ const SELECT_CHAT_RUN_CLAIM_FOR_UPDATE_SQL = `
     status,
     worker_claimed_at::text AS worker_claimed_at,
     cancel_requested_at,
+    initiating_auth_is_signed_in,
+    initiating_guest_session_id,
     client_platform,
     client_os_name,
     client_device_type

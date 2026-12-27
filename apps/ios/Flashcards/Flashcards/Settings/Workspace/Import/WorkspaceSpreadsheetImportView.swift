@@ -349,6 +349,7 @@ struct WorkspaceSpreadsheetImportView: View {
         }
         let cards = self.cards
         let tags = self.tags.isEmpty ? [makeWorkspaceSpreadsheetImportTag(now: Date())] : self.tags
+        Analytics.track(.importStarted(source: .spreadsheet, fileCount: 0), screen: .libraryImportSpreadsheet)
         self.isImporting = true
         self.errorMessage = nil
         self.successMessage = nil

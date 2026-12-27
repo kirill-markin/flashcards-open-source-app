@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.settings.workspace.importing
 
+import com.flashcardsopensourceapp.core.observability.analytics.NoOpAnalytics
 import com.flashcardsopensourceapp.core.ui.AppTechnicalError
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -220,6 +221,7 @@ class WorkspaceImportViewModelTest {
         newImportId: () -> String
     ): WorkspaceImportViewModel {
         return WorkspaceImportViewModel(
+            analytics = NoOpAnalytics,
             cloudAccountRepository = repository,
             technicalErrorController = RecordingTechnicalErrorController(),
             strings = TestSettingsStringResolver(),

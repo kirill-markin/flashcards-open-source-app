@@ -25,6 +25,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPromptO
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewAction
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewActionFailureReason
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewAnswerFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewFilterKind
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
@@ -483,6 +484,7 @@ class ReviewViewModel(
     }
 
     fun undo(target: StudyUndoTarget, presentationId: String?) {
+        analytics.track(AnalyticsEvent.ReviewUndoRequested)
         val scope = activeScope ?: return
         val shown = presentation.value
         if (undoInProgress || shown.presentationId != presentationId || shown.uiState.isAnswerVisible ||
@@ -807,6 +809,15 @@ class ReviewViewModel(
             return
         }
 
+        val kind = when (reviewFilter) {
+            ReviewFilter.AllCards -> AnalyticsReviewFilterKind.ALL_CARDS
+            is ReviewFilter.Deck -> AnalyticsReviewFilterKind.DECK
+            is ReviewFilter.Tags -> AnalyticsReviewFilterKind.TAGS
+            is ReviewFilter.CatalogImport -> null
+        }
+        if (kind != null) {
+            analytics.track(AnalyticsEvent.ReviewFilterSelected(kind = kind, screen = AnalyticsSurface.REVIEW))
+        }
         selectFilter(reviewFilter = reviewFilter)
     }
 

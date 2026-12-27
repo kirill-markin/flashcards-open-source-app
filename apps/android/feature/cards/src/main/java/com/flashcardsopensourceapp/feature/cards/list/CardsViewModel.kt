@@ -2,6 +2,8 @@ package com.flashcardsopensourceapp.feature.cards.list
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.ui.TransientMessageController
 import com.flashcardsopensourceapp.core.ui.VisibleAppScreen
 import com.flashcardsopensourceapp.core.ui.VisibleAppScreenRepository
@@ -16,16 +18,29 @@ import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncOutcome
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncRequest
 import com.flashcardsopensourceapp.feature.cards.CardsTextProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+private const val cardsSearchDelayMillis = 500L
+
+private data class CardsQueryResult(
+    val query: String,
+    val filter: CardFilter,
+    val cards: List<CardSummary>
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class CardsViewModel(
+    private val analytics: Analytics,
     private val cardsRepository: CardsRepository,
     private val autoSyncEventRepository: AutoSyncEventRepository,
     private val messageController: TransientMessageController,
@@ -33,6 +48,7 @@ class CardsViewModel(
     workspaceRepository: WorkspaceRepository,
     private val textProvider: CardsTextProvider
 ) : ViewModel() {
+    private var searchJob: Job? = null
     private val searchQuery = MutableStateFlow(value = "")
     private val activeFilter = MutableStateFlow(
         value = CardFilter(
@@ -49,7 +65,7 @@ class CardsViewModel(
         cardsRepository.observeCards(
             searchQuery = query,
             filter = filter
-        )
+        ).map { cards -> CardsQueryResult(query, filter, cards) }
     }
     private val visibleAppScreenState = visibleAppScreenRepository.observeVisibleAppScreen().stateIn(
         scope = viewModelScope,
@@ -65,19 +81,21 @@ class CardsViewModel(
         workspaceRepository.observeWorkspaceTagsSummary(),
         searchQuery,
         activeFilter
-    ) { cards, tagsSummary, query, filter ->
+    ) { result, tagsSummary, query, filter ->
         CardsUiState(
             isLoading = false,
+            hasMatchingResults = result.query == query && result.filter == filter,
             searchQuery = query,
             activeFilter = filter,
             availableTagSuggestions = tagsSummary.tags,
-            cards = cards
+            cards = result.cards
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
         initialValue = CardsUiState(
             isLoading = true,
+            hasMatchingResults = false,
             searchQuery = "",
             activeFilter = CardFilter(tags = emptyList()),
             availableTagSuggestions = emptyList(),
@@ -90,17 +108,35 @@ class CardsViewModel(
     }
 
     fun updateSearchQuery(query: String) {
+        if (searchQuery.value == query) return
+        val generation = analytics.reviewTimingGeneration()
         searchQuery.value = query
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        if (generation == null || trimmed.isEmpty()) return
+        searchJob = viewModelScope.launch {
+            delay(cardsSearchDelayMillis)
+            val result = uiState.first { state ->
+                state.hasMatchingResults && state.searchQuery == query && state.activeFilter == activeFilter.value
+            }
+            analytics.trackReviewTiming(
+                event = AnalyticsEvent.LibrarySearched(
+                    queryLength = trimmed.codePointCount(0, trimmed.length),
+                    resultCount = result.cards.size
+                ),
+                generation = generation
+            )
+        }
     }
 
     fun applyFilter(filter: CardFilter) {
+        if (activeFilter.value == filter) return
         activeFilter.value = filter
+        analytics.track(AnalyticsEvent.LibraryFiltered)
     }
 
     fun clearFilter() {
-        activeFilter.value = CardFilter(
-            tags = emptyList()
-        )
+        applyFilter(CardFilter(tags = emptyList()))
     }
 
     private fun observeAutoSyncDrivenCardsChanges() {

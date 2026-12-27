@@ -26,12 +26,14 @@ export type GuestChatInstructionsAuthorization = Readonly<{
   beforeSend: () => Promise<void>;
 }>;
 
-export async function isEligibleChatGuestInExecutor(
+type ActiveChatGuest = Readonly<{ sessionId: string; eligible: boolean }>;
+
+export async function readActiveChatGuestInExecutor(
   executor: DatabaseExecutor,
   userId: string,
   credential: ChatGuestCredential,
-): Promise<boolean> {
-  if (credential.sessionId === null) return false;
+): Promise<ActiveChatGuest | null> {
+  if (credential.sessionId === null) return null;
 
   // Binding, merge and deletion take the exclusive account lock before changing identity.
   // Forget can independently revoke the exact session, so hold its row through the scoped operation.
@@ -39,17 +41,24 @@ export async function isEligibleChatGuestInExecutor(
     "SELECT pg_advisory_xact_lock_shared(hashtextextended('auth.account:' || $1, 2::BIGINT))",
     [userId],
   );
-  const result = await executor.query(
-    `SELECT 1 FROM auth.guest_sessions
+  const result = await executor.query<ActiveChatGuest>(
+    `SELECT session_id AS "sessionId", user_id = $2 AND NOT ${guestSessionBoundToAccountSql} AS eligible
+     FROM auth.guest_sessions
      WHERE ${activeGuestSessionOwnerPredicateSql}
-       AND user_id = $2
-       AND NOT ${guestSessionBoundToAccountSql}
        AND (purpose = 'browser_product' AND platform = 'web'
          OR purpose = 'legacy' AND platform IS DISTINCT FROM 'web')
      FOR SHARE`,
     [credential.sessionId, userId],
   );
-  return result.rowCount === 1;
+  return result.rows[0] ?? null;
+}
+
+export async function isEligibleChatGuestInExecutor(
+  executor: DatabaseExecutor,
+  userId: string,
+  credential: ChatGuestCredential,
+): Promise<boolean> {
+  return (await readActiveChatGuestInExecutor(executor, userId, credential))?.eligible === true;
 }
 
 function createChatGuestCredentialError(): HttpError {

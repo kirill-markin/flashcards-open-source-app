@@ -409,6 +409,7 @@ export async function runPersistedChatSessionWithDeps(
           clientDeviceType: params.clientDeviceType,
           tierAtCall: params.tierAtCall,
           initiatingAuthIsSignedIn: params.initiatingAuthIsSignedIn,
+          initiatingGuestSessionId: params.initiatingGuestSessionId,
           userOpenAIApiKey: params.userOpenAIApiKey,
           modelId: params.modelId,
           reasoningEffort: params.reasoningEffort,

@@ -18,7 +18,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsAuthPro
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsAuthProviderOutcome
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsAuthAccountLinkOutcome
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface.SETTINGS_ACCOUNT_METHODS
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -124,7 +124,7 @@ class AccountMethodsViewModel(
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (requested && !accepted) analytics.track(AnalyticsEvent.AuthCodeRequestFinished(method.analyticsMethod(),
-                AnalyticsAuthCodeRequestAction.INITIAL, cloudCodeRequestOutcome(error), AnalyticsSurface.SETTINGS))
+                AnalyticsAuthCodeRequestAction.INITIAL, cloudCodeRequestOutcome(error), SETTINGS_ACCOUNT_METHODS))
             throw error
         }
         present(pending)
@@ -212,7 +212,7 @@ class AccountMethodsViewModel(
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (!sent) analytics.track(AnalyticsEvent.AuthCodeRequestFinished(pending.method.analyticsMethod(),
-                AnalyticsAuthCodeRequestAction.INITIAL, cloudCodeRequestOutcome(error), AnalyticsSurface.SETTINGS))
+                AnalyticsAuthCodeRequestAction.INITIAL, cloudCodeRequestOutcome(error), SETTINGS_ACCOUNT_METHODS))
             throw error
         }
     }
@@ -220,25 +220,25 @@ class AccountMethodsViewModel(
     fun verifyCode() = runOperation {
         val pending = current()
         val method = pending.method.analyticsMethod()
-        analytics.track(AnalyticsEvent.AuthCodeSubmitted(method, AnalyticsSurface.SETTINGS))
+        analytics.track(AnalyticsEvent.AuthCodeSubmitted(method, SETTINGS_ACCOUNT_METHODS))
         var verified = false
         try {
             presentConnection(repository.verifyCode(pending.localId, state.value.code) {
                 verified = true
                 analytics.track(AnalyticsEvent.AuthCodeVerificationFinished(method,
-                    AnalyticsAuthCodeVerificationOutcome.VERIFIED, AnalyticsSurface.SETTINGS))
+                    AnalyticsAuthCodeVerificationOutcome.VERIFIED, SETTINGS_ACCOUNT_METHODS))
             })
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (!verified) cloudCodeVerificationOutcome(error)?.let { outcome ->
-                analytics.track(AnalyticsEvent.AuthCodeVerificationFinished(method, outcome, AnalyticsSurface.SETTINGS))
+                analytics.track(AnalyticsEvent.AuthCodeVerificationFinished(method, outcome, SETTINGS_ACCOUNT_METHODS))
             }
             throw error
         }
     }
 
     fun codeFormShown() {
-        state.value.pending?.let { analytics.track(AnalyticsEvent.AuthCodeFormShown(it.method.analyticsMethod(), AnalyticsSurface.SETTINGS)) }
+        state.value.pending?.let { analytics.track(AnalyticsEvent.AuthCodeFormShown(it.method.analyticsMethod(), SETTINGS_ACCOUNT_METHODS)) }
     }
 
     fun cancel(onClosed: () -> Unit) = runOperation {
@@ -252,12 +252,12 @@ class AccountMethodsViewModel(
         when (val launch = repository.prepareProviderLaunch(pending.localId)) {
             is CloudAccountMethodLaunch.Apple -> {
                 launchApple(launch.url)
-                analytics.track(AnalyticsEvent.AuthProviderRequested(AnalyticsAuthProvider.APPLE, AnalyticsSurface.SETTINGS))
+                analytics.track(AnalyticsEvent.AuthProviderRequested(AnalyticsAuthProvider.APPLE, SETTINGS_ACCOUNT_METHODS))
             }
             is CloudAccountMethodLaunch.Google -> {
                 val token = try {
                     requestCloudGoogleCredential(context, launch.serverClientId, launch.rawServerNonce) {
-                        analytics.track(AnalyticsEvent.AuthProviderRequested(AnalyticsAuthProvider.GOOGLE, AnalyticsSurface.SETTINGS))
+                        analytics.track(AnalyticsEvent.AuthProviderRequested(AnalyticsAuthProvider.GOOGLE, SETTINGS_ACCOUNT_METHODS))
                     }
                 } catch (error: GetCredentialCancellationException) {
                     providerFinished(AnalyticsAuthProvider.GOOGLE, AnalyticsAuthProviderOutcome.CANCELLED)
@@ -301,12 +301,12 @@ class AccountMethodsViewModel(
 
     private fun codeRequested(method: CloudSignInMethod) {
         analytics.track(AnalyticsEvent.AuthCodeRequestFinished(method.analyticsMethod(), AnalyticsAuthCodeRequestAction.INITIAL,
-            AnalyticsAuthCodeRequestOutcome.ACCEPTED, AnalyticsSurface.SETTINGS))
+            AnalyticsAuthCodeRequestOutcome.ACCEPTED, SETTINGS_ACCOUNT_METHODS))
     }
 
     private fun providerReceived(provider: AnalyticsAuthProvider) = providerFinished(provider, AnalyticsAuthProviderOutcome.CREDENTIAL_RECEIVED)
     private fun providerFinished(provider: AnalyticsAuthProvider, outcome: AnalyticsAuthProviderOutcome) {
-        analytics.track(AnalyticsEvent.AuthProviderFinished(provider, outcome, AnalyticsSurface.SETTINGS))
+        analytics.track(AnalyticsEvent.AuthProviderFinished(provider, outcome, SETTINGS_ACCOUNT_METHODS))
     }
     private fun currentAccountProofConfirmed(pending: CloudPendingAccountMethod) {
         if (pending.method == CloudSignInMethod.APPLE && !pending.mailboxCodeRequested) providerReceived(AnalyticsAuthProvider.APPLE)
@@ -314,7 +314,7 @@ class AccountMethodsViewModel(
     private fun mutation(pending: CloudPendingAccountMethod) {
         if (pending.method == CloudSignInMethod.APPLE && !pending.mailboxCodeRequested) providerReceived(AnalyticsAuthProvider.APPLE)
         if (pending.intent == CloudAccountMethodIntent.LINK) analytics.track(AnalyticsEvent.AuthAccountLinkFinished(
-            pending.method.analyticsMethod(), AnalyticsAuthAccountLinkOutcome.LINKED, AnalyticsSurface.SETTINGS))
+            pending.method.analyticsMethod(), AnalyticsAuthAccountLinkOutcome.LINKED, SETTINGS_ACCOUNT_METHODS))
     }
 
     private fun runOperation(action: suspend () -> Unit) {

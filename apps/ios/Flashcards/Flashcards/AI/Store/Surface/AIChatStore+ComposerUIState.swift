@@ -168,6 +168,7 @@ extension AIChatStore {
         }
 
         self.pendingAttachments.append(attachment)
+        self.trackAttachedFile(attachment)
     }
 
     @discardableResult
@@ -187,7 +188,18 @@ extension AIChatStore {
             draft.pendingAttachments.append(contentsOf: attachments)
             self.persistDraftStateImmediately(workspaceId: scope.workspaceId, sessionId: scope.sessionId, draft: draft)
         }
+        for attachment in attachments {
+            self.trackAttachedFile(attachment)
+        }
         return true
+    }
+
+    private func trackAttachedFile(_ attachment: AIChatAttachment) {
+        guard case .localFile(let fileName, _, let sizeBytes) = attachment.payload else { return }
+        let format: AnalyticsAttachmentFormat = attachment.isImage
+            ? .image
+            : AnalyticsAttachmentFormat(fileExtension: (fileName as NSString).pathExtension)
+        Analytics.track(.fileAttached(origin: .chat, format: format, sizeBytes: sizeBytes), screen: .ai)
     }
 
     func applyComposerSuggestions(_ suggestions: [AIChatComposerSuggestion]) {

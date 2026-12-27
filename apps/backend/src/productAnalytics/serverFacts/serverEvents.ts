@@ -76,6 +76,7 @@ export type ServerDerivedProductAnalyticsEvent = Readonly<{
   // counted once, because the writer deduplicates on event_id.
   eventId: string;
   eventName: ProductAnalyticsEventName;
+  requestId?: string | null;
   // When the fact happened, and when the backend learned of it. A producer that observes both,
   // such as a backfill or anything reading a row a client synced later, passes both, so the skew
   // between them stays recoverable as their difference. A producer that observes the fact as it
@@ -141,7 +142,7 @@ export function deriveServerDerivedProductAnalyticsEventId(
   ].join("-");
 }
 
-function createServerDerivedProductAnalyticsRow(
+export function createServerDerivedProductAnalyticsRow(
   event: ServerDerivedProductAnalyticsEvent,
 ): ServerProductAnalyticsEventRow {
   return {
@@ -194,7 +195,7 @@ function createServerDerivedProductAnalyticsRow(
     // Experiment assignments are client state that was active at event time. The backend does not
     // observe them, and guessing them would misattribute the outcome to a variant.
     experimentAssignments: {},
-    requestId: null,
+    requestId: event.requestId ?? null,
     details: event.details,
   };
 }
@@ -236,6 +237,7 @@ export type ServerDerivedProductAnalyticsEmitOutcome = "stored" | "dropped";
 // no timeout can finish.
 export async function emitServerDerivedProductAnalyticsEvents(
   events: ReadonlyArray<ServerDerivedProductAnalyticsEvent>,
+  transportDeadlineAtMs?: number,
 ): Promise<ServerDerivedProductAnalyticsEmitOutcome> {
   const event = events[0];
   if (event === undefined) {
@@ -243,7 +245,7 @@ export async function emitServerDerivedProductAnalyticsEvents(
   }
 
   try {
-    await insertProductAnalyticsEvents(events.map(createServerDerivedProductAnalyticsRow));
+    await insertProductAnalyticsEvents(events.map(createServerDerivedProductAnalyticsRow), transportDeadlineAtMs);
     return "stored";
   } catch (error) {
     // Read through the database boundary fields rather than off the error itself. The analytics

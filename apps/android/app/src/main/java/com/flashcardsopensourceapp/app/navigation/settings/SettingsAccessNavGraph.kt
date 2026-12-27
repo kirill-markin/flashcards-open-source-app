@@ -10,7 +10,6 @@ import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermission
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermissionOutcome
-import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.feature.settings.access.AccessCapability
 import com.flashcardsopensourceapp.feature.settings.access.AccessDetailRoute
 import com.flashcardsopensourceapp.feature.settings.access.AccessRoute
@@ -42,12 +41,7 @@ internal fun NavGraphBuilder.registerSettingsAccessNavGraph(
                 type = NavType.StringType
             })
         ) { backStackEntry ->
-            val capabilityArgument = requireNotNull(
-                backStackEntry.arguments?.getString(SettingsAccessDetailDestination.routeArgument)
-            ) {
-                "Access detail route requires capability."
-            }
-            val capability = AccessCapability.valueOf(capabilityArgument.uppercase())
+            val capability = backStackEntry.accessCapability()
 
             AccessDetailRoute(
                 capability = capability,
@@ -68,7 +62,7 @@ internal fun NavGraphBuilder.registerSettingsAccessNavGraph(
                                 } else {
                                     AnalyticsPermissionOutcome.DENIED
                                 },
-                                screen = AnalyticsSurface.SETTINGS
+                                screen = capability.analyticsSurface
                             )
                         )
                     }

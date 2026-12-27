@@ -121,9 +121,7 @@ export function toAnalyticsWireEvent(
     clientOccurredAt: toAnalyticsTimestamp(occurredAtMs),
     uiLocale: readAnalyticsUiLocale(),
     networkState: readAnalyticsNetworkState(),
-    // The events the catalog marks `requiresScreen` carry a surface of their own; everything else
-    // takes the surface the caller was on, if any.
-    screen: "screen" in event ? event.screen : currentSurface,
+    screen: "screen" in event && event.screen !== undefined ? event.screen : currentSurface,
     properties: buildAnalyticsEventProperties(event),
     experimentAssignments: null,
   };

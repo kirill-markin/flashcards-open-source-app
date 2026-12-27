@@ -1,8 +1,9 @@
-import type { LambdaEvent } from "hono/aws-lambda";
+import type { LambdaContext, LambdaEvent } from "hono/aws-lambda";
 
 export type AppEnv = {
   Bindings: {
     event?: LambdaEvent;
+    lambdaContext?: LambdaContext;
   };
   Variables: {
     requestId: string;

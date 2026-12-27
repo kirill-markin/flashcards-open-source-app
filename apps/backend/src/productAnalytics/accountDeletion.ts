@@ -92,13 +92,15 @@ export async function anonymizeProductAnalyticsInExecutor(
       "network_asn = NULL,",
       "user_agent_chrome_major = NULL,",
       "client_hint_chromium_major = NULL,",
-      // The raw browser values describe one device closely; the coarse automation and screen
-      // width bucket stay, like the other coarse facts.
       "event_properties = event_properties - $3::text[],",
       "identity_state = 'anonymized'",
       "WHERE user_id = ANY($2::uuid[])",
     ].join(" "),
-    [anonymizedUserId, personUserIds, productAnalyticsBrowserRawSignalPropertyNames],
+    [
+      anonymizedUserId,
+      personUserIds,
+      [...productAnalyticsBrowserRawSignalPropertyNames, "connection_id", "transport_request_id"],
+    ],
   );
   await executor.query(
     [

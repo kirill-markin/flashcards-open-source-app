@@ -10,7 +10,7 @@ import com.flashcardsopensourceapp.feature.settings.access.AccessCapability
 /**
  * Attaches one content URI handed over outside the pickers, such as a drop or a paste: an image
  * takes the Choose Photo path and anything else the Choose File path, so both keep the pickers'
- * type, size, and error handling. Reports neither analytics half, because neither picker's source is true.
+ * type, size, and error handling.
  */
 private fun attachAiChatContentUri(
     context: Context,
@@ -72,10 +72,6 @@ private fun isAiChatImageContentUri(context: Context, uri: Uri): Boolean {
     return context.contentResolver.getType(uri)?.trim()?.startsWith(prefix = "image/") == true
 }
 
-/**
- * Alerts on failure itself and returns the outcome, so only a caller that knows its source reports
- * the analytics halves.
- */
 internal fun addAiChatImageAttachmentFromUri(
     context: Context,
     uri: Uri,

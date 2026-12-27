@@ -275,6 +275,9 @@ export function logMcpRequestEvent(payload: McpRequestLogPayload): void {
     null,
   );
   const details: McpRequestDetails = {
+    agentToolCallId: payload.agentToolCallId,
+    toolCalls: payload.toolCalls,
+    unexecutedToolCount: payload.unexecutedToolCount,
     protocolVersion: payload.protocolVersion,
     jsonRpcMethod: payload.jsonRpcMethod,
     toolName: payload.toolName,

@@ -86,6 +86,7 @@ struct RootTabView: View {
     @State private var chatQuotaPresentationId: UUID?
     @State private var quotaSignInRequestId: UUID?
     @State private var isQuotaSignInPresented = false
+    @State private var catalogSearch = SettledSearchAnalytics()
     @State private var loadedTagsCount: (workspaceId: String, count: Int)?
     #if targetEnvironment(macCatalyst)
     @State private var macSidebarVisibility: NavigationSplitViewVisibility = .all
@@ -415,6 +416,7 @@ struct RootTabView: View {
 
     @MainActor
     private func prepareTabForPresentation(nextTab: AppTab, previousTab: AppTab) {
+        self.store.currentAIAnalyticsSurface = self.navigation.visibleAIAnalyticsSurface
         self.store.currentSettingsAnalyticsSurface = self.navigation.visibleSettingsAnalyticsSurface
         prepareVisibleTabForPresentationWithBreadcrumb(
             store: self.store,
@@ -624,7 +626,7 @@ struct RootTabView: View {
             .accessibilityIdentifier(UITestIdentifier.rootTabAIItem, isEnabled: true)
 
             Tab(value: AppTab.library) {
-                self.libraryTab(libraryPath: $navigation.libraryPath)
+                self.libraryTab(libraryPath: Binding(get: { self.navigation.libraryPath }, set: self.setLibraryLinkPath))
                     .background {
                         if UIDevice.current.userInterfaceIdiom == .phone {
                             RootTabAccessibilityMetadataAdapter()
@@ -744,7 +746,7 @@ struct RootTabView: View {
             get: { self.navigation.libraryPath },
             set: { nextPath in
                 guard self.navigation.selectedTab == .library, self.navigation.librarySection == section else { return }
-                self.navigation.libraryPath = nextPath
+                self.setLibraryLinkPath(nextPath)
             }
         )
     }
@@ -763,6 +765,12 @@ struct RootTabView: View {
                     self.navigation.trackNavigationSelection(from: self.macPresentedTab, to: tab, entryPoint: .sidebar)
                     self.selectTabFromControl(tab)
                 case .librarySection(let section):
+                    if self.macPresentedTab != .library || self.navigation.librarySection != section {
+                        self.navigation.trackLibraryTransferSelection(section.destination, from: self.macPresentedTab)
+                        if section == .deckCatalog {
+                            Analytics.track(.catalogOpened(entryPoint: .library), screen: .library)
+                        }
+                    }
                     self.navigation.trackNavigationSelection(from: self.macPresentedTab, to: .library, entryPoint: .sidebar)
                     // Before the tab switch, so it reports the section's page.
                     self.navigation.showLibrarySection(section)
@@ -948,6 +956,7 @@ struct RootTabView: View {
             guard self.allowsCatalogAIPresentation else { return }
             #endif
             if isVisible == false {
+                self.navigation.updateLiveChatImpression(.hidden)
                 self.store.aiChatStore.cancelDictation()
             }
         }
@@ -1127,6 +1136,7 @@ struct RootTabView: View {
     }
 
     private func finishChatQuotaPresentation() {
+        Analytics.trackScreenViewedOnDismiss(of: .settingsOwnOpenAIKey, restoring: self.store.currentVisibleAnalyticsSurface)
         guard let id = self.chatQuotaPresentationId, self.premiumPresenter.result?.requestId == id else { return }
         self.chatQuotaPresentationId = nil
         let chat = self.store.aiChatStore
@@ -1248,6 +1258,21 @@ struct RootTabView: View {
         #endif
     }
 
+    private func setLibraryLinkPath(_ nextPath: LibraryNavigationPath) {
+        if nextPath.count == self.navigation.libraryPath.count + 1 {
+            #if !targetEnvironment(macCatalyst)
+            if nextPath == [.deckCatalog] {
+                Analytics.track(.catalogOpened(entryPoint: .library), screen: .library)
+            }
+            #endif
+            if self.navigation.visibleLibraryAnalyticsSurface == .catalog {
+                self.catalogSearch.commit()
+                self.navigation.beginCatalogDeckOpen()
+            }
+        }
+        self.navigation.libraryLinkPath = nextPath
+    }
+
     @ViewBuilder
     private func libraryTab(libraryPath: Binding<LibraryNavigationPath>) -> some View {
         #if !targetEnvironment(macCatalyst)
@@ -1325,7 +1350,7 @@ struct RootTabView: View {
         case .deckDetail(let deck):
             DeckDetailScreen(destination: deck)
         case .deckCatalog:
-            CatalogListScreen()
+            CatalogListScreen(searchAnalytics: self.catalogSearch)
         case .catalogDeck(let deck):
             CatalogDeckScreen(deck: deck)
         case .importData:

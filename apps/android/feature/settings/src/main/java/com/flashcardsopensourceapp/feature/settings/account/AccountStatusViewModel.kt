@@ -292,7 +292,7 @@ class AccountStatusViewModel(
                 analytics.track(
                     event = AnalyticsEvent.SignedOut(
                         reason = AnalyticsSignedOutReason.USER_INITIATED,
-                        screen = AnalyticsSurface.SETTINGS
+                        screen = AnalyticsSurface.SETTINGS_ACCOUNT
                     )
                 )
             }
@@ -331,7 +331,7 @@ class AccountStatusViewModel(
     private fun trackSyncFailed(error: Throwable) {
         syncFailureReporter.reportFailure(
             reason = analyticsSettingsSyncFailureReason(error = error),
-            screen = AnalyticsSurface.SETTINGS
+            screen = AnalyticsSurface.SETTINGS_ACCOUNT
         )
     }
 }

@@ -244,6 +244,7 @@ extension AIChatView {
             HStack(spacing: 8) {
                 ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
                     Button {
+                        Analytics.track(.chatSuggestionSelected(index: index), screen: .ai)
                         self.chatStore.editorDiagnosticPresentation = self.composerDiagnosticPresentation
                         self.chatStore.applyComposerSuggestion(suggestion)
                         self.isComposerFocused = true

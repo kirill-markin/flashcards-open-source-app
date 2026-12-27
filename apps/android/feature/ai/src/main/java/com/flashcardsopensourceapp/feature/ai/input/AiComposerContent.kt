@@ -46,14 +46,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -67,13 +70,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.content.MarkdownPreviewText
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDictationState
+import com.flashcardsopensourceapp.feature.ai.AiChatImpression
 import com.flashcardsopensourceapp.feature.ai.AiUiState
+import com.flashcardsopensourceapp.feature.ai.LocalAiChatAnalytics
 import com.flashcardsopensourceapp.feature.ai.R
 import com.flashcardsopensourceapp.feature.ai.aiComposerMessageFieldTag
 import com.flashcardsopensourceapp.feature.ai.aiComposerPendingAttachmentTag
@@ -473,16 +479,32 @@ internal fun AiComposerSuggestionRow(
     suggestions: List<AiChatComposerSuggestion>,
     onApplySuggestion: (AiChatComposerSuggestion) -> Unit
 ) {
+    val chat = LocalAiChatAnalytics.current
+    var visible by remember { mutableStateOf(false) }
+    if (visible && chat != null) {
+        key(suggestions) {
+            AiChatImpression(reported = chat.suggestionsReported) {
+                chat.tracker.track(AnalyticsEvent.ChatSuggestionsShown(count = suggestions.size))
+            }
+        }
+    }
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .onVisibilityChanged(minFractionVisible = 0.1f) { isVisible ->
+                visible = isVisible
+                if (!isVisible) chat?.suggestionsReported?.value = false
+            }
             .horizontalScroll(state = rememberScrollState())
             .testTag(tag = aiComposerSuggestionRowTag)
     ) {
         suggestions.forEachIndexed { index, suggestion ->
             AssistChip(
-                onClick = { onApplySuggestion(suggestion) },
+                onClick = {
+                    chat?.tracker?.track(AnalyticsEvent.ChatSuggestionSelected(index = index))
+                    onApplySuggestion(suggestion)
+                },
                 label = {
                     Text(
                         text = suggestion.text,
