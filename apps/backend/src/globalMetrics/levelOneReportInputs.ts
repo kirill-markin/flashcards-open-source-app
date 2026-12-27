@@ -13,6 +13,7 @@ import {
   firstLaunchFunnelStartDate,
   parseFirstLaunchFunnelReport,
 } from "../levelOneReports/firstLaunch";
+import { firstLaunchSteps, type FirstLaunchFunnelStepId } from "../levelOneReports/firstLaunchSteps";
 import { studyActivitySource } from "../levelOneReports/meaningfulActivitySql";
 import { buildPayingAccountsSql, parsePayingAccountsBuckets, type PayingAccountsBucket } from "../levelOneReports/payingAccounts";
 import {
@@ -41,13 +42,11 @@ import {
   webDataStartedAtUtc,
   type WhoSawUsStoreSeriesKey,
 } from "../levelOneReports/whoSawUs";
-import { firstLaunchSteps } from "./levelOneFunnelSteps";
 import { buildLevelOneSnapshotRange } from "./levelOneDashboardSnapshot";
 import { buildLevelOnePaymentSupportSql, type PaymentInputSeries } from "./levelOnePaymentSupport";
 
 const firstLaunchLowerBoundStepIndex = firstLaunchSteps.findIndex(([id]) => id === "review-and-card-added");
 
-type FirstLaunchStepId = (typeof firstLaunchSteps)[number][0];
 type PeopleInputSeries = "new" | "returning";
 const webCoverageDate = webDataStartedAtUtc.slice(0, 10);
 
@@ -81,7 +80,7 @@ type LevelOneDashboardReportInputs<StoreCount extends StoreInputCount> = Readonl
   firstLaunch: Readonly<{
     coverageFrom: string;
     isProvisional: boolean;
-    steps: ReadonlyArray<Readonly<{ id: FirstLaunchStepId; count: ReportInputCount; isLowerBound: boolean }>>;
+    steps: ReadonlyArray<Readonly<{ id: FirstLaunchFunnelStepId; count: ReportInputCount; isLowerBound: boolean }>>;
   }>;
   whoStudied: ReadonlyArray<ReportInputBucket<PeopleInputSeries, ReportInputCount>>;
   whoOpenedTheApp: ReadonlyArray<ReportInputBucket<PeopleInputSeries, ReportInputCount>>;

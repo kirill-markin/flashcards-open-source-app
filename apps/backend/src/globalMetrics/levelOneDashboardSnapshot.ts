@@ -1,7 +1,7 @@
 import { z } from "zod";
+import { firstLaunchFunnelStepIds } from "../levelOneReports/firstLaunchSteps";
 import type { AnalyticsDateRange } from "../levelOneReports/reportFilters";
 import { formatCalendarDate, parseCalendarDate } from "../levelOneReports/reportValues";
-import { firstLaunchSteps } from "./levelOneFunnelSteps";
 
 const publicWindowDays = 130;
 const calendarDate = z.iso.date();
@@ -11,8 +11,6 @@ const millisecondsPerDay = 86_400_000;
 export const levelOneWeeklyCountIncrement = 25;
 export const levelOneFunnelCountIncrement = 50;
 export const levelOnePaymentMinimumAgeDays = 14;
-
-const funnelStepIds = firstLaunchSteps.map(([id]) => id);
 
 function weeklyCountsSchema<Shape extends z.ZodRawShape>(shape: Shape) {
   return z.array(z.strictObject({
@@ -40,7 +38,7 @@ function firstLaunchSchema<Count extends z.ZodType>(count: Count) {
     from: calendarDate,
     to: calendarDate,
     isProvisional: z.boolean(),
-    steps: z.array(z.strictObject({ id: z.enum(funnelStepIds), count })),
+    steps: z.array(z.strictObject({ id: z.enum(firstLaunchFunnelStepIds), count })),
   });
 }
 
@@ -146,8 +144,8 @@ function assertSnapshotBounds(snapshot: LevelOneSnapshot): void {
     || to !== buildLevelOneSnapshotRange(new Date(generatedAtUtc)).to
     || lastDate.getTime() - parseCalendarDate(from, label).getTime() !== (publicWindowDays - 1) * millisecondsPerDay
     || firstLaunch.from !== from || firstLaunch.to !== to
-    || firstLaunch.steps.length !== funnelStepIds.length
-    || firstLaunch.steps.some(({ id }, index) => id !== funnelStepIds[index])
+    || firstLaunch.steps.length !== firstLaunchFunnelStepIds.length
+    || firstLaunch.steps.some(({ id }, index) => id !== firstLaunchFunnelStepIds[index])
   ) {
     throw new Error("Public Level 1 snapshot has invalid UTC bounds or funnel steps.");
   }

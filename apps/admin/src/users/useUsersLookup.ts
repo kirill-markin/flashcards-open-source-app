@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AdminApiError } from "../adminApi";
 import type { AdminAppConfig } from "../config";
 
 export type UsersQueryContext = Readonly<{
@@ -10,6 +11,9 @@ type LookupResult<T> = Readonly<{ status: "ready"; value: T }> | Readonly<{ stat
 type Lookup<T> = (signal: AbortSignal) => Promise<T>;
 
 export function getUsersErrorMessage(error: unknown): string {
+  if (error instanceof AdminApiError && error.requestId !== null && !error.message.includes(error.requestId)) {
+    return `${error.message} Request ID ${error.requestId}.`;
+  }
   return error instanceof Error ? error.message : "Unexpected Users query error.";
 }
 

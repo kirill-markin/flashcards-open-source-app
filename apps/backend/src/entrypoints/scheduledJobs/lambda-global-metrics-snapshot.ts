@@ -1,5 +1,4 @@
 import type { Handler } from "aws-lambda";
-import { objectKey as adminFirstLaunchSnapshotObjectKey } from "../../globalMetrics/adminFirstLaunchSnapshotStorage.json";
 import {
   addBackendBreadcrumb,
   captureBackendException,
@@ -89,7 +88,7 @@ const globalMetricsSnapshotHandler: Handler<
     null,
   );
   let failureObjectKey = isAdminFirstLaunch
-    ? adminFirstLaunchSnapshotObjectKey
+    ? null
     : readOptionalTrimmedEnv(process.env, "GLOBAL_METRICS_S3_OBJECT_KEY");
   try {
     if (isAdminFirstLaunch) {
