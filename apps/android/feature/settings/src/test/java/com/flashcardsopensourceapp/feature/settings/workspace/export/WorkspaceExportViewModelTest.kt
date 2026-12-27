@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.settings.workspace.export
 
+import com.flashcardsopensourceapp.core.observability.analytics.NoOpAnalytics
 import com.flashcardsopensourceapp.core.ui.AppTechnicalError
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -295,6 +296,7 @@ class WorkspaceExportViewModelTest {
 
     private fun workspaceExportViewModel(cloudRepository: FakeCloudAccountRepository): WorkspaceExportViewModel {
         return WorkspaceExportViewModel(
+            analytics = NoOpAnalytics,
             cloudAccountRepository = cloudRepository,
             technicalErrorController = RecordingTechnicalErrorController(),
             strings = TestSettingsStringResolver(),

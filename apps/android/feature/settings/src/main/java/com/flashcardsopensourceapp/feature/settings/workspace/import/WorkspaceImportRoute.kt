@@ -124,6 +124,7 @@ fun WorkspaceImportRoute(
                     onClick = {
                         try {
                             openDocumentLauncher.launch(workspaceImportDocumentPickerMimeTypes())
+                            viewModel.onFilePickerOpened()
                         } catch (_: ActivityNotFoundException) {
                             viewModel.reportFileSelectionError(strings.get(R.string.settings_import_picker_unavailable))
                         }

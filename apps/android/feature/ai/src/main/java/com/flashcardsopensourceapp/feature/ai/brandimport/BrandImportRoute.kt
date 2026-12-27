@@ -129,6 +129,7 @@ fun BrandImportRoute(
                         if (viewModel.beginFilePicker()) {
                             try {
                                 openDocuments.launch(aiChatDocumentPickerMimeTypes())
+                                viewModel.onFilePickerOpened()
                             } catch (_: ActivityNotFoundException) {
                                 viewModel.onFilePickerUnavailable()
                             }

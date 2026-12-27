@@ -7,6 +7,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsImportSource
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
 import com.flashcardsopensourceapp.core.ui.makeAppTechnicalError
 import com.flashcardsopensourceapp.data.local.cloud.sync.LocalOutboxWritesBlockedException
@@ -41,6 +44,7 @@ internal data class SpreadsheetImportUiState(
 }
 
 class SpreadsheetImportViewModel(
+    private val analytics: Analytics,
     private val cardsRepository: CardsRepository,
     workspaceRepository: WorkspaceRepository,
     private val technicalErrorController: AppTechnicalErrorController,
@@ -152,6 +156,9 @@ class SpreadsheetImportViewModel(
         val current = state.value
         val workspaceId = current.workspaceId ?: return
         if (!current.canImport) return
+        analytics.track(
+            event = AnalyticsEvent.ImportStarted(source = AnalyticsImportSource.SPREADSHEET, fileCount = 0)
+        )
         state.value = current.copy(isImporting = true, importError = null, importedCount = null)
         viewModelScope.launch {
             try {
@@ -207,6 +214,7 @@ class SpreadsheetImportViewModel(
 }
 
 fun createSpreadsheetImportViewModelFactory(
+    analytics: Analytics,
     cardsRepository: CardsRepository,
     workspaceRepository: WorkspaceRepository,
     technicalErrorController: AppTechnicalErrorController,
@@ -215,6 +223,7 @@ fun createSpreadsheetImportViewModelFactory(
     return viewModelFactory {
         initializer {
             SpreadsheetImportViewModel(
+                analytics = analytics,
                 cardsRepository = cardsRepository,
                 workspaceRepository = workspaceRepository,
                 technicalErrorController = technicalErrorController,

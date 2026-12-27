@@ -6,6 +6,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsAttachmentFormat
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFileOrigin
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFilePickerKind
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsImportSource
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
 import com.flashcardsopensourceapp.core.ui.makeAppTechnicalError
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -54,6 +60,7 @@ private data class WorkspaceImportDraftState(
 }
 
 class WorkspaceImportViewModel(
+    private val analytics: Analytics,
     private val cloudAccountRepository: CloudAccountRepository,
     private val technicalErrorController: AppTechnicalErrorController,
     private val strings: SettingsStringResolver,
@@ -133,6 +140,15 @@ class WorkspaceImportViewModel(
             successMessage = ""
         )
     )
+
+    internal fun onFilePickerOpened() {
+        analytics.track(
+            event = AnalyticsEvent.FilePickerOpened(
+                origin = AnalyticsFileOrigin.Import(AnalyticsImportSource.NIBOMO),
+                kind = AnalyticsFilePickerKind.DOCUMENT
+            )
+        )
+    }
 
     internal fun selectFile(readFile: suspend () -> WorkspaceImportSelectedFile): Job? {
         val state = draftState.value
@@ -220,6 +236,18 @@ class WorkspaceImportViewModel(
                     isPreviewing = false,
                     errorMessage = "",
                     successMessage = ""
+                )
+            }
+            if (
+                isCurrentPreviewRequest(previewRequestId = previewRequestId) &&
+                previewIdentity == makePreviewIdentity(cloudSettings = cloudSettingsState.value)
+            ) {
+                analytics.track(
+                    event = AnalyticsEvent.FileAttached(
+                        origin = AnalyticsFileOrigin.Import(AnalyticsImportSource.NIBOMO),
+                        format = AnalyticsAttachmentFormat.NIBOMO,
+                        sizeBytes = selectedFile.packageBytes.size.toLong()
+                    )
                 )
             }
         } catch (error: CancellationException) {
@@ -378,6 +406,7 @@ class WorkspaceImportViewModel(
             )
         }
 
+        analytics.track(event = AnalyticsEvent.ImportStarted(source = AnalyticsImportSource.NIBOMO, fileCount = 1))
         try {
             val result: WorkspacePackageImportConfirmResult = cloudAccountRepository.confirmCurrentWorkspacePackageImport(
                 fileName = selectedFile.fileName,
@@ -532,6 +561,7 @@ private fun workspaceImportAvailabilityMessage(
 }
 
 fun createWorkspaceImportViewModelFactory(
+    analytics: Analytics,
     cloudAccountRepository: CloudAccountRepository,
     technicalErrorController: AppTechnicalErrorController,
     applicationContext: Context
@@ -539,6 +569,7 @@ fun createWorkspaceImportViewModelFactory(
     return viewModelFactory {
         initializer {
             WorkspaceImportViewModel(
+                analytics = analytics,
                 cloudAccountRepository = cloudAccountRepository,
                 technicalErrorController = technicalErrorController,
                 strings = createSettingsStringResolver(context = applicationContext),

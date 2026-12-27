@@ -3,6 +3,7 @@ package com.flashcardsopensourceapp.feature.ai
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsDictationFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFilePickerKind
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsMediaSource
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
@@ -33,10 +34,11 @@ fun AiRoute(
     onViewPremium: (() -> Unit)?,
     onDismissErrorMessage: () -> Unit,
     onDismissAlert: () -> Unit,
-    onAddPendingAttachment: (AiChatAttachment) -> Unit,
+    onAddPendingAttachment: (AiChatAttachment) -> Boolean,
     onImportPendingAttachment: (suspend () -> AiChatAttachment) -> Unit,
     onCancelAttachmentImport: () -> Unit,
     onRemovePendingAttachment: (String) -> Unit,
+    onFilePickerOpened: (AnalyticsFilePickerKind) -> Unit,
     onMediaAttached: (AnalyticsMediaSource) -> Unit,
     onMediaAttachmentFailed: (Throwable) -> Unit,
     onStartDictationPermissionRequest: () -> Unit,
@@ -78,6 +80,7 @@ fun AiRoute(
         onImportPendingAttachment = onImportPendingAttachment,
         onCancelAttachmentImport = onCancelAttachmentImport,
         onRemovePendingAttachment = onRemovePendingAttachment,
+        onFilePickerOpened = onFilePickerOpened,
         onMediaAttached = onMediaAttached,
         onMediaAttachmentFailed = onMediaAttachmentFailed,
         onStartDictationPermissionRequest = onStartDictationPermissionRequest,

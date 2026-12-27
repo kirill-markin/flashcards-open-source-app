@@ -26,6 +26,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywall
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFileOrigin
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermission
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermissionOutcome
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
@@ -336,8 +337,11 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             onImportPendingAttachment = aiViewModel::importPendingAttachment,
             onCancelAttachmentImport = aiViewModel::cancelAttachmentImport,
             onRemovePendingAttachment = aiViewModel::removePendingAttachment,
-            // The attachment itself, reported from here for the same reason the permission results
-            // below are: this is where the surface the person is on is known.
+            onFilePickerOpened = { kind ->
+                appGraph.analytics.track(
+                    event = AnalyticsEvent.FilePickerOpened(origin = AnalyticsFileOrigin.Chat, kind = kind)
+                )
+            },
             onMediaAttached = { source ->
                 appGraph.analytics.track(
                     event = AnalyticsEvent.MediaAttached(

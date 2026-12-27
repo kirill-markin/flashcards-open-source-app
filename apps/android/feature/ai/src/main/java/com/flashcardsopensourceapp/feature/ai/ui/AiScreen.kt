@@ -57,6 +57,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsDictationFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFilePickerKind
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsMediaSource
 import com.flashcardsopensourceapp.core.ui.AppTechnicalError
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
@@ -124,14 +125,12 @@ internal fun AiRouteContent(
     onViewPremium: (() -> Unit)?,
     onDismissErrorMessage: () -> Unit,
     onDismissAlert: () -> Unit,
-    onAddPendingAttachment: (AiChatAttachment) -> Unit,
+    onAddPendingAttachment: (AiChatAttachment) -> Boolean,
     /** Runs the given staging of a picked document off the main thread, outliving this screen. */
     onImportPendingAttachment: (suspend () -> AiChatAttachment) -> Unit,
     onCancelAttachmentImport: () -> Unit,
     onRemovePendingAttachment: (String) -> Unit,
-    // The two halves of the attachment fact. Like the permission results below, they are reported by
-    // the caller: only it knows which surface the person is on and how an error maps onto the shared
-    // reason vocabulary.
+    onFilePickerOpened: (AnalyticsFilePickerKind) -> Unit,
     onMediaAttached: (AnalyticsMediaSource) -> Unit,
     onMediaAttachmentFailed: (Throwable) -> Unit,
     onStartDictationPermissionRequest: () -> Unit,
@@ -222,15 +221,14 @@ internal fun AiRouteContent(
                 return@rememberLauncherForActivityResult
             }
 
-            onAddPendingAttachment(
-                makeAiChatAttachmentFromCameraUri(
-                    context = context,
-                    uri = captureUri,
-                    textProvider = textProvider
-                )
+            val attachment = makeAiChatAttachmentFromCameraUri(
+                context = context,
+                uri = captureUri,
+                textProvider = textProvider
             )
-            // Reported where the asset reaches the draft, never where the camera was launched.
-            onMediaAttached(AnalyticsMediaSource.CAMERA)
+            if (onAddPendingAttachment(attachment)) {
+                onMediaAttached(AnalyticsMediaSource.CAMERA)
+            }
         } catch (error: Exception) {
             currentShowAlertAction(
                 aiAttachmentImportAlert(
@@ -251,6 +249,7 @@ internal fun AiRouteContent(
         val captureUri = makeAiChatCameraCaptureUri(context = context)
         pendingCameraCaptureUri = captureUri.toString()
         takePictureLauncher.launch(captureUri)
+        onFilePickerOpened(AnalyticsFilePickerKind.CAMERA)
     }
     val choosePhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -263,17 +262,16 @@ internal fun AiRouteContent(
             context = context,
             uri = uri,
             textProvider = textProvider,
-            onAddPendingAttachment = onAddPendingAttachment,
+            onAddPendingAttachment = { attachment ->
+                if (onAddPendingAttachment(attachment)) {
+                    onMediaAttached(AnalyticsMediaSource.PHOTO_LIBRARY)
+                }
+            },
             onShowAlert = currentShowAlertAction
-        ).onSuccess {
-            onMediaAttached(AnalyticsMediaSource.PHOTO_LIBRARY)
-        }.onFailure { error ->
+        ).onFailure { error ->
             onMediaAttachmentFailed(error)
         }
     }
-    // Reports neither half of the attachment fact: a document picked out of storage is neither
-    // `photo_library` nor `camera`, and the catalog would rather count fewer attachments than store
-    // an origin that is not true in a table that can never be repaired.
     val chooseDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -454,7 +452,7 @@ internal fun AiRouteContent(
                 },
                 event = event,
                 textProvider = textProvider,
-                onAddPendingAttachment = onAddPendingAttachment,
+                onAddPendingAttachment = { onAddPendingAttachment(it) },
                 onImportPendingAttachment = onImportPendingAttachment,
                 onShowAlert = currentShowAlertAction
             )
@@ -672,7 +670,7 @@ internal fun AiRouteContent(
                                     context = context,
                                     uris = uris,
                                     textProvider = textProvider,
-                                    onAddPendingAttachment = onAddPendingAttachment,
+                                    onAddPendingAttachment = { onAddPendingAttachment(it) },
                                     onImportPendingAttachment = onImportPendingAttachment,
                                     onShowAlert = currentShowAlertAction
                                 )
@@ -713,6 +711,7 @@ internal fun AiRouteContent(
                                 choosePhotoLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
+                                onFilePickerOpened(AnalyticsFilePickerKind.PHOTO_LIBRARY)
                             }
                         )
                     }
@@ -724,6 +723,7 @@ internal fun AiRouteContent(
                             onShowAlert = onShowAlert,
                             onPresent = {
                                 chooseDocumentLauncher.launch(aiChatDocumentPickerMimeTypes())
+                                onFilePickerOpened(AnalyticsFilePickerKind.DOCUMENT)
                             }
                         )
                     }

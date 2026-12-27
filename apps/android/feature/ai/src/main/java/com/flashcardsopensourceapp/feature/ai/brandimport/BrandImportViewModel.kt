@@ -10,6 +10,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFileUploadOutcome
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFileOrigin
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFilePickerKind
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsImportSource
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
@@ -26,6 +29,7 @@ import com.flashcardsopensourceapp.feature.ai.input.AiAttachmentImportUserExcept
 import com.flashcardsopensourceapp.feature.ai.input.deleteAiChatAttachmentStagedFiles
 import com.flashcardsopensourceapp.feature.ai.input.makeAiImportFileAttachmentFromUri
 import com.flashcardsopensourceapp.feature.ai.input.makeAiImportPastedTextAttachment
+import com.flashcardsopensourceapp.feature.ai.input.trackAiFileAttached
 import com.flashcardsopensourceapp.feature.ai.strings.aiTextProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +39,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+fun AiImportSource.analyticsSource(): AnalyticsImportSource = when (this) {
+    AiImportSource.QUIZLET -> AnalyticsImportSource.QUIZLET
+    AiImportSource.ANKI -> AnalyticsImportSource.ANKI
+    AiImportSource.NOJI -> AnalyticsImportSource.NOJI
+    AiImportSource.KNOWT -> AnalyticsImportSource.KNOWT
+    AiImportSource.REMNOTE -> AnalyticsImportSource.REMNOTE
+    AiImportSource.BRAINSCAPE -> AnalyticsImportSource.BRAINSCAPE
+    AiImportSource.STUDYSMARTER -> AnalyticsImportSource.STUDYSMARTER
+    AiImportSource.CRAM -> AnalyticsImportSource.CRAM
+    AiImportSource.MOCHI -> AnalyticsImportSource.MOCHI
+    AiImportSource.SUPERMEMO -> AnalyticsImportSource.SUPERMEMO
+    AiImportSource.ANKIAPP -> AnalyticsImportSource.ANKIAPP
+    AiImportSource.GIZMO -> AnalyticsImportSource.GIZMO
+    AiImportSource.OTHER -> AnalyticsImportSource.OTHER
+}
 
 internal data class BrandImportFile(val uri: Uri, val attachment: AiChatAttachment.Binary)
 
@@ -58,6 +78,7 @@ class BrandImportViewModel(
     private val analytics: Analytics,
     captureImportOrigin: suspend () -> AiImportOrigin?
 ) : ViewModel() {
+    private val fileOrigin = AnalyticsFileOrigin.Import(source.analyticsSource())
     private val uiStateMutable = MutableStateFlow(
         BrandImportUiState(
             origin = null,
@@ -95,6 +116,12 @@ class BrandImportViewModel(
 
         uiStateMutable.value = state.copy(isPickerOpen = true, errorMessage = null)
         return true
+    }
+
+    internal fun onFilePickerOpened() {
+        analytics.track(
+            event = AnalyticsEvent.FilePickerOpened(origin = fileOrigin, kind = AnalyticsFilePickerKind.DOCUMENT)
+        )
     }
 
     internal fun onFilePickerUnavailable() {
@@ -177,6 +204,9 @@ class BrandImportViewModel(
                     files = state.files + stagedFiles,
                     isCheckingFiles = false
                 )
+                for (file in stagedFiles) {
+                    analytics.trackAiFileAttached(origin = fileOrigin, attachment = file.attachment)
+                }
             } catch (error: CancellationException) {
                 deleteAiChatAttachmentStagedFiles(attachments = stagedFiles.map(BrandImportFile::attachment))
                 throw error
@@ -221,6 +251,7 @@ class BrandImportViewModel(
             return null
         }
         uiStateMutable.value = state.copy(files = emptyList(), isStarting = true)
+        analytics.track(event = AnalyticsEvent.ImportStarted(source = fileOrigin.source, fileCount = state.files.size))
         return AiImport(
             message = message,
             attachments = state.files.map(BrandImportFile::attachment)
@@ -235,6 +266,7 @@ class BrandImportViewModel(
             return null
         }
         uiStateMutable.value = state.copy(isStarting = true, errorMessage = null)
+        analytics.track(event = AnalyticsEvent.ImportStarted(source = fileOrigin.source, fileCount = 1))
         return try {
             val attachment = withContext(Dispatchers.IO) {
                 makeAiImportPastedTextAttachment(
@@ -243,6 +275,7 @@ class BrandImportViewModel(
                     pastedText = pastedText
                 )
             }
+            analytics.trackAiFileAttached(origin = fileOrigin, attachment = attachment)
             AiImport(message = message, attachments = listOf(attachment))
         } catch (error: CancellationException) {
             uiStateMutable.value = uiStateMutable.value.copy(isStarting = false)

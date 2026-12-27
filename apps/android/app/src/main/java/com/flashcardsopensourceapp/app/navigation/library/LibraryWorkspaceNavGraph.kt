@@ -15,6 +15,8 @@ import androidx.navigation.navArgument
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.navigation.decodeRouteText
 import com.flashcardsopensourceapp.app.navigation.maintenance.CardMaintenanceDestination
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsExportFormat
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceKind
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
@@ -55,6 +57,7 @@ private fun NavGraphBuilder.registerLibraryWorkspaceExportDestination(
         val context = LocalContext.current
         val workspaceExportViewModel = viewModel<WorkspaceExportViewModel>(
             factory = createWorkspaceExportViewModelFactory(
+                analytics = appGraph.analytics,
                 cloudAccountRepository = appGraph.cloudAccountRepository,
                 technicalErrorController = appGraph.appMessageBus,
                 applicationContext = context.applicationContext,
@@ -344,9 +347,15 @@ internal fun NavGraphBuilder.registerLibraryWorkspaceDestinations(
     composable(route = LibraryExportDestination.route) {
         LibraryExportRoute(
             onOpenNibomoExport = {
+                appGraph.analytics.track(
+                    event = AnalyticsEvent.ExportFormatSelected(format = AnalyticsExportFormat.NIBOMO)
+                )
                 navController.navigate(route = LibraryNibomoExportDestination.route)
             },
             onOpenAnkiExport = {
+                appGraph.analytics.track(
+                    event = AnalyticsEvent.ExportFormatSelected(format = AnalyticsExportFormat.ANKI)
+                )
                 navController.navigate(route = LibraryAnkiExportDestination.route)
             },
             onBack = {
@@ -372,6 +381,7 @@ internal fun NavGraphBuilder.registerLibraryWorkspaceDestinations(
         val context = LocalContext.current
         val workspaceImportViewModel = viewModel<com.flashcardsopensourceapp.feature.settings.workspace.importing.WorkspaceImportViewModel>(
             factory = createWorkspaceImportViewModelFactory(
+                analytics = appGraph.analytics,
                 cloudAccountRepository = appGraph.cloudAccountRepository,
                 technicalErrorController = appGraph.appMessageBus,
                 applicationContext = context.applicationContext
