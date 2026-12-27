@@ -68,6 +68,7 @@ function toolName(row: LogRow): string {
       return "unknown";
     case "chat_web_search_failed":
       return row.searchTool === "search_web" || row.searchTool === "find_web_images" ? row.searchTool : "unknown";
+    case "generated_card_image_provider_outcome_unknown":
     case "generated_card_image_provider_complete":
     case "generated_card_image_provider_failed": return "add_generated_image_to_card";
     case "chat_view_file": return "view_file";
@@ -143,10 +144,19 @@ function normalize({ primary, sql, restError, batch }: Evidence) {
     rowCount: integer(primary.rowOrAffectedCount ?? sql?.rowOrAffectedCount),
     guideTopic: tool === "get_guide" && primary.topic && topics.has(primary.topic) ? primary.topic : null,
   } as const;
-  return { record, caller };
+  return {
+    record, caller,
+    evidence: {
+      runId: uuid(primary.runId),
+      sessionWorkspaceId: surface === "ai_chat" && primary.action !== "agent_sql" ? uuid(primary.workspaceId) : null,
+      handlerExecuted: flag(primary.toolExecuted),
+    },
+  };
 }
 
 export type ToolHistoryRecord = NonNullable<ReturnType<typeof normalize>>["record"];
+
+export type ToolHistoryEvidence = NonNullable<ReturnType<typeof normalize>>["evidence"];
 
 function isMcpCall(row: LogRow): boolean {
   if (row.method && row.method !== "POST") return false;
@@ -220,11 +230,50 @@ function* joinInvocation(rows: readonly LogRow[]): Generator<Evidence> {
   for (const primary of executions) yield { primary, batch };
 }
 
+// Batch wrappers carry one outcome per executed handler. Request-level timing and
+// arguments cannot be assigned to any individual member.
+function* expandBatches(rows: readonly LogRow[]): Generator<LogRow> {
+  for (const row of rows) {
+    if (row.agentToolCallId && !uuid(row.agentToolCallId)) throw new Error(`Invalid invocation ID on ${row.id}`);
+    if (row.action !== "mcp_request" || !row.toolCalls || row.toolCalls === "[]") {
+      if (row.action === "mcp_request" && flag(row.toolExecuted) && row.unexecutedToolCount !== undefined
+        && !row.agentToolCallId && row.caller !== "nibomo-mcp-smoke/1") {
+        throw new Error(`Missing MCP invocation or batch on ${row.id}. Check the Insights projection.`);
+      }
+      yield row;
+      continue;
+    }
+    let members: unknown;
+    try {
+      members = JSON.parse(row.toolCalls);
+    } catch {
+      throw new Error(`Invalid MCP batch JSON on ${row.id}`);
+    }
+    if (!Array.isArray(members) || !members.length || row.agentToolCallId || !flag(row.toolExecuted)) {
+      throw new Error(`Invalid MCP batch on ${row.id}`);
+    }
+    for (const [index, member] of members.entries()) {
+      if (!member || typeof member.toolName !== "string" || typeof member.toolIsError !== "boolean"
+        || !(typeof member.agentToolCallId === "string" && uuid(member.agentToolCallId)
+          || member.agentToolCallId === null && row.caller === "nibomo-mcp-smoke/1")) {
+        throw new Error(`Invalid MCP batch member on ${row.id}`);
+      }
+      yield {
+        ...row, id: `${row.id}/${index}`, agentToolCallId: member.agentToolCallId ?? undefined,
+        toolName: member.toolName, toolIsError: String(member.toolIsError),
+        toolErrorCode: typeof member.toolErrorCode === "string" ? member.toolErrorCode : undefined,
+        durationMs: undefined, validArguments: undefined, topic: undefined,
+      };
+    }
+  }
+}
+
 export function* toolCalls(rows: readonly LogRow[], start: number, end: number) {
   const groups = new Map<string, LogRow[]>();
-  for (const row of rows) {
+  for (const row of expandBatches(rows)) {
     if (row.action === "mcp_request" && !isMcpCall(row)) continue;
-    if (row.action === "chat_view_file" || row.action === "chat_sandbox_command"
+    if (row.action === "generated_card_image_provider_outcome_unknown"
+      || row.action === "chat_view_file" || row.action === "chat_sandbox_command"
       || row.action === "chat_web_search_failed" || row.action === "generated_card_image_provider_complete"
       || row.action === "generated_card_image_provider_failed"
       || (row.action === "agent_sql" && row.surface === "chat-tool")) {
@@ -235,7 +284,13 @@ export function* toolCalls(rows: readonly LogRow[], start: number, end: number) 
       throw new Error(`Invalid action on ${row.id}`);
     }
     const rest = row.action === "request_error" || row.surface === "agent-rest";
-    const key = uuid(row.invocation) ?? (rest ? null : uuid(row.request));
+    if (row.action === "mcp_request" && row.caller === "nibomo-mcp-smoke/1" && row.toolCalls && row.toolCalls !== "[]") {
+      if (row.time >= start && row.time < end) yield normalize({ primary: row });
+      continue;
+    }
+    const key = row.agentToolCallId
+      ? `call/${row.agentToolCallId}`
+      : uuid(row.invocation) ?? (rest ? null : uuid(row.request));
     const group = `${row.log}/${rest ? "rest" : "wrapper"}/${key ?? row.id}`;
     const existing = groups.get(group);
     if (existing) existing.push(row);

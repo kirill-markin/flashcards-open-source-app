@@ -16,23 +16,72 @@ node scripts/analytics/extract-tool-history.mts --account "$EXPECTED_AWS_ACCOUNT
   Supply a fixed UTC `--until` before live collection, allowing logs to settle.
   The interval includes the start and excludes the end. Milliseconds are optional.
 - Add `--jsonl` for one record per line on stdout and the summary on stderr.
-  Pipe privately to the importer. These are personal data. Do not log them,
-  commit them, or treat a failed run’s partial stream as complete. Use
+  These are personal data. Do not log or commit them. For pipelines use
   `set -o pipefail` and reconcile the successful summary’s `records` count.
   Order is unspecified. The script writes no files or database rows.
 - Counts describe extraction before identity, erasure and audience checks.
-  The importer must verify identities, exclude live overlap and handle erasure.
   Apply the [audience rule](../../docs/admin-app.md#who-counts-as-a-person)
   before reporting usage.
+
+## One-time import
+
+Verify the live code and deployment times of the backend API, MCP worker and
+chat worker separately. Fix `CUTOFF` just before the **earliest** rollout start.
+Fix `UNTIL` after the last rollout, old containers and in-flight requests have
+drained and each runtime has handled traffic. Allow another 15 minutes and
+log delivery time before reading. Use the UTC format above for both.
+
+Install the locked backend dependencies with `npm ci --prefix apps/backend`.
+Check the database belongs to that stack. Use the
+[operator tunnel](../../docs/analytics-db-access.md#operator-path-ssm-port-forwarding)
+and supply `TOOL_HISTORY_DATABASE_URL` for `backend_app` privately, with the
+password in a mode-600 file named by `PGPASSFILE`. Run from the repository root.
+
+```bash
+export TOOL_HISTORY_DATABASE_URL='postgresql://backend_app@127.0.0.1:15432/<database>?sslmode=require&uselibpqcompat=true'
+importer=(apps/backend/node_modules/.bin/tsx apps/backend/scripts/import-tool-history.mts
+  --account "$EXPECTED_AWS_ACCOUNT" --cutoff "$CUTOFF" --until "$UNTIL")
+"${importer[@]}"           # read-only dry run
+"${importer[@]}" --apply   # after checking coverage
+"${importer[@]}" --apply   # retry or verify zero new inserts
+```
+
+- Each run extracts all retained history directly. Review `extraction.groups`,
+  `missingUser`, `firstMarkerByGroup` and `byGroup` for each worker. Investigate
+  missing coverage, unexpected skips and any `liveMissing` before applying.
+  `unexecutedMcpAttempts` includes cancellations and can overlap `notExecuted`.
+- Only observations strictly before `CUTOFF` can be inserted. The importer skips
+  smoke, unproven execution, deleted, retired and linked guest IDs, and calls
+  without an original Cognito binding predating the event. When guest credentials
+  could also identify the chat account, only an exact signed-in run qualifies.
+  REST smoke requires the [demo account and connection label prefix](../../.github/workflows/aws-web-release.yml)
+  on the exact API key, including revoked keys. See `byGroup` for smoke counts.
+  A matching OAuth connection can refine the client family. Historical
+  `request_id` stays null.
+- The transition interval [`CUTOFF`, `UNTIL`) is read-only. Compare unique
+  invocation UUIDs (`liveMatched`, `liveMissing`, `liveErased`) and review
+  `unmarkedTransition` separately. No gap is filled from transition logs.
+  `audit` includes stored calls that emit no corresponding log and uses call
+  start time, so totals can differ from log completion counts.
+- Keep the account, region, stack, bounds and code fixed. Each transaction
+  commits at most 500 observations for one owner. On interruption rerun the
+  same command. Verify a stable `backfillId`, compare `wouldInsert` with
+  `inserted`, then confirm zero inserts and the expected `existing` count.
+  Retention and erasure can change replay coverage. For usage, check the
+  [Admin report](../../docs/admin-app.md#who-counts-as-a-person) over the
+  resolved view with audience exclusions. Close the tunnel when finished.
 
 ## Import contract
 
 [ToolHistoryRecord](tool-history.mts) defines the JSONL keys. Unavailable
 optional values are JSON null. For full caller evidence import
 [`extractToolHistory`](extract-tool-history.mts) and await
-`extractToolHistory({ stack, account, from, until }, async (record, privateCaller) => { … })`.
+`extractToolHistory({ stack, account, from, until }, async (record, privateCaller, evidence) => { … })`.
 The first argument to the callback is identical to a JSONL row. Pass the second
-only to the client classifier in memory and discard it. JSONL carries just an
+only to the smoke check and client classifier in memory and discard it.
+`evidence` carries run ID, session workspace and handler execution evidence.
+Use the session workspace to verify the run even when SQL targets another
+workspace or the target is unknown. JSONL carries just an
 allowlisted leading product token in `callerSignal`. Neither signal proves
 installation or OAuth identity.
 
@@ -62,9 +111,10 @@ installation or OAuth identity.
 ## Coverage
 
 [SQL and MCP telemetry](../../docs/agent-sql-telemetry.md) covers different
-periods. Named MCP calls include documented pre-handler refusals. Unnamed
-traffic and protocol methods are excluded. MCP logs name the last handler
-started but report the last outcome finished. For visible batches or conflicting
+periods. Extraction includes named MCP pre-handler refusals. Protocol methods
+are excluded. Live MCP batches expand `toolCalls` and join SQL by invocation
+UUID. Historical MCP logs name the last handler started but report the last
+outcome finished. For visible batches or conflicting
 outcomes or error codes, keep executor facts and discard the wrapper outcome,
 error code and duration. Count the named handler separately only when no
 execution could match it. Other handlers may be invisible.

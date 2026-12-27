@@ -7,11 +7,11 @@ type JsonObject = { [key: string]: Json };
 const properties = [
   "userId", "workspaceId", "connectionId", "surface", "caller", "method", "jsonRpcMethod",
   "toolName", "toolExecuted", "toolIsError", "toolErrorCode", "durationMs", "succeeded", "errorCode",
-  "statementType", "resource", "rowOrAffectedCount", "kind", "chatRequestId", "agentToolCallId",
+  "statementType", "resource", "rowOrAffectedCount", "kind", "chatRequestId", "agentToolCallId", "runId", "unexecutedToolCount",
 ] as const;
 const indicators = ["errorClass", "exitCode", "mediaType", "explicitWorkspaceId"] as const;
 type Field = typeof properties[number] | typeof indicators[number]
-  | "invocation" | "request" | "topic" | "argumentWorkspaceId" | "validArguments" | "searchTool" | "restTool";
+  | "toolCalls" | "invocation" | "request" | "topic" | "argumentWorkspaceId" | "validArguments" | "searchTool" | "restTool";
 export type LogRow = Readonly<Partial<Record<Field, string>>> & {
   readonly sqlDirection?: "sql_query" | "sql_execute";
   readonly clientPlatform?: "ios" | "android" | "web";
@@ -98,6 +98,7 @@ function projection({ start, end }: Window): string {
     ts: "toMillis(@timestamp)",
     invocation: "if(ispresent(message.action), requestId, @requestId)",
     request: "if(ispresent(message.action), message.requestId, requestId)",
+    toolCalls: "jsonStringify(envelope.message.toolCalls)",
     topic: "args.topic",
     argumentWorkspaceId: "args.workspaceId",
     validArguments: 'substr(jsonStringify(args), 0, 1) = "{"',
@@ -107,7 +108,8 @@ function projection({ start, end }: Window): string {
     wrongToolDirection: `if(coalesce(message.dialectReason, dialectReason) = "wrong_tool_for_statement",
       if(coalesce(message.rejectedName, rejectedName) in ["INSERT", "UPDATE", "DELETE"], "sql_query",
       if(coalesce(message.rejectedName, rejectedName) in ["SELECT", "DESCRIBE", "SHOW_TABLES"], "sql_execute", "")), "")`,
-    ...Object.fromEntries(properties.map((key) => [key, `coalesce(message.${key}, ${key})`])),
+    // A large toolCalls array can exhaust field discovery before the following scalar fields.
+    ...Object.fromEntries(properties.map((key) => [key, `coalesce(message.${key}, ${key}, envelope.message.${key})`])),
     ...Object.fromEntries(indicators.map((key) => [key, `ispresent(message.${key}) or ispresent(${key})`])),
   };
   return `fields coalesce(message.action, action) as v_action
@@ -119,8 +121,10 @@ function projection({ start, end }: Window): string {
         "generated_card_image_provider_complete", "generated_card_image_provider_failed"]
       or (v_action = "chat_web_search_failed" and coalesce(message.tool, tool) in ["search_web", "find_web_images"])
       or (v_action = "request_error" and coalesce(message.method, method) = "POST" and v_restTool != "")
-      or (v_action = "mcp_request" and (ispresent(message.toolName) or ispresent(toolName))))
+      or (v_action = "generated_card_image_provider_outcome_unknown" and ispresent(message.agentToolCallId))
+      or v_action = "mcp_request")
     | filter toMillis(@timestamp) >= ${start} and toMillis(@timestamp) < ${end}
+    | fields jsonParse(@message) as envelope
     | fields jsonParse(coalesce(message.toolCallArguments, toolCallArguments)) as args
     | fields ${Object.entries(columns).map(([key, expr]) => `(${expr}) as v_${key}`).join(", ")}
     | display @log, @logStream, v_action, v_restTool, ${Object.keys(columns).map((key) => `v_${key}`).join(", ")}`;
