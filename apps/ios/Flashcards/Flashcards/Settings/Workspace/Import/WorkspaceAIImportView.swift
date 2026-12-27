@@ -257,8 +257,11 @@ struct WorkspaceAIImportView: View {
                     files.forEach { $0.removeStagedCopy() }
                 } else {
                     self.selectedFiles.append(contentsOf: files)
-                    for file in files {
-                        self.trackFileAttached(file, sizeBytes: file.sizeBytes)
+                    for file in files where aiChatImageFileType(fileExtension: file.url.pathExtension) == nil {
+                        self.trackFileAttached(
+                            format: AnalyticsAttachmentFormat(fileExtension: file.url.pathExtension),
+                            sizeBytes: file.sizeBytes
+                        )
                     }
                 }
             } catch {
@@ -270,13 +273,9 @@ struct WorkspaceAIImportView: View {
         return true
     }
 
-    private func trackFileAttached(_ file: WorkspaceAIImportFile, sizeBytes: Int?) {
+    private func trackFileAttached(format: AnalyticsAttachmentFormat, sizeBytes: Int?) {
         Analytics.track(
-            .fileAttached(
-                origin: .importData(.aiImport(self.source)),
-                format: AnalyticsAttachmentFormat(fileExtension: file.url.pathExtension),
-                sizeBytes: sizeBytes
-            ),
+            .fileAttached(origin: .importData(.aiImport(self.source)), format: format, sizeBytes: sizeBytes),
             screen: .libraryImportSource
         )
     }
@@ -345,18 +344,16 @@ struct WorkspaceAIImportView: View {
                 )
                 switch self.navigation.openAIImport(request: request) {
                 case .opened:
-                    // Drops were already validated and counted when selected.
-                    for (file, attachment) in zip(files, attachments) where file.stagedDirectory == nil {
-                        if case .localFile(_, _, let sizeBytes) = attachment.payload {
-                            self.trackFileAttached(file, sizeBytes: sizeBytes)
-                        }
+                    for (file, attachment) in zip(files, attachments) where file.stagedDirectory == nil || attachment.isImage {
+                        guard case .localFile(let fileName, _, let sizeBytes) = attachment.payload else { continue }
+                        let format: AnalyticsAttachmentFormat = attachment.isImage
+                            ? .image
+                            : AnalyticsAttachmentFormat(fileExtension: (fileName as NSString).pathExtension)
+                        self.trackFileAttached(format: format, sizeBytes: sizeBytes)
                     }
                     if text != nil, let attachment = attachments.last,
                        case .localFile(_, _, let sizeBytes) = attachment.payload {
-                        Analytics.track(
-                            .fileAttached(origin: .importData(.aiImport(source)), format: .txt, sizeBytes: sizeBytes),
-                            screen: .libraryImportSource
-                        )
+                        self.trackFileAttached(format: .txt, sizeBytes: sizeBytes)
                     }
                     self.clearInput()
                 case .catalogRequestPending:
