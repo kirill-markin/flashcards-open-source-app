@@ -183,6 +183,7 @@ final class AppNavigationModel {
     private(set) var librarySection: LibrarySection? = nil
     #endif
     var libraryPath: LibraryNavigationPath
+    @ObservationIgnored private var pendingCatalogDeckOpen: AnalyticsInteractionOwner?
     var aiPath: NavigationPath
     /// The side chat pane's own pages on iOS, above its live chat. Every section's pane shows this one path, so a page
     /// stays open across section switches; the Mac pane opens history in the AI tab.
@@ -429,7 +430,8 @@ final class AppNavigationModel {
         prompt: String,
         resultCount: Int,
         originatingScene: UIWindowScene?,
-        accessContext: AICatalogDeckAccessContext
+        accessContext: AICatalogDeckAccessContext,
+        commitSearch: () -> Void
     ) {
         guard self.canOpenCatalogAIDeck else { return }
 
@@ -454,6 +456,7 @@ final class AppNavigationModel {
                 }
         }
         #endif
+        commitSearch()
         Analytics.track(.catalogAIDeckClicked(resultCount: resultCount), screen: .catalog)
         self.aiChatPresentationRequest = request
         #if !targetEnvironment(macCatalyst)
@@ -521,6 +524,17 @@ final class AppNavigationModel {
     func openSettings(destination: SettingsNavigationDestination) {
         self.settingsPath = SettingsNavigationPath(makeSettingsNavigationPath(destination: destination))
         self.selectTab(.settings)
+    }
+
+    // Catalyst's opaque NavigationPath only reveals the chosen deck in the destination.
+    func beginCatalogDeckOpen() {
+        self.pendingCatalogDeckOpen = AnalyticsInteractionOwner()
+    }
+
+    func trackCatalogDeckOpen(deck: CatalogBrowseIndexDeck) {
+        let owner = self.pendingCatalogDeckOpen
+        self.pendingCatalogDeckOpen = nil
+        owner?.track(.catalogDeckOpened(packageSlug: deck.slug), screen: .catalog)
     }
 
     func openLibrary(destination: LibraryNavigationDestination) {

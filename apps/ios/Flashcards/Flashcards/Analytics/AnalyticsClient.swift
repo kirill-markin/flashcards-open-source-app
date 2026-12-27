@@ -99,12 +99,16 @@ enum Analytics {
      * ignored for `screen_viewed`, which carries its own.
      */
     static func track(_ event: AnalyticsEvent, screen: AnalyticsSurface? = nil) {
+        self.track(event, screen: screen, owner: nil)
+    }
+
+    fileprivate static func track(_ event: AnalyticsEvent, screen: AnalyticsSurface?, owner: AnalyticsInteractionOwner?) {
         guard let pendingEvent = self.makePendingEvent(event: event, screen: screen) else {
             return
         }
 
         Task.detached(priority: .utility) {
-            await self.runtime.enqueue(pendingEvent)
+            await self.runtime.enqueue(pendingEvent, owner: owner)
         }
     }
 
@@ -380,10 +384,32 @@ final class AnalyticsBoundedWaitGate: @unchecked Sendable {
     }
 }
 
+struct AnalyticsInteractionOwner: Sendable {
+    private let anonymousId: String
+    private let consentGeneration: UInt
+
+    init?() {
+        guard let generation = Analytics.enabledState.enabledGeneration() else { return nil }
+        self.consentGeneration = generation
+        self.anonymousId = Analytics.identity.currentAnonymousId()
+    }
+
+    var isCurrent: Bool {
+        Analytics.enabledState.enabledGeneration() == self.consentGeneration
+            && Analytics.identity.currentAnonymousId() == self.anonymousId
+    }
+
+    func track(_ event: AnalyticsEvent, screen: AnalyticsSurface) {
+        guard self.isCurrent else { return }
+        Analytics.track(event, screen: screen, owner: self)
+    }
+}
+
 /// Read on the interaction path by `track`, so it is a lock rather than actor state.
 final class AnalyticsEnabledState: @unchecked Sendable {
     private let lock: NSLock
     private var enabled: Bool
+    private var consentGeneration: UInt = 0
 
     init(isEnabled: Bool) {
         self.lock = NSLock()
@@ -398,10 +424,20 @@ final class AnalyticsEnabledState: @unchecked Sendable {
         return self.enabled
     }
 
+    // A later opt-in must not revive an interaction pending when consent was withdrawn.
+    func enabledGeneration() -> UInt? {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.enabled ? self.consentGeneration : nil
+    }
+
     func setEnabled(_ isEnabled: Bool) {
         self.lock.lock()
         defer {
             self.lock.unlock()
+        }
+        if self.enabled && !isEnabled {
+            self.consentGeneration += 1
         }
         self.enabled = isEnabled
     }
@@ -568,7 +604,9 @@ actor AnalyticsRuntime {
         self.storageDiagnostics = diagnostics
     }
 
-    func enqueue(_ pendingEvent: AnalyticsPendingEvent) async {
+    func enqueue(_ pendingEvent: AnalyticsPendingEvent, owner: AnalyticsInteractionOwner?) async {
+        // A withdrawal can discard the queue before the detached enqueue reaches this actor.
+        if let owner, !owner.isCurrent { return }
         let queuedEventCount = self.store(pendingEvent: pendingEvent)
         guard let queuedEventCount, queuedEventCount >= analyticsFlushBatchThreshold else {
             return

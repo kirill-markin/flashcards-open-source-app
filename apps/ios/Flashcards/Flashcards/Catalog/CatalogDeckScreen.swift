@@ -89,6 +89,9 @@ struct CatalogDeckScreen: View {
             AICompanionToolbarItem()
         }
         #endif
+        .onAppear {
+            self.navigation.trackCatalogDeckOpen(deck: self.deck)
+        }
         .task(id: self.deck.packageVersionId) {
             await self.loadPreview()
         }
@@ -253,7 +256,14 @@ struct CatalogDeckScreen: View {
     }
 
     private func study() {
-        guard self.isStudying == false, let apiBaseUrl = self.apiBaseUrl() else {
+        guard self.isStudying == false else { return }
+        let owner = AnalyticsInteractionOwner()
+        let versionId = self.deck.packageVersionId
+        owner?.track(.catalogDeckInstallStarted(packageSlug: self.deck.slug, packageVersionId: versionId), screen: .catalogDeck)
+        guard let apiBaseUrl = self.apiBaseUrl() else {
+            owner?.track(.catalogInstallFailed(
+                packageVersionId: versionId, stage: .signin, reason: .contractError
+            ), screen: .catalogDeck)
             return
         }
 
@@ -264,11 +274,17 @@ struct CatalogDeckScreen: View {
                 self.isStudying = false
             }
 
+            var stage: AnalyticsCatalogInstallStage = .signin
             do {
-                try await self.store.installCatalogDeckIntoCurrentWorkspace(packageVersionId: self.deck.packageVersionId)
+                try await self.store.installCatalogDeckIntoCurrentWorkspace(packageVersionId: versionId) { stage = $0 }
                 self.store.selectReviewFilter(reviewFilter: makeReviewTagsFilter(tags: [self.deck.reviewTag]))
                 self.navigation.selectTab(.review)
             } catch {
+                owner?.track(.catalogInstallFailed(
+                    packageVersionId: versionId,
+                    stage: stage,
+                    reason: self.store.catalogInstallFailureReason(error: error, stage: stage)
+                ), screen: .catalogDeck)
                 if isRequestCancellationError(error: error) {
                     return
                 }

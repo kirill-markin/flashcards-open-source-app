@@ -112,6 +112,8 @@ struct CardsScreen: View {
     )
     @State private var screenErrorMessage: String = ""
     @State private var cardsLoadErrorMessage: String = ""
+    @State private var searchAnalytics = SettledSearchAnalytics()
+    @State private var loadedQueryKey: String?
     @State private var availableTagSuggestions: [TagSuggestion] = []
     /// Workspace data the tag suggestions were read from. Only typing a query reuses them;
     /// appearing, clearing search and closing the editor read them again.
@@ -245,6 +247,14 @@ struct CardsScreen: View {
         .onChange(of: navigation.cardsPresentationRequest) { _, request in
             self.handleCardsPresentationRequest(request: request)
         }
+        .modifier(SettledSearchAnalytics.Results(
+            search: self.searchAnalytics,
+            query: self.cardsModel.searchText,
+            resultCount: self.loadedQueryKey == self.queryReloadKey ? self.currentWorkspaceCardsSnapshot?.cards.count : nil,
+            screen: .cards
+        ) { query, count in
+            .librarySearched(queryLength: query.unicodeScalars.count, resultCount: count)
+        })
         .task(id: self.queryReloadKey) {
             await self.reloadCardsSnapshot()
         }
@@ -255,8 +265,12 @@ struct CardsScreen: View {
         self.editorPresentation = nil
     }
 
+    private func editSearch(_ text: String) {
+        self.searchAnalytics.edit(from: self.cardsModel.searchText, to: text)
+        self.cardsModel.searchText = text
+    }
+
     private func bodyContent(scrollProxy: ScrollViewProxy) -> some View {
-        @Bindable var cardsModel = self.cardsModel
         return List {
             if screenErrorMessage.isEmpty == false {
                 Section {
@@ -383,7 +397,7 @@ struct CardsScreen: View {
         .navigationBarTitleDisplayMode(UIDevice.current.userInterfaceIdiom == .pad ? .inline : .automatic)
         #if !targetEnvironment(macCatalyst)
         .searchable(
-            text: $cardsModel.searchText,
+            text: Binding(get: { self.cardsModel.searchText }, set: self.editSearch),
             placement: .automatic,
             prompt: String(localized: "Search cards", table: reviewCardsStringsTableName)
         )
@@ -423,7 +437,7 @@ struct CardsScreen: View {
             search: MacToolbarSearch(
                 text: self.cardsModel.searchText, prompt: String(localized: "Search cards", table: reviewCardsStringsTableName),
                 focusRequest: self.navigation.cardSearchFocusRequestID,
-                onChange: { self.cardsModel.searchText = $0 }, onFocusRequestHandled: self.navigation.clearCardSearchFocusRequest
+                onChange: self.editSearch, onFocusRequestHandled: self.navigation.clearCardSearchFocusRequest
             )
         )
     }
@@ -767,11 +781,15 @@ struct CardsScreen: View {
     }
 
     private func applyFilters() {
-        self.cardsModel.committedFilter = buildCardFilter(
+        let filter = buildCardFilter(
             tags: self.draftFilter?.tags ?? [],
             referenceTags: self.availableTagSuggestions.map(\.tag)
         )
-        self.draftFilter = self.cardsModel.committedFilter
+        if filter != self.cardsModel.committedFilter {
+            Analytics.track(.libraryFiltered, screen: .cards)
+        }
+        self.cardsModel.committedFilter = filter
+        self.draftFilter = filter
         self.isFilterSheetPresented = false
     }
 
@@ -791,6 +809,7 @@ struct CardsScreen: View {
     private func reloadCardsSnapshot() async {
         guard let database = store.database, let workspaceId = store.workspace?.workspaceId else {
             self.cardsLoadErrorMessage = ""
+            self.loadedQueryKey = nil
             self.cardsModel.loadedSnapshot = LoadedCardsListSnapshot(
                 workspaceId: store.workspace?.workspaceId,
                 snapshot: CardsListSnapshot(cards: [], totalCount: 0)
@@ -826,8 +845,10 @@ struct CardsScreen: View {
                 }
                 self.tagSuggestionsSourceKey = tagSourceKey
             }
+            self.loadedQueryKey = self.queryReloadKey
             self.cardsLoadErrorMessage = ""
         } catch {
+            self.loadedQueryKey = nil
             self.screenErrorMessage = ""
             self.cardsLoadErrorMessage = localizedCardsLoadFailedMessage()
             store.presentTechnicalError(error)

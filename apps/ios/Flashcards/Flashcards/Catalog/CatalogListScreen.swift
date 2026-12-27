@@ -6,6 +6,8 @@ private let catalogDeckRowCoverSize: CGFloat = 56
 
 /// The public deck catalog: the cached index at once, revalidated in the background.
 struct CatalogListScreen: View {
+    let searchAnalytics: SettledSearchAnalytics
+
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(CatalogIndexStore.self) private var catalog: CatalogIndexStore
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
@@ -22,6 +24,11 @@ struct CatalogListScreen: View {
     @Environment(\.macWindowPresentation) private var macWindowPresentation
     @State private var isOptionsPopoverPresented: Bool = false
     #endif
+
+    private func editSearch(_ text: String) {
+        self.searchAnalytics.edit(from: self.searchText, to: text)
+        self.searchText = text
+    }
 
     private func matchingDecks() -> [CatalogBrowseIndexDeck] {
         catalogDecksMatching(
@@ -64,7 +71,7 @@ struct CatalogListScreen: View {
         .macToolbarContribution(self.macCatalogToolbar)
         #else
         .searchable(
-            text: self.$searchText,
+            text: Binding(get: { self.searchText }, set: self.editSearch),
             isPresented: self.$isSearchPresented,
             placement: .automatic,
             prompt: self.searchPrompt
@@ -77,8 +84,28 @@ struct CatalogListScreen: View {
             }
         }
         #endif
+        .modifier(SettledSearchAnalytics.Results(
+            search: self.searchAnalytics,
+            query: self.searchText,
+            resultCount: self.catalog.index == nil ? nil : visibleDecks.count,
+            screen: .catalog
+        ) { query, count in
+            .catalogSearched(query: AnalyticsCatalogQuery(query), resultCount: count)
+        })
         .refreshable {
             await self.revalidate()
+        }
+        .onChange(of: self.catalog.index == nil ? .relevance : self.sortOrder) { _, sort in
+            Analytics.track(.catalogSorted(sort: sort, resultCount: visibleDecks.count), screen: .catalog)
+        }
+        .onChange(of: self.languageChoice) { oldChoice, choice in
+            guard let choice, self.catalog.index != nil else { return }
+            // Resolve both against the same index so a language migration is not counted as a choice.
+            let languages = self.catalog.languages
+            let previous = languages.effectiveFilter(choice: oldChoice, appLocaleIdentifier: currentAppUILocaleIdentifier())
+            if languages.resolvedChoice(choice).filter != previous {
+                Analytics.track(.catalogFiltered(resultCount: visibleDecks.count), screen: .catalog)
+            }
         }
         .onChange(of: self.catalog.languages) { _, languages in
             if let choice = self.languageChoice {
@@ -182,7 +209,9 @@ struct CatalogListScreen: View {
                 resultCount: resultCount,
                 originatingScene: originatingScene,
                 accessContext: self.store.aiChatStore.currentCatalogDeckAccessContext()
-            )
+            ) {
+                self.searchAnalytics.commitCatalogSearch(query: topic, resultCount: resultCount)
+            }
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "sparkles")
@@ -251,7 +280,7 @@ struct CatalogListScreen: View {
                 text: self.searchText,
                 prompt: self.searchPrompt,
                 focusRequest: nil,
-                onChange: { self.searchText = $0 },
+                onChange: self.editSearch,
                 onFocusRequestHandled: {}
             )
         )
