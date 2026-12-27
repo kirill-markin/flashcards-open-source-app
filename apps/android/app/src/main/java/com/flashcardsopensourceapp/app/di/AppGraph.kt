@@ -60,8 +60,9 @@ import com.flashcardsopensourceapp.core.ui.VisibleAppScreenController
 import com.flashcardsopensourceapp.app.navigation.AiEntryPrefillRequest
 import com.flashcardsopensourceapp.app.navigation.AiImportHandoffCoordinator
 import com.flashcardsopensourceapp.app.navigation.AppHandoffCoordinator
-import com.flashcardsopensourceapp.app.navigation.CatalogAiPrefillOrigin
-import com.flashcardsopensourceapp.app.navigation.catalogAiPrefillOrigin
+import com.flashcardsopensourceapp.app.navigation.AiPrefillWorkspace
+import com.flashcardsopensourceapp.app.navigation.CreateCardAiPrefillOrigin
+import com.flashcardsopensourceapp.app.navigation.aiPrefillWorkspace
 import com.flashcardsopensourceapp.feature.ai.AiEntryPrefill
 import com.flashcardsopensourceapp.app.notifications.NotificationDeliveryGate
 import com.flashcardsopensourceapp.app.notifications.NotificationReconciliation
@@ -448,7 +449,7 @@ class AppGraph(
         },
         onFirstReviewOnboardingPersistenceFailed = ::reportFirstReviewOnboardingPersistenceFailure,
         onCloudIdentityReset = {
-            appHandoffCoordinator.clearCatalogAiPrefillForIdentityReset()
+            appHandoffCoordinator.clearAiEntryPrefillForIdentityReset()
             strictRemindersManager.clearForCloudIdentityReset()
             // Queued events belong to the person who is leaving, and the server attributes a batch
             // to the credential that carries it, so they must never survive an identity boundary.
@@ -706,13 +707,30 @@ class AppGraph(
         appHandoffCoordinator = appHandoffCoordinator
     )
 
+    internal fun captureCreateCardAiPrefillOrigin(workspaceId: String?): CreateCardAiPrefillOrigin? {
+        val workspace = cloudPreferencesStore.currentCloudSettings().aiPrefillWorkspace() ?: return null
+        if (workspace.workspaceId != workspaceId) return null
+        return CreateCardAiPrefillOrigin(
+            workspace = workspace,
+            previousGuestMigration = cloudGuestSessionCoordinator.lastLocalGuestWorkspaceMigration
+        )
+    }
+
+    internal fun observeCreateCardAiPrefillScope(origin: CreateCardAiPrefillOrigin): Flow<CloudSettings?> =
+        cloudPreferencesStore.observeCloudSettings().map { settings ->
+            settings.takeIf { origin.matches(it, cloudGuestSessionCoordinator.lastLocalGuestWorkspaceMigration) }
+        }
+
+    internal fun isCurrentCreateCardAiPrefillScope(scope: CloudSettings): Boolean =
+        cloudPreferencesStore.currentCloudSettings() == scope
+
     internal suspend fun requestCatalogAiPrefill(
-        origin: CatalogAiPrefillOrigin,
+        origin: AiPrefillWorkspace,
         topic: String,
         isCatalogCurrent: () -> Boolean,
         onEnqueued: () -> Unit
     ) = cloudOperationCoordinator.runExclusive {
-        val current = cloudPreferencesStore.currentCloudSettings().catalogAiPrefillOrigin()
+        val current = cloudPreferencesStore.currentCloudSettings().aiPrefillWorkspace()
         if (current == null ||
             !origin.matches(current, cloudGuestSessionCoordinator.lastLocalGuestWorkspaceMigration) ||
             !isCatalogCurrent()
@@ -724,14 +742,14 @@ class AppGraph(
     }
 
     internal suspend fun deliverCatalogAiPrefill(
-        request: AiEntryPrefillRequest,
-        apply: (AiEntryPrefill, String) -> Boolean
+        request: AiEntryPrefillRequest.CatalogDeck,
+        apply: (AiEntryPrefill.CatalogDeck, String) -> Boolean
     ) = cloudOperationCoordinator.runExclusive {
         if (appHandoffCoordinator.observeAiEntryPrefill().value?.requestId != request.requestId) {
             return@runExclusive
         }
-        val origin = requireNotNull(request.catalogOrigin)
-        val current = cloudPreferencesStore.currentCloudSettings().catalogAiPrefillOrigin()
+        val origin = request.origin
+        val current = cloudPreferencesStore.currentCloudSettings().aiPrefillWorkspace()
         if (current == null || !origin.matches(current, cloudGuestSessionCoordinator.lastLocalGuestWorkspaceMigration)) {
             appHandoffCoordinator.consumeAiEntryPrefill(requestId = request.requestId)
             return@runExclusive

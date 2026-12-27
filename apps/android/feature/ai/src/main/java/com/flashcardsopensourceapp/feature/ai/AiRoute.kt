@@ -17,6 +17,7 @@ data class AiPendingImport(val fileNames: List<String>, val onCancel: () -> Unit
 fun AiRoute(
     uiState: AiUiState,
     pendingImport: AiPendingImport?,
+    hasPendingCreateCardPrefill: Boolean,
     onCancelCatalogDeckDraft: (() -> Unit)?,
     onAcceptConsent: () -> Unit,
     onDraftMessageChange: (String) -> Unit,
@@ -57,6 +58,7 @@ fun AiRoute(
     AiRouteContent(
         uiState = uiState,
         pendingImport = pendingImport,
+        hasPendingCreateCardPrefill = hasPendingCreateCardPrefill,
         onCancelCatalogDeckDraft = onCancelCatalogDeckDraft,
         onAcceptConsent = onAcceptConsent,
         onDraftMessageChange = onDraftMessageChange,

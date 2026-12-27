@@ -19,7 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.flashcardsopensourceapp.app.analytics.currentAppUiLocaleTag
 import com.flashcardsopensourceapp.app.di.AppGraph
-import com.flashcardsopensourceapp.app.navigation.catalogAiPrefillOrigin
+import com.flashcardsopensourceapp.app.navigation.aiPrefillWorkspace
 import com.flashcardsopensourceapp.app.navigation.navigateToAiChat
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
@@ -60,7 +60,7 @@ internal fun NavGraphBuilder.registerLibraryCatalogDestinations(
         val uiState by catalogViewModel.uiState.collectAsStateWithLifecycle()
         val cloudSettingsFlow = remember(appGraph) { appGraph.cloudAccountRepository.observeCloudSettings() }
         val cloudSettings by cloudSettingsFlow.collectAsStateWithLifecycle(initialValue = null)
-        val catalogOrigin = cloudSettings?.catalogAiPrefillOrigin()
+        val catalogOrigin = cloudSettings?.aiPrefillWorkspace()
         val scope = rememberCoroutineScope()
         var isOpeningAi by remember { mutableStateOf(value = false) }
 

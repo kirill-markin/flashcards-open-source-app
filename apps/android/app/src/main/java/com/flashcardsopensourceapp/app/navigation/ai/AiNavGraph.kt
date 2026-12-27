@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -17,9 +19,11 @@ import com.flashcardsopensourceapp.app.premium.PremiumPresenter
 import com.flashcardsopensourceapp.app.premium.premiumPresentation
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.app.navigation.AiDestination
+import com.flashcardsopensourceapp.app.navigation.AiEntryPrefillRequest
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountStatusDestination
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermission
@@ -27,7 +31,6 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermiss
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.feature.ai.AiCardHandoffResult
-import com.flashcardsopensourceapp.feature.ai.AiEntryPrefill
 import com.flashcardsopensourceapp.feature.ai.AiPendingImport
 import com.flashcardsopensourceapp.feature.ai.AiRoute
 import com.flashcardsopensourceapp.feature.ai.AiViewModel
@@ -40,6 +43,7 @@ import com.flashcardsopensourceapp.feature.settings.ai.AiChatCustomInstructionsL
 import com.flashcardsopensourceapp.feature.settings.ai.AiChatCustomInstructionsRoute
 import com.flashcardsopensourceapp.feature.settings.ai.AiChatCustomInstructionsViewModel
 import com.flashcardsopensourceapp.feature.settings.ai.createAiChatCustomInstructionsViewModelFactory
+import kotlinx.coroutines.flow.collectLatest
 
 internal data object AiChatHistoryDestination {
     const val route: String = "ai/history"
@@ -132,6 +136,9 @@ internal fun NavGraphBuilder.registerAiNavGraph(
         val activeBackStackEntry by navController.currentBackStackEntryAsState()
         val entryPrefillRequests = remember(appGraph) { appGraph.appHandoffCoordinator.observeAiEntryPrefill() }
         val entryPrefillRequest by entryPrefillRequests.collectAsStateWithLifecycle()
+        val createCardRequest = (entryPrefillRequest as? AiEntryPrefillRequest.CreateCard)
+            ?.takeIf { it.destinationEntryId == backStackEntry.id }
+        val catalogRequest = entryPrefillRequest as? AiEntryPrefillRequest.CatalogDeck
         val cardHandoffRequests = remember(appGraph) { appGraph.appHandoffCoordinator.observeAiCardHandoff() }
         val cardHandoffRequest by cardHandoffRequests.collectAsStateWithLifecycle()
         val isAiChatCurrent = activeBackStackEntry == backStackEntry
@@ -152,8 +159,32 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             importRequest == null &&
             cardHandoffRequest == null
 
+        LaunchedEffect(createCardRequest?.requestId) {
+            val request = createCardRequest ?: return@LaunchedEffect
+            appGraph.observeCreateCardAiPrefillScope(origin = request.origin).collectLatest { scope ->
+                if (scope == null) {
+                    appGraph.appHandoffCoordinator.consumeAiEntryPrefill(requestId = request.requestId)
+                } else if (scope.cloudState != CloudAccountState.DISCONNECTED) {
+                    backStackEntry.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        val applied = aiViewModel.applyCreateCardPrefillWhenReady(
+                            prefill = request.prefill,
+                            scope = scope,
+                            isCurrent = {
+                                navController.currentBackStackEntry?.id == request.destinationEntryId &&
+                                    entryPrefillRequests.value?.requestId == request.requestId &&
+                                    appGraph.isCurrentCreateCardAiPrefillScope(scope = scope)
+                            }
+                        )
+                        if (applied) {
+                            appGraph.appHandoffCoordinator.consumeAiEntryPrefill(requestId = request.requestId)
+                        }
+                    }
+                }
+            }
+        }
+
         LaunchedEffect(
-            entryPrefillRequest?.requestId,
+            catalogRequest?.requestId,
             cloudSettings?.installationId,
             cloudSettings?.linkedUserId,
             cloudSettings?.cloudState,
@@ -165,7 +196,7 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             canOpenCatalogDeckDraft,
             isAiChatCurrent
         ) {
-            val request = entryPrefillRequest ?: return@LaunchedEffect
+            val request = catalogRequest ?: return@LaunchedEffect
             if (
                 uiState.isConsentRequired ||
                 uiState.isConversationReady.not() ||
@@ -173,18 +204,14 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             ) {
                 return@LaunchedEffect
             }
-            if (request.prefill is AiEntryPrefill.CatalogDeck) {
-                if (canOpenCatalogDeckDraft && isAiChatCurrent) {
-                    appGraph.deliverCatalogAiPrefill(request = request) { prefill, workspaceId ->
-                        navController.currentBackStackEntry == backStackEntry &&
-                            aiViewModel.uiState.value.workspaceId == workspaceId &&
-                            importRequests.value == null &&
-                            cardHandoffRequests.value == null &&
-                            aiViewModel.applyEntryPrefill(prefill = prefill)
-                    }
+            if (canOpenCatalogDeckDraft && isAiChatCurrent) {
+                appGraph.deliverCatalogAiPrefill(request = request) { prefill, workspaceId ->
+                    navController.currentBackStackEntry == backStackEntry &&
+                        aiViewModel.uiState.value.workspaceId == workspaceId &&
+                        importRequests.value == null &&
+                        cardHandoffRequests.value == null &&
+                        aiViewModel.applyCatalogDeckPrefill(prefill = prefill)
                 }
-            } else if (aiViewModel.applyEntryPrefill(prefill = request.prefill)) {
-                appGraph.appHandoffCoordinator.consumeAiEntryPrefill(requestId = request.requestId)
             }
         }
 
@@ -247,6 +274,12 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             }
         }
 
+        fun abandonCreateCardPrefill() {
+            createCardRequest?.let { request ->
+                appGraph.appHandoffCoordinator.consumeAiEntryPrefill(requestId = request.requestId)
+            }
+        }
+
         val createCardPrefillVersion = uiState.createCardPrefillVersion
         AiRoute(
             uiState = uiState,
@@ -256,11 +289,10 @@ internal fun NavGraphBuilder.registerAiNavGraph(
                     onCancel = { appGraph.appHandoffCoordinator.cancelAiImport(requestId = request.requestId) }
                 )
             },
-            onCancelCatalogDeckDraft = entryPrefillRequest
-                ?.takeIf { request -> request.prefill is AiEntryPrefill.CatalogDeck }
-                ?.let { request ->
-                    { appGraph.appHandoffCoordinator.consumeAiEntryPrefill(requestId = request.requestId) }
-                },
+            hasPendingCreateCardPrefill = createCardRequest != null && isAiChatCurrent,
+            onCancelCatalogDeckDraft = catalogRequest?.let { request ->
+                { appGraph.appHandoffCoordinator.consumeAiEntryPrefill(requestId = request.requestId) }
+            },
             onAcceptConsent = aiViewModel::acceptConsent,
             onDraftMessageChange = { draftMessage ->
                 aiViewModel.updateDraftMessage(
@@ -272,8 +304,14 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             onApplyComposerSuggestion = aiViewModel::applyComposerSuggestion,
             onSendMessage = aiViewModel::sendMessage,
             onCancelStreaming = aiViewModel::cancelStreaming,
-            onNewChat = aiViewModel::clearConversation,
-            onRecoverDraft = aiViewModel::recoverUnavailableDraft,
+            onNewChat = {
+                abandonCreateCardPrefill()
+                aiViewModel.clearConversation()
+            },
+            onRecoverDraft = {
+                abandonCreateCardPrefill()
+                aiViewModel.recoverUnavailableDraft()
+            },
             onOpenHistory = {
                 navController.navigate(route = AiChatHistoryDestination.route) {
                     launchSingleTop = true
