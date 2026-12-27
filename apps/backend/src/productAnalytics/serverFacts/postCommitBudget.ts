@@ -16,7 +16,7 @@
 // slowest write in the product; the sync push would have paid 14.0s. Every producer added afterwards
 // would have re-broken the bound again.
 //
-// One deadline shared by every stage that draws on it bounds the tail at this budget plus the one
+// A shared budget bounds the analytics work across stages at this budget plus the one
 // operation already in flight when it runs out, however many stages there are:
 //
 //   4.0s budget + 4.0s in-flight operation = 8.0s, for any number of gated stages.
@@ -28,11 +28,6 @@
 // here with no repair path, so that path's tail is 8.0s + 4.0s = 12.0s and it still keeps 17.0s.
 // ../../guestAuth/index.ts states the exemption and what it buys.
 //
-// What each path paid before this file existed: 16.0s on the guest upgrade - an 8.0s content drain
-// plus its two 4.0s writes - 8.0s on the sync push, and nothing at all on the review history import,
-// which reported no analytics. The import is therefore the one path that pays more than before, and
-// it pays it for a ceiling that holds no matter what is added next.
-//
 // Two limits of that ceiling, named rather than papered over. First, the ~4s per-operation figure
 // counts pool.connect() and the insert under the statement timeout; it does not count the BEGIN /
 // SET LOCAL / COMMIT round trips around the insert, nor the first `getAnalyticsPool()` of a cold
@@ -41,39 +36,19 @@
 // ../../database/config.ts memoizes it process-wide, but nothing here guarantees it). The first
 // post-commit operation of a cold invocation can therefore run past 4s and carry the whole tail past
 // the figures above, so read them as the shape of the bound and not as an unconditional cap.
-// Second, the budget bounds only the stages wired to it - the content writes drain, the review
-// answers drain and the guest upgrade's completion event. recordFriendshipCreatedAnalytics
+// Second, the budget bounds only the stages wired to it - content and review drains, tool
+// outcomes and the guest upgrade's completion event. recordFriendshipCreatedAnalytics
 // (../../community/analytics.ts) runs two sequential post-commit writes, and the catalog install and ai
 // message producers one each, none of them drawing on a budget, so a request that reaches one of
 // those pays its cost outside this bound; wiring them in is separate work.
-//
-// The budget is the 4.0s the content writes drain already carried on its own, so that drain loses
-// no healthy-case capacity: a healthy chunk is one unnest insert on a warm pooled connection, so 4s
-// still covers tens of thousands of facts before anything is skipped, and a drain that cannot finish
-// inside it was already threatening its request.
 const postCommitAnalyticsBudgetMs = 4_000;
 
-/**
- * The remaining post-commit analytics clock of one request, shared by every stage that draws on it.
- *
- * A request that runs more than one post-commit analytics stage must create exactly one of these and
- * hand it to every stage, otherwise the stages are bounded separately again and their costs sum.
- */
 export type PostCommitAnalyticsBudget = Readonly<{
-  /**
-   * Whether there is clock left to start one more analytics operation, and never a check made during
-   * one: an operation that started is always allowed to finish, which is why the guaranteed ceiling
-   * is the budget plus one operation rather than the budget alone.
-   *
-   * The first call starts the clock rather than the constructor doing it. A budget has to be created
-   * before the transaction it will follow, because the wrappers that drain a transaction are the
-   * ones that open it - and if the clock ran from then, the product transaction's own duration would
-   * spend it, so the slowest merges and the largest imports, which are exactly the ones whose
-   * analytics is worth most, would be the ones that reported nothing.
-   */
   hasTimeForAnotherOperation: () => boolean;
+  transportDeadlineAtMs?: number;
 }>;
 
+// Non-tool transactions start their shared clock at the first post-commit operation.
 export function createPostCommitAnalyticsBudget(): PostCommitAnalyticsBudget {
   let deadlineAtMs: number | null = null;
 
@@ -86,5 +61,31 @@ export function createPostCommitAnalyticsBudget(): PostCommitAnalyticsBudget {
 
       return Date.now() < deadlineAtMs;
     },
+  };
+}
+
+type AnalyticsStage = (budget: PostCommitAnalyticsBudget) => Promise<void>;
+
+/** Charge only serialized drains and the flush. Sibling tools may still be executing between stages. */
+export function createToolAnalyticsQueue(
+  transportDeadlineAtMs: number | null,
+  operationAllowanceMs: number,
+): (stage: AnalyticsStage) => Promise<void> {
+  let remainingMs = postCommitAnalyticsBudgetMs;
+  let tail = Promise.resolve();
+  return (stage) => {
+    tail = tail.then(async () => {
+      const start = performance.now();
+      try {
+        await stage({
+          transportDeadlineAtMs: transportDeadlineAtMs ?? undefined,
+          hasTimeForAnotherOperation: () => performance.now() - start < remainingMs
+            && (transportDeadlineAtMs === null || Date.now() + operationAllowanceMs < transportDeadlineAtMs),
+        });
+      } finally {
+        remainingMs -= performance.now() - start;
+      }
+    });
+    return tail;
   };
 }

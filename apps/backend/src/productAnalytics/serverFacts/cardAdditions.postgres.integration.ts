@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
+import { resolveAgentConnectionReviewReplica, submitAgentReview } from "../../agent/reviews";
 import { ensureAgentSyncReplica } from "../../agent/syncIdentity";
+import { runSqlExecute, runSqlQuery } from "../../aiTools/agentSql";
+import { createAgentEnvelopeResultMeasure } from "../../aiTools/agentSql/resultBudget";
 import { deleteAccountConfirmationText, deleteAccountForAuthenticatedUser } from "../../auth/accountDeletion";
 import { ensureCognitoUserProfile } from "../../auth/ensureUser";
 import { createCards, upsertCardSnapshotInExecutor, type CardMetadata, type CardSnapshotInput } from "../../cards";
 import { transactionWithWorkspaceScope } from "../../database";
 import { unsafeTransaction } from "../../database/unsafe";
-import { completeGuestUpgrade, createGuestSession } from "../../guestAuth";
+import { authenticateGuestSession, completeGuestUpgrade, createGuestSession, linkGuestAnalyticsIdentity } from "../../guestAuth";
 import { parseSyncBootstrapInput, parseSyncPushInput } from "../../sync/contracts/input";
 import { ensureSystemWorkspaceReplica, ensureWorkspaceReplica } from "../../sync/identity/replica";
 import { processSyncBootstrap } from "../../sync/replication/bootstrap";
@@ -17,6 +20,10 @@ import { createWorkspaceForUser } from "../../workspaces";
 import { persistWorkspacePackageImportCards } from "../../workspacePackages/import/apply/importCards";
 import { planWorkspacePackageImport } from "../../workspacePackages/import/planning/importPlan";
 import { parseWorkspacePackageCardsJsonV1 } from "../../workspacePackages/types";
+import { anonymizeProductAnalyticsInExecutor } from "../accountDeletion";
+import type { ProductAnalyticsEventProperties } from "../catalog";
+import { insertProductAnalyticsEvents } from "../writer";
+import { createAgentToolBackfillRow, runWithAgentToolCall, runWithAgentToolCallBatch } from "./agentToolCalls";
 import { transactionWithWorkspaceScopeReportingContentWrites } from "./contentWrites";
 
 type ActorWorkspace = Readonly<{ userId: string; workspaceId: string }>;
@@ -337,6 +344,313 @@ test("guest replay keeps the original save, and account erasure anonymizes it", 
     assert.equal(removed.user_id, removed.subject_user_id);
     assert.deepEqual(removed.event_properties, { demo_status: "non_demo" });
   } finally {
+    await owner.end();
+  }
+});
+
+type ToolActor = ActorWorkspace & Readonly<{ connectionId: string }>;
+
+function insertToolCard(
+  actor: ToolActor,
+  transportRequestId: string,
+): Promise<Readonly<{ requestId: string; cardId: string }>> {
+  return runWithAgentToolCall({
+    ...actor, workspaceId: null, transportRequestId,
+    surface: "mcp", plugin: "portable", client: "unknown", tool: "sql_execute",
+  }, async (requestId) => {
+    const { data } = await runSqlExecute(
+      { ...actor, selectedWorkspaceId: actor.workspaceId, surface: "mcp" },
+      "INSERT INTO cards (front_text, back_text) VALUES ('Question?', 'Private answer') RETURNING card_id",
+      createAgentEnvelopeResultMeasure("https://api.nibomo.com/v1/agent/sql/execute"),
+    );
+    assert.equal(data.statementType, "insert");
+    const cardId = data.rows[0]?.card_id;
+    assert.ok(typeof cardId === "string");
+    return { result: { requestId, cardId }, outcome: "success" };
+  });
+}
+
+test("concurrent tools attribute only their committed cards and reviews, then erase the links", async () => {
+  const owner = ownerPool();
+  try {
+    const { userId, selectedWorkspaceId: workspaceId } = await ensureCognitoUserProfile(randomUUID(), null);
+    assert.ok(workspaceId);
+    const actor = { userId, workspaceId, connectionId: randomUUID() };
+    const transportRequestId = randomUUID();
+    const input = {
+      ...actor, transportRequestId, surface: "mcp", plugin: "portable", client: "unknown", tool: "sql_execute",
+    } as const;
+    const insert = () => insertToolCard(actor, transportRequestId);
+    const cards = await runWithAgentToolCallBatch(Date.now() + 27_000, () => Promise.all([insert(), insert()]));
+    assert.notEqual(cards[0].requestId, cards[1].requestId);
+    const review = {
+      cardId: cards[0].cardId, rating: "Good", reviewId: randomUUID(), reviewedTimeZone: "UTC",
+    } as const;
+    const submit = () => runWithAgentToolCall(
+      { ...actor, surface: "agent_rest", client: "unknown", tool: "submit_review" },
+      async (requestId) => {
+        await submitAgentReview(actor, review, resolveAgentConnectionReviewReplica, null);
+        return { result: requestId, outcome: "success" };
+      },
+    );
+    const reviewCallId = await submit();
+    await assert.rejects(submit(), { code: "REVIEW_EVENT_CONFLICT" });
+
+    const calls = await owner.query<{
+      request_id: string;
+      event_properties: ProductAnalyticsEventProperties;
+      event_id: string | null;
+      event_name: string | null;
+    }>(
+      `SELECT tool.request_id, tool.event_properties, effect.event_id, effect.event_name
+       FROM analytics.product_events_resolved tool
+       LEFT JOIN analytics.product_events_resolved effect ON effect.request_id = tool.request_id
+         AND effect.event_name IN ('card_created', 'review_answered')
+       WHERE tool.user_id = $1 AND tool.workspace_id = $2 AND tool.platform = 'agent'
+         AND tool.event_name IN ('mcp_tool_called', 'agent_tool_called')`,
+      [userId, workspaceId],
+    );
+    assert.equal(calls.rowCount, 4);
+    for (const { requestId, cardId } of cards) {
+      const row = calls.rows.find((entry) => entry.request_id === requestId);
+      assert.equal(row?.event_name, "card_created");
+      const id = await owner.query<{ id: string }>(
+        "SELECT analytics.derive_server_event_id('card_created', ARRAY[$1::text]) AS id",
+        [cardId],
+      );
+      assert.equal(row.event_id, id.rows[0].id);
+      assert.ok(Number.isInteger(row.event_properties.duration_ms));
+      assert.deepEqual(row.event_properties, {
+        surface: "mcp", client: "unknown", tool: "sql_execute", outcome: "success", plugin: "portable",
+        transport_request_id: transportRequestId, connection_id: actor.connectionId,
+        sql_operation: "insert", sql_resource: "cards", row_count: 1, duration_ms: row.event_properties.duration_ms,
+      });
+    }
+    assert.equal(calls.rows.find((row) => row.request_id === reviewCallId)?.event_name, "review_answered");
+    const retry = calls.rows.find((row) => row.event_properties.outcome === "error");
+    assert.equal(retry?.event_properties.error_code, "REVIEW_EVENT_CONFLICT");
+    assert.equal(retry.event_id, null);
+
+    const backfillId = randomUUID();
+    const overlap = createAgentToolBackfillRow({
+      ...input, requestId: cards[0].requestId, sourceEventId: randomUUID(), backfillId,
+      outcome: "success", occurredAt: new Date(), durationMs: null,
+    });
+    assert.equal(await insertProductAnalyticsEvents([overlap]), 0);
+    const historical = createAgentToolBackfillRow({
+      userId, workspaceId, surface: "ai_chat", tool: "sql_query", client: "unknown", platform: null,
+      outcome: "unknown", occurredAt: new Date(offlineCreatedAt), durationMs: null, requestId: null,
+      sourceEventId: randomUUID(), backfillId,
+    });
+    assert.equal(await insertProductAnalyticsEvents([historical]), 1);
+    assert.equal(await insertProductAnalyticsEvents([historical]), 0);
+
+    const pseudonym = randomUUID();
+    await transactionWithWorkspaceScope(actor, (executor) =>
+      anonymizeProductAnalyticsInExecutor(executor, userId, pseudonym));
+    const erased = await owner.query<{
+      request_id: string | null;
+      event_properties: ProductAnalyticsEventProperties;
+      origin: string;
+      occurred_at: Date;
+      platform: string | null;
+    }>(
+      `SELECT request_id, event_properties, origin, occurred_at, platform FROM analytics.product_events
+       WHERE user_id = $1 AND event_name IN ('mcp_tool_called', 'agent_tool_called', 'card_created', 'review_answered')`,
+      [pseudonym],
+    );
+    assert.equal(erased.rows.filter((row) => row.event_properties.tool !== undefined).length, 5);
+    for (const row of erased.rows) {
+      assert.equal(row.request_id, null);
+      assert.equal(row.event_properties.connection_id, undefined);
+      assert.equal(row.event_properties.transport_request_id, undefined);
+    }
+    const backfill = erased.rows.find((row) => row.origin === "backfill");
+    assert.equal(backfill?.occurred_at.toISOString(), offlineCreatedAt);
+    assert.equal(backfill.platform, null);
+  } finally {
+    await owner.end();
+  }
+});
+
+test("one transport stores all 100 concurrent guide calls with distinct invocation ids", async () => {
+  const owner = ownerPool();
+  try {
+    const { userId } = await ensureCognitoUserProfile(randomUUID(), null);
+    const input = {
+      userId, workspaceId: null, surface: "mcp", tool: "get_guide", client: "unknown",
+      connectionId: randomUUID(), transportRequestId: randomUUID(),
+    } as const;
+    const ids = await runWithAgentToolCallBatch(Date.now() + 27_000, () => Promise.all(Array.from({ length: 100 }, () =>
+      runWithAgentToolCall(input, async (requestId) => ({ result: requestId, outcome: "success" })))));
+    const facts = await owner.query<{ request_id: string }>(
+      `SELECT request_id FROM analytics.product_events
+       WHERE user_id = $1 AND event_name = 'mcp_tool_called'
+         AND event_properties->>'transport_request_id' = $2 AND event_properties->>'outcome' = 'success'`,
+      [userId, input.transportRequestId],
+    );
+    assert.equal(facts.rowCount, 100);
+    assert.deepEqual(new Set(facts.rows.map((row) => row.request_id)), new Set(ids));
+  } finally {
+    await owner.end();
+  }
+});
+
+test("in-flight account and guest tools cannot restore links after account erasure", async () => {
+  const owner = ownerPool();
+  try {
+    const subject = randomUUID();
+    const account = await ensureCognitoUserProfile(subject, null);
+    const guest = await createGuestSession("ios", null);
+    const { sessionId } = await authenticateGuestSession(guest.guestToken);
+    const chat = {
+      userId: guest.userId, workspaceId: guest.workspaceId, surface: "ai_chat", tool: "get_guide",
+      platform: guest.platform, guestSessionId: sessionId, client: "unknown",
+    } as const;
+    const first = await runWithAgentToolCall(chat, async (requestId) => ({ result: requestId, outcome: "success" }));
+    const firstFact = await owner.query<{ event_id: string }>(
+      "SELECT event_id FROM analytics.product_events WHERE request_id = $1 AND guest_session_id = $2",
+      [first, sessionId],
+    );
+    assert.equal(firstFact.rowCount, 1);
+    const input = {
+      userId: account.userId, workspaceId: account.selectedWorkspaceId, surface: "mcp", tool: "get_guide",
+      connectionId: randomUUID(), transportRequestId: randomUUID(), client: "unknown",
+    } as const;
+    const result = await runWithAgentToolCall(input, async (accountId) => {
+      const guestId = await runWithAgentToolCallBatch(null, () => runWithAgentToolCall(chat, async (requestId) => {
+        await linkGuestAnalyticsIdentity(guest.guestToken, subject);
+        await deleteAccountForAuthenticatedUser({
+          authSubjectUserId: subject, cognitoUsername: subject, email: null, confirmationText: deleteAccountConfirmationText,
+        }, {
+          unsafeTransaction,
+          deleteCognitoUser: async (deletedSubject) => assert.equal(deletedSubject, subject),
+          isConfiguredDemoEmail: () => false,
+        });
+        return { result: requestId, outcome: "success" };
+      }));
+      return { result: [accountId, guestId], outcome: "success" };
+    });
+    assert.equal((await owner.query("SELECT 1 FROM org.user_settings WHERE user_id = $1", [guest.userId])).rowCount, 1);
+    const remaining = await owner.query(
+      `SELECT 1 FROM analytics.product_events
+       WHERE event_name IN ('mcp_tool_called', 'agent_tool_called')
+         AND (user_id = ANY($1::uuid[]) OR request_id = ANY($2::text[]) OR guest_session_id = $3
+           OR event_properties->>'connection_id' = $4 OR event_properties->>'transport_request_id' = $5)`,
+      [[account.userId, guest.userId], result, sessionId, input.connectionId, input.transportRequestId],
+    );
+    assert.equal(remaining.rowCount, 0);
+    const erased = await owner.query(
+      `SELECT 1 FROM analytics.product_events guest JOIN analytics.product_events deletion USING (user_id)
+       WHERE guest.event_id = $1 AND guest.identity_state = 'anonymized' AND guest.request_id IS NULL
+         AND deletion.event_name = 'account_deleted' AND deletion.identity_state = 'anonymized'`,
+      [firstFact.rows[0].event_id],
+    );
+    assert.equal(erased.rowCount, 1);
+  } finally {
+    await owner.end();
+  }
+});
+
+test("a slow sibling leaves the fast card effect and both transport outcomes linked", async () => {
+  const owner = ownerPool();
+  try {
+    const { userId, selectedWorkspaceId: workspaceId } = await ensureCognitoUserProfile(randomUUID(), null);
+    assert.ok(workspaceId);
+    const actor = { userId, workspaceId, connectionId: randomUUID() };
+    const transportRequestId = randomUUID();
+    const [card, queryId] = await runWithAgentToolCallBatch(Date.now() + 27_000, async () => {
+      const insert = insertToolCard(actor, transportRequestId);
+      const query = runWithAgentToolCall({
+        ...actor, transportRequestId, surface: "mcp", client: "unknown", tool: "sql_query",
+      }, async (requestId) => {
+        const inserted = await insert;
+        await owner.query("SELECT pg_sleep(4.25)");
+        const { data } = await runSqlQuery(
+          { ...actor, selectedWorkspaceId: workspaceId, surface: "mcp" },
+          "SELECT card_id FROM cards LIMIT 1",
+          createAgentEnvelopeResultMeasure("https://api.nibomo.com/v1/agent/sql/query"),
+        );
+        assert.equal(data.statementType, "select");
+        assert.equal(data.rows[0]?.card_id, inserted.cardId);
+        return { result: requestId, outcome: "success" };
+      });
+      return Promise.all([insert, query]);
+    });
+    const facts = await owner.query<{ request_id: string; event_name: string }>(
+      `SELECT request_id, event_name FROM analytics.product_events
+       WHERE user_id = $1 AND request_id = ANY($2::text[])
+         AND (event_name = 'card_created' OR (event_name = 'mcp_tool_called'
+           AND event_properties->>'outcome' = 'success' AND event_properties->>'transport_request_id' = $3))`,
+      [userId, [card.requestId, queryId], transportRequestId],
+    );
+    assert.deepEqual(new Set(facts.rows), new Set([
+      { request_id: card.requestId, event_name: "card_created" },
+      { request_id: card.requestId, event_name: "mcp_tool_called" },
+      { request_id: queryId, event_name: "mcp_tool_called" },
+    ]));
+  } finally {
+    await owner.end();
+  }
+});
+
+test("late media and card results preserve the transport response margin", async () => {
+  const owner = ownerPool();
+  const blocker = await owner.connect();
+  try {
+    const { userId, selectedWorkspaceId: workspaceId } = await ensureCognitoUserProfile(randomUUID(), null);
+    assert.ok(workspaceId);
+    const actor = { userId, workspaceId, connectionId: randomUUID() };
+    const transportRequestId = randomUUID();
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT auth.lock_account_lifecycle($1)", [userId]);
+    const deadlineAtMs = Date.now() + 4_500;
+    const [card, mediaId] = await runWithAgentToolCallBatch(deadlineAtMs, async () => {
+      const mediaId = await runWithAgentToolCall({
+        ...actor, transportRequestId, surface: "mcp", client: "unknown", tool: "upload_media",
+      }, async (requestId) => {
+        await owner.query("SELECT pg_sleep(3)");
+        return { result: requestId, outcome: "success" };
+      });
+      const card = await insertToolCard(actor, transportRequestId);
+      return [card, mediaId] as const;
+    });
+    assert.ok(Date.now() < deadlineAtMs);
+    assert.equal((await owner.query("SELECT 1 FROM content.cards WHERE card_id = $1", [card.cardId])).rowCount, 1);
+    assert.equal((await owner.query("SELECT 1 FROM analytics.product_events WHERE request_id = ANY($1::text[])",
+      [[card.requestId, mediaId]])).rowCount, 0);
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+    await owner.end();
+  }
+});
+
+test("blocked effect writes spend the same budget as the final transport flush", async () => {
+  const owner = ownerPool();
+  const blocker = await owner.connect();
+  try {
+    const { userId, selectedWorkspaceId: workspaceId } = await ensureCognitoUserProfile(randomUUID(), null);
+    assert.ok(workspaceId);
+    const actor = { userId, workspaceId, connectionId: randomUUID() };
+    const transportRequestId = randomUUID();
+    const insert = () => insertToolCard(actor, transportRequestId);
+    const cards = await runWithAgentToolCallBatch(Date.now() + 27_000, async () => {
+      await blocker.query("BEGIN");
+      try {
+        await blocker.query("SELECT auth.lock_account_lifecycle($1)", [userId]);
+        // A fresh clock for the flush would store both events as soon as the lock is released.
+        return await Promise.all([insert(), insert()]);
+      } finally {
+        await blocker.query("ROLLBACK");
+      }
+    });
+    assert.equal((await owner.query("SELECT 1 FROM content.cards WHERE card_id = ANY($1::uuid[])",
+      [cards.map((card) => card.cardId)])).rowCount, 2);
+    assert.equal((await owner.query("SELECT 1 FROM analytics.product_events WHERE request_id = ANY($1::text[])",
+      [cards.map((card) => card.requestId)])).rowCount, 0);
+  } finally {
+    blocker.release();
     await owner.end();
   }
 });

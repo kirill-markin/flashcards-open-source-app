@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ChatRunClaimFenceParams } from "../chat/runs/claimFence";
+import { recordAgentToolSql } from "../productAnalytics/serverFacts/agentToolCalls";
 import { cutHeadAtCodePoint } from "../shared/codePointCuts";
 import { HttpError } from "../shared/errors";
 import { logAgentSqlEvent } from "../server/logging";
@@ -254,13 +255,19 @@ async function withAgentSqlTelemetry<Result extends AgentSqlExecutionResult>(
 
   try {
     const { result, resultChars } = await executeWithinAgentSqlDatabaseTimeBudget(execute);
+    const rowOrAffectedCount = getAgentSqlRowOrAffectedCount(result.data);
+    recordAgentToolSql(context.workspaceId, {
+      operation: result.data.statementType,
+      resource: result.data.resource,
+      rowCount: rowOrAffectedCount,
+    }, null);
     logAgentSqlEvent({
       ...executionDetails,
       succeeded: true,
       statementType: result.data.statementType,
       resource: result.data.resource,
       statementCount: getAgentSqlStatementCount(result.data),
-      rowOrAffectedCount: getAgentSqlRowOrAffectedCount(result.data),
+      rowOrAffectedCount,
       resultChars,
       rowsOmitted: getAgentSqlRowsOmitted(result.data),
       rowsTruncated: getAgentSqlRowsTruncated(result.data),
@@ -279,6 +286,7 @@ async function withAgentSqlTelemetry<Result extends AgentSqlExecutionResult>(
       dialectReason: getAgentSqlDialectReason(error),
       errorClass: getAgentSqlErrorClass(error),
     };
+    recordAgentToolSql(context.workspaceId, null, failureDetails.errorCode);
     const errorMessage = getAgentSqlErrorMessage(error);
     logAgentSqlEvent({
       ...executionDetails,
