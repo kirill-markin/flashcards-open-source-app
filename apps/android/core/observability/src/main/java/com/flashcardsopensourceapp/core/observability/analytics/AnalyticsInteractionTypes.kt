@@ -141,13 +141,14 @@ internal val analyticsCatalogVersionIdPattern = Regex(
 )
 
 private const val catalogQueryCharacter = """\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd}"""
+private val catalogQueryWhitespace = Regex("""[\s\p{Z}\u0085]+""")
 private val catalogQueryPattern = Regex(
     "[$catalogQueryCharacter](?:[$catalogQueryCharacter -]{0,62}[$catalogQueryCharacter])?"
 )
 
 internal fun catalogSearchProperties(publicQuery: String, resultCount: Int): Map<String, AnalyticsPropertyValue> {
     val query = publicQuery.trim()
-    val normalized = query.lowercase()
+    val normalized = query.lowercase().replace(catalogQueryWhitespace, " ").trim()
     return buildMap {
         put("query_length", AnalyticsPropertyValue.Count(query.codePointCount(0, query.length)))
         put("result_count", AnalyticsPropertyValue.Count(resultCount.coerceAtLeast(0)))
