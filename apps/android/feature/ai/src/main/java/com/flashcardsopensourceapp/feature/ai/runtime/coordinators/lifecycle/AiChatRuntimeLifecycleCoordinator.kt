@@ -69,7 +69,15 @@ internal class AiChatRuntimeLifecycleCoordinator(
         accessContextLoadGeneration += 1L
         val loadGeneration: Long = accessContextLoadGeneration
         // Switching back before a previous load finishes must not make its old composer eligible.
-        context.runtimeStateMutable.update { it.copy(loadedAccessKey = null) }
+        context.runtimeStateMutable.update { state ->
+            // Never carry the previous draft's failure details to another owner.
+            val refusal = if (state.isImportingAttachment || state.attachmentImportAlert != null) {
+                context.textProvider.generalError(context.textProvider.selectedAttachmentCouldNotBeAdded)
+            } else {
+                null
+            }
+            state.copy(loadedAccessKey = null, isImportingAttachment = false, attachmentImportAlert = refusal)
+        }
         cancelActiveDictation("AI dictation cancelled because access context changed.")
         context.activeStopJob?.cancel()
         context.activeStopJob = null
@@ -139,6 +147,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
                 persistedState = persistedState
             ).copy(
                 loadedAccessKey = loadedAccessKey,
+                attachmentImportAlert = context.runtimeStateMutable.value.attachmentImportAlert,
                 unavailableSessionIds = unavailableSessionIds,
                 draftMessage = draftState.draftMessage,
                 pendingAttachments = draftState.pendingAttachments,

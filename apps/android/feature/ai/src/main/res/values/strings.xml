@@ -173,6 +173,7 @@
     <string name="ai_microphone_permission_unavailable">Microphone permission is unavailable.</string>
     <string name="ai_audio_recording_start_failed">Audio recording could not be started.</string>
     <string name="ai_selected_attachment_could_not_be_added">The selected attachment could not be added.</string>
+    <string name="ai_attachment_batch_not_added">No new attachments added</string>
     <string name="ai_selected_attachment_not_added_chat_busy">The selected attachment was not added because the chat was busy. Wait a moment, then attach it again.</string>
     <string name="ai_attachment_importing">Adding file...</string>
     <string name="ai_cancel_attachment_import_content_description">Cancel adding file</string>

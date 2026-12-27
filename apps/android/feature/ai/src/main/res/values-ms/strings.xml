@@ -170,6 +170,7 @@
     <string name="ai_microphone_permission_unavailable">Kebenaran mikrofon tidak tersedia.</string>
     <string name="ai_audio_recording_start_failed">Rakaman audio tidak dapat dimulakan.</string>
     <string name="ai_selected_attachment_could_not_be_added">Lampiran yang dipilih tidak dapat ditambah.</string>
+    <string name="ai_attachment_batch_not_added">Tiada lampiran baharu ditambahkan</string>
     <string name="ai_selected_attachment_not_added_chat_busy">Lampiran yang dipilih tidak ditambah kerana sembang sedang memproses permintaan. Tunggu sebentar, kemudian lampirkan semula.</string>
     <string name="ai_attachment_importing">Menambah fail…</string>
     <string name="ai_cancel_attachment_import_content_description">Batal menambah fail</string>

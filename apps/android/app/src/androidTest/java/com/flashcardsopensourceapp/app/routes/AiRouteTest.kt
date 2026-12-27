@@ -1087,6 +1087,7 @@ private fun makeAiUiState(
         unavailableSessionIds = emptySet(),
         pendingAttachments = emptyList(),
         isImportingAttachment = false,
+        attachmentDraftKey = if (isConversationReady) "test-draft" else null,
         draftMessage = draftMessage,
         composerSelection = AiComposerSelection(),
         createCardPrefillVersion = null,

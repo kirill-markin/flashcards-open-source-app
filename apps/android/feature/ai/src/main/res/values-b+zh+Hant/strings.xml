@@ -170,6 +170,7 @@
     <string name="ai_microphone_permission_unavailable">無法取得麥克風使用權限。</string>
     <string name="ai_audio_recording_start_failed">無法開始錄音。</string>
     <string name="ai_selected_attachment_could_not_be_added">無法加入所選附件。</string>
+    <string name="ai_attachment_batch_not_added">未加入任何新附件</string>
     <string name="ai_selected_attachment_not_added_chat_busy">對話正在處理中，未能加入所選附件。請稍候再加入一次。</string>
     <string name="ai_attachment_importing">正在加入檔案…</string>
     <string name="ai_cancel_attachment_import_content_description">取消加入檔案</string>

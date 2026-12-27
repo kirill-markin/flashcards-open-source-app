@@ -484,18 +484,18 @@ private fun makeStagedAiChatAttachment(
     bytes: ByteArray
 ): AiChatAttachment.Binary {
     val stagedFile = AiChatStagedAttachmentStore(context = context).makeFile()
-    try {
+    return try {
         stagedFile.writeBytes(bytes)
-    } catch (error: IOException) {
+        makeAiChatAttachment(
+            fileName = fileName,
+            mediaType = mediaType,
+            localFilePath = stagedFile.absolutePath,
+            sizeBytes = bytes.size.toLong()
+        )
+    } catch (error: Exception) {
         stagedFile.delete()
         throw error
     }
-    return makeAiChatAttachment(
-        fileName = fileName,
-        mediaType = mediaType,
-        localFilePath = stagedFile.absolutePath,
-        sizeBytes = bytes.size.toLong()
-    )
 }
 
 private suspend fun stageAiChatDocumentAttachmentFile(

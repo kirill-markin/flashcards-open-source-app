@@ -7,12 +7,17 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFil
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFileOrigin
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
+import com.flashcardsopensourceapp.feature.ai.input.AiAttachmentImport
+import com.flashcardsopensourceapp.feature.ai.input.AiAttachmentTooLargeUserException
 import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatSessionUnavailableRemoteError
 import com.flashcardsopensourceapp.data.local.ai.store.AiGuestDraftTransfers
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachmentLimitViolation
+import com.flashcardsopensourceapp.data.local.model.ai.aiChatMaximumUploadedAttachmentsPerMessage
+import com.flashcardsopensourceapp.data.local.model.ai.findAiChatAttachmentLimitViolation
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDictationState
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
@@ -37,6 +42,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiAccessConte
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPhase
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversationBootstrapState
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.attachmentDraftKey
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canApplyAiComposerSuggestion
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraftText
@@ -66,6 +72,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -287,20 +294,30 @@ internal class AiChatRuntime(
         return true
     }
 
-    /**
-     * Runs [stageAttachment], a copy of up to the file limit that may come over the network from a
-     * document provider, in the runtime's scope so leaving the screen does not drop it. One import runs
-     * at a time, and the send waits until it lands in the draft.
-     */
-    fun importPendingAttachment(stageAttachment: suspend () -> AiChatAttachment) {
+    fun importPendingAttachment(batch: AiAttachmentImport) {
         val currentState = runtimeStateMutable.value
-        if (currentState.isImportingAttachment || canAddPendingAttachment(state = currentState).not()) {
-            showAttachmentNotAddedAlert()
+        if (!ownsAttachmentImport(currentState, batch)) {
+            showAttachmentImportAlert(context.textProvider.generalError(context.textProvider.selectedAttachmentCouldNotBeAdded))
+            return
+        }
+        // ON_RESUME can start the same chat's reload before the picker callback runs.
+        val reloading = currentState.conversationBootstrapState == AiConversationBootstrapState.LOADING
+        if (currentState.isImportingAttachment || (!reloading && !canAddPendingAttachment(state = currentState))) {
+            showAttachmentImportAlert(context.textProvider.generalError(context.textProvider.selectedAttachmentNotAddedChatBusy))
+            return
+        }
+        val uploadedCount = currentState.pendingAttachments.count { it is AiChatAttachment.Binary }
+        if (uploadedCount + batch.items.size > aiChatMaximumUploadedAttachmentsPerMessage) {
+            showAttachmentImportAlert(context.textProvider.attachmentLimitAlert(AiChatAttachmentLimitViolation.TOO_MANY_UPLOADS))
+            context.scope.launch(Dispatchers.IO) {
+                for (item in batch.items) reportSelectionFailure(sizeBytes = item.sizeBytes())
+            }
             return
         }
         runtimeStateMutable.update { state ->
             state.copy(
                 isImportingAttachment = true,
+                attachmentImportAlert = null,
                 activeAlert = null,
                 errorMessage = ""
             )
@@ -308,51 +325,48 @@ internal class AiChatRuntime(
 
         lateinit var importJob: Deferred<Boolean>
         importJob = context.scope.async(start = CoroutineStart.LAZY) {
-            var unlandedAttachment: AiChatAttachment? = null
+            // Keep ownership outside withContext so cancellation on return also cleans up the copies.
+            val staged = mutableListOf<AiChatAttachment>()
+            var didLand = false
             try {
-                val attachment = withContext(Dispatchers.IO) {
-                    stageAttachment().also { staged ->
-                        unlandedAttachment = staged
+                withContext(Dispatchers.IO) {
+                    for (item in batch.items) {
+                        ensureActive()
+                        staged.add(item.stage())
                     }
                 }
-                if (landImportedAttachment(attachment = attachment)) {
-                    unlandedAttachment = null
-                    context.analytics.trackAiFileAttached(origin = AnalyticsFileOrigin.Chat, attachment = attachment)
-                    true
-                } else {
-                    showAlert(
-                        alert = context.textProvider.generalError(
-                            message = context.textProvider.selectedAttachmentCouldNotBeAdded
-                        )
-                    )
-                    false
+                didLand = landImportedAttachments(origin = currentState, batch = batch, attachments = staged)
+                if (didLand) {
+                    for (attachment in staged) {
+                        context.analytics.trackAiFileAttached(origin = AnalyticsFileOrigin.Chat, attachment = attachment)
+                        batch.photoEvents?.onAttached?.invoke()
+                    }
                 }
+                didLand
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (context.activeAttachmentImportJob !== importJob) {
                     return@async false
                 }
+                batch.photoEvents?.onFailure?.invoke(error)
                 val selection = error as? AiChatDocumentSelectionException
-                if (selection != null) {
-                    context.analytics.track(
-                        event = AnalyticsEvent.ChatFileUploadAttempted(
-                            outcome = AnalyticsChatFileUploadOutcome.SELECTION_FAILED,
-                            sizeBytes = selection.sizeBytes,
-                            screen = AnalyticsSurface.AI
-                        )
-                    )
-                }
-                showAlert(
-                    alert = aiAttachmentImportAlert(
-                        capability = AccessCapability.FILES,
-                        error = selection?.failure ?: error,
-                        textProvider = context.textProvider
-                    )
+                if (selection != null) reportSelectionFailure(sizeBytes = selection.sizeBytes)
+                val alert = aiAttachmentImportAlert(
+                    capability = if (batch.photoEvents != null) AccessCapability.PHOTOS else AccessCapability.FILES,
+                    error = selection?.failure ?: error,
+                    textProvider = context.textProvider
+                )
+                showAttachmentImportAlert(
+                    if (batch.items.size > 1 && alert is AiAlertState.GeneralError) {
+                        alert.copy(title = context.textProvider.attachmentBatchNotAdded)
+                    } else {
+                        alert
+                    }
                 )
                 false
             } finally {
-                deleteAiChatAttachmentStagedFiles(attachments = listOfNotNull(unlandedAttachment))
+                if (!didLand) deleteAiChatAttachmentStagedFiles(attachments = staged)
                 if (context.activeAttachmentImportJob === importJob) {
                     context.activeAttachmentImportJob = null
                     runtimeStateMutable.update { state ->
@@ -509,7 +523,8 @@ internal class AiChatRuntime(
 
     fun dismissAlert() {
         runtimeStateMutable.update { state ->
-            state.copy(activeAlert = null)
+            if (state.attachmentImportAlert != null) state.copy(attachmentImportAlert = null)
+            else state.copy(activeAlert = null)
         }
     }
 
@@ -841,40 +856,64 @@ internal class AiChatRuntime(
         return canManageAiDraftAttachments(state = state) && chatConfig.features.attachmentsEnabled
     }
 
-    /**
-     * Adds a finished import once the draft takes attachments again. The pick returns just before
-     * `ON_RESUME` reloads the chat, and the reload rebuilds the draft when it ends. Refuses when
-     * attachments were turned off meanwhile or an identity reset deleted the staged copy; an
-     * access-context change cancels the import instead.
-     */
-    private suspend fun landImportedAttachment(attachment: AiChatAttachment): Boolean {
-        fun canLandAttachment(state: AiChatRuntimeState): Boolean =
-            canManageAiDraftAttachments(state = state) ||
-                state.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE
+    private fun reportSelectionFailure(sizeBytes: Long?) {
+        context.analytics.track(
+            event = AnalyticsEvent.ChatFileUploadAttempted(
+                outcome = AnalyticsChatFileUploadOutcome.SELECTION_FAILED,
+                sizeBytes = sizeBytes,
+                screen = AnalyticsSurface.AI
+            )
+        )
+    }
 
-        var didLand = false
-        while (didLand.not()) {
-            val readyState = runtimeStateMutable.first(::canLandAttachment)
-            if (
-                !effectiveAiChatServerConfig(readyState.persistedState.lastKnownChatConfig).features.attachmentsEnabled ||
-                !isAiChatAttachmentStaged(attachment = attachment)
+    private fun ownsAttachmentImport(state: AiChatRuntimeState, batch: AiAttachmentImport): Boolean {
+        return batch.draftKey != null && batch.draftKey == state.attachmentDraftKey() &&
+            state.loadedAccessKey == context.activeAccessContext?.runtimeKey() && hasConsent()
+    }
+
+    // ON_RESUME can reload the draft while the picker result is staging. Append only after that reload.
+    private suspend fun landImportedAttachments(
+        origin: AiChatRuntimeState,
+        batch: AiAttachmentImport,
+        attachments: List<AiChatAttachment>
+    ): Boolean {
+        while (true) {
+            val state = runtimeStateMutable.first {
+                !ownsAttachmentImport(it, batch) || canManageAiDraftAttachments(it) ||
+                    it.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE ||
+                    it.conversationBootstrapState == AiConversationBootstrapState.FAILED
+            }
+            if (!ownsAttachmentImport(state, batch) || !canAddPendingAttachment(state) ||
+                state.importRequest != origin.importRequest || !attachments.all(::isAiChatAttachmentStaged)
             ) {
+                showAttachmentImportAlert(context.textProvider.generalError(context.textProvider.selectedAttachmentCouldNotBeAdded))
                 return false
             }
-            runtimeStateMutable.update { state ->
-                didLand = canLandAttachment(state = state)
-                if (didLand.not()) {
-                    return@update state
+            val combined = state.pendingAttachments + attachments
+            val violation = findAiChatAttachmentLimitViolation(combined)
+            if (violation != null) {
+                val alert = context.textProvider.attachmentLimitAlert(violation)
+                showAttachmentImportAlert(alert)
+                for (attachment in attachments) {
+                    reportSelectionFailure(sizeBytes = (attachment as? AiChatAttachment.Binary)?.sizeBytes)
                 }
-                state.copy(
-                    pendingAttachments = state.pendingAttachments + attachment,
-                    isImportingAttachment = false
-                )
+                if (violation == AiChatAttachmentLimitViolation.IMAGES_TOO_LARGE ||
+                    violation == AiChatAttachmentLimitViolation.FILE_TOO_LARGE
+                ) {
+                    batch.photoEvents?.onFailure?.invoke(AiAttachmentTooLargeUserException(alert.message, cause = null))
+                }
+                return false
+            }
+            val updated = state.copy(pendingAttachments = combined, isImportingAttachment = false)
+            if (runtimeStateMutable.compareAndSet(state, updated)) {
+                context.persistCurrentState()
+                return true
             }
         }
-        // Through the serialized state write: the reload that just ended also writes the draft, without it.
-        context.persistCurrentState()
-        return true
+    }
+
+    private fun showAttachmentImportAlert(alert: AiAlertState) {
+        runtimeStateMutable.update { state -> state.copy(attachmentImportAlert = alert) }
     }
 
     private fun showAttachmentNotAddedAlert() {
