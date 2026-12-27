@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val playInternalSandboxOffers: Boolean by rootProject.extra
+
 android {
     namespace = "com.flashcardsopensourceapp.data.local"
     compileSdk {
@@ -20,7 +22,11 @@ android {
     }
 
     buildTypes.configureEach {
-        val sandboxOffers = name == "debug" && providers.gradleProperty("NIBOMO_SANDBOX_OFFERS").orNull == "true"
+        val sandboxOffers = when (name) {
+            "debug" -> providers.gradleProperty("NIBOMO_SANDBOX_OFFERS").orNull == "true"
+            "release" -> playInternalSandboxOffers
+            else -> false
+        }
         buildConfigField("boolean", "NIBOMO_SANDBOX_OFFERS", sandboxOffers.toString())
     }
 

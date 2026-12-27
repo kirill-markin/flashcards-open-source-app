@@ -7,3 +7,18 @@ plugins {
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.sentry.android) apply false
 }
+
+// Only an explicit -P on this invocation may opt a signed bundle into sandbox quotes.
+val playInternalSandboxOffers by extra(
+    gradle.startParameter.projectProperties["NIBOMO_PLAY_INTERNAL_SANDBOX_OFFERS"] == "true"
+)
+if (playInternalSandboxOffers) {
+    if (gradle.startParameter.taskNames != listOf(":app:bundleRelease") ||
+        providers.environmentVariable("CI").isPresent || providers.environmentVariable("GITHUB_ACTIONS").isPresent
+    ) {
+        throw GradleException("NIBOMO_PLAY_INTERNAL_SANDBOX_OFFERS requires :app:bundleRelease alone outside CI.")
+    }
+    project(":app") {
+        layout.buildDirectory.set(layout.projectDirectory.dir("build/playInternal"))
+    }
+}

@@ -261,13 +261,52 @@ any account details in Play's private fields.
 
 ## Runtime and real-device acceptance gates
 
-The saved license tester configuration uses `RESPOND_NORMALLY`; verify its
-account matches the eventual device Google account. License testing does not
-itself grant track access. On the Play device, enroll that account in the internal track,
-and install its billing-enabled build from Play. Confirm the purchase sheet
-offers test payment instruments. Use Google's
-[billing testing guide and Play Billing Lab](https://developer.android.com/google/play/billing/test)
-for accelerated lifecycle scenarios.
+### Internal testing before cutover
+
+The app cannot identify a license tester before checkout. The sandbox switch
+requests only the new offer from `/me/ai-usage?offerEnvironment=sandbox` for
+guests and signed-in users. Play controls catalog availability and charges.
+The backend verifies the purchase environment from Play.
+
+For an authorized internal test, complete the [Android preflight](android-ci-cd.md)
+and use a clean local checkout. Supply the usual upload key inputs
+(`ANDROID_RELEASE_STORE_FILE`, `ANDROID_RELEASE_STORE_PASSWORD`,
+`ANDROID_RELEASE_KEY_ALIAS`, `ANDROID_RELEASE_KEY_PASSWORD`), a fresh
+`ANDROID_VERSION_CODE` and the [release Sentry inputs](../.github/workflows/android-release.yml).
+Run the following command outside CI from `apps/android/`.
+
+```sh
+./gradlew -PNIBOMO_PLAY_INTERNAL_SANDBOX_OFFERS=true :app:bundleRelease
+```
+
+Upload only `app/build/playInternal/outputs/bundle/release/app-release.aab` to
+the **internal testing** track restricted to dedicated license testers. Verify
+the audience before upload. Never promote this bundle or reuse its version code.
+The [command-line flag](https://docs.gradle.org/current/javadoc/org/gradle/StartParameter.html#getProjectProperties())
+cannot be enabled through `gradle.properties`. For local Debug only, use
+`./gradlew -PNIBOMO_SANDBOX_OFFERS=true :app:assembleDebug`.
+
+Verify each account is both a license tester (`RESPOND_NORMALLY`) and enrolled
+in the track. Install from Play with that account and confirm the version code.
+Check the purchasing account and [test payment instrument](https://developer.android.com/google/play/billing/test)
+on every purchase sheet. Stop if either is wrong. Purchases on a test track can
+incur real charges. Verify that Play reports each test order as a test purchase
+and that the backend records `sandbox`.
+
+Check the 100-message quote and immediate monthly charge. If Play withholds the
+draft annual plan or trial, leave the affected discovery, purchase and lifecycle
+checks pending until [authorized cutover](subscription-store-metadata.md#public-cutover).
+Never activate a plan or offer just to test it.
+
+### Final signed candidate
+
+Repeat the applicable checks below on the actual Play-delivered production
+candidate with a higher version code and no sandbox flag. Before cutover verify
+the monthly-only 1,000-message quote and eligible monthly trial without buying.
+Test purchases already grant new terms. After cutover verify 100 messages,
+immediate monthly billing and eligible annual trials, then complete outstanding
+gates with license testers and test instruments. Keep internal test evidence
+separate from candidate results.
 
 Use an Android 17/API 37 device and the final signed candidate. Record commit
 SHA, version code, AAB digest, track/release identifier, device/OS, test time,
