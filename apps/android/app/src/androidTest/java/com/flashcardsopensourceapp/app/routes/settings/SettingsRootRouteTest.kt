@@ -261,8 +261,7 @@ class SettingsRootRouteTest : FirebaseAppInstrumentationTimeoutTest() {
         composeRule.setContent {
             FlashcardsTheme {
                 TestSettingsRoute(
-                    onPreviewPremium = { clickedRows += "premium_preview" },
-                    onPreviewAiLimit = { clickedRows += "ai_limit_preview" },
+                    onPreviewOffer = { preview -> clickedRows += preview.name },
                     animationCount = testAnimationCount,
                     onOpenAnimations = {
                         clickedRows += "animations"

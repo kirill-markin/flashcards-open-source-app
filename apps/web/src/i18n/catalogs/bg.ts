@@ -151,8 +151,6 @@ const bgCatalog: TranslationCatalog = {
     close: "Затвори",
     back: "Назад",
     limitTitle: "Достигнат е лимитът за съобщения с ИИ",
-    previewOffer: "Преглед на офертата Premium",
-    previewAi: "Преглед на лимита за ИИ",
     previewNoPurchase: "Тестов режим: няма да бъде извършена покупка и няма да бъдете таксувани.",
     retryManually: "Върнете се в чата и изпратете съобщението отново, когато сте готови. Настройките на ключа се запазват автоматично.",
   },
@@ -757,6 +755,11 @@ const bgCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Тест",
     subtitle: "Скрити инструменти за тестване за този браузър.",
+    signedInFree: "Безплатен акаунт след вход",
+    cardsCreated: "Създадени са поне 5 карти",
+    withoutTrial: "Без безплатен пробен период",
+    activePreview: "5-минутен преглед",
+    expiredPreview: "Прегледът изтече",
     toolsGroupTitle: "Инструменти",
     animations: {
       title: "Анимации",

@@ -352,6 +352,11 @@
 "settings.thisDevice.installationId" = "معرف التثبيت";
 "settings.thisDevice.note.localOnly" = "ليست هناك حاجة لتسجيل الدخول لإنشاء بطاقات أو حفظ مجموعات أو مراجعة.";
 
+"settings.test.aiChat" = "دردشة الذكاء الاصطناعي";
+"settings.test.freeAccount" = "حساب مجاني";
+"settings.test.noTrial" = "بدون تجربة مجانية";
+"settings.test.styles" = "الأنماط";
+"settings.test.samplePrompt" = "أنشئ 5 بطاقات عن المشتقات.";
 "settings.test.title" = "اختبار";
 "settings.test.section.tools" = "الأدوات";
 "settings.test.animations" = "الرسوم المتحركة";

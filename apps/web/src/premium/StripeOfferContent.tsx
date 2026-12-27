@@ -26,10 +26,10 @@ type StripeOfferContentProps = Readonly<{
   onDismiss: () => void;
 }>;
 
-function ExampleCard({ changes }: Readonly<{ changes: StylePreview["changes"] | null }>): ReactElement {
+export function ExampleCard({ changes, isTestPreview }: Readonly<{ changes: StylePreview["changes"] | null; isTestPreview?: boolean }>): ReactElement {
   const { t } = useI18n();
   const { session } = useAppData();
-  const saved = changes === null ? undefined : session?.preferences;
+  const saved = changes === null || isTestPreview ? undefined : session?.preferences;
   const theme = useResolvedTheme(changes?.theme ?? (saved ? readThemeSelection(saved) : defaultAppTheme));
   const accent = changes?.accent_color ?? saved?.accentColor ?? defaultAccentColor;
   const textColor = changes?.accent_text_color ?? saved?.accentTextColor ?? defaultAccentTextColor;
@@ -91,10 +91,10 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
   const content = useRef<HTMLElement | null>(null);
   const purchasePending = useRef(false);
   const [countryOpen, setCountryOpen] = useState(false);
-  const countryDisabled = billing.busy && billing.status !== "loading";
   const [previewMessage, setPreviewMessage] = useState(false);
   const preview = request.reason !== "feature" && request.isTestPreview === true;
-  const guest = session?.profile.email === null;
+  const countryDisabled = preview || (billing.busy && billing.status !== "loading");
+  const guest = !preview && session?.profile.email === null;
   const ai = request.reason === "ai-limit" || request.entryPoint === "ai_limit" || request.entryPoint === "ai_low_balance";
   const styles = product === "styles";
   const alternative = styles ? "premium" : "styles";
@@ -113,7 +113,7 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
   const reason = styles ? offer?.styles?.salesUnavailableReason : offer?.checkoutUnavailableReason;
   const trialEligible = styles || guest ? null : offer?.trialEligible ?? null;
   const loading = isStripeOfferLoading(billing);
-  const canPurchase = isSessionVerified && !billing.busy && !loading && price !== null && (preview || selection !== null);
+  const canPurchase = (preview || isSessionVerified) && !billing.busy && !loading && price !== null && (preview || selection !== null);
   const guestPurchase = guest && !preview && !recovering && selection !== null && price !== null;
   const restoreBySignIn = guestPurchase && activeWorkspace !== null;
   const needsRetry = billing.error !== null || regional.error !== null || price === null;
@@ -125,7 +125,7 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
     }
   }, [preview, pending, guest, isSessionVerified, billing.busy, details, billing.error, billing.refresh]);
 
-  useStripePriceVisibility(content, product, ai, countryOpen ? undefined : selection?.setPriceVisible);
+  useStripePriceVisibility(content, product, ai, preview || countryOpen ? undefined : selection?.setPriceVisible);
 
   function chooseProduct(): void {
     if (purchasePending.current || !canPurchase) return;
@@ -146,7 +146,7 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
     && (offer === null || offer.styles !== null || request.product === "styles")));
   return <section ref={content} className="premium-offer" data-testid="stripe-offer">
     {!ai && !recovering ? <>
-      <ExampleCard changes={selectedStyleChanges(request.preview ?? null, continuation)} />
+      <ExampleCard isTestPreview={preview} changes={selectedStyleChanges(request.preview ?? null, continuation)} />
       {hasStyleSelection ? <StyleSelection preview={request.preview ?? null} continuation={continuation} /> : null}
     </> : null}
     {!styles && !recovering ? <ul className="premium-benefits">
@@ -181,7 +181,7 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
     </section>}
     {showAlternative ? (
       <button type="button" className="premium-plan-button premium-free-button" data-testid="premium-switch-product"
-        disabled={billing.busy && billing.status !== "loading"} onClick={() => onSwitch(alternative)}>
+        disabled={billing.busy && billing.status !== "loading"} onClick={() => { setPreviewMessage(false); onSwitch(alternative); }}>
         <span>{t(styles ? "paywall.stylesIncluded" : "paywall.stylesOnly")}</span>
         {alternativePrice !== null ? <strong><StripeAmount product={alternative} price={alternativePrice}>
           {styles ? t("stripe.offer.price", { price: alternativePrice }) : alternativePrice}
@@ -203,7 +203,7 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
         ) : <Link className="ghost-btn" to={workspacePath(settingsSubscriptionRoute)}
           onClick={onDismiss} data-testid="premium-subscription-settings">{t("premium.subscription")}</Link>}
       </div>
-      <StripeLegal />
+      <StripeLegal isTestPreview={preview || undefined} />
     </footer>
     {countryOpen ? <PriceCountry disabled={countryDisabled} onClose={() => setCountryOpen(false)} /> : null}
   </section>;

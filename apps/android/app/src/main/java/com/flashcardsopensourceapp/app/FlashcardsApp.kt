@@ -1074,17 +1074,11 @@ private fun ChatStudyResult(
         modifier = Modifier.onVisibilityChanged(minFractionVisible = 0.1f) { inView = it },
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(pluralStringResource(AiR.plurals.ai_cards_ready, count, count), modifier = Modifier.testTag("ai_cards_ready"))
-        Button(
-            onClick = {
-                if (isCurrent()) {
-                    chat.clearStudyResult()
-                    appGraph.appHandoffCoordinator.requestStudyReview(result.scope)
-                }
-            },
-            modifier = Modifier.testTag("ai_start_review")
-        ) {
-            Text(stringResource(AiR.string.ai_start_review))
+        StudyResultActions(count) {
+            if (isCurrent()) {
+                chat.clearStudyResult()
+                appGraph.appHandoffCoordinator.requestStudyReview(result.scope)
+            }
         }
 
         val window = LocalWindowInfo.current
@@ -1138,18 +1132,31 @@ private fun ChatStudyResult(
                 if (visible) confirmHint()
             }
         }
-        TextButton(
-            onClick = {
-                if (appGraph.premiumPresenter.reason == null && confirmHint()) {
-                    appGraph.analytics.track(AnalyticsEvent.PaywallHintTapped(offer))
-                    appGraph.premiumPresenter.showOffer(offer)
-                    confirmedHint.value = null
-                }
-            },
-            modifier = Modifier.testTag("ai_premium_hint").onVisibilityChanged(minFractionVisible = 0.9f) { visible = it }
+        StudyPremiumHint(
+            limit = limit,
+            modifier = Modifier.onVisibilityChanged(minFractionVisible = 0.9f) { visible = it }
         ) {
-            Text(pluralStringResource(AiR.plurals.ai_premium_monthly_messages, limit, limit))
+            if (appGraph.premiumPresenter.reason == null && confirmHint()) {
+                appGraph.analytics.track(AnalyticsEvent.PaywallHintTapped(offer))
+                appGraph.premiumPresenter.showOffer(offer)
+                confirmedHint.value = null
+            }
         }
+    }
+}
+
+@Composable
+internal fun StudyResultActions(count: Int, onReview: () -> Unit) {
+    Text(pluralStringResource(AiR.plurals.ai_cards_ready, count, count), modifier = Modifier.testTag("ai_cards_ready"))
+    Button(onClick = onReview, modifier = Modifier.testTag("ai_start_review")) {
+        Text(stringResource(AiR.string.ai_start_review))
+    }
+}
+
+@Composable
+internal fun StudyPremiumHint(limit: Int, modifier: Modifier, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.testTag("ai_premium_hint").then(modifier)) {
+        Text(pluralStringResource(AiR.plurals.ai_premium_monthly_messages, limit, limit))
     }
 }
 

@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Emmagatzematge";
 "settings.thisDevice.installationId" = "ID d'instal·lació";
 "settings.thisDevice.note.localOnly" = "No cal iniciar la sessió per crear targetes, desar baralles o repassar.";
+"settings.test.aiChat" = "Xat amb IA";
+"settings.test.freeAccount" = "Compte gratuït";
+"settings.test.noTrial" = "Sense prova gratuïta";
+"settings.test.styles" = "Estils";
+"settings.test.samplePrompt" = "Crea 5 targetes sobre derivades.";
 "settings.test.title" = "Prova";
 "settings.test.section.tools" = "Eines";
 "settings.test.animations" = "Animacions";

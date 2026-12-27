@@ -46,7 +46,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-private const val previewDurationMillis = 300_000L
+internal const val previewDurationMillis = 300_000L
 
 internal data class StyleSelection(
     val theme: ThemeChoice,
@@ -505,7 +505,7 @@ internal class StylePreview(
     }
 }
 
-private fun secondsLeft(millis: Long): Int = ((millis.coerceAtLeast(0) + 999) / 1_000).toInt()
+internal fun secondsLeft(millis: Long): Int = ((millis.coerceAtLeast(0) + 999) / 1_000).toInt()
 private fun ownerKey(apiBaseUrl: String, userId: String): String = "$apiBaseUrl|$userId"
 
 private class PreviewStorage(directory: File) {

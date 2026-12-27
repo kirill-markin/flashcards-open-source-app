@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Lagring";
 "settings.thisDevice.installationId" = "Installasjons-ID";
 "settings.thisDevice.note.localOnly" = "Du trenger ikke å logge inn for å opprette kort, lagre kortstokker eller repetere.";
+"settings.test.aiChat" = "KI-chat";
+"settings.test.freeAccount" = "Gratiskonto";
+"settings.test.noTrial" = "Uten gratis prøveperiode";
+"settings.test.styles" = "Stiler";
+"settings.test.samplePrompt" = "Lag 5 kort om derivasjon.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Verktøy";
 "settings.test.animations" = "Animasjoner";

@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "నిల్వ";
 "settings.thisDevice.installationId" = "ఇన్‌స్టాలేషన్ ID";
 "settings.thisDevice.note.localOnly" = "కార్డులు సృష్టించడానికి, డెక్‌లను సేవ్ చేయడానికి లేదా పునశ్చరణ చేయడానికి లాగిన్ అవసరం లేదు.";
+"settings.test.aiChat" = "AI చాట్";
+"settings.test.freeAccount" = "ఉచిత ఖాతా";
+"settings.test.noTrial" = "ఉచిత ట్రయల్ లేకుండా";
+"settings.test.styles" = "శైలులు";
+"settings.test.samplePrompt" = "అవకలనం గురించి 5 కార్డులు తయారు చేయి.";
 "settings.test.title" = "పరీక్ష";
 "settings.test.section.tools" = "సాధనాలు";
 "settings.test.animations" = "యానిమేషన్‌లు";

@@ -352,6 +352,11 @@
 "settings.thisDevice.installationId" = "安裝 ID";
 "settings.thisDevice.note.localOnly" = "無需登入即可建立卡片、儲存牌組或複習。";
 
+"settings.test.aiChat" = "AI 聊天";
+"settings.test.freeAccount" = "免費帳號";
+"settings.test.noTrial" = "無免費試用";
+"settings.test.styles" = "樣式";
+"settings.test.samplePrompt" = "建立 5 張關於導數的卡片。";
 "settings.test.title" = "測試";
 "settings.test.section.tools" = "工具";
 "settings.test.animations" = "動畫";

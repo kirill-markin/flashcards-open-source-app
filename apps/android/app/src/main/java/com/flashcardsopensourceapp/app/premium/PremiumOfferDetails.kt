@@ -32,13 +32,30 @@ internal fun premiumOfferDetails(
         renewal.formattedPrice.isBlank() || renewal.priceCurrencyCode.isBlank()
     ) return null
 
-    val price = renewal.formattedPrice
+    if (phases.size == 1 && offer.offerId == null) {
+        return monthlyOfferDetails(renewal.formattedPrice, resources, today, AnalyticsPurchaseOfferType.STANDARD)
+    }
+
+    val trial = phases.first()
+    if (phases.size != 2 || offer.offerId != googlePlayPremiumTrialOfferId ||
+        !googlePlaySubscriptionOfferHasFreeTrial(offer) || trial.billingCycleCount != 1 ||
+        trial.billingPeriod !in setOf("P7D", "P1W") || trial.priceCurrencyCode != renewal.priceCurrencyCode
+    ) return null
+    return monthlyOfferDetails(renewal.formattedPrice, resources, today, AnalyticsPurchaseOfferType.FREE_TRIAL)
+}
+
+internal fun monthlyOfferDetails(
+    price: String,
+    resources: Resources,
+    today: LocalDate,
+    offerType: AnalyticsPurchaseOfferType
+): PremiumOfferDetails {
     val monthly = resources.getString(
         R.string.premium_phase_recurring, price,
         resources.getQuantityString(R.plurals.premium_period_months, 1, 1)
     )
     val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(resources.configuration.locales[0])
-    if (phases.size == 1 && offer.offerId == null) {
+    if (offerType == AnalyticsPurchaseOfferType.STANDARD) {
         return PremiumOfferDetails(
             formattedPrice = price,
             price = monthly,
@@ -51,11 +68,6 @@ internal fun premiumOfferDetails(
         )
     }
 
-    val trial = phases.first()
-    if (phases.size != 2 || offer.offerId != googlePlayPremiumTrialOfferId ||
-        !googlePlaySubscriptionOfferHasFreeTrial(offer) || trial.billingCycleCount != 1 ||
-        trial.billingPeriod !in setOf("P7D", "P1W") || trial.priceCurrencyCode != renewal.priceCurrencyCode
-    ) return null
     return PremiumOfferDetails(
         formattedPrice = price,
         price = monthly,
@@ -68,3 +80,13 @@ internal fun premiumOfferDetails(
         offerType = AnalyticsPurchaseOfferType.FREE_TRIAL
     )
 }
+
+internal fun stylesOfferDetails(price: String, resources: Resources): PremiumOfferDetails =
+    PremiumOfferDetails(
+        formattedPrice = price,
+        price = price,
+        purchaseLabel = resources.getString(R.string.premium_buy_styles_lifetime, price),
+        chargeToday = null,
+        terms = resources.getString(R.string.premium_styles_one_time),
+        offerType = null
+    )

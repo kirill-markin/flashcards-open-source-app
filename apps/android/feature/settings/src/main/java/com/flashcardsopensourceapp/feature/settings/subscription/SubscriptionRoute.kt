@@ -120,3 +120,19 @@ private fun SubscriptionStatusCard(uiState: SubscriptionUiState) {
         )
     }
 }
+
+@Composable
+fun TestSubscriptionRoute(
+    entitlement: CloudEntitlement,
+    onManageSubscription: () -> Unit,
+    billingActions: @Composable () -> Unit,
+    onBack: () -> Unit
+) {
+    SubscriptionRoute(
+        uiState = makeSubscriptionUiState(entitlement, createSettingsStringResolver(LocalContext.current)),
+        onManageSubscription = onManageSubscription,
+        onPreviewPremium = onManageSubscription,
+        billingActions = billingActions,
+        onBack = onBack
+    )
+}

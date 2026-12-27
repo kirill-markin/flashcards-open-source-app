@@ -1431,6 +1431,10 @@ struct RootTabView: View {
             AccessPermissionDetailView(kind: kind)
         case .test:
             TestSettingsView()
+        case .testPreviews(let group):
+            TestPreviewList(group: group)
+        case .testReviewPrompts:
+            TestReviewPromptsView()
         case .testAnimations:
             TestAnimationsView()
         case .notificationDiagnostics:

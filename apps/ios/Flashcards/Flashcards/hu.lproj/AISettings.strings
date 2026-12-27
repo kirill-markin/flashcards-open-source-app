@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Tárhely";
 "settings.thisDevice.installationId" = "Telepítésazonosító";
 "settings.thisDevice.note.localOnly" = "Kártyák létrehozásához, paklik mentéséhez és ismétléshez nem kell bejelentkezned.";
+"settings.test.aiChat" = "AI-csevegés";
+"settings.test.freeAccount" = "Ingyenes fiók";
+"settings.test.noTrial" = "Ingyenes próbaidőszak nélkül";
+"settings.test.styles" = "Stílusok";
+"settings.test.samplePrompt" = "Készíts 5 kártyát a deriválásról.";
 "settings.test.title" = "Teszt";
 "settings.test.section.tools" = "Eszközök";
 "settings.test.animations" = "Animációk";

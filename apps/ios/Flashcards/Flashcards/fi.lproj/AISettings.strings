@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Tallennustila";
 "settings.thisDevice.installationId" = "Asennustunnus";
 "settings.thisDevice.note.localOnly" = "Korttien luominen, pakkojen tallentaminen ja kertaus eivät vaadi kirjautumista.";
+"settings.test.aiChat" = "Tekoälychat";
+"settings.test.freeAccount" = "Maksuton tili";
+"settings.test.noTrial" = "Ilman maksutonta kokeilua";
+"settings.test.styles" = "Tyylit";
+"settings.test.samplePrompt" = "Tee 5 korttia derivaatoista.";
 "settings.test.title" = "Testi";
 "settings.test.section.tools" = "Työkalut";
 "settings.test.animations" = "Animaatiot";

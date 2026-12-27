@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "साठवण";
 "settings.thisDevice.installationId" = "स्थापना ID";
 "settings.thisDevice.note.localOnly" = "कार्डे तयार करण्यासाठी, संच जतन करण्यासाठी किंवा उजळणीसाठी लॉगिन आवश्यक नाही.";
+"settings.test.aiChat" = "AI चॅट";
+"settings.test.freeAccount" = "मोफत खाते";
+"settings.test.noTrial" = "मोफत चाचणीशिवाय";
+"settings.test.styles" = "शैली";
+"settings.test.samplePrompt" = "विकलनावर ५ कार्डे तयार कर.";
 "settings.test.title" = "चाचणी";
 "settings.test.section.tools" = "साधने";
 "settings.test.animations" = "अ‍ॅनिमेशन";

@@ -151,8 +151,6 @@ export const jaCatalog = {
     close: "閉じる",
     back: "戻る",
     limitTitle: "AIメッセージの上限に達しました",
-    previewOffer: "Premiumオファーのプレビュー",
-    previewAi: "AI上限のプレビュー",
     previewNoPurchase: "テストモード：購入は行われず、料金も請求されません。",
     retryManually: "準備ができたらチャットに戻り、メッセージを再送信してください。キーの設定は自動保存されます。",
   },
@@ -757,6 +755,11 @@ export const jaCatalog = {
   settingsTest: {
     title: "テスト",
     subtitle: "このブラウザ用の非表示テストツールです。",
+    signedInFree: "無料アカウントでログイン中",
+    cardsCreated: "カードを5枚以上作成",
+    withoutTrial: "無料トライアルなし",
+    activePreview: "5分間のプレビュー",
+    expiredPreview: "プレビュー終了",
     toolsGroupTitle: "ツール",
     animations: {
       title: "アニメーション",

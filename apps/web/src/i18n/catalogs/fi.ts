@@ -151,8 +151,6 @@ const fiCatalog: TranslationCatalog = {
     close: "Sulje",
     back: "Takaisin",
     limitTitle: "Tekoälyviestien raja saavutettu",
-    previewOffer: "Premium-tarjouksen esikatselu",
-    previewAi: "Tekoälyrajan esikatselu",
     previewNoPurchase: "Testitila: ostosta ei tehdä eikä sinulta veloiteta mitään.",
     retryManually: "Palaa keskusteluun ja lähetä viesti uudelleen, kun olet valmis. Avaimen asetukset tallennetaan automaattisesti.",
   },
@@ -757,6 +755,11 @@ const fiCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Testi",
     subtitle: "Tämän selaimen piilotetut testaustyökalut.",
+    signedInFree: "Kirjautunut maksuttomalle tilille",
+    cardsCreated: "Luotu vähintään 5 korttia",
+    withoutTrial: "Ilman maksutonta kokeilua",
+    activePreview: "5 minuutin esikatselu",
+    expiredPreview: "Esikatselu päättyi",
     toolsGroupTitle: "Työkalut",
     animations: {
       title: "Animaatiot",

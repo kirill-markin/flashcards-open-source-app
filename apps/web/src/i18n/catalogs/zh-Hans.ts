@@ -151,8 +151,6 @@ export const zhHansCatalog = {
     close: "关闭",
     back: "返回",
     limitTitle: "已达到 AI 消息上限",
-    previewOffer: "预览 Premium 方案",
-    previewAi: "预览 AI 上限",
     previewNoPurchase: "测试模式：不会进行购买，也不会向你收费。",
     retryManually: "准备好后，返回聊天并重新发送消息。密钥设置会自动保存。",
   },
@@ -757,6 +755,11 @@ export const zhHansCatalog = {
   settingsTest: {
     title: "测试",
     subtitle: "此浏览器的隐藏测试工具。",
+    signedInFree: "已登录免费账户",
+    cardsCreated: "已创建至少 5 张卡片",
+    withoutTrial: "无免费试用",
+    activePreview: "预览 5 分钟",
+    expiredPreview: "预览已结束",
     toolsGroupTitle: "工具",
     animations: {
       title: "动画",

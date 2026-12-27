@@ -47,7 +47,7 @@
     <string name="settings_share_app_chooser_title">Nibomo ସେୟାର୍ କରନ୍ତୁ</string>
     <string name="settings_share_app_text">Nibomo ସହ ପଢ଼ନ୍ତୁ। ଆପଣଙ୍କ କାର୍ଡ iOS, Android ଓ ୱେବ୍‌ରେ ଉପଲବ୍ଧ ରହେ।</string>
     <string name="settings_root_test_title">ପରୀକ୍ଷଣ</string>
-    <string name="settings_root_test_summary">୩ଟି ବିକଳ୍ପ</string>
+    <string name="settings_root_test_summary">ପୂର୍ବଦୃଶ୍ୟ ଓ ନିଦାନ</string>
     <string name="settings_review_reminders_title">ନୋଟିଫିକେସନ୍</string>
     <string name="settings_review_reminders_summary">ଏହି ଡିଭାଇସ୍‌ରେ ପଢ଼ିବାର ନୋଟିଫିକେସନ୍</string>
     <string name="settings_review_animations_title">ଅଭ୍ୟାସ ଆନିମେସନ୍</string>
@@ -162,6 +162,27 @@
     <string name="settings_test_mode_enabled_message">ପରୀକ୍ଷଣ ସଂସ୍କରଣ ଚାଲୁ ହେଲା।</string>
     <string name="settings_test_mode_disabled_message">ପରୀକ୍ଷଣ ସଂସ୍କରଣ ବନ୍ଦ ହେଲା।</string>
     <string name="settings_test_title">ପରୀକ୍ଷଣ</string>
+    <string name="settings_test_previews">ପୂର୍ବଦୃଶ୍ୟ</string>
+    <string name="settings_test_ai_chat">AI ଚାଟ୍</string>
+    <string name="settings_test_styles">ଶୈଳୀ</string>
+    <string name="settings_test_one_left">ଆଉ ଗୋଟିଏ ମେସେଜ୍ ବାକି ଅଛି</string>
+    <string name="settings_test_guest_limit">ଅତିଥିଙ୍କ ସୀମା ଶେଷ · ସାଇନ୍ ଇନ୍ କରନ୍ତୁ</string>
+    <string name="settings_test_free_limit">ମାଗଣା ଆକାଉଣ୍ଟର ସୀମା ଶେଷ · ଅପଗ୍ରେଡ୍ କରନ୍ତୁ</string>
+    <string name="settings_test_premium_limit">ପ୍ରିମିୟମ୍ ସୀମା ଶେଷ · ଅନ୍ୟ ବିକଳ୍ପ</string>
+    <string name="settings_test_cards_created">୫ କିମ୍ବା ଅଧିକ କାର୍ଡ ତିଆରି ହୋଇଛି · ପ୍ରିମିୟମ୍ ପରାମର୍ଶ</string>
+    <string name="settings_test_with_trial">ମାଗଣା ଟ୍ରାଏଲ୍ ସହିତ</string>
+    <string name="settings_test_without_trial">ଟ୍ରାଏଲ୍ ବିନା</string>
+    <string name="settings_test_styles_upgrade">ଆଜୀବନ ଶୈଳୀ କିଣିବା ପରେ ଅପଗ୍ରେଡ୍</string>
+    <string name="settings_test_subscription">ସକ୍ରିୟ ସବସ୍କ୍ରିପ୍ସନ୍</string>
+    <string name="settings_test_active_style">ପାଞ୍ଚ ମିନିଟ୍‌ର ପୂର୍ବଦୃଶ୍ୟ</string>
+    <string name="settings_test_expired_style">ପୂର୍ବଦୃଶ୍ୟ ଶେଷ ହୋଇଛି</string>
+    <string name="settings_test_buy_style">ଥରକେ କିଣନ୍ତୁ</string>
+    <string name="settings_test_hard_reminder">“କଠିନ” କିପରି ବ୍ୟବହାର କରିବେ</string>
+    <string name="settings_test_notification_dialog">ବିଜ୍ଞପ୍ତି · ଅନୁମତି ଡାଏଲଗ୍</string>
+    <string name="settings_test_notification_settings">ବିଜ୍ଞପ୍ତି · ସେଟିଂସ୍ ଖୋଲନ୍ତୁ</string>
+    <string name="settings_test_guest_sign_in">ଅତିଥି ସାଇନ୍ ଇନ୍</string>
+    <string name="settings_test_draft">ସୌରମଣ୍ଡଳ ବିଷୟରେ ପାଞ୍ଚଟି କାର୍ଡ ତିଆରି କରନ୍ତୁ।</string>
+    <string name="settings_test_notice">ଏହା କେବଳ ଏକ ପୂର୍ବଦୃଶ୍ୟ। କିଛି ବଦଳିବ ନାହିଁ।</string>
     <string name="settings_test_tools_section">ଟୁଲ୍</string>
     <string name="settings_test_animations_title">ଆନିମେସନ୍</string>
     <string name="settings_test_technical_error_title">ବୈଷୟିକ ତ୍ରୁଟି ସନ୍ଦେଶ</string>
@@ -794,8 +815,6 @@
         <item quantity="one">%d ଘଣ୍ଟା</item>
         <item quantity="other">%d ଘଣ୍ଟା</item>
     </plurals>
-    <string name="settings_premium_preview">ପ୍ରିମିୟମ୍‌ର ପୂର୍ବଦୃଶ୍ୟ</string>
-    <string name="settings_ai_limit_preview">AI ମେସେଜ୍ ସୀମାର ପୂର୍ବଦୃଶ୍ୟ</string>
     <string name="settings_theme_title">ଥିମ୍</string>
     <string name="settings_theme_dark">ଗାଢ଼</string>
     <string name="settings_theme_light">ହାଲୁକା</string>

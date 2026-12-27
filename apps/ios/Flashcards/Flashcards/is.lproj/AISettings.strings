@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Geymsla";
 "settings.thisDevice.installationId" = "Uppsetningarauðkenni";
 "settings.thisDevice.note.localOnly" = "Engin innskráning þarf til að búa til spjöld, vista stokka eða rifja upp.";
+"settings.test.aiChat" = "Spjall við gervigreind";
+"settings.test.freeAccount" = "Ókeypis reikningur";
+"settings.test.noTrial" = "Án ókeypis prufutímabils";
+"settings.test.styles" = "Stílar";
+"settings.test.samplePrompt" = "Búðu til 5 spjöld um afleiður.";
 "settings.test.title" = "Prófun";
 "settings.test.section.tools" = "Verkfæri";
 "settings.test.animations" = "Hreyfimyndir";

@@ -57,4 +57,26 @@
         <item quantity="many">%1$d messages d’IA restants</item>
         <item quantity="other">%1$d messages d’IA restants</item>
     </plurals>
+    <string name="settings_root_test_summary">Aperçus et diagnostics</string>
+    <string name="settings_test_previews">Aperçus</string>
+    <string name="settings_test_ai_chat">Clavardage avec l’IA</string>
+    <string name="settings_test_styles">Styles</string>
+    <string name="settings_test_one_left">Il reste un message</string>
+    <string name="settings_test_guest_limit">Limite du mode invité atteinte · Se connecter</string>
+    <string name="settings_test_free_limit">Limite du compte gratuit atteinte · Passer à Premium</string>
+    <string name="settings_test_premium_limit">Limite de Premium atteinte · Autres options</string>
+    <string name="settings_test_cards_created">5 cartes ou plus créées · Suggestion Premium</string>
+    <string name="settings_test_with_trial">Avec essai gratuit</string>
+    <string name="settings_test_without_trial">Sans essai gratuit</string>
+    <string name="settings_test_styles_upgrade">Passer à Premium après l’achat des styles à vie</string>
+    <string name="settings_test_subscription">Abonnement actif</string>
+    <string name="settings_test_active_style">Aperçu de cinq minutes</string>
+    <string name="settings_test_expired_style">Aperçu terminé</string>
+    <string name="settings_test_buy_style">Achat unique</string>
+    <string name="settings_test_hard_reminder">Comment utiliser « Difficile »</string>
+    <string name="settings_test_notification_dialog">Notifications · Demande d’autorisation</string>
+    <string name="settings_test_notification_settings">Notifications · Ouvrir les paramètres</string>
+    <string name="settings_test_guest_sign_in">Connexion en mode invité</string>
+    <string name="settings_test_draft">Crée cinq cartes sur le système solaire.</string>
+    <string name="settings_test_notice">Ceci est un aperçu. Rien ne sera modifié.</string>
 </resources>

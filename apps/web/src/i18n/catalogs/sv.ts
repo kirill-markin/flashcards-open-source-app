@@ -151,8 +151,6 @@ const svCatalog: TranslationCatalog = {
     close: "Stäng",
     back: "Tillbaka",
     limitTitle: "Gränsen för AI-meddelanden har nåtts",
-    previewOffer: "Förhandsvisa Premium-erbjudandet",
-    previewAi: "Förhandsvisa AI-gränsen",
     previewNoPurchase: "Testläge: inget köp görs och du debiteras inte.",
     retryManually: "Gå tillbaka till chatten och skicka ditt meddelande igen när du är redo. Dina nyckelinställningar sparas automatiskt.",
   },
@@ -757,6 +755,11 @@ const svCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Dolda testverktyg för den här webbläsaren.",
+    signedInFree: "Inloggad med gratiskonto",
+    cardsCreated: "Minst 5 kort skapade",
+    withoutTrial: "Utan kostnadsfri provperiod",
+    activePreview: "Förhandsvisning i 5 minuter",
+    expiredPreview: "Förhandsvisningen har löpt ut",
     toolsGroupTitle: "Verktyg",
     animations: {
       title: "Animationer",

@@ -14,6 +14,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.flashcardsopensourceapp.app.analytics.analyticsMediaUploadFailureReason
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.premium.PremiumPresenter
+import com.flashcardsopensourceapp.app.premium.premiumPresentation
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.app.navigation.AiDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
@@ -289,7 +290,7 @@ internal fun NavGraphBuilder.registerAiNavGraph(
                 navController.navigate(route = SettingsAccountStatusDestination.route)
             },
             onViewPremium = if (lowBalance) {
-                { premiumPresenter.showOfferPreview(AnalyticsPaywallEntryPoint.AI_LOW_BALANCE) }
+                { premiumPresenter.showOffer(premiumPresentation(AnalyticsPaywallEntryPoint.AI_LOW_BALANCE)) }
             } else limitOptions?.let { refusal -> { premiumPresenter.showAiLimit(refusal) } },
             onDismissErrorMessage = aiViewModel::dismissErrorMessage,
             onDismissAlert = aiViewModel::dismissAlert,

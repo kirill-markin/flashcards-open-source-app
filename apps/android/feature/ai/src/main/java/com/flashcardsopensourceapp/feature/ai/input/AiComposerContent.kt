@@ -82,6 +82,7 @@ import com.flashcardsopensourceapp.feature.ai.aiComposerSendButtonTag
 import com.flashcardsopensourceapp.feature.ai.aiComposerSuggestionPrefixTag
 import com.flashcardsopensourceapp.feature.ai.aiComposerSuggestionRowTag
 import com.flashcardsopensourceapp.feature.ai.input.dictationStatusLabel
+import com.flashcardsopensourceapp.feature.ai.runtime.makeInitialAiUiState
 import com.flashcardsopensourceapp.feature.ai.strings.aiTextProvider
 import com.flashcardsopensourceapp.feature.ai.ui.RepairStatusCard
 import kotlinx.coroutines.flow.first
@@ -569,4 +570,41 @@ private fun cardAttachmentTextFormatter(): (String) -> String {
             )
         }
     }
+}
+
+@Composable
+fun TestAiComposer(
+    draft: String,
+    remaining: Int,
+    isLinked: Boolean,
+    onViewPremium: () -> Unit,
+    onSend: () -> Unit
+) {
+    val context = LocalContext.current
+    val state = remember(context, draft, remaining, isLinked) {
+        makeInitialAiUiState(hasConsent = true, textProvider = aiTextProvider(context)).copy(
+            isLinked = isLinked,
+            isConversationReady = true,
+            isConversationLoading = false,
+            draftMessage = draft,
+            canSend = true,
+            remainingAiMessagesNotice = remaining
+        )
+    }
+    AiComposer(
+        uiState = state,
+        onViewPremium = onViewPremium,
+        onSendMessage = onSend,
+        onDraftMessageChange = {},
+        onComposerFocusApplied = {},
+        onApplyComposerSuggestion = {},
+        onCancelStreaming = {},
+        onRemovePendingAttachment = {},
+        onCancelAttachmentImport = {},
+        onOpenAttachmentMenu = {},
+        onToggleDictation = {},
+        onComposerDragHoverChange = {},
+        onAttachContentUris = {},
+        modifier = Modifier.testTag("test_chat_composer")
+    )
 }

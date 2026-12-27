@@ -588,7 +588,7 @@ export function SettingsScreen(): ReactElement {
             <SettingsNavigationCard
               title={t("settingsTest.title")}
               description={t("settingsTest.subtitle")}
-              value={t("settingsHome.test.value")}
+              value={null}
               to={workspacePath(settingsTestRoute)}
               testId="settings-row-test"
             />

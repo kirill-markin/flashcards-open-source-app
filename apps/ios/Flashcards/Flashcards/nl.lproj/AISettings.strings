@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Opslag";
 "settings.thisDevice.installationId" = "Installatie-ID";
 "settings.thisDevice.note.localOnly" = "Je hoeft niet in te loggen om kaarten te maken, kaartensets op te slaan of te herhalen.";
+"settings.test.aiChat" = "AI-chat";
+"settings.test.freeAccount" = "Gratis account";
+"settings.test.noTrial" = "Zonder gratis proefperiode";
+"settings.test.styles" = "Stijlen";
+"settings.test.samplePrompt" = "Maak 5 kaarten over afgeleiden.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Hulpmiddelen";
 "settings.test.animations" = "Animaties";

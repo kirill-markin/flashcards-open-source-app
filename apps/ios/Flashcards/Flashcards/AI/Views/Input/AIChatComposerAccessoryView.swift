@@ -657,25 +657,7 @@ extension AIChatView {
         VStack(alignment: .leading, spacing: 4) {
             switch notice {
             case .oneLeft:
-                Text(PremiumCopy.oneMessageLeft)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
-                if let entitlement = self.flashcardsStore.cloudEntitlement, entitlement.canPurchasePremium,
-                   self.flashcardsStore.currentAIMonthlyUsage?.premiumAccountKind == nil,
-                   let identity = try? self.flashcardsStore.appleBillingIdentity() {
-                    Button {
-                        self.premiumPresenter.present(
-                            reason: .premiumFeature(requiredTierRank: premiumTierRank),
-                            analyticsEntryPoint: .aiLowBalance,
-                            entitlement: entitlement,
-                            identity: identity
-                        )
-                    } label: {
-                        Text(aiSettingsLocalized("premium.offer.view", "View Premium"))
-                            .frame(minHeight: appMinimumTouchTarget)
-                    }
-                    .accessibilityIdentifier(UITestIdentifier.aiLowBalancePremiumButton)
-                }
+                AIChatOneLeftNotice(openPremium: self.lowBalanceOffer)
             case .unavailable(let reason):
                 switch reason {
                 case .guest(let canSignIn):
@@ -695,19 +677,12 @@ extension AIChatView {
                     Text(aiChatCustomUnavailableMessage)
                         .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
                 }
-            case .exhausted, .refusal:
-                if case .exhausted(let reset) = notice {
-                    Text(premiumAILimitTitle())
-                        .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
-                    Text(PremiumCopy.resetDate(reset))
-                        .foregroundStyle(.secondary)
-                }
-                Button(action: self.presentChatLimit) {
-                    Text(PremiumCopy.resumeChat)
-                        .frame(minHeight: appMinimumTouchTarget)
-                }
-                .disabled(self.chatStore.activeAttachmentTransferCount > 0 || self.chatStore.quotaSignIn != nil)
-                .accessibilityIdentifier("ai.limitOptionsButton")
+            case .exhausted(let reset):
+                AIChatLimitNotice(reset: reset, openLimit: self.presentChatLimit)
+                    .disabled(self.chatStore.activeAttachmentTransferCount > 0 || self.chatStore.quotaSignIn != nil)
+            case .refusal:
+                AIChatLimitNotice(reset: nil, openLimit: self.presentChatLimit)
+                    .disabled(self.chatStore.activeAttachmentTransferCount > 0 || self.chatStore.quotaSignIn != nil)
             }
         }
         .font(.footnote)
@@ -723,6 +698,18 @@ extension AIChatView {
                   self.flashcardsStore.currentAIMonthlyUsage?.monthEndsAt == end else { return }
             self.flashcardsStore.invalidateAIUsage()
             self.refreshAIUsage()
+        }
+    }
+
+    private var lowBalanceOffer: (() -> Void)? {
+        guard let entitlement = self.flashcardsStore.cloudEntitlement, entitlement.canPurchasePremium,
+              self.flashcardsStore.currentAIMonthlyUsage?.premiumAccountKind == nil,
+              let identity = try? self.flashcardsStore.appleBillingIdentity() else { return nil }
+        return {
+            self.premiumPresenter.present(
+                reason: .premiumFeature(requiredTierRank: premiumTierRank),
+                analyticsEntryPoint: .aiLowBalance, entitlement: entitlement, identity: identity
+            )
         }
     }
 
@@ -757,5 +744,41 @@ extension AIChatView {
 
     var composerTextFieldDisabled: Bool {
         self.chatStore.canEditDraftText == false
+    }
+}
+
+struct AIChatOneLeftNotice: View {
+    let openPremium: (() -> Void)?
+
+    var body: some View {
+        Text(PremiumCopy.oneMessageLeft)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
+        if let openPremium {
+            Button(action: openPremium) {
+                Text(aiSettingsLocalized("premium.offer.view", "View Premium"))
+                    .frame(minHeight: appMinimumTouchTarget)
+            }
+            .accessibilityIdentifier(UITestIdentifier.aiLowBalancePremiumButton)
+        }
+    }
+}
+
+struct AIChatLimitNotice: View {
+    let reset: Date?
+    let openLimit: () -> Void
+
+    var body: some View {
+        if let reset {
+            Text(premiumAILimitTitle())
+                .accessibilityIdentifier(UITestIdentifier.aiRemainingMessagesNotice)
+            Text(PremiumCopy.resetDate(reset))
+                .foregroundStyle(.secondary)
+        }
+        Button(action: self.openLimit) {
+            Text(PremiumCopy.resumeChat)
+                .frame(minHeight: appMinimumTouchTarget)
+        }
+        .accessibilityIdentifier("ai.limitOptionsButton")
     }
 }

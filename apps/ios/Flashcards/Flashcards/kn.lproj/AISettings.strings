@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "ಸಂಗ್ರಹಣೆ";
 "settings.thisDevice.installationId" = "ಸ್ಥಾಪನೆ ID";
 "settings.thisDevice.note.localOnly" = "ಕಾರ್ಡ್ ರಚಿಸಲು, ಡೆಕ್ ಉಳಿಸಲು ಅಥವಾ ಪುನರಾವರ್ತಿಸಲು ಲಾಗಿನ್ ಅಗತ್ಯವಿಲ್ಲ.";
+"settings.test.aiChat" = "AI ಚಾಟ್";
+"settings.test.freeAccount" = "ಉಚಿತ ಖಾತೆ";
+"settings.test.noTrial" = "ಉಚಿತ ಪ್ರಯೋಗವಿಲ್ಲದೆ";
+"settings.test.styles" = "ಶೈಲಿಗಳು";
+"settings.test.samplePrompt" = "ಅವಕಲನದ ಬಗ್ಗೆ 5 ಕಾರ್ಡ್‌ಗಳನ್ನು ರಚಿಸಿ.";
 "settings.test.title" = "ಪರೀಕ್ಷೆ";
 "settings.test.section.tools" = "ಪರಿಕರಗಳು";
 "settings.test.animations" = "ಅನಿಮೇಶನ್‌ಗಳು";

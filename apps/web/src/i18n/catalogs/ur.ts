@@ -151,8 +151,6 @@ const urCatalog: TranslationCatalog = {
     close: "بند کریں",
     back: "واپس",
     limitTitle: "AI پیغامات کی حد پوری ہو گئی",
-    previewOffer: "Premium پیشکش کا پیش منظر",
-    previewAi: "AI حد کا پیش منظر",
     previewNoPurchase: "ٹیسٹ موڈ: کوئی خریداری نہیں ہوگی اور آپ سے کوئی رقم وصول نہیں کی جائے گی۔",
     retryManually: "چیٹ میں واپس جائیں اور تیار ہونے پر اپنا پیغام دوبارہ بھیجیں۔ آپ کی کلید کی ترتیبات خودکار طور پر محفوظ ہوتی ہیں۔",
   },
@@ -757,6 +755,11 @@ const urCatalog: TranslationCatalog = {
   settingsTest: {
     title: "آزمائش",
     subtitle: "اس براؤزر کے لیے پوشیدہ آزمائشی ٹولز۔",
+    signedInFree: "مفت اکاؤنٹ میں سائن ان ہے",
+    cardsCreated: "کم از کم 5 کارڈ بنائے گئے",
+    withoutTrial: "مفت آزمائش کے بغیر",
+    activePreview: "5 منٹ کا پیش منظر",
+    expiredPreview: "پیش منظر ختم ہو گیا",
     toolsGroupTitle: "ٹولز",
     animations: {
       title: "اینیمیشنز",

@@ -151,8 +151,6 @@ const arCatalog: TranslationCatalog = {
     close: "إغلاق",
     back: "رجوع",
     limitTitle: "تم بلوغ حد رسائل الذكاء الاصطناعي",
-    previewOffer: "معاينة عرض Premium",
-    previewAi: "معاينة حد الذكاء الاصطناعي",
     previewNoPurchase: "وضع الاختبار: لن يتم إجراء أي عملية شراء ولن تُفرض عليك أي رسوم.",
     retryManually: "عُد إلى المحادثة وأرسل رسالتك مجددًا عندما تكون مستعدًا. تُحفظ إعدادات مفتاحك تلقائيًا.",
   },
@@ -757,6 +755,11 @@ const arCatalog: TranslationCatalog = {
   settingsTest: {
     title: "اختبار",
     subtitle: "أدوات اختبار مخفية لهذا المتصفح.",
+    signedInFree: "حساب مجاني مسجّل الدخول",
+    cardsCreated: "تم إنشاء 5 بطاقات أو أكثر",
+    withoutTrial: "بدون تجربة مجانية",
+    activePreview: "معاينة لمدة 5 دقائق",
+    expiredPreview: "انتهت المعاينة",
     toolsGroupTitle: "الأدوات",
     animations: {
       title: "الرسوم المتحركة",

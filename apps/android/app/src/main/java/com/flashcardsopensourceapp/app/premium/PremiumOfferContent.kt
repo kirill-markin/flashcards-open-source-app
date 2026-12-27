@@ -48,7 +48,7 @@ import java.text.NumberFormat
 @Composable
 internal fun PremiumOfferHeading(reason: PremiumReason) {
     val title = when {
-        reason is PremiumReason.AiLimit || reason == PremiumReason.AiLimitPreview -> R.string.premium_chat_heading
+        reason.paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LIMIT -> R.string.premium_chat_heading
         reason is PremiumReason.Feature -> SettingsR.string.settings_style_preview_keep
         reason.paywallEntryPoint == AnalyticsPaywallEntryPoint.CHAT_RESULT -> R.string.premium_next_lecture_heading
         else -> R.string.premium_notes_heading

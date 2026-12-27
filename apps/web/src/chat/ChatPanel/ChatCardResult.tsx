@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { track } from "../../analytics";
 import { useAppData } from "../../appData";
@@ -25,7 +25,6 @@ function ChatResultHint({ anchor, createdCardCount, consumeHintAttempt, isReques
   const { reserve, isBusy, confirmHint, premiumAiMonthlyMessages: allowance, hasConsentPrompt } = paywall;
   const blocked = isRequestingPermission || hasConsentPrompt || allowance === null;
   const present = usePremiumPresenter();
-  const { messages, formatPluralMessage } = useI18n();
   const [claim, setClaim] = useState<PaywallReservation | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const confirmed = useRef(false);
@@ -97,18 +96,28 @@ function ChatResultHint({ anchor, createdCardCount, consumeHintAttempt, isReques
 
   if (claim === null || allowance === null || (blocked && !confirmed.current)) return null;
   return (
-    <button ref={button} className="ghost-btn" type="button" data-testid="chat-result-premium"
-      onClick={() => {
-        if (isBusy() || !confirmVisible()) return;
-        const { presentationId, contentVersion } = claim.presentation;
-        if (canCollectPaywallAnalytics()) {
-          track({ name: "paywall_hint_tapped", screen: "ai", entryPoint: "chat_result", presentationId, contentVersion });
-        }
-        if (present?.({ reason: "offer", entryPoint: "chat_result", presentation: claim.presentation }) === "presented") {
-          anchor.current?.focus({ preventScroll: true });
-          setClaim(null);
-        }
-      }}>
+    <ChatResultHintButton button={button} allowance={allowance} onClick={() => {
+      if (isBusy() || !confirmVisible()) return;
+      const { presentationId, contentVersion } = claim.presentation;
+      if (canCollectPaywallAnalytics()) {
+        track({ name: "paywall_hint_tapped", screen: "ai", entryPoint: "chat_result", presentationId, contentVersion });
+      }
+      if (present?.({ reason: "offer", entryPoint: "chat_result", presentation: claim.presentation }) === "presented") {
+        anchor.current?.focus({ preventScroll: true });
+        setClaim(null);
+      }
+    }} />
+  );
+}
+
+export function ChatResultHintButton({ button, allowance, onClick }: Readonly<{
+  button?: RefObject<HTMLButtonElement | null>;
+  allowance: number;
+  onClick: () => void;
+}>): ReactElement {
+  const { messages, formatPluralMessage } = useI18n();
+  return (
+    <button ref={button} className="ghost-btn" type="button" data-testid="chat-result-premium" onClick={onClick}>
       {formatPluralMessage(allowance, messages.paywall.premiumMessages)}
     </button>
   );
@@ -121,7 +130,6 @@ export function ChatCardResult({ isRequestingPermission }: Readonly<{ isRequesti
   const { activeWorkspace, session, isSessionVerified } = useAppData();
   const { currentSessionId, messages, runState, isHistoryLoaded } = useChatSession();
   const { setIsOpen } = useChatLayout();
-  const { t, messages: copy, formatPluralMessage } = useI18n();
   const paywall = useReviewPaywallPresenter();
   const workspacePath = useWorkspacePath();
   const location = useLocation();
@@ -141,14 +149,28 @@ export function ChatCardResult({ isRequestingPermission }: Readonly<{ isRequesti
   };
 
   return (
+    <ChatCardResultView anchor={anchor} createdCardCount={result.createdCardCount} startReview={startReview}>
+      {paywall === null ? null : (
+        <ChatResultHint key={result.runId} anchor={anchor} createdCardCount={result.createdCardCount}
+          consumeHintAttempt={context.consumeHintAttempt} isRequestingPermission={isRequestingPermission} paywall={paywall} />
+      )}
+    </ChatCardResultView>
+  );
+}
+
+export function ChatCardResultView({ anchor, createdCardCount, startReview, children }: Readonly<{
+  anchor?: RefObject<HTMLButtonElement | null>;
+  createdCardCount: number;
+  startReview: () => void;
+  children: ReactNode;
+}>): ReactElement {
+  const { t, messages, formatPluralMessage } = useI18n();
+  return (
     <section className="chat-msg chat-msg-assistant" data-testid="chat-card-result">
-      <p role="status">{formatPluralMessage(result.createdCardCount, copy.chatPanel.cardsReady)}</p>
+      <p role="status">{formatPluralMessage(createdCardCount, messages.chatPanel.cardsReady)}</p>
       <div className="screen-actions">
         <button ref={anchor} className="primary-btn" type="button" data-testid="chat-result-review" onClick={startReview}>{t("chatPanel.startReview")}</button>
-        {paywall === null ? null : (
-          <ChatResultHint key={result.runId} anchor={anchor} createdCardCount={result.createdCardCount}
-            consumeHintAttempt={context.consumeHintAttempt} isRequestingPermission={isRequestingPermission} paywall={paywall} />
-        )}
+        {children}
       </div>
     </section>
   );

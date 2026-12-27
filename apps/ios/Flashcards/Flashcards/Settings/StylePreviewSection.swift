@@ -88,60 +88,18 @@ struct StylePreviewSection: View {
 
     var body: some View {
         if let preview = self.store.activeStylePreview, self.includesSetting(preview) {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    StylePreviewCountdown(preview: preview) { seconds in
-                        Text(PremiumCopy.previewTimer(remainingSeconds: seconds))
-                            .font(.headline.monospacedDigit())
-                            .accessibilityIdentifier(UITestIdentifier.stylePreviewTimer)
-                            .accessibilityLabel(PremiumCopy.previewRemaining(remainingSeconds: seconds))
-                            .accessibilityAddTraits(.updatesFrequently)
-                    }
-                    Text(PremiumCopy.previewExplanation)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            ActiveStylePreviewSection(preview: preview, keep: {
+                self.presenter.requestStylePreviewKeep(preview, setting: self.setting, store: self.store)
+            }, reset: {
+                do {
+                    try self.store.resetStylePreview()
+                } catch {
+                    self.store.presentTechnicalError(error)
                 }
-                Button(PremiumCopy.keepStyles) {
-                    self.presenter.requestStylePreviewKeep(preview, setting: self.setting, store: self.store)
-                }
-                .tint(Color.primary)
-                .accessibilityIdentifier(UITestIdentifier.stylePreviewKeep)
-                Button(PremiumCopy.restoreDefaults) {
-                    do {
-                        try self.store.resetStylePreview()
-                    } catch {
-                        self.store.presentTechnicalError(error)
-                    }
-                }
-                .tint(Color.primary)
-                .accessibilityIdentifier(UITestIdentifier.stylePreviewReset)
-            }
+            })
         } else if let preview = self.store.expiredStylePreview, self.includesSetting(preview) {
-            Section {
-                Text(PremiumCopy.defaultsRestored).font(.headline)
-                if let theme = preview.theme {
-                    LabeledContent(AnalyticsStyleEntryPoint.theme.settingsTitle, value: theme.title)
-                }
-                if let color = preview.accentColor {
-                    LabeledContent(AnalyticsStyleEntryPoint.accentColor.settingsTitle, value: color.hex)
-                }
-                if let textColor = preview.accentTextColor {
-                    LabeledContent(accentTextColorSettingsTitle(), value: textColor.title)
-                }
-                if let enabled = preview.reviewReactionAnimationsEnabled {
-                    LabeledContent(AnalyticsStyleEntryPoint.reviewAnimations.settingsTitle, value: self.toggleValue(enabled))
-                }
-                if let enabled = preview.aiChatComposerSuggestionsEnabled {
-                    LabeledContent(AnalyticsStyleEntryPoint.aiChatSuggestions.settingsTitle, value: self.toggleValue(enabled))
-                }
-                if let icon = preview.appIcon {
-                    LabeledContent(AnalyticsStyleEntryPoint.appIcon.settingsTitle, value: icon.title)
-                }
-                Button(PremiumCopy.keepPrevious) {
-                    self.presenter.requestStylePreviewKeep(preview, setting: self.setting, store: self.store)
-                }
-                .tint(Color.primary)
-                .accessibilityIdentifier(UITestIdentifier.stylePreviewKeepPrevious)
+            ExpiredStylePreviewSection(preview: preview) {
+                self.presenter.requestStylePreviewKeep(preview, setting: self.setting, store: self.store)
             }
         }
     }
@@ -149,6 +107,67 @@ struct StylePreviewSection: View {
     private func includesSetting(_ preview: StylePreview) -> Bool {
         guard let setting else { return true }
         return preview.changedSettings.contains(setting)
+    }
+}
+
+struct ActiveStylePreviewSection: View {
+    let preview: StylePreview
+    let keep: () -> Void
+    let reset: () -> Void
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                StylePreviewCountdown(preview: preview) { seconds in
+                    Text(PremiumCopy.previewTimer(remainingSeconds: seconds))
+                        .font(.headline.monospacedDigit())
+                        .accessibilityIdentifier(UITestIdentifier.stylePreviewTimer)
+                        .accessibilityLabel(PremiumCopy.previewRemaining(remainingSeconds: seconds))
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+                Text(PremiumCopy.previewExplanation)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Button(PremiumCopy.keepStyles, action: self.keep)
+                .tint(Color.primary)
+                .accessibilityIdentifier(UITestIdentifier.stylePreviewKeep)
+            Button(PremiumCopy.restoreDefaults, action: self.reset)
+                .tint(Color.primary)
+                .accessibilityIdentifier(UITestIdentifier.stylePreviewReset)
+        }
+    }
+}
+
+struct ExpiredStylePreviewSection: View {
+    let preview: StylePreview
+    let keep: () -> Void
+
+    var body: some View {
+        Section {
+            Text(PremiumCopy.defaultsRestored).font(.headline)
+            if let theme = preview.theme {
+                LabeledContent(AnalyticsStyleEntryPoint.theme.settingsTitle, value: theme.title)
+            }
+            if let color = preview.accentColor {
+                LabeledContent(AnalyticsStyleEntryPoint.accentColor.settingsTitle, value: color.hex)
+            }
+            if let textColor = preview.accentTextColor {
+                LabeledContent(accentTextColorSettingsTitle(), value: textColor.title)
+            }
+            if let enabled = preview.reviewReactionAnimationsEnabled {
+                LabeledContent(AnalyticsStyleEntryPoint.reviewAnimations.settingsTitle, value: self.toggleValue(enabled))
+            }
+            if let enabled = preview.aiChatComposerSuggestionsEnabled {
+                LabeledContent(AnalyticsStyleEntryPoint.aiChatSuggestions.settingsTitle, value: self.toggleValue(enabled))
+            }
+            if let icon = preview.appIcon {
+                LabeledContent(AnalyticsStyleEntryPoint.appIcon.settingsTitle, value: icon.title)
+            }
+            Button(PremiumCopy.keepPrevious, action: self.keep)
+                .tint(Color.primary)
+                .accessibilityIdentifier(UITestIdentifier.stylePreviewKeepPrevious)
+        }
     }
 
     private func toggleValue(_ enabled: Bool) -> String {

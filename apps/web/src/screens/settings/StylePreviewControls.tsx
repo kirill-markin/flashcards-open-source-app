@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n";
 import { useAccountAccentColor } from "../../premium/accentColor";
 import { PreviewSelection } from "../../premium/PreviewSelection";
 import { usePremiumPresenter, type PremiumRequest } from "../../premium/PremiumProvider";
-import { changedStyleSettings, type StyleSetting } from "../../premium/stylePreview";
+import { changedStyleSettings, type StylePreview, type StyleSetting } from "../../premium/stylePreview";
 import { useStylePreview, useStylePreviewSecondsRemaining } from "../../premium/styleSettings";
 import { defaultAccentTextColor } from "../../types/account";
 
@@ -118,7 +118,10 @@ export function StyleToggleCard(props: Readonly<{
 }
 
 function usePreviewTime(): string {
-  const remaining = useStylePreviewSecondsRemaining();
+  return useFormattedPreviewTime(useStylePreviewSecondsRemaining());
+}
+
+export function useFormattedPreviewTime(remaining: number): string {
   const { formatNumber } = useI18n();
   return `${formatNumber(Math.floor(remaining / 60))}:${formatNumber(remaining % 60, { minimumIntegerDigits: 2 })}`;
 }
@@ -135,7 +138,6 @@ export function StylePreviewPanel({ setting, keepButtonRef }: Readonly<{
 }>): ReactElement | null {
   const { active, expired, reset } = useStylePreviewEditor();
   const { isSessionVerified } = useAppData();
-  const { t } = useI18n();
   const openOffer = useSettingsOffer();
   const lastSetting = useRef<StyleSetting | null>(null);
   useEffect(() => {
@@ -149,22 +151,38 @@ export function StylePreviewPanel({ setting, keepButtonRef }: Readonly<{
   if (preview === null || (setting !== null && preview.changes[setting] === undefined)) return null;
   const entryPoint = setting ?? changedStyleSettings(preview)[0];
   return (
+    <StylePreviewView changes={preview.changes} timer={active === null ? null : <PreviewTimerLabel />}
+      keepButtonRef={keepButtonRef} disabled={!isSessionVerified} onKeep={() => openOffer(keepStyles(entryPoint))}
+      onReset={() => void reset()} />
+  );
+}
+
+export function StylePreviewView({ changes, timer, keepButtonRef, disabled, onKeep, onReset }: Readonly<{
+  changes: StylePreview["changes"];
+  timer: ReactElement | null;
+  keepButtonRef?: Ref<HTMLButtonElement>;
+  disabled: boolean;
+  onKeep: () => void;
+  onReset: () => void;
+}>): ReactElement {
+  const { t } = useI18n();
+  return (
     <section className="content-card style-preview-panel" data-testid="style-preview-panel">
-      {active === null ? <strong>{t("stylePreview.ended")}</strong> : (
+      {timer === null ? <strong>{t("stylePreview.ended")}</strong> : (
         <>
-          <strong role="timer" aria-live="off" data-testid="style-preview-timer"><PreviewTimerLabel /></strong>
+          <strong role="timer" aria-live="off" data-testid="style-preview-timer">{timer}</strong>
           <p className="subtitle">{t("stylePreview.resetHint")}</p>
         </>
       )}
-      <PreviewSelection changes={preview.changes} />
+      <PreviewSelection changes={changes} />
       <div className="style-preview-actions">
         <button ref={keepButtonRef} type="button" className="primary-btn" data-testid="style-preview-keep" aria-haspopup="dialog"
-          disabled={!isSessionVerified} onClick={() => openOffer(keepStyles(entryPoint))}>
-          {t(active === null ? "stylePreview.keepLast" : "stylePreview.keep")}
+          disabled={disabled} onClick={onKeep}>
+          {t(timer === null ? "stylePreview.keepLast" : "stylePreview.keep")}
         </button>
-        {active === null ? null : (
+        {timer === null ? null : (
           <button type="button" className="ghost-btn" data-testid="style-preview-reset"
-            disabled={!isSessionVerified} onClick={() => void reset()}>{t("stylePreview.reset")}</button>
+            disabled={disabled} onClick={onReset}>{t("stylePreview.reset")}</button>
         )}
       </div>
     </section>

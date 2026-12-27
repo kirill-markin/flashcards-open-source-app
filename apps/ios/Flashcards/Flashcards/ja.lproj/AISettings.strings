@@ -352,6 +352,11 @@
 "settings.thisDevice.installationId" = "インストール ID";
 "settings.thisDevice.note.localOnly" = "カードの作成、デッキの保存、レビューのためにログインする必要はありません。";
 
+"settings.test.aiChat" = "AIチャット";
+"settings.test.freeAccount" = "無料アカウント";
+"settings.test.noTrial" = "無料トライアルなし";
+"settings.test.styles" = "スタイル";
+"settings.test.samplePrompt" = "微分についてカードを5枚作って。";
 "settings.test.title" = "テスト";
 "settings.test.section.tools" = "ツール";
 "settings.test.animations" = "アニメーション";

@@ -1,0 +1,35 @@
+.settings-test-group {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-test-group summary {
+  cursor: pointer;
+}
+
+.settings-test-group > summary:hover {
+  background: var(--surface-hover);
+}
+
+.settings-test-group > .settings-nav-list {
+  margin-block-start: 8px;
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--panel-border-strong);
+  gap: 8px;
+}
+
+.settings-test-group .settings-nav-card-inline {
+  padding: 12px 14px;
+}
+
+.settings-test-group .settings-nav-card-inline .panel-subtitle {
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+
+.settings-test-header .ghost-btn {
+  flex: none;
+  width: auto;
+  max-width: 50%;
+}

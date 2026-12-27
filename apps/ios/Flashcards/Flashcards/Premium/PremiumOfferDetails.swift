@@ -40,12 +40,13 @@ struct PremiumUsageReport: Decodable, Sendable {
 }
 
 struct PremiumMessageUsage: View {
-    let usage: AIMonthlyUsage
+    let remaining: Int?
+    let monthEndsAt: Date
 
     var body: some View {
-        if let remaining = self.usage.remainingMessages {
+        if let remaining {
             LabeledContent(PremiumCopy.messagesRemaining, value: remaining.formatted())
-            Text(PremiumCopy.resetDate(self.usage.monthEndsAt))
+            Text(PremiumCopy.resetDate(self.monthEndsAt))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         } else {
@@ -94,18 +95,34 @@ private struct PremiumSystemAppearance: UIViewRepresentable {
 }
 
 struct PremiumCardExample: View {
-    @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(\.colorScheme) private var colorScheme
     @State private var systemScheme: ColorScheme?
-    let selection: StylePreview?
+    let theme: AccountThemeSelection?
+    let accentColor: AccountAccentColor
+    let textColor: AccountAccentTextColor?
+    let frontText: String?
 
-    var body: some View {
-        let theme = self.selection.map { selection in
+    init(selection: StylePreview?, store: FlashcardsStore) {
+        self.theme = selection.map { selection in
             selection.theme ?? AccountThemeSelection(
-                theme: self.store.accountPreferences.theme,
-                followSystemAppearance: self.store.accountPreferences.followSystemAppearance
+                theme: store.accountPreferences.theme,
+                followSystemAppearance: store.accountPreferences.followSystemAppearance
             )
         }
+        self.accentColor = selection.map { $0.accentColor ?? store.accountPreferences.accentColor }
+            ?? store.selectedAccountAccentColor
+        self.textColor = selection.map { $0.accentTextColor ?? store.accountPreferences.accentTextColor }
+        self.frontText = selection == nil ? nil : (store.presentedReviewCard ?? store.cards.first(where: \.isReviewable))?.frontText
+    }
+
+    init(sample: StylePreview?) {
+        self.theme = sample?.theme
+        self.accentColor = sample?.accentColor ?? .defaultColor
+        self.textColor = sample?.accentTextColor
+        self.frontText = nil
+    }
+
+    var body: some View {
         if theme == .automatic {
             Group {
                 if let systemScheme {
@@ -125,12 +142,10 @@ struct PremiumCardExample: View {
     }
 
     private func card(scheme: ColorScheme) -> some View {
-        let color = self.selection.map { $0.accentColor ?? self.store.accountPreferences.accentColor }
-        let accent = (color ?? self.store.selectedAccountAccentColor).displayed(colorScheme: scheme)
-        let textColor = self.selection.map { $0.accentTextColor ?? self.store.accountPreferences.accentTextColor }
+        let accent = self.accentColor.displayed(colorScheme: scheme)
         return VStack(alignment: .leading, spacing: 8) {
-            if self.selection != nil, let card = self.store.presentedReviewCard ?? self.store.cards.first(where: \.isReviewable) {
-                let front = makeReviewPreviewText(text: card.frontText)
+            if let frontText {
+                let front = makeReviewPreviewText(text: frontText)
                 MathContentText(text: front.text, textStyle: .headline, weight: .semibold, lineLimit: 3, parsedBlocks: front.mathBlocks)
             } else {
                 LabeledContent(String(localized: "Front", table: reviewCardsStringsTableName)) {

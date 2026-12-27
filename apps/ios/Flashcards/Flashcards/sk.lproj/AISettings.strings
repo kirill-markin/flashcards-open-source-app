@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Úložisko";
 "settings.thisDevice.installationId" = "ID inštalácie";
 "settings.thisDevice.note.localOnly" = "Na vytváranie kariet, ukladanie balíčkov ani opakovanie nie je potrebné prihlásenie.";
+"settings.test.aiChat" = "Čet s AI";
+"settings.test.freeAccount" = "Bezplatný účet";
+"settings.test.noTrial" = "Bez bezplatného skúšobného obdobia";
+"settings.test.styles" = "Štýly";
+"settings.test.samplePrompt" = "Vytvor 5 kartičiek o deriváciách.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Nástroje";
 "settings.test.animations" = "Animácie";

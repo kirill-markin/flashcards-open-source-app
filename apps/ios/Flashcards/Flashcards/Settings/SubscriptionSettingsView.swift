@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct CloudEntitlementEndPresentation: Equatable {
+struct CloudEntitlementEndPresentation: Equatable {
     let title: String
     let value: String
 }
@@ -54,17 +54,31 @@ struct PremiumAccountStatus: View {
             Label(PremiumCopy.stylesPurchased, systemImage: "checkmark.circle")
         }
         if self.entitlement.tier != "styles" {
-            LabeledContent(aiSettingsLocalized("settings.subscription.plan", "Plan"), value: self.entitlement.tierDisplayName)
-            LabeledContent(
-                aiSettingsLocalized("settings.subscription.status", "Status"),
-                value: localizedCloudEntitlementStatusTitle(entitlement: self.entitlement)
+            PremiumPlanDetails(
+                plan: self.entitlement.tierDisplayName,
+                status: localizedCloudEntitlementStatusTitle(entitlement: self.entitlement),
+                end: makeCloudEntitlementEndPresentation(entitlement: self.entitlement)
             )
-            if let end = makeCloudEntitlementEndPresentation(entitlement: self.entitlement) {
-                LabeledContent(end.title, value: end.value)
-            }
         }
         if let usage = self.store.currentAIMonthlyUsage, usage.monthEndsAt > Date() {
-            PremiumMessageUsage(usage: usage)
+            PremiumMessageUsage(remaining: usage.remainingMessages, monthEndsAt: usage.monthEndsAt)
+        }
+    }
+}
+
+struct PremiumPlanDetails: View {
+    let plan: String
+    let status: String
+    let end: CloudEntitlementEndPresentation?
+
+    var body: some View {
+        LabeledContent(aiSettingsLocalized("settings.subscription.plan", "Plan"), value: self.plan)
+        LabeledContent(
+            aiSettingsLocalized("settings.subscription.status", "Status"),
+            value: self.status
+        )
+        if let end {
+            LabeledContent(end.title, value: end.value)
         }
     }
 }

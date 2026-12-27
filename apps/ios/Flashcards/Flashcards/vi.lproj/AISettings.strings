@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Lưu trữ";
 "settings.thisDevice.installationId" = "ID bản cài đặt";
 "settings.thisDevice.note.localOnly" = "Không cần đăng nhập để tạo thẻ, lưu bộ thẻ hoặc ôn tập.";
+"settings.test.aiChat" = "Trò chuyện với AI";
+"settings.test.freeAccount" = "Tài khoản miễn phí";
+"settings.test.noTrial" = "Không dùng thử miễn phí";
+"settings.test.styles" = "Kiểu giao diện";
+"settings.test.samplePrompt" = "Tạo 5 thẻ về đạo hàm.";
 "settings.test.title" = "Thử nghiệm";
 "settings.test.section.tools" = "Công cụ";
 "settings.test.animations" = "Hiệu ứng";

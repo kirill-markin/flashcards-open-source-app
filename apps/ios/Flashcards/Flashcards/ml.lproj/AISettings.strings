@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "സംഭരണം";
 "settings.thisDevice.installationId" = "ഇൻസ്റ്റലേഷൻ ID";
 "settings.thisDevice.note.localOnly" = "കാർഡുകൾ സൃഷ്ടിക്കാനോ ഡെക്കുകൾ സംരക്ഷിക്കാനോ ആവർത്തിക്കാനോ സൈൻ ഇൻ ആവശ്യമില്ല.";
+"settings.test.aiChat" = "AI ചാറ്റ്";
+"settings.test.freeAccount" = "സൗജന്യ അക്കൗണ്ട്";
+"settings.test.noTrial" = "സൗജന്യ ട്രയൽ ഇല്ലാതെ";
+"settings.test.styles" = "ശൈലികൾ";
+"settings.test.samplePrompt" = "അവകലനത്തെക്കുറിച്ച് 5 കാർഡുകൾ ഉണ്ടാക്കൂ.";
 "settings.test.title" = "പരീക്ഷണം";
 "settings.test.section.tools" = "ഉപകരണങ്ങൾ";
 "settings.test.animations" = "ആനിമേഷനുകൾ";

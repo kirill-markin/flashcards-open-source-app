@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Hifadhi";
 "settings.thisDevice.installationId" = "Kitambulisho cha usakinishaji";
 "settings.thisDevice.note.localOnly" = "Huhitaji kuingia ili kuunda kadi, kuhifadhi mafungu, au kufanya marudio.";
+"settings.test.aiChat" = "Gumzo la AI";
+"settings.test.freeAccount" = "Akaunti ya bure";
+"settings.test.noTrial" = "Bila kipindi cha majaribio bila malipo";
+"settings.test.styles" = "Mitindo";
+"settings.test.samplePrompt" = "Tengeneza kadi 5 kuhusu ukokotoaji wa derivati.";
 "settings.test.title" = "Majaribio";
 "settings.test.section.tools" = "Zana";
 "settings.test.animations" = "Uhuishaji";

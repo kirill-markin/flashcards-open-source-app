@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Salvestusruum";
 "settings.thisDevice.installationId" = "Paigalduse ID";
 "settings.thisDevice.note.localOnly" = "Kaartide loomiseks, pakkide salvestamiseks ega kordamiseks pole vaja sisse logida.";
+"settings.test.aiChat" = "Tehisaruga vestlus";
+"settings.test.freeAccount" = "Tasuta konto";
+"settings.test.noTrial" = "Ilma tasuta prooviperioodita";
+"settings.test.styles" = "Stiilid";
+"settings.test.samplePrompt" = "Koosta tuletiste kohta 5 kaarti.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Tööriistad";
 "settings.test.animations" = "Animatsioonid";

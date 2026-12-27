@@ -45,7 +45,7 @@
     <string name="settings_share_app_chooser_title">Partilhar o Nibomo</string>
     <string name="settings_share_app_text">Estude com o Nibomo. Os seus cartões ficam disponíveis em iOS, Android e na Web.</string>
     <string name="settings_root_test_title">Teste</string>
-    <string name="settings_root_test_summary">3 itens</string>
+    <string name="settings_root_test_summary">Pré-visualizações e diagnóstico</string>
     <string name="settings_review_reminders_title">Notificações</string>
     <string name="settings_review_reminders_summary">Notificações de estudo neste dispositivo</string>
     <string name="settings_review_animations_title">Animações de revisão</string>
@@ -163,6 +163,27 @@
     <string name="settings_test_mode_enabled_message">Modo de teste ativado.</string>
     <string name="settings_test_mode_disabled_message">Modo de teste desativado.</string>
     <string name="settings_test_title">Teste</string>
+    <string name="settings_test_previews">Pré-visualizações</string>
+    <string name="settings_test_ai_chat">Chat com IA</string>
+    <string name="settings_test_styles">Estilos</string>
+    <string name="settings_test_one_left">Resta uma mensagem</string>
+    <string name="settings_test_guest_limit">Limite de convidado atingido · Iniciar sessão</string>
+    <string name="settings_test_free_limit">Limite da conta gratuita atingido · Aderir ao Premium</string>
+    <string name="settings_test_premium_limit">Limite do Premium atingido · Outras opções</string>
+    <string name="settings_test_cards_created">5 ou mais cartões criados · Sugestão do Premium</string>
+    <string name="settings_test_with_trial">Com período experimental gratuito</string>
+    <string name="settings_test_without_trial">Sem período experimental</string>
+    <string name="settings_test_styles_upgrade">Aderir ao Premium após comprar estilos vitalícios</string>
+    <string name="settings_test_subscription">Subscrição ativa</string>
+    <string name="settings_test_active_style">Pré-visualização de cinco minutos</string>
+    <string name="settings_test_expired_style">Pré-visualização terminada</string>
+    <string name="settings_test_buy_style">Compra única</string>
+    <string name="settings_test_hard_reminder">Como utilizar «Difícil»</string>
+    <string name="settings_test_notification_dialog">Notificações · Pedido de permissão</string>
+    <string name="settings_test_notification_settings">Notificações · Abrir definições</string>
+    <string name="settings_test_guest_sign_in">Início de sessão de convidado</string>
+    <string name="settings_test_draft">Cria cinco cartões sobre o sistema solar.</string>
+    <string name="settings_test_notice">Esta é uma pré-visualização. Nada será alterado.</string>
     <string name="settings_test_tools_section">Ferramentas</string>
     <string name="settings_test_animations_title">Animações</string>
     <string name="settings_test_technical_error_title">Caixa de diálogo de erro técnico</string>
@@ -787,8 +808,6 @@
         <item quantity="many">%d horas</item>
         <item quantity="other">%d horas</item>
     </plurals>
-    <string name="settings_premium_preview">Pré-visualizar Premium</string>
-    <string name="settings_ai_limit_preview">Pré-visualizar limite de mensagens de IA</string>
     <string name="settings_theme_title">Tema</string>
     <string name="settings_theme_dark">Escuro</string>
     <string name="settings_theme_light">Claro</string>

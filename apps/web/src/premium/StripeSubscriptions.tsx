@@ -50,15 +50,55 @@ export function StripePriceTerms({ product, price, trialEligible }: Readonly<{
   </>;
 }
 
-export function StripeLegal(): ReactElement {
+export function StripeLegal({ isTestPreview }: Readonly<{ isTestPreview?: boolean }>): ReactElement {
   const { t } = useI18n();
   return <nav className="premium-legal">
-    <a href="https://nibomo.com/terms/" target="_blank" rel="noreferrer" data-testid="premium-terms">{t("stripe.legal.terms")}</a>
-    <a href="https://nibomo.com/privacy/" target="_blank" rel="noreferrer" data-testid="premium-privacy">{t("stripe.legal.privacy")}</a>
+    <a aria-disabled={isTestPreview} href={isTestPreview ? undefined : "https://nibomo.com/terms/"} target="_blank" rel="noreferrer" data-testid="premium-terms">{t("stripe.legal.terms")}</a>
+    <a aria-disabled={isTestPreview} href={isTestPreview ? undefined : "https://nibomo.com/privacy/"} target="_blank" rel="noreferrer" data-testid="premium-privacy">{t("stripe.legal.privacy")}</a>
   </nav>;
 }
 
-export function StripeSubscriptions(props: Readonly<{ entitlement: EntitlementSnapshot | null }>): ReactElement {
+export function SubscriptionStatus({ entitlement, accountChanged, remaining }: Readonly<{
+  entitlement: EntitlementSnapshot | null;
+  accountChanged: boolean;
+  remaining: number | null;
+}>): ReactElement {
+  const { t, formatDate, formatNumber, messages, formatCount } = useI18n();
+  return (
+    <article className="content-card content-card-section" data-testid="subscription-status">
+      {accountChanged ? <p className="error-banner" role="alert">{t("stripe.subscription.accountChanged")}</p>
+        : entitlement === null ? <p className="subtitle">{t("premium.unknown")}</p> : (
+        <>
+          <h2 className="panel-subtitle">{entitlement.tier === "styles" ? t("paywall.stylesPurchased") : entitlement.tierDisplayName}</h2>
+          {entitlement.ownsStyles && entitlement.tier !== "styles" ? <p className="subtitle">{t("paywall.stylesPurchased")}</p> : null}
+          <p className="subtitle">
+            {entitlement.status === "none" ? t("premium.statusNone")
+              : entitlement.status === "in_grace" ? t("premium.grace") : t("common.active")}
+          </p>
+          {entitlement.isTrial ? <p className="subtitle">{t("premium.trial")}</p> : null}
+          {entitlement.status === "none" ? null : entitlement.until !== null ? (
+            <p className="subtitle">
+              {t(entitlement.willRenew && entitlement.status === "active" ? "premium.renews" : "premium.until", {
+                date: formatDate(entitlement.until, { dateStyle: "long" }),
+              })}
+            </p>
+          ) : entitlement.status === "active" ? <p className="subtitle">{t("premium.noExpiry")}</p> : null}
+          {entitlement.limits.aiMonthlyMessages !== null ? (
+            <p className="subtitle">
+              {t("premium.monthlyMessages", { count: formatNumber(entitlement.limits.aiMonthlyMessages) })}
+            </p>
+          ) : null}
+        </>
+      )}
+      {remaining === null ? null : <p className="subtitle">{t("chatPanel.aiUsage.remaining", {
+        count: formatCount(remaining, messages.chatPanel.aiUsage.countLabels.aiMessage),
+      })}</p>}
+      <p className="subtitle">{t("stripe.offer.allowanceWindow")}</p>
+    </article>
+  );
+}
+
+export function StripeSubscriptions(props: Readonly<{ entitlement: EntitlementSnapshot | null; isTestPreview?: true }>): ReactElement {
   const { t, formatDate, formatNumber } = useI18n();
   const billing = useStripeBilling();
   const { isSessionVerified } = useAppData();
@@ -93,14 +133,14 @@ export function StripeSubscriptions(props: Readonly<{ entitlement: EntitlementSn
           })}
         </p> : null}
       </div>)}
-      <button type="button" className="ghost-btn" data-testid="stripe-manage" disabled={billing.busy || !isSessionVerified || !customer.managementAvailable}
+      <button type="button" className="ghost-btn" data-testid="stripe-manage" disabled={props.isTestPreview || billing.busy || !isSessionVerified || !customer.managementAvailable}
         onClick={() => void billing.manage(customer.identityId)}>{t("stripe.subscription.manage")}</button>
     </article>)}
-    <nav className="premium-legal" aria-label={t("stripe.subscription.manage")} data-testid="subscription-mobile-management">
+    {props.isTestPreview ? null : <nav className="premium-legal" aria-label={t("stripe.subscription.manage")} data-testid="subscription-mobile-management">
       <a href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noreferrer"
         onClick={() => track({ name: "subscription_management_opened", destination: "app_store" })}>App Store</a>
       <a href="https://play.google.com/store/account/subscriptions" target="_blank" rel="noreferrer"
         onClick={() => track({ name: "subscription_management_opened", destination: "google_play" })}>Google Play</a>
-    </nav>
+    </nav>}
   </section>;
 }

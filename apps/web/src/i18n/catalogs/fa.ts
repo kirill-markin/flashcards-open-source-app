@@ -151,8 +151,6 @@ const faCatalog: TranslationCatalog = {
     close: "بستن",
     back: "بازگشت",
     limitTitle: "به سقف پیام‌های هوش مصنوعی رسیدید",
-    previewOffer: "پیش‌نمایش پیشنهاد Premium",
-    previewAi: "پیش‌نمایش محدودیت هوش مصنوعی",
     previewNoPurchase: "حالت آزمایشی: هیچ خریدی انجام نمی‌شود و هیچ مبلغی از شما دریافت نخواهد شد.",
     retryManually: "به گفتگو برگردید و هر وقت آماده بودید، پیام خود را دوباره بفرستید. تنظیمات کلید شما خودکار ذخیره می‌شود.",
   },
@@ -757,6 +755,11 @@ const faCatalog: TranslationCatalog = {
   settingsTest: {
     title: "آزمایش",
     subtitle: "ابزارهای آزمایشی پنهان این مرورگر.",
+    signedInFree: "ورود با حساب رایگان",
+    cardsCreated: "۵ کارت یا بیشتر ساخته شد",
+    withoutTrial: "بدون دورهٔ آزمایشی رایگان",
+    activePreview: "پیش‌نمایش ۵ دقیقه‌ای",
+    expiredPreview: "پیش‌نمایش پایان یافت",
     toolsGroupTitle: "ابزارها",
     animations: {
       title: "پویانمایی‌ها",

@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "พื้นที่จัดเก็บ";
 "settings.thisDevice.installationId" = "ID การติดตั้ง";
 "settings.thisDevice.note.localOnly" = "ไม่ต้องลงชื่อเข้าใช้เพื่อสร้างการ์ด บันทึกสำรับ หรือทบทวน";
+"settings.test.aiChat" = "แชทกับ AI";
+"settings.test.freeAccount" = "บัญชีฟรี";
+"settings.test.noTrial" = "ไม่มีช่วงทดลองใช้ฟรี";
+"settings.test.styles" = "สไตล์";
+"settings.test.samplePrompt" = "สร้างการ์ด 5 ใบเกี่ยวกับอนุพันธ์";
 "settings.test.title" = "ทดสอบ";
 "settings.test.section.tools" = "เครื่องมือ";
 "settings.test.animations" = "ภาพเคลื่อนไหว";

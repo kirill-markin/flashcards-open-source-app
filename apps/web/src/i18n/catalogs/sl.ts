@@ -151,8 +151,6 @@ const slCatalog: TranslationCatalog = {
     close: "Zapri",
     back: "Nazaj",
     limitTitle: "Dosežena omejitev sporočil UI",
-    previewOffer: "Predogled ponudbe Premium",
-    previewAi: "Predogled omejitve UI",
     previewNoPurchase: "Preizkusni način: nakup ne bo opravljen in nič vam ne bo zaračunano.",
     retryManually: "Vrnite se v klepet in znova pošljite sporočilo, ko boste pripravljeni. Nastavitve ključa se shranijo samodejno.",
   },
@@ -771,6 +769,11 @@ const slCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Preizkus",
     subtitle: "Skrita orodja za preizkušanje v tem brskalniku.",
+    signedInFree: "Prijava z brezplačnim računom",
+    cardsCreated: "Ustvarjenih je vsaj 5 kartic",
+    withoutTrial: "Brez brezplačnega preizkusa",
+    activePreview: "5-minutni predogled",
+    expiredPreview: "Predogled je potekel",
     toolsGroupTitle: "Orodja",
     animations: {
       title: "Animacije",

@@ -8,9 +8,8 @@ import {
   useAppErrorDialog,
 } from "../../appError/AppErrorContext";
 import { useEntitlementSnapshot } from "../../premium/entitlementStore";
-import { usePremiumPresenter } from "../../premium/PremiumProvider";
+import { usePremiumPresenter, useReviewPaywallPresenter } from "../../premium/PremiumProvider";
 import { canOfferPremium, useEffectiveAIChatSuggestionsEnabled } from "../../premium/styleSettings";
-import { getPublicSiteMcpUrl } from "../../publicSiteUrl";
 import { useI18n } from "../../i18n";
 import type { BrowserGuestAiRefusal } from "../../types";
 import type { WebAppOperation } from "../../observability/webObservability";
@@ -53,9 +52,10 @@ import {
   useWorkspaceChatInstructions,
   useWorkspaceChatInstructionsScope,
 } from "../customInstructions/workspaceChatInstructionsStore";
-import { chatRoute, settingsChatInstructionsRoute, settingsOwnOpenAIKeyRoute, splitWorkspaceRoutePath } from "../../routes";
+import { settingsChatInstructionsRoute, splitWorkspaceRoutePath } from "../../routes";
 import { useWorkspacePath } from "../../useWorkspacePath";
 import { ChatCardResult } from "./ChatCardResult";
+import { ChatUsageNotice, GuestChatRefusal } from "./ChatUsageNotice";
 
 type Props = Readonly<{
   mode: "sidebar" | "fullscreen";
@@ -80,8 +80,9 @@ export function ChatPanel(props: Props): ReactElement {
   const appData = useAppData();
   const entitlement = useEntitlementSnapshot(appData.session?.userId ?? null);
   const presentPremium = usePremiumPresenter();
+  const isTestOfferPreviewOpen = useReviewPaywallPresenter()?.isTestOfferPreviewOpen === true;
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError, showTechnicalError } = useAppErrorDialog();
-  const { locale, t, formatCount, formatDate, formatNumber, messages: translationMessages } = useI18n();
+  const { t, formatCount, formatDate, formatNumber, messages: translationMessages } = useI18n();
   const aiChatSuggestionsEnabled = useEffectiveAIChatSuggestionsEnabled();
   const hasOwnOpenAIKey = useIsOwnOpenAIKeyActive();
   const {
@@ -628,7 +629,7 @@ export function ChatPanel(props: Props): ReactElement {
   });
 
   const restoreRefusal = useEffectEvent((refusal: RefusedSend): void => {
-    if (!isRefusedDraft || isChatActionLocked || isHistoryPanelVisible) return;
+    if (!isRefusedDraft || isChatActionLocked || isHistoryPanelVisible || isTestOfferPreviewOpen) return;
     const textarea = textareaRef.current;
     const selection = refusal.selection;
     if (textarea !== null && selection !== null) {
@@ -644,7 +645,7 @@ export function ChatPanel(props: Props): ReactElement {
   });
   useLayoutEffect(() => {
     if (sendPhase === "idle" && refusedSend !== null && restoredSelection.current !== refusedSend) restoreRefusal(refusedSend);
-  }, [refusedSend, sendPhase, isRefusedDraft, isChatActionLocked, isHistoryPanelVisible]);
+  }, [refusedSend, sendPhase, isRefusedDraft, isChatActionLocked, isHistoryPanelVisible, isTestOfferPreviewOpen]);
 
   const microphoneAriaLabel = dictationState === "recording" ? t("chatPanel.dictation.stop") : t("chatPanel.dictation.start");
   const dictationStatusLabel = dictationState === "requesting_permission"
@@ -948,14 +949,7 @@ export function ChatPanel(props: Props): ReactElement {
         ) : null}
 
         {isBrowserGuest && !hasOwnOpenAIKey && visibleGuestAiRefusal?.feature === "chat" ? (
-          <section className="chat-ai-usage-notice" role="status" data-testid="guest-ai-sign-in"
-            data-feature="chat" data-scope={visibleGuestAiRefusal.scope}>
-            <p>{formatBrowserGuestAiRefusal(visibleGuestAiRefusal, t)}</p>
-            {navigationBlocker === "files" ? <p>{t("chatPanel.guestAttachmentSignIn")}</p> : (
-              <GuestSignIn label={t("paywall.signInAndContinue")} testId="guest-ai-sign-in-button"
-                returnUrl={window.location.origin + chatRoute} />
-            )}
-          </section>
+          <GuestChatRefusal refusal={visibleGuestAiRefusal} filesBlocked={navigationBlocker === "files"} />
         ) : null}
 
         {!isBrowserGuest && !hasOwnOpenAIKey && aiUsageLoadStatus === "error" ? (
@@ -967,36 +961,18 @@ export function ChatPanel(props: Props): ReactElement {
         ) : null}
 
         {isMonthlyLimit || isOneLeft || showRemaining ? (
-          <div className="chat-ai-usage-notice" role="status" data-testid="chat-ai-usage-remaining">
-            {isMonthlyLimit ? formatAiLimitReachedMessageForHeldUsage({ aiUsage: balance === null ? null : aiUsage, t, formatDate })
-              : accountZero ? t("chatPanel.aiUsage.noneAvailable")
-              : isOneLeft ? t("chatPanel.aiUsage.oneLeft")
+          <ChatUsageNotice aiUsage={balance === null ? null : aiUsage} monthlyLimit={isMonthlyLimit} oneLeft={isOneLeft}
+            balanceLabel={accountZero ? t("chatPanel.aiUsage.noneAvailable")
               : showRemaining ? t(balance.scope === "standalone-day" ? "chatPanel.aiUsage.remainingSharedToday" : "chatPanel.aiUsage.remaining", {
                 count: formatCount(balance.remaining, translationMessages.chatPanel.aiUsage.countLabels.aiMessage),
               }) : null}
-            {navigationBlocker !== null && !isBrowserGuest ? <>{" "}
+            blocker={navigationBlocker !== null && !isBrowserGuest ? <>{" "}
               {t(navigationBlocker === "files" ? "chatPanel.attachmentsStayHere"
                 : navigationBlocker === "dictation" ? "chatPanel.finishDictation" : "chatPanel.errors.draftSaveFailed")}
             </> : null}
-            {canShowPremium && (isMonthlyLimit || isOneLeft) ? <>{" "}
-              {navigationBlocker !== null && offerTab !== null ? (
-                <Link className="ghost-btn" {...offerTab} onAuxClick={offerTab.onClick}
-                  target="_blank" rel="noopener noreferrer" data-testid="chat-ai-premium-new-tab">{t("premium.offer")}</Link>
-              ) : (
-                <button type="button" className="ghost-btn" disabled={isChatActionLocked || isSendButtonBusy}
-                  data-testid={isMonthlyLimit ? "chat-ai-limit-premium" : "chat-ai-low-balance-premium"}
-                  onClick={() => openChatOffer(offerEntry)}>
-                  {t("premium.offer")}
-                </button>
-              )}
-            </> : null}
-            {isMonthlyLimit ? <>{" "}
-              <Link className="ghost-btn" to={workspacePath(settingsOwnOpenAIKeyRoute)} target="_blank"
-                rel="noopener noreferrer" data-testid="chat-ai-limit-own-key">{t("stripe.ownKey.action")}</Link>{" "}
-              <a className="ghost-btn" href={getPublicSiteMcpUrl(locale).split("?")[0]} target="_blank"
-                rel="noopener noreferrer" data-testid="chat-ai-limit-mcp">{t("paywall.externalAi")}</a>
-            </> : null}
-          </div>
+            offerTab={navigationBlocker === null ? null : offerTab}
+            openOffer={canShowPremium ? () => openChatOffer(offerEntry) : null}
+            disabled={isChatActionLocked || isSendButtonBusy} />
         ) : null}
 
         {otherDraftFiles.length > 0 ? (

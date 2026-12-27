@@ -6,7 +6,7 @@ import { trapFocusInsideDialog } from "../reviewDialogFocus";
 export type GuestSignInAfterReviewPromptProps = Readonly<{
   isOpen: boolean;
   onLater: () => void;
-  onSignInPressed: () => void;
+  onSignInPressed: (() => void) | null;
 }>;
 
 export function GuestSignInAfterReviewPrompt(props: GuestSignInAfterReviewPromptProps): ReactElement | null {
@@ -35,7 +35,9 @@ export function GuestSignInAfterReviewPrompt(props: GuestSignInAfterReviewPrompt
       <h2 id="guest-review-prompt-title" className="title">{t("guest.saveProgress")}</h2>
       <p id="guest-review-prompt-body">{t("guest.reminder")}</p>
       <div className="screen-actions">
-        <GuestSignIn label={t("guest.signIn")} testId="guest-review-sign-in" onPressed={onSignInPressed} />
+        {onSignInPressed === null ? (
+          <button className="primary-btn" type="button" data-testid="guest-review-sign-in" onClick={onLater}>{t("guest.signIn")}</button>
+        ) : <GuestSignIn label={t("guest.signIn")} testId="guest-review-sign-in" onPressed={onSignInPressed} />}
         <button className="ghost-btn" type="button" data-testid="guest-review-later" onClick={onLater}>{t("guest.later")}</button>
       </div>
     </section>

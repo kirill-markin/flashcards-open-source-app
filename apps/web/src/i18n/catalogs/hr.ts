@@ -151,8 +151,6 @@ const hrCatalog: TranslationCatalog = {
     close: "Zatvori",
     back: "Natrag",
     limitTitle: "Dosegnuto ograničenje AI poruka",
-    previewOffer: "Pregled ponude Premium",
-    previewAi: "Pregled ograničenja AI-ja",
     previewNoPurchase: "Testni način: kupnja se ne izvršava i ništa vam se neće naplatiti.",
     retryManually: "Vratite se u razgovor i ponovno pošaljite poruku kad budete spremni. Postavke ključa spremaju se automatski.",
   },
@@ -764,6 +762,11 @@ const hrCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Testiranje",
     subtitle: "Skriveni alati za testiranje za ovaj preglednik.",
+    signedInFree: "Prijava s besplatnim računom",
+    cardsCreated: "Izrađeno je najmanje 5 kartica",
+    withoutTrial: "Bez besplatnog probnog razdoblja",
+    activePreview: "Pregled od 5 minuta",
+    expiredPreview: "Pregled je istekao",
     toolsGroupTitle: "Alati",
     animations: {
       title: "Animacije",

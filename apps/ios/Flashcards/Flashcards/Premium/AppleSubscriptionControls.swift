@@ -48,16 +48,10 @@ struct AppleSubscriptionControls: View {
                 }
             }
 
-            Button(aiSettingsLocalized("premium.apple.restore", "Restore purchases")) {
-                self.restore()
-            }
-            .disabled(self.isRestoreDisabled || self.subscriptions.isCheckoutInProgress)
-            .accessibilityIdentifier(UITestIdentifier.subscriptionSettingsRestoreButton)
-
-            Button(aiSettingsLocalized("settings.subscription.manage", "Manage subscription")) {
-                self.manage()
-            }
-            .accessibilityIdentifier(UITestIdentifier.subscriptionSettingsManageButton)
+            AppleSubscriptionButtons(
+                isRestoreDisabled: self.isRestoreDisabled || self.subscriptions.isCheckoutInProgress,
+                restore: self.restore, manage: self.manage
+            )
 
             if self.isBusy { ProgressView() }
             if let statusMessage {
@@ -157,5 +151,23 @@ private enum AppleSubscriptionManagementError: LocalizedError {
     case sceneUnavailable
     var errorDescription: String? {
         aiSettingsLocalized("premium.apple.sceneUnavailable", "Open the app in the foreground to manage your subscription.")
+    }
+}
+
+struct AppleSubscriptionButtons: View {
+    let isRestoreDisabled: Bool
+    let restore: () -> Void
+    let manage: () -> Void
+
+    var body: some View {
+        Button(aiSettingsLocalized("premium.apple.restore", "Restore purchases")) {
+            self.restore()
+        }
+        .disabled(self.isRestoreDisabled)
+        .accessibilityIdentifier(UITestIdentifier.subscriptionSettingsRestoreButton)
+        Button(aiSettingsLocalized("settings.subscription.manage", "Manage subscription")) {
+            self.manage()
+        }
+        .accessibilityIdentifier(UITestIdentifier.subscriptionSettingsManageButton)
     }
 }

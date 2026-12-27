@@ -69,6 +69,7 @@ import com.flashcardsopensourceapp.feature.settings.SettingsSchedulingSection
 import com.flashcardsopensourceapp.feature.settings.SettingsStylePreviewPanel
 import com.flashcardsopensourceapp.feature.settings.SettingsStyleUiState
 import com.flashcardsopensourceapp.feature.settings.SettingsViewModel
+import com.flashcardsopensourceapp.feature.settings.TestOfferPreview
 import com.flashcardsopensourceapp.feature.settings.TestReviewPromptPreview
 import com.flashcardsopensourceapp.feature.settings.TestSettingsRoute
 import com.flashcardsopensourceapp.feature.settings.ai.AiChatSuggestionsRoute
@@ -677,10 +678,12 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
                 reviewPromptPreview = null
             }
         )
+        var offerPreview by rememberSaveable { mutableStateOf<TestOfferPreview?>(null) }
+        offerPreview?.let { scenario ->
+            TestOfferPreviewHost(scenario, onDismiss = { offerPreview = null })
+        }
         TestSettingsRoute(
-            // A test preview is not a paywall showing, so it carries no entry point and reports nothing.
-            onPreviewPremium = { premiumPresenter.showOfferPreview(paywallEntryPoint = null) },
-            onPreviewAiLimit = premiumPresenter::showAiLimitPreview,
+            onPreviewOffer = { offerPreview = it },
             animationCount = testAnimationCount,
             onOpenAnimations = {
                 navController.navigate(route = SettingsTestAnimationsDestination.route)
@@ -704,9 +707,6 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             reviewPromptConfig = reviewPromptConfig,
             onPreviewReviewPrompt = { preview ->
                 when (preview) {
-                    TestReviewPromptPreview.PAYWALL_INITIAL,
-                    TestReviewPromptPreview.PAYWALL_SECOND,
-                    TestReviewPromptPreview.PAYWALL_PERIODIC -> premiumPresenter.showOfferPreview(paywallEntryPoint = null)
                     TestReviewPromptPreview.RATING_REQUEST -> coroutineScope.launch {
                         try {
                             val activity = appGraph.storeReviewActivityProvider.currentActivity()
@@ -830,7 +830,7 @@ internal fun settingsStyles(
 }
 
 @Composable
-private fun lastStyleSelection(selection: StyleSelection): List<Pair<String, String>> {
+internal fun lastStyleSelection(selection: StyleSelection): List<Pair<String, String>> {
     val resources = LocalResources.current
     fun toggle(enabled: Boolean) = resources.getString(
         if (enabled) SettingsR.string.settings_common_on else SettingsR.string.settings_common_off

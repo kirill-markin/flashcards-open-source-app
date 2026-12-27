@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Lagring";
 "settings.thisDevice.installationId" = "Installations-id";
 "settings.thisDevice.note.localOnly" = "Du behøver ikke logge ind for at oprette kort, gemme kortsæt eller repetere.";
+"settings.test.aiChat" = "AI-chat";
+"settings.test.freeAccount" = "Gratis konto";
+"settings.test.noTrial" = "Uden gratis prøveperiode";
+"settings.test.styles" = "Stilarter";
+"settings.test.samplePrompt" = "Lav 5 kort om differentialregning.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Værktøjer";
 "settings.test.animations" = "Animationer";

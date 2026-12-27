@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Съхранение";
 "settings.thisDevice.installationId" = "ID на инсталацията";
 "settings.thisDevice.note.localOnly" = "Не е нужен вход, за да създавате карти, да запазвате тестета или да преговаряте.";
+"settings.test.aiChat" = "Чат с ИИ";
+"settings.test.freeAccount" = "Безплатен акаунт";
+"settings.test.noTrial" = "Без безплатен пробен период";
+"settings.test.styles" = "Стилове";
+"settings.test.samplePrompt" = "Създай 5 карти за производни.";
 "settings.test.title" = "Тест";
 "settings.test.section.tools" = "Инструменти";
 "settings.test.animations" = "Анимации";

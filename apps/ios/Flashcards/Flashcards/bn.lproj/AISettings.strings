@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "স্টোরেজ";
 "settings.thisDevice.installationId" = "ইনস্টলেশন আইডি";
 "settings.thisDevice.note.localOnly" = "কার্ড তৈরি, ডেক সংরক্ষণ বা পুনরালোচনা করতে সাইন ইন করতে হয় না।";
+"settings.test.aiChat" = "এআই চ্যাট";
+"settings.test.freeAccount" = "বিনামূল্যের অ্যাকাউন্ট";
+"settings.test.noTrial" = "বিনামূল্যে ট্রায়াল ছাড়া";
+"settings.test.styles" = "স্টাইল";
+"settings.test.samplePrompt" = "অন্তরক নিয়ে ৫টি কার্ড তৈরি করো।";
 "settings.test.title" = "পরীক্ষা";
 "settings.test.section.tools" = "টুলস";
 "settings.test.animations" = "অ্যানিমেশন";

@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Storan";
 "settings.thisDevice.installationId" = "ID pemasangan";
 "settings.thisDevice.note.localOnly" = "Anda boleh mencipta kad, menyimpan dek dan mengulang kaji tanpa log masuk.";
+"settings.test.aiChat" = "Sembang AI";
+"settings.test.freeAccount" = "Akaun percuma";
+"settings.test.noTrial" = "Tanpa percubaan percuma";
+"settings.test.styles" = "Gaya";
+"settings.test.samplePrompt" = "Buat 5 kad tentang pembezaan.";
 "settings.test.title" = "Ujian";
 "settings.test.section.tools" = "Alat";
 "settings.test.animations" = "Animasi";

@@ -151,8 +151,6 @@ const roCatalog: TranslationCatalog = {
     close: "Închide",
     back: "Înapoi",
     limitTitle: "Limita de mesaje IA a fost atinsă",
-    previewOffer: "Previzualizează oferta Premium",
-    previewAi: "Previzualizează limita IA",
     previewNoPurchase: "Mod de testare: nu se efectuează nicio achiziție și nu vi se va percepe nicio taxă.",
     retryManually: "Revino la chat și trimite mesajul din nou când ești gata. Setările cheii sunt salvate automat.",
   },
@@ -764,6 +762,11 @@ const roCatalog: TranslationCatalog = {
   settingsTest: {
     title: "Test",
     subtitle: "Instrumente de testare ascunse pentru acest browser.",
+    signedInFree: "Conectat cu un cont gratuit",
+    cardsCreated: "Cel puțin 5 carduri create",
+    withoutTrial: "Fără perioadă de probă gratuită",
+    activePreview: "Previzualizare de 5 minute",
+    expiredPreview: "Previzualizarea a expirat",
     toolsGroupTitle: "Instrumente",
     animations: {
       title: "Animații",

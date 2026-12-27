@@ -151,8 +151,6 @@ const thCatalog: TranslationCatalog = {
     close: "ปิด",
     back: "ย้อนกลับ",
     limitTitle: "ใช้ข้อความ AI ถึงขีดจำกัดแล้ว",
-    previewOffer: "ดูตัวอย่างข้อเสนอ Premium",
-    previewAi: "ดูตัวอย่างขีดจำกัด AI",
     previewNoPurchase: "โหมดทดสอบ: จะไม่มีการซื้อและคุณจะไม่ถูกเรียกเก็บเงิน",
     retryManually: "กลับไปที่แชตแล้วส่งข้อความอีกครั้งเมื่อพร้อม การตั้งค่าคีย์จะบันทึกโดยอัตโนมัติ",
   },
@@ -757,6 +755,11 @@ const thCatalog: TranslationCatalog = {
   settingsTest: {
     title: "ทดสอบ",
     subtitle: "เครื่องมือทดสอบที่ซ่อนอยู่สำหรับเบราว์เซอร์นี้",
+    signedInFree: "เข้าสู่ระบบด้วยบัญชีฟรี",
+    cardsCreated: "สร้างการ์ดอย่างน้อย 5 ใบแล้ว",
+    withoutTrial: "ไม่มีช่วงทดลองใช้ฟรี",
+    activePreview: "ดูตัวอย่าง 5 นาที",
+    expiredPreview: "การดูตัวอย่างสิ้นสุดแล้ว",
     toolsGroupTitle: "เครื่องมือ",
     animations: {
       title: "แอนิเมชัน",

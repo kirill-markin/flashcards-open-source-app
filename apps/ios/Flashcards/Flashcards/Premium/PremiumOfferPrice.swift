@@ -3,9 +3,7 @@ import StoreKit
 
 struct PremiumOfferPrice: Equatable {
     let product: AppleStoreProduct
-    let price: String
-    let terms: String
-    let action: String
+    let text: PremiumPriceText
     let offerType: AnalyticsPurchaseOfferType?
     private let amount: Decimal
     private let currencyCode: String
@@ -18,9 +16,7 @@ struct PremiumOfferPrice: Equatable {
         self.currencyCode = styles.product.priceFormatStyle.currencyCode
         self.isEligibleForIntroOffer = false
         self.introductoryOffer = nil
-        self.price = PremiumCopy.chargeToday(displayPrice: styles.displayPrice)
-        self.terms = PremiumCopy.stylesTerms
-        self.action = PremiumCopy.buyStyles(displayPrice: styles.displayPrice)
+        self.text = PremiumPriceText(styles: styles.displayPrice)
         self.offerType = nil
     }
 
@@ -34,7 +30,6 @@ struct PremiumOfferPrice: Equatable {
         self.currencyCode = premium.product.priceFormatStyle.currencyCode
         self.isEligibleForIntroOffer = premium.isEligibleForIntroOffer
         self.introductoryOffer = premium.isEligibleForIntroOffer ? subscription.introductoryOffer : nil
-        self.price = PremiumCopy.monthlyPrice(displayPrice: price)
         if let intro = self.introductoryOffer {
             guard premium.includesFreeTrial else { throw AppleSubscriptionError.productUnavailable }
             let period = intro.period
@@ -54,15 +49,37 @@ struct PremiumOfferPrice: Equatable {
                   let firstCharge = Calendar.current.date(byAdding: components, to: now) else {
                 throw AppleSubscriptionError.productUnavailable
             }
-            self.terms = PremiumCopy.trialTerms(duration: duration, displayPrice: price, firstChargeDate: firstCharge)
-            self.action = components.day == 7
-                ? aiSettingsLocalized("premium.offer.startSevenDayTrial", "Start 7-day free trial")
-                : aiSettingsLocalizedFormat("premium.offer.startTrial", "Start free trial: %@", duration)
+            self.text = PremiumPriceText(monthly: price, duration: duration, firstCharge: firstCharge, days: components.day)
             self.offerType = .freeTrial
         } else {
-            self.terms = PremiumCopy.chargeToday(displayPrice: price)
-            self.action = aiSettingsLocalizedFormat("premium.offer.subscribeWithPrice", "Subscribe — %@", price)
+            self.text = PremiumPriceText(monthly: price)
             self.offerType = .standard
         }
+    }
+}
+
+struct PremiumPriceText: Equatable {
+    let price: String
+    let terms: String
+    let action: String
+
+    init(styles displayPrice: String) {
+        self.price = PremiumCopy.chargeToday(displayPrice: displayPrice)
+        self.terms = PremiumCopy.stylesTerms
+        self.action = PremiumCopy.buyStyles(displayPrice: displayPrice)
+    }
+
+    init(monthly price: String) {
+        self.price = PremiumCopy.monthlyPrice(displayPrice: price)
+        self.terms = PremiumCopy.chargeToday(displayPrice: price)
+        self.action = aiSettingsLocalizedFormat("premium.offer.subscribeWithPrice", "Subscribe — %@", price)
+    }
+
+    init(monthly price: String, duration: String, firstCharge: Date, days: Int?) {
+        self.price = PremiumCopy.monthlyPrice(displayPrice: price)
+        self.terms = PremiumCopy.trialTerms(duration: duration, displayPrice: price, firstChargeDate: firstCharge)
+        self.action = days == 7
+            ? aiSettingsLocalized("premium.offer.startSevenDayTrial", "Start 7-day free trial")
+            : aiSettingsLocalizedFormat("premium.offer.startTrial", "Start free trial: %@", duration)
     }
 }

@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "ਸਟੋਰੇਜ";
 "settings.thisDevice.installationId" = "ਇੰਸਟਾਲੇਸ਼ਨ ID";
 "settings.thisDevice.note.localOnly" = "ਕਾਰਡ ਬਣਾਉਣ, ਡੈੱਕ ਸੰਭਾਲਣ ਜਾਂ ਦੁਹਰਾਈ ਕਰਨ ਲਈ ਲੌਗਇਨ ਦੀ ਲੋੜ ਨਹੀਂ ਹੈ।";
+"settings.test.aiChat" = "AI ਚੈਟ";
+"settings.test.freeAccount" = "ਮੁਫ਼ਤ ਖਾਤਾ";
+"settings.test.noTrial" = "ਮੁਫ਼ਤ ਟ੍ਰਾਇਲ ਤੋਂ ਬਿਨਾਂ";
+"settings.test.styles" = "ਸਟਾਈਲ";
+"settings.test.samplePrompt" = "ਅਵਕਲਨ ਬਾਰੇ 5 ਕਾਰਡ ਬਣਾਓ।";
 "settings.test.title" = "ਟੈਸਟ";
 "settings.test.section.tools" = "ਟੂਲ";
 "settings.test.animations" = "ਐਨੀਮੇਸ਼ਨਾਂ";

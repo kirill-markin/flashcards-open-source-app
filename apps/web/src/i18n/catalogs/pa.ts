@@ -151,8 +151,6 @@ const paCatalog: TranslationCatalog = {
     close: "ਬੰਦ ਕਰੋ",
     back: "ਵਾਪਸ",
     limitTitle: "AI ਸੁਨੇਹਿਆਂ ਦੀ ਸੀਮਾ ਪੂਰੀ ਹੋ ਗਈ",
-    previewOffer: "Premium ਪੇਸ਼ਕਸ਼ ਦੀ ਝਲਕ",
-    previewAi: "AI ਸੀਮਾ ਦੀ ਝਲਕ",
     previewNoPurchase: "ਟੈਸਟ ਮੋਡ: ਕੋਈ ਖਰੀਦ ਨਹੀਂ ਕੀਤੀ ਜਾਵੇਗੀ ਅਤੇ ਤੁਹਾਡੇ ਤੋਂ ਕੋਈ ਖਰਚਾ ਨਹੀਂ ਲਿਆ ਜਾਵੇਗਾ।",
     retryManually: "ਚੈਟ ਵਿੱਚ ਵਾਪਸ ਜਾਓ ਅਤੇ ਤਿਆਰ ਹੋਣ ’ਤੇ ਸੁਨੇਹਾ ਦੁਬਾਰਾ ਭੇਜੋ। ਤੁਹਾਡੀ ਕੁੰਜੀ ਦੀਆਂ ਸੈਟਿੰਗਾਂ ਆਪਣੇ ਆਪ ਸੁਰੱਖਿਅਤ ਹੁੰਦੀਆਂ ਹਨ।",
   },
@@ -757,6 +755,11 @@ const paCatalog: TranslationCatalog = {
   settingsTest: {
     title: "ਟੈਸਟ",
     subtitle: "ਇਸ ਬ੍ਰਾਊਜ਼ਰ ਲਈ ਲੁਕੇ ਟੈਸਟਿੰਗ ਟੂਲ.",
+    signedInFree: "ਮੁਫ਼ਤ ਖਾਤੇ ਵਿੱਚ ਸਾਈਨ ਇਨ ਕੀਤਾ ਹੈ",
+    cardsCreated: "ਘੱਟੋ-ਘੱਟ 5 ਕਾਰਡ ਬਣਾਏ ਗਏ",
+    withoutTrial: "ਮੁਫ਼ਤ ਟ੍ਰਾਇਲ ਤੋਂ ਬਿਨਾਂ",
+    activePreview: "5 ਮਿੰਟਾਂ ਦੀ ਝਲਕ",
+    expiredPreview: "ਝਲਕ ਸਮਾਪਤ ਹੋ ਗਈ",
     toolsGroupTitle: "ਟੂਲ",
     animations: {
       title: "ਐਨੀਮੇਸ਼ਨਾਂ",

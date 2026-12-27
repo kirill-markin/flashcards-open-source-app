@@ -346,6 +346,11 @@
 "settings.thisDevice.storage" = "Pohrana";
 "settings.thisDevice.installationId" = "ID instalacije";
 "settings.thisDevice.note.localOnly" = "Prijava nije potrebna za stvaranje kartica, spremanje špilova ili ponavljanje.";
+"settings.test.aiChat" = "Razgovor s AI-jem";
+"settings.test.freeAccount" = "Besplatan račun";
+"settings.test.noTrial" = "Bez besplatnog probnog razdoblja";
+"settings.test.styles" = "Stilovi";
+"settings.test.samplePrompt" = "Izradi 5 kartica o derivacijama.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Alati";
 "settings.test.animations" = "Animacije";
