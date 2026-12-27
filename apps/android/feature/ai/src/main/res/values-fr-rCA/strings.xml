@@ -1,4 +1,8 @@
 <resources>
+    <string name="ai_import_description">Joignez jusqu’à %1$d fichiers. Vous pouvez combiner différents formats. Le clavardage avec l’IA importe les cartes dans cet espace de travail.</string>
+    <string name="ai_import_quizlet_description">Dans Quizlet, ouvrez votre liste, choisissez « Exporter », copiez le texte et collez-le ici. Le texte collé compte pour un fichier.</string>
+    <string name="ai_import_choose_files">Choisir des fichiers</string>
+    <string name="ai_import_other_prompt">Importe les cartes des fichiers joints dans cet espace de travail.</string>
     <string name="ai_new_chat_content_description">Nouveau clavardage</string>
     <string name="ai_entry_prefill_create_card">Aide-moi à créer une carte mémoire sur</string>
     <string name="ai_entry_prefill_create_catalog_deck">Aide-moi à créer un paquet de cartes mémoire sur %1$s.</string>

@@ -15,25 +15,27 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFilePic
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsImportSource
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
-import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
-import com.flashcardsopensourceapp.feature.ai.input.aiChatSelectedUriSize
-import com.flashcardsopensourceapp.feature.ai.input.stageAiChatSelectedDocument
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportSource
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportSourceInput
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatMaximumUploadedAttachmentsPerMessage
+import com.flashcardsopensourceapp.data.local.model.ai.findAiChatAttachmentLimitViolation
 import com.flashcardsopensourceapp.feature.ai.AiImport
 import com.flashcardsopensourceapp.feature.ai.AiImportOrigin
 import com.flashcardsopensourceapp.feature.ai.R
 import com.flashcardsopensourceapp.feature.ai.input.AiAttachmentImportUserException
+import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
+import com.flashcardsopensourceapp.feature.ai.input.aiChatSelectedUriSize
 import com.flashcardsopensourceapp.feature.ai.input.deleteAiChatAttachmentStagedFiles
 import com.flashcardsopensourceapp.feature.ai.input.makeAiImportFileAttachmentFromUri
 import com.flashcardsopensourceapp.feature.ai.input.makeAiImportPastedTextAttachment
+import com.flashcardsopensourceapp.feature.ai.input.stageAiChatSelectedDocument
 import com.flashcardsopensourceapp.feature.ai.input.trackAiFileAttached
 import com.flashcardsopensourceapp.feature.ai.strings.aiTextProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +72,11 @@ internal data class BrandImportUiState(
 ) {
     val isBusy: Boolean
         get() = isPreparing || isPickerOpen || isCheckingFiles || isStarting
+    val uploadCount: Int = files.size + if (pastedText.isBlank()) 0 else 1
+    val canChooseFiles: Boolean
+        get() = origin != null && !isBusy && uploadCount < aiChatMaximumUploadedAttachmentsPerMessage
+    val canStart: Boolean
+        get() = origin != null && !isBusy && uploadCount in 1..aiChatMaximumUploadedAttachmentsPerMessage
 }
 
 class BrandImportViewModel(
@@ -110,7 +117,7 @@ class BrandImportViewModel(
 
     internal fun beginFilePicker(): Boolean {
         val state = uiStateMutable.value
-        if (state.origin == null || state.isBusy || state.files.size >= aiChatMaximumUploadedAttachmentsPerMessage) {
+        if (!state.canChooseFiles) {
             return false
         }
 
@@ -150,14 +157,18 @@ class BrandImportViewModel(
 
     internal fun updatePastedText(text: String) {
         val state = uiStateMutable.value
-        if (state.isBusy) {
+        if (state.isBusy || source.input !is AiImportSourceInput.PastedText) {
             return
         }
-        uiStateMutable.value = state.copy(pastedText = text, errorMessage = null)
+        val updated = state.copy(pastedText = text, errorMessage = null)
+        uiStateMutable.value = if (updated.uploadCount > aiChatMaximumUploadedAttachmentsPerMessage) {
+            updated.copy(errorMessage = tooManyFilesMessage())
+        } else {
+            updated
+        }
     }
 
     private fun stageFiles(uris: List<Uri>): Job? {
-        val files = source.input as? AiImportSourceInput.Files ?: return null
         val state = uiStateMutable.value
         if (state.origin == null || state.isBusy) return null
         val existingUris = state.files.map { file -> file.uri }.toSet()
@@ -166,13 +177,8 @@ class BrandImportViewModel(
             return null
         }
 
-        if (state.files.size + newUris.size > aiChatMaximumUploadedAttachmentsPerMessage) {
-            showError(
-                message = applicationContext.getString(
-                    R.string.ai_import_too_many_files,
-                    aiChatMaximumUploadedAttachmentsPerMessage
-                )
-            )
+        if (state.uploadCount + newUris.size > aiChatMaximumUploadedAttachmentsPerMessage) {
+            showError(message = tooManyFilesMessage())
             viewModelScope.launch(Dispatchers.IO) {
                 for (uri in newUris) {
                     reportSelectionFailure(sizeBytes = aiChatSelectedUriSize(context = applicationContext, uri = uri))
@@ -188,16 +194,27 @@ class BrandImportViewModel(
                 val textProvider = aiTextProvider(context = applicationContext)
                 withContext(Dispatchers.IO) {
                     for (uri in newUris) {
+                        ensureActive()
                         val attachment = stageAiChatSelectedDocument(context = applicationContext, uri = uri) {
                             makeAiImportFileAttachmentFromUri(
                                 context = applicationContext,
                                 uri = uri,
-                                source = source,
-                                files = files,
                                 textProvider = textProvider
                             )
                         }
                         stagedFiles.add(BrandImportFile(uri = uri, attachment = attachment))
+                        val violation = findAiChatAttachmentLimitViolation(
+                            pendingAttachments = (state.files + stagedFiles).map(BrandImportFile::attachment)
+                        )
+                        if (violation != null) {
+                            throw AiChatDocumentSelectionException(
+                                sizeBytes = attachment.sizeBytes,
+                                failure = AiAttachmentImportUserException(
+                                    message = textProvider.attachmentLimitAlert(violation = violation).message,
+                                    cause = null
+                                )
+                            )
+                        }
                     }
                 }
                 uiStateMutable.value = uiStateMutable.value.copy(
@@ -212,23 +229,13 @@ class BrandImportViewModel(
                 throw error
             } catch (error: Exception) {
                 deleteAiChatAttachmentStagedFiles(attachments = stagedFiles.map(BrandImportFile::attachment))
-                val selection = error as? AiChatDocumentSelectionException
-                val failure = selection?.failure ?: error
-                reportSelectionFailure(sizeBytes = selection?.sizeBytes)
-                if (failure !is AiAttachmentImportUserException && failure !is SecurityException) {
-                    AiChatDiagnosticsLogger.error(
-                        event = "anki_import_staging_failed",
-                        fields = listOf("sourceId" to source.id),
-                        throwable = failure
-                    )
-                }
-                uiStateMutable.value = uiStateMutable.value.copy(
-                    isCheckingFiles = false,
-                    errorMessage = (failure as? AiAttachmentImportUserException)?.message
-                        ?: applicationContext.getString(R.string.ai_selected_file_read_failed)
-                )
+                uiStateMutable.value = state.copy(errorMessage = selectionFailureMessage(error = error))
             }
         }
+    }
+
+    private fun tooManyFilesMessage(): String {
+        return applicationContext.getString(R.string.ai_import_too_many_files, aiChatMaximumUploadedAttachmentsPerMessage)
     }
 
     private fun showError(message: String) {
@@ -245,59 +252,54 @@ class BrandImportViewModel(
         deleteAiChatAttachmentStagedFiles(attachments = listOf(file.attachment))
     }
 
-    internal fun takeFilesImport(message: String): AiImport? {
+    internal suspend fun takeImport(message: String): AiImport? {
         val state = uiStateMutable.value
-        if (state.files.isEmpty() || state.isBusy) {
-            return null
-        }
-        uiStateMutable.value = state.copy(files = emptyList(), isStarting = true)
-        analytics.track(event = AnalyticsEvent.ImportStarted(source = fileOrigin.source, fileCount = state.files.size))
-        return AiImport(
-            message = message,
-            attachments = state.files.map(BrandImportFile::attachment)
-        )
-    }
-
-    /** Null when nothing can start yet, or when the text cannot be attached; the reason is then shown. */
-    internal suspend fun takePastedTextImport(message: String): AiImport? {
-        val pastedText = source.input as? AiImportSourceInput.PastedText ?: return null
-        val state = uiStateMutable.value
-        if (state.pastedText.isBlank() || state.isBusy) {
+        if (!state.canStart) {
             return null
         }
         uiStateMutable.value = state.copy(isStarting = true, errorMessage = null)
-        analytics.track(event = AnalyticsEvent.ImportStarted(source = fileOrigin.source, fileCount = 1))
-        return try {
-            val attachment = withContext(Dispatchers.IO) {
-                makeAiImportPastedTextAttachment(
-                    context = applicationContext,
-                    text = state.pastedText,
-                    pastedText = pastedText
-                )
+        analytics.track(event = AnalyticsEvent.ImportStarted(source = fileOrigin.source, fileCount = state.uploadCount))
+        val attachments = state.files.map(BrandImportFile::attachment)
+        var stagedText: AiChatAttachment.Binary? = null
+        try {
+            val input = source.input
+            if (input is AiImportSourceInput.PastedText && state.pastedText.isNotBlank()) {
+                withContext(Dispatchers.IO) {
+                    stagedText = makeAiImportPastedTextAttachment(
+                        context = applicationContext,
+                        text = state.pastedText,
+                        pastedText = input
+                    )
+                }
             }
-            analytics.trackAiFileAttached(origin = fileOrigin, attachment = attachment)
-            AiImport(message = message, attachments = listOf(attachment))
         } catch (error: CancellationException) {
-            uiStateMutable.value = uiStateMutable.value.copy(isStarting = false)
+            deleteAiChatAttachmentStagedFiles(attachments = listOfNotNull(stagedText))
+            uiStateMutable.value = state
             throw error
         } catch (error: Exception) {
-            val selection = error as? AiChatDocumentSelectionException
-            val failure = selection?.failure ?: error
-            reportSelectionFailure(sizeBytes = selection?.sizeBytes)
-            if (failure !is AiAttachmentImportUserException) {
-                AiChatDiagnosticsLogger.error(
-                    event = "anki_import_staging_failed",
-                    fields = listOf("sourceId" to source.id),
-                    throwable = failure
-                )
-            }
-            uiStateMutable.value = uiStateMutable.value.copy(
-                isStarting = false,
-                errorMessage = (failure as? AiAttachmentImportUserException)?.message
-                    ?: applicationContext.getString(R.string.ai_selected_file_read_failed)
-            )
-            null
+            uiStateMutable.value = state.copy(errorMessage = selectionFailureMessage(error = error))
+            return null
         }
+        stagedText?.let { attachment ->
+            analytics.trackAiFileAttached(origin = fileOrigin, attachment = attachment)
+        }
+        uiStateMutable.value = uiStateMutable.value.copy(files = emptyList(), pastedText = "")
+        return AiImport(message = message, attachments = attachments + listOfNotNull(stagedText))
+    }
+
+    private fun selectionFailureMessage(error: Exception): String {
+        val selection = error as? AiChatDocumentSelectionException
+        val failure = selection?.failure ?: error
+        reportSelectionFailure(sizeBytes = selection?.sizeBytes)
+        if (failure !is AiAttachmentImportUserException && failure !is SecurityException) {
+            AiChatDiagnosticsLogger.error(
+                event = "anki_import_staging_failed",
+                fields = listOf("sourceId" to source.id),
+                throwable = failure
+            )
+        }
+        return (failure as? AiAttachmentImportUserException)?.message
+            ?: applicationContext.getString(R.string.ai_selected_file_read_failed)
     }
 
     private fun reportSelectionFailure(sizeBytes: Long?) {

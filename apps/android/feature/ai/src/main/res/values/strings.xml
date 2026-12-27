@@ -1,9 +1,8 @@
 <resources>
     <string name="ai_import_brand_title">Import from %1$s</string>
     <string name="ai_import_other_title">Import from another app</string>
-    <string name="ai_import_brand_description">Choose the %1$s files you exported from %2$s. AI chat imports the cards into this workspace.</string>
-    <string name="ai_import_other_description">Choose the files you exported from another flashcard app. AI chat imports the cards into this workspace.</string>
-    <string name="ai_import_quizlet_description">In Quizlet, open your set, choose Export, copy the text, and paste it here. AI chat imports the cards into this workspace.</string>
+    <string name="ai_import_description">Attach up to %1$d files. You can mix formats. AI chat imports the cards into this workspace.</string>
+    <string name="ai_import_quizlet_description">In Quizlet, open your set, choose Export, copy the text, and paste it here. Pasted text counts as one file.</string>
     <string name="ai_import_quizlet_text_label">Exported text</string>
     <string name="ai_import_choose_files">Choose files</string>
     <string name="ai_import_preparing">Preparing import…</string>
@@ -15,12 +14,9 @@
     <string name="ai_import_consent_disclosure">Continuing will automatically send the selected files to AI in a new chat.</string>
     <string name="ai_import_pending">Import pending</string>
     <string name="ai_import_cancel">Cancel import</string>
-    <string name="ai_import_brand_invalid_file">“%1$s” isn’t a usable %2$s export. Choose a non-empty %3$s file.</string>
-    <string name="ai_import_other_invalid_file">“%1$s” isn’t a supported file. Choose a non-empty %2$s file.</string>
     <string name="ai_import_file_too_large">“%1$s” exceeds %2$d MB. Choose a smaller export.</string>
     <string name="ai_import_too_many_files">Choose up to %1$d files per import.</string>
     <string name="ai_import_picker_unavailable">No file picker is available on this device.</string>
-    <string name="ai_import_brand_prompt">Import cards from %1$s into this workspace.</string>
     <string name="ai_import_other_prompt">Import cards from the attached files into this workspace.</string>
     <string name="ai_import_workspace_unavailable">Open a workspace, then start the import again from Library.</string>
     <string name="ai_import_workspace_changed">The workspace, account, or server changed. Open Library and start the import again.</string>

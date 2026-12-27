@@ -1,14 +1,11 @@
 package com.flashcardsopensourceapp.data.local.model.ai
 
+/** Source hints for the Library menu. Every source accepts all chat attachments. */
 sealed interface AiImportSourceInput {
     /** The pasted text goes to AI chat as one plain-text attachment named [attachmentFileName]. */
     data class PastedText(val attachmentFileName: String) : AiImportSourceInput
 
-    /** [formats] is shown as is in every language; [fileExtensions] are lowercase, without the dot. */
-    data class Files(
-        val formats: String,
-        val fileExtensions: Set<String>
-    ) : AiImportSourceInput
+    data class Files(val formats: String) : AiImportSourceInput
 }
 
 /**
@@ -28,65 +25,62 @@ enum class AiImportSource(
     ANKI(
         id = "anki",
         brandName = "Anki",
-        input = AiImportSourceInput.Files(formats = ".apkg, .colpkg", fileExtensions = setOf("apkg", "colpkg"))
+        input = AiImportSourceInput.Files(formats = ".apkg, .colpkg")
     ),
     NOJI(
         id = "noji",
         brandName = "Noji",
-        input = AiImportSourceInput.Files(formats = ".csv, .ofc", fileExtensions = setOf("csv", "ofc"))
+        input = AiImportSourceInput.Files(formats = ".csv, .ofc")
     ),
     KNOWT(
         id = "knowt",
         brandName = "Knowt",
-        input = AiImportSourceInput.Files(formats = ".pdf", fileExtensions = setOf("pdf"))
+        input = AiImportSourceInput.Files(formats = ".pdf")
     ),
     REMNOTE(
         id = "remnote",
         brandName = "RemNote",
-        input = AiImportSourceInput.Files(formats = ".apkg, .md, .txt", fileExtensions = setOf("apkg", "md", "txt"))
+        input = AiImportSourceInput.Files(formats = ".apkg, .md, .txt")
     ),
     BRAINSCAPE(
         id = "brainscape",
         brandName = "Brainscape",
-        input = AiImportSourceInput.Files(formats = ".csv", fileExtensions = setOf("csv"))
+        input = AiImportSourceInput.Files(formats = ".csv")
     ),
     STUDYSMARTER(
         id = "studysmarter",
         brandName = "StudySmarter",
-        input = AiImportSourceInput.Files(formats = ".csv", fileExtensions = setOf("csv"))
+        input = AiImportSourceInput.Files(formats = ".csv")
     ),
     CRAM(
         id = "cram",
         brandName = "Cram",
-        input = AiImportSourceInput.Files(formats = ".csv", fileExtensions = setOf("csv"))
+        input = AiImportSourceInput.Files(formats = ".csv")
     ),
     MOCHI(
         id = "mochi",
         brandName = "Mochi",
-        input = AiImportSourceInput.Files(formats = ".mochi", fileExtensions = setOf("mochi"))
+        input = AiImportSourceInput.Files(formats = ".mochi")
     ),
     SUPERMEMO(
         id = "supermemo",
         brandName = "SuperMemo",
-        input = AiImportSourceInput.Files(formats = ".xml", fileExtensions = setOf("xml"))
+        input = AiImportSourceInput.Files(formats = ".xml")
     ),
     ANKIAPP(
         id = "ankiapp",
         brandName = "AlgoApp (formerly AnkiApp)",
-        input = AiImportSourceInput.Files(formats = ".zip, .xml", fileExtensions = setOf("zip", "xml"))
+        input = AiImportSourceInput.Files(formats = ".zip, .xml")
     ),
     GIZMO(
         id = "gizmo",
         brandName = "Gizmo",
-        input = AiImportSourceInput.Files(formats = ".pdf", fileExtensions = setOf("pdf"))
+        input = AiImportSourceInput.Files(formats = ".pdf")
     ),
     OTHER(
         id = "other",
         brandName = null,
-        input = AiImportSourceInput.Files(
-            formats = "CSV, TXT, XLSX, PDF",
-            fileExtensions = setOf("csv", "txt", "xlsx", "xls", "pdf", "json", "xml", "md", "docx", "zip")
-        )
+        input = AiImportSourceInput.Files(formats = "CSV, TXT, XLSX, PDF")
     )
 }
 
