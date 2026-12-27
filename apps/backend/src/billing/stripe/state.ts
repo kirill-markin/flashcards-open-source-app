@@ -147,9 +147,14 @@ export function normalizeStripePurchase(
     ? { invoiceId: invoice.id, paidAt: stripeTimestamp(invoice.status_transitions.paid_at),
       price: stripeChargedPrice(financial.payments) }
     : null;
+  const checkoutAttemptId = z.uuid().optional().safeParse(subscription.metadata.nibomo_checkout_attempt_id);
+  if (!checkoutAttemptId.success) throw new StripeBillingError("STRIPE_RESPONSE_INVALID", false,
+    "The Stripe subscription identifies an invalid Checkout reservation.");
   const cancellationReason = subscription.cancellation_details?.reason ?? null;
   const feedback = cancellationFeedbackSchema.safeParse(subscription.cancellation_details?.feedback);
   return {
+    subscriptionCreatedAt: stripeTimestamp(subscription.created),
+    checkoutAttemptId: checkoutAttemptId.data ?? null,
     subscriptionId: subscription.id, customerId, environment, status, providerStatus: subscription.status,
     isTrial, willRenew: (subscription.status === "trialing" || subscription.status === "active"
       || subscription.status === "past_due") && !subscription.cancel_at_period_end && subscription.cancel_at === null,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { Hono } from "hono";
 import type pg from "pg";
 import { loadAiUsageStatus } from "../aiUsage/status";
@@ -91,6 +91,12 @@ const stripeStylesCheckoutMigrationSql = readFileSync(resolve(
 const oneTimePurchaseEvidenceMigrationSql = readFileSync(resolve(
   __dirname, "../../../../db/migrations/0283_one_time_purchase_evidence.sql",
 ), "utf8");
+
+// Keep the private transfer functions at 0206 while exercising today's entitlement reader.
+before(async () => {
+  const migration = readFileSync(resolve(__dirname, "../../../../db/migrations/0292_premium_terms.sql"), "utf8");
+  await withPostgresIntegrationFixture(async ({ ownerPool }) => { await ownerPool.query(migration); });
+});
 
 function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {
   const requestContext: RequestContext = {
@@ -236,11 +242,11 @@ test("sync preserves purchased styles independently of a lifetime grant and a su
       const purchase = await fixture.ownerPool.query<PurchaseUntilRow>(
         [
           "INSERT INTO billing.purchases (",
-          "provider, provider_purchase_id, kind, user_id, tier, status, is_trial, will_renew, until, environment",
+          "provider, provider_purchase_id, kind, user_id, tier, status, is_trial, will_renew, until, environment, created_at",
           ") VALUES ('stripe', $1, 'subscription', $2, 'premium', 'active', FALSE, TRUE,",
           // Truncated to milliseconds so the stored paid-through date survives a round trip through a
           // JavaScript Date unchanged, which is what the wire field carries.
-          "date_trunc('milliseconds', now() + interval '30 days'), 'production')",
+          "date_trunc('milliseconds', now() + interval '30 days'), 'production', '2026-09-01T00:00:00Z')",
           "RETURNING until",
         ].join(" "),
         [`entitlement-integration-${randomUUID()}`, fixture.userId],
@@ -306,6 +312,26 @@ test("sync preserves purchased styles independently of a lifetime grant and a su
       assert.equal(cachedAfterRevoke.rows[0]?.tier, "premium");
       assert.equal(cachedAfterRevoke.rows[0]?.source, "purchase");
       assert.equal(cachedAfterRevoke.rows[0]?.will_renew, true);
+
+      // Later expiry wins the displayed status. Only a still-live prior subscription protects the larger cap.
+      await fixture.ownerPool.query(
+        `INSERT INTO billing.purchases (provider, provider_purchase_id, kind, user_id, tier, status,
+            is_trial, will_renew, until, environment, premium_terms_at)
+         VALUES ('google', $1, 'subscription', $2, 'premium', 'active', TRUE, TRUE, $3::timestamptz + interval '1 day',
+            'sandbox', now())`,
+        [randomUUID(), fixture.userId, purchaseUntil],
+      );
+      const overlap = await pullEntitlement(app, fixture.workspaceId, installationId);
+      assert.equal(overlap.isTrial, true);
+      assert.equal(overlap.limits.aiMonthlyMessages, 1000);
+      await fixture.ownerPool.query(
+        "UPDATE billing.purchases SET invalidated_at = now() WHERE user_id = $1 AND provider = 'stripe'", [fixture.userId],
+      );
+      const trial = { ...overlap, limits: { aiMonthlyMessages: 100, aiMonthlyWeightedTokens: null } };
+      assert.deepEqual(await pullEntitlement(app, fixture.workspaceId, installationId), trial);
+      assert.deepEqual((await loadAiUsageStatus(fixture.userId, "guest", new Date())).entitlement, trial);
+      await fixture.ownerPool.query("DELETE FROM billing.purchases WHERE user_id = $1 AND provider = 'google'", [fixture.userId]);
+      await fixture.ownerPool.query("UPDATE billing.purchases SET invalidated_at = NULL WHERE user_id = $1", [fixture.userId]);
 
       await fixture.ownerPool.query(
         `INSERT INTO billing.purchases (provider, provider_purchase_id, kind, user_id, tier, status, environment)

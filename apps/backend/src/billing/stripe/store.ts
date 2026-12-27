@@ -5,7 +5,9 @@ import type { PurchaseStatus } from "../resolver";
 import {
   StripeBillingError, type StripeCustomerIdentity, type StripeEnvironment, type StripePurchaseState,
 } from "./contracts";
-import { findStripeCustomerIdentityInExecutor, recordStripeTrialConsumptionInExecutor } from "./identityStore";
+import {
+  findStripeCustomerIdentityInExecutor, loadStripeCheckoutAttemptInExecutor, recordStripeTrialConsumptionInExecutor,
+} from "./identityStore";
 
 export type LockedStripeIdentity = Readonly<{
   identity: StripeCustomerIdentity;
@@ -134,15 +136,26 @@ export async function persistStripePurchaseInExecutor(
 ): Promise<StoredStripePurchase> {
   if (identity.accountDeletedAt !== null || identity.environment !== state.environment
     || identity.customerId !== state.customerId) return storageConflict();
+  // Checkout can complete after the offer changes, even before its Session webhook arrives.
+  const attempt = state.checkoutAttemptId === null ? null
+    : await loadStripeCheckoutAttemptInExecutor(executor, state.checkoutAttemptId, state.environment);
+  if (state.checkoutAttemptId !== null && (attempt === null || attempt.identityId !== identity.identityId
+    || attempt.customerId !== state.customerId || attempt.userId !== identity.userId || attempt.product !== "premium"
+    || attempt.status === "abandoned" || attempt.accountDeletedAt !== null
+    || (attempt.status === "expired" && state.providerStatus !== "incomplete_expired"))) {
+    throw new StripeBillingError("STRIPE_IDENTITY_MISMATCH", false,
+      "The Stripe subscription does not match an owned Premium Checkout reservation.");
+  }
   if (state.trialStartedAt !== null) {
     await recordStripeTrialConsumptionInExecutor(executor, identity.identityId, state.environment,
       state.subscriptionId, state.trialStartedAt);
   }
   const result = await executor.query<StoredStripePurchase>(`INSERT INTO billing.purchases
     (provider, provider_purchase_id, environment, kind, tier, user_id, status, is_trial, will_renew,
-     until, grace_until, provider_status_raw)
-    VALUES ('stripe', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, NULL, $8)
+     until, grace_until, provider_status_raw, premium_terms_at)
+    VALUES ('stripe', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, NULL, $8, $9)
     ON CONFLICT (provider, provider_purchase_id, environment) DO UPDATE SET
+      premium_terms_at = COALESCE(billing.purchases.premium_terms_at, EXCLUDED.premium_terms_at),
       status = EXCLUDED.status, is_trial = EXCLUDED.is_trial, will_renew = EXCLUDED.will_renew,
       until = EXCLUDED.until, grace_until = EXCLUDED.grace_until,
       provider_status_raw = EXCLUDED.provider_status_raw, updated_at = now()
@@ -150,7 +163,7 @@ export async function persistStripePurchaseInExecutor(
       AND billing.purchases.account_deleted_at IS NULL AND billing.purchases.invalidated_at IS NULL
     RETURNING ${purchaseColumns}`,
   [state.subscriptionId, state.environment, identity.userId, state.status, state.isTrial,
-    state.willRenew, state.until, state.providerStatus]);
+    state.willRenew, state.until, state.providerStatus, attempt?.createdAt ?? state.subscriptionCreatedAt]);
   const purchase = result.rows[0];
   if (purchase === undefined) {
     const existing = await readStripePurchaseInExecutor(executor, state.environment, state.subscriptionId);

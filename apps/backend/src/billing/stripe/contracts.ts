@@ -73,6 +73,8 @@ export type StripeInvoiceFinancialState = Readonly<{
 }>;
 
 export type StripePurchaseState = Readonly<{
+  subscriptionCreatedAt: Date;
+  checkoutAttemptId: string | null;
   subscriptionId: string;
   customerId: string;
   environment: StripeEnvironment;

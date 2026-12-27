@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { unsafeTransaction } from "../../database/unsafe";
 import type { PurchaseStatus } from "../resolver";
-import { resolveEntitlementLimits } from "../limits";
+import { getPremiumOfferAiMonthlyMessages } from "../limits";
 import { resolveEntitlementSnapshotForUser, type EntitlementWire } from "../snapshot";
 import type { StripeOfferDetails, StripeOfferPrice } from "../regionalPricing/offers";
 import { getStripeProductOffers, requireStripeOfferCountry, type StripeStylesOffer } from "../regionalPricing/publicOffer";
@@ -78,7 +78,7 @@ async function getStripeOffer(
       : premiumPriceUnavailable ? "purchases_disabled" : quotes?.region?.salesAvailable ? null : "country_unavailable";
   const offer: StripeBillingOffer = {
     environment, checkoutAvailable: checkoutUnavailableReason === null, checkoutUnavailableReason, premiumPriceUnavailable,
-    premiumAiMonthlyMessages: resolveEntitlementLimits("premium", "account").aiMonthlyMessages,
+    premiumAiMonthlyMessages: getPremiumOfferAiMonthlyMessages(environment),
     basePrice: selectedOffer?.basePrice ?? null, selectedOffer, trialEligible,
     styles: quotes?.styles ?? { price: null, salesAvailable: false, salesUnavailableReason: "purchases_disabled" },
   };

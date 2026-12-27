@@ -5,7 +5,8 @@ import {
   type EntitlementTier,
 } from "./tiers";
 import {
-  resolveEntitlementLimits,
+  resolveFreeEntitlementLimits,
+  resolvePremiumEntitlementLimits,
   type AccountKind,
   type EntitlementLimits,
 } from "./limits";
@@ -47,6 +48,7 @@ export type EntitlementSource = "none" | "purchase" | "grant";
  */
 export type EntitlementPurchaseInput = Readonly<{
   purchaseId: string;
+  termsAt: Date;
   provider: PurchaseProvider;
   environment: PurchaseEnvironment;
   kind: PurchaseKind;
@@ -60,15 +62,12 @@ export type EntitlementPurchaseInput = Readonly<{
 
 export type EntitlementGrantInput = Readonly<{
   grantId: string;
+  grantedAt: Date;
   tier: EntitlementTier;
   expiresAt: Date | null;
   revokedAt: Date | null;
 }>;
 
-/**
- * Who sold the purchase that won and in which store environment, for reporting only: nothing about
- * granting reads it.
- */
 export type WinningPurchase = Readonly<{
   provider: PurchaseProvider;
   environment: PurchaseEnvironment;
@@ -90,6 +89,7 @@ export type ResolvedEntitlement = Readonly<{
 
 type GrantingCandidate = Readonly<{
   candidateId: string;
+  termsAt: Date;
   tier: EntitlementTier;
   status: "active" | "in_grace";
   until: Date | null;
@@ -128,6 +128,7 @@ function toPurchaseCandidate(
 
     return {
       candidateId: purchase.purchaseId,
+      termsAt: purchase.termsAt,
       tier: purchase.tier,
       status: "in_grace",
       until: purchase.graceUntil,
@@ -144,6 +145,7 @@ function toPurchaseCandidate(
 
   return {
     candidateId: purchase.purchaseId,
+    termsAt: purchase.termsAt,
     tier: purchase.tier,
     status: "active",
     until: isStyles ? null : purchase.until,
@@ -173,6 +175,7 @@ function toGrantCandidate(
 
   return {
     candidateId: grant.grantId,
+    termsAt: grant.grantedAt,
     tier: grant.tier,
     status: "active",
     until: grant.expiresAt,
@@ -246,10 +249,6 @@ function isBetterCandidate(candidate: GrantingCandidate, best: GrantingCandidate
  * clock read beyond the injected `now` (docs/premium-entitlements.md, "Derivation is a pure function;
  * the snapshot is a cache"). Every field of the result is resolved together, so no caller can publish
  * a half-resolved entitlement.
- *
- * `environment` is deliberately not consulted for granting: a purchase marked `sandbox` grants
- * entitlement in production (docs/premium-offer.md, "Sandbox purchases grant entitlement"), and
- * reports separate test purchases from revenue by `environment` instead.
  */
 export function resolveEntitlement(
   purchases: ReadonlyArray<EntitlementPurchaseInput>,
@@ -286,7 +285,7 @@ export function resolveEntitlement(
       willRenew: false,
       source: "none",
       winningPurchase: null,
-      limits: resolveEntitlementLimits(freeEntitlementTier, accountKind),
+      limits: resolveFreeEntitlementLimits(accountKind),
     };
   }
 
@@ -300,6 +299,7 @@ export function resolveEntitlement(
     willRenew: winner.willRenew,
     source: winner.source,
     winningPurchase: winner.winningPurchase,
-    limits: resolveEntitlementLimits(winner.tier, accountKind),
+    limits: premiumCandidates.length === 0 ? resolveFreeEntitlementLimits(accountKind)
+      : resolvePremiumEntitlementLimits(premiumCandidates),
   };
 }

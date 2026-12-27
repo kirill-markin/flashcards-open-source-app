@@ -190,8 +190,8 @@ export async function persistGooglePurchase(
       (provider, provider_purchase_id, environment, kind, tier, user_id, status, is_trial,
        will_renew, until, grace_until, provider_status_raw, linked_from_purchase_id,
        google_verified_at, google_last_attempt_at, google_acknowledgement_state, google_latest_order_id,
-       google_last_paid_order_id)
-    VALUES ('google', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, $8, $9, $10, $12, $12, $13, $14, $15)
+       google_last_paid_order_id, premium_terms_at)
+    VALUES ('google', $1, $2, 'subscription', 'premium', $3, $4, $5, $6, $7, $8, $9, $10, $12, $12, $13, $14, $15, $16)
     ON CONFLICT (provider, provider_purchase_id, environment) DO UPDATE SET
       previous_user_id = CASE WHEN billing.purchases.user_id IS DISTINCT FROM EXCLUDED.user_id
         THEN billing.purchases.user_id ELSE billing.purchases.previous_user_id END,
@@ -203,6 +203,7 @@ export async function persistGooglePurchase(
       provider_status_raw = EXCLUDED.provider_status_raw,
       linked_from_purchase_id = EXCLUDED.linked_from_purchase_id,
       account_deleted_at = CASE WHEN $11::text IS NOT NULL THEN NULL ELSE billing.purchases.account_deleted_at END,
+      premium_terms_at = COALESCE(billing.purchases.premium_terms_at, EXCLUDED.premium_terms_at),
       google_verified_at = EXCLUDED.google_verified_at,
       google_last_attempt_at = EXCLUDED.google_last_attempt_at,
       google_acknowledgement_state = EXCLUDED.google_acknowledgement_state,
@@ -214,7 +215,7 @@ export async function persistGooglePurchase(
   [state.purchaseToken, state.environment, locked.ownerUserId, state.status, state.isTrial, state.willRenew,
     state.until, state.graceUntil, state.providerStatus, lineage[0].predecessorToken, presentingUserId,
     state.verifiedAt, state.acknowledgementState, state.latestSuccessfulOrderId,
-    state.paid ? state.latestSuccessfulOrderId : null]);
+    state.paid ? state.latestSuccessfulOrderId : null, state.completed ? state.startedAt : null]);
   const purchase = result.rows[0];
   if (state.completed && purchase.invalidated_at === null && purchase.status !== "revoked"
     && purchase.account_deleted_at === null && locked.accounts.some((account) => account.userId === purchase.user_id)) {

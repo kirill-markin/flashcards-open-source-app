@@ -2,18 +2,19 @@ import { z } from "zod";
 import { getDatabaseErrorFields } from "../../database/transient";
 import { unsafeTransaction } from "../../database/unsafe";
 import { persistAppleTransactionInExecutor } from "../history/apple";
+import { usesAnnualPremiumTerms } from "../limits";
 import { publishOneTimeTransition } from "../oneTime/facts";
 import {
   nativeStylesProductId, OneTimePurchaseError, persistOneTimePurchaseInExecutor, type OneTimeCommittedTransition,
 } from "../oneTime/store";
 import { AppleProvider } from "./provider";
 import {
-  AppleBillingError, type AppleSigningSecret, type AppleTransactionIdentity, type AppleNotification,
-  type ApplePresenter, type AppleStylesIdentity,
+  AppleBillingError, applePremiumProductId, type AppleSigningSecret, type AppleTransactionIdentity, type AppleNotification,
+  type ApplePresenter, type ApplePurchaseState, type AppleStylesIdentity,
 } from "./contracts";
 import {
   accountToken, lockPurchase, recordNotification, persistPurchase, finishNotification, readStylesPurchase,
-  readStylesCharge, recordStylesNotification, stylesNotificationProcessed,
+  readStylesCharge, recordStylesNotification, stylesNotificationProcessed, type StoredApplePurchase,
 } from "./store";
 import { publishCommittedTransition, type AppleCommittedTransition } from "./facts";
 
@@ -72,6 +73,52 @@ async function persistStyles(
   if (transition !== null) await publishOneTimeTransition(transition);
 }
 
+// Apple can reuse an original transaction ID for a new purchase after a lapse.
+async function applePremiumTermsAt(
+  provider: AppleProvider, state: ApplePurchaseState, previous: StoredApplePurchase | null,
+): Promise<Date> {
+  if (state.productId !== applePremiumProductId.enum.monthly || state.transactionReason === "PURCHASE"
+    || state.transactionId === state.originalTransactionId) {
+    return state.purchasedAt;
+  }
+  if (state.transactionReason === "RENEWAL" && previous?.until != null
+    && previous.until >= state.purchasedAt && (previous.status === "active" || previous.status === "in_grace")) {
+    return previous.terms_at;
+  }
+  if (state.environment === "sandbox" || !usesAnnualPremiumTerms(state.environment, state.purchasedAt)
+    || state.status === "expired" || state.status === "revoked") return state.purchasedAt;
+
+  // A restore can skip the transaction that restarted service. Only verified history can
+  // distinguish that case from missed renewals. Apple's recentSubscriptionStartDate ignores short lapses.
+  let revision: string | null = null;
+  let latestPurchase: Date | null = null;
+  let unknownAfterCutover = false;
+  let foundCurrent = false;
+  const to = new Date();
+  do {
+    const page = await provider.transactionHistoryPage(state.environment, state.originalTransactionId, revision, new Date(0), to);
+    for (const transaction of page.transactions) {
+      if (transaction.originalTransactionId !== state.originalTransactionId
+        || transaction.purchaseDate > state.purchasedAt.getTime()) continue;
+      if (transaction.transactionId === state.transactionId) foundCurrent = true;
+      const purchasedAt = new Date(transaction.purchaseDate);
+      if (transaction.productId !== applePremiumProductId.enum.monthly || transaction.transactionReason === "PURCHASE"
+        || transaction.transactionId === state.originalTransactionId) {
+        if (latestPurchase === null || purchasedAt > latestPurchase) latestPurchase = purchasedAt;
+      } else if (transaction.transactionReason !== "RENEWAL" && usesAnnualPremiumTerms(state.environment, purchasedAt)) {
+        unknownAfterCutover = true;
+      }
+    }
+    revision = page.hasMore ? page.revision : null;
+  } while (revision !== null);
+  if (!foundCurrent || latestPurchase === null
+    || (unknownAfterCutover && !usesAnnualPremiumTerms(state.environment, latestPurchase))) {
+    throw new AppleBillingError("APPLE_HISTORY_INCOMPLETE", true,
+      "Apple did not confirm the purchase that began this subscription. Retry verification.");
+  }
+  return latestPurchase;
+}
+
 async function persistCurrentState(
   provider: AppleProvider, identity: AppleTransactionIdentity, presenter: ApplePresenter | null,
   notification: AppleNotification | null,
@@ -90,7 +137,9 @@ async function persistCurrentState(
     await executor.query("SAVEPOINT apple_purchase", []);
     try {
       const state = await provider.currentState(identity);
-      const purchase = await persistPurchase(executor, state, presentingUserId ?? (previous?.user_id == null ? ownerUserId : null), previous, accounts);
+      const termsAt = await applePremiumTermsAt(provider, state, previous);
+      const purchase = await persistPurchase(executor, state, termsAt,
+        presentingUserId ?? (previous?.user_id == null ? ownerUserId : null), previous, accounts);
       if (notification !== null) await finishNotification(executor, notification.eventId);
       return { previous, purchase, state, receivedAt,
         eventId: notification?.eventId ?? `${state.environment}:${state.transactionId}:${state.signedAt.toISOString()}`,

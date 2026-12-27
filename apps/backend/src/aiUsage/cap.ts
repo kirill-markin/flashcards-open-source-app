@@ -1,5 +1,5 @@
 import {
-  resolveEntitlementLimits,
+  resolveFreeEntitlementLimits,
   type AccountKind,
 } from "../billing/limits";
 import { resolveEntitlementSnapshotForUser } from "../billing/snapshot";
@@ -445,7 +445,7 @@ export async function resolveAiUsageAllowanceForEnforcement(
   accountKind: AccountKind,
   now: Date,
 ): Promise<AiUsageAllowance> {
-  if (resolveEntitlementLimits(fallbackAiUsageTier, accountKind).aiMonthlyMessages === null) {
+  if (resolveFreeEntitlementLimits(accountKind).aiMonthlyMessages === null) {
     const resolved = await resolveAiUsageAllowanceOrReportFailure(userId, accountKind, now);
     return resolved ?? { tier: fallbackAiUsageTier, accountKind, monthlyMessages: null };
   }
