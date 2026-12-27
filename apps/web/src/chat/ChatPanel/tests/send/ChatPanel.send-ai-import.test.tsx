@@ -1,22 +1,27 @@
 // @vitest-environment jsdom
 import { act, useState, type ReactElement } from "react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildWorkspaceRoute, chatRoute } from "../../../../routes";
 import type { ChatSessionSnapshot, StartChatRunRequestBody } from "../../../../types";
 import {
   ApiErrorMock,
+  checkFileSizeMock,
   createChatSnapshot,
   createChatFileUploadMock,
   createNewChatSessionMock,
+  findPendingAttachmentLimitViolationMock,
   getChatSnapshotMock,
   listChatSessionsMock,
+  prepareAttachmentMock,
   queryChatComposerInput,
   queryChatSendButton,
   readStoredDraftInputText,
+  recompressImageAttachmentMock,
   setTextareaValue,
   setupChatPanelTest,
   startChatRunMock,
+  trackAnalyticsEventMock,
 } from "../support/ChatPanelTestSupport";
 import { WorkspaceAiImport } from "../../../../screens/settings/workspace/packages/WorkspaceAiImport";
 import { aiImportSources, type AiImportSource } from "../../../../screens/settings/workspace/packages/aiImportSources";
@@ -55,6 +60,10 @@ function ImportChatWithReturn(): ReactElement {
 }
 
 async function renderImport(sourceId: AiImportSource["id"], destination: ReactElement): Promise<void> {
+  const actual = await vi.importActual<typeof import("../../../attachments/FileAttachment")>("../../../attachments/FileAttachment");
+  checkFileSizeMock.mockImplementation(actual.checkFileSize);
+  prepareAttachmentMock.mockImplementation(actual.prepareAttachment);
+  findPendingAttachmentLimitViolationMock.mockImplementation(actual.findPendingAttachmentLimitViolation);
   await renderChatPanelShell(
     <MemoryRouter initialEntries={[importRoute]}>
       <Routes>
@@ -64,6 +73,13 @@ async function renderImport(sourceId: AiImportSource["id"], destination: ReactEl
     </MemoryRouter>,
     true,
   );
+}
+
+async function pickFiles(files: ReadonlyArray<File>): Promise<void> {
+  const input = getContainer().querySelector<HTMLInputElement>('[data-testid="workspace-ai-import-file-input"]');
+  expect(input?.multiple).toBe(true);
+  Object.defineProperty(input, "files", { configurable: true, value: files });
+  await act(async () => input?.dispatchEvent(new Event("change", { bubbles: true })));
 }
 
 async function click(selector: string): Promise<void> {
@@ -139,12 +155,21 @@ describe("ChatPanel AI import handoff", () => {
     startChatRunMock.mockRejectedValueOnce(new ApiErrorMock(503, "Second run start response lost"));
     await click('[data-testid="start-another-import"]');
     const secondInput = getContainer().querySelector<HTMLTextAreaElement>('[data-testid="workspace-ai-import-text-input"]')!;
+    await pickFiles([new File(["hola,Hello"], "cards.csv")]);
     await act(async () => setTextareaValue(secondInput, "adios\tGoodbye"));
     await click('[data-testid="workspace-ai-import-start"]');
     await flushAsync();
     expect(startChatRunMock).toHaveBeenCalledTimes(2);
     const secondRequest = startChatRunMock.mock.calls[1][0] as StartChatRunRequestBody;
     expect(secondRequest.sessionId).not.toBe(targetSessionId);
+    expect(createChatFileUploadMock.mock.calls.map(([file]) => file.fileName)).toEqual([
+      "quizlet.txt", "cards.csv", "quizlet.txt",
+    ]);
+    expect(trackAnalyticsEventMock).toHaveBeenCalledWith({ name: "import_started", source: "quizlet", fileCount: 2 });
+    const attached = trackAnalyticsEventMock.mock.calls.map(([event]) => event).filter((event) => event.name === "file_attached");
+    expect(attached.map((event) => [event.source, event.format])).toEqual([
+      ["quizlet", "txt"], ["quizlet", "csv"], ["quizlet", "txt"],
+    ]);
 
     await click('[data-testid="chat-history-button"]');
     await click(`[data-chat-session-id="${targetSessionId}"] [data-testid="chat-history-open"]`);
@@ -172,14 +197,51 @@ describe("ChatPanel AI import handoff", () => {
     });
   });
 
-  it("keeps an edited file import for manual send when fullscreen chat opens", async () => {
-    await renderImport("other", <ImportChatWithSidebar />);
+  it("counts pasted Quizlet text with dropped files and sends the batch after removing one file", async () => {
+    await renderImport("quizlet", <ChatPanel mode="fullscreen" />);
+    const picker = getContainer().querySelector<HTMLButtonElement>('[data-testid="workspace-ai-import-select"]')!;
+    const input = getContainer().querySelector<HTMLTextAreaElement>('[data-testid="workspace-ai-import-text-input"]')!;
+    const files = Array.from({ length: 10 }, (_, i) => new File(["hola,Hello"], `deck-${i}.csv`));
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { files } });
+    await act(async () => setTextareaValue(input, "  "));
+    await act(async () => picker.dispatchEvent(drop));
+    expect(drop.defaultPrevented).toBe(true);
+    await act(async () => setTextareaValue(input, "adios\tGoodbye"));
+    await click('[data-testid="workspace-ai-import-start"]');
+    expect(getContainer().querySelector("[role='alert']")).not.toBeNull();
+    expect(createChatFileUploadMock).not.toHaveBeenCalled();
+    await click('[data-testid="workspace-ai-import-remove-file"]');
+    await click('[data-testid="workspace-ai-import-start"]');
+    await flushAsync();
+    expect(createChatFileUploadMock.mock.calls.map(([file]) => file.fileName)).toEqual([
+      ...files.slice(1).map((file) => file.name), "quizlet.txt",
+    ]);
+  });
 
-    const file = new File(["hola,Hello"], "cards.csv", { type: "text/csv" });
-    const fileInput = getContainer().querySelector<HTMLInputElement>('[data-testid="workspace-ai-import-file-input"]');
-    expect(fileInput).not.toBeNull();
-    Object.defineProperty(fileInput, "files", { value: [file] });
-    await act(async () => fileInput?.dispatchEvent(new Event("change", { bubbles: true })));
+  it("keeps the previous selection when another image exceeds the chat budget after recompression", async () => {
+    await renderImport("quizlet", <ChatPanel mode="fullscreen" />);
+    const blob = new Blob([new Uint8Array(8 * 1024 * 1024)], { type: "image/jpeg" });
+    const first = { type: "binary", fileName: "first.png", mediaType: blob.type, blob };
+    const second = { ...first, fileName: "second.png" };
+    prepareAttachmentMock.mockResolvedValueOnce(first);
+    await pickFiles([new File(["image"], first.fileName), new File(["hola,Hello"], "cards.csv")]);
+    prepareAttachmentMock.mockResolvedValueOnce(second);
+    recompressImageAttachmentMock.mockResolvedValueOnce(second);
+    await pickFiles([new File(["image"], second.fileName)]);
+    expect(recompressImageAttachmentMock).toHaveBeenCalledTimes(1);
+    expect(getContainer().querySelector("[role='alert']")).not.toBeNull();
+    await click('[data-testid="workspace-ai-import-start"]');
+    await flushAsync();
+    expect(createChatFileUploadMock.mock.calls.map(([file]) => [file.fileName, file.mediaType])).toEqual([
+      ["first.png", "image/jpeg"], ["cards.csv", "text/csv"],
+    ]);
+  });
+
+  it("keeps an edited file import for manual send when fullscreen chat opens", async () => {
+    await renderImport("anki", <ImportChatWithSidebar />);
+
+    await pickFiles([new File(["hola,Hello"], "cards.csv", { type: "text/csv" })]);
     await click('[data-testid="workspace-ai-import-start"]');
 
     expect(createNewChatSessionMock).toHaveBeenCalledTimes(2);

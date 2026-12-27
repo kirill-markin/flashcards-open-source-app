@@ -68,7 +68,7 @@ internal fun attachAiChatContentUris(
 }
 
 /** The same type the image path checks, so an image routed there is never refused there. */
-private fun isAiChatImageContentUri(context: Context, uri: Uri): Boolean {
+internal fun isAiChatImageContentUri(context: Context, uri: Uri): Boolean {
     return context.contentResolver.getType(uri)?.trim()?.startsWith(prefix = "image/") == true
 }
 

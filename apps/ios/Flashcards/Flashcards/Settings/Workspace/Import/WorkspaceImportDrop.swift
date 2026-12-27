@@ -43,6 +43,9 @@ func loadWorkspaceImportDrop<File: Sendable>(
 }
 
 private func workspaceImportDropFileName(url: URL, suggestedName: String?, contentType: UTType) -> String {
+    if contentType.conforms(to: .image), aiChatImageFileType(fileExtension: url.pathExtension) == nil {
+        return aiChatItemProviderImageFileName(suggestedName: suggestedName ?? url.lastPathComponent, imageType: contentType)
+    }
     if url.pathExtension.isEmpty == false {
         return url.lastPathComponent
     }

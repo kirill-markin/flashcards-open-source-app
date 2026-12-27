@@ -168,6 +168,24 @@ export function UsersPage(props: UsersQueryContext & Readonly<{
       <AdminNavigation activePage="users" levelOneMetricsSearch="" onNavigate={props.onNavigate} />
 
       <section className="users-section" data-testid="users-section">
+        {loadState.status === "error" ? (
+          <div className="report-reload-banner" role="alert" data-testid="users-reload-error">
+            <div className="report-reload-banner-text">
+              <strong>Users query failed.</strong>
+              <span title={loadState.message}>{loadState.message}</span>
+            </div>
+            <button className="filter-button" type="button" data-testid="users-retry" onClick={() => replaceState(state, 0)}>Retry</button>
+          </div>
+        ) : null}
+        {details.status === "error" ? (
+          <div className="report-reload-banner" role="alert" data-testid="users-details-error">
+            <div className="report-reload-banner-text">
+              <strong>Could not load platform, country, last activity or exclusions.</strong>
+              <span title={details.message}>{details.message}</span>
+            </div>
+            <button className="filter-button" type="button" data-testid="users-details-retry" onClick={details.retry}>Retry details</button>
+          </div>
+        ) : null}
         <UsersFilters
           config={config}
           onTerminalAdminError={props.onTerminalAdminError}
@@ -175,18 +193,6 @@ export function UsersPage(props: UsersQueryContext & Readonly<{
           isLoading={loadState.status === "loading"}
           onChange={replaceState}
         />
-        {loadState.status === "error" ? (
-          <div className="report-state report-state-error" role="alert" data-testid="users-reload-error">
-            <strong>Users query failed.</strong><span>{loadState.message}</span>
-            <button className="filter-button" type="button" data-testid="users-retry" onClick={() => replaceState(state, 0)}>Retry</button>
-          </div>
-        ) : null}
-        {details.status === "error" ? (
-          <div className="report-state report-state-error" role="alert" data-testid="users-details-error">
-            <strong>Could not load platform, country, last activity or exclusions.</strong><span>{details.message}</span>
-            <button className="filter-button" type="button" data-testid="users-details-retry" onClick={details.retry}>Retry details</button>
-          </div>
-        ) : null}
         <div className="users-details-status" role="status" data-testid="users-details-status">
           {hasRows && details.status === "loading" ? "Loading activity and exclusions…" : null}
         </div>

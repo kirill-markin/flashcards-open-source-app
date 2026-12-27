@@ -1,14 +1,6 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/**
- * Turns dropped or pasted items into draft attachments through the same builders as the pickers: a
- * file of a supported type goes through `aiChatMakeAttachmentFromFile(url:)`, image data through
- * `aiChatMakeImageAttachment(data:fileName:mediaType:)`, and anything else fails as an unsupported type.
- * Items `aiChatItemProviderCanMakeAttachment` refuses, such as text dragged or copied beside a file, are skipped.
- *
- * All or nothing: on the first failure the attachments already made are removed and the error is rethrown.
- */
 @MainActor
 func aiChatMakeAttachments(
     itemProviders: [NSItemProvider],
@@ -44,7 +36,7 @@ func aiChatMakeAttachments(
 }
 
 /// Copied or dragged text stays text unless it comes with a file; documents can arrive as data alone, from Mail or Quick Look.
-private func aiChatIsSupportedDocumentType(contentType: UTType) -> Bool {
+func aiChatIsSupportedDocumentType(contentType: UTType) -> Bool {
     contentType.conforms(to: .text) == false
         && aiChatImporterContentTypes().contains { contentType.conforms(to: $0) }
 }
@@ -117,9 +109,15 @@ private func aiChatMakeAttachment(itemProvider: NSItemProvider) async throws -> 
     )
 }
 
-/// An image file takes the photo path, as a picked photo would; any other file goes through the "Choose File" checks.
-private func aiChatMakeAttachmentFromFileURL(url: URL) throws -> AIChatAttachment {
-    guard let imageType = UTType(filenameExtension: url.pathExtension), imageType.conforms(to: .image) else {
+func aiChatImageFileType(fileExtension: String) -> UTType? {
+    guard let type = UTType(filenameExtension: fileExtension), type.conforms(to: .image) else {
+        return nil
+    }
+    return type
+}
+
+func aiChatMakeAttachmentFromFileURL(url: URL) throws(AIChatAttachmentSelectionError) -> AIChatAttachment {
+    guard let imageType = aiChatImageFileType(fileExtension: url.pathExtension) else {
         return try aiChatMakeAttachmentFromFile(url: url)
     }
 
@@ -167,7 +165,7 @@ private func aiChatLoadItemProviderFileURL(itemProvider: NSItemProvider) async t
     }
 }
 
-private func aiChatItemProviderImageFileName(suggestedName: String?, imageType: UTType) -> String {
+func aiChatItemProviderImageFileName(suggestedName: String?, imageType: UTType) -> String {
     let baseName = suggestedName.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? ""
     let fileExtension = imageType.preferredFilenameExtension ?? "jpg"
     return "\(baseName.isEmpty ? "photo" : baseName).\(fileExtension)"

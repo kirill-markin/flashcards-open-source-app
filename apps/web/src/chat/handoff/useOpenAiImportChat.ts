@@ -9,6 +9,7 @@ import {
 import { useI18n } from "../../i18n";
 import { buildWorkspaceRoute, chatRoute } from "../../routes";
 import type { AiImportSource } from "../../screens/settings/workspace/packages/aiImportSources";
+import type { BinaryPendingAttachment } from "../attachments/FileAttachment";
 import { useOptionalChatDraft } from "../composer/drafts/ChatDraftContext";
 import type { ChatDraftContent } from "../composer/drafts/chatDraftStorage";
 import { useOptionalChatSession } from "../sessionController";
@@ -16,12 +17,13 @@ import { useOptionalChatSession } from "../sessionController";
 type AiImportRequest = Readonly<{
   workspaceId: string;
   draft: ChatDraftContent;
+  pastedTextBytes: number | null;
 }>;
 
 type OpenAiImportChat = Readonly<{
   isOpening: boolean;
   errorMessage: string;
-  start: (draft: ChatDraftContent) => void;
+  start: (files: ReadonlyArray<BinaryPendingAttachment>, pastedText: BinaryPendingAttachment | null) => void;
 }>;
 
 export function useOpenAiImportChat(source: AiImportSource): OpenAiImportChat {
@@ -45,7 +47,7 @@ export function useOpenAiImportChat(source: AiImportSource): OpenAiImportChat {
   const hasTransientDraft = draft !== undefined && draft.updatedAt === null
     && (draft.inputText !== "" || draft.pendingAttachments.length > 0);
 
-  function start(draft: ChatDraftContent): void {
+  function start(files: ReadonlyArray<BinaryPendingAttachment>, pastedText: BinaryPendingAttachment | null): void {
     if (request !== null || pendingRequestRef.current !== null || indexedDbOpenRecoveryState.hasFailed()) {
       return;
     }
@@ -60,8 +62,13 @@ export function useOpenAiImportChat(source: AiImportSource): OpenAiImportChat {
       setErrorMessage(t("chatPanel.transientErrors.remoteNotReady"));
       return;
     }
-    track({ name: "import_started", source: source.id, fileCount: draft.pendingAttachments.length });
-    const nextRequest = { workspaceId, draft };
+    const pendingAttachments = pastedText === null ? files : [...files, pastedText];
+    track({ name: "import_started", source: source.id, fileCount: pendingAttachments.length });
+    const nextRequest = {
+      workspaceId,
+      draft: { inputText: t("workspaceImport.ai.otherRequest"), pendingAttachments },
+      pastedTextBytes: pastedText?.blob.size ?? null,
+    };
     pendingRequestRef.current = nextRequest;
     setErrorMessage("");
     setRequest(nextRequest);
@@ -103,15 +110,14 @@ export function useOpenAiImportChat(source: AiImportSource): OpenAiImportChat {
       }
 
       // Picked files were counted on selection. A pasted export first becomes an attachment here.
-      const [attachment] = nextRequest.draft.pendingAttachments;
-      if (source.inputKind === "text" && attachment?.type === "binary") {
+      if (nextRequest.pastedTextBytes !== null) {
         track({
           name: "file_attached",
           screen: "library_import_source",
           origin: "import",
           source: source.id,
           format: "txt",
-          sizeBytes: attachment.blob.size,
+          sizeBytes: nextRequest.pastedTextBytes,
         });
       }
 

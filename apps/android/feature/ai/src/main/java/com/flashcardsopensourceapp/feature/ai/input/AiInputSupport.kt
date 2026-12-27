@@ -17,7 +17,6 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsFileOrigin
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatStagedAttachmentStore
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
-import com.flashcardsopensourceapp.data.local.model.ai.AiImportSource
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportSourceInput
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatMaximumFileAttachmentBytes
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatMaximumImageAttachmentBytes
@@ -74,7 +73,6 @@ class AiAttachmentTooLargeUserException(
     cause: Throwable?
 ) : AiAttachmentImportUserException(message = message, cause = cause)
 
-/** A picked file with no bytes, split out so the import screen can show its own invalid-file text. */
 class AiAttachmentEmptyUserException(
     message: String,
     cause: Throwable?
@@ -306,7 +304,7 @@ fun makeAiChatImageAttachmentFromUri(
     context: Context,
     uri: Uri,
     textProvider: AiTextProvider
-): AiChatAttachment {
+): AiChatAttachment.Binary {
     val mediaType = resolveMimeType(context = context, uri = uri)
     if (mediaType.startsWith(prefix = "image/").not()) {
         throw AiAttachmentImportUserException(
@@ -335,7 +333,7 @@ suspend fun makeAiChatDocumentAttachmentFromUri(
     context: Context,
     uri: Uri,
     textProvider: AiTextProvider
-): AiChatAttachment {
+): AiChatAttachment.Binary {
     val displayName = requireAiChatDocumentDisplayName(context = context, uri = uri, textProvider = textProvider)
     val mediaType = resolveMimeType(context = context, uri = uri)
     val fileExtension = resolveFileExtension(fileName = displayName, mediaType = mediaType)
@@ -356,54 +354,48 @@ suspend fun makeAiChatDocumentAttachmentFromUri(
     )
 }
 
-/**
- * Stages one file picked for [source]: only the source's extensions pass, and every refusal names the
- * file so the person can tell which pick to replace.
- */
 internal suspend fun makeAiImportFileAttachmentFromUri(
     context: Context,
     uri: Uri,
-    source: AiImportSource,
-    files: AiImportSourceInput.Files,
     textProvider: AiTextProvider
 ): AiChatAttachment.Binary {
-    val displayName = requireAiChatDocumentDisplayName(context = context, uri = uri, textProvider = textProvider)
-    val fileExtension = displayName.substringAfterLast(delimiter = '.', missingDelimiterValue = "").lowercase()
-    if (files.fileExtensions.contains(fileExtension).not()) {
-        throw AiAttachmentImportUserException(
-            message = aiImportInvalidFileMessage(context = context, source = source, files = files, fileName = displayName),
-            cause = null
-        )
-    }
     return try {
-        makeStagedAiChatDocumentAttachment(
-            context = context,
-            uri = uri,
-            displayName = displayName,
-            fileExtension = fileExtension,
-            textProvider = textProvider
-        )
-    } catch (error: AiAttachmentEmptyUserException) {
-        throw AiAttachmentImportUserException(
-            message = aiImportInvalidFileMessage(context = context, source = source, files = files, fileName = displayName),
-            cause = error
-        )
-    } catch (error: AiAttachmentTooLargeUserException) {
-        throw AiAttachmentImportUserException(
-            message = aiImportFileTooLargeMessage(context = context, fileName = displayName),
-            cause = error
-        )
+        if (isAiChatImageContentUri(context = context, uri = uri)) {
+            makeAiChatImageAttachmentFromUri(context = context, uri = uri, textProvider = textProvider)
+        } else {
+            makeAiChatDocumentAttachmentFromUri(context = context, uri = uri, textProvider = textProvider)
+        }
+    } catch (error: SecurityException) {
+        throw aiImportFileAccessError(context = context, uri = uri, textProvider = textProvider, error = error)
     } catch (error: AiAttachmentImportUserException) {
+        if (error.cause is SecurityException) {
+            throw aiImportFileAccessError(context = context, uri = uri, textProvider = textProvider, error = error)
+        }
+        val displayName = queryDisplayName(context = context, uri = uri) ?: throw error
         throw AiAttachmentImportUserException(
             message = context.getString(R.string.ai_import_file_error, displayName, error.message),
             cause = error
         )
-    } catch (error: SecurityException) {
-        throw AiAttachmentImportUserException(
-            message = context.getString(R.string.ai_import_file_error, displayName, textProvider.selectedFileReadFailed),
-            cause = error
-        )
     }
+}
+
+private fun aiImportFileAccessError(
+    context: Context,
+    uri: Uri,
+    textProvider: AiTextProvider,
+    error: Exception
+): AiAttachmentImportUserException {
+    val guidance = "${textProvider.filesSettingsTitle}\n${context.getString(R.string.ai_import_choose_files_again)}"
+    val displayName = try {
+        queryDisplayName(context = context, uri = uri)
+    } catch (denied: SecurityException) {
+        error.addSuppressed(denied)
+        null
+    }
+    return AiAttachmentImportUserException(
+        message = displayName?.let { context.getString(R.string.ai_import_file_error, it, guidance) } ?: guidance,
+        cause = error
+    )
 }
 
 /** Stages pasted text as one plain-text attachment; writes to disk, so call it off the main thread. */
@@ -433,20 +425,6 @@ internal fun makeAiImportPastedTextAttachment(
         )
     } catch (error: IOException) {
         throw AiChatDocumentSelectionException(sizeBytes = bytes.size.toLong(), failure = error)
-    }
-}
-
-private fun aiImportInvalidFileMessage(
-    context: Context,
-    source: AiImportSource,
-    files: AiImportSourceInput.Files,
-    fileName: String
-): String {
-    val brandName = source.brandName
-    return if (brandName == null) {
-        context.getString(R.string.ai_import_other_invalid_file, fileName, files.formats)
-    } else {
-        context.getString(R.string.ai_import_brand_invalid_file, fileName, brandName, files.formats)
     }
 }
 
@@ -506,7 +484,12 @@ private fun makeStagedAiChatAttachment(
     bytes: ByteArray
 ): AiChatAttachment.Binary {
     val stagedFile = AiChatStagedAttachmentStore(context = context).makeFile()
-    stagedFile.writeBytes(bytes)
+    try {
+        stagedFile.writeBytes(bytes)
+    } catch (error: IOException) {
+        stagedFile.delete()
+        throw error
+    }
     return makeAiChatAttachment(
         fileName = fileName,
         mediaType = mediaType,

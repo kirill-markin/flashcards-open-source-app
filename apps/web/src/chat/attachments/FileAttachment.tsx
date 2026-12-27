@@ -67,7 +67,7 @@ export class ChatImageAttachmentPreparationError extends Error {
   }
 }
 
-const ACCEPTED_TYPES = "image/*,.pdf,.txt,.csv,.json,.xml,.xlsx,.xls,.md,.html,.py,.js,.ts,.yaml,.yml,.sql,.log,.docx,.zip,.apkg,.colpkg,.mochi,.ofc";
+export const CHAT_ATTACHMENT_ACCEPT = "image/*,.pdf,.txt,.csv,.json,.xml,.xlsx,.xls,.md,.html,.py,.js,.ts,.yaml,.yml,.sql,.log,.docx,.zip,.apkg,.colpkg,.mochi,.ofc";
 const MB = 1024 * 1024;
 
 export const IMAGE_RAW_MAX_FILE_SIZE_BYTES = 40 * MB;
@@ -187,7 +187,7 @@ async function prepareImageAttachmentWithinSizeLimit(file: File): Promise<Binary
 export async function recompressImageAttachment(
   attachment: PendingAttachment,
   options: ImageCompressionOptions,
-): Promise<PendingAttachment> {
+): Promise<BinaryPendingAttachment> {
   if (attachment.type !== "binary" || !isImagePendingAttachment(attachment)) {
     throw new Error("Cannot recompress a non-image attachment");
   }
@@ -195,7 +195,7 @@ export async function recompressImageAttachment(
   return compressImageAttachment(attachment.fileName, attachment.blob, options);
 }
 
-export async function prepareAttachment(file: File): Promise<PendingAttachment> {
+export async function prepareAttachment(file: File): Promise<BinaryPendingAttachment> {
   if (isImageFileCandidate(file)) {
     try {
       const attachment = await prepareImageAttachmentWithinSizeLimit(file);
@@ -260,7 +260,7 @@ export function FileAttachment(props: Props): ReactElement {
         ref={inputRef}
         name="chatAttachments"
         type="file"
-        accept={ACCEPTED_TYPES}
+        accept={CHAT_ATTACHMENT_ACCEPT}
         multiple
         style={{ display: "none" }}
         disabled={disabled}

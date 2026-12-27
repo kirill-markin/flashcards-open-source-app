@@ -1,20 +1,16 @@
 <resources>
     <string name="ai_import_brand_title">Import daripada %1$s</string>
     <string name="ai_import_other_title">Import daripada aplikasi lain</string>
-    <string name="ai_import_brand_description">Pilih fail %1$s yang anda eksport daripada %2$s. Sembang AI mengimport kad ke ruang kerja ini.</string>
-    <string name="ai_import_other_description">Pilih fail yang anda eksport daripada aplikasi kad imbas lain. Sembang AI mengimport kad ke ruang kerja ini.</string>
-    <string name="ai_import_quizlet_description">Dalam Quizlet, buka set anda, pilih “Export”, salin teks dan tampalkannya di sini. Sembang AI mengimport kad ke ruang kerja ini.</string>
+    <string name="ai_import_description">Lampirkan sehingga %1$d fail. Anda boleh menggabungkan pelbagai format. Sembang AI mengimport kad ke ruang kerja ini.</string>
+    <string name="ai_import_quizlet_description">Dalam Quizlet, buka set anda, pilih “Export”, salin teks dan tampalkannya di sini. Teks yang ditampal dikira sebagai satu fail.</string>
     <string name="ai_import_quizlet_text_label">Teks yang dieksport</string>
     <string name="ai_import_choose_files">Pilih fail</string>
     <string name="ai_import_preparing">Menyediakan import…</string>
     <string name="ai_import_choose_files_again">Pilih semula fail anda untuk meneruskan.</string>
     <string name="ai_import_pending">Import belum selesai</string>
     <string name="ai_import_cancel">Batalkan import</string>
-    <string name="ai_import_brand_invalid_file">“%1$s” bukan fail eksport %2$s yang boleh digunakan. Pilih fail %3$s yang tidak kosong.</string>
-    <string name="ai_import_other_invalid_file">Fail “%1$s” tidak disokong. Pilih fail %2$s yang tidak kosong.</string>
     <string name="ai_import_file_too_large">“%1$s” melebihi %2$d MB. Pilih fail eksport yang lebih kecil.</string>
     <string name="ai_import_too_many_files">Pilih sehingga %1$d fail bagi setiap import.</string>
-    <string name="ai_import_brand_prompt">Import kad daripada %1$s ke ruang kerja ini.</string>
     <string name="ai_import_other_prompt">Import kad daripada fail yang dilampirkan ke ruang kerja ini.</string>
     <string name="ai_import_workspace_unavailable">Buka ruang kerja, kemudian mulakan semula import dari Pustaka.</string>
     <string name="ai_import_chat_replaced">Sembang aktif telah bertukar. Kembali ke Pustaka dan mulakan semula import.</string>
