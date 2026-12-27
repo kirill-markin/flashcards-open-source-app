@@ -296,6 +296,7 @@ final class FlashcardsStore {
     @ObservationIgnored var aiConsentRegistrationTask: Task<Void, Never>?
     @ObservationIgnored var currentVisibleTab: AppTab
     @ObservationIgnored var currentLibraryAnalyticsSurface: AnalyticsSurface
+    @ObservationIgnored var currentAIAnalyticsSurface: AnalyticsSurface = .ai
     @ObservationIgnored var currentSettingsAnalyticsSurface: AnalyticsSurface = .settings
     @ObservationIgnored var lastImmediateCloudSyncTriggerAt: Date?
     @ObservationIgnored var activeReviewNotificationsRescheduleTask: Task<Void, Never>?

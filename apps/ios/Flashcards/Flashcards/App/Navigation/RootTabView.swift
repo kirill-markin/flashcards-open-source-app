@@ -415,6 +415,7 @@ struct RootTabView: View {
 
     @MainActor
     private func prepareTabForPresentation(nextTab: AppTab, previousTab: AppTab) {
+        self.store.currentAIAnalyticsSurface = self.navigation.visibleAIAnalyticsSurface
         self.store.currentSettingsAnalyticsSurface = self.navigation.visibleSettingsAnalyticsSurface
         prepareVisibleTabForPresentationWithBreadcrumb(
             store: self.store,
@@ -1127,6 +1128,7 @@ struct RootTabView: View {
     }
 
     private func finishChatQuotaPresentation() {
+        Analytics.trackScreenViewedOnDismiss(of: .settingsOwnOpenAIKey, restoring: self.store.currentVisibleAnalyticsSurface)
         guard let id = self.chatQuotaPresentationId, self.premiumPresenter.result?.requestId == id else { return }
         self.chatQuotaPresentationId = nil
         let chat = self.store.aiChatStore

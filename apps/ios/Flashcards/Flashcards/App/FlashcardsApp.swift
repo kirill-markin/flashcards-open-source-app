@@ -340,6 +340,13 @@ struct FlashcardsApp: App {
                 .environment(self.appleSubscriptions)
                 .environment(navigation)
                 .environment(self.settingsScroll)
+                .onChange(of: self.navigation.visibleAIAnalyticsSurface) { _, surface in
+                    self.store.currentAIAnalyticsSurface = surface
+                }
+                .onChange(of: self.navigation.visibleAnalyticsSurface(tab: self.navigation.selectedTab)) { previous, surface in
+                    // Tab switches report synchronously. A path change underneath a sheet must not replace its screen.
+                    Analytics.trackScreenViewedOnDismiss(of: previous, restoring: surface)
+                }
                 .onChange(of: self.navigation.visibleSettingsAnalyticsSurface) { _, surface in
                     self.store.currentSettingsAnalyticsSurface = surface
                 }
@@ -598,6 +605,7 @@ struct FlashcardsApp: App {
             isRecoveryGateActive: false,
             messageSummary: nil
         )
+        self.store.currentAIAnalyticsSurface = self.navigation.visibleAIAnalyticsSurface
         self.store.currentSettingsAnalyticsSurface = self.navigation.visibleSettingsAnalyticsSurface
         prepareVisibleTabForPresentationWithBreadcrumb(
             store: self.store,

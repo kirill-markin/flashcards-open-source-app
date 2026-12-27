@@ -657,8 +657,8 @@ struct AIChatView: View {
             return
         }
         #endif
-        if self.isCompanion { self.navigation.selectTab(.ai) }
         self.navigation.aiPath.append(route)
+        if self.isCompanion { self.navigation.selectTab(.ai) }
     }
 
     var newChatToolbarButton: some View {
@@ -804,8 +804,8 @@ struct AIChatView: View {
     private func openCustomInstructions() {
         guard self.chatStore.currentCustomInstructionsScope != nil else { return }
         self.dismissComposerFocus()
-        if self.isCompanion { self.navigation.selectTab(.ai) }
         self.navigation.aiPath.append(AIChatCustomInstructionsRoute())
+        if self.isCompanion { self.navigation.selectTab(.ai) }
     }
 
     func acceptExternalAIConsent() {

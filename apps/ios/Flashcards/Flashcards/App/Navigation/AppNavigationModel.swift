@@ -385,10 +385,10 @@ final class AppNavigationModel {
     }
 
     private func presentLiveAIChat() {
+        self.popAIToLiveChat()
         if self.isAICompanionVisible == false {
             self.selectTab(.ai)
         }
-        self.popAIToLiveChat()
     }
 
     var canOpenCatalogAIDeck: Bool {
@@ -543,23 +543,15 @@ final class AppNavigationModel {
     }
     #endif
 
-    func visibleAnalyticsSurface(tab: AppTab) -> AnalyticsSurface {
-        switch tab {
-        case .library: self.visibleLibraryAnalyticsSurface
-        case .settings: self.visibleSettingsAnalyticsSurface
-        default: analyticsSurface(tab: tab)
-        }
-    }
-
     var visibleStyleSetting: AnalyticsStyleEntryPoint? {
         guard self.selectedTab == .settings, self.settingsPath.count == 1 else { return nil }
-        switch self.settingsPath {
-        case SettingsNavigationPath([SettingsNavigationDestination.theme]): return .theme
-        case SettingsNavigationPath([SettingsNavigationDestination.accentColor]): return .accentColor
-        case SettingsNavigationPath([SettingsNavigationDestination.accentTextColor]): return .accentTextColor
-        case SettingsNavigationPath([SettingsNavigationDestination.reviewAnimations]): return .reviewAnimations
-        case SettingsNavigationPath([SettingsNavigationDestination.aiChatSuggestions]): return .aiChatSuggestions
-        case SettingsNavigationPath([SettingsNavigationDestination.appIcon]): return .appIcon
+        switch self.visibleSettingsAnalyticsSurface {
+        case .settingsTheme: return .theme
+        case .settingsAccentColor: return .accentColor
+        case .settingsAccentTextColor: return .accentTextColor
+        case .settingsReviewAnimations: return .reviewAnimations
+        case .settingsAIChatSuggestions: return .aiChatSuggestions
+        case .settingsAppIcon: return .appIcon
         default: return nil
         }
     }
@@ -571,38 +563,6 @@ final class AppNavigationModel {
         if let setting {
             Analytics.track(.styleSettingsOpened(entryPoint: setting))
         }
-    }
-
-    var visibleSettingsAnalyticsSurface: AnalyticsSurface {
-        if self.settingsPath == SettingsNavigationPath([SettingsNavigationDestination.later]) {
-            return .settingsLater
-        }
-        if self.settingsPath == SettingsNavigationPath([SettingsNavigationDestination.practice]) {
-            return .settingsPractice
-        }
-        return .settings
-    }
-
-    /// The catalog list and its deck pages report `catalog`; the hub, Import and Export report
-    /// `library`.
-    var visibleLibraryAnalyticsSurface: AnalyticsSurface {
-        if self.isLibraryPathRoot(.deckCatalog) {
-            return .catalog
-        }
-        if self.isLibraryPathRoot(.cards) {
-            return .cards
-        }
-        if self.isLibraryPathRoot(.tags) {
-            return .tags
-        }
-        if self.isLibraryPathRoot(.decks) {
-            #if targetEnvironment(macCatalyst)
-            return self.libraryPath.isEmpty ? .decks : .deckDetail
-            #else
-            return self.libraryPath.count == 1 ? .decks : .deckDetail
-            #endif
-        }
-        return .library
     }
 
     /// Whether the Cards list is still on the Library stack.

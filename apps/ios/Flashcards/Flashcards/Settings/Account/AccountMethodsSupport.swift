@@ -70,18 +70,18 @@ func accountMethodErrorMessage(_ error: Error) -> String {
 func recordAccountMethodObservation(_ observation: CloudAccountMethodObservation) {
     switch observation {
     case .providerRequested(let provider):
-        Analytics.track(.authProviderRequested(method: provider == .apple ? .apple : .google, screen: .settings))
+        Analytics.track(.authProviderRequested(method: provider == .apple ? .apple : .google, screen: .settingsAccountMethods))
     case .providerFinished(let provider, let outcome):
-        Analytics.track(.authProviderFinished(method: provider == .apple ? .apple : .google, outcome: outcome, screen: .settings))
+        Analytics.track(.authProviderFinished(method: provider == .apple ? .apple : .google, outcome: outcome, screen: .settingsAccountMethods))
     case .codeRequestFinished(let method, let outcome):
-        Analytics.track(.authCodeRequestFinished(method: method.analyticsMethod, action: .initial, outcome: outcome, screen: .settings))
+        Analytics.track(.authCodeRequestFinished(method: method.analyticsMethod, action: .initial, outcome: outcome, screen: .settingsAccountMethods))
     case .codeVerificationFinished(let method, let outcome):
-        Analytics.track(.authCodeVerificationFinished(method: method.analyticsMethod, outcome: outcome, screen: .settings))
+        Analytics.track(.authCodeVerificationFinished(method: method.analyticsMethod, outcome: outcome, screen: .settingsAccountMethods))
     case .linkFinished(let provider, let outcome):
-        Analytics.track(.authAccountLinkFinished(method: provider.analyticsMethod, outcome: outcome, screen: .settings))
+        Analytics.track(.authAccountLinkFinished(method: provider.analyticsMethod, outcome: outcome, screen: .settingsAccountMethods))
     case .mutationConfirmed(let mutation, let provider):
         if case .link = mutation {
-            Analytics.track(.authAccountLinkFinished(method: provider.analyticsMethod, outcome: .linked, screen: .settings))
+            Analytics.track(.authAccountLinkFinished(method: provider.analyticsMethod, outcome: .linked, screen: .settingsAccountMethods))
         }
     }
 }

@@ -160,7 +160,7 @@ struct WorkspaceAIImportView: View {
                 } catch {
                     Analytics.track(
                         .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: aiChatSelectedFileSize(url: url)),
-                        screen: .library
+                        screen: .libraryImportSource
                     )
                     throw error
                 }
@@ -177,7 +177,7 @@ struct WorkspaceAIImportView: View {
                 for file in nextFiles.dropFirst(self.selectedFiles.count) {
                     Analytics.track(
                         .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: aiChatSelectedFileSize(url: file.url)),
-                        screen: .library
+                        screen: .libraryImportSource
                     )
                 }
                 throw error
@@ -187,7 +187,7 @@ struct WorkspaceAIImportView: View {
         } catch {
             if !isRequestCancellationError(error: error) {
                 if case .failure = result {
-                    Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .library)
+                    Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .libraryImportSource)
                 }
                 self.errorMessage = Flashcards.errorMessage(error: error)
             }
@@ -200,7 +200,7 @@ struct WorkspaceAIImportView: View {
             try self.validateSelectionCount(count: self.selectedFiles.count + providers.count)
         } catch {
             for _ in providers {
-                Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .library)
+                Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .libraryImportSource)
             }
             self.errorMessage = Flashcards.errorMessage(error: error)
             return false
@@ -216,7 +216,7 @@ struct WorkspaceAIImportView: View {
                     if !isRequestCancellationError(error: error) {
                         Analytics.track(
                             .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: url.flatMap(aiChatSelectedFileSize(url:))),
-                            screen: .library
+                            screen: .libraryImportSource
                         )
                     }
                 }
