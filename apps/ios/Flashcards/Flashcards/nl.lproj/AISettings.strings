@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Een nieuwe AI-chat starten";
 "ai.emptyState.description" = "Stel vragen over kaarten of je herhaalgeschiedenis, of voeg notities toe om inhoud uit te halen.";
 "ai.composer.placeholder" = "Stel vragen over kaarten of je herhaalgeschiedenis, of stel een wijziging voor...";
+"ai.composer.createCardDraftPrompt" = "Help me een kaart te maken over";
 "ai.composer.sendMessage" = "Bericht versturen";
 "ai.composer.stopResponse" = "Antwoord stoppen";
 "ai.composer.addAttachment" = "Bijlage toevoegen";

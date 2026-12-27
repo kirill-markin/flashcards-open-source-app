@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Započni novi AI razgovor";
 "ai.emptyState.description" = "Pitajte o karticama, povijesti ponavljanja ili priložite bilješke za izdvajanje podataka.";
 "ai.composer.placeholder" = "Pitajte o karticama, povijesti ponavljanja ili predložite promjenu...";
+"ai.composer.createCardDraftPrompt" = "Pomozi mi izraditi karticu na temu";
 "ai.composer.sendMessage" = "Pošalji poruku";
 "ai.composer.stopResponse" = "Zaustavi odgovor";
 "ai.composer.addAttachment" = "Dodaj privitak";

@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "شروع گفت‌وگوی جدید با هوش مصنوعی";
 "ai.emptyState.description" = "دربارهٔ کارت‌ها یا تاریخچهٔ مرور بپرسید، یا یادداشت‌هایی برای استخراج پیوست کنید.";
 "ai.composer.placeholder" = "دربارهٔ کارت‌ها یا تاریخچهٔ مرور بپرسید، یا تغییری پیشنهاد دهید...";
+"ai.composer.createCardDraftPrompt" = "کمکم کن یک کارت بسازم. موضوع:";
 "ai.composer.sendMessage" = "ارسال پیام";
 "ai.composer.stopResponse" = "توقف پاسخ";
 "ai.composer.addAttachment" = "افزودن پیوست";

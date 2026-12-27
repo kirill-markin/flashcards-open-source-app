@@ -105,7 +105,7 @@ struct AIChatComposerTextView: UIViewRepresentable {
         #endif
         // Replacing text or selection while an input method composes would cancel the composition.
         if textView.markedTextRange == nil {
-            let didReplaceText = textView.text != self.text
+            let didReplaceText = textView.text?.utf16.elementsEqual(self.text.utf16) != true
             if didReplaceText {
                 textView.text = self.text
             }
@@ -251,9 +251,9 @@ struct AIChatComposerTextView: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
-            guard self.isUpdatingView == false else { return }
-            if self.parent.text != textView.text {
-                self.parent.text = textView.text
+            guard self.isUpdatingView == false, let text = textView.text else { return }
+            if self.parent.text.utf16.elementsEqual(text.utf16) == false {
+                self.parent.text = text
             }
             (textView as? AIChatComposerUITextView)?.refreshPlaceholderVisibility()
         }

@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Inicia un nou xat d'IA";
 "ai.emptyState.description" = "Pregunta sobre les targetes o l’historial de repassos, o adjunta apunts per extreure’n contingut.";
 "ai.composer.placeholder" = "Pregunta sobre les targetes o l’historial de repassos, o proposa un canvi...";
+"ai.composer.createCardDraftPrompt" = "Ajuda’m a crear una targeta sobre";
 "ai.composer.sendMessage" = "Enviar missatge";
 "ai.composer.stopResponse" = "Atura la resposta";
 "ai.composer.addAttachment" = "Afegeix un fitxer adjunt";

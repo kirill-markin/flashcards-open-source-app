@@ -262,6 +262,7 @@ extension AIChatStore {
             self.recordComposerEditing(operation: .createCard, phase: .before, beforeUTF16Count: beforeCount, afterUTF16Count: aiChatCreateCardDraftPrompt.utf16.count)
             self.composerSelection = nil
             self.inputText = aiChatCreateCardDraftPrompt
+            self.composerSelection = self.composerEndSelection
             self.recordComposerEditing(operation: .createCard, phase: .after, beforeUTF16Count: beforeCount, afterUTF16Count: aiChatCreateCardDraftPrompt.utf16.count)
             return true
         case .createCatalogDeck(let request):

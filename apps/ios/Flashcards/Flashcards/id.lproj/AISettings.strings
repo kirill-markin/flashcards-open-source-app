@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Mulai obrolan AI baru";
 "ai.emptyState.description" = "Tanyakan tentang kartu, riwayat pengulangan, atau lampirkan catatan untuk diekstrak.";
 "ai.composer.placeholder" = "Tanyakan tentang kartu, riwayat pengulangan, atau usulkan perubahan...";
+"ai.composer.createCardDraftPrompt" = "Bantu saya membuat kartu tentang";
 "ai.composer.sendMessage" = "Kirim pesan";
 "ai.composer.stopResponse" = "Hentikan respons";
 "ai.composer.addAttachment" = "Tambah lampiran";

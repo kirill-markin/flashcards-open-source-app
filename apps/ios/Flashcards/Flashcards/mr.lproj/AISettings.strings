@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "नवीन AI चॅट सुरू करा";
 "ai.emptyState.description" = "कार्डे किंवा उजळणीच्या इतिहासाबद्दल विचारा, किंवा मजकूर काढण्यासाठी नोंदी जोडा.";
 "ai.composer.placeholder" = "कार्डे, उजळणीचा इतिहास यांबद्दल विचारा किंवा एखादा बदल सुचवा...";
+"ai.composer.createCardDraftPrompt" = "एक कार्ड तयार करायला मला मदत करा. विषय:";
 "ai.composer.sendMessage" = "संदेश पाठवा";
 "ai.composer.stopResponse" = "प्रतिसाद थांबवा";
 "ai.composer.addAttachment" = "फाइल जोडा";

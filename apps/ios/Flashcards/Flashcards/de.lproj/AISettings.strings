@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Starte einen neuen KI-Chat";
 "ai.emptyState.description" = "Frage nach Karten oder dem Wiederholungsverlauf, oder hänge Notizen an, um Inhalte zu extrahieren.";
 "ai.composer.placeholder" = "Frage nach Karten oder dem Wiederholungsverlauf oder schlage eine Änderung vor...";
+"ai.composer.createCardDraftPrompt" = "Hilf mir, eine Lernkarte zu erstellen. Thema:";
 "ai.composer.sendMessage" = "Nachricht senden";
 "ai.composer.stopResponse" = "Antwort stoppen";
 "ai.composer.addAttachment" = "Anhang hinzufügen";

@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Zahájit nový chat s AI";
 "ai.emptyState.description" = "Zeptejte se na kartičky či historii opakování nebo přiložte poznámky ke zpracování.";
 "ai.composer.placeholder" = "Zeptejte se na kartičky či historii opakování nebo navrhněte změnu…";
+"ai.composer.createCardDraftPrompt" = "Pomoz mi vytvořit kartičku na téma";
 "ai.composer.sendMessage" = "Odeslat zprávu";
 "ai.composer.stopResponse" = "Zastavit odpověď";
 "ai.composer.addAttachment" = "Přidat přílohu";

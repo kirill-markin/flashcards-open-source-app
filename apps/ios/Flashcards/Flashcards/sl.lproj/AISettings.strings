@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Začni nov klepet z UI";
 "ai.emptyState.description" = "Vprašajte o karticah ali zgodovini ponavljanja ali priložite zapiske za izvleček.";
 "ai.composer.placeholder" = "Vprašajte o karticah ali zgodovini ponavljanja ali predlagajte spremembo ...";
+"ai.composer.createCardDraftPrompt" = "Pomagaj mi ustvariti kartico na temo";
 "ai.composer.sendMessage" = "Pošlji sporočilo";
 "ai.composer.stopResponse" = "Ustavi odgovor";
 "ai.composer.addAttachment" = "Dodaj prilogo";

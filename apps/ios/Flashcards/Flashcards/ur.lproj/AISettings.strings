@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "نئی AI چیٹ شروع کریں";
 "ai.emptyState.description" = "کارڈز، دہرائی کی تاریخ کے بارے میں پوچھیں یا معلومات اخذ کرنے کے لیے نوٹس منسلک کریں۔";
 "ai.composer.placeholder" = "کارڈز، دہرائی کی تاریخ کے بارے میں پوچھیں یا کوئی تبدیلی تجویز کریں...";
+"ai.composer.createCardDraftPrompt" = "ایک کارڈ بنانے میں میری مدد کریں۔ موضوع:";
 "ai.composer.sendMessage" = "پیغام بھیجیں";
 "ai.composer.stopResponse" = "جواب روکیں";
 "ai.composer.addAttachment" = "منسلکہ شامل کریں";

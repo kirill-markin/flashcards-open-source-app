@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Alusta uut tehisintellekti vestlust";
 "ai.emptyState.description" = "Küsi kaartide või kordamisajaloo kohta või lisa märkmeid kaartide loomiseks.";
 "ai.composer.placeholder" = "Küsi kaartide või kordamisajaloo kohta või paku muudatust...";
+"ai.composer.createCardDraftPrompt" = "Aita mul luua kaart teemal";
 "ai.composer.sendMessage" = "Saada sõnum";
 "ai.composer.stopResponse" = "Peata vastus";
 "ai.composer.addAttachment" = "Lisa manus";

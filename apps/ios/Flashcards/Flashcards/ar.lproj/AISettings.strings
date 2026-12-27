@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "ابدأ دردشة ذكاء اصطناعي جديدة";
 "ai.emptyState.description" = "اسأل عن البطاقات التعليمية، أو قم بمراجعة السجل، أو قم بإرفاق الملاحظات لاستخراج المحتوى.";
 "ai.composer.placeholder" = "اسأل عن البطاقات أو راجع التاريخ أو اقترح تغييرًا...";
+"ai.composer.createCardDraftPrompt" = "ساعدني في إنشاء بطاقة عن";
 "ai.composer.sendMessage" = "أرسل رسالة";
 "ai.composer.stopResponse" = "إيقاف الرد";
 "ai.composer.addAttachment" = "إضافة مرفق";

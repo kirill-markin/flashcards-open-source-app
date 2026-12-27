@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Anzisha gumzo jipya la AI";
 "ai.emptyState.description" = "Uliza kuhusu kadi, historia ya marudio, au ambatisha madokezo ili kutoa maudhui.";
 "ai.composer.placeholder" = "Uliza kuhusu kadi, historia ya marudio, au pendekeza mabadiliko...";
+"ai.composer.createCardDraftPrompt" = "Nisaidie kutengeneza kadi kuhusu";
 "ai.composer.sendMessage" = "Tuma ujumbe";
 "ai.composer.stopResponse" = "Simamisha jibu";
 "ai.composer.addAttachment" = "Ongeza kiambatisho";

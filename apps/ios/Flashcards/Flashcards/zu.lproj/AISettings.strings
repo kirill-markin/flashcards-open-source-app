@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Qala ingxoxo entsha ye-AI";
 "ai.emptyState.description" = "Buza ngamakhadi, umlando wokubukeza, noma unamathisele amanothi ukuze kukhishwe ulwazi.";
 "ai.composer.placeholder" = "Buza ngamakhadi, umlando wokubukeza, noma uphakamise ushintsho...";
+"ai.composer.createCardDraftPrompt" = "Ngisize ngenze ikhadi. Isihloko:";
 "ai.composer.sendMessage" = "Thumela umyalezo";
 "ai.composer.stopResponse" = "Misa impendulo";
 "ai.composer.addAttachment" = "Engeza okunamathiselwe";

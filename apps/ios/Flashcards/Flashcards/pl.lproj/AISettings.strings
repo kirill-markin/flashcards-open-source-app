@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Rozpocznij nowy czat AI";
 "ai.emptyState.description" = "Zapytaj o fiszki i historię powtórek lub dołącz notatki do wyodrębnienia treści.";
 "ai.composer.placeholder" = "Zapytaj o fiszki, historię powtórek lub zaproponuj zmianę...";
+"ai.composer.createCardDraftPrompt" = "Pomóż mi stworzyć fiszkę na temat";
 "ai.composer.sendMessage" = "Wyślij wiadomość";
 "ai.composer.stopResponse" = "Zatrzymaj odpowiedź";
 "ai.composer.addAttachment" = "Dodaj załącznik";

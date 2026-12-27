@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Start en ny AI-chat";
 "ai.emptyState.description" = "Spør om kort og repetisjonshistorikk, eller legg ved notater for uttrekk.";
 "ai.composer.placeholder" = "Spør om kort eller repetisjonshistorikk, eller foreslå en endring...";
+"ai.composer.createCardDraftPrompt" = "Hjelp meg med å lage et kort om";
 "ai.composer.sendMessage" = "Send melding";
 "ai.composer.stopResponse" = "Stopp svar";
 "ai.composer.addAttachment" = "Legg til vedlegg";

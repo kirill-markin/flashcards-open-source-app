@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Hefja nýtt gervigreindarspjall";
 "ai.emptyState.description" = "Spurðu um spjöld, upprifjunarsögu eða hengdu við glósur til úrvinnslu.";
 "ai.composer.placeholder" = "Spurðu um spjöld, upprifjunarsögu eða leggðu til breytingu...";
+"ai.composer.createCardDraftPrompt" = "Hjálpaðu mér að búa til spjald um";
 "ai.composer.sendMessage" = "Senda skilaboð";
 "ai.composer.stopResponse" = "Stöðva svar";
 "ai.composer.addAttachment" = "Bæta við viðhengi";

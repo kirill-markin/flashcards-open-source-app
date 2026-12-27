@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Yeni AI sohbeti başlat";
 "ai.emptyState.description" = "Kartlar veya tekrar geçmişi hakkında soru sorun ya da bilgi çıkarmak için not ekleyin.";
 "ai.composer.placeholder" = "Kartlar veya tekrar geçmişi hakkında soru sorun ya da bir değişiklik önerin...";
+"ai.composer.createCardDraftPrompt" = "Bir kart oluşturmama yardım et. Konu:";
 "ai.composer.sendMessage" = "Mesaj gönder";
 "ai.composer.stopResponse" = "Yanıtı durdur";
 "ai.composer.addAttachment" = "Ek ekle";

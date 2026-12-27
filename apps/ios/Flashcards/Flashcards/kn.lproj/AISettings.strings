@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "ಹೊಸ AI ಚಾಟ್ ಪ್ರಾರಂಭಿಸಿ";
 "ai.emptyState.description" = "ಕಾರ್ಡ್‌ಗಳು, ಪುನರಾವರ್ತನೆ ಇತಿಹಾಸದ ಬಗ್ಗೆ ಕೇಳಿ ಅಥವಾ ವಿಷಯ ಹೊರತೆಗೆಯಲು ಟಿಪ್ಪಣಿಗಳನ್ನು ಲಗತ್ತಿಸಿ.";
 "ai.composer.placeholder" = "ಕಾರ್ಡ್‌ಗಳು, ಪುನರಾವರ್ತನೆ ಇತಿಹಾಸದ ಬಗ್ಗೆ ಕೇಳಿ ಅಥವಾ ಬದಲಾವಣೆ ಸೂಚಿಸಿ...";
+"ai.composer.createCardDraftPrompt" = "ಒಂದು ಕಾರ್ಡ್ ರಚಿಸಲು ನನಗೆ ಸಹಾಯ ಮಾಡಿ. ವಿಷಯ:";
 "ai.composer.sendMessage" = "ಸಂದೇಶ ಕಳುಹಿಸಿ";
 "ai.composer.stopResponse" = "ಉತ್ತರ ನಿಲ್ಲಿಸಿ";
 "ai.composer.addAttachment" = "ಲಗತ್ತು ಸೇರಿಸಿ";

@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "புதிய AI அரட்டையைத் தொடங்கு";
 "ai.emptyState.description" = "அட்டைகள், மீள்பயிற்சி வரலாறு பற்றிக் கேளுங்கள் அல்லது தகவல்களைப் பிரித்தெடுக்க குறிப்புகளை இணைக்கவும்.";
 "ai.composer.placeholder" = "அட்டைகள், மீள்பயிற்சி வரலாறு பற்றிக் கேளுங்கள் அல்லது ஒரு மாற்றத்தைப் பரிந்துரையுங்கள்...";
+"ai.composer.createCardDraftPrompt" = "ஓர் அட்டையை உருவாக்க எனக்கு உதவுங்கள். தலைப்பு:";
 "ai.composer.sendMessage" = "செய்தியை அனுப்பு";
 "ai.composer.stopResponse" = "பதிலை நிறுத்து";
 "ai.composer.addAttachment" = "இணைப்பைச் சேர்";

@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Aloita uusi tekoälykeskustelu";
 "ai.emptyState.description" = "Kysy korteista tai kertaushistoriasta tai liitä muistiinpanoja tietojen poimimista varten.";
 "ai.composer.placeholder" = "Kysy korteista tai kertaushistoriasta tai ehdota muutosta...";
+"ai.composer.createCardDraftPrompt" = "Auta minua luomaan kortti aiheesta";
 "ai.composer.sendMessage" = "Lähetä viesti";
 "ai.composer.stopResponse" = "Pysäytä vastaus";
 "ai.composer.addAttachment" = "Lisää liite";

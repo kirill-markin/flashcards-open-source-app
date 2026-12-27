@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Bắt đầu trò chuyện AI mới";
 "ai.emptyState.description" = "Hỏi về thẻ, lịch sử ôn tập hoặc đính kèm ghi chú để trích xuất nội dung.";
 "ai.composer.placeholder" = "Hỏi về thẻ, lịch sử ôn tập hoặc đề xuất thay đổi...";
+"ai.composer.createCardDraftPrompt" = "Giúp tôi tạo một thẻ về";
 "ai.composer.sendMessage" = "Gửi tin nhắn";
 "ai.composer.stopResponse" = "Dừng phản hồi";
 "ai.composer.addAttachment" = "Thêm tệp đính kèm";
