@@ -110,17 +110,23 @@ async function needsChatProof(client: pg.Client, owner: Owner, batch: readonly O
   return result.rowCount === 1;
 }
 
-async function restSmokeConnections(client: pg.Client, batch: readonly Observation[]): Promise<Set<string>> {
-  const ids = batch.flatMap(({ record }) => record.surface === "agent_rest" && record.connectionId ? [record.connectionId] : []);
-  if (!ids.length) return new Set();
-  const { rows } = await client.query<{ connection_id: string }>(
-    `SELECT key.connection_id FROM auth.agent_api_keys AS key
+type SmokeKey = Readonly<{ connection_id: string; surface: "agent_rest" | "mcp" }>;
+
+async function smokeKeySurfaces(
+  client: pg.Client, batch: readonly Observation[],
+): Promise<ReadonlyMap<string, SmokeKey["surface"]>> {
+  const ids = batch.flatMap(({ record }) => record.connectionId ? [record.connectionId] : []);
+  if (!ids.length) return new Map();
+  const { rows } = await client.query<SmokeKey>(
+    `SELECT key.connection_id, smoke.surface FROM auth.agent_api_keys AS key
      JOIN org.user_settings AS owner ON owner.user_id = key.user_id
+     JOIN (VALUES ('agent_rest', 'E2E agent api '), ('mcp', 'E2E mcp ')) AS smoke(surface, prefix)
+       ON starts_with(key.label, smoke.prefix)
      WHERE key.user_id = security.current_user_id() AND key.connection_id = ANY($1::uuid[])
-       AND lower(btrim(owner.email)) = 'google-review@example.com' AND starts_with(key.label, 'E2E agent api ')`,
+       AND lower(btrim(owner.email)) = 'google-review@example.com'`,
     [ids],
   );
-  return new Set(rows.map(({ connection_id }) => connection_id));
+  return new Map(rows.map(({ connection_id, surface }) => [connection_id, surface]));
 }
 
 type Registration = Readonly<{ client: AgentClient; created: Date }>;
@@ -239,7 +245,7 @@ export async function processBatch(
     } else {
       await applyUserDatabaseScopeInExecutor(executor(client), { userId });
       const registered = await registeredClients(client, batch);
-      const smokeConnections = await restSmokeConnections(client, batch);
+      const smokeSurfaces = await smokeKeySurfaces(client, batch);
       const proofRequired = await needsChatProof(client, owner, batch);
       const signedCalls = await signedChatCalls(client, batch);
       const candidates: Array<{ record: ToolHistoryRecord; fact: Fact }> = [];
@@ -249,7 +255,7 @@ export async function processBatch(
         const time = new Date(record.occurredAt);
         if (!owner.signed_since || time <= owner.signed_since) {
           count(record, "beforeBinding");
-        } else if (record.surface === "agent_rest" && record.connectionId && smokeConnections.has(record.connectionId.toLowerCase())) {
+        } else if (record.connectionId && smokeSurfaces.get(record.connectionId.toLowerCase()) === record.surface) {
           count(record, "smoke");
         } else if (record.surface === "ai_chat" && proofRequired && !run) {
           count(record, "unprovenChat");
