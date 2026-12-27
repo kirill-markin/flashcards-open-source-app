@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "اسٹوریج";
 "settings.thisDevice.installationId" = "تنصیب کی ID";
 "settings.thisDevice.note.localOnly" = "کارڈز بنانے، ڈیکس محفوظ کرنے یا دہرائی کے لیے لاگ اِن ضروری نہیں۔";
+"settings.test.aiChat" = "AI چیٹ";
+"settings.test.freeAccount" = "مفت اکاؤنٹ";
+"settings.test.noTrial" = "مفت آزمائش کے بغیر";
+"settings.test.styles" = "انداز";
+"settings.test.samplePrompt" = "تفرقی حساب پر 5 کارڈ بنائیں۔";
 "settings.test.title" = "آزمائش";
 "settings.test.section.tools" = "ٹولز";
 "settings.test.animations" = "اینیمیشنز";

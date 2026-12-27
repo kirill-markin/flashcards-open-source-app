@@ -123,6 +123,8 @@ func makeSettingsNavigationPath(destination: SettingsNavigationDestination) -> [
         return [.access, .accessPermissionDetail(kind)]
     case .test:
         return [.test]
+    case .testPreviews, .testReviewPrompts:
+        return [.test, destination]
     case .testAnimations:
         return [.test, .testAnimations]
     case .notificationDiagnostics:

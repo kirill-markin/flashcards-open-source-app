@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Stocare";
 "settings.thisDevice.installationId" = "ID-ul instalării";
 "settings.thisDevice.note.localOnly" = "Nu este necesară autentificarea pentru a crea fișe, a salva pachete sau a recapitula.";
+"settings.test.aiChat" = "Chat cu AI";
+"settings.test.freeAccount" = "Cont gratuit";
+"settings.test.noTrial" = "Fără perioadă de probă gratuită";
+"settings.test.styles" = "Stiluri";
+"settings.test.samplePrompt" = "Creează 5 fișe despre derivate.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Instrumente";
 "settings.test.animations" = "Animații";

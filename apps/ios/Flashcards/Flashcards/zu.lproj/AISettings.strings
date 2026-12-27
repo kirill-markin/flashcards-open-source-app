@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Isitoreji";
 "settings.thisDevice.installationId" = "I-ID yokufakwa";
 "settings.thisDevice.note.localOnly" = "Akudingeki ungene ukuze udale amakhadi, ulondoloze izinqwaba, noma ubuyekeze.";
+"settings.test.aiChat" = "Ingxoxo ye-AI";
+"settings.test.freeAccount" = "I-akhawunti yamahhala";
+"settings.test.noTrial" = "Ngaphandle kwesivivinyo samahhala";
+"settings.test.styles" = "Izitayela";
+"settings.test.samplePrompt" = "Dala amakhadi angu-5 amayelana nokuthola ama-derivative.";
 "settings.test.title" = "Ukuhlola";
 "settings.test.section.tools" = "Amathuluzi";
 "settings.test.animations" = "Ukugqwayiza";

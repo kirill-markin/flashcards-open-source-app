@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Сховище";
 "settings.thisDevice.installationId" = "ID інсталяції";
 "settings.thisDevice.note.localOnly" = "Для створення карток, збереження колод і повторень входити не потрібно.";
+"settings.test.aiChat" = "Чат із ШІ";
+"settings.test.freeAccount" = "Безкоштовний обліковий запис";
+"settings.test.noTrial" = "Без безкоштовного пробного періоду";
+"settings.test.styles" = "Стилі";
+"settings.test.samplePrompt" = "Створи 5 карток про похідні.";
 "settings.test.title" = "Тестування";
 "settings.test.section.tools" = "Інструменти";
 "settings.test.animations" = "Анімації";

@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Lagring";
 "settings.thisDevice.installationId" = "Installations-ID";
 "settings.thisDevice.note.localOnly" = "Ingen inloggning krävs för att skapa kort, spara kortlekar eller repetera.";
+"settings.test.aiChat" = "AI-chatt";
+"settings.test.freeAccount" = "Gratiskonto";
+"settings.test.noTrial" = "Utan kostnadsfri provperiod";
+"settings.test.styles" = "Stilar";
+"settings.test.samplePrompt" = "Skapa 5 kort om derivator.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Verktyg";
 "settings.test.animations" = "Animationer";

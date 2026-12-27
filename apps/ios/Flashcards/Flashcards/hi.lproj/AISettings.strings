@@ -351,6 +351,11 @@
 "settings.thisDevice.installationId" = "इंस्टालेशन आईडी";
 "settings.thisDevice.note.localOnly" = "कार्ड बनाने, डेक सहेजने या समीक्षा करने के लिए लॉग इन करने की कोई आवश्यकता नहीं है।";
 
+"settings.test.aiChat" = "AI चैट";
+"settings.test.freeAccount" = "मुफ़्त खाता";
+"settings.test.noTrial" = "मुफ़्त ट्रायल के बिना";
+"settings.test.styles" = "शैलियाँ";
+"settings.test.samplePrompt" = "अवकलजों पर 5 कार्ड बनाओ।";
 "settings.test.title" = "टेस्ट";
 "settings.test.section.tools" = "टूल्स";
 "settings.test.animations" = "ऐनिमेशन";

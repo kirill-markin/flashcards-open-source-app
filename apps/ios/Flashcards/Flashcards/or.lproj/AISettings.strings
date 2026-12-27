@@ -351,6 +351,11 @@
 "settings.thisDevice.installationId" = "ଇନ୍‌ଷ୍ଟଲେସନ୍ ID";
 "settings.thisDevice.note.localOnly" = "କାର୍ଡ ତିଆରି, ଡେକ୍ ସେଭ୍ ବା ଅଭ୍ୟାସ କରିବା ପାଇଁ ସାଇନ୍ ଇନ୍ ଦରକାର ନାହିଁ।";
 
+"settings.test.aiChat" = "AI ଚାଟ୍";
+"settings.test.freeAccount" = "ମାଗଣା ଆକାଉଣ୍ଟ";
+"settings.test.noTrial" = "ମାଗଣା ଟ୍ରାଏଲ୍ ବିନା";
+"settings.test.styles" = "ଶୈଳୀ";
+"settings.test.samplePrompt" = "ଅବକଳନ ବିଷୟରେ 5ଟି କାର୍ଡ ତିଆରି କର।";
 "settings.test.title" = "ପରୀକ୍ଷା";
 "settings.test.section.tools" = "ଟୁଲ୍";
 "settings.test.animations" = "ଆନିମେସନ୍";

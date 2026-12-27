@@ -351,6 +351,11 @@
 "settings.thisDevice.installationId" = "Идентификатор установки";
 "settings.thisDevice.note.localOnly" = "Чтобы создавать карточки, сохранять колоды и повторять их, входить в систему не нужно.";
 
+"settings.test.aiChat" = "Чат с ИИ";
+"settings.test.freeAccount" = "Бесплатный аккаунт";
+"settings.test.noTrial" = "Без бесплатного пробного периода";
+"settings.test.styles" = "Оформление";
+"settings.test.samplePrompt" = "Создай 5 карточек по производным.";
 "settings.test.title" = "Тест";
 "settings.test.section.tools" = "Инструменты";
 "settings.test.animations" = "Анимации";

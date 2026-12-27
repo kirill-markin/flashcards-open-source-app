@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "சேமிப்பிடம்";
 "settings.thisDevice.installationId" = "நிறுவல் ID";
 "settings.thisDevice.note.localOnly" = "அட்டைகளை உருவாக்க, தொகுப்புகளைச் சேமிக்க அல்லது மீள்பயிற்சி செய்ய உள்நுழையத் தேவையில்லை.";
+"settings.test.aiChat" = "AI அரட்டை";
+"settings.test.freeAccount" = "இலவசக் கணக்கு";
+"settings.test.noTrial" = "இலவசச் சோதனைக் காலம் இல்லாமல்";
+"settings.test.styles" = "பாணிகள்";
+"settings.test.samplePrompt" = "வகையீடு பற்றி 5 அட்டைகளை உருவாக்கு.";
 "settings.test.title" = "சோதனை";
 "settings.test.section.tools" = "கருவிகள்";
 "settings.test.animations" = "அசைவூட்டங்கள்";

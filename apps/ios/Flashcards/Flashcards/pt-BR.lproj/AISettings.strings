@@ -351,6 +351,11 @@
 "settings.thisDevice.installationId" = "ID de instalação";
 "settings.thisDevice.note.localOnly" = "Não é preciso fazer login para criar cartões, salvar baralhos ou revisar.";
 
+"settings.test.aiChat" = "Conversa com IA";
+"settings.test.freeAccount" = "Conta gratuita";
+"settings.test.noTrial" = "Sem teste grátis";
+"settings.test.styles" = "Estilos";
+"settings.test.samplePrompt" = "Crie 5 cartões sobre derivadas.";
 "settings.test.title" = "Teste";
 "settings.test.section.tools" = "Ferramentas";
 "settings.test.animations" = "Animações";

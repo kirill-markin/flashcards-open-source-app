@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "אחסון";
 "settings.thisDevice.installationId" = "מזהה התקנה";
 "settings.thisDevice.note.localOnly" = "לא נדרשת כניסה ליצירת כרטיסיות, לשמירת חפיסות או לחזרות.";
+"settings.test.aiChat" = "צ׳אט עם AI";
+"settings.test.freeAccount" = "חשבון חינמי";
+"settings.test.noTrial" = "ללא תקופת ניסיון בחינם";
+"settings.test.styles" = "סגנונות";
+"settings.test.samplePrompt" = "צור 5 כרטיסיות על נגזרות.";
 "settings.test.title" = "בדיקה";
 "settings.test.section.tools" = "כלים";
 "settings.test.animations" = "הנפשות";

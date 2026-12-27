@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Depolama";
 "settings.thisDevice.installationId" = "Kurulum kimliği";
 "settings.thisDevice.note.localOnly" = "Kart oluşturmak, deste kaydetmek veya tekrar yapmak için giriş gerekmez.";
+"settings.test.aiChat" = "Yapay zekâ sohbeti";
+"settings.test.freeAccount" = "Ücretsiz hesap";
+"settings.test.noTrial" = "Ücretsiz deneme olmadan";
+"settings.test.styles" = "Stiller";
+"settings.test.samplePrompt" = "Türevlerle ilgili 5 kart oluştur.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Araçlar";
 "settings.test.animations" = "Animasyonlar";

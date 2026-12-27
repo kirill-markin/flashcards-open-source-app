@@ -351,6 +351,11 @@
 "settings.thisDevice.installationId" = "ID d’installation";
 "settings.thisDevice.note.localOnly" = "Aucune connexion n’est nécessaire pour créer des cartes, enregistrer des paquets ou réviser.";
 
+"settings.test.aiChat" = "Chat IA";
+"settings.test.freeAccount" = "Compte gratuit";
+"settings.test.noTrial" = "Sans essai gratuit";
+"settings.test.styles" = "Styles";
+"settings.test.samplePrompt" = "Crée 5 cartes sur les dérivées.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Outils";
 "settings.test.animations" = "Animations";

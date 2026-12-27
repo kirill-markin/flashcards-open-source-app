@@ -2,22 +2,23 @@ import StoreKit
 import SwiftUI
 import UIKit
 
-/// The after-review prompt previews show the real prompt with working buttons but record nothing:
-/// no shown state, cooldown, prompt analytics or server prompt event.
 struct TestSettingsView: View {
-    @Environment(\.requestReview) private var requestReview
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
-    @Environment(PremiumPresenter.self) private var premiumPresenter: PremiumPresenter
-
-    @State private var isHardReminderPreviewPresented: Bool = false
-    @State private var isNotificationPrePromptPreviewPresented: Bool = false
-    @State private var notificationPrePromptPreviewPermissionStatus: ReviewNotificationPermissionStatus = .notRequested
-    @State private var isGuestSignInPreviewPresented: Bool = false
-    @State private var isGuestSignInCloudSignInPresented: Bool = false
-    @State private var hasResetReviewPromptState: Bool = false
 
     var body: some View {
         List {
+            Section {
+                ForEach(TestPreviewGroup.allCases, id: \.self) { group in
+                    NavigationLink(value: SettingsNavigationDestination.testPreviews(group)) {
+                        SettingsNavigationRow(
+                            title: group.title, value: group.scenarios.count.formatted(),
+                            systemImage: group.symbol, attentionCount: nil
+                        )
+                    }
+                    .accessibilityIdentifier(UITestIdentifier.testPreviewGroupPrefix + group.rawValue)
+                }
+            }
+
             Section(aiSettingsLocalized("settings.test.section.tools", "Tools")) {
                 NavigationLink(value: SettingsNavigationDestination.testAnimations) {
                     SettingsNavigationRow(
@@ -79,36 +80,38 @@ struct TestSettingsView: View {
                 }
                 .accessibilityIdentifier(UITestIdentifier.testSettingsTechnicalErrorPreviewRow)
 
-                Button {
-                    self.premiumPresenter.present(reason: .offerPreview, analyticsEntryPoint: nil, entitlement: store.cloudEntitlement, identity: try? store.appleSubscriptionIdentity())
-                } label: {
+                NavigationLink(value: SettingsNavigationDestination.testReviewPrompts) {
                     SettingsNavigationRow(
-                        title: premiumOfferTitle(),
-                        value: aiSettingsLocalized("settings.test.technicalErrorPreview.value", "Preview sheet"),
-                        systemImage: "sparkles",
-                        attentionCount: nil
+                        title: aiSettingsLocalized("settings.test.section.reviewPrompts", "Prompts after review"),
+                        value: nil, systemImage: "rectangle.on.rectangle", attentionCount: nil
                     )
                 }
-                .accessibilityIdentifier(UITestIdentifier.testSettingsPremiumPreview)
-
-                Button {
-                    self.premiumPresenter.present(reason: .aiLimit, analyticsEntryPoint: nil, entitlement: store.cloudEntitlement, identity: try? store.appleSubscriptionIdentity())
-                } label: {
-                    SettingsNavigationRow(
-                        title: premiumAILimitTitle(),
-                        value: aiSettingsLocalized("settings.test.technicalErrorPreview.value", "Preview sheet"),
-                        systemImage: "bubble.left",
-                        attentionCount: nil
-                    )
-                }
-                .accessibilityIdentifier(UITestIdentifier.testSettingsAILimitPreview)
+                .accessibilityIdentifier(UITestIdentifier.testReviewPromptsRow)
             }
-
-            self.reviewPromptsSection
         }
         .listStyle(.insetGrouped)
         .accessibilityIdentifier(UITestIdentifier.testSettingsScreen)
         .nativeNavigationTitle(aiSettingsLocalized("settings.test.title", "Test"))
+    }
+}
+
+struct TestReviewPromptsView: View {
+    @Environment(\.requestReview) private var requestReview
+    @Environment(FlashcardsStore.self) private var store: FlashcardsStore
+
+    @State private var isHardReminderPreviewPresented: Bool = false
+    @State private var isNotificationPrePromptPreviewPresented: Bool = false
+    @State private var notificationPrePromptPreviewPermissionStatus: ReviewNotificationPermissionStatus = .notRequested
+    @State private var isGuestSignInPreviewPresented: Bool = false
+    @State private var isGuestSignInCloudSignInPresented: Bool = false
+    @State private var hasResetReviewPromptState: Bool = false
+
+    var body: some View {
+        List {
+            self.reviewPromptsSection
+        }
+        .listStyle(.insetGrouped)
+        .nativeNavigationTitle(aiSettingsLocalized("settings.test.section.reviewPrompts", "Prompts after review"))
         .reviewHardReminderAlert(isPresented: self.$isHardReminderPreviewPresented, onOK: {})
         .reviewNotificationPrePromptAlert(
             isPresented: self.$isNotificationPrePromptPreviewPresented,
@@ -146,19 +149,17 @@ struct TestSettingsView: View {
             .accessibilityIdentifier(UITestIdentifier.testSettingsReviewPromptsConfigVersion)
 
             ForEach(makeTestReviewPromptRows(config: config)) { row in
-                Button {
-                    self.openReviewPromptPreview(row: row)
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: row.title)
-                            .font(.body.monospaced())
-                            .foregroundStyle(.primary)
-                        Text(verbatim: testReviewPromptSettingsText(settings: config.prompts[row.promptId.rawValue]))
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if let title = row.title {
+                        Button(title) { self.openReviewPromptPreview(row: row) }
+                            .accessibilityIdentifier(UITestIdentifier.testSettingsReviewPromptRowPrefix + row.id)
+                    } else {
+                        Text(verbatim: row.id).font(.body.monospaced())
                     }
+                    Text(verbatim: testReviewPromptSettingsText(settings: config.prompts[row.promptId.rawValue]))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
                 }
-                .accessibilityIdentifier(UITestIdentifier.testSettingsReviewPromptRowPrefix + row.id)
             }
 
             Button {
@@ -181,7 +182,7 @@ struct TestSettingsView: View {
         case .hardReminder:
             self.isHardReminderPreviewPresented = true
         case .paywallInitial, .paywallSecond, .paywallPeriodic:
-            self.premiumPresenter.present(reason: .offerPreview, analyticsEntryPoint: nil, entitlement: store.cloudEntitlement, identity: try? store.appleSubscriptionIdentity())
+            preconditionFailure("Paywall configuration has no preview action")
         case .notificationsPrePrompt:
             guard let permissionStatus = row.notificationPermissionStatus else {
                 preconditionFailure("A notifications pre-prompt test row has no permission status: \(row.id)")
@@ -201,7 +202,23 @@ struct TestSettingsView: View {
 
 private struct TestReviewPromptRow: Identifiable {
     let id: String
-    let title: String
+    var title: String? {
+        switch self.promptId {
+        case .hardReminder:
+            String(localized: "Hard is for difficult recall", table: "ReviewCards")
+        case .paywallInitial, .paywallSecond, .paywallPeriodic:
+            nil
+        case .notificationsPrePrompt:
+            localizedReviewNotificationPermissionActionTitle(self.notificationPermissionStatus ?? .notRequested)
+        case .ratingRequest:
+            aiSettingsLocalized("settings.row.reviewInAppStore", "Review in App Store")
+        case .guestSignIn:
+            aiSettingsLocalized("settings.account.cloudSignIn.title", "Sign in")
+        case .automaticFeedback:
+            aiSettingsLocalized("settings.section.feedback", "Feedback")
+        }
+    }
+
     let promptId: ReviewPromptId
     /// Set only for the notifications pre-prompt: the permission status its Continue acts on.
     let notificationPermissionStatus: ReviewNotificationPermissionStatus?
@@ -214,7 +231,6 @@ private func makeTestReviewPromptRows(config: ReviewPromptConfig) -> [TestReview
             return [
                 TestReviewPromptRow(
                     id: promptId.rawValue,
-                    title: promptId.rawValue,
                     promptId: promptId,
                     notificationPermissionStatus: nil
                 )
@@ -223,13 +239,11 @@ private func makeTestReviewPromptRows(config: ReviewPromptConfig) -> [TestReview
         return [
             TestReviewPromptRow(
                 id: "\(promptId.rawValue).system-dialog",
-                title: "\(promptId.rawValue) (system dialog)",
                 promptId: promptId,
                 notificationPermissionStatus: .notRequested
             ),
             TestReviewPromptRow(
                 id: "\(promptId.rawValue).settings",
-                title: "\(promptId.rawValue) (settings)",
                 promptId: promptId,
                 notificationPermissionStatus: .blocked
             )
@@ -520,7 +534,6 @@ private func testAnimationAccessibilityLabel(
     NavigationStack {
         TestSettingsView()
             .environment(FlashcardsStore())
-            .environment(PremiumPresenter())
     }
 }
 

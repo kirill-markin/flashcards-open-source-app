@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "저장 공간";
 "settings.thisDevice.installationId" = "설치 ID";
 "settings.thisDevice.note.localOnly" = "카드를 만들고 덱을 저장하거나 복습하는 데 로그인이 필요하지 않습니다.";
+"settings.test.aiChat" = "AI 채팅";
+"settings.test.freeAccount" = "무료 계정";
+"settings.test.noTrial" = "무료 체험 없음";
+"settings.test.styles" = "스타일";
+"settings.test.samplePrompt" = "미분에 관한 카드 5장을 만들어 줘.";
 "settings.test.title" = "테스트";
 "settings.test.section.tools" = "도구";
 "settings.test.animations" = "애니메이션";

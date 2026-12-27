@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Archiviazione";
 "settings.thisDevice.installationId" = "ID installazione";
 "settings.thisDevice.note.localOnly" = "Non serve accedere per creare schede, salvare mazzi o ripassare.";
+"settings.test.aiChat" = "Chat con IA";
+"settings.test.freeAccount" = "Account gratuito";
+"settings.test.noTrial" = "Senza prova gratuita";
+"settings.test.styles" = "Stili";
+"settings.test.samplePrompt" = "Crea 5 carte sulle derivate.";
 "settings.test.title" = "Test";
 "settings.test.section.tools" = "Strumenti";
 "settings.test.animations" = "Animazioni";

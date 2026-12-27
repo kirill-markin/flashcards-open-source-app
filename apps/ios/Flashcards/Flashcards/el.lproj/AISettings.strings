@@ -345,6 +345,11 @@
 "settings.thisDevice.storage" = "Αποθήκευση";
 "settings.thisDevice.installationId" = "Αναγνωριστικό εγκατάστασης";
 "settings.thisDevice.note.localOnly" = "Δεν απαιτείται σύνδεση για δημιουργία καρτών, αποθήκευση δεσμών ή επανάληψη.";
+"settings.test.aiChat" = "Συνομιλία με AI";
+"settings.test.freeAccount" = "Δωρεάν λογαριασμός";
+"settings.test.noTrial" = "Χωρίς δωρεάν δοκιμή";
+"settings.test.styles" = "Στυλ";
+"settings.test.samplePrompt" = "Φτιάξε 5 κάρτες για τις παραγώγους.";
 "settings.test.title" = "Δοκιμή";
 "settings.test.section.tools" = "Εργαλεία";
 "settings.test.animations" = "Κινούμενα σχέδια";

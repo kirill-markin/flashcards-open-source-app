@@ -1,7 +1,7 @@
 import StoreKit
 import SwiftUI
 
-private enum PremiumNavigationDestination: Hashable {
+enum PremiumNavigationDestination: Hashable {
     case ownOpenAIKey
 }
 
@@ -110,73 +110,54 @@ struct PremiumOfferView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if self.isAILimit || self.isPreview || self.entitlement?.hasPremiumAi != true {
-                        Button(self.isAILimit ? PremiumCopy.backToDraft : PremiumCopy.continueFree) {
-                            self.close(self.isAILimit ? .dismissed : .continuedFree)
-                        }
-                        .frame(minHeight: appMinimumTouchTarget)
-                        .accessibilityIdentifier(UITestIdentifier.premiumContinueFreeButton)
+            PremiumOfferPage(
+                navigationTitle: self.navigationTitle,
+                title: self.isAILimit || self.canShowOffer ? self.title : nil,
+                isAILimit: self.isAILimit,
+                showsContinue: self.isAILimit || self.isPreview || self.entitlement?.hasPremiumAi != true,
+                onContinue: { self.close(self.isAILimit ? .dismissed : .continuedFree) }
+            ) {
+                if self.isAILimit {
+                    self.limitDetails
+                } else if self.canShowOffer {
+                    PremiumCardExample(selection: self.selection, store: self.store)
+                    if let selection {
+                        Text(PremiumCopy.styleSelection).font(.headline)
+                        PremiumStyleChoices(selection: selection)
                     }
-
-                    if self.isAILimit || self.canShowOffer {
-                        Text(self.title)
-                            .font(.largeTitle.bold())
-                            .accessibilityAddTraits(.isHeader)
+                    if !self.isPreview, self.entitlement?.ownsStyles == true {
+                        Label(PremiumCopy.stylesPurchased, systemImage: "checkmark.circle")
                     }
-                    if self.isAILimit {
-                        self.limitDetails
-                    } else if self.canShowOffer {
-                        PremiumCardExample(selection: self.selection)
-                        if let selection {
-                            Text(PremiumCopy.styleSelection).font(.headline)
-                            PremiumStyleChoices(selection: selection)
-                        }
-                        if !self.isPreview, self.entitlement?.ownsStyles == true {
-                            Label(PremiumCopy.stylesPurchased, systemImage: "checkmark.circle")
-                        }
-                    } else if let entitlement {
-                        PremiumAccountStatus(entitlement: entitlement)
-                    }
-                    if !self.isAILimit { MergedStyleChoices() }
-
-                    if self.showsPurchaseSection {
-                        self.purchaseSection
-                    }
-                    if self.isLoading, self.price == nil || (self.product == .premium && self.allowance == nil) {
-                        ProgressView(aiSettingsLocalized("common.loading", "Loading..."))
-                            .accessibilityIdentifier(UITestIdentifier.premiumPurchaseLoadingButton)
-                    }
-                    if let message {
-                        Text(message).accessibilityIdentifier(UITestIdentifier.premiumPurchaseMessage)
-                    } else if self.subscriptions.needsPurchaseRestore && self.canShowOffer && !self.isPurchasing {
-                        Text(AppleSubscriptionError.entitlementNotConfirmed.localizedDescription)
-                    }
-                    self.problems
-                    if self.isAILimit { self.alternatives }
-                    if self.isOfficial {
-                        Divider()
-                        AppleSubscriptionControls(
-                            summaryEndDate: self.entitlement?.until,
-                            isRestoreDisabled: self.isPreview,
-                            onRestore: self.didRestore,
-                            isBusy: self.$isBusy
-                        )
-                        .disabled(self.isPreview)
-                        self.legalLinks
-                    }
+                } else if let entitlement {
+                    PremiumAccountStatus(entitlement: entitlement)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 600, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
+                if !self.isAILimit { MergedStyleChoices() }
+                if self.showsPurchaseSection {
+                    self.purchaseSection
+                }
+                if self.isLoading, self.price == nil || (self.product == .premium && self.allowance == nil) {
+                    ProgressView(aiSettingsLocalized("common.loading", "Loading..."))
+                        .accessibilityIdentifier(UITestIdentifier.premiumPurchaseLoadingButton)
+                }
+                if let message {
+                    Text(message).accessibilityIdentifier(UITestIdentifier.premiumPurchaseMessage)
+                } else if self.subscriptions.needsPurchaseRestore && self.canShowOffer && !self.isPurchasing {
+                    Text(AppleSubscriptionError.entitlementNotConfirmed.localizedDescription)
+                }
+                self.problems
+                if self.isAILimit { PremiumAlternatives(isPreview: self.isPreview) }
+                if self.isOfficial {
+                    Divider()
+                    AppleSubscriptionControls(
+                        summaryEndDate: self.entitlement?.until,
+                        isRestoreDisabled: self.isPreview,
+                        onRestore: self.didRestore,
+                        isBusy: self.$isBusy
+                    )
+                    .disabled(self.isPreview)
+                    PremiumLegalLinks()
+                }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle(self.navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .accessibilityIdentifier(UITestIdentifier.premiumOfferSheet)
             .onAppear { self.isOfferPageVisible = true }
             .onDisappear { self.isOfferPageVisible = false }
             .onChange(of: self.visibleOfferId, initial: true) { _, id in
@@ -258,16 +239,8 @@ struct PremiumOfferView: View {
         }
     }
 
-    @ToolbarContentBuilder
     private var closeToolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button { self.close(.dismissed) } label: {
-                Label(aiSettingsLocalized("common.close", "Close"), systemImage: "xmark")
-                    .labelStyle(.iconOnly)
-            }
-            .keyboardShortcut(.cancelAction)
-            .accessibilityIdentifier(UITestIdentifier.premiumCloseButton)
-        }
+        PremiumCloseToolbar { self.close(.dismissed) }
     }
 
     private func close(_ outcome: PremiumPresentationOutcome) {
@@ -281,121 +254,43 @@ struct PremiumOfferView: View {
         if let report = self.currentReport {
             LabeledContent(PremiumCopy.messagesUsed, value: report.usedMessages.formatted())
                 .accessibilityIdentifier(UITestIdentifier.premiumLimitMessage)
-            PremiumMessageUsage(usage: report.usage)
+            PremiumMessageUsage(remaining: report.usage.remainingMessages, monthEndsAt: report.usage.monthEndsAt)
         } else if !self.isLoading {
             LabeledContent(PremiumCopy.messagesUsed, value: aiSettingsLocalized("common.unavailable", "Unavailable"))
                 .accessibilityIdentifier(UITestIdentifier.premiumLimitMessage)
         }
         if self.leadsWithSignIn {
-            Button {
+            PremiumGuestActions(signIn: {
                 self.presenter.signIn(requestId: self.request.id) {
                     self.navigation.openSettings(destination: .accountStatus)
                 }
-            } label: {
-                Text(PremiumCopy.signIn)
-                    .foregroundStyle(Color(uiColor: .systemBackground))
-                    .frame(maxWidth: .infinity)
-            }
-            .nativeProminentActionButtonStyle()
-            .controlSize(.large)
-            .accessibilityIdentifier("premium.signIn")
-            if self.canShowOffer {
-                Button(aiSettingsLocalized("premium.offer.view", "View Premium")) { self.selectedProduct = .premium }
-            }
+            }, viewPremium: self.canShowOffer ? { self.selectedProduct = .premium } : nil)
         }
     }
 
-    private var alternatives: some View {
-        Group {
-            NavigationLink(value: PremiumNavigationDestination.ownOpenAIKey) {
-                Label(PremiumCopy.ownKey, systemImage: "key")
-            }
-            .disabled(self.isPreview)
-            .accessibilityIdentifier(UITestIdentifier.premiumOwnKeyButton)
-            if let url = URL(string: "https://nibomo.com/docs/mcp-connector/") {
-                Link(PremiumCopy.externalAI, destination: url)
-                    .accessibilityIdentifier("premium.mcp")
-            }
-        }
-    }
-
-    private var legalLinks: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let privacyURL = URL(string: flashcardsPrivacyPolicyUrl) {
-                Link(aiSettingsLocalized("common.privacyPolicy", "Privacy Policy"), destination: privacyURL)
-                    .accessibilityIdentifier(UITestIdentifier.premiumPrivacyLink)
-            }
-            if let eulaURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") {
-                Link(aiSettingsLocalized("common.termsOfService", "Terms of Service"), destination: eulaURL)
-                    .accessibilityIdentifier(UITestIdentifier.premiumEULALink)
-            }
-        }
-        .font(.footnote)
-    }
-
-    @ViewBuilder
     private var purchaseSection: some View {
-        if self.product == .premium {
-            if let allowance {
-                Label(
-                    allowance.premiumAiMonthlyMessages.map(PremiumCopy.messageLimit)
-                        ?? aiSettingsLocalized("premium.offer.unlimitedAI", "AI messages with no monthly cap"),
-                    systemImage: "message"
-                )
-            }
-            if self.offersStyles {
-                Label(PremiumCopy.stylesIncluded, systemImage: "paintpalette")
-            }
-        } else {
-            Label(PremiumCopy.allStyles, systemImage: "paintpalette")
-            if self.selection == nil {
-                Text(styleSettingNames()).font(.subheadline)
-            }
-        }
-
-        if let price {
-            Text(price.price)
-                .font(.title2.bold())
-                .accessibilityIdentifier(UITestIdentifier.premiumPrice)
-                .onScrollVisibilityChange(threshold: 0.5) { visible in
-                    if visible {
-                        self.visiblePrice = price
-                        self.showPrice(price)
-                    } else if self.visiblePrice == price {
-                        self.visiblePrice = nil
-                    }
-                }
-                .id(price.product)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(price.terms)
-                if self.product == .premium {
-                    Text(aiSettingsLocalized("premium.apple.renewal", "Auto-renews. Manage or cancel in App Store subscriptions."))
+        let price = self.price
+        return PremiumPurchaseSection(
+            product: self.product, price: price?.text,
+            messageLimit: self.allowance.map { allowance in
+                allowance.premiumAiMonthlyMessages.map(PremiumCopy.messageLimit)
+                    ?? aiSettingsLocalized("premium.offer.unlimitedAI", "AI messages with no monthly cap")
+            },
+            offersStyles: self.offersStyles, hasSelection: self.selection != nil,
+            hasStylesPrice: self.offers?.styles != nil, hasPremiumPrice: self.premiumPrice != nil,
+            isBusy: self.isBusy, isPurchasing: self.isPurchasing, checkoutBlocked: self.checkoutBlocked,
+            selectedProduct: self.$selectedProduct,
+            purchase: { if let price { self.purchase(price: price) } },
+            onPriceVisibility: { visible in
+                guard let price else { return }
+                if visible {
+                    self.visiblePrice = price
+                    self.showPrice(price)
+                } else if self.visiblePrice == price {
+                    self.visiblePrice = nil
                 }
             }
-            .font(.subheadline)
-            Button { self.purchase(price: price) } label: {
-                HStack {
-                    Text(price.action).frame(maxWidth: .infinity)
-                    if self.isPurchasing { ProgressView().tint(Color(uiColor: .systemBackground)) }
-                }
-                .foregroundStyle(Color(uiColor: .systemBackground))
-            }
-            .nativeProminentActionButtonStyle()
-            .controlSize(.large)
-            .disabled(self.checkoutBlocked || (price.product == .premium && self.allowance == nil))
-            .accessibilityIdentifier(UITestIdentifier.premiumPurchaseButton)
-        }
-        if self.offersStyles {
-            if self.product == .premium, self.offers?.styles != nil {
-                Button(PremiumCopy.stylesOnly) { self.selectedProduct = .styles }
-                    .disabled(self.isBusy)
-                    .accessibilityIdentifier("premium.showStyles")
-            } else if self.product == .styles, self.premiumPrice != nil {
-                Button(PremiumCopy.stylesIncluded) { self.selectedProduct = .premium }
-                    .disabled(self.isBusy)
-                    .accessibilityIdentifier("premium.showSubscription")
-            }
-        }
+        )
     }
 
     private func showPrice(_ price: PremiumOfferPrice) {
@@ -606,7 +501,7 @@ struct PremiumOfferView: View {
                 case .styles(let styles):
                     self.offers = AppleStoreOffers(premium: offers.premium, styles: styles)
                 }
-                self.purchaseNotice = change.price.price + "\n" + change.price.terms
+                self.purchaseNotice = change.price.text.price + "\n" + change.price.text.terms
             } catch AppleSubscriptionError.productUnavailable where !self.awaitingConfirmation {
                 guard !Task.isCancelled, self.presenter.request?.id == self.request.id,
                       identity == (try? self.store.appleBillingIdentity()) else { return }
