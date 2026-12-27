@@ -17,9 +17,12 @@
   max-width: min(320px, calc(100vw - 36px));
 }
 
+.mcp-area .chart-area {
+  max-width: var(--mcp-plot-width);
+}
+
 .mcp-area .chart-area:not(:has(.chart-area-note)) {
   min-width: calc(var(--mcp-plot-width) / 2);
-  max-width: var(--mcp-plot-width);
 }
 
 .mcp-area .activity-chart-table .funnel-group-table-shell {
