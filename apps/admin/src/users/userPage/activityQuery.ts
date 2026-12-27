@@ -1,5 +1,7 @@
 import { runAdminQuery, type AdminQueryRow } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
+import { buildAgentCallRowsSql, buildAgentEffectFilterSql, buildAgentEffectJoinSql } from "../../reports/agentActivity/activitySql";
+import { parseSurface, type AgentSurface } from "../../reports/agentActivity/agentActivityUrl";
 import { escapeSqlStringLiteral } from "../../sql";
 import { buildDataTableSqlClauses, type DataTableSqlClauses } from "../../table/dataTableSql";
 import type { DataTableColumn, DataTableState } from "../../table/dataTableModel";
@@ -10,7 +12,7 @@ import {
   parsePageTotal,
 } from "../../table/dataTableServerQuery";
 import { utcInstantSql } from "../usersQuery";
-import { readRowNullableString, readRowString } from "./queryRowValues";
+import { readRowNullableNumber, readRowNullableString, readRowString } from "./queryRowValues";
 import { buildMatchesUserIdSql, buildUserSubjectSql, type UserSubjectSql } from "./userSubjectSql";
 
 const reportLabel = "User activity";
@@ -32,6 +34,12 @@ export type ActivityRow = Readonly<{
   /** The analytics event's `event_id`, read off the key; null for every other source. */
   eventId: string | null;
   name: string;
+  surface: AgentSurface | null;
+  tool: string | null;
+  client: string | null;
+  outcome: string | null;
+  callId: string | null;
+  effectCount: number | null;
   platform: string | null;
   appVersion: string | null;
   screen: string | null;
@@ -64,18 +72,46 @@ const analyticsKeyPrefix = "analytics:";
  */
 function buildActivityUnionSql(subject: UserSubjectSql): string {
   const matches = (textColumnSql: string): string => buildMatchesUserIdSql(textColumnSql, subject);
-  return `SELECT events.occurred_at, ${escapeSqlStringLiteral(analyticsKeyPrefix)} || events.event_id::text AS row_key, 'analytics' AS source,
+  return `WITH agent_calls AS (
+    ${buildAgentCallRowsSql(`e.actor_id = ${subject.uuidSql}`)}
+  ), call_events AS (
+    SELECT event_id, event_id AS call_id FROM agent_calls
+    UNION ALL
+    SELECT a.event_id, c.event_id
+    FROM analytics.product_events_resolved AS a
+    JOIN agent_calls AS c ON ${buildAgentEffectJoinSql("a", "c")}
+    WHERE a.actor_id = ${subject.uuidSql} AND ${buildAgentEffectFilterSql("a")}
+  ), links AS (
+    SELECT event_id, call_id, (count(*) OVER (PARTITION BY call_id) - 1)::int AS effect_count
+    FROM call_events
+  )
+  SELECT events.occurred_at, ${escapeSqlStringLiteral(analyticsKeyPrefix)} || events.event_id::text AS row_key, 'analytics' AS source,
     events.event_name AS name, events.platform, events.app_version, events.screen, events.country,
     events.ui_locale, events.session_id::text AS session_id,
-    events.origin || ' / ' || events.trust_level AS origin, events.event_properties AS details,
+    events.origin || ' / ' || events.trust_level AS origin,
+    CASE WHEN events.event_name IN ('mcp_tool_called', 'agent_tool_called') THEN
+      jsonb_strip_nulls(jsonb_build_object(
+        'surface', c.surface, 'tool', c.tool, 'client', c.client, 'outcome', c.outcome,
+        'plugin', CASE WHEN c.plugin IN ('claude', 'portable', 'gemini', 'antigravity') THEN c.plugin ELSE 'unknown' END,
+        'error_code', c.error, 'guide_topic', c.guide,
+        'sql_operation', events.event_properties->>'sql_operation',
+        'sql_resource', events.event_properties->>'sql_resource',
+        'duration_ms', events.event_properties->'duration_ms', 'row_count', events.event_properties->'row_count',
+        'connection_id', CASE WHEN events.identity_state <> 'anonymized' AND c.surface IN ('agent_rest', 'mcp')
+          THEN events.event_properties->>'connection_id' END
+      ))
+    ELSE events.event_properties END AS details,
     CASE
       WHEN events.user_id IS NULL THEN 'visitor'
       WHEN events.trust_level = 'guest_client' OR events.guest_session_id IS NOT NULL OR events.user_id <> events.actor_id THEN 'guest'
       WHEN events.trust_level = 'authenticated_client' OR recorded_guests.user_id IS NULL THEN 'account'
       WHEN recorded_accounts.account_since IS NULL OR events.occurred_at < recorded_accounts.account_since THEN 'guest'
       ELSE 'account'
-    END AS recorded_as
+    END AS recorded_as,
+    c.surface, c.tool, c.client, c.outcome, c.event_id::text AS call_id, links.effect_count
   FROM analytics.product_events_resolved AS events
+  LEFT JOIN links ON links.event_id = events.event_id
+  LEFT JOIN agent_calls AS c ON c.event_id = links.call_id
   LEFT JOIN (
     SELECT DISTINCT pg_catalog.lower(guest_sessions.user_id) AS user_id
     FROM auth.guest_sessions AS guest_sessions
@@ -101,7 +137,7 @@ function buildActivityUnionSql(subject: UserSubjectSql): string {
       'invalidated_at', purchases.invalidated_at, 'account_deleted_at', purchases.account_deleted_at,
       'updated_at', purchases.updated_at
     ),
-    'account'
+    'account', NULL, NULL, NULL, NULL, NULL, NULL
   FROM billing.purchases AS purchases
   WHERE ${matches("purchases.user_id")} OR ${matches("purchases.previous_user_id")}
   UNION ALL
@@ -112,7 +148,7 @@ function buildActivityUnionSql(subject: UserSubjectSql): string {
       'grant_id', grants.grant_id, 'expires_at', grants.expires_at,
       'revoked_at', grants.revoked_at, 'reason', grants.reason
     ),
-    'account'
+    'account', NULL, NULL, NULL, NULL, NULL, NULL
   FROM billing.grants AS grants
   WHERE ${matches("grants.user_id")}
   UNION ALL
@@ -127,7 +163,7 @@ function buildActivityUnionSql(subject: UserSubjectSql): string {
       'email_notification_status', feedback.email_notification_status,
       'email_notification_error', feedback.email_notification_error
     ),
-    'account'
+    'account', NULL, NULL, NULL, NULL, NULL, NULL
   FROM support.feedback_submissions AS feedback
   WHERE ${matches("feedback.user_id")}`;
 }
@@ -141,6 +177,11 @@ const activityColumnSqlById: Readonly<Record<string, string>> = {
   source: "activity.source",
   "recorded-as": "activity.recorded_as",
   name: "activity.name",
+  surface: "activity.surface",
+  tool: "activity.tool",
+  client: "activity.client",
+  outcome: "activity.outcome",
+  callId: "activity.call_id",
   platform: "activity.platform",
   "app-version": "activity.app_version",
   screen: "activity.screen",
@@ -154,9 +195,15 @@ const activityColumnSqlById: Readonly<Record<string, string>> = {
 /** Each `ActivityRow` field but the derived `eventId`, selected under its own name by `buildActivityPageSql`. */
 const activityFieldSql: Readonly<Record<ActivityField, string>> = {
   key: "activity.row_key",
+  effectCount: "activity.effect_count",
   occurredAt: utcInstantSql("activity.occurred_at"),
   source: "activity.source",
   name: "activity.name",
+  surface: "activity.surface",
+  tool: "activity.tool",
+  client: "activity.client",
+  outcome: "activity.outcome",
+  callId: "activity.call_id",
   platform: "activity.platform",
   appVersion: "activity.app_version",
   screen: "activity.screen",
@@ -205,12 +252,19 @@ function parseActivityRow(row: AdminQueryRow, rowIndex: number): ActivityRow {
     throw new Error(`${location} field "recordedAs" has unsupported value: ${recordedAs}`);
   }
   const key = string("key");
+  const surface = nullableString("surface");
   return {
     key,
     occurredAt: string("occurredAt"),
     source: matchedSource,
     eventId: matchedSource === "analytics" ? key.slice(analyticsKeyPrefix.length) : null,
     name: string("name"),
+    surface: surface === null ? null : parseSurface(surface),
+    tool: nullableString("tool"),
+    client: nullableString("client"),
+    outcome: nullableString("outcome"),
+    callId: nullableString("callId"),
+    effectCount: readRowNullableNumber(row, "effectCount", location),
     platform: nullableString("platform"),
     appVersion: nullableString("appVersion"),
     screen: nullableString("screen"),
@@ -256,7 +310,7 @@ export async function loadActivityPage(
 
 /** Every enum column `ActivityTab` declares. */
 const activityEnumColumnIds = [
-  "source", "recorded-as", "name", "platform", "app-version", "screen", "country", "ui-locale", "origin",
+  "source", "recorded-as", "name", "surface", "tool", "client", "outcome", "platform", "app-version", "screen", "country", "ui-locale", "origin",
 ] as const;
 
 /** Every value each enum column holds across the person's whole activity, NULL as `""`, in one scan. */

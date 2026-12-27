@@ -5,7 +5,7 @@ import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import type { BreakdownReport } from "../levelOneMetrics/breakdownReport";
 import { assertIsString, buildRequestedDateRange, parseActivityCount, parseActivityDate, todayUtcCalendarDate } from "../reportValues";
 import { buildAgentActivitySql, type AgentSelection } from "./activitySql";
-import { agentSurfaces, breakdowns, surfaceLabels, type AgentSurface, type Breakdown } from "./agentActivityUrl";
+import { agentSurfaces, breakdowns, parseSurface, surfaceLabels, type Breakdown } from "./agentActivityUrl";
 
 const reportLabel = "Agent activity";
 
@@ -64,12 +64,6 @@ function count(row: AdminQueryRow, field: string): number {
   const value = parseActivityCount(row[field] ?? null, reportLabel, field);
   if (value === null) throw new Error(`Missing agent activity ${field}.`);
   return value;
-}
-
-function parseSurface(value: string): AgentSurface {
-  const surface = agentSurfaces.find((key) => key === value);
-  if (!surface) throw new Error(`Unknown agent surface ${value}.`);
-  return surface;
 }
 
 function parseMetric(row: AdminQueryRow): AgentMetric {

@@ -10,6 +10,7 @@ import {
   agentOrigins, agentSurfaces, breakdowns, parseAgentControls, surfaceLabels, withAgentControlSearchParams,
   type AgentControls,
 } from "./agentActivityUrl";
+import { ConversionSection } from "./ConversionSection";
 import { loadAgentActivity } from "./query";
 import "./agentActivity.css";
 
@@ -137,59 +138,60 @@ export function AgentActivityArea(props: Readonly<{
             />
           )}
           <CoverageTable rows={report.coverage} />
-          {report.metrics.length === 0 ? null : (
-            <>
-              <BreakdownChartSection
-                title="Daily tool calls"
-                testId="agent-daily-calls"
-                explanationId="agent-daily-calls-explanation"
-                explanation={<li>Each call counts on its recorded UTC day, including historical calls on their original dates.</li>}
-                countLabel="Calls"
-                period="day"
-                load={{ state: { status: "ready", report: report.dailyCalls }, retry }}
-                formatValue={(value) => value}
-                unavailableBarText="No call records."
-                noAvailableBarText="No recorded calls."
-                buildExtraNotes={null}
-                keyLink={null}
-                showDataTable
-              />
-              <BreakdownChartSection
-                title="Daily active people"
-                testId="agent-daily-people"
-                explanationId="agent-daily-people-explanation"
-                explanation={<li>Each person counts once per surface per UTC day. People can use multiple surfaces on the same day.</li>}
-                countLabel="People"
-                period="day"
-                chartStyle="grouped"
-                load={{ state: { status: "ready", report: report.dailyPeople }, retry }}
-                formatValue={(value) => value}
-                unavailableBarText="No call records."
-                noAvailableBarText="No recorded calls."
-                buildExtraNotes={null}
-                keyLink={null}
-                showDataTable
-              />
-              <section className="dashboard-section">
-                <h2>Call breakdowns</h2>
-                <p className="activity-coverage-note">
-                  Select a value to filter calls and people. Selecting another replaces that filter.
-                  Packages are client declarations and do not confirm installation.
-                </p>
-                {breakdowns.map((field) => (
-                  <MetricsTable
-                    key={field}
-                    field={field}
-                    rows={report.metrics.filter((row) => row.dimension === field)}
-                    onDrilldown={drillDown}
-                  />
-                ))}
-              </section>
-              <PeopleTable people={report.people} controls={controls} onNavigate={props.onNavigate} />
-            </>
-          )}
         </>
       )}
+      <ConversionSection config={config} selection={selection} onNavigate={props.onNavigate} onTerminalAdminError={onTerminalAdminError} />
+      {report !== null && report.metrics.length > 0 ? (
+        <>
+          <BreakdownChartSection
+            title="Daily tool calls"
+            testId="agent-daily-calls"
+            explanationId="agent-daily-calls-explanation"
+            explanation={<li>Each call counts on its recorded UTC day, including historical calls on their original dates.</li>}
+            countLabel="Calls"
+            period="day"
+            load={{ state: { status: "ready", report: report.dailyCalls }, retry }}
+            formatValue={(value) => value}
+            unavailableBarText="No call records."
+            noAvailableBarText="No recorded calls."
+            buildExtraNotes={null}
+            keyLink={null}
+            showDataTable
+          />
+          <BreakdownChartSection
+            title="Daily active people"
+            testId="agent-daily-people"
+            explanationId="agent-daily-people-explanation"
+            explanation={<li>Each person counts once per surface per UTC day. People can use multiple surfaces on the same day.</li>}
+            countLabel="People"
+            period="day"
+            chartStyle="grouped"
+            load={{ state: { status: "ready", report: report.dailyPeople }, retry }}
+            formatValue={(value) => value}
+            unavailableBarText="No call records."
+            noAvailableBarText="No recorded calls."
+            buildExtraNotes={null}
+            keyLink={null}
+            showDataTable
+          />
+          <section className="dashboard-section">
+            <h2>Call breakdowns</h2>
+            <p className="activity-coverage-note">
+              Select a value to filter calls and people. Selecting another replaces that filter.
+              Packages are client declarations and do not confirm installation.
+            </p>
+            {breakdowns.map((field) => (
+              <MetricsTable
+                key={field}
+                field={field}
+                rows={report.metrics.filter((row) => row.dimension === field)}
+                onDrilldown={drillDown}
+              />
+            ))}
+          </section>
+          <PeopleTable people={report.people} controls={controls} onNavigate={props.onNavigate} />
+        </>
+      ) : null}
     </section>
   );
 }

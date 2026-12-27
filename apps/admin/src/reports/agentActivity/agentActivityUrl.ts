@@ -9,6 +9,12 @@ export const surfaceLabels: Readonly<Record<AgentSurface, string>> = {
   unknown: "Unknown",
 };
 
+export function parseSurface(value: string): AgentSurface {
+  const surface = agentSurfaces.find((key) => key === value);
+  if (!surface) throw new Error(`Unknown agent surface ${value}.`);
+  return surface;
+}
+
 export const agentOrigins = ["server", "backfill"] as const;
 export const breakdowns = ["tool", "client", "plugin", "outcome", "error", "sql", "guide"] as const;
 export type Breakdown = (typeof breakdowns)[number];

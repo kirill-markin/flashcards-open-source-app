@@ -44,10 +44,24 @@ export function buildAgentSurfaceSql(alias: string): string {
     ELSE 'unknown' END`;
 }
 
+export function buildAgentCallsSql(filters: AgentSelection["filters"]): string {
+  return buildAgentCallRowsSql(buildAgentActorFilterSql("e.actor_id::text", filters));
+}
+
+export function buildAgentEffectFilterSql(alias: string): string {
+  return `(${alias}.event_name = 'card_created' OR ${buildReviewAnsweredEventFilterSql(alias)})
+    AND ${buildAgentFactFilterSql(alias)}`;
+}
+
+export function buildAgentEffectJoinSql(action: string, invocation: string): string {
+  return `${invocation}.actor_id = ${action}.actor_id AND ${invocation}.request_id = ${action}.request_id
+    AND ${action}.identity_state <> 'anonymized'`;
+}
+
 // Resolve collisions across all dates and surfaces before filtering. A shared transport ID
 // must never become a unique call ID just because its other call fell outside the selection.
-export function buildAgentCallsSql(filters: AgentSelection["filters"]): string {
-  return `SELECT e.actor_id, e.event_id, e.occurred_at, e.platform, e.origin,
+export function buildAgentCallRowsSql(actorCondition: string): string {
+  return `SELECT e.actor_id, e.event_id, e.occurred_at, e.platform, e.origin, e.identity_state,
     CASE WHEN e.identity_state <> 'anonymized'
       AND COUNT(*) OVER (PARTITION BY e.actor_id, e.request_id) = 1 THEN NULLIF(e.request_id, '') END AS request_id,
     ${buildAgentSurfaceSql("e")} AS surface,
@@ -66,7 +80,7 @@ export function buildAgentCallsSql(filters: AgentSelection["filters"]): string {
   FROM analytics.product_events_resolved AS e
   WHERE e.event_name IN ('mcp_tool_called', 'agent_tool_called')
     AND ${buildAgentFactFilterSql("e")}
-    AND ${buildAgentActorFilterSql("e.actor_id::text", filters)}`;
+    AND ${actorCondition}`;
 }
 
 export function buildAgentCallFilterSql(alias: string, selection: AgentSelection): string {
@@ -98,10 +112,8 @@ export function buildAgentActivitySql(selection: AgentSelection): string {
       WHEN c.surface IN ('agent_rest', 'mcp') THEN 'agent'
       ELSE 'unknown' END AS channel
   FROM analytics.product_events_resolved AS a
-  LEFT JOIN agent_calls AS c ON c.actor_id = a.actor_id AND c.request_id = a.request_id
-    AND a.identity_state <> 'anonymized'
-  WHERE (a.event_name = 'card_created' OR ${buildReviewAnsweredEventFilterSql("a")})
-    AND ${buildAgentFactFilterSql("a")}
+  LEFT JOIN agent_calls AS c ON ${buildAgentEffectJoinSql("a", "c")}
+  WHERE ${buildAgentEffectFilterSql("a")}
     AND (a.request_id IS NOT NULL OR (${buildAgentActionSourceSql("a")} AND ${inRange("a")}))
     AND ${buildAgentActorFilterSql("a.actor_id::text", filters)}
 ), coverage AS (
