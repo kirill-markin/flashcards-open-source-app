@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { track } from "../../../../analytics";
 import { useAppData } from "../../../../appData";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
@@ -170,6 +171,7 @@ export function DeckDetailScreen(): ReactElement {
       return;
     }
 
+    track({ name: "deck_review_requested", screen: "deck_detail" });
     openReview(detailState.reviewFilter);
     navigate(workspacePath(reviewRoute));
   }

@@ -231,7 +231,7 @@ export function useReviewScreenController(
   } = useReviewFilterMenu({
     deckSummaries,
     onOpen: dismissReviewReactions,
-    onSelectReviewFilter: selectReviewFilter,
+    onSelectReviewFilter: handleSelectReviewFilter,
     reviewTagSummaries,
     selectedReviewFilter,
     workspaceId: activeWorkspace?.workspaceId ?? null,
@@ -446,6 +446,7 @@ export function useReviewScreenController(
     const active = activeInput.current;
     if (active?.presentation !== presentation || active.actions !== actions || active.isSubmitting
       || presentation.consumed || presentation.revealed || history.pending || !history.entry) return;
+    track({ name: "review_undo_requested", screen: "review" });
     dismissReviewReactions();
     stopSpeech();
     setErrorMessage("");
@@ -563,8 +564,15 @@ export function useReviewScreenController(
     }
   }
 
-  function handleSwitchToAllCards(): void {
-    selectReviewFilter(ALL_CARDS_REVIEW_FILTER);
+  function handleSelectReviewFilter(filter: ReviewFilter): void {
+    if (filter.kind !== "catalogImport") {
+      track({
+        name: "review_filter_selected",
+        screen: "review",
+        kind: filter.kind === "allCards" ? "all_cards" : filter.kind,
+      });
+    }
+    selectReviewFilter(filter);
   }
 
   function handleRequestTagFilter(tag: string): void {
@@ -583,7 +591,7 @@ export function useReviewScreenController(
 
   function handleConfirmTagFilter(tag: string): void {
     setTagFilterRequest(null);
-    selectReviewFilter({ kind: "tags", tags: [tag] });
+    handleSelectReviewFilter({ kind: "tags", tags: [tag] });
   }
 
   function handleDismissTagFilter(): void {
@@ -925,7 +933,7 @@ export function useReviewScreenController(
         hasCards,
         isPractice,
         nextDueAtMillis,
-        onSwitchToAllCards: handleSwitchToAllCards,
+        onSwitchToAllCards: () => handleSelectReviewFilter(ALL_CARDS_REVIEW_FILTER),
         showFirstCardAdditionOnboarding: firstCardAdditionOnboardingCompleted === false && canShowOnboarding
           && isSessionVerified && session !== null && cloudSettings?.linkedUserId === session.userId
           && !isReviewLoading && !isSubmitting && reviewLoadErrorMessage === ""

@@ -164,6 +164,7 @@ export function LibraryScreen(): ReactElement {
             href={getPublicSiteCatalogUrl(locale)}
             testId="library-row-deck-catalog"
             opensInNewTab={false}
+            onClick={() => track({ name: "catalog_opened", screen: "library", entryPoint: "library" })}
           />
           <SettingsNavigationCard
             title={t("settingsWorkspace.import.title")}

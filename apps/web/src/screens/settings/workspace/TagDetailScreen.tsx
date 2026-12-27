@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
+import { track } from "../../../analytics";
 import { useAppData } from "../../../appData";
 import { getErrorMessage } from "../../../appData/domain";
 import { markIndexedDbOpenRecoveryFailureAndCheckActive, useAppErrorDialog } from "../../../appError/AppErrorContext";
@@ -82,6 +83,7 @@ function TagDetail({ tag, workspaceId }: Readonly<{ tag: string; workspaceId: st
   function handleOpenReview(): void {
     if (indexedDbOpenRecoveryState.hasFailed()) return;
 
+    track({ name: "review_filter_selected", screen: "tags", kind: "tags" });
     openReview({ kind: "tags", tags: [tag] });
     navigate(workspacePath(reviewRoute));
   }

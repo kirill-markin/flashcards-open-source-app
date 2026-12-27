@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactElement } from "react";
 import { Link, useNavigate } from "react-router";
-import { track } from "../../../analytics";
+import { isAnalyticsEnabledForCurrentRuntime, isProductAnalyticsCollectionEnabled, track } from "../../../analytics";
+import { subscribeToProductAnalyticsCollection } from "../../../analytics/productAnalyticsCollection";
 import { useAppData } from "../../../appData";
 import { normalizeTagKey } from "../../../appData/domain";
 import {
@@ -27,6 +28,7 @@ import {
 import { formatCardFilterSummary, formatNullableDateTime, formatTagSummary } from "../../shared/featureFormatting";
 
 type CardsQueryState = Readonly<{
+  queryIdentity: string | null;
   items: ReadonlyArray<Card>;
   totalCount: number;
   nextCursor: string | null;
@@ -76,6 +78,7 @@ async function runRecoveryGuardedLocalRead<ResultType>(
 
 function createInitialCardsQueryState(): CardsQueryState {
   return {
+    queryIdentity: null,
     items: [],
     totalCount: 0,
     nextCursor: null,
@@ -102,8 +105,9 @@ function createCardsQueryWindow(nextPage: QueryCardsPage): CardsQueryWindow {
   };
 }
 
-function createPublishedCardsQueryState(queryWindow: CardsQueryWindow): CardsQueryState {
+function createPublishedCardsQueryState(queryIdentity: string, queryWindow: CardsQueryWindow): CardsQueryState {
   return {
+    queryIdentity,
     items: queryWindow.items,
     totalCount: queryWindow.totalCount,
     nextCursor: queryWindow.nextCursor,
@@ -117,6 +121,10 @@ function createPublishedCardsQueryState(queryWindow: CardsQueryWindow): CardsQue
 function normalizeCardsSearchText(searchText: string): string | null {
   const normalizedSearchText = searchText.trim();
   return normalizedSearchText === "" ? null : normalizedSearchText;
+}
+
+function canTrackCardsSearch(): boolean {
+  return isAnalyticsEnabledForCurrentRuntime() && isProductAnalyticsCollectionEnabled();
 }
 
 function buildCardsQueryIdentity(
@@ -243,6 +251,11 @@ export function CardsScreen(): ReactElement {
     activeRequest: null,
     authoritativeWindow: createEmptyCardsQueryWindow(),
   });
+  const isSearchComposingRef = useRef<boolean>(false);
+  const searchCompositionStartRef = useRef<string | null>(null);
+  const pendingSearchWorkspaceRef = useRef<string | null>(null);
+  const searchAnalyticsTimerRef = useRef<number | null>(null);
+  const [isSearchSettled, setIsSearchSettled] = useState<boolean>(false);
   const observedQueryIdentityRef = useRef<string | null>(null);
   const observedLocalReadVersionRef = useRef<number>(localReadVersion);
   const [tagSuggestions, setTagSuggestions] = useState<ReadonlyArray<TagSuggestion>>([]);
@@ -288,6 +301,46 @@ export function CardsScreen(): ReactElement {
     return () => window.clearTimeout(timeoutId);
   }, [indexedDbOpenRecoveryState.isFailed, searchText]);
 
+  const cancelPendingSearch = useCallback((): void => {
+    searchCompositionStartRef.current = null;
+    pendingSearchWorkspaceRef.current = null;
+    if (searchAnalyticsTimerRef.current !== null) {
+      window.clearTimeout(searchAnalyticsTimerRef.current);
+      searchAnalyticsTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToProductAnalyticsCollection(() => {
+      if (!canTrackCardsSearch()) cancelPendingSearch();
+    });
+    return () => {
+      unsubscribe();
+      cancelPendingSearch();
+    };
+  }, [activeWorkspace?.workspaceId, cancelPendingSearch]);
+
+  function scheduleSearchAnalytics(value: string, previousValue: string): void {
+    cancelPendingSearch();
+    const nextSearch = normalizeCardsSearchText(value);
+    if (
+      nextSearch === null
+      || nextSearch.toLowerCase() === normalizeCardsSearchText(previousValue)?.toLowerCase()
+      || activeWorkspace === null
+      || !canTrackCardsSearch()
+    ) {
+      return;
+    }
+
+    // The list can already show a provisional IME value when composition commits.
+    pendingSearchWorkspaceRef.current = activeWorkspace.workspaceId;
+    setIsSearchSettled(false);
+    searchAnalyticsTimerRef.current = window.setTimeout(() => {
+      searchAnalyticsTimerRef.current = null;
+      setIsSearchSettled(true);
+    }, cardsSearchDebounceMs);
+  }
+
   function acceptCardsQueryWindow(
     queryIdentity: string,
     requestSequence: number,
@@ -303,7 +356,7 @@ export function CardsScreen(): ReactElement {
     };
 
     loadMoreSentinelIntersectionConsumedRef.current = false;
-    setCardsQueryState(createPublishedCardsQueryState(queryWindow));
+    setCardsQueryState(createPublishedCardsQueryState(queryIdentity, queryWindow));
   }
 
   async function resetCardsQuery(queryIdentity: string): Promise<void> {
@@ -586,6 +639,31 @@ export function CardsScreen(): ReactElement {
   }, [cardsQueryIdentity, localReadVersion]);
 
   useEffect(() => {
+    if (pendingSearchWorkspaceRef.current === null) return;
+    if (pendingSearchWorkspaceRef.current !== activeWorkspace?.workspaceId || !canTrackCardsSearch()) {
+      cancelPendingSearch();
+      return;
+    }
+
+    if (
+      !isSearchSettled
+      || searchText !== debouncedSearchText
+      || normalizedSearchText === null
+      || cardsQueryState.queryIdentity !== cardsQueryIdentity
+    ) {
+      return;
+    }
+
+    pendingSearchWorkspaceRef.current = null;
+    track({
+      name: "library_searched",
+      screen: "cards",
+      queryLength: Array.from(normalizedSearchText).length,
+      resultCount: cardsQueryState.totalCount,
+    });
+  }, [activeWorkspace?.workspaceId, cancelPendingSearch, cardsQueryIdentity, cardsQueryState, debouncedSearchText, isSearchSettled, normalizedSearchText, searchText]);
+
+  useEffect(() => {
     if (!isFilterPopoverOpen) {
       return;
     }
@@ -663,6 +741,7 @@ export function CardsScreen(): ReactElement {
   }
 
   function handleSortChange(sortKey: CardQuerySortKey): void {
+    track({ name: "library_sorted", screen: "cards" });
     setSorts((currentSorts) => buildNextCardsTableSorts(currentSorts, sortKey));
     scrollContainerRef.current?.scrollTo({
       top: 0,
@@ -716,6 +795,10 @@ export function CardsScreen(): ReactElement {
     const nextFilter = normalizeCardFilter({
       tags: nextTags,
     });
+    const nextIdentity = buildCardsQueryIdentity(activeWorkspace?.workspaceId ?? null, normalizedSearchText, nextFilter, sorts);
+    if (nextIdentity !== cardsQueryIdentity) {
+      track({ name: "library_filtered", screen: "cards" });
+    }
     setCardFilter(nextFilter);
     setDraftCardFilter(nextFilter);
     setIsFilterPopoverOpen(false);
@@ -767,7 +850,23 @@ export function CardsScreen(): ReactElement {
               placeholder={t("cardsScreen.search.placeholder")}
               value={searchText}
               data-testid="cards-search-input"
-              onChange={(event) => setSearchText(event.target.value)}
+              onCompositionStart={(event) => {
+                cancelPendingSearch();
+                isSearchComposingRef.current = true;
+                if (canTrackCardsSearch()) searchCompositionStartRef.current = event.currentTarget.value;
+              }}
+              onCompositionEnd={(event) => {
+                isSearchComposingRef.current = false;
+                const previousValue = searchCompositionStartRef.current;
+                if (previousValue !== null) scheduleSearchAnalytics(event.currentTarget.value, previousValue);
+              }}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                setSearchText(value);
+                if (isSearchComposingRef.current) return;
+                if (normalizeCardsSearchText(value)?.toLowerCase() === normalizeCardsSearchText(searchText)?.toLowerCase()) return;
+                scheduleSearchAnalytics(value, debouncedSearchText);
+              }}
             />
           </label>
           <div ref={filterWrapRef} className="cards-filter-wrap">

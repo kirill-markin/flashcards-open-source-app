@@ -53,6 +53,7 @@ type SettingsExternalLinkCardProps = Readonly<{
   href: string;
   testId: string;
   opensInNewTab: boolean;
+  onClick?: () => void;
 }>;
 
 type SettingsGroupProps = Readonly<{
@@ -169,6 +170,10 @@ export function SettingsExternalLinkCard(props: SettingsExternalLinkCardProps): 
       href={href}
       target={opensInNewTab ? "_blank" : undefined}
       rel={opensInNewTab ? "noreferrer" : undefined}
+      onClick={props.onClick}
+      onAuxClick={(event) => {
+        if (event.button === 1) props.onClick?.();
+      }}
       data-testid={testId}
     >
       <div className="settings-nav-card-copy">

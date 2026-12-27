@@ -34,6 +34,10 @@ export function ReviewEmptyPane(props: ReviewEmptyPaneProps & Readonly<{
     : filterTitle === null ? t("reviewScreen.empty.nothingDueTitle")
     : t("reviewScreen.empty.nothingDueInFilterTitle", { filter: filterTitle });
 
+  function handleBrowsePublicDecks(): void {
+    track({ name: "catalog_opened", screen: "review", entryPoint: "review" });
+  }
+
   return (
     <div className="review-empty" data-testid="review-empty-pane" ref={contentRef}>
       <h2 className="panel-subtitle">{title}</h2>
@@ -65,6 +69,10 @@ export function ReviewEmptyPane(props: ReviewEmptyPaneProps & Readonly<{
           href={getPublicSiteCatalogUrl(locale)}
           target="_blank"
           rel="noopener"
+          onClick={handleBrowsePublicDecks}
+          onAuxClick={(event) => {
+            if (event.button === 1) handleBrowsePublicDecks();
+          }}
         >
           {t("reviewScreen.actions.browsePublicDecks")}
         </a>
