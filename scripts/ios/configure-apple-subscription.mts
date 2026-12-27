@@ -5,21 +5,21 @@ import type { Client, Json, JsonObject, Resource } from "./app-store-connect-cli
 import { loadSubscriptionLocalizations } from "./subscription-localization-inputs.mts";
 import type { SubscriptionLocalization } from "./subscription-localization-inputs.mts";
 
-type RelatedResource = Resource & { relationships: JsonObject };
-const APP_ID = "6760538964";
-const PRODUCT = { name: "Premium Monthly", productId: "premium_monthly", subscriptionPeriod: "ONE_MONTH", familySharable: false };
-const GROUP = { referenceName: "Premium" };
-const TRIAL = { duration: "ONE_WEEK", offerMode: "FREE_TRIAL", numberOfPeriods: 1 };
+export type RelatedResource = Resource & { relationships: JsonObject };
+export const APP_ID = "6760538964";
+export const PRODUCT = { name: "Premium Monthly", productId: "premium_monthly", subscriptionPeriod: "ONE_MONTH", familySharable: false };
+export const GROUP = { referenceName: "Premium" };
+export const TRIAL = { duration: "ONE_WEEK", offerMode: "FREE_TRIAL", numberOfPeriods: 1 };
 
-function endpoint(type: string, id: string, suffix: string): string {
+export function endpoint(type: string, id: string, suffix: string): string {
   return `/v1/${type}/${encodeURIComponent(id)}${suffix}`;
 }
 
-function relationship(type: string, id: string): JsonObject {
+export function relationship(type: string, id: string): JsonObject {
   return { data: { type, id } };
 }
 
-function related(value: Json, type: string): RelatedResource {
+export function related(value: Json, type: string): RelatedResource {
   const raw = object(value, type);
   return { ...resource(value, type), relationships: raw.relationships === undefined ? {} : object(raw.relationships, type) };
 }
@@ -28,14 +28,16 @@ function relation(item: RelatedResource, key: string): Json {
   return object(item.relationships[key], `${item.type}/${item.id}.${key}`).data;
 }
 
-function relatedId(item: RelatedResource, key: string, type: string): string {
+export function relatedId(item: RelatedResource, key: string, type: string): string {
   const data = object(relation(item, key), `${item.id}.${key}`);
   if (data.type !== type) throw new Error(`${item.id}.${key}: expected ${type}, got ${data.type}`);
   return string(data.id, `${item.id}.${key}.id`);
 }
 
-async function list(client: Client, path: string, type: string): Promise<RelatedResource[]> {
-  const result: RelatedResource[] = [];
+type Page = JsonObject & { data: Json[] };
+
+export async function pages(client: Client, path: string): Promise<Page[]> {
+  const result: Page[] = [];
   const visited = new Set<string>();
   let next: string | null = path;
   while (next !== null) {
@@ -43,14 +45,18 @@ async function list(client: Client, path: string, type: string): Promise<Related
     visited.add(next);
     const page = await client.api("GET", next, undefined);
     if (!Array.isArray(page.data)) throw new Error(`Expected list at ${next}`);
-    result.push(...page.data.map((item) => related(item, type)));
+    result.push({ ...page, data: page.data });
     const link = object(page.links, path).next;
     next = link === null || link === undefined ? null : string(link, path);
   }
   return result;
 }
 
-function verify(actual: Resource, expected: JsonObject): void {
+export async function list(client: Client, path: string, type: string): Promise<RelatedResource[]> {
+  return (await pages(client, path)).flatMap((page) => page.data.map((item) => related(item, type)));
+}
+
+export function verify(actual: Resource, expected: JsonObject): void {
   for (const [key, value] of Object.entries(expected)) {
     if (actual.attributes[key] !== value) {
       throw new Error(`Catalog drift: ${actual.type}/${actual.id}.${key}: expected ${JSON.stringify(value)}, got ${JSON.stringify(actual.attributes[key])}`);
@@ -58,19 +64,19 @@ function verify(actual: Resource, expected: JsonObject): void {
   }
 }
 
-function only(items: RelatedResource[], label: string): RelatedResource | undefined {
+export function only(items: RelatedResource[], label: string): RelatedResource | undefined {
   if (items.length > 1) throw new Error(`${label}: expected at most one resource, got ${items.map((item) => item.id).join(", ")}`);
   return items[0];
 }
 
-function indexed(items: RelatedResource[], key: (item: RelatedResource) => string): Map<string, RelatedResource> {
+export function indexed(items: RelatedResource[], key: (item: RelatedResource) => string): Map<string, RelatedResource> {
   const pairs = items.map((item) => [key(item), item] as const);
   const result = new Map(pairs);
   if (result.size !== pairs.length) throw new Error(`Duplicate catalog identities: ${JSON.stringify(pairs.map(([identity, item]) => ({ identity, id: item.id })))}`);
   return result;
 }
 
-async function create(client: Client, type: string, attributes: JsonObject, relationships: JsonObject, readback: () => Promise<RelatedResource[]>): Promise<RelatedResource> {
+export async function create(client: Client, type: string, attributes: JsonObject, relationships: JsonObject, readback: () => Promise<RelatedResource[]>): Promise<RelatedResource> {
   try {
     return related((await client.api("POST", `/v1/${type}`, { data: { type, attributes, relationships } })).data, type);
   } catch (error) {
@@ -98,11 +104,11 @@ async function identity(client: Client): Promise<{ group: RelatedResource | unde
   return { group, product };
 }
 
-async function localizations(client: Client, type: string, ownerType: string, ownerId: string): Promise<RelatedResource[]> {
+export async function localizations(client: Client, type: string, ownerType: string, ownerId: string): Promise<RelatedResource[]> {
   return list(client, endpoint(ownerType, ownerId, `/${type}?limit=200`), type);
 }
 
-function checkLocales(items: RelatedResource[], inputs: SubscriptionLocalization[]): Map<string, RelatedResource> {
+export function checkLocales(items: RelatedResource[], inputs: SubscriptionLocalization[]): Map<string, RelatedResource> {
   const map = indexed(items, (item) => text(item, "locale"));
   for (const locale of map.keys()) {
     if (!inputs.some((input) => input.locale === locale)) throw new Error(`Unexpected remote locale: ${locale}`);
@@ -132,27 +138,33 @@ async function pricePoints(client: Client, productId: string, territories: Resou
   return points;
 }
 
-function checkPrices(prices: RelatedResource[], points: Map<string, RelatedResource>, today: string): Map<string, RelatedResource> {
+function checkStart(start: Json, today: string, label: string): void {
+  if (start === null) return;
+  if (typeof start !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(start) || start > today
+    || !Number.isFinite(Date.parse(start)) || new Date(start).toISOString().slice(0, 10) !== start) {
+    throw new Error(`Unexpected ${label} startDate: ${JSON.stringify(start)}`);
+  }
+}
+
+export function checkPrices(prices: RelatedResource[], points: Map<string, RelatedResource>, today: string): Map<string, RelatedResource> {
   const map = indexed(prices, (price) => relatedId(price, "territory", "territories"));
   for (const [territory, price] of map) {
     const expected = points.get(territory);
     if (expected === undefined || relatedId(price, "subscriptionPricePoint", "subscriptionPricePoints") !== expected.id) {
       throw new Error(`Price drift for ${territory}: ${price.id}; expected Apple equalized point ${expected?.id}`);
     }
-    const start = price.attributes.startDate;
-    if (start !== null && (typeof start !== "string" || start > today)) throw new Error(`Unexpected price startDate for ${territory}: ${JSON.stringify(start)}`);
+    checkStart(price.attributes.startDate, today, `price for ${territory}`);
     verify(price, { preserved: false });
   }
   return map;
 }
 
-function checkTrials(offers: RelatedResource[], territories: Resource[], today: string): Map<string, RelatedResource> {
+export function checkTrials(offers: RelatedResource[], territories: Resource[], today: string): Map<string, RelatedResource> {
   const map = indexed(offers, (offer) => relatedId(offer, "territory", "territories"));
   for (const [territory, offer] of map) {
     if (!territories.some((item) => item.id === territory)) throw new Error(`Unexpected trial territory: ${territory}`);
     verify(offer, { ...TRIAL, endDate: null });
-    const start = offer.attributes.startDate;
-    if (start !== null && (typeof start !== "string" || start > today)) throw new Error(`Unexpected trial startDate for ${territory}: ${JSON.stringify(start)}`);
+    checkStart(offer.attributes.startDate, today, `trial for ${territory}`);
   }
   return map;
 }
@@ -161,6 +173,10 @@ async function availability(client: Client, productId: string, territories: Reso
   const product = await client.read(endpoint("subscriptions", productId, ""), "subscriptions");
   if (product.id !== productId) throw new Error(`Expected subscription ${productId}, got ${product.id}`);
   requireDraft(product);
+  return readAvailability(client, productId, territories);
+}
+
+export async function readAvailability(client: Client, productId: string, territories: Resource[]): Promise<RelatedResource | undefined> {
   let response: JsonObject;
   try {
     response = await client.api("GET", endpoint("subscriptions", productId, "?include=subscriptionAvailability"), undefined);
@@ -179,13 +195,15 @@ async function availability(client: Client, productId: string, territories: Reso
     if (failure === null || typeof failure !== "object" || Array.isArray(failure)
       || failure.status !== "404" || failure.code !== "NOT_FOUND"
       || failure.detail !== `There is no resource of type 'subscriptionAvailabilities' with id '${productId}'`) throw error;
-    console.log(JSON.stringify({ event: "apple_subscription_availability_absent", subscriptionId: productId, status: error.status, error: failure }));
+    console.error(JSON.stringify({ event: "apple_subscription_availability_absent", subscriptionId: productId, status: error.status, error: failure }));
     return undefined;
   }
   const subscription = related(response.data, "subscriptions");
+  if (subscription.id !== productId) throw new Error(`Expected subscription ${productId}, got ${subscription.id}`);
   if (relation(subscription, "subscriptionAvailability") === null) return undefined;
   const id = relatedId(subscription, "subscriptionAvailability", "subscriptionAvailabilities");
   const actual = related((await client.api("GET", endpoint("subscriptionAvailabilities", id, ""), undefined)).data, "subscriptionAvailabilities");
+  if (actual.id !== id) throw new Error(`Expected availability ${id}, got ${actual.id}`);
   verify(actual, { availableInNewTerritories: false });
   const available = await client.list(endpoint("subscriptionAvailabilities", id, "/availableTerritories?limit=200"), "territories");
   if (available.map((item) => item.id).sort().join(",") !== territories.map((item) => item.id).sort().join(",")) {
