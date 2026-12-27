@@ -130,7 +130,7 @@ function EnumFilter(props: Readonly<{
   );
 }
 
-function ColumnFilter<Row>(props: Readonly<{
+export function ColumnFilter<Row>(props: Readonly<{
   testId: string;
   column: DataTableColumn<Row>;
   filter: DataTableFilter | undefined;
@@ -225,6 +225,11 @@ export function DataTable<Row>(props: Readonly<{
 } & (
   | { server: null; rows: ReadonlyArray<Row> | null }
   | { server: DataTableServerPage; rows: ReadonlyArray<Row> }
+  | { server: Readonly<{
+    loadState: DataTableServerPage["loadState"];
+    externalFilters: true;
+    navigationPageCount: number | null;
+  }>; rows: ReadonlyArray<Row> }
 )>): JSX.Element {
   const { columns, state, onStateChange, testId, server } = props;
   const rows = props.rows ?? [];
@@ -232,12 +237,13 @@ export function DataTable<Row>(props: Readonly<{
     () => server === null ? filterAndSortDataTableRows(rows, columns, state.filters, state.sort) : rows,
     [columns, rows, server, state.filters, state.sort],
   );
+  const filterServer = server !== null && "externalFilters" in server ? undefined : server;
   const enumOptionsByColumnId = useMemo(
-    () => new Map(columns.map((column) => [
+    () => filterServer === undefined ? null : new Map(columns.map((column) => [
       column.id,
-      server === null ? getEnumOptions(column, rows) : getServerEnumOptions(column, server),
+      filterServer === null ? getEnumOptions(column, rows) : getServerEnumOptions(column, filterServer),
     ] as const)),
-    [columns, rows, server],
+    [columns, rows, filterServer],
   );
   const loadState = server?.loadState;
   const isLoading = loadState?.status === "loading" || (loadState?.status === "ready" && loadState.isLoading);
@@ -248,7 +254,7 @@ export function DataTable<Row>(props: Readonly<{
   const navigationPageCount = loadState?.status === "ready"
     && loadState.resultState.filters === state.filters && loadState.resultState.sort === state.sort
     ? getDataTablePageCount(loadState.result.totalCount)
-    : pageCount;
+    : server !== null && "externalFilters" in server ? server.navigationPageCount : pageCount;
   const page = server === null
     ? getDataTablePage(visibleRows, state.page)
     : { page: totalCount === null ? state.page : clampDataTablePage(state.page, totalCount), rows };
@@ -273,13 +279,13 @@ export function DataTable<Row>(props: Readonly<{
             {loadState?.status === "loading" ? "Loading…" : "Updating"}
           </span>
         )}
-        <button
+        {filterServer === undefined ? null : <button
           className="filter-button filter-button-compact"
           type="button"
           disabled={!hasFilters}
           data-testid={`${testId}-clear-filters`}
           onClick={() => onStateChange({ ...state, filters: {}, page: 0 })}
-        >Clear all filters</button>
+        >Clear all filters</button>}
         {props.rows === null ? null : (
           <div className="data-table-pager">
             <button className="filter-button filter-button-compact" type="button" disabled={page.page === 0}
@@ -311,7 +317,7 @@ export function DataTable<Row>(props: Readonly<{
                 );
               })}
             </tr>
-            <tr className="data-table-filter-row">
+            {filterServer === undefined || enumOptionsByColumnId === null ? null : <tr className="data-table-filter-row">
               {columns.map((column) => (
                 <th key={column.id} scope="col">
                   <ColumnFilter
@@ -319,12 +325,12 @@ export function DataTable<Row>(props: Readonly<{
                     column={column}
                     filter={state.filters[column.id]}
                     enumOptions={enumOptionsByColumnId.get(column.id) ?? []}
-                    server={server}
+                    server={filterServer}
                     onChange={(filter) => onStateChange(withDataTableFilter(state, column.id, filter))}
                   />
                 </th>
               ))}
-            </tr>
+            </tr>}
           </thead>
           <tbody>
             {page.rows.map((row) => (
