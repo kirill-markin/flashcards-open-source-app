@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { resolvePremiumEntitlementLimits } from "../limits";
 import { describeStripeOffer, type StripeOfferDetails, type StripeOfferSelection, type StripeStylesPrice } from "../regionalPricing/offers";
 import { matchesStripeStylesCatalogPrice, stripeCatalog, stripeCheckoutSuccessUrl, stripeSubscriptionReturnUrl, type StripeCatalog } from "./catalog";
 import { StripeBillingError, type StripeCheckoutAttempt } from "./contracts";
@@ -22,12 +23,16 @@ export function stripeHostedLocale(locale: string): Stripe.Checkout.SessionCreat
 }
 
 export type StripeCheckoutOffer =
-  | (StripeOfferDetails & Readonly<{ product: "premium" }>)
+  | (StripeOfferDetails & Readonly<{ product: "premium"; premiumAiMonthlyMessages: number | null }>)
   | (StripeOfferSelection & Readonly<{ product: "styles"; basePrice: StripeStylesPrice }>);
 
 // An existing Session retains its Price even if Stripe stops offering it for new sales.
 export function describeReservedOffer(attempt: StripeCheckoutAttempt, price: Stripe.Price): StripeCheckoutOffer {
-  if (attempt.product === "premium") return { product: "premium", ...describeStripeOffer(attempt, price) };
+  if (attempt.product === "premium") {
+    const limits = resolvePremiumEntitlementLimits([{ tier: "premium", termsAt: attempt.createdAt,
+      winningPurchase: { provider: "stripe", environment: attempt.environment } }]);
+    return { product: "premium", ...describeStripeOffer(attempt, price), premiumAiMonthlyMessages: limits.aiMonthlyMessages };
+  }
   if (price.id !== attempt.priceId || price.unit_amount === null
     || !matchesStripeStylesCatalogPrice(stripeCatalog[attempt.environment], attempt.pricingBand, price)) {
     throw new StripeBillingError("STRIPE_RESPONSE_INVALID", false, "Stripe returned a different Price for the reserved styles Checkout.");
