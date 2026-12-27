@@ -150,10 +150,6 @@
   min-height: 30px;
 }
 
-.users-section .report-state {
-  overflow-wrap: anywhere;
-}
-
 .users-section .data-table-count {
   min-width: 14ch;
 }
