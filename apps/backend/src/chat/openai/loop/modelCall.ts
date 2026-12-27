@@ -41,8 +41,10 @@ import {
 import { isTransientProviderOverloadError } from "../../runtime/providerErrors";
 import { writeCloudWatchRecord } from "../../../observability/cloudWatch";
 import type { BackendObservationScope } from "../../../observability/sentry";
+import type { ChatWorkerProviderAttemptDetails } from "../../../observability/sentry/events/chat";
 import {
   collectResponseStream,
+  isOpenAIAbortError,
   type ModelCallResult,
   type OpenAILoopEventSink,
   type ParsedFunctionToolCall,
@@ -93,6 +95,7 @@ type RunOneModelCallParams = Readonly<{
   onEvent: OpenAILoopEventSink;
   request: OpenAIResponsesRequest;
   callIndex: number;
+  overflowReplayIndex: 0 | 1;
   getNextResponseIndex: (callIndex: number) => number;
   userOpenAIApiKey: UserOpenAIApiKey | null;
   observationScope: BackendObservationScope;
@@ -337,27 +340,62 @@ export async function runOneModelCallWithPhase(
       assertCanSendModelRequest(params);
       interruptedResponseIndex = null;
 
-      let readingStream = false;
       let emittedEvent = false;
+      let requestSent = false;
+      let providerStatus: ChatWorkerProviderAttemptDetails["providerStatus"] = null;
       const responseIndex = params.getNextResponseIndex(params.callIndex);
+      let streamStartedAtMs: number | null = null;
+      const requestStartedAtMs = performance.now();
+      const logAttempt = (finishedAtMs: number, outcome: ChatWorkerProviderAttemptDetails["outcome"]): void => {
+        if (!requestSent) {
+          return;
+        }
+        writeCloudWatchRecord({
+          action: "chat_worker_provider_attempt_finished",
+          scope: params.observationScope,
+          details: {
+            modelId: params.request.model,
+            callIndex: params.callIndex,
+            overflowReplayIndex: params.overflowReplayIndex,
+            responseIndex,
+            attempt,
+            elapsedMs: Math.round(finishedAtMs - requestStartedAtMs),
+            requestElapsedMs: Math.round((streamStartedAtMs ?? finishedAtMs) - requestStartedAtMs),
+            streamCollectionElapsedMsIncludingCallbacks: streamStartedAtMs === null
+              ? null : Math.round(finishedAtMs - streamStartedAtMs),
+            providerStatus,
+            outcome,
+          },
+        }, "breadcrumb");
+      };
+
+      let modelCall: ModelCallResult;
       try {
         const stream = await params.client.responses.create(
           { ...params.request, stream: true },
-          { signal: params.signal, maxRetries: 0 },
+          {
+            signal: params.signal,
+            maxRetries: 0,
+            onCallFinished: ({ attemptsSent }) => { requestSent = attemptsSent > 0; },
+          },
         );
-        readingStream = true;
-        return await collectResponseStream({
+        streamStartedAtMs = performance.now();
+        modelCall = await collectResponseStream({
           stream,
           signal: params.signal,
           callIndex: params.callIndex,
           responseIndex,
           userSuppliedKey: params.userOpenAIApiKey !== null,
+          onProviderIncomplete: () => { providerStatus = "incomplete"; },
           onEvent: (event) => {
             emittedEvent = true;
             return params.onEvent(event);
           },
         });
       } catch (error) {
+        logAttempt(performance.now(), isOpenAIAbortError(error) || params.signal?.aborted === true
+          ? "cancelled" : "failed");
+
         const streamDisconnected = error instanceof ChatProviderStreamTransportError;
         if (streamDisconnected) {
           assertCanSendModelRequest(params);
@@ -376,7 +414,7 @@ export async function runOneModelCallWithPhase(
           : !emittedEvent && isTransientProviderOverloadError(error));
         const delayMs = canRetryStream
           ? PROVIDER_STREAM_RETRY_BASE_DELAY_MS + Math.floor(Math.random() * PROVIDER_STREAM_RETRY_JITTER_MS)
-          : readingStream ? null : getReceiptProviderRetryDelayMs(error, attempt);
+          : streamStartedAtMs !== null ? null : getReceiptProviderRetryDelayMs(error, attempt);
         if (delayMs === null) {
           throw error;
         }
@@ -386,9 +424,20 @@ export async function runOneModelCallWithPhase(
           params.onTransportRetry();
           interruptedResponseIndex = emittedEvent ? responseIndex : null;
         }
-        logProviderCallRetried(params, error, readingStream ? "stream_read" : "request_creation", attempt + 1, delayMs);
+        logProviderCallRetried(
+          params,
+          error,
+          streamStartedAtMs === null ? "request_creation" : "stream_read",
+          attempt + 1,
+          delayMs,
+        );
         await waitForReceiptProviderRetry(delayMs, params.signal);
+        continue;
       }
+
+      logAttempt(performance.now(), modelCall.incompleteError !== null || modelCall.forceComplete
+        ? "incomplete" : "completed");
+      return modelCall;
     }
   } finally {
     params.onExecutionPhaseChanged?.("idle", null);
