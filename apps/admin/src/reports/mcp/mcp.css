@@ -1,0 +1,61 @@
+.mcp-area .dashboard-section,
+.mcp-area .filter-panel,
+.mcp-area .data-table {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mcp-area .chart-meta-right,
+.mcp-area .platform-key,
+.mcp-area .platform-key-item,
+.mcp-area .tooltip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.mcp-area .tooltip {
+  max-width: min(320px, calc(100vw - 36px));
+}
+
+.mcp-area .chart-area:not(:has(.chart-area-note)) {
+  min-width: calc(var(--mcp-plot-width) / 2);
+  max-width: var(--mcp-plot-width);
+}
+
+.mcp-area .activity-chart-table .funnel-group-table-shell {
+  max-height: 22rem;
+}
+
+.mcp-area .activity-chart-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+
+.mcp-area .activity-chart-table th:not(:first-child) {
+  min-width: 6rem;
+  max-width: 14rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mcp-area .data-table-grid :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  background: var(--panel);
+}
+
+.mcp-area .data-table-filter-range input[type="number"] {
+  width: 3.75rem;
+  min-width: 0;
+}
+
+@media (max-width: 480px) {
+  .mcp-area .data-table-grid :is(th, td):first-child {
+    position: static;
+  }
+
+  .mcp-area .data-table-pager {
+    margin-left: 0;
+  }
+}

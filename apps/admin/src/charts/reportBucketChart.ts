@@ -16,6 +16,7 @@ type BucketValue = Readonly<{ count: number | null; color: string; notFinal: boo
 export type ChartedReportBucket = Readonly<{
   bucket: ReportBucket;
   values: ReadonlyArray<BucketValue>;
+  baselineMarker?: boolean;
   description: string;
   tooltipHtml: string;
 }>;
@@ -107,6 +108,7 @@ function buildBucketTitle(period: ReportPeriod, entry: ChartedReportBucket | nul
 
 export function renderReportBucketChart(params: Readonly<{
   svgElement: SVGSVGElement;
+  plotWidth?: number;
   primary: ReportBucketRange;
   comparison: ReportBucketRange | null;
   comparisonDetails: ReportBucketComparisonDetails | null;
@@ -134,6 +136,7 @@ export function renderReportBucketChart(params: Readonly<{
     { key, entry: b, range: "b" as const },
   ].flatMap(({ entry, range }) => entry === null ? [] : stackBucketValues(entry.values).map((segment) => ({
     ...segment,
+    baselineMarker: entry.baselineMarker,
     key,
     range,
   }))));
@@ -161,6 +164,7 @@ export function renderReportBucketChart(params: Readonly<{
         `B ${pair.b === null ? "—" : formatReportBucketTick(period, pair.b.bucket.from)}`,
       ].join("\n");
     },
+    params.plotWidth === undefined ? undefined : { width: params.plotWidth, height: stackedChartHeight, margin: chartMargin },
   );
   const barWidth = comparison === null ? frame.x.bandwidth() : frame.x.bandwidth() / 2;
   frame.group.selectAll(".bar-segment").data(bars).join("rect")
@@ -169,8 +173,8 @@ export function renderReportBucketChart(params: Readonly<{
     .attr("fill", (segment) => segment.range === "a" ? segment.color : `color-mix(in srgb, ${segment.color}, var(--text))`)
     .attr("x", (segment) => (frame.x(segment.key) ?? 0) + (segment.range === "a" ? 0 : barWidth))
     .attr("width", barWidth)
-    .attr("y", (segment) => y(segment.high))
-    .attr("height", (segment) => y(segment.low) - y(segment.high))
+    .attr("y", (segment) => segment.baselineMarker ? y(0) - 3 : y(segment.high))
+    .attr("height", (segment) => segment.baselineMarker ? 6 : y(segment.low) - y(segment.high))
     .attr("rx", 2);
 
   if (params.showZeroLine) {

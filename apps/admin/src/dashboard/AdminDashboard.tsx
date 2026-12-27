@@ -42,6 +42,7 @@ import { LevelOneMetricDetailsPage } from "../reports/levelOneMetrics/LevelOneMe
 import { LevelOneMetricsArea } from "../reports/levelOneMetrics/LevelOneMetricsArea";
 import { FilterOptionsError } from "../reports/levelOneMetrics/LevelOneMetricsFrame";
 import { useFilterOptionsLookup } from "../reports/levelOneMetrics/useFilterOptionsLookup";
+import { McpArea } from "../reports/mcp/McpArea";
 import { PersonalFeedbackSection } from "../reports/personalFeedback/PersonalFeedbackSection";
 import type { ReviewEventsByDateRange } from "../reports/reviewEventsByDate/query";
 import type { ReviewPromptId } from "../reports/reviewPrompts/reviewPromptDefinitions";
@@ -423,6 +424,7 @@ function getFunnelPage(route: AdminDashboardRoute): FunnelPage | null {
 export function AdminDashboard(
   props: Readonly<{
     route: AdminDashboardRoute;
+    onMcpSearchChange: (search: string) => void;
     onNavigate: (path: string) => void;
     config: AdminAppConfig;
     adminEmail: string;
@@ -560,7 +562,16 @@ export function AdminDashboard(
         </div>
       ) : null}
 
-      {activeArea !== "level-1-metrics" && props.filters !== null && props.availableRange !== null ? (
+      {activeArea === "mcp" ? (
+        <McpArea
+          config={props.config}
+          onNavigate={props.onNavigate}
+          onSearchChange={props.onMcpSearchChange}
+          onTerminalAdminError={props.onTerminalAdminError}
+        />
+      ) : null}
+
+      {activeArea !== "level-1-metrics" && activeArea !== "mcp" && props.filters !== null && props.availableRange !== null ? (
         <AnalyticsReportSections
           activeArea={activeArea}
           funnelPage={funnelPage}

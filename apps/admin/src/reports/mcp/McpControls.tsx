@@ -81,9 +81,9 @@ function McpPicker(props: Readonly<{
 
 export function McpControls(props: Readonly<{
   filters: McpFilters;
-  options: McpFilterOptions;
+  options: McpFilterOptions | null;
   onChange: (nextFilters: McpFilters) => void;
-}>): JSX.Element {
+}>): JSX.Element | null {
   const { filters, options, onChange } = props;
   const [open, setOpen] = useState<McpFilterField | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -115,6 +115,8 @@ export function McpControls(props: Readonly<{
     trigger.current?.focus();
   }
 
+  if (options === null && mcpFilterFields.every((field) => filters[field] === null)) return null;
+
   return (
     <div className="filter-bar mcp-controls" role="group" aria-label="MCP filters" data-testid="mcp-controls"
       onKeyDown={(event) => {
@@ -125,6 +127,14 @@ export function McpControls(props: Readonly<{
       }}>
       {mcpFilterFields.map((field) => {
         const value = filters[field];
+        if (options === null) {
+          return value === null ? null : (
+            <button type="button" key={field} className="filter-menu-button filtered" data-testid={`mcp-filter-${field}-clear`}
+              onClick={() => onChange({ ...filters, [field]: null })}>
+              Clear {fieldLabels[field]}: {optionLabel(field, value, value)}
+            </button>
+          );
+        }
         const selected = value === null ? undefined : options[field].find((option) => option.value === value);
         const suffix = value !== null && selected === undefined ? " (outside date range)" : "";
         const summary = value === null ? "All" : optionLabel(field, value, selected?.label ?? value) + suffix;
