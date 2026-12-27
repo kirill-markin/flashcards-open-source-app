@@ -43,6 +43,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navigation
 import com.flashcardsopensourceapp.app.analytics.trackNavigationSelection
 import com.flashcardsopensourceapp.app.di.AppGraph
+import com.flashcardsopensourceapp.app.navigation.AiDestination
 import com.flashcardsopensourceapp.app.navigation.LibraryNavigationTarget
 import com.flashcardsopensourceapp.app.navigation.ProgressDestination
 import com.flashcardsopensourceapp.app.navigation.ProgressNavigationTarget
@@ -445,8 +446,16 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                                 screen = AnalyticsSurface.REVIEW
                             )
                         )
-                        appGraph.appHandoffCoordinator.requestCreateCardPrefill(promptPrefix = createCardPromptPrefix)
+                        val origin = appGraph.captureCreateCardAiPrefillOrigin(workspaceId = workspaceId)
                         navigateToAiChat(navController = navController)
+                        val destination = navController.currentBackStackEntry
+                        if (origin != null && destination?.destination?.route == AiDestination.route) {
+                            appGraph.appHandoffCoordinator.requestCreateCardPrefill(
+                                promptPrefix = createCardPromptPrefix,
+                                destinationEntryId = destination.id,
+                                origin = origin
+                            )
+                        }
                     },
                     onBrowsePublicDecks = {
                         appGraph.appHandoffCoordinator.requestLibraryNavigation(

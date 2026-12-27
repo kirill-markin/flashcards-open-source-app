@@ -17,19 +17,52 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-data class AiEntryPrefillRequest(
-    val requestId: Long,
-    val prefill: AiEntryPrefill,
-    val catalogOrigin: CatalogAiPrefillOrigin?
-)
+internal sealed interface AiEntryPrefillRequest {
+    val requestId: Long
 
-data class CatalogAiPrefillOrigin(
+    data class CreateCard(
+        override val requestId: Long,
+        val prefill: AiEntryPrefill.CreateCard,
+        val destinationEntryId: String,
+        val origin: CreateCardAiPrefillOrigin
+    ) : AiEntryPrefillRequest
+
+    data class CatalogDeck(
+        override val requestId: Long,
+        val prefill: AiEntryPrefill.CatalogDeck,
+        val origin: AiPrefillWorkspace
+    ) : AiEntryPrefillRequest
+}
+
+internal data class CreateCardAiPrefillOrigin(
+    val workspace: AiPrefillWorkspace,
+    val previousGuestMigration: LocalGuestWorkspaceMigration?
+) {
+    fun matches(current: CloudSettings, guestMigration: LocalGuestWorkspaceMigration?): Boolean {
+        val currentWorkspace = current.aiPrefillWorkspace() ?: return false
+        if (workspace == currentWorkspace) return true
+        if (workspace.cloudState != CloudAccountState.DISCONNECTED) return false
+
+        val newGuestMigration = guestMigration.takeUnless { it === previousGuestMigration }
+        if (currentWorkspace.cloudState == CloudAccountState.DISCONNECTED) {
+            // Reconciliation can publish the migrated workspace before the guest owner is committed.
+            return workspace.installationId == currentWorkspace.installationId &&
+                workspace.linkedUserId == null &&
+                currentWorkspace.linkedUserId == null &&
+                newGuestMigration?.sourceWorkspaceId == workspace.workspaceId &&
+                newGuestMigration.guestWorkspaceId == currentWorkspace.workspaceId
+        }
+        return currentWorkspace.linkedUserId != null && workspace.matches(currentWorkspace, newGuestMigration)
+    }
+}
+
+internal data class AiPrefillWorkspace(
     val installationId: String,
     val workspaceId: String,
     val cloudState: CloudAccountState,
     val linkedUserId: String?
 ) {
-    fun matches(current: CatalogAiPrefillOrigin, guestMigration: LocalGuestWorkspaceMigration?): Boolean {
+    fun matches(current: AiPrefillWorkspace, guestMigration: LocalGuestWorkspaceMigration?): Boolean {
         if (this == current) {
             return true
         }
@@ -52,9 +85,9 @@ data class CatalogAiPrefillOrigin(
     }
 }
 
-internal fun CloudSettings.catalogAiPrefillOrigin(): CatalogAiPrefillOrigin? {
+internal fun CloudSettings.aiPrefillWorkspace(): AiPrefillWorkspace? {
     val workspaceId = activeWorkspaceId ?: return null
-    return CatalogAiPrefillOrigin(
+    return AiPrefillWorkspace(
         installationId = installationId,
         workspaceId = workspaceId,
         cloudState = cloudState,
@@ -128,7 +161,7 @@ class AppHandoffCoordinator {
     private val progressNavigationState = MutableStateFlow<ProgressNavigationRequest?>(value = null)
     private val libraryNavigationState = MutableStateFlow<LibraryNavigationRequest?>(value = null)
 
-    fun observeAiEntryPrefill(): StateFlow<AiEntryPrefillRequest?> {
+    internal fun observeAiEntryPrefill(): StateFlow<AiEntryPrefillRequest?> {
         return aiEntryPrefillState.asStateFlow()
     }
 
@@ -156,27 +189,38 @@ class AppHandoffCoordinator {
         return libraryNavigationState.asStateFlow()
     }
 
-    fun requestCreateCardPrefill(promptPrefix: String) {
+    internal fun requestCreateCardPrefill(
+        promptPrefix: String,
+        destinationEntryId: String,
+        origin: CreateCardAiPrefillOrigin
+    ) {
         discardPendingAiImport()
-        aiEntryPrefillState.value = AiEntryPrefillRequest(
+        aiEntryPrefillState.value = AiEntryPrefillRequest.CreateCard(
             requestId = nextRequestId.incrementAndGet(),
             prefill = AiEntryPrefill.CreateCard(promptPrefix = promptPrefix),
-            catalogOrigin = null
+            destinationEntryId = destinationEntryId,
+            origin = origin
         )
     }
 
-    internal fun requestCatalogAiPrefill(prefill: AiEntryPrefill.CatalogDeck, origin: CatalogAiPrefillOrigin) {
-        aiEntryPrefillState.value = AiEntryPrefillRequest(
+    internal fun requestCatalogAiPrefill(prefill: AiEntryPrefill.CatalogDeck, origin: AiPrefillWorkspace) {
+        aiEntryPrefillState.value = AiEntryPrefillRequest.CatalogDeck(
             requestId = nextRequestId.incrementAndGet(),
             prefill = prefill,
-            catalogOrigin = origin
+            origin = origin
         )
     }
 
-    internal fun clearCatalogAiPrefillForIdentityReset() {
+    internal fun discardCreateCardPrefillOutside(destinationEntryId: String?) {
         aiEntryPrefillState.update { request ->
-            request.takeUnless { it?.catalogOrigin != null }
+            request.takeUnless {
+                it is AiEntryPrefillRequest.CreateCard && it.destinationEntryId != destinationEntryId
+            }
         }
+    }
+
+    internal fun clearAiEntryPrefillForIdentityReset() {
+        aiEntryPrefillState.value = null
     }
 
     fun consumeAiEntryPrefill(requestId: Long) {
@@ -215,7 +259,7 @@ class AppHandoffCoordinator {
     ) {
         discardPendingAiImport()
         aiEntryPrefillState.update { request ->
-            request?.takeIf { it.prefill is AiEntryPrefill.CatalogDeck }
+            request as? AiEntryPrefillRequest.CatalogDeck
         }
         aiCardHandoffState.value = null
         aiImportState.value = AiImportRequest(

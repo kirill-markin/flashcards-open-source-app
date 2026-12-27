@@ -108,6 +108,7 @@ import com.flashcardsopensourceapp.feature.settings.access.resolveAccessStatus
 internal fun AiRouteContent(
     uiState: AiUiState,
     pendingImport: AiPendingImport?,
+    hasPendingCreateCardPrefill: Boolean,
     onCancelCatalogDeckDraft: (() -> Unit)?,
     onAcceptConsent: () -> Unit,
     onDraftMessageChange: (String) -> Unit,
@@ -188,7 +189,9 @@ internal fun AiRouteContent(
         uiState.composerSuggestions.isNotEmpty()
     val isWaitingForImportGuestAccess = pendingImport != null && uiState.needsGuestAccessPreparation
     val isWaitingForCatalogGuestAccess = onCancelCatalogDeckDraft != null && uiState.needsGuestAccessPreparation
-    val isWaitingForGuestAccess = isWaitingForImportGuestAccess || isWaitingForCatalogGuestAccess
+    val isWaitingForGuestAccess = isWaitingForImportGuestAccess ||
+        isWaitingForCatalogGuestAccess ||
+        (hasPendingCreateCardPrefill && uiState.needsGuestAccessPreparation)
     val conversationLoadError = uiState.conversationErrorPresentation.takeIf {
         uiState.isConversationReady.not() && uiState.isConversationLoading.not()
     } ?: uiState.guestAccessPreparationError.takeIf { isWaitingForGuestAccess }
