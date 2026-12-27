@@ -15,30 +15,49 @@ private extension AppleStoreAccessFlags {
 extension CloudEntitlement: AppleStoreAccessFlags {}
 
 enum AppleStoreProduct: String, CaseIterable, Sendable {
-    case premium = "premium_monthly"
+    case annual = "premium_annual"
+    case monthly = "premium_monthly"
     case styles = "styles_lifetime"
+
+    var period: AnalyticsSubscriptionPeriod? {
+        switch self {
+        case .annual: return .annual
+        case .monthly: return .monthly
+        case .styles: return nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .annual: return PremiumCopy.annualProduct
+        case .monthly: return PremiumCopy.monthlyProduct
+        case .styles: return PremiumCopy.stylesTitle
+        }
+    }
 
     var type: Product.ProductType {
         switch self {
-        case .premium: return .autoRenewable
+        case .annual, .monthly: return .autoRenewable
         case .styles: return .nonConsumable
         }
     }
 
     var analyticsKind: AnalyticsPurchaseKind {
         switch self {
-        case .premium: return .subscription
+        case .annual, .monthly: return .subscription
         case .styles: return .oneTime
         }
     }
 
     func matches(_ product: Product) -> Bool {
         guard product.id == self.rawValue, product.type == self.type,
-              product.price > 0, product.displayPrice.isEmpty == false else { return false }
+              product.price > 0, !product.displayPrice.isEmpty,
+              product.priceFormatStyle.currencyCode.wholeMatch(of: /[A-Z]{3}/) != nil else { return false }
         switch self {
-        case .premium:
-            guard let period = product.subscription?.subscriptionPeriod else { return false }
-            return period.unit == .month && period.value == 1
+        case .annual, .monthly:
+            guard let subscription = product.subscription, subscription.subscriptionGroupID == "22415526" else { return false }
+            let period = subscription.subscriptionPeriod
+            return period.unit == (self == .annual ? .year : .month) && period.value == 1
         case .styles:
             return product.subscription == nil
         }
@@ -47,7 +66,7 @@ enum AppleStoreProduct: String, CaseIterable, Sendable {
     func isConfirmed(by entitlement: CloudEntitlement, intent: AppleBillingTransactionIntent) -> Bool {
         guard entitlement.status != .noEntitlement else { return false }
         switch self {
-        case .premium:
+        case .annual, .monthly:
             guard entitlement.hasPremiumAi != false else { return false }
             if entitlement.tier == "premium" { return true }
             // A lifetime gift outranks a subscription, but passive replay cannot establish its owner.
@@ -61,42 +80,43 @@ enum AppleStoreProduct: String, CaseIterable, Sendable {
 
     func requireAvailablePurchase(entitlement: CloudEntitlement) throws {
         // Styles and Premium share a rank, but a styles-only owner can still subscribe.
-        switch entitlement.tier {
-        case "free": return
-        case "styles":
-            guard self == .premium else { throw AppleSubscriptionError.stylesAlreadyAvailable }
-        case "premium", "lifetime":
-            throw AppleSubscriptionError.premiumAlreadyAvailable
-        default:
-            throw AppleSubscriptionError.entitlementNotConfirmed
-        }
+        if entitlement.hasPremiumAi == true { throw AppleSubscriptionError.premiumAlreadyAvailable }
+        guard entitlement.canPurchasePremium else { throw AppleSubscriptionError.entitlementNotConfirmed }
+        if self == .styles && !entitlement.isKnownFree { throw AppleSubscriptionError.stylesAlreadyAvailable }
     }
 }
 
-struct AppleStylesOffer {
-    let product: Product
-
-    var displayPrice: String { self.product.displayPrice }
-}
-
 struct AppleStoreOffers {
-    let premium: AppleSubscriptionOffer?
-    let styles: AppleStylesOffer?
+    let products: [AppleStoreProduct: Product]
+    let isEligibleForIntroOffer: Bool
 
     static func load() async throws -> AppleStoreOffers {
         let products = try await Product.products(for: AppleStoreProduct.allCases.map(\.rawValue))
-        let premium: AppleSubscriptionOffer?
-        if let product = products.first(where: AppleStoreProduct.premium.matches),
-           let subscription = product.subscription {
-            premium = AppleSubscriptionOffer(
-                product: product,
-                isEligibleForIntroOffer: await subscription.isEligibleForIntroOffer
-            )
-        } else {
-            premium = nil
+        var available: [AppleStoreProduct: Product] = [:]
+        for product in products {
+            guard let id = AppleStoreProduct(rawValue: product.id), id.matches(product) else { continue }
+            available[id] = product
         }
-        let styles = products.first(where: AppleStoreProduct.styles.matches).map(AppleStylesOffer.init)
-        return AppleStoreOffers(premium: premium, styles: styles)
+        // Introductory eligibility belongs to the subscription group.
+        let subscription = available[.annual]?.subscription ?? available[.monthly]?.subscription
+        return AppleStoreOffers(
+            products: available,
+            isEligibleForIntroOffer: await subscription?.isEligibleForIntroOffer == true
+        )
+    }
+}
+
+// A renewal can change the Premium period between StoreKit reads.
+enum AppleStorePurchaseID: Hashable {
+    case subscription(environment: String, originalID: UInt64)
+    case styles(environment: String, id: UInt64)
+
+    init(_ transaction: StoreKit.Transaction) {
+        if transaction.productType == .autoRenewable {
+            self = .subscription(environment: transaction.environment.rawValue, originalID: transaction.originalID)
+        } else {
+            self = .styles(environment: transaction.environment.rawValue, id: transaction.id)
+        }
     }
 }
 
@@ -105,13 +125,7 @@ struct AppleStoreTransaction {
     let transaction: StoreKit.Transaction
     let signedTransaction: String
 
-    func matchesCurrentPurchase(_ current: StoreKit.Transaction) -> Bool {
-        guard self.transaction.productID == current.productID else { return false }
-        switch self.product {
-        case .premium: return self.transaction.originalID == current.originalID
-        case .styles: return self.transaction.id == current.id
-        }
-    }
+    var purchaseID: AppleStorePurchaseID { AppleStorePurchaseID(self.transaction) }
 
     init?(_ verification: VerificationResult<StoreKit.Transaction>) throws {
         switch verification {

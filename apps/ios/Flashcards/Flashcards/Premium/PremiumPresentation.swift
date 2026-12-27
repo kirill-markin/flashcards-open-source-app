@@ -94,7 +94,7 @@ final class PremiumPresenter {
     @ObservationIgnored private var appOpenLoadFailure: AnalyticsPaywallFailureReason?
     @ObservationIgnored private var recordedOpen = false
     @ObservationIgnored private var shownScreen: AnalyticsSurface?
-    @ObservationIgnored private var displayedOfferType: AnalyticsPurchaseOfferType?
+    @ObservationIgnored private var selectedPrice: PremiumOfferPrice?
     @ObservationIgnored private var chatSignIn: (() -> Void)?
 
     @discardableResult
@@ -211,7 +211,7 @@ final class PremiumPresenter {
         }
         guard let request = self.request, request.analyticsEntryPoint != nil, let entitlement,
               let identity, request.identity == identity else { return }
-        if entitlement.canPurchasePremium { self.eligibleProducts.insert(.premium) }
+        if entitlement.canPurchasePremium { self.eligibleProducts.formUnion([.annual, .monthly]) }
         if entitlement.isKnownFree && !request.isAIEntry { self.eligibleProducts.insert(.styles) }
         if case .waiting = self.restoreProgress { return }
         if case .failed = self.restoreProgress {
@@ -221,13 +221,19 @@ final class PremiumPresenter {
         } else if request.keepsStyles, case .premiumFeature(let rank) = request.reason,
            entitlement.hasStyleAccess, entitlement.tierRank >= rank {
             self.finish(outcome: .accessGranted)
-        } else if request.isAIEntry && self.eligibleProducts.contains(.premium) && entitlement.hasPremiumAi == true {
+        } else if request.isAIEntry && self.eligibleProducts.contains(where: { $0 != .styles }) && entitlement.hasPremiumAi == true {
             self.finish(outcome: .accessGranted)
         }
     }
 
+    func updateSelectedPrice(requestId: UUID, price: PremiumOfferPrice?) {
+        guard self.request?.id == requestId else { return }
+        self.selectedPrice = price
+    }
+
     func recordShown(
-        requestId: UUID, offerType: AnalyticsPurchaseOfferType?, screen: AnalyticsSurface, store: FlashcardsStore
+        requestId: UUID, selectedPrice: PremiumOfferPrice?, quotes: AnalyticsPremiumQuotes?,
+        screen: AnalyticsSurface, store: FlashcardsStore
     ) {
         guard let request = self.request, request.id == requestId, let presentation = request.analyticsPresentation,
               let identity = request.identity, identity == (try? store.appleBillingIdentity()) else { return }
@@ -237,7 +243,7 @@ final class PremiumPresenter {
             self.cancelUnshownAppOpen(block)
             return
         }
-        self.displayedOfferType = offerType
+        self.selectedPrice = selectedPrice
         guard self.shownScreen == nil else { return }
         let claim = self.unshownAppOpen?.claim
         self.unshownAppOpen = nil
@@ -250,8 +256,10 @@ final class PremiumPresenter {
                 localDate: paywallLocalDate(now: now, timeZone: timeZone),
                 timeZone: timeZone.identifier,
                 accountKind: identity.isGuest ? .guest : .registered,
-                offerType: offerType,
-                reviewPromptConfigVersion: request.reviewPromptConfigVersion
+                offerType: selectedPrice?.offerType,
+                reviewPromptConfigVersion: request.reviewPromptConfigVersion,
+                period: selectedPrice?.product.period,
+                quotes: quotes
             ),
             screen: screen
         )
@@ -260,7 +268,13 @@ final class PremiumPresenter {
     func recordChoice(requestId: UUID, outcome: AnalyticsPaywallChoiceOutcome) {
         guard let request = self.request, request.id == requestId,
               let screen = self.shownScreen, let presentation = request.analyticsPresentation else { return }
-        Analytics.track(.paywallChoice(presentation: presentation, outcome: outcome, offerType: self.displayedOfferType), screen: screen)
+        Analytics.track(
+            .paywallChoice(
+                presentation: presentation, outcome: outcome, offerType: self.selectedPrice?.offerType,
+                period: self.selectedPrice?.product.period
+            ),
+            screen: screen
+        )
     }
 
     func awaitAppleConfirmation(requestId: UUID, product: AppleStoreProduct, service: AppleSubscriptionService) {
@@ -305,7 +319,7 @@ final class PremiumPresenter {
         guard let request = self.request, let identity, request.identity == identity, let entitlement else { return }
         let expected = self.awaitingApple.map { Set([$0.product]) } ?? self.eligibleProducts
         let confirmed = products.intersection(expected)
-        let premium = confirmed.contains(.premium) && entitlement.hasPremiumAi == true
+        let premium = confirmed.contains(where: { $0 != .styles }) && entitlement.hasPremiumAi == true
         let styles = confirmed.contains(.styles) && entitlement.ownsStyles == true
         if premium || styles { self.finish(outcome: .accessGranted) }
     }
@@ -326,7 +340,7 @@ final class PremiumPresenter {
         self.restoreProgress = nil
         self.recordedOpen = false
         self.shownScreen = nil
-        self.displayedOfferType = nil
+        self.selectedPrice = nil
         self.chatSignIn = nil
         self.result = PremiumPresentationResult(requestId: request.id, outcome: outcome)
     }

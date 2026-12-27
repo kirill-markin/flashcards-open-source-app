@@ -2,11 +2,15 @@ import SwiftUI
 
 struct TestOfferSample {
     static let cards = 5
-    static let premiumLimit = 1_000
+    static let premiumLimit = ApplePremiumTerms.current.rawValue
     static let activeStatus = aiSettingsLocalized("settings.subscription.status.active", "Active")
-    private static let monthly = Decimal(699).formatted(.currency(code: "USD").scale(0.01))
-    static let standard = PremiumPriceText(monthly: monthly)
-    static let styles = PremiumPriceText(styles: Decimal(999).formatted(.currency(code: "USD").scale(0.01)))
+    private static let format = Decimal.FormatStyle.Currency(code: "USD")
+    private static let annual = Decimal(3199) / 100
+    private static let monthly = Decimal(699) / 100
+    static let standard = PremiumPriceText(period: .annual, displayPrice: annual.formatted(format), firstCharge: nil)
+    static let monthlyPrice = PremiumPriceText(period: .monthly, displayPrice: monthly.formatted(format), firstCharge: nil)
+    static let comparison = PremiumPriceComparison(annual: annual, monthly: monthly, format: format)
+    static let styles = PremiumPriceText(styles: (Decimal(999) / 100).formatted(format))
 
     let timestamp: String
     let reset: Date
@@ -18,18 +22,14 @@ struct TestOfferSample {
         utc.timeZone = .gmt
         let calendar = Calendar.current
         guard let reset = utc.dateInterval(of: .month, for: now)?.end,
-              let renewal = calendar.date(byAdding: .month, value: 1, to: now),
+              let renewal = calendar.date(byAdding: .year, value: 1, to: now),
               let firstCharge = calendar.date(byAdding: .day, value: 7, to: now) else {
             preconditionFailure("Cannot compute offer preview dates")
         }
         self.timestamp = formatIsoTimestamp(date: now)
         self.reset = reset
         self.renewal = renewal
-        self.trial = PremiumPriceText(
-            monthly: Self.monthly,
-            duration: Duration.seconds(7 * 86400).formatted(.units(allowed: [.days], width: .wide)),
-            firstCharge: firstCharge, days: 7
-        )
+        self.trial = PremiumPriceText(period: .annual, displayPrice: Self.annual.formatted(Self.format), firstCharge: firstCharge)
     }
 }
 
@@ -38,7 +38,7 @@ struct TestOfferPreview: View {
     let scenario: TestPreviewScenario
     let selection: StylePreview?
     let sample: TestOfferSample
-    @State private var selectedProduct: AppleStoreProduct?
+    @State private var choice = PremiumOfferChoice()
     @State private var showsPurchaseNotice = false
 
     private var usedMessages: Int? {
@@ -50,8 +50,21 @@ struct TestOfferPreview: View {
         }
     }
 
+    private var offersStyles: Bool {
+        self.usedMessages == nil && self.scenario != .oneLeft && self.scenario != .stylesUpgrade
+    }
+
+    private var options: PremiumPriceOptions {
+        PremiumPriceOptions(
+            annual: self.scenario == .noTrial ? TestOfferSample.standard : self.sample.trial,
+            monthly: TestOfferSample.monthlyPrice,
+            styles: self.offersStyles ? TestOfferSample.styles : nil,
+            comparison: TestOfferSample.comparison
+        )
+    }
+
     private var product: AppleStoreProduct {
-        self.selectedProduct ?? (self.scenario == .buyStyles ? .styles : .premium)
+        self.choice.product(options: self.options, stylesFirst: self.scenario == .buyStyles)
     }
 
     private var title: String {
@@ -63,11 +76,6 @@ struct TestOfferPreview: View {
         case .cardsReady: return PremiumCopy.lectureTitle
         default: return PremiumCopy.notesTitle
         }
-    }
-
-    private var price: PremiumPriceText {
-        if self.product == .styles { return TestOfferSample.styles }
-        return self.scenario == .noTrial ? TestOfferSample.standard : self.sample.trial
     }
 
     var body: some View {
@@ -91,16 +99,15 @@ struct TestOfferPreview: View {
                         Label(PremiumCopy.stylesPurchased, systemImage: "checkmark.circle")
                     }
                 }
-                if self.scenario == .guestLimit && self.selectedProduct == nil {
-                    PremiumGuestActions(signIn: { self.dismiss() }, viewPremium: { self.selectedProduct = .premium })
+                if self.scenario == .guestLimit && self.choice.wantsStyles == nil {
+                    PremiumGuestActions(signIn: { self.dismiss() }, viewPremium: { self.choice.wantsStyles = false })
                 } else if self.scenario != .premiumLimit {
                     PremiumPurchaseSection(
-                        product: self.product, price: self.price, messageLimit: PremiumCopy.messageLimit(TestOfferSample.premiumLimit),
-                        offersStyles: self.usedMessages == nil && self.scenario != .oneLeft && self.scenario != .stylesUpgrade,
-                        hasSelection: self.selection != nil, hasStylesPrice: true, hasPremiumPrice: true,
+                        product: self.product, options: self.options, messageLimit: PremiumCopy.messageLimit(TestOfferSample.premiumLimit),
+                        offersStyles: self.offersStyles, hasSelection: self.selection != nil,
                         isBusy: false, isPurchasing: false, checkoutBlocked: false,
-                        selectedProduct: self.$selectedProduct, purchase: { self.showsPurchaseNotice = true },
-                        onPriceVisibility: { _ in }
+                        choice: self.$choice, purchase: { self.showsPurchaseNotice = true },
+                        onPriceVisibility: { _, _ in }
                     )
                 }
                 if self.usedMessages != nil {

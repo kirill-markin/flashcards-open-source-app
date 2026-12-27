@@ -28,12 +28,21 @@ struct PremiumUsageReport: Decodable, Sendable {
         }
     }
 
+    static func offerPath(for session: CloudLinkedSession) -> String {
+        #if DEBUG
+        if session.configurationMode == .official, ProcessInfo.processInfo.environment["NIBOMO_SANDBOX_OFFERS"] == "1" {
+            return "/me/ai-usage?offerEnvironment=sandbox"
+        }
+        #endif
+        return "/me/ai-usage"
+    }
+
     @MainActor
     static func load(store: FlashcardsStore, identity: AppleSubscriptionIdentity) async throws -> Self {
         try await store.withAppleSubscriptionSession(identity: identity) { session in
             try await CloudSyncTransport(session: .shared).request(
                 apiBaseUrl: session.apiBaseUrl, authorizationHeader: session.authorizationHeaderValue,
-                path: "/me/ai-usage", method: "GET", body: Optional<String>.none
+                path: Self.offerPath(for: session), method: "GET", body: Optional<String>.none
             )
         }
     }
