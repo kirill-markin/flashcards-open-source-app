@@ -5,6 +5,7 @@ import {
   type ReviewEventsByDateUser,
 } from "../adminApi";
 import type { AdminAppConfig } from "../config";
+import { buildAgentActionSourceSql, buildAgentFactFilterSql } from "../reports/agentActivity/activitySql";
 import { assertIsString, assertValidDateRange, toInteger } from "../reports/reportValues";
 import { catalogInstallPlacements, type CatalogInstallPlacement } from "../reports/catalogInstallFunnel/query";
 import {
@@ -132,6 +133,10 @@ function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): stri
     "    AND (",
     `      ${buildStudyAnsweredEventsFilterSql("resolved")}`,
     "      OR resolved.event_name IN ('app_opened', 'catalog_deck_installed', 'friend_invitation_created', 'friendship_created')",
+    `      OR (${buildAgentFactFilterSql("resolved")} AND (`,
+    "        resolved.event_name IN ('mcp_tool_called', 'agent_tool_called')",
+    `        OR (resolved.event_name = 'card_created' AND ${buildAgentActionSourceSql("resolved")})`,
+    "      ))",
     "    )",
     "    AND resolved.occurred_at < (",
     `      (${toLiteral}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`,
@@ -163,7 +168,7 @@ function buildAnalyticsFilterOptionUsersSql(dateRange: AnalyticsDateRange): stri
     "WHERE option_events.event_name = 'friendship_created'",
     `  OR (option_events.event_date >= ${fromLiteral}::date AND (`,
     `    ${optionStudyAnswersSql}`,
-    "    OR option_events.event_name IN ('app_opened', 'friend_invitation_created')",
+    "    OR option_events.event_name IN ('app_opened', 'friend_invitation_created', 'mcp_tool_called', 'agent_tool_called', 'card_created')",
     "    OR (",
     "      option_events.event_name = 'catalog_deck_installed'",
     "      AND option_events.package_slug <> 'test'",

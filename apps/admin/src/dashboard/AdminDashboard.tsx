@@ -26,6 +26,7 @@ import {
   type loadAnalyticsFilterOptions,
 } from "../filters/optionsQuery";
 import { AdminNavigation } from "../navigation/AdminNavigation";
+import { AgentActivityArea } from "../reports/agentActivity/AgentActivityArea";
 import { AiUsageCohortsSection } from "../reports/aiUsageCohorts/AiUsageCohortsSection";
 import { AppStoreProductPagesPage } from "../reports/appStoreProductPages/AppStoreProductPagesPage";
 import { AudienceSection } from "../reports/audience/AudienceSection";
@@ -347,6 +348,14 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
         config={props.config}
         filters={props.filters}
         isRangeLoading={props.isSelectionSettling}
+        onTerminalAdminError={props.onTerminalAdminError}
+      /> : null}
+
+      {props.activeArea === "agent-activity" ? <AgentActivityArea
+        config={props.config}
+        filters={props.filters}
+        isRangeLoading={props.isSelectionSettling}
+        onNavigate={props.onNavigate}
         onTerminalAdminError={props.onTerminalAdminError}
       /> : null}
 
