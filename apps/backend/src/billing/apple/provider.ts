@@ -12,7 +12,7 @@ import { epochSchema, parseHistoryFields } from "../history/store";
 import { nativeStylesProductId } from "../oneTime/store";
 import { appleRootCertificates } from "./certificates";
 import {
-  AppleBillingError, appleAppId, appleBundleId, appleProductId,
+  AppleBillingError, appleAppId, appleBundleId, applePremiumProductId,
   type AppleEnvironment, type AppleNotification, type ApplePurchaseIdentity,
   type ApplePresenter, type ApplePurchaseState, type AppleSigningSecret, type AppleStylesIdentity,
   type AppleTransactionIdentity,
@@ -29,7 +29,8 @@ const retryableApiErrors: ReadonlySet<number> = new Set([
 ]);
 const transactionSchema = z.object({
   originalTransactionId: z.string().min(1), transactionId: z.string().min(1),
-  productId: z.literal(appleProductId), bundleId: z.literal(appleBundleId),
+  productId: applePremiumProductId, bundleId: z.literal(appleBundleId),
+  subscriptionGroupIdentifier: z.literal("22415526").optional(),
   type: z.literal(Type.AUTO_RENEWABLE_SUBSCRIPTION), environment: environmentSchema,
   purchaseDate: z.number().int().nonnegative(), expiresDate: z.number().int().nonnegative(),
   signedDate: z.number().int().nonnegative(), appAccountToken: z.uuid().optional(),
@@ -39,7 +40,8 @@ const transactionSchema = z.object({
 });
 type AppleTransaction = JWSTransactionDecodedPayload & z.infer<typeof transactionSchema>;
 const renewalSchema = z.object({
-  originalTransactionId: z.string().min(1), productId: z.literal(appleProductId),
+  originalTransactionId: z.string().min(1), productId: applePremiumProductId,
+  autoRenewProductId: applePremiumProductId.optional(),
   environment: environmentSchema, autoRenewStatus: z.union([z.literal(0), z.literal(1)]),
   signedDate: z.number().int().nonnegative(), expirationIntent: z.number().int().optional(),
 });
@@ -144,7 +146,8 @@ export class AppleProvider {
     if (!transaction.success) {
       throw new AppleBillingError("APPLE_TRANSACTION_INVALID", false, "Apple transaction does not match a supported product and type.");
     }
-    return { ...decoded, ...transaction.data, transactionReason: transaction.data.transactionReason };
+    return { ...decoded, ...transaction.data, transactionReason: transaction.data.transactionReason,
+      subscriptionGroupIdentifier: transaction.data.subscriptionGroupIdentifier };
   }
 
   private async transaction(signed: string, environment: AppleEnvironment): Promise<AppleTransaction | AppleStylesTransaction> {
@@ -179,9 +182,9 @@ export class AppleProvider {
     const decoded = await callApple("verify renewal", () => this.verifiers[identity.environment].verifyAndDecodeRenewalInfo(signed));
     const renewal = renewalSchema.safeParse(decoded);
     if (!renewal.success || decoded.originalTransactionId !== identity.originalTransactionId) {
-      throw new AppleBillingError("APPLE_RENEWAL_INVALID", false, "Apple renewal does not match this premium_monthly purchase.");
+      throw new AppleBillingError("APPLE_RENEWAL_INVALID", false, "Apple renewal does not match this Premium subscription.");
     }
-    return { ...decoded, ...renewal.data };
+    return { ...decoded, ...renewal.data, autoRenewProductId: renewal.data.autoRenewProductId };
   }
 
   async verifyTransaction(signed: string): Promise<AppleTransactionIdentity> {
@@ -230,7 +233,7 @@ export class AppleProvider {
   ): Promise<Readonly<{ transactions: ReadonlyArray<AppleTransactionHistory>; revision: string; hasMore: boolean }>> {
     const response = await callApple("getTransactionHistory", () => this.clients[environment].getTransactionHistory(
       originalTransactionId, revision, {
-        startDate: from.getTime(), endDate: to.getTime(), productIds: [appleProductId], sort: Order.ASCENDING,
+        startDate: from.getTime(), endDate: to.getTime(), productIds: applePremiumProductId.options, sort: Order.ASCENDING,
       }, GetTransactionHistoryVersion.V2));
     if (response.bundleId !== appleBundleId || toEnvironment(requireValue(response.environment, "environment")) !== environment
       || (environment === "production" && response.appAppleId !== appleAppId)) {
@@ -244,7 +247,8 @@ export class AppleProvider {
     const transactions: Array<AppleTransactionHistory> = [];
     for (const signed of requireValue(response.signedTransactions, "signedTransactions")) {
       const transaction = await this.verifiedProduct(signed, environment);
-      if (transaction.productId === appleProductId) transactions.push(parseHistoryFields(appleTransactionHistorySchema, transaction));
+      if (transaction.productId === nativeStylesProductId) continue;
+      transactions.push(parseHistoryFields(appleTransactionHistorySchema, transaction));
     }
     return { transactions, revision: nextRevision, hasMore };
   }
@@ -295,7 +299,7 @@ export class AppleProvider {
       throw new AppleBillingError("APPLE_STATUS_MISSING", true, "Apple history did not return exactly one current status.");
     }
     const transaction = await this.transaction(requireValue(items[0].signedTransactionInfo, "signedTransactionInfo"), environment);
-    if (transaction.productId !== appleProductId || transaction.originalTransactionId !== originalTransactionId) {
+    if (transaction.productId === nativeStylesProductId || transaction.originalTransactionId !== originalTransactionId) {
       throw new AppleBillingError("APPLE_IDENTITY_MISMATCH", false, "Apple history status identifies another subscription.");
     }
     const renewalInfo = parseHistoryFields(appleRenewalHistorySchema, await this.renewal(
@@ -315,7 +319,7 @@ export class AppleProvider {
     if (candidates.length !== 1) throw new AppleBillingError("APPLE_STATUS_MISSING", true, "Apple did not return exactly one current subscription status.");
     const item = candidates[0];
     const transaction = await this.transaction(requireValue(item.signedTransactionInfo, "signedTransactionInfo"), identity.environment);
-    if (transaction.productId !== appleProductId || transaction.originalTransactionId !== identity.originalTransactionId) {
+    if (transaction.productId === nativeStylesProductId || transaction.originalTransactionId !== identity.originalTransactionId) {
       throw new AppleBillingError("APPLE_IDENTITY_MISMATCH", false, "Apple status transaction identifies another subscription.");
     }
     const renewal = await this.renewal(requireValue(item.signedRenewalInfo, "signedRenewalInfo"), identity);

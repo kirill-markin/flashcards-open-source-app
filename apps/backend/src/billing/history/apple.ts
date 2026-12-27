@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { DatabaseExecutor } from "../../database";
-import { appleBundleId } from "../apple/contracts";
+import { appleBundleId, applePremiumProductId } from "../apple/contracts";
 import {
   BillingHistoryError, ensureHistorySubjectInExecutor, epochSchema, nativeIdSchema,
   parseHistoryFields, persistNativeRecordInExecutor, requireHistoryObservation,
@@ -9,9 +9,9 @@ import {
 
 // appAccountToken and signed JWS bytes are deliberately absent from the financial projection.
 export const appleRenewalHistorySchema = z.object({
-  originalTransactionId: nativeIdSchema, productId: nativeIdSchema,
+  originalTransactionId: nativeIdSchema, productId: applePremiumProductId,
   environment: z.enum(["Production", "Sandbox"]), signedDate: epochSchema,
-  autoRenewProductId: nativeIdSchema.optional(), autoRenewStatus: z.number().int().optional(),
+  autoRenewProductId: applePremiumProductId.optional(), autoRenewStatus: z.number().int().optional(),
   expirationIntent: z.number().int().optional(), isInBillingRetryPeriod: z.boolean().optional(),
   gracePeriodExpiresDate: epochSchema.optional(), renewalDate: epochSchema.optional(),
   recentSubscriptionStartDate: epochSchema.optional(), priceIncreaseStatus: z.number().int().optional(),
@@ -21,7 +21,7 @@ export const appleRenewalHistorySchema = z.object({
 });
 export const appleTransactionHistorySchema = z.object({
   transactionId: nativeIdSchema, originalTransactionId: nativeIdSchema,
-  bundleId: z.literal(appleBundleId), productId: nativeIdSchema,
+  bundleId: z.literal(appleBundleId), productId: applePremiumProductId,
   environment: z.enum(["Production", "Sandbox"]),
   purchaseDate: epochSchema, originalPurchaseDate: epochSchema.optional(),
   signedDate: epochSchema, expiresDate: epochSchema.optional(),
@@ -48,8 +48,9 @@ export async function persistAppleTransactionInExecutor(
   if (environment !== observation.environment) {
     throw new BillingHistoryError("BILLING_HISTORY_INVALID", "Apple transaction environment does not match its import.");
   }
+  // A refund can identify an earlier period of the same subscription after a product change.
   if (fields.renewalInfo !== undefined && (fields.renewalInfo.originalTransactionId !== fields.originalTransactionId
-    || fields.renewalInfo.environment !== fields.environment || fields.renewalInfo.productId !== fields.productId)) {
+    || fields.renewalInfo.environment !== fields.environment)) {
     throw new BillingHistoryError("BILLING_HISTORY_INVALID", "Apple renewal does not match its transaction.");
   }
   await executor.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",

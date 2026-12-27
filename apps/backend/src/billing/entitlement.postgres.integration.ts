@@ -17,7 +17,9 @@ import {
   transferBillingToUpgradedAccountInExecutor,
   resolveBillingOwnerInExecutor,
 } from "./identity";
+import { appleBundleId } from "./apple/contracts";
 import { lockPurchase } from "./apple/store";
+import { persistAppleTransactionInExecutor } from "./history/apple";
 import { lockGooglePurchaseOwners, readGooglePurchase } from "./google/store";
 import { findStripeCustomerIdentityInExecutor, listStripeCustomerIdentitiesInExecutor,
   getStripeAccountTrialEligibilityInExecutor, hasStripeTrialConsumptionInExecutor, loadStripeCheckoutAttemptInExecutor,
@@ -1051,13 +1053,22 @@ test("private account billing union retains aliases, paid history and every mont
         (provider, event_id, user_id, provider_purchase_id, environment, payload_raw, payload)
         VALUES ('apple', $1, $2, $3, 'production', 'original-fact', '{"original":true}')`,
       [providerEventId, source, `apple-${sourceIdentityId}`]);
-      await client.query(`INSERT INTO billing.apple_transactions
-        (environment, transaction_id, subject_id, original_transaction_id, product_id, purchased_at,
-          source_signed_at, native_fields, observed_at)
-        SELECT 'production', $1, subject_id, $2, 'premium_monthly', '2026-02-01',
-          '2026-02-01', '{"price":6990}', '2026-02-01'
-        FROM billing.history_subjects WHERE provider = 'apple' AND user_id = $3`,
-      [randomUUID(), `apple-${sourceIdentityId}`, source]);
+      const originalTransactionId = `apple-${sourceIdentityId}`;
+      const monthlyStart = Date.parse("2026-02-01");
+      const annualStart = Date.parse("2026-03-01");
+      const appleSubscription = { originalTransactionId, environment: "Production", bundleId: appleBundleId,
+        currency: "USD" } as const;
+      await persistAppleTransactionInExecutor(executor, {
+        ...appleSubscription, transactionId: originalTransactionId, productId: "premium_monthly",
+        purchaseDate: monthlyStart, expiresDate: annualStart, signedDate: monthlyStart, price: 6990,
+        renewalInfo: { originalTransactionId, environment: "Production", productId: "premium_monthly",
+          autoRenewProductId: "premium_annual", signedDate: monthlyStart, autoRenewStatus: 1 },
+      }, { environment: "production", observedAt: new Date(monthlyStart) });
+      await persistAppleTransactionInExecutor(executor, {
+        ...appleSubscription, transactionId: randomUUID(), productId: "premium_annual",
+        purchaseDate: annualStart, expiresDate: Date.parse("2027-03-01"), signedDate: annualStart,
+        transactionReason: "RENEWAL", price: 31990,
+      }, { environment: "production", observedAt: new Date(annualStart) });
       await client.query(`INSERT INTO billing.entitlement_snapshots(user_id, tier, status, source)
         VALUES ($1, 'lifetime', 'active', 'grant'), ($2, 'premium', 'active', 'purchase')`, [source, target]);
       await client.query(`INSERT INTO ai.usage_events
@@ -1077,9 +1088,14 @@ test("private account billing union retains aliases, paid history and every mont
       const grantsBefore = await client.query<{ facts: ReadonlyArray<object> }>(`SELECT jsonb_agg(
         to_jsonb(grant_row) - 'user_id' ORDER BY grant_id) AS facts
         FROM billing.grants AS grant_row WHERE user_id IN ($1, $2)`, [source, target]);
-      const nativeBefore = await client.query<{ facts: ReadonlyArray<object> }>(`SELECT jsonb_agg(
-        to_jsonb(transaction_row)) AS facts FROM billing.apple_transactions AS transaction_row
-        WHERE original_transaction_id = $1`, [`apple-${sourceIdentityId}`]);
+      const appleHistoryQuery = `SELECT to_jsonb(transaction_row) AS fact
+        FROM billing.apple_transactions AS transaction_row WHERE original_transaction_id = $1 ORDER BY purchased_at`;
+      type AppleHistoryRow = Readonly<{
+        fact: { product_id: string; native_fields: { renewalInfo?: { autoRenewProductId: string } } };
+      }>;
+      const nativeBefore = await client.query<AppleHistoryRow>(appleHistoryQuery, [originalTransactionId]);
+      assert.deepEqual(nativeBefore.rows.map(({ fact }) => fact.product_id), ["premium_monthly", "premium_annual"]);
+      assert.equal(nativeBefore.rows[0].fact.native_fields.renewalInfo?.autoRenewProductId, "premium_annual");
       // Preserve 0206's transfer functions while supplying the current Stripe reader's schema.
       await client.query(stripeRegionalCheckoutMigrationSql);
       await client.query(stripeStylesCheckoutMigrationSql);
@@ -1174,9 +1190,7 @@ test("private account billing union retains aliases, paid history and every mont
         to_jsonb(grant_row) - 'user_id' ORDER BY grant_id) AS facts
         FROM billing.grants AS grant_row WHERE user_id = $1`, [target]);
       assert.deepEqual(grantsAfter.rows, grantsBefore.rows);
-      const nativeAfter = await client.query<{ facts: ReadonlyArray<object> }>(`SELECT jsonb_agg(
-        to_jsonb(transaction_row)) AS facts FROM billing.apple_transactions AS transaction_row
-        WHERE original_transaction_id = $1`, [`apple-${sourceIdentityId}`]);
+      const nativeAfter = await client.query<AppleHistoryRow>(appleHistoryQuery, [originalTransactionId]);
       assert.deepEqual(nativeAfter.rows, nativeBefore.rows);
       const subjects = await client.query<{ user_id: string }>(`SELECT user_id FROM billing.history_subjects
         WHERE subject_hash = encode(sha256(convert_to($1::text, 'UTF8')), 'hex')`, [`apple-${sourceIdentityId}`]);

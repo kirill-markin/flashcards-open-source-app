@@ -8,7 +8,7 @@ import { unsafeTransaction } from "../../database/unsafe";
 import { getDatabaseErrorFields } from "../../database/transient";
 import { resolveEntitlementSnapshotForUser } from "../snapshot";
 import { lockAppleAccount, type StoredApplePurchase } from "./store";
-import type { ApplePurchaseState } from "./contracts";
+import { applePremiumProductId, type ApplePurchaseState } from "./contracts";
 
 export type AppleCommittedTransition = Readonly<{
   previous: StoredApplePurchase | null;
@@ -47,12 +47,13 @@ export async function publishCommittedTransition(transition: AppleCommittedTrans
       // Existing provider fact producers have no environment field: sandbox must not enter them.
       if (transition.state.environment === "sandbox") continue;
       const { state, previous, purchase, receivedAt } = transition;
-      const fact = { userId, purchaseId: purchase.purchase_id, tier: "premium" as const,
-        provider: "apple" as const, occurredAt: state.purchasedAt, receivedAt };
+      const fact = { userId, purchaseId: purchase.purchase_id, tier: "premium", provider: "apple",
+        occurredAt: state.purchasedAt, receivedAt,
+        period: state.productId === applePremiumProductId.enum.annual ? "annual" : "monthly" } as const;
       if (state.isTrial && (previous === null || !previous.is_trial || previous.user_id === null || previous.account_deleted_at !== null)) {
         await recordTrialStartedAnalytics(fact);
       }
-      const purchaseFact = { ...fact, kind: "subscription" as const, period: "monthly" as const,
+      const purchaseFact = { ...fact, kind: "subscription" as const,
         productId: state.productId, price: state.price };
       if (state.paid && (previous === null || previous.is_trial || previous.user_id === null || previous.account_deleted_at !== null)) {
         await recordPurchaseCompletedAnalytics({ ...purchaseFact, resubscribeTransactionId: null });

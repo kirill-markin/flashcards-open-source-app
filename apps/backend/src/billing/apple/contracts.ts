@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type {
   ProductAnalyticsAutorenewDisabledReason, ProductAnalyticsSubscriptionRevokedReason,
 } from "../../productAnalytics/catalog";
@@ -8,7 +9,8 @@ import type { PurchaseStatus } from "../resolver";
 
 export const appleAppId = 6760538964;
 export const appleBundleId = "com.flashcards-open-source-app.app";
-export const appleProductId = "premium_monthly";
+export const applePremiumProductId = z.enum({ monthly: "premium_monthly", annual: "premium_annual" } as const);
+type ApplePremiumProductId = z.infer<typeof applePremiumProductId>;
 export type AppleEnvironment = "production" | "sandbox";
 export type AppleSigningSecret = Readonly<{ privateKey: string; keyId: string; issuerId: string }>;
 export type ApplePresenter = Readonly<{ userId: string; guestSessionId: string | null }>;
@@ -24,11 +26,11 @@ export type AppleStylesIdentity = ApplePurchaseIdentity & Readonly<{
   ownership: "PURCHASED" | "FAMILY_SHARED";
 }>;
 export type AppleTransactionIdentity =
-  | (ApplePurchaseIdentity & Readonly<{ productId: typeof appleProductId }>)
+  | (ApplePurchaseIdentity & Readonly<{ productId: ApplePremiumProductId }>)
   | AppleStylesIdentity;
 export type ApplePurchaseState = ApplePurchaseIdentity & Readonly<{
   transactionId: string;
-  productId: typeof appleProductId;
+  productId: ApplePremiumProductId;
   // The transaction's configured price; null when Apple reports no price or currency.
   price: PurchasePrice | null;
   // null when Apple reports no reason, which never counts as a customer's purchase.
