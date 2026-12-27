@@ -11,6 +11,7 @@ const dailyReport = z.object({
   metadata: z.looseObject({ adAccountId: appleAdsId, countryOrRegion: country.nullish() }),
   granularMetrics: z.array(z.looseObject({
     date: z.iso.date(), countryOrRegion: country.nullish(), ...delivery,
+    tapNewDownloads: count.nullish(), tapRedownloads: count.nullish(), totalInstalls: count.nullish(),
   })).nonempty(),
 });
 const keyword = z.object({ id: appleAdsId, text: z.string().min(1), matchType: z.enum(["EXACT", "BROAD"]) });

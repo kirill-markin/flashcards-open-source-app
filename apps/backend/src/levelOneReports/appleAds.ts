@@ -188,7 +188,7 @@ function buildAcquisitionSalesSql(): string {
   ) AS run ON true
 ), subscription_facts AS (
   SELECT fact_actor.id AS actor, fact.event_name, purchase.purchase_id, purchase.provider, purchase.provider_purchase_id,
-    fact.occurred_at AS event_at, fact.server_received_at AS observed_at,
+    fact.occurred_at AS event_at, fact.server_received_at AS observed_at, fact.event_properties AS props,
     CASE WHEN fact.event_properties->>'price_currency' = 'USD'
       THEN (fact.event_properties->>'price_amount_micros')::numeric / 1000000 END AS usd
   FROM billing.purchases AS purchase
@@ -266,9 +266,42 @@ function buildNativeSalesSql(): string {
   WHERE (SELECT bool_and(a.identified AND a.no_transfer AND a.actor_id IS NOT DISTINCT FROM trial.actor)
       AND bool_or(a.positive_purchase)
     FROM native_attachments a WHERE a.purchase_id = trial.purchase_id)
+), apple_subscription_checkouts AS (
+  -- The same presentation can host retries. Pair a result only with the immediately preceding attempt.
+  SELECT actor, event_id, at_time, event_name, props->>'outcome' AS outcome,
+    lag(CASE WHEN event_name = 'purchase_started' AND props->>'offer_type' IS DISTINCT FROM 'free_trial'
+      THEN at_time END) OVER attempts AS started_at
+  FROM events
+  WHERE platform = 'ios' AND anonymous_id IS NOT NULL AND props->>'presentation_id' IS NOT NULL
+    AND event_name IN ('purchase_started', 'purchase_finished') AND props->>'kind' = 'subscription'
+  WINDOW attempts AS (PARTITION BY actor, anonymous_id, props->>'presentation_id' ORDER BY at_time, event_id)
 ), native_proofs AS (
   SELECT provider, payment_id, actor_id, attributed FROM paid_charges
   WHERE provider IN ('apple', 'google') AND series <> 'one_time'
+  UNION
+  -- Direct sales and Restores share a purchase-keyed completion. Only a checkout spanning the original charge corroborates it.
+  SELECT 'apple', min(t.transaction_id), fact.actor, true
+  FROM subscription_facts fact
+  JOIN billing.apple_transactions t ON t.environment = 'production' AND t.transaction_id = t.original_transaction_id
+    AND t.original_transaction_id = fact.provider_purchase_id AND t.purchased_at = fact.event_at
+    AND t.product_id = fact.props->>'product_id' AND t.native_fields->>'inAppOwnershipType' = 'PURCHASED'
+    AND t.native_fields->>'offerDiscountType' IS DISTINCT FROM 'FREE_TRIAL'
+  JOIN apple_events event ON event.payment_id = t.transaction_id AND event.series = 'first' AND event.native_purchase
+  JOIN billing.history_subjects subject ON subject.subject_id = t.subject_id AND subject.account_deleted_at IS NULL
+  LEFT JOIN merged_guests owner ON owner.guest = lower(subject.user_id)
+  JOIN apple_subscription_checkouts checkout
+    ON checkout.actor = fact.actor AND checkout.event_name = 'purchase_finished' AND checkout.outcome = 'completed'
+    AND t.purchased_at BETWEEN checkout.started_at AND checkout.at_time
+  WHERE fact.provider = 'apple' AND fact.event_name = 'purchase_completed'
+    AND coalesce(owner.account, lower(subject.user_id)) = fact.actor
+    AND (fact.props->>'price_amount_micros' IS NULL
+      OR (fact.props->>'price_amount_micros')::numeric = (t.native_fields->>'price')::numeric * 1000)
+    AND (fact.props->>'price_currency' IS NULL OR fact.props->>'price_currency' = t.native_fields->>'currency')
+    AND (SELECT bool_and(a.identified AND a.no_transfer AND a.actor_id IS NOT DISTINCT FROM fact.actor
+        AND a.positive_purchase IS TRUE)
+      FROM native_attachments a WHERE a.purchase_id = fact.purchase_id)
+  GROUP BY checkout.event_id, fact.actor
+  HAVING count(DISTINCT t.transaction_id) = 1
   UNION
   SELECT 'apple', t.transaction_id, trial.actor, true
   FROM conversions trial
