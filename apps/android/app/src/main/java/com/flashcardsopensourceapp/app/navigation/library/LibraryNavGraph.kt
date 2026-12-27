@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navigation
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.navigation.LibraryDestination
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCatalogEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsImportSource
 import com.flashcardsopensourceapp.feature.ai.brandimport.analyticsSource
@@ -45,6 +46,7 @@ internal fun NavGraphBuilder.registerLibraryNavGraph(
                     navController.navigate(route = LibraryDecksDestination.route)
                 },
                 onOpenDeckCatalog = {
+                    appGraph.analytics.track(AnalyticsEvent.CatalogOpened(AnalyticsCatalogEntryPoint.LIBRARY))
                     navController.navigate(route = LibraryDeckCatalogDestination.route)
                 },
                 onOpenImport = {

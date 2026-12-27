@@ -783,6 +783,7 @@ class AppGraph(
         cacheDirectory = context.cacheDir
     )
     val catalogDeckInstallRepository: CatalogDeckInstallRepository = CloudCatalogDeckInstallRepository(
+        analytics = analytics,
         database = database,
         preferencesStore = cloudPreferencesStore,
         remoteService = cloudRemoteService,

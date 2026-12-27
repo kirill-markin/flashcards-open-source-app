@@ -3,6 +3,9 @@ package com.flashcardsopensourceapp.feature.cards.catalog
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCatalogSort
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.ui.TransientMessageController
 import com.flashcardsopensourceapp.data.local.model.catalog.CatalogBrowseIndexCacheState
 import com.flashcardsopensourceapp.data.local.model.catalog.CatalogBrowseIndexDeck
@@ -17,15 +20,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 private const val catalogViewModelLogTag: String = "CatalogViewModel"
 private const val catalogPrefetchDeckCount: Int = 10
-// Lets typing in search settle, so only the list the person stops on is prefetched.
-private const val catalogPrefetchDelayMillis: Long = 500L
+private const val catalogSearchDelayMillis: Long = 500L
 
 sealed interface CatalogContentUiState {
     data object Loading : CatalogContentUiState
@@ -73,6 +77,7 @@ private data class CatalogQueryInputs(
 )
 
 class CatalogViewModel(
+    private val analytics: Analytics,
     private val catalogBrowseIndexRepository: CatalogBrowseIndexRepository,
     private val catalogDeckPageRepository: CatalogDeckPageRepository,
     private val messageController: TransientMessageController,
@@ -86,6 +91,8 @@ class CatalogViewModel(
     private val refreshStatus = MutableStateFlow(value = CatalogRefreshStatus.IDLE)
     private var refreshJob: Job? = null
     private var prefetchJob: Job? = null
+    private var searchJob: Job? = null
+    private var filterJob: Job? = null
 
     private val searchableIndex = catalogBrowseIndexRepository.observeCacheState().map { cacheState ->
         when (cacheState) {
@@ -169,11 +176,37 @@ class CatalogViewModel(
     }
 
     fun updateSearchQuery(query: String) {
+        if (searchQuery.value == query) return
+        val generation = analytics.reviewTimingGeneration()
         searchQuery.value = query
+        searchJob?.cancel()
+        if (generation == null || query.isBlank()) return
+        searchJob = viewModelScope.launch {
+            delay(catalogSearchDelayMillis)
+            analytics.trackReviewTiming(AnalyticsEvent.CatalogSearched(query, currentResultCount()), generation)
+        }
+    }
+
+    private suspend fun currentResultCount(): Int {
+        return uiState.mapNotNull { state ->
+            val filter = languageSelection.value?.filter
+            if (state.searchQuery != searchQuery.value || (filter != null && state.languageFilter != filter)) {
+                return@mapNotNull null
+            }
+            (state.content as? CatalogContentUiState.Ready)?.decks?.size
+        }.first()
     }
 
     fun selectLanguageFilter(selection: CatalogLanguageSelection) {
+        val changed = selection.filter != (languageSelection.value?.filter ?: uiState.value.languageFilter)
+        val generation = analytics.reviewTimingGeneration()
         languageSelection.value = selection
+        if (!changed) return
+        filterJob?.cancel()
+        if (generation == null) return
+        filterJob = viewModelScope.launch {
+            analytics.trackReviewTiming(AnalyticsEvent.CatalogFiltered(currentResultCount()), generation)
+        }
     }
 
     private fun resolveLanguageFilter(
@@ -215,19 +248,28 @@ class CatalogViewModel(
     }
 
     fun selectSortOrder(sortOrder: CatalogSortOrder) {
+        if (this.sortOrder.value == sortOrder) return
+        val generation = analytics.reviewTimingGeneration()
         this.sortOrder.value = sortOrder
+        if (generation == null) return
+        val sort = when (sortOrder) {
+            CatalogSortOrder.RELEVANCE -> AnalyticsCatalogSort.RELEVANCE
+            CatalogSortOrder.TITLE -> AnalyticsCatalogSort.TITLE
+            CatalogSortOrder.NEWEST -> AnalyticsCatalogSort.NEWEST
+        }
+        viewModelScope.launch {
+            analytics.trackReviewTiming(AnalyticsEvent.CatalogSorted(sort, currentResultCount()), generation)
+        }
     }
 
-    /** Prepares the deck pages of the first decks [shownDecks] puts on screen. */
     fun prefetchDeckPages(shownDecks: List<CatalogBrowseIndexDeck>) {
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
-            delay(catalogPrefetchDelayMillis)
+            delay(catalogSearchDelayMillis)
             catalogDeckPageRepository.prefetchDeckPages(decks = shownDecks.take(catalogPrefetchDeckCount))
         }
     }
 
-    /** Shows the cached index at once and checks the server in the background. */
     fun revalidate() {
         if (refreshJob?.isActive == true) {
             return

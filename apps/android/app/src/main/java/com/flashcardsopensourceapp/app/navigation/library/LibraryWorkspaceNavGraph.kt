@@ -17,6 +17,8 @@ import com.flashcardsopensourceapp.app.navigation.decodeRouteText
 import com.flashcardsopensourceapp.app.navigation.maintenance.CardMaintenanceDestination
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsExportFormat
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewFilterKind
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceKind
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
@@ -173,6 +175,7 @@ internal fun NavGraphBuilder.registerLibraryWorkspaceDestinations(
                 navController.navigate(route = LibraryDeckEditorDestination.createRoute(deckId = editingDeckId))
             },
             onReviewDeck = { reviewingDeckId ->
+                appGraph.analytics.track(AnalyticsEvent.DeckReviewRequested)
                 appGraph.appHandoffCoordinator.requestReviewFilter(
                     reviewFilter = ReviewFilter.Deck(deckId = reviewingDeckId)
                 )
@@ -315,6 +318,9 @@ internal fun NavGraphBuilder.registerLibraryWorkspaceDestinations(
             tag = tag,
             uiState = uiState,
             onOpenReview = {
+                appGraph.analytics.track(
+                    AnalyticsEvent.ReviewFilterSelected(kind = AnalyticsReviewFilterKind.TAGS, screen = AnalyticsSurface.TAGS)
+                )
                 appGraph.appHandoffCoordinator.requestReviewFilter(
                     reviewFilter = makeReviewTagFilter(tagNames = listOf(tag))
                 )

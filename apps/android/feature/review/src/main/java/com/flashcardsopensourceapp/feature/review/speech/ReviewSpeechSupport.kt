@@ -13,6 +13,9 @@ import androidx.compose.runtime.setValue
 import com.flashcardsopensourceapp.core.observability.AndroidReviewSpeechFailureStage
 import com.flashcardsopensourceapp.core.observability.AndroidWarningIssueEvent
 import com.flashcardsopensourceapp.core.observability.AppObservability
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewSpeechSide
 import java.util.Locale
 import java.util.UUID
 
@@ -123,6 +126,7 @@ private val reviewSpeechLatinLanguageHeuristics = listOf(
 
 class ReviewSpeechController(
     context: Context,
+    private val analytics: Analytics,
     private val unavailableMessage: String,
     private val observability: AppObservability
 ) {
@@ -159,6 +163,11 @@ class ReviewSpeechController(
             return
         }
 
+        val requestedSide = when (side) {
+            ReviewSpeechSide.FRONT -> AnalyticsReviewSpeechSide.FRONT
+            ReviewSpeechSide.BACK -> AnalyticsReviewSpeechSide.BACK
+        }
+        analytics.track(AnalyticsEvent.ReviewSpeechRequested(requestedSide))
         val request = PendingReviewSpeechRequest(
             side = side,
             segments = segments,

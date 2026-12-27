@@ -1776,9 +1776,11 @@ sealed interface AnalyticsEvent {
         override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
     }
 
-    data class ReviewFilterSelected(val kind: AnalyticsReviewFilterKind) : AnalyticsEvent {
+    data class ReviewFilterSelected(
+        val kind: AnalyticsReviewFilterKind,
+        override val screen: AnalyticsSurface
+    ) : AnalyticsEvent {
         override val eventName: String = "review_filter_selected"
-        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
         override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
             "kind" to AnalyticsPropertyValue.Text(kind.wireValue)
         )

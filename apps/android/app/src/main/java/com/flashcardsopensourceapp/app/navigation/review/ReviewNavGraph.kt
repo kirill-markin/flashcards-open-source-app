@@ -62,6 +62,7 @@ import com.flashcardsopensourceapp.app.notifications.hasNotificationPermission
 import com.flashcardsopensourceapp.app.widget.WidgetTapDestination
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCardCreateEntryPoint
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCatalogEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNavigationEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermission
@@ -459,6 +460,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         }
                     },
                     onBrowsePublicDecks = {
+                        appGraph.analytics.track(AnalyticsEvent.CatalogOpened(AnalyticsCatalogEntryPoint.REVIEW))
                         appGraph.appHandoffCoordinator.requestLibraryNavigation(
                             target = LibraryNavigationTarget.CATALOG
                         )
