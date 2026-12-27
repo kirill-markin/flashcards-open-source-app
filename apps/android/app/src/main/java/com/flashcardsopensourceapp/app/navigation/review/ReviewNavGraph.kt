@@ -70,6 +70,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersReconcileTrigger
+import com.flashcardsopensourceapp.feature.ai.R as AiR
 import com.flashcardsopensourceapp.feature.review.LocalReviewRecentTagBadges
 import com.flashcardsopensourceapp.feature.review.LocalReviewStylePreviewAction
 import com.flashcardsopensourceapp.feature.review.NotificationPermissionPromptContinueAction
@@ -351,6 +352,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                 )
             }
 
+            val createCardPromptPrefix = stringResource(AiR.string.ai_entry_prefill_create_card)
             val stylePreviewAction: @Composable () -> Unit = { ReviewStylePreviewButton(appGraph) }
             CompositionLocalProvider(
                 LocalReviewRecentTagBadges provides appGraph.recentTagBadges,
@@ -443,7 +445,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                                 screen = AnalyticsSurface.REVIEW
                             )
                         )
-                        appGraph.appHandoffCoordinator.requestCreateCardPrefill()
+                        appGraph.appHandoffCoordinator.requestCreateCardPrefill(promptPrefix = createCardPromptPrefix)
                         navigateToAiChat(navController = navController)
                     },
                     onBrowsePublicDecks = {

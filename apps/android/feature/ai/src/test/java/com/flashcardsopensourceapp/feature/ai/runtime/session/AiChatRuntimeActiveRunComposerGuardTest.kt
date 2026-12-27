@@ -130,13 +130,15 @@ class AiChatRuntimeActiveRunComposerGuardTest {
 
         assertEquals(AiComposerPhase.RUNNING, runtime.state.value.composerPhase)
 
-        val didApplyPrefill = runtime.applyEntryPrefill(prefill = AiEntryPrefill.CreateCard)
+        val promptPrefix = "Aide-moi à créer une carte sur"
+        val prefill = AiEntryPrefill.CreateCard(promptPrefix = "$promptPrefix  ")
+        val didApplyPrefill = runtime.applyEntryPrefill(prefill = prefill)
         runtime.sendMessage()
         advanceUntilIdle()
 
         val firstPrefill = runtime.state.value
         val firstVersion = requireNotNull(firstPrefill.createCardPrefillVersion)
-        val prompt = "Help me create a card about "
+        val prompt = "$promptPrefix "
         assertTrue(didApplyPrefill)
         assertEquals(prompt, firstPrefill.draftMessage)
         assertEquals("run-1", firstPrefill.activeRun?.runId)
@@ -146,7 +148,7 @@ class AiChatRuntimeActiveRunComposerGuardTest {
         runtime.acknowledgeComposerFocusRequest(version = firstVersion)
         assertNull(runtime.state.value.pendingComposerFocusRequestVersion)
         firstPrefill.composerSelection.save(sessionId = "session-1", text = prompt, range = TextRange(3))
-        assertTrue(runtime.applyEntryPrefill(prefill = AiEntryPrefill.CreateCard))
+        assertTrue(runtime.applyEntryPrefill(prefill = prefill))
         val secondPrefill = runtime.state.value
         val secondVersion = requireNotNull(secondPrefill.createCardPrefillVersion)
         assertTrue(secondVersion > firstVersion)
