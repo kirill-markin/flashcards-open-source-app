@@ -93,11 +93,17 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unexpected user activity query error.";
 }
 
-function restoreAgentFilters(current: DataTableState, params: URLSearchParams): DataTableState {
+function readPartialCallId(userId: string): string | null {
+  const saved: { userId: string; contains: string } | undefined = window.history.state?.activityPartialCall;
+  return saved?.userId === userId && typeof saved.contains === "string" && !isUuid(saved.contains)
+    ? saved.contains : null;
+}
+
+function restoreAgentFilters(current: DataTableState, params: URLSearchParams, partialCallId: string | null): DataTableState {
   const selected = params.getAll("agent-surface");
   const values = [...agentSurfaces, ""].filter((value) => selected.includes(value));
   const id = params.get("agent-call");
-  const callId = id !== null && isUuid(id) ? id : null;
+  const callId = id !== null && isUuid(id) ? id : partialCallId;
   const surface = current.filters.surface;
   const call = current.filters.callId;
   const previous = surface?.kind === "enum" ? surface.values : [];
@@ -119,7 +125,7 @@ export function ActivityTab(props: Readonly<{
   const [loadState, setLoadState] = useState<DataTableLoadState<ActivityPageResult>>({ status: "loading" });
   const [revision, setRevision] = useState<number>(0);
   const [tableState, setTableState] = useState<DataTableState>(() =>
-    restoreAgentFilters(emptyDataTableState, new URLSearchParams(window.location.search)));
+    restoreAgentFilters(emptyDataTableState, new URLSearchParams(window.location.search), readPartialCallId(userId)));
   const activityColumns = useMemo(() => buildActivityColumns(onNavigate, (id) => {
     setTableState(withDataTableFilter(emptyDataTableState, "callId", { kind: "text", contains: id }));
   }), [onNavigate]);
@@ -127,12 +133,23 @@ export function ActivityTab(props: Readonly<{
   const [enumOptionsRevision, setEnumOptionsRevision] = useState<number>(0);
   const initialTableState = useRef(tableState);
 
+  // Clicking the tab pushes a fresh entry without firing popstate, but keeps this component mounted.
+  const [wasActive, setWasActive] = useState(props.isActive);
+  if (wasActive !== props.isActive) {
+    setWasActive(props.isActive);
+    const call = tableState.filters.callId;
+    if (props.isActive && call?.kind === "text" && !isUuid(call.contains) && readPartialCallId(userId) === null) {
+      setTableState(withDataTableFilter(tableState, "callId", null));
+    }
+  }
+
   useEffect(() => {
     function restoreHistoryEntry(): void {
       const route = parseAdminRoute(window.location.pathname);
       if (route.kind !== "user" || route.userId !== userId || route.tab !== "activity") return;
       const params = new URLSearchParams(window.location.search);
-      setTableState((current) => restoreAgentFilters(current, params));
+      const partialCallId = readPartialCallId(userId);
+      setTableState((current) => restoreAgentFilters(current, params, partialCallId));
     }
 
     // Restore even while hidden, before the router reactivates this tab.
@@ -149,9 +166,14 @@ export function ActivityTab(props: Readonly<{
     if (surface?.kind === "enum") {
       for (const value of surface.values) url.searchParams.append("agent-surface", value);
     }
-    if (callId?.kind === "text" && isUuid(callId.contains)) url.searchParams.set("agent-call", callId.contains);
-    window.history.replaceState(null, "", url);
-  }, [props.isActive, tableState.filters]);
+    const state: Record<string, unknown> = { ...window.history.state };
+    delete state.activityPartialCall;
+    if (callId?.kind === "text") {
+      if (isUuid(callId.contains)) url.searchParams.set("agent-call", callId.contains);
+      else state.activityPartialCall = { userId, contains: callId.contains };
+    }
+    window.history.replaceState(Object.keys(state).length === 0 ? null : state, "", url);
+  }, [props.isActive, tableState.filters, userId]);
 
   // Blind to the table state, so neither a table change nor the clamp re-request asks for them again.
   useEffect(() => {
