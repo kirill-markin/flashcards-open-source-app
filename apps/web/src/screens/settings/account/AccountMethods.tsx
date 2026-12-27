@@ -153,38 +153,38 @@ export function AccountMethods(): ReactElement {
   function reauthenticate(provider: AccountProvider): void {
     if (methods === null || operation === null || userId === null) return;
     const csrfToken = methods.csrfToken;
-    track({ name: "auth_method_selected", method: provider, screen: "settings" });
+    track({ name: "auth_method_selected", method: provider, screen: "settings_account" });
     void run(async (signal) => {
       const started = await beginProviderMethod(provider, csrfToken, null, null,
         getAppConfig().appBaseUrl + "/settings/account-status", signal);
       if (signal.aborted) return;
       storePendingMethod({ userId, operation, csrfToken, phase: "reauth", provider, baseline: methods.methods, expiresAt: started.expiresAt });
-      track({ name: "auth_provider_requested", method: provider, screen: "settings" });
+      track({ name: "auth_provider_requested", method: provider, screen: "settings_account" });
       window.location.assign(started.authorizationUrl);
     });
   }
   function requestEmail(): void {
     if (methods === null) return;
     const csrfToken = methods.csrfToken;
-    track({ name: "auth_method_selected", method: "email", screen: "settings" });
+    track({ name: "auth_method_selected", method: "email", screen: "settings_account" });
     setCode("");
     void run(async (signal) => {
       const started = await beginEmailMethod(csrfToken, signal, (outcome) => {
-        if (!signal.aborted) track({ name: "auth_code_request_finished", method: "email", screen: "settings", action: "initial", outcome });
+        if (!signal.aborted) track({ name: "auth_code_request_finished", method: "email", screen: "settings_account", action: "initial", outcome });
       });
       if (signal.aborted) return;
       setChallenge({ ...started, csrfToken });
-      track({ name: "auth_code_form_shown", method: "email", screen: "settings" });
+      track({ name: "auth_code_form_shown", method: "email", screen: "settings_account" });
     });
   }
   function verifyEmail(): void {
     if (challenge === null || challenge.expiresAt <= Date.now()) { setError("AUTH_ATTEMPT_RESTART_REQUIRED"); return; }
     const current = challenge;
     setChallenge(null); setCode("");
-    track({ name: "auth_code_submitted", method: "email", screen: "settings" });
+    track({ name: "auth_code_submitted", method: "email", screen: "settings_account" });
     void run(async (signal) => {
       const accepted = await completeEmailMethod(current.csrfToken, current.attempt, code, signal, (outcome) => {
-        if (!signal.aborted) track({ name: "auth_code_verification_finished", method: "email", screen: "settings", outcome });
+        if (!signal.aborted) track({ name: "auth_code_verification_finished", method: "email", screen: "settings_account", outcome });
       });
       if (signal.aborted) return;
       setProof({ value: accepted.proof, expiresAt: accepted.expiresAt });
@@ -207,7 +207,7 @@ export function AccountMethods(): ReactElement {
           getAppConfig().appBaseUrl + "/settings/account-status#status=account_method_completed", signal);
         if (signal.aborted) return;
         storePendingMethod({ userId, operation: selected, csrfToken: methods.csrfToken, phase: "mutation", provider: selected.provider, baseline: methods.methods, expiresAt: started.expiresAt });
-        track({ name: "auth_provider_requested", method: selected.provider, screen: "settings" });
+        track({ name: "auth_provider_requested", method: selected.provider, screen: "settings_account" });
         window.location.assign(started.authorizationUrl);
       }
     });

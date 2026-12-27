@@ -144,19 +144,19 @@ export function AccountConnection(props: Readonly<{ userId: string | null; metho
   function provider(provider: AccountProvider): void {
     if (pending === null) return;
     const current = pending;
-    track({ name: "auth_method_selected", method: provider, screen: "settings" });
+    track({ name: "auth_method_selected", method: provider, screen: "settings_account" });
     void run(async (signal) => {
       if (current.phase === "source") {
         const result = await beginProviderMethod(provider, current.csrfToken, null, null, accountConnectionReturnUrl(), signal);
         if (signal.aborted) return;
         save({ ...current, expiresAt: result.expiresAt });
-        track({ name: "auth_provider_requested", method: provider, screen: "settings" }); window.location.assign(result.authorizationUrl);
+        track({ name: "auth_provider_requested", method: provider, screen: "settings_account" }); window.location.assign(result.authorizationUrl);
       } else if (current.phase === "operation") {
         const result = await accountConnection(current.csrfToken, { action: "provider_begin", operation: current.operation, provider,
           codeChallenge: null, redirectUri: accountConnectionReturnUrl() }, signal);
         if (signal.aborted) return;
         if (result.status !== "provider_required") throw new AccountMethodError("AUTH_COMPLETION_INVALID");
-        track({ name: "auth_provider_requested", method: provider, screen: "settings" });
+        track({ name: "auth_provider_requested", method: provider, screen: "settings_account" });
         window.location.assign(connectionProviderUrl(result.authorizationUrl, provider));
       }
     });
@@ -164,11 +164,11 @@ export function AccountConnection(props: Readonly<{ userId: string | null; metho
   function sendEmail(): void {
     if (pending === null) return;
     const current = pending;
-    track({ name: "auth_method_selected", method: "email", screen: "settings" });
+    track({ name: "auth_method_selected", method: "email", screen: "settings_account" });
     void run(async (signal) => {
       if (current.phase === "source") {
         const result = await beginEmailMethod(current.csrfToken, signal, (outcome) => {
-          if (!signal.aborted) track({ name: "auth_code_request_finished", method: "email", screen: "settings", action: "initial", outcome });
+          if (!signal.aborted) track({ name: "auth_code_request_finished", method: "email", screen: "settings_account", action: "initial", outcome });
         });
         if (!signal.aborted) { setChallenge({ kind: "source", attempt: result.attempt, email: result.email }); setCode(""); }
       } else if (current.phase === "operation") await receive(await accountConnection(current.csrfToken, { action: "email_send", operation: current.operation, email }, signal), current, signal);
@@ -178,12 +178,12 @@ export function AccountConnection(props: Readonly<{ userId: string | null; metho
     if (pending === null || challenge === null) return;
     const current = pending; const requested = challenge;
     if (locked) return;
-    track({ name: "auth_code_submitted", method: "email", screen: "settings" });
+    track({ name: "auth_code_submitted", method: "email", screen: "settings_account" });
     setChallenge(null);
     void run(async (signal) => {
       if (requested.kind === "source") {
         const result = await completeEmailMethod(current.csrfToken, requested.attempt, code, signal, (outcome) => {
-          if (!signal.aborted) track({ name: "auth_code_verification_finished", method: "email", screen: "settings", outcome });
+          if (!signal.aborted) track({ name: "auth_code_verification_finished", method: "email", screen: "settings_account", outcome });
         });
         if (!signal.aborted) await receive(await accountConnection(current.csrfToken, { action: "begin", capability: "canonical-account-v1",
           sourceCompletion: result.proof.completion }, signal), current, signal);
