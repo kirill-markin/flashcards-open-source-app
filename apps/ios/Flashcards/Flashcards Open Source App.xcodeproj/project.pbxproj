@@ -99,6 +99,7 @@
 			membershipExceptions = (
 				AI/Runtime/AIChatFailureDiagnostics.swift,
 				AISettingsLocalizationTable.swift,
+				Analytics/AppleAdsAttribution.swift,
 				Analytics/AnalyticsClient.swift,
 				Analytics/AnalyticsEvent.swift,
 				Analytics/AnalyticsIdentity.swift,

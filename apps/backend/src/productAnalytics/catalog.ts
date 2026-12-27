@@ -772,6 +772,11 @@ const appInteraction = {
   requiresScreen: false,
   properties: {},
 } as const;
+const appleAdsDateProperty = {
+  kind: "string",
+  pattern: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/u,
+  optional: true,
+} as const;
 const importSourceProperty = {
   kind: "enum",
   values: [
@@ -873,6 +878,40 @@ export const productAnalyticsEventCatalog = {
     validateEvent: (_screen, properties, platform) => properties.surface === "ai_chat"
       ? platform !== "agent" && properties.connection_id === undefined && properties.plugin === undefined
       : platform === "agent",
+  },
+  apple_ads_attribution: {
+    ...appInteraction,
+    properties: {
+      result: { kind: "enum", values: [
+        "matched", "unmatched", "test", "token_error", "network_error", "http_error", "invalid_response",
+      ] },
+      http_status: { kind: "nonNegativeInteger", optional: true },
+      org_id: { kind: "nonNegativeInteger", optional: true },
+      campaign_id: { kind: "nonNegativeInteger", optional: true },
+      ad_group_id: { kind: "nonNegativeInteger", optional: true },
+      keyword_id: { kind: "nonNegativeInteger", optional: true },
+      ad_id: { kind: "nonNegativeInteger", optional: true },
+      storefront: { kind: "string", pattern: /^[A-Z]{2}$/, optional: true },
+      claim_type: { kind: "enum", values: ["Click", "Impression"], optional: true },
+      conversion_type: { kind: "enum", values: ["Download", "Redownload", "PreOrder"], optional: true },
+      placement: { kind: "string", pattern: /^APPSTORE_[A-Z_]{1,48}$/, optional: true },
+      click_date: appleAdsDateProperty,
+      impression_date: appleAdsDateProperty,
+    },
+    validateEvent: (_screen, { result, http_status, ...attribution }, platform) => {
+      if (platform !== "ios") {
+        return false;
+      }
+      if (result === "matched") {
+        return attribution.campaign_id !== undefined && http_status === undefined;
+      }
+      if (Object.keys(attribution).length !== 0) {
+        return false;
+      }
+      return result === "http_error"
+        ? typeof http_status === "number" && http_status >= 100 && http_status <= 599 && http_status !== 200
+        : http_status === undefined;
+    },
   },
   app_opened: {
     serverOnly: false,

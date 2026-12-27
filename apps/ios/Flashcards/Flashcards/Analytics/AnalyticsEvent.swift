@@ -17,6 +17,7 @@ enum AnalyticsFirstReviewOnboardingSource: String, Sendable, Equatable {
 enum AnalyticsEvent: Sendable, Equatable {
     case firstReviewOnboardingCompleted(source: AnalyticsFirstReviewOnboardingSource)
     case firstReviewOnboardingReset
+    case appleAdsAttribution(AppleAdsAttribution)
     case appOpened(launchType: AnalyticsLaunchType)
     /// `reviewPromptConfigVersion` is set only on a prompt chosen by the after-review prompt walk.
     case screenViewed(screen: AnalyticsSurface, reviewPromptConfigVersion: String?)
@@ -986,6 +987,8 @@ extension AnalyticsEvent {
             return "first_review_onboarding_completed"
         case .firstReviewOnboardingReset:
             return "first_review_onboarding_reset"
+        case .appleAdsAttribution:
+            return "apple_ads_attribution"
         case .appOpened:
             return "app_opened"
         case .screenViewed:
@@ -1269,6 +1272,8 @@ extension AnalyticsEvent {
             return ["source": .string(source.rawValue)]
         case .firstReviewOnboardingReset:
             return [:]
+        case .appleAdsAttribution(let result):
+            return result.properties
         case .appOpened(let launchType):
             return ["launch_type": .string(launchType.rawValue)]
         case .screenViewed(_, let reviewPromptConfigVersion):
