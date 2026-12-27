@@ -318,6 +318,7 @@ export const analyticsFilterFieldsByArea: Readonly<
   "study-depth": studyDepthAnalyticsFilterFields,
   audience: userScopedAnalyticsFilterFields,
   "ai-usage": aiUsageAnalyticsFilterFields,
+  mcp: ["dateRange", "comparisonDateRange"],
   "agent-activity": ["dateRange", "users", "eventPlatforms", "minimumEventCounts", "connectionCountries", "appUiLanguages"],
 };
 
@@ -600,6 +601,9 @@ const analyticsFilterFieldExplanationOverridesByArea: Readonly<
   "study-depth": studyDepthAnalyticsFilterFieldExplanations,
   audience: audienceAnalyticsFilterFieldExplanations,
   "ai-usage": aiUsageAnalyticsFilterFieldExplanations,
+  mcp: {
+    comparisonDateRange: "Applies the same MCP filters to range B. Charts pair the first day, week or month in each range, then the second and so on. Edge periods include only selected UTC days.",
+  },
   "agent-activity": {
     eventPlatforms: "MCP and REST use Agent API. In-app AI uses the recorded app platform or Unresolved. The coverage table uses each action’s own platform.",
   },
@@ -652,6 +656,7 @@ const analyticsFilterFieldLabelOverridesByArea: Readonly<
   audience: {},
   "ai-usage": aiUsageAnalyticsFilterFieldLabels,
   "agent-activity": {},
+  mcp: { dateRange: "Date range of tool calls" },
 };
 
 /** What one filter is called in one area, for the reason the explanation accessor above exists. */

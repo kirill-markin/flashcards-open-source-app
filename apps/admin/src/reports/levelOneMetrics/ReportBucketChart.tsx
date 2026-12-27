@@ -24,6 +24,7 @@ export type ReportComparison<Report> = Readonly<{
 
 export function ReportBucketChart<Report>(props: Readonly<{
   primary: ReportRangeLoad<Report>;
+  plotWidth?: number;
   comparison: ReportComparison<Report> | null;
   buildRange: (report: Report, annotationNotes: ReadonlyArray<ChartNote>) => ReportBucketRange;
   annotationTargets: ReadonlyArray<ChartAnnotationTargetKey>;
@@ -43,6 +44,7 @@ export function ReportBucketChart<Report>(props: Readonly<{
   const dialogTitleId = useId();
   const { tooltipState, tooltipHandlers } = useChartTooltip();
   const { primary, comparison, buildRange, annotationTargets, buildComparisonPresentation, period, yLabel, showZeroLine, sharedPeak } = props;
+  const { plotWidth } = props;
   const primaryState = primary.state;
   const comparisonState = comparison?.load.state;
   const annotations = useChartAnnotations();
@@ -74,6 +76,7 @@ export function ReportBucketChart<Report>(props: Readonly<{
     };
     renderReportBucketChart({
       svgElement: chartRef.current,
+      plotWidth,
       primary: rangeA,
       comparison: rangeB,
       comparisonDetails,
@@ -85,7 +88,7 @@ export function ReportBucketChart<Report>(props: Readonly<{
       tooltipHandlers,
     });
     return () => { if (dialog?.open === true) dialog.close(); };
-  }, [rangeA, rangeB, notes, period, presentComparison, yLabel, showZeroLine, sharedPeak, tooltipHandlers]);
+  }, [rangeA, rangeB, notes, period, plotWidth, presentComparison, yLabel, showZeroLine, sharedPeak, tooltipHandlers]);
 
   return (
     <>
@@ -123,7 +126,7 @@ export function ReportBucketChart<Report>(props: Readonly<{
               {rangeA === null ? (
                 <ChartLoadingPlaceholder viewBoxWidth={chartWidth} viewBoxHeight={stackedChartHeight} label={`Loading ${props.title}…`} />
               ) : (
-                <ChartAreaWithNote viewBoxWidth={chartWidth} viewBoxHeight={stackedChartHeight} note={props.emptyNote}>
+                <ChartAreaWithNote viewBoxWidth={plotWidth ?? chartWidth} viewBoxHeight={stackedChartHeight} note={props.emptyNote}>
                   <svg ref={chartRef} role="group" aria-label={`${props.title}: ${props.metaLabel}${rangeB === null ? "" : ", paired by position in each range"}`} />
                 </ChartAreaWithNote>
               )}

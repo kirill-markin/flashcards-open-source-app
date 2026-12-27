@@ -77,6 +77,8 @@ export function buildAgentCallRowsSql(actorCondition: string): string {
         OR e.event_properties ?| ARRAY['sql_operation', 'sql_resource']
       THEN COALESCE(e.event_properties ->> 'sql_operation', 'unknown') || ' · ' ||
         COALESCE(e.event_properties ->> 'sql_resource', 'unknown') END AS sql,
+    e.event_properties ->> 'sql_operation' AS sql_operation,
+    e.event_properties ->> 'sql_resource' AS sql_resource,
     NULLIF(e.event_properties ->> 'guide_topic', '') AS guide
   FROM analytics.product_events_resolved AS e
   WHERE e.event_name IN ('mcp_tool_called', 'agent_tool_called')
