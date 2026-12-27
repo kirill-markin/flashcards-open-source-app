@@ -55,7 +55,7 @@
     <string name="settings_share_app_chooser_title">Share Nibomo</string>
     <string name="settings_share_app_text">Study with Nibomo. Your cards stay available across iOS, Android, and the web.</string>
     <string name="settings_root_test_title">Test</string>
-    <string name="settings_root_test_summary">3 items</string>
+    <string name="settings_root_test_summary">Previews and diagnostics</string>
     <string name="settings_review_reminders_title">Notifications</string>
     <string name="settings_review_reminders_summary">Study notifications on this device</string>
     <string name="settings_review_animations_title">Review Animations</string>
@@ -171,6 +171,27 @@
     <string name="settings_test_mode_enabled_message">Test version enabled.</string>
     <string name="settings_test_mode_disabled_message">Test version disabled.</string>
     <string name="settings_test_title">Test</string>
+    <string name="settings_test_previews">Previews</string>
+    <string name="settings_test_ai_chat">AI Chat</string>
+    <string name="settings_test_styles">Styles</string>
+    <string name="settings_test_one_left">One message left</string>
+    <string name="settings_test_guest_limit">Guest limit reached · Sign in</string>
+    <string name="settings_test_free_limit">Free account limit reached · Upgrade</string>
+    <string name="settings_test_premium_limit">Premium limit reached · Other options</string>
+    <string name="settings_test_cards_created">5+ cards created · Premium hint</string>
+    <string name="settings_test_with_trial">With a free trial</string>
+    <string name="settings_test_without_trial">Without a trial</string>
+    <string name="settings_test_styles_upgrade">Upgrade after buying lifetime styles</string>
+    <string name="settings_test_subscription">Active subscription</string>
+    <string name="settings_test_active_style">Five-minute preview</string>
+    <string name="settings_test_expired_style">Preview ended</string>
+    <string name="settings_test_buy_style">One-time purchase</string>
+    <string name="settings_test_hard_reminder">How to use “Hard”</string>
+    <string name="settings_test_notification_dialog">Notifications · Permission dialog</string>
+    <string name="settings_test_notification_settings">Notifications · Open settings</string>
+    <string name="settings_test_guest_sign_in">Guest sign-in</string>
+    <string name="settings_test_draft">Make five cards about the solar system.</string>
+    <string name="settings_test_notice">This is a preview. Nothing will change.</string>
     <string name="settings_test_tools_section">Tools</string>
     <string name="settings_test_animations_title">Animations</string>
     <string name="settings_test_technical_error_title">Technical error dialog</string>
@@ -806,8 +827,6 @@
         <item quantity="one">%d hour</item>
         <item quantity="other">%d hours</item>
     </plurals>
-    <string name="settings_premium_preview">Preview Premium</string>
-    <string name="settings_ai_limit_preview">Preview AI message limit</string>
     <string name="settings_theme_title">Theme</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_light">Light</string>
