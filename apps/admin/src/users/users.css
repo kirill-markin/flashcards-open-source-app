@@ -140,8 +140,19 @@
   font-weight: 700;
 }
 
-.users-generated {
+.users-generated,
+.users-funnel-progress {
   min-width: min(270px, 100%);
+}
+
+.users-funnel-progress.stale {
+  color: var(--accent-strong);
+  border-color: currentColor;
+}
+
+.users-filters .filter-menu-button.active {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
 }
 
 .users-filters .filter-status {
