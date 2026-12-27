@@ -201,6 +201,12 @@ final class AppNavigationModel {
         self.canPresentAICompanion && self.isAICompanionPresented
     }
 
+    /// The side chat's History covers its live chat.
+    var isAICompanionHistoryOpen: Bool {
+        guard case .history? = self.aiCompanionPath.first else { return false }
+        return true
+    }
+
     var isAIChatVisible: Bool {
         self.selectedTab == .ai || self.isAICompanionVisible
     }

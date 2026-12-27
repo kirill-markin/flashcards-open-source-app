@@ -22,7 +22,26 @@ def check_startup(architecture: str, node_arch: str, layer: Path, manifest: dict
         original_abi: dict[str, str], memory: int, deadline: int) -> None:
     with tempfile.TemporaryDirectory(prefix="lambda-startup-") as temporary:
         handler = Path(temporary) / "index.js"
-        handler.write_text("exports.handler = async () => ({version:process.version,arch:process.arch,execPath:process.execPath,args:process.execArgv,entrypoint:process.argv[1],modules:process.versions.modules,napi:process.versions.napi});")
+        handler.write_text("""\
+const { once } = require("node:events");
+const { Worker } = require("node:worker_threads");
+
+exports.handler = async () => {
+  const worker = new Worker(`
+    const assert = require("node:assert/strict");
+    const { parentPort } = require("node:worker_threads");
+    assert.equal(process.env.NIBOMO_NODE_RUNTIME_ID, undefined);
+    assert.ok(require.cache["/opt/nibomo-node/verify.cjs"]);
+    parentPort.postMessage("ready");
+  `, { eval: true, env: { TZ: "UTC" } });
+  const [workerResult] = await once(worker, "message");
+  return {
+    version: process.version, arch: process.arch, execPath: process.execPath,
+    args: process.execArgv, entrypoint: process.argv[1], modules: process.versions.modules,
+    napi: process.versions.napi, workerResult,
+  };
+};
+""")
         scratch = Path(temporary) / "scratch"
         scratch.mkdir(mode=0o700)
         container = docker(["run", "--detach", "--read-only", "--user", f"{os.getuid()}:{os.getgid()}",
@@ -49,6 +68,8 @@ def check_startup(architecture: str, node_arch: str, layer: Path, manifest: dict
                         raise
                     time.sleep(0.1)
             elapsed = time.monotonic() - started
+            if result.get("workerResult") != "ready":
+                raise AssertionError(f"Node Worker with scrubbed environment failed to start: {result}")
             if result.get("version") != manifest["version"] or result.get("arch") != node_arch:
                 raise AssertionError(f"AWS runtime did not execute patched Node: {result}")
             if result.get("execPath") != f"/tmp/nibomo-node-{manifest['sha256']}/node":

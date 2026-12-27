@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// A section beside the AI side chat. Every section uses this one layout, so the pane, its width and its divider match
-/// everywhere; native edge bars keep their outer bounds and regular-width content reserves the chat's space.
+/// A section beside the AI side chat. Every section uses this one layout, so the pane and its width match everywhere;
+/// native edge bars keep their outer bounds and regular-width content reserves the chat's space.
 struct AICompanionColumns<Content: View>: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
