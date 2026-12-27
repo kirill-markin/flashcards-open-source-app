@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { validateIanaTimeZone } from "../progress/timeZone";
+import { agentClients, agentPlugins } from "./agentClient";
 
 // The product analytics contract. Every client mirrors this file by hand and the server
 // rejects anything that is not declared here, which is what keeps event_properties free of
@@ -824,7 +825,55 @@ function isReviewTimingControl(
   return screen === "settings_practice" && practiceTimingFields.some((value) => value === field);
 }
 
+// Keep the runtime inventory independent of the tool registry. The catalog is also
+// loaded by entrypoints that cannot load chat, MCP or their dependencies.
+export const agentToolNames = [
+  "list_workspaces", "get_guide", "get_usage_limits", "upload_media",
+  "sql_query", "sql_execute", "next_review_card", "reveal_answer", "submit_review",
+  "bash", "view_file", "add_generated_image_to_card", "search_web", "find_web_images",
+  "sandbox_sql_query", "sandbox_sql_execute", "sql_batch_status", "sandbox_anki_import",
+  "unknown",
+] as const;
+
+const agentToolProperties = {
+  tool: { kind: "enum", values: agentToolNames },
+  client: { kind: "enum", values: agentClients },
+  outcome: { kind: "enum", values: ["success", "error", "refused", "unknown"] },
+  plugin: { kind: "enum", values: agentPlugins, optional: true },
+  connection_id: { kind: "string", pattern: productAnalyticsUuidPattern, optional: true },
+  transport_request_id: { kind: "string", pattern: productAnalyticsUuidPattern, optional: true },
+  duration_ms: { kind: "nonNegativeInteger", optional: true },
+  error_code: { kind: "string", pattern: /^(?:[A-Z][A-Z0-9_]{0,95}|-32[0-9]{3})$/u, optional: true },
+  sql_operation: {
+    kind: "enum", values: ["select", "show_tables", "describe", "insert", "update", "delete", "batch", "unknown"], optional: true,
+  },
+  sql_resource: { kind: "enum", values: ["workspace", "cards", "decks", "review_events"], optional: true },
+  row_count: { kind: "nonNegativeInteger", optional: true },
+  guide_topic: {
+    kind: "enum",
+    values: [
+      "study", "sql_dialect", "card_authoring", "bulk_authoring", "review_flow",
+      "card_images", "product_capabilities", "app_help",
+    ],
+    optional: true,
+  },
+} as const satisfies Readonly<Record<string, ProductAnalyticsPropertySpec>>;
+
 export const productAnalyticsEventCatalog = {
+  mcp_tool_called: {
+    serverOnly: true,
+    requiresScreen: false,
+    properties: { ...agentToolProperties, surface: { kind: "enum", values: ["mcp"] } },
+    validateEvent: (_screen, _properties, platform) => platform === "agent",
+  },
+  agent_tool_called: {
+    serverOnly: true,
+    requiresScreen: false,
+    properties: { ...agentToolProperties, surface: { kind: "enum", values: ["agent_rest", "ai_chat"] } },
+    validateEvent: (_screen, properties, platform) => properties.surface === "ai_chat"
+      ? platform !== "agent" && properties.connection_id === undefined && properties.plugin === undefined
+      : platform === "agent",
+  },
   app_opened: {
     serverOnly: false,
     requiresScreen: false,

@@ -124,7 +124,7 @@ export async function emitPostCommitFactEvents<Fact>(
     }
 
     const chunk = facts.slice(chunkStart, chunkStart + postCommitFactEmitChunkSize);
-    const outcome = await emitServerDerivedProductAnalyticsEvents(chunk.map(toEvent));
+    const outcome = await emitServerDerivedProductAnalyticsEvents(chunk.map(toEvent), budget.transportDeadlineAtMs);
     if (outcome === "dropped") {
       return {
         status: "aborted",

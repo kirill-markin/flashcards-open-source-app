@@ -33,6 +33,7 @@ import type {
   productAnalyticsEventCatalog,
 } from "../catalog";
 import { productAnalyticsMaxEventAgeMs } from "../validation";
+import { drainAgentToolEffects, getAgentToolEffect, type AgentToolEffect } from "./agentToolCalls";
 import { setCardAdditionWriterInExecutor } from "./cardAdditions";
 import {
   createPostCommitAnalyticsBudget,
@@ -104,7 +105,8 @@ export type ContentWrite = Readonly<{
 // cannot key it. The other two actions deliberately keep their entity-only key: see
 // toContentWriteEvent.
 type CollectedContentWrite =
-  | (ContentWrite & Readonly<{ action: "created" | "deleted" }>)
+  | (ContentWrite & Readonly<{ action: "created"; toolEffect: AgentToolEffect | null }>)
+  | (ContentWrite & Readonly<{ action: "deleted" }>)
   | (ContentWrite & Readonly<{ action: "updated"; operationId: string }>);
 
 const contentWriteEventNames: Readonly<
@@ -157,7 +159,11 @@ export function collectContentCreation(
   executor: DatabaseExecutor,
   write: ContentWrite,
 ): void {
-  collectPostCommitFact(collectedContentWrites, executor, { ...write, action: "created" });
+  collectPostCommitFact(collectedContentWrites, executor, {
+    ...write,
+    action: "created",
+    toolEffect: write.entityType === "card" ? getAgentToolEffect() : null,
+  });
 }
 
 /**
@@ -564,6 +570,7 @@ function toContentWriteEvent(
   source: ContentCreationSource | null,
 ): ServerDerivedProductAnalyticsEvent {
   const eventName = contentWriteEventNames[write.entityType][write.action];
+  const toolEffect = write.action === "created" ? write.toolEffect : null;
   return {
     // A creation and a deletion are keyed on the row id alone, under an event name that already
     // separates them. There is only ever one creation and one first tombstone per row, so any path
@@ -587,6 +594,7 @@ function toContentWriteEvent(
       write.action === "updated" ? [write.entityId, write.operationId] : [write.entityId],
     ),
     eventName,
+    requestId: toolEffect?.requestId ?? null,
     occurredAt: resolveContentWriteOccurredAt(write.clientUpdatedAt, recordedAt),
     // The server clock, read once in Node after the product transaction committed and shared by
     // every event of one drain. It is deliberately not the same instant as
@@ -608,11 +616,7 @@ function toContentWriteEvent(
     // no account's authoritative id is ever a merged-away guest user id.
     userId: actorUserId,
     subjectUserId: actorUserId,
-    // The guest session behind the write is an auth-layer value this path never sees; the caller
-    // names the acting user and nothing else. A guest's rows are still identifiable as one actor
-    // through subject_user_id above, so what is lost here is the guest/account split on the row
-    // itself, not the attribution.
-    guestSessionId: null,
+    guestSessionId: toolEffect?.guestSessionId ?? null,
     workspaceId: write.workspaceId,
     anonymousId: null,
     // The platform of the replica that wrote the row: named by the transaction that ensured that
@@ -847,7 +851,8 @@ async function runTransactionReportingContentWrites<Result>(
       }
 
       if (collected !== undefined) {
-        await emitCollectedContentWrites(executor, collected, actorUserId, budget);
+        await drainAgentToolEffects(budget, (sharedBudget) =>
+          emitCollectedContentWrites(executor, collected, actorUserId, sharedBudget));
       }
     },
   );

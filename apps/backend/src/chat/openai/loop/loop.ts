@@ -150,6 +150,7 @@ export type StartOpenAILoopParams = Readonly<{
   clientDeviceType: ProductAnalyticsDeviceType | null;
   tierAtCall: EntitlementTier;
   initiatingAuthIsSignedIn: boolean;
+  initiatingGuestSessionId: string | null;
   userOpenAIApiKey: UserOpenAIApiKey | null;
   modelId: ChatRuntimeModelId;
   reasoningEffort: ChatRuntimeReasoningEffort;
@@ -626,6 +627,7 @@ async function runLoopWithDeps(
         clientOsName: params.clientOsName,
         clientDeviceType: params.clientDeviceType,
         initiatingAuthIsSignedIn: params.initiatingAuthIsSignedIn,
+        initiatingGuestSessionId: params.initiatingGuestSessionId,
         userOpenAIApiKey: params.userOpenAIApiKey,
         aiConsentId: params.aiConsentId ?? null,
         onExecutionPhaseChanged: params.onExecutionPhaseChanged,

@@ -246,6 +246,7 @@ async function claimAndRunChatWorkerEvent(
     clientDeviceType: claimedRun.clientDeviceType,
     tierAtCall,
     initiatingAuthIsSignedIn: claimedRun.initiatingAuthIsSignedIn,
+    initiatingGuestSessionId: claimedRun.initiatingGuestSessionId,
     diagnostics: claimedRun.diagnostics,
     getRemainingTimeInMillis: executionContext.getRemainingTimeInMillis,
   });

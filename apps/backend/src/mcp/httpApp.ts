@@ -24,17 +24,28 @@
 import { type Context, Hono } from "hono";
 import type { ApiGatewayRequestContext, ApiGatewayRequestContextV2, LambdaContext } from "hono/aws-lambda";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { MAX_BATCH_SIZE } from "@modelcontextprotocol/sdk/server/requestBody.js";
+import {
+  CancelledNotificationSchema,
+  isJSONRPCNotification,
+  isJSONRPCRequest,
+  type JSONRPCRequest,
+  type RequestId,
+} from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { getAuthConfig } from "../auth/config";
 import { authenticateMcpBearerToken } from "../auth/mcpTokens";
-import { createMcpServer, getMcpServerInfo, type McpToolOutcome } from "./server";
+import { createMcpServer, getMcpServerInfo, type McpRequestTelemetryChannel } from "./server";
+import type { McpToolOutcome } from "../observability/sentry/events/operations";
+import { classifyAgentRequest } from "../productAnalytics/agentClient";
+import { runWithAgentToolCallBatch } from "../productAnalytics/serverFacts/agentToolCalls";
 import { handleModernMcpRequest, usesModernMcpTransport, type ModernMcpAdapter } from "./modernTransport";
 import { nativeImageUploadAdapter } from "./nativeImageUpload";
 import { MAX_MCP_REQUEST_BODY_BYTES } from "./requestLimits";
 import {
   inspectMcpRequestBody,
+  inspectMcpToolAttempts,
   normalizeMcpTelemetryValue,
-  readCallToolNameFromPayload,
   runWithMcpRequestId,
 } from "./requestTelemetry";
 import { HttpError } from "../shared/errors";
@@ -204,6 +215,9 @@ type McpRequestRecordInput = Readonly<{
   startedAtMs: number;
   statusCode: number;
   response: Response | null;
+  agentToolCallId: string | null;
+  toolCalls: ReadonlyArray<McpToolOutcome>;
+  unexecutedToolCount: number;
   toolName: string | null;
   toolExecuted: boolean | null;
   toolCallArguments: string | null;
@@ -219,14 +233,6 @@ type McpRequestRecordInput = Readonly<{
  * The unauthenticated branches (no token, rejected token, auth-layer failure)
  * emit nothing: they have no connection, and this record is about traffic that
  * reached the resource.
- *
- * Its inputs are the request headers the MCP spec defines
- * (`MCP-Protocol-Version`, `Mcp-Method`, `User-Agent`) plus the `toolName` and
- * `toolExecuted` the caller resolved, which prefer the tool the handlers report
- * in process and the one the `tools/call` body names over the `Mcp-Name`
- * header, because that header is only REQUIRED from MCP revision 2026-07-28 and
- * most live clients are older. This record normalizes headers for telemetry
- * independently of the transport's protocol validation.
  *
  * Reading the response body and writing the record are purely observational, so
  * both are fenced, in two phases that keep the invariant above unconditional.
@@ -256,6 +262,9 @@ async function emitMcpRequestRecord(input: McpRequestRecordInput): Promise<void>
       input.request.headers.get("mcp-protocol-version"),
     ),
     jsonRpcMethod: normalizeMcpTelemetryValue(input.request.headers.get("mcp-method")),
+    agentToolCallId: input.agentToolCallId,
+    toolCalls: input.toolCalls,
+    unexecutedToolCount: input.unexecutedToolCount,
     toolName: input.toolName,
     toolExecuted: input.toolExecuted,
     toolCallArguments: input.toolCallArguments,
@@ -274,6 +283,33 @@ async function emitMcpRequestRecord(input: McpRequestRecordInput): Promise<void>
   }
 }
 
+// The legacy SDK registers all request IDs before dispatch. It suppresses a cancelled
+// handler's reply but still waits for it to finish the JSON response.
+function omitCancelledLegacyRequests(body: unknown): unknown {
+  if (!Array.isArray(body) || body.length > MAX_BATCH_SIZE) return body;
+
+  const cancelled = new Map<RequestId, JSONRPCRequest | undefined>();
+  for (const message of body) {
+    if (message?.method !== "notifications/cancelled" || !isJSONRPCNotification(message)) continue;
+    const parsed = CancelledNotificationSchema.safeParse(message);
+    // The SDK ignores cancellation of 0 and "".
+    if (parsed.success && parsed.data.params.requestId) cancelled.set(parsed.data.params.requestId, undefined);
+  }
+  if (cancelled.size === 0) return body;
+
+  // Unknown methods reply immediately, and a reused ID still gets a sibling's reply.
+  for (const message of body) {
+    if (!cancelled.has(message?.id) || !isJSONRPCRequest(message)) continue;
+    if (cancelled.get(message.id) !== undefined || !["ping", "tools/list", "tools/call"].includes(message.method)) {
+      cancelled.delete(message.id);
+    } else {
+      cancelled.set(message.id, message);
+    }
+  }
+  const omitted = new Set(cancelled.values());
+  return body.filter((message) => !omitted.has(message));
+}
+
 async function handleMcpTransportRequest(
   request: Request,
   connection: AuthenticatedMcpConnection,
@@ -284,25 +320,30 @@ async function handleMcpTransportRequest(
   adapter: ModernMcpAdapter | undefined,
 ): Promise<Response> {
   const caller = normalizeMcpTelemetryValue(request.headers.get("user-agent"));
-  const headerToolName = normalizeMcpTelemetryValue(request.headers.get("mcp-name"));
   const parsedBody = await inspectMcpRequestBody(request);
-  const bodyToolName = readCallToolNameFromPayload(parsedBody);
-  const invokedTools: Array<Readonly<{ toolName: string; toolCallArguments: string | null }>> = [];
+  const attempts = inspectMcpToolAttempts(parsedBody);
+  const headerToolName = parsedBody === undefined || attempts.count > 0
+    ? normalizeMcpTelemetryValue(request.headers.get("mcp-name"))
+    : null;
+  const pending: Array<Promise<unknown>> = [];
   const toolOutcomes: Array<McpToolOutcome> = [];
-  const telemetry = {
+  let toolCallArguments: string | null = null;
+  const telemetry: McpRequestTelemetryChannel = {
     caller,
-    recordInvokedTool: (toolName: string, toolCallArguments: string | null) => {
-      invokedTools.push({ toolName, toolCallArguments });
+    identity: caller === "nibomo-mcp-smoke/1"
+      ? undefined
+      : classifyAgentRequest(request.headers, connection.registeredClient),
+    recordInvokedTool: (_toolName, args, completion) => {
+      pending.push(completion);
+      if (attempts.count === 1) toolCallArguments = args;
     },
-    recordToolOutcome: (outcome: McpToolOutcome) => {
-      toolOutcomes.push(outcome);
-    },
+    recordToolOutcome: (outcome) => { toolOutcomes.push(outcome); },
   };
   const emitRequestRecord = (statusCode: number, response: Response | null): Promise<void> => {
-    const invokedTool = invokedTools.at(-1) ?? null;
-    const invokedToolName = invokedTool === null ? null : invokedTool.toolName;
-    const toolName = invokedToolName ?? bodyToolName ?? headerToolName;
-    const toolOutcome = toolOutcomes.at(-1) ?? null;
+    const multiple = attempts.count > 1 || pending.length > 1;
+    const single = multiple ? undefined : toolOutcomes[0];
+    const toolName = multiple ? null : single?.toolName ?? attempts.name ?? headerToolName;
+    const observedTool = attempts.count > 0 || toolName !== null || pending.length > 0;
     return emitMcpRequestRecord({
       request,
       connection,
@@ -310,11 +351,14 @@ async function handleMcpTransportRequest(
       startedAtMs,
       statusCode,
       response,
+      agentToolCallId: single?.agentToolCallId ?? null,
+      toolCalls: multiple ? toolOutcomes : [],
+      unexecutedToolCount: Math.max(0, attempts.count - pending.length),
       toolName,
-      toolExecuted: toolName === null ? null : invokedToolName !== null,
-      toolCallArguments: invokedTool === null ? null : invokedTool.toolCallArguments,
-      toolIsError: toolOutcome === null ? null : toolOutcome.isError,
-      toolErrorCode: toolOutcome === null ? null : toolOutcome.errorCode,
+      toolExecuted: observedTool ? pending.length > 0 : null,
+      toolCallArguments: multiple ? null : toolCallArguments,
+      toolIsError: single?.toolIsError ?? null,
+      toolErrorCode: single?.toolErrorCode ?? null,
     });
   };
 
@@ -323,7 +367,7 @@ async function handleMcpTransportRequest(
     const iconOrigin = isStandaloneDeployment() ? getPublicAppOriginForGeneratedLinks() : websiteUrl;
     const iconUrl = `${iconOrigin}/icon.svg`;
     const mediaRequest = { ...mediaRequestTiming, signal: request.signal };
-    const response = await runWithMcpRequestId(requestId, async () => {
+    const dispatch = async (): Promise<Response> => {
       if (usesModernMcpTransport(request, parsedBody)) {
         return handleModernMcpRequest(
           request,
@@ -348,12 +392,21 @@ async function handleMcpTransportRequest(
       });
       try {
         await server.connect(transport);
-        return await transport.handleRequest(request, { parsedBody });
+        return await transport.handleRequest(request, { parsedBody: omitCancelledLegacyRequests(parsedBody) });
       } finally {
         await transport.close();
         await server.close();
       }
-    });
+    };
+    const response = await runWithMcpRequestId(requestId, () =>
+      runWithAgentToolCallBatch(mediaRequestTiming.deadlineAtMs, async () => {
+        try {
+          return await dispatch();
+        } finally {
+          // A disconnect or reused JSON-RPC id can end the transport before a sibling handler.
+          await Promise.allSettled(pending);
+        }
+      }));
     // The transport builds its own Response rather than one built through the
     // Hono context, so the middleware's request id is carried over onto it.
     response.headers.set("X-Request-Id", requestId);
@@ -462,6 +515,9 @@ function buildMcpRoutes(
         startedAtMs,
         statusCode: 405,
         response,
+        agentToolCallId: null,
+        toolCalls: [],
+        unexecutedToolCount: 0,
         toolName: null,
         toolExecuted: null,
         toolCallArguments: null,

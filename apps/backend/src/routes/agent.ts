@@ -12,7 +12,15 @@ import {
   submitReviewSchema,
   REVIEW_FLOW_INSTRUCTIONS,
 } from "../agent/reviewContract";
-import { Hono } from "hono";
+import { type Context, type Handler, Hono } from "hono";
+import { classifyAgentRequest } from "../productAnalytics/agentClient";
+import {
+  runWithAgentToolCall,
+  runWithAgentToolCallBatch,
+  setAgentToolWorkspaceId,
+  type AgentToolName,
+} from "../productAnalytics/serverFacts/agentToolCalls";
+import { agentToolDeadlineAtMs } from "../server/agentToolDeadline";
 import { createAgentEnvelope } from "../agent/envelope";
 import {
   createAgentAccountEnvelope,
@@ -141,16 +149,30 @@ async function loadAgentRequest(
   };
 }
 
-/**
- * External-agent HTTP adapter.
- *
- * This file owns request auth, workspace bootstrap, request-body validation,
- * response envelopes, and the `/agent/sql/query` and `/agent/sql/execute`
- * transport contracts. SQL parsing and execution planning live in
- * `apps/backend/src/aiTools/agentSql.ts`.
- */
 export function createAgentRoutes(options: AgentRoutesOptions): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
+
+  function agentTool(
+    tool: AgentToolName,
+    handle: (context: Context<AppEnv>, agent: Awaited<ReturnType<typeof loadAgentRequest>>) => Promise<Response>,
+  ): Handler<AppEnv> {
+    return async (context) => {
+      const agent = await loadAgentRequest(context.req.raw, options.allowedOrigins);
+      // Hono routes HEAD through GET.
+      if (context.req.method === "HEAD") return handle(context, agent);
+      const { client } = classifyAgentRequest(context.req.raw.headers, undefined);
+      return runWithAgentToolCallBatch(agentToolDeadlineAtMs(context.env), () => runWithAgentToolCall({
+        surface: "agent_rest",
+        tool,
+        client,
+        userId: agent.requestContext.userId,
+        connectionId: agent.connectionId,
+        workspaceId: null,
+        transportRequestId: context.get("requestId"),
+        guideTopic: tool === "get_guide" ? context.req.param("topic") : null,
+      }, async () => ({ result: await handle(context, agent), outcome: "success" })));
+    };
+  }
 
   app.get("/agent/openapi.json", async (context) => context.json(createSourceDiscoveryResponse(context.req.url)));
   app.get("/agent/swagger.json", async (context) => context.json(createSourceDiscoveryResponse(context.req.url)));
@@ -171,8 +193,7 @@ export function createAgentRoutes(options: AgentRoutesOptions): Hono<AppEnv> {
    * holds an agent connection and is therefore an account today, but asking the transport keeps that
    * a consequence of who authenticated instead of an assumption this route makes.
    */
-  app.get("/agent/usage-limits", async (context) => {
-    const { requestContext } = await loadAgentRequest(context.req.raw, options.allowedOrigins);
+  app.get("/agent/usage-limits", agentTool("get_usage_limits", async (context, { requestContext }) => {
     const status = await loadAiUsageStatus(
       requestContext.userId,
       resolveAccountKindForTransport(requestContext.transport),
@@ -184,10 +205,9 @@ export function createAgentRoutes(options: AgentRoutesOptions): Hono<AppEnv> {
       status,
       USAGE_LIMITS_RESULT_INSTRUCTIONS,
     ));
-  });
+  }));
 
-  app.get("/agent/workspaces", async (context) => {
-    const { requestContext } = await loadAgentRequest(context.req.raw, options.allowedOrigins);
+  app.get("/agent/workspaces", agentTool("list_workspaces", async (context, { requestContext }) => {
     const pageInput = parsePageQueryInput(context.req.raw);
     const workspacesPage = await listUserWorkspacesPageForSelectedWorkspace(
       requestContext.userId,
@@ -200,7 +220,7 @@ export function createAgentRoutes(options: AgentRoutesOptions): Hono<AppEnv> {
       workspacesPage.workspaces,
       workspacesPage.nextCursor,
     ));
-  });
+  }));
 
   app.post("/agent/workspaces", async (context) => {
     const { requestContext, connectionId } = await loadAgentRequest(context.req.raw, options.allowedOrigins);
@@ -221,18 +241,16 @@ export function createAgentRoutes(options: AgentRoutesOptions): Hono<AppEnv> {
     return context.json(createAgentWorkspaceReadyEnvelope(context.req.url, workspace));
   });
 
-  app.get("/agent/guide/:topic", async (context) => {
-    await loadAgentRequest(context.req.raw, options.allowedOrigins);
+  app.get("/agent/guide/:topic", agentTool("get_guide", async (context) => {
     const topic = parseGuideTopicParam(context.req.param("topic"));
     return context.json(createAgentEnvelope(
       context.req.url,
       { topic, guide: GUIDE_BODIES[topic] },
       GET_GUIDE_RESULT_INSTRUCTIONS,
     ));
-  });
+  }));
 
-  app.post("/agent/sql/query", async (context) => {
-    const { requestContext, connectionId } = await loadAgentRequest(context.req.raw, options.allowedOrigins);
+  app.post("/agent/sql/query", agentTool("sql_query", async (context, { requestContext, connectionId }) => {
     const body = parseSqlBody(await parseJsonBody(context.req.raw));
     const workspaceId = await resolveAccessibleAgentWorkspaceId(requestContext, body.workspaceId);
     const result = await runSqlQuery({
@@ -244,10 +262,9 @@ export function createAgentRoutes(options: AgentRoutesOptions): Hono<AppEnv> {
     }, body.sql, createAgentEnvelopeResultMeasure(context.req.url));
 
     return context.json(createAgentEnvelope(context.req.url, result.data, result.instructions));
-  });
+  }));
 
-  app.post("/agent/sql/execute", async (context) => {
-    const { requestContext, connectionId } = await loadAgentRequest(context.req.raw, options.allowedOrigins);
+  app.post("/agent/sql/execute", agentTool("sql_execute", async (context, { requestContext, connectionId }) => {
     const body = parseSqlBody(await parseJsonBody(context.req.raw));
     const workspaceId = await resolveAccessibleAgentWorkspaceId(requestContext, body.workspaceId);
     const result = await runSqlExecute({
@@ -259,34 +276,34 @@ export function createAgentRoutes(options: AgentRoutesOptions): Hono<AppEnv> {
     }, body.sql, createAgentEnvelopeResultMeasure(context.req.url));
 
     return context.json(createAgentEnvelope(context.req.url, result.data, result.instructions));
-  });
+  }));
 
-  app.post("/agent/reviews/next", async (context) => {
-    const { requestContext, connectionId } = await loadAgentRequest(context.req.raw, options.allowedOrigins);
+  app.post("/agent/reviews/next", agentTool("next_review_card", async (context, { requestContext, connectionId }) => {
     const input = parseReviewRequest(nextReviewCardSchema, await parseOptionalJsonBody(context.req.raw));
     const workspaceId = await resolveAccessibleAgentWorkspaceId(requestContext, input.workspaceId);
+    setAgentToolWorkspaceId(workspaceId);
     const actor = { userId: requestContext.userId, workspaceId, connectionId };
     const result = await nextReviewCard(actor, makeAgentReviewCardFilter(input));
     return context.json(createAgentEnvelope(context.req.url, result, REVIEW_FLOW_INSTRUCTIONS));
-  });
+  }));
 
-  app.post("/agent/reviews/reveal", async (context) => {
-    const { requestContext, connectionId } = await loadAgentRequest(context.req.raw, options.allowedOrigins);
+  app.post("/agent/reviews/reveal", agentTool("reveal_answer", async (context, { requestContext, connectionId }) => {
     const input = parseReviewRequest(revealAnswerSchema, await parseOptionalJsonBody(context.req.raw));
     const workspaceId = await resolveAccessibleAgentWorkspaceId(requestContext, input.workspaceId);
+    setAgentToolWorkspaceId(workspaceId);
     const actor = { userId: requestContext.userId, workspaceId, connectionId };
     const result = await revealAnswer(actor, input.cardId);
     return context.json(createAgentEnvelope(context.req.url, result, REVIEW_FLOW_INSTRUCTIONS));
-  });
+  }));
 
-  app.post("/agent/reviews/submit", async (context) => {
-    const { requestContext, connectionId } = await loadAgentRequest(context.req.raw, options.allowedOrigins);
+  app.post("/agent/reviews/submit", agentTool("submit_review", async (context, { requestContext, connectionId }) => {
     const input = parseReviewRequest(submitReviewSchema, await parseOptionalJsonBody(context.req.raw));
     const workspaceId = await resolveAccessibleAgentWorkspaceId(requestContext, input.workspaceId);
+    setAgentToolWorkspaceId(workspaceId);
     const actor = { userId: requestContext.userId, workspaceId, connectionId };
     const result = await submitAgentReview(actor, input, resolveAgentConnectionReviewReplica, null);
     return context.json(createAgentEnvelope(context.req.url, result, REVIEW_FLOW_INSTRUCTIONS));
-  });
+  }));
 
   return app;
 }

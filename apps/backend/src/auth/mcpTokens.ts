@@ -5,6 +5,7 @@ import { normalizeCrockfordToken } from "../agent/crockford";
 import { authenticateAgentApiKey } from "../agent/apiKeys";
 import { ensureMcpConnectionWorkspaceSelection } from "../workspaces/selection";
 import { isStandaloneDeployment } from "../deployment/standalone";
+import { classifyRegisteredAgentClient, type AgentClient } from "../productAnalytics/agentClient";
 import { getAuthConfig } from "./config";
 
 const AGENT_API_KEY_PREFIX = "FCA_";
@@ -15,12 +16,14 @@ export type AuthenticatedMcpAccessToken = Readonly<{
   userId: string;
   connectionId: string;
   selectedWorkspaceId: string | null;
+  registeredClient?: AgentClient;
   mcpFileTransferEnabled?: true;
 }>;
 
 type McpAccessTokenRow = Readonly<{
   user_id: string;
   connection_id: string;
+  connection_label: string;
   selected_workspace_id: string | null;
   expires_at: Date | string;
   resource: string;
@@ -32,8 +35,6 @@ type McpAccessTokenRow = Readonly<{
 const MCP_TOKEN_INVALID_CODE = "MCP_ACCESS_TOKEN_INVALID";
 
 /**
- * Hashes a presented Bearer access token to match the value the issuer stored.
- *
  * The issuer mints the access token with an `fco_` prefix
  * (apps/auth/src/server/oauth/oauthStore.ts `formatToken`) but stores only the
  * SHA-256 of the bare Crockford secret (`hashOpaqueToken`). This read path must
@@ -66,18 +67,11 @@ function toTimestampMs(value: Date | string): number {
 }
 
 /**
- * Authenticates an OAuth Bearer access token against `auth.oauth_access_tokens`
- * and resolves the owning connection.
- *
  * The `auth.oauth_*` tables carry no Row Level Security (see
  * db/migrations/0074_oauth_mcp_authorization.sql): isolation is enforced by the
  * hashed-secret point lookup here, exactly like the guest-session sibling those
  * tables mirror. We therefore resolve with `unsafeQuery` (no request scope) and
  * the returned `userId` becomes the trusted scope for all downstream work.
- *
- * Validation rejects a token when it is missing, expired, issued for a different
- * resource than `expectedResource`, or backed by a revoked connection. Every
- * failure returns the same opaque 401 so callers cannot probe token state.
  *
  * The resource check is what makes a token host-bound. The MCP entrypoint passes
  * the resource identifier of the host the request arrived on
@@ -85,7 +79,6 @@ function toTimestampMs(value: Date | string): number {
  * working there and is refused on the alternate MCP host, and the reverse. A
  * user who moves their client to the other host authorizes once more; nothing
  * migrates an already-issued token across hosts.
- *
  */
 export async function authenticateMcpAccessToken(
   token: string,
@@ -101,6 +94,7 @@ export async function authenticateMcpAccessToken(
       "SELECT",
       "  c.user_id AS user_id,",
       "  t.connection_id AS connection_id,",
+      "  c.label AS connection_label,",
       "  c.selected_workspace_id AS selected_workspace_id,",
       "  t.expires_at AS expires_at,",
       "  t.resource AS resource,",
@@ -145,25 +139,18 @@ export async function authenticateMcpAccessToken(
   return {
     userId: row.user_id,
     connectionId: row.connection_id,
+    registeredClient: classifyRegisteredAgentClient(row.connection_label),
     selectedWorkspaceId,
     ...(row.mcp_file_transfer_enabled === true ? { mcpFileTransferEnabled: true } : {}),
   };
 }
 
 /**
- * Authenticates a `/mcp` Bearer token, dispatching by normalized prefix to the
- * matching resolver. Both resolvers return the same `{ userId, connectionId,
- * selectedWorkspaceId }` shape, so the request handler is agnostic to which
- * credential the caller presented.
- *
- * - `fca_` (agent API key) → `authenticateAgentApiKey`. This is a long-lived
- *   full-access PAT and is intentionally NOT audience-bound: the same key
- *   already grants identical `runSqlQuery`/`runSqlExecute` access on the REST `/agent`
- *   surface, so accepting it on MCP is no new privilege. `expectedResource` is
- *   therefore not consulted for this branch.
- * - everything else (the OAuth `fco_` access token) → `authenticateMcpAccessToken`,
- *   which is audience-bound and validates the token's `resource` against
- *   `expectedResource`, and itself 401s on a non-`fco_`/invalid token.
+ * `fca_` (agent API key) → `authenticateAgentApiKey`. This is a long-lived
+ * full-access PAT and is intentionally NOT audience-bound: the same key
+ * already grants identical `runSqlQuery`/`runSqlExecute` access on the REST `/agent`
+ * surface, so accepting it on MCP is no new privilege. `expectedResource` is
+ * therefore not consulted for this branch.
  *
  * An empty token is rejected with the same opaque 401 as any other invalid
  * token so callers cannot probe token state.

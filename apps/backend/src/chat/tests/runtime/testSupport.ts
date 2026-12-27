@@ -99,6 +99,7 @@ export function createParams(): StartPersistedChatRunParams {
     clientDeviceType: null,
     tierAtCall: "free",
     initiatingAuthIsSignedIn: true,
+    initiatingGuestSessionId: null,
     userOpenAIApiKey: null,
     diagnostics: {
       requestId: "chat-request-1",

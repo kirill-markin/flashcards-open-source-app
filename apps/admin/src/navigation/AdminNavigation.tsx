@@ -24,6 +24,7 @@ const analyticsAreaTestIds: Readonly<Record<AnalyticsArea, string | undefined>> 
   "study-depth": "analytics-study-depth-tab",
   audience: "analytics-audience-tab",
   "ai-usage": "analytics-ai-usage-tab",
+  "agent-activity": "analytics-agent-activity-tab",
 };
 
 export function AdminNavigation(props: Readonly<{

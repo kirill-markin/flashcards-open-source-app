@@ -41,6 +41,14 @@ import {
   resolveAccessibleAgentWorkspaceId,
   type WorkspaceRequestContext,
 } from "../server/requestContext";
+import type { AgentRequestIdentity } from "../productAnalytics/agentClient";
+import {
+  readAgentToolName,
+  runWithAgentToolCall,
+  setAgentToolWorkspaceId,
+  type AgentToolResult as AnalyticsToolResult,
+} from "../productAnalytics/serverFacts/agentToolCalls";
+import type { McpToolOutcome } from "../observability/sentry/events/operations";
 import { getMcpRequestId, serializeMcpToolCallArguments } from "./requestTelemetry";
 import { MAX_MCP_TOOL_INPUT_ELEMENTS } from "./requestLimits";
 import { requireMcpToolOutputSchema } from "./outputSchemas";
@@ -204,41 +212,14 @@ export const DEFAULT_MCP_SERVER_DEPENDENCIES: McpServerDependencies = {
   uploadMedia: executeUploadMedia,
 };
 
-/**
- * Per-request telemetry channel handed to the server by the entrypoint, which
- * builds one server per transport request (see
- * apps/backend/src/mcp/httpApp.ts).
- *
- * `caller` labels the calling MCP client on the records this request emits. It
- * is the normalized request `User-Agent`: the `initialize` clientInfo is not
- * reachable here because the transport runs statelessly
- * (`sessionIdGenerator: undefined`), so a `tools/call` arrives as its own HTTP
- * request on a freshly built server that never saw the client's `initialize`.
- *
- * `recordInvokedTool` reports the tool a handler is about to run, so the
- * transport record names the invoked tool whatever the client's protocol
- * revision is: the `Mcp-Name` header only becomes REQUIRED in MCP revision
- * 2026-07-28 and most live callers are older. It also reports the call's
- * serialized arguments, null for SQL and image uploads. A batched request reports each
- * tool it runs, and the entrypoint keeps the last one so it still emits exactly
- * one record.
- *
- * `recordToolOutcome` reports, once per handler run, whether the tool answered
- * with an error result and the code that result carries. A failed tool call is
- * still a successful JSON-RPC response, so the transport status cannot tell it
- * apart. Only the code is reported, never the message, which can quote
- * flashcard content.
- */
+// The stateless server never saw this client's initialize. Caller is the
+// transport User-Agent, while analytics uses only the bounded request identity.
 export type McpRequestTelemetryChannel = Readonly<{
   caller: string | null;
-  recordInvokedTool: (toolName: string, toolCallArguments: string | null) => void;
+  identity?: AgentRequestIdentity;
+  recordInvokedTool: (toolName: string, toolCallArguments: string | null, completion: Promise<unknown>) => void;
   recordToolOutcome: (outcome: McpToolOutcome) => void;
 }>;
-
-export type McpToolOutcome = Readonly<
-  | { isError: false; errorCode: null }
-  | { isError: true; errorCode: string }
->;
 
 /**
  * The MCP log group never expires. Keep SQL text and signed image URLs out of it.
@@ -579,7 +560,12 @@ export function createMcpServerWithDependencies(
     server.registerTool(
       name,
       tool.config,
-      (validatedInput: unknown, extra) => tool.execute(validatedInput, extra.signal),
+      (validatedInput: unknown, extra) => registry.runTool(
+        { surface: "mcp", toolName: name },
+        validatedInput,
+        () => tool.execute(validatedInput, extra.signal),
+        tool.config.outputSchema,
+      ),
     );
   }
 
@@ -614,9 +600,20 @@ type McpToolRegistry = Readonly<{
     call: McpRemediationCall,
     input: unknown,
     operation: () => Promise<Result>,
+    legacyOutputSchema?: z.ZodObject,
   ) => Promise<Result | McpToolResult>;
   buildToolContext: (signal: AbortSignal) => AgentToolContext;
 }>;
+
+// The legacy SDK validates after our callback. Leave the result intact so it
+// reports its own error, including any exception thrown by a schema refinement.
+async function legacyOutputRejected(schema: z.ZodObject, result: McpToolResult): Promise<boolean> {
+  try {
+    return !(await schema.safeParseAsync(result.structuredContent)).success;
+  } catch {
+    return true;
+  }
+}
 
 export function createMcpToolRegistry(
   connection: AuthenticatedMcpAccessToken,
@@ -631,14 +628,17 @@ export function createMcpToolRegistry(
     connectionId: connection.connectionId,
     caller,
     sqlSurface: "mcp",
-    resolveWorkspaceId: async (requestedWorkspaceId) =>
-      dependencies.resolveAccessibleAgentWorkspaceId(
+    resolveWorkspaceId: async (requestedWorkspaceId) => {
+      const workspaceId = await dependencies.resolveAccessibleAgentWorkspaceId(
         {
           userId: connection.userId,
           selectedWorkspaceId: connection.selectedWorkspaceId,
         },
         requestedWorkspaceId,
-      ),
+      );
+      setAgentToolWorkspaceId(workspaceId);
+      return workspaceId;
+    },
     actions: {
       // Both SQL executors size the result this server emits, which is why the registry leaves them to
       // the surface that owns it.
@@ -691,25 +691,48 @@ export function createMcpToolRegistry(
     call: McpRemediationCall,
     input: unknown,
     operation: () => Promise<Result>,
+    legacyOutputSchema?: z.ZodObject,
   ): Promise<Result | McpToolResult> => {
     const { toolName } = call;
+    type Execution = AnalyticsToolResult & Readonly<{ result: Result | McpToolResult | ProtocolError }>;
+    const execute = async (agentToolCallId: string | null): Promise<Execution> => {
+      try {
+        const result = await operation();
+        const toolIsError = result.isError === true
+          || (legacyOutputSchema !== undefined && await legacyOutputRejected(legacyOutputSchema, result));
+        telemetry.recordToolOutcome({ agentToolCallId, toolName, toolIsError, toolErrorCode: null });
+        return { result, outcome: toolIsError ? "error" : "success" };
+      } catch (error) {
+        const errorCode = error instanceof ProtocolError ? String(error.code) : getToolErrorCode(error);
+        telemetry.recordToolOutcome({ agentToolCallId, toolName, toolIsError: true, toolErrorCode: errorCode });
+        // Preserve the protocol code in analytics before rethrowing to the modern SDK.
+        const result = error instanceof ProtocolError
+          ? error
+          : await buildToolErrorResult(error, errorCode, connection, call, dependencies);
+        return { result, outcome: "error", errorCode };
+      }
+    };
+    const completion = telemetry.identity === undefined
+      ? execute(null).then(({ result }) => result)
+      : runWithAgentToolCall({
+        ...telemetry.identity,
+        surface: "mcp",
+        userId: connection.userId,
+        connectionId: connection.connectionId,
+        workspaceId: null,
+        transportRequestId: getMcpRequestId(),
+        tool: readAgentToolName(toolName),
+        guideTopic: toolName === GET_GUIDE_TOOL_NAME && typeof input === "object" && input !== null
+          && "topic" in input && typeof input.topic === "string" ? input.topic : null,
+      }, execute);
     telemetry.recordInvokedTool(
       toolName,
       TOOLS_WITHOUT_RECORDED_ARGUMENTS.has(toolName) ? null : serializeMcpToolCallArguments(input),
+      completion,
     );
-    try {
-      const result = await operation();
-      telemetry.recordToolOutcome({ isError: false, errorCode: null });
-      return result;
-    } catch (error) {
-      if (error instanceof ProtocolError) {
-        telemetry.recordToolOutcome({ isError: true, errorCode: String(error.code) });
-        throw error;
-      }
-      const errorCode = getToolErrorCode(error);
-      telemetry.recordToolOutcome({ isError: true, errorCode });
-      return buildToolErrorResult(error, errorCode, connection, call, dependencies);
-    }
+    const result = await completion;
+    if (result instanceof ProtocolError) throw result;
+    return result;
   };
 
   const tools = new Map<string, McpRegisteredTool>();
@@ -728,8 +751,8 @@ export function createMcpToolRegistry(
         outputSchema: requireMcpToolOutputSchema(spec.name),
         annotations: { ...presentation.annotations, title: presentation.title },
       },
-      execute: (validatedInput, signal) => runTool({ surface: "mcp", toolName: spec.name }, validatedInput, async () =>
-        buildMcpToolSuccessResult(await spec.execute(buildToolContext(signal), validatedInput))),
+      execute: async (validatedInput, signal) =>
+        buildMcpToolSuccessResult(await spec.execute(buildToolContext(signal), validatedInput)),
     });
   }
 

@@ -313,6 +313,7 @@ test("workspace chat instructions use the authenticated workspace and the exact 
     );
     const oldRunClaim = await claimChatRun(nativeGuestForClaim.userId, nativeGuestForClaim.workspaceId, oldRun.runId);
     assert.ok(oldRunClaim);
+    assert.equal(oldRunClaim.initiatingGuestSessionId, null);
     assert.equal(oldRunClaim.customInstructions, null);
 
     const nativeGuest = await createGuestSession("ios", null);
@@ -499,6 +500,8 @@ test("workspace chat instructions use the authenticated workspace and the exact 
     const guestClaim = await claimChatRun(boundUserId, boundWorkspaceId, guestActiveRun.runId);
     assert.ok(guestClaim);
     assert.equal(guestClaim.initiatingAuthIsSignedIn, false);
+    assert.equal(guestClaim.initiatingGuestSessionId, (await authenticateGuestSession(nativeGuest.guestToken)).sessionId);
+    assert.equal(guestClaim.authorizedGuestInstructionsSessionId, null);
     assert.equal(guestClaim.customInstructions, null);
     const rollover = await expectInstructions(await startSession(undefined), null);
     assert.notEqual(rollover.sessionId, graceSessionId);
