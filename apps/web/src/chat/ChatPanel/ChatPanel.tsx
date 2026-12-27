@@ -52,7 +52,7 @@ import {
   useWorkspaceChatInstructions,
   useWorkspaceChatInstructionsScope,
 } from "../customInstructions/workspaceChatInstructionsStore";
-import { settingsChatInstructionsRoute, splitWorkspaceRoutePath } from "../../routes";
+import { normalizeRoutePath, settingsChatInstructionsRoute, splitWorkspaceRoutePath } from "../../routes";
 import { useWorkspacePath } from "../../useWorkspacePath";
 import { ChatCardResult } from "./ChatCardResult";
 import { ChatComposerSuggestions } from "./ChatComposerSuggestions";
@@ -498,6 +498,8 @@ export function ChatPanel(props: Props): ReactElement {
     sendPendingMessage,
   });
   const isMobileSidebar = mode === "sidebar" && isMobileChatLayout;
+  const isHiddenByInstructions = isMobileSidebar
+    && normalizeRoutePath(splitWorkspaceRoutePath(location.pathname).appPath) === settingsChatInstructionsRoute;
   const hasDraftContent = hasChatDraftContent(inputText, pendingAttachments);
   const composerState = getChatComposerState({
     composerAction,
@@ -550,6 +552,7 @@ export function ChatPanel(props: Props): ReactElement {
   });
   const composerSuggestionsRow = canShowComposerSuggestions ? (
     <ChatComposerSuggestions
+      isHiddenByInstructions={isHiddenByInstructions}
       suggestions={composerSuggestions}
       onSelect={(text) => {
         if (indexedDbOpenRecoveryState.hasFailed()) return;
