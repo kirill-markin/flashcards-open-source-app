@@ -21,9 +21,13 @@ function properties(stack: cdk.Stack, resource: cdk.CfnResource): FunctionProper
   return Object.values(template.Resources)[0].Properties;
 }
 
-export function activatePatchedNodeRuntime(stack: cdk.Stack): void {
+export function activatePatchedNodeRuntime(
+  stack: cdk.Stack,
+  architectures: ReadonlyArray<"x86_64" | "arm64">,
+): string[] {
   const layers = new Map<string, { arn: string; identity: string; scratch: number }>();
-  for (const [architecture, nodeArchitecture] of [["x86_64", "x64"], ["arm64", "arm64"]]) {
+  for (const architecture of architectures) {
+    const nodeArchitecture = architecture === "x86_64" ? "x64" : "arm64";
     const assetPath = resolveFromRepoRoot(".cache/node-runtime", architecture);
     const manifest = JSON.parse(fs.readFileSync(path.join(assetPath, "nibomo-node/manifest.json"), "utf8")) as {
       version: string; arch: string; size: number;
@@ -78,4 +82,5 @@ export function activatePatchedNodeRuntime(stack: cdk.Stack): void {
       .filter((node) => properties(stack, node).Runtime?.startsWith("nodejs") && !activated.has(node))
       .map((node) => `Node Lambda missed patched runtime activation: ${node.node.path}`);
   } });
+  return Array.from(layers.values(), (layer) => layer.arn);
 }

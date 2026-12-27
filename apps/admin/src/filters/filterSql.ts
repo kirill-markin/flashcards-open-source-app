@@ -113,6 +113,8 @@ function buildMinimumEventCountFilterSql(
     );
   }
 
+  const appleAds = minimumEventCount.eventType === "apple_ads_attribution";
+  const countSql = appleAds ? "COUNT(DISTINCT threshold_events.anonymous_id)" : "COUNT(*)";
   const eventFilterSql = minimumEventCount.eventType === "review_answered"
     ? buildStudyAnsweredEventsFilterSql("threshold_events")
     : `threshold_events.event_name = ${escapeSqlStringLiteral(minimumEventCount.eventType)}`;
@@ -129,11 +131,14 @@ function buildMinimumEventCountFilterSql(
     "    AND threshold_events.occurred_at < (",
     `      (${escapeSqlStringLiteral(dateRange.to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`,
     "    )",
+    ...(appleAds
+      ? ["    AND threshold_events.event_properties ->> 'result' = 'matched'"]
+      : []),
     ...(minimumEventCount.eventType === "catalog_deck_installed"
       ? catalogInstallThresholdExclusionSqlLines
       : []),
     "  GROUP BY threshold_events.actor_id",
-    `  HAVING COUNT(*) >= ${minimumEventCount.minimumCount}`,
+    `  HAVING ${countSql} >= ${minimumEventCount.minimumCount}`,
   ]);
 }
 

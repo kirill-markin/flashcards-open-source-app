@@ -4,10 +4,9 @@ from pathlib import Path
 import sys
 
 
-def main() -> None:
-    assembly = Path(sys.argv[1])
+def stack_evidence(assembly: Path, stack_name: str) -> dict[str, list[dict]]:
     root = Path(__file__).resolve().parents[2]
-    template = json.loads((assembly / "FlashcardsOpenSourceApp.template.json").read_text())
+    template = json.loads((assembly / f"{stack_name}.template.json").read_text())
     resources = template["Resources"]
     functions = []
     for logical_id, resource in resources.items():
@@ -40,16 +39,28 @@ def main() -> None:
         functions.append({"logicalId": logical_id, "architecture": architecture, "handler": properties["Handler"],
             "layerLogicalId": layer_id, "runtimeId": variables["NIBOMO_NODE_RUNTIME_ID"], "scratch": scratch,
             "actualMemorySize": memory})
+    versions = [{"logicalId": logical_id, "functionLogicalId": resource["Properties"]["FunctionName"]["Ref"]}
+        for logical_id, resource in resources.items() if resource["Type"] == "AWS::Lambda::Version"]
+    return {"functions": functions, "versions": versions}
+
+
+def main() -> None:
+    assembly = Path(sys.argv[1])
+    core = "FlashcardsOpenSourceApp"
+    ads = core + "AppleAds"
+    evidence = {name: stack_evidence(assembly, name) for name in (core, ads)}
+    functions = evidence[core]["functions"]
     for helper in ("DatabaseMigrationProviderframeworkonEvent", "LogRetention"):
         if not any(item["logicalId"].startswith(helper) for item in functions):
             raise AssertionError(f"Generated helper missing runtime coverage: {helper}")
     if len(functions) < 32:
         raise AssertionError(f"Expected coverage of all 32 existing Node functions, found {len(functions)}")
-    versions = [{"logicalId": logical_id, "functionLogicalId": resource["Properties"]["FunctionName"]["Ref"]}
-        for logical_id, resource in resources.items() if resource["Type"] == "AWS::Lambda::Version"]
-    evidence = {"functions": functions, "versions": versions}
+    if not any(item["logicalId"].startswith("AppleAdsImportHandler") for item in evidence[ads]["functions"]):
+        raise AssertionError(f"Apple Ads importer missing runtime coverage in {ads}")
     (assembly / "node-runtime-evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
-    print(json.dumps({"patchedNodeTemplate": "covered", "functions": len(functions), "versions": versions}), flush=True)
+    for name, stack in evidence.items():
+        print(json.dumps({"patchedNodeTemplate": "covered", "stack": name,
+            "functions": len(stack["functions"]), "versions": stack["versions"]}), flush=True)
 
 
 if __name__ == "__main__":

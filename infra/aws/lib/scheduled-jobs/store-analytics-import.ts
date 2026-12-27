@@ -14,19 +14,22 @@ import { createSentrySourceMapInjectionCommand } from "../sentry-source-maps";
 import { getLambdaSentryRelease } from "../lambda-sentry-release";
 import { createRdsCaBundleCopyCommand, rdsCaBundlePath } from "../rds-ca-bundle";
 
-export interface StoreAnalyticsImportProps {
+export interface StoreImportInputs {
   vpc: ec2.Vpc;
   lambdaSg: ec2.SecurityGroup;
   db: rds.DatabaseInstance;
   backendDbSecret: cdk.aws_secretsmanager.Secret;
-  stripeBillingSecretArn: string | undefined;
-  appleIapSecretArn: string | undefined;
-  googlePlayReportsConfig: string | undefined;
   sentryDsnSecretArn: string | undefined;
   sentryEnvironment: string | undefined;
   sentryRelease: string | undefined;
   sentryTracesSampleRate: string | undefined;
   schedulerRole: iam.Role;
+}
+
+export interface StoreAnalyticsImportProps extends StoreImportInputs {
+  stripeBillingSecretArn: string | undefined;
+  appleIapSecretArn: string | undefined;
+  googlePlayReportsConfig: string | undefined;
 }
 
 export interface StoreAnalyticsImportResult {
@@ -68,7 +71,7 @@ function addOptionalSentryEnvironment(
   scope: Construct,
   idPrefix: string,
   fn: lambdaNodejs.NodejsFunction,
-  props: StoreAnalyticsImportProps,
+  props: StoreImportInputs,
 ): void {
   if (!hasConfiguredValue(props.sentryDsnSecretArn)) {
     return;
@@ -98,6 +101,76 @@ function addOptionalSentryEnvironment(
   fn.addEnvironment("SENTRY_TRACES_SAMPLE_RATE", props.sentryTracesSampleRate);
 }
 
+function importFunctionProps(props: StoreImportInputs) {
+  return {
+    handler: "handler",
+    runtime: lambda.Runtime.NODEJS_24_X,
+    timeout: cdk.Duration.minutes(15),
+    memorySize: 1024,
+    ...backendStructuredLoggingProps,
+    vpc: props.vpc,
+    vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+    securityGroups: [props.lambdaSg],
+    ...backendNodejsProjectPaths,
+    copiedAssetPaths: [rdsCaBundlePath],
+    bundling: lambdaBundling,
+  };
+}
+
+function databaseEnvironment(props: StoreImportInputs): Record<string, string> {
+  return {
+    NODE_EXTRA_CA_CERTS: "/var/task/rds-global-bundle.pem",
+    DB_SECRET_ARN: props.backendDbSecret.secretArn,
+    DB_HOST: props.db.dbInstanceEndpointAddress,
+    DB_NAME: "flashcards",
+  };
+}
+
+export function appleAdsImport(scope: Construct, props: StoreImportInputs): lambdaNodejs.NodejsFunction {
+  const logGroup = new logs.LogGroup(scope, "AppleAdsImportLogs", {
+    retention: logs.RetentionDays.INFINITE,
+    removalPolicy: cdk.RemovalPolicy.RETAIN,
+  });
+  const adsSecretName = "flashcards-open-source-app/apple-ads-reports";
+  const adsFunction = createCachedNodejsFunction(scope, "AppleAdsImportHandler", {
+    ...importFunctionProps(props),
+    logGroup,
+    entry: resolveFromRepoRoot("apps", "backend", "src", "entrypoints", "scheduledJobs", "lambda-apple-ads-import.ts"),
+    environment: {
+      ...databaseEnvironment(props),
+      APPLE_ADS_SECRET_ID: adsSecretName,
+    },
+  });
+  props.backendDbSecret.grantRead(adsFunction);
+  cdk.aws_secretsmanager.Secret.fromSecretNameV2(scope, "AppleAdsReportsSecret", adsSecretName).grantRead(adsFunction);
+  addOptionalSentryEnvironment(scope, "AppleAdsImport", adsFunction, props);
+  adsFunction.configureAsyncInvoke({ retryAttempts: 0 });
+
+  // Attach from the importer stack so the core scheduler role never imports the function ARN.
+  const invokePolicy = new iam.Policy(scope, "AppleAdsSchedulerInvoke", {
+    roles: [props.schedulerRole],
+    statements: [new iam.PolicyStatement({
+      actions: ["lambda:InvokeFunction"],
+      resources: [adsFunction.functionArn],
+    })],
+  });
+  const schedule = new scheduler.CfnSchedule(scope, "AppleAdsHourlySchedule", {
+    description: "Import Apple Ads delivery, cost and search query reports",
+    flexibleTimeWindow: { mode: "OFF" },
+    scheduleExpression: "cron(10 * * * ? *)",
+    scheduleExpressionTimezone: "UTC",
+    state: "ENABLED",
+    target: {
+      arn: adsFunction.functionArn,
+      input: "{}",
+      roleArn: props.schedulerRole.roleArn,
+      retryPolicy: { maximumRetryAttempts: 0 },
+    },
+  });
+  schedule.node.addDependency(invokePolicy);
+  return adsFunction;
+}
+
 export function storeAnalyticsImport(scope: Construct, props: StoreAnalyticsImportProps): StoreAnalyticsImportResult {
   const role = new iam.Role(scope, "StoreAnalyticsImportRole", {
     roleName: storeReportsImportRoleName,
@@ -108,44 +181,28 @@ export function storeAnalyticsImport(scope: Construct, props: StoreAnalyticsImpo
     ],
   });
 
-  const sharedFunctionProps = {
-    handler: "handler",
-    runtime: lambda.Runtime.NODEJS_24_X,
-    timeout: cdk.Duration.minutes(15),
-    memorySize: 1024,
-    role,
-    ...backendStructuredLoggingProps,
-    vpc: props.vpc,
-    vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-    securityGroups: [props.lambdaSg],
-    ...backendNodejsProjectPaths,
-    copiedAssetPaths: [rdsCaBundlePath],
-    bundling: lambdaBundling,
-  };
-  const databaseEnvironment = {
-    NODE_EXTRA_CA_CERTS: "/var/task/rds-global-bundle.pem",
-    DB_SECRET_ARN: props.backendDbSecret.secretArn,
-    DB_HOST: props.db.dbInstanceEndpointAddress,
-    DB_NAME: "flashcards",
+  const sharedFunctionProps = { ...importFunctionProps(props), role };
+  const storeEnvironment = {
+    ...databaseEnvironment(props),
     ...(hasConfiguredValue(props.googlePlayReportsConfig) ? { GOOGLE_PLAY_REPORTS_CONFIG: props.googlePlayReportsConfig } : {}),
   };
   const importFunction = createCachedNodejsFunction(scope, "StoreAnalyticsImportHandler", {
     ...sharedFunctionProps,
     entry: resolveFromRepoRoot("apps", "backend", "src", "entrypoints", "scheduledJobs", "lambda-store-analytics-import.ts"),
     environment: {
-      ...databaseEnvironment,
+      ...storeEnvironment,
       APP_STORE_CONNECT_REPORTS_SECRET_ID: appStoreConnectReportsSecretName,
     },
   });
   const sandboxFunction = createCachedNodejsFunction(scope, "StoreSandboxImportHandler", {
     ...sharedFunctionProps,
     entry: resolveFromRepoRoot("apps", "backend", "src", "entrypoints", "scheduledJobs", "lambda-store-sandbox-import.ts"),
-    environment: databaseEnvironment,
+    environment: storeEnvironment,
   });
   const discoveryFunction = createCachedNodejsFunction(scope, "GoogleBillingDiscoveryHandler", {
     ...sharedFunctionProps,
     entry: resolveFromRepoRoot("apps", "backend", "src", "entrypoints", "scheduledJobs", "lambda-google-billing-discovery.ts"),
-    environment: databaseEnvironment,
+    environment: storeEnvironment,
   });
 
   props.backendDbSecret.grantRead(importFunction);

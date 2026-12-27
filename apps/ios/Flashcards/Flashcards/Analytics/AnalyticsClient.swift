@@ -72,6 +72,7 @@ enum Analytics {
     ) {
         self.networkMonitor.start {
             Analytics.flush()
+            if Analytics.isColdOpenRecorded() { Analytics.resolveAppleAds() }
         }
         Task.detached(priority: .utility) {
             await self.runtime.setStorageDiagnostics(storageDiagnostics)
@@ -127,6 +128,12 @@ enum Analytics {
         }
 
         self.track(.appOpened(launchType: .cold))
+        self.resolveAppleAds()
+    }
+
+    private static func resolveAppleAds() {
+        guard let owner = AnalyticsInteractionOwner() else { return }
+        Task.detached(priority: .utility) { await self.runtime.resolveAppleAds(owner: owner) }
     }
 
     static func isColdOpenRecorded() -> Bool {
@@ -152,10 +159,11 @@ enum Analytics {
         }
 
         self.track(.appOpened(launchType: .warm))
+        self.resolveAppleAds()
     }
 
     /// Everything an event carries is captured here, synchronously, on the caller's thread.
-    private static func makePendingEvent(
+    fileprivate static func makePendingEvent(
         event: AnalyticsEvent,
         screen: AnalyticsSurface?
     ) -> AnalyticsPendingEvent? {
@@ -313,6 +321,7 @@ enum Analytics {
      * instead of posting.
      */
     static func reset() {
+        AppleAdsAttribution.finish()
         self.identity.reset()
         // Suppression state belongs to the person who is leaving as much as the queue does: a reason
         // reported under the outgoing identity must not silence the first `sync_failed` of the next
@@ -329,6 +338,7 @@ enum Analytics {
         guard enabled == false else {
             return
         }
+        if !AutomationRun.current.isAutomation { AppleAdsAttribution.finish() }
 
         Task.detached(priority: .utility) {
             await self.runtime.discardQueue()
@@ -549,6 +559,8 @@ actor AnalyticsRuntime {
     private var guestCredentialMinter: AnalyticsGuestCredentialMinter?
     private var hasSpentGuestCredentialMintAttempt: Bool
     private var flushTask: Task<Void, Never>?
+    private var resolvingAppleAds: Bool = false
+    private var pendingAppleAdsOwner: AnalyticsInteractionOwner?
     private var pendingDropCounts: [AnalyticsDroppedReason: Int]
     private var consecutiveDeferralCount: Int
     private var nextAttemptAt: Date?
@@ -602,6 +614,30 @@ actor AnalyticsRuntime {
 
     func setStorageDiagnostics(_ diagnostics: AnalyticsStorageDiagnostics?) {
         self.storageDiagnostics = diagnostics
+    }
+
+    func resolveAppleAds(owner: AnalyticsInteractionOwner) async {
+        guard owner.isCurrent else { return }
+        // A reconnect or foreground return during the request should trigger one retry.
+        self.pendingAppleAdsOwner = owner
+        guard !self.resolvingAppleAds else { return }
+        self.resolvingAppleAds = true
+        defer {
+            self.resolvingAppleAds = false
+            self.pendingAppleAdsOwner = nil
+        }
+        while let current = self.pendingAppleAdsOwner {
+            self.pendingAppleAdsOwner = nil
+            guard let result = await AppleAdsAttribution.resolve(owner: current),
+                  let pending = Analytics.makePendingEvent(event: .appleAdsAttribution(result), screen: nil),
+                  current.isCurrent, self.store(pendingEvent: pending) != nil else { continue }
+            guard result.isTerminal else { continue }
+            AppleAdsAttribution.finish()
+            if Analytics.networkMonitor.currentState() != .offline {
+                await self.flush()
+            }
+            return
+        }
     }
 
     func enqueue(_ pendingEvent: AnalyticsPendingEvent, owner: AnalyticsInteractionOwner?) async {

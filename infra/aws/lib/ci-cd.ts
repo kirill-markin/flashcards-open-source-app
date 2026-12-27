@@ -53,7 +53,7 @@ export function createGeneratedMediaPromotionScheduleReadStatement(
   });
 }
 
-export function ciCd(scope: Construct, props: CiCdProps): void {
+export function ciCd(scope: Construct, props: CiCdProps): iam.Role {
   const oidcProvider = props.githubOidcProviderArn === undefined
     ? new iam.OpenIdConnectProvider(scope, "GithubOidc", {
       url: "https://token.actions.githubusercontent.com",
@@ -314,4 +314,5 @@ export function ciCd(scope: Construct, props: CiCdProps): void {
     value: deployRole.roleArn,
     description: "IAM role ARN for GitHub Actions deployment",
   });
+  return deployRole;
 }

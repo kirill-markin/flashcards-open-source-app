@@ -3,6 +3,7 @@ import base64
 from datetime import datetime
 import gzip
 import hashlib
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Iterator
 from urllib.error import URLError
 from urllib.request import urlopen
 import zipfile
@@ -25,25 +27,35 @@ def aws(arguments: list[str]) -> dict[str, object]:
     return json.loads(result.stdout)
 
 
+def deployed_functions(stack_name: str, expected: dict[str, list[dict]]) -> Iterator[tuple[dict, str, list[str]]]:
+    resources = aws(["cloudformation", "list-stack-resources", "--stack-name", stack_name])["StackResourceSummaries"]
+    physical = {item["LogicalResourceId"]: item["PhysicalResourceId"] for item in resources}
+    live_ids = {item["LogicalResourceId"] for item in resources if item["ResourceType"] == "AWS::Lambda::Function"}
+    if live_ids != {item["logicalId"] for item in expected["functions"]}:
+        raise AssertionError(f"{stack_name}: deployed function inventory differs from the synthesized runtime coverage")
+    for function in expected["functions"]:
+        names = [physical[function["logicalId"]]] + [physical[item["logicalId"]] for item in expected["versions"]
+            if item["functionLogicalId"] == function["logicalId"]]
+        yield function, physical[function["layerLogicalId"]], names
+
+
 def main() -> None:
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Deployed Lambda runtime evidence is collected only by release CI")
     root = Path(__file__).resolve().parents[2]
     evidence_directory = Path(sys.argv[1])
     expected = json.loads((evidence_directory / "node-runtime-evidence.json").read_text())
-    resources = aws(["cloudformation", "list-stack-resources", "--stack-name", os.environ["STACK_NAME"]])["StackResourceSummaries"]
-    physical = {item["LogicalResourceId"]: item["PhysicalResourceId"] for item in resources}
-    live_ids = {item["LogicalResourceId"] for item in resources if item["ResourceType"] == "AWS::Lambda::Function"}
-    if live_ids != {item["logicalId"] for item in expected["functions"]}:
-        raise AssertionError("Deployed function inventory differs from the synthesized runtime coverage")
     manifests = {}
     verified_layers = set()
     configurations = []
-    for function in expected["functions"]:
+    core = os.environ["STACK_NAME"]
+    ads = core + "AppleAds"
+    for function, layer_arn, names in chain(
+        deployed_functions(core, expected[core]), deployed_functions(ads, expected[ads]),
+    ):
         architecture = function["architecture"]
         manifest = json.loads((evidence_directory / architecture / "manifest.json").read_text())
         manifests[architecture] = manifest
-        layer_arn = physical[function["layerLogicalId"]]
         if layer_arn not in verified_layers:
             layer = aws(["lambda", "get-layer-version-by-arn", "--arn", layer_arn])
             with tempfile.TemporaryFile() as archive:
@@ -75,8 +87,6 @@ def main() -> None:
                         if hashlib.file_digest(binary, "sha256").hexdigest() != manifest["sha256"]:
                             raise AssertionError("Deployed executable differs from checksum-verified official Node")
             verified_layers.add(layer_arn)
-        names = [physical[function["logicalId"]]] + [physical[item["logicalId"]] for item in expected["versions"]
-            if item["functionLogicalId"] == function["logicalId"]]
         for name in names:
             config = aws(["lambda", "get-function-configuration", "--function-name", name])
             variables = config["Environment"]["Variables"]
