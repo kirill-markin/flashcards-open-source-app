@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "เริ่มแชต AI ใหม่";
 "ai.emptyState.description" = "ถามเกี่ยวกับการ์ด ประวัติการทบทวน หรือแนบบันทึกเพื่อดึงข้อมูล";
 "ai.composer.placeholder" = "ถามเกี่ยวกับการ์ด ประวัติการทบทวน หรือเสนอการเปลี่ยนแปลง...";
+"ai.composer.createCardDraftPrompt" = "ช่วยฉันสร้างการ์ดเกี่ยวกับ";
 "ai.composer.sendMessage" = "ส่งข้อความ";
 "ai.composer.stopResponse" = "หยุดคำตอบ";
 "ai.composer.addAttachment" = "เพิ่มไฟล์แนบ";

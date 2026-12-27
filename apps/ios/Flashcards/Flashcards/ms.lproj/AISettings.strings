@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Mulakan sembang AI baharu";
 "ai.emptyState.description" = "Tanya tentang kad atau sejarah ulang kaji, atau lampirkan nota supaya AI boleh mengambil maklumat daripadanya.";
 "ai.composer.placeholder" = "Tanya tentang kad atau sejarah ulang kaji, atau cadangkan perubahan...";
+"ai.composer.createCardDraftPrompt" = "Bantu saya membuat kad tentang";
 "ai.composer.sendMessage" = "Hantar mesej";
 "ai.composer.stopResponse" = "Hentikan respons";
 "ai.composer.addAttachment" = "Tambah lampiran";

@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Démarrer un nouveau chat IA";
 "ai.emptyState.description" = "Posez des questions sur les cartes ou l’historique de révision, ou joignez des notes pour en extraire du contenu.";
 "ai.composer.placeholder" = "Posez une question sur les cartes, l’historique de révision, ou proposez une modification...";
+"ai.composer.createCardDraftPrompt" = "Aide-moi à créer une carte sur";
 "ai.composer.sendMessage" = "Envoyer le message";
 "ai.composer.stopResponse" = "Arrêter la réponse";
 "ai.composer.addAttachment" = "Ajouter une pièce jointe";

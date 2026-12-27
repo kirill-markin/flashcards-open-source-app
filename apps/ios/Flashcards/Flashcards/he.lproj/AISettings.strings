@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "התחלת צ׳אט AI חדש";
 "ai.emptyState.description" = "אפשר לשאול על כרטיסיות והיסטוריית חזרות, או לצרף הערות לחילוץ מידע.";
 "ai.composer.placeholder" = "שאלות על כרטיסיות, היסטוריית חזרות, או הצעת שינוי...";
+"ai.composer.createCardDraftPrompt" = "אשמח לעזרה ביצירת כרטיסייה בנושא";
 "ai.composer.sendMessage" = "שליחת הודעה";
 "ai.composer.stopResponse" = "עצירת התשובה";
 "ai.composer.addAttachment" = "הוספת קובץ מצורף";

@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "新しい AI チャットを開始する";
 "ai.emptyState.description" = "フラッシュカードについて質問したり、履歴を確認したり、メモを添付してコンテンツを抽出したりできます。";
 "ai.composer.placeholder" = "カードについて質問する、履歴を確認する、または変更を提案する...";
+"ai.composer.createCardDraftPrompt" = "カード作りを手伝ってください。テーマ：";
 "ai.composer.sendMessage" = "メッセージを送信";
 "ai.composer.stopResponse" = "返信を停止";
 "ai.composer.addAttachment" = "添付ファイルを追加";

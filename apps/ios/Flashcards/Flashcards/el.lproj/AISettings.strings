@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Έναρξη νέας συνομιλίας με την ΤΝ";
 "ai.emptyState.description" = "Ρωτήστε για κάρτες ή το ιστορικό επαναλήψεων ή επισυνάψτε σημειώσεις για εξαγωγή περιεχομένου.";
 "ai.composer.placeholder" = "Ρωτήστε για κάρτες ή το ιστορικό επαναλήψεων ή προτείνετε μια αλλαγή…";
+"ai.composer.createCardDraftPrompt" = "Βοήθησέ με να δημιουργήσω μια κάρτα με θέμα";
 "ai.composer.sendMessage" = "Αποστολή μηνύματος";
 "ai.composer.stopResponse" = "Διακοπή απάντησης";
 "ai.composer.addAttachment" = "Προσθήκη συνημμένου";

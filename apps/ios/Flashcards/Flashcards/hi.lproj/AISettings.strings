@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "एक नई AI चैट प्रारंभ करें";
 "ai.emptyState.description" = "फ़्लैशकार्ड के बारे में पूछें, इतिहास की समीक्षा करें, या सामग्री निकालने के लिए नोट्स संलग्न करें।";
 "ai.composer.placeholder" = "कार्ड के बारे में पूछें, इतिहास की समीक्षा करें या बदलाव का प्रस्ताव रखें...";
+"ai.composer.createCardDraftPrompt" = "एक कार्ड बनाने में मेरी मदद करें। विषय:";
 "ai.composer.sendMessage" = "संदेश भेजें";
 "ai.composer.stopResponse" = "उत्तर रोकें";
 "ai.composer.addAttachment" = "अनुलग्नक जोड़ें";

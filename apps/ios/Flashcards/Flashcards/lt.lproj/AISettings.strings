@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Pradėti naują DI pokalbį";
 "ai.emptyState.description" = "Klauskite apie korteles, kartojimo istoriją arba pridėkite užrašus informacijai išgauti.";
 "ai.composer.placeholder" = "Klauskite apie korteles, kartojimo istoriją arba pasiūlykite pakeitimą...";
+"ai.composer.createCardDraftPrompt" = "Padėk man sukurti kortelę šia tema:";
 "ai.composer.sendMessage" = "Siųsti žinutę";
 "ai.composer.stopResponse" = "Sustabdyti atsakymą";
 "ai.composer.addAttachment" = "Pridėti priedą";

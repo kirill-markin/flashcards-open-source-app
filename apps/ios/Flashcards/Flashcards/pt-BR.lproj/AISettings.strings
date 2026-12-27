@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Começar um novo chat com IA";
 "ai.emptyState.description" = "Pergunte sobre cartões e histórico de revisões ou anexe notas para extrair conteúdo.";
 "ai.composer.placeholder" = "Pergunte sobre cartões, histórico de revisões ou proponha uma alteração...";
+"ai.composer.createCardDraftPrompt" = "Me ajude a criar um cartão sobre";
 "ai.composer.sendMessage" = "Enviar mensagem";
 "ai.composer.stopResponse" = "Parar resposta";
 "ai.composer.addAttachment" = "Adicionar anexo";

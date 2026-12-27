@@ -113,7 +113,7 @@ internal fun AiComposer(
     val context = LocalContext.current
     val textProvider = remember(context) { aiTextProvider(context = context) }
     val focusRequester = remember { FocusRequester() }
-    val draftTextState = key(uiState.conversationScrollStateKey) {
+    val draftTextState = key(uiState.conversationScrollStateKey, uiState.createCardPrefillVersion) {
         rememberAiComposerDraftTextState(
             draftMessage = uiState.draftMessage,
             onDraftMessageChange = onDraftMessageChange
@@ -121,7 +121,7 @@ internal fun AiComposer(
     }
     val savedSelection = rememberSaveable(uiState.conversationScrollStateKey) { intArrayOf(0, 0, -1, 0, 0) }
     val currentDraft by rememberUpdatedState(uiState.draftMessage)
-    LaunchedEffect(uiState.composerSelection, uiState.conversationScrollStateKey, uiState.canEditDraftText) {
+    LaunchedEffect(uiState.composerSelection, draftTextState, uiState.canEditDraftText) {
         if (!uiState.canEditDraftText) return@LaunchedEffect
         snapshotFlow { draftTextState.text.toString() == currentDraft }.first { it }
         val restored = uiState.composerSelection.forDraft(uiState.chatSessionId, currentDraft)
@@ -129,7 +129,7 @@ internal fun AiComposer(
                 it[2] == currentDraft.length && it[3] == currentDraft.hashCode() &&
                     it[4] == uiState.conversationScrollStateKey.hashCode()
             }?.let { TextRange(it[0], it[1]) }
-        if (restored != null) {
+        if (restored != null && restored != draftTextState.selection) {
             draftTextState.edit { selection = restored }
         }
         snapshotFlow { draftTextState.text.toString() to draftTextState.selection }.collect { (text, range) ->

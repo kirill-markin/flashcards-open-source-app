@@ -3,7 +3,7 @@ package com.flashcardsopensourceapp.feature.ai
 import com.flashcardsopensourceapp.feature.ai.strings.AiTextProvider
 
 sealed interface AiEntryPrefill {
-    data object CreateCard : AiEntryPrefill
+    data class CreateCard(val promptPrefix: String) : AiEntryPrefill
     data class CatalogDeck(val topic: String) : AiEntryPrefill
 }
 
@@ -12,7 +12,7 @@ fun aiEntryPrefillPrompt(
     textProvider: AiTextProvider
 ): String {
     return when (prefill) {
-        AiEntryPrefill.CreateCard -> textProvider.entryPrefillCreateCard
+        is AiEntryPrefill.CreateCard -> prefill.promptPrefix.trimEnd() + " "
         is AiEntryPrefill.CatalogDeck -> textProvider.entryPrefillCreateCatalogDeckFormat.format(prefill.topic)
     }
 }

@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Új AI-csevegés indítása";
 "ai.emptyState.description" = "Kérdezz kártyákról, ismétlési előzményekről, vagy csatolj jegyzeteket feldolgozásra.";
 "ai.composer.placeholder" = "Kérdezz kártyákról, ismétlési előzményekről, vagy javasolj változtatást…";
+"ai.composer.createCardDraftPrompt" = "Segíts létrehozni egy tanulókártyát a következő témában:";
 "ai.composer.sendMessage" = "Üzenet küldése";
 "ai.composer.stopResponse" = "Válasz leállítása";
 "ai.composer.addAttachment" = "Melléklet hozzáadása";

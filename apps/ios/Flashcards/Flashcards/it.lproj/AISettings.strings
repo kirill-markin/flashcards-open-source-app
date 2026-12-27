@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Avvia una nuova chat IA";
 "ai.emptyState.description" = "Fai domande sulle schede o sulla cronologia dei ripassi, oppure allega appunti da cui estrarre contenuti.";
 "ai.composer.placeholder" = "Fai domande sulle schede o sulla cronologia dei ripassi, oppure proponi una modifica...";
+"ai.composer.createCardDraftPrompt" = "Aiutami a creare una scheda su";
 "ai.composer.sendMessage" = "Invia messaggio";
 "ai.composer.stopResponse" = "Interrompi risposta";
 "ai.composer.addAttachment" = "Aggiungi allegato";

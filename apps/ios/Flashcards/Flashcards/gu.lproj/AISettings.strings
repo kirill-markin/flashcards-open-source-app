@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "નવી AI ચૅટ શરૂ કરો";
 "ai.emptyState.description" = "કાર્ડ અથવા પુનરાવર્તન ઇતિહાસ વિશે પૂછો, અથવા માહિતી કાઢવા નોંધો જોડો.";
 "ai.composer.placeholder" = "કાર્ડ, પુનરાવર્તન ઇતિહાસ વિશે પૂછો અથવા ફેરફાર સૂચવો...";
+"ai.composer.createCardDraftPrompt" = "એક કાર્ડ બનાવવામાં મને મદદ કરો. વિષય:";
 "ai.composer.sendMessage" = "સંદેશ મોકલો";
 "ai.composer.stopResponse" = "જવાબ રોકો";
 "ai.composer.addAttachment" = "જોડાણ ઉમેરો";

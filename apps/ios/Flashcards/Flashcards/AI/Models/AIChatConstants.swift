@@ -5,7 +5,10 @@ let aiChatClientPlatform: String = "ios"
 /// attach only when the same id attaches again, so a per-request id would supersede the connection
 /// that is opening.
 let aiChatLiveClientId: String = UUID().uuidString.lowercased()
-let aiChatCreateCardDraftPrompt: String = "Help me create a card."
+let aiChatCreateCardDraftPrompt: String = aiSettingsLocalized(
+    "ai.composer.createCardDraftPrompt",
+    "Help me create a card about"
+) + " "
 let aiChatExternalProviderConsentUserDefaultsKey: String = "ai-chat-external-provider-consent"
 let aiChatExternalProviderConsentRequiredMessage: String = "Review AI data use and accept it on this device before using AI features."
 let aiChatAccuracyWarningText: String = "AI responses can be inaccurate or incomplete. Review important results before relying on them."

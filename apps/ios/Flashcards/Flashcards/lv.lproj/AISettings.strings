@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Sākt jaunu MI sarunu";
 "ai.emptyState.description" = "Jautājiet par kartītēm, atkārtošanas vēsturi vai pievienojiet piezīmes informācijas iegūšanai.";
 "ai.composer.placeholder" = "Jautājiet par kartītēm, atkārtošanas vēsturi vai ierosiniet izmaiņas...";
+"ai.composer.createCardDraftPrompt" = "Palīdzi man izveidot kartīti par";
 "ai.composer.sendMessage" = "Nosūtīt ziņu";
 "ai.composer.stopResponse" = "Apturēt atbildi";
 "ai.composer.addAttachment" = "Pievienot pielikumu";

@@ -247,6 +247,7 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             }
         }
 
+        val createCardPrefillVersion = uiState.createCardPrefillVersion
         AiRoute(
             uiState = uiState,
             pendingImport = importRequest?.let { request ->
@@ -261,7 +262,12 @@ internal fun NavGraphBuilder.registerAiNavGraph(
                     { appGraph.appHandoffCoordinator.consumeAiEntryPrefill(requestId = request.requestId) }
                 },
             onAcceptConsent = aiViewModel::acceptConsent,
-            onDraftMessageChange = aiViewModel::updateDraftMessage,
+            onDraftMessageChange = { draftMessage ->
+                aiViewModel.updateDraftMessage(
+                    draftMessage = draftMessage,
+                    createCardPrefillVersion = createCardPrefillVersion
+                )
+            },
             onComposerFocusApplied = aiViewModel::acknowledgeComposerFocusRequest,
             onApplyComposerSuggestion = aiViewModel::applyComposerSuggestion,
             onSendMessage = aiViewModel::sendMessage,

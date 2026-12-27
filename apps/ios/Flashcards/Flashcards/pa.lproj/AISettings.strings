@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "ਨਵੀਂ AI ਚੈਟ ਸ਼ੁਰੂ ਕਰੋ";
 "ai.emptyState.description" = "ਕਾਰਡਾਂ ਜਾਂ ਦੁਹਰਾਈ ਦੇ ਇਤਿਹਾਸ ਬਾਰੇ ਪੁੱਛੋ ਜਾਂ ਜਾਣਕਾਰੀ ਕੱਢਣ ਲਈ ਨੋਟ ਨੱਥੀ ਕਰੋ।";
 "ai.composer.placeholder" = "ਕਾਰਡਾਂ ਜਾਂ ਦੁਹਰਾਈ ਦੇ ਇਤਿਹਾਸ ਬਾਰੇ ਪੁੱਛੋ ਜਾਂ ਬਦਲਾਅ ਸੁਝਾਓ...";
+"ai.composer.createCardDraftPrompt" = "ਇੱਕ ਕਾਰਡ ਬਣਾਉਣ ਵਿੱਚ ਮੇਰੀ ਮਦਦ ਕਰੋ। ਵਿਸ਼ਾ:";
 "ai.composer.sendMessage" = "ਸੁਨੇਹਾ ਭੇਜੋ";
 "ai.composer.stopResponse" = "ਜਵਾਬ ਰੋਕੋ";
 "ai.composer.addAttachment" = "ਅਟੈਚਮੈਂਟ ਸ਼ਾਮਲ ਕਰੋ";

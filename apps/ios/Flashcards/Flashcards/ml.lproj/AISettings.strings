@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "പുതിയ AI ചാറ്റ് തുടങ്ങുക";
 "ai.emptyState.description" = "കാർഡുകളെക്കുറിച്ചോ ആവർത്തന ചരിത്രത്തെക്കുറിച്ചോ ചോദിക്കുക, അല്ലെങ്കിൽ വിവരങ്ങൾ എടുക്കാൻ കുറിപ്പുകൾ ചേർക്കുക.";
 "ai.composer.placeholder" = "കാർഡുകൾ, ആവർത്തന ചരിത്രം എന്നിവയെക്കുറിച്ച് ചോദിക്കുക, അല്ലെങ്കിൽ മാറ്റം നിർദ്ദേശിക്കുക...";
+"ai.composer.createCardDraftPrompt" = "ഒരു കാർഡ് ഉണ്ടാക്കാൻ എന്നെ സഹായിക്കൂ. വിഷയം:";
 "ai.composer.sendMessage" = "സന്ദേശം അയയ്ക്കുക";
 "ai.composer.stopResponse" = "മറുപടി നിർത്തുക";
 "ai.composer.addAttachment" = "അറ്റാച്ച്മെന്റ് ചേർക്കുക";

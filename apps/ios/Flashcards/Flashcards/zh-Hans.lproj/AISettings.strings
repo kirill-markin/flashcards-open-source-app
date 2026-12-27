@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "开始新的人工智能聊天";
 "ai.emptyState.description" = "询问卡片、复习记录，或附加笔记以提取内容。";
 "ai.composer.placeholder" = "询问卡片、复习记录，或提出更改...";
+"ai.composer.createCardDraftPrompt" = "请帮我创建一张卡片，主题是：";
 "ai.composer.sendMessage" = "发送消息";
 "ai.composer.stopResponse" = "停止回复";
 "ai.composer.addAttachment" = "添加附件";

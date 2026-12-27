@@ -1,10 +1,17 @@
 import Foundation
+import SwiftUI
 
 extension AIChatStore {
+    var composerEndSelection: TextSelection {
+        let end = self.inputText.endIndex
+        return TextSelection(range: end..<end)
+    }
+
     func hasAppliedPresentationRequest(request: AIChatPresentationRequest) -> Bool {
         switch request {
         case .createCard:
             return self.inputText == aiChatCreateCardDraftPrompt
+                && self.composerSelection == self.composerEndSelection
         case .createCatalogDeck(let request):
             return self.appliedCatalogAIDeckRequestID == request.id && self.inputText == request.prompt
         case .attachCard(let card):

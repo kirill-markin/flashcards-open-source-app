@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Starta en ny AI-chatt";
 "ai.emptyState.description" = "Fråga om kort eller repetitionshistorik, eller bifoga anteckningar att hämta innehåll från.";
 "ai.composer.placeholder" = "Fråga om kort eller repetitionshistorik, eller föreslå en ändring...";
+"ai.composer.createCardDraftPrompt" = "Hjälp mig att skapa ett kort om";
 "ai.composer.sendMessage" = "Skicka meddelande";
 "ai.composer.stopResponse" = "Stoppa svar";
 "ai.composer.addAttachment" = "Lägg till bilaga";

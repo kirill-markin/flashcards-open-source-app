@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Începe un chat AI nou";
 "ai.emptyState.description" = "Întreabă despre fișe, istoricul recapitulărilor sau atașează notițe pentru extragere.";
 "ai.composer.placeholder" = "Întreabă despre fișe, istoricul recapitulărilor sau propune o modificare...";
+"ai.composer.createCardDraftPrompt" = "Ajută-mă să creez o fișă despre";
 "ai.composer.sendMessage" = "Trimite mesajul";
 "ai.composer.stopResponse" = "Oprește răspunsul";
 "ai.composer.addAttachment" = "Adaugă un atașament";

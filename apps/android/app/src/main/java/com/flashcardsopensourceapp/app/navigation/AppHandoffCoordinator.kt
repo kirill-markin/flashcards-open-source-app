@@ -156,11 +156,11 @@ class AppHandoffCoordinator {
         return libraryNavigationState.asStateFlow()
     }
 
-    fun requestCreateCardPrefill() {
+    fun requestCreateCardPrefill(promptPrefix: String) {
         discardPendingAiImport()
         aiEntryPrefillState.value = AiEntryPrefillRequest(
             requestId = nextRequestId.incrementAndGet(),
-            prefill = AiEntryPrefill.CreateCard,
+            prefill = AiEntryPrefill.CreateCard(promptPrefix = promptPrefix),
             catalogOrigin = null
         )
     }

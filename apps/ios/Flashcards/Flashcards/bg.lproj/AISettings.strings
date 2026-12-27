@@ -44,6 +44,7 @@
 "ai.emptyState.title" = "Започнете нов ИИ чат";
 "ai.emptyState.description" = "Попитайте за карти или историята на преговорите, или прикачете бележки за извличане на съдържание.";
 "ai.composer.placeholder" = "Попитайте за карти или историята на преговорите, или предложете промяна...";
+"ai.composer.createCardDraftPrompt" = "Помогни ми да създам карта на тема";
 "ai.composer.sendMessage" = "Изпратете съобщение";
 "ai.composer.stopResponse" = "Спиране на отговора";
 "ai.composer.addAttachment" = "Добавете прикачен файл";
