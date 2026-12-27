@@ -23,6 +23,7 @@ type SentryBeforeSend = NonNullable<SentryInitOptions["beforeSend"]>;
 type SentryBeforeSendSpan = NonNullable<SentryInitOptions["beforeSendSpan"]>;
 type SentryBreadcrumb = Parameters<SentryBeforeBreadcrumb>[0];
 type SentryEvent = Parameters<SentryBeforeSend>[0];
+type SentryIntegration = ReturnType<typeof Sentry.getDefaultIntegrations>[number];
 type SentryStreamedSpan = Parameters<SentryBeforeSendSpan>[0];
 
 type UnknownObject = Readonly<{
@@ -43,6 +44,7 @@ const redactedValue = "[Filtered]";
 // Matches the Sentry SDK normalizer marker.
 const circularValue = "[Circular ~]";
 const chatLiveLambdaFunctionUrlPattern = /^https:\/\/[a-z0-9-]+\.lambda-url\.[a-z0-9-]+\.on\.aws\/\?(?=[^#]*\bsessionId=)(?=[^#]*\brunId=)/u;
+const chatFileUploadObjectUrlPattern = /^[^?#]*\/chat-files\/uploads\//u;
 const absoluteUrlPattern = /\bhttps?:\/\/[^\s"'<>]+/giu;
 const relativeUrlPattern = /(^|[\s"'(])((?:\/|\.\.?\/)[^\s"'<>]*)/gu;
 const normalizedQuerySearchNames = [
@@ -434,6 +436,26 @@ export function prepareSentryEventForSend(event: SentryEvent): SentryEvent | nul
 }
 
 const beforeBreadcrumb: SentryBeforeBreadcrumb = (breadcrumb: SentryBreadcrumb): SentryBreadcrumb | null => {
+  if (
+    breadcrumb.category === "fetch"
+    && breadcrumb.data?.method === "PUT"
+    && typeof breadcrumb.data.url === "string"
+    && chatFileUploadObjectUrlPattern.test(breadcrumb.data.url)
+  ) {
+    return null;
+  }
+
+  const args: unknown = breadcrumb.data?.arguments;
+  if (
+    breadcrumb.category === "console"
+    && Array.isArray(args)
+    && args[0] === "API transport retry"
+    && isPlainObject(args[1])
+    && args[1].endpoint === "POST /chat/files/uploads"
+  ) {
+    return null;
+  }
+
   return sanitizeSentryBreadcrumbForPrivacy(breadcrumb);
 };
 
@@ -447,18 +469,35 @@ const beforeSendSpan: SentryBeforeSendSpan = (span: SentryStreamedSpan): SentryS
 
 const sentryDsn = resolveSentryDsn();
 
+function allowDistinctChatAttachmentUploadFailures(integration: SentryIntegration): SentryIntegration {
+  const { processEvent } = integration;
+  if (integration.name !== "Dedupe" || processEvent === undefined) {
+    return integration;
+  }
+
+  return {
+    ...integration,
+    // The SDK compares exception text and frames, which can match across separate uploads.
+    processEvent: (event, hint, client) => event.tags?.["web.action"] === "chat_attachment_upload_failed"
+      ? event
+      : processEvent(event, hint, client),
+  };
+}
+
 if (sentryDsn !== null) {
   Sentry.init({
     dsn: sentryDsn,
     release: webSentryRelease,
     environment: resolveSentryEnvironment(),
-    integrations: [
+    integrations: (defaults) => [
+      ...defaults.map(allowDistinctChatAttachmentUploadFailures),
       Sentry.reactRouterV7BrowserTracingIntegration({
         useEffect,
         useLocation,
         useNavigationType,
         createRoutesFromChildren,
         matchRoutes,
+        shouldCreateSpanForRequest: (url) => chatFileUploadObjectUrlPattern.test(url) === false,
       }),
     ],
     tracesSampleRate: resolveTracesSampleRate(),
