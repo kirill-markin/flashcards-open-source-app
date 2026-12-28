@@ -46,7 +46,10 @@ const arCatalog: TranslationCatalog = {
     changedSetting: "تم تغيير هذا الإعداد للمعاينة",
   },
   paywall: {
-    notesHeading: "أنشئ المزيد من البطاقات من ملاحظاتك",
+    notesHeading: "حوّل ملاحظاتك إلى بطاقات بالذكاء الاصطناعي",
+    savePercent: "وفّر {{percent}}",
+    trialStart: "7 أيام مجانًا. يلزم توفير وسيلة دفع.",
+    trialCancel: "موعد أول دفعة متوقع. ألغِ قبل انتهاء الفترة التجريبية لتجنب الدفع.",
     nextLectureHeading: "حوّل محاضرتك القادمة إلى بطاقات",
     continueChatHeading: "تابع من حيث توقفت",
     lifetimeStyles: "الأنماط مدى الحياة",

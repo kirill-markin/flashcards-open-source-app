@@ -46,7 +46,10 @@ export const ruCatalog = {
     changedSetting: "Настройка изменена для предпросмотра",
   },
   paywall: {
-    notesHeading: "Больше карточек из ваших конспектов",
+    notesHeading: "Превратите конспект в карточки с ИИ",
+    savePercent: "Экономия {{percent}}",
+    trialStart: "7 дней бесплатно. Нужен способ оплаты.",
+    trialCancel: "Ожидаемое первое списание. Чтобы его избежать, отмените подписку до конца пробного периода.",
     nextLectureHeading: "Разберите следующую лекцию",
     continueChatHeading: "Продолжите с того же места",
     lifetimeStyles: "Оформление навсегда",

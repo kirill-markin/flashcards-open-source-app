@@ -46,7 +46,10 @@ export const zhHantCatalog = {
     changedSetting: "預覽期間已變更這項設定",
   },
   paywall: {
-    notesHeading: "用筆記製作更多卡片",
+    notesHeading: "用 AI 把筆記變成字卡",
+    savePercent: "省下 {{percent}}",
+    trialStart: "免費試用 7 天，需提供付款方式。",
+    trialCancel: "預計首次扣款時間。在試用期結束前取消即可避免扣款。",
     nextLectureHeading: "把下一堂課的內容做成卡片",
     continueChatHeading: "接著上次的對話繼續",
     lifetimeStyles: "永久解鎖樣式",

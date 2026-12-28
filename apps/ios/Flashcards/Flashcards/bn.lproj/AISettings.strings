@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "অ্যাপ আইকন বদলানো Premium-এ পাওয়া যায়। Premium সক্রিয় হলে আপনার সংরক্ষিত আইকন ফিরে আসে।";
 "settings.appIcon.systemAlertNote" = "প্রতিবার আইকন বদলালে iOS একটি সতর্কবার্তা দেখিয়ে তা নিশ্চিত করে।";
 
-"premium.apple.monthlyProduct" = "%@ · মাসিক";
-"premium.apple.annualProduct" = "%@ · বার্ষিক";
+"premium.apple.monthly" = "মাসিক";
+"premium.apple.annual" = "বার্ষিক";
 "premium.apple.renewal" = "স্বয়ংক্রিয় নবায়ন। App Store সাবস্ক্রিপশনে পরিচালনা বা বাতিল করুন।";
 "premium.apple.trial" = "%@ বিনামূল্যে, এরপর";
 "premium.apple.loadFailed" = "App Store অফার লোড করা যায়নি। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "এই স্টাইলটি রাখুন";
 "premium.preview.remaining" = "স্টাইলের প্রিভিউ শেষ হতে বাকি %@";
 "premium.offer.continueFree" = "বিনামূল্যে চালিয়ে যান";
+"premium.styles.previewOnly" = "শুধু প্রিভিউ";
+"premium.styles.once" = "একবার %@";
 "premium.styles.title" = "চিরদিনের জন্য সব স্টাইল";
 "premium.styles.only" = "শুধু স্টাইল চিরদিনের জন্য";
 "premium.styles.buy" = "%@ দিয়ে চিরদিনের জন্য সব স্টাইল কিনুন";
 "premium.styles.terms" = "শুধু একবার পেমেন্ট করুন। এআই বার্তার সীমা বদলাবে না।";
 "premium.styles.included" = "Premium সাবস্ক্রিপশন চালু থাকা পর্যন্ত সব স্টাইল ব্যবহার করতে পারবেন।";
 "premium.styles.selection" = "আপনার বেছে নেওয়া স্টাইল";
-"premium.offer.notes" = "নোট থেকে আরও কার্ড তৈরি করুন";
+"premium.offer.notes" = "এআই দিয়ে নোট থেকে ফ্ল্যাশকার্ড বানান";
 "premium.offer.lecture" = "পরের লেকচার থেকে কার্ড তৈরি করুন";
 "premium.offer.allStyles" = "সব স্টাইল";
 "premium.offer.messageLimit.one" = "প্রতি মাসে একটি এআই বার্তা";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "প্রতি মাসে %@";
 "premium.apple.annualPrice" = "প্রতি বছর %@";
 "premium.apple.monthlyEquivalent" = "মাসে প্রায় %@";
-"premium.apple.annualSavings" = "১২ মাস ধরে প্রতি মাসে আলাদা করে টাকা দেওয়ার চেয়ে %@ সাশ্রয় হবে।";
+"premium.apple.annualSavings" = "%@ সাশ্রয়";
 "premium.apple.chargeToday" = "আজ আপনার কাছ থেকে %@ নেওয়া হবে।";
 "premium.apple.renewsOn" = "সাবস্ক্রিপশন নবায়নের তারিখ %@।";
 "premium.apple.trialTerms" = "%1$@ বিনামূল্যে, তারপর %3$@ থেকে প্রতি মাসে %2$@।";
-"premium.apple.annualTrialTerms" = "%1$@ বিনামূল্যে, তারপর %3$@ থেকে প্রতি বছর %2$@।";
+"premium.apple.trialToday" = "আজ · ৭ দিন বিনামূল্যে";
+"premium.apple.cancelBefore" = "চার্জ এড়াতে ট্রায়াল শেষ হওয়ার অন্তত ২৪ ঘণ্টা আগে সাবস্ক্রিপশন বাতিল করুন।";
 "premium.apple.termsChanged" = "অফারটি বদলেছে। কেনার আগে বর্তমান মূল্য ও শর্তাবলি দেখে নিন।";
 "premium.apple.noPurchases" = "পুনরুদ্ধার করার মতো কোনো কেনাকাটা নেই।";
 "premium.apple.stylesUnavailable" = "App Store-এ চিরদিনের জন্য স্টাইল কেনার বিকল্পটি পাওয়া যাচ্ছে না।";

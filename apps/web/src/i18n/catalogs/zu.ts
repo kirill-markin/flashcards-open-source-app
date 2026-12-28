@@ -46,7 +46,10 @@ const zuCatalog: TranslationCatalog = {
     changedSetting: "Lesi silungiselelo sishintshiwe ukuze usihlole",
   },
   paywall: {
-    notesHeading: "Yenza amakhadi engeziwe ngamanothi akho",
+    notesHeading: "Guqula amanothi abe amakhadi okufunda nge-AI",
+    savePercent: "Yonga {{percent}}",
+    trialStart: "Izinsuku ezingu-7 mahhala. Kudingeka indlela yokukhokha.",
+    trialCancel: "Usuku olulindelekile lwenkokhelo yokuqala. Khansela ngaphambi kokuphela kwesivivinyo ukuze ungakhokhiswa.",
     nextLectureHeading: "Guqula isifundo esilandelayo sibe amakhadi",
     continueChatHeading: "Qhubeka lapho ugcine khona",
     lifetimeStyles: "Izitayela zaphakade",

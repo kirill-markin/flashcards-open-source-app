@@ -46,7 +46,10 @@ const bnCatalog: TranslationCatalog = {
     changedSetting: "প্রিভিউয়ের জন্য এই সেটিং পরিবর্তন করা হয়েছে",
   },
   paywall: {
-    notesHeading: "আপনার নোট থেকে আরও কার্ড তৈরি করুন",
+    notesHeading: "এআই দিয়ে নোট থেকে ফ্ল্যাশকার্ড তৈরি করুন",
+    savePercent: "{{percent}} সাশ্রয়",
+    trialStart: "৭ দিন বিনামূল্যে। পেমেন্ট পদ্ধতি প্রয়োজন।",
+    trialCancel: "প্রথম পেমেন্টের সম্ভাব্য তারিখ। চার্জ এড়াতে ট্রায়াল শেষ হওয়ার আগেই বাতিল করুন।",
     nextLectureHeading: "পরের লেকচার থেকে কার্ড তৈরি করুন",
     continueChatHeading: "যেখানে থেমেছিলেন সেখান থেকেই চালিয়ে যান",
     lifetimeStyles: "চিরদিনের জন্য সব স্টাইল",

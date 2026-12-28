@@ -46,7 +46,10 @@ const skCatalog: TranslationCatalog = {
     changedSetting: "Nastavenie zmenené na účely ukážky",
   },
   paywall: {
-    notesHeading: "Vytvorte si z poznámok viac kariet",
+    notesHeading: "Vytvorte z poznámok kartičky pomocou AI",
+    savePercent: "Ušetríte {{percent}}",
+    trialStart: "7 dní zadarmo. Vyžaduje sa spôsob platby.",
+    trialCancel: "Predpokladaná prvá platba. Vyhnete sa jej zrušením pred koncom skúšobnej doby.",
     nextLectureHeading: "Premeňte ďalšiu prednášku na karty",
     continueChatHeading: "Pokračujte tam, kde ste prestali",
     lifetimeStyles: "Štýly navždy",

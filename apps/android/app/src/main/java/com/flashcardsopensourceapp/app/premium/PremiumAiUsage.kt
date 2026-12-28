@@ -1,6 +1,12 @@
 package com.flashcardsopensourceapp.app.premium
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -10,11 +16,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -143,6 +152,48 @@ internal fun rememberPremiumUsage(
         }
     }
     return PremiumUsage(status, failed) { attempt++ }
+}
+
+@Composable
+internal fun PremiumLimitSummary(usage: PremiumUsage) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag(premiumAiRefusalTag),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val status = usage.status
+            val used = status?.usedMessages
+            val remaining = status?.remainingMessages
+            if (used == null || remaining == null) {
+                PremiumUsageSummary(usage)
+                return@Column
+            }
+            Text(
+                pluralStringResource(SettingsR.plurals.settings_ai_messages_used, used.quantity(), used),
+                style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center
+            )
+            if (used > 0 || remaining > 0) {
+                LinearProgressIndicator(
+                    progress = { used.toFloat() / (used.toFloat() + remaining) },
+                    modifier = Modifier.fillMaxWidth(), color = offerAccent()
+                )
+            }
+            val reset = Instant.ofEpochMilli(status.monthEndsAtMillis).atZone(ZoneId.systemDefault())
+            val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+                .withLocale(LocalConfiguration.current.locales[0])
+            Text(
+                pluralStringResource(SettingsR.plurals.settings_ai_messages_left, remaining.quantity(), remaining) +
+                    " · " + stringResource(AiR.string.ai_messages_reset, formatter.format(reset)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
 }
 
 @Composable

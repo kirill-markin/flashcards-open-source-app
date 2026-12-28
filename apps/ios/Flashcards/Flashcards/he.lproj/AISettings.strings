@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "שינוי סמל האפליקציה זמין עם Premium. הסמל השמור שלך חוזר כאשר Premium פעיל.";
 "settings.appIcon.systemAlertNote" = "מערכת iOS מאשרת כל שינוי סמל באמצעות התראה.";
 
-"premium.apple.monthlyProduct" = "%@ · חודשי";
-"premium.apple.annualProduct" = "%@ · שנתי";
+"premium.apple.monthly" = "חודשי";
+"premium.apple.annual" = "שנתי";
 "premium.apple.renewal" = "חידוש אוטומטי. ניהול או ביטול במינויים ב-App Store.";
 "premium.apple.trial" = "%@ בחינם, ואז";
 "premium.apple.loadFailed" = "לא ניתן לטעון את הצעת App Store. יש לבדוק את החיבור ולנסות שוב.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "שמירת העיצוב הזה";
 "premium.preview.remaining" = "זמן שנותר לתצוגה המקדימה של העיצוב: %@";
 "premium.offer.continueFree" = "המשך בחינם";
+"premium.styles.previewOnly" = "תצוגה מקדימה בלבד";
+"premium.styles.once" = "%@ בתשלום חד־פעמי";
 "premium.styles.title" = "סגנונות לכל החיים";
 "premium.styles.only" = "רק סגנונות לכל החיים";
 "premium.styles.buy" = "רכישת סגנונות לכל החיים ב־%@";
 "premium.styles.terms" = "תשלום חד־פעמי. מכסת הודעות ה־AI לא תשתנה.";
 "premium.styles.included" = "כל הסגנונות כלולים כל עוד מינוי Premium פעיל.";
 "premium.styles.selection" = "אפשרויות העיצוב שבחרת";
-"premium.offer.notes" = "יצירת עוד כרטיסיות מהסיכומים שלך";
+"premium.offer.notes" = "הפכו סיכומים לכרטיסיות בעזרת AI";
 "premium.offer.lecture" = "להפוך את ההרצאה הבאה לכרטיסיות";
 "premium.offer.allStyles" = "כל הסגנונות";
 "premium.offer.messageLimit.one" = "הודעת AI אחת בחודש";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ לחודש";
 "premium.apple.annualPrice" = "%@ לשנה";
 "premium.apple.monthlyEquivalent" = "כ־%@ לחודש";
-"premium.apple.annualSavings" = "חיסכון של %@ בהשוואה ל־12 תשלומים חודשיים.";
+"premium.apple.annualSavings" = "חיסכון של %@";
 "premium.apple.chargeToday" = "היום יתבצע חיוב בסך %@.";
 "premium.apple.renewsOn" = "המינוי יתחדש ב־%@.";
 "premium.apple.trialTerms" = "%1$@ בחינם, ולאחר מכן %2$@ לחודש החל מ־%3$@.";
-"premium.apple.annualTrialTerms" = "%1$@ בחינם, ולאחר מכן %2$@ לשנה החל מ־%3$@.";
+"premium.apple.trialToday" = "היום · 7 ימים בחינם";
+"premium.apple.cancelBefore" = "כדי להימנע מחיוב, יש לבטל את המינוי לפחות 24 שעות לפני תום תקופת הניסיון.";
 "premium.apple.termsChanged" = "ההצעה השתנתה. לפני הרכישה יש לבדוק את המחיר והתנאים העדכניים.";
 "premium.apple.noPurchases" = "אין רכישות לשחזור.";
 "premium.apple.stylesUnavailable" = "רכישת סגנונות לכל החיים אינה זמינה ב־App Store.";

@@ -46,7 +46,10 @@ const ptPtCatalog: TranslationCatalog = {
     changedSetting: "Definição alterada na pré-visualização",
   },
   paywall: {
-    notesHeading: "Crie mais cartões a partir dos seus apontamentos",
+    notesHeading: "Transforme apontamentos em cartões com IA",
+    savePercent: "Poupe {{percent}}",
+    trialStart: "7 dias grátis. É necessário um método de pagamento.",
+    trialCancel: "Primeira cobrança prevista. Cancele antes do fim do período experimental para a evitar.",
     nextLectureHeading: "Transforme a próxima aula em cartões",
     continueChatHeading: "Continue onde ficou",
     lifetimeStyles: "Estilos para sempre",

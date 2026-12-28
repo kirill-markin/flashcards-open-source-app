@@ -7,23 +7,35 @@
     <string name="guest_sign_in_after_review_prompt_body">Connectez-vous par courriel pour conserver ces cartes et votre progression dans les révisions.</string>
     <!-- Second paragraph on the back of the onboarding demo flashcard. -->
     <string name="demo_card_back_2">Proposez un sujet dans le clavardage avec l’IA intégrée. L’IA créera un ensemble de cartes pour vous.</string>
-    <string name="premium_notes_heading">Créez plus de cartes à partir de vos notes</string>
+    <string name="premium_notes_heading">Transformez vos notes en cartes avec l’IA</string>
     <string name="premium_next_lecture_heading">Transformez votre prochain cours en cartes mémoire</string>
     <string name="premium_chat_heading">Reprenez là où vous en étiez</string>
-    <string name="premium_styles_lifetime_title">Accès à vie aux styles</string>
-    <string name="premium_styles_only">Les styles seulement, à vie</string>
-    <string name="premium_buy_styles_lifetime">Acheter les styles à vie pour <xliff:g id="price">%1$s</xliff:g></string>
-    <string name="premium_styles_one_time">Un seul paiement. Votre limite de messages d’IA reste la même.</string>
-    <string name="premium_styles_included">Tous les styles sont inclus tant que votre abonnement Premium est actif.</string>
+    <string name="premium_styles_lifetime_title">Styles à vie</string>
+    <string name="premium_styles_only">Styles à vie seulement</string>
+    <string name="premium_buy_styles_lifetime">Obtenir les styles à vie pour <xliff:g id="price">%1$s</xliff:g></string>
+    <string name="premium_styles_one_time">Sans abonnement. Votre limite de messages d’IA reste la même.</string>
+    <string name="premium_styles_included">Tous les styles sont inclus pendant l’abonnement.</string>
     <string name="premium_continue_free">Continuer gratuitement</string>
     <string name="premium_charge_today">Vous paierez <xliff:g id="price_today">%1$s</xliff:g> aujourd’hui.</string>
     <string name="premium_monthly_renewal">Renouvellement automatique le <xliff:g id="renewal_date">%2$s</xliff:g> à <xliff:g id="monthly_price">%1$s</xliff:g> par mois. Annulez l’abonnement dans Google Play avant le renouvellement pour éviter le prochain paiement.</string>
     <string name="premium_trial_renewal">Essai gratuit de <xliff:g id="trial_duration">%3$s</xliff:g>, puis <xliff:g id="monthly_price">%1$s</xliff:g> par mois à compter du <xliff:g id="first_charge_date">%2$s</xliff:g>. L’abonnement se renouvelle automatiquement. Pour éviter les frais, annulez-le dans Google Play avant la fin de l’essai.</string>
     <string name="premium_annual_price"><xliff:g id="annual_price">%1$s</xliff:g> par an</string>
     <string name="premium_annual_renewal">Renouvellement automatique le <xliff:g id="renewal_date">%2$s</xliff:g> à <xliff:g id="annual_price">%1$s</xliff:g> par an. Annulez l’abonnement dans Google Play avant le renouvellement pour éviter le prochain paiement.</string>
-    <string name="premium_annual_trial_renewal">Essai gratuit de <xliff:g id="trial_duration">%3$s</xliff:g>. Le <xliff:g id="first_charge_date">%2$s</xliff:g>, vous paierez <xliff:g id="annual_price">%1$s</xliff:g> pour l’année entière. L’abonnement se renouvelle automatiquement chaque année. Pour éviter les frais, annulez-le dans Google Play avant la fin de l’essai.</string>
-    <string name="premium_annual_equivalent">Environ <xliff:g id="monthly_equivalent">%1$s</xliff:g> par mois, avec facturation annuelle.</string>
-    <string name="premium_annual_savings">Environ <xliff:g id="monthly_equivalent">%1$s</xliff:g> par mois, avec facturation annuelle. Vous économisez <xliff:g id="annual_savings">%2$s</xliff:g> par rapport à 12 paiements mensuels.</string>
+    <string name="premium_styles_heading">Personnalisez Nibomo</string>
+    <string name="premium_style_benefits">Accédez à vie à tous les thèmes, couleurs d’accentuation et animations de révision.</string>
+    <string name="premium_styles_price"><xliff:g id="price">%1$s</xliff:g> en un seul paiement</string>
+    <string name="premium_preview_only">Essayez des couleurs ici sans modifier vos réglages.</string>
+    <string name="premium_see_premium">Voir Premium · Styles inclus pendant l’abonnement</string>
+    <string name="premium_demo_answer">Orange</string>
+    <string name="premium_show_question">Afficher la question</string>
+    <string name="premium_annual">Annuel</string>
+    <string name="premium_monthly">Mensuel</string>
+    <string name="premium_monthly_price"><xliff:g id="monthly_price">%1$s</xliff:g> par mois</string>
+    <string name="premium_trial_today">Aujourd’hui · Début de l’essai gratuit de 7 jours</string>
+    <string name="premium_trial_charge"><xliff:g id="date">%2$s</xliff:g> · <xliff:g id="annual_price">%1$s</xliff:g> pour l’année entière</string>
+    <string name="premium_annual_trial_terms">Renouvellement automatique chaque année. Annulez dans Google Play avant la fin de l’essai pour éviter les frais.</string>
+    <string name="premium_annual_equivalent">≈ <xliff:g id="monthly_equivalent">%1$s</xliff:g> par mois</string>
+    <string name="premium_save_percent">Économisez <xliff:g id="percent">%1$s</xliff:g></string>
     <string name="premium_annual_unavailable">Forfait annuel non offert</string>
     <string name="premium_monthly_unavailable">Forfait mensuel non offert</string>
     <string name="premium_styles_unavailable">L’accès à vie aux styles n’est pas offert sur Google Play pour le moment. Réessayez ou restaurez un achat.</string>
@@ -39,11 +51,6 @@
         <item quantity="one">%1$d jour</item>
         <item quantity="many">%1$d jours</item>
         <item quantity="other">%1$d jours</item>
-    </plurals>
-    <plurals name="premium_period_months">
-        <item quantity="one">%1$d mois</item>
-        <item quantity="many">%1$d mois</item>
-        <item quantity="other">%1$d mois</item>
     </plurals>
     <string name="premium_start_seven_day_trial">Commencer l’essai gratuit de 7 jours</string>
 </resources>

@@ -46,7 +46,10 @@ const trCatalog: TranslationCatalog = {
     changedSetting: "Önizleme için değiştirilen ayar",
   },
   paywall: {
-    notesHeading: "Notlarınızdan daha fazla kart oluşturun",
+    notesHeading: "Notlarını yapay zekâyla kartlara dönüştür",
+    savePercent: "{{percent}} tasarruf",
+    trialStart: "7 gün ücretsiz. Ödeme yöntemi gerekir.",
+    trialCancel: "Tahmini ilk ödeme. Ücret alınmaması için deneme süresi bitmeden iptal et.",
     nextLectureHeading: "Bir sonraki dersinizi kartlara dönüştürün",
     continueChatHeading: "Kaldığınız yerden devam edin",
     lifetimeStyles: "Ömür boyu stiller",

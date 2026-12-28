@@ -46,7 +46,10 @@ const roCatalog: TranslationCatalog = {
     changedSetting: "Setare modificată pentru previzualizare",
   },
   paywall: {
-    notesHeading: "Creează mai multe fișe din notițe",
+    notesHeading: "Transformă notițele în fișe cu AI",
+    savePercent: "Economisești {{percent}}",
+    trialStart: "7 zile gratuit. Este necesară o metodă de plată.",
+    trialCancel: "Prima plată estimată. Anulează înainte de finalul perioadei de probă pentru a o evita.",
     nextLectureHeading: "Transformă următorul curs în fișe",
     continueChatHeading: "Continuă de unde ai rămas",
     lifetimeStyles: "Stiluri pe viață",

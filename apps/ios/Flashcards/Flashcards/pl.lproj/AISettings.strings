@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Zmiana ikony aplikacji jest dostępna z Premium. Zapisana ikona powróci, gdy Premium będzie aktywne.";
 "settings.appIcon.systemAlertNote" = "iOS potwierdza każdą zmianę ikony komunikatem.";
 
-"premium.apple.monthlyProduct" = "%@ · Miesięcznie";
-"premium.apple.annualProduct" = "%@ · Rocznie";
+"premium.apple.monthly" = "Miesięcznie";
+"premium.apple.annual" = "Rocznie";
 "premium.apple.renewal" = "Automatyczne odnawianie. Zarządzaj lub anuluj w subskrypcjach App Store.";
 "premium.apple.trial" = "%@ bezpłatnie, potem";
 "premium.apple.loadFailed" = "Nie udało się wczytać oferty App Store. Sprawdź połączenie i spróbuj ponownie.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Zachowaj ten wygląd";
 "premium.preview.remaining" = "Do końca podglądu stylu pozostało %@";
 "premium.offer.continueFree" = "Kontynuuj za darmo";
+"premium.styles.previewOnly" = "Tylko podgląd";
+"premium.styles.once" = "%@ jednorazowo";
 "premium.styles.title" = "Style na zawsze";
 "premium.styles.only" = "Tylko style na zawsze";
 "premium.styles.buy" = "Kup style na zawsze za %@";
 "premium.styles.terms" = "Jednorazowy zakup. Limit wiadomości na czacie AI pozostaje bez zmian.";
 "premium.styles.included" = "Wszystkie style są dostępne w ramach aktywnej subskrypcji Premium.";
 "premium.styles.selection" = "Wybrane style";
-"premium.offer.notes" = "Twórz więcej fiszek z notatek";
+"premium.offer.notes" = "Zamień notatki w fiszki z pomocą AI";
 "premium.offer.lecture" = "Zamień kolejny wykład w fiszki";
 "premium.offer.allStyles" = "Wszystkie style";
 "premium.offer.messageLimit.one" = "Jedna wiadomość na czacie AI miesięcznie";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ miesięcznie";
 "premium.apple.annualPrice" = "%@ rocznie";
 "premium.apple.monthlyEquivalent" = "Około %@ miesięcznie";
-"premium.apple.annualSavings" = "Oszczędzasz %@ w porównaniu z 12 płatnościami miesięcznymi.";
+"premium.apple.annualSavings" = "Oszczędzasz %@";
 "premium.apple.chargeToday" = "Dziś zapłacisz %@.";
 "premium.apple.renewsOn" = "Data odnowienia subskrypcji to %@.";
 "premium.apple.trialTerms" = "%1$@ za darmo, a od %3$@ opłata wyniesie %2$@ miesięcznie.";
-"premium.apple.annualTrialTerms" = "%1$@ za darmo, a od %3$@ opłata wyniesie %2$@ rocznie.";
+"premium.apple.trialToday" = "Dziś · 7 dni za darmo";
+"premium.apple.cancelBefore" = "Aby uniknąć opłaty, anuluj subskrypcję co najmniej 24 godziny przed końcem okresu próbnego.";
 "premium.apple.termsChanged" = "Oferta się zmieniła. Przed zakupem sprawdź aktualną cenę i warunki.";
 "premium.apple.noPurchases" = "Nie ma zakupów do odtworzenia.";
 "premium.apple.stylesUnavailable" = "Zakup stylów na zawsze jest niedostępny w App Store.";

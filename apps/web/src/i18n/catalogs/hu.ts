@@ -46,7 +46,10 @@ const huCatalog: TranslationCatalog = {
     changedSetting: "Az előnézethez módosított beállítás",
   },
   paywall: {
-    notesHeading: "Készíts több kártyát a jegyzeteidből",
+    notesHeading: "Készíts tanulókártyákat a jegyzeteidből MI-vel",
+    savePercent: "{{percent}} kedvezmény",
+    trialStart: "7 napig ingyenes. Fizetési mód megadása szükséges.",
+    trialCancel: "Az első terhelés várható ideje. Ha a próbaidő vége előtt lemondod, nem kell fizetned.",
     nextLectureHeading: "Alakítsd kártyákká a következő előadás anyagát",
     continueChatHeading: "Folytasd ott, ahol abbahagytad",
     lifetimeStyles: "Stílusok örökre",

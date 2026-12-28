@@ -46,7 +46,10 @@ const caCatalog: TranslationCatalog = {
     changedSetting: "Configuració modificada per a la previsualització",
   },
   paywall: {
-    notesHeading: "Crea més targetes a partir dels apunts",
+    notesHeading: "Converteix els apunts en fitxes amb IA",
+    savePercent: "Estalvia un {{percent}}",
+    trialStart: "7 dies gratis. Cal un mètode de pagament.",
+    trialCancel: "Primer cobrament previst. Cancel·la abans que acabi la prova per evitar-lo.",
     nextLectureHeading: "Converteix la propera classe en targetes",
     continueChatHeading: "Continua on ho vas deixar",
     lifetimeStyles: "Estils per sempre",

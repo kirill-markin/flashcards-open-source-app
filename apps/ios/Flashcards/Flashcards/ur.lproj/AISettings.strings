@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "ایپ آئیکن بدلنا Premium کے ساتھ دستیاب ہے۔ Premium فعال ہونے پر آپ کا محفوظ کردہ آئیکن واپس آ جاتا ہے۔";
 "settings.appIcon.systemAlertNote" = "iOS ہر آئیکن تبدیلی کی تصدیق ایک الرٹ سے کرتا ہے۔";
 
-"premium.apple.monthlyProduct" = "%@ · ماہانہ";
-"premium.apple.annualProduct" = "%@ · سالانہ";
+"premium.apple.monthly" = "ماہانہ";
+"premium.apple.annual" = "سالانہ";
 "premium.apple.renewal" = "خودکار تجدید۔ App Store سبسکرپشنز میں انتظام یا منسوخ کریں۔";
 "premium.apple.trial" = "%@ مفت، پھر";
 "premium.apple.loadFailed" = "App Store کی پیشکش لوڈ نہیں ہو سکی۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "یہی انداز برقرار رکھیں";
 "premium.preview.remaining" = "انداز کے پیش نظارے کا باقی وقت: %@";
 "premium.offer.continueFree" = "مفت جاری رکھیں";
+"premium.styles.previewOnly" = "صرف پیش منظر";
+"premium.styles.once" = "ایک بار %@";
 "premium.styles.title" = "تمام انداز ہمیشہ کے لیے";
 "premium.styles.only" = "صرف انداز ہمیشہ کے لیے";
 "premium.styles.buy" = "تمام انداز ہمیشہ کے لیے %@ میں خریدیں";
 "premium.styles.terms" = "صرف ایک بار ادائیگی کریں۔ AI پیغامات کی حد نہیں بدلے گی۔";
 "premium.styles.included" = "جب تک Premium کی سبسکرپشن فعال ہے، تمام انداز اس میں شامل ہیں۔";
 "premium.styles.selection" = "آپ کے منتخب کردہ انداز";
-"premium.offer.notes" = "اپنے نوٹس سے مزید کارڈز بنائیں";
+"premium.offer.notes" = "AI سے نوٹس کو فلیش کارڈز میں بدلیں";
 "premium.offer.lecture" = "اگلے لیکچر کو کارڈز میں بدلیں";
 "premium.offer.allStyles" = "تمام انداز";
 "premium.offer.messageLimit.one" = "ہر ماہ ایک AI پیغام";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ ماہانہ";
 "premium.apple.annualPrice" = "%@ سالانہ";
 "premium.apple.monthlyEquivalent" = "تقریباً %@ ماہانہ";
-"premium.apple.annualSavings" = "12 ماہانہ ادائیگیوں کے مقابلے میں %@ بچائیں۔";
+"premium.apple.annualSavings" = "%@ بچائیں";
 "premium.apple.chargeToday" = "آج آپ سے %@ وصول کیے جائیں گے۔";
 "premium.apple.renewsOn" = "سبسکرپشن کی تجدید %@ کو ہوگی۔";
 "premium.apple.trialTerms" = "%1$@ مفت، پھر %3$@ سے %2$@ ماہانہ۔";
-"premium.apple.annualTrialTerms" = "%1$@ مفت، پھر %3$@ سے %2$@ سالانہ۔";
+"premium.apple.trialToday" = "آج · 7 دن مفت";
+"premium.apple.cancelBefore" = "چارج سے بچنے کے لیے ٹرائل ختم ہونے سے کم از کم 24 گھنٹے پہلے سبسکرپشن منسوخ کریں۔";
 "premium.apple.termsChanged" = "پیشکش بدل گئی ہے۔ خریدنے سے پہلے موجودہ قیمت اور شرائط دیکھ لیں۔";
 "premium.apple.noPurchases" = "بحال کرنے کے لیے کوئی خریداری نہیں ہے۔";
 "premium.apple.stylesUnavailable" = "App Store میں انداز ہمیشہ کے لیے خریدنے کی سہولت دستیاب نہیں ہے۔";

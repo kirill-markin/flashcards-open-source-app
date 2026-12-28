@@ -46,7 +46,10 @@ const thCatalog: TranslationCatalog = {
     changedSetting: "เปลี่ยนการตั้งค่านี้เพื่อดูตัวอย่างแล้ว",
   },
   paywall: {
-    notesHeading: "สร้างการ์ดได้มากขึ้นจากบันทึกของคุณ",
+    notesHeading: "เปลี่ยนโน้ตเป็นบัตรคำด้วย AI",
+    savePercent: "ประหยัด {{percent}}",
+    trialStart: "ใช้ฟรี 7 วัน ต้องระบุวิธีชำระเงิน",
+    trialCancel: "วันที่คาดว่าจะเรียกเก็บเงินครั้งแรก ยกเลิกก่อนสิ้นสุดช่วงทดลองเพื่อไม่ให้ถูกเรียกเก็บเงิน",
     nextLectureHeading: "เปลี่ยนเนื้อหาบรรยายครั้งถัดไปเป็นการ์ด",
     continueChatHeading: "คุยต่อจากที่ค้างไว้",
     lifetimeStyles: "ใช้สไตล์ได้ตลอดชีพ",

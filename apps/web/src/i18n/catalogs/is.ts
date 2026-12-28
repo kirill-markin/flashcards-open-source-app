@@ -46,7 +46,10 @@ const isCatalog: TranslationCatalog = {
     changedSetting: "Stillingu breytt fyrir forskoðun",
   },
   paywall: {
-    notesHeading: "Búðu til fleiri spjöld úr glósunum þínum",
+    notesHeading: "Breyttu glósum í spjöld með gervigreind",
+    savePercent: "Sparaðu {{percent}}",
+    trialStart: "7 dagar ókeypis. Greiðslumáti er nauðsynlegur.",
+    trialCancel: "Áætluð fyrsta greiðsla. Segðu upp áður en prufutímanum lýkur til að forðast hana.",
     nextLectureHeading: "Breyttu næsta fyrirlestri í spjöld",
     continueChatHeading: "Haltu áfram þar sem frá var horfið",
     lifetimeStyles: "Stílar til frambúðar",

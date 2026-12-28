@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "ಆ್ಯಪ್ ಐಕಾನ್ ಬದಲಾಯಿಸುವುದು Premium ಜೊತೆಗೆ ಲಭ್ಯವಿದೆ. Premium ಸಕ್ರಿಯವಾದಾಗ ಉಳಿಸಿದ ಐಕಾನ್ ಮರಳಿ ಬರುತ್ತದೆ.";
 "settings.appIcon.systemAlertNote" = "ಪ್ರತಿ ಐಕಾನ್ ಬದಲಾವಣೆಯನ್ನು iOS ಒಂದು ಎಚ್ಚರಿಕೆಯ ಮೂಲಕ ದೃಢೀಕರಿಸುತ್ತದೆ.";
 
-"premium.apple.monthlyProduct" = "%@ · ಮಾಸಿಕ";
-"premium.apple.annualProduct" = "%@ · ವಾರ್ಷಿಕ";
+"premium.apple.monthly" = "ಮಾಸಿಕ";
+"premium.apple.annual" = "ವಾರ್ಷಿಕ";
 "premium.apple.renewal" = "ಸ್ವಯಂಚಾಲಿತ ನವೀಕರಣ. App Store ಚಂದಾದಾರಿಕೆಗಳಲ್ಲಿ ನಿರ್ವಹಿಸಿ ಅಥವಾ ರದ್ದುಮಾಡಿ.";
 "premium.apple.trial" = "%@ ಉಚಿತ, ನಂತರ";
 "premium.apple.loadFailed" = "App Store ಕೊಡುಗೆಯನ್ನು ಲೋಡ್ ಮಾಡಲು ಆಗಲಿಲ್ಲ. ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "ಈ ನೋಟವನ್ನೇ ಉಳಿಸಿಕೊಳ್ಳಿ";
 "premium.preview.remaining" = "ಶೈಲಿಯ ಮುನ್ನೋಟಕ್ಕೆ ಉಳಿದ ಸಮಯ: %@";
 "premium.offer.continueFree" = "ಉಚಿತವಾಗಿ ಮುಂದುವರಿಸಿ";
+"premium.styles.previewOnly" = "ಮುನ್ನೋಟ ಮಾತ್ರ";
+"premium.styles.once" = "ಒಮ್ಮೆ ಮಾತ್ರ %@";
 "premium.styles.title" = "ಶಾಶ್ವತವಾಗಿ ಎಲ್ಲ ಶೈಲಿಗಳು";
 "premium.styles.only" = "ಶೈಲಿಗಳು ಮಾತ್ರ ಶಾಶ್ವತವಾಗಿ";
 "premium.styles.buy" = "%@ ಪಾವತಿಸಿ ಎಲ್ಲ ಶೈಲಿಗಳನ್ನು ಶಾಶ್ವತವಾಗಿ ಖರೀದಿಸಿ";
 "premium.styles.terms" = "ಒಮ್ಮೆ ಮಾತ್ರ ಪಾವತಿಸಿ. AI ಸಂದೇಶಗಳ ಮಿತಿ ಬದಲಾಗುವುದಿಲ್ಲ.";
 "premium.styles.included" = "ನಿಮ್ಮ Premium ಚಂದಾದಾರಿಕೆ ಸಕ್ರಿಯವಾಗಿರುವವರೆಗೆ ಎಲ್ಲ ಶೈಲಿಗಳನ್ನು ಬಳಸಬಹುದು.";
 "premium.styles.selection" = "ನೀವು ಆಯ್ಕೆ ಮಾಡಿದ ಶೈಲಿಗಳು";
-"premium.offer.notes" = "ನಿಮ್ಮ ಟಿಪ್ಪಣಿಗಳಿಂದ ಇನ್ನಷ್ಟು ಕಾರ್ಡ್‌ಗಳನ್ನು ರಚಿಸಿ";
+"premium.offer.notes" = "AI ಮೂಲಕ ಟಿಪ್ಪಣಿಗಳಿಂದ ಫ್ಲ್ಯಾಶ್‌ಕಾರ್ಡ್‌ಗಳನ್ನು ರಚಿಸಿ";
 "premium.offer.lecture" = "ಮುಂದಿನ ಉಪನ್ಯಾಸವನ್ನು ಕಾರ್ಡ್‌ಗಳಾಗಿ ಪರಿವರ್ತಿಸಿ";
 "premium.offer.allStyles" = "ಎಲ್ಲ ಶೈಲಿಗಳು";
 "premium.offer.messageLimit.one" = "ತಿಂಗಳಿಗೆ ಒಂದು AI ಸಂದೇಶ";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "ತಿಂಗಳಿಗೆ %@";
 "premium.apple.annualPrice" = "ವರ್ಷಕ್ಕೆ %@";
 "premium.apple.monthlyEquivalent" = "ತಿಂಗಳಿಗೆ ಸುಮಾರು %@";
-"premium.apple.annualSavings" = "12 ಮಾಸಿಕ ಪಾವತಿಗಳಿಗೆ ಹೋಲಿಸಿದರೆ %@ ಉಳಿತಾಯವಾಗುತ್ತದೆ.";
+"premium.apple.annualSavings" = "%@ ಉಳಿಸಿ";
 "premium.apple.chargeToday" = "ಇಂದು ನಿಮ್ಮಿಂದ %@ ಶುಲ್ಕ ಪಡೆಯಲಾಗುತ್ತದೆ.";
 "premium.apple.renewsOn" = "ಚಂದಾದಾರಿಕೆ ನವೀಕರಣದ ದಿನಾಂಕ: %@.";
 "premium.apple.trialTerms" = "%1$@ ಉಚಿತ, ನಂತರ %3$@ ರಿಂದ ತಿಂಗಳಿಗೆ %2$@.";
-"premium.apple.annualTrialTerms" = "%1$@ ಉಚಿತ, ನಂತರ %3$@ ರಿಂದ ವರ್ಷಕ್ಕೆ %2$@.";
+"premium.apple.trialToday" = "ಇಂದು · 7 ದಿನ ಉಚಿತ";
+"premium.apple.cancelBefore" = "ಶುಲ್ಕ ತಪ್ಪಿಸಲು ಪ್ರಾಯೋಗಿಕ ಅವಧಿ ಮುಗಿಯುವ ಕನಿಷ್ಠ 24 ಗಂಟೆಗಳ ಮೊದಲು ಚಂದಾದಾರಿಕೆಯನ್ನು ರದ್ದುಮಾಡಿ.";
 "premium.apple.termsChanged" = "ಕೊಡುಗೆ ಬದಲಾಗಿದೆ. ಖರೀದಿಸುವ ಮೊದಲು ಪ್ರಸ್ತುತ ಬೆಲೆ ಮತ್ತು ಷರತ್ತುಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.";
 "premium.apple.noPurchases" = "ಮರುಸ್ಥಾಪಿಸಲು ಯಾವುದೇ ಖರೀದಿಗಳಿಲ್ಲ.";
 "premium.apple.stylesUnavailable" = "App Store ನಲ್ಲಿ ಶೈಲಿಗಳನ್ನು ಶಾಶ್ವತವಾಗಿ ಖರೀದಿಸುವ ಆಯ್ಕೆ ಲಭ್ಯವಿಲ್ಲ.";

@@ -46,7 +46,10 @@ const nlCatalog: TranslationCatalog = {
     changedSetting: "Instelling gewijzigd voor dit voorbeeld",
   },
   paywall: {
-    notesHeading: "Maak meer kaarten van je aantekeningen",
+    notesHeading: "Maak met AI flitskaarten van je notities",
+    savePercent: "Bespaar {{percent}}",
+    trialStart: "7 dagen gratis. Betaalmethode vereist.",
+    trialCancel: "Verwachte eerste afschrijving. Zeg vóór het einde van de proefperiode op om die te voorkomen.",
     nextLectureHeading: "Zet je volgende college om in kaarten",
     continueChatHeading: "Ga verder waar je gebleven was",
     lifetimeStyles: "Stijlen voor altijd",

@@ -994,8 +994,8 @@
 "settings.appIcon.premiumNote" = "ऐप आइकन बदलना Premium के साथ उपलब्ध है। Premium सक्रिय होने पर आपका सहेजा गया आइकन वापस आ जाता है।";
 "settings.appIcon.systemAlertNote" = "iOS हर आइकन बदलाव की पुष्टि एक अलर्ट से करता है।";
 
-"premium.apple.monthlyProduct" = "%@ · मासिक";
-"premium.apple.annualProduct" = "%@ · वार्षिक";
+"premium.apple.monthly" = "मासिक";
+"premium.apple.annual" = "वार्षिक";
 "premium.apple.renewal" = "अपने आप नवीनीकृत होता है। App Store सदस्यताओं में प्रबंधित या रद्द करें।";
 "premium.apple.trial" = "%@ मुफ़्त, फिर";
 "premium.apple.loadFailed" = "App Store ऑफ़र लोड नहीं हो सका। अपना कनेक्शन जाँचें और फिर कोशिश करें।";
@@ -1122,13 +1122,15 @@
 "premium.preview.keepPrevious" = "यही रूप रखें";
 "premium.preview.remaining" = "प्रीव्यू का बचा हुआ समय: %@";
 "premium.offer.continueFree" = "मुफ़्त में जारी रखें";
+"premium.styles.previewOnly" = "सिर्फ़ प्रीव्यू";
+"premium.styles.once" = "एक बार %@";
 "premium.styles.title" = "शैलियाँ हमेशा के लिए";
 "premium.styles.only" = "सिर्फ़ शैलियाँ हमेशा के लिए";
 "premium.styles.buy" = "%@ में सभी शैलियाँ हमेशा के लिए खरीदें";
 "premium.styles.terms" = "सिर्फ़ एक बार भुगतान करें। आपके AI संदेशों की सीमा नहीं बदलेगी।";
 "premium.styles.included" = "जब तक आपकी Premium सदस्यता चालू है, आप सभी शैलियाँ इस्तेमाल कर सकते हैं।";
 "premium.styles.selection" = "आपकी चुनी हुई शैलियाँ";
-"premium.offer.notes" = "अपने नोट्स से और कार्ड बनाएँ";
+"premium.offer.notes" = "AI से नोट्स को फ़्लैशकार्ड में बदलें";
 "premium.offer.lecture" = "अगले लेक्चर से कार्ड बनाएँ";
 "premium.offer.allStyles" = "सभी शैलियाँ";
 "premium.offer.messageLimit.one" = "हर महीने एक AI संदेश";
@@ -1138,11 +1140,12 @@
 "premium.apple.monthlyPrice" = "%@ प्रति माह";
 "premium.apple.annualPrice" = "%@ प्रति वर्ष";
 "premium.apple.monthlyEquivalent" = "हर महीने लगभग %@";
-"premium.apple.annualSavings" = "12 मासिक भुगतानों की तुलना में %@ बचाएँ।";
+"premium.apple.annualSavings" = "%@ बचाएँ";
 "premium.apple.chargeToday" = "आज आपसे %@ लिए जाएँगे।";
 "premium.apple.renewsOn" = "सदस्यता का नवीनीकरण %@ को होगा।";
 "premium.apple.trialTerms" = "%1$@ तक मुफ़्त, फिर %3$@ से हर महीने %2$@।";
-"premium.apple.annualTrialTerms" = "%1$@ तक मुफ़्त, फिर %3$@ से हर साल %2$@।";
+"premium.apple.trialToday" = "आज · 7 दिन मुफ़्त";
+"premium.apple.cancelBefore" = "शुल्क से बचने के लिए ट्रायल खत्म होने से कम से कम 24 घंटे पहले सदस्यता रद्द करें।";
 "premium.apple.termsChanged" = "ऑफ़र बदल गया है। खरीदने से पहले मौजूदा कीमत और शर्तें देख लें।";
 "premium.apple.noPurchases" = "बहाल करने के लिए कोई खरीदारी नहीं है।";
 "premium.apple.stylesUnavailable" = "App Store में शैलियाँ हमेशा के लिए खरीदने का विकल्प उपलब्ध नहीं है।";

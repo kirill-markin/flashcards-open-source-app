@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Að skipta um forritstákn er í boði með Premium. Vistaða táknið þitt kemur aftur þegar Premium er virkt.";
 "settings.appIcon.systemAlertNote" = "iOS staðfestir hverja breytingu á tákni með tilkynningu.";
 
-"premium.apple.monthlyProduct" = "%@ · Mánaðarlega";
-"premium.apple.annualProduct" = "%@ · Árlega";
+"premium.apple.monthly" = "Mánaðarlega";
+"premium.apple.annual" = "Árlega";
 "premium.apple.renewal" = "Endurnýjast sjálfkrafa. Stjórnaðu eða segðu upp í App Store-áskriftum.";
 "premium.apple.trial" = "%@ ókeypis, síðan";
 "premium.apple.loadFailed" = "Ekki tókst að hlaða App Store-tilboðinu. Athugaðu tenginguna og reyndu aftur.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Halda þessu útliti";
 "premium.preview.remaining" = "Tími eftir af forskoðun stíls: %@";
 "premium.offer.continueFree" = "Halda áfram ókeypis";
+"premium.styles.previewOnly" = "Aðeins forskoðun";
+"premium.styles.once" = "%@ í eitt skipti";
 "premium.styles.title" = "Stílar til frambúðar";
 "premium.styles.only" = "Aðeins stílar til frambúðar";
 "premium.styles.buy" = "Kaupa stíla til frambúðar fyrir %@";
 "premium.styles.terms" = "Greitt er einu sinni. Skilaboðakvótinn í gervigreindarspjallinu helst óbreyttur.";
 "premium.styles.included" = "Allir stílar fylgja með á meðan Premium-áskriftin er virk.";
 "premium.styles.selection" = "Stílarnir sem þú valdir";
-"premium.offer.notes" = "Búðu til fleiri spjöld úr glósunum þínum";
+"premium.offer.notes" = "Búðu til minniskort úr glósum með gervigreind";
 "premium.offer.lecture" = "Breyttu næsta fyrirlestri í spjöld";
 "premium.offer.allStyles" = "Allir stílar";
 "premium.offer.messageLimit.one" = "Ein skilaboð í gervigreindarspjalli á mánuði";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ á mánuði";
 "premium.apple.annualPrice" = "%@ á ári";
 "premium.apple.monthlyEquivalent" = "Um %@ á mánuði";
-"premium.apple.annualSavings" = "Þú sparar %@ miðað við 12 mánaðargreiðslur.";
+"premium.apple.annualSavings" = "Sparaðu %@";
 "premium.apple.chargeToday" = "Þú greiðir %@ í dag.";
 "premium.apple.renewsOn" = "Áskriftin endurnýjast %@.";
 "premium.apple.trialTerms" = "%1$@ ókeypis, síðan %2$@ á mánuði frá og með %3$@.";
-"premium.apple.annualTrialTerms" = "%1$@ ókeypis, síðan %2$@ á ári frá og með %3$@.";
+"premium.apple.trialToday" = "Í dag · 7 dagar ókeypis";
+"premium.apple.cancelBefore" = "Til að sleppa við greiðslu skaltu segja upp að minnsta kosti 24 klukkustundum fyrir lok prufutímabilsins.";
 "premium.apple.termsChanged" = "Tilboðið hefur breyst. Athugaðu núverandi verð og skilmála áður en þú kaupir.";
 "premium.apple.noPurchases" = "Engin kaup til að endurheimta.";
 "premium.apple.stylesUnavailable" = "Ekki er hægt að kaupa stíla til frambúðar í App Store.";

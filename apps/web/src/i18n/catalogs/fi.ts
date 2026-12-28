@@ -46,7 +46,10 @@ const fiCatalog: TranslationCatalog = {
     changedSetting: "Asetusta muutettu esikatselua varten",
   },
   paywall: {
-    notesHeading: "Luo muistiinpanoistasi lisää kortteja",
+    notesHeading: "Tee muistiinpanoista kortteja tekoälyllä",
+    savePercent: "Säästä {{percent}}",
+    trialStart: "7 päivää maksutta. Maksutapa vaaditaan.",
+    trialCancel: "Arvioitu ensimmäinen veloitus. Vältät sen perumalla tilauksen ennen kokeilun päättymistä.",
     nextLectureHeading: "Tee seuraavasta luennosta kortteja",
     continueChatHeading: "Jatka siitä, mihin jäit",
     lifetimeStyles: "Tyylit pysyvästi",

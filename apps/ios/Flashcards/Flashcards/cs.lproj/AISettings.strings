@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Změna ikony aplikace je dostupná s Premium. Uložená ikona se vrátí, jakmile bude Premium aktivní.";
 "settings.appIcon.systemAlertNote" = "iOS každou změnu ikony potvrdí upozorněním.";
 
-"premium.apple.monthlyProduct" = "%@ · Měsíčně";
-"premium.apple.annualProduct" = "%@ · Ročně";
+"premium.apple.monthly" = "Měsíčně";
+"premium.apple.annual" = "Ročně";
 "premium.apple.renewal" = "Automatické obnovení. Spravujte nebo zrušte v předplatných App Storu.";
 "premium.apple.trial" = "%@ zdarma, poté";
 "premium.apple.loadFailed" = "Nabídku App Storu se nepodařilo načíst. Zkontrolujte připojení a zkuste to znovu.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Ponechat tento vzhled";
 "premium.preview.remaining" = "Do konce náhledu vzhledu zbývá %@";
 "premium.offer.continueFree" = "Pokračovat zdarma";
+"premium.styles.previewOnly" = "Pouze náhled";
+"premium.styles.once" = "%@ jednorázově";
 "premium.styles.title" = "Styly natrvalo";
 "premium.styles.only" = "Pouze styly natrvalo";
 "premium.styles.buy" = "Koupit styly natrvalo za %@";
 "premium.styles.terms" = "Jednorázový nákup. Limit zpráv v chatu s AI se nezmění.";
 "premium.styles.included" = "Všechny styly jsou součástí Premium po dobu platnosti předplatného.";
 "premium.styles.selection" = "Vybrané styly";
-"premium.offer.notes" = "Vytvořte si z poznámek víc kartiček";
+"premium.offer.notes" = "Vytvořte z poznámek kartičky pomocí AI";
 "premium.offer.lecture" = "Proměňte příští přednášku v kartičky";
 "premium.offer.allStyles" = "Všechny styly";
 "premium.offer.messageLimit.one" = "Jedna zpráva v chatu s AI měsíčně";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ měsíčně";
 "premium.apple.annualPrice" = "%@ ročně";
 "premium.apple.monthlyEquivalent" = "Přibližně %@ měsíčně";
-"premium.apple.annualSavings" = "Oproti 12 měsíčním platbám ušetříte %@.";
+"premium.apple.annualSavings" = "Ušetřete %@";
 "premium.apple.chargeToday" = "Dnes zaplatíte %@.";
 "premium.apple.renewsOn" = "Datum obnovení předplatného je %@.";
 "premium.apple.trialTerms" = "%1$@ zdarma, poté od %3$@ za %2$@ měsíčně.";
-"premium.apple.annualTrialTerms" = "%1$@ zdarma, poté od %3$@ za %2$@ ročně.";
+"premium.apple.trialToday" = "Dnes · 7 dní zdarma";
+"premium.apple.cancelBefore" = "Pokud nechcete platit, zrušte předplatné alespoň 24 hodin před koncem zkušební doby.";
 "premium.apple.termsChanged" = "Nabídka se změnila. Před nákupem si zkontrolujte aktuální cenu a podmínky.";
 "premium.apple.noPurchases" = "Žádné nákupy k obnovení.";
 "premium.apple.stylesUnavailable" = "Nákup stylů natrvalo není v App Storu dostupný.";

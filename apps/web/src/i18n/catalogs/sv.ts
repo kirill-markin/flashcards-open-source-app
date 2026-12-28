@@ -46,7 +46,10 @@ const svCatalog: TranslationCatalog = {
     changedSetting: "Inställningen har ändrats för förhandsvisningen",
   },
   paywall: {
-    notesHeading: "Skapa fler kort från dina anteckningar",
+    notesHeading: "Gör om dina anteckningar till kort med AI",
+    savePercent: "Spara {{percent}}",
+    trialStart: "7 dagar gratis. Betalningsmetod krävs.",
+    trialCancel: "Beräknad första betalning. Avsluta före provperiodens slut för att slippa debitering.",
     nextLectureHeading: "Gör kort av nästa föreläsning",
     continueChatHeading: "Fortsätt där du slutade",
     lifetimeStyles: "Stilar för alltid",

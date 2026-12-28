@@ -46,7 +46,10 @@ const heCatalog: TranslationCatalog = {
     changedSetting: "ההגדרה שונתה לתצוגה המקדימה",
   },
   paywall: {
-    notesHeading: "ליצור יותר כרטיסים מהסיכומים שלך",
+    notesHeading: "הפכו סיכומים לכרטיסיות בעזרת AI",
+    savePercent: "חיסכון של {{percent}}",
+    trialStart: "7 ימים בחינם. נדרש אמצעי תשלום.",
+    trialCancel: "מועד החיוב הראשון המשוער. כדי להימנע ממנו, בטלו לפני תום תקופת הניסיון.",
     nextLectureHeading: "להפוך את ההרצאה הבאה לכרטיסים",
     continueChatHeading: "להמשיך מאותה נקודה",
     lifetimeStyles: "עיצובים לכל החיים",

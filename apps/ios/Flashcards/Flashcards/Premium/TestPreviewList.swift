@@ -124,7 +124,7 @@ private struct TestChatPreview: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    let draft = aiSettingsLocalized("settings.test.samplePrompt", "Create 5 cards about derivatives.")
+                    let draft = TestOfferSample.draft
                     if self.scenario == .cardsReady {
                         self.message(role: .user, text: draft)
                         AIChatCardResultView(

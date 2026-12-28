@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Sovelluskuvakkeen vaihtaminen on käytettävissä Premiumilla. Tallennettu kuvakkeesi palautuu, kun Premium on aktiivinen.";
 "settings.appIcon.systemAlertNote" = "iOS vahvistaa jokaisen kuvakkeen vaihdon ilmoituksella.";
 
-"premium.apple.monthlyProduct" = "%@ · Kuukausittain";
-"premium.apple.annualProduct" = "%@ · Vuosittain";
+"premium.apple.monthly" = "Kuukausittain";
+"premium.apple.annual" = "Vuosittain";
 "premium.apple.renewal" = "Uusiutuu automaattisesti. Hallitse tai peruuta App Store -tilauksissa.";
 "premium.apple.trial" = "%@ ilmaiseksi, sitten";
 "premium.apple.loadFailed" = "App Storen tarjousta ei voitu ladata. Tarkista yhteys ja yritä uudelleen.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Säilytä tämä ulkoasu";
 "premium.preview.remaining" = "Tyylin esikatselua jäljellä %@";
 "premium.offer.continueFree" = "Jatka maksutta";
+"premium.styles.previewOnly" = "Vain esikatselu";
+"premium.styles.once" = "%@ kertamaksuna";
 "premium.styles.title" = "Tyylit pysyvästi";
 "premium.styles.only" = "Vain tyylit pysyvästi";
 "premium.styles.buy" = "Osta tyylit pysyvästi hintaan %@";
 "premium.styles.terms" = "Kertamaksu. Tekoälyviestien enimmäismäärä ei muutu.";
 "premium.styles.included" = "Kaikki tyylit ovat käytössäsi niin kauan kuin Premium-tilauksesi on voimassa.";
 "premium.styles.selection" = "Valitsemasi tyylit";
-"premium.offer.notes" = "Luo muistiinpanoistasi lisää kortteja";
+"premium.offer.notes" = "Tee muistiinpanoista kortteja tekoälyllä";
 "premium.offer.lecture" = "Tee seuraavasta luennosta kortteja";
 "premium.offer.allStyles" = "Kaikki tyylit";
 "premium.offer.messageLimit.one" = "Yksi tekoälyviesti kuukaudessa";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ kuukaudessa";
 "premium.apple.annualPrice" = "%@ vuodessa";
 "premium.apple.monthlyEquivalent" = "Noin %@ kuukaudessa";
-"premium.apple.annualSavings" = "Säästät %@ verrattuna 12 kuukausimaksuun.";
+"premium.apple.annualSavings" = "Säästä %@";
 "premium.apple.chargeToday" = "Sinulta veloitetaan tänään %@.";
 "premium.apple.renewsOn" = "Tilaus uusiutuu %@.";
 "premium.apple.trialTerms" = "%1$@ maksutta, sen jälkeen %2$@ kuukaudessa alkaen %3$@.";
-"premium.apple.annualTrialTerms" = "%1$@ maksutta, sen jälkeen %2$@ vuodessa alkaen %3$@.";
+"premium.apple.trialToday" = "Tänään · 7 päivää maksutta";
+"premium.apple.cancelBefore" = "Vältä veloitus peruuttamalla tilaus vähintään 24 tuntia ennen kokeilujakson päättymistä.";
 "premium.apple.termsChanged" = "Tarjous on muuttunut. Tarkista nykyinen hinta ja ehdot ennen ostamista.";
 "premium.apple.noPurchases" = "Ei palautettavia ostoja.";
 "premium.apple.stylesUnavailable" = "Tyylejä ei voi ostaa pysyvästi App Storesta.";

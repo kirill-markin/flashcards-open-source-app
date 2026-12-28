@@ -46,7 +46,10 @@ const nbCatalog: TranslationCatalog = {
     changedSetting: "Innstillingen er endret i forhåndsvisningen",
   },
   paywall: {
-    notesHeading: "Lag flere kort fra notatene dine",
+    notesHeading: "Lag kort av notatene dine med KI",
+    savePercent: "Spar {{percent}}",
+    trialStart: "7 dager gratis. Betalingsmåte kreves.",
+    trialCancel: "Forventet første betaling. Avslutt før prøveperioden utløper for å unngå belastning.",
     nextLectureHeading: "Gjør den neste forelesningen om til kort",
     continueChatHeading: "Fortsett der du slapp",
     lifetimeStyles: "Stiler for alltid",

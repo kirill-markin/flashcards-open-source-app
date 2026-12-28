@@ -46,7 +46,10 @@ const plCatalog: TranslationCatalog = {
     changedSetting: "Ustawienie zmienione na czas podglądu",
   },
   paywall: {
-    notesHeading: "Twórz więcej kart ze swoich notatek",
+    notesHeading: "Zamień notatki w fiszki z pomocą AI",
+    savePercent: "Oszczędź {{percent}}",
+    trialStart: "7 dni za darmo. Wymagana metoda płatności.",
+    trialCancel: "Przewidywana pierwsza opłata. Aby jej uniknąć, anuluj przed końcem okresu próbnego.",
     nextLectureHeading: "Zamień kolejny wykład w karty",
     continueChatHeading: "Kontynuuj od miejsca, w którym przerwano",
     lifetimeStyles: "Style na zawsze",

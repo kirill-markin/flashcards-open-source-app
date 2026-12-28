@@ -45,10 +45,6 @@ struct PremiumOfferView: View {
               let identity = self.request.identity, identity == (try? self.store.appleSubscriptionIdentity()) else { return nil }
         return report
     }
-    private var navigationTitle: String {
-        guard self.isAILimit else { return premiumOfferTitle() }
-        return self.currentReport?.usage.remainingMessages == 0 ? premiumAILimitTitle() : aiSettingsLocalized("ai.title", "AI")
-    }
     private var purchaseOfferBlock: PaywallBlock? {
         guard self.isOfficial else { return .skipped(.notReady) }
         if self.request.analyticsEntryPoint == .appOpen,
@@ -108,19 +104,17 @@ struct PremiumOfferView: View {
     private var checkoutBlocked: Bool {
         self.isBusy || self.subscriptions.isCheckoutInProgress || self.requiresRestore || self.awaitingConfirmation
     }
-    private var title: String {
-        if self.isAILimit { return PremiumCopy.resumeChat }
-        if self.request.keepsStyles { return PremiumCopy.keepStyles }
-        if self.product == .styles { return PremiumCopy.stylesTitle }
-        if self.entitlement?.ownsStyles == true { return PremiumCopy.moreAI }
-        return self.request.analyticsEntryPoint == .chatResult ? PremiumCopy.lectureTitle : PremiumCopy.notesTitle
+    private var draftExcerpt: String? {
+        guard !self.isPreview, self.currentReport != nil, let chat = self.store.cachedAIChatStore,
+              chat.surfaceState.activeAccessContext == chat.currentAccessContext(),
+              chat.composerPhase == .idle, chat.currentComposerDraft().origin == nil else { return nil }
+        return String(chat.inputText.prefix(180)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
         NavigationStack {
             PremiumOfferPage(
-                navigationTitle: self.navigationTitle,
-                title: self.isAILimit || self.canShowOffer ? self.title : nil,
+                showsStyles: self.showsPurchaseSection && self.product == .styles,
                 isAILimit: self.isAILimit,
                 showsContinue: self.isAILimit || self.isPreview || self.entitlement?.hasPremiumAi != true,
                 onContinue: { self.close(self.isAILimit ? .dismissed : .continuedFree) }
@@ -128,14 +122,12 @@ struct PremiumOfferView: View {
                 if self.isAILimit {
                     self.limitDetails
                 } else if self.canShowOffer {
-                    PremiumCardExample(selection: self.selection, store: self.store)
-                    if let selection {
-                        Text(PremiumCopy.styleSelection).font(.headline)
-                        PremiumStyleChoices(selection: selection)
-                    }
-                    if !self.isPreview, self.entitlement?.ownsStyles == true {
-                        Label(PremiumCopy.stylesPurchased, systemImage: "checkmark.circle")
-                    }
+                    PremiumOfferIntro(
+                        product: self.product, messageLimit: self.price?.messageLimit,
+                        offersStyles: self.offersStyles, ownsStyles: !self.isPreview && self.entitlement?.ownsStyles == true,
+                        isChatResult: self.request.analyticsEntryPoint == .chatResult, selection: self.selection,
+                        example: PremiumCardExample(selection: self.selection, store: self.store)
+                    )
                 } else if let entitlement {
                     PremiumAccountStatus(entitlement: entitlement)
                 }
@@ -273,10 +265,15 @@ struct PremiumOfferView: View {
 
     @ViewBuilder
     private var limitDetails: some View {
+        PremiumLimitIntro(
+            draft: self.draftExcerpt,
+            premiumLimit: self.showsPurchaseSection ? self.price?.messageLimit : nil
+        )
         if let report = self.currentReport {
-            LabeledContent(PremiumCopy.messagesUsed, value: report.usedMessages.formatted())
-                .accessibilityIdentifier(UITestIdentifier.premiumLimitMessage)
-            PremiumMessageUsage(remaining: report.usage.remainingMessages, monthEndsAt: report.usage.monthEndsAt)
+            PremiumLimitUsage(
+                used: report.usedMessages, limit: self.isOfficial ? report.monthlyLimit : nil,
+                remaining: report.usage.remainingMessages, reset: report.usage.monthEndsAt
+            )
         } else if !self.isLoading {
             LabeledContent(PremiumCopy.messagesUsed, value: aiSettingsLocalized("common.unavailable", "Unavailable"))
                 .accessibilityIdentifier(UITestIdentifier.premiumLimitMessage)
@@ -294,9 +291,8 @@ struct PremiumOfferView: View {
         let price = self.price
         return PremiumPurchaseSection(
             product: self.product, options: self.options,
-            messageLimit: price?.messageLimit.map(PremiumCopy.messageLimit),
-            offersStyles: self.offersStyles, hasSelection: self.selection != nil,
-            isBusy: self.isBusy, isPurchasing: self.isPurchasing, checkoutBlocked: self.checkoutBlocked,
+            isBusy: self.isBusy, isPurchasing: self.isPurchasing,
+            checkoutBlocked: self.checkoutBlocked || (self.product != .styles && price?.messageLimit == nil),
             choice: self.$choice,
             purchase: { if let price { self.purchase(price: price) } },
             onPriceVisibility: { product, visible in

@@ -46,7 +46,10 @@ const urCatalog: TranslationCatalog = {
     changedSetting: "یہ سیٹنگ پیش منظر کے لیے تبدیل کی گئی ہے",
   },
   paywall: {
-    notesHeading: "اپنے نوٹس سے مزید کارڈ بنائیں",
+    notesHeading: "AI سے نوٹس کو فلیش کارڈز میں بدلیں",
+    savePercent: "{{percent}} بچائیں",
+    trialStart: "7 دن مفت۔ ادائیگی کا طریقہ درکار ہے۔",
+    trialCancel: "پہلی ادائیگی کی متوقع تاریخ۔ فیس سے بچنے کے لیے آزمائش ختم ہونے سے پہلے منسوخ کریں۔",
     nextLectureHeading: "اگلے لیکچر کو کارڈز میں بدلیں",
     continueChatHeading: "جہاں رکے تھے وہیں سے جاری رکھیں",
     lifetimeStyles: "اسٹائلز ہمیشہ کے لیے",

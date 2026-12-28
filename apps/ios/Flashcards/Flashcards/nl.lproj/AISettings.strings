@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Het appicoon wijzigen is beschikbaar met Premium. Je opgeslagen icoon keert terug wanneer Premium actief is.";
 "settings.appIcon.systemAlertNote" = "iOS bevestigt elke icoonwijziging met een melding.";
 
-"premium.apple.monthlyProduct" = "%@ · Maandelijks";
-"premium.apple.annualProduct" = "%@ · Jaarlijks";
+"premium.apple.monthly" = "Maandelijks";
+"premium.apple.annual" = "Jaarlijks";
 "premium.apple.renewal" = "Automatische verlenging. Beheer of annuleer via App Store-abonnementen.";
 "premium.apple.trial" = "%@ gratis, daarna";
 "premium.apple.loadFailed" = "De App Store-aanbieding kon niet worden geladen. Controleer je verbinding en probeer opnieuw.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Deze weergave behouden";
 "premium.preview.remaining" = "Resterende tijd voor het stijlvoorbeeld: %@";
 "premium.offer.continueFree" = "Gratis doorgaan";
+"premium.styles.previewOnly" = "Alleen voorbeeld";
+"premium.styles.once" = "Eenmalig %@";
 "premium.styles.title" = "Levenslang alle stijlen";
 "premium.styles.only" = "Alleen levenslange toegang tot stijlen";
 "premium.styles.buy" = "Koop voor %@ levenslange toegang tot alle stijlen";
 "premium.styles.terms" = "Eenmalige aankoop. Je limiet voor AI-berichten blijft gelijk.";
 "premium.styles.included" = "Alle stijlen zijn inbegrepen zolang je Premium-abonnement actief is.";
 "premium.styles.selection" = "Je gekozen stijlen";
-"premium.offer.notes" = "Maak meer kaarten van je aantekeningen";
+"premium.offer.notes" = "Maak met AI flitskaarten van je notities";
 "premium.offer.lecture" = "Maak kaarten van je volgende college";
 "premium.offer.allStyles" = "Alle stijlen";
 "premium.offer.messageLimit.one" = "Eén AI-bericht per maand";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ per maand";
 "premium.apple.annualPrice" = "%@ per jaar";
 "premium.apple.monthlyEquivalent" = "Ongeveer %@ per maand";
-"premium.apple.annualSavings" = "Je bespaart %@ vergeleken met 12 maandelijkse betalingen.";
+"premium.apple.annualSavings" = "Bespaar %@";
 "premium.apple.chargeToday" = "Je betaalt vandaag %@.";
 "premium.apple.renewsOn" = "Je abonnement wordt op %@ verlengd.";
 "premium.apple.trialTerms" = "%1$@ gratis, daarna %2$@ per maand vanaf %3$@.";
-"premium.apple.annualTrialTerms" = "%1$@ gratis, daarna %2$@ per jaar vanaf %3$@.";
+"premium.apple.trialToday" = "Vandaag · 7 dagen gratis";
+"premium.apple.cancelBefore" = "Zeg je abonnement minstens 24 uur voor het einde van de proefperiode op om kosten te voorkomen.";
 "premium.apple.termsChanged" = "Het aanbod is gewijzigd. Controleer de huidige prijs en voorwaarden voordat je koopt.";
 "premium.apple.noPurchases" = "Er zijn geen aankopen om te herstellen.";
 "premium.apple.stylesUnavailable" = "Levenslange toegang tot stijlen is niet beschikbaar in de App Store.";

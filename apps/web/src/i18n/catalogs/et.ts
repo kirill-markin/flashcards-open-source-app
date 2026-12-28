@@ -46,7 +46,10 @@ const etCatalog: TranslationCatalog = {
     changedSetting: "Eelvaate jaoks muudetud seade",
   },
   paywall: {
-    notesHeading: "Loo märkmetest rohkem kaarte",
+    notesHeading: "Tee märkmetest tehisaru abil õpikaardid",
+    savePercent: "Säästa {{percent}}",
+    trialStart: "7 päeva tasuta. Vaja on makseviisi.",
+    trialCancel: "Eeldatav esimene makse. Selle vältimiseks tühista tellimus enne prooviperioodi lõppu.",
     nextLectureHeading: "Tee järgmise loengu põhjal kaardid",
     continueChatHeading: "Jätka sealt, kus pooleli jäi",
     lifetimeStyles: "Stiilid alatiseks",

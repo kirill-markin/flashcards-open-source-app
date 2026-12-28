@@ -46,7 +46,10 @@ const swCatalog: TranslationCatalog = {
     changedSetting: "Mpangilio umebadilishwa kwa ajili ya onyesho la kukagua",
   },
   paywall: {
-    notesHeading: "Tengeneza kadi zaidi kutoka kwenye madokezo yako",
+    notesHeading: "Geuza madokezo kuwa kadi za kujifunza kwa AI",
+    savePercent: "Okoa {{percent}}",
+    trialStart: "Siku 7 bila malipo. Njia ya malipo inahitajika.",
+    trialCancel: "Tarehe inayokadiriwa ya malipo ya kwanza. Ghairi kabla ya mwisho wa majaribio ili usitozwe.",
     nextLectureHeading: "Geuza somo linalofuata kuwa kadi",
     continueChatHeading: "Endelea ulipoishia",
     lifetimeStyles: "Mitindo ya kudumu",

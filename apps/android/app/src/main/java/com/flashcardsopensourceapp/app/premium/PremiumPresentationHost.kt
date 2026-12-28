@@ -12,14 +12,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -278,6 +281,7 @@ internal fun PremiumPresentationHost(
                     accountPreferences = accountPreferences,
                     showStatus = paid || !official || keep && hasStyleAccess(entitlement),
                     showSignIn = showSignIn,
+                    draftExcerpt = null,
                     keyEditor = if (isEditingOwnKey) {
                         { PremiumOwnKeyEditor(appGraph = appGraph, onDone = dismiss) }
                     } else null,
@@ -296,7 +300,7 @@ internal fun PremiumPresentationHost(
                         openExternalUrl(context, "https://nibomo.com/docs/mcp-connector/")
                     },
                     onOpenLegal = { url -> openExternalUrl(context, url) },
-                    plans = { primary ->
+                    plans = { primary, onSwitch ->
                         if (presentation != null && official && usageReady && !known) {
                             Text(stringResource(R.string.premium_purchase_access_unknown), Modifier.testTag("premium_entitlement_unknown"))
                             TextButton(
@@ -314,6 +318,7 @@ internal fun PremiumPresentationHost(
                                 analyticsSurface = originSurface,
                                 products = products,
                                 primary = primary,
+                                onSwitch = onSwitch,
                                 draft = draft,
                                 usage = usage,
                                 canLaunch = {
@@ -359,7 +364,7 @@ internal fun premiumOfferProducts(reason: PremiumReason, entitlement: CloudEntit
 @Composable
 internal fun PremiumManage(onManage: () -> Unit) {
     TextButton(onClick = onManage, modifier = Modifier.fillMaxWidth().testTag("premium_manage")) {
-        Text(stringResource(R.string.premium_manage))
+        Text(stringResource(R.string.premium_manage), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
@@ -373,6 +378,7 @@ internal fun PremiumSheetBody(
     accountPreferences: AccountPreferences?,
     showStatus: Boolean,
     showSignIn: Boolean,
+    draftExcerpt: String?,
     keyEditor: (@Composable () -> Unit)?,
     dismiss: () -> Unit,
     onContinueFree: () -> Unit,
@@ -380,12 +386,14 @@ internal fun PremiumSheetBody(
     onEditKey: () -> Unit,
     onOpenMcp: () -> Unit,
     onOpenLegal: (String) -> Unit,
-    plans: @Composable (GooglePlayProduct?) -> Unit,
+    plans: @Composable (GooglePlayProduct?, () -> Unit) -> Unit,
     billing: @Composable () -> Unit
 ) {
     val isEditingOwnKey = keyEditor != null
     val isLimit = reason.paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LIMIT
-    val chatOnly = reason.isAiOnly
+    var wantsStyles by rememberSaveable { mutableStateOf(reason is PremiumReason.Feature) }
+    val styles = wantsStyles && GooglePlayProduct.STYLES in products
+    val current = if (styles) GooglePlayProduct.STYLES else products.firstOrNull { it == GooglePlayProduct.PREMIUM }
     val paid = hasPremiumAccess(entitlement)
     val signInHelps = showSignIn && usage.status?.canContinueWithFreeAccount == true
     Column(modifier = if (isEditingOwnKey) Modifier.fillMaxHeight(0.9f) else Modifier.fillMaxWidth()) {
@@ -394,18 +402,27 @@ internal fun PremiumSheetBody(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = dismiss, modifier = Modifier.size(48.dp).testTag(premiumCloseButtonTag)) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(if (styles) SettingsR.string.settings_accent_close else R.string.premium_close)
+                )
+            }
+            Text(
+                stringResource(if (styles) R.string.premium_styles_lifetime_title else R.string.premium_title),
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center
+            )
             if (!isEditingOwnKey && (isLimit || !paid)) {
                 TextButton(
                     onClick = { if (isLimit) dismiss() else onContinueFree() },
                     modifier = Modifier.weight(1f, fill = false).testTag("premium_continue_free")
                 ) {
-                    Text(stringResource(if (isLimit) AiR.string.ai_back_to_draft else R.string.premium_continue_free))
+                    Text(
+                        stringResource(if (isLimit) AiR.string.ai_back_to_draft else R.string.premium_continue_free),
+                        color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center
+                    )
                 }
-            } else {
-                Text(stringResource(R.string.premium_title), modifier = Modifier.weight(1f))
-            }
-            IconButton(onClick = dismiss, modifier = Modifier.size(48.dp).testTag(premiumCloseButtonTag)) {
-                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.premium_close))
             }
         }
         if (keyEditor != null) {
@@ -416,30 +433,46 @@ internal fun PremiumSheetBody(
         }
         Column(
             modifier = Modifier.weight(1f, fill = false).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .verticalScroll(key(styles) { rememberScrollState() }).padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (isLimit || products.isNotEmpty()) PremiumOfferHeading(reason)
             if (isLimit) {
-                Column(modifier = Modifier.testTag(premiumAiRefusalTag), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PremiumUsageSummary(usage)
+                if (draftExcerpt != null) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.End).fillMaxWidth(0.88f).testTag("premium_draft_excerpt"),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(draftExcerpt, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
+                PremiumOfferIntro(reason, products, usage)
+                PremiumLimitSummary(usage)
                 if (paid && entitlement != null) SubscriptionStatusCard(entitlement)
                 if (showSignIn) {
                     val modifier = Modifier.fillMaxWidth().testTag(premiumSignInButtonTag)
                     if (signInHelps) {
-                        Button(onClick = onOpenSignIn, modifier = modifier) {
-                            Text(stringResource(AiR.string.ai_sign_in_and_continue))
-                        }
+                        OfferButton(stringResource(AiR.string.ai_sign_in_and_continue), true, modifier, onOpenSignIn)
                     } else {
                         TextButton(onClick = onOpenSignIn, modifier = modifier) {
                             Text(stringResource(R.string.premium_sign_in))
                         }
                     }
                 }
+            } else if (styles) {
+                PremiumExample(selection, accountPreferences)
+                val heading = if (selection == null) R.string.premium_styles_heading else SettingsR.string.settings_style_preview_keep_last
+                OfferHeading(stringResource(heading))
+                Text(
+                    stringResource(R.string.premium_style_benefits), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (selection != null) StyleSummary(selection)
             } else if (products.isNotEmpty()) {
-                PremiumExample(if (chatOnly) null else selection, accountPreferences)
-                if (!chatOnly && entitlement?.ownsStyles == true) {
+                PremiumOfferIntro(reason, products, usage)
+                if (!reason.isAiOnly && selection != null) StyleSummary(selection)
+                if (!reason.isAiOnly && entitlement?.ownsStyles == true) {
                     Text(stringResource(SettingsR.string.settings_styles_purchased))
                 }
             } else if (showStatus) {
@@ -449,25 +482,26 @@ internal fun PremiumSheetBody(
             } else if (usage.status == null) {
                 PremiumUsageLoading(usage)
             }
-            plans(if (signInHelps) null else products.firstOrNull())
+            plans(if (signInHelps) null else current) { wantsStyles = !styles }
             if (isLimit) {
                 val keyButton = Modifier.fillMaxWidth().testTag(premiumOwnKeyButtonTag)
                 if (products.isEmpty() && !showSignIn) {
-                    Button(onClick = onEditKey, modifier = keyButton) {
-                        Text(stringResource(AiR.string.ai_use_own_openai_key))
-                    }
+                    OfferButton(stringResource(AiR.string.ai_use_own_openai_key), true, keyButton, onEditKey)
                 } else {
                     OutlinedButton(onClick = onEditKey, modifier = keyButton) {
-                        Text(stringResource(AiR.string.ai_use_own_openai_key))
+                        Text(stringResource(AiR.string.ai_use_own_openai_key), color = offerAccent())
                     }
                 }
                 TextButton(
                     onClick = onOpenMcp,
                     modifier = Modifier.fillMaxWidth().testTag("premium_mcp")
-                ) { Text(stringResource(AiR.string.ai_external_ai_mcp)) }
+                ) { Text(stringResource(AiR.string.ai_external_ai_mcp), color = offerAccent()) }
             }
-            billing()
-            PremiumLegalLinks(onOpenLegal)
+            HorizontalDivider()
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                billing()
+                PremiumLegalLinks(onOpenLegal)
+            }
         }
     }
 }

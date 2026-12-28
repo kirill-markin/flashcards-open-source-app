@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Spreminjanje ikone aplikacije je na voljo s Premium. Shranjena ikona se vrne, ko je Premium aktiven.";
 "settings.appIcon.systemAlertNote" = "iOS vsako spremembo ikone potrdi z opozorilom.";
 
-"premium.apple.monthlyProduct" = "%@ · Mesečno";
-"premium.apple.annualProduct" = "%@ · Letno";
+"premium.apple.monthly" = "Mesečno";
+"premium.apple.annual" = "Letno";
 "premium.apple.renewal" = "Samodejno podaljševanje. Upravljajte ali prekličite v naročninah App Store.";
 "premium.apple.trial" = "%@ brezplačno, nato";
 "premium.apple.loadFailed" = "Ponudbe App Store ni bilo mogoče naložiti. Preverite povezavo in poskusite znova.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Obdrži ta videz";
 "premium.preview.remaining" = "Do konca predogleda sloga je še %@";
 "premium.offer.continueFree" = "Nadaljuj brezplačno";
+"premium.styles.previewOnly" = "Samo predogled";
+"premium.styles.once" = "%@ enkratno";
 "premium.styles.title" = "Slogi za vedno";
 "premium.styles.only" = "Samo slogi za vedno";
 "premium.styles.buy" = "Kupi trajni dostop do slogov za %@";
 "premium.styles.terms" = "Enkratno plačilo. Omejitev sporočil v klepetu z UI ostane enaka.";
 "premium.styles.included" = "Vsi slogi so vključeni, dokler je naročnina na Premium aktivna.";
 "premium.styles.selection" = "Izbrani slogi";
-"premium.offer.notes" = "Ustvarite več kartic iz svojih zapiskov";
+"premium.offer.notes" = "Z UI ustvarite kartice iz zapiskov";
 "premium.offer.lecture" = "Spremenite naslednje predavanje v kartice";
 "premium.offer.allStyles" = "Vsi slogi";
 "premium.offer.messageLimit.one" = "Eno sporočilo v klepetu z UI na mesec";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ na mesec";
 "premium.apple.annualPrice" = "%@ na leto";
 "premium.apple.monthlyEquivalent" = "Približno %@ na mesec";
-"premium.apple.annualSavings" = "V primerjavi z 12 mesečnimi plačili prihranite %@.";
+"premium.apple.annualSavings" = "Prihranite %@";
 "premium.apple.chargeToday" = "Danes boste plačali %@.";
 "premium.apple.renewsOn" = "Naročnina se obnovi %@.";
 "premium.apple.trialTerms" = "%1$@ brezplačno, nato od %3$@ dalje %2$@ na mesec.";
-"premium.apple.annualTrialTerms" = "%1$@ brezplačno, nato od %3$@ dalje %2$@ na leto.";
+"premium.apple.trialToday" = "Danes · 7 dni brezplačno";
+"premium.apple.cancelBefore" = "Da se izognete plačilu, prekličite naročnino vsaj 24 ur pred koncem preizkusnega obdobja.";
 "premium.apple.termsChanged" = "Ponudba se je spremenila. Pred nakupom preverite trenutno ceno in pogoje.";
 "premium.apple.noPurchases" = "Ni nakupov za obnovitev.";
 "premium.apple.stylesUnavailable" = "Trajni nakup slogov ni na voljo v trgovini App Store.";

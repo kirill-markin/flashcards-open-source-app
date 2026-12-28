@@ -19,15 +19,12 @@ internal data class PremiumOfferDetails(
     val price: String,
     val purchaseLabel: String,
     val chargeToday: String?,
+    val annualTrialCharge: String?,
     val terms: String
 )
 
 internal fun PremiumQuote.recurringPrice(resources: Resources): String =
-    if (period == Period.ANNUAL) resources.getString(R.string.premium_annual_price, formattedPrice)
-    else resources.getString(
-        R.string.premium_phase_recurring, formattedPrice,
-        resources.getQuantityString(R.plurals.premium_period_months, 1, 1)
-    )
+    resources.getString(if (period == Period.ANNUAL) R.string.premium_annual_price else R.string.premium_monthly_price, formattedPrice)
 
 internal fun premiumOfferDetails(
     quote: PremiumQuote,
@@ -43,6 +40,7 @@ internal fun premiumOfferDetails(
             formattedPrice = price,
             price = recurring,
             purchaseLabel = resources.getString(R.string.premium_subscribe, recurring),
+            annualTrialCharge = null,
             chargeToday = resources.getString(R.string.premium_charge_today, price),
             terms = resources.getString(
                 if (annual) R.string.premium_annual_renewal else R.string.premium_monthly_renewal,
@@ -51,24 +49,29 @@ internal fun premiumOfferDetails(
         )
     }
 
+    val firstCharge = date.format(today.plusDays(7))
     return PremiumOfferDetails(
         formattedPrice = price,
         price = recurring,
         purchaseLabel = resources.getString(R.string.premium_start_seven_day_trial),
         chargeToday = null,
-        terms = resources.getString(
-            if (annual) R.string.premium_annual_trial_renewal else R.string.premium_trial_renewal,
-            price, date.format(today.plusDays(7)), resources.getQuantityString(R.plurals.premium_period_days, 7, 7)
+        annualTrialCharge = if (annual) resources.getString(R.string.premium_trial_charge, price, firstCharge) else null,
+        terms = if (annual) resources.getString(R.string.premium_annual_trial_terms)
+        else resources.getString(
+            R.string.premium_trial_renewal, price, firstCharge, resources.getQuantityString(R.plurals.premium_period_days, 7, 7)
         )
     )
 }
 
-internal fun annualComparison(annual: PremiumQuote, monthly: PremiumQuote?, resources: Resources): String? {
+internal data class AnnualComparison(val equivalent: String, val savings: String?)
+
+internal fun annualComparison(annual: PremiumQuote, monthly: PremiumQuote?, resources: Resources): AnnualComparison? {
+    val locale = resources.configuration.locales[0]
     val currency = Currency.getAvailableCurrencies().firstOrNull { it.currencyCode == annual.priceCurrencyCode }
         ?: return null
     val digits = currency.defaultFractionDigits
     if (digits < 0) return null
-    val formatter = NumberFormat.getCurrencyInstance(resources.configuration.locales[0]).apply {
+    val formatter = NumberFormat.getCurrencyInstance(locale).apply {
         this.currency = currency
         minimumFractionDigits = digits
         maximumFractionDigits = digits
@@ -77,14 +80,16 @@ internal fun annualComparison(annual: PremiumQuote, monthly: PremiumQuote?, reso
     val months = BigDecimal.valueOf(12L)
     val equivalent = total.divide(months, digits, RoundingMode.HALF_UP)
     if (equivalent.signum() <= 0) return null
-    val savings = monthly?.takeIf { it.priceCurrencyCode == annual.priceCurrencyCode }?.let {
-        (BigDecimal.valueOf(it.priceAmountMicros, 6) * months - total).setScale(digits, RoundingMode.DOWN)
+    val savings = monthly?.takeIf {
+        it.period == Period.MONTHLY && it.priceCurrencyCode == annual.priceCurrencyCode && it.priceAmountMicros > 0
+    }?.let {
+        val fullPrice = BigDecimal.valueOf(it.priceAmountMicros, 6) * months
+        val fraction = (fullPrice - total).divide(fullPrice, 2, RoundingMode.HALF_UP)
+        if (fraction.signum() > 0 && fraction < BigDecimal.ONE) {
+            resources.getString(R.string.premium_save_percent, NumberFormat.getPercentInstance(locale).format(fraction))
+        } else null
     }
-    return if (savings != null && savings.signum() > 0) {
-        resources.getString(R.string.premium_annual_savings, formatter.format(equivalent), formatter.format(savings))
-    } else {
-        resources.getString(R.string.premium_annual_equivalent, formatter.format(equivalent))
-    }
+    return AnnualComparison(resources.getString(R.string.premium_annual_equivalent, formatter.format(equivalent)), savings)
 }
 
 internal fun PremiumQuote.displayedPrices(quotes: Map<Period, PremiumQuote>): AnalyticsPremiumPrices {
@@ -95,8 +100,9 @@ internal fun PremiumQuote.displayedPrices(quotes: Map<Period, PremiumQuote>): An
 internal fun stylesOfferDetails(price: String, resources: Resources): PremiumOfferDetails =
     PremiumOfferDetails(
         formattedPrice = price,
-        price = price,
+        price = resources.getString(R.string.premium_styles_price, price),
         purchaseLabel = resources.getString(R.string.premium_buy_styles_lifetime, price),
         chargeToday = null,
+        annualTrialCharge = null,
         terms = resources.getString(R.string.premium_styles_one_time)
     )

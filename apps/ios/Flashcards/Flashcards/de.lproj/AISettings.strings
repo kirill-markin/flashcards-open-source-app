@@ -994,8 +994,8 @@
 "settings.appIcon.premiumNote" = "Das Ändern des App-Symbols ist mit Premium verfügbar. Dein gespeichertes Symbol wird wieder verwendet, sobald Premium aktiv ist.";
 "settings.appIcon.systemAlertNote" = "iOS bestätigt jede Symboländerung mit einem Hinweis.";
 
-"premium.apple.monthlyProduct" = "%@ · Monatlich";
-"premium.apple.annualProduct" = "%@ · Jährlich";
+"premium.apple.monthly" = "Monatlich";
+"premium.apple.annual" = "Jährlich";
 "premium.apple.renewal" = "Automatische Verlängerung. In den App Store-Abonnements verwalten oder kündigen.";
 "premium.apple.trial" = "%@ kostenlos, danach";
 "premium.apple.loadFailed" = "Das App-Store-Angebot konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.";
@@ -1122,13 +1122,15 @@
 "premium.preview.keepPrevious" = "Dieses Design behalten";
 "premium.preview.remaining" = "Stilvorschau, noch %@";
 "premium.offer.continueFree" = "Kostenlos fortfahren";
+"premium.styles.previewOnly" = "Nur Vorschau";
+"premium.styles.once" = "Einmalig %@";
 "premium.styles.title" = "Stile auf Lebenszeit";
 "premium.styles.only" = "Nur Stile auf Lebenszeit";
 "premium.styles.buy" = "Stile auf Lebenszeit für %@ kaufen";
 "premium.styles.terms" = "Einmaliger Kauf. Dein Limit für KI-Nachrichten bleibt gleich.";
 "premium.styles.included" = "Alle Stile sind enthalten, solange dein Premium-Abo aktiv ist.";
 "premium.styles.selection" = "Deine ausgewählten Stile";
-"premium.offer.notes" = "Erstelle mehr Karten aus deinen Notizen";
+"premium.offer.notes" = "Mit KI aus Notizen Lernkarten erstellen";
 "premium.offer.lecture" = "Mach aus deiner nächsten Vorlesung Lernkarten";
 "premium.offer.allStyles" = "Alle Stile";
 "premium.offer.messageLimit.one" = "Eine KI-Nachricht pro Monat";
@@ -1138,11 +1140,12 @@
 "premium.apple.monthlyPrice" = "%@ pro Monat";
 "premium.apple.annualPrice" = "%@ pro Jahr";
 "premium.apple.monthlyEquivalent" = "Etwa %@ pro Monat";
-"premium.apple.annualSavings" = "Du sparst %@ im Vergleich zu 12 Monatszahlungen.";
+"premium.apple.annualSavings" = "%@ sparen";
 "premium.apple.chargeToday" = "Heute zahlst du %@.";
 "premium.apple.renewsOn" = "Verlängerung am %@.";
 "premium.apple.trialTerms" = "%1$@ kostenlos, danach ab dem %3$@ monatlich %2$@.";
-"premium.apple.annualTrialTerms" = "%1$@ kostenlos, danach ab dem %3$@ jährlich %2$@.";
+"premium.apple.trialToday" = "Heute · 7 Tage gratis";
+"premium.apple.cancelBefore" = "Kündige mindestens 24 Stunden vor Ende des Probezeitraums, um Kosten zu vermeiden.";
 "premium.apple.termsChanged" = "Das Angebot hat sich geändert. Prüfe vor dem Kauf den aktuellen Preis und die Bedingungen.";
 "premium.apple.noPurchases" = "Es gibt keine Käufe zum Wiederherstellen.";
 "premium.apple.stylesUnavailable" = "Stile auf Lebenszeit sind im App Store nicht verfügbar.";

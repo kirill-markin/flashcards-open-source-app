@@ -8,7 +8,20 @@ import { hasPendingCheckout, useStripeBilling, type StripeBilling } from "./useS
 
 type OfferAudience = "guest" | "account" | "preview";
 
+export function isPeriodVerified(billing: StripeBilling, period: PremiumPeriod): boolean {
+  const verified = billing.verifiedPrices;
+  return verified.offer === "all" || (verified.offer === "premium" && verified.period === period);
+}
+
+export function comparablePeriodPrices(offer: StripeBilling["offer"]): boolean {
+  const annual = offer?.annualOffer;
+  const monthly = offer?.selectedOffer;
+  return annual != null && monthly != null && annual.pricingBand === monthly.pricingBand
+    && annual.basePrice.currency === monthly.basePrice.currency;
+}
+
 export function periodTrial(billing: StripeBilling, period: PremiumPeriod, audience: OfferAudience): boolean | null {
+  if (audience !== "preview" && !isPeriodVerified(billing, period)) return null;
   if (audience === "guest") return period === "monthly" && billing.offer?.annualOffer !== undefined ? false : null;
   return premiumPlan(billing.offer, period).trialEligible;
 }
@@ -51,13 +64,16 @@ export function StripePeriods({ audience, onChange }: Readonly<{
   if (offer?.annualOffer === undefined) return null;
   const annual = periodPrice(billing, "annual", audience);
   const monthly = periodPrice(billing, "monthly", audience);
-  const comparable = annual !== null && monthly !== null && annual.currency === monthly.currency
-    && offer.annualOffer?.pricingBand === offer.selectedOffer?.pricingBand;
+  const pairVerified = audience === "preview" || billing.verifiedPrices.offer === "all";
+  const comparable = pairVerified && annual !== null && monthly !== null && comparablePeriodPrices(offer);
   const savings = comparable ? monthly.unitAmount * 12 - annual.unitAmount : 0;
+  const percent = monthly !== null && savings > 0 ? Math.round(100 * savings / (monthly.unitAmount * 12)) : 0;
   const equivalent = name + "-equivalent";
+  const perMonth = annual !== null && (audience === "preview" || isPeriodVerified(billing, "annual"))
+    ? formatStripePrice({ ...annual, unitAmount: annual.unitAmount / 12 }, formatNumber) : null;
   const replacing = hasPendingCheckout(billing.details ?? offer);
   return <fieldset className="premium-choices premium-periods" data-testid="premium-periods" data-selected-period={period} disabled={billing.busy}>
-    <legend>{t(replacing ? "stripe.checkout.requote" : "stripe.offer.title")}</legend>
+    <legend className={replacing ? undefined : "premium-visually-hidden"}>{t(replacing ? "stripe.checkout.requote" : "stripe.offer.title")}</legend>
     {(["annual", "monthly"] as const).map((value) => {
       const yearly = value === "annual";
       const quote = yearly ? annual : monthly;
@@ -65,14 +81,24 @@ export function StripePeriods({ audience, onChange }: Readonly<{
       return <div key={value} className="premium-choice" data-selected={period === value}>
         <label>
           <input type="radio" name={name} data-testid={`premium-period-${value}`} disabled={quote === null}
-            checked={period === value} aria-describedby={yearly && annual !== null ? equivalent : undefined}
+            checked={period === value} aria-describedby={yearly && perMonth !== null ? equivalent : undefined}
             onChange={() => { selectPeriod(value); onChange?.(); }} />
-          <strong className="premium-price"><PeriodTotal period={value} quote={quote} trial={trial} /></strong>
+          <span className="premium-period-name">
+            {t(yearly ? "paywall.annual" : "paywall.monthly")}
+            {yearly && percent > 0 && annual !== null ? <span className="premium-saving"
+              title={t("paywall.annualSavings", { price: formatStripePrice({ ...annual, unitAmount: savings }, formatNumber) })}>
+              {t("paywall.savePercent", { percent: formatNumber(percent / 100, { style: "percent" }) })}
+            </span> : null}
+          </span>
+          <span className="premium-period-cost">
+            <strong className="premium-price">{quote === null ? t("common.unavailable")
+              : <PeriodTotal period={value} quote={quote} trial={trial} />}</strong>
+            {yearly && perMonth !== null ? <small aria-hidden="true">≈ {t("paywall.monthlyPrice", { price: perMonth })}</small> : null}
+          </span>
         </label>
-        {yearly && annual !== null ? <div id={equivalent}>
-          <p>{t("paywall.monthlyEquivalent", { price: formatStripePrice({ ...annual, unitAmount: annual.unitAmount / 12 }, formatNumber) })}</p>
-          {savings > 0 ? <p>{t("paywall.annualSavings", { price: formatStripePrice({ ...annual, unitAmount: savings }, formatNumber) })}</p> : null}
-        </div> : null}
+        {yearly && perMonth !== null ? <span className="premium-visually-hidden" id={equivalent}>
+          {t("paywall.monthlyEquivalent", { price: perMonth })}
+        </span> : null}
       </div>;
     })}
   </fieldset>;

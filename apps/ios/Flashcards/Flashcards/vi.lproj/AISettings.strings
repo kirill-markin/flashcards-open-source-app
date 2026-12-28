@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Đổi biểu tượng ứng dụng có sẵn với Premium. Biểu tượng đã lưu sẽ trở lại khi Premium hoạt động.";
 "settings.appIcon.systemAlertNote" = "iOS xác nhận mỗi lần đổi biểu tượng bằng một thông báo.";
 
-"premium.apple.monthlyProduct" = "%@ · Hằng tháng";
-"premium.apple.annualProduct" = "%@ · Hằng năm";
+"premium.apple.monthly" = "Hằng tháng";
+"premium.apple.annual" = "Hằng năm";
 "premium.apple.renewal" = "Tự động gia hạn. Quản lý hoặc hủy trong mục đăng ký App Store.";
 "premium.apple.trial" = "Miễn phí %@, sau đó";
 "premium.apple.loadFailed" = "Không thể tải ưu đãi App Store. Kiểm tra kết nối và thử lại.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Giữ giao diện này";
 "premium.preview.remaining" = "Thời gian xem trước giao diện còn lại: %@";
 "premium.offer.continueFree" = "Tiếp tục miễn phí";
+"premium.styles.previewOnly" = "Chỉ xem trước";
+"premium.styles.once" = "Trả một lần %@";
 "premium.styles.title" = "Phong cách trọn đời";
 "premium.styles.only" = "Chỉ mua phong cách trọn đời";
 "premium.styles.buy" = "Mua phong cách trọn đời với giá %@";
 "premium.styles.terms" = "Chỉ thanh toán một lần. Hạn mức tin nhắn AI không thay đổi.";
 "premium.styles.included" = "Bạn có thể dùng mọi phong cách khi gói Premium còn hiệu lực.";
 "premium.styles.selection" = "Phong cách bạn đã chọn";
-"premium.offer.notes" = "Tạo thêm thẻ từ ghi chú của bạn";
+"premium.offer.notes" = "Dùng AI biến ghi chú thành thẻ học";
 "premium.offer.lecture" = "Biến bài giảng tiếp theo thành thẻ";
 "premium.offer.allStyles" = "Tất cả phong cách";
 "premium.offer.messageLimit.one" = "Một tin nhắn AI mỗi tháng";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ mỗi tháng";
 "premium.apple.annualPrice" = "%@ mỗi năm";
 "premium.apple.monthlyEquivalent" = "Khoảng %@ mỗi tháng";
-"premium.apple.annualSavings" = "Tiết kiệm %@ so với 12 lần thanh toán hằng tháng.";
+"premium.apple.annualSavings" = "Tiết kiệm %@";
 "premium.apple.chargeToday" = "Hôm nay bạn sẽ thanh toán %@.";
 "premium.apple.renewsOn" = "Gói đăng ký sẽ gia hạn vào %@.";
 "premium.apple.trialTerms" = "Miễn phí trong %1$@, sau đó là %2$@ mỗi tháng kể từ %3$@.";
-"premium.apple.annualTrialTerms" = "Miễn phí trong %1$@, sau đó là %2$@ mỗi năm kể từ %3$@.";
+"premium.apple.trialToday" = "Hôm nay · Miễn phí 7 ngày";
+"premium.apple.cancelBefore" = "Để tránh bị tính phí, hãy hủy đăng ký ít nhất 24 giờ trước khi thời gian dùng thử kết thúc.";
 "premium.apple.termsChanged" = "Ưu đãi đã thay đổi. Hãy xem lại giá và điều kiện hiện tại trước khi mua.";
 "premium.apple.noPurchases" = "Không có giao dịch mua nào để khôi phục.";
 "premium.apple.stylesUnavailable" = "Bạn không thể mua phong cách trọn đời trên App Store lúc này.";

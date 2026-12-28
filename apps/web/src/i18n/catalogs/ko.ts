@@ -46,7 +46,10 @@ const koCatalog: TranslationCatalog = {
     changedSetting: "미리보기에서 변경한 설정",
   },
   paywall: {
-    notesHeading: "필기한 내용으로 카드를 더 만들어 보세요",
+    notesHeading: "AI로 노트를 플래시카드로 바꾸세요",
+    savePercent: "{{percent}} 할인",
+    trialStart: "7일 무료. 결제 수단이 필요합니다.",
+    trialCancel: "첫 결제 예정일입니다. 무료 체험이 끝나기 전에 취소하면 요금이 청구되지 않습니다.",
     nextLectureHeading: "다음 강의 내용도 카드로 만들어 보세요",
     continueChatHeading: "중단한 곳부터 이어서 대화하세요",
     lifetimeStyles: "스타일 평생 이용권",

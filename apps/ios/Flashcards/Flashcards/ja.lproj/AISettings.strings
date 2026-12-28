@@ -994,8 +994,8 @@
 "settings.appIcon.premiumNote" = "アプリアイコンの変更は Premium で利用できます。Premium が有効になると、保存したアイコンに戻ります。";
 "settings.appIcon.systemAlertNote" = "アイコンを変更するたびに、iOS が確認のアラートを表示します。";
 
-"premium.apple.monthlyProduct" = "%@ · 月額";
-"premium.apple.annualProduct" = "%@ · 年額";
+"premium.apple.monthly" = "月額";
+"premium.apple.annual" = "年額";
 "premium.apple.renewal" = "自動更新。App Storeのサブスクリプションで管理・キャンセル。";
 "premium.apple.trial" = "%@無料、その後";
 "premium.apple.loadFailed" = "App Storeのオファーを読み込めませんでした。接続を確認して再試行してください。";
@@ -1122,13 +1122,15 @@
 "premium.preview.keepPrevious" = "このスタイルを保持";
 "premium.preview.remaining" = "スタイルのプレビュー終了まであと%@";
 "premium.offer.continueFree" = "無料で続ける";
+"premium.styles.previewOnly" = "プレビューのみ";
+"premium.styles.once" = "%@（買い切り）";
 "premium.styles.title" = "スタイルの永久利用";
 "premium.styles.only" = "スタイルの永久利用のみ";
 "premium.styles.buy" = "%@でスタイルの永久利用権を購入";
 "premium.styles.terms" = "買い切りです。AIメッセージの上限は変わりません。";
 "premium.styles.included" = "Premiumの契約期間中はすべてのスタイルを利用できます。";
 "premium.styles.selection" = "選択したスタイル";
-"premium.offer.notes" = "ノートからもっと多くのカードを作成";
+"premium.offer.notes" = "AIでノートを単語カードに";
 "premium.offer.lecture" = "次の講義もカードにしましょう";
 "premium.offer.allStyles" = "すべてのスタイル";
 "premium.offer.messageLimit.one" = "AIメッセージは月に1件";
@@ -1138,11 +1140,12 @@
 "premium.apple.monthlyPrice" = "月額%@";
 "premium.apple.annualPrice" = "年額%@";
 "premium.apple.monthlyEquivalent" = "月あたり約%@";
-"premium.apple.annualSavings" = "月払いを12回続ける場合に比べて%@お得です。";
+"premium.apple.annualSavings" = "%@お得";
 "premium.apple.chargeToday" = "本日%@が請求されます。";
 "premium.apple.renewsOn" = "更新日は%@です。";
 "premium.apple.trialTerms" = "%1$@の無料体験後、%3$@から月額%2$@が請求されます。";
-"premium.apple.annualTrialTerms" = "%1$@の無料体験後、%3$@から年額%2$@が請求されます。";
+"premium.apple.trialToday" = "本日から7日間無料";
+"premium.apple.cancelBefore" = "課金を避けるには、無料体験が終了する24時間以上前に解約してください。";
 "premium.apple.termsChanged" = "オファーの内容が変更されました。購入前に最新の価格と条件をご確認ください。";
 "premium.apple.noPurchases" = "復元できる購入履歴はありません。";
 "premium.apple.stylesUnavailable" = "現在、App Storeでスタイルの永久利用権を購入できません。";

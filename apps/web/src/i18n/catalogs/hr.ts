@@ -46,7 +46,10 @@ const hrCatalog: TranslationCatalog = {
     changedSetting: "Postavka promijenjena za pretpregled",
   },
   paywall: {
-    notesHeading: "Izradite više kartica iz svojih bilješki",
+    notesHeading: "Pretvorite bilješke u kartice uz AI",
+    savePercent: "Uštedite {{percent}}",
+    trialStart: "7 dana besplatno. Potreban je način plaćanja.",
+    trialCancel: "Očekivana prva naplata. Otkažite prije isteka probnog razdoblja da biste je izbjegli.",
     nextLectureHeading: "Pretvorite sljedeće predavanje u kartice",
     continueChatHeading: "Nastavite gdje ste stali",
     lifetimeStyles: "Stilovi zauvijek",

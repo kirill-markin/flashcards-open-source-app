@@ -142,23 +142,35 @@
     <string name="widget_reveal_answer">Tunjukkan jawapan</string>
     <string name="question_widget_preview_due">12 tamat tempoh</string>
     <string name="premium_title">Premium</string>
-    <string name="premium_notes_heading">Cipta lebih banyak kad imbas daripada nota anda</string>
+    <string name="premium_notes_heading">Tukar nota kepada kad imbas dengan AI</string>
     <string name="premium_next_lecture_heading">Jadikan nota kuliah seterusnya sebagai kad imbas</string>
     <string name="premium_chat_heading">Sambung dari tempat anda berhenti</string>
-    <string name="premium_styles_lifetime_title">Akses seumur hidup kepada gaya</string>
-    <string name="premium_styles_only">Gaya sahaja, untuk selamanya</string>
-    <string name="premium_buy_styles_lifetime">Beli gaya seumur hidup dengan harga <xliff:g id="price">%1$s</xliff:g></string>
-    <string name="premium_styles_one_time">Bayar sekali sahaja. Had mesej AI anda kekal sama.</string>
-    <string name="premium_styles_included">Semua gaya disertakan selagi langganan Premium anda aktif.</string>
+    <string name="premium_styles_lifetime_title">Gaya seumur hidup</string>
+    <string name="premium_styles_only">Gaya sahaja seumur hidup</string>
+    <string name="premium_buy_styles_lifetime">Dapatkan gaya seumur hidup dengan harga <xliff:g id="price">%1$s</xliff:g></string>
+    <string name="premium_styles_one_time">Tiada langganan. Had mesej AI anda kekal sama.</string>
+    <string name="premium_styles_included">Semua gaya disertakan sepanjang langganan.</string>
     <string name="premium_continue_free">Teruskan secara percuma</string>
     <string name="premium_charge_today">Anda akan dicaj <xliff:g id="price_today">%1$s</xliff:g> hari ini.</string>
     <string name="premium_monthly_renewal">Langganan diperbaharui secara automatik pada <xliff:g id="renewal_date">%2$s</xliff:g> dengan caj <xliff:g id="monthly_price">%1$s</xliff:g> sebulan. Batalkan langganan di Google Play sebelum pembaharuan untuk mengelakkan caj seterusnya.</string>
     <string name="premium_trial_renewal">Percuma selama <xliff:g id="trial_duration">%3$s</xliff:g>, kemudian <xliff:g id="monthly_price">%1$s</xliff:g> sebulan mulai <xliff:g id="first_charge_date">%2$s</xliff:g>. Langganan diperbaharui secara automatik. Batalkan langganan di Google Play sebelum tempoh percubaan tamat untuk mengelakkan caj.</string>
     <string name="premium_annual_price"><xliff:g id="annual_price">%1$s</xliff:g> setahun</string>
     <string name="premium_annual_renewal">Langganan diperbaharui secara automatik pada <xliff:g id="renewal_date">%2$s</xliff:g> dengan caj <xliff:g id="annual_price">%1$s</xliff:g> setahun. Batalkan langganan di Google Play sebelum pembaharuan untuk mengelakkan caj seterusnya.</string>
-    <string name="premium_annual_trial_renewal">Percuma selama <xliff:g id="trial_duration">%3$s</xliff:g>. Pada <xliff:g id="first_charge_date">%2$s</xliff:g>, anda akan dicaj <xliff:g id="annual_price">%1$s</xliff:g> untuk setahun penuh. Langganan diperbaharui secara automatik setiap tahun. Batalkan langganan di Google Play sebelum tempoh percubaan tamat untuk mengelakkan caj.</string>
-    <string name="premium_annual_equivalent">Kira-kira <xliff:g id="monthly_equivalent">%1$s</xliff:g> sebulan, dengan bayaran sekali setahun.</string>
-    <string name="premium_annual_savings">Kira-kira <xliff:g id="monthly_equivalent">%1$s</xliff:g> sebulan, dengan bayaran sekali setahun. Jimat <xliff:g id="annual_savings">%2$s</xliff:g> berbanding 12 bayaran bulanan.</string>
+    <string name="premium_styles_heading">Peribadikan Nibomo</string>
+    <string name="premium_style_benefits">Nikmati semua tema, warna aksen dan animasi ulang kaji seumur hidup.</string>
+    <string name="premium_styles_price"><xliff:g id="price">%1$s</xliff:g> sekali sahaja</string>
+    <string name="premium_preview_only">Cuba warna di sini tanpa mengubah tetapan anda.</string>
+    <string name="premium_see_premium">Lihat Premium · Gaya disertakan sepanjang langganan</string>
+    <string name="premium_demo_answer">Oren</string>
+    <string name="premium_show_question">Tunjukkan soalan</string>
+    <string name="premium_annual">Tahunan</string>
+    <string name="premium_monthly">Bulanan</string>
+    <string name="premium_monthly_price"><xliff:g id="monthly_price">%1$s</xliff:g> sebulan</string>
+    <string name="premium_trial_today">Hari ini · Mulakan percubaan percuma 7 hari</string>
+    <string name="premium_trial_charge"><xliff:g id="date">%2$s</xliff:g> · <xliff:g id="annual_price">%1$s</xliff:g> untuk setahun penuh</string>
+    <string name="premium_annual_trial_terms">Langganan diperbaharui secara automatik setiap tahun. Batalkan di Google Play sebelum percubaan tamat untuk mengelakkan caj.</string>
+    <string name="premium_annual_equivalent">≈ <xliff:g id="monthly_equivalent">%1$s</xliff:g> sebulan</string>
+    <string name="premium_save_percent">Jimat <xliff:g id="percent">%1$s</xliff:g></string>
     <string name="premium_annual_unavailable">Pelan tahunan tidak tersedia</string>
     <string name="premium_monthly_unavailable">Pelan bulanan tidak tersedia</string>
     <string name="premium_styles_unavailable">Akses seumur hidup kepada gaya tidak tersedia di Google Play buat masa ini. Cuba lagi atau pulihkan pembelian.</string>
@@ -176,7 +188,6 @@
     <string name="premium_activity_unavailable">Tutup skrin ini dan buka semula Premium untuk memulakan pembelian.</string>
     <string name="premium_retry_offer">Muat semula tawaran</string>
     <string name="premium_retry">Cuba lagi</string>
-    <string name="premium_phase_recurring">%1$s/%2$s</string>
     <string name="premium_subscribe">Langgan — %1$s</string>
     <string name="premium_terms">Syarat Perkhidmatan</string>
     <string name="premium_privacy">Dasar Privasi</string>
@@ -196,9 +207,6 @@
     <string name="premium_purchase_failed">Google Play tidak dapat menyelesaikan permintaan pengebilan. Semak akaun Google Play dan sambungan anda, kemudian cuba lagi. Jika anda sudah membuat pembelian, pilih Pulihkan pembelian.</string>
     <plurals name="premium_period_days">
         <item quantity="other">%1$d hari</item>
-    </plurals>
-    <plurals name="premium_period_months">
-        <item quantity="other">%1$d bulan</item>
     </plurals>
     <string name="premium_close">Tutup Premium</string>
     <string name="premium_sign_in">Buat akaun atau log masuk</string>

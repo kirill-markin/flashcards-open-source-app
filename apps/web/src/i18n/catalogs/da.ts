@@ -46,7 +46,10 @@ const daCatalog: TranslationCatalog = {
     changedSetting: "Indstillingen er ændret i forhåndsvisningen",
   },
   paywall: {
-    notesHeading: "Lav flere kort ud fra dine noter",
+    notesHeading: "Lav dine noter om til kort med AI",
+    savePercent: "Spar {{percent}}",
+    trialStart: "7 dage gratis. Kræver en betalingsmetode.",
+    trialCancel: "Forventet første betaling. Opsig inden prøveperiodens udløb for at undgå den.",
     nextLectureHeading: "Lav kort til din næste forelæsning",
     continueChatHeading: "Fortsæt, hvor du slap",
     lifetimeStyles: "Stilarter for altid",

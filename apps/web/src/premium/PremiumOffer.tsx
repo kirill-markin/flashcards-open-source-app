@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { Link } from "react-router";
 import { ApiContractError, ApiError, isAuthRedirectError, loadAiUsage } from "../api";
 import { bindSessionIdentitySignal } from "../api/transport/transport";
@@ -12,6 +12,8 @@ import { chatRoute, settingsOwnOpenAIKeyRoute } from "../routes";
 import type { AiUsageStatus, SessionInfo } from "../types";
 import type { EntitlementSnapshot } from "../types/entitlement";
 import { useWorkspacePath } from "../useWorkspacePath";
+import { useAccountAccentColor } from "./accentColor";
+import { accentForeground } from "./lightThemeAccent";
 import { appOpenAnalytics } from "./reviewPaywall/appOpenAnalytics";
 import type { PremiumRequest } from "./PremiumProvider";
 import { OfferSignIn } from "./StripeBillingFeedback";
@@ -121,7 +123,8 @@ export function usePremiumUsage(session: SessionInfo | null, entitlement: Entitl
   return { usage, accountChanged, matchesEntitlement, refreshUsage, revision };
 }
 
-function AiOffer({ request, entitlement, onDismiss }: Pick<PremiumOfferProps, "request" | "entitlement" | "onDismiss">): ReactElement {
+function AiOffer({ request, entitlement, heading, onDismiss }: Pick<PremiumOfferProps, "request" | "entitlement" | "onDismiss">
+  & Readonly<{ heading: ReactElement }>): ReactElement {
   const { t, formatDate, formatNumber, formatCount, messages, locale } = useI18n();
   const { session, activeWorkspace, isSessionVerified } = useAppData();
   const workspacePath = useWorkspacePath();
@@ -145,7 +148,7 @@ function AiOffer({ request, entitlement, onDismiss }: Pick<PremiumOfferProps, "r
   const canSignIn = guest && current !== null && (current.standaloneGuestChatBudget === undefined
     || current.standaloneGuestChatCanSignIn === true);
 
-  return <>
+  const usageSummary = (
     <div className="premium-usage" role="status" data-testid="premium-ai-usage">
       {current === null ? isPreview ? null : <>
         <p>{t(accountChanged ? "stripe.subscription.accountChanged" : loading ? "common.loading" : "stripe.subscription.unknown")}</p>
@@ -166,7 +169,14 @@ function AiOffer({ request, entitlement, onDismiss }: Pick<PremiumOfferProps, "r
         <strong>{allowance.usedMessages === undefined
           ? t("chatPanel.aiUsage.remaining", { count: formatCount(remaining, messages.chatPanel.aiUsage.countLabels.aiMessage) })
           : t("paywall.messageUsage", { used: formatNumber(allowance.usedMessages), remaining: formatNumber(remaining) })}</strong>
-        <p>{t("stripe.limit.paidExplanation", { date: formatDate(allowance.monthEndsAt, { dateStyle: "long", timeZone: "UTC" }) })}</p>
+        {allowance.usedMessages !== undefined && allowance.usedMessages + remaining > 0 ? (
+          <span className="premium-meter" aria-hidden="true">
+            <span style={{ inlineSize: `${100 * allowance.usedMessages / (allowance.usedMessages + remaining)}%` }} />
+          </span>
+        ) : null}
+        <p>{t("stripe.limit.paidExplanation", { date: formatDate(allowance.monthEndsAt, {
+          year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short",
+        }) })}</p>
       </> : null}
       {access !== null && alreadyHasAccess(access, "premium") && current?.premiumAiMonthlyMessages !== null ? (
         <p>{access.tierDisplayName} · {t(access.status === "in_grace" ? "premium.grace"
@@ -179,9 +189,8 @@ function AiOffer({ request, entitlement, onDismiss }: Pick<PremiumOfferProps, "r
         </>
       ) : null}
     </div>
-    {canSignIn && !isPreview ? <OfferSignIn label={t("paywall.signInAndContinue")} returnPath={chatRoute} onDismiss={onDismiss} /> : null}
-    {canUpgrade ? <StripeOfferContent request={request} product="premium" onDismiss={onDismiss}
-      refreshUsage={refreshUsage} /> : null}
+  );
+  const alternatives = (
     <div className="premium-key-context" inert={billing.busy && billing.status === "opening"}>
       <p className="subtitle">{t(guest ? "guest.ownKeySignIn" : "stripe.ownKey.explanation")}</p>
       {isPreview ? <button type="button" disabled className="ghost-btn" data-testid="premium-own-key">{t("stripe.ownKey.action")}</button>
@@ -191,6 +200,14 @@ function AiOffer({ request, entitlement, onDismiss }: Pick<PremiumOfferProps, "r
         data-testid="premium-mcp" onClick={isPreview ? undefined : onDismiss}>{t("paywall.externalAi")}</a>
       <button type="button" className="ghost-btn" data-testid="premium-back-to-draft" onClick={onDismiss}>{t("paywall.backToDraft")}</button>
     </div>
+  );
+  if (canUpgrade) return <StripeOfferContent request={request} product="premium" onDismiss={onDismiss}
+    heading={heading} chat={{ usage: usageSummary, alternatives }} refreshUsage={refreshUsage} />;
+  return <>
+    {heading}
+    {usageSummary}
+    {canSignIn && !isPreview ? <OfferSignIn label={t("paywall.signInAndContinue")} returnPath={chatRoute} onDismiss={onDismiss} /> : null}
+    {alternatives}
   </>;
 }
 
@@ -213,6 +230,11 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
     if (dialogRef.current !== null) dialogRef.current.scrollTop = 0;
     heading.current?.focus({ preventScroll: true });
   }
+  const { channels, hoverChannels } = useAccountAccentColor();
+  const colors = {
+    "--purchase-text": accentForeground(channels, "automatic").color,
+    "--purchase-hover-text": accentForeground(hoverChannels, "automatic").color,
+  } as CSSProperties;
   const title = ai ? "paywall.continueChatHeading" : ownsStyles ? "paywall.moreAiMessages"
     : product === "styles" ? request.preview == null ? "paywall.lifetimeStyles" : "stylePreview.keep"
       : request.entryPoint === "chat_result" ? "paywall.nextLectureHeading" : "paywall.notesHeading";
@@ -273,7 +295,8 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
     return stop;
   }, [onOpened]);
 
-  return <dialog ref={dialogRef} className="panel premium-dialog" dir={direction}
+  const headline = <h2 ref={heading} id={titleId} tabIndex={-1} className="title premium-heading">{t(title)}</h2>;
+  return <dialog ref={dialogRef} className="panel premium-dialog premium-paywall" dir={direction} style={colors}
     aria-labelledby={titleId} data-testid="premium-dialog"
     onCancel={(event) => { event.preventDefault(); if (!opening) onDismiss(); }}>
     <header className="premium-header">
@@ -283,14 +306,16 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
           <path d="m6 6 12 12M18 6 6 18" />
         </svg>
       </button>
+      <strong>{t(ai ? "chatPanel.providerTitle" : product === "styles" ? "stripe.product.accentFeature" : "stripe.product.name")}</strong>
       <button type="button" className="ghost-btn premium-continue" data-testid="premium-continue-free" disabled={opening}
-        onClick={props.onContinueFree}>{t("paywall.continueFree")}</button>
+        onClick={ai ? onDismiss : props.onContinueFree}>{t(ai ? "paywall.backToDraft" : "paywall.continueFree")}</button>
     </header>
-    <h2 ref={heading} id={titleId} tabIndex={-1} className="title premium-heading">{t(title)}</h2>
-    {ai ? <AiOffer {...props} />
-      : !preview && billing.accountChanged ? <p role="alert">{t("stripe.subscription.accountChanged")}</p>
-      : preview || canOfferPremium(entitlement) ? <StripeOfferContent request={request} product={product} onSwitch={ownsStyles ? undefined : switchProduct} onDismiss={onDismiss} />
+    {ai ? <AiOffer {...props} heading={headline} />
+      : !preview && billing.accountChanged ? <>{headline}<p role="alert">{t("stripe.subscription.accountChanged")}</p></>
+      : preview || canOfferPremium(entitlement) ? <StripeOfferContent request={request} product={product} heading={headline}
+          onSwitch={ownsStyles ? undefined : switchProduct} onDismiss={onDismiss} />
         : <>
+          {headline}
           <p role="status">{entitlement?.tierDisplayName ?? t("premium.unknown")}</p>
           <button type="button" className="ghost-btn" disabled={billing.busy || !isSessionVerified}
             onClick={() => void billing.refresh()}>{t("stripe.subscription.refresh")}</button>

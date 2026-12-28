@@ -966,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Ukushintsha isithonjana sohlelo kuyatholakala nge-Premium. Isithonjana sakho esigciniwe sibuya lapho i-Premium isebenza.";
 "settings.appIcon.systemAlertNote" = "I-iOS iqinisekisa ushintsho ngalunye lwesithonjana ngesexwayiso.";
 
-"premium.apple.monthlyProduct" = "%@ · Nyanga zonke";
-"premium.apple.annualProduct" = "%@ · Minyaka yonke";
+"premium.apple.monthly" = "Nyanga zonke";
+"premium.apple.annual" = "Minyaka yonke";
 "premium.apple.renewal" = "Kuvuselelwa ngokuzenzakalelayo. Phatha noma ukhansele ekubhaliseni kwe-App Store.";
 "premium.apple.trial" = "%@ mahhala, bese";
 "premium.apple.loadFailed" = "Ayikwazanga ukulayisha okunikezwa yi-App Store. Hlola uxhumano lwakho bese uzama futhi.";
@@ -1094,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Gcina lokhu kubukeka";
 "premium.preview.remaining" = "Isikhathi esisele sokubuka isitayela kuqala: %@";
 "premium.offer.continueFree" = "Qhubeka mahhala";
+"premium.styles.previewOnly" = "Ukubuka kuqala kuphela";
+"premium.styles.once" = "%@ kanye kuphela";
 "premium.styles.title" = "Izitayela zaphakade";
 "premium.styles.only" = "Izitayela zaphakade kuphela";
 "premium.styles.buy" = "Thenga izitayela zaphakade nge-%@";
 "premium.styles.terms" = "Ukhokha kanye kuphela. Umkhawulo wemilayezo ye-AI awushintshi.";
 "premium.styles.included" = "Zonke izitayela ziyatholakala inqobo nje uma usubhalisele i-Premium.";
 "premium.styles.selection" = "Izitayela ozikhethile";
-"premium.offer.notes" = "Dala amakhadi engeziwe ngamanothi akho";
+"premium.offer.notes" = "Guqula amanothi abe amakhadi okufunda nge-AI";
 "premium.offer.lecture" = "Guqula isifundo esilandelayo sibe amakhadi";
 "premium.offer.allStyles" = "Zonke izitayela";
 "premium.offer.messageLimit.one" = "Umlayezo owodwa we-AI ngenyanga";
@@ -1110,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ ngenyanga";
 "premium.apple.annualPrice" = "%@ ngonyaka";
 "premium.apple.monthlyEquivalent" = "Cishe %@ ngenyanga";
-"premium.apple.annualSavings" = "Wonga %@ uma kuqhathaniswa nokukhokha nyanga zonke izinyanga eziyi-12.";
+"premium.apple.annualSavings" = "Yonga %@";
 "premium.apple.chargeToday" = "Uzokhokhiswa %@ namuhla.";
 "premium.apple.renewsOn" = "Ukubhalisa kuzovuselelwa ngomhla ka-%@.";
 "premium.apple.trialTerms" = "Mahhala isikhathi esingu-%1$@, bese ukhokha %2$@ ngenyanga kusukela ngomhla ka-%3$@.";
-"premium.apple.annualTrialTerms" = "Mahhala isikhathi esingu-%1$@, bese ukhokha %2$@ ngonyaka kusukela ngomhla ka-%3$@.";
+"premium.apple.trialToday" = "Namuhla · Izinsuku ezingu-7 mahhala";
+"premium.apple.cancelBefore" = "Ukuze ungakhokhiswa, khansela ukubhalisa kwakho okungenani amahora angu-24 ngaphambi kokuphela kwesikhathi sesivivinyo.";
 "premium.apple.termsChanged" = "Okunikezwayo kushintshile. Hlola intengo nemigomo yamanje ngaphambi kokuthenga.";
 "premium.apple.noPurchases" = "Akukho okuthengiwe okungabuyiselwa.";
 "premium.apple.stylesUnavailable" = "Izitayela zaphakade azitholakali ku-App Store.";

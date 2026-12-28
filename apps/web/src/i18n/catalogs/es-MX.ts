@@ -46,7 +46,10 @@ const esMxCatalog: TranslationCatalog = {
     changedSetting: "Configuración modificada para la vista previa",
   },
   paywall: {
-    notesHeading: "Crea más tarjetas con tus apuntes",
+    notesHeading: "Convierte tus apuntes en tarjetas con IA",
+    savePercent: "Ahorra {{percent}}",
+    trialStart: "7 días gratis. Se requiere un método de pago.",
+    trialCancel: "Fecha estimada del primer cobro. Cancela antes de que termine la prueba para evitarlo.",
     nextLectureHeading: "Convierte tu próxima clase en tarjetas",
     continueChatHeading: "Retoma el chat donde lo dejaste",
     lifetimeStyles: "Estilos para siempre",

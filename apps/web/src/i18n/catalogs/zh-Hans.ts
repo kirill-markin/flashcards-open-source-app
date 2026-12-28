@@ -46,7 +46,10 @@ export const zhHansCatalog = {
     changedSetting: "此设置已在预览中更改",
   },
   paywall: {
-    notesHeading: "用笔记制作更多卡片",
+    notesHeading: "用 AI 把笔记变成闪卡",
+    savePercent: "节省 {{percent}}",
+    trialStart: "免费试用 7 天，需提供付款方式。",
+    trialCancel: "预计首次扣款时间。在试用期结束前取消即可避免扣款。",
     nextLectureHeading: "把下一堂课的内容做成卡片",
     continueChatHeading: "接着上次的对话继续",
     lifetimeStyles: "永久解锁样式",

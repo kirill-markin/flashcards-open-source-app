@@ -1,80 +1,35 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router";
 import type { StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
 import { useI18n } from "../i18n";
 import { settingsSubscriptionRoute } from "../routes";
-import { defaultAccentColor, defaultAccentTextColor, defaultAppTheme } from "../types/account";
 import { useWorkspacePath } from "../useWorkspacePath";
-import { resolveAccentColors } from "./accentColor";
+import { ExampleCard } from "./ExampleCard";
 import type { PremiumRequest } from "./PremiumProvider";
 import { PriceCountry } from "./PriceCountry";
 import { OfferSignIn, selectedStyleChanges, StripeBillingFeedback, StyleSelection } from "./StripeBillingFeedback";
 import { formatStripePrice, StripeAmount, StripeLegal, StripePriceTerms } from "./StripeSubscriptions";
-import type { StylePreview } from "./stylePreview";
 import { periodPrice, periodTrial, PeriodTotal, StripePeriods, stripeOfferPrices } from "./StripePeriods";
 import { premiumPlan, premiumTermsChanged } from "./stripePlans";
-import { useResolvedTheme } from "./theme";
-import { readThemeSelection } from "./themeSelection";
 import { hasPendingCheckout, useStripeBilling, type StripeBilling } from "./useStripeBilling";
 import { useStripePriceVisibility } from "./useStripePriceVisibility";
 
 type StripeOfferContentProps = Readonly<{
   request: PremiumRequest;
   product: StripeProduct;
+  heading: ReactElement;
+  chat?: Readonly<{ usage: ReactElement; alternatives: ReactElement }>;
   onSwitch?: (product: StripeProduct) => void;
   refreshUsage?: () => void;
   onDismiss: () => void;
 }>;
 
-export function ExampleCard({ changes, isTestPreview }: Readonly<{ changes: StylePreview["changes"] | null; isTestPreview?: boolean }>): ReactElement {
-  const { t } = useI18n();
-  const { session } = useAppData();
-  const saved = changes === null || isTestPreview ? undefined : session?.preferences;
-  const theme = useResolvedTheme(changes?.theme ?? (saved ? readThemeSelection(saved) : defaultAppTheme));
-  const accent = changes?.accent_color ?? saved?.accentColor ?? defaultAccentColor;
-  const textColor = changes?.accent_text_color ?? saved?.accentTextColor ?? defaultAccentTextColor;
-  const { displayedColor, foreground, lowContrast } = resolveAccentColors(accent, textColor, theme);
-  const showRating = changes?.review_animations === false;
-  const showComposer = changes?.ai_chat_suggestions === false;
-  const showCard = !showComposer || showRating || changes?.theme !== undefined
-    || changes?.accent_color !== undefined || changes?.accent_text_color !== undefined;
-  const style = changes === null ? undefined : {
-    "--example-accent": displayedColor,
-    "--example-text": foreground.color,
-  } as CSSProperties;
-  return <div className="premium-example" data-example-theme={changes === null ? undefined : theme} style={style} data-testid="premium-example">
-    {showCard ? <div className="premium-example-card">
-      <svg aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="1.5">
-        <circle cx="32" cy="32" r="11" fill="currentColor" />
-        <circle cx="32" cy="32" r="21" opacity=".65" />
-        <circle cx="32" cy="32" r="30" opacity=".3" />
-        <circle cx="47" cy="17" r="4" fill="currentColor" />
-      </svg>
-      <div><p>{t("paywall.exampleFront")}</p><strong>{t("paywall.exampleBack")}</strong></div>
-    </div> : null}
-    {textColor !== "automatic" ? (
-      <span className="accent-text-sample">{t("reviewScreen.actions.revealAnswer")}</span>
-    ) : null}
-    {lowContrast ? <div className="warning-banner" role="status">{t("accentTextColorSettings.warning")}</div> : null}
-    {showRating ? <div className="premium-example-ratings" data-testid="premium-example-rating">
-      <span>{t("reviewScreen.ratings.again")}</span><span>{t("reviewScreen.ratings.hard")}</span>
-      <span className="premium-example-rated">✓ {t("reviewScreen.ratings.good")}</span><span>{t("reviewScreen.ratings.easy")}</span>
-    </div> : null}
-    {showComposer ? <div className="premium-example-composer" data-testid="premium-example-composer">
-      <span>{t("chatPanel.composerPlaceholder")}</span>
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-        <path d="M12 19V5m-6 6 6-6 6 6" />
-      </svg>
-    </div> : null}
-  </div>;
-}
-
 export function isStripeOfferLoading({ offerPending, regional }: StripeBilling): boolean {
   return offerPending || (regional.country === null && regional.loading);
 }
 
-export function StripeOfferContent({ request, product, onSwitch, onDismiss, refreshUsage }: StripeOfferContentProps): ReactElement {
+export function StripeOfferContent({ request, product, heading, chat, onSwitch, onDismiss, refreshUsage }: StripeOfferContentProps): ReactElement {
   const { t, formatNumber, formatPluralMessage, messages, locale } = useI18n();
   const { session, activeWorkspace, isSessionVerified } = useAppData();
   const workspacePath = useWorkspacePath();
@@ -87,12 +42,12 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
   const preview = request.reason !== "feature" && request.isTestPreview === true;
   const countryDisabled = preview || (billing.busy && billing.status !== "loading");
   const guest = !preview && session?.profile.email === null;
-  const ai = request.reason === "ai-limit" || request.entryPoint === "ai_limit" || request.entryPoint === "ai_low_balance";
+  const ai = chat !== undefined;
   const styles = product === "styles";
   const alternative = styles ? "premium" : "styles";
   const restoring = request.reason === "offer" ? request.restoredIntent : null;
   const continuation = request.reason === "ai-limit" ? null : request.continuation ?? null;
-  const hasStyleSelection = request.preview != null || continuation !== null;
+  const changes = selectedStyleChanges(request.preview ?? null, continuation);
   const pending = hasPendingCheckout(details ?? offer);
   const needsDetails = pending || (offer?.checkoutUnavailableReason === "existing_subscription"
     && offer.styles?.salesUnavailableReason === "checkout_pending");
@@ -148,58 +103,72 @@ export function StripeOfferContent({ request, product, onSwitch, onDismiss, refr
   const showAlternative = onSwitch !== undefined && (styles || (offer?.styles?.salesUnavailableReason !== "already_owned"
     && (offer === null || offer.styles !== null || request.product === "styles")));
   return <section ref={content} className="premium-offer" data-testid="stripe-offer">
-    {!ai && !recovering ? <>
-      <ExampleCard isTestPreview={preview} changes={selectedStyleChanges(request.preview ?? null, continuation)} />
-      {hasStyleSelection ? <StyleSelection preview={request.preview ?? null} continuation={continuation} /> : null}
-    </> : null}
-    {!styles && !recovering ? <ul className="premium-benefits">
-      {limit == null ? null : <li>{formatPluralMessage(limit, messages.paywall.premiumMessages)}</li>}
-      {onSwitch === undefined ? null : <li>{t("paywall.stylesIncluded")}</li>}
-    </ul> : null}
-    {!preview ? <StripeBillingFeedback product={product} allowPurchase={!pendingStyles} allowStyles={onSwitch !== undefined}
-      renderStyleExample={!ai ? (changes) => <ExampleCard changes={changes} /> : undefined}
-      restoredIntent={restoring} onDismiss={onDismiss} /> : null}
-    {!preview && pendingStyles && billing.status !== "delayed" ? <p role="status">{t("stripe.checkout.delayed")}</p> : null}
-    {recovering ? null : <section className="premium-plan" aria-live="polite"
-      data-selected-period={!styles && bothPeriods ? billing.period : undefined}>
-      {premiumTermsChanged(restoring ?? null, prices[product], regional.country, trialEligible, limit)
-        ? <p role="status" data-testid="stripe-offer-changed">{t("paywall.offerChanged")}</p> : null}
-      {styles || !bothPeriods ? null : <StripePeriods audience={audience} onChange={() => setPreviewMessage(false)} />}
-      {price !== null ? <StripePriceTerms product={product} price={price} trialEligible={trialEligible}
-        quote={prices[product]} showHeading={styles || !bothPeriods} />
-        : styles || !bothPeriods ? <strong>{t(styles ? "paywall.lifetimeStyles" : "stripe.offer.title")}</strong> : null}
-      {guest && price !== null ? <p>{t("stripe.offer.guestExplanation")}</p> : null}
-      {loading || price !== null ? (
-        <button type="button" className="premium-plan-button premium-paid-button"
-          disabled={!canPurchase} aria-busy={loading || billing.status === "opening"}
-          data-testid={loading ? "premium-purchase-loading" : styles ? "stripe-buy-styles" : "premium-purchase"} onClick={chooseProduct}>
-          {loading || price === null ? t("common.loading")
-            : billing.status === "opening" ? t(guestPurchase ? "common.loading" : "stripe.checkout.opening")
-            : guestPurchase ? t("paywall.signInAndContinue")
-            : trialEligible ? t("paywall.startTrial") : <span><StripeAmount product={product} quote={prices[product]} price={price} trialEligible={trialEligible}>
-              {t(styles ? "paywall.buyStyles" : "paywall.subscribe", { price })}
-            </StripeAmount></span>}
+    <div className="premium-intro">
+      {ai || recovering ? null : styles || changes !== null
+        ? <ExampleCard isTestPreview={preview} changes={changes} />
+        : <img className="premium-art" src="/premium-orange.svg" alt="" width="310" height="150" />}
+      {ai ? <svg className="premium-chat-icon" aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M8 9h8 M8 13h5" />
+      </svg> : null}
+      {heading}
+      {styles && !recovering ? <p className="premium-benefits">
+        {t("themeSettings.title")} · {t("accentColorSettings.title")} · {t("reviewAnimationsSettings.title")} · {t("aiChatSuggestionsSettings.title")}
+      </p> : null}
+      {!recovering && !styles ? <div className="premium-benefits">
+        {limit == null ? null : <p>{formatPluralMessage(limit, messages.paywall.premiumMessages)}</p>}
+        {onSwitch === undefined ? null : <p>{t("paywall.stylesIncluded")}</p>}
+      </div> : null}
+      {!ai && !recovering && changes !== null ? <StyleSelection preview={request.preview ?? null} continuation={continuation} /> : null}
+      {chat?.usage}
+    </div>
+    <div className="premium-checkout">
+      {!preview ? <StripeBillingFeedback product={product} allowPurchase={!pendingStyles} allowStyles={onSwitch !== undefined}
+        renderStyleExample={!ai ? (changes) => <ExampleCard changes={changes} /> : undefined}
+        restoredIntent={restoring} onDismiss={onDismiss} /> : null}
+      {!preview && pendingStyles && billing.status !== "delayed" ? <p role="status">{t("stripe.checkout.delayed")}</p> : null}
+      {recovering ? null : <section className="premium-plan premium-purchase" aria-live="polite"
+        data-selected-period={!styles && bothPeriods ? billing.period : undefined}>
+        {premiumTermsChanged(restoring ?? null, prices[product], regional.country, guest || styles ? trialEligible : plan.trialEligible, limit)
+          ? <p role="status" data-testid="stripe-offer-changed">{t("paywall.offerChanged")}</p> : null}
+        {styles || !bothPeriods ? null : <StripePeriods audience={audience} onChange={() => setPreviewMessage(false)} />}
+        {price !== null ? <StripePriceTerms product={product} price={price} trialEligible={trialEligible}
+          quote={prices[product]} showHeading={styles || !bothPeriods} />
+          : styles || !bothPeriods ? <strong>{t(styles ? "paywall.lifetimeStyles" : "stripe.offer.title")}</strong> : null}
+        {guest && price !== null ? <p>{t("stripe.offer.guestExplanation")}</p> : null}
+        {loading || price !== null ? (
+          <button type="button" className="premium-plan-button premium-paid-button"
+            disabled={!canPurchase} aria-busy={loading || billing.status === "opening"}
+            data-testid={loading ? "premium-purchase-loading" : styles ? "stripe-buy-styles" : "premium-purchase"} onClick={chooseProduct}>
+            {loading || price === null ? t("common.loading")
+              : billing.status === "opening" ? t(guestPurchase ? "common.loading" : "stripe.checkout.opening")
+              : guestPurchase ? t("paywall.signInAndContinue")
+              : !styles && trialEligible === null ? t("common.continue")
+              : trialEligible ? t("paywall.startTrial") : <span><StripeAmount product={product} quote={prices[product]} price={price} trialEligible={trialEligible}>
+                {t(styles ? "paywall.buyStyles" : "paywall.subscribe", { price })}
+              </StripeAmount></span>}
+          </button>
+        ) : <p data-testid="premium-purchase-unavailable" role="status">
+          {t(regional.country === null ? "stripe.offer.chooseCountry" : reason === "checkout_pending" ? "stripe.checkout.delayed"
+            : reason === "existing_subscription" ? "stripe.portal.headline" : reason === "already_owned" ? "paywall.stylesPurchased" : "common.unavailable")}
+        </p>}
+        {previewMessage ? <p role="status" data-testid="premium-preview-message">{t("premium.previewNoPurchase")}</p> : null}
+      </section>}
+      {showAlternative ? (
+        <button type="button" className="premium-plan-button premium-free-button" data-testid="premium-switch-product"
+          data-selected-period={styles && bothPeriods ? billing.period : undefined}
+          disabled={billing.busy && billing.status !== "loading"} onClick={() => { setPreviewMessage(false); onSwitch(alternative); }}>
+          <span>{styles ? <>{t("premium.offer")} · {t("paywall.stylesIncluded")}</> : t("paywall.stylesOnly")}</span>
+          {styles && bothPeriods && !pending && !loading ? (["annual", "monthly"] as const).map((period) => (
+            <strong key={period}><PeriodTotal period={period} quote={periodPrice(billing, period, audience)}
+              trial={periodTrial(billing, period, audience)} /></strong>
+          )) : alternativePrice !== null ? <strong><StripeAmount product={alternative} quote={prices[alternative]}
+            price={alternativePrice} trialEligible={styles ? trial : null}>
+            {styles ? t("stripe.offer.price", { price: alternativePrice }) : alternativePrice}
+          </StripeAmount></strong> : loading || recovering || pending ? null : <span>{t("common.unavailable")}</span>}
         </button>
-      ) : <p data-testid="premium-purchase-unavailable" role="status">
-        {t(regional.country === null ? "stripe.offer.chooseCountry" : reason === "checkout_pending" ? "stripe.checkout.delayed"
-          : reason === "existing_subscription" ? "stripe.portal.headline" : reason === "already_owned" ? "paywall.stylesPurchased" : "common.unavailable")}
-      </p>}
-      {previewMessage ? <p role="status" data-testid="premium-preview-message">{t("premium.previewNoPurchase")}</p> : null}
-    </section>}
-    {showAlternative ? (
-      <button type="button" className="premium-plan-button premium-free-button" data-testid="premium-switch-product"
-        data-selected-period={styles && bothPeriods ? billing.period : undefined}
-        disabled={billing.busy && billing.status !== "loading"} onClick={() => { setPreviewMessage(false); onSwitch(alternative); }}>
-        <span>{t(styles ? "paywall.stylesIncluded" : "paywall.stylesOnly")}</span>
-        {styles && bothPeriods && !pending && !loading ? (["annual", "monthly"] as const).map((period) => (
-          <strong key={period}><PeriodTotal period={period} quote={periodPrice(billing, period, audience)}
-            trial={periodTrial(billing, period, audience)} /></strong>
-        )) : alternativePrice !== null ? <strong><StripeAmount product={alternative} quote={prices[alternative]}
-          price={alternativePrice} trialEligible={styles ? trial : null}>
-          {styles ? t("stripe.offer.price", { price: alternativePrice }) : alternativePrice}
-        </StripeAmount></strong> : loading || recovering || pending ? null : <span>{t("common.unavailable")}</span>}
-      </button>
-    ) : null}
+      ) : null}
+      {chat?.alternatives}
+    </div>
     <footer className="premium-footer">
       <p>{t("stripe.checkout.restoreAccess")}</p>
       <div className="premium-utilities" inert={billing.busy && billing.status === "opening"}>

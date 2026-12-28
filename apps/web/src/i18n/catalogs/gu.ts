@@ -46,7 +46,10 @@ const guCatalog: TranslationCatalog = {
     changedSetting: "પૂર્વાવલોકન માટે આ સેટિંગ બદલ્યું છે",
   },
   paywall: {
-    notesHeading: "તમારી નોંધોમાંથી વધુ કાર્ડ બનાવો",
+    notesHeading: "AI વડે નોંધોમાંથી ફ્લૅશકાર્ડ બનાવો",
+    savePercent: "{{percent}} બચાવો",
+    trialStart: "7 દિવસ મફત. ચુકવણીની પદ્ધતિ જરૂરી છે.",
+    trialCancel: "પહેલી ચુકવણીની અંદાજિત તારીખ. ચાર્જ ટાળવા ટ્રાયલ પૂરી થાય તે પહેલાં રદ કરો.",
     nextLectureHeading: "આગલા વ્યાખ્યાનમાંથી કાર્ડ બનાવો",
     continueChatHeading: "જ્યાં અટક્યા હતા ત્યાંથી આગળ વધો",
     lifetimeStyles: "બધી શૈલીઓ કાયમ માટે",

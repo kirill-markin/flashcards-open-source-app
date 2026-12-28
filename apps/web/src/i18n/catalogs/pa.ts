@@ -46,7 +46,10 @@ const paCatalog: TranslationCatalog = {
     changedSetting: "ਝਲਕ ਲਈ ਇਹ ਸੈਟਿੰਗ ਬਦਲੀ ਗਈ ਹੈ",
   },
   paywall: {
-    notesHeading: "ਆਪਣੇ ਨੋਟਸ ਤੋਂ ਹੋਰ ਕਾਰਡ ਬਣਾਓ",
+    notesHeading: "AI ਨਾਲ ਨੋਟਸ ਤੋਂ ਫਲੈਸ਼ਕਾਰਡ ਬਣਾਓ",
+    savePercent: "{{percent}} ਬਚਾਓ",
+    trialStart: "7 ਦਿਨ ਮੁਫ਼ਤ। ਭੁਗਤਾਨ ਦਾ ਤਰੀਕਾ ਲੋੜੀਂਦਾ ਹੈ।",
+    trialCancel: "ਪਹਿਲੇ ਭੁਗਤਾਨ ਦੀ ਅਨੁਮਾਨਿਤ ਮਿਤੀ। ਖਰਚੇ ਤੋਂ ਬਚਣ ਲਈ ਟ੍ਰਾਇਲ ਮੁੱਕਣ ਤੋਂ ਪਹਿਲਾਂ ਰੱਦ ਕਰੋ।",
     nextLectureHeading: "ਅਗਲੇ ਲੈਕਚਰ ਤੋਂ ਕਾਰਡ ਬਣਾਓ",
     continueChatHeading: "ਜਿੱਥੇ ਛੱਡਿਆ ਸੀ, ਉੱਥੋਂ ਹੀ ਜਾਰੀ ਰੱਖੋ",
     lifetimeStyles: "ਸਾਰੀਆਂ ਸ਼ੈਲੀਆਂ ਹਮੇਸ਼ਾ ਲਈ",
