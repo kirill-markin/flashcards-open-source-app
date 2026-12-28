@@ -506,6 +506,8 @@ private final class ReviewContentAttachmentProvider: NSTextAttachmentViewProvide
                 self?.scheduleSizeNotification()
             }))
         self.hostingController = controller
+        // The attachment scrolls under the bars, where safe area insets would shift and resize its content.
+        controller.safeAreaRegions = []
         controller.view.backgroundColor = .clear
         controller.view.isAccessibilityElement = false
         return controller
