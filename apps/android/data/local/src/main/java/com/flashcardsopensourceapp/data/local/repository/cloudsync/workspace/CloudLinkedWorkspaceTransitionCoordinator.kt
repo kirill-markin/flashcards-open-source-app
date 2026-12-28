@@ -1,7 +1,11 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace
 
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPushResponse
+import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewHistoryChangedEvent
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
@@ -13,6 +17,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurat
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.media.managedMediaAssetIdsReferencedByCardText
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceDeleteResult
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
@@ -32,6 +37,43 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+
+internal class MissingReplacementWorkspaceException(workspaceId: String, cause: CloudRemoteException) :
+    IllegalStateException("Deletion succeeded, but replacement workspace '$workspaceId' was not found during bootstrap. ${cause.message}", cause)
+
+private class ReplacementSyncGateway(private val remote: CloudRemoteGateway) : CloudRemoteGateway by remote {
+    override suspend fun bootstrapPull(
+        apiBaseUrl: String,
+        authorizationHeader: String,
+        workspaceId: String,
+        body: JSONObject
+    ): RemoteBootstrapPullResponse = try {
+        remote.bootstrapPull(apiBaseUrl, authorizationHeader, workspaceId, body)
+    } catch (error: CloudRemoteException) {
+        throw error.asMissingReplacement(workspaceId)
+    }
+
+    override suspend fun bootstrapPush(
+        apiBaseUrl: String,
+        authorizationHeader: String,
+        workspaceId: String,
+        body: JSONObject
+    ): RemoteBootstrapPushResponse = try {
+        remote.bootstrapPush(apiBaseUrl, authorizationHeader, workspaceId, body)
+    } catch (error: CloudRemoteException) {
+        val missing = error.asMissingReplacement(workspaceId)
+        val entries = body.getJSONArray("entries")
+        if (entries.length() != 1 || entries.getJSONObject(0).getString("entityType") != "workspace_scheduler_settings") {
+            throw error
+        }
+        throw missing
+    }
+
+    private fun CloudRemoteException.asMissingReplacement(workspaceId: String): MissingReplacementWorkspaceException {
+        if (statusCode != 404 || errorCode != "WORKSPACE_NOT_FOUND") throw this
+        return MissingReplacementWorkspaceException(workspaceId, this)
+    }
+}
 
 internal class CloudLinkedWorkspaceTransitionCoordinator(
     private val database: AppDatabase,
@@ -132,10 +174,33 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
         )
     }
 
+    suspend fun applyConfirmedWorkspaceDeletion(
+        authenticatedSession: AuthenticatedCloudSession,
+        result: CloudWorkspaceDeleteResult
+    ) {
+        commitDeletedWorkspaceReplacement(
+            authenticatedSession, result.deletedWorkspaceId, result.workspace, syncLocalStore::replaceDeletedWorkspaceShellInTransaction
+        )
+        syncLocalStore.requireBootstrapComplete(result.workspace.workspaceId)
+        syncReplacement(authenticatedSession, result.workspace.workspaceId, ReplacementSyncGateway(remoteService))
+    }
+
     suspend fun applyDeletedWorkspaceReplacement(
         authenticatedSession: AuthenticatedCloudSession,
         deletedWorkspaceId: String,
         replacementWorkspace: CloudWorkspaceSummary
+    ) {
+        commitDeletedWorkspaceReplacement(
+            authenticatedSession, deletedWorkspaceId, replacementWorkspace, syncLocalStore::replaceMissingWorkspaceShellInTransaction
+        )
+        syncReplacement(authenticatedSession, replacementWorkspace.workspaceId, remoteService)
+    }
+
+    private suspend fun commitDeletedWorkspaceReplacement(
+        authenticatedSession: AuthenticatedCloudSession,
+        deletedWorkspaceId: String,
+        replacementWorkspace: CloudWorkspaceSummary,
+        replaceShell: suspend (String, CloudWorkspaceSummary) -> ReviewHistoryChangedEvent?
     ) {
         operationCoordinator.requireExclusiveOperation(operationName = "Deleted workspace replacement")
         val replacementWorkspaceId = replacementWorkspace.workspaceId
@@ -167,7 +232,7 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
                         cloudSettings = cloudSettings
                     )
                 }
-                syncLocalStore.replaceDeletedWorkspaceShellInTransaction(deletedWorkspaceId, replacementWorkspace)
+                replaceShell(deletedWorkspaceId, replacementWorkspace)
             }
             reviewHistoryChange?.let(syncLocalStore::publishReviewHistoryChangedEvent)
         }
@@ -176,19 +241,29 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
             stage = "after prefs update for delete",
             expectedWorkspaceId = replacementWorkspace.workspaceId
         )
-        runInitialLinkedWorkspaceSync(
-            authenticatedSession = authenticatedSession,
-            workspaceId = replacementWorkspace.workspaceId
-        )
+    }
+
+    private suspend fun syncReplacement(
+        authenticatedSession: AuthenticatedCloudSession,
+        workspaceId: String,
+        syncGateway: CloudRemoteGateway
+    ) {
+        runInitialLinkedWorkspaceSync(authenticatedSession, workspaceId, syncGateway)
         requireTransitionInvariant(
             stage = "after initial sync for delete",
-            expectedWorkspaceId = replacementWorkspace.workspaceId
+            expectedWorkspaceId = workspaceId
         )
     }
 
     suspend fun runInitialLinkedWorkspaceSync(
         authenticatedSession: AuthenticatedCloudSession,
         workspaceId: String
+    ) = runInitialLinkedWorkspaceSync(authenticatedSession, workspaceId, remoteService)
+
+    private suspend fun runInitialLinkedWorkspaceSync(
+        authenticatedSession: AuthenticatedCloudSession,
+        workspaceId: String,
+        syncGateway: CloudRemoteGateway
     ) {
         operationCoordinator.requireExclusiveOperation(operationName = "Initial linked workspace sync")
         val cloudSettings = preferencesStore.requirePersistedCloudSettings()
@@ -220,7 +295,7 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
                     accountSnapshot = authenticatedSession.accountSnapshot
                 ),
                 appVersion = appVersion,
-                remoteService = remoteService,
+                remoteService = syncGateway,
                 preferencesStore = preferencesStore,
                 syncLocalStore = syncLocalStore,
                 workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.ENABLED
@@ -244,6 +319,7 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
                 workspaceId = workspaceId,
                 errorMessage = error.message ?: "Cloud sync failed."
             )
+            if (error is MissingReplacementWorkspaceException) throw error
             throw IllegalStateException(
                 buildTransitionInvariantMessage(
                     stage = "initial sync failed",

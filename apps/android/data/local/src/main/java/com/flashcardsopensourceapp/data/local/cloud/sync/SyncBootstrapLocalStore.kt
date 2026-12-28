@@ -33,6 +33,7 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.isStatusOnlyCardOutboxP
 import com.flashcardsopensourceapp.data.local.cloud.wire.toCardSummary
 import com.flashcardsopensourceapp.data.local.model.media.MediaTransferKind
 import com.flashcardsopensourceapp.data.local.model.media.MediaTransferStatus
+import com.flashcardsopensourceapp.data.local.model.media.managedAttachmentReferences
 import com.flashcardsopensourceapp.data.local.model.media.managedMediaAssetIdsReferencedByCardText
 import com.flashcardsopensourceapp.data.local.model.media.normalizeMediaSha256
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
@@ -75,7 +76,8 @@ internal data class BootstrapPushBatch(
     val entries: JSONArray,
     val createOperationIds: List<String>,
     val attempt: String,
-    val hasCardsOrDecks: Boolean
+    val hasCardsOrDecks: Boolean,
+    val isDefaultSettingsOnly: Boolean
 )
 
 // A single saved nonce can identify any surviving row from this atomic bootstrap, even on a later page.
@@ -218,7 +220,14 @@ internal class SyncBootstrapLocalStore(
             )
         }
 
-        BootstrapPushBatch(entries, liveCreateOperationIds, attempt, hasCardsOrDecks)
+        val isDefaultSettingsOnly = !hasCardsOrDecks && settings != null && study.isEmpty() &&
+            database.outboxDao().countOutboxEntriesForWorkspace(workspaceId) == 0 &&
+            database.reviewLogDao().countReviewLogs(workspaceId) == 0 &&
+            settings.updatedAtMillis == database.workspaceDao().loadWorkspaceById(workspaceId)?.createdAtMillis &&
+            settings == toWorkspaceSchedulerSettingsEntity(
+                makeDefaultWorkspaceSchedulerSettings(workspaceId, settings.updatedAtMillis)
+            )
+        BootstrapPushBatch(entries, liveCreateOperationIds, attempt, hasCardsOrDecks, isDefaultSettingsOnly)
     }
 
     suspend fun hasPendingCardReplay(workspaceId: String): Boolean =
@@ -226,6 +235,31 @@ internal class SyncBootstrapLocalStore(
 
     suspend fun hasDispatchedCardReplay(workspaceId: String): Boolean =
         database.outboxDao().hasBootstrapCardReplay(workspaceId, "\"$dispatchedCardReplayKey\":true")
+
+    suspend fun hasReferencedFailedUpload(workspaceId: String): Boolean {
+        val uploads = database.mediaTransferDao().loadMediaTransfersForWorkspace(workspaceId)
+            .filter { it.kind == MediaTransferKind.UPLOAD.wireKey }
+        val failures = uploads.filter { it.status == MediaTransferStatus.FAILED.wireKey }.groupBy { it.mediaAssetId }
+        if (failures.isEmpty()) return false
+
+        val successes = uploads.filter { it.status == MediaTransferStatus.SUCCEEDED.wireKey }
+            .groupBy { it.mediaAssetId to it.sha256 }
+        val assets = database.mediaAssetDao()
+        for (card in assets.loadAttachmentCards(workspaceId)) {
+            val references = managedAttachmentReferences(card.frontText) + managedAttachmentReferences(card.backText)
+            for (reference in references) {
+                val id = reference.mediaAssetId
+                val failed = failures[id] ?: continue
+                val asset = assets.loadMediaAsset(id) ?: return true
+                if (asset.workspaceId != workspaceId) return true
+                if (asset.deletedAtMillis != null) continue
+
+                val succeededAt = successes[id to asset.sha256]?.maxOfOrNull { it.updatedAtMillis } ?: return true
+                if (failed.any { it.sha256 != asset.sha256 || it.updatedAtMillis >= succeededAt }) return true
+            }
+        }
+        return false
+    }
 
     suspend fun hasPendingMediaUploads(workspaceId: String): Boolean =
         pendingUploadMediaTransferStatuses.any { status ->

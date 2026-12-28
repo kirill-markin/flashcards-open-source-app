@@ -1195,8 +1195,7 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                 val bootstrapEntries = bootstrapBatch.entries
                 if (bootstrapEntries.length() > 0) {
                     try {
-                        hasPendingReviewHistoryImport = true
-                        syncLocalStore.recordBootstrapDispatch(reviewScope, bootstrapBatch)
+                        hasPendingReviewHistoryImport = syncLocalStore.recordBootstrapDispatch(reviewScope, bootstrapBatch)
                         val bootstrapPushResponse = remoteService.bootstrapPush(
                             apiBaseUrl = syncSession.apiBaseUrl,
                             authorizationHeader = syncSession.authorizationHeader,
