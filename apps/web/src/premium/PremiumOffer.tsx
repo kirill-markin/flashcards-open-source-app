@@ -308,7 +308,7 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
       </button>
       <strong>{t(ai ? "chatPanel.providerTitle" : product === "styles" ? "stripe.product.accentFeature" : "stripe.product.name")}</strong>
       <button type="button" className="ghost-btn premium-continue" data-testid="premium-continue-free" disabled={opening}
-        onClick={props.onContinueFree}>{t(ai ? "paywall.backToDraft" : "paywall.continueFree")}</button>
+        onClick={ai ? onDismiss : props.onContinueFree}>{t(ai ? "paywall.backToDraft" : "paywall.continueFree")}</button>
     </header>
     {ai ? <AiOffer {...props} heading={headline} />
       : !preview && billing.accountChanged ? <>{headline}<p role="alert">{t("stripe.subscription.accountChanged")}</p></>
