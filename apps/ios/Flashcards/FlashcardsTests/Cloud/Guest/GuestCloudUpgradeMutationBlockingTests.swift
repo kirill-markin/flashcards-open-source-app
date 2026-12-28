@@ -7,6 +7,9 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
     func testCompleteGuestCloudLinkBlocksLocalOutboxMutationsFromDrainStartUntilFinalizationCompletes() async throws {
         let suiteName = "guest-upgrade-mutation-block-\(UUID().uuidString)"
         let userDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer {
+            userDefaults.removePersistentDomain(forName: suiteName)
+        }
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
         try saveCloudServerOverride(
@@ -119,7 +122,6 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
             try? credentialStore.clearCredentials()
             try? guestCredentialStore.clearGuestSession()
             GuestCloudAuthServiceTestURLProtocol.reset()
-            userDefaults.removePersistentDomain(forName: suiteName)
         }
 
         let configuration = try makeCustomCloudServiceConfiguration(customOrigin: "https://example.test")

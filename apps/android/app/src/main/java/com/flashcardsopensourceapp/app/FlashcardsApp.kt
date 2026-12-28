@@ -296,10 +296,16 @@ fun FlashcardsApp(
             AppStartupState.Ready -> guestTransferStage?.let { stage ->
                 Dialog(
                     onDismissRequest = {},
-                    properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+                    properties = DialogProperties(
+                        dismissOnBackPress = false,
+                        dismissOnClickOutside = false,
+                        usePlatformDefaultWidth = false
+                    )
                 ) {
-                    Surface(shape = MaterialTheme.shapes.extraLarge) {
-                        GuestTransferProgress(stage)
+                    Surface {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            GuestTransferProgress(stage)
+                        }
                     }
                 }
             }
