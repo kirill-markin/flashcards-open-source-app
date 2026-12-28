@@ -3,10 +3,15 @@ import { transactionWithWorkspaceScope, type DatabaseExecutor } from "../../data
 import {
   createCurrentUserPublicProfileResolver,
   recordQualifiedReviewActivityFactInExecutor,
+  recordQualifiedReviewActivityFactsInExecutor,
   type CurrentUserPublicProfileResolver,
 } from "../../community/reviewActivityFacts";
+import type { CurrentUserPublicProfileId } from "../../community/publicProfiles";
 import { HttpError } from "../../shared/errors";
-import { storeActiveReviewDayForReviewEventInExecutor } from "../../progress/activeReviewDays/activeReviewDays";
+import {
+  storeActiveReviewDayForReviewEventInExecutor,
+  storeActiveReviewDaysForReviewEventsInExecutor,
+} from "../../progress/activeReviewDays/activeReviewDays";
 import {
   computeReviewSchedule,
   type ReviewableCardScheduleState,
@@ -141,6 +146,41 @@ async function loadProgressTimeZoneForUserInExecutor(
   return result.rows[0]?.progress_time_zone ?? null;
 }
 
+function collectInsertedReviewAnswer(
+  executor: DatabaseExecutor,
+  event: ReviewEvent,
+  reviewedByUserId: string,
+  serverAnchor: ReviewAnsweredServerAnchor,
+  collect: typeof collectReviewAnswer,
+): void {
+  collect(executor, {
+    reviewEventId: event.reviewEventId,
+    workspaceId: event.workspaceId,
+    replicaId: event.replicaId,
+    reviewedByUserId,
+    rating: event.rating,
+    reviewedAtClient: event.reviewedAtClient,
+    reviewedAtServer: event.reviewedAtServer,
+    serverAnchor,
+  });
+}
+
+export async function projectTransferredReviewsInExecutor(
+  executor: DatabaseExecutor,
+  reviewedBy: CurrentUserPublicProfileId,
+  inserted: ReadonlyArray<ReviewEvent>,
+): Promise<void> {
+  const fallbackProgressTimeZone = inserted.some((event) => event.reviewedTimeZone === undefined)
+    ? await loadProgressTimeZoneForUserInExecutor(executor, reviewedBy.userId)
+    : null;
+  await storeActiveReviewDaysForReviewEventsInExecutor(executor, reviewedBy.userId, fallbackProgressTimeZone, inserted);
+  await recordQualifiedReviewActivityFactsInExecutor(executor, reviewedBy, inserted);
+  for (const event of inserted) {
+    // A guest history import can supply its own reviewedAtServer.
+    collectInsertedReviewAnswer(executor, event, reviewedBy.userId, "stored_unverified", collectReviewAnswer);
+  }
+}
+
 /**
  * Appends one review event, or reports the stored one it deduped against.
  *
@@ -182,11 +222,6 @@ export async function appendReviewEventSnapshotInExecutor(
   const insertedRow = insertResult.rows[0];
   if (insertedRow !== undefined) {
     const insertedReviewEvent = mapReviewHistoryItem(insertedRow);
-    // Project the new review event into the public activity fact layer in the same
-    // transaction. Authorship and the opaque identity derive from the authenticated
-    // request scope, so every review-write path (direct review, sync push, review
-    // history import, guest merge) records the fact for the right user. The resolver
-    // is invoked only here, on a real insert, and memoizes across a batch.
     const reviewedBy = await resolveReviewedBy();
     const reviewedTimeZone = reviewEvent.reviewedTimeZone ?? null;
     const fallbackProgressTimeZone = reviewedTimeZone === null
@@ -199,28 +234,8 @@ export async function appendReviewEventSnapshotInExecutor(
       reviewedTimeZone,
       fallbackProgressTimeZone,
     });
-    await recordQualifiedReviewActivityFactInExecutor(executor, reviewedBy, {
-      reviewEventId: insertedReviewEvent.reviewEventId,
-      rating: insertedReviewEvent.rating,
-      reviewedAtClient: insertedReviewEvent.reviewedAtClient,
-      reviewedAtServer: insertedReviewEvent.reviewedAtServer,
-    });
-    // The same new review event, reported to product analytics on the same gate. Nothing is written
-    // here: analytics is best effort and a review is not, so the answer is only collected, and the
-    // transaction owner's drain emits it once this transaction has committed.
-    (collect ?? collectReviewAnswer)(executor, {
-      reviewEventId: insertedReviewEvent.reviewEventId,
-      workspaceId: insertedReviewEvent.workspaceId,
-      // The sync actor the row was stored against, read back from the insert like every other field
-      // here. The drain resolves it to the platform the answer was given on once the transaction has
-      // committed; nothing about it is looked up on this path.
-      replicaId: insertedReviewEvent.replicaId,
-      reviewedByUserId: reviewedBy.userId,
-      rating: insertedReviewEvent.rating,
-      reviewedAtClient: insertedReviewEvent.reviewedAtClient,
-      reviewedAtServer: insertedReviewEvent.reviewedAtServer,
-      serverAnchor,
-    });
+    await recordQualifiedReviewActivityFactInExecutor(executor, reviewedBy, insertedReviewEvent);
+    collectInsertedReviewAnswer(executor, insertedReviewEvent, reviewedBy.userId, serverAnchor, collect ?? collectReviewAnswer);
 
     return {
       reviewEvent: {
