@@ -824,6 +824,9 @@ export function monitoring(scope: Construct, props: MonitoringProps): void {
       }),
       threshold: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationWindow: job.id === "StoreAnalyticsImport"
+        ? cloudwatch.EvaluationWindow.wallClockWindow()
+        : undefined,
       evaluationPeriods: 2,
       datapointsToAlarm: 2,
       alarmDescription: job.description + " has not completed successfully for two consecutive hours, including missing or crashed runs",
