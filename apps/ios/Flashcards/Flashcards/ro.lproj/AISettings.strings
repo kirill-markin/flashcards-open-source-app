@@ -963,8 +963,8 @@
 "settings.appIcon.premiumNote" = "Schimbarea pictogramei aplicației este disponibilă cu Premium. Pictograma salvată revine când Premium este activ.";
 "settings.appIcon.systemAlertNote" = "iOS confirmă fiecare schimbare a pictogramei printr-o alertă.";
 
-"premium.apple.monthlyProduct" = "%@ · Lunar";
-"premium.apple.annualProduct" = "%@ · Anual";
+"premium.apple.monthly" = "Lunar";
+"premium.apple.annual" = "Anual";
 "premium.apple.renewal" = "Reînnoire automată. Gestionează sau anulează din abonamentele App Store.";
 "premium.apple.trial" = "%@ gratuit, apoi";
 "premium.apple.loadFailed" = "Oferta App Store nu a putut fi încărcată. Verifică conexiunea și încearcă din nou.";
@@ -1091,13 +1091,15 @@
 "premium.preview.keepPrevious" = "Păstrează acest aspect";
 "premium.preview.remaining" = "Timp rămas pentru previzualizarea stilului: %@";
 "premium.offer.continueFree" = "Continuă gratuit";
+"premium.styles.previewOnly" = "Doar previzualizare";
+"premium.styles.once" = "%@ o singură dată";
 "premium.styles.title" = "Stiluri pe viață";
 "premium.styles.only" = "Doar stiluri pe viață";
 "premium.styles.buy" = "Cumpără stilurile pe viață cu %@";
 "premium.styles.terms" = "Plătești o singură dată. Limita de mesaje AI rămâne aceeași.";
 "premium.styles.included" = "Toate stilurile sunt incluse cât timp abonamentul Premium este activ.";
 "premium.styles.selection" = "Stilurile alese";
-"premium.offer.notes" = "Creează mai multe fișe din notițe";
+"premium.offer.notes" = "Transformă notițele în fișe cu AI";
 "premium.offer.lecture" = "Transformă următorul curs în fișe";
 "premium.offer.allStyles" = "Toate stilurile";
 "premium.offer.messageLimit.one" = "Un mesaj AI pe lună";
@@ -1107,11 +1109,12 @@
 "premium.apple.monthlyPrice" = "%@ pe lună";
 "premium.apple.annualPrice" = "%@ pe an";
 "premium.apple.monthlyEquivalent" = "Aproximativ %@ pe lună";
-"premium.apple.annualSavings" = "Economisești %@ față de 12 plăți lunare.";
+"premium.apple.annualSavings" = "Economisești %@";
 "premium.apple.chargeToday" = "Astăzi plătești %@.";
 "premium.apple.renewsOn" = "Abonamentul se reînnoiește pe %@.";
 "premium.apple.trialTerms" = "%1$@ gratuit, apoi %2$@ pe lună începând cu %3$@.";
-"premium.apple.annualTrialTerms" = "%1$@ gratuit, apoi %2$@ pe an începând cu %3$@.";
+"premium.apple.trialToday" = "Azi · 7 zile gratuit";
+"premium.apple.cancelBefore" = "Pentru a evita plata, anulează abonamentul cu cel puțin 24 de ore înainte de încheierea perioadei de probă.";
 "premium.apple.termsChanged" = "Oferta s-a schimbat. Verifică prețul și condițiile actuale înainte de a cumpăra.";
 "premium.apple.noPurchases" = "Nu există achiziții de restaurat.";
 "premium.apple.stylesUnavailable" = "Achiziția de stiluri pe viață nu este disponibilă în App Store.";

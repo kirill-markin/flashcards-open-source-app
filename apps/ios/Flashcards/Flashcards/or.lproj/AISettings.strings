@@ -991,8 +991,8 @@
 "settings.appIcon.premiumNote" = "ଆପ୍ ଆଇକନ୍ ବଦଳାଇବା ସୁବିଧା Premiumରେ ଉପଲବ୍ଧ। Premium ସକ୍ରିୟ ହେଲେ ସେଭ୍ କରିଥିବା ଆଇକନ୍ ପୁଣି ଫେରିବ।";
 "settings.appIcon.systemAlertNote" = "ଆଇକନ୍ ବଦଳିଲେ iOS ପ୍ରତିଥର ଏକ ସୂଚନା ଦେଖାଇ ନିଶ୍ଚିତ କରେ।";
 
-"premium.apple.monthlyProduct" = "%@ · ମାସିକ";
-"premium.apple.annualProduct" = "%@ · ବାର୍ଷିକ";
+"premium.apple.monthly" = "ମାସିକ";
+"premium.apple.annual" = "ବାର୍ଷିକ";
 "premium.apple.renewal" = "ଆପେଆପେ ନବୀକରଣ ହୁଏ। App Storeର ସବ୍ସ୍କ୍ରିପ୍ସନ୍ ବିଭାଗରେ ପରିଚାଳନା ବା ବାତିଲ୍ କରନ୍ତୁ।";
 "premium.apple.trial" = "%@ ପାଇଁ ମାଗଣା, ତା’ପରେ";
 "premium.apple.loadFailed" = "App Storeର ଅଫର୍ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ। ସଂଯୋଗ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।";
@@ -1119,13 +1119,15 @@
 "premium.preview.keepPrevious" = "ଏହି ଶୈଳୀ ରଖନ୍ତୁ";
 "premium.preview.remaining" = "ଶୈଳୀର ପୂର୍ବାବଲୋକନ ପାଇଁ ବାକି ସମୟ: %@";
 "premium.offer.continueFree" = "ମାଗଣାରେ ଜାରି ରଖନ୍ତୁ";
+"premium.styles.previewOnly" = "କେବଳ ପୂର୍ବାବଲୋକନ";
+"premium.styles.once" = "ଥରେ ମାତ୍ର %@";
 "premium.styles.title" = "ସବୁଦିନ ପାଇଁ ସମସ୍ତ ଶୈଳୀ";
 "premium.styles.only" = "କେବଳ ଶୈଳୀ ସବୁଦିନ ପାଇଁ";
 "premium.styles.buy" = "%@ ଦେଇ ସବୁଦିନ ପାଇଁ ସମସ୍ତ ଶୈଳୀ କିଣନ୍ତୁ";
 "premium.styles.terms" = "କେବଳ ଥରେ ଦେୟ ଦିଅନ୍ତୁ। AI ବାର୍ତ୍ତାର ସୀମା ବଦଳିବ ନାହିଁ।";
 "premium.styles.included" = "ଆପଣଙ୍କ Premium ସବ୍ସ୍କ୍ରିପ୍ସନ୍ ସକ୍ରିୟ ଥିବା ଯାଏଁ ସବୁ ଶୈଳୀ ବ୍ୟବହାର କରିପାରିବେ।";
 "premium.styles.selection" = "ଆପଣ ବାଛିଥିବା ଶୈଳୀ";
-"premium.offer.notes" = "ନିଜ ନୋଟ୍‌ରୁ ଅଧିକ କାର୍ଡ ତିଆରି କରନ୍ତୁ";
+"premium.offer.notes" = "AI ସାହାଯ୍ୟରେ ନୋଟ୍‌ରୁ ଫ୍ଲାଶକାର୍ଡ ତିଆରି କରନ୍ତୁ";
 "premium.offer.lecture" = "ପରବର୍ତ୍ତୀ ଲେକ୍‌ଚର୍‌ରୁ କାର୍ଡ ତିଆରି କରନ୍ତୁ";
 "premium.offer.allStyles" = "ସମସ୍ତ ଶୈଳୀ";
 "premium.offer.messageLimit.one" = "ମାସକୁ ଗୋଟିଏ AI ବାର୍ତ୍ତା";
@@ -1135,11 +1137,12 @@
 "premium.apple.monthlyPrice" = "ମାସକୁ %@";
 "premium.apple.annualPrice" = "ବର୍ଷକୁ %@";
 "premium.apple.monthlyEquivalent" = "ମାସକୁ ପ୍ରାୟ %@";
-"premium.apple.annualSavings" = "୧୨ ଥର ମାସିକ ଦେୟ ଦେବା ତୁଳନାରେ %@ ସଞ୍ଚୟ କରନ୍ତୁ।";
+"premium.apple.annualSavings" = "%@ ସଞ୍ଚୟ କରନ୍ତୁ";
 "premium.apple.chargeToday" = "ଆଜି ଆପଣଙ୍କଠାରୁ %@ ନିଆଯିବ।";
 "premium.apple.renewsOn" = "%@ରେ ସବ୍ସ୍କ୍ରିପ୍ସନ୍ ନବୀକରଣ ହେବ।";
 "premium.apple.trialTerms" = "%1$@ ମାଗଣା, ତା’ପରେ %3$@ରୁ ମାସକୁ %2$@।";
-"premium.apple.annualTrialTerms" = "%1$@ ମାଗଣା, ତା’ପରେ %3$@ରୁ ବର୍ଷକୁ %2$@।";
+"premium.apple.trialToday" = "ଆଜି · ୭ ଦିନ ମାଗଣା";
+"premium.apple.cancelBefore" = "ଶୁଳ୍କ ଏଡ଼ାଇବାକୁ ଟ୍ରାଏଲ୍ ଶେଷ ହେବାର ଅତି କମରେ ୨୪ ଘଣ୍ଟା ପୂର୍ବରୁ ସବ୍ସ୍କ୍ରିପ୍ସନ୍ ବାତିଲ୍ କରନ୍ତୁ।";
 "premium.apple.termsChanged" = "ଅଫର୍ ବଦଳିଛି। କିଣିବା ପୂର୍ବରୁ ବର୍ତ୍ତମାନର ମୂଲ୍ୟ ଓ ସର୍ତ୍ତାବଳୀ ଦେଖନ୍ତୁ।";
 "premium.apple.noPurchases" = "ପୁନରୁଦ୍ଧାର କରିବାକୁ କୌଣସି କିଣାକାଟି ନାହିଁ।";
 "premium.apple.stylesUnavailable" = "App Storeରେ ସବୁଦିନ ପାଇଁ ଶୈଳୀ କିଣିବାର ବିକଳ୍ପ ଉପଲବ୍ଧ ନାହିଁ।";

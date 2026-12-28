@@ -963,8 +963,8 @@
 "settings.appIcon.premiumNote" = "Att byta appikon är tillgängligt med Premium. Din sparade ikon återkommer när Premium är aktivt.";
 "settings.appIcon.systemAlertNote" = "iOS bekräftar varje ikonbyte med ett meddelande.";
 
-"premium.apple.monthlyProduct" = "%@ · Månadsvis";
-"premium.apple.annualProduct" = "%@ · Årsvis";
+"premium.apple.monthly" = "Månadsvis";
+"premium.apple.annual" = "Årsvis";
 "premium.apple.renewal" = "Förnyas automatiskt. Hantera eller avsluta under App Store-abonnemang.";
 "premium.apple.trial" = "%@ gratis, därefter";
 "premium.apple.loadFailed" = "Kunde inte läsa in App Store-erbjudandet. Kontrollera anslutningen och försök igen.";
@@ -1091,13 +1091,15 @@
 "premium.preview.keepPrevious" = "Behåll det här utseendet";
 "premium.preview.remaining" = "Tid kvar av förhandsvisningen av stilen: %@";
 "premium.offer.continueFree" = "Fortsätt gratis";
+"premium.styles.previewOnly" = "Endast förhandsvisning";
+"premium.styles.once" = "%@ en gång";
 "premium.styles.title" = "Stilar för alltid";
 "premium.styles.only" = "Bara stilar för alltid";
 "premium.styles.buy" = "Köp livstidsåtkomst till alla stilar för %@";
 "premium.styles.terms" = "Engångsköp. Din gräns för AI-meddelanden ändras inte.";
 "premium.styles.included" = "Alla stilar ingår så länge din Premium-prenumeration är aktiv.";
 "premium.styles.selection" = "Dina valda stilar";
-"premium.offer.notes" = "Skapa fler kort från dina anteckningar";
+"premium.offer.notes" = "Gör bildkort av dina anteckningar med AI";
 "premium.offer.lecture" = "Gör kort av nästa föreläsning";
 "premium.offer.allStyles" = "Alla stilar";
 "premium.offer.messageLimit.one" = "Ett AI-meddelande i månaden";
@@ -1107,11 +1109,12 @@
 "premium.apple.monthlyPrice" = "%@ per månad";
 "premium.apple.annualPrice" = "%@ per år";
 "premium.apple.monthlyEquivalent" = "Cirka %@ per månad";
-"premium.apple.annualSavings" = "Du sparar %@ jämfört med 12 månadsbetalningar.";
+"premium.apple.annualSavings" = "Spara %@";
 "premium.apple.chargeToday" = "Du betalar %@ i dag.";
 "premium.apple.renewsOn" = "Prenumerationen förnyas den %@.";
 "premium.apple.trialTerms" = "%1$@ gratis, därefter %2$@ per månad från och med den %3$@.";
-"premium.apple.annualTrialTerms" = "%1$@ gratis, därefter %2$@ per år från och med den %3$@.";
+"premium.apple.trialToday" = "I dag · 7 dagar gratis";
+"premium.apple.cancelBefore" = "Avsluta prenumerationen minst 24 timmar innan provperioden går ut för att undvika att debiteras.";
 "premium.apple.termsChanged" = "Erbjudandet har ändrats. Kontrollera aktuellt pris och villkor innan du köper.";
 "premium.apple.noPurchases" = "Det finns inga köp att återställa.";
 "premium.apple.stylesUnavailable" = "Livstidsåtkomst till stilar är inte tillgänglig i App Store.";

@@ -991,8 +991,8 @@
 "settings.appIcon.premiumNote" = "Смена иконки приложения доступна с Premium. Сохранённая иконка вернётся, когда Premium снова будет активен.";
 "settings.appIcon.systemAlertNote" = "iOS подтверждает каждую смену иконки уведомлением.";
 
-"premium.apple.monthlyProduct" = "%@ · Ежемесячно";
-"premium.apple.annualProduct" = "%@ · Ежегодно";
+"premium.apple.monthly" = "Ежемесячно";
+"premium.apple.annual" = "Ежегодно";
 "premium.apple.renewal" = "Автопродление. Управление и отмена в подписках App Store.";
 "premium.apple.trial" = "%@ бесплатно, затем";
 "premium.apple.loadFailed" = "Не удалось загрузить предложение App Store. Проверьте соединение и повторите попытку.";
@@ -1119,13 +1119,15 @@
 "premium.preview.keepPrevious" = "Оставить этот вариант";
 "premium.preview.remaining" = "До конца предпросмотра оформления — %@";
 "premium.offer.continueFree" = "Продолжить бесплатно";
+"premium.styles.previewOnly" = "Только предпросмотр";
+"premium.styles.once" = "%@ разово";
 "premium.styles.title" = "Оформление навсегда";
 "premium.styles.only" = "Только оформление навсегда";
 "premium.styles.buy" = "Купить оформление навсегда за %@";
 "premium.styles.terms" = "Разовая покупка. Лимит сообщений ИИ не изменится.";
 "premium.styles.included" = "Все стили включены в Premium, пока действует подписка.";
 "premium.styles.selection" = "Выбранное оформление";
-"premium.offer.notes" = "Больше карточек из ваших конспектов";
+"premium.offer.notes" = "Превратите конспект в карточки с ИИ";
 "premium.offer.lecture" = "Разберите следующую лекцию";
 "premium.offer.allStyles" = "Все стили";
 "premium.offer.messageLimit.one" = "Одно сообщение ИИ в месяц";
@@ -1135,11 +1137,12 @@
 "premium.apple.monthlyPrice" = "%@ в месяц";
 "premium.apple.annualPrice" = "%@ в год";
 "premium.apple.monthlyEquivalent" = "Около %@ в месяц";
-"premium.apple.annualSavings" = "Экономия по сравнению с 12 ежемесячными платежами — %@.";
+"premium.apple.annualSavings" = "Экономия %@";
 "premium.apple.chargeToday" = "Сегодня к оплате — %@";
 "premium.apple.renewsOn" = "Дата продления — %@";
 "premium.apple.trialTerms" = "%1$@ бесплатно, затем с %3$@ — %2$@ в месяц.";
-"premium.apple.annualTrialTerms" = "%1$@ бесплатно, затем с %3$@ — %2$@ в год.";
+"premium.apple.trialToday" = "Сегодня · 7 дней бесплатно";
+"premium.apple.cancelBefore" = "Чтобы избежать списания, отмените подписку не менее чем за 24 часа до конца пробного периода.";
 "premium.apple.termsChanged" = "Предложение изменилось. Перед покупкой проверьте актуальную цену и условия.";
 "premium.apple.noPurchases" = "Нет покупок для восстановления.";
 "premium.apple.stylesUnavailable" = "Покупка «Оформление навсегда» сейчас недоступна в App Store.";

@@ -963,8 +963,8 @@
 "settings.appIcon.premiumNote" = "ઍપનું ચિહ્ન બદલવાની સુવિધા Premium સાથે ઉપલબ્ધ છે. Premium સક્રિય હોય ત્યારે તમારું સાચવેલું ચિહ્ન પાછું આવે છે.";
 "settings.appIcon.systemAlertNote" = "iOS દરેક ચિહ્ન ફેરફારની પુષ્ટિ એક સૂચના વડે કરે છે.";
 
-"premium.apple.monthlyProduct" = "%@ · માસિક";
-"premium.apple.annualProduct" = "%@ · વાર્ષિક";
+"premium.apple.monthly" = "માસિક";
+"premium.apple.annual" = "વાર્ષિક";
 "premium.apple.renewal" = "આપમેળે રિન્યૂ થાય છે. App Store સબ્સ્ક્રિપ્શનમાં મેનેજ કરો અથવા રદ કરો.";
 "premium.apple.trial" = "%@ મફત, પછી";
 "premium.apple.loadFailed" = "App Store ઑફર લોડ થઈ શકી નથી. તમારું કનેક્શન તપાસો અને ફરી પ્રયાસ કરો.";
@@ -1091,13 +1091,15 @@
 "premium.preview.keepPrevious" = "આ જ દેખાવ રાખો";
 "premium.preview.remaining" = "શૈલીના પૂર્વાવલોકન માટે બાકી સમય: %@";
 "premium.offer.continueFree" = "મફત ચાલુ રાખો";
+"premium.styles.previewOnly" = "ફક્ત પૂર્વાવલોકન";
+"premium.styles.once" = "એક વખત %@";
 "premium.styles.title" = "કાયમ માટે બધી શૈલીઓ";
 "premium.styles.only" = "માત્ર શૈલીઓ કાયમ માટે";
 "premium.styles.buy" = "%@માં કાયમ માટે બધી શૈલીઓ ખરીદો";
 "premium.styles.terms" = "ફક્ત એક જ વાર ચૂકવો. AI સંદેશાની મર્યાદા બદલાશે નહીં.";
 "premium.styles.included" = "તમારું Premium સબ્સ્ક્રિપ્શન ચાલુ હોય ત્યાં સુધી બધી શૈલીઓ વાપરી શકો છો.";
 "premium.styles.selection" = "તમે પસંદ કરેલી શૈલીઓ";
-"premium.offer.notes" = "તમારી નોંધોમાંથી વધુ કાર્ડ બનાવો";
+"premium.offer.notes" = "AI વડે નોંધોમાંથી ફ્લૅશકાર્ડ બનાવો";
 "premium.offer.lecture" = "આગલા વ્યાખ્યાનમાંથી કાર્ડ બનાવો";
 "premium.offer.allStyles" = "બધી શૈલીઓ";
 "premium.offer.messageLimit.one" = "દર મહિને એક AI સંદેશ";
@@ -1107,11 +1109,12 @@
 "premium.apple.monthlyPrice" = "દર મહિને %@";
 "premium.apple.annualPrice" = "દર વર્ષે %@";
 "premium.apple.monthlyEquivalent" = "દર મહિને આશરે %@";
-"premium.apple.annualSavings" = "૧૨ માસિક ચુકવણીઓની સરખામણીમાં %@ બચાવો.";
+"premium.apple.annualSavings" = "%@ બચાવો";
 "premium.apple.chargeToday" = "આજે તમારી પાસેથી %@ વસૂલવામાં આવશે.";
 "premium.apple.renewsOn" = "સબ્સ્ક્રિપ્શન %@ના રોજ રિન્યૂ થશે.";
 "premium.apple.trialTerms" = "%1$@ મફત, પછી %3$@થી દર મહિને %2$@.";
-"premium.apple.annualTrialTerms" = "%1$@ મફત, પછી %3$@થી દર વર્ષે %2$@.";
+"premium.apple.trialToday" = "આજે · ૭ દિવસ મફત";
+"premium.apple.cancelBefore" = "ચાર્જ ટાળવા માટે ટ્રાયલ પૂરી થવાના ઓછામાં ઓછા ૨૪ કલાક પહેલાં સબ્સ્ક્રિપ્શન રદ કરો.";
 "premium.apple.termsChanged" = "ઑફર બદલાઈ છે. ખરીદતાં પહેલાં હાલની કિંમત અને શરતો તપાસો.";
 "premium.apple.noPurchases" = "પુનઃસ્થાપિત કરવા માટે કોઈ ખરીદી નથી.";
 "premium.apple.stylesUnavailable" = "App Storeમાં કાયમ માટે શૈલીઓ ખરીદવાનો વિકલ્પ ઉપલબ્ધ નથી.";

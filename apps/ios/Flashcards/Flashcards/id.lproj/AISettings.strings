@@ -963,8 +963,8 @@
 "settings.appIcon.premiumNote" = "Mengganti ikon aplikasi tersedia dengan Premium. Ikon tersimpan Anda kembali saat Premium aktif.";
 "settings.appIcon.systemAlertNote" = "iOS mengonfirmasi setiap perubahan ikon dengan peringatan.";
 
-"premium.apple.monthlyProduct" = "%@ · Bulanan";
-"premium.apple.annualProduct" = "%@ · Tahunan";
+"premium.apple.monthly" = "Bulanan";
+"premium.apple.annual" = "Tahunan";
 "premium.apple.renewal" = "Diperpanjang otomatis. Kelola atau batalkan di langganan App Store.";
 "premium.apple.trial" = "%@ gratis, lalu";
 "premium.apple.loadFailed" = "Penawaran App Store tidak dapat dimuat. Periksa koneksi Anda dan coba lagi.";
@@ -1091,13 +1091,15 @@
 "premium.preview.keepPrevious" = "Pertahankan tampilan ini";
 "premium.preview.remaining" = "Sisa waktu pratinjau gaya: %@";
 "premium.offer.continueFree" = "Lanjutkan gratis";
+"premium.styles.previewOnly" = "Hanya pratinjau";
+"premium.styles.once" = "Sekali bayar %@";
 "premium.styles.title" = "Gaya seumur hidup";
 "premium.styles.only" = "Hanya gaya seumur hidup";
 "premium.styles.buy" = "Beli gaya seumur hidup seharga %@";
 "premium.styles.terms" = "Cukup bayar sekali. Batas pesan AI Anda tetap sama.";
 "premium.styles.included" = "Semua gaya tersedia selama langganan Premium Anda aktif.";
 "premium.styles.selection" = "Gaya pilihan Anda";
-"premium.offer.notes" = "Buat lebih banyak kartu dari catatan Anda";
+"premium.offer.notes" = "Ubah catatan jadi kartu belajar dengan AI";
 "premium.offer.lecture" = "Ubah materi kuliah berikutnya menjadi kartu";
 "premium.offer.allStyles" = "Semua gaya";
 "premium.offer.messageLimit.one" = "Satu pesan AI per bulan";
@@ -1107,11 +1109,12 @@
 "premium.apple.monthlyPrice" = "%@ per bulan";
 "premium.apple.annualPrice" = "%@ per tahun";
 "premium.apple.monthlyEquivalent" = "Sekitar %@ per bulan";
-"premium.apple.annualSavings" = "Hemat %@ dibandingkan dengan 12 kali pembayaran bulanan.";
+"premium.apple.annualSavings" = "Hemat %@";
 "premium.apple.chargeToday" = "Anda akan dikenai biaya %@ hari ini.";
 "premium.apple.renewsOn" = "Langganan diperpanjang pada %@.";
 "premium.apple.trialTerms" = "Gratis selama %1$@, lalu %2$@ per bulan mulai %3$@.";
-"premium.apple.annualTrialTerms" = "Gratis selama %1$@, lalu %2$@ per tahun mulai %3$@.";
+"premium.apple.trialToday" = "Hari ini · Gratis 7 hari";
+"premium.apple.cancelBefore" = "Agar tidak ditagih, batalkan langganan setidaknya 24 jam sebelum masa uji coba berakhir.";
 "premium.apple.termsChanged" = "Penawaran berubah. Periksa harga dan ketentuan terbaru sebelum membeli.";
 "premium.apple.noPurchases" = "Tidak ada pembelian yang bisa dipulihkan.";
 "premium.apple.stylesUnavailable" = "Pembelian gaya seumur hidup tidak tersedia di App Store.";
