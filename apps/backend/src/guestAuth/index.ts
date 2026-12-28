@@ -11,7 +11,7 @@ import {
   captureBackendRuntimeWarning,
   createBackendObservationScope,
 } from "../observability/runtime";
-import { unsafeTransactionReportingContentWrites } from "../productAnalytics/serverFacts/contentWrites";
+import { runTransactionReportingContentWrites } from "../productAnalytics/serverFacts/contentWrites";
 import {
   createPostCommitAnalyticsBudget,
   type PostCommitAnalyticsBudget,
@@ -250,18 +250,11 @@ async function recordGuestUpgradeCompletedAnalytics(
   });
 }
 
-async function runGuestUpgradeCompletion(
-  guestToken: string,
+export async function runGuestUpgradeCompletion(
   cognitoSubject: string,
   selection: GuestUpgradeSelection,
-  capabilities: GuestUpgradeCompleteCapabilities,
-  completeInExecutor: (
-    executor: DatabaseExecutor,
-    guestToken: string,
-    cognitoSubject: string,
-    selection: GuestUpgradeSelection,
-    capabilities: GuestUpgradeCompleteCapabilities,
-  ) => Promise<GuestUpgradeCompletion>,
+  openTransaction: typeof unsafeTransaction,
+  completeInExecutor: (executor: DatabaseExecutor) => Promise<GuestUpgradeCompletion>,
 ): Promise<GuestUpgradeCompletion> {
   // This request reports four analytics operations after its transaction commits - the content
   // creations drain, the review answers drain, and the two writes below - so they share one
@@ -290,7 +283,8 @@ async function runGuestUpgradeCompletion(
   const completeTransaction = (): Promise<GuestUpgradeCompletion> => runTransactionReportingReviewAnswers<GuestUpgradeCompletion>(
     analyticsBudget,
     null,
-    (runInTransaction) => unsafeTransactionReportingContentWrites(
+    (runInTransaction) => runTransactionReportingContentWrites(
+      openTransaction,
       runInTransaction,
       // The merge re-creates the guest's cards and decks inside the target workspace, under the
       // target scope, so the account that adopted them is the actor on those rows and not the guest
@@ -304,13 +298,7 @@ async function runGuestUpgradeCompletion(
       (committed) => committed.result.targetUserId,
       analyticsBudget,
     ),
-    async (executor) => completeInExecutor(
-      executor,
-      guestToken,
-      cognitoSubject,
-      selection,
-      capabilities,
-    ),
+    completeInExecutor,
   );
   const retryDelaysMs = [100, 200] as const;
   let completion: GuestUpgradeCompletion;
@@ -352,7 +340,9 @@ export function completeGuestUpgrade(
   selection: GuestUpgradeSelection,
   capabilities: GuestUpgradeCompleteCapabilities,
 ): Promise<GuestUpgradeCompletion> {
-  return runGuestUpgradeCompletion(guestToken, cognitoSubject, selection, capabilities, completeGuestUpgradeInExecutor);
+  return runGuestUpgradeCompletion(cognitoSubject, selection, unsafeTransaction,
+    (executor) => completeGuestUpgradeInExecutor(executor, guestToken, cognitoSubject, selection, capabilities),
+  );
 }
 
 export function completeBrowserGuestUpgrade(
@@ -361,7 +351,9 @@ export function completeBrowserGuestUpgrade(
   selection: GuestUpgradeSelection,
   capabilities: GuestUpgradeCompleteCapabilities,
 ): Promise<GuestUpgradeCompletion> {
-  return runGuestUpgradeCompletion(guestToken, cognitoSubject, selection, capabilities, completeBrowserGuestUpgradeInExecutor);
+  return runGuestUpgradeCompletion(cognitoSubject, selection, unsafeTransaction,
+    (executor) => completeBrowserGuestUpgradeInExecutor(executor, guestToken, cognitoSubject, selection, capabilities),
+  );
 }
 
 export async function deleteGuestSession(guestToken: string): Promise<void> {

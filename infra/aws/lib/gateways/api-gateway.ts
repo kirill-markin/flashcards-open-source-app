@@ -1064,6 +1064,17 @@ export function apiGateway(scope: Construct, props: ApiGatewayProps): ApiGateway
       forceDockerBundling: true,
     }),
   });
+  if (backendFn.role === undefined) {
+    throw new Error("BackendHandler must have an execution role for self-invocation");
+  }
+  // An inline policy would make the role depend on its own Lambda.
+  new cdk.aws_iam.Policy(scope, "BackendHandlerSelfInvokePolicy", {
+    roles: [backendFn.role],
+    statements: [new cdk.aws_iam.PolicyStatement({
+      actions: ["lambda:InvokeFunction"],
+      resources: [backendFn.functionArn],
+    })],
+  });
   // The analytics visitor cookie is published on one domain, so the app origin, this API and
   // the auth origin all read one visitor (apps/backend/src/analyticsVisitor/cookie.ts). The value is
   // an unsigned random UUID, so no secret is involved and only the HTTP handler needs the domain;

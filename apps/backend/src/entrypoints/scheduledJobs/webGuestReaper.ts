@@ -31,6 +31,7 @@ type WebGuestReaperResponse = Readonly<{
 }>;
 
 type WebGuestReaperRuntime = Readonly<{
+  reapExpiredGuestTransfers: typeof import("../../guestAuth/background/expiry").reapExpiredGuestTransfers;
   reapInactiveWebGuests: typeof import("../../guestAuth/reaper").reapInactiveWebGuests;
 }>;
 
@@ -52,7 +53,9 @@ let webGuestReaperRuntimePromise: Promise<WebGuestReaperRuntime> | null = null;
 
 async function createWebGuestReaperRuntime(): Promise<WebGuestReaperRuntime> {
   const { reapInactiveWebGuests } = await import("../../guestAuth/reaper");
+  const { reapExpiredGuestTransfers } = await import("../../guestAuth/background/expiry");
   return {
+    reapExpiredGuestTransfers,
     reapInactiveWebGuests,
   };
 }
@@ -163,6 +166,9 @@ export async function runWebGuestReaper(
   try {
     request = createReaperRequest(event);
     const runtime = await getWebGuestReaperRuntime();
+    await runtime.reapExpiredGuestTransfers(
+      calculateWebGuestReaperDeadlineAtMs(Date.now(), context.getRemainingTimeInMillis()),
+    );
     const result = await runtime.reapInactiveWebGuests(
       {
         batchSize: request.batchSize,

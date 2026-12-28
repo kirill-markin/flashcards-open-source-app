@@ -1,5 +1,5 @@
 import type { DatabaseExecutor } from "../../database";
-import { hashGuestToken } from "../shared";
+import { guestSessionSecretHash, type GuestSessionProof } from "../shared";
 import type {
   GuestUpgradeDroppedEntities,
   GuestUpgradeHistoryWrite,
@@ -69,7 +69,7 @@ export async function loadGuestUpgradeReplayInExecutor(
 
 export async function loadGuestUpgradeReplayByGuestTokenInExecutor(
   executor: DatabaseExecutor,
-  guestToken: string,
+  proof: GuestSessionProof,
 ): Promise<GuestUpgradeReplayRecord | null> {
   const result = await executor.query<GuestUpgradeHistoryReplayRow>(
     [
@@ -80,7 +80,7 @@ export async function loadGuestUpgradeReplayByGuestTokenInExecutor(
       "WHERE source_guest_session_secret_hash = $1",
       "LIMIT 1",
     ].join(" "),
-    [hashGuestToken(guestToken)],
+    [guestSessionSecretHash(proof)],
   );
 
   const row = result.rows[0];
