@@ -44,20 +44,28 @@ struct PremiumUsageReport: Decodable, Sendable {
 
     static func offerPath(for session: CloudLinkedSession) async throws -> String {
         let path = "/me/ai-usage"
-        #if DEBUG || NIBOMO_TESTFLIGHT_SANDBOX_OFFERS
         guard session.configurationMode == .official else { return path }
+        let sandboxPath = "\(path)?offerEnvironment=sandbox"
         #if DEBUG
-        guard ProcessInfo.processInfo.environment["NIBOMO_SANDBOX_OFFERS"] == "1" else { return path }
+        return ProcessInfo.processInfo.environment["NIBOMO_SANDBOX_OFFERS"] == "1" ? sandboxPath : path
         #else
-        let environment = try await AppTransaction.shared.payloadValue.environment
-        Logger(subsystem: appBundleIdentifier(), category: "apple_subscription").log(
-            "event=offer_app_transaction_verified environment=\(environment.rawValue, privacy: .public)"
-        )
-        guard environment == .sandbox else { throw AppleSubscriptionError.productUnavailable }
-        #endif
-        return "\(path)?offerEnvironment=sandbox"
+        let logger = Logger(subsystem: appBundleIdentifier(), category: "apple_subscription")
+        do {
+            let environment = try await AppTransaction.shared.payloadValue.environment
+            logger.log("event=offer_app_transaction_verified environment=\(environment.rawValue, privacy: .public)")
+            if environment == .sandbox { return sandboxPath }
+        } catch {
+            if Task.isCancelled || isRequestCancellationError(error: error) { throw error }
+            logger.warning("event=offer_app_transaction_failed error=\(String(describing: error), privacy: .public)")
+            #if NIBOMO_TESTFLIGHT_SANDBOX_OFFERS
+            throw error
+            #endif
+        }
+        #if NIBOMO_TESTFLIGHT_SANDBOX_OFFERS
+        throw AppleSubscriptionError.productUnavailable
         #else
         return path
+        #endif
         #endif
     }
 
