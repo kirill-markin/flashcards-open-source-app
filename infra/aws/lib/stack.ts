@@ -659,6 +659,19 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       userPoolArn: authResult.userPool.userPoolArn,
       userPoolClientId: authResult.userPoolClient.userPoolClientId,
     });
+    // Keep function ARNs outside the role subtrees that the Lambdas depend on.
+    const selfInvokePolicy = new iam.Policy(this, "AuthHandlerSelfInvokePolicy");
+    for (const handler of [authApi.authFn, api.backendFn]) {
+      if (handler.role === undefined) {
+        throw new Error(`${handler.node.id} must have an execution role for self-invocation`);
+      }
+      selfInvokePolicy.attachToRole(handler.role);
+      selfInvokePolicy.addStatements(new iam.PolicyStatement({
+        actions: ["lambda:InvokeFunction"],
+        resources: [handler.functionArn],
+        conditions: { ArnEquals: { "aws:PrincipalArn": handler.role.roleArn } },
+      }));
+    }
     const geoLiteCountryBucket = geoLiteCountry(this, api.backendFn);
     mcpAgentSqlFailureLog(this, mcpApi.mcpFn);
     addDatabaseMigrationDependency(api.backendFn, migrationGate);
