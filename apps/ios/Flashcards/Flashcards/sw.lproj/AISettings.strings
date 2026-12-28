@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Akaunti yako inasawazishwa na wingu.";
 "settings.account.cloudSignIn.sync.message" = "Weka Nibomo wazi wakati akaunti yako inasawazishwa. Kwa kawaida hii huchukua dakika chache.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Usawazishaji wa wingu";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Inasawazisha mabadiliko uliyofanya kama mgeni…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Inahamisha data ya mgeni hadi kwenye akaunti yako…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Inapakia nafasi yako ya kazi…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Inapakia nafasi za kazi…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Umefanikiwa kuingia. Programu sasa inapakia hatua ya nafasi ya kazi ya wingu.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Inaandaa nafasi ya kazi iliyorejeshwa...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Kubadilisha ikoni ya programu kunapatikana kwa Premium. Ikoni uliyohifadhi itarudi Premium inapokuwa hai.";
 "settings.appIcon.systemAlertNote" = "iOS huthibitisha kila badiliko la ikoni kwa arifa.";
 
-"premium.apple.monthlyProduct" = "%@ · Kila mwezi";
-"premium.apple.annualProduct" = "%@ · Kila mwaka";
+"premium.apple.monthly" = "Kila mwezi";
+"premium.apple.annual" = "Kila mwaka";
 "premium.apple.renewal" = "Hujisasisha kiotomatiki. Dhibiti au ghairi katika usajili wa App Store.";
 "premium.apple.trial" = "%@ bila malipo, kisha";
 "premium.apple.loadFailed" = "Imeshindwa kupakia ofa ya App Store. Angalia muunganisho wako na ujaribu tena.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Dumisha mwonekano huu";
 "premium.preview.remaining" = "Muda uliobaki wa kuhakiki mwonekano ni %@";
 "premium.offer.continueFree" = "Endelea bila malipo";
+"premium.styles.previewOnly" = "Onyesho la kukagua tu";
+"premium.styles.once" = "%@ mara moja";
 "premium.styles.title" = "Mitindo ya kudumu";
 "premium.styles.only" = "Mitindo ya kudumu pekee";
 "premium.styles.buy" = "Nunua mitindo ya kudumu kwa %@";
 "premium.styles.terms" = "Unalipa mara moja tu. Kikomo chako cha ujumbe wa AI hakibadiliki.";
 "premium.styles.included" = "Unaweza kutumia mitindo yote kwa muda wote ambao usajili wako wa Premium unatumika.";
 "premium.styles.selection" = "Mitindo uliyochagua";
-"premium.offer.notes" = "Tengeneza kadi zaidi kutokana na madokezo yako";
+"premium.offer.notes" = "Tumia AI kubadili madokezo kuwa kadi za kujifunza";
 "premium.offer.lecture" = "Geuza somo linalofuata kuwa kadi";
 "premium.offer.allStyles" = "Mitindo yote";
 "premium.offer.messageLimit.one" = "Ujumbe mmoja wa AI kwa mwezi";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ kwa mwezi";
 "premium.apple.annualPrice" = "%@ kwa mwaka";
 "premium.apple.monthlyEquivalent" = "Takriban %@ kwa mwezi";
-"premium.apple.annualSavings" = "Unaokoa %@ ukilinganisha na malipo 12 ya kila mwezi.";
+"premium.apple.annualSavings" = "Okoa %@";
 "premium.apple.chargeToday" = "Utatozwa %@ leo.";
 "premium.apple.renewsOn" = "Usajili utasasishwa tarehe %@.";
 "premium.apple.trialTerms" = "Bila malipo kwa %1$@, kisha %2$@ kwa mwezi kuanzia tarehe %3$@.";
-"premium.apple.annualTrialTerms" = "Bila malipo kwa %1$@, kisha %2$@ kwa mwaka kuanzia tarehe %3$@.";
+"premium.apple.trialToday" = "Leo · Siku 7 bila malipo";
+"premium.apple.cancelBefore" = "Ili usitozwe, ghairi usajili angalau saa 24 kabla ya kipindi cha majaribio kuisha.";
 "premium.apple.termsChanged" = "Ofa imebadilika. Angalia bei na masharti ya sasa kabla ya kununua.";
 "premium.apple.noPurchases" = "Hakuna ununuzi wa kurejesha.";
 "premium.apple.stylesUnavailable" = "Huwezi kununua mitindo ya kudumu kwenye App Store kwa sasa.";

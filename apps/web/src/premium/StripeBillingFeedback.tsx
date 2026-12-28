@@ -9,6 +9,7 @@ import { buildAppErrorPresentation } from "../appError/appErrorPresentation";
 import { useChatDraft } from "../chat/composer/drafts/ChatDraftContext";
 import { useI18n } from "../i18n";
 import { GuestSignIn } from "../screens/settings/account/guest/GuestSignIn";
+import { usePurchaseColors } from "./accentColor";
 import { useEntitlementSnapshot } from "./entitlementStore";
 import { usePremiumPresenter, useReviewPaywallPresenter } from "./PremiumProvider";
 import { PreviewSelection } from "./PreviewSelection";
@@ -16,7 +17,7 @@ import { readPricingCountry } from "./regionalCountry";
 import { clearStripeEntryParams, isSamePremiumContinuation, sameStripePrice, type StripeIntent } from "./stripeIntent";
 import { readFrozenStylePreview, sameSelection, type StylePreview } from "./stylePreview";
 import { canOfferPremium } from "./styleSettings";
-import { StripePeriods } from "./StripePeriods";
+import { isPeriodVerified, StripePeriods } from "./StripePeriods";
 import { availablePrice, needsRequote, premiumPlan, premiumTermsChanged } from "./stripePlans";
 import { formatStripePrice, StripeAmount, StripePriceTerms } from "./StripeSubscriptions";
 import { alreadyHasAccess, useStripeBilling, type StripeBilling } from "./useStripeBilling";
@@ -152,7 +153,7 @@ type CheckoutOption = Readonly<{
   intent: StripeIntent | null;
   preview: StylePreview | null;
   continuation: StripeIntent["continuation"];
-  run: () => Promise<void>;
+  run: (displayedTrial: boolean | null) => Promise<void>;
   cancel?: () => void;
 }>;
 
@@ -186,7 +187,14 @@ function CheckoutChoices({ options, renderStyleExample }: Readonly<{
   const amount = chosen === undefined ? null : formatStripePrice(chosen.price, formatNumber);
   const changes = chosen === undefined ? null : selectedStyleChanges(chosen.preview, chosen.continuation);
 
-  function staleRetry(option: CheckoutOption): boolean {
+  function unverifiedPrice(option: CheckoutOption): boolean {
+    if (option.product === "premium") {
+      if (option.action === "resume") return !billing.verifiedPrices.reservation;
+      // A retry without a pending reservation cannot reuse the original session's trial.
+      if (option.action === "retry" && billing.retryCheckout?.action === "resume") return true;
+      const period = pricePeriod(option.price);
+      if (period === undefined || !isPeriodVerified(billing, period)) return true;
+    }
     if (option.action !== "retry") return false;
     const plan = premiumPlan(billing.offer, billing.period);
     const available = option.product === "styles" ? billing.offer?.styles?.salesAvailable === true
@@ -196,13 +204,16 @@ function CheckoutChoices({ options, renderStyleExample }: Readonly<{
       || !sameStripePrice(option.price, currentStripePrice(billing, option.product));
   }
 
+  const stale = chosen !== undefined && unverifiedPrice(chosen);
+  const trial = stale ? null : chosen?.trialEligible ?? null;
   return <section className="premium-plan" data-testid="stripe-recover-purchase"
-    data-price-source={chosen?.action} data-unverified-price={(chosen !== undefined && staleRetry(chosen)) || undefined}>
+    data-price-source={chosen?.action} data-unverified-price={stale || undefined}>
     {compare ? <fieldset className="premium-choices" disabled={busy}>
       <legend>{t("paywall.chooseCheckout")}</legend>
       {options.map((option, index) => {
         const key = keyFor(option);
         const price = formatStripePrice(option.price, formatNumber);
+        const unverified = unverifiedPrice(option);
         const description = name + index;
         const currentLook = matchesLook(look, option);
         return <div key={key} className="premium-choice">
@@ -212,9 +223,9 @@ function CheckoutChoices({ options, renderStyleExample }: Readonly<{
             {!differentLook && option.action === "requote" ? t("stripe.checkout.requote")
               : currentLook ? t("stylePreview.keep") : t("paywall.previousCheckout")}
           </label>
-          <div id={description} data-price-source={option.action} data-unverified-price={staleRetry(option) || undefined}>
+          <div id={description} data-price-source={option.action} data-unverified-price={unverified || undefined}>
             <p>{t(option.product === "styles" ? "paywall.lifetimeStyles" : "stripe.offer.title")} · <StripeAmount product={option.product}
-              quote={option.price} price={price} trialEligible={option.trialEligible}>
+              quote={option.price} price={price} trialEligible={unverified ? null : option.trialEligible}>
               {option.product === "styles" ? price : t(pricePeriod(option.price) === "annual" ? "stripe.offer.annualPrice" : "stripe.offer.price", { price })}
             </StripeAmount></p>
             {option.product === "premium" && option.allowance != null
@@ -233,17 +244,19 @@ function CheckoutChoices({ options, renderStyleExample }: Readonly<{
       {!compare && chosen.action !== "resume" ? <CountryLabel country={chosen.country} /> : null}
       {!compare && (chosen.testId === "stripe-confirm-recovery" || chosen.testId === "stripe-retry-checkout")
         ? <StyleSelection {...chosen} /> : null}
-      <StripePriceTerms product={chosen.product} quote={chosen.price} price={amount} trialEligible={chosen.trialEligible}
-        allowance={chosen.allowance} showHeading />
+      <StripePriceTerms product={chosen.product} quote={chosen.price} price={amount}
+        trialEligible={trial} allowance={chosen.allowance} showHeading />
       <button type="button" className="premium-plan-button premium-paid-button" data-testid={chosen.testId} disabled={busy}
         onClick={() => {
           if (busy) return;
-          if (selection === null || chosen.action === "purchase") void chosen.run();
-          else void selection.confirm(chosen.product, chosen.trialEligible, pricePeriod(chosen.price), chosen.run);
+          const run = (): Promise<void> => chosen.run(trial);
+          if (selection === null || chosen.action === "purchase") void run();
+          else void selection.confirm(chosen.product, trial, pricePeriod(chosen.price), run);
         }}>
         {chosen.action === "requote" ? t("stripe.checkout.requote") : chosen.action === "retry" ? t("common.retry")
-          : chosen.testId === "stripe-resume-checkout" ? t("common.continue") : chosen.trialEligible ? t("paywall.startTrial")
-            : <span><StripeAmount product={chosen.product} quote={chosen.price} price={amount} trialEligible={chosen.trialEligible}>
+          : chosen.testId === "stripe-resume-checkout" || (chosen.product === "premium" && trial === null) ? t("common.continue")
+          : trial ? t("paywall.startTrial")
+            : <span><StripeAmount product={chosen.product} quote={chosen.price} price={amount} trialEligible={trial}>
               {t(chosen.product === "styles" ? "paywall.buyStyles" : "paywall.subscribe", { price: amount })}
             </StripeAmount></span>}
       </button>
@@ -301,7 +314,7 @@ function CheckoutActions(props: FeedbackProps): ReactElement | null {
       if (price !== null) options.push({ testId: "stripe-current-checkout", action: "purchase", product, price,
         allowance: billing.offer?.premiumAiMonthlyMessages, country: billing.regional.country, trialEligible,
         intent: null, preview: look.preview, continuation: look.continuation,
-        run: () => selection.choose(product, trialEligible) });
+        run: (displayedTrial) => selection.choose(product, displayedTrial) });
     }
     return <>
       {options.some((item) => item.product === "premium") ? <StripePeriods audience="account" /> : null}
@@ -322,6 +335,7 @@ function CheckoutActions(props: FeedbackProps): ReactElement | null {
   const expired = Date.parse(attempt.expiresAt) <= Date.now();
   const canResume = !expired && allowed(product) && "offer" in attempt;
   const checkTrial = canResume && product === "premium" && reservation.trialEligible === null;
+  const reservedTrial = canResume && billing.verifiedPrices.reservation ? reservation.trialEligible : null;
   const saved = { intent: reservation.intent, preview: reservation.preview, continuation: reservation.intent?.continuation ?? null };
   if (canResume && !checkTrial && "offer" in attempt) {
     addChoice({ ...saved, action: "resume", testId: "stripe-resume-checkout", product, price: attempt.offer.basePrice,
@@ -338,10 +352,10 @@ function CheckoutActions(props: FeedbackProps): ReactElement | null {
   const price = original === null ? null : formatStripePrice(original.basePrice, formatNumber);
   return <div className="premium-subscriptions" data-testid="stripe-pending-checkout" data-checkout-expires={attempt.expiresAt}>
     <section className="premium-plan" data-testid="stripe-pending-offer" data-price-source="resume"
-      data-unverified-price={!("offer" in attempt) || (product === "premium" && reservation.trialEligible === null) || undefined}>
+      data-unverified-price={!("offer" in attempt) || (product === "premium" && reservedTrial === null) || undefined}>
       {price === null || original === null ? <p>{t(product === "styles" ? "paywall.lifetimeStyles" : "stripe.offer.title")}
         {originalPeriod === undefined ? null : <> · {t(originalPeriod === "annual" ? "paywall.annual" : "paywall.monthly")}</>} · {t("common.unavailable")}</p>
-        : <p><StripeAmount product={product} quote={original.basePrice} price={price} trialEligible={reservation.trialEligible}>
+        : <p><StripeAmount product={product} quote={original.basePrice} price={price} trialEligible={reservedTrial}>
           {t(product === "styles" ? "stripe.checkout.originalStyles" : originalPeriod === "annual"
             ? "stripe.checkout.originalAnnualOffer" : "stripe.checkout.originalOffer", { price })}
         </StripeAmount></p>}
@@ -362,6 +376,7 @@ export function StripeBillingFeedback(props: FeedbackProps): ReactElement {
   const guest = useAppData().session?.profile.email === null;
   const billing = useStripeBilling();
   const paywall = useReviewPaywallPresenter();
+  const colors = usePurchaseColors();
   const feedback = useRef<HTMLDivElement>(null);
   const shown = useRef<ReadonlyArray<string>>([]);
   const entryPoint = props.recoveryEntryPoint;
@@ -383,7 +398,7 @@ export function StripeBillingFeedback(props: FeedbackProps): ReactElement {
   const restoring = guest && error instanceof BrowserGuestSessionInvalidatedError;
   const presentation = guest || error === null ? null : buildAppErrorPresentation(error, buildPresentationMessages(t));
   const accountChanged = billing.error instanceof ApiError && ["STRIPE_IDENTITY_MISMATCH", "STRIPE_ACCOUNT_RETIRED", "SESSION_ACCOUNT_CHANGED"].includes(billing.error.code ?? "");
-  return <div ref={feedback} className="premium-feedback" data-testid="stripe-feedback" data-unverified-price={accountChanged || undefined}>
+  return <div ref={feedback} className="premium-feedback" style={colors} data-testid="stripe-feedback" data-unverified-price={accountChanged || undefined}>
     {billing.status === "idle" || (guest && billing.status === "opening") || (props.product !== undefined && billing.status === "loading" && billing.offerPending) ? null
       : <p className="subtitle" role="status" data-testid="stripe-status">
       {billing.status === "loading" ? t("common.loading") : t(`stripe.checkout.${billing.status}`)}

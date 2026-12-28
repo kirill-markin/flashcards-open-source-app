@@ -946,6 +946,24 @@ class SyncLocalStore(
         workspaceIdentityLocalStore.commitLinkedWorkspaceSwitch(accountSnapshot, workspace, remoteWorkspaceIsEmpty)
     }
 
+    private suspend fun requireNoPendingWorkspaceWrites(workspaceId: String) {
+        check(database.outboxDao().countOutboxEntriesForWorkspace(workspaceId) == 0 &&
+            !hasPendingStudy(workspaceId) && !bootstrapLocalStore.hasPendingMediaUploads(workspaceId) &&
+            !bootstrapLocalStore.hasReferencedFailedUpload(workspaceId)
+        ) {
+            "Workspace '$workspaceId' disappeared with unsynced changes. Local data was kept."
+        }
+    }
+
+    internal suspend fun replaceMissingWorkspaceShellInTransaction(
+        deletedWorkspaceId: String,
+        replacementWorkspace: CloudWorkspaceSummary
+    ): ReviewHistoryChangedEvent? {
+        requireBootstrapComplete(deletedWorkspaceId)
+        requireNoPendingWorkspaceWrites(deletedWorkspaceId)
+        return replaceDeletedWorkspaceShellInTransaction(deletedWorkspaceId, replacementWorkspace)
+    }
+
     internal suspend fun replaceDeletedWorkspaceShellInTransaction(
         deletedWorkspaceId: String,
         replacementWorkspace: CloudWorkspaceSummary
@@ -977,8 +995,12 @@ class SyncLocalStore(
         )
     }
 
-    internal suspend fun recordBootstrapDispatch(scope: ReviewSyncScope, batch: BootstrapPushBatch) {
+    internal suspend fun recordBootstrapDispatch(scope: ReviewSyncScope, batch: BootstrapPushBatch): Boolean {
         scope.requireOwner(preferencesStore)
+        // An interrupted default settings push must not strand an empty linked shell behind an import marker.
+        if (scope.accountState == CloudAccountState.LINKED && batch.isDefaultSettingsOnly &&
+            !ensureSyncState(scope.workspaceId).pendingReviewHistoryImport
+        ) return false
         database.withTransaction {
             syncStateLocalStore.markReviewHistoryImportPending(scope.workspaceId)
             for (ids in batch.createOperationIds.chunked(outboxBatchLimit)) {
@@ -986,10 +1008,11 @@ class SyncLocalStore(
             }
         }
         // Scheduler settings leave the remote empty. Preserve any earlier proof or local-only state.
-        if (!batch.hasCardsOrDecks) return
+        if (!batch.hasCardsOrDecks) return true
         val previous = bootstrapUpload(scope) as? BootstrapUpload.Dispatched
         val attempt = previous?.takeIf { it.nonce == batch.attempt } ?: BootstrapUpload.Dispatched(batch.attempt, emptySet())
         preferencesStore.saveBootstrapUpload(scope.bootstrapScope(), attempt)
+        return true
     }
 
     internal suspend fun bootstrapUpload(scope: ReviewSyncScope): BootstrapUpload? {

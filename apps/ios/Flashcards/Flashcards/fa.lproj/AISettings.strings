@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "حساب شما در حال همگام‌سازی با فضای ابری است.";
 "settings.account.cloudSignIn.sync.message" = "Nibomo را هنگام همگام‌سازی حساب خود باز نگه دارید. این کار معمولاً چند دقیقه طول می‌کشد.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "همگام‌سازی ابری";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "در حال همگام‌سازی تغییرات حالت مهمان…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "در حال انتقال داده‌های مهمان به حساب شما…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "در حال بارگیری فضای کاری شما…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "در حال بارگیری فضاهای کاری…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "ورود شما موفق بود. برنامه اکنون مرحلهٔ فضای کاری ابری را بارگیری می‌کند.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "در حال آماده‌سازی فضای کاری بازیابی‌شده...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "تغییر نماد برنامه با Premium در دسترس است. وقتی Premium فعال باشد، نماد ذخیره‌شده شما برمی‌گردد.";
 "settings.appIcon.systemAlertNote" = "iOS هر تغییر نماد را با یک هشدار تأیید می‌کند.";
 
-"premium.apple.monthlyProduct" = "%@ · ماهانه";
-"premium.apple.annualProduct" = "%@ · سالانه";
+"premium.apple.monthly" = "ماهانه";
+"premium.apple.annual" = "سالانه";
 "premium.apple.renewal" = "تمدید خودکار. مدیریت یا لغو در اشتراک‌های App Store.";
 "premium.apple.trial" = "%@ رایگان، سپس";
 "premium.apple.loadFailed" = "پیشنهاد App Store بارگیری نشد. اتصال خود را بررسی کنید و دوباره تلاش کنید.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "حفظ همین ظاهر";
 "premium.preview.remaining" = "زمان باقی‌مانده از پیش‌نمایش ظاهر: %@";
 "premium.offer.continueFree" = "ادامهٔ رایگان";
+"premium.styles.previewOnly" = "فقط پیش‌نمایش";
+"premium.styles.once" = "یک‌بار %@";
 "premium.styles.title" = "سبک‌ها برای همیشه";
 "premium.styles.only" = "فقط سبک‌ها برای همیشه";
 "premium.styles.buy" = "خرید همیشگی سبک‌ها به قیمت %@";
 "premium.styles.terms" = "فقط یک بار پرداخت می‌کنید. سقف پیام‌های هوش مصنوعی تغییر نمی‌کند.";
 "premium.styles.included" = "تا وقتی اشتراک Premium فعال است، به همهٔ سبک‌ها دسترسی دارید.";
 "premium.styles.selection" = "انتخاب‌های شما برای ظاهر برنامه";
-"premium.offer.notes" = "از یادداشت‌هایتان کارت‌های بیشتری بسازید";
+"premium.offer.notes" = "با هوش مصنوعی از یادداشت‌هایتان فلش‌کارت بسازید";
 "premium.offer.lecture" = "درس بعدی را به کارت تبدیل کنید";
 "premium.offer.allStyles" = "همهٔ سبک‌ها";
 "premium.offer.messageLimit.one" = "ماهانه یک پیام برای هوش مصنوعی";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "ماهانه %@";
 "premium.apple.annualPrice" = "سالانه %@";
 "premium.apple.monthlyEquivalent" = "حدود %@ در ماه";
-"premium.apple.annualSavings" = "در مقایسه با ۱۲ پرداخت ماهانه، %@ صرفه‌جویی می‌کنید.";
+"premium.apple.annualSavings" = "%@ صرفه‌جویی";
 "premium.apple.chargeToday" = "امروز مبلغ %@ از حسابتان کسر می‌شود.";
 "premium.apple.renewsOn" = "اشتراک در تاریخ %@ تمدید می‌شود.";
 "premium.apple.trialTerms" = "%1$@ رایگان، سپس از %3$@ ماهانه %2$@.";
-"premium.apple.annualTrialTerms" = "%1$@ رایگان، سپس از %3$@ سالانه %2$@.";
+"premium.apple.trialToday" = "امروز · ۷ روز رایگان";
+"premium.apple.cancelBefore" = "برای جلوگیری از کسر هزینه، اشتراک را حداقل ۲۴ ساعت پیش از پایان دورهٔ آزمایشی لغو کنید.";
 "premium.apple.termsChanged" = "پیشنهاد تغییر کرده است. پیش از خرید، قیمت و شرایط فعلی را بررسی کنید.";
 "premium.apple.noPurchases" = "خریدی برای بازیابی وجود ندارد.";
 "premium.apple.stylesUnavailable" = "خرید همیشگی سبک‌ها در App Store در دسترس نیست.";

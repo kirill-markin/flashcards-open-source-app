@@ -7,6 +7,7 @@ private let reviewCardsStringsTableName = "ReviewCards"
 struct PremiumUsageReport: Decodable, Sendable {
     let usage: AIMonthlyUsage
     let usedMessages: Int
+    let monthlyLimit: Int?
     let allowance: PremiumAIUsageStatusResponse
     let entitlement: CloudEntitlement
     let canContinueWithFreeAccount: Bool?
@@ -16,6 +17,10 @@ struct PremiumUsageReport: Decodable, Sendable {
         case usage, usedMessages, entitlement, canContinueWithFreeAccount, standaloneGuestChatCanSignIn
     }
 
+    private enum LimitKeys: CodingKey {
+        case limits, aiMonthlyMessages
+    }
+
     init(from decoder: Decoder) throws {
         let response = try decoder.container(keyedBy: CodingKeys.self)
         let usage = try response.nestedContainer(keyedBy: CodingKeys.self, forKey: .usage)
@@ -23,29 +28,44 @@ struct PremiumUsageReport: Decodable, Sendable {
         self.usage = try response.decode(AIMonthlyUsage.self, forKey: .usage)
         self.allowance = try PremiumAIUsageStatusResponse(from: decoder)
         self.entitlement = try response.decode(CloudEntitlement.self, forKey: .entitlement)
+        let entitlement = try response.nestedContainer(keyedBy: LimitKeys.self, forKey: .entitlement)
+        if entitlement.contains(.limits) {
+            let limits = try entitlement.nestedContainer(keyedBy: LimitKeys.self, forKey: .limits)
+            self.monthlyLimit = try limits.decodeIfPresent(Int.self, forKey: .aiMonthlyMessages)
+        } else {
+            self.monthlyLimit = nil
+        }
         self.canContinueWithFreeAccount = try response.decodeIfPresent(Bool.self, forKey: .canContinueWithFreeAccount)
         self.standaloneGuestChatCanSignIn = try response.decodeIfPresent(Bool.self, forKey: .standaloneGuestChatCanSignIn)
-        guard self.usedMessages >= 0, self.usage.remainingMessages.map({ $0 >= 0 }) != false else {
+        guard self.usedMessages >= 0, self.monthlyLimit.map({ $0 >= 0 }) != false, self.usage.remainingMessages.map({ $0 >= 0 }) != false else {
             throw DecodingError.dataCorruptedError(forKey: .usage, in: response, debugDescription: "Negative AI usage count")
         }
     }
 
     static func offerPath(for session: CloudLinkedSession) async throws -> String {
         let path = "/me/ai-usage"
-        #if DEBUG || NIBOMO_TESTFLIGHT_SANDBOX_OFFERS
         guard session.configurationMode == .official else { return path }
+        let sandboxPath = "\(path)?offerEnvironment=sandbox"
         #if DEBUG
-        guard ProcessInfo.processInfo.environment["NIBOMO_SANDBOX_OFFERS"] == "1" else { return path }
+        return ProcessInfo.processInfo.environment["NIBOMO_SANDBOX_OFFERS"] == "1" ? sandboxPath : path
         #else
-        let environment = try await AppTransaction.shared.payloadValue.environment
-        Logger(subsystem: appBundleIdentifier(), category: "apple_subscription").log(
-            "event=offer_app_transaction_verified environment=\(environment.rawValue, privacy: .public)"
-        )
-        guard environment == .sandbox else { throw AppleSubscriptionError.productUnavailable }
-        #endif
-        return "\(path)?offerEnvironment=sandbox"
+        let logger = Logger(subsystem: appBundleIdentifier(), category: "apple_subscription")
+        do {
+            let environment = try await AppTransaction.shared.payloadValue.environment
+            logger.log("event=offer_app_transaction_verified environment=\(environment.rawValue, privacy: .public)")
+            if environment == .sandbox { return sandboxPath }
+        } catch {
+            if Task.isCancelled || isRequestCancellationError(error: error) { throw error }
+            logger.warning("event=offer_app_transaction_failed error=\(String(describing: error), privacy: .public)")
+            #if NIBOMO_TESTFLIGHT_SANDBOX_OFFERS
+            throw error
+            #endif
+        }
+        #if NIBOMO_TESTFLIGHT_SANDBOX_OFFERS
+        throw AppleSubscriptionError.productUnavailable
         #else
         return path
+        #endif
         #endif
     }
 
@@ -118,10 +138,12 @@ private struct PremiumSystemAppearance: UIViewRepresentable {
 struct PremiumCardExample: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var systemScheme: ColorScheme?
+    @State private var sampleAccent: AccountAccentColor?
+    @State private var showsBack = false
     let theme: AccountThemeSelection?
     let accentColor: AccountAccentColor
     let textColor: AccountAccentTextColor?
-    let frontText: String?
+    let card: Card?
 
     init(selection: StylePreview?, store: FlashcardsStore) {
         self.theme = selection.map { selection in
@@ -133,21 +155,21 @@ struct PremiumCardExample: View {
         self.accentColor = selection.map { $0.accentColor ?? store.accountPreferences.accentColor }
             ?? store.selectedAccountAccentColor
         self.textColor = selection.map { $0.accentTextColor ?? store.accountPreferences.accentTextColor }
-        self.frontText = selection == nil ? nil : (store.presentedReviewCard ?? store.cards.first(where: \.isReviewable))?.frontText
+        self.card = selection == nil ? nil : (store.presentedReviewCard ?? store.cards.first(where: \.isReviewable))
     }
 
     init(sample: StylePreview?) {
         self.theme = sample?.theme
         self.accentColor = sample?.accentColor ?? .defaultColor
         self.textColor = sample?.accentTextColor
-        self.frontText = nil
+        self.card = nil
     }
 
     var body: some View {
         if theme == .automatic {
             Group {
                 if let systemScheme {
-                    self.card(scheme: systemScheme)
+                    self.preview(scheme: systemScheme)
                 } else {
                     ProgressView()
                 }
@@ -158,39 +180,89 @@ struct PremiumCardExample: View {
                     .accessibilityHidden(true)
             }
         } else {
-            self.card(scheme: theme?.colorScheme ?? self.colorScheme)
+            self.preview(scheme: theme?.colorScheme ?? self.colorScheme)
         }
     }
 
-    private func card(scheme: ColorScheme) -> some View {
-        let accent = self.accentColor.displayed(colorScheme: scheme)
-        return VStack(alignment: .leading, spacing: 8) {
-            if let frontText {
-                let front = makeReviewPreviewText(text: frontText)
-                MathContentText(text: front.text, textStyle: .headline, weight: .semibold, lineLimit: 3, parsedBlocks: front.mathBlocks)
-            } else {
-                LabeledContent(String(localized: "Front", table: reviewCardsStringsTableName)) {
-                    Text(verbatim: "f(x) = x²   f′(x) = ?")
+    private var presets: [AccentColorPreset] {
+        var colors = accentColorPresets()
+        if !colors.contains(where: { $0.color == self.accentColor }) {
+            colors.append(AccentColorPreset(name: self.accentColor.hex, color: self.accentColor))
+        }
+        return colors
+    }
+
+    private func preview(scheme: ColorScheme) -> some View {
+        let selection = self.sampleAccent ?? self.accentColor
+        let accent = selection.displayed(colorScheme: scheme)
+        let choice = self.textColor ?? .automatic
+        let front = String(localized: "Front", table: reviewCardsStringsTableName)
+        let back = String(localized: "Back", table: reviewCardsStringsTableName)
+        return VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text(self.showsBack ? back : front)
+                    Spacer()
+                    Text(aiSettingsLocalized("premium.styles.previewOnly", "Preview only"))
                 }
-                Divider()
-                LabeledContent(String(localized: "Back", table: reviewCardsStringsTableName)) {
-                    Text(verbatim: "2x")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                if let card {
+                    let content = makeReviewPreviewText(text: self.showsBack ? card.backText : card.frontText)
+                    MathContentText(text: content.text, textStyle: .title3, weight: .semibold, lineLimit: 3, parsedBlocks: content.mathBlocks)
+                } else {
+                    Text(verbatim: self.showsBack ? "Orange" : "La naranja").font(.title2.bold())
+                }
+                Button {
+                    self.showsBack.toggle()
+                } label: {
+                    Text(self.showsBack ? front : String(localized: "Show answer", table: reviewCardsStringsTableName))
+                        .font(.subheadline.bold())
+                        .foregroundStyle(choice.resolved(on: accent).color)
+                        .frame(maxWidth: .infinity, minHeight: appMinimumTouchTarget)
+                        .background(accent.color, in: .rect(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("premium.example.flip")
+                AccentTextColorWarning(accent: accent, choice: choice).font(.footnote)
+            }
+            .padding()
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color(uiColor: .separator), lineWidth: 0.5))
+            .environment(\.colorScheme, scheme)
+
+            let presets = self.presets
+            let columns = [GridItem(.adaptive(minimum: appMinimumTouchTarget), spacing: 0)]
+            LazyVGrid(columns: columns, spacing: 0) {
+                ForEach(presets) { preset in
+                    let selected = selection == preset.color
+                    let fill = preset.color.displayed(colorScheme: scheme)
+                    Button {
+                        self.sampleAccent = preset.color
+                    } label: {
+                        Circle()
+                            .fill(fill.color)
+                            .frame(width: 27, height: 27)
+                            .overlay {
+                                if selected {
+                                    Image(systemName: "checkmark")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(fill.contrastingForegroundColor)
+                                }
+                            }
+                            .padding(4)
+                            .overlay(Circle().strokeBorder(selected ? Color.primary : .clear, lineWidth: 2))
+                            .frame(width: appMinimumTouchTarget, height: appMinimumTouchTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(preset.name)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("premium.example.accent." + preset.id)
                 }
             }
-            if let textColor, textColor != .automatic {
-                AccentTextColorSample(accent: accent, choice: textColor)
-                AccentTextColorWarning(accent: accent, choice: textColor)
-                    .font(.footnote)
-            }
+            .frame(maxWidth: CGFloat(presets.count) * appMinimumTouchTarget)
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(alignment: .leading) {
-            Capsule().fill(accent.color).frame(width: 5).padding(.vertical, 12)
-        }
-        .environment(\.colorScheme, scheme)
-        .accessibilityElement(children: .combine)
     }
 }
 

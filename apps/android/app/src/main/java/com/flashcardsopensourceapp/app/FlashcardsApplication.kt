@@ -245,7 +245,8 @@ class FlashcardsApplication : Application(), Configuration.Provider {
 
     fun shouldKeepSplashScreenVisible(): Boolean {
         val currentAppGraph = appGraphOrNull ?: return true
-        return currentAppGraph.startupState.value is AppStartupState.Loading
+        return currentAppGraph.startupState.value is AppStartupState.Loading &&
+            currentAppGraph.guestTransferStage.value == null
     }
 
     /**

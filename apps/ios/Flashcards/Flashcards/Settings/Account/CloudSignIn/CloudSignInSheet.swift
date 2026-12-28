@@ -13,7 +13,6 @@ struct CloudSignInSheet: View {
 
     @State private var technicalErrorPresentation: TechnicalErrorPresentation?
     @State private var isLogoutConfirmationPresented: Bool = false
-    @State private var isLoggingOut: Bool = false
     @State private var hasRecordedSurfacePresence: Bool = false
 
     init(presentationContext: CloudSignInPresentationContext) {
@@ -40,7 +39,7 @@ struct CloudSignInSheet: View {
                     allowsCloseAction: failureState.allowsAccountExitActions
                         || self.presentationContext == .credentialRecoveryGate,
                     allowsLogoutAction: failureState.allowsAccountExitActions && self.isStandardPresentation,
-                    isLogoutInFlight: self.isLoggingOut,
+                    isLogoutInFlight: self.store.cloudSignInAttempt.isLoggingOut,
                     onRetry: { self.retryPostAuthFailure(failureState) },
                     onClose: { self.dismiss() },
                     onLogout: { self.isLogoutConfirmationPresented = true }
@@ -49,8 +48,8 @@ struct CloudSignInSheet: View {
             } else if let recoveryState = self.store.cloudSignInAttempt.postAuthRecoveryNeededState {
                 CloudPostAuthRecoveryNeededSheet(
                     state: recoveryState,
-                    allowsLogoutAction: self.isStandardPresentation,
-                    isLogoutInFlight: self.isLoggingOut,
+                    allowsLogoutAction: self.isStandardPresentation && self.store.cloudSignInAttempt.verifiedMethod != nil,
+                    isLogoutInFlight: self.store.cloudSignInAttempt.isLoggingOut,
                     onClose: { self.dismiss() },
                     onLogout: { self.isLogoutConfirmationPresented = true }
                 )
@@ -75,7 +74,7 @@ struct CloudSignInSheet: View {
         }
         .accessibilityIdentifier(UITestIdentifier.cloudSignInScreen)
         .interactiveDismissDisabled(
-            self.store.cloudSignInAttempt.isPostAuthActionInFlight || self.isLoggingOut
+            self.store.cloudSignInAttempt.isPostAuthActionInFlight || self.store.cloudSignInAttempt.isLoggingOut
                 || (self.store.cloudSignInAttempt.isMailboxPresented && self.store.cloudSignInAttempt.isNativeRequestInFlight)
                 || self.store.cloudSignInAttempt.postAuthFailureState?.kind == .guestLocalRecovery
                 || self.store.cloudSignInAttempt.workspaceLinkContext != nil
@@ -102,6 +101,13 @@ struct CloudSignInSheet: View {
                     self.technicalErrorPresentation = nil
                 }
             )
+        }
+        .onChange(of: self.store.cloudSignInAttempt.postAuthSyncState?.id, initial: true) { _, _ in
+            guard let sync = self.store.cloudSignInAttempt.postAuthSyncState,
+                  sync.resumedGuestUpgrade != nil,
+                  !self.store.cloudSignInAttempt.isCompleted,
+                  self.store.cloudSignInAttempt.postAuthSyncTask?.stateId != sync.id else { return }
+            self.startPostAuthSyncTask(sync)
         }
         .onChange(of: self.store.cloudSignInAttempt.isCompleted, initial: true) { _, isCompleted in
             guard isCompleted else {
@@ -248,6 +254,12 @@ struct CloudSignInSheet: View {
 
     private func startPostAuthLoadingTask(_ loadingState: CloudPostAuthLoadingState) {
         self.store.cloudSignInAttempt.postAuthLoadingTask?.task.cancel()
+        self.store.captureGuestRecoveryForSignIn()
+        if case .failure? = self.store.cloudSignInAttempt.guestRecovery {
+            self.store.cloudSignInAttempt.postAuthLoadingState = nil
+            self.store.cloudSignInAttempt.postAuthFailureState = nil
+            return
+        }
         let task = Task { @MainActor in
             await self.prepareCloudLink(loadingState)
             self.clearPostAuthLoadingTaskIfCurrent(stateId: loadingState.id)
@@ -421,11 +433,11 @@ struct CloudSignInSheet: View {
         self.store.cloudSignInAttempt.postAuthLoadingState = nil
         self.store.cloudSignInAttempt.postAuthGuestLocalRecoveryPreparationState = nil
         self.store.cloudSignInAttempt.postAuthRecoveryNeededState = nil
-        self.store.cloudSignInAttempt.postAuthFailureState = nil
 
         switch makeCloudWorkspacePostAuthRoute(
             linkContext: linkContext,
-            pendingGuestUpgradeState: try self.store.loadPendingGuestUpgradeState()
+            pendingGuestUpgradeState: try self.store.cloudSignInAttempt.guestRecovery?.get().checkpoint
+                ?? self.store.loadPendingGuestUpgradeState()
         ) {
         case .autoLink(let selection):
             if linkContext.postAuthRecoveryRoute == .guestLocalRecovery {
@@ -439,8 +451,10 @@ struct CloudSignInSheet: View {
                 self.completeLink(linkContext: linkContext, selection: selection)
             }
         case .chooseWorkspace:
+            self.store.cloudSignInAttempt.postAuthFailureState = nil
             self.store.cloudSignInAttempt.workspaceLinkContext = linkContext
         case .guestLocalRecoveryNeeded:
+            self.store.cloudSignInAttempt.postAuthFailureState = nil
             self.store.cloudSignInAttempt.postAuthRecoveryNeededState = CloudPostAuthRecoveryNeededState(
                 title: aiSettingsLocalized("settings.account.cloudSignIn.failure.cloudSetupFailed", "Signed in, but cloud setup failed."),
                 message: localizedCloudCredentialRecoveryBlockedMessage(reason: .guestSessionMissing)
@@ -464,9 +478,9 @@ struct CloudSignInSheet: View {
         _ verifiedContext: CloudVerifiedAuthContext,
         attemptId: String
     ) {
-        guard self.store.cloudSignInAttempt.id == attemptId else {
-            return
-        }
+        guard self.store.cloudSignInAttempt.id == attemptId,
+              !self.store.cloudSignInAttempt.isLoggingOut,
+              self.store.cloudSignInAttempt.postAuthRecoveryNeededState == nil else { return }
 
         self.store.cloudSignInAttempt.verifiedMethod = self.store.cloudSignInAttempt.selectedMethod
         self.store.recordCloudSignInVerified(screen: self.presentationContext.signInStepSurface)
@@ -477,66 +491,53 @@ struct CloudSignInSheet: View {
         self.store.cloudSignInAttempt.postAuthGuestLocalRecoveryPreparationState = nil
         self.store.cloudSignInAttempt.postAuthSyncState = nil
         self.store.cloudSignInAttempt.workspaceLinkContext = nil
-        self.store.cloudSignInAttempt.postAuthRecoveryNeededState = nil
         self.store.cloudSignInAttempt.authErrorPresentation = nil
 
         self.startPostAuthLoadingTask(loadingState)
     }
 
     private func prepareCloudLink(_ loadingState: CloudPostAuthLoadingState) async {
-        guard self.store.cloudSignInAttempt.postAuthLoadingState?.id == loadingState.id,
-              !Task.isCancelled else { return }
+        guard self.store.cloudSignInAttempt.postAuthLoadingState?.id == loadingState.id else { return }
+        let isRecoveringGuest = self.store.cloudSignInAttempt.guestRecovery != nil
         do {
+            try Task.checkCancellation()
             self.store.cloudSignInAttempt.sessionConfiguration = try self.store.currentCloudServiceConfiguration()
             let linkContext: CloudWorkspaceLinkContext
             if self.store.cloudSignInAttempt.usesNativeSession {
                 linkContext = try await self.store.cloudNativeSignIn.prepareAccount(store: self.store)
             } else {
-                linkContext = try await self.store.prepareCloudLink(verifiedContext: loadingState.verifiedContext)
+                linkContext = try await self.store.prepareSignInLink(verifiedContext: loadingState.verifiedContext)
             }
             guard self.store.cloudSignInAttempt.postAuthLoadingState?.id == loadingState.id else {
                 return
             }
-            self.store.cloudSignInAttempt.postAuthFailureState = nil
+            try Task.checkCancellation()
             try self.handlePreparedLinkContext(linkContext)
         } catch {
-            guard self.store.cloudSignInAttempt.postAuthLoadingState?.id == loadingState.id else {
+            guard self.store.cloudSignInAttempt.postAuthLoadingState?.id == loadingState.id,
+                  !self.store.cloudSignInAttempt.isLoggingOut else { return }
+            if !isRecoveringGuest && isRequestCancellationError(error: error) {
+                self.store.cloudSignInAttempt.postAuthLoadingState = nil
                 return
             }
-            self.store.cloudSignInAttempt.postAuthLoadingState = nil
-            self.store.cloudSignInAttempt.postAuthGuestLocalRecoveryPreparationState = nil
-            self.store.cloudSignInAttempt.postAuthSyncState = nil
-            if isRequestCancellationError(error: error) {
-                return
-            }
-            let isLocalStorageFull: Bool = CloudSyncFailurePolicy.isLocalStorageFull(error: error)
-            if self.store.cloudCredentialRecoveryState?.reason == .guestSessionMissing {
-                let failurePresentation = makeGuestLocalRecoveryPostAuthFailurePresentation(
-                    retryAction: .prepareLink(verifiedContext: loadingState.verifiedContext)
-                )
-                self.presentPostAuthFailure(
-                    title: failurePresentation.title,
-                    message: failurePresentation.message ?? makeCloudPostAuthVisibleFailureMessage(error: error),
-                    technicalError: self.isNonTechnicalPostAuthFailure(error: error)
-                        ? nil
-                        : makeTechnicalErrorAction(error: error),
-                    retryAction: failurePresentation.retryAction,
-                    kind: failurePresentation.kind,
-                    isLocalStorageFull: isLocalStorageFull
-                )
-            } else {
-                self.presentPostAuthFailure(
-                    title: aiSettingsLocalized("settings.account.cloudSignIn.failure.cloudSetupFailed", "Signed in, but cloud setup failed."),
-                    message: makeCloudPostAuthVisibleFailureMessage(error: error),
-                    technicalError: self.isNonTechnicalPostAuthFailure(error: error)
-                        ? nil
-                        : makeTechnicalErrorAction(error: error),
-                    retryAction: .prepareLink(verifiedContext: loadingState.verifiedContext),
-                    kind: .standard,
-                    isLocalStorageFull: isLocalStorageFull
-                )
-            }
+            self.presentLinkPreparationFailure(error, loadingState: loadingState)
         }
+    }
+
+    private func presentLinkPreparationFailure(_ error: Error, loadingState: CloudPostAuthLoadingState) {
+        let interrupted = isRequestCancellationError(error: error)
+        let retry = CloudPostAuthRetryAction.prepareLink(verifiedContext: loadingState.verifiedContext)
+        let recovery = self.store.cloudCredentialRecoveryState?.reason == .guestSessionMissing
+            ? makeGuestLocalRecoveryPostAuthFailurePresentation(retryAction: retry) : nil
+        self.presentPostAuthFailure(
+            title: recovery?.title ?? aiSettingsLocalized("settings.account.cloudSignIn.failure.cloudSetupFailed", "Signed in, but cloud setup failed."),
+            message: recovery?.message ?? makeCloudPostAuthVisibleFailureMessage(error: error),
+            technicalError: interrupted || self.isNonTechnicalPostAuthFailure(error: error)
+                ? nil : makeTechnicalErrorAction(error: error),
+            retryAction: retry,
+            kind: recovery?.kind ?? (interrupted ? .interruptedGuestPreparation : .standard),
+            isLocalStorageFull: CloudSyncFailurePolicy.isLocalStorageFull(error: error)
+        )
     }
 
     private func completeLink(linkContext: CloudWorkspaceLinkContext, selection: CloudWorkspaceLinkSelection) {
@@ -566,10 +567,16 @@ struct CloudSignInSheet: View {
     }
 
     private func retryPostAuthFailure(_ failureState: CloudPostAuthFailureState) {
-        self.store.cloudSignInAttempt.postAuthFailureState = nil
+        guard self.store.cloudSignInAttempt.postAuthFailureState?.id == failureState.id,
+              !self.store.cloudSignInAttempt.isLoggingOut,
+              !self.store.cloudSignInAttempt.isPostAuthActionInFlight else { return }
 
         switch failureState.retryAction {
         case .prepareLink(let verifiedContext):
+            if let upgrade = self.store.cloudSignInAttempt.guestUpgrade, upgrade.checkpoint.requiresCompletion {
+                self.presentPostAuthSync(operation: upgrade.operation)
+                return
+            }
             let loadingState = CloudPostAuthLoadingState(verifiedContext: verifiedContext)
             self.store.cloudSignInAttempt.postAuthLoadingState = loadingState
             self.startPostAuthLoadingTask(loadingState)
@@ -578,6 +585,7 @@ struct CloudSignInSheet: View {
         case .completeGuestLink(let linkContext, let selection):
             self.presentPostAuthSync(operation: .completeGuestLink(linkContext: linkContext, selection: selection))
         case .chooseWorkspace(let linkContext):
+            self.store.cloudSignInAttempt.postAuthFailureState = nil
             self.store.cloudSignInAttempt.createdWorkspace = nil
             self.store.cloudSignInAttempt.workspaceLinkContext = linkContext
         case .syncOnly:
@@ -586,7 +594,14 @@ struct CloudSignInSheet: View {
     }
 
     private func presentPostAuthSync(operation: CloudPostAuthSyncOperation) {
-        let nextState = CloudPostAuthSyncState(operation: operation)
+        let nextState: CloudPostAuthSyncState
+        if let upgrade = self.store.cloudSignInAttempt.guestUpgrade, upgrade.operation == operation,
+           let active = self.store.cloudRuntime.state.activeWorkspaceCompletionTask {
+            // Retry can run between registration of automatic recovery and its first actor turn.
+            nextState = CloudPostAuthSyncState(operation: operation, resumedGuestUpgrade: (active.task, upgrade.ownership))
+        } else {
+            nextState = CloudPostAuthSyncState(operation: operation, resumedGuestUpgrade: nil)
+        }
 
         self.store.cloudSignInAttempt.authErrorPresentation = nil
         self.store.cloudSignInAttempt.postAuthLoadingState = nil
@@ -594,20 +609,28 @@ struct CloudSignInSheet: View {
         self.store.cloudSignInAttempt.postAuthSyncState = nil
         self.store.cloudSignInAttempt.workspaceLinkContext = nil
         self.store.cloudSignInAttempt.postAuthRecoveryNeededState = nil
-        self.store.cloudSignInAttempt.postAuthFailureState = nil
         self.store.cloudSignInAttempt.postAuthSyncState = nextState
 
         self.startPostAuthSyncTask(nextState)
     }
 
     private func runPostAuthSync(_ syncState: CloudPostAuthSyncState) async {
-        guard self.store.cloudSignInAttempt.postAuthSyncState?.id == syncState.id,
-              !Task.isCancelled else { return }
+        guard self.store.cloudSignInAttempt.postAuthSyncState?.id == syncState.id else { return }
         let attemptId = self.store.cloudSignInAttempt.id
         let method = self.store.cloudSignInAttempt.selectedMethod.analyticsMethod
         let captureContext = self.store.beginTechnicalErrorCaptureContext()
         do {
-            if self.store.cloudSignInAttempt.usesNativeSession {
+            try Task.checkCancellation()
+            if let context = try await self.store.joinGuestUpgradeForSignIn(syncState) {
+                try Task.checkCancellation()
+                guard self.store.cloudSignInAttempt.id == attemptId,
+                      self.store.cloudSignInAttempt.postAuthSyncState?.id == syncState.id,
+                      !self.store.cloudSignInAttempt.isLoggingOut else { return }
+                if self.store.cloudSignInAttempt.usesNativeSession {
+                    _ = try self.store.cloudNativeSignIn.acceptLinkedAccount(store: self.store, context: context)
+                    try self.store.cloudNativeSignIn.rememberAcceptedSession()
+                }
+            } else if self.store.cloudSignInAttempt.usesNativeSession {
                 if self.store.cloudNativeSignIn.completedAccount != nil {
                     try self.store.cloudNativeSignIn.rememberAcceptedSession()
                 } else {
@@ -643,10 +666,10 @@ struct CloudSignInSheet: View {
                 }
             }
 
+            try Task.checkCancellation()
             guard self.store.cloudSignInAttempt.id == attemptId,
-                  self.store.cloudSignInAttempt.postAuthSyncState?.id == syncState.id else {
-                return
-            }
+                  self.store.cloudSignInAttempt.postAuthSyncState?.id == syncState.id,
+                  !self.store.cloudSignInAttempt.isLoggingOut else { return }
 
             self.recordStoredSessionIfNeeded(operation: syncState.operation, method: method)
             self.store.cloudSignInAttempt.postAuthFailureState = nil
@@ -663,6 +686,31 @@ struct CloudSignInSheet: View {
             }
             if Task.isCancelled || isRequestCancellationError(error: error) {
                 self.store.cloudSignInAttempt.postAuthSyncState = nil
+                let attempt = self.store.cloudSignInAttempt
+                guard !attempt.isLoggingOut, !attempt.isCompleted,
+                      attempt.postAuthFailureState == nil || attempt.postAuthFailureState?.kind == .interruptedGuestPreparation,
+                      let upgrade = attempt.guestUpgrade, upgrade.operation == syncState.operation,
+                      upgrade.checkpoint.requiresCompletion else { return }
+                do {
+                    let configuration = try self.store.currentCloudServiceConfiguration()
+                    guard self.store.cloudRuntime.credentialOwnership(configuration: configuration) == upgrade.ownership,
+                          try self.store.loadPendingGuestUpgradeState() == upgrade.checkpoint else { return }
+                } catch {
+                    self.store.presentTechnicalError(error)
+                    return
+                }
+                let failure = makeCloudPostAuthFailurePresentation(
+                    operation: upgrade.operation, cloudState: self.store.cloudSettings?.cloudState
+                )
+                self.presentPostAuthFailure(
+                    title: failure.title,
+                    message: failure.message ?? makeCloudPostAuthVisibleFailureMessage(error: error),
+                    technicalError: nil,
+                    retryAction: failure.retryAction,
+                    kind: upgrade.operation.linkContext?.postAuthRecoveryRoute == .pendingGuestUpgradeRecovery
+                        ? .interruptedGuestUpgradeRecovery : failure.kind,
+                    isLocalStorageFull: false
+                )
                 return
             }
             self.recordStoredSessionIfNeeded(operation: syncState.operation, method: method)
@@ -711,6 +759,10 @@ struct CloudSignInSheet: View {
             let message: String
             if let recoveryError = source as? StudySyncRecoveryError {
                 message = recoveryError.localizedDescription
+            } else if source is CloudCredentialStoreError,
+                      syncState.operation.linkContext?.postAuthRecoveryRoute == .pendingGuestUpgradeRecovery,
+                      self.store.cloudCredentialRecoveryState?.reason == .linkedCredentialsMissing {
+                message = localizedCloudCredentialRecoveryBlockedMessage(reason: .linkedCredentialsMissing)
             } else if source is StudyTransferError && self.store.cloudCredentialRecoveryState?.reason == .guestSessionMissing {
                 message = aiSettingsLocalized(
                     "settings.account.cloudSignIn.guestLocalRecovery.studyHistory",
@@ -824,22 +876,20 @@ struct CloudSignInSheet: View {
     }
 
     private func logoutAndDismiss(operation: @escaping @MainActor () async throws -> Void) {
-        guard self.isLoggingOut == false else {
+        guard self.store.cloudSignInAttempt.isLoggingOut == false else {
             return
         }
 
+        let attemptId = self.store.cloudSignInAttempt.id
+        self.store.cloudSignInAttempt.isLoggingOut = true
+        self.store.cloudSignInAttempt.guestUpgrade = nil
+        self.store.cloudSignInAttempt.guestRecovery = nil
         self.cancelPostAuthTasksAndClearInFlightState()
-        // The sheet stays on screen while the sign-out drains the analytics queue, so the button
-        // that opened this confirmation reports the wait rather than the sheet looking stuck.
-        self.isLoggingOut = true
         Task { @MainActor in
-            defer {
-                self.isLoggingOut = false
-            }
-
             do {
                 try await operation()
             } catch {
+                guard self.store.cloudSignInAttempt.id == attemptId else { return }
                 self.store.cloudSignInAttempt.authErrorPresentation = CloudAuthInlineErrorPresentation(
                     role: .error,
                     message: Flashcards.errorMessage(error: error),
@@ -847,6 +897,7 @@ struct CloudSignInSheet: View {
                 )
             }
 
+            guard self.store.cloudSignInAttempt.id == attemptId else { return }
             self.store.cloudSignInAttempt.postAuthFailureState = nil
             self.store.cloudSignInAttempt.workspaceLinkContext = nil
             self.store.cloudSignInAttempt.postAuthRecoveryNeededState = nil

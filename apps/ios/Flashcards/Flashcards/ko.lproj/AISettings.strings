@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "계정을 클라우드와 동기화하고 있습니다.";
 "settings.account.cloudSignIn.sync.message" = "계정이 동기화되는 동안 Nibomo를 열어 두세요. 보통 몇 분 정도 걸립니다.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "클라우드 동기화";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "게스트로 변경한 내용 동기화 중…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "내 계정으로 게스트 데이터 전송 중…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "내 작업 공간 불러오는 중…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "작업 공간 불러오는 중…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "로그인에 성공했습니다. 앱이 클라우드 작업 공간 단계를 불러오고 있습니다.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "복구된 작업 공간 준비 중...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "앱 아이콘 변경은 Premium에서 사용할 수 있습니다. Premium이 활성화되면 저장된 아이콘으로 돌아갑니다.";
 "settings.appIcon.systemAlertNote" = "아이콘을 변경할 때마다 iOS가 알림으로 확인합니다.";
 
-"premium.apple.monthlyProduct" = "%@ · 월간";
-"premium.apple.annualProduct" = "%@ · 연간";
+"premium.apple.monthly" = "월간";
+"premium.apple.annual" = "연간";
 "premium.apple.renewal" = "자동 갱신됩니다. App Store 구독에서 관리하거나 취소하세요.";
 "premium.apple.trial" = "%@ 무료, 이후";
 "premium.apple.loadFailed" = "App Store 혜택을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "이 스타일 유지";
 "premium.preview.remaining" = "스타일 미리보기 남은 시간 %@";
 "premium.offer.continueFree" = "무료로 계속하기";
+"premium.styles.previewOnly" = "미리보기 전용";
+"premium.styles.once" = "%@ 일회성 결제";
 "premium.styles.title" = "스타일 평생 이용권";
 "premium.styles.only" = "스타일 평생 이용권만 구매";
 "premium.styles.buy" = "%@에 스타일 평생 이용권 구매";
 "premium.styles.terms" = "한 번만 결제합니다. AI 메시지 한도는 그대로입니다.";
 "premium.styles.included" = "Premium을 구독하는 동안 모든 스타일을 사용할 수 있습니다.";
 "premium.styles.selection" = "선택한 스타일";
-"premium.offer.notes" = "필기한 내용으로 더 많은 카드 만들기";
+"premium.offer.notes" = "AI로 노트를 플래시카드로 바꾸세요";
 "premium.offer.lecture" = "다음 강의 내용도 카드로 만들어 보세요";
 "premium.offer.allStyles" = "모든 스타일";
 "premium.offer.messageLimit.one" = "매월 AI 메시지 1개";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "월 %@";
 "premium.apple.annualPrice" = "연 %@";
 "premium.apple.monthlyEquivalent" = "월 약 %@";
-"premium.apple.annualSavings" = "월간 요금제로 12개월간 결제할 때보다 %@ 절약할 수 있습니다.";
+"premium.apple.annualSavings" = "%@ 절약";
 "premium.apple.chargeToday" = "오늘 %@ 결제됩니다.";
 "premium.apple.renewsOn" = "구독 갱신일은 %@입니다.";
 "premium.apple.trialTerms" = "%1$@ 무료 체험 후 %3$@부터 매월 %2$@ 결제됩니다.";
-"premium.apple.annualTrialTerms" = "%1$@ 무료 체험 후 %3$@부터 매년 %2$@ 결제됩니다.";
+"premium.apple.trialToday" = "오늘부터 7일 무료";
+"premium.apple.cancelBefore" = "결제를 원하지 않으면 무료 체험이 끝나기 최소 24시간 전에 구독을 취소하세요.";
 "premium.apple.termsChanged" = "혜택이 변경되었습니다. 구매 전에 현재 가격과 조건을 확인하세요.";
 "premium.apple.noPurchases" = "복원할 구입 항목이 없습니다.";
 "premium.apple.stylesUnavailable" = "App Store에서 스타일 평생 이용권을 구매할 수 없습니다.";

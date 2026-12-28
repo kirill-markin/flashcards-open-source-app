@@ -4,8 +4,9 @@ import {
   initializeGuestCardAdditionOnboarding,
   parseOfflineCardAdditionOnboarding,
 } from "../guestAuth/firstCardAdditionOnboarding";
+import { completeGuestUpgradeInBackground, guestTransferPending } from "../guestAuth/background";
 import { assertGuestRequestSupportsProduct } from "../guestAuth/webPlatform";
-import { authenticateRequest, parseAuthorizationHeader } from "../auth";
+import { authenticateRequest, parseAuthorizationHeader, tryAuthenticateGuestTransfer } from "../auth";
 import { HttpError } from "../shared/errors";
 import {
   completeGuestUpgrade,
@@ -31,7 +32,12 @@ import {
   type BackendObservationScope,
 } from "../observability/sentry";
 import { reportBackendExceptionOrBreadcrumb } from "../observability/reporting";
-import { enforceGuestCookieCsrfProtection, extractRequestAuthInputs, toAuthRequest } from "../auth/requestSecurity";
+import {
+  enforceGuestCookieCsrfProtection,
+  enforceSessionCsrfProtection,
+  extractRequestAuthInputs,
+  toAuthRequest,
+} from "../auth/requestSecurity";
 import { isWorkspaceId } from "../workspaces/identity";
 import type { AppEnv } from "../server/app";
 import { getAllowedBrowserOrigins } from "../server/browserCors";
@@ -315,37 +321,51 @@ export function createGuestAuthRoutes(options: GuestAuthRoutesOptions = {}): Hon
   });
 
   app.post("/guest-auth/upgrade/complete", async (context) => {
-    const auth = await authenticateRequestFn(toAuthRequest(extractRequestAuthInputs(context.req.raw)));
-    if (auth.transport !== "bearer" && auth.transport !== "session") {
+    const inputs = extractRequestAuthInputs(context.req.raw);
+    const body = expectRecord(await parseJsonBody(context.req.raw));
+    const supportsBackgroundTransfer = body.supportsBackgroundTransfer !== undefined
+      && expectBoolean(body.supportsBackgroundTransfer, "supportsBackgroundTransfer");
+    const authenticate = supportsBackgroundTransfer ? tryAuthenticateGuestTransfer : authenticateRequestFn;
+    const auth = await authenticate(toAuthRequest(inputs));
+    if (auth !== null && auth.transport !== "bearer" && auth.transport !== "session") {
       throw new HttpError(403, "Sign in before upgrading this guest session.", "GUEST_UPGRADE_HUMAN_AUTH_REQUIRED");
     }
 
     const requestId = context.get("requestId");
-    const body = expectRecord(await parseJsonBody(context.req.raw));
     const guestToken = expectNonEmptyString(body.guestToken, "guestToken");
     const selection = parseGuestUpgradeSelection(body.selection);
-    // Merge completion consumes already-synced guest cloud rows only. Clients
-    // must drain their local guest outbox before calling this route.
     const capabilities = parseGuestUpgradeCompleteCapabilities(body);
+    if (supportsBackgroundTransfer && inputs.sessionToken !== undefined
+        && parseAuthorizationHeader(inputs.authorizationHeader).scheme !== "bearer") {
+      await enforceSessionCsrfProtection(context.req.method, inputs, getAllowedBrowserOrigins());
+    }
 
+    if (auth === null) return context.json(guestTransferPending, 202);
+    const requestDetails = {
+      selectionType: selection.type,
+      guestWorkspaceSyncedAndOutboxDrained: capabilities.guestWorkspaceSyncedAndOutboxDrained,
+      requiresGuestWorkspaceSyncedAndOutboxDrained: capabilities.requiresGuestWorkspaceSyncedAndOutboxDrained,
+      supportsDroppedEntities: capabilities.supportsDroppedEntities,
+      targetSubjectUserId: auth.subjectUserId,
+    };
     try {
-      const result = await completeGuestUpgradeFn(guestToken, auth.subjectUserId, selection, capabilities);
+      const result = supportsBackgroundTransfer
+        ? await completeGuestUpgradeInBackground(guestToken, auth.subjectUserId, selection, capabilities, "native")
+        : await completeGuestUpgradeFn(guestToken, auth.subjectUserId, selection, capabilities);
+      const completion = "status" in result ? null : result;
       addBackendBreadcrumb({
         action: "guest_upgrade_complete",
-        scope: createGuestUpgradeScope(requestId, context.req.path, context.req.method, result.targetUserId, context.get("clientAppVersion"), context.get("clientPlatform")),
+        scope: createGuestUpgradeScope(requestId, context.req.path, context.req.method, completion?.targetUserId ?? auth.userId, context.get("clientAppVersion"), context.get("clientPlatform")),
         details: {
-          statusCode: 200,
-          selectionType: selection.type,
-          guestWorkspaceSyncedAndOutboxDrained: capabilities.guestWorkspaceSyncedAndOutboxDrained,
-          requiresGuestWorkspaceSyncedAndOutboxDrained: capabilities.requiresGuestWorkspaceSyncedAndOutboxDrained,
-          supportsDroppedEntities: capabilities.supportsDroppedEntities,
-          targetSubjectUserId: result.targetSubjectUserId,
-          guestSessionId: result.guestSessionId,
-          targetUserId: result.targetUserId,
-          targetWorkspaceId: result.targetWorkspaceId,
-          completionKind: result.outcome,
+          ...requestDetails,
+          statusCode: completion === null ? 202 : 200,
+          guestSessionId: completion?.guestSessionId ?? null,
+          targetUserId: completion?.targetUserId ?? auth.userId,
+          targetWorkspaceId: completion?.targetWorkspaceId ?? null,
+          completionKind: completion?.outcome ?? "pending",
         },
       });
+      if ("status" in result) return context.json(result, 202);
 
       const response: GuestUpgradeCompleteEnvelope = result.droppedEntities === undefined
         ? {
@@ -359,14 +379,10 @@ export function createGuestAuthRoutes(options: GuestAuthRoutesOptions = {}): Hon
     } catch (error) {
       const scope = createGuestUpgradeScope(requestId, context.req.path, context.req.method, auth.userId, context.get("clientAppVersion"), context.get("clientPlatform"));
       const details = {
-        selectionType: selection.type,
+        ...requestDetails,
         requestedExistingWorkspaceId: selection.type === "existing" && isWorkspaceId(selection.workspaceId)
           ? selection.workspaceId
           : null,
-        guestWorkspaceSyncedAndOutboxDrained: capabilities.guestWorkspaceSyncedAndOutboxDrained,
-        requiresGuestWorkspaceSyncedAndOutboxDrained: capabilities.requiresGuestWorkspaceSyncedAndOutboxDrained,
-        supportsDroppedEntities: capabilities.supportsDroppedEntities,
-        targetSubjectUserId: auth.subjectUserId,
         guestSessionId: null,
         targetUserId: auth.userId,
         targetWorkspaceId: null,

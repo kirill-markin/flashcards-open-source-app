@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Kontoen din synkroniseres med skyen.";
 "settings.account.cloudSignIn.sync.message" = "Hold Nibomo åpen mens kontoen din synkroniseres. Dette tar vanligvis noen minutter.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Skysynkronisering";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Synkroniserer endringer gjort som gjest…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Overfører gjestedata til kontoen din…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Laster inn arbeidsområdet ditt…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Laster arbeidsområder…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Innloggingen lyktes. Appen laster nå trinnet for skyarbeidsområde.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Klargjør gjenopprettet arbeidsområde...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Å bytte appikon er tilgjengelig med Premium. Det lagrede ikonet kommer tilbake når Premium er aktivt.";
 "settings.appIcon.systemAlertNote" = "iOS bekrefter hvert ikonbytte med et varsel.";
 
-"premium.apple.monthlyProduct" = "%@ · Månedlig";
-"premium.apple.annualProduct" = "%@ · Årlig";
+"premium.apple.monthly" = "Månedlig";
+"premium.apple.annual" = "Årlig";
 "premium.apple.renewal" = "Fornyes automatisk. Administrer eller si opp under App Store-abonnementer.";
 "premium.apple.trial" = "%@ gratis, deretter";
 "premium.apple.loadFailed" = "Kunne ikke laste App Store-tilbudet. Sjekk tilkoblingen og prøv igjen.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Behold dette utseendet";
 "premium.preview.remaining" = "Tid igjen av stilforhåndsvisningen: %@";
 "premium.offer.continueFree" = "Fortsett gratis";
+"premium.styles.previewOnly" = "Kun forhåndsvisning";
+"premium.styles.once" = "%@ én gang";
 "premium.styles.title" = "Stiler for alltid";
 "premium.styles.only" = "Bare stiler for alltid";
 "premium.styles.buy" = "Kjøp varig tilgang til alle stiler for %@";
 "premium.styles.terms" = "Engangskjøp. Grensen for AI-meldinger er den samme.";
 "premium.styles.included" = "Alle stiler er inkludert så lenge Premium-abonnementet ditt er aktivt.";
 "premium.styles.selection" = "Stilene du har valgt";
-"premium.offer.notes" = "Lag flere kort fra notatene dine";
+"premium.offer.notes" = "Lag kort av notatene dine med KI";
 "premium.offer.lecture" = "Lag kort fra neste forelesning";
 "premium.offer.allStyles" = "Alle stiler";
 "premium.offer.messageLimit.one" = "Én AI-melding i måneden";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ per måned";
 "premium.apple.annualPrice" = "%@ per år";
 "premium.apple.monthlyEquivalent" = "Omtrent %@ per måned";
-"premium.apple.annualSavings" = "Du sparer %@ sammenlignet med 12 månedlige betalinger.";
+"premium.apple.annualSavings" = "Spar %@";
 "premium.apple.chargeToday" = "Du betaler %@ i dag.";
 "premium.apple.renewsOn" = "Abonnementet fornyes %@.";
 "premium.apple.trialTerms" = "%1$@ gratis, deretter %2$@ per måned fra %3$@.";
-"premium.apple.annualTrialTerms" = "%1$@ gratis, deretter %2$@ per år fra %3$@.";
+"premium.apple.trialToday" = "I dag · 7 dager gratis";
+"premium.apple.cancelBefore" = "For å unngå å bli belastet må du si opp abonnementet minst 24 timer før prøveperioden utløper.";
 "premium.apple.termsChanged" = "Tilbudet er endret. Sjekk gjeldende pris og vilkår før du kjøper.";
 "premium.apple.noPurchases" = "Ingen kjøp å gjenopprette.";
 "premium.apple.stylesUnavailable" = "Varig tilgang til stiler er ikke tilgjengelig i App Store.";

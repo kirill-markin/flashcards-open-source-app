@@ -578,6 +578,9 @@
 "settings.account.cloudSignIn.sync.title" = "你的帳號正在與雲端同步。";
 "settings.account.cloudSignIn.sync.message" = "同步帳號時，請保持 Nibomo 開啟。這通常需要幾分鐘。";
 "settings.account.cloudSignIn.cloudSyncTitle" = "雲端同步";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "正在同步訪客模式下的變更…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "正在將訪客資料移轉至你的帳號…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "正在載入你的工作區…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "正在載入工作區…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "已登入。App 正在載入雲端工作區選擇畫面。";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "正在準備復原的工作區…";
@@ -991,8 +994,8 @@
 "settings.appIcon.premiumNote" = "變更 App 圖像需要 Premium。Premium 生效時，將恢復你儲存的圖示。";
 "settings.appIcon.systemAlertNote" = "每次變更圖示時，iOS 都會顯示提示進行確認。";
 
-"premium.apple.monthlyProduct" = "%@ · 每月";
-"premium.apple.annualProduct" = "%@ · 每年";
+"premium.apple.monthly" = "每月";
+"premium.apple.annual" = "每年";
 "premium.apple.renewal" = "自動續訂。可在 App Store 的訂閱設定管理或取消。";
 "premium.apple.trial" = "免費 %@，之後";
 "premium.apple.loadFailed" = "無法載入 App Store 方案。請檢查網路連線後再試一次。";
@@ -1119,13 +1122,15 @@
 "premium.preview.keepPrevious" = "保留這組樣式";
 "premium.preview.remaining" = "樣式預覽剩餘時間：%@";
 "premium.offer.continueFree" = "繼續免費使用";
+"premium.styles.previewOnly" = "僅供預覽";
+"premium.styles.once" = "一次付清 %@";
 "premium.styles.title" = "永久使用所有樣式";
 "premium.styles.only" = "僅購買永久樣式";
 "premium.styles.buy" = "支付 %@ 永久解鎖所有樣式";
 "premium.styles.terms" = "只需付費一次。AI 訊息額度不變。";
 "premium.styles.included" = "訂閱 Premium 期間可使用所有樣式。";
 "premium.styles.selection" = "你選擇的樣式";
-"premium.offer.notes" = "用筆記製作更多卡片";
+"premium.offer.notes" = "用 AI 將筆記變成字卡";
 "premium.offer.lecture" = "把下一堂課的內容做成卡片";
 "premium.offer.allStyles" = "所有樣式";
 "premium.offer.messageLimit.one" = "每月可傳送一則 AI 訊息";
@@ -1135,11 +1140,12 @@
 "premium.apple.monthlyPrice" = "每月 %@";
 "premium.apple.annualPrice" = "每年 %@";
 "premium.apple.monthlyEquivalent" = "平均每月約 %@";
-"premium.apple.annualSavings" = "與按月付款 12 次相比，可省下 %@。";
+"premium.apple.annualSavings" = "省下 %@";
 "premium.apple.chargeToday" = "今天將收取 %@。";
 "premium.apple.renewsOn" = "將於 %@ 續訂。";
 "premium.apple.trialTerms" = "免費試用 %1$@，之後自 %3$@ 起每月收取 %2$@。";
-"premium.apple.annualTrialTerms" = "免費試用 %1$@，之後自 %3$@ 起每年收取 %2$@。";
+"premium.apple.trialToday" = "今天起免費 7 天";
+"premium.apple.cancelBefore" = "請至少在試用期結束前 24 小時取消訂閱，以免扣款。";
 "premium.apple.termsChanged" = "方案內容已變更。購買前請確認最新價格和條款。";
 "premium.apple.noPurchases" = "沒有可回復的購買項目。";
 "premium.apple.stylesUnavailable" = "App Store 目前未提供樣式的永久購買選項。";

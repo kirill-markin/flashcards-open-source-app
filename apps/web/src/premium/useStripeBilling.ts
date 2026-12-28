@@ -203,7 +203,7 @@ type CheckoutReplacement = Readonly<{
   intentId: string | null; attemptId: string; pendingProduct: StripeProduct; product: StripeProduct; offer: StripeReservedOffer | null;
   trialDays: 0 | 7 | null; sessionId: string | null;
 }>;
-type VerifiedPrices = Readonly<{ offer: "all" | StripeProduct | null; reservation: boolean }>;
+type VerifiedPrices = Readonly<{ offer: "all" | StripeProduct | null; period?: PremiumPeriod; reservation: boolean }>;
 const allPricesVerified: VerifiedPrices = { offer: "all", reservation: true };
 const noPricesVerified: VerifiedPrices = { offer: null, reservation: false };
 type StripeQuote = Readonly<{
@@ -214,7 +214,7 @@ type StripeQuote = Readonly<{
 // Refreshing catalog prices does not invalidate an independently frozen Checkout.
 function invalidateOffer(saved: StripeQuote | null): StripeQuote | null {
   return saved === null || saved.verifiedPrices.offer === null ? saved
-    : { ...saved, verifiedPrices: { ...saved.verifiedPrices, offer: null } };
+    : { ...saved, verifiedPrices: { offer: null, reservation: saved.verifiedPrices.reservation } };
 }
 
 export type DisplayedStripePrice = Readonly<{
@@ -246,7 +246,9 @@ export type StripeBilling = Readonly<{
   recoveries: ReadonlyArray<CheckoutRecovery>;
   confirmRecovery: (recovery: CheckoutRecovery) => Promise<void>;
   dismissCheckout: (intent: StripeIntent) => Promise<void>;
-  retryCheckout: Readonly<{ product: StripeProduct; intent: StripeIntent; preview: StylePreview | null; run: () => Promise<void> }> | null;
+  retryCheckout: Readonly<{
+    product: StripeProduct; action: CheckoutAction["type"]; intent: StripeIntent; preview: StylePreview | null; run: () => Promise<void>;
+  }> | null;
   requote: (attemptId: string, product?: StripeProduct, choice?: PendingChoice) => Promise<void>;
   resumeCheckout: (attempt: StripePendingCheckout, choice?: PendingChoice) => Promise<void>;
   continueAfterSignIn: (token: string | null, confirm: (intent: StripeIntent | null) => void, onRead: () => void) => Promise<void>;
@@ -683,7 +685,9 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
     if (action.type !== "resume") {
       // Requoting can expire the old Checkout even if creating its replacement fails.
       setQuote((saved) => saved === null ? null : {
-        ...saved, verifiedPrices: { offer: product, reservation: action.type !== "requote" && saved.verifiedPrices.reservation },
+        ...saved, verifiedPrices: {
+          offer: product, period: pricePeriod(intent.price), reservation: action.type !== "requote" && saved.verifiedPrices.reservation,
+        },
       });
     }
     // A guest return URL can disappear during the POST. Validate the frozen selection while it still owns the page.
@@ -1060,7 +1064,7 @@ export function useAccountStripeBilling(consumePendingOfferContinuation: (contin
 
   const retryCheckout = retry === null || error === null || (retry.intent.product === "premium"
     && retry.action.type !== "resume" && pricePeriod(retry.intent.price) !== period) ? null : {
-    product: retry.intent.product, intent: retry.intent,
+    product: retry.intent.product, action: retry.action.type, intent: retry.intent,
     preview: retry.preview, run: () => runCheckout("confirming", async (identity, entry) => {
     const { intent, action } = retry;
     if (!isRegistered || identity.userId !== intent.userId || intent.intentId === null || !isCurrentStripeIntent(intent)

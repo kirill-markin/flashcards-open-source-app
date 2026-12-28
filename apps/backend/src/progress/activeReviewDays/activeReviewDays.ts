@@ -1,5 +1,6 @@
 import type { DatabaseExecutor } from "../../database";
 import {
+  createTimeZoneLocalDateFormatter,
   formatDateAsTimeZoneLocalDate,
   requireIanaTimeZone,
 } from "../timeZone";
@@ -72,7 +73,9 @@ function normalizeLocalDateFromQuery(value: string): string {
   return value;
 }
 
-function selectReviewTimeZone(input: ReviewActiveDayWriteInput): SelectedReviewTimeZone | null {
+function selectReviewTimeZone(
+  input: Pick<ReviewActiveDayWriteInput, "reviewedTimeZone" | "fallbackProgressTimeZone">,
+): SelectedReviewTimeZone | null {
   if (input.reviewedTimeZone !== null) {
     return {
       timeZone: requireIanaTimeZone(input.reviewedTimeZone, "reviewedTimeZone"),
@@ -119,6 +122,100 @@ async function updateReviewEventReviewTimeZoneInExecutor(
   }
 }
 
+const insertActiveReviewDaysSql = [
+  "INSERT INTO progress.user_active_review_days",
+  "(",
+  "reviewed_by_user_id, local_date, review_count, practice_count, first_reviewed_at_client,",
+  "last_reviewed_at_client, time_zone, time_zone_source",
+  ")",
+].join(" ");
+
+const updateActiveReviewDaysSql = [
+  "ON CONFLICT (reviewed_by_user_id, local_date) DO UPDATE",
+  "SET",
+  "review_count = progress.user_active_review_days.review_count + EXCLUDED.review_count,",
+  "practice_count = progress.user_active_review_days.practice_count + EXCLUDED.practice_count,",
+  "first_reviewed_at_client = LEAST(progress.user_active_review_days.first_reviewed_at_client, EXCLUDED.first_reviewed_at_client),",
+  "last_reviewed_at_client = GREATEST(progress.user_active_review_days.last_reviewed_at_client, EXCLUDED.last_reviewed_at_client),",
+  "time_zone = CASE",
+  "WHEN EXCLUDED.first_reviewed_at_client < progress.user_active_review_days.first_reviewed_at_client THEN EXCLUDED.time_zone",
+  "ELSE progress.user_active_review_days.time_zone",
+  "END,",
+  "time_zone_source = CASE",
+  "WHEN EXCLUDED.first_reviewed_at_client < progress.user_active_review_days.first_reviewed_at_client THEN EXCLUDED.time_zone_source",
+  "ELSE progress.user_active_review_days.time_zone_source",
+  "END,",
+  "updated_at = now()",
+].join(" ");
+
+export async function storeActiveReviewDaysForReviewEventsInExecutor(
+  executor: DatabaseExecutor,
+  reviewedByUserId: string,
+  fallbackProgressTimeZone: string | null,
+  events: ReadonlyArray<Readonly<{
+    reviewEventId: string;
+    reviewedAtClient: string;
+    reviewedTimeZone?: string;
+  }>>,
+): Promise<void> {
+  // The null key is the user's fallback, even when a client supplied the same zone.
+  const zones = new Map<string | null, SelectedReviewTimeZone & { formatDate: (value: Date) => string }>();
+  const dates = events.flatMap((event) => {
+    const reviewedTimeZone = event.reviewedTimeZone ?? null;
+    let zone = zones.get(reviewedTimeZone);
+    if (zone === undefined) {
+      const selected = selectReviewTimeZone({ reviewedTimeZone, fallbackProgressTimeZone });
+      if (selected === null) {
+        return [];
+      }
+      zone = { ...selected, formatDate: createTimeZoneLocalDateFormatter(selected.timeZone) };
+      zones.set(reviewedTimeZone, zone);
+    }
+    const reviewedAt = parseReviewedAtClient(event.reviewedAtClient, event.reviewEventId);
+    return [{
+      review_event_id: event.reviewEventId,
+      local_date: zone.formatDate(reviewedAt),
+      time_zone: zone.timeZone,
+      time_zone_source: zone.source,
+    }];
+  });
+  if (dates.length === 0) {
+    return;
+  }
+
+  // Group before the upsert so each day is locked once. For equal times keep the first append.
+  const result = await executor.query<{ review_event_id: string }>(
+    `WITH updated_reviews AS (
+       UPDATE content.review_events AS event
+       SET reviewed_time_zone = dates.time_zone, reviewed_local_date = dates.local_date,
+         reviewed_time_zone_source = dates.time_zone_source
+       FROM jsonb_to_recordset($2::jsonb) AS dates(
+         review_event_id uuid, local_date date, time_zone text, time_zone_source text
+       )
+       WHERE event.review_event_id = dates.review_event_id AND event.reviewed_by_user_id = $1
+       RETURNING event.review_event_id, event.review_sequence, event.reviewed_by_user_id, event.reviewed_at_client,
+         event.reviewed_local_date, event.reviewed_time_zone, event.reviewed_time_zone_source
+     ), written_days AS (
+       ${insertActiveReviewDaysSql}
+       SELECT reviewed_by_user_id, reviewed_local_date, count(*)::int, 0,
+         min(reviewed_at_client), max(reviewed_at_client),
+         (array_agg(reviewed_time_zone ORDER BY reviewed_at_client, review_sequence))[1],
+         (array_agg(reviewed_time_zone_source ORDER BY reviewed_at_client, review_sequence))[1]
+       FROM updated_reviews
+       GROUP BY reviewed_by_user_id, reviewed_local_date
+       ORDER BY reviewed_by_user_id, reviewed_local_date
+       ${updateActiveReviewDaysSql}
+     )
+     SELECT review_event_id FROM updated_reviews`,
+    [reviewedByUserId, JSON.stringify(dates)],
+  );
+  if (result.rows.length !== dates.length) {
+    const updated = new Set(result.rows.map((row) => row.review_event_id));
+    const missing = dates.find((date) => !updated.has(date.review_event_id));
+    throw new Error(`Review event timezone update did not return a row for reviewEventId=${missing?.review_event_id}`);
+  }
+}
+
 export async function upsertUserActiveReviewDayInExecutor(
   executor: DatabaseExecutor,
   input: Readonly<{
@@ -131,27 +228,9 @@ export async function upsertUserActiveReviewDayInExecutor(
 ): Promise<void> {
   await executor.query(
     [
-      "INSERT INTO progress.user_active_review_days",
-      "(",
-      "reviewed_by_user_id, local_date, review_count, practice_count, first_reviewed_at_client,",
-      "last_reviewed_at_client, time_zone, time_zone_source",
-      ")",
+      insertActiveReviewDaysSql,
       "VALUES ($1, $2::date, $6, $7, $3, $3, $4, $5)",
-      "ON CONFLICT (reviewed_by_user_id, local_date) DO UPDATE",
-      "SET",
-      "review_count = progress.user_active_review_days.review_count + EXCLUDED.review_count,",
-      "practice_count = progress.user_active_review_days.practice_count + EXCLUDED.practice_count,",
-      "first_reviewed_at_client = LEAST(progress.user_active_review_days.first_reviewed_at_client, EXCLUDED.first_reviewed_at_client),",
-      "last_reviewed_at_client = GREATEST(progress.user_active_review_days.last_reviewed_at_client, EXCLUDED.last_reviewed_at_client),",
-      "time_zone = CASE",
-      "WHEN EXCLUDED.first_reviewed_at_client < progress.user_active_review_days.first_reviewed_at_client THEN EXCLUDED.time_zone",
-      "ELSE progress.user_active_review_days.time_zone",
-      "END,",
-      "time_zone_source = CASE",
-      "WHEN EXCLUDED.first_reviewed_at_client < progress.user_active_review_days.first_reviewed_at_client THEN EXCLUDED.time_zone_source",
-      "ELSE progress.user_active_review_days.time_zone_source",
-      "END,",
-      "updated_at = now()",
+      updateActiveReviewDaysSql,
     ].join(" "),
     [
       input.userId,

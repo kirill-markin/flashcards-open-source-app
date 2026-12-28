@@ -121,6 +121,37 @@ export async function insertSyncChange(
   return toNumber(row.change_id);
 }
 
+export async function insertCardSyncChangesInExecutor(
+  executor: DatabaseExecutor,
+  lock: HotChangeWriteLock,
+  cards: ReadonlyArray<Readonly<{
+    cardId: string;
+    lastModifiedByReplicaId: string;
+    lastOperationId: string;
+    clientUpdatedAt: string;
+  }>>,
+): Promise<void> {
+  if (cards.length === 0) return;
+
+  const result = await executor.query(
+    `INSERT INTO sync.hot_changes (workspace_id, entity_type, entity_id, action, replica_id, operation_id, client_updated_at)
+     SELECT $1, 'card', card_id, 'upsert', replica_id, operation_id, client_updated_at
+     FROM unnest($2::text[], $3::uuid[], $4::text[], $5::timestamptz[])
+       WITH ORDINALITY AS changes(card_id, replica_id, operation_id, client_updated_at, position)
+     ORDER BY position`,
+    [
+      lock.workspaceId,
+      cards.map((card) => card.cardId),
+      cards.map((card) => card.lastModifiedByReplicaId),
+      cards.map((card) => card.lastOperationId),
+      cards.map((card) => normalizeIsoTimestamp(card.clientUpdatedAt, "clientUpdatedAt")),
+    ],
+  );
+  if (result.rowCount !== cards.length) {
+    throw new Error(`Expected ${cards.length} card sync changes for ${lock.workspaceId}, wrote ${result.rowCount}`);
+  }
+}
+
 /**
  * Loads the latest hot-state cursor that currently represents one mutable sync
  * root. Callers use this when an incoming LWW mutation loses so the push ACK

@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "உங்கள் கணக்கு கிளவுடுடன் ஒத்திசைகிறது.";
 "settings.account.cloudSignIn.sync.message" = "உங்கள் கணக்கு ஒத்திசைக்கப்படும்போது Nibomo-ஐத் திறந்து வைத்திருங்கள். இதற்குப் பொதுவாகச் சில நிமிடங்கள் ஆகும்.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "கிளவுட் ஒத்திசைவு";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "விருந்தினராகச் செய்த மாற்றங்கள் ஒத்திசைக்கப்படுகின்றன…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "விருந்தினர் தரவு உங்கள் கணக்கிற்கு மாற்றப்படுகிறது…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "உங்கள் பணியிடம் ஏற்றப்படுகிறது…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "பணியிடங்களை ஏற்றுகிறது…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "உள்நுழைவு வெற்றி. செயலி இப்போது கிளவுட் பணியிடப் படியை ஏற்றுகிறது.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "மீட்டெடுத்த பணியிடத்தைத் தயாரிக்கிறது...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "செயலி ஐகானை மாற்றுவது Premium உடன் கிடைக்கும். Premium செயலில் இருக்கும்போது சேமித்த ஐகான் திரும்ப வரும்.";
 "settings.appIcon.systemAlertNote" = "ஒவ்வொரு ஐகான் மாற்றத்தையும் iOS ஓர் எச்சரிக்கை மூலம் உறுதிப்படுத்தும்.";
 
-"premium.apple.monthlyProduct" = "%@ · மாதாந்திரம்";
-"premium.apple.annualProduct" = "%@ · வருடாந்திரம்";
+"premium.apple.monthly" = "மாதாந்திரம்";
+"premium.apple.annual" = "வருடாந்திரம்";
 "premium.apple.renewal" = "தானாகப் புதுப்பிக்கப்படும். App Store சந்தாக்களில் நிர்வகிக்கலாம் அல்லது ரத்துசெய்யலாம்.";
 "premium.apple.trial" = "%@ இலவசம், பிறகு";
 "premium.apple.loadFailed" = "App Store சலுகையை ஏற்ற முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயலவும்.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "இந்தத் தோற்றத்தைத் தக்கவை";
 "premium.preview.remaining" = "பாணி முன்னோட்டத்தில் மீதமுள்ள நேரம்: %@";
 "premium.offer.continueFree" = "இலவசமாகத் தொடரவும்";
+"premium.styles.previewOnly" = "முன்னோட்டம் மட்டும்";
+"premium.styles.once" = "ஒருமுறை மட்டும் %@";
 "premium.styles.title" = "பாணிகள் நிரந்தரமாக";
 "premium.styles.only" = "பாணிகள் மட்டும் நிரந்தரமாக";
 "premium.styles.buy" = "%@ செலுத்தி அனைத்துப் பாணிகளையும் நிரந்தரமாக வாங்கவும்";
 "premium.styles.terms" = "ஒரு முறை மட்டும் பணம் செலுத்தினால் போதும். AI செய்திகளுக்கான வரம்பு மாறாது.";
 "premium.styles.included" = "Premium சந்தா செயலில் உள்ள வரை அனைத்துப் பாணிகளையும் பயன்படுத்தலாம்.";
 "premium.styles.selection" = "நீங்கள் தேர்ந்தெடுத்த பாணிகள்";
-"premium.offer.notes" = "உங்கள் குறிப்புகளிலிருந்து மேலும் அட்டைகளை உருவாக்குங்கள்";
+"premium.offer.notes" = "AI மூலம் குறிப்புகளை ஃபிளாஷ்கார்டுகளாக மாற்றுங்கள்";
 "premium.offer.lecture" = "அடுத்த விரிவுரையை அட்டைகளாக மாற்றுங்கள்";
 "premium.offer.allStyles" = "அனைத்துப் பாணிகளும்";
 "premium.offer.messageLimit.one" = "மாதம் ஒரு AI செய்தி";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "மாதம் %@";
 "premium.apple.annualPrice" = "ஆண்டுக்கு %@";
 "premium.apple.monthlyEquivalent" = "மாதத்திற்கு சுமார் %@";
-"premium.apple.annualSavings" = "மாதக் கட்டணத்தை 12 முறை செலுத்துவதை விட %@ சேமிக்கலாம்.";
+"premium.apple.annualSavings" = "%@ சேமிக்கவும்";
 "premium.apple.chargeToday" = "இன்று உங்களிடம் %@ வசூலிக்கப்படும்.";
 "premium.apple.renewsOn" = "சந்தா புதுப்பிக்கப்படும் தேதி: %@.";
 "premium.apple.trialTerms" = "%1$@ இலவசம். அதன் பிறகு %3$@ முதல் மாதம் %2$@.";
-"premium.apple.annualTrialTerms" = "%1$@ இலவசம். அதன் பிறகு %3$@ முதல் ஆண்டுக்கு %2$@.";
+"premium.apple.trialToday" = "இன்று · 7 நாட்கள் இலவசம்";
+"premium.apple.cancelBefore" = "கட்டணத்தைத் தவிர்க்க, சோதனைக் காலம் முடிவதற்குக் குறைந்தது 24 மணிநேரத்திற்கு முன் சந்தாவை ரத்துசெய்யவும்.";
 "premium.apple.termsChanged" = "சலுகை மாறிவிட்டது. வாங்குவதற்கு முன் தற்போதைய விலையையும் விதிமுறைகளையும் சரிபார்க்கவும்.";
 "premium.apple.noPurchases" = "மீட்டெடுக்கக் கொள்முதல்கள் எதுவும் இல்லை.";
 "premium.apple.stylesUnavailable" = "App Store இல் பாணிகளை நிரந்தரமாக வாங்கும் வசதி கிடைக்கவில்லை.";

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
-  appendReviewEventSnapshotInExecutor,
   getInvalidFsrsStateReason,
-  upsertCardSnapshotInExecutor,
   type CardMutationMetadata,
   type CardSnapshotInput,
   type ReviewEvent,
 } from "../../cards";
+import { transferCardSnapshotBatchInExecutor } from "../../cards/snapshotWrites";
+import { projectTransferredReviewsInExecutor } from "../../cards/review/reviews";
 import { createCurrentUserPublicProfileResolver } from "../../community/reviewActivityFacts";
 import {
   applyWorkspaceDatabaseScopeInExecutor,
@@ -68,6 +68,7 @@ import type {
   GuestUpgradeSelectionType,
 } from "../types";
 import { toIsoString } from "../shared";
+import { insertGuestReviewBatchInExecutor } from "./reviewEvents";
 
 type GuestMergeWriteInput = Readonly<{
   entityType: SyncConflictEntityType;
@@ -623,47 +624,41 @@ async function mergeCardsIntoTargetInExecutor(
     workspaceId: targetWorkspaceId,
   });
 
-  const mergedCardIds = new Set<string>();
-  for (const card of cards) {
-    const targetReplicaId = requireMappedReplicaId(replicaIdMap, card.lastModifiedByReplicaId);
-    const wasWritten = await writeGuestEntityIntoTargetInExecutor({
-      entityType: "card",
-      entityId: card.cardId,
-      sourceGuestWorkspaceId,
-      targetWorkspaceId,
-      supportsDroppedEntities,
-      write: async (): Promise<boolean> => {
-        await upsertCardSnapshotInExecutor(
-          executor,
-          targetWorkspaceId,
-          repairGuestCardSnapshotInput(
-            targetWorkspaceId,
-            createCardSnapshotInput(card),
-          ),
-          createGuestMutationMetadata(
-            card.snapshotLwwAt ?? card.clientUpdatedAt,
-            targetReplicaId,
-            card.lastOperationId,
-          ),
-          {
-            transferredVersion: {
-              publishedAt: toIsoString(card.clientUpdatedAt),
-              statusLww: card.statusLww === null ? null : {
-                ...card.statusLww,
-                lastModifiedByReplicaId: requireMappedReplicaId(replicaIdMap, card.statusLww.lastModifiedByReplicaId),
-              },
-            },
-          },
-        );
-        return true;
-      },
-    });
-    if (wasWritten) {
-      mergedCardIds.add(card.cardId);
-      continue;
-    }
+  const mergedCardIds = new Set(cards.map((card) => card.cardId));
+  if (cards.length === 0) return mergedCardIds;
 
-    recordDroppedGuestMergeEntity(droppedEntities, "card", card.cardId);
+  const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, targetWorkspaceId);
+  const batchSize = 500;
+  for (let offset = 0; offset < cards.length; offset += batchSize) {
+    const transfers = cards.slice(offset, offset + batchSize).map((card) => ({
+      input: repairGuestCardSnapshotInput(targetWorkspaceId, createCardSnapshotInput(card)),
+      metadata: createGuestMutationMetadata(
+        card.snapshotLwwAt ?? card.clientUpdatedAt,
+        requireMappedReplicaId(replicaIdMap, card.lastModifiedByReplicaId),
+        card.lastOperationId,
+      ),
+      transferredVersion: {
+        publishedAt: toIsoString(card.clientUpdatedAt),
+        statusLww: card.statusLww === null ? null : {
+          ...card.statusLww,
+          lastModifiedByReplicaId: requireMappedReplicaId(replicaIdMap, card.statusLww.lastModifiedByReplicaId),
+        },
+      },
+    }));
+    await transferCardSnapshotBatchInExecutor(executor, lock, transfers, async (cardId, write) => {
+      const wasWritten = await writeGuestEntityIntoTargetInExecutor({
+        entityType: "card",
+        entityId: cardId,
+        sourceGuestWorkspaceId,
+        targetWorkspaceId,
+        supportsDroppedEntities,
+        write,
+      });
+      if (!wasWritten) {
+        mergedCardIds.delete(cardId);
+        recordDroppedGuestMergeEntity(droppedEntities, "card", cardId);
+      }
+    });
   }
 
   return mergedCardIds;
@@ -728,74 +723,46 @@ async function mergeReviewEventsIntoTargetInExecutor(
     userId: targetUserId,
     workspaceId: targetWorkspaceId,
   });
-  // Re-inserted events are owned by the target; resolve its public profile once.
   const resolveReviewedBy = createCurrentUserPublicProfileResolver(executor);
+  const batchSize = 1_000;
+  for (let offset = 0; offset < reviewEvents.length; offset += batchSize) {
+    const batch = reviewEvents.slice(offset, offset + batchSize);
+    const candidates = batch.filter((event) => mergedCardIds.has(event.cardId)).map((event) =>
+      createReviewEventSnapshot(targetWorkspaceId, event, requireMappedReplicaId(replicaIdMap, event.replicaId)),
+    );
+    const { inserted, conflicts } = await insertGuestReviewBatchInExecutor(executor, targetWorkspaceId, candidates);
 
-  for (const reviewEvent of reviewEvents) {
-    if (!mergedCardIds.has(reviewEvent.cardId)) {
-      if (!supportsDroppedEntities) {
-        throw createGuestMergeDroppedReviewEventUnsupportedError(
-          reviewEvent.reviewEventId,
-          reviewEvent.cardId,
-        );
+    // Report missing cards and both uniqueness conflicts in the original history order.
+    for (const { reviewEventId, cardId } of batch) {
+      const conflict = conflicts.get(reviewEventId);
+      if (!mergedCardIds.has(cardId)) {
+        if (!supportsDroppedEntities) {
+          throw createGuestMergeDroppedReviewEventUnsupportedError(reviewEventId, cardId);
+        }
+        logGuestMergeDroppedReviewEventForMissingCard(reviewEventId, cardId, sourceGuestWorkspaceId, targetWorkspaceId);
+      } else if (conflict === undefined) {
+        continue;
+      } else if (conflict.conflicting_workspace_id !== null) {
+        const owner = conflict.conflicting_workspace_id;
+        if (owner === sourceGuestWorkspaceId) {
+          throw createGuestMergeSourceCleanupInvariantError("review_event", reviewEventId, sourceGuestWorkspaceId);
+        }
+        if (!supportsDroppedEntities) {
+          throw createGuestMergeDroppedEntitiesUnsupportedError("review_event", reviewEventId, owner);
+        }
+        logGuestMergeDroppedEntity("review_event", reviewEventId, sourceGuestWorkspaceId, targetWorkspaceId, owner);
+      } else if (conflict.stored_review_event_id === null) {
+        throw new Error(`Review event insert deduped but no stored review event was found for ${reviewEventId}`);
+      } else if (conflict.stored_review_event_id === reviewEventId) {
+        continue;
+      } else if (!supportsDroppedEntities) {
+        throw createGuestMergeDedupedReviewEventUnsupportedError(reviewEventId, conflict.stored_review_event_id);
       }
-
-      logGuestMergeDroppedReviewEventForMissingCard(
-        reviewEvent.reviewEventId,
-        reviewEvent.cardId,
-        sourceGuestWorkspaceId,
-        targetWorkspaceId,
-      );
-      recordDroppedGuestMergeEntity(
-        droppedEntities,
-        "review_event",
-        reviewEvent.reviewEventId,
-      );
-      continue;
+      recordDroppedGuestMergeEntity(droppedEntities, "review_event", reviewEventId);
     }
 
-    const targetReplicaId = requireMappedReplicaId(replicaIdMap, reviewEvent.replicaId);
-    const wasWritten = await writeGuestEntityIntoTargetInExecutor({
-      entityType: "review_event",
-      entityId: reviewEvent.reviewEventId,
-      sourceGuestWorkspaceId,
-      targetWorkspaceId,
-      supportsDroppedEntities,
-      write: async (): Promise<boolean> => {
-        const result = await appendReviewEventSnapshotInExecutor(
-          executor,
-          targetWorkspaceId,
-          createReviewEventSnapshot(targetWorkspaceId, reviewEvent, targetReplicaId),
-          reviewEvent.reviewEventId,
-          resolveReviewedBy,
-          // reviewedAtServer is copied out of the guest's own content.review_events row, which is
-          // not the same as the backend having stamped it: a guest may sync through
-          // POST /workspaces/:id/sync/review-history/import, which stores an unbounded
-          // reviewedAtServer straight from the request body, so this column can be a device claim.
-          // It is also legitimately old, so the merge preserves it rather than restamping it and
-          // lets the producer cap it at its own clock instead.
-          "stored_unverified",
-        );
-        if (result.reviewEvent.reviewEventId === reviewEvent.reviewEventId) {
-          return true;
-        }
-
-        if (!supportsDroppedEntities) {
-          throw createGuestMergeDedupedReviewEventUnsupportedError(
-            reviewEvent.reviewEventId,
-            result.reviewEvent.reviewEventId,
-          );
-        }
-
-        return false;
-      },
-    });
-    if (!wasWritten) {
-      recordDroppedGuestMergeEntity(
-        droppedEntities,
-        "review_event",
-        reviewEvent.reviewEventId,
-      );
+    if (inserted.length > 0) {
+      await projectTransferredReviewsInExecutor(executor, await resolveReviewedBy(), inserted);
     }
   }
 }

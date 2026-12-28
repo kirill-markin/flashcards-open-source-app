@@ -1,10 +1,11 @@
 import { Hono } from "hono";
-import { authenticateRequest, type AuthResult } from "../../auth";
+import { authenticateRequest, tryAuthenticateGuestTransfer, type AuthRequest, type AuthResult } from "../../auth";
 import {
   enforceAllowedBrowserOrigin,
   enforceSessionCsrfProtection,
   extractRequestAuthInputs,
 } from "../../auth/requestSecurity";
+import { completeGuestUpgradeInBackground, guestTransferPending } from "../background";
 import {
   completeBrowserGuestUpgrade,
   prepareBrowserGuestUpgrade,
@@ -19,10 +20,11 @@ import {
 } from "../../server/requestParsing";
 import { HttpError } from "../../shared/errors";
 
-async function authenticateBrowserUpgrade(
+async function authenticateBrowserUpgrade<Auth extends AuthResult | null>(
   request: Request,
   allowedOrigins: ReadonlyArray<string>,
-): Promise<Readonly<{ auth: AuthResult; guestToken: string }>> {
+  authenticate: (request: AuthRequest) => Promise<Auth>,
+): Promise<Readonly<{ auth: Auth; guestToken: string }>> {
   const inputs = extractRequestAuthInputs(request);
   enforceAllowedBrowserOrigin(inputs, allowedOrigins, "Origin is not allowed for browser guest conversion");
   if (inputs.authorizationHeader !== undefined) {
@@ -32,11 +34,11 @@ async function authenticateBrowserUpgrade(
     throw new HttpError(401, "Sign in before converting the browser guest.", "BROWSER_SESSION_REQUIRED");
   }
   await enforceSessionCsrfProtection(request.method, inputs, allowedOrigins);
-  const auth = await authenticateRequest({
+  const auth = await authenticate({
     authorizationHeader: undefined,
     sessionToken: inputs.sessionToken,
   });
-  if (auth.transport !== "session") {
+  if (auth !== null && auth.transport !== "session") {
     throw new HttpError(401, "Sign in before converting the browser guest.", "BROWSER_SESSION_REQUIRED");
   }
   if (inputs.guestSessionToken === undefined) {
@@ -74,7 +76,7 @@ function assertCookieOnlyBody(body: Readonly<Record<string, unknown>>): void {
 export function createBrowserGuestUpgradeRoutes(allowedOrigins: ReadonlyArray<string>): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.post("/guest-auth/browser/upgrade/prepare", async (context) => {
-    const { auth, guestToken } = await authenticateBrowserUpgrade(context.req.raw, allowedOrigins);
+    const { auth, guestToken } = await authenticateBrowserUpgrade(context.req.raw, allowedOrigins, authenticateRequest);
     const body = expectRecord(await parseJsonBody(context.req.raw));
     assertCookieOnlyBody(body);
     const drained = expectBoolean(body.guestWorkspaceSyncedAndOutboxDrained, "guestWorkspaceSyncedAndOutboxDrained");
@@ -86,17 +88,26 @@ export function createBrowserGuestUpgradeRoutes(allowedOrigins: ReadonlyArray<st
   });
 
   app.post("/guest-auth/browser/upgrade/complete", async (context) => {
-    const { auth, guestToken } = await authenticateBrowserUpgrade(context.req.raw, allowedOrigins);
     const body = expectRecord(await parseJsonBody(context.req.raw));
+    const supportsBackgroundTransfer = body.supportsBackgroundTransfer !== undefined
+      && expectBoolean(body.supportsBackgroundTransfer, "supportsBackgroundTransfer");
+    const { auth, guestToken } = await authenticateBrowserUpgrade(
+      context.req.raw, allowedOrigins, supportsBackgroundTransfer ? tryAuthenticateGuestTransfer : authenticateRequest,
+    );
     assertCookieOnlyBody(body);
     const selection = parseBrowserUpgradeSelection(body.selection);
-    const result = await completeBrowserGuestUpgrade(guestToken, auth.subjectUserId, selection, {
+    const capabilities = {
       guestWorkspaceSyncedAndOutboxDrained: expectBoolean(
         body.guestWorkspaceSyncedAndOutboxDrained, "guestWorkspaceSyncedAndOutboxDrained",
       ),
       requiresGuestWorkspaceSyncedAndOutboxDrained: true,
       supportsDroppedEntities: expectBoolean(body.supportsDroppedEntities, "supportsDroppedEntities"),
-    });
+    };
+    if (auth === null) return context.json(guestTransferPending, 202);
+    const result = supportsBackgroundTransfer
+      ? await completeGuestUpgradeInBackground(guestToken, auth.subjectUserId, selection, capabilities, "browser")
+      : await completeBrowserGuestUpgrade(guestToken, auth.subjectUserId, selection, capabilities);
+    if ("status" in result) return context.json(result, 202);
     return context.json({
       workspace: result.workspace,
       ...(result.droppedEntities === undefined ? {} : { droppedEntities: result.droppedEntities }),

@@ -6,9 +6,9 @@ import com.flashcardsopensourceapp.data.local.model.media.ManagedMediaReferenceS
 import com.flashcardsopensourceapp.data.local.model.media.MediaTransferStatus
 import com.flashcardsopensourceapp.data.local.model.media.OfflineMediaFailure
 import com.flashcardsopensourceapp.data.local.model.media.normalizeMediaSha256
-import com.flashcardsopensourceapp.data.local.repository.review.LocalReviewRepository
 import com.flashcardsopensourceapp.data.local.repository.review.MediaDownloadOwner
 import com.flashcardsopensourceapp.data.local.repository.review.MediaFileState
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewMediaCache
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal data class OfflineFile(val sha: String, val size: Long)
@@ -150,7 +150,7 @@ internal class OfflineMediaInventory(
 internal suspend fun inspectOfflineMedia(
     index: OfflineMediaIndex,
     owner: MediaDownloadOwner,
-    review: LocalReviewRepository,
+    mediaCache: ReviewMediaCache,
     attempts: List<MediaTransferQueueEntity>
 ): OfflineMediaInventory {
     val unresolved = mutableListOf<OfflineMediaFailure>()
@@ -180,7 +180,7 @@ internal suspend fun inspectOfflineMedia(
     val inventory = OfflineMediaInventory(index, owner, files, unresolved, mutableMapOf())
     val previous = attempts.associateBy { it.mediaAssetId }
     for ((file, assets) in files) {
-        val state = review.inspectMediaFile(assets.first())
+        val state = mediaCache.inspectMediaFile(assets.first())
         if (state == MediaFileState.VERIFIED) {
             inventory.mark(file, true, null)
             continue

@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Jūsų paskyra sinchronizuojama su debesija.";
 "settings.account.cloudSignIn.sync.message" = "Palikite Nibomo atidarytą, kol jūsų paskyra sinchronizuojama. Paprastai tai užtrunka kelias minutes.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Debesijos sinchronizavimas";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Sinchronizuojami svečio režimu atlikti pakeitimai…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Svečio duomenys perkeliami į jūsų paskyrą…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Įkeliama jūsų darbo sritis…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Darbo sritys įkeliamos…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Prisijungėte sėkmingai. Programėlė dabar įkelia debesijos darbo srities pasirinkimo veiksmą.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Atkuriama darbo sritis ruošiama...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Programėlės piktogramos keitimas pasiekiamas su Premium. Išsaugota piktograma grįžta, kai Premium aktyvus.";
 "settings.appIcon.systemAlertNote" = "iOS kiekvieną piktogramos pakeitimą patvirtina pranešimu.";
 
-"premium.apple.monthlyProduct" = "%@ · Kas mėnesį";
-"premium.apple.annualProduct" = "%@ · Kasmet";
+"premium.apple.monthly" = "Kas mėnesį";
+"premium.apple.annual" = "Kasmet";
 "premium.apple.renewal" = "Automatinis atnaujinimas. Tvarkykite arba atšaukite App Store prenumeratose.";
 "premium.apple.trial" = "%@ nemokamai, tada";
 "premium.apple.loadFailed" = "Nepavyko įkelti App Store pasiūlymo. Patikrinkite ryšį ir bandykite dar kartą.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Palikti šią išvaizdą";
 "premium.preview.remaining" = "Iki stilių peržiūros pabaigos liko %@";
 "premium.offer.continueFree" = "Tęsti nemokamai";
+"premium.styles.previewOnly" = "Tik peržiūra";
+"premium.styles.once" = "%@ vieną kartą";
 "premium.styles.title" = "Stiliai visam laikui";
 "premium.styles.only" = "Tik stiliai visam laikui";
 "premium.styles.buy" = "Pirkti stilius visam laikui už %@";
 "premium.styles.terms" = "Vienkartinis mokėjimas. DI žinučių limitas nesikeis.";
 "premium.styles.included" = "Visi stiliai įtraukti, kol galioja „Premium“ prenumerata.";
 "premium.styles.selection" = "Jūsų pasirinkti stiliai";
-"premium.offer.notes" = "Sukurkite daugiau kortelių iš savo užrašų";
+"premium.offer.notes" = "Su DI paverskite užrašus kortelėmis";
 "premium.offer.lecture" = "Paverskite kitą paskaitą kortelėmis";
 "premium.offer.allStyles" = "Visi stiliai";
 "premium.offer.messageLimit.one" = "Viena DI žinutė per mėnesį";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ per mėnesį";
 "premium.apple.annualPrice" = "%@ per metus";
 "premium.apple.monthlyEquivalent" = "Apie %@ per mėnesį";
-"premium.apple.annualSavings" = "Palyginti su 12 mėnesinių įmokų, sutaupysite %@.";
+"premium.apple.annualSavings" = "Sutaupykite %@";
 "premium.apple.chargeToday" = "Šiandien mokėsite %@.";
 "premium.apple.renewsOn" = "Prenumerata bus pratęsta %@";
 "premium.apple.trialTerms" = "%1$@ nemokamai, vėliau nuo %3$@ – %2$@ per mėnesį.";
-"premium.apple.annualTrialTerms" = "%1$@ nemokamai, vėliau nuo %3$@ – %2$@ per metus.";
+"premium.apple.trialToday" = "Šiandien · 7 dienos nemokamai";
+"premium.apple.cancelBefore" = "Jei nenorite mokėti, atšaukite prenumeratą likus bent 24 valandoms iki bandomojo laikotarpio pabaigos.";
 "premium.apple.termsChanged" = "Pasiūlymas pasikeitė. Prieš pirkdami patikrinkite dabartinę kainą ir sąlygas.";
 "premium.apple.noPurchases" = "Nėra pirkinių, kuriuos būtų galima atkurti.";
 "premium.apple.stylesUnavailable" = "„App Store“ negalima įsigyti stilių visam laikui.";

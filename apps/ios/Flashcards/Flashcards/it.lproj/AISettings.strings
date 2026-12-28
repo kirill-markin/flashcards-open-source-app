@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Il tuo account si sta sincronizzando con il cloud.";
 "settings.account.cloudSignIn.sync.message" = "Tieni Nibomo aperto mentre il tuo account si sincronizza. In genere bastano pochi minuti.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Sincronizzazione cloud";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Sincronizzazione delle modifiche apportate come ospite…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Trasferimento dei dati ospite al tuo account…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Caricamento del tuo spazio di lavoro…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Caricamento spazi di lavoro…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "L’accesso è riuscito. L’app sta caricando il passaggio dello spazio di lavoro cloud.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Preparazione dello spazio di lavoro recuperato...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "La modifica dell’icona dell’app è disponibile con Premium. L’icona salvata torna quando Premium è attivo.";
 "settings.appIcon.systemAlertNote" = "iOS conferma ogni cambio di icona con un avviso.";
 
-"premium.apple.monthlyProduct" = "%@ · Mensile";
-"premium.apple.annualProduct" = "%@ · Annuale";
+"premium.apple.monthly" = "Mensile";
+"premium.apple.annual" = "Annuale";
 "premium.apple.renewal" = "Rinnovo automatico. Gestisci o annulla negli abbonamenti App Store.";
 "premium.apple.trial" = "%@ gratis, poi";
 "premium.apple.loadFailed" = "Impossibile caricare l’offerta App Store. Controlla la connessione e riprova.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Mantieni questo aspetto";
 "premium.preview.remaining" = "Tempo rimasto per l’anteprima degli stili: %@";
 "premium.offer.continueFree" = "Continua gratis";
+"premium.styles.previewOnly" = "Solo anteprima";
+"premium.styles.once" = "%@ una tantum";
 "premium.styles.title" = "Stili per sempre";
 "premium.styles.only" = "Solo gli stili per sempre";
 "premium.styles.buy" = "Acquista gli stili per sempre a %@";
 "premium.styles.terms" = "Un unico pagamento. Il limite di messaggi IA resta invariato.";
 "premium.styles.included" = "Tutti gli stili sono inclusi finché l’abbonamento Premium è attivo.";
 "premium.styles.selection" = "Gli stili che hai scelto";
-"premium.offer.notes" = "Crea più schede dai tuoi appunti";
+"premium.offer.notes" = "Trasforma gli appunti in schede con l’IA";
 "premium.offer.lecture" = "Trasforma la prossima lezione in schede";
 "premium.offer.allStyles" = "Tutti gli stili";
 "premium.offer.messageLimit.one" = "Un messaggio IA al mese";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ al mese";
 "premium.apple.annualPrice" = "%@ all’anno";
 "premium.apple.monthlyEquivalent" = "Circa %@ al mese";
-"premium.apple.annualSavings" = "Risparmi %@ rispetto a 12 pagamenti mensili.";
+"premium.apple.annualSavings" = "Risparmia il %@";
 "premium.apple.chargeToday" = "Oggi pagherai %@.";
 "premium.apple.renewsOn" = "Rinnovo previsto per il %@.";
 "premium.apple.trialTerms" = "%1$@ gratis, poi %2$@ al mese a partire dal %3$@.";
-"premium.apple.annualTrialTerms" = "%1$@ gratis, poi %2$@ all’anno a partire dal %3$@.";
+"premium.apple.trialToday" = "Oggi · 7 giorni gratis";
+"premium.apple.cancelBefore" = "Per evitare l’addebito, annulla l’abbonamento almeno 24 ore prima della fine della prova.";
 "premium.apple.termsChanged" = "L’offerta è cambiata. Controlla il prezzo e le condizioni attuali prima dell’acquisto.";
 "premium.apple.noPurchases" = "Nessun acquisto da ripristinare.";
 "premium.apple.stylesUnavailable" = "L’acquisto degli stili per sempre non è disponibile sull’App Store.";

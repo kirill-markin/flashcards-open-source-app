@@ -7,15 +7,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -30,11 +39,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -59,6 +68,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywall
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPremiumPrices
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSubscriptionPeriod as Period
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
+import com.flashcardsopensourceapp.core.ui.theme.accentContentColor
 import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePlayProduct
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
@@ -67,7 +77,6 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
 import com.flashcardsopensourceapp.data.local.model.cloud.hasStyleAccess
 import com.flashcardsopensourceapp.data.local.repository.billing.GoogleBillingIdentity
-import com.flashcardsopensourceapp.feature.ai.R as AiR
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import java.time.Duration
 import java.time.LocalDate
@@ -84,6 +93,7 @@ internal fun PremiumStoreOffer(
     analyticsSurface: AnalyticsSurface?,
     products: List<GooglePlayProduct>,
     primary: GooglePlayProduct?,
+    onSwitch: () -> Unit,
     draft: StylePreviewDraft?,
     usage: PremiumUsage,
     canLaunch: () -> Boolean,
@@ -119,7 +129,8 @@ internal fun PremiumStoreOffer(
     val presenter = appGraph.premiumPresenter
     val period = presenter.selectedPeriod ?: if (Period.ANNUAL in offers) Period.ANNUAL else Period.MONTHLY
     val selected = offers[period]
-    val quote = selected?.quote
+    val displayedProduct = primary ?: products.firstOrNull()
+    val quote = if (displayedProduct == GooglePlayProduct.STYLES) null else selected?.quote
     val subscriptionLoading = subscription == GooglePlaySubscriptionOfferState.Loading ||
         subscription == GooglePlaySubscriptionOfferState.NotLoaded
     val visible: (() -> Unit)? = onPriceVisible?.let { report ->
@@ -138,16 +149,16 @@ internal fun PremiumStoreOffer(
     if (activity == null) {
         Text(stringResource(R.string.premium_activity_unavailable), color = MaterialTheme.colorScheme.error)
     }
-    PremiumPlans(products, primary, usage) { product, tag ->
+    val stylesOffer = (styles as? GooglePlayStylesOfferState.Available)?.offer
+    PremiumPlans(products, displayedProduct, stylesOffer?.formattedPrice, visible, onSwitch.takeUnless { requesting }) { product, tag ->
         val isStyles = product == GooglePlayProduct.STYLES
         val offer: GooglePlayOffer?
         val details: PremiumOfferDetails?
         val loading: Boolean
         val problem: Int
         if (isStyles) {
-            val buy = (styles as? GooglePlayStylesOfferState.Available)?.offer
-            offer = buy
-            details = buy?.let { stylesOfferDetails(it.formattedPrice, resources) }
+            offer = stylesOffer
+            details = stylesOffer?.let { stylesOfferDetails(it.formattedPrice, resources) }
             loading = styles == GooglePlayStylesOfferState.Loading || styles == GooglePlayStylesOfferState.NotLoaded
             problem = R.string.premium_styles_unavailable
         } else {
@@ -252,40 +263,61 @@ internal fun PremiumStoreOffer(
 internal fun PremiumPlans(
     products: List<GooglePlayProduct>,
     primary: GooglePlayProduct?,
-    usage: PremiumUsage,
+    stylesPrice: String?,
+    onVisible: (() -> Unit)?,
+    onSwitch: (() -> Unit)?,
     content: @Composable (GooglePlayProduct, String) -> Unit
 ) {
-    products.forEachIndexed { index, product ->
-        key(product) {
-            if (index > 0) HorizontalDivider()
-            val isStyles = product == GooglePlayProduct.STYLES
-            val tag = if (isStyles) "premium_styles" else "premium"
-            Column(
-                modifier = Modifier.fillMaxWidth().testTag(if (isStyles) "premium_styles_plan" else "premium_paid_plan"),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+    val product = primary ?: products.firstOrNull() ?: return
+    val isStyles = product == GooglePlayProduct.STYLES
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag(if (isStyles) "premium_styles_plan" else "premium_paid_plan"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        key(product) { content(product, if (isStyles) "premium_styles" else "premium") }
+        if (products.size > 1) {
+            val label = when {
+                isStyles -> stringResource(R.string.premium_see_premium)
+                stylesPrice == null -> stringResource(R.string.premium_styles_only)
+                else -> stringResource(R.string.premium_styles_only) + " · " + stringResource(R.string.premium_styles_price, stylesPrice)
+            }
+            TextButton(
+                colors = ButtonDefaults.textButtonColors(contentColor = offerAccent()),
+                enabled = onSwitch != null,
+                onClick = { onSwitch?.invoke() },
+                modifier = Modifier.fillMaxWidth().testTag(if (isStyles) "premium_see_premium" else "premium_see_styles")
             ) {
-                val title = when {
-                    !isStyles -> R.string.premium_title
-                    product == primary -> R.string.premium_styles_lifetime_title
-                    else -> R.string.premium_styles_only
-                }
-                Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
-                if (!isStyles) {
-                    if (usage.status != null) {
-                        val count = usage.status.premiumAiMonthlyMessages
-                        Text(
-                            if (count != null) pluralStringResource(AiR.plurals.ai_premium_monthly_messages, count, count)
-                            else stringResource(R.string.premium_ai_unlimited),
-                            modifier = Modifier.testTag("premium_ai_allowance")
-                        )
-                    } else {
-                        PremiumUsageLoading(usage)
-                    }
-                    if (GooglePlayProduct.STYLES in products) Text(stringResource(R.string.premium_styles_included))
-                }
-                content(product, tag)
+                Text(
+                    label, textAlign = TextAlign.Center,
+                    modifier = if (!isStyles && stylesPrice != null) Modifier.observePrice(label, stylesPrice, onVisible) else Modifier
+                )
             }
         }
+    }
+}
+
+@Composable
+internal fun OfferButton(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Button(
+        onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+        shape = MaterialTheme.shapes.large,
+        colors = ButtonDefaults.buttonColors(contentColor = accentContentColor(MaterialTheme.colorScheme.primary, null))
+    ) {
+        Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun TrialStep(icon: ImageVector, label: String, modifier: Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f), shape = CircleShape) {
+            Icon(icon, contentDescription = null, modifier = Modifier.padding(7.dp).size(18.dp), tint = offerAccent())
+        }
+        Text(label, style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -299,21 +331,38 @@ internal fun PremiumPlanPurchase(
     onPriceVisible: (() -> Unit)?,
     buy: () -> Unit
 ) {
-    details.chargeToday?.let { Text(it, modifier = Modifier.observePrice(it, details.formattedPrice, onPriceVisible)) }
+    details.annualTrialCharge?.let { charge ->
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("premium_trial_steps")
+        ) {
+            TrialStep(Icons.Outlined.LockOpen, stringResource(R.string.premium_trial_today), Modifier)
+            VerticalDivider(
+                modifier = Modifier.padding(start = 15.dp).height(8.dp),
+                thickness = 2.dp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+            )
+            TrialStep(Icons.Outlined.CalendarMonth, charge, Modifier.observePrice(charge, details.formattedPrice, onPriceVisible))
+        }
+    }
+    details.chargeToday?.let {
+        Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.observePrice(it, details.formattedPrice, onPriceVisible))
+    }
     Text(
         details.terms,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodySmall,
+        textAlign = TextAlign.Center,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag("${tag}_renewal_terms").observePrice(details.terms, details.formattedPrice, onPriceVisible)
     )
     val button = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("${tag}_purchase")
         .observePrice(label, details.formattedPrice, onPriceVisible)
     if (primary) {
-        Button(onClick = buy, enabled = canBuy, modifier = button) {
-            Text(label, textAlign = TextAlign.Center)
-        }
+        OfferButton(label, canBuy, button, buy)
     } else {
-        OutlinedButton(onClick = buy, enabled = canBuy, modifier = button) {
+        OutlinedButton(
+            onClick = buy, enabled = canBuy, modifier = button,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = offerAccent())
+        ) {
             Text(label, textAlign = TextAlign.Center)
         }
     }
@@ -339,11 +388,15 @@ internal fun Modifier.observePrice(
 
 @Composable
 internal fun PremiumPrice(details: PremiumOfferDetails, tag: String, onVisible: (() -> Unit)?) {
-    Text(
-        details.price,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.testTag("${tag}_price").observePrice(details.price, details.formattedPrice, onVisible)
-    )
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large) {
+        Text(
+            details.price,
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(14.dp).testTag("${tag}_price")
+                .observePrice(details.price, details.formattedPrice, onVisible)
+        )
+    }
 }
 
 private fun purchaseOffer(
@@ -524,6 +577,7 @@ internal fun PremiumBillingActions(
 internal fun PremiumRestore(enabled: Boolean, onRestore: () -> Unit) {
     TextButton(
         onClick = onRestore,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().testTag("premium_restore")
     ) { Text(stringResource(R.string.premium_restore)) }
@@ -578,10 +632,10 @@ internal fun PremiumLegalLinks(onOpen: (String) -> Unit) {
         TextButton(
             onClick = { onOpen(termsUrl) },
             modifier = Modifier.testTag("premium_terms")
-        ) { Text(stringResource(R.string.premium_terms)) }
+        ) { Text(stringResource(R.string.premium_terms), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         TextButton(
             onClick = { onOpen(privacyUrl) },
             modifier = Modifier.testTag("premium_privacy")
-        ) { Text(stringResource(R.string.premium_privacy)) }
+        ) { Text(stringResource(R.string.premium_privacy), color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }

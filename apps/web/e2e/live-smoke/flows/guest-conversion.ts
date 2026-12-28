@@ -245,8 +245,9 @@ export async function runGuestConversionFlow(session: LiveSmokeSession): Promise
       const merging = await createGuestCard(guestSession, await openGuestDemo(guestSession));
       if (resume) {
         await guestPage.route(upgradeCompleteRoute, async (route) => {
-          await route.fetch();
-          await route.abort("failed");
+          const response = await route.fetch();
+          if (response.status() === 200) await route.abort("failed");
+          else await route.fulfill({ response });
         });
       }
       await authenticateGuest(guestSession);
@@ -299,9 +300,13 @@ export async function runGuestConversionFlow(session: LiveSmokeSession): Promise
         expect(pending?.selection).toEqual(selection);
         expect(pending?.destinationUserId).not.toBeNull();
         expect(route.request().postDataJSON()).toEqual({
-          selection, guestWorkspaceSyncedAndOutboxDrained: true, supportsDroppedEntities: true,
+          selection, guestWorkspaceSyncedAndOutboxDrained: true, supportsDroppedEntities: true, supportsBackgroundTransfer: true,
         });
         const response = await route.fetch();
+        if (response.status() === 202) {
+          await route.fulfill({ response });
+          return;
+        }
         expect(response.status()).toBe(200);
         const result = await response.json() as BrowserGuestUpgradeResult;
         expect(result.workspace.workspaceId).toBe(destinationId);

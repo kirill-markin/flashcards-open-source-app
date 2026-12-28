@@ -125,7 +125,10 @@ struct CloudPostAuthFailureSheet: View {
             return true
         }
 
-        return self.state.isRetryBlocked(syncStatus: self.store.syncStatus)
+        return self.state.isRetryBlocked(
+            syncStatus: self.store.syncStatus,
+            recoveryReason: self.store.cloudCredentialRecoveryState?.reason
+        )
     }
 
     var body: some View {
@@ -249,7 +252,22 @@ struct CloudPostAuthGuestLocalRecoveryPreparationSheet: View {
     }
 }
 
+extension GuestUpgradeStage {
+    var localizedTitle: String {
+        switch self {
+        case .syncingChanges:
+            return aiSettingsLocalized("settings.account.cloudSignIn.guestUpgrade.syncing", "Syncing guest changes…")
+        case .transferring:
+            return aiSettingsLocalized("settings.account.cloudSignIn.guestUpgrade.transferring", "Transferring guest data to your account…")
+        case .loadingWorkspace:
+            return aiSettingsLocalized("settings.account.cloudSignIn.guestUpgrade.loading", "Loading your workspace…")
+        }
+    }
+}
+
 struct CloudPostAuthLoadingSheet: View {
+    @Environment(FlashcardsStore.self) private var store
+
     var body: some View {
         NavigationStack {
             ReadableContentLayout(
@@ -258,11 +276,12 @@ struct CloudPostAuthLoadingSheet: View {
             ) {
                 Form {
                     Section(aiSettingsLocalized("settings.account.cloudSignIn.section.cloudSync", "Cloud sync")) {
-                        Text(aiSettingsLocalized("settings.account.cloudSignIn.loadingWorkspaces", "Loading workspaces…"))
+                        Text(self.store.guestUpgradeStage?.localizedTitle
+                            ?? aiSettingsLocalized("settings.account.cloudSignIn.loadingWorkspaces", "Loading workspaces…"))
                             .font(.headline)
 
                         Text(
-                            aiSettingsLocalized(
+                            self.store.guestUpgradeStage != nil ? makeCloudPostAuthSyncPresentation().message : aiSettingsLocalized(
                                 "settings.account.cloudSignIn.loadingWorkspacesDescription",
                                 "Your sign-in succeeded. The app is now loading the cloud workspace step."
                             )
@@ -287,6 +306,7 @@ struct CloudPostAuthLoadingSheet: View {
 }
 
 struct CloudPostAuthSyncSheet: View {
+    @Environment(FlashcardsStore.self) private var store
     private let presentation: CloudPostAuthSyncPresentation
 
     init(operation: CloudPostAuthSyncOperation) {
@@ -303,7 +323,7 @@ struct CloudPostAuthSyncSheet: View {
                     ProgressView()
                         .progressViewStyle(.circular)
 
-                    Text(self.presentation.title)
+                    Text(self.store.guestUpgradeStage?.localizedTitle ?? self.presentation.title)
                         .font(.headline)
                         .multilineTextAlignment(.center)
 

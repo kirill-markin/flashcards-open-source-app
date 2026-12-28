@@ -73,26 +73,33 @@ export const createdRolesByMigration = new Map([
 // SQL-only migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
+    migrationFileName: "0296_guest_transfer_jobs.sql",
+    expectedMigrationCount: 296,
+    testFiles: Object.freeze([
+      "src/aiConsent/consent.postgres.integration.ts",
+      "src/aiUsage/browserGuestTrial/budget.postgres.integration.ts",
+      "src/auth/provedAccountUnion.postgres.integration.ts",
+      "src/chat/customInstructions.postgres.integration.ts",
+      "src/guestAuth/background/transfer.postgres.integration.ts",
+      "src/guestAuth/firstCardAdditionOnboarding.postgres.integration.ts",
+      "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
+      "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
+    ]),
+  }),
+  Object.freeze({
     migrationFileName: "0292_premium_terms.sql",
     expectedMigrationCount: 292,
     testFiles: Object.freeze([
       "src/agent/reviews.postgres.integration.ts",
-      "src/aiConsent/consent.postgres.integration.ts",
       "src/aiUsage/aiUsage.postgres.integration.ts",
-      "src/aiUsage/browserGuestTrial/budget.postgres.integration.ts",
       "src/auth/accountRetirement.postgres.integration.ts",
       "src/auth/appleLifecycle.postgres.integration.ts",
-      "src/auth/provedAccountUnion.postgres.integration.ts",
       "src/auth/stableClientAccountIdentity.postgres.integration.ts",
       "src/auth/surrogateUserId.postgres.integration.ts",
       "src/cards/additionOnboarding.postgres.integration.ts",
       "src/cards/managedMedia/managedImageSnapshotMerge.postgres.integration.ts",
-      "src/chat/customInstructions.postgres.integration.ts",
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/community/accountUnion.postgres.integration.ts",
-      "src/guestAuth/firstCardAdditionOnboarding.postgres.integration.ts",
-      "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
-      "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
       "src/routes/system/account/accountPreferences.postgres.integration.ts",
       "src/sync/freshBootstrap.postgres.integration.ts",
       "src/sync/replication/cardMaintenance.postgres.integration.ts",
@@ -116,13 +123,14 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0286_study_progress.sql",
-    expectedMigrationCount: 286,
+    migrationFileName: "0297_guest_transfer_session_status.sql",
+    expectedMigrationCount: 297,
     deployment: "standalone",
     testFiles: Object.freeze([
       "src/chat/runs/standaloneUserKey.postgres.integration.ts",
       "src/chat/runs/standaloneDispatchLease.postgres.integration.ts",
       "src/chat/runs/standaloneDispatch.postgres.integration.ts",
+      "src/guestAuth/background/routes.postgres.integration.ts",
     ]),
   }),
   Object.freeze({
@@ -381,9 +389,6 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
 ]);
-// Boundaries whose tests need a service beyond PostgreSQL. Each runs only when its opt-in variable
-// is exactly "1"; then every required variable must be set, or the run fails before any database
-// work. Unset, the standard run (including AWS release CI) is unchanged.
 const rustfsEnvironmentVariableNames = Object.freeze([
   "RUSTFS_IT_ENDPOINT",
   "RUSTFS_IT_PUBLIC_ENDPOINT",
@@ -391,6 +396,14 @@ const rustfsEnvironmentVariableNames = Object.freeze([
   "RUSTFS_IT_SECRET_ACCESS_KEY",
 ]);
 export const optionalBoundaryDefinitions = Object.freeze([
+  Object.freeze({
+    optInEnvironmentVariableName: "POSTGRES_INTEGRATION_GUEST_SCALE",
+    requiredEnvironmentVariableNames: Object.freeze([]),
+    migrationFileName: "0297_guest_transfer_session_status.sql",
+    expectedMigrationCount: 297,
+    deployment: "standalone",
+    testFiles: Object.freeze(["src/guestAuth/upgrade/scale.postgres.integration.ts"]),
+  }),
   Object.freeze({
     optInEnvironmentVariableName: "POSTGRES_INTEGRATION_RUSTFS",
     requiredEnvironmentVariableNames: rustfsEnvironmentVariableNames,
@@ -429,6 +442,7 @@ export function selectBoundaryDefinitions(environment) {
     selected.push(Object.freeze({
       migrationFileName: optional.migrationFileName,
       expectedMigrationCount: optional.expectedMigrationCount,
+      deployment: optional.deployment,
       testFiles: optional.testFiles,
     }));
   }

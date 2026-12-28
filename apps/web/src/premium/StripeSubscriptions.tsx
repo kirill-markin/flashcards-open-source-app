@@ -22,6 +22,32 @@ export function StripeAmount({ price, children, product, trialEligible, quote }:
     data-paywall-trial={product === "premium" ? trialEligible ?? undefined : undefined}>{price}</span>{children.slice(offset + price.length)}</>;
 }
 
+function AnnualTrial({ price, quote, date }: Readonly<{
+  price: string;
+  quote: StripeIntent["price"];
+  date: string;
+}>): ReactElement {
+  const { t } = useI18n();
+  return <ol className="premium-timeline" data-testid="premium-annual-trial">
+    <li>
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M6 10h12v11H6z M9 10V7a4 4 0 1 1 8 0M12 15v2" />
+      </svg>
+      <div><strong>{t("progressScreen.reviewSchedule.buckets.today")} · {t("premium.freeTrial")}</strong>
+        <p>{t("paywall.trialStart")}</p></div>
+    </li>
+    <li>
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M3 6h18v15H3z M7 3v6m10-6v6M3 11h18 M8 16h3" />
+      </svg>
+      <div><strong>{date} · <StripeAmount quote={quote} product="premium" price={price} trialEligible>
+        {t("stripe.offer.annualPrice", { price })}
+      </StripeAmount></strong>
+        <p>{t("paywall.trialCancel")}</p></div>
+    </li>
+  </ol>;
+}
+
 export function StripePriceTerms({ product, price, trialEligible, quote, allowance, showHeading }: Readonly<{
   product: StripeProduct;
   quote: StripeIntent["price"];
@@ -33,6 +59,7 @@ export function StripePriceTerms({ product, price, trialEligible, quote, allowan
   const { t, formatDate, formatNumber } = useI18n();
   const annual = pricePeriod(quote) === "annual";
   const styles = product === "styles";
+  const firstCharge = trialEligible ? formatDate(new Date(Date.now() + 7 * 86_400_000), { dateStyle: "long" }) : null;
   return <>
     {showHeading ? <div className="premium-price" data-testid="premium-price">
       <strong>{t(styles ? "paywall.lifetimeStyles" : "stripe.offer.title")}</strong>
@@ -45,13 +72,12 @@ export function StripePriceTerms({ product, price, trialEligible, quote, allowan
         <p><StripeAmount quote={quote} product={product} price={price}>{t("stripe.offer.chargeToday", { price })}</StripeAmount></p>
         <p>{t("stripe.offer.stylesDisclosure")}</p>
       </> : <>
-        {trialEligible === null ? null : <p><StripeAmount quote={quote} product={product} price={price} trialEligible={trialEligible}>
-          {t(trialEligible ? annual ? "stripe.offer.annualTrialDisclosure" : "stripe.offer.trialDisclosure"
+        {annual && firstCharge !== null ? <AnnualTrial price={price} quote={quote} date={firstCharge} />
+          : trialEligible === null ? null : <p><StripeAmount quote={quote} product={product} price={price} trialEligible={trialEligible}>
+          {t(trialEligible ? "stripe.offer.trialDisclosure"
             : annual ? "stripe.offer.annualChargeToday" : "stripe.offer.chargeToday", { price })}
         </StripeAmount></p>}
-        {trialEligible ? <p>{t("paywall.estimatedChargeDate", {
-          date: formatDate(new Date(Date.now() + 7 * 86_400_000), { dateStyle: "long" }),
-        })}</p> : null}
+        {!annual && firstCharge !== null ? <p>{t("paywall.estimatedChargeDate", { date: firstCharge })}</p> : null}
         <p>{t(annual ? "stripe.offer.annualRenewalDisclosure" : "stripe.offer.renewalDisclosure")}</p>
         {allowance == null ? null : <p>{t("stripe.offer.aiBenefit", { count: formatNumber(allowance) })}</p>}
         <p>{t("stripe.offer.allowanceWindow")}</p>

@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Váš účet sa synchronizuje s cloudom.";
 "settings.account.cloudSignIn.sync.message" = "Nechajte Nibomo otvorené, kým sa váš účet synchronizuje. Zvyčajne to trvá niekoľko minút.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Cloudová synchronizácia";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Synchronizujú sa zmeny vykonané v režime hosťa…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Údaje hosťa sa prenášajú do vášho účtu…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Načítava sa váš pracovný priestor…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Načítavajú sa pracovné priestory…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Prihlásenie bolo úspešné. Aplikácia teraz načítava krok cloudového pracovného priestoru.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Pripravuje sa obnovený pracovný priestor...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Zmena ikony aplikácie je dostupná s Premium. Uložená ikona sa vráti, keď bude Premium aktívne.";
 "settings.appIcon.systemAlertNote" = "iOS každú zmenu ikony potvrdí upozornením.";
 
-"premium.apple.monthlyProduct" = "%@ · Mesačne";
-"premium.apple.annualProduct" = "%@ · Ročne";
+"premium.apple.monthly" = "Mesačne";
+"premium.apple.annual" = "Ročne";
 "premium.apple.renewal" = "Automatické obnovenie. Spravujte alebo zrušte v predplatných App Storu.";
 "premium.apple.trial" = "%@ zadarmo, potom";
 "premium.apple.loadFailed" = "Ponuku App Storu sa nepodarilo načítať. Skontrolujte pripojenie a skúste to znova.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Ponechať tento vzhľad";
 "premium.preview.remaining" = "Do konca ukážky vzhľadu zostáva %@";
 "premium.offer.continueFree" = "Pokračovať zadarmo";
+"premium.styles.previewOnly" = "Iba ukážka";
+"premium.styles.once" = "%@ jednorazovo";
 "premium.styles.title" = "Štýly natrvalo";
 "premium.styles.only" = "Iba štýly natrvalo";
 "premium.styles.buy" = "Kúpiť štýly natrvalo za %@";
 "premium.styles.terms" = "Jednorazový nákup. Limit správ v chate s AI sa nezmení.";
 "premium.styles.included" = "Všetky štýly sú súčasťou Premium počas platnosti predplatného.";
 "premium.styles.selection" = "Vybrané štýly";
-"premium.offer.notes" = "Vytvorte si z poznámok viac kartičiek";
+"premium.offer.notes" = "Vytvorte z poznámok kartičky pomocou AI";
 "premium.offer.lecture" = "Premeňte ďalšiu prednášku na kartičky";
 "premium.offer.allStyles" = "Všetky štýly";
 "premium.offer.messageLimit.one" = "Jedna správa v chate s AI mesačne";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ mesačne";
 "premium.apple.annualPrice" = "%@ ročne";
 "premium.apple.monthlyEquivalent" = "Približne %@ mesačne";
-"premium.apple.annualSavings" = "V porovnaní s 12 mesačnými platbami ušetríte %@.";
+"premium.apple.annualSavings" = "Ušetríte %@";
 "premium.apple.chargeToday" = "Dnes zaplatíte %@.";
 "premium.apple.renewsOn" = "Dátum obnovenia predplatného je %@.";
 "premium.apple.trialTerms" = "%1$@ zadarmo, potom od %3$@ za %2$@ mesačne.";
-"premium.apple.annualTrialTerms" = "%1$@ zadarmo, potom od %3$@ za %2$@ ročne.";
+"premium.apple.trialToday" = "Dnes · 7 dní zadarmo";
+"premium.apple.cancelBefore" = "Ak nechcete platiť, zrušte predplatné aspoň 24 hodín pred koncom skúšobného obdobia.";
 "premium.apple.termsChanged" = "Ponuka sa zmenila. Pred nákupom si skontrolujte aktuálnu cenu a podmienky.";
 "premium.apple.noPurchases" = "Žiadne nákupy na obnovenie.";
 "premium.apple.stylesUnavailable" = "Nákup štýlov natrvalo nie je v App Store dostupný.";

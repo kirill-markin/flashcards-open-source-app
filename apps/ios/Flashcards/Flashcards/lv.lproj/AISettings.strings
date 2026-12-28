@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Jūsu konts tiek sinhronizēts ar mākoni.";
 "settings.account.cloudSignIn.sync.message" = "Turiet Nibomo atvērtu, kamēr jūsu konts tiek sinhronizēts. Tas parasti aizņem dažas minūtes.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Mākoņa sinhronizācija";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Tiek sinhronizētas viesa režīmā veiktās izmaiņas…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Viesa dati tiek pārsūtīti uz jūsu kontu…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Tiek ielādēta jūsu darbvieta…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Ielādē darbvietas…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Pierakstīšanās izdevās. Lietotne tagad ielādē mākoņa darbvietas soli.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Sagatavo atkopto darbvietu...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Lietotnes ikonas maiņa ir pieejama ar Premium. Saglabātā ikona atgriežas, kad Premium ir aktīvs.";
 "settings.appIcon.systemAlertNote" = "iOS katru ikonas maiņu apstiprina ar brīdinājumu.";
 
-"premium.apple.monthlyProduct" = "%@ · Katru mēnesi";
-"premium.apple.annualProduct" = "%@ · Katru gadu";
+"premium.apple.monthly" = "Katru mēnesi";
+"premium.apple.annual" = "Katru gadu";
 "premium.apple.renewal" = "Automātiska atjaunošana. Pārvaldiet vai atceliet App Store abonementos.";
 "premium.apple.trial" = "%@ bez maksas, pēc tam";
 "premium.apple.loadFailed" = "Neizdevās ielādēt App Store piedāvājumu. Pārbaudiet savienojumu un mēģiniet vēlreiz.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Saglabāt šo noformējumu";
 "premium.preview.remaining" = "Līdz noformējuma priekšskatījuma beigām atlicis %@";
 "premium.offer.continueFree" = "Turpināt bez maksas";
+"premium.styles.previewOnly" = "Tikai priekšskatījums";
+"premium.styles.once" = "Vienreizējs maksājums %@";
 "premium.styles.title" = "Stili uz visiem laikiem";
 "premium.styles.only" = "Tikai stili uz visiem laikiem";
 "premium.styles.buy" = "Iegādāties stilus uz visiem laikiem par %@";
 "premium.styles.terms" = "Vienreizējs maksājums. MI ziņojumu limits nemainīsies.";
 "premium.styles.included" = "Kamēr Premium abonements ir aktīvs, tajā ir iekļauti visi stili.";
 "premium.styles.selection" = "Jūsu izvēlētie stili";
-"premium.offer.notes" = "Izveidojiet vairāk kartīšu no savām piezīmēm";
+"premium.offer.notes" = "Pārvērtiet piezīmes kartītēs ar MI";
 "premium.offer.lecture" = "Pārvērtiet nākamo lekciju kartītēs";
 "premium.offer.allStyles" = "Visi stili";
 "premium.offer.messageLimit.one" = "Viens MI ziņojums mēnesī";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ mēnesī";
 "premium.apple.annualPrice" = "%@ gadā";
 "premium.apple.monthlyEquivalent" = "Aptuveni %@ mēnesī";
-"premium.apple.annualSavings" = "Salīdzinājumā ar 12 ikmēneša maksājumiem ietaupīsiet %@.";
+"premium.apple.annualSavings" = "Ietaupiet %@";
 "premium.apple.chargeToday" = "Šodien maksāsiet %@.";
 "premium.apple.renewsOn" = "Abonementa atjaunošanas datums — %@.";
 "premium.apple.trialTerms" = "%1$@ bez maksas, pēc tam no %3$@ — %2$@ mēnesī.";
-"premium.apple.annualTrialTerms" = "%1$@ bez maksas, pēc tam no %3$@ — %2$@ gadā.";
+"premium.apple.trialToday" = "Šodien · 7 dienas bez maksas";
+"premium.apple.cancelBefore" = "Lai izvairītos no maksas, atceliet abonementu vismaz 24 stundas pirms izmēģinājuma perioda beigām.";
 "premium.apple.termsChanged" = "Piedāvājums ir mainījies. Pirms pirkuma pārbaudiet pašreizējo cenu un nosacījumus.";
 "premium.apple.noPurchases" = "Nav atjaunojamu pirkumu.";
 "premium.apple.stylesUnavailable" = "App Store nevar iegādāties stilus uz visiem laikiem.";

@@ -16,6 +16,7 @@ import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestTransferStage
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeCompletion
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeSelection
@@ -32,7 +33,11 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.creat
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createOtpChallenge
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createStoredGuestAiSession
 import java.net.SocketTimeoutException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -175,6 +180,87 @@ class LocalCloudAccountRepositoryPendingGuestUpgradeRecoveryTest {
                 configuration = com.flashcardsopensourceapp.data.local.model.cloud.makeOfficialCloudServiceConfiguration()
             )
         )
+    }
+
+    @Test
+    fun cancelledBackgroundTransferReplaysTheSavedRequestOnStartup() = runBlocking {
+        val source = environment.requireLocalWorkspaceId()
+        val configuration = makeOfficialCloudServiceConfiguration()
+        val guest = createStoredGuestAiSession(source, configuration.mode, configuration.apiBaseUrl, "guest-token", "guest-user")
+        environment.guestAiSessionStore.saveSession(source, guest)
+        val destination = createCloudWorkspaceSummary("workspace-linked", "Linked", 200L, true)
+        val selection = CloudWorkspaceLinkSelection.Existing(destination.workspaceId)
+        val base = FakeCloudRemoteGateway.forGuestUpgrade(
+            CloudGuestUpgradeMode.MERGE_REQUIRED,
+            createCloudAccountSnapshot("user-1", "user@example.com", listOf(destination)),
+            bootstrapRemoteIsEmpty = false,
+            guestUpgradeReconciliation = null
+        )
+        val pending = CompletableDeferred<Unit>()
+        val requests = mutableListOf<Pair<String?, String>>()
+        val api = CloudGuestUpgradeRemoteApi(CloudJsonHttpClient(
+            OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                val body = Buffer().also { requireNotNull(request.body).writeTo(it) }.readUtf8()
+                requests.add(request.header("Authorization") to body)
+                val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                val json = when (requests.size) {
+                    1, 2 -> {
+                        response.code(202).message("Accepted")
+                        pending.complete(Unit)
+                        """{"status":"pending","retryAfterMs":500}"""
+                    }
+                    3 -> {
+                        response.code(200).message("OK")
+                        """{"workspace":{"workspaceId":"workspace-linked","name":"Linked","createdAt":"1970-01-01T00:00:00.200Z"}}"""
+                    }
+                    else -> error("Unexpected extra guest transfer request.")
+                }
+                response.body(json.toResponseBody("application/json".toMediaType())).build()
+            }.build()
+        ))
+        val gateway = object : CloudRemoteGateway by base {
+            override suspend fun completeGuestUpgrade(
+                apiBaseUrl: String,
+                bearerToken: String,
+                guestToken: String,
+                selection: CloudGuestUpgradeSelection,
+                guestWorkspaceSyncedAndOutboxDrained: Boolean,
+                supportsDroppedEntities: Boolean
+            ): CloudGuestUpgradeCompletion = api.completeGuestUpgrade(
+                apiBaseUrl, bearerToken, guestToken, selection, guestWorkspaceSyncedAndOutboxDrained, supportsDroppedEntities
+            )
+        }
+        val repository = environment.createCloudAccountRepository(gateway)
+        val context = repository.verifyCode(createOtpChallenge("user@example.com"), "123456", {})
+        val transfer = launch { repository.completeGuestUpgrade(context, selection, {}, {}) }
+        withTimeout(10_000) { pending.await() }
+        val store = environment.cloudPreferencesStore
+        assertEquals(CloudGuestTransferStage.TRANSFERRING, store.guestTransferStage.value)
+        transfer.cancelAndJoin()
+        assertNull(store.guestTransferStage.value)
+        val checkpoint = requireNotNull(store.loadPendingGuestUpgrade())
+        assertEquals(selection, checkpoint.selection)
+        assertNull(checkpoint.completion)
+        assertEquals(CloudAccountState.GUEST, store.currentCloudSettings().cloudState)
+        assertEquals(guest, environment.guestAiSessionStore.loadAnySession(configuration))
+        assertPendingGuestUpgradeBlocksLocalOutboxWrites(environment.createRestartedCloudAccountRuntime(gateway).syncLocalStore, source)
+        val (authorization, body) = requests.single()
+        assertEquals("Bearer ${checkpoint.credentials.idToken}", authorization)
+        val payload = JSONObject(body)
+        assertEquals(guest.guestToken, payload.getString("guestToken"))
+        assertEquals(destination.workspaceId, payload.getJSONObject("selection").getString("workspaceId"))
+        assertTrue(payload.getBoolean("supportsBackgroundTransfer"))
+        assertTrue(payload.getBoolean("supportsDroppedEntities"))
+        assertTrue(payload.getBoolean("guestWorkspaceSyncedAndOutboxDrained"))
+
+        val restarted = environment.createRestartedCloudGuestSessionRuntime(gateway)
+        withTimeout(10_000) { restarted.cloudGuestSessionCoordinator.reconcilePersistedCloudStateForStartup() }
+        assertEquals(List(3) { authorization to body }, requests)
+        assertEquals(1, base.prepareGuestUpgradeCalls)
+        assertNull(restarted.cloudPreferencesStore.guestTransferStage.value)
+        assertNull(restarted.cloudPreferencesStore.loadPendingGuestUpgrade())
+        assertEquals(destination.workspaceId, restarted.cloudPreferencesStore.currentCloudSettings().linkedWorkspaceId)
     }
 
     @Test

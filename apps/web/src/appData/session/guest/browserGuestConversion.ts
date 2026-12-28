@@ -2,7 +2,8 @@ import { flushBeforeIdentityTeardown } from "../../../analytics";
 import { createBrowserUuidV4 } from "../../../browserUuid";
 import { deliverFirstReviewOnboarding } from "../firstReviewOnboardingWrite";
 import { completeBrowserGuestUpgrade, forgetBrowserGuestSession, prepareBrowserGuestUpgrade, probeBrowserGuestSession } from "../../../api/endpoints/guestAuth";
-import { getOptionalSession, primeGuestSession, resumeVerifiedBrowserSession } from "../../../api/transport/transport";
+import { waitForTransportDelay } from "../../../api/transport/transportSignals";
+import { bindSessionIdentitySignal, getOptionalSession, primeGuestSession, resumeVerifiedBrowserSession } from "../../../api/transport/transport";
 import { ApiError } from "../../../api/transport/errors";
 import type { BrowserGuestProbe, BrowserGuestUpgradeResult, GuestUpgradeSelection } from "../../../apiContracts/guestAuth";
 import {
@@ -21,6 +22,7 @@ import {
 } from "../../../chat/composer/drafts/chatDraftStorage";
 import { saveVerifiedCheckoutChatTransfer, saveVerifiedGuestChatDraft } from "../../../chat/handoff/catalogChatHandoff";
 import { withChatSessionWarmStartLock } from "../../../chat/sessionController/lifecycle/warmStart";
+import { calculateSha256Hex } from "../../../media/mediaCrypto";
 import type { TranslationKey } from "../../../i18n";
 import { loadCloudSettings, withSyncCacheOwner, type SyncCacheOwner } from "../../../localDb/sync/cloudSettings";
 import type { CloudSettings, SessionInfo } from "../../../types";
@@ -35,14 +37,11 @@ function savePending(pending: PendingGuestConversion): void {
   writeBrowserGuestState({ ...state, owner: { ...state.owner, pending } });
 }
 
-function isSameGuestSignInAttempt(current: PendingGuestConversion, expected: PendingGuestConversion): boolean {
-  return current.sourceUserId === expected.sourceUserId && current.sourceWorkspaceId === expected.sourceWorkspaceId
-    && current.signInId === expected.signInId && current.checkoutToken === expected.checkoutToken
-    && current.chatDraftId === expected.chatDraftId && current.emptyChatSessionId === expected.emptyChatSessionId
-    && current.chatDraft?.unmarkedContentHash === expected.chatDraft?.unmarkedContentHash
-    && current.chatDraft?.markedContentHash === expected.chatDraft?.markedContentHash
-    && current.chatDraft?.draftId === expected.chatDraft?.draftId && current.chatDraft?.storage === expected.chatDraft?.storage
-    && current.chatDraft?.sessionId === expected.chatDraft?.sessionId && current.chatDraft?.updatedAt === expected.chatDraft?.updatedAt;
+export function guestSignInAttemptKey(pending: PendingGuestConversion): string {
+  const draft = pending.chatDraft;
+  return JSON.stringify([pending.sourceUserId, pending.sourceWorkspaceId, pending.signInId, pending.checkoutToken,
+    pending.chatDraftId, pending.emptyChatSessionId, draft?.unmarkedContentHash, draft?.markedContentHash,
+    draft?.draftId, draft?.storage, draft?.sessionId, draft?.updatedAt]);
 }
 
 export function readAuthAttempt(expected: PendingGuestConversion | null): PendingGuestConversion | null {
@@ -50,7 +49,7 @@ export function readAuthAttempt(expected: PendingGuestConversion | null): Pendin
   if (state?.status !== "owned" || expected === null || state.owner.userId !== expected.sourceUserId
     || state.owner.workspaceId !== expected.sourceWorkspaceId) return null;
   const pending = state.owner.pending;
-  if (pending === null || !isSameGuestSignInAttempt(pending, expected)) return null;
+  if (pending === null || guestSignInAttemptKey(pending) !== guestSignInAttemptKey(expected)) return null;
   if (pending.phase === expected.phase) return pending;
   // Legacy attempts have no identity that can authorize a transition in a different tab.
   return expected.phase === "draining" && pending.phase === "awaiting_auth"
@@ -95,7 +94,7 @@ export function isReadyForGuestAuth(expected: PendingGuestConversion, draftConfl
 }
 
 function matchesSignIn(current: PendingGuestConversion | null, expected: PendingGuestConversion): boolean {
-  return current?.phase === expected.phase && isSameGuestSignInAttempt(current, expected);
+  return current?.phase === expected.phase && guestSignInAttemptKey(current) === guestSignInAttemptKey(expected);
 }
 
 export async function beginGuestSignIn(
@@ -183,6 +182,16 @@ export async function beginGuestSignIn(
   }
 }
 
+export function verifyCancelledGuestSignIn(probe: BrowserGuestProbe): void {
+  const saved = readBrowserGuestState();
+  const guest = probe.guestSession;
+  if (saved?.status !== "owned" || saved.owner.pending !== null || probe.registeredSession.present
+    || guest.status !== "active" || !guest.cookieRoundTripVerified || !guest.csrfToken
+    || guest.userId !== saved.owner.userId || guest.workspaceId !== saved.owner.workspaceId) {
+    throw new Error("Cannot verify the original guest after sign-in was cancelled. Restore the saved guest session and retry.");
+  }
+}
+
 export async function resumeGuestAfterCancelledSignIn(expected: PendingGuestConversion): Promise<boolean> {
   return runWithBrowserGuestLock("exclusive", async () => {
     const pending = readPendingGuestConversion();
@@ -215,65 +224,130 @@ export async function probePendingGuestConversion(): Promise<PendingGuestConvers
   return { probe: await probeBrowserGuestSessionWithRegisteredRecovery(), pending: readPendingGuestConversion() };
 }
 
+type ConversionCookies = Readonly<{ csrf: string; guestCsrf: string }>;
+
+function requireConversionCookies(probe: BrowserGuestProbe, pending: PendingGuestConversion): ConversionCookies {
+  const guest = probe.guestSession;
+  const csrf = probe.registeredSession.csrfToken;
+  if (!probe.registeredSession.present || !csrf || (guest.status !== "active" && guest.status !== "pending_upgrade")
+    || !guest.cookieRoundTripVerified || !guest.csrfToken || guest.userId !== pending.sourceUserId
+    || (guest.status === "active" && guest.workspaceId !== pending.sourceWorkspaceId)) {
+    throw new Error("Registered sign-in and the saved guest cookie are both required to resume conversion.");
+  }
+  return { csrf, guestCsrf: guest.csrfToken };
+}
+
+async function verifyConversionDestination(pending: PendingGuestConversion, cookies: ConversionCookies): Promise<string> {
+  // /me takes the worker's account lock. A fresh probe of both cookie-bound CSRF values can
+  // prove continuity on reload without persisting either secret or waiting for the merge.
+  const hash = await calculateSha256Hex(new TextEncoder().encode(JSON.stringify([
+    cookies.csrf, cookies.guestCsrf, pending.destinationUserId, pending.sourceUserId, pending.sourceWorkspaceId,
+  ])).buffer);
+  if (pending.phase === "completing" && pending.completionSessionHash === hash) return hash;
+  const session = await getOptionalSession();
+  if (session?.authTransport !== "session" || session.browserGuestCapabilities !== null
+    || session.userId !== pending.destinationUserId || session.csrfToken !== cookies.csrf) {
+    throw new Error("The signed-in account differs from the saved conversion destination. Restore the original destination account before retrying.");
+  }
+  return hash;
+}
+
 export async function resumePendingGuestConversion(): Promise<Readonly<{
-  mode: "bound" | "merge_required";
-  session: SessionInfo;
+  mode: "bound" | "merge_required" | "resume";
+  destinationUserId: string;
   pending: PendingGuestConversion;
 }>> {
   return runWithBrowserGuestLock("exclusive", async () => {
     const pending = requirePending();
     if (!pending.guestWorkspaceSyncedAndOutboxDrained) throw new Error("Guest writes were not drained before sign-in. Recover guest ownership before retrying.");
-    const probe = await probeBrowserGuestSessionWithRegisteredRecovery();
-    const guest = probe.guestSession;
-    const csrf = probe.registeredSession.csrfToken;
-    if (!probe.registeredSession.present || csrf === null || (guest.status !== "active" && guest.status !== "pending_upgrade") || guest.userId !== pending.sourceUserId) {
-      throw new Error("Registered sign-in and the saved guest cookie are both required to resume conversion.");
+    const cookies = requireConversionCookies(await probeBrowserGuestSessionWithRegisteredRecovery(), pending);
+    if (pending.phase === "completing" || pending.phase === "completed") {
+      if (pending.destinationUserId === null || pending.selection === null) throw new Error("The saved transfer destination or selection is missing.");
+      await verifyConversionDestination(pending, cookies);
+      return { mode: "resume", destinationUserId: pending.destinationUserId, pending };
     }
-    // Once a destination exists, /me is safe and must reject another account before prepare can bind it.
-    const savedDestinationSession = pending.destinationUserId === null ? null : await getOptionalSession();
-    if (pending.destinationUserId !== null && (savedDestinationSession?.authTransport !== "session"
-      || savedDestinationSession.browserGuestCapabilities !== null || savedDestinationSession.userId !== pending.destinationUserId)) {
-      throw new Error("The signed-in account differs from the saved conversion destination. Restore the original destination account before retrying.");
-    }
-    const prepared = await prepareBrowserGuestUpgrade(csrf, pending.guestWorkspaceSyncedAndOutboxDrained);
-    const next: PendingGuestConversion = { ...pending, phase: pending.phase === "completed" ? "completed" : "prepared" };
-    savePending(next);
+    const reusePreparation = pending.phase === "prepared" && pending.destinationUserId !== null && !pending.selectionRequired;
+    if (!reusePreparation && pending.destinationUserId !== null) await verifyConversionDestination(pending, cookies);
+    const prepared = reusePreparation ? null : await prepareBrowserGuestUpgrade(cookies.csrf, pending.guestWorkspaceSyncedAndOutboxDrained);
+    const next: PendingGuestConversion = { ...pending, phase: "prepared" };
+    if (pending.phase !== "prepared") savePending(next);
     const session = await getOptionalSession();
-    if (session === null || session.authTransport !== "session" || session.browserGuestCapabilities !== null) throw new Error("Registered account could not be verified after guest preparation.");
+    if (session?.authTransport !== "session" || session.browserGuestCapabilities !== null || session.csrfToken !== cookies.csrf) {
+      throw new Error("Registered account could not be verified after guest preparation.");
+    }
     if (pending.destinationUserId !== null && pending.destinationUserId !== session.userId) throw new Error("The signed-in account differs from the saved conversion destination.");
-    const selection: GuestUpgradeSelection | null = pending.selection ?? (prepared.demoOnlyDestinationWorkspaceId === undefined ? null : {
+    if (prepared === null) {
+      resumeVerifiedBrowserSession(session);
+      return { mode: session.userId === pending.sourceUserId ? "bound" : "merge_required", destinationUserId: session.userId, pending };
+    }
+    const selection: GuestUpgradeSelection | null = pending.selection ?? (pending.selectionRequired || prepared.demoOnlyDestinationWorkspaceId === undefined ? null : {
       type: "existing", workspaceId: prepared.demoOnlyDestinationWorkspaceId, discardDemoOnly: true,
     });
     const verified = { ...next, destinationUserId: session.userId, selection };
     savePending(verified);
-    return { ...prepared, session: resumeVerifiedBrowserSession(session), pending: verified };
+    resumeVerifiedBrowserSession(session);
+    return { ...prepared, destinationUserId: session.userId, pending: verified };
   });
 }
 
-export async function completePendingGuestConversion(selection: GuestUpgradeSelection, destinationUserId: string): Promise<BrowserGuestUpgradeResult> {
+export async function completePendingGuestConversion(
+  selection: GuestUpgradeSelection, destinationUserId: string, signal: AbortSignal, retryFailureId?: string,
+): Promise<BrowserGuestUpgradeResult | "failed_in_another_tab" | "selection_required"> {
+  // One tab owns completion across the delays. Other tabs reuse its durable result when the lock opens.
   return runWithBrowserGuestLock("exclusive", async () => {
+    signal.throwIfAborted();
     const pending = requirePending();
     if (pending.destinationUserId !== destinationUserId || !pending.guestWorkspaceSyncedAndOutboxDrained
       || pending.phase === "awaiting_auth" || pending.phase === "draining") throw new Error("Prepare and verify the saved destination before completing guest conversion.");
+    if (pending.selectionRequired && selection.type === "existing" && selection.discardDemoOnly === true) {
+      if (pending.selection !== null) throw new Error("The saved transfer requires an explicit workspace choice.");
+      return "selection_required";
+    }
     if (pending.selection !== null && JSON.stringify(pending.selection) !== JSON.stringify(selection)) throw new Error("The conversion selection differs from the saved destination.");
-    const probe = await probeBrowserGuestSessionWithRegisteredRecovery();
-    const csrf = probe.registeredSession.csrfToken;
-    if (!probe.registeredSession.present || csrf === null) throw new Error("Registered browser session is required to complete guest conversion.");
-    const session = await getOptionalSession();
-    if (session?.userId !== destinationUserId) throw new Error("The signed-in account changed before guest conversion.");
-    savePending({ ...pending, phase: "completing", selection });
-    let result: BrowserGuestUpgradeResult;
+    if (pending.phase === "completed") {
+      if (pending.result === null) throw new Error("The completed guest transfer has no saved result.");
+      return pending.result;
+    }
+    // A tab queued behind the poller may take over on close, but must not retry a failure it never saw.
+    if (pending.completionFailureId !== undefined && pending.completionFailureId !== retryFailureId) {
+      return "failed_in_another_tab";
+    }
+    const cookies = requireConversionCookies(await probeBrowserGuestSessionWithRegisteredRecovery(), pending);
+    const completionSessionHash = await verifyConversionDestination(pending, cookies);
+    signal.throwIfAborted();
+    const completing = { ...pending, phase: "completing", selection, completionSessionHash, completionFailureId: undefined } as const;
+    if (pending.phase !== "completing" || pending.completionSessionHash !== completionSessionHash || pending.completionFailureId !== undefined) {
+      savePending(completing);
+    }
+    const binding = bindSessionIdentitySignal(signal);
     try {
-      result = await completeBrowserGuestUpgrade(csrf, selection, pending.guestWorkspaceSyncedAndOutboxDrained);
+      while (true) {
+        const current = readAuthAttempt(completing);
+        if (current?.destinationUserId !== destinationUserId || !current.guestWorkspaceSyncedAndOutboxDrained
+          || JSON.stringify(current.selection) !== JSON.stringify(selection)) throw new Error("The saved guest transfer changed. Retry with the original selection.");
+        const result = await completeBrowserGuestUpgrade(cookies.csrf, selection, current.guestWorkspaceSyncedAndOutboxDrained, binding.signal);
+        if ("workspace" in result) {
+          if (selection.type === "existing" && selection.discardDemoOnly === true && result.workspace.workspaceId !== selection.workspaceId) {
+            throw new Error("The transfer result differs from the selected workspace. Retry with the saved destination.");
+          }
+          savePending({ ...completing, phase: "completed", completionSessionHash: undefined, result });
+          return result;
+        }
+        await waitForTransportDelay(result.retryAfterMs, binding.signal);
+        // Cookies are HttpOnly and can change outside the ownership lock.
+        const proof = requireConversionCookies(await probeBrowserGuestSession(binding.signal), completing);
+        if (proof.csrf !== cookies.csrf || proof.guestCsrf !== cookies.guestCsrf) throw new Error("Browser credentials changed during guest transfer. Restore the original sessions and retry.");
+      }
     } catch (error) {
       if (selection.type === "existing" && selection.discardDemoOnly === true
         && error instanceof ApiError && error.statusCode === 409 && error.code === "GUEST_UPGRADE_DEMO_ONLY_NOT_ELIGIBLE") {
-        savePending({ ...pending, phase: "prepared", selection: null, selectionRequired: true });
+        savePending({ ...completing, phase: "prepared", completionSessionHash: undefined, selection: null, selectionRequired: true });
+      } else if (!signal.aborted) {
+        const current = readAuthAttempt(completing);
+        if (current !== null) savePending({ ...current, completionFailureId: createBrowserUuidV4() });
       }
       throw error;
-    }
-    savePending({ ...pending, phase: "completed", selection, result });
-    return result;
+    } finally { binding.dispose(); }
   });
 }
 
@@ -329,10 +403,11 @@ export async function applyFinalizedGuestConversion(hydrateDestination: (session
   const pending = requirePending();
   if (pending.phase !== "completed" || pending.result === null || pending.destinationUserId === null) throw new Error("Guest conversion has no durable completion to hydrate.");
   const session = await getOptionalSession();
-  if (session?.userId !== pending.destinationUserId) throw new Error("The signed-in account does not own the completed conversion.");
+  if (session?.authTransport !== "session" || session.browserGuestCapabilities !== null
+    || session.userId !== pending.destinationUserId) throw new Error("The signed-in account does not own the completed conversion.");
   await hydrateDestination(session, pending.result);
   const settings = await loadCloudSettings();
-  if (settings?.linkedUserId !== pending.destinationUserId || settings.linkedWorkspaceId !== pending.result.workspace.workspaceId
+  if (settings?.cloudState !== "linked" || settings.linkedUserId !== pending.destinationUserId || settings.linkedWorkspaceId !== pending.result.workspace.workspaceId
     || !await hasHydratedHotState(pending.result.workspace.workspaceId) || !await hasHydratedReviewHistory(pending.result.workspace.workspaceId)) throw new Error("Destination workspace must be durably owned and hydrated before retiring the guest cookie.");
 }
 
@@ -362,7 +437,8 @@ export async function retireGuestCredential(destinationUserId: string): Promise<
       return;
     }
     const settings = await loadCloudSettings();
-    if (pending.destinationUserId !== destinationUserId || pending.phase !== "completed" || pending.result === null || settings?.linkedUserId !== pending.destinationUserId
+    if (pending.destinationUserId !== destinationUserId || pending.phase !== "completed" || pending.result === null
+      || settings?.cloudState !== "linked" || settings.linkedUserId !== pending.destinationUserId
       || settings?.linkedWorkspaceId !== pending.result.workspace.workspaceId || !await hasHydratedHotState(pending.result.workspace.workspaceId) || !await hasHydratedReviewHistory(pending.result.workspace.workspaceId)) {
       throw new Error("Keep the guest cookie until the finalized destination is durably hydrated.");
     }
@@ -370,6 +446,8 @@ export async function retireGuestCredential(destinationUserId: string): Promise<
     const session = await getOptionalSession();
     if (session?.authTransport !== "session" || session.browserGuestCapabilities !== null
       || session.userId !== pending.destinationUserId) throw new Error("The signed-in account changed before credential retirement.");
+    // A lost forget response can leave the original cookie revoked.
+    if (probe.guestSession.status === "active" || probe.guestSession.status === "pending_upgrade") requireConversionCookies(probe, pending);
     const { chatDraft, chatDraftId, sourceUserId, sourceWorkspaceId, result } = pending;
     if (chatDraft !== undefined || chatDraftId !== undefined) {
       await withChatSessionWarmStartLock(() => {
@@ -404,7 +482,7 @@ export async function reconcileGuestConversionDrops(result: BrowserGuestUpgradeR
     const pending = requirePending();
     const owner = await loadCloudSettings();
     const workspaceId = result.workspace.workspaceId;
-    if (pending.phase !== "completed" || owner?.linkedUserId !== pending.destinationUserId
+    if (pending.phase !== "completed" || owner?.cloudState !== "linked" || owner.linkedUserId !== pending.destinationUserId
       || owner?.linkedWorkspaceId !== workspaceId) throw new Error("Dropped entities require the installed conversion destination.");
     await closeDatabaseAfterWrite(async (database) => {
       const [tags, transfers, progress] = await Promise.all([

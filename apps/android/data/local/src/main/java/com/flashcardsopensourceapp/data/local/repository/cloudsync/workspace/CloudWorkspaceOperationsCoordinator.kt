@@ -122,25 +122,63 @@ internal class CloudWorkspaceOperationsCoordinator(
             ) {
                 "Sync the current linked account before deleting workspace '$currentWorkspaceId'."
             }
-            val result = withLinkedWorkspace(authenticatedSession, currentWorkspaceId, cloudSettings) {
-                remoteService.deleteWorkspace(
-                    apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                    bearerToken = authenticatedSession.credentials.idToken,
-                    workspaceId = currentWorkspaceId,
-                    confirmationText = confirmationText
-                )
-            }
-            check(result.ok && result.deletedWorkspaceId == currentWorkspaceId) {
-                "The server did not confirm deletion of workspace '$currentWorkspaceId'."
-            }
+            preferencesStore.runWithLocalOutboxWritesBlocked(
+                reason = "Wait for workspace replacement to finish before changing cards."
+            ) {
+                val result = withLinkedWorkspace(authenticatedSession, currentWorkspaceId, cloudSettings) {
+                    remoteService.deleteWorkspace(
+                        apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+                        bearerToken = authenticatedSession.credentials.idToken,
+                        workspaceId = currentWorkspaceId,
+                        confirmationText = confirmationText
+                    )
+                }
+                check(result.ok && result.deletedWorkspaceId == currentWorkspaceId) {
+                    "The server did not confirm deletion of workspace '$currentWorkspaceId'."
+                }
 
-            transitionCoordinator.applyDeletedWorkspaceReplacement(
-                authenticatedSession = authenticatedSession,
-                deletedWorkspaceId = currentWorkspaceId,
-                replacementWorkspace = result.workspace
-            )
-            result
+                try {
+                    transitionCoordinator.applyConfirmedWorkspaceDeletion(authenticatedSession, result)
+                    result
+                } catch (error: MissingReplacementWorkspaceException) {
+                    recoverDeletedWorkspaceReplacement(result, authenticatedSession, cloudSettings, error)
+                }
+            }
         }
+    }
+
+    private suspend fun recoverDeletedWorkspaceReplacement(
+        result: CloudWorkspaceDeleteResult,
+        originalSession: AuthenticatedCloudSession,
+        originalSettings: CloudSettings,
+        failure: MissingReplacementWorkspaceException
+    ): CloudWorkspaceDeleteResult {
+        currentCoroutineContext().ensureActive()
+        val missingId = result.workspace.workspaceId
+        val committed = preferencesStore.requirePersistedCloudSettings()
+        if (committed.cloudState != CloudAccountState.LINKED ||
+            committed.installationId != originalSettings.installationId ||
+            committed.linkedUserId != originalSession.accountSnapshot.userId ||
+            committed.activeWorkspaceId != missingId || committed.linkedWorkspaceId != missingId ||
+            preferencesStore.currentServerConfiguration() != originalSession.configuration
+        ) throw failure
+
+        val fresh = sessionProvider.authenticatedSession()
+        currentCoroutineContext().ensureActive()
+        val workspaces = fresh.accountSnapshot.workspaces
+        if (fresh.configuration != originalSession.configuration || fresh.accountSnapshot.userId != committed.linkedUserId ||
+            workspaces.any { it.workspaceId == missingId || it.workspaceId == result.deletedWorkspaceId }
+        ) throw failure
+        val successorId = resolvePreferredPostAuthWorkspaceId(workspaces) ?: throw failure
+        val successor = workspaces.singleOrNull { it.workspaceId == successorId }?.takeIf { it.isVisible } ?: throw failure
+
+        if (preferencesStore.requirePersistedCloudSettings() != committed ||
+            preferencesStore.currentServerConfiguration() != fresh.configuration
+        ) throw failure
+        transitionCoordinator.requireTransitionInvariant("before recovering missing replacement", missingId)
+        currentCoroutineContext().ensureActive()
+        transitionCoordinator.applyDeletedWorkspaceReplacement(fresh, missingId, successor)
+        return result.copy(workspace = successor)
     }
 
     suspend fun loadCurrentWorkspaceResetProgressPreview(): CloudWorkspaceResetProgressPreview {

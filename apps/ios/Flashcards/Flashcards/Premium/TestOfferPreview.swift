@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TestOfferSample {
     static let cards = 5
+    static let draft = aiSettingsLocalized("settings.test.samplePrompt", "Create 5 cards about derivatives.")
     static let premiumLimit = ApplePremiumTerms.current.rawValue
     static let activeStatus = aiSettingsLocalized("settings.subscription.status.active", "Active")
     private static let format = Decimal.FormatStyle.Currency(code: "USD")
@@ -67,44 +68,35 @@ struct TestOfferPreview: View {
         self.choice.product(options: self.options, stylesFirst: self.scenario == .buyStyles)
     }
 
-    private var title: String {
-        if self.usedMessages != nil { return PremiumCopy.resumeChat }
-        if self.selection != nil { return PremiumCopy.keepStyles }
-        if self.product == .styles { return PremiumCopy.stylesTitle }
-        switch self.scenario {
-        case .stylesUpgrade: return PremiumCopy.moreAI
-        case .cardsReady: return PremiumCopy.lectureTitle
-        default: return PremiumCopy.notesTitle
-        }
+    private var leadsWithSignIn: Bool {
+        self.scenario == .guestLimit && self.choice.wantsStyles == nil
     }
 
     var body: some View {
         NavigationStack {
             PremiumOfferPage(
-                navigationTitle: self.usedMessages == nil ? premiumOfferTitle() : premiumAILimitTitle(),
-                title: self.title, isAILimit: self.usedMessages != nil,
+                showsStyles: self.product == .styles, isAILimit: self.usedMessages != nil,
                 showsContinue: true, onContinue: { self.dismiss() }
             ) {
                 if let usedMessages {
-                    LabeledContent(PremiumCopy.messagesUsed, value: usedMessages.formatted())
-                        .accessibilityIdentifier(UITestIdentifier.premiumLimitMessage)
-                    PremiumMessageUsage(remaining: 0, monthEndsAt: self.sample.reset)
+                    PremiumLimitIntro(
+                        draft: TestOfferSample.draft,
+                        premiumLimit: self.leadsWithSignIn || self.scenario == .premiumLimit ? nil : TestOfferSample.premiumLimit
+                    )
+                    PremiumLimitUsage(used: usedMessages, limit: usedMessages, remaining: 0, reset: self.sample.reset)
                 } else {
-                    PremiumCardExample(sample: self.selection)
-                    if let selection {
-                        Text(PremiumCopy.styleSelection).font(.headline)
-                        PremiumStyleChoices(selection: selection)
-                    }
-                    if self.scenario == .stylesUpgrade {
-                        Label(PremiumCopy.stylesPurchased, systemImage: "checkmark.circle")
-                    }
+                    PremiumOfferIntro(
+                        product: self.product, messageLimit: TestOfferSample.premiumLimit,
+                        offersStyles: self.offersStyles, ownsStyles: self.scenario == .stylesUpgrade,
+                        isChatResult: self.scenario == .cardsReady, selection: self.selection,
+                        example: PremiumCardExample(sample: self.selection)
+                    )
                 }
-                if self.scenario == .guestLimit && self.choice.wantsStyles == nil {
+                if self.leadsWithSignIn {
                     PremiumGuestActions(signIn: { self.dismiss() }, viewPremium: { self.choice.wantsStyles = false })
                 } else if self.scenario != .premiumLimit {
                     PremiumPurchaseSection(
-                        product: self.product, options: self.options, messageLimit: PremiumCopy.messageLimit(TestOfferSample.premiumLimit),
-                        offersStyles: self.offersStyles, hasSelection: self.selection != nil,
+                        product: self.product, options: self.options,
                         isBusy: false, isPurchasing: false, checkoutBlocked: false,
                         choice: self.$choice, purchase: { self.showsPurchaseNotice = true },
                         onPriceVisibility: { _, _ in }

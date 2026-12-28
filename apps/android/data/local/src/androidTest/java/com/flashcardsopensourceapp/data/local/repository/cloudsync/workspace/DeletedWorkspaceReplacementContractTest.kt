@@ -8,15 +8,26 @@ import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPushResponse
+import com.flashcardsopensourceapp.data.local.cloud.sync.LocalOutboxWritesBlockedException
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
+import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
+import com.flashcardsopensourceapp.data.local.database.entities.MediaTransferQueueEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceDeletePreview
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceDeleteResult
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
+import com.flashcardsopensourceapp.data.local.model.media.MediaTransferKind
+import com.flashcardsopensourceapp.data.local.model.media.MediaTransferStatus
+import com.flashcardsopensourceapp.data.local.model.media.managedImageMarkdownReference
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
+import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
+import com.flashcardsopensourceapp.data.local.repository.cards.LocalCardsRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.CloudIdentityTestEnvironment
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.FakeCloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.clearCloudAndAiPreferences
@@ -26,6 +37,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -154,6 +166,240 @@ class DeletedWorkspaceReplacementContractTest {
             finishBootstrap.complete(Unit)
             assertEquals(replacementId, deletion.await().workspace.workspaceId)
             assertTrue(database.syncStateDao().loadSyncState(replacementId)?.hasHydratedHotState == true)
+        }
+    }
+
+    @Test
+    fun missingReplacementBootstrapsTheFreshServerSelectionWithoutRepeatingDeletion() =
+        verifyMissingReplacement(MissingAt.PULL)
+
+    @Test
+    fun missingReplacementDuringSettingsPushRecoversWithoutRepeatingDeletion() =
+        verifyMissingReplacement(MissingAt.SETTINGS_PUSH)
+
+    private enum class MissingAt { PULL, SETTINGS_PUSH }
+
+    private fun verifyMissingReplacement(missingAt: MissingAt): Unit = runBlocking {
+        withTimeout(10_000) {
+            val base = linkedWorkspaceGateway()
+            val cards = LocalCardsRepository(
+                environment.database, environment.cloudPreferencesStore, environment.createSyncLocalStore()
+            )
+            val missing = CloudRemoteException("Workspace missing.", 404, null, "WORKSPACE_NOT_FOUND", null, null, false)
+            val successor = CloudWorkspaceSummary(otherId, "Survivor", 400L, true)
+            val deleteRequests = mutableListOf<String>()
+            val bootstrapRequests = mutableListOf<String>()
+            val pushRequests = mutableListOf<String>()
+            val remote = object : CloudRemoteGateway by base {
+                override suspend fun fetchCloudAccount(apiBaseUrl: String, authorizationHeader: String): CloudAccountSnapshot {
+                    val snapshot = base.fetchCloudAccount(apiBaseUrl, authorizationHeader)
+                    if (bootstrapRequests.isEmpty()) return snapshot
+                    val edit = runCatching { cards.createCard(CardDraft("During recovery", "Answer", emptyList())) }
+                    assertTrue(edit.exceptionOrNull() is LocalOutboxWritesBlockedException)
+                    return snapshot.copy(workspaces = listOf(
+                        CloudWorkspaceSummary("unselected", "Unselected", 200L, false),
+                        successor
+                    ))
+                }
+
+                override suspend fun deleteWorkspace(
+                    apiBaseUrl: String,
+                    bearerToken: String,
+                    workspaceId: String,
+                    confirmationText: String
+                ): CloudWorkspaceDeleteResult {
+                    deleteRequests += workspaceId
+                    return CloudWorkspaceDeleteResult(true, workspaceId, 1, replacement)
+                }
+
+                override suspend fun bootstrapPull(
+                    apiBaseUrl: String,
+                    authorizationHeader: String,
+                    workspaceId: String,
+                    body: JSONObject
+                ): RemoteBootstrapPullResponse {
+                    bootstrapRequests += workspaceId
+                    assertPersistedSelection(workspaceId)
+                    if (workspaceId == replacementId && missingAt == MissingAt.PULL) throw missing
+                    return base.bootstrapPull(apiBaseUrl, authorizationHeader, workspaceId, body)
+                }
+
+                override suspend fun bootstrapPush(
+                    apiBaseUrl: String,
+                    authorizationHeader: String,
+                    workspaceId: String,
+                    body: JSONObject
+                ): RemoteBootstrapPushResponse {
+                    pushRequests += workspaceId
+                    val entries = body.getJSONArray("entries")
+                    assertEquals(1, entries.length())
+                    assertEquals("workspace_scheduler_settings", entries.getJSONObject(0).getString("entityType"))
+                    val state = requireNotNull(environment.database.syncStateDao().loadSyncState(workspaceId))
+                    assertFalse(state.pendingReviewHistoryImport)
+                    if (workspaceId == replacementId) throw missing
+                    return base.bootstrapPush(apiBaseUrl, authorizationHeader, workspaceId, body)
+                }
+            }
+
+            val result = environment.createCloudAccountRepository(remote).deleteCurrentWorkspace(
+                expectedWorkspaceId = deletedWorkspaceId, confirmationText = "Personal"
+            )
+
+            assertEquals(CloudWorkspaceDeleteResult(true, deletedWorkspaceId, 1, successor), result)
+            assertEquals(listOf(deletedWorkspaceId), deleteRequests)
+            assertEquals(2, base.fetchCloudAccountCalls)
+            assertEquals(listOf(replacementId, otherId), bootstrapRequests)
+            assertEquals(
+                if (missingAt == MissingAt.PULL) listOf(otherId) else listOf(replacementId, otherId),
+                pushRequests
+            )
+            assertPersistedSelection(otherId)
+            assertEquals(otherId, environment.requireLocalWorkspaceId())
+            assertTrue(environment.database.syncStateDao().loadSyncState(otherId)?.hasHydratedHotState == true)
+        }
+    }
+
+    @Test
+    fun syncAfterRestartRecoversFromCancelledReplacementSettingsPush(): Unit = runBlocking {
+        withTimeout(10_000) {
+            val cancellation = CancellationException("Interrupted settings upload.")
+            val base = FakeCloudRemoteGateway.forBootstrapPushScenario(listOf(true), listOf(cancellation))
+            base.registerLinkedWorkspace(deletedWorkspaceId)
+            val failure = runCatching {
+                environment.createCloudAccountRepository(deleteGateway(base))
+                    .deleteCurrentWorkspace(deletedWorkspaceId, "Personal")
+            }.exceptionOrNull()
+
+            assertTrue(failure is CancellationException)
+            assertEquals(cancellation.message, failure?.message)
+            assertEquals(1, base.fetchCloudAccountCalls)
+            assertEquals(listOf(replacementId), base.bootstrapPullWorkspaceIds)
+            val entries = base.bootstrapPushBodies.single().getJSONArray("entries")
+            assertEquals(1, entries.length())
+            assertEquals("workspace_scheduler_settings", entries.getJSONObject(0).getString("entityType"))
+
+            environment.closeRuntime()
+            environment = CloudIdentityTestEnvironment.open(
+                context, Room.databaseBuilder(context, AppDatabase::class.java, databaseName).build()
+            )
+            assertPersistedSelection(replacementId)
+            val state = requireNotNull(environment.database.syncStateDao().loadSyncState(replacementId))
+            assertFalse(state.pendingReviewHistoryImport)
+            val remote = survivorGateway()
+            environment.createSyncRepository(remote).syncNow()
+
+            assertEquals(1, remote.fetchCloudAccountCalls)
+            assertEquals(listOf(otherId), remote.bootstrapPullWorkspaceIds)
+            assertEquals(1, remote.bootstrapPushBodies.size)
+            assertPersistedSelection(otherId)
+            assertTrue(environment.database.syncStateDao().loadSyncState(otherId)?.hasHydratedHotState == true)
+        }
+    }
+
+    @Test
+    fun syncKeepsAnInterruptedCardAndHistoryImportWhenTheWorkspaceDisappears(): Unit = runBlocking {
+        withTimeout(10_000) {
+            seedReviewedCard()
+            val interrupted = FakeCloudRemoteGateway.forBootstrapPushScenario(
+                listOf(true), listOf(CancellationException("Interrupted card upload."))
+            )
+            interrupted.registerLinkedWorkspace(deletedWorkspaceId)
+            val cancellation = runCatching { environment.createSyncRepository(interrupted).syncNow() }.exceptionOrNull()
+            assertTrue(cancellation is CancellationException)
+            val database = environment.database
+            assertTrue(requireNotNull(database.syncStateDao().loadSyncState(deletedWorkspaceId)).pendingReviewHistoryImport)
+
+            val remote = replacementGateway()
+            val failure = runCatching { environment.createSyncRepository(remote).syncNow() }.exceptionOrNull()
+
+            assertTrue(failure?.message?.contains("pending upload") == true)
+            assertPersistedSelection(deletedWorkspaceId)
+            assertTrue(requireNotNull(database.syncStateDao().loadSyncState(deletedWorkspaceId)).pendingReviewHistoryImport)
+            assertEquals(deletedWorkspaceId, database.cardDao().loadCard(cardId)?.workspaceId)
+            assertEquals(1, database.reviewLogDao().countReviewLogs(deletedWorkspaceId))
+            assertTrue(remote.bootstrapPullWorkspaceIds.isEmpty())
+        }
+    }
+
+    @Test
+    fun syncKeepsFailedUploadReferencedByALiveCardAfterTheOutboxDrains(): Unit = runBlocking {
+        withTimeout(10_000) {
+            environment.createCloudAccountRepository(deleteGateway(linkedWorkspaceGateway()))
+                .deleteCurrentWorkspace(deletedWorkspaceId, "Personal")
+            val database = environment.database
+            val asset = MediaAssetEntity(
+                mediaAssetId = "photo", workspaceId = replacementId, mimeType = "image/png", sizeBytes = 32L,
+                sha256 = "a".repeat(64), sourceUrl = null, createdAtMillis = 400L, clientUpdatedAtMillis = 400L,
+                lastModifiedByReplicaId = "replica", lastOperationId = "photo-upload", updatedAtMillis = 400L,
+                deletedAtMillis = null
+            )
+            val transfer = MediaTransferQueueEntity(
+                transferId = "failed-upload", workspaceId = replacementId, mediaAssetId = asset.mediaAssetId,
+                kind = MediaTransferKind.UPLOAD.wireKey, status = MediaTransferStatus.FAILED.wireKey,
+                sha256 = asset.sha256, mimeType = asset.mimeType, sizeBytes = asset.sizeBytes,
+                localRelativePath = "photo.png", attemptCount = 1, nextAttemptAtMillis = 400L,
+                lastError = "WORKSPACE_NOT_FOUND", createdAtMillis = 400L, updatedAtMillis = 500L
+            )
+            val card = makeNewReviewOrderingCardEntity(cardId, replacementId, 400L, 400L)
+            val retry = transfer.copy(
+                transferId = "successful-retry", status = MediaTransferStatus.SUCCEEDED.wireKey,
+                lastError = null, createdAtMillis = 600L, updatedAtMillis = 700L
+            )
+            database.mediaAssetDao().insertMediaAsset(asset)
+            database.mediaTransferDao().upsertMediaTransfers(listOf(
+                transfer,
+                retry.copy(transferId = "other-digest", sha256 = "b".repeat(64)),
+                retry.copy(transferId = "other-asset", mediaAssetId = "other-photo"),
+                retry.copy(transferId = "download", kind = MediaTransferKind.DOWNLOAD.wireKey),
+                retry.copy(transferId = "earlier-upload", createdAtMillis = 400L, updatedAtMillis = 450L)
+            ))
+            val remote = survivorGateway()
+            for (referencedCard in listOf(
+                card.copy(backText = managedImageMarkdownReference(asset.mediaAssetId, "Photo")),
+                card.copy(frontText = "![Photo](<fcasset:photo>)"),
+                card.copy(backText = "![Photo](FCASSET:photo)")
+            )) {
+                database.cardDao().insertCards(listOf(referencedCard))
+                assertEquals(0, database.outboxDao().countOutboxEntriesForWorkspace(replacementId))
+                val failure = runCatching { environment.createSyncRepository(remote).syncNow() }.exceptionOrNull()
+
+                assertTrue(failure?.message?.contains("unsynced changes") == true)
+                assertPersistedSelection(replacementId)
+                assertEquals(referencedCard, database.cardDao().loadCard(cardId))
+                assertEquals(asset, database.mediaAssetDao().loadMediaAsset(asset.mediaAssetId))
+                assertEquals(transfer, database.mediaTransferDao().loadMediaTransfer(transfer.transferId))
+                assertTrue(remote.bootstrapPullWorkspaceIds.isEmpty())
+            }
+
+            database.mediaTransferDao().upsertMediaTransfer(retry)
+            environment.createSyncRepository(remote).syncNow()
+
+            assertPersistedSelection(otherId)
+            assertEquals(listOf(otherId), remote.bootstrapPullWorkspaceIds)
+            assertTrue(database.syncStateDao().loadSyncState(otherId)?.hasHydratedHotState == true)
+        }
+    }
+
+    @Test
+    fun syncKeepsPendingCardsWhenTheReplacementDisappears(): Unit = runBlocking {
+        withTimeout(10_000) {
+            val database = environment.database
+            environment.createCloudAccountRepository(deleteGateway(linkedWorkspaceGateway()))
+                .deleteCurrentWorkspace(deletedWorkspaceId, "Personal")
+            val cards = LocalCardsRepository(database, environment.cloudPreferencesStore, environment.createSyncLocalStore())
+            cards.createCard(CardDraft("After deletion", "Answer", emptyList()))
+            val pending = database.outboxDao().loadAllOutboxEntries(replacementId)
+            val card = database.cardDao().loadCards(replacementId).single()
+            assertTrue(pending.any { it.entityId == card.cardId })
+            val remote = survivorGateway()
+
+            val failure = runCatching { environment.createSyncRepository(remote).syncNow() }.exceptionOrNull()
+
+            assertTrue(failure?.message?.contains("unsynced changes") == true)
+            assertPersistedSelection(replacementId)
+            assertEquals(card, database.cardDao().loadCard(card.cardId))
+            assertEquals(pending, database.outboxDao().loadAllOutboxEntries(replacementId))
+            assertTrue(remote.bootstrapPullWorkspaceIds.isEmpty())
         }
     }
 
@@ -444,6 +690,15 @@ class DeletedWorkspaceReplacementContractTest {
                 return CloudWorkspaceDeleteResult(true, workspaceId, 1, replacement)
             }
         }
+
+    private fun survivorGateway(): FakeCloudRemoteGateway =
+        FakeCloudRemoteGateway.forAccountSnapshot(
+            createCloudAccountSnapshot(
+                userId = "user-1",
+                email = "user@example.com",
+                workspaces = listOf(CloudWorkspaceSummary(otherId, "Survivor", 400L, true))
+            )
+        )
 
     private fun replacementGateway(): FakeCloudRemoteGateway =
         FakeCloudRemoteGateway.forAccountSnapshot(

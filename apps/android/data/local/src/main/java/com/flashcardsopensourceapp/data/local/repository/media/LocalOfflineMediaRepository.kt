@@ -95,6 +95,7 @@ class LocalOfflineMediaRepository(
     private val review: LocalReviewRepository,
     private val schedule: (MediaWorkRequest, Boolean) -> Unit
 ) : OfflineMediaRepository {
+    private val mediaCache = review.mediaCache
     private val settings = context.getSharedPreferences("offline_media", Context.MODE_PRIVATE)
     private val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
     private val mutableStatus = MutableStateFlow(
@@ -160,12 +161,12 @@ class LocalOfflineMediaRepository(
             }
         }
         scope.launch {
-            review.mediaCacheChanges.map { sha ->
+            mediaCache.changes.map { sha ->
                 changes.withLock {
                     val current = inventory.value ?: return@withLock
                     for (file in current.filesByDigest[sha].orEmpty()) {
                         val asset = current.files.getValue(file).first()
-                        val state = review.inspectMediaFile(asset)
+                        val state = mediaCache.inspectMediaFile(asset)
                         if (state == MediaFileState.VERIFIED) {
                             recordSuccess(current, file)
                         } else if (current.verified.getValue(file).value) {
@@ -224,7 +225,7 @@ class LocalOfflineMediaRepository(
             mutableStatus.update { it.copy(checking = true) }
             val manual = lastRetry != retryId
             val stored = database.mediaTransferDao().loadDownloads(index.workspaceId)
-            val current = inspectOfflineMedia(index, owner, review, if (manual || ownerChanged) emptyList() else stored)
+            val current = inspectOfflineMedia(index, owner, mediaCache, if (manual || ownerChanged) emptyList() else stored)
             if (!manual && previous?.owner == owner && previous.index.workspaceId == index.workspaceId) {
                 current.inheritSessionErrors(previous)
             }
@@ -345,7 +346,7 @@ class LocalOfflineMediaRepository(
             }
             if (current.owner != preferences.mediaOwner()) return false
             val cached = try {
-                review.findCachedReviewMediaAssetFile(image.assetId)
+                mediaCache.findCachedReviewMediaAssetFile(image.assetId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -397,7 +398,7 @@ class LocalOfflineMediaRepository(
     private fun observeWithoutInventory(workspaceId: String, mediaAssetId: String): Flow<ReviewMediaAvailability> {
         val localChanges = merge(
             database.invalidationTracker.createFlow("media_assets", "workspaces", "app_local_settings").map { Unit },
-            review.mediaCacheChanges.map { Unit }
+            mediaCache.changes.map { Unit }
         )
         return combine(localChanges, observeOwner(), status) { _, owner, state ->
             if (owner.workspaceId != null && owner.workspaceId != workspaceId) return@combine ReviewMediaAvailability.Checking
@@ -416,7 +417,7 @@ class LocalOfflineMediaRepository(
 
     private suspend fun cachedAvailability(workspaceId: String, mediaAssetId: String): ReviewMediaAvailability? {
         val cached = try {
-            review.findCachedReviewMediaAssetFile(mediaAssetId)
+            mediaCache.findCachedReviewMediaAssetFile(mediaAssetId)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -504,7 +505,7 @@ class LocalOfflineMediaRepository(
                 val retryId = changes.withLock { lastRetry }
                 if (inventory.value !== current) return@withLock MediaDownloadResult.Continue(pass, 0L)
                 val session = try {
-                    review.openAutomaticSession(workspace)
+                    mediaCache.openAutomaticSession(workspace)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -559,7 +560,7 @@ class LocalOfflineMediaRepository(
         val (file, asset) = item
         val failure = try {
             withContext(budget) {
-                review.downloadOfflineMedia(asset, session) {
+                mediaCache.downloadOfflineMedia(asset, session) {
                     check(permitted(asset.workspaceId)) { "Bulk transfer paused" }
                 }
             }

@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "तुमचे खाते क्लाउडशी समक्रमित होत आहे.";
 "settings.account.cloudSignIn.sync.message" = "तुमचे खाते सिंक होत असताना Nibomo उघडे ठेवा. यासाठी सहसा काही मिनिटे लागतात.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "क्लाउड समक्रमण";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "अतिथी म्हणून केलेले बदल सिंक होत आहेत…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "अतिथीचा डेटा तुमच्या खात्यात हस्तांतरित होत आहे…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "तुमचे कार्यक्षेत्र लोड होत आहे…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "कार्यक्षेत्रे लोड करत आहे…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "साइन-इन यशस्वी झाले. अ‍ॅप आता क्लाउड कार्यक्षेत्राचा टप्पा लोड करत आहे.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "पुनर्प्राप्त कार्यक्षेत्र तयार करत आहे...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "अ‍ॅप चिन्ह बदलणे Premium सह उपलब्ध आहे. Premium सक्रिय झाल्यावर तुमचे जतन केलेले चिन्ह परत येते.";
 "settings.appIcon.systemAlertNote" = "प्रत्येक चिन्ह बदलाची पुष्टी iOS एका सूचनेद्वारे करते.";
 
-"premium.apple.monthlyProduct" = "%@ · मासिक";
-"premium.apple.annualProduct" = "%@ · वार्षिक";
+"premium.apple.monthly" = "मासिक";
+"premium.apple.annual" = "वार्षिक";
 "premium.apple.renewal" = "आपोआप नूतनीकरण होते. App Store सदस्यतांमध्ये व्यवस्थापित करा किंवा रद्द करा.";
 "premium.apple.trial" = "%@ मोफत, त्यानंतर";
 "premium.apple.loadFailed" = "App Store ऑफर लोड करता आली नाही. कनेक्शन तपासा आणि पुन्हा प्रयत्न करा.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "हेच स्वरूप ठेवा";
 "premium.preview.remaining" = "पूर्वावलोकनासाठी उरलेला वेळ: %@";
 "premium.offer.continueFree" = "मोफत सुरू ठेवा";
+"premium.styles.previewOnly" = "फक्त पूर्वावलोकन";
+"premium.styles.once" = "एकदाच %@";
 "premium.styles.title" = "शैली कायमसाठी";
 "premium.styles.only" = "फक्त शैली कायमसाठी";
 "premium.styles.buy" = "%@ मध्ये सर्व शैली कायमसाठी खरेदी करा";
 "premium.styles.terms" = "एकदाच पैसे द्या. AI संदेशांची मर्यादा बदलणार नाही.";
 "premium.styles.included" = "तुमची Premium सदस्यता सक्रिय असेपर्यंत सर्व शैली वापरता येतील.";
 "premium.styles.selection" = "तुम्ही निवडलेल्या शैली";
-"premium.offer.notes" = "तुमच्या नोंदींमधून आणखी कार्डे तयार करा";
+"premium.offer.notes" = "AI वापरून नोट्सची फ्लॅशकार्ड बनवा";
 "premium.offer.lecture" = "पुढील व्याख्यानावरून कार्डे तयार करा";
 "premium.offer.allStyles" = "सर्व शैली";
 "premium.offer.messageLimit.one" = "दर महिन्याला एक AI संदेश";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "दर महिन्याला %@";
 "premium.apple.annualPrice" = "दर वर्षी %@";
 "premium.apple.monthlyEquivalent" = "दर महिन्याला सुमारे %@";
-"premium.apple.annualSavings" = "१२ मासिक देयकांच्या तुलनेत %@ वाचवा.";
+"premium.apple.annualSavings" = "%@ वाचवा";
 "premium.apple.chargeToday" = "आज तुमच्याकडून %@ आकारले जातील.";
 "premium.apple.renewsOn" = "सदस्यतेचे नूतनीकरण %@ रोजी होईल.";
 "premium.apple.trialTerms" = "%1$@ मोफत, त्यानंतर %3$@ पासून दर महिन्याला %2$@.";
-"premium.apple.annualTrialTerms" = "%1$@ मोफत, त्यानंतर %3$@ पासून दर वर्षी %2$@.";
+"premium.apple.trialToday" = "आज · ७ दिवस मोफत";
+"premium.apple.cancelBefore" = "शुल्क टाळण्यासाठी चाचणी कालावधी संपण्याच्या किमान २४ तास आधी सदस्यता रद्द करा.";
 "premium.apple.termsChanged" = "ऑफर बदलली आहे. खरेदी करण्यापूर्वी सध्याची किंमत आणि अटी तपासा.";
 "premium.apple.noPurchases" = "पुनर्संचयित करण्यासाठी कोणतीही खरेदी नाही.";
 "premium.apple.stylesUnavailable" = "App Store मध्ये शैली कायमसाठी खरेदी करण्याचा पर्याय उपलब्ध नाही.";

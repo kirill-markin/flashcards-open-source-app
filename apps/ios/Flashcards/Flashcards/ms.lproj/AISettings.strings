@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Akaun anda sedang disegerakkan dengan awan.";
 "settings.account.cloudSignIn.sync.message" = "Biarkan Nibomo terbuka semasa akaun anda disegerakkan. Ini biasanya mengambil masa beberapa minit.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Penyegerakan awan";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Menyegerakkan perubahan yang dibuat sebagai tetamu…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Memindahkan data tetamu ke akaun anda…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Memuatkan ruang kerja anda…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Memuatkan ruang kerja…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Anda berjaya log masuk. Aplikasi sedang memuatkan langkah untuk memilih ruang kerja awan.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Menyediakan ruang kerja yang dipulihkan...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Anda boleh menukar ikon aplikasi dengan Premium. Ikon yang anda simpan akan digunakan semula apabila Premium aktif.";
 "settings.appIcon.systemAlertNote" = "iOS memaparkan amaran untuk mengesahkan setiap perubahan ikon.";
 
-"premium.apple.monthlyProduct" = "%@ · Bulanan";
-"premium.apple.annualProduct" = "%@ · Tahunan";
+"premium.apple.monthly" = "Bulanan";
+"premium.apple.annual" = "Tahunan";
 "premium.apple.renewal" = "Diperbaharui secara automatik. Urus atau batalkan dalam langganan App Store.";
 "premium.apple.trial" = "Percuma selama %@, kemudian";
 "premium.apple.loadFailed" = "Tawaran App Store tidak dapat dimuatkan. Semak sambungan anda dan cuba lagi.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Kekalkan paparan ini";
 "premium.preview.remaining" = "Baki masa pratonton gaya: %@";
 "premium.offer.continueFree" = "Teruskan secara percuma";
+"premium.styles.previewOnly" = "Pratonton sahaja";
+"premium.styles.once" = "%@ sekali bayar";
 "premium.styles.title" = "Gaya seumur hidup";
 "premium.styles.only" = "Gaya seumur hidup sahaja";
 "premium.styles.buy" = "Beli gaya seumur hidup pada harga %@";
 "premium.styles.terms" = "Bayar sekali sahaja. Had mesej AI anda kekal sama.";
 "premium.styles.included" = "Semua gaya disertakan selagi langganan Premium anda aktif.";
 "premium.styles.selection" = "Gaya pilihan anda";
-"premium.offer.notes" = "Cipta lebih banyak kad daripada nota anda";
+"premium.offer.notes" = "Tukar nota kepada kad imbas dengan AI";
 "premium.offer.lecture" = "Jadikan kuliah seterusnya sebagai kad";
 "premium.offer.allStyles" = "Semua gaya";
 "premium.offer.messageLimit.one" = "Satu mesej AI sebulan";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ sebulan";
 "premium.apple.annualPrice" = "%@ setahun";
 "premium.apple.monthlyEquivalent" = "Kira-kira %@ sebulan";
-"premium.apple.annualSavings" = "Jimat %@ berbanding 12 bayaran bulanan.";
+"premium.apple.annualSavings" = "Jimat %@";
 "premium.apple.chargeToday" = "Anda akan dikenakan caj %@ hari ini.";
 "premium.apple.renewsOn" = "Langganan diperbaharui pada %@.";
 "premium.apple.trialTerms" = "Percuma selama %1$@, kemudian %2$@ sebulan mulai %3$@.";
-"premium.apple.annualTrialTerms" = "Percuma selama %1$@, kemudian %2$@ setahun mulai %3$@.";
+"premium.apple.trialToday" = "Hari ini · 7 hari percuma";
+"premium.apple.cancelBefore" = "Untuk mengelakkan caj, batalkan langganan sekurang-kurangnya 24 jam sebelum tempoh percubaan tamat.";
 "premium.apple.termsChanged" = "Tawaran telah berubah. Semak harga dan syarat semasa sebelum membeli.";
 "premium.apple.noPurchases" = "Tiada pembelian untuk dipulihkan.";
 "premium.apple.stylesUnavailable" = "Pembelian gaya seumur hidup tidak tersedia di App Store.";

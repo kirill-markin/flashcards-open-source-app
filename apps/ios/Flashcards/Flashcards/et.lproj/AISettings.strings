@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Sinu kontot sünkroonitakse pilvega.";
 "settings.account.cloudSignIn.sync.message" = "Hoia Nibomo avatuna, kuni sinu kontot sünkroonitakse. Tavaliselt võtab see mõne minuti.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Pilvesünkroonimine";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Külalisena tehtud muudatuste sünkroonimine…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Külalise andmete ülekandmine sinu kontole…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Sinu tööruumi laadimine…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Tööruumide laadimine…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Sisselogimine õnnestus. Rakendus laadib nüüd pilvetööruumi sammu.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Taastatud tööruumi ettevalmistamine...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Rakenduse ikooni muutmine on saadaval Premiumiga. Salvestatud ikoon taastub, kui Premium on aktiivne.";
 "settings.appIcon.systemAlertNote" = "iOS kinnitab iga ikoonimuudatuse teatega.";
 
-"premium.apple.monthlyProduct" = "%@ · Igakuine";
-"premium.apple.annualProduct" = "%@ · Aastane";
+"premium.apple.monthly" = "Igakuine";
+"premium.apple.annual" = "Aastane";
 "premium.apple.renewal" = "Uueneb automaatselt. Halda või tühista App Store’i tellimustes.";
 "premium.apple.trial" = "%@ tasuta, seejärel";
 "premium.apple.loadFailed" = "App Store’i pakkumist ei saanud laadida. Kontrolli ühendust ja proovi uuesti.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Säilita see kujundus";
 "premium.preview.remaining" = "Kujunduse eelvaate lõpuni on jäänud %@";
 "premium.offer.continueFree" = "Jätka tasuta";
+"premium.styles.previewOnly" = "Ainult eelvaade";
+"premium.styles.once" = "Ühekordne makse %@";
 "premium.styles.title" = "Stiilid igaveseks";
 "premium.styles.only" = "Ainult stiilid igaveseks";
 "premium.styles.buy" = "Osta stiilid igaveseks hinnaga %@";
 "premium.styles.terms" = "Ühekordne ost. Tehisintellekti sõnumite limiit ei muutu.";
 "premium.styles.included" = "Kõik stiilid on hinna sees, kuni Premiumi tellimus kehtib.";
 "premium.styles.selection" = "Sinu valitud stiilid";
-"premium.offer.notes" = "Loo märkmetest rohkem kaarte";
+"premium.offer.notes" = "Loo märkmetest tehisintellekti abil õpikaarte";
 "premium.offer.lecture" = "Tee järgmisest loengust kaardid";
 "premium.offer.allStyles" = "Kõik stiilid";
 "premium.offer.messageLimit.one" = "Üks tehisintellekti sõnum kuus";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "%@ kuus";
 "premium.apple.annualPrice" = "%@ aastas";
 "premium.apple.monthlyEquivalent" = "Umbes %@ kuus";
-"premium.apple.annualSavings" = "Võrreldes 12 kuumaksega säästad %@.";
+"premium.apple.annualSavings" = "Säästa %@";
 "premium.apple.chargeToday" = "Täna maksad %@.";
 "premium.apple.renewsOn" = "Tellimus uueneb %@.";
 "premium.apple.trialTerms" = "%1$@ tasuta, seejärel alates %3$@ tasu %2$@ kuus.";
-"premium.apple.annualTrialTerms" = "%1$@ tasuta, seejärel maksad alates %3$@ %2$@ aastas.";
+"premium.apple.trialToday" = "Täna · 7 päeva tasuta";
+"premium.apple.cancelBefore" = "Makse vältimiseks tühista tellimus vähemalt 24 tundi enne prooviperioodi lõppu.";
 "premium.apple.termsChanged" = "Pakkumine on muutunud. Enne ostmist vaata üle kehtiv hind ja tingimused.";
 "premium.apple.noPurchases" = "Taastatavaid oste pole.";
 "premium.apple.stylesUnavailable" = "Stiilide püsiv ost pole App Store’is saadaval.";

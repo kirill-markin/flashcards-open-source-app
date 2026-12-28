@@ -9,9 +9,9 @@ plugins {
 }
 
 // Only an explicit -P on this invocation may opt a signed bundle into sandbox quotes.
-val playInternalSandboxOffers by extra(
+val playInternalSandboxOffers: Boolean =
     gradle.startParameter.projectProperties["NIBOMO_PLAY_INTERNAL_SANDBOX_OFFERS"] == "true"
-)
+extra["playInternalSandboxOffers"] = playInternalSandboxOffers
 if (playInternalSandboxOffers) {
     if (gradle.startParameter.taskNames != listOf(":app:bundleRelease") ||
         providers.environmentVariable("CI").isPresent || providers.environmentVariable("GITHUB_ACTIONS").isPresent

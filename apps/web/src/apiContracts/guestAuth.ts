@@ -1,5 +1,5 @@
 import { parseWorkspaceEnvelopeResponse } from "./account";
-import { ApiContractError, parseBoolean, parseEnum, parseLiteral, parseNullableString, parseObject, parseRequiredField, parseString, parseStringArray } from "./core";
+import { ApiContractError, parseBoolean, parseEnum, parseLiteral, parseNonNegativeInteger, parseNullableString, parseObject, parseRequiredField, parseString, parseStringArray } from "./core";
 import type { WorkspaceSummary } from "../types";
 
 export type WebGuestSessionEnvelope = Readonly<{ guestToken: string; userId: string }>;
@@ -78,6 +78,18 @@ export function parseBrowserGuestPrepare(value: unknown, endpoint: string): Brow
     throw new ApiContractError(endpoint, "demoOnlyDestinationWorkspaceId", "non-empty workspace ID in merge_required mode");
   }
   return { mode, demoOnlyDestinationWorkspaceId: workspaceId };
+}
+
+export type BrowserGuestUpgradeCompletion = BrowserGuestUpgradeResult | Readonly<{ status: "pending"; retryAfterMs: number }>;
+
+export function parseBrowserGuestUpgradeCompletion(value: unknown, endpoint: string, statusCode: number): BrowserGuestUpgradeCompletion {
+  if (statusCode === 200) return parseBrowserGuestUpgradeResult(value, endpoint);
+  if (statusCode !== 202) throw new ApiContractError(endpoint, "HTTP status", "200 or 202");
+  const object = parseObject(value, endpoint, "");
+  const status = parseLiteral(object.status, endpoint, "status", "pending");
+  const retryAfterMs = parseNonNegativeInteger(object.retryAfterMs, endpoint, "retryAfterMs");
+  if (retryAfterMs < 500 || retryAfterMs > 10_000) throw new ApiContractError(endpoint, "retryAfterMs", "500–10000 milliseconds");
+  return { status, retryAfterMs };
 }
 
 export function parseBrowserGuestUpgradeResult(value: unknown, endpoint: string): BrowserGuestUpgradeResult {

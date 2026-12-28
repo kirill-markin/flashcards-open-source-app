@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Hesabınız bulutla eşzamanlanıyor.";
 "settings.account.cloudSignIn.sync.message" = "Hesabınız eşitlenirken Nibomo'yu açık tutun. Bu işlem genellikle birkaç dakika sürer.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Bulut eşzamanlaması";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Misafir olarak yapılan değişiklikler eşitleniyor…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Misafir verileri hesabınıza aktarılıyor…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Çalışma alanınız yükleniyor…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Çalışma alanları yükleniyor…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Giriş başarılı. Uygulama şimdi bulut çalışma alanı adımını yüklüyor.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Kurtarılan çalışma alanı hazırlanıyor...";
@@ -963,8 +966,8 @@
 "settings.appIcon.premiumNote" = "Uygulama simgesini değiştirmek Premium ile kullanılabilir. Kaydedilen simgeniz Premium etkin olduğunda geri gelir.";
 "settings.appIcon.systemAlertNote" = "iOS her simge değişikliğini bir uyarıyla onaylar.";
 
-"premium.apple.monthlyProduct" = "%@ · Aylık";
-"premium.apple.annualProduct" = "%@ · Yıllık";
+"premium.apple.monthly" = "Aylık";
+"premium.apple.annual" = "Yıllık";
 "premium.apple.renewal" = "Otomatik yenilenir. App Store aboneliklerinden yönetin veya iptal edin.";
 "premium.apple.trial" = "%@ ücretsiz, ardından";
 "premium.apple.loadFailed" = "App Store teklifi yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.";
@@ -1091,13 +1094,15 @@
 "premium.preview.keepPrevious" = "Bu görünümü koru";
 "premium.preview.remaining" = "Stil önizlemesinde kalan süre: %@";
 "premium.offer.continueFree" = "Ücretsiz devam et";
+"premium.styles.previewOnly" = "Yalnızca önizleme";
+"premium.styles.once" = "Tek seferlik %@";
 "premium.styles.title" = "Ömür boyu stil erişimi";
 "premium.styles.only" = "Yalnızca ömür boyu stil erişimi";
 "premium.styles.buy" = "%@ ödeyerek stilleri ömür boyu kullan";
 "premium.styles.terms" = "Tek seferlik ödeme. Yapay zekâ mesaj sınırınız değişmez.";
 "premium.styles.included" = "Premium aboneliğiniz etkin olduğu sürece tüm stilleri kullanabilirsiniz.";
 "premium.styles.selection" = "Seçtiğiniz stiller";
-"premium.offer.notes" = "Notlarınızdan daha fazla kart oluşturun";
+"premium.offer.notes" = "Yapay zekâyla notlarını karta dönüştür";
 "premium.offer.lecture" = "Bir sonraki dersi kartlara dönüştürün";
 "premium.offer.allStyles" = "Tüm stiller";
 "premium.offer.messageLimit.one" = "Ayda bir yapay zekâ mesajı";
@@ -1107,11 +1112,12 @@
 "premium.apple.monthlyPrice" = "Aylık %@";
 "premium.apple.annualPrice" = "Yıllık %@";
 "premium.apple.monthlyEquivalent" = "Ayda yaklaşık %@";
-"premium.apple.annualSavings" = "12 ay boyunca her ay ayrı ödeme yapmaya kıyasla %@ tasarruf edersiniz.";
+"premium.apple.annualSavings" = "%@ tasarruf";
 "premium.apple.chargeToday" = "Bugün %@ ödersiniz.";
 "premium.apple.renewsOn" = "Yenileme tarihi: %@.";
 "premium.apple.trialTerms" = "%1$@ ücretsiz, ardından %3$@ tarihinden itibaren aylık %2$@.";
-"premium.apple.annualTrialTerms" = "%1$@ ücretsiz, ardından %3$@ tarihinden itibaren yıllık %2$@.";
+"premium.apple.trialToday" = "Bugün · 7 gün ücretsiz";
+"premium.apple.cancelBefore" = "Ücret ödememek için deneme süresinin bitiminden en az 24 saat önce aboneliğini iptal et.";
 "premium.apple.termsChanged" = "Teklif değişti. Satın almadan önce güncel fiyatı ve koşulları kontrol edin.";
 "premium.apple.noPurchases" = "Geri yüklenecek satın alma yok.";
 "premium.apple.stylesUnavailable" = "App Store’da ömür boyu stil erişimi şu anda sunulmuyor.";
