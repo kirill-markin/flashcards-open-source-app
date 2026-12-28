@@ -9,6 +9,7 @@ import { buildAppErrorPresentation } from "../appError/appErrorPresentation";
 import { useChatDraft } from "../chat/composer/drafts/ChatDraftContext";
 import { useI18n } from "../i18n";
 import { GuestSignIn } from "../screens/settings/account/guest/GuestSignIn";
+import { usePurchaseColors } from "./accentColor";
 import { useEntitlementSnapshot } from "./entitlementStore";
 import { usePremiumPresenter, useReviewPaywallPresenter } from "./PremiumProvider";
 import { PreviewSelection } from "./PreviewSelection";
@@ -375,6 +376,7 @@ export function StripeBillingFeedback(props: FeedbackProps): ReactElement {
   const guest = useAppData().session?.profile.email === null;
   const billing = useStripeBilling();
   const paywall = useReviewPaywallPresenter();
+  const colors = usePurchaseColors();
   const feedback = useRef<HTMLDivElement>(null);
   const shown = useRef<ReadonlyArray<string>>([]);
   const entryPoint = props.recoveryEntryPoint;
@@ -396,7 +398,7 @@ export function StripeBillingFeedback(props: FeedbackProps): ReactElement {
   const restoring = guest && error instanceof BrowserGuestSessionInvalidatedError;
   const presentation = guest || error === null ? null : buildAppErrorPresentation(error, buildPresentationMessages(t));
   const accountChanged = billing.error instanceof ApiError && ["STRIPE_IDENTITY_MISMATCH", "STRIPE_ACCOUNT_RETIRED", "SESSION_ACCOUNT_CHANGED"].includes(billing.error.code ?? "");
-  return <div ref={feedback} className="premium-feedback" data-testid="stripe-feedback" data-unverified-price={accountChanged || undefined}>
+  return <div ref={feedback} className="premium-feedback" style={colors} data-testid="stripe-feedback" data-unverified-price={accountChanged || undefined}>
     {billing.status === "idle" || (guest && billing.status === "opening") || (props.product !== undefined && billing.status === "loading" && billing.offerPending) ? null
       : <p className="subtitle" role="status" data-testid="stripe-status">
       {billing.status === "loading" ? t("common.loading") : t(`stripe.checkout.${billing.status}`)}
