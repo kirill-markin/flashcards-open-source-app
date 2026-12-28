@@ -45,7 +45,10 @@ const elCatalog: TranslationCatalog = {
     changedSetting: "Η ρύθμιση άλλαξε για την προεπισκόπηση",
   },
   paywall: {
-    notesHeading: "Δημιουργήστε περισσότερες κάρτες από τις σημειώσεις σας",
+    notesHeading: "Κάντε τις σημειώσεις σας κάρτες με AI",
+    savePercent: "Κερδίστε {{percent}}",
+    trialStart: "7 ημέρες δωρεάν. Απαιτείται τρόπος πληρωμής.",
+    trialCancel: "Εκτιμώμενη πρώτη χρέωση. Ακυρώστε πριν λήξει η δοκιμή για να την αποφύγετε.",
     nextLectureHeading: "Μετατρέψτε την επόμενη διάλεξη σε κάρτες",
     continueChatHeading: "Συνεχίστε από εκεί που σταματήσατε",
     lifetimeStyles: "Στυλ για πάντα",

@@ -45,7 +45,10 @@ const ltCatalog: TranslationCatalog = {
     changedSetting: "Peržiūrai pakeistas nustatymas",
   },
   paywall: {
-    notesHeading: "Sukurkite daugiau kortelių iš savo užrašų",
+    notesHeading: "Su DI paverskite užrašus kortelėmis",
+    savePercent: "Sutaupykite {{percent}}",
+    trialStart: "7 dienos nemokamai. Reikia mokėjimo būdo.",
+    trialCancel: "Numatomas pirmas mokėjimas. Jo išvengsite atšaukę prenumeratą iki bandomojo laikotarpio pabaigos.",
     nextLectureHeading: "Paverskite kitą paskaitą kortelėmis",
     continueChatHeading: "Tęskite nuo ten, kur sustojote",
     lifetimeStyles: "Stiliai visam laikui",

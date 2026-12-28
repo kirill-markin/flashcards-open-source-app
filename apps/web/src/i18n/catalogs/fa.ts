@@ -45,7 +45,10 @@ const faCatalog: TranslationCatalog = {
     changedSetting: "این تنظیم برای پیش‌نمایش تغییر کرده است",
   },
   paywall: {
-    notesHeading: "از یادداشت‌هایتان کارت‌های بیشتری بسازید",
+    notesHeading: "با هوش مصنوعی از یادداشت‌هایتان فلش‌کارت بسازید",
+    savePercent: "{{percent}} تخفیف",
+    trialStart: "۷ روز رایگان. روش پرداخت لازم است.",
+    trialCancel: "زمان تقریبی اولین پرداخت. برای جلوگیری از آن، پیش از پایان دورهٔ آزمایشی لغو کنید.",
     nextLectureHeading: "درس بعدی را به کارت تبدیل کنید",
     continueChatHeading: "از همان‌جا که ماندید ادامه دهید",
     lifetimeStyles: "سبک‌های دائمی",

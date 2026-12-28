@@ -45,7 +45,10 @@ const itCatalog: TranslationCatalog = {
     changedSetting: "Impostazione modificata per l’anteprima",
   },
   paywall: {
-    notesHeading: "Crea più carte dai tuoi appunti",
+    notesHeading: "Trasforma gli appunti in schede con l’IA",
+    savePercent: "Risparmia il {{percent}}",
+    trialStart: "7 giorni gratis. Serve un metodo di pagamento.",
+    trialCancel: "Primo addebito previsto. Annulla prima della fine della prova per evitarlo.",
     nextLectureHeading: "Trasforma la prossima lezione in carte",
     continueChatHeading: "Riprendi da dove hai lasciato",
     lifetimeStyles: "Stili per sempre",

@@ -45,7 +45,10 @@ const viCatalog: TranslationCatalog = {
     changedSetting: "Đã thay đổi cài đặt này để xem trước",
   },
   paywall: {
-    notesHeading: "Tạo thêm thẻ từ ghi chú của bạn",
+    notesHeading: "Biến ghi chú thành thẻ học với AI",
+    savePercent: "Tiết kiệm {{percent}}",
+    trialStart: "Miễn phí 7 ngày. Cần có phương thức thanh toán.",
+    trialCancel: "Ngày thu phí đầu tiên dự kiến. Hủy trước khi hết thời gian dùng thử để không bị tính phí.",
     nextLectureHeading: "Biến bài giảng tiếp theo thành thẻ",
     continueChatHeading: "Tiếp tục từ chỗ bạn đã dừng",
     lifetimeStyles: "Giao diện trọn đời",

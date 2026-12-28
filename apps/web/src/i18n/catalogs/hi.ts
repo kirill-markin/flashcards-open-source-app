@@ -45,7 +45,10 @@ const hiCatalog: TranslationCatalog = {
     changedSetting: "पूर्वावलोकन के लिए यह सेटिंग बदली गई है",
   },
   paywall: {
-    notesHeading: "अपने नोट्स से और कार्ड बनाएँ",
+    notesHeading: "AI से नोट्स को फ़्लैशकार्ड में बदलें",
+    savePercent: "{{percent}} बचाएँ",
+    trialStart: "7 दिन मुफ़्त। भुगतान का तरीका ज़रूरी है।",
+    trialCancel: "पहले भुगतान की अनुमानित तारीख। शुल्क से बचने के लिए ट्रायल खत्म होने से पहले रद्द करें।",
     nextLectureHeading: "अगले लेक्चर से कार्ड बनाएँ",
     continueChatHeading: "जहाँ छोड़ा था, वहीं से आगे बढ़ें",
     lifetimeStyles: "हमेशा के लिए सभी शैलियाँ",

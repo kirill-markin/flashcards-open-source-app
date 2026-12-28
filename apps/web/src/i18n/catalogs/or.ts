@@ -45,7 +45,10 @@ const orCatalog: TranslationCatalog = {
     changedSetting: "ପୂର୍ବାବଲୋକନ ପାଇଁ ଏହି ସେଟିଂ ବଦଳାଯାଇଛି",
   },
   paywall: {
-    notesHeading: "ନିଜ ନୋଟ୍‌ରୁ ଅଧିକ କାର୍ଡ ତିଆରି କରନ୍ତୁ",
+    notesHeading: "AI ଦ୍ୱାରା ନୋଟ୍‌ରୁ ଫ୍ଲାସ୍‌କାର୍ଡ ତିଆରି କରନ୍ତୁ",
+    savePercent: "{{percent}} ସଞ୍ଚୟ",
+    trialStart: "7 ଦିନ ମାଗଣା। ପେମେଣ୍ଟ ପଦ୍ଧତି ଆବଶ୍ୟକ।",
+    trialCancel: "ପ୍ରଥମ ପେମେଣ୍ଟର ଆନୁମାନିକ ତାରିଖ। ଶୁଳ୍କ ଏଡ଼ାଇବାକୁ ଟ୍ରାଏଲ୍ ସରିବା ପୂର୍ବରୁ ବାତିଲ କରନ୍ତୁ।",
     nextLectureHeading: "ପରବର୍ତ୍ତୀ ବକ୍ତୃତାରୁ କାର୍ଡ ତିଆରି କରନ୍ତୁ",
     continueChatHeading: "ଯେଉଁଠି ଅଟକିଥିଲେ ସେହିଠାରୁ ଜାରି ରଖନ୍ତୁ",
     lifetimeStyles: "ସବୁ ଶୈଳୀ ସବୁଦିନ ପାଇଁ",

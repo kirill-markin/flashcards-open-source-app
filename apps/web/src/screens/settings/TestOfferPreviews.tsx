@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type R
 import { ChatCardResultView, ChatResultHintButton } from "../../chat/ChatPanel/ChatCardResult";
 import { ChatUsageNotice, GuestChatRefusal } from "../../chat/ChatPanel/ChatUsageNotice";
 import { useI18n } from "../../i18n";
+import { ExampleCard } from "../../premium/ExampleCard";
 import { PremiumOffer } from "../../premium/PremiumOffer";
 import { useReviewPaywallPresenter, type PremiumRequest } from "../../premium/PremiumProvider";
-import { ExampleCard } from "../../premium/StripeOfferContent";
 import { StripeSubscriptions, SubscriptionStatus } from "../../premium/StripeSubscriptions";
 import { previewDurationMs, type StylePreview } from "../../premium/stylePreview";
 import { StripeBillingContext } from "../../premium/useStripeBilling";

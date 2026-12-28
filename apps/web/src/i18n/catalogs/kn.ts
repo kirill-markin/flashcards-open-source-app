@@ -45,7 +45,10 @@ const knCatalog: TranslationCatalog = {
     changedSetting: "ಮುನ್ನೋಟಕ್ಕಾಗಿ ಈ ಸೆಟ್ಟಿಂಗ್ ಬದಲಿಸಲಾಗಿದೆ",
   },
   paywall: {
-    notesHeading: "ನಿಮ್ಮ ಟಿಪ್ಪಣಿಗಳಿಂದ ಇನ್ನಷ್ಟು ಕಾರ್ಡ್‌ಗಳನ್ನು ರಚಿಸಿ",
+    notesHeading: "AI ಮೂಲಕ ಟಿಪ್ಪಣಿಗಳಿಂದ ಫ್ಲ್ಯಾಶ್‌ಕಾರ್ಡ್‌ಗಳನ್ನು ರಚಿಸಿ",
+    savePercent: "{{percent}} ಉಳಿಸಿ",
+    trialStart: "7 ದಿನ ಉಚಿತ. ಪಾವತಿ ವಿಧಾನ ಅಗತ್ಯ.",
+    trialCancel: "ಮೊದಲ ಪಾವತಿಯ ಅಂದಾಜು ದಿನಾಂಕ. ಶುಲ್ಕ ತಪ್ಪಿಸಲು ಪ್ರಾಯೋಗಿಕ ಅವಧಿ ಮುಗಿಯುವ ಮೊದಲು ರದ್ದುಮಾಡಿ.",
     nextLectureHeading: "ಮುಂದಿನ ಉಪನ್ಯಾಸವನ್ನು ಕಾರ್ಡ್‌ಗಳಾಗಿ ಪರಿವರ್ತಿಸಿ",
     continueChatHeading: "ನಿಲ್ಲಿಸಿದಲ್ಲಿಂದ ಮುಂದುವರಿಸಿ",
     lifetimeStyles: "ಎಲ್ಲ ಶೈಲಿಗಳು ಶಾಶ್ವತವಾಗಿ",

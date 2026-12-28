@@ -45,7 +45,10 @@ const slCatalog: TranslationCatalog = {
     changedSetting: "Nastavitev spremenjena za predogled",
   },
   paywall: {
-    notesHeading: "Iz zapiskov ustvarite več kartic",
+    notesHeading: "Spremenite zapiske v kartice z umetno inteligenco",
+    savePercent: "Prihranite {{percent}}",
+    trialStart: "7 dni brezplačno. Potreben je način plačila.",
+    trialCancel: "Predvideno prvo plačilo. Izognete se mu z odpovedjo pred koncem preizkusnega obdobja.",
     nextLectureHeading: "Naslednje predavanje pretvorite v kartice",
     continueChatHeading: "Nadaljujte tam, kjer ste končali",
     lifetimeStyles: "Slogi za vedno",

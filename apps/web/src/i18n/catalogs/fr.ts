@@ -45,7 +45,10 @@ const frCatalog: TranslationCatalog = {
     changedSetting: "Réglage modifié pour l’aperçu",
   },
   paywall: {
-    notesHeading: "Créez plus de cartes à partir de vos notes",
+    notesHeading: "Transformez vos notes en fiches avec l’IA",
+    savePercent: "Économisez {{percent}}",
+    trialStart: "7 jours gratuits. Moyen de paiement requis.",
+    trialCancel: "Premier prélèvement prévu. Annulez avant la fin de l’essai pour l’éviter.",
     nextLectureHeading: "Transformez votre prochain cours en cartes",
     continueChatHeading: "Reprenez là où vous en étiez",
     lifetimeStyles: "Styles à vie",

@@ -45,7 +45,10 @@ const idCatalog: TranslationCatalog = {
     changedSetting: "Setelan diubah untuk pratinjau",
   },
   paywall: {
-    notesHeading: "Buat lebih banyak kartu dari catatan Anda",
+    notesHeading: "Ubah catatan jadi kartu belajar dengan AI",
+    savePercent: "Hemat {{percent}}",
+    trialStart: "Gratis 7 hari. Metode pembayaran diperlukan.",
+    trialCancel: "Perkiraan tagihan pertama. Batalkan sebelum masa uji coba berakhir agar tidak ditagih.",
     nextLectureHeading: "Ubah materi kuliah berikutnya menjadi kartu",
     continueChatHeading: "Lanjutkan dari bagian terakhir",
     lifetimeStyles: "Gaya untuk selamanya",

@@ -45,7 +45,10 @@ const ptBrCatalog: TranslationCatalog = {
     changedSetting: "Configuração alterada na prévia",
   },
   paywall: {
-    notesHeading: "Crie mais cartões com suas anotações",
+    notesHeading: "Transforme anotações em cartões com IA",
+    savePercent: "Economize {{percent}}",
+    trialStart: "7 dias grátis. É preciso informar uma forma de pagamento.",
+    trialCancel: "Primeira cobrança prevista. Cancele antes do fim do teste para evitá-la.",
     nextLectureHeading: "Transforme sua próxima aula em cartões",
     continueChatHeading: "Continue de onde parou",
     lifetimeStyles: "Estilos para sempre",
