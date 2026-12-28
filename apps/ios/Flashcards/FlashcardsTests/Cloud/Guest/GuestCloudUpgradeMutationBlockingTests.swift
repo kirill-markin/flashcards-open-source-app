@@ -17,11 +17,20 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
         let databaseDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent(suiteName, isDirectory: true)
         try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: false)
-        // Let DatabaseCore close the handle when its last owner releases it.
-        self.addTeardownBlock {
+        weak var core: DatabaseCore?
+        self.addTeardownBlock { @MainActor in
+            let released = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in core == nil },
+                object: nil
+            )
+            guard await XCTWaiter.fulfillment(of: [released], timeout: 3) == .completed else {
+                XCTFail("SQLite core still retained after shutdown. Preserved \(databaseDirectory.path)")
+                return
+            }
             try FileManager.default.removeItem(at: databaseDirectory)
         }
         let database = try LocalDatabase(databaseURL: databaseDirectory.appendingPathComponent("flashcards.sqlite"))
+        core = database.core
         let credentialStore = CloudCredentialStore(service: "tests-\(suiteName)-cloud-auth")
         let guestCredentialStore = GuestCloudCredentialStore(
             service: "tests-\(suiteName)-guest-auth",
