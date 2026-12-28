@@ -36,3 +36,9 @@ export function hashGuestToken(token: string): string {
     .update(token, "utf8")
     .digest("hex");
 }
+
+export type GuestSessionProof = string | Readonly<{ sessionSecretHash: string }>;
+
+export function guestSessionSecretHash(proof: GuestSessionProof): string {
+  return typeof proof === "string" ? hashGuestToken(proof) : proof.sessionSecretHash;
+}

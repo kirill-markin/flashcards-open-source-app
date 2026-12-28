@@ -12,7 +12,7 @@ import {
 } from "../../workspaces/state";
 import { guestSessionAnalyticsConsentColumnExistsInExecutor } from "../analyticsConsentColumn";
 import { guestSessionPlatformColumnExistsInExecutor } from "../platformColumn";
-import { activeGuestSessionOwnerPredicateSql, hashGuestToken } from "../shared";
+import { activeGuestSessionOwnerPredicateSql, guestSessionSecretHash, type GuestSessionProof } from "../shared";
 import type { GuestSessionPlatform, GuestSessionPurpose } from "../types";
 
 type GuestSessionRow = Readonly<{
@@ -63,10 +63,10 @@ function mapLegacyGuestSessionRecord(row: LegacyGuestSessionRow): GuestSessionRe
 
 export async function loadGuestSessionRecordInExecutor(
   executor: DatabaseExecutor,
-  guestToken: string,
+  proof: GuestSessionProof,
   lockForUpdate: boolean,
 ): Promise<GuestSessionRecord | null> {
-  const sessionSecretHash = hashGuestToken(guestToken);
+  const sessionSecretHash = guestSessionSecretHash(proof);
   let result: pg.QueryResult<GuestSessionRow>;
   if (await guestSessionPlatformColumnExistsInExecutor(executor)) {
     result = await executor.query<GuestSessionRow>(
@@ -93,6 +93,27 @@ export async function loadGuestSessionRecordInExecutor(
   );
   const legacyRow = legacyResult.rows[0];
   return legacyRow === undefined ? null : mapLegacyGuestSessionRecord(legacyRow);
+}
+
+// The guest account lifecycle lock excludes new admissions. A worker removes its own
+// reservation in this transaction before locking the session.
+export async function lockGuestSessionForUpgradeInExecutor(
+  executor: DatabaseExecutor,
+  proof: GuestSessionProof,
+): Promise<GuestSessionRecord | null> {
+  const { rows } = await executor.query<GuestSessionRow & { reserved: boolean }>(
+    `SELECT session_id, user_id, platform, purpose, revoked_at,
+       EXISTS (SELECT 1 FROM auth.guest_transfer_jobs
+               WHERE guest_user_id = guest_sessions.user_id AND expires_at > clock_timestamp()) AS reserved
+     FROM auth.guest_sessions WHERE session_secret_hash = $1 FOR UPDATE`,
+    [guestSessionSecretHash(proof)],
+  );
+  const row = rows[0];
+  if (row === undefined) return null;
+  if (row.reserved) {
+    throw new HttpError(409, "A guest transfer is in progress. Resume the original transfer.", "GUEST_UPGRADE_TRANSFER_BUSY");
+  }
+  return mapGuestSessionRecord(row);
 }
 
 export async function loadGuestSessionRecordWithUserSettingsLockInExecutor(

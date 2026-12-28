@@ -831,7 +831,7 @@ async function emitCollectedContentWrites(
   }
 }
 
-async function runTransactionReportingContentWrites<Result>(
+export async function runTransactionReportingContentWrites<Result>(
   openTransaction: (
     body: (executor: DatabaseExecutor) => Promise<CommittedTransaction<Result>>,
   ) => Promise<CommittedTransaction<Result>>,
