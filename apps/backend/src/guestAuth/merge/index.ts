@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import {
   appendReviewEventSnapshotInExecutor,
   getInvalidFsrsStateReason,
-  upsertCardSnapshotInExecutor,
   type CardMutationMetadata,
   type CardSnapshotInput,
   type ReviewEvent,
 } from "../../cards";
+import { transferCardSnapshotBatchInExecutor } from "../../cards/snapshotWrites";
 import { createCurrentUserPublicProfileResolver } from "../../community/reviewActivityFacts";
 import {
   applyWorkspaceDatabaseScopeInExecutor,
@@ -623,47 +623,41 @@ async function mergeCardsIntoTargetInExecutor(
     workspaceId: targetWorkspaceId,
   });
 
-  const mergedCardIds = new Set<string>();
-  for (const card of cards) {
-    const targetReplicaId = requireMappedReplicaId(replicaIdMap, card.lastModifiedByReplicaId);
-    const wasWritten = await writeGuestEntityIntoTargetInExecutor({
-      entityType: "card",
-      entityId: card.cardId,
-      sourceGuestWorkspaceId,
-      targetWorkspaceId,
-      supportsDroppedEntities,
-      write: async (): Promise<boolean> => {
-        await upsertCardSnapshotInExecutor(
-          executor,
-          targetWorkspaceId,
-          repairGuestCardSnapshotInput(
-            targetWorkspaceId,
-            createCardSnapshotInput(card),
-          ),
-          createGuestMutationMetadata(
-            card.snapshotLwwAt ?? card.clientUpdatedAt,
-            targetReplicaId,
-            card.lastOperationId,
-          ),
-          {
-            transferredVersion: {
-              publishedAt: toIsoString(card.clientUpdatedAt),
-              statusLww: card.statusLww === null ? null : {
-                ...card.statusLww,
-                lastModifiedByReplicaId: requireMappedReplicaId(replicaIdMap, card.statusLww.lastModifiedByReplicaId),
-              },
-            },
-          },
-        );
-        return true;
-      },
-    });
-    if (wasWritten) {
-      mergedCardIds.add(card.cardId);
-      continue;
-    }
+  const mergedCardIds = new Set(cards.map((card) => card.cardId));
+  if (cards.length === 0) return mergedCardIds;
 
-    recordDroppedGuestMergeEntity(droppedEntities, "card", card.cardId);
+  const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, targetWorkspaceId);
+  const batchSize = 500;
+  for (let offset = 0; offset < cards.length; offset += batchSize) {
+    const transfers = cards.slice(offset, offset + batchSize).map((card) => ({
+      input: repairGuestCardSnapshotInput(targetWorkspaceId, createCardSnapshotInput(card)),
+      metadata: createGuestMutationMetadata(
+        card.snapshotLwwAt ?? card.clientUpdatedAt,
+        requireMappedReplicaId(replicaIdMap, card.lastModifiedByReplicaId),
+        card.lastOperationId,
+      ),
+      transferredVersion: {
+        publishedAt: toIsoString(card.clientUpdatedAt),
+        statusLww: card.statusLww === null ? null : {
+          ...card.statusLww,
+          lastModifiedByReplicaId: requireMappedReplicaId(replicaIdMap, card.statusLww.lastModifiedByReplicaId),
+        },
+      },
+    }));
+    await transferCardSnapshotBatchInExecutor(executor, lock, transfers, async (cardId, write) => {
+      const wasWritten = await writeGuestEntityIntoTargetInExecutor({
+        entityType: "card",
+        entityId: cardId,
+        sourceGuestWorkspaceId,
+        targetWorkspaceId,
+        supportsDroppedEntities,
+        write,
+      });
+      if (!wasWritten) {
+        mergedCardIds.delete(cardId);
+        recordDroppedGuestMergeEntity(droppedEntities, "card", cardId);
+      }
+    });
   }
 
   return mergedCardIds;

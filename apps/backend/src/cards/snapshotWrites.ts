@@ -1,5 +1,5 @@
 import { HttpError } from "../shared/errors";
-import type { DatabaseExecutor } from "../database";
+import type { DatabaseExecutor, SqlValue } from "../database";
 import {
   collectContentAuthoringUpdate,
   collectContentCreation,
@@ -13,6 +13,7 @@ import {
 import { incomingLwwMetadataWins, normalizeIsoTimestamp } from "../sync/conflicts/lww";
 import {
   findLatestSyncChangeId,
+  insertCardSyncChangesInExecutor,
   lockWorkspaceSyncMetadataForHotChangesInExecutor,
   type HotChangeWriteLock,
 } from "../sync/replication/changes";
@@ -51,7 +52,7 @@ import {
   toCardSnapshotLwwMetadata,
   type CardSnapshotRow,
 } from "./shared";
-import type { CardMutationMetadata, CardMutationResult, CardRow, CardSnapshotInput } from "./types";
+import type { Card, CardMutationMetadata, CardMutationResult, CardRow, CardSnapshotInput } from "./types";
 
 function normalizeCardSnapshotInput(input: CardSnapshotInput): CardSnapshotInput {
   const normalizedSnapshot: CardSnapshotInput = {
@@ -92,20 +93,68 @@ function normalizeCardSnapshotInput(input: CardSnapshotInput): CardSnapshotInput
   return normalizedSnapshot;
 }
 
-async function insertCardRowForSnapshotInExecutor(
-  executor: DatabaseExecutor,
-  workspaceId: string,
+type TransferredVersion = Readonly<{
+  publishedAt: string;
+  statusLww: CardMutationMetadata | null;
+}>;
+
+type PreparedCardSnapshot = Readonly<{
+  input: CardSnapshotInput;
+  metadata: CardMutationMetadata;
+  statusMetadata: CardMutationMetadata | null;
+  publishedAt: string;
+  maintenanceRevision: number;
+}>;
+
+function prepareCardSnapshot(
   input: CardSnapshotInput,
   metadata: CardMutationMetadata,
-  statusMetadata: CardMutationMetadata | null,
-  publishedAt: string,
-): Promise<CardRow | null> {
+  transfer: TransferredVersion | undefined,
+): PreparedCardSnapshot {
+  const normalizedInput = normalizeCardSnapshotInput(input);
+  const normalizedMetadata = normalizeCardMutationMetadata(metadata);
+  return {
+    input: normalizedInput,
+    metadata: normalizedMetadata,
+    statusMetadata: normalizedInput.status === undefined ? null
+      : transfer === undefined ? normalizedMetadata : transfer.statusLww,
+    publishedAt: transfer?.publishedAt ?? normalizedMetadata.clientUpdatedAt,
+    maintenanceRevision: input.metadata?.maintenanceRevision ?? 0,
+  };
+}
+
+function cardSnapshotInsertValues(workspaceId: string, snapshot: PreparedCardSnapshot): ReadonlyArray<SqlValue> {
+  const { input, metadata, statusMetadata, publishedAt } = snapshot;
   const cardType = input.cardType ?? "basic";
   const status = input.status ?? "active";
   const cardMetadata = establishOnboardingDemoMetadata(
     input.metadata ?? createDefaultCardMetadata(input.createdAt),
     { ...input, cardType, status },
   );
+  const snapshotLwwAt = publishedAt === metadata.clientUpdatedAt ? null : metadata.clientUpdatedAt;
+  return [
+    input.cardId, workspaceId, input.frontText, input.backText, cardType, JSON.stringify(cardMetadata),
+    input.tags, "fast", input.dueAt, input.createdAt, input.reps, input.lapses,
+    input.fsrsCardState, input.fsrsStepIndex, input.fsrsStability, input.fsrsDifficulty,
+    input.fsrsLastReviewedAt, input.fsrsScheduledDays,
+    publishedAt, metadata.lastModifiedByReplicaId, metadata.lastOperationId, input.deletedAt,
+    status, statusMetadata === null ? null : JSON.stringify(statusMetadata),
+    snapshotLwwAt, snapshotLwwAt === null ? null : publishedAt,
+  ];
+}
+
+async function insertCardRowsForSnapshotsInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  snapshots: ReadonlyArray<PreparedCardSnapshot>,
+): Promise<ReadonlyArray<CardRow>> {
+  const params: Array<SqlValue> = [];
+  const tuples = snapshots.map((snapshot) => {
+    const values = cardSnapshotInsertValues(workspaceId, snapshot);
+    const offset = params.length;
+    params.push(...values);
+    return `(${values.map((_, index) => `$${offset + index + 1}`).join(", ")})`;
+  });
   const result = await executor.query<CardRow>(
     [
       "INSERT INTO content.cards",
@@ -115,40 +164,14 @@ async function insertCardRowForSnapshotInExecutor(
       "client_updated_at, last_modified_by_replica_id, last_operation_id, deleted_at, status, status_lww,",
       "maintenance_snapshot_lww_at, maintenance_snapshot_published_at",
       ")",
-      "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, 'fast', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23::jsonb, $24, CASE WHEN $24::timestamptz IS NULL THEN NULL ELSE $18::timestamptz END)",
+      "VALUES", tuples.join(", "),
       "ON CONFLICT DO NOTHING",
       "RETURNING",
       CARD_COLUMNS,
     ].join(" "),
-    [
-      input.cardId,
-      workspaceId,
-      input.frontText,
-      input.backText,
-      cardType,
-      JSON.stringify(cardMetadata),
-      input.tags,
-      input.dueAt,
-      input.createdAt,
-      input.reps,
-      input.lapses,
-      input.fsrsCardState,
-      input.fsrsStepIndex,
-      input.fsrsStability,
-      input.fsrsDifficulty,
-      input.fsrsLastReviewedAt,
-      input.fsrsScheduledDays,
-      publishedAt,
-      metadata.lastModifiedByReplicaId,
-      metadata.lastOperationId,
-      input.deletedAt,
-      status,
-      statusMetadata === null ? null : JSON.stringify(statusMetadata),
-      publishedAt === metadata.clientUpdatedAt ? null : metadata.clientUpdatedAt,
-    ],
+    params,
   );
-
-  return result.rows[0] ?? null;
+  return result.rows;
 }
 
 async function resolveCardSnapshotInsertConflictInExecutor(
@@ -191,17 +214,9 @@ export async function insertImportedCardInExecutor(
   input: CardSnapshotInput,
   metadata: CardMutationMetadata,
 ): Promise<boolean> {
-  const normalizedInput = normalizeCardSnapshotInput(input);
-  const normalizedMetadata = normalizeCardMutationMetadata(metadata);
-  const row = await insertCardRowForSnapshotInExecutor(
-    executor,
-    lock.workspaceId,
-    normalizedInput,
-    normalizedMetadata,
-    normalizedInput.status === undefined ? null : normalizedMetadata,
-    normalizedMetadata.clientUpdatedAt,
-  );
-  if (row === null) {
+  const snapshot = prepareCardSnapshot(input, metadata, undefined);
+  const [row] = await insertCardRowsForSnapshotsInExecutor(executor, lock.workspaceId, [snapshot]);
+  if (row === undefined) {
     await resolveCardSnapshotInsertConflictInExecutor(executor, lock.workspaceId, input.cardId);
     return false;
   }
@@ -218,15 +233,68 @@ export async function insertImportedCardInExecutor(
   return true;
 }
 
+function collectInsertedCardFacts(executor: DatabaseExecutor, workspaceId: string, card: Card): void {
+  const fact = {
+    entityType: "card",
+    entityId: card.cardId,
+    workspaceId,
+    replicaId: card.lastModifiedByReplicaId,
+    clientUpdatedAt: card.clientUpdatedAt,
+  } as const;
+  collectContentCreation(executor, fact);
+  // A card can reach the server for the first time already tombstoned.
+  if (card.deletedAt !== null) {
+    collectContentDeletion(executor, fact);
+  }
+}
+
 export type CardSnapshotUpsertOptions = Readonly<{
   contentOnly?: true;
   managedImageRestoreLedger?: ManagedImageRestoreLedger;
   onUserCardInserted?: (createdAt: string) => void;
-  transferredVersion?: Readonly<{
-    publishedAt: string;
-    statusLww: CardMutationMetadata | null;
-  }>;
+  transferredVersion?: TransferredVersion;
 }>;
+
+type TransferredCardSnapshot = Readonly<{
+  input: CardSnapshotInput;
+  metadata: CardMutationMetadata;
+  transferredVersion: TransferredVersion;
+}>;
+
+export async function transferCardSnapshotBatchInExecutor(
+  executor: DatabaseExecutor,
+  lock: HotChangeWriteLock,
+  transfers: ReadonlyArray<TransferredCardSnapshot>,
+  handleConflict: (cardId: string, write: () => Promise<boolean>) => Promise<void>,
+): Promise<void> {
+  const snapshots = transfers.map(({ input, metadata, transferredVersion }) => (
+    prepareCardSnapshot(input, metadata, transferredVersion)
+  ));
+  const rows = await insertCardRowsForSnapshotsInExecutor(executor, lock.workspaceId, snapshots);
+  const inserted = new Map(rows.map((row) => [row.card_id, mapCard(row)]));
+
+  // RETURNING has no ordering guarantee. Publish in guest order, including any
+  // same-workspace LWW updates that need their own change at a conflict.
+  let pending: Array<Card> = [];
+  for (const snapshot of snapshots) {
+    const { cardId } = snapshot.input;
+    const card = inserted.get(cardId);
+    if (card !== undefined) {
+      pending.push(card);
+      collectInsertedCardFacts(executor, lock.workspaceId, card);
+      continue;
+    }
+
+    await insertCardSyncChangesInExecutor(executor, lock, pending);
+    pending = [];
+    await handleConflict(cardId, async () => {
+      const row = await resolveCardSnapshotInsertConflictInExecutor(executor, lock.workspaceId, cardId);
+      await updateExistingCardSnapshotInExecutor(executor, lock, row, snapshot);
+      return true;
+    });
+  }
+  await insertCardSyncChangesInExecutor(executor, lock, pending);
+}
 
 export async function upsertCardSnapshotInExecutor(
   executor: DatabaseExecutor,
@@ -236,64 +304,24 @@ export async function upsertCardSnapshotInExecutor(
   options?: CardSnapshotUpsertOptions,
 ): Promise<CardMutationResult> {
   const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
-  const normalizedInput = normalizeCardSnapshotInput(input);
-  const normalizedMetadata = normalizeCardMutationMetadata(metadata);
-
-  const transfer = options?.transferredVersion;
-  const statusMetadata = normalizedInput.status === undefined ? null
-    : transfer === undefined ? normalizedMetadata : transfer.statusLww;
-
-  let existingRow = await loadCardSnapshotRowForMutation(executor, workspaceId, normalizedInput.cardId);
+  const snapshot = prepareCardSnapshot(input, metadata, options?.transferredVersion);
+  let existingRow = await loadCardSnapshotRowForMutation(executor, workspaceId, input.cardId);
 
   if (existingRow === undefined) {
     if (options?.contentOnly) {
       throw new HttpError(409, `contentOnly requires existing card ${input.cardId}`, "SYNC_CARD_MISSING");
     }
-    const insertedRow = await insertCardRowForSnapshotInExecutor(
-      executor,
-      workspaceId,
-      normalizedInput,
-      normalizedMetadata,
-      statusMetadata,
-      transfer?.publishedAt ?? normalizedMetadata.clientUpdatedAt,
-    );
+    const [insertedRow] = await insertCardRowsForSnapshotsInExecutor(executor, workspaceId, [snapshot]);
 
-    if (insertedRow === null) {
-      existingRow = await resolveCardSnapshotInsertConflictInExecutor(
-        executor,
-        workspaceId,
-        normalizedInput.cardId,
-      );
+    if (insertedRow === undefined) {
+      existingRow = await resolveCardSnapshotInsertConflictInExecutor(executor, workspaceId, input.cardId);
     } else {
       const insertedCard = mapCard(insertedRow);
       const changeId = await recordCardSyncChange(executor, workspaceId, hotChangeWriteLock, insertedCard);
       if (options?.onUserCardInserted !== undefined && isUserAddedCardSnapshot(insertedCard)) {
         options.onUserCardInserted(cardSnapshotAdditionTimestamp(input.createdAt, insertedCard.createdAt));
       }
-      // The insert above is ON CONFLICT DO NOTHING, so a returned row is a genuine creation. The
-      // conflict branch below is the one that turns out to be an upsert of a card that already
-      // existed, and the LWW-lost branch after it writes nothing at all.
-      collectContentCreation(executor, {
-        entityType: "card",
-        entityId: insertedCard.cardId,
-        workspaceId,
-        replicaId: insertedCard.lastModifiedByReplicaId,
-        clientUpdatedAt: insertedCard.clientUpdatedAt,
-      });
-      // A first sync that already carries a tombstone: the person created the card and deleted it
-      // before it ever reached the server, which sees only the end state. Both facts are true, so
-      // both are collected here - the transition branch below cannot also fire in this call, and
-      // reporting the creation alone would leave card_created minus card_deleted overstating the
-      // live library by exactly the cards that were never synced alive.
-      if (insertedCard.deletedAt !== null) {
-        collectContentDeletion(executor, {
-          entityType: "card",
-          entityId: insertedCard.cardId,
-          workspaceId,
-          replicaId: insertedCard.lastModifiedByReplicaId,
-          clientUpdatedAt: insertedCard.clientUpdatedAt,
-        });
-      }
+      collectInsertedCardFacts(executor, workspaceId, insertedCard);
 
       return {
         card: insertedCard,
@@ -303,6 +331,18 @@ export async function upsertCardSnapshotInExecutor(
     }
   }
 
+  return updateExistingCardSnapshotInExecutor(executor, hotChangeWriteLock, existingRow, snapshot, options);
+}
+
+async function updateExistingCardSnapshotInExecutor(
+  executor: DatabaseExecutor,
+  hotChangeWriteLock: HotChangeWriteLock,
+  existingRow: CardSnapshotRow,
+  snapshot: PreparedCardSnapshot,
+  options?: CardSnapshotUpsertOptions,
+): Promise<CardMutationResult> {
+  const { workspaceId } = hotChangeWriteLock;
+  const { input: normalizedInput, metadata: normalizedMetadata, statusMetadata } = snapshot;
   const existingCard = mapCard(existingRow);
   const snapshotLwwAt = existingRow.maintenance_snapshot_lww_at;
   const snapshotMetadata = toCardSnapshotLwwMetadata(existingCard, snapshotLwwAt);
@@ -343,7 +383,7 @@ export async function upsertCardSnapshotInExecutor(
 
   const keepSchedule = options?.contentOnly === true || existingRow.study_fenced || existingRow.maintenance_reset_at !== null;
   const { tags, schedule, needsCorrection } = mergeMaintenanceIntoCardSnapshot(
-    existingRow, existingCard, normalizedInput, input.metadata?.maintenanceRevision ?? 0,
+    existingRow, existingCard, normalizedInput, snapshot.maintenanceRevision,
     keepSchedule ? existingCard : normalizedInput,
   );
   const scheduleChanged = cardScheduleChanged(existingCard, schedule);
