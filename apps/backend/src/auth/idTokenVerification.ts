@@ -20,6 +20,8 @@ import { getAuthConfig } from "./config";
 import { verifyLocalIdToken } from "./localIdentityVerifier";
 import {
   assertVerifiedAccountDeletionSession,
+  assertVerifiedBrowserProbeSession,
+  assertVerifiedGuestTransferSession,
   assertVerifiedPrincipalSession,
   type VerifiedPrincipalSessionClaims,
 } from "./principalSessions";
@@ -180,6 +182,14 @@ async function verifyIdTokenWithVerifier(
 
 export async function verifyIdToken(token: string): Promise<AuthenticatedUserIdentity> {
   return verifyIdTokenWithVerifier(token, getVerifier(), assertVerifiedPrincipalSession);
+}
+
+export function verifyIdTokenForGuestTransfer(token: string): Promise<AuthenticatedUserIdentity> {
+  return verifyIdTokenWithVerifier(token, getVerifier(), assertVerifiedGuestTransferSession);
+}
+
+export function verifyIdTokenForBrowserProbe(token: string): Promise<AuthenticatedUserIdentity> {
+  return verifyIdTokenWithVerifier(token, getVerifier(), assertVerifiedBrowserProbeSession);
 }
 
 export async function verifyIdTokenForDirectRequest(

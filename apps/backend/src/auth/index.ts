@@ -8,9 +8,12 @@ import type { AnalyticsConsentChoice } from "./ensureUser";
 import {
   verifyIdToken,
   verifyIdTokenForAccountDeletion,
+  verifyIdTokenForBrowserProbe,
+  verifyIdTokenForGuestTransfer,
   verifyIdTokenForDirectRequest,
   type AuthenticatedUserIdentity,
 } from "./idTokenVerification";
+import { GuestTransferSessionBusyError } from "./principalSessions";
 import { loadCognitoIdentityMapping, type ClientAccountIdentity } from "./userIdentities";
 
 export { AuthError } from "./authError";
@@ -295,32 +298,35 @@ async function authenticateRequestWithDependencies(
   throw new AuthError(401, "Missing authentication token");
 }
 
-/**
- * Authenticates one request using the validated backend auth config rather
- * than raw env defaults. App startup must already have rejected missing or
- * unsafe auth configuration before any request reaches this function.
- */
-export async function authenticateRequest(request: AuthRequest): Promise<AuthResult> {
-  return authenticateRequestWithDependencies(
-    request,
-    runAuthenticationOperation,
-    {
-      authenticateAgentApiKeyFn: authenticateAgentApiKey,
-      authenticateGuestSessionFn: authenticateGuestSession,
-      loadCognitoIdentityMappingFn: loadCognitoIdentityMapping,
-      verifyIdTokenFn: verifyIdToken,
-    },
-  );
-}
-
-/** Reserved for POST /me/delete: a deleted JWT may retry cleanup, never enter a product route. */
-export async function authenticateAccountDeletionRequest(request: AuthRequest): Promise<AuthResult> {
+function authenticateWithIdTokenVerifier(request: AuthRequest, verifyIdTokenFn: typeof verifyIdToken): Promise<AuthResult> {
   return authenticateRequestWithDependencies(request, runAuthenticationOperation, {
     authenticateAgentApiKeyFn: authenticateAgentApiKey,
     authenticateGuestSessionFn: authenticateGuestSession,
     loadCognitoIdentityMappingFn: loadCognitoIdentityMapping,
-    verifyIdTokenFn: verifyIdTokenForAccountDeletion,
+    verifyIdTokenFn,
   });
+}
+
+export function authenticateRequest(request: AuthRequest): Promise<AuthResult> {
+  return authenticateWithIdTokenVerifier(request, verifyIdToken);
+}
+
+export async function tryAuthenticateGuestTransfer(request: AuthRequest): Promise<AuthResult | null> {
+  try {
+    return await authenticateWithIdTokenVerifier(request, verifyIdTokenForGuestTransfer);
+  } catch (error) {
+    if (error instanceof GuestTransferSessionBusyError) return null;
+    throw error;
+  }
+}
+
+export function authenticateBrowserGuestProbe(request: AuthRequest): Promise<AuthResult> {
+  return authenticateWithIdTokenVerifier(request, verifyIdTokenForBrowserProbe);
+}
+
+/** Reserved for POST /me/delete: a deleted JWT may retry cleanup, never enter a product route. */
+export function authenticateAccountDeletionRequest(request: AuthRequest): Promise<AuthResult> {
+  return authenticateWithIdTokenVerifier(request, verifyIdTokenForAccountDeletion);
 }
 
 export function authenticateRequestWithAbortSignalAndDependencies(
