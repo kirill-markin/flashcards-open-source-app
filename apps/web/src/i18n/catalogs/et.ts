@@ -13,6 +13,7 @@ const etCatalog: TranslationCatalog = {
     warning: "Logi sisse, et säilitada juurdepääs teistes seadmetes. Saidiandmete kustutamine võib kaotada külalise juurdepääsu.",
     accountSyncTitle: "Konto sünkroonimine",
     accountSyncDescription: "Sünkroonime sinu kaarte ja kordamiste ajalugu selle seadme ja sinu konto vahel.",
+    transferring: "Sinu õpiedu kantakse üle...",
     mergeExplanation: "Sinu kaardid ja kordamiste ajalugu säilivad. Vali konto tööruum või loo uus.",
     aiSignIn: "Nibomo AI kasutamise jätkamiseks logi sisse.",
     aiTrialExhausted: "See külalise tehisintellekti limiit on täis. Jätkamiseks logi sisse.",

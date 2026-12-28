@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "మీ ఖాతా క్లౌడ్‌తో సింక్ అవుతోంది.";
 "settings.account.cloudSignIn.sync.message" = "మీ ఖాతా సింక్ అవుతున్నప్పుడు Nibomo తెరిచి ఉంచండి. దీనికి సాధారణంగా కొన్ని నిమిషాలు పడుతుంది.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "క్లౌడ్ సింక్";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "అతిథిగా చేసిన మార్పులు సింక్ అవుతున్నాయి…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "అతిథి డేటా మీ ఖాతాకు బదిలీ అవుతోంది…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "మీ కార్యస్థలం లోడ్ అవుతోంది…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "వర్క్‌స్పేస్‌లు లోడ్ అవుతున్నాయి…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "మీ సైన్ ఇన్ విజయవంతమైంది. యాప్ ఇప్పుడు క్లౌడ్ వర్క్‌స్పేస్ దశను లోడ్ చేస్తోంది.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "పునరుద్ధరించిన వర్క్‌స్పేస్ సిద్ధం చేస్తోంది...";

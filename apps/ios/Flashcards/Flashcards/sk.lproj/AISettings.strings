@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Váš účet sa synchronizuje s cloudom.";
 "settings.account.cloudSignIn.sync.message" = "Nechajte Nibomo otvorené, kým sa váš účet synchronizuje. Zvyčajne to trvá niekoľko minút.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Cloudová synchronizácia";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Synchronizujú sa zmeny vykonané v režime hosťa…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Údaje hosťa sa prenášajú do vášho účtu…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Načítava sa váš pracovný priestor…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Načítavajú sa pracovné priestory…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Prihlásenie bolo úspešné. Aplikácia teraz načítava krok cloudového pracovného priestoru.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Pripravuje sa obnovený pracovný priestor...";

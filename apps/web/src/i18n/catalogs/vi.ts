@@ -13,6 +13,7 @@ const viCatalog: TranslationCatalog = {
     warning: "Đăng nhập để tiếp tục truy cập trên thiết bị khác. Xóa dữ liệu trang web có thể làm mất quyền truy cập khách.",
     accountSyncTitle: "Đồng bộ hóa tài khoản",
     accountSyncDescription: "Chúng tôi đang đồng bộ hóa thẻ và lịch sử ôn tập của bạn giữa thiết bị này và tài khoản của bạn.",
+    transferring: "Đang chuyển tiến độ của bạn...",
     mergeExplanation: "Thẻ và lịch sử ôn tập của bạn sẽ được giữ lại. Chọn không gian làm việc trong tài khoản hoặc tạo mới.",
     aiSignIn: "Đăng nhập để tiếp tục dùng Nibomo AI.",
     aiTrialExhausted: "Hạn mức AI này dành cho khách đã hết. Đăng nhập để tiếp tục.",

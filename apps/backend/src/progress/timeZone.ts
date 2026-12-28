@@ -60,17 +60,23 @@ export function requireIanaTimeZone(value: string, fieldName: string): string {
   throw new Error(`${fieldName} must be a valid IANA timezone`);
 }
 
-export function formatDateAsTimeZoneLocalDate(value: Date, timeZone: string): string {
+export function createTimeZoneLocalDateFormatter(timeZone: string): (value: Date) => string {
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   });
-  const parts = formatter.formatToParts(value);
-  const year = getRequiredDatePart(parts, "year");
-  const month = getRequiredDatePart(parts, "month");
-  const day = getRequiredDatePart(parts, "day");
+  return (value) => {
+    const parts = formatter.formatToParts(value);
+    const year = getRequiredDatePart(parts, "year");
+    const month = getRequiredDatePart(parts, "month");
+    const day = getRequiredDatePart(parts, "day");
 
-  return `${year}-${month}-${day}`;
+    return `${year}-${month}-${day}`;
+  };
+}
+
+export function formatDateAsTimeZoneLocalDate(value: Date, timeZone: string): string {
+  return createTimeZoneLocalDateFormatter(timeZone)(value);
 }

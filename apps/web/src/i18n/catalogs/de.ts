@@ -13,6 +13,7 @@ const deCatalog: TranslationCatalog = {
     warning: "Melde dich an, um auf anderen Geräten Zugriff zu behalten. Das Löschen der Websitedaten kann den Gastzugriff verlieren lassen.",
     accountSyncTitle: "Kontosynchronisierung",
     accountSyncDescription: "Wir synchronisieren deine Karten und deinen Lernverlauf zwischen diesem Gerät und deinem Konto.",
+    transferring: "Dein Lernfortschritt wird übertragen...",
     mergeExplanation: "Deine Karten und dein Lernverlauf bleiben erhalten. Wähle einen Arbeitsbereich im Konto oder erstelle einen neuen.",
     aiSignIn: "Melde dich an, um Nibomo AI weiter zu nutzen.",
     aiTrialExhausted: "Dieses KI-Kontingent für Gäste ist aufgebraucht. Melde dich an, um fortzufahren.",

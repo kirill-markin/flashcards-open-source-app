@@ -15,17 +15,44 @@ function assertSessionStatus(status: PrincipalSessionStatus): void {
   throw new HttpError(401, "This session was revoked. Sign in again.", "SESSION_REVOKED");
 }
 
-async function loadVerifiedPrincipalSessionStatus(payload: VerifiedPrincipalSessionClaims): Promise<PrincipalSessionStatus> {
+function sessionParameters(payload: VerifiedPrincipalSessionClaims): readonly [string, number | null] {
   if (typeof payload.sub !== "string" || payload.sub.trim() === "") throw new HttpError(401, "Cognito token is missing its principal.", "SESSION_REVOKED");
   const originalAuthTime = typeof payload.auth_time === "number" && Number.isSafeInteger(payload.auth_time)
     && payload.auth_time >= 0 && payload.auth_time <= Math.floor(Date.now() / 1_000) + 30
     ? payload.auth_time : null;
+  return [payload.sub, originalAuthTime];
+}
+
+async function loadVerifiedPrincipalSessionStatus(payload: VerifiedPrincipalSessionClaims): Promise<PrincipalSessionStatus> {
   const result = await unsafeQuery<Readonly<{ status: PrincipalSessionStatus }>>(
-    "SELECT auth.principal_session_status($1, $2) AS status", [payload.sub, originalAuthTime],
+    "SELECT auth.principal_session_status($1, $2) AS status", sessionParameters(payload),
   );
   const status = result.rows[0]?.status;
   if (status === undefined) throw new Error("Principal session validation returned no result");
   return status;
+}
+
+export class GuestTransferSessionBusyError extends Error {}
+
+async function loadGuestTransferSessionStatus(payload: VerifiedPrincipalSessionClaims): Promise<PrincipalSessionStatus | "busy"> {
+  const result = await unsafeQuery<Readonly<{ status: PrincipalSessionStatus | "busy" }>>(
+    "SELECT auth.guest_transfer_session_status($1, $2) AS status", sessionParameters(payload),
+  );
+  const status = result.rows[0]?.status;
+  if (status === undefined) throw new Error("Guest transfer session validation returned no result");
+  return status;
+}
+
+export async function assertVerifiedGuestTransferSession(payload: VerifiedPrincipalSessionClaims): Promise<void> {
+  const status = await loadGuestTransferSessionStatus(payload);
+  if (status === "busy") throw new GuestTransferSessionBusyError("Guest transfer session is busy");
+  assertSessionStatus(status);
+}
+
+/** Only for GET /guest-auth/browser/session. A snapshot cannot authorize a mutation. */
+export async function assertVerifiedBrowserProbeSession(payload: VerifiedPrincipalSessionClaims): Promise<void> {
+  const status = await loadGuestTransferSessionStatus(payload);
+  if (status !== "busy") assertSessionStatus(status);
 }
 
 /** Pass only claims returned by the configured Cognito signature/issuer/audience verifier. */

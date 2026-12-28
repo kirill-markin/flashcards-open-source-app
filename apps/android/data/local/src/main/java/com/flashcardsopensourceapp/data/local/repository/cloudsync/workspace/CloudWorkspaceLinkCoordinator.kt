@@ -22,6 +22,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecover
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeDestinationUnavailableException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeCompletion
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestTransferStage
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkContext
@@ -401,6 +402,7 @@ internal class CloudWorkspaceLinkCoordinator(
                 "Guest merge requires an existing registered account and explicit merge confirmation."
             }
             return@runExclusive try {
+                preferencesStore.activeGuestTransfer.value = CloudGuestTransferStage.SYNCING_GUEST
                 completeNewGuestMerge(
                     linkContext, selection, socialAttemptId, preparation, onGuestCompletionStarted, onGuestCompletionFinished
                 )
@@ -413,6 +415,8 @@ internal class CloudWorkspaceLinkCoordinator(
                     }
                 }
                 throw error
+            } finally {
+                preferencesStore.activeGuestTransfer.value = null
             }
         }
     }

@@ -45,6 +45,7 @@ import {
   type WorkspaceBootstrapOutcome,
 } from "./useDeferredWorkspaceBootstrap";
 import type {
+  VerifiedGuestDestination,
   WorkspaceSessionActivation,
   WorkspaceSessionSetters,
   WorkspaceSessionState,
@@ -333,6 +334,7 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
     verifiedSession: SessionInfo,
     linkingSettings: CloudSettings,
     requireCurrent: () => void,
+    guestDestination?: VerifiedGuestDestination,
   ): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return;
@@ -341,6 +343,10 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
     const currentSession = sessionForOwner(verifiedSession, linkingSettings.linkedUserId);
     const activate = (summaries: ReadonlyArray<WorkspaceSummary>, workspace: WorkspaceSummary): Promise<void> =>
       activateWorkspaceForOwner(currentSession, summaries, workspace, linkingSettings, requireCurrent);
+    if (guestDestination !== undefined) {
+      await activate(guestDestination.workspaces, guestDestination.workspace);
+      return;
+    }
     const workspaces = await listWorkspaces();
     requireCurrent();
 

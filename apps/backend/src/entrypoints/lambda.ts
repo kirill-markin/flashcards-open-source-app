@@ -1,5 +1,6 @@
 import type { Context } from "aws-lambda";
 import { googleReconciliationEventSchema, reconcileGoogleSubscriptions } from "../billing/google/reconcile";
+import { guestTransferEventSchema, type GuestTransferEvent } from "../guestAuth/background/event";
 import { runWithApiGatewayCountry } from "../geolocation/requestCountry";
 import type { APIGatewayProxyResult, LambdaEvent } from "hono/aws-lambda";
 import {
@@ -208,10 +209,18 @@ const backendApiBootstrapHandler: BackendApiHandler = async (event, context) => 
 };
 
 export const handler = wrapBackendHandler(async (
-  event: LambdaEvent | Readonly<{ source: string; task: string; version: number }>, context: Context,
+  event: LambdaEvent | GuestTransferEvent | Readonly<{ source: string; task: string; version: number }>, context: Context,
 ): Promise<APIGatewayProxyResult> => {
   // Internal events cannot be reached by putting their fields in an API Gateway body.
   if ("source" in event) {
+    const transfer = guestTransferEventSchema.safeParse(event);
+    if (transfer.success) {
+      const { runGuestTransfer } = await import("../guestAuth/background/worker");
+      await runGuestTransfer(transfer.data.jobId).catch(() => {
+        throw new Error("Guest transfer worker could not claim or record its attempt.");
+      });
+      return { statusCode: 204, body: "", isBase64Encoded: false, headers: {} };
+    }
     const internal = googleReconciliationEventSchema.safeParse(event);
     if (!internal.success) throw new Error("Invalid internal backend invocation.");
     // Database/SDK exceptions can contain purchase tokens, so only the outcome leaves this boundary.

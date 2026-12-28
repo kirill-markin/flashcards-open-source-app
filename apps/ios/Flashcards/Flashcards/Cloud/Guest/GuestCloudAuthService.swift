@@ -66,6 +66,16 @@ private struct GuestUpgradeCompleteRequest: Encodable {
     let selection: Selection
     let guestWorkspaceSyncedAndOutboxDrained: Bool
     let supportsDroppedEntities: Bool
+    let supportsBackgroundTransfer: Bool
+}
+
+private struct GuestUpgradePendingEnvelope: Decodable {
+    enum Status: String, Decodable {
+        case pending
+    }
+
+    let status: Status
+    let retryAfterMs: Int
 }
 
 struct GuestUpgradeCompleteEnvelope: Decodable {
@@ -271,7 +281,7 @@ final class GuestCloudAuthService {
             )
         }
 
-        return try await self.request(
+        let request = try self.makeRequest(
             apiBaseUrl: apiBaseUrl,
             authorizationHeader: "Bearer \(bearerToken)",
             path: "/guest-auth/upgrade/complete",
@@ -281,8 +291,35 @@ final class GuestCloudAuthService {
                 selection: requestSelection,
                 guestWorkspaceSyncedAndOutboxDrained: guestWorkspaceSyncedAndOutboxDrained,
                 supportsDroppedEntities: supportsDroppedEntities,
+                supportsBackgroundTransfer: true
             )
         )
+
+        while true {
+            try Task.checkCancellation()
+            let (data, response) = try await self.performRequest(request, phase: .guestUpgradeComplete)
+            try Task.checkCancellation()
+            let requestId = response.value(forHTTPHeaderField: "X-Request-Id")
+            switch response.statusCode {
+            case 200:
+                let completion: GuestUpgradeCompleteEnvelope = try self.decodeResponse(
+                    data: data, response: response, phase: .guestUpgradeComplete
+                )
+                logCloudFlowPhase(phase: .guestUpgradeComplete, outcome: "success", requestId: requestId, statusCode: 200)
+                return completion
+            case 202:
+                let pending: GuestUpgradePendingEnvelope = try self.decodeResponse(
+                    data: data, response: response, phase: .guestUpgradeComplete
+                )
+                guard (500...10_000).contains(pending.retryAfterMs) else {
+                    throw self.responseDecodingError(phase: .guestUpgradeComplete, response: response)
+                }
+                logCloudFlowPhase(phase: .guestUpgradeComplete, outcome: "success", requestId: requestId, statusCode: 202)
+                try await Task.sleep(for: .milliseconds(pending.retryAfterMs))
+            default:
+                throw self.responseDecodingError(phase: .guestUpgradeComplete, response: response)
+            }
+        }
     }
 
     private func makeUrl(apiBaseUrl: String, path: String) throws -> URL {
@@ -298,53 +335,36 @@ final class GuestCloudAuthService {
         apiBaseUrl: String,
         guestToken: String
     ) async throws {
-        let (data, httpResponse) = try await self.performRequest(
+        let request = try self.makeRequest(
             apiBaseUrl: apiBaseUrl,
             authorizationHeader: "Guest \(guestToken)",
             path: "/guest-auth/session/delete",
             method: "POST",
             body: Optional<String>.none
         )
+        let (data, httpResponse) = try await self.performRequest(request, phase: .guestSessionDelete)
         let requestId = httpResponse.value(forHTTPHeaderField: "X-Request-Id")
 
-        if data.isEmpty {
-            logCloudFlowPhase(phase: .guestSessionDelete, outcome: "success", requestId: requestId)
-            return
-        }
-
-        do {
-            let response = try self.decoder.decode(DeleteGuestSessionResponse.self, from: data)
+        if !data.isEmpty {
+            let response: DeleteGuestSessionResponse = try self.decodeResponse(
+                data: data, response: httpResponse, phase: .guestSessionDelete
+            )
             guard response.ok else {
                 throw GuestCloudAuthError.invalidResponseBody(
                     "Guest session deletion did not return ok=true"
                 )
             }
-            logCloudFlowPhase(phase: .guestSessionDelete, outcome: "success", requestId: requestId)
-        } catch let error as GuestCloudAuthError {
-            throw error
-        } catch {
-            let errorDetails: CloudApiErrorDetails = makeGuestCloudAuthResponseDecodingErrorDetails(
-                requestId: requestId
-            )
-            logCloudFlowPhase(
-                phase: .guestSessionDelete,
-                outcome: "failure",
-                requestId: errorDetails.requestId,
-                code: errorDetails.code,
-                statusCode: httpResponse.statusCode,
-                errorMessage: errorDetails.message
-            )
-            throw GuestCloudAuthError.invalidResponse(errorDetails, httpResponse.statusCode)
         }
+        logCloudFlowPhase(phase: .guestSessionDelete, outcome: "success", requestId: requestId)
     }
 
-    private func performRequest<Body: Encodable>(
+    private func makeRequest<Body: Encodable>(
         apiBaseUrl: String,
         authorizationHeader: String?,
         path: String,
         method: String,
         body: Body?
-    ) async throws -> (Data, HTTPURLResponse) {
+    ) throws -> URLRequest {
         var request = URLRequest(url: try self.makeUrl(apiBaseUrl: apiBaseUrl, path: path))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -356,7 +376,13 @@ final class GuestCloudAuthService {
             request.httpBody = try self.encoder.encode(body)
         }
 
-        let phase: CloudFlowPhase = self.phase(for: path)
+        return request
+    }
+
+    private func performRequest(
+        _ request: URLRequest,
+        phase: CloudFlowPhase
+    ) async throws -> (Data, HTTPURLResponse) {
         logCloudFlowPhase(phase: phase, outcome: "start")
         let data: Data
         let response: URLResponse
@@ -410,45 +436,53 @@ final class GuestCloudAuthService {
         method: String,
         body: Body?
     ) async throws -> Response {
-        let (data, httpResponse) = try await self.performRequest(
+        let request = try self.makeRequest(
             apiBaseUrl: apiBaseUrl,
             authorizationHeader: authorizationHeader,
             path: path,
             method: method,
             body: body
         )
+        let phase = self.phase(for: path)
+        let (data, httpResponse) = try await self.performRequest(request, phase: phase)
         let requestId = httpResponse.value(forHTTPHeaderField: "X-Request-Id")
 
+        let decodedResponse: Response = try self.decodeResponse(data: data, response: httpResponse, phase: phase)
+        logCloudFlowPhase(phase: phase, outcome: "success", requestId: requestId)
+        return decodedResponse
+    }
+
+    private func decodeResponse<Response: Decodable>(
+        data: Data, response: HTTPURLResponse, phase: CloudFlowPhase
+    ) throws -> Response {
         do {
-            let decodedResponse: Response = try self.decoder.decode(Response.self, from: data)
-            logCloudFlowPhase(phase: self.phase(for: path), outcome: "success", requestId: requestId)
-            return decodedResponse
+            return try self.decoder.decode(Response.self, from: data)
         } catch {
-            let errorDetails: CloudApiErrorDetails = makeGuestCloudAuthResponseDecodingErrorDetails(
-                requestId: requestId
-            )
-            logCloudFlowPhase(
-                phase: self.phase(for: path),
-                outcome: "failure",
-                requestId: errorDetails.requestId,
-                code: errorDetails.code,
-                statusCode: httpResponse.statusCode,
-                errorMessage: errorDetails.message
-            )
-            throw GuestCloudAuthError.invalidResponse(errorDetails, httpResponse.statusCode)
+            throw self.responseDecodingError(phase: phase, response: response)
         }
+    }
+
+    private func responseDecodingError(phase: CloudFlowPhase, response: HTTPURLResponse) -> GuestCloudAuthError {
+        let details = makeGuestCloudAuthResponseDecodingErrorDetails(
+            requestId: response.value(forHTTPHeaderField: "X-Request-Id")
+        )
+        logCloudFlowPhase(
+            phase: phase,
+            outcome: "failure",
+            requestId: details.requestId,
+            code: details.code,
+            statusCode: response.statusCode,
+            errorMessage: details.message
+        )
+        return .invalidResponse(details, response.statusCode)
     }
 
     private func phase(for path: String) -> CloudFlowPhase {
         switch path {
         case "/guest-auth/session":
             return .guestSessionCreate
-        case "/guest-auth/session/delete":
-            return .guestSessionDelete
         case "/guest-auth/upgrade/prepare":
             return .guestUpgradePrepare
-        case "/guest-auth/upgrade/complete":
-            return .guestUpgradeComplete
         case "/guest-auth/identity/link":
             return .guestIdentityLink
         default:

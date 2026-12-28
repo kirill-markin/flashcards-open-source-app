@@ -190,27 +190,19 @@ function handleCommunityActivityExecutorQuery<Row extends pg.QueryResultRow>(
     text.startsWith("INSERT INTO community.public_review_activity_facts")
     && text.includes("ON CONFLICT (review_event_id, metric_version) DO NOTHING")
   ) {
-    const reviewEventId = String(params[0]);
-    const metricVersion = String(params[1]);
-    const alreadyStored = state.publicReviewActivityFacts.some(
-      (fact) => fact.review_event_id === reviewEventId && fact.metric_version === metricVersion,
-    );
-    if (alreadyStored) {
-      return createQueryResult<Row>([]);
+    const facts = JSON.parse(String(params[2])) as ReadonlyArray<
+      Omit<PublicReviewActivityFactState, "public_profile_id" | "reviewed_by_user_id">
+    >;
+    for (const fact of facts) {
+      if (!state.publicReviewActivityFacts.some((row) => row.review_event_id === fact.review_event_id
+        && row.metric_version === fact.metric_version)) {
+        state.publicReviewActivityFacts.push({
+          ...fact,
+          public_profile_id: String(params[0]),
+          reviewed_by_user_id: String(params[1]),
+        });
+      }
     }
-
-    const insertedFact: PublicReviewActivityFactState = {
-      review_event_id: reviewEventId,
-      metric_version: metricVersion,
-      public_profile_id: String(params[2]),
-      reviewed_by_user_id: params[3] === null ? null : String(params[3]),
-      rating: Number(params[4]),
-      reviewed_at_client: String(params[5]),
-      reviewed_at_server: String(params[6]),
-      is_countable: Boolean(params[7]),
-      exclusion_reason: params[8] === null ? null : String(params[8]),
-    };
-    state.publicReviewActivityFacts.push(insertedFact);
     return createQueryResult<Row>([]);
   }
 

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { authenticateRequest } from "../../auth";
+import { authenticateBrowserGuestProbe, authenticateRequest } from "../../auth";
 import {
   enforceAllowedBrowserOrigin,
   enforceGuestCookieCsrfProtection,
@@ -23,6 +23,7 @@ import {
   createBrowserGuestSession,
   forgetBrowserGuestSession,
   loadBrowserGuestSession,
+  probeBrowserGuestSession,
   type BrowserGuestSession,
 } from "./session";
 
@@ -31,7 +32,10 @@ type BrowserGuestRoutesOptions = Readonly<{
   sessionCreationPath: string;
 }>;
 
-async function probeRegisteredSession(inputs: RequestAuthInputs): Promise<Readonly<{
+async function probeRegisteredSession(
+  inputs: RequestAuthInputs,
+  authenticate: typeof authenticateRequest,
+): Promise<Readonly<{
   present: boolean;
   csrfToken: string | null;
 }>> {
@@ -41,7 +45,7 @@ async function probeRegisteredSession(inputs: RequestAuthInputs): Promise<Readon
   if (inputs.sessionToken === undefined) {
     return { present: false, csrfToken: null };
   }
-  const auth = await authenticateRequest({
+  const auth = await authenticate({
     authorizationHeader: undefined,
     sessionToken: inputs.sessionToken,
   });
@@ -79,8 +83,8 @@ export function createBrowserGuestAuthRoutes(options: BrowserGuestRoutesOptions)
   app.get("/guest-auth/browser/session", async (context) => {
     const inputs = extractRequestAuthInputs(context.req.raw);
     enforceAllowedBrowserOrigin(inputs, options.allowedOrigins, "Origin is not allowed for browser guest probe");
-    const registeredSession = await probeRegisteredSession(inputs);
-    const guestSession = await loadBrowserGuestSession(inputs.guestSessionToken);
+    const registeredSession = await probeRegisteredSession(inputs, authenticateBrowserGuestProbe);
+    const guestSession = await probeBrowserGuestSession(inputs.guestSessionToken);
     if (inputs.guestSessionToken !== undefined
         && (guestSession.status === "active" || guestSession.status === "pending_upgrade")) {
       writeBrowserGuestCookie(context, inputs.guestSessionToken);
@@ -107,7 +111,7 @@ export function createBrowserGuestAuthRoutes(options: BrowserGuestRoutesOptions)
     }
     const inputs = extractRequestAuthInputs(context.req.raw);
     enforceAllowedBrowserOrigin(inputs, options.allowedOrigins, "Origin is not allowed for browser guest creation");
-    const registeredSession = await probeRegisteredSession(inputs);
+    const registeredSession = await probeRegisteredSession(inputs, authenticateRequest);
     if (inputs.guestSessionToken !== undefined) {
       await enforceGuestCookieCsrfProtection(context.req.method, inputs, options.allowedOrigins);
     } else if (registeredSession.present) {
@@ -187,7 +191,7 @@ export function createBrowserGuestAuthRoutes(options: BrowserGuestRoutesOptions)
   app.post("/guest-auth/browser/session/forget", async (context) => {
     const inputs = extractRequestAuthInputs(context.req.raw);
     enforceAllowedBrowserOrigin(inputs, options.allowedOrigins, "Origin is not allowed for browser guest retirement");
-    const registeredSession = await probeRegisteredSession(inputs);
+    const registeredSession = await probeRegisteredSession(inputs, authenticateRequest);
     if (inputs.guestSessionToken !== undefined) {
       await enforceGuestCookieCsrfProtection(context.req.method, inputs, options.allowedOrigins);
     } else if (registeredSession.present) {

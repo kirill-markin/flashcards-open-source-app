@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Hesabınız bulutla eşzamanlanıyor.";
 "settings.account.cloudSignIn.sync.message" = "Hesabınız eşitlenirken Nibomo'yu açık tutun. Bu işlem genellikle birkaç dakika sürer.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Bulut eşzamanlaması";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Misafir olarak yapılan değişiklikler eşitleniyor…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Misafir verileri hesabınıza aktarılıyor…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Çalışma alanınız yükleniyor…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Çalışma alanları yükleniyor…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Giriş başarılı. Uygulama şimdi bulut çalışma alanı adımını yüklüyor.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Kurtarılan çalışma alanı hazırlanıyor...";

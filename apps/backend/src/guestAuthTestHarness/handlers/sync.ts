@@ -185,6 +185,23 @@ export function handleSyncExecutorQuery<Row extends pg.QueryResultRow>(
     } as unknown as Row]);
   }
 
+  if (text.startsWith("INSERT INTO sync.hot_changes") && text.includes("WITH ORDINALITY AS changes")) {
+    const [workspaceId, cardIds, replicaIds, operationIds, timestamps] = params;
+    if (typeof workspaceId !== "string" || !Array.isArray(cardIds)
+      || ![replicaIds, operationIds, timestamps].every((values) => Array.isArray(values) && values.length === cardIds.length)) {
+      throw new Error("Invalid card sync change batch");
+    }
+    for (const cardId of cardIds) {
+      state.hotChanges.push({
+        change_id: state.nextHotChangeId++,
+        workspace_id: workspaceId,
+        entity_type: "card",
+        entity_id: cardId,
+      });
+    }
+    return { ...createQueryResult<Row>([]), rowCount: cardIds.length };
+  }
+
   if (
     text
       === "INSERT INTO sync.hot_changes ( workspace_id, entity_type, entity_id, action, replica_id, operation_id, client_updated_at ) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING change_id"

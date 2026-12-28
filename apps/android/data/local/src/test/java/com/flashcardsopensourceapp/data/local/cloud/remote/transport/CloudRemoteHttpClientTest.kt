@@ -6,9 +6,13 @@ import com.flashcardsopensourceapp.core.observability.AndroidWarningIssueEvent
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.CloudObservationIdentity
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
+import com.flashcardsopensourceapp.data.local.cloud.remote.guest.CloudGuestUpgradeRemoteApi
+import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeSelection
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -137,6 +141,58 @@ class CloudRemoteHttpClientTest {
             warning as AndroidWarningIssueEvent.HttpServerError
             assertEquals("/workspaces/{workspaceId}/sync/bootstrap", warning.endpointName)
             assertEquals("lambda-request-1", warning.requestId)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun guestUpgradePollsOnlyValidPendingResponsesAndReadsCommittedReplay() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val pending = """{"status":"pending","retryAfterMs":500}"""
+        val completed = """
+            {"workspace":{"workspaceId":"created","name":"Study","createdAt":"2026-01-01T00:00:00Z"},
+             "droppedEntities":{"cardIds":["duplicate"]}}
+        """.trimIndent()
+        val invalid = listOf(
+            200 to pending,
+            202 to completed,
+            202 to """{"status":"pending","retryAfterMs":"500"}""",
+            202 to """{"status":"pending","retryAfterMs":500.5}""",
+            202 to """{"status":"pending","retryAfterMs":499}""",
+            202 to """{"status":"pending","retryAfterMs":10001}""",
+            202 to """{"status":"unknown","retryAfterMs":500}"""
+        )
+        val responses = invalid + listOf(202 to pending, 200 to completed, 200 to completed)
+        val count = AtomicInteger()
+        server.createContext("/guest-auth/upgrade/complete") { exchange ->
+            val (status, body) = responses[count.getAndIncrement()]
+            writeCloudTestResponse(exchange, status, body, emptyMap())
+        }
+        server.start()
+        try {
+            val api = CloudGuestUpgradeRemoteApi(CloudJsonHttpClient())
+            suspend fun complete() = withTimeout(5_000) {
+                api.completeGuestUpgrade(
+                    "http://127.0.0.1:${server.address.port}", "bearer", "guest",
+                    CloudGuestUpgradeSelection.CreateNew("Study"),
+                    guestWorkspaceSyncedAndOutboxDrained = true,
+                    supportsDroppedEntities = true
+                )
+            }
+            invalid.indices.forEach { index ->
+                try {
+                    complete()
+                    throw AssertionError("Unexpected success for ${invalid[index]}")
+                } catch (_: CloudContractMismatchException) {
+                    assertEquals(index + 1, count.get())
+                }
+            }
+            val result = complete()
+            assertEquals("created", result.workspace.workspaceId)
+            assertEquals("duplicate", result.reconciliation?.droppedEntities?.single()?.entityId)
+            assertEquals(result, complete())
+            assertEquals(responses.size, count.get())
         } finally {
             server.stop(0)
         }

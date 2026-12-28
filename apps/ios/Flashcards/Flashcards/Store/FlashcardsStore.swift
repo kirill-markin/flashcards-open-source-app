@@ -261,6 +261,7 @@ final class FlashcardsStore {
     @ObservationIgnored var isAccountPreferencesUpdateInFlight: Bool
     @ObservationIgnored var accountPreferencesUpdateTask: Task<Void, Never>?
     @ObservationIgnored var isAccountDeletionRunning: Bool
+    var guestUpgradeStage: GuestUpgradeStage?
     var isGuestUpgradeLocalOutboxMutationBlocked: Bool
     var isDrainingGuestChatAttachments = false
     @ObservationIgnored var activeSpreadsheetImportTask: Task<Int, Error>?

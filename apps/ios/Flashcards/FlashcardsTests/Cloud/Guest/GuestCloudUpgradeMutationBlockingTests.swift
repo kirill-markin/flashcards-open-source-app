@@ -14,10 +14,23 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
             userDefaults: userDefaults,
             encoder: encoder
         )
-        let databaseURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("guest-upgrade-mutation-block-\(UUID().uuidString.lowercased())")
-            .appendingPathExtension("sqlite")
-        let database = try LocalDatabase(databaseURL: databaseURL)
+        let databaseDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(suiteName, isDirectory: true)
+        try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: false)
+        weak var core: DatabaseCore?
+        self.addTeardownBlock { @MainActor in
+            let released = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in core == nil },
+                object: nil
+            )
+            guard await XCTWaiter.fulfillment(of: [released], timeout: 3) == .completed else {
+                XCTFail("SQLite core still retained after shutdown. Preserved \(databaseDirectory.path)")
+                return
+            }
+            try FileManager.default.removeItem(at: databaseDirectory)
+        }
+        let database = try LocalDatabase(databaseURL: databaseDirectory.appendingPathComponent("flashcards.sqlite"))
+        core = database.core
         let credentialStore = CloudCredentialStore(service: "tests-\(suiteName)-cloud-auth")
         let guestCredentialStore = GuestCloudCredentialStore(
             service: "tests-\(suiteName)-guest-auth",
@@ -39,6 +52,13 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
             }
             return .noChanges
         }
+        let linkedWorkspace = CloudWorkspaceSummary(
+            workspaceId: "workspace-linked",
+            name: "Personal",
+            createdAt: "2026-04-01T00:00:00.000Z",
+            isSelected: true
+        )
+        let responseBody = try encoder.encode(["workspace": linkedWorkspace])
         GuestCloudAuthServiceTestURLProtocol.reset()
         GuestCloudAuthServiceTestURLProtocol.requestHandler = { request in
             let body = try guestCloudAuthServiceTestRequestBody(request: request)
@@ -69,18 +89,6 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
                     headerFields: nil
                 )
             )
-            let responseBody = Data(
-                """
-                {
-                  "workspace": {
-                    "workspaceId": "workspace-linked",
-                    "name": "Personal",
-                    "createdAt": "2026-04-01T00:00:00.000Z",
-                    "isSelected": true
-                  }
-                }
-                """.utf8
-            )
             return (response, responseBody)
         }
         let store = FlashcardsStore(
@@ -104,9 +112,10 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
         )
         defer {
             allowBackendComplete.signal()
+            // Cancellation alone still allows a pending bootstrap snapshot to publish.
+            await store.activeReviewDataRebuildTask?.value
+            await store.cloudRuntime.waitForActiveCloudSyncToSettle()
             store.shutdownForTests()
-            try? database.close()
-            try? FileManager.default.removeItem(at: databaseURL)
             try? credentialStore.clearCredentials()
             try? guestCredentialStore.clearGuestSession()
             GuestCloudAuthServiceTestURLProtocol.reset()
@@ -193,6 +202,18 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
         }
         XCTAssertTrue(try database.loadOutboxEntries(workspaceId: localWorkspace.workspaceId, limit: 1).isEmpty)
 
+        cloudSyncService.fetchCloudAccountHandler = { apiBaseUrl, bearerToken in
+            XCTAssertNil(userDefaults.data(forKey: pendingGuestUpgradeUserDefaultsKey))
+            XCTAssertNil(try guestCredentialStore.loadGuestSession())
+            XCTAssertEqual(linkContext.apiBaseUrl, apiBaseUrl)
+            XCTAssertEqual(linkContext.credentials.idToken, bearerToken)
+            return CloudAccountSnapshot(
+                userId: linkContext.userId,
+                email: linkContext.email,
+                workspaces: [linkedWorkspace],
+                preferences: linkContext.preferences
+            )
+        }
         allowBackendComplete.signal()
         try await upgradeTask.value
 

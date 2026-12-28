@@ -195,7 +195,7 @@ Authorization headers and JSON `guestToken` are refused.
   `{selection, guestWorkspaceSyncedAndOutboxDrained, supportsDroppedEntities}`.
   Selection is `{type: existing, workspaceId}` or `{type: create_new, name?}`;
   both capability fields are required booleans. Fresh completion requires a true
-  drain assertion. The response is `{workspace, droppedEntities?}`, using the
+  drain assertion. The HTTP 200 response is `{workspace, droppedEntities?}`, using the
   existing native transfer and dropped-entity contract, including media ids.
   Use the workspace in the completion response for hydration. A conflicting instruction or a
   required edit to a workspace owned by someone else can send the guest content to a new workspace.
@@ -209,6 +209,26 @@ Authorization headers and JSON `guestToken` are refused.
   `/guest-auth/browser/session/forget` with the guest CSRF from the probe.
   Forget retires only that credential. Cancelled sign-in preserves guest data;
   pending local writes after return require recovering guest ownership before retrying.
+
+## Background guest transfer
+
+`POST /v1/guest-auth/upgrade/complete` and `POST /v1/guest-auth/browser/upgrade/complete`
+accept an optional boolean `supportsBackgroundTransfer`. Omit it or send `false` for
+synchronous completion. With `true`, accept either the usual HTTP 200 result immediately
+(including on older servers) or HTTP 202 `{"status":"pending","retryAfterMs":2000}`.
+Use the signed-in bearer and body `guestToken` for native clients. Session-cookie
+opt-in requires an allowed origin and the registered session's CSRF token. Browser
+conversion still takes guest proof only from its cookie.
+
+Run one polling loop per transfer. On 202 validate an integer delay of 500–10000 ms,
+wait that long, then repeat the same authenticated POST with the saved account,
+guest proof, selection and flags. Resume the same way after a restart. A browser
+probe can still show the active source until commit. Keep guest edits frozen and
+hydrate only the workspace returned on 200. On a terminal error, stop the current
+polling loop, show the error and offer Retry. After a reported failure, Retry or
+automatic recovery on reload, restart or return to the foreground can send a fresh
+completion request with the same account, guest proof, selection and flags. This
+request can start a new job.
 
 ## Shared session contracts
 

@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "บัญชีของคุณกำลังซิงค์กับคลาวด์";
 "settings.account.cloudSignIn.sync.message" = "เปิด Nibomo ไว้ขณะซิงค์บัญชีของคุณ โดยปกติจะใช้เวลาไม่กี่นาที";
 "settings.account.cloudSignIn.cloudSyncTitle" = "การซิงค์คลาวด์";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "กำลังซิงค์การเปลี่ยนแปลงที่ทำในโหมดผู้เยี่ยมชม…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "กำลังโอนข้อมูลผู้เยี่ยมชมไปยังบัญชีของคุณ…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "กำลังโหลดพื้นที่ทำงานของคุณ…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "กำลังโหลดพื้นที่ทำงาน…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "ลงชื่อเข้าใช้สำเร็จ แอปกำลังโหลดขั้นตอนพื้นที่ทำงานคลาวด์";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "กำลังเตรียมพื้นที่ทำงานที่กู้คืน...";

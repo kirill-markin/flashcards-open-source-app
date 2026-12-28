@@ -50,6 +50,7 @@ import {
   carryGuestThemeToAccountInExecutor,
   loadGuestOwnedWorkspaceIdsInExecutor,
   loadGuestSessionRecordInExecutor,
+  lockGuestSessionForUpgradeInExecutor,
   loadGuestSessionWithUserSettingsLockInExecutor,
   loadGuestUpgradeReplayByGuestTokenInExecutor,
   loadGuestUpgradeReplayInExecutor,
@@ -69,7 +70,7 @@ import {
   updateUserEmailInExecutor,
   type GuestSessionRecord,
 } from "../store/index";
-import { hashGuestToken } from "../shared";
+import { guestSessionSecretHash, type GuestSessionProof } from "../shared";
 import {
   assertGuestPlatformSupportsSurface,
   webGuestUpgradeRefusal,
@@ -92,7 +93,7 @@ function createDroppedEntitiesUnsupportedReplayError(): HttpError {
   );
 }
 
-function createGuestWorkspaceNotDrainedError(): HttpError {
+export function createGuestWorkspaceNotDrainedError(): HttpError {
   return new HttpError(
     409,
     "Guest upgrade merge requires the current guest workspace to be fully synced and the local guest outbox to be empty. Sync the guest workspace, wait until the guest outbox is empty, then retry /guest-auth/upgrade/complete with guestWorkspaceSyncedAndOutboxDrained: true.",
@@ -100,18 +101,18 @@ function createGuestWorkspaceNotDrainedError(): HttpError {
   );
 }
 
-function createGuestUpgradeAccountRequiredError(): HttpError {
+export function createGuestUpgradeAccountRequiredError(): HttpError {
   return new HttpError(409, "Create or sign in to the destination account first.", "GUEST_UPGRADE_ACCOUNT_REQUIRED");
 }
 
-type GuestUpgradeAdmission = "native" | "browser";
+export type GuestUpgradeAdmission = "native" | "browser";
 
 type GuestUpgradeReplayRequest = Readonly<{
   selection: GuestUpgradeSelection;
   strictSelection: boolean;
 }>;
 
-function assertGuestUpgradeSupportedSession(
+export function assertGuestUpgradeSupportedSession(
   session: GuestSessionRecord,
   admission: GuestUpgradeAdmission,
 ): void {
@@ -143,7 +144,7 @@ function assertGuestWorkspaceSyncedAndOutboxDrained(
  * A guest user bound to a Cognito subject is that subject's account. A leftover guest token must
  * neither bind a second subject to it nor merge it into another account, which deletes it.
  */
-async function assertGuestOwnerIsNotRetiredInExecutor(
+export async function assertGuestOwnerIsNotRetiredInExecutor(
   executor: DatabaseExecutor,
   guestUserId: string,
 ): Promise<void> {
@@ -152,7 +153,7 @@ async function assertGuestOwnerIsNotRetiredInExecutor(
   }
 }
 
-async function assertGuestUserIsNotAnAccountInExecutor(
+export async function assertGuestUserIsNotAnAccountInExecutor(
   executor: DatabaseExecutor,
   guestUserId: string,
   admission: GuestUpgradeAdmission,
@@ -193,7 +194,7 @@ async function lockGuestUpgradeUserSettingsRowsInExecutor(
 
 async function lockGuestSessionAfterUserSettingsInExecutor(
   executor: DatabaseExecutor,
-  guestToken: string,
+  proof: GuestSessionProof,
   unlockedSession: GuestSessionRecord,
   targetUserId: string,
 ): Promise<GuestSessionRecord | null> {
@@ -206,7 +207,7 @@ async function lockGuestSessionAfterUserSettingsInExecutor(
     return null;
   }
 
-  const lockedSession = await loadGuestSessionRecordInExecutor(executor, guestToken, true);
+  const lockedSession = await lockGuestSessionForUpgradeInExecutor(executor, proof);
   if (
     lockedSession === null
     || lockedSession.sessionId !== unlockedSession.sessionId
@@ -337,12 +338,12 @@ async function resolveRevokedGuestUpgradeReplayInExecutor(
  */
 async function resolveDeletedGuestUpgradeReplayInExecutor(
   executor: DatabaseExecutor,
-  guestToken: string,
+  proof: GuestSessionProof,
   cognitoSubject: string,
   capabilities: GuestUpgradeCompleteCapabilities,
   request: GuestUpgradeReplayRequest,
 ): Promise<GuestUpgradeCompletion> {
-  const replay = await loadGuestUpgradeReplayByGuestTokenInExecutor(executor, guestToken);
+  const replay = await loadGuestUpgradeReplayByGuestTokenInExecutor(executor, proof);
   if (replay === null) {
     throw new HttpError(401, "Guest session is invalid.", "GUEST_AUTH_INVALID");
   }
@@ -451,14 +452,45 @@ async function restoreGuestReviewDeferralsInExecutor(
   );
 }
 
+export async function loadGuestUpgradeDestinationInExecutor(
+  executor: DatabaseExecutor,
+  targetUserId: string,
+  targetWorkspaceId: string,
+  admission: GuestUpgradeAdmission,
+): Promise<Readonly<{ role: string }>> {
+  const target = await loadWorkspaceManagementRowInExecutor(executor, targetUserId, targetWorkspaceId)
+    .catch((error: unknown) => {
+      if (
+        admission === "native"
+        && error instanceof HttpError
+        && error.statusCode === 404
+        && error.code === "WORKSPACE_NOT_FOUND"
+      ) {
+        throw new HttpError(error.statusCode, error.message, error.code, {
+          ...error.details,
+          guestUpgradeDestinationUnavailable: true,
+        }, error);
+      }
+      throw error;
+    });
+  if (target.workspace_id !== targetWorkspaceId) {
+    throw new HttpError(404, "Workspace not found", "WORKSPACE_NOT_FOUND");
+  }
+  return target;
+}
+
 async function resolveGuestUpgradeTargetInExecutor(
   executor: DatabaseExecutor,
   guestUserId: string,
   targetUserId: string,
   selection: GuestUpgradeSelection,
   admission: GuestUpgradeAdmission,
+  expectedGuestWorkspaceId: string | undefined,
 ): Promise<GuestUpgradeResolution> {
   const guestWorkspaceId = await loadGuestWorkspaceIdInExecutor(executor, guestUserId);
+  if (expectedGuestWorkspaceId !== undefined && guestWorkspaceId !== expectedGuestWorkspaceId) {
+    throw new HttpError(409, "Guest workspace changed. Sync and prepare the transfer again.", "GUEST_UPGRADE_SOURCE_CHANGED");
+  }
   if (selection.type === "existing" && selection.workspaceId === guestWorkspaceId) {
     throw new HttpError(
       409,
@@ -489,24 +521,7 @@ async function resolveGuestUpgradeTargetInExecutor(
     const targetWorkspaceId = selection.workspaceId;
     await applyWorkspaceDatabaseScopeInExecutor(executor, { userId: targetUserId, workspaceId: targetWorkspaceId });
     await lockWorkspaceAccessLifecycleInExecutor(executor, targetUserId, targetWorkspaceId);
-    const target = await loadWorkspaceManagementRowInExecutor(executor, targetUserId, targetWorkspaceId)
-      .catch((error: unknown) => {
-        if (
-          admission === "native"
-          && error instanceof HttpError
-          && error.statusCode === 404
-          && error.code === "WORKSPACE_NOT_FOUND"
-        ) {
-          throw new HttpError(error.statusCode, error.message, error.code, {
-            ...error.details,
-            guestUpgradeDestinationUnavailable: true,
-          }, error);
-        }
-        throw error;
-      });
-    if (target.workspace_id !== targetWorkspaceId) {
-      throw new HttpError(404, "Workspace not found", "WORKSPACE_NOT_FOUND");
-    }
+    const target = await loadGuestUpgradeDestinationInExecutor(executor, targetUserId, targetWorkspaceId, admission);
     const targetInstructions = await loadWorkspaceChatInstructionsWithExecutor(executor, targetWorkspaceId);
 
     if (selection.discardDemoOnly === true) {
@@ -636,6 +651,8 @@ async function prepareGuestUpgradeWithAdmissionInExecutor(
     return prepareExistingAccountGuestUpgradeInExecutor(executor, guestSession.userId, cognitoSubject);
   }
 
+  // Only binding changes the guest's owner. A mapped account may still prepare a pending merge.
+  await lockGuestSessionForUpgradeInExecutor(executor, guestToken);
   await bindCognitoIdentityMappingInExecutor(executor, cognitoSubject, guestSession.userId);
   await updateUserEmailInExecutor(executor, guestSession.userId, email);
 
@@ -653,25 +670,33 @@ async function prepareGuestUpgradeWithAdmissionInExecutor(
  * local guest outbox before calling this endpoint; pending local outbox rows are
  * never carried through this merge.
  */
-async function completeGuestUpgradeWithAdmissionInExecutor(
+export async function completeGuestUpgradeWithAdmissionInExecutor(
   executor: DatabaseExecutor,
-  guestToken: string,
+  proof: GuestSessionProof,
   cognitoSubject: string,
   requestedSelection: GuestUpgradeSelection,
   capabilities: GuestUpgradeCompleteCapabilities,
   admission: GuestUpgradeAdmission,
+  transfer?: Readonly<{
+    guestUserId: string;
+    guestSessionId: string;
+    guestWorkspaceId: string;
+    targetUserId: string;
+    takeJob: (executor: DatabaseExecutor) => Promise<void>;
+  }>,
 ): Promise<GuestUpgradeCompletion> {
   const selection: GuestUpgradeSelection = requestedSelection.type === "existing"
     ? { ...requestedSelection, workspaceId: normalizeWorkspaceId(requestedSelection.workspaceId).toLowerCase() }
     : requestedSelection;
   const replayRequest = {
     selection,
-    strictSelection: admission === "browser" || (selection.type === "existing" && selection.discardDemoOnly === true),
+    strictSelection: typeof proof !== "string" || admission === "browser"
+      || (selection.type === "existing" && selection.discardDemoOnly === true),
   };
   await lockCognitoIdentityLifecycleInExecutor(executor, cognitoSubject);
   await assertSubjectIsNotDeletedInExecutor(executor, cognitoSubject);
   // Phase 1: load the guest session identity before taking user row locks.
-  const unlockedGuestSession = await loadGuestSessionRecordInExecutor(executor, guestToken, false);
+  const unlockedGuestSession = await loadGuestSessionRecordInExecutor(executor, proof, false);
   const targetMapping = await loadCognitoIdentityMappingInExecutor(executor, cognitoSubject);
   if (unlockedGuestSession !== null && unlockedGuestSession.revokedAt === null
       && targetMapping !== null && targetMapping.userId !== unlockedGuestSession.userId) {
@@ -688,10 +713,19 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
     ...(targetMapping === null ? [] : [targetMapping.userId]),
   ]);
   await assertSubjectIsNotDeletedInExecutor(executor, cognitoSubject);
+  if (transfer !== undefined) {
+    // Deletion also cascades into jobs. Keep its subject/account-before-job lock order.
+    await transfer.takeJob(executor);
+    if (unlockedGuestSession?.userId !== transfer.guestUserId
+        || unlockedGuestSession.sessionId !== transfer.guestSessionId || unlockedGuestSession.revokedAt !== null) {
+      throw new HttpError(401, "Guest session is invalid.", "GUEST_AUTH_INVALID");
+    }
+    if (targetMapping?.userId !== transfer.targetUserId) throw createBrowserUpgradeIdentityMismatchError();
+  }
   if (unlockedGuestSession === null) {
     return resolveDeletedGuestUpgradeReplayInExecutor(
       executor,
-      guestToken,
+      proof,
       cognitoSubject,
       capabilities,
       replayRequest,
@@ -705,14 +739,14 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
   if (targetMapping === null) {
     const guestSession = await lockGuestSessionAfterUserSettingsInExecutor(
       executor,
-      guestToken,
+      proof,
       unlockedGuestSession,
       unlockedGuestSession.userId,
     );
     if (guestSession === null) {
       return resolveDeletedGuestUpgradeReplayInExecutor(
         executor,
-        guestToken,
+        proof,
         cognitoSubject,
         capabilities,
         replayRequest,
@@ -727,14 +761,14 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
   if (unlockedGuestSession.revokedAt !== null) {
     const guestSession = await lockGuestSessionAfterUserSettingsInExecutor(
       executor,
-      guestToken,
+      proof,
       unlockedGuestSession,
       unlockedGuestSession.userId,
     );
     if (guestSession === null) {
       return resolveDeletedGuestUpgradeReplayInExecutor(
         executor,
-        guestToken,
+        proof,
         cognitoSubject,
         capabilities,
         replayRequest,
@@ -764,14 +798,14 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
   if (targetUserId === unlockedGuestSession.userId) {
     const guestSession = await lockGuestSessionAfterUserSettingsInExecutor(
       executor,
-      guestToken,
+      proof,
       unlockedGuestSession,
       targetUserId,
     );
     if (guestSession === null) {
       return resolveDeletedGuestUpgradeReplayInExecutor(
         executor,
-        guestToken,
+        proof,
         cognitoSubject,
         capabilities,
         replayRequest,
@@ -819,14 +853,14 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
   // Phase 5: lock source and target user rows in deterministic order, then lock the guest session.
   const guestSession = await lockGuestSessionAfterUserSettingsInExecutor(
     executor,
-    guestToken,
+    proof,
     unlockedGuestSession,
     targetUserId,
   );
   if (guestSession === null) {
     return resolveDeletedGuestUpgradeReplayInExecutor(
       executor,
-      guestToken,
+      proof,
       cognitoSubject,
       capabilities,
       replayRequest,
@@ -856,13 +890,13 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
     if (!capabilities.supportsDroppedEntities) throw createDroppedEntitiesUnsupportedReplayError();
   }
 
-  // Phase 7: resolve explicit source and destination workspace ids.
   const guestUpgradeResolution = await resolveGuestUpgradeTargetInExecutor(
     executor,
     guestSession.userId,
     targetUserId,
     selection,
     admission,
+    transfer?.guestWorkspaceId,
   );
 
   // Move the guest community identity onto the target before the merge below. The
@@ -884,7 +918,7 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
     executor,
     {
       guestSessionId: guestSession.sessionId,
-      sourceGuestSessionSecretHash: hashGuestToken(guestToken),
+      sourceGuestSessionSecretHash: guestSessionSecretHash(proof),
       guestUserId: guestSession.userId,
       guestWorkspaceId: guestUpgradeResolution.guestWorkspaceId,
       targetSubjectUserId: cognitoSubject,
@@ -1091,6 +1125,6 @@ export function completeBrowserGuestUpgradeInExecutor(
   return completeGuestUpgradeWithAdmissionInExecutor(executor, guestToken, cognitoSubject, selection, capabilities, "browser");
 }
 
-function createBrowserUpgradeIdentityMismatchError(): HttpError {
+export function createBrowserUpgradeIdentityMismatchError(): HttpError {
   return new HttpError(409, "Sign in to the account that owns this guest conversion, then retry the saved destination.", "GUEST_UPGRADE_IDENTITY_MISMATCH");
 }

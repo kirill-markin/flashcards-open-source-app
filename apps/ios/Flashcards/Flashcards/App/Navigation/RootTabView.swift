@@ -466,6 +466,18 @@ struct RootTabView: View {
                     }
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let stage = store.guestUpgradeStage, store.activeCloudSignInSheetCount == 0 {
+                HStack {
+                    ProgressView()
+                    Text(stage.localizedTitle)
+                }
+                .font(.subheadline)
+                .padding(8)
+                .frame(maxWidth: .infinity)
+                .background(.bar)
+            }
+        }
         #if targetEnvironment(macCatalyst)
         .environment(\.macWindowPresentation, self.macWindowPresentation)
         .backgroundPreferenceValue(MacToolbarPreferenceKey.self) { preferences in

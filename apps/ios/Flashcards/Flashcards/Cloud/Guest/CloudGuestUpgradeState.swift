@@ -4,6 +4,12 @@ let pendingGuestUpgradeUserDefaultsKey: String = "pending-guest-upgrade"
 private let pendingGuestUpgradeSchemaVersion: Int = 8
 private let supportedPendingGuestUpgradeSchemaVersions: Set<Int> = [pendingGuestUpgradeSchemaVersion, 7, 6, 5, 4, 3, 2]
 
+enum GuestUpgradeStage {
+    case syncingChanges
+    case transferring
+    case loadingWorkspace
+}
+
 private enum PendingGuestUpgradePhase: String, Codable, Hashable {
     case inFlight = "in_flight"
     case completed
@@ -15,6 +21,14 @@ enum PendingGuestUpgradeSelection: Codable, Hashable {
     case discardDemoOnly(workspaceId: String)
     case createNew
     case createNewNamed(name: String)
+
+    var linkSelection: CloudWorkspaceLinkSelection {
+        switch self {
+        case .existing(let id), .discardDemoOnly(let id): return .existing(workspaceId: id)
+        case .createNew: return .createNew
+        case .createNewNamed(let name): return .createNewNamed(name: name)
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case type

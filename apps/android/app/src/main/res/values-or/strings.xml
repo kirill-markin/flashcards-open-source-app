@@ -5,6 +5,9 @@
     <string name="top_level_progress">ପ୍ରଗତି</string>
     <string name="top_level_library">ଲାଇବ୍ରେରି</string>
     <string name="top_level_settings">ସେଟିଂସ୍</string>
+    <string name="guest_transfer_syncing">ଅତିଥି ଭାବେ କରାଯାଇଥିବା ପରିବର୍ତ୍ତନ ସିଙ୍କ୍ ହେଉଛି…</string>
+    <string name="guest_transfer_transferring">ଅତିଥି ତଥ୍ୟ ଆପଣଙ୍କ ଆକାଉଣ୍ଟକୁ ସ୍ଥାନାନ୍ତର ହେଉଛି…</string>
+    <string name="guest_transfer_loading">ଆପଣଙ୍କ ୱର୍କସ୍ପେସ୍ ଲୋଡ୍ ହେଉଛି…</string>
     <string name="startup_error_title">ଆପ୍ ଆରମ୍ଭ ହୋଇପାରିଲା ନାହିଁ</string>
     <string name="startup_error_message">Nibomo ଆରମ୍ଭ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ, କିମ୍ବା ସହାୟତା ଦଳ ମାଗିଲେ ବୈଷୟିକ ବିବରଣୀ ଖୋଲନ୍ତୁ।</string>
     <string name="startup_error_retry">ପୁଣି ଆରମ୍ଭ କରନ୍ତୁ</string>

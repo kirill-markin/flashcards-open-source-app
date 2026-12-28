@@ -16,6 +16,8 @@ export type PendingGuestConversion = GuestChatDraftSelection & Readonly<{
   chatDraftId?: string;
   guestWorkspaceSyncedAndOutboxDrained: boolean;
   destinationUserId: string | null;
+  completionSessionHash?: string;
+  completionFailureId?: string;
   selection: GuestUpgradeSelection | null;
   // After a demo-only refusal the transfer needs an explicit choice (docs/demo-card.md#guest-upgrade).
   selectionRequired: boolean;
@@ -90,6 +92,12 @@ export function readBrowserGuestState(): BrowserGuestStoredState | null {
       ...(saved.chatDraftId === undefined ? {} : { chatDraftId: parseString(saved.chatDraftId, "browser guest storage", "chatDraftId") }),
       guestWorkspaceSyncedAndOutboxDrained: parseBoolean(saved.guestWorkspaceSyncedAndOutboxDrained, "browser guest storage", "guestWorkspaceSyncedAndOutboxDrained"),
       destinationUserId: parseNullableString(saved.destinationUserId, "browser guest storage", "destinationUserId"),
+      ...(saved.completionSessionHash === undefined ? {} : {
+        completionSessionHash: parseString(saved.completionSessionHash, "browser guest storage", "completionSessionHash"),
+      }),
+      ...(saved.completionFailureId === undefined ? {} : {
+        completionFailureId: parseString(saved.completionFailureId, "browser guest storage", "completionFailureId"),
+      }),
       selection,
       selectionRequired: saved.selectionRequired === undefined ? false : parseBoolean(saved.selectionRequired, "browser guest storage", "selectionRequired"),
       result: saved.result === null ? null : parseBrowserGuestUpgradeResult(saved.result, "browser guest storage"),

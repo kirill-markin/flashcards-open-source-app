@@ -578,6 +578,9 @@
 "settings.account.cloudSignIn.sync.title" = "تتم الآن مزامنة حسابك مع السحابة.";
 "settings.account.cloudSignIn.sync.message" = "أبقِ Nibomo مفتوحًا أثناء مزامنة حسابك. يستغرق هذا عادةً بضع دقائق.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "المزامنة السحابية";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "جارٍ مزامنة تغييرات الضيف…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "جارٍ نقل بيانات الضيف إلى حسابك…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "جارٍ تحميل مساحة عملك…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "جارٍ تحميل مساحات العمل...";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "اكتمل تسجيل الدخول. يقوم التطبيق الآن بتحميل خطوة مساحة العمل السحابية.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "جارٍ تحضير مساحة العمل المستردة...";

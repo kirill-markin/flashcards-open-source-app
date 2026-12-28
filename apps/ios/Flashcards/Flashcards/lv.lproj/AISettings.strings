@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Jūsu konts tiek sinhronizēts ar mākoni.";
 "settings.account.cloudSignIn.sync.message" = "Turiet Nibomo atvērtu, kamēr jūsu konts tiek sinhronizēts. Tas parasti aizņem dažas minūtes.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Mākoņa sinhronizācija";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Tiek sinhronizētas viesa režīmā veiktās izmaiņas…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Viesa dati tiek pārsūtīti uz jūsu kontu…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Tiek ielādēta jūsu darbvieta…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Ielādē darbvietas…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Pierakstīšanās izdevās. Lietotne tagad ielādē mākoņa darbvietas soli.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Sagatavo atkopto darbvietu...";

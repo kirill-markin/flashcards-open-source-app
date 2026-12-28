@@ -81,6 +81,9 @@ struct CloudSignInAttemptState {
     var postAuthLoadingState: CloudPostAuthLoadingState?
     var postAuthGuestLocalRecoveryPreparationState: CloudPostAuthGuestLocalRecoveryPreparationState?
     var postAuthSyncState: CloudPostAuthSyncState?
+    var guestUpgrade: CloudSignInGuestUpgrade?
+    var guestRecovery: Result<CloudSignInGuestRecovery, Error>?
+    var isLoggingOut = false
     var workspaceLinkContext: CloudWorkspaceLinkContext?
     var createdWorkspace: CloudLinkCreation?
     var postAuthRecoveryNeededState: CloudPostAuthRecoveryNeededState?
@@ -182,6 +185,7 @@ extension FlashcardsStore {
         self.cloudNativeSignIn.onProviderRequested = nil
         self.cloudNativeSignIn.resetPendingSignIn()
         self.cloudSignInAttempt = CloudSignInAttemptState()
+        self.captureGuestRecoveryForSignIn()
         self.cloudSignInAttempt.credentialRecoveryPresentation = self.cloudCredentialRecoveryState
         self.isCloudSignInAttemptOpen = true
         self.cloudSignInOriginSurface = originSurface
@@ -428,6 +432,8 @@ enum CloudPostAuthSyncOperation: Hashable {
 
 enum CloudPostAuthFailureKind: Hashable {
     case standard
+    case interruptedGuestPreparation
+    case interruptedGuestUpgradeRecovery
     case guestLocalRecovery
 }
 
@@ -438,7 +444,7 @@ struct CloudPostAuthFailurePresentation: Equatable {
     let kind: CloudPostAuthFailureKind
 
     var allowsAccountExitActions: Bool {
-        self.kind == .standard
+        self.kind != .guestLocalRecovery
     }
 }
 
@@ -653,11 +659,11 @@ struct CloudPostAuthFailureState: Identifiable {
     }
 
     var allowsAccountExitActions: Bool {
-        self.kind == .standard
+        self.kind != .guestLocalRecovery
     }
 
-    func isRetryBlocked(syncStatus: SyncStatus) -> Bool {
-        guard self.kind == .standard else {
+    func isRetryBlocked(syncStatus: SyncStatus, recoveryReason: CloudCredentialRecoveryReason?) -> Bool {
+        guard self.kind == .standard || self.kind == .interruptedGuestUpgradeRecovery else {
             return false
         }
 
@@ -666,6 +672,9 @@ struct CloudPostAuthFailureState: Identifiable {
             return true
         case .blocked:
             // Credential recovery keeps sync blocked until the retry succeeds.
+            if self.kind == .interruptedGuestUpgradeRecovery {
+                return recoveryReason != .linkedCredentialsMissing
+            }
             return self.isLocalStorageFull == false
         case .idle, .failed, .localStorageFull:
             return false
@@ -683,14 +692,22 @@ struct CloudPostAuthLoadingState: Identifiable, Hashable {
     }
 }
 
-struct CloudPostAuthSyncState: Identifiable, Hashable {
-    let id: String
-    let operation: CloudPostAuthSyncOperation
+struct CloudSignInGuestRecovery {
+    let checkpoint: PendingGuestUpgradeState
+    let task: Task<CloudWorkspaceSummary, Error>?
+    let ownership: CloudCredentialOwnership
+}
 
-    init(operation: CloudPostAuthSyncOperation) {
-        self.id = UUID().uuidString
-        self.operation = operation
-    }
+struct CloudSignInGuestUpgrade {
+    let operation: CloudPostAuthSyncOperation
+    let ownership: CloudCredentialOwnership
+    var checkpoint: PendingGuestUpgradeState
+}
+
+struct CloudPostAuthSyncState: Identifiable {
+    let id = UUID().uuidString
+    let operation: CloudPostAuthSyncOperation
+    let resumedGuestUpgrade: (task: Task<CloudWorkspaceSummary, Error>, ownership: CloudCredentialOwnership)?
 }
 
 struct CloudPostAuthGuestLocalRecoveryPreparationState: Identifiable, Hashable {
@@ -780,6 +797,12 @@ func makeCloudWorkspacePostAuthRoute(
         break
     }
 
+    if case .inFlight(let pending) = pendingGuestUpgradeState,
+       pending.common.userId == linkContext.userId,
+       pending.common.apiBaseUrl == linkContext.apiBaseUrl,
+       linkContext.guestUpgradeMode != nil {
+        return .autoLink(pending.selection.linkSelection)
+    }
     if let workspaceId = linkContext.demoOnlyDestinationWorkspaceId {
         return .autoLink(.existing(workspaceId: workspaceId))
     }

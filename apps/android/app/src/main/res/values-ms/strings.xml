@@ -5,6 +5,9 @@
     <string name="top_level_progress">Kemajuan</string>
     <string name="top_level_library">Pustaka</string>
     <string name="top_level_settings">Tetapan</string>
+    <string name="guest_transfer_syncing">Menyegerakkan perubahan tetamu…</string>
+    <string name="guest_transfer_transferring">Memindahkan data tetamu ke akaun anda…</string>
+    <string name="guest_transfer_loading">Memuatkan ruang kerja anda…</string>
     <string name="startup_error_title">Aplikasi gagal dimulakan</string>
     <string name="startup_error_message">Nibomo tidak dapat dimulakan sepenuhnya. Cuba mulakan semula, atau buka butiran teknikal jika diminta oleh pasukan sokongan.</string>
     <string name="startup_error_retry">Cuba mulakan semula</string>
