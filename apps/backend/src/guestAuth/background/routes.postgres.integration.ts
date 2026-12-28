@@ -95,6 +95,10 @@ test("native and browser guest completion poll through the merge lock and replay
     for (const invalid of [null, 1, "true"]) {
       assert.equal((await post("complete", { ...body, supportsBackgroundTransfer: invalid }, headers)).status, 400);
     }
+    for (const name of ["  ", "a\0b"]) {
+      const refused = await post("complete", { ...body, selection: { type: "create_new", name } }, headers);
+      assert.equal(refused.status, 400);
+    }
     assert.equal((await post("complete", body, browser ? { origin, cookie } : {})).status, browser ? 403 : 401);
     if (browser) {
       assert.equal((await post("complete", body, { ...headers, origin: "https://other.example.test" })).status, 403);
@@ -183,20 +187,50 @@ test("native and browser guest completion poll through the merge lock and replay
     assert.deepEqual(Object.keys(result), ["workspace"]);
     assert.equal(result.workspace.workspaceId, workspaceId);
     assert.deepEqual(await (await complete()).json(), result);
-    for (const flag of [undefined, false]) {
-      const legacy = await issueGuest();
-      users.push(legacy.userId);
-      workspaces.push(legacy.workspaceId);
-      const legacyHeaders = browser
-        ? { ...headers, cookie: `session=${token}; ${browserGuestCookieName}=${legacy.guestToken}` }
+    const newSource = async () => {
+      const source = await issueGuest();
+      users.push(source.userId);
+      workspaces.push(source.workspaceId);
+      const auth = browser
+        ? { ...headers, cookie: `session=${token}; ${browserGuestCookieName}=${source.guestToken}` }
         : headers;
-      const response = await post("complete", {
+      const send = (data: object) => post("complete", {
+        ...data, ...(browser ? {} : { guestToken: source.guestToken }),
+      }, auth);
+      return { userId: source.userId, send };
+    };
+    for (const flag of [undefined, false]) {
+      const { send } = await newSource();
+      const response = await send({
         selection, supportsBackgroundTransfer: flag,
         ...(browser || flag === false ? capabilities : {}),
-        ...(browser ? {} : { guestToken: legacy.guestToken }),
-      }, legacyHeaders);
+      });
       assert.equal(response.status, 200, await response.clone().text());
       assert.deepEqual(await response.json(), result);
+    }
+    for (const supportsBackgroundTransfer of [false, true]) {
+      const { userId, send } = await newSource();
+      const name = "学".repeat(342);
+      const request = { ...capabilities, selection: { type: "create_new", name }, supportsBackgroundTransfer: true };
+      const first = await send({ ...request, supportsBackgroundTransfer });
+      if (supportsBackgroundTransfer) {
+        assert.equal(first.status, 202, await first.clone().text());
+        await waitForRow(owner, "SELECT 1 FROM auth.guest_upgrade_history WHERE source_guest_user_id = $1", userId);
+      }
+      const completed = supportsBackgroundTransfer ? await send(request) : first;
+      assert.equal(completed.status, 200, await completed.clone().text());
+      const created = await completed.json() as { workspace: { workspaceId: string; name: string } };
+      workspaces.push(created.workspace.workspaceId);
+      assert.equal(created.workspace.name, name);
+      const replay = await send(request);
+      assert.equal(replay.status, 200, await replay.clone().text());
+      assert.deepEqual(await replay.json(), created);
+      const receipts = await owner.query(
+        `SELECT w.workspace_id, w.name FROM auth.guest_upgrade_history h
+         JOIN org.workspaces w ON w.workspace_id = h.target_workspace_id
+         WHERE h.source_guest_user_id = $1`, [userId],
+      );
+      assert.deepEqual(receipts.rows, [{ workspace_id: created.workspace.workspaceId, name }]);
     }
   }
 });

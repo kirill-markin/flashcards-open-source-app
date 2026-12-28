@@ -10,7 +10,7 @@ CREATE TABLE auth.guest_transfer_jobs (
   target_user_id TEXT NOT NULL REFERENCES org.user_settings(user_id) ON DELETE CASCADE,
   admission TEXT NOT NULL CHECK (admission IN ('native', 'browser')),
   existing_workspace_id UUID,
-  new_workspace_name TEXT CHECK (octet_length(new_workspace_name) BETWEEN 1 AND 1024),
+  new_workspace_name TEXT CHECK (octet_length(new_workspace_name) > 0),
   supports_dropped_entities BOOLEAN NOT NULL,
   attempt INTEGER NOT NULL DEFAULT 1 CHECK (attempt > 0),
   claimed BOOLEAN NOT NULL DEFAULT false,
