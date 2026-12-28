@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router";
 import { ApiContractError, ApiError, isAuthRedirectError, loadAiUsage } from "../api";
 import { bindSessionIdentitySignal } from "../api/transport/transport";
@@ -12,8 +12,7 @@ import { chatRoute, settingsOwnOpenAIKeyRoute } from "../routes";
 import type { AiUsageStatus, SessionInfo } from "../types";
 import type { EntitlementSnapshot } from "../types/entitlement";
 import { useWorkspacePath } from "../useWorkspacePath";
-import { useAccountAccentColor } from "./accentColor";
-import { accentForeground } from "./lightThemeAccent";
+import { usePurchaseColors } from "./accentColor";
 import { appOpenAnalytics } from "./reviewPaywall/appOpenAnalytics";
 import type { PremiumRequest } from "./PremiumProvider";
 import { OfferSignIn } from "./StripeBillingFeedback";
@@ -123,8 +122,8 @@ export function usePremiumUsage(session: SessionInfo | null, entitlement: Entitl
   return { usage, accountChanged, matchesEntitlement, refreshUsage, revision };
 }
 
-function AiOffer({ request, entitlement, heading, onDismiss }: Pick<PremiumOfferProps, "request" | "entitlement" | "onDismiss">
-  & Readonly<{ heading: ReactElement }>): ReactElement {
+function AiOffer({ request, entitlement, heading, dismissLabel, onDismiss }: Pick<PremiumOfferProps, "request" | "entitlement" | "onDismiss">
+  & Readonly<{ heading: ReactElement; dismissLabel: string }>): ReactElement {
   const { t, formatDate, formatNumber, formatCount, messages, locale } = useI18n();
   const { session, activeWorkspace, isSessionVerified } = useAppData();
   const workspacePath = useWorkspacePath();
@@ -198,7 +197,7 @@ function AiOffer({ request, entitlement, heading, onDismiss }: Pick<PremiumOffer
         data-testid="premium-own-key" onClick={onDismiss}>{t("stripe.ownKey.action")}</Link> : null}
       <a className="ghost-btn" aria-disabled={isPreview || undefined} href={isPreview ? undefined : getPublicSiteHomeUrl(locale) + "mcp/"} target="_blank" rel="noreferrer"
         data-testid="premium-mcp" onClick={isPreview ? undefined : onDismiss}>{t("paywall.externalAi")}</a>
-      <button type="button" className="ghost-btn" data-testid="premium-back-to-draft" onClick={onDismiss}>{t("paywall.backToDraft")}</button>
+      <button type="button" className="ghost-btn" data-testid="premium-back-to-draft" onClick={onDismiss}>{dismissLabel}</button>
     </div>
   );
   if (canUpgrade) return <StripeOfferContent request={request} product="premium" onDismiss={onDismiss}
@@ -230,11 +229,8 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
     if (dialogRef.current !== null) dialogRef.current.scrollTop = 0;
     heading.current?.focus({ preventScroll: true });
   }
-  const { channels, hoverChannels } = useAccountAccentColor();
-  const colors = {
-    "--purchase-text": accentForeground(channels, "automatic").color,
-    "--purchase-hover-text": accentForeground(hoverChannels, "automatic").color,
-  } as CSSProperties;
+  const colors = usePurchaseColors();
+  const aiDismissLabel = t(preview || request.chatDraftTab === "current" ? "paywall.backToDraft" : "premium.close");
   const title = ai ? "paywall.continueChatHeading" : ownsStyles ? "paywall.moreAiMessages"
     : product === "styles" ? request.preview == null ? "paywall.lifetimeStyles" : "stylePreview.keep"
       : request.entryPoint === "chat_result" ? "paywall.nextLectureHeading" : "paywall.notesHeading";
@@ -308,9 +304,9 @@ export function PremiumOffer(props: PremiumOfferProps): ReactElement {
       </button>
       <strong>{t(ai ? "chatPanel.providerTitle" : product === "styles" ? "stripe.product.accentFeature" : "stripe.product.name")}</strong>
       <button type="button" className="ghost-btn premium-continue" data-testid="premium-continue-free" disabled={opening}
-        onClick={ai ? onDismiss : props.onContinueFree}>{t(ai ? "paywall.backToDraft" : "paywall.continueFree")}</button>
+        onClick={ai ? onDismiss : props.onContinueFree}>{ai ? aiDismissLabel : t("paywall.continueFree")}</button>
     </header>
-    {ai ? <AiOffer {...props} heading={headline} />
+    {ai ? <AiOffer {...props} heading={headline} dismissLabel={aiDismissLabel} />
       : !preview && billing.accountChanged ? <>{headline}<p role="alert">{t("stripe.subscription.accountChanged")}</p></>
       : preview || canOfferPremium(entitlement) ? <StripeOfferContent request={request} product={product} heading={headline}
           onSwitch={ownsStyles ? undefined : switchProduct} onDismiss={onDismiss} />

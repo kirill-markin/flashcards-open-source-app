@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactElement } from "react";
+import { useLayoutEffect, type CSSProperties, type ReactElement } from "react";
 import { useAppData } from "../appData";
 import { defaultAccentColor, defaultAccentTextColor, type AccentTextColor, type AppTheme } from "../types/account";
 import {
@@ -64,6 +64,14 @@ export function useAccountAccentColor(): AccentColors & Readonly<{
     selectedColor, effectiveColor, effectiveTextColor, canCustomize,
     ...resolveAccentColors(effectiveColor, effectiveTextColor, effectiveTheme),
   };
+}
+
+export function usePurchaseColors(): CSSProperties {
+  const { channels, hoverChannels } = useAccountAccentColor();
+  return {
+    "--purchase-text": accentForeground(channels, "automatic").color,
+    "--purchase-hover-text": accentForeground(hoverChannels, "automatic").color,
+  } as CSSProperties;
 }
 
 export function AccountAccentTheme(): ReactElement | null {
