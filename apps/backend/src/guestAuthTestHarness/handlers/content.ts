@@ -126,41 +126,45 @@ export function handleContentExecutorQuery<Row extends pg.QueryResultRow>(
     text.startsWith("INSERT INTO content.cards")
     && text.includes("ON CONFLICT DO NOTHING")
   ) {
-    const cardId = String(params[0]);
-    const workspaceId = String(params[1]);
-    const existingCard = state.cards.find((card) => card.card_id === cardId);
-    if (existingCard !== undefined) {
-      return createQueryResult<Row>([]);
-    }
+    const rows: Array<Row> = [];
+    const columns = 26;
+    if (params.length % columns !== 0) throw new Error("Incomplete card snapshot insert");
+    for (let offset = 0; offset < params.length; offset += columns) {
+      const values = params.slice(offset, offset + columns);
+      const cardId = String(values[0]);
+      const workspaceId = String(values[1]);
+      if (state.cards.some((card) => card.card_id === cardId)) continue;
 
-    const insertedCard: CardState = {
-      card_id: cardId,
-      workspace_id: workspaceId,
-      front_text: String(params[2]),
-      back_text: String(params[3]),
-      card_type: String(params[4]),
-      status: params[21] as CardState["status"],
-      metadata: JSON.parse(String(params[5])) as CardState["metadata"],
-      tags: Array.isArray(params[6]) ? params[6].map(String) : [],
-      effort_level: "fast",
-      due_at: params[7] === null ? null : String(params[7]),
-      created_at: String(params[8]),
-      reps: Number(params[9]),
-      lapses: Number(params[10]),
-      fsrs_card_state: String(params[11]),
-      fsrs_step_index: params[12] === null ? null : Number(params[12]),
-      fsrs_stability: params[13] === null ? null : Number(params[13]),
-      fsrs_difficulty: params[14] === null ? null : Number(params[14]),
-      fsrs_last_reviewed_at: params[15] === null ? null : String(params[15]),
-      fsrs_scheduled_days: params[16] === null ? null : Number(params[16]),
-      client_updated_at: String(params[17]),
-      last_modified_by_replica_id: String(params[18]),
-      last_operation_id: String(params[19]),
-      updated_at: String(params[17]),
-      deleted_at: params[20] === null ? null : String(params[20]),
-    };
-    state.cards.push(insertedCard);
-    return createQueryResult<Row>([createCardQueryRow(insertedCard) as unknown as Row]);
+      const insertedCard: CardState = {
+        card_id: cardId,
+        workspace_id: workspaceId,
+        front_text: String(values[2]),
+        back_text: String(values[3]),
+        card_type: String(values[4]),
+        status: values[22] as CardState["status"],
+        metadata: JSON.parse(String(values[5])) as CardState["metadata"],
+        tags: Array.isArray(values[6]) ? values[6].map(String) : [],
+        effort_level: String(values[7]),
+        due_at: values[8] === null ? null : String(values[8]),
+        created_at: String(values[9]),
+        reps: Number(values[10]),
+        lapses: Number(values[11]),
+        fsrs_card_state: String(values[12]),
+        fsrs_step_index: values[13] === null ? null : Number(values[13]),
+        fsrs_stability: values[14] === null ? null : Number(values[14]),
+        fsrs_difficulty: values[15] === null ? null : Number(values[15]),
+        fsrs_last_reviewed_at: values[16] === null ? null : String(values[16]),
+        fsrs_scheduled_days: values[17] === null ? null : Number(values[17]),
+        client_updated_at: String(values[18]),
+        last_modified_by_replica_id: String(values[19]),
+        last_operation_id: String(values[20]),
+        updated_at: String(values[18]),
+        deleted_at: values[21] === null ? null : String(values[21]),
+      };
+      state.cards.push(insertedCard);
+      rows.push(createCardQueryRow(insertedCard) as unknown as Row);
+    }
+    return createQueryResult<Row>(rows);
   }
 
   const cardUpdateSql = text.endsWith("SELECT * FROM invalidated_cards")
