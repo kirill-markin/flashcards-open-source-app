@@ -12,6 +12,7 @@ const enCatalog = {
     warning: "Sign in to keep access on other devices. Clearing site data can lose guest access.",
     accountSyncTitle: "Account sync",
     accountSyncDescription: "We’re syncing your cards and review history between this device and your account.",
+    transferring: "Transferring your progress...",
     mergeExplanation: "Your cards and review history will be kept. Choose a workspace in your account or create a new one.",
     aiSignIn: "Sign in to continue with Nibomo AI.",
     aiTrialExhausted: "This guest AI allowance is used up. Sign in to keep going.",

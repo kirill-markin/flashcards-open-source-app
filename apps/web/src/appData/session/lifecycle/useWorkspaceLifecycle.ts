@@ -2,7 +2,7 @@ import { bindCatalogChatHandoffOwner, carryCatalogChatHandoffThroughGuestConvers
 import { retireEntryWorkspaceAddress } from "../activation/workspaceActivationHelpers";
 import { installConvertedGuestCache } from "../guest/browserGuestConversion";
 import { requireWorkspaceMediaUploadsCompleted } from "../../../localDb/mediaTransfers";
-import { isBrowserGuestSessionVerified, pauseBrowserGuestSession, subscribeToBrowserGuestVerification } from "../../../api/transport/transport";
+import { isBrowserGuestSessionVerified, loadVerifiedRegisteredBrowserSession, pauseBrowserGuestSession, subscribeToBrowserGuestVerification } from "../../../api/transport/transport";
 import { GuestConversionRequiredError, loadBrowserProductSession, loadCachedBrowserGuestOwner, readBrowserGuestVerificationGeneration, requireBrowserGuestVerificationGeneration, restoreBrowserGuestSessionAfterCleanup } from "../guest/browserGuestSession";
 import { invalidateBrowserGuestOwnership, readBrowserGuestState, readPendingGuestConversion, runWithBrowserGuestLock, subscribeToBrowserGuestChanges } from "../guest/browserGuestStorage";
 import { readBrowserSignInInformationGeneration } from "../../../api/browserHints";
@@ -20,6 +20,7 @@ import {
   ApiError,
   buildLogoutLocalUrl,
   isAuthRedirectError,
+  listWorkspaces,
   revalidateSession as revalidateSessionRequest,
 } from "../../../api";
 import {
@@ -52,7 +53,7 @@ import {
   getSyncFailureObservationCaptureState,
   isSyncFailurePresentedByCaller,
 } from "../../sync/observation/syncErrorObservation";
-import { getErrorMessage } from "../../domain";
+import { findWorkspaceById, getErrorMessage } from "../../domain";
 import {
   buildLinkedCloudSettings,
   buildLinkingReadyCloudSettings,
@@ -77,6 +78,7 @@ import {
   logWorkspaceTransition,
 } from "../observation/workspaceSessionObservation";
 import type {
+  VerifiedGuestDestination,
   WorkspaceSessionActivation,
   WorkspaceSessionSetters,
   WorkspaceSessionState,
@@ -476,21 +478,33 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
       };
 
       const completion = readPendingGuestConversion();
-      const hasFinalizedGuestConversion = completion?.phase === "completed" && completion.result !== null
-        && completion.destinationUserId === currentSession.userId;
-      if (hasFinalizedGuestConversion && completion?.result !== null && completion?.result !== undefined) {
-        currentSession = { ...currentSession, selectedWorkspaceId: completion.result.workspace.workspaceId };
-        const destinationSession = currentSession;
-        const destinationWorkspaceId = completion.result.workspace.workspaceId;
-        persistedCloudSettings = await runWithBrowserGuestLock("exclusive", async () => {
+      let guestDestination: VerifiedGuestDestination | undefined;
+      if (completion?.phase === "completed") {
+        const conversion = await runWithBrowserGuestLock("exclusive", async () => {
+          const workspaces = await listWorkspaces();
+          requireCurrent();
+          const workspace = findWorkspaceById(workspaces, completion.result?.workspace.workspaceId ?? null);
+          if (workspace === null || completion.destinationUserId !== currentSession.userId) return null;
+          const verified = { workspaces, workspace };
+          const destinationWorkspaceId = workspace.workspaceId;
+          const destinationSession = { ...currentSession, selectedWorkspaceId: destinationWorkspaceId };
           const owner = await loadCloudSettings();
           requireCurrent();
+          // The guest lock cannot prevent another tab from replacing the registered cookie during cache preparation.
+          const requireDestinationSession = async (): Promise<void> => {
+            const registered = await loadVerifiedRegisteredBrowserSession();
+            requireCurrent();
+            if (registered.userId !== destinationSession.userId || !registered.csrfToken || registered.csrfToken !== destinationSession.csrfToken) {
+              throw new Error("The signed-in session changed while loading the destination workspace. Restore the original account and retry.");
+            }
+          };
           const alreadyOwnsDestination = owner?.linkedUserId === destinationSession.userId && owner.linkedWorkspaceId === destinationWorkspaceId;
           if (alreadyOwnsDestination) {
+            await requireDestinationSession();
             if (owner?.cloudState === "guest") invalidateBrowserGuestOwnership();
             const installed = buildLinkedCloudSettings(destinationSession, destinationWorkspaceId, owner);
             await putCloudSettings(installed, { requireCurrent });
-            return installed;
+            return { installed, verified, destinationSession };
           }
           if (owner !== null && owner.linkedUserId !== completion.sourceUserId) {
             throw new Error("Local owner differs from both saved conversion accounts. Preserve local data before recovery.");
@@ -499,10 +513,11 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
           const destination = buildLinkedCloudSettings(destinationSession, destinationWorkspaceId, owner);
           await discardAllSyncWork(async () => {
             requireCurrent();
+            if (owner !== null) await requireWorkspaceMediaUploadsCompleted(completion.sourceWorkspaceId);
+            await requireDestinationSession();
             if (owner === null) {
               await putCloudSettings(destination, { creation: "guest_conversion", requireCurrent });
             } else {
-              await requireWorkspaceMediaUploadsCompleted(completion.sourceWorkspaceId);
               await installConvertedGuestCache({
                 userId: completion.sourceUserId, workspaceId: completion.sourceWorkspaceId, installationId: owner.installationId,
               }, destination, requireCurrent);
@@ -513,9 +528,17 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
           if (installed?.linkedWorkspaceId !== destinationWorkspaceId) {
             throw new Error("The converted destination owner could not be installed.");
           }
-          return installed;
+          return { installed, verified, destinationSession };
         });
         requireCurrent();
+        if (conversion === null) {
+          setSessionLoadState("error");
+          setSessionErrorMessage(t("app.workspaceUnavailable"));
+          return;
+        }
+        persistedCloudSettings = conversion.installed;
+        guestDestination = conversion.verified;
+        currentSession = conversion.destinationSession;
         retireEntryWorkspaceAddress();
       }
 
@@ -524,7 +547,7 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
         throw createSessionAccountSwitchError(sessionInitializationInvalidatedMessage);
       }
       setWebObservabilityUser({ id: currentSession.userId });
-      const localDataCleanupReason = hasFinalizedGuestConversion ? null : resolveLocalDataCleanupReasonForVerifiedSession(
+      const localDataCleanupReason = guestDestination !== undefined ? null : resolveLocalDataCleanupReasonForVerifiedSession(
         persistedCloudSettings,
         currentSession,
         wasBrowserReauthRequired,
@@ -580,12 +603,12 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
       });
       finishCardAdditionRead(sameOwner ? currentSession : null);
       finishCardAdditionRead = null;
-      await resolveInitialWorkspace(currentSession, linkingReadyCloudSettings, requireCurrent);
+      await resolveInitialWorkspace(currentSession, linkingReadyCloudSettings, requireCurrent, guestDestination);
       requireCurrent();
 
-      if (hasFinalizedGuestConversion && completion?.result !== null && completion?.result !== undefined) {
+      if (guestDestination !== undefined && completion !== null) {
         carryCatalogChatHandoffThroughGuestConversion(completion.sourceUserId, completion.sourceWorkspaceId,
-          currentSession.userId, completion.result.workspace.workspaceId, completion.chatDraftId, t("chatPanel.errors.draftSaveFailed"));
+          currentSession.userId, guestDestination.workspace.workspaceId, completion.chatDraftId, t("chatPanel.errors.draftSaveFailed"));
       }
       bindCatalogChatHandoffOwner(currentSession.userId);
       // Publishes the account this browser's credential belongs to. The analytics queue stores the

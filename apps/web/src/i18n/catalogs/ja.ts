@@ -13,6 +13,7 @@ export const jaCatalog = {
     warning: "他のデバイスでもアクセスを維持するにはサインインしてください。サイトデータを消去するとゲストとしてアクセスできなくなる場合があります。",
     accountSyncTitle: "アカウントの同期",
     accountSyncDescription: "このデバイスとアカウントの間でカードと復習履歴を同期しています。",
+    transferring: "学習の進捗を移行しています...",
     mergeExplanation: "カードと復習履歴は保持されます。アカウントのワークスペースを選択するか、新規作成してください。",
     aiSignIn: "Nibomo AIを引き続き使うにはログインしてください。",
     aiTrialExhausted: "このゲスト用AI利用枠を使い切りました。続けるにはログインしてください。",

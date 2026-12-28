@@ -13,6 +13,7 @@ const nlCatalog: TranslationCatalog = {
     warning: "Meld je aan om toegang op andere apparaten te behouden. Het wissen van websitegegevens kan je gasttoegang verwijderen.",
     accountSyncTitle: "Accountsynchronisatie",
     accountSyncDescription: "We synchroniseren je kaarten en je herhalingsgeschiedenis tussen dit apparaat en je account.",
+    transferring: "Je voortgang wordt overgezet...",
     mergeExplanation: "Je kaarten en herhalingsgeschiedenis blijven bewaard. Kies een werkruimte in je account of maak een nieuwe.",
     aiSignIn: "Log in om door te gaan met Nibomo AI.",
     aiTrialExhausted: "Dit AI-tegoed voor gasten is op. Log in om verder te gaan.",

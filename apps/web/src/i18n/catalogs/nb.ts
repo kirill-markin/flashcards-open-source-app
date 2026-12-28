@@ -13,6 +13,7 @@ const nbCatalog: TranslationCatalog = {
     warning: "Logg inn for å beholde tilgang på andre enheter. Sletting av nettstedsdata kan føre til at gjestetilgangen går tapt.",
     accountSyncTitle: "Kontosynkronisering",
     accountSyncDescription: "Vi synkroniserer kortene dine og repetisjonshistorikken din mellom denne enheten og kontoen din.",
+    transferring: "Overfører fremgangen din...",
     mergeExplanation: "Kortene og repetisjonshistorikken din beholdes. Velg et arbeidsområde i kontoen eller opprett et nytt.",
     aiSignIn: "Logg inn for å fortsette med Nibomo AI.",
     aiTrialExhausted: "Denne KI-kvoten for gjester er brukt opp. Logg inn for å fortsette.",

@@ -74,6 +74,11 @@ export type WorkspaceSession = WorkspaceSessionCommands & Readonly<{
   initialize: () => Promise<void>;
 }>;
 
+export type VerifiedGuestDestination = Readonly<{
+  workspaces: ReadonlyArray<WorkspaceSummary>;
+  workspace: WorkspaceSummary;
+}>;
+
 export type WorkspaceSessionActivation = Readonly<{
   activateWorkspace: (
     currentSession: SessionInfo,
@@ -84,6 +89,7 @@ export type WorkspaceSessionActivation = Readonly<{
     currentSession: SessionInfo,
     linkingSettings: CloudSettings,
     requireCurrent: () => void,
+    guestDestination?: VerifiedGuestDestination,
   ) => Promise<void>;
   clearConfirmedUserScopedState: (reason: LocalBrowserDataCleanupReason) => Promise<void>;
 }>;

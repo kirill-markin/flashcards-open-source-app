@@ -13,6 +13,7 @@ const plCatalog: TranslationCatalog = {
     warning: "Zaloguj się, aby zachować dostęp na innych urządzeniach. Wyczyszczenie danych witryny może spowodować utratę dostępu gościa.",
     accountSyncTitle: "Synchronizacja konta",
     accountSyncDescription: "Synchronizujemy Twoje fiszki i historię powtórek między tym urządzeniem a Twoim kontem.",
+    transferring: "Przenosimy Twoje postępy...",
     mergeExplanation: "Twoje fiszki i historia powtórek zostaną zachowane. Wybierz obszar roboczy na koncie lub utwórz nowy.",
     aiSignIn: "Zaloguj się, aby dalej korzystać z Nibomo AI.",
     aiTrialExhausted: "Ten limit AI dla gości został wyczerpany. Zaloguj się, aby kontynuować.",

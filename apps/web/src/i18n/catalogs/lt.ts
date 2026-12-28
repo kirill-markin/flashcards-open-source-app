@@ -13,6 +13,7 @@ const ltCatalog: TranslationCatalog = {
     warning: "Prisijunkite, kad išlaikytumėte prieigą kituose įrenginiuose. Išvalę svetainės duomenis galite prarasti svečio prieigą.",
     accountSyncTitle: "Paskyros sinchronizavimas",
     accountSyncDescription: "Sinchronizuojame jūsų korteles ir kartojimo istoriją tarp šio įrenginio ir jūsų paskyros.",
+    transferring: "Perkeliame jūsų pažangą...",
     mergeExplanation: "Jūsų kortelės ir kartojimo istorija bus išsaugotos. Pasirinkite paskyros darbo sritį arba sukurkite naują.",
     aiSignIn: "Prisijunkite, kad toliau naudotumėte Nibomo AI.",
     aiTrialExhausted: "Šis svečio DI limitas išnaudotas. Prisijunkite, kad tęstumėte.",
