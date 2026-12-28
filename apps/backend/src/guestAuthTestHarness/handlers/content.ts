@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { ReviewEvent } from "../../cards";
 import {
   type CardState,
   type DeckState,
@@ -58,41 +59,27 @@ export function handleContentExecutorQuery<Row extends pg.QueryResultRow>(
     return createQueryResult<Row>(rows);
   }
 
+  if (text.startsWith("SELECT incoming.") && text.includes("sync.find_conflicting_workspace_id")) {
+    const workspaceId = String(params[0]);
+    const skipped = JSON.parse(String(params[1])) as ReadonlyArray<ReviewEvent>;
+    return createQueryResult<Row>(skipped.map((event) => {
+      const owner = state.reviewEvents.find((row) => row.review_event_id === event.reviewEventId)?.workspace_id;
+      const stored = state.reviewEvents.filter((row) => row.workspace_id === workspaceId && (
+        row.review_event_id === event.reviewEventId
+        || (row.replica_id === event.replicaId && row.client_event_id === event.clientEventId)
+      )).sort((left, right) => right.reviewed_at_server.localeCompare(left.reviewed_at_server))[0];
+      return {
+        review_event_id: event.reviewEventId,
+        conflicting_workspace_id: owner === workspaceId ? null : owner ?? null,
+        stored_review_event_id: stored?.review_event_id ?? null,
+      } as unknown as Row;
+    }));
+  }
+
   if (text.startsWith("SELECT") && text.includes("FROM content.review_events")) {
-    const workspaceId = params[0];
-    if (typeof workspaceId !== "string") {
-      return createQueryResult<Row>([]);
-    }
-
-    const reviewEventId = text.includes("review_event_id = $2")
-      ? (typeof params[1] === "string" ? params[1] : null)
-      : null;
-    const replicaId = text.includes("replica_id = $3")
-      ? (typeof params[2] === "string" ? params[2] : null)
-      : null;
-    const clientEventId = text.includes("client_event_id = $4")
-      ? (typeof params[3] === "string" ? params[3] : null)
-      : null;
     const rows = state.reviewEvents
-      .filter((reviewEvent) => {
-        if (reviewEvent.workspace_id !== workspaceId) {
-          return false;
-        }
-
-        if (reviewEventId === null && replicaId === null && clientEventId === null) {
-          return true;
-        }
-
-        return reviewEvent.review_event_id === reviewEventId
-          || (
-            replicaId !== null
-            && clientEventId !== null
-            && reviewEvent.replica_id === replicaId
-            && reviewEvent.client_event_id === clientEventId
-          );
-      })
-      .sort((left, right) => left.reviewed_at_server.localeCompare(right.reviewed_at_server) || left.review_event_id.localeCompare(right.review_event_id))
-      .map((reviewEvent) => createReviewEventQueryRow(reviewEvent) as unknown as Row);
+      .filter((event) => event.workspace_id === params[0])
+      .map((event) => createReviewEventQueryRow(event) as unknown as Row);
     return createQueryResult<Row>(rows);
   }
 
@@ -273,68 +260,57 @@ export function handleContentExecutorQuery<Row extends pg.QueryResultRow>(
     text.startsWith("INSERT INTO content.review_events")
     && text.includes("ON CONFLICT DO NOTHING")
   ) {
-    const reviewEventId = String(params[0]);
-    const workspaceId = String(params[1]);
-    const replicaId = String(params[3]);
-    const clientEventId = String(params[4]);
-    const existingReviewEvent = state.reviewEvents.find((reviewEvent) => (
-      reviewEvent.review_event_id === reviewEventId
-      || (
-        reviewEvent.workspace_id === workspaceId
-        && reviewEvent.replica_id === replicaId
-        && reviewEvent.client_event_id === clientEventId
-      )
-    ));
-    if (existingReviewEvent !== undefined) {
-      return createQueryResult<Row>([]);
+    const workspaceId = String(params[0]);
+    const events = JSON.parse(String(params[1])) as ReadonlyArray<ReviewEvent>;
+    const rows: Array<Row> = [];
+    for (const event of events) {
+      if (state.reviewEvents.some((row) => row.review_event_id === event.reviewEventId || (
+        row.workspace_id === workspaceId && row.replica_id === event.replicaId && row.client_event_id === event.clientEventId
+      ))) {
+        continue;
+      }
+      const inserted: ReviewEventState = {
+        review_event_id: event.reviewEventId,
+        workspace_id: workspaceId,
+        card_id: event.cardId,
+        replica_id: event.replicaId,
+        client_event_id: event.clientEventId,
+        rating: event.rating,
+        reviewed_at_client: event.reviewedAtClient,
+        reviewed_at_server: event.reviewedAtServer,
+        reviewed_time_zone: null,
+        reviewed_local_date: null,
+        reviewed_time_zone_source: null,
+        reviewed_by_user_id: state.currentUserId,
+      };
+      state.reviewEvents.push(inserted);
+      rows.push(createReviewEventQueryRow(inserted) as unknown as Row);
     }
-
-    const insertedReviewEvent: ReviewEventState = {
-      review_event_id: reviewEventId,
-      workspace_id: workspaceId,
-      card_id: String(params[2]),
-      replica_id: replicaId,
-      client_event_id: clientEventId,
-      rating: Number(params[5]),
-      reviewed_at_client: String(params[6]),
-      reviewed_at_server: String(params[7]),
-      reviewed_time_zone: null,
-      reviewed_local_date: null,
-      reviewed_time_zone_source: null,
-      // VALUES (..., security.current_user_id()) — immutable authorship from the scope.
-      reviewed_by_user_id: typeof state.currentUserId === "string" ? state.currentUserId : null,
-    };
-    state.reviewEvents.push(insertedReviewEvent);
-    return createQueryResult<Row>([createReviewEventQueryRow(insertedReviewEvent) as unknown as Row]);
+    return createQueryResult<Row>(rows);
   }
 
-  if (
-    text.startsWith("UPDATE content.review_events")
-    && text.includes("SET reviewed_time_zone = $2")
-  ) {
-    const reviewEventId = String(params[0]);
-    const reviewedByUserId = String(params[4]);
-    const reviewEventIndex = state.reviewEvents.findIndex((reviewEvent) => (
-      reviewEvent.review_event_id === reviewEventId
-      && reviewEvent.reviewed_by_user_id === reviewedByUserId
-    ));
-    if (reviewEventIndex === -1) {
-      return createQueryResult<Row>([]);
+  if (text.startsWith("WITH updated_reviews AS") && text.includes("UPDATE content.review_events")) {
+    const dates = JSON.parse(String(params[1])) as ReadonlyArray<{
+      review_event_id: string;
+      time_zone: string;
+      local_date: string;
+      time_zone_source: string;
+    }>;
+    const rows: Array<Row> = [];
+    for (const date of dates) {
+      const index = state.reviewEvents.findIndex((event) => event.review_event_id === date.review_event_id
+        && event.reviewed_by_user_id === params[0]);
+      if (index !== -1) {
+        state.reviewEvents[index] = {
+          ...state.reviewEvents[index],
+          reviewed_time_zone: date.time_zone,
+          reviewed_local_date: date.local_date,
+          reviewed_time_zone_source: date.time_zone_source,
+        };
+        rows.push({ review_event_id: date.review_event_id } as unknown as Row);
+      }
     }
-
-    const currentReviewEvent = state.reviewEvents[reviewEventIndex];
-    if (currentReviewEvent === undefined) {
-      return createQueryResult<Row>([]);
-    }
-
-    const updatedReviewEvent: ReviewEventState = {
-      ...currentReviewEvent,
-      reviewed_time_zone: String(params[1]),
-      reviewed_local_date: String(params[2]),
-      reviewed_time_zone_source: String(params[3]),
-    };
-    state.reviewEvents[reviewEventIndex] = updatedReviewEvent;
-    return createQueryResult<Row>([createReviewEventQueryRow(updatedReviewEvent) as unknown as Row]);
+    return createQueryResult<Row>(rows);
   }
 
   return null;
