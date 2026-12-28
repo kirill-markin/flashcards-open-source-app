@@ -11,8 +11,17 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchEx
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeSelection
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -23,7 +32,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.seconds
 
 // Frozen test input — intentionally not the real app version; do not bump on release (see docs/release-current-version.md).
 private const val testAppVersion: String = "1.0.0"
@@ -146,10 +158,14 @@ class CloudRemoteHttpClientTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class, InternalCoroutinesApi::class)
     @Test
-    fun guestUpgradePollsOnlyValidPendingResponsesAndReadsCommittedReplay() = runBlocking {
+    fun guestUpgradePollsOnlyValidPendingResponsesAndReadsCommittedReplay() = runTest(timeout = 10.seconds) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val pending = """{"status":"pending","retryAfterMs":500}"""
+        val cancelRetryAfterMs = 500L
+        val retryAfterMs = 1_250L
+        val pending = """{"status":"pending","retryAfterMs":$cancelRetryAfterMs}"""
+        val longerPending = """{"status":"pending","retryAfterMs":$retryAfterMs}"""
         val completed = """
             {"workspace":{"workspaceId":"created","name":"Study","createdAt":"2026-01-01T00:00:00Z"},
              "droppedEntities":{"cardIds":["duplicate"]}}
@@ -163,36 +179,68 @@ class CloudRemoteHttpClientTest {
             202 to """{"status":"pending","retryAfterMs":10001}""",
             202 to """{"status":"unknown","retryAfterMs":500}"""
         )
-        val responses = invalid + listOf(202 to pending, 200 to completed, 200 to completed)
-        val count = AtomicInteger()
+        val responses = invalid + listOf(202 to pending, 202 to longerPending, 200 to completed, 200 to completed)
+        data class CompletionRequest(val atMs: Long, val method: String, val authorization: String?, val body: String)
+        val requests = CopyOnWriteArrayList<CompletionRequest>()
         server.createContext("/guest-auth/upgrade/complete") { exchange ->
-            val (status, body) = responses[count.getAndIncrement()]
+            requests.add(CompletionRequest(
+                testScheduler.currentTime, exchange.requestMethod, exchange.requestHeaders.getFirst("Authorization"),
+                exchange.requestBody.bufferedReader().use { it.readText() }
+            ))
+            val (status, body) = responses[requests.lastIndex]
             writeCloudTestResponse(exchange, status, body, emptyMap())
         }
         server.start()
         try {
             val api = CloudGuestUpgradeRemoteApi(CloudJsonHttpClient())
-            suspend fun complete() = withTimeout(5_000) {
+            suspend fun complete() =
                 api.completeGuestUpgrade(
                     "http://127.0.0.1:${server.address.port}", "bearer", "guest",
                     CloudGuestUpgradeSelection.CreateNew("Study"),
                     guestWorkspaceSyncedAndOutboxDrained = true,
                     supportsDroppedEntities = true
                 )
-            }
+
             invalid.indices.forEach { index ->
                 try {
                     complete()
                     throw AssertionError("Unexpected success for ${invalid[index]}")
                 } catch (_: CloudContractMismatchException) {
-                    assertEquals(index + 1, count.get())
+                    assertEquals(index + 1, requests.size)
                 }
             }
+
+            // Wait for the decoded 202 to schedule its delay, since HTTP runs on Dispatchers.IO.
+            val delayScheduled = CompletableDeferred<Long>()
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val pollingDispatcher = object : CoroutineDispatcher(), Delay by dispatcher {
+                override fun dispatch(context: CoroutineContext, block: Runnable) = dispatcher.dispatch(context, block)
+
+                override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
+                    dispatcher.scheduleResumeAfterDelay(timeMillis, continuation)
+                    delayScheduled.complete(timeMillis)
+                }
+            }
+            val transfer = launch(pollingDispatcher) { complete() }
+            assertEquals(cancelRetryAfterMs, delayScheduled.await())
+            testScheduler.advanceTimeBy(cancelRetryAfterMs - 1)
+            assertEquals(invalid.size + 1, requests.size)
+            transfer.cancelAndJoin()
+            testScheduler.advanceTimeBy(2)
+            assertTrue(transfer.isCancelled)
+            assertEquals(invalid.size + 1, requests.size)
+
             val result = complete()
+            val first = requests[invalid.size + 1]
+            assertEquals(requests[invalid.size].copy(atMs = first.atMs), first)
+            assertEquals("POST", first.method)
+            assertEquals("Bearer bearer", first.authorization)
+            assertEquals("guest", JSONObject(first.body).getString("guestToken"))
+            assertEquals(first.copy(atMs = first.atMs + retryAfterMs), requests[invalid.size + 2])
             assertEquals("created", result.workspace.workspaceId)
             assertEquals("duplicate", result.reconciliation?.droppedEntities?.single()?.entityId)
             assertEquals(result, complete())
-            assertEquals(responses.size, count.get())
+            assertEquals(responses.size, requests.size)
         } finally {
             server.stop(0)
         }
