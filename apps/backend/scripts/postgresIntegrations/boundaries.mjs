@@ -123,13 +123,14 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0286_study_progress.sql",
-    expectedMigrationCount: 286,
+    migrationFileName: "0297_guest_transfer_session_status.sql",
+    expectedMigrationCount: 297,
     deployment: "standalone",
     testFiles: Object.freeze([
       "src/chat/runs/standaloneUserKey.postgres.integration.ts",
       "src/chat/runs/standaloneDispatchLease.postgres.integration.ts",
       "src/chat/runs/standaloneDispatch.postgres.integration.ts",
+      "src/guestAuth/background/routes.postgres.integration.ts",
     ]),
   }),
   Object.freeze({

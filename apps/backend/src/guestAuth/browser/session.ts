@@ -1,5 +1,7 @@
 import { hasCognitoIdentityMappingForUserInExecutor, resolveCanonicalAccountIdInExecutor } from "../../auth/userIdentities";
+import { unsafeRepeatableReadReadOnlyTransaction } from "../../database/core";
 import { unsafeTransaction } from "../../database/unsafe";
+import { loadSelectedWorkspaceIdInExecutor } from "../../workspaces/queries";
 import { createBrowserGuestSessionInExecutor } from "../session";
 import { loadGuestSessionRecordInExecutor } from "../store/session";
 import { loadGuestUpgradeReplayByGuestTokenInExecutor, loadGuestUpgradeReplayInExecutor } from "../store/upgradeHistory";
@@ -29,10 +31,29 @@ export type BrowserGuestSession =
   }>;
 
 export function loadBrowserGuestSession(guestToken: string | undefined): Promise<BrowserGuestSession> {
+  return readBrowserGuestSession(guestToken, unsafeTransaction, loadGuestWorkspaceIdOrNullInExecutor);
+}
+
+export function probeBrowserGuestSession(guestToken: string | undefined): Promise<BrowserGuestSession> {
+  return readBrowserGuestSession(guestToken, unsafeRepeatableReadReadOnlyTransaction, async (executor, userId) => {
+    // Scope RLS to the live cookie owner without taking the transfer's writer fence.
+    await executor.query(
+      "SELECT set_config('app.user_id', $1, true), set_config('app.workspace_id', '', true)",
+      [userId],
+    );
+    return loadSelectedWorkspaceIdInExecutor(executor, userId);
+  });
+}
+
+function readBrowserGuestSession(
+  guestToken: string | undefined,
+  transaction: typeof unsafeTransaction,
+  loadWorkspaceId: typeof loadGuestWorkspaceIdOrNullInExecutor,
+): Promise<BrowserGuestSession> {
   if (guestToken === undefined) {
     return Promise.resolve({ status: "absent" });
   }
-  return unsafeTransaction<BrowserGuestSession>(async (executor) => {
+  return transaction<BrowserGuestSession>(async (executor) => {
     const session = await loadGuestSessionRecordInExecutor(executor, guestToken, false);
     if (session !== null && (session.purpose !== "browser_product" || session.platform !== "web")) {
       return { status: "invalid" };
@@ -60,7 +81,7 @@ export function loadBrowserGuestSession(guestToken: string | undefined): Promise
       status: isAccount ? "pending_upgrade" : "active",
       sessionId: session.sessionId,
       userId: session.userId,
-      workspaceId: isAccount ? null : await loadGuestWorkspaceIdOrNullInExecutor(executor, session.userId),
+      workspaceId: isAccount ? null : await loadWorkspaceId(executor, session.userId),
       purpose: "browser_product",
       platform: "web",
     };

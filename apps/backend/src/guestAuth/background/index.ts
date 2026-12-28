@@ -9,7 +9,7 @@ import { completeGuestUpgradeWithAdmissionInExecutor, type GuestUpgradeAdmission
 import { dispatchGuestTransfer } from "./dispatch";
 import { startOrPollGuestTransfer } from "./jobs";
 
-const pending = { status: "pending", retryAfterMs: 2000 } as const;
+export const guestTransferPending = { status: "pending", retryAfterMs: 2000 } as const;
 
 function normalizeSelection(selection: GuestUpgradeSelection): GuestUpgradeSelection {
   if (selection.type === "existing") {
@@ -32,7 +32,7 @@ export async function completeGuestUpgradeInBackground(
   requestedSelection: GuestUpgradeSelection,
   capabilities: GuestUpgradeCompleteCapabilities,
   admission: GuestUpgradeAdmission,
-): Promise<GuestUpgradeCompletion | typeof pending> {
+): Promise<GuestUpgradeCompletion | typeof guestTransferPending> {
   const selection = normalizeSelection(requestedSelection);
   const proof = { sessionSecretHash: hashGuestToken(guestToken) };
   const result = await startOrPollGuestTransfer({ ...proof, subject, selection, capabilities, admission });
@@ -43,7 +43,7 @@ export async function completeGuestUpgradeInBackground(
         completeGuestUpgradeWithAdmissionInExecutor(executor, proof, subject, selection, capabilities, admission),
       );
     } catch (error) {
-      if (!(error instanceof HttpError) && matchesDatabaseDeadlineExpiry(error)) return pending;
+      if (!(error instanceof HttpError) && matchesDatabaseDeadlineExpiry(error)) return guestTransferPending;
       throw error;
     }
   }
@@ -53,5 +53,5 @@ export async function completeGuestUpgradeInBackground(
     );
   }
   if (result.kind === "dispatch") await dispatchGuestTransfer(result.jobId);
-  return pending;
+  return guestTransferPending;
 }
