@@ -14,10 +14,14 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
             userDefaults: userDefaults,
             encoder: encoder
         )
-        let databaseURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("guest-upgrade-mutation-block-\(UUID().uuidString.lowercased())")
-            .appendingPathExtension("sqlite")
-        let database = try LocalDatabase(databaseURL: databaseURL)
+        let databaseDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(suiteName, isDirectory: true)
+        try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: false)
+        // Let DatabaseCore close the handle when its last owner releases it.
+        self.addTeardownBlock {
+            try FileManager.default.removeItem(at: databaseDirectory)
+        }
+        let database = try LocalDatabase(databaseURL: databaseDirectory.appendingPathComponent("flashcards.sqlite"))
         let credentialStore = CloudCredentialStore(service: "tests-\(suiteName)-cloud-auth")
         let guestCredentialStore = GuestCloudCredentialStore(
             service: "tests-\(suiteName)-guest-auth",
@@ -104,9 +108,10 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
         )
         defer {
             allowBackendComplete.signal()
+            // Cancellation alone still allows a pending bootstrap snapshot to publish.
+            await store.activeReviewDataRebuildTask?.value
+            await store.cloudRuntime.waitForActiveCloudSyncToSettle()
             store.shutdownForTests()
-            try? database.close()
-            try? FileManager.default.removeItem(at: databaseURL)
             try? credentialStore.clearCredentials()
             try? guestCredentialStore.clearGuestSession()
             GuestCloudAuthServiceTestURLProtocol.reset()
