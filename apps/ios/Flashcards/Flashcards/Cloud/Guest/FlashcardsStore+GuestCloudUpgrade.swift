@@ -249,7 +249,20 @@ extension FlashcardsStore {
                 ownership: self.cloudRuntime.credentialOwnership(configuration: configuration)
             ))
         } catch {
+            // An unreadable checkpoint or configuration, or a different guest, leaves no owner
+            // to validate on Retry. Keep the reservation until a new presentation starts.
             self.cloudSignInAttempt.guestRecovery = .failure(error)
+            let message: String
+            if isSafeCloudPostAuthDomainFailure(error: error) {
+                message = makeCloudPostAuthVisibleFailureMessage(error: error)
+            } else {
+                _ = self.captureTechnicalErrorActionIfNeeded(action: Flashcards.makeTechnicalErrorAction(error: error))
+                message = localizedCloudCredentialRecoveryBlockedMessage(reason: .invalidStoredState)
+            }
+            self.cloudSignInAttempt.postAuthRecoveryNeededState = CloudPostAuthRecoveryNeededState(
+                title: aiSettingsLocalized("settings.sync.recoveryGate.linkedCredentialsMissing.title", "Sign in again to reconnect"),
+                message: message
+            )
         }
     }
 
