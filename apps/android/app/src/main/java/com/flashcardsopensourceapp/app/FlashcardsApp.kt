@@ -66,12 +66,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
@@ -120,6 +124,7 @@ import com.flashcardsopensourceapp.app.prompts.guestreview.GuestSignInAfterRevie
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestTransferStage
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackTrigger
 import com.flashcardsopensourceapp.feature.ai.AiChatAnalytics
 import com.flashcardsopensourceapp.feature.ai.AiViewModel
@@ -259,9 +264,10 @@ fun FlashcardsApp(
                 appGraph.testTechnicalErrorDialogPreviewController.dismissTestPreview()
             }
         }
+        val guestTransferStage by appGraph.guestTransferStage.collectAsStateWithLifecycle()
         when (val currentStartupState = startupState) {
             AppStartupState.Loading -> {
-                StartupLoadingScreen()
+                StartupLoadingScreen(guestTransferStage)
                 return@FlashcardsTheme
             }
 
@@ -287,7 +293,16 @@ fun FlashcardsApp(
                 return@FlashcardsTheme
             }
 
-            AppStartupState.Ready -> Unit
+            AppStartupState.Ready -> guestTransferStage?.let { stage ->
+                Dialog(
+                    onDismissRequest = {},
+                    properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+                ) {
+                    Surface(shape = MaterialTheme.shapes.extraLarge) {
+                        GuestTransferProgress(stage)
+                    }
+                }
+            }
         }
 
         val snackbarHostState = remember { SnackbarHostState() }
@@ -1165,7 +1180,7 @@ internal fun StudyPremiumHint(limit: Int, modifier: Modifier, onClick: () -> Uni
 @Composable
 internal fun FlashcardsAppLoadingScreen() {
     FlashcardsTheme {
-        StartupLoadingScreen()
+        StartupLoadingScreen(guestTransferStage = null)
     }
 }
 
@@ -1254,7 +1269,7 @@ private fun AppTechnicalErrorDialogHost(
 }
 
 @Composable
-private fun StartupLoadingScreen() {
+private fun StartupLoadingScreen(guestTransferStage: CloudGuestTransferStage?) {
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -1264,8 +1279,29 @@ private fun StartupLoadingScreen() {
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator()
+            if (guestTransferStage == null) CircularProgressIndicator() else GuestTransferProgress(guestTransferStage)
         }
+    }
+}
+
+@Composable
+private fun GuestTransferProgress(stage: CloudGuestTransferStage) {
+    val label = when (stage) {
+        CloudGuestTransferStage.SYNCING_GUEST -> R.string.guest_transfer_syncing
+        CloudGuestTransferStage.TRANSFERRING -> R.string.guest_transfer_transferring
+        CloudGuestTransferStage.LOADING_WORKSPACE -> R.string.guest_transfer_loading
+    }
+    Column(
+        modifier = Modifier.padding(24.dp).testTag("guest_transfer_progress"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        CircularProgressIndicator()
+        Text(
+            text = stringResource(label),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.titleMedium
+        )
     }
 }
 

@@ -20,6 +20,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeCompletion
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeDestinationUnavailableException
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestTransferStage
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
@@ -84,6 +85,11 @@ internal suspend fun resumePendingGuestUpgradeRecoveryIfNeeded(
         requireMergeSource(pendingGuestUpgradeState, database, preferencesStore, guestSessionStore)
     }
     try {
+        preferencesStore.activeGuestTransfer.value = if (pendingGuestUpgradeState.completion == null) {
+            CloudGuestTransferStage.TRANSFERRING
+        } else {
+            CloudGuestTransferStage.LOADING_WORKSPACE
+        }
         val refreshedGuestUpgradeState = verifyPendingGuestDestination(
             pendingGuestUpgradeState = pendingGuestUpgradeState,
             preferencesStore = preferencesStore,
@@ -140,6 +146,8 @@ internal suspend fun resumePendingGuestUpgradeRecoveryIfNeeded(
             preferencesStore.clearCredentials()
         }
         throw BoundCloudAccountDeletedException(error)
+    } finally {
+        preferencesStore.activeGuestTransfer.value = null
     }
 }
 
@@ -634,6 +642,8 @@ private suspend fun finalizePendingGuestUpgradeRecovery(
         onGuestCompletionStarted = onGuestCompletionStarted,
         onGuestCompletionFinished = onGuestCompletionFinished
     )
+    preferencesStore.activeGuestTransfer.value = CloudGuestTransferStage.LOADING_WORKSPACE
+    currentCoroutineContext().ensureActive()
     syncLocalStore.commitGuestUpgrade(pendingGuestUpgradeState.copy(completion = completion))
     requireGuestUpgradeTransitionInvariant(database, preferencesStore, completion.workspace.workspaceId)
     preferencesStore.saveAccountPreferences(

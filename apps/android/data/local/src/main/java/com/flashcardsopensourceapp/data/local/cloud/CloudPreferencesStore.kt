@@ -20,6 +20,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerK
 import com.flashcardsopensourceapp.data.local.cloud.sync.guideCreateRows
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestTransferStage
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
@@ -218,6 +219,8 @@ class CloudPreferencesStore(
     internal val accountMethodStore = CloudAccountMethodStore(credentialStore)
     // An email retry keeps the original immutable link context, even after a checkpoint rotates its token.
     private var refreshedLinkCredentials: RefreshedLinkCredentials? = null
+    internal val activeGuestTransfer = MutableStateFlow<CloudGuestTransferStage?>(null)
+    val guestTransferStage = activeGuestTransfer.asStateFlow()
     private val pendingGuestUpgradeStore = CloudPendingGuestUpgradeStore(
         credentialStore = credentialStore,
         socialAuthStore = socialAuthStore

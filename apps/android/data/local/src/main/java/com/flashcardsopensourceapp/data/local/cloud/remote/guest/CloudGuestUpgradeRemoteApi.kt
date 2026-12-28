@@ -12,6 +12,7 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchEx
 import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudArrayOrNull
 import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudObjectOrNull
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudBoolean
+import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudInt
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudObject
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudString
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeCompletion
@@ -22,6 +23,9 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradePreparation
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeReconciliation
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeSelection
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -120,23 +124,51 @@ internal class CloudGuestUpgradeRemoteApi(
         guestWorkspaceSyncedAndOutboxDrained: Boolean,
         supportsDroppedEntities: Boolean
     ): CloudGuestUpgradeCompletion {
-        val response = try {
-            httpClient.postJson(
-                baseUrl = apiBaseUrl,
-                path = "/guest-auth/upgrade/complete",
-                authorizationHeader = "Bearer $bearerToken",
-                body = buildGuestUpgradeCompleteRequest(
-                    guestToken = guestToken,
-                    selection = selection,
-                    guestWorkspaceSyncedAndOutboxDrained = guestWorkspaceSyncedAndOutboxDrained,
-                    supportsDroppedEntities = supportsDroppedEntities
+        val request = buildGuestUpgradeCompleteRequest(
+            guestToken = guestToken,
+            selection = selection,
+            guestWorkspaceSyncedAndOutboxDrained = guestWorkspaceSyncedAndOutboxDrained,
+            supportsDroppedEntities = supportsDroppedEntities
+        )
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val response = try {
+                httpClient.postJsonResponse(
+                    baseUrl = apiBaseUrl,
+                    path = "/guest-auth/upgrade/complete",
+                    authorizationHeader = "Bearer $bearerToken",
+                    body = request
                 )
-            )
-        } catch (error: CloudRemoteException) {
-            if (selection is CloudGuestUpgradeSelection.Existing && error.isRejectedGuestUpgradeDestination()) {
-                throw CloudGuestUpgradeDestinationUnavailableException(selection.workspaceId, error)
+            } catch (error: CloudRemoteException) {
+                if (selection is CloudGuestUpgradeSelection.Existing && error.isRejectedGuestUpgradeDestination()) {
+                    throw CloudGuestUpgradeDestinationUnavailableException(selection.workspaceId, error)
+                }
+                throw error
             }
-            throw error
+            when (response.statusCode) {
+                200 -> return parseGuestUpgradeCompletion(response.body)
+                202 -> delay(parseGuestUpgradeRetryDelay(response.body))
+                else -> throw CloudContractMismatchException(
+                    "Cloud guest upgrade expected HTTP 200 or 202, received ${response.statusCode}."
+                )
+            }
+        }
+    }
+
+    private fun parseGuestUpgradeRetryDelay(response: JSONObject): Long {
+        val status = response.requireCloudString("status", "guestUpgradeComplete.status")
+        val retryAfterMs = response.requireCloudInt("retryAfterMs", "guestUpgradeComplete.retryAfterMs")
+        if (status != "pending" || retryAfterMs !in 500..10_000 || response.has("workspace")) {
+            throw CloudContractMismatchException(
+                "Cloud guest upgrade HTTP 202 expected pending status and retryAfterMs from 500 to 10000 without a workspace."
+            )
+        }
+        return retryAfterMs.toLong()
+    }
+
+    private fun parseGuestUpgradeCompletion(response: JSONObject): CloudGuestUpgradeCompletion {
+        if (response.opt("status") == "pending") {
+            throw CloudContractMismatchException("Cloud guest upgrade pending status requires HTTP 202.")
         }
         return CloudGuestUpgradeCompletion(
             workspace = parseCloudWorkspace(
@@ -174,6 +206,7 @@ internal fun buildGuestUpgradeCompleteRequest(
         .put("selection", encodeGuestUpgradeSelection(selection = selection))
         .put("guestWorkspaceSyncedAndOutboxDrained", guestWorkspaceSyncedAndOutboxDrained)
         .put("supportsDroppedEntities", supportsDroppedEntities)
+        .put("supportsBackgroundTransfer", true)
 }
 
 private fun encodeGuestUpgradeSelection(selection: CloudGuestUpgradeSelection): JSONObject {
