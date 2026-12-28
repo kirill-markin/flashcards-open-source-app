@@ -203,34 +203,33 @@ price differs, stop for an explicit commercial correction instead of overwriting
 ## Ordinary iOS purchase acceptance
 
 Apply the [automation marker](ios-ci-cd.md#automation-marker) before every Apple test.
-Run these steps after the iOS offer and these materials are merged to `main` with green
-`Repository static checks`, using a separately authorized TestFlight build and a real
-Apple sandbox account. Local StoreKit configuration transactions are insufficient.
+Run these steps on iOS and Mac Catalyst after merge to `main` with green
+`Repository static checks`, using the authorized release candidate in TestFlight
+and a real Apple sandbox account. Local StoreKit configuration transactions are insufficient.
 Static CI does not compile Swift or prove StoreKit acceptance. Record unrun checks as
 pending. This procedure does not authorize Xcode Cloud dispatch or app/product submission.
 
-### Before public cutover
+### Verify the offer environment
 
-For a separately authorized **TestFlight Internal Only** Release archive, add
-`'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) NIBOMO_TESTFLIGHT_SANDBOX_OFFERS'`
-to that one `xcodebuild archive` invocation. Verify the app's Swift compiler flags in
-the archive log. Distribute with [TestFlight Internal Only](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
-and verify the Internal indicator in App Store Connect. Never promote or re-export
-this archive for App Review or sale. Keep shared settings and release workflows
-unchanged. Build a separate release candidate without the flag.
+Use the ordinary Release build for TestFlight and App Review. On the official
+backend, a verified sandbox app transaction selects the sandbox quote. Record
+the SHA, build number and `apple_subscription` log for `offer_app_transaction_verified`
+with environment `Sandbox` at offer load and again at subscription checkout.
+Stop sandbox acceptance if either verification is missing. For a free guest,
+require the [new offer](premium-offer.md#price-and-products) with 100 messages
+and verify the synced allowance after purchase. While the monthly trial is live,
+check that eligible testers cannot buy monthly on conflicting terms. Use a
+trial-ineligible tester for immediate monthly payment.
 
-On the official backend, record the SHA, build number and `apple_subscription`
-log for `offer_app_transaction_verified` with environment `Sandbox` at offer load
-and again at checkout. An unavailable, unverified or non-sandbox app transaction
-blocks the opted-in Premium quote. Stop if evidence is missing. For a free guest,
-require the [new offer](premium-offer.md#price-and-products) with 100 messages,
-then verify the synced allowance after purchase. Use a trial-ineligible tester
-for immediate monthly payment while the live monthly trial remains available.
+Check an App Store installation separately without purchasing. Expect the
+production quote (monthly with 1,000 messages before cutover, then the server's
+new offer). An unavailable or unverified app transaction also uses the production
+quote. Check that launch does not prompt for App Store authentication and that
+changed or unavailable terms at checkout stop the purchase before confirmation.
 
-Check an unflagged Release build separately without purchasing. It should show
-the existing monthly offer and 1,000 messages before cutover, then follow the
-server's new offer after cutover. Debug keeps its separate launch environment
-opt-in, `NIBOMO_SANDBOX_OFFERS=1`.
+Debug keeps its launch opt-in, `NIBOMO_SANDBOX_OFFERS=1`. Explicit sandbox-only
+Release tests (`NIBOMO_TESTFLIGHT_SANDBOX_OFFERS`) still require a verified
+sandbox app transaction. Keep that flag out of release candidates.
 
 ### Purchase checks
 
