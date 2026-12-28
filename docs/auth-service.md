@@ -224,8 +224,11 @@ Run one polling loop per transfer. On 202 validate an integer delay of 500–100
 wait that long, then repeat the same authenticated POST with the saved account,
 guest proof, selection and flags. Resume the same way after a restart. A browser
 probe can still show the active source until commit. Keep guest edits frozen and
-hydrate only the workspace returned on 200. Stop on a terminal error and wait for
-an explicit user retry. A fresh completion after a reported failure can start a new job.
+hydrate only the workspace returned on 200. On a terminal error, stop the current
+polling loop, show the error and offer Retry. After a reported failure, Retry or
+automatic recovery on reload, restart or return to the foreground can send a fresh
+completion request with the same account, guest proof, selection and flags. This
+request can start a new job.
 
 ## Shared session contracts
 
