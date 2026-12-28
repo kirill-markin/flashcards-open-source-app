@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "നിങ്ങളുടെ അക്കൗണ്ട് ക്ലൗഡുമായി സമന്വയിപ്പിക്കുകയാണ്.";
 "settings.account.cloudSignIn.sync.message" = "നിങ്ങളുടെ അക്കൗണ്ട് സമന്വയിപ്പിക്കുമ്പോൾ Nibomo തുറന്നുവെക്കുക. സാധാരണയായി ഏതാനും മിനിറ്റുകൾ എടുക്കും.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "ക്ലൗഡ് സമന്വയം";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "അതിഥിയായി വരുത്തിയ മാറ്റങ്ങൾ സമന്വയിപ്പിക്കുന്നു…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "അതിഥിയുടെ ഡാറ്റ നിങ്ങളുടെ അക്കൗണ്ടിലേക്ക് മാറ്റുന്നു…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "നിങ്ങളുടെ വർക്ക്‌സ്‌പെയ്‌സ് ലോഡ് ചെയ്യുന്നു…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "വർക്ക്‌സ്‌പേസുകൾ ലോഡ് ചെയ്യുന്നു…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "സൈൻ ഇൻ വിജയിച്ചു. ആപ്പ് ഇപ്പോൾ ക്ലൗഡ് വർക്ക്‌സ്‌പേസ് ഘട്ടം ലോഡ് ചെയ്യുന്നു.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "വീണ്ടെടുത്ത വർക്ക്‌സ്‌പേസ് തയ്യാറാക്കുന്നു...";

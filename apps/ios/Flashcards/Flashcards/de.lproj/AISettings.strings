@@ -578,6 +578,9 @@
 "settings.account.cloudSignIn.sync.title" = "Dein Konto wird mit der Cloud synchronisiert.";
 "settings.account.cloudSignIn.sync.message" = "Lass Nibomo geöffnet, während dein Konto synchronisiert wird. Dies dauert normalerweise einige Minuten.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Cloud-Synchronisierung";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Änderungen aus dem Gastmodus werden synchronisiert…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Gastdaten werden in dein Konto übertragen…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Dein Arbeitsbereich wird geladen…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Arbeitsbereiche werden geladen...";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Die Anmeldung ist abgeschlossen. Die App lädt jetzt den Schritt für den Cloud-Arbeitsbereich.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Geretteter Arbeitsbereich wird vorbereitet...";

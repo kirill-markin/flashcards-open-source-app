@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Twoje konto synchronizuje się z chmurą.";
 "settings.account.cloudSignIn.sync.message" = "Pozostaw Nibomo otwarte podczas synchronizacji konta. Zwykle trwa to kilka minut.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Synchronizacja z chmurą";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Synchronizowanie zmian wprowadzonych w trybie gościa…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Przenoszenie danych gościa na Twoje konto…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Wczytywanie Twojego obszaru roboczego…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Wczytywanie obszarów roboczych…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Logowanie powiodło się. Aplikacja wczytuje teraz etap obszaru roboczego w chmurze.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Przygotowywanie odzyskanego obszaru roboczego...";

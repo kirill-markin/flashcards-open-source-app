@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Вашият акаунт се синхронизира с облака.";
 "settings.account.cloudSignIn.sync.message" = "Дръжте Nibomo отворено, докато акаунтът ви се синхронизира. Това обикновено отнема няколко минути.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Синхронизиране в облак";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Синхронизиране на промените като гост…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Прехвърляне на данните от гост сесията в акаунта ви…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Зареждане на работното ви пространство…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Работните пространства се зареждат...";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Вашето влизане бе успешно. Приложението сега зарежда стъпката на работното пространство в облака.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Подготвя се възстановено работно пространство...";

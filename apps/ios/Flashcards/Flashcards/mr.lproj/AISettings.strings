@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "तुमचे खाते क्लाउडशी समक्रमित होत आहे.";
 "settings.account.cloudSignIn.sync.message" = "तुमचे खाते सिंक होत असताना Nibomo उघडे ठेवा. यासाठी सहसा काही मिनिटे लागतात.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "क्लाउड समक्रमण";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "अतिथी म्हणून केलेले बदल सिंक होत आहेत…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "अतिथीचा डेटा तुमच्या खात्यात हस्तांतरित होत आहे…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "तुमचे कार्यक्षेत्र लोड होत आहे…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "कार्यक्षेत्रे लोड करत आहे…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "साइन-इन यशस्वी झाले. अ‍ॅप आता क्लाउड कार्यक्षेत्राचा टप्पा लोड करत आहे.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "पुनर्प्राप्त कार्यक्षेत्र तयार करत आहे...";

@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Akaun anda sedang disegerakkan dengan awan.";
 "settings.account.cloudSignIn.sync.message" = "Biarkan Nibomo terbuka semasa akaun anda disegerakkan. Ini biasanya mengambil masa beberapa minit.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Penyegerakan awan";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Menyegerakkan perubahan yang dibuat sebagai tetamu…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Memindahkan data tetamu ke akaun anda…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Memuatkan ruang kerja anda…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Memuatkan ruang kerja…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Anda berjaya log masuk. Aplikasi sedang memuatkan langkah untuk memilih ruang kerja awan.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Menyediakan ruang kerja yang dipulihkan...";

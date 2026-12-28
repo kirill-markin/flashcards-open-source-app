@@ -194,22 +194,10 @@ final class CloudNativeSignInCoordinator {
                 throw LocalStoreError.validation("This sign-in has already completed")
             }
             self.stage = .preparingAccount(pending.method)
-            let context = try await store.prepareCloudLink(verifiedContext: pending.verifiedContext)
+            let context = try await store.prepareSignInLink(verifiedContext: pending.verifiedContext)
             try self.checkCurrent(epoch)
             self.linkContext = context
-            let automaticWorkspaceId = context.demoOnlyDestinationWorkspaceId
-                ?? (context.postAuthRecoveryRoute == .pendingGuestUpgradeRecovery && context.guestUpgradeMode == nil
-                    ? context.workspaces.first?.workspaceId : nil)
-            if let workspaceId = automaticWorkspaceId {
-                _ = try await self.finishAccount(
-                    store: store,
-                    selection: .existing(workspaceId: workspaceId),
-                    captureContext: nil,
-                    epoch: epoch
-                )
-            } else {
-                self.stage = .workspaceSelectionRequired(pending.method)
-            }
+            self.stage = .workspaceSelectionRequired(pending.method)
             return context
         }
     }
@@ -256,8 +244,13 @@ final class CloudNativeSignInCoordinator {
             )
         }
         try self.checkCurrent(epoch)
-        _ = try self.requirePendingSession(store: store)
-        guard let session = store.cloudRuntime.activeCloudSession(),
+        return try self.acceptLinkedAccount(store: store, context: context)
+    }
+
+    func acceptLinkedAccount(store: FlashcardsStore, context: CloudWorkspaceLinkContext) throws -> CloudLinkedSession {
+        let pending = try self.requirePendingSession(store: store)
+        guard self.linkContext == context,
+              let session = store.cloudRuntime.activeCloudSession(),
               case .bearer = session.authorization,
               session.userId == context.userId, session.apiBaseUrl == context.apiBaseUrl,
               session.configurationMode == self.configuration?.mode,

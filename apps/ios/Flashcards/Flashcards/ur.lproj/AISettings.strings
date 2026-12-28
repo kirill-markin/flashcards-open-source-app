@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "آپ کا اکاؤنٹ کلاؤڈ کے ساتھ ہم وقت ہو رہا ہے۔";
 "settings.account.cloudSignIn.sync.message" = "اپنا اکاؤنٹ سنک ہونے کے دوران Nibomo کھلا رکھیں۔ اس میں عموماً چند منٹ لگتے ہیں۔";
 "settings.account.cloudSignIn.cloudSyncTitle" = "کلاؤڈ ہم وقت سازی";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "بطور مہمان کی گئی تبدیلیاں سنک ہو رہی ہیں…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "مہمان کا ڈیٹا آپ کے اکاؤنٹ میں منتقل ہو رہا ہے…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "آپ کی ورک اسپیس لوڈ ہو رہی ہے…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "ورک اسپیسز لوڈ ہو رہی ہیں…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "آپ سائن اِن ہو گئے۔ ایپ اب کلاؤڈ ورک اسپیس کا مرحلہ لوڈ کر رہی ہے۔";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "بحال شدہ ورک اسپیس تیار ہو رہی ہے...";

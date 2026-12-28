@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Contul tău se sincronizează cu cloudul.";
 "settings.account.cloudSignIn.sync.message" = "Ține Nibomo deschis în timp ce contul tău se sincronizează. De obicei durează câteva minute.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Sincronizare în cloud";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Se sincronizează modificările făcute în modul de invitat…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Se transferă datele de invitat în contul tău…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Se încarcă spațiul tău de lucru…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Se încarcă spațiile de lucru…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Autentificarea a reușit. Aplicația încarcă acum pasul spațiului de lucru din cloud.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Se pregătește spațiul de lucru recuperat...";

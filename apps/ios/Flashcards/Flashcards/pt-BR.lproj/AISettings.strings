@@ -578,6 +578,9 @@
 "settings.account.cloudSignIn.sync.title" = "Sua conta está sincronizando com a nuvem.";
 "settings.account.cloudSignIn.sync.message" = "Mantenha o Nibomo aberto enquanto sua conta é sincronizada. Isso costuma levar alguns minutos.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Sincronização na nuvem";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Sincronizando as alterações feitas como convidado…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Transferindo os dados de convidado para sua conta…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Carregando seu espaço de trabalho…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Carregando espaços de trabalho…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Seu acesso foi concluído. O app está carregando a etapa do espaço de trabalho na nuvem.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Preparando o espaço de trabalho recuperado...";

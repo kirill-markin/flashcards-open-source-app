@@ -167,9 +167,20 @@ extension FlashcardsStore {
         detectedAt: Date,
         postAuthRecoveryRoute: CloudPostAuthRecoveryRoute
     ) async throws -> CloudWorkspaceLinkContext {
+        let checkpoint = try self.loadPendingGuestUpgradeState()
+        let loadingId = self.cloudSignInAttempt.postAuthLoadingState?.id
+        func validateGuestPreparation() throws {
+            guard let checkpoint else { return }
+            try Task.checkCancellation()
+            guard self.cloudSignInAttempt.postAuthLoadingState?.id == loadingId,
+                  !self.cloudSignInAttempt.isLoggingOut,
+                  try self.loadPendingGuestUpgradeState() == checkpoint else { throw CancellationError() }
+        }
         if try self.hasCompletedPendingGuestUpgradeRecoveryCheckpoint(apiBaseUrl: verifiedContext.apiBaseUrl) {
-            return try await self.prepareCompletedPendingGuestUpgradeRecoveryLink(
-                verifiedContext: verifiedContext
+            let account = try await self.cloudRuntime.fetchCloudAccount(verifiedContext: verifiedContext)
+            try validateGuestPreparation()
+            return try self.prepareCompletedPendingGuestUpgradeRecoveryLink(
+                verifiedContext: verifiedContext, account: account
             )
         }
 
@@ -177,11 +188,13 @@ extension FlashcardsStore {
             try await self.prepareOfflineFirstCardAdditionTransferIfNeeded(
                 verifiedContext: verifiedContext, detectedAt: detectedAt
             )
+            try validateGuestPreparation()
         }
 
         let prevalidatedAccount: CloudAccountSnapshot?
         if try self.shouldValidatePendingGuestUpgradeAccountBeforePrepare(apiBaseUrl: verifiedContext.apiBaseUrl) {
             let account = try await self.cloudRuntime.fetchCloudAccount(verifiedContext: verifiedContext)
+            try validateGuestPreparation()
             try self.validatePendingGuestUpgradeAccountIfNeeded(
                 userId: account.userId,
                 apiBaseUrl: verifiedContext.apiBaseUrl
@@ -205,6 +218,7 @@ extension FlashcardsStore {
                 apiBaseUrl: verifiedContext.apiBaseUrl
             )
         }
+        try validateGuestPreparation()
         try self.validateCloudCredentialRecoveryAccountBeforeIdentityReset(
             account: account,
             apiBaseUrl: verifiedContext.apiBaseUrl
@@ -932,9 +946,8 @@ extension FlashcardsStore {
     }
 
     private func prepareCompletedPendingGuestUpgradeRecoveryLink(
-        verifiedContext: CloudVerifiedAuthContext
-    ) async throws -> CloudWorkspaceLinkContext {
-        let account = try await self.cloudRuntime.fetchCloudAccount(verifiedContext: verifiedContext)
+        verifiedContext: CloudVerifiedAuthContext, account: CloudAccountSnapshot
+    ) throws -> CloudWorkspaceLinkContext {
         let baseLinkContext = CloudWorkspaceLinkContext(
             userId: account.userId,
             email: account.email,

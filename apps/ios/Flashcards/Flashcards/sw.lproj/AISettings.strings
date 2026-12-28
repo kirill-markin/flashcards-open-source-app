@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Akaunti yako inasawazishwa na wingu.";
 "settings.account.cloudSignIn.sync.message" = "Weka Nibomo wazi wakati akaunti yako inasawazishwa. Kwa kawaida hii huchukua dakika chache.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Usawazishaji wa wingu";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Inasawazisha mabadiliko uliyofanya kama mgeni…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Inahamisha data ya mgeni hadi kwenye akaunti yako…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Inapakia nafasi yako ya kazi…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Inapakia nafasi za kazi…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Umefanikiwa kuingia. Programu sasa inapakia hatua ya nafasi ya kazi ya wingu.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Inaandaa nafasi ya kazi iliyorejeshwa...";

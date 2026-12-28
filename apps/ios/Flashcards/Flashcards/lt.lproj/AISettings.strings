@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Jūsų paskyra sinchronizuojama su debesija.";
 "settings.account.cloudSignIn.sync.message" = "Palikite Nibomo atidarytą, kol jūsų paskyra sinchronizuojama. Paprastai tai užtrunka kelias minutes.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Debesijos sinchronizavimas";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Sinchronizuojami svečio režimu atlikti pakeitimai…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Svečio duomenys perkeliami į jūsų paskyrą…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Įkeliama jūsų darbo sritis…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Darbo sritys įkeliamos…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Prisijungėte sėkmingai. Programėlė dabar įkelia debesijos darbo srities pasirinkimo veiksmą.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Atkuriama darbo sritis ruošiama...";

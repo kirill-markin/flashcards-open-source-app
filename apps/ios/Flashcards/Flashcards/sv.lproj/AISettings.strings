@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Ditt konto synkroniseras med molnet.";
 "settings.account.cloudSignIn.sync.message" = "Håll Nibomo öppet medan ditt konto synkroniseras. Detta tar vanligtvis några minuter.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Molnsynkronisering";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Synkroniserar ändringar gjorda som gäst…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Överför gästdata till ditt konto…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Läser in din arbetsyta…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Läser in arbetsytor…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Inloggningen lyckades. Appen läser nu in steget för molnarbetsyta.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Förbereder återställd arbetsyta...";

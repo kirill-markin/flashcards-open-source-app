@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "ನಿಮ್ಮ ಖಾತೆ ಕ್ಲೌಡ್‌ನೊಂದಿಗೆ ಸಿಂಕ್ ಆಗುತ್ತಿದೆ.";
 "settings.account.cloudSignIn.sync.message" = "ನಿಮ್ಮ ಖಾತೆ ಸಿಂಕ್ ಆಗುವಾಗ Nibomo ತೆರೆದಿಡಿ. ಸಾಮಾನ್ಯವಾಗಿ ಕೆಲವು ನಿಮಿಷಗಳು ಬೇಕಾಗುತ್ತವೆ.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "ಕ್ಲೌಡ್ ಸಿಂಕ್";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "ಅತಿಥಿಯಾಗಿ ಮಾಡಿದ ಬದಲಾವಣೆಗಳನ್ನು ಸಿಂಕ್ ಮಾಡಲಾಗುತ್ತಿದೆ…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "ಅತಿಥಿ ಡೇಟಾವನ್ನು ನಿಮ್ಮ ಖಾತೆಗೆ ವರ್ಗಾಯಿಸಲಾಗುತ್ತಿದೆ…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "ನಿಮ್ಮ ಕಾರ್ಯಸ್ಥಳವನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "ಕಾರ್ಯಸ್ಥಳಗಳು ಲೋಡ್ ಆಗುತ್ತಿವೆ…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "ಸೈನ್ ಇನ್ ಯಶಸ್ವಿಯಾಗಿದೆ. ಆ್ಯಪ್ ಈಗ ಕ್ಲೌಡ್ ಕಾರ್ಯಸ್ಥಳ ಹಂತ ಲೋಡ್ ಮಾಡುತ್ತಿದೆ.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "ಮರುಪಡೆದ ಕಾರ್ಯಸ್ಥಳ ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ...";

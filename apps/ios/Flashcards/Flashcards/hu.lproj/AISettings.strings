@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "A fiókod szinkronizálódik a felhővel.";
 "settings.account.cloudSignIn.sync.message" = "Tartsd nyitva a Nibomo alkalmazást, amíg a fiókod szinkronizálódik. Ez általában néhány percet vesz igénybe.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Felhőszinkronizálás";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Vendégként végzett módosítások szinkronizálása…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Vendégadatok átvitele a fiókodba…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "A munkaterületed betöltése…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Munkaterületek betöltése…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Sikerült bejelentkezned. Az alkalmazás most betölti a felhőbeli munkaterület lépését.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Helyreállított munkaterület előkészítése…";

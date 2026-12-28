@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "ਤੁਹਾਡਾ ਖਾਤਾ ਕਲਾਊਡ ਨਾਲ ਸਿੰਕ ਹੋ ਰਿਹਾ ਹੈ।";
 "settings.account.cloudSignIn.sync.message" = "ਤੁਹਾਡਾ ਖਾਤਾ ਸਿੰਕ ਹੋਣ ਦੌਰਾਨ Nibomo ਖੁੱਲ੍ਹਾ ਰੱਖੋ। ਇਸ ਵਿੱਚ ਆਮ ਤੌਰ ਉੱਤੇ ਕੁਝ ਮਿੰਟ ਲੱਗਦੇ ਹਨ।";
 "settings.account.cloudSignIn.cloudSyncTitle" = "ਕਲਾਊਡ ਸਿੰਕ";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "ਮਹਿਮਾਨ ਵਜੋਂ ਕੀਤੀਆਂ ਤਬਦੀਲੀਆਂ ਸਿੰਕ ਹੋ ਰਹੀਆਂ ਹਨ…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "ਮਹਿਮਾਨ ਦਾ ਡਾਟਾ ਤੁਹਾਡੇ ਖਾਤੇ ਵਿੱਚ ਭੇਜਿਆ ਜਾ ਰਿਹਾ ਹੈ…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "ਤੁਹਾਡਾ ਵਰਕਸਪੇਸ ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "ਵਰਕਸਪੇਸ ਲੋਡ ਹੋ ਰਹੇ ਹਨ…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "ਤੁਹਾਡਾ ਸਾਈਨ ਇਨ ਸਫਲ ਰਿਹਾ। ਐਪ ਹੁਣ ਕਲਾਊਡ ਵਰਕਸਪੇਸ ਦਾ ਪੜਾਅ ਲੋਡ ਕਰ ਰਹੀ ਹੈ।";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "ਮੁੜ ਪ੍ਰਾਪਤ ਵਰਕਸਪੇਸ ਤਿਆਰ ਹੋ ਰਿਹਾ ਹੈ...";

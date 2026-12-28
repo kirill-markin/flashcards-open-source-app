@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "حساب شما در حال همگام‌سازی با فضای ابری است.";
 "settings.account.cloudSignIn.sync.message" = "Nibomo را هنگام همگام‌سازی حساب خود باز نگه دارید. این کار معمولاً چند دقیقه طول می‌کشد.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "همگام‌سازی ابری";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "در حال همگام‌سازی تغییرات حالت مهمان…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "در حال انتقال داده‌های مهمان به حساب شما…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "در حال بارگیری فضای کاری شما…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "در حال بارگیری فضاهای کاری…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "ورود شما موفق بود. برنامه اکنون مرحلهٔ فضای کاری ابری را بارگیری می‌کند.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "در حال آماده‌سازی فضای کاری بازیابی‌شده...";

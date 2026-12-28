@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Sinu kontot sünkroonitakse pilvega.";
 "settings.account.cloudSignIn.sync.message" = "Hoia Nibomo avatuna, kuni sinu kontot sünkroonitakse. Tavaliselt võtab see mõne minuti.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Pilvesünkroonimine";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Külalisena tehtud muudatuste sünkroonimine…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Külalise andmete ülekandmine sinu kontole…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Sinu tööruumi laadimine…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Tööruumide laadimine…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Sisselogimine õnnestus. Rakendus laadib nüüd pilvetööruumi sammu.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Taastatud tööruumi ettevalmistamine...";

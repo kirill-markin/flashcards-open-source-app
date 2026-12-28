@@ -578,6 +578,9 @@
 "settings.account.cloudSignIn.sync.title" = "आपका खाता क्लाउड के साथ समन्वयित हो रहा है।";
 "settings.account.cloudSignIn.sync.message" = "आपका खाता सिंक होने के दौरान Nibomo खुला रखें। इसमें आमतौर पर कुछ मिनट लगते हैं।";
 "settings.account.cloudSignIn.cloudSyncTitle" = "क्लाउड सिंक";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "अतिथि के रूप में किए गए बदलाव सिंक हो रहे हैं…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "अतिथि का डेटा आपके खाते में ट्रांसफ़र हो रहा है…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "आपका वर्कस्पेस लोड हो रहा है…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "कार्यस्थान लोड हो रहा है...";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "लॉगिन पूरा हो गया है. ऐप अब क्लाउड वर्कस्पेस चरण लोड कर रहा है।";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "रिकवर किया गया कार्यक्षेत्र तैयार हो रहा है...";

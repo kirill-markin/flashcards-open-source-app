@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "계정을 클라우드와 동기화하고 있습니다.";
 "settings.account.cloudSignIn.sync.message" = "계정이 동기화되는 동안 Nibomo를 열어 두세요. 보통 몇 분 정도 걸립니다.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "클라우드 동기화";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "게스트로 변경한 내용 동기화 중…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "내 계정으로 게스트 데이터 전송 중…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "내 작업 공간 불러오는 중…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "작업 공간 불러오는 중…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "로그인에 성공했습니다. 앱이 클라우드 작업 공간 단계를 불러오고 있습니다.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "복구된 작업 공간 준비 중...";
