@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "உங்கள் கணக்கு கிளவுடுடன் ஒத்திசைகிறது.";
 "settings.account.cloudSignIn.sync.message" = "உங்கள் கணக்கு ஒத்திசைக்கப்படும்போது Nibomo-ஐத் திறந்து வைத்திருங்கள். இதற்குப் பொதுவாகச் சில நிமிடங்கள் ஆகும்.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "கிளவுட் ஒத்திசைவு";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "விருந்தினராகச் செய்த மாற்றங்கள் ஒத்திசைக்கப்படுகின்றன…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "விருந்தினர் தரவு உங்கள் கணக்கிற்கு மாற்றப்படுகிறது…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "உங்கள் பணியிடம் ஏற்றப்படுகிறது…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "பணியிடங்களை ஏற்றுகிறது…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "உள்நுழைவு வெற்றி. செயலி இப்போது கிளவுட் பணியிடப் படியை ஏற்றுகிறது.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "மீட்டெடுத்த பணியிடத்தைத் தயாரிக்கிறது...";

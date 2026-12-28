@@ -578,6 +578,9 @@
 "settings.account.cloudSignIn.sync.title" = "ଆପଣଙ୍କ ଆକାଉଣ୍ଟ କ୍ଲାଉଡ୍ ସହ ସିଙ୍କ୍ ହେଉଛି।";
 "settings.account.cloudSignIn.sync.message" = "ଆକାଉଣ୍ଟ ସିଙ୍କ୍ ହେବା ଯାଏଁ Nibomo ଖୋଲା ରଖନ୍ତୁ। ସାଧାରଣତଃ କିଛି ମିନିଟ୍ ଲାଗେ।";
 "settings.account.cloudSignIn.cloudSyncTitle" = "କ୍ଲାଉଡ୍ ସିଙ୍କ୍";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "ଅତିଥି ଭାବେ କରାଯାଇଥିବା ପରିବର୍ତ୍ତନଗୁଡ଼ିକ ସିଙ୍କ୍ ହେଉଛି…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "ଅତିଥି ଡାଟା ଆପଣଙ୍କ ଆକାଉଣ୍ଟକୁ ସ୍ଥାନାନ୍ତର ହେଉଛି…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "ଆପଣଙ୍କ କାର୍ଯ୍ୟକ୍ଷେତ୍ର ଲୋଡ୍ ହେଉଛି…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "କାର୍ଯ୍ୟକ୍ଷେତ୍ର ଲୋଡ୍ ହେଉଛି…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "ସାଇନ୍ ଇନ୍ ସଫଳ ହେଲା। ଆପ୍ ଏବେ କ୍ଲାଉଡ୍ କାର୍ଯ୍ୟକ୍ଷେତ୍ର ବାଛିବାର ପଦକ୍ଷେପ ଲୋଡ୍ କରୁଛି।";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "ପୁନରୁଦ୍ଧାର କାର୍ଯ୍ୟକ୍ଷେତ୍ର ପ୍ରସ୍ତୁତ ହେଉଛି...";

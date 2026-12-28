@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Tài khoản của bạn đang đồng bộ với đám mây.";
 "settings.account.cloudSignIn.sync.message" = "Giữ Nibomo mở trong khi tài khoản của bạn đồng bộ. Quá trình này thường mất vài phút.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Đồng bộ đám mây";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Đang đồng bộ hóa các thay đổi ở chế độ khách…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Đang chuyển dữ liệu khách vào tài khoản của bạn…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Đang tải không gian làm việc của bạn…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Đang tải không gian làm việc…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Bạn đã đăng nhập thành công. Ứng dụng đang tải bước không gian làm việc đám mây.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Đang chuẩn bị không gian làm việc được khôi phục...";

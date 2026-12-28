@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Vaš račun se sinhronizira z oblakom.";
 "settings.account.cloudSignIn.sync.message" = "Pustite Nibomo odprt, medtem ko se vaš račun sinhronizira. To običajno traja nekaj minut.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Sinhronizacija z oblakom";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Sinhronizacija sprememb iz načina za goste…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Prenos podatkov gosta v vaš račun…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Nalaganje vašega delovnega prostora…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Nalaganje delovnih prostorov …";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Prijava je uspela. Aplikacija zdaj nalaga korak za delovni prostor v oblaku.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Priprava obnovljenega delovnega prostora ...";

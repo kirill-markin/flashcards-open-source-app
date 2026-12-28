@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Aðgangurinn þinn er að samstillast við skýið.";
 "settings.account.cloudSignIn.sync.message" = "Hafðu Nibomo opið á meðan reikningurinn þinn er samstilltur. Þetta tekur yfirleitt nokkrar mínútur.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Skýjasamstilling";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Samstilli breytingar sem gerðar voru sem gestur…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Flyt gestagögn yfir á reikninginn þinn…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Hleð vinnusvæðinu þínu…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Hleð vinnusvæði…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Innskráning tókst. Forritið hleður nú skrefi skýjavinnusvæðis.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Undirbý endurheimt vinnusvæði...";

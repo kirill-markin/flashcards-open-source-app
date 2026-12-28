@@ -578,6 +578,9 @@
 "settings.account.cloudSignIn.sync.title" = "アカウントはクラウドと同期しています。";
 "settings.account.cloudSignIn.sync.message" = "アカウントの同期中はNibomoを開いたままにしてください。通常、これには数分かかります。";
 "settings.account.cloudSignIn.cloudSyncTitle" = "クラウド同期";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "ゲストとして行った変更を同期中…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "ゲストデータをアカウントに転送中…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "ワークスペースを読み込み中…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "ワークスペースを読み込み中...";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "ログインが完了しました。アプリは現在、クラウド ワークスペース ステップを読み込み中です。";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "復元したワークスペースを準備中...";

@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Ο λογαριασμός σας συγχρονίζεται με το cloud.";
 "settings.account.cloudSignIn.sync.message" = "Κρατήστε το Nibomo ανοιχτό όσο συγχρονίζεται ο λογαριασμός σας. Αυτό συνήθως διαρκεί λίγα λεπτά.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Συγχρονισμός cloud";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Συγχρονισμός αλλαγών που έγιναν ως επισκέπτης…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Μεταφορά δεδομένων επισκέπτη στον λογαριασμό σας…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Φόρτωση του χώρου εργασίας σας…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Φόρτωση χώρων εργασίας…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Η σύνδεσή σας πέτυχε. Η εφαρμογή φορτώνει τώρα το βήμα επιλογής χώρου εργασίας cloud.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Προετοιμασία ανακτημένου χώρου εργασίας…";

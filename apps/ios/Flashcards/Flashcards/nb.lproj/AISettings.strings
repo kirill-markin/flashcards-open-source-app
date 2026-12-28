@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Kontoen din synkroniseres med skyen.";
 "settings.account.cloudSignIn.sync.message" = "Hold Nibomo åpen mens kontoen din synkroniseres. Dette tar vanligvis noen minutter.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Skysynkronisering";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Synkroniserer endringer gjort som gjest…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Overfører gjestedata til kontoen din…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Laster inn arbeidsområdet ditt…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Laster arbeidsområder…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Innloggingen lyktes. Appen laster nå trinnet for skyarbeidsområde.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Klargjør gjenopprettet arbeidsområde...";

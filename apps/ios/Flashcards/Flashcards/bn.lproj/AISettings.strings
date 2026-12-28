@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "আপনার অ্যাকাউন্ট ক্লাউডের সাথে সিঙ্ক হচ্ছে।";
 "settings.account.cloudSignIn.sync.message" = "আপনার অ্যাকাউন্ট সিঙ্ক হওয়ার সময় Nibomo খোলা রাখুন। এটি সাধারণত কয়েক মিনিট সময় নেয়।";
 "settings.account.cloudSignIn.cloudSyncTitle" = "ক্লাউড সিঙ্ক";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "অতিথি হিসেবে করা পরিবর্তন সিঙ্ক হচ্ছে…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "অতিথির ডেটা আপনার অ্যাকাউন্টে স্থানান্তর করা হচ্ছে…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "আপনার ওয়ার্কস্পেস লোড হচ্ছে…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "কর্মক্ষেত্র লোড হচ্ছে...";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "আপনার সাইন-ইন সফল হয়েছে। অ্যাপটি এখন ক্লাউড কর্মক্ষেত্র ধাপ লোড করছে।";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "পুনরুদ্ধার করা কর্মক্ষেত্র প্রস্তুত করা হচ্ছে...";

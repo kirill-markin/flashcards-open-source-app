@@ -7,6 +7,21 @@ enum GuestUpgradeChatRequest: Hashable {
     case usage
 }
 
+private extension PendingGuestUpgradeInFlightState {
+    var preparation: CloudGuestUpgradePreparation {
+        let destinationWorkspaceId: String?
+        if case .discardDemoOnly(let workspaceId) = self.selection {
+            destinationWorkspaceId = workspaceId
+        } else {
+            destinationWorkspaceId = nil
+        }
+        return CloudGuestUpgradePreparation(
+            mode: self.supportsDroppedEntities ? .mergeRequired : .bound,
+            demoOnlyDestinationWorkspaceId: destinationWorkspaceId
+        )
+    }
+}
+
 @MainActor
 extension FlashcardsStore {
     var isGuestUpgradeBlockingLocalOutboxMutations: Bool {
@@ -65,7 +80,7 @@ extension FlashcardsStore {
                 apiBaseUrl: linkContext.apiBaseUrl
             )
             let pendingState = try self.loadPendingGuestUpgradeState()
-            if let pendingState {
+            if var pendingState {
                 guard pendingState.common.userId == linkContext.userId,
                       pendingState.common.apiBaseUrl == linkContext.apiBaseUrl,
                       pendingState.common.apiBaseUrl == configuration.apiBaseUrl,
@@ -80,10 +95,11 @@ extension FlashcardsStore {
                             guestUserId: guest.userId, guestWorkspaceId: guest.workspaceId,
                             apiBaseUrl: guest.apiBaseUrl, configurationMode: guest.configurationMode
                         )
-                        try self.savePendingGuestUpgradeState(state: .inFlight(state))
+                        pendingState = .inFlight(state)
+                        try self.savePendingGuestUpgradeState(state: pendingState)
                     }
                 case .completed(let state):
-                    _ = try self.bindCompletedGuestUpgradeDraftForSignIn(state)
+                    pendingState = .completed(try self.bindCompletedGuestUpgradeDraftForSignIn(state))
                 case .selectionRequired(let rejectedState):
                     guard linkContext.demoOnlyDestinationWorkspaceId == nil,
                           guestUpgradeMode == .mergeRequired else {
@@ -92,7 +108,9 @@ extension FlashcardsStore {
                     _ = try self.loadPendingGuestUpgradeGuestSession(state: rejectedState, detectedAt: trigger.now)
                 }
                 if pendingState.requiresCompletion {
-                    try self.saveSignInCredentials(credentials: linkContext.credentials)
+                    try self.acceptGuestUpgradeSignIn(
+                        linkContext: linkContext, selection: selection, checkpoint: pendingState
+                    )
                     return try await self.performPendingGuestUpgradeResume(trigger: trigger)
                 }
             }
@@ -105,6 +123,8 @@ extension FlashcardsStore {
                 guestUserId: guestSession.userId, guestWorkspaceId: guestSession.workspaceId,
                 apiBaseUrl: guestSession.apiBaseUrl, configurationMode: guestSession.configurationMode
             ) ?? pendingState?.common.chatDraft
+            self.guestUpgradeStage = .syncingChanges
+            defer { self.guestUpgradeStage = nil }
             await self.blockGuestUpgradeLocalOutboxMutationsBeforeDrain()
             do {
                 // The wait above is a bare `withCheckedContinuation` with no cancellation handler,
@@ -124,7 +144,6 @@ extension FlashcardsStore {
                 )
                 try await self.flushGuestAIConsentBeforeUpgrade(guest: guestSession)
                 try Task.checkCancellation()
-                try self.saveSignInCredentials(credentials: linkContext.credentials)
                 let inFlightState = try pendingGuestUpgradeInFlightState(
                     linkContext: linkContext,
                     configuration: configuration,
@@ -132,6 +151,9 @@ extension FlashcardsStore {
                     selection: selection,
                     supportsDroppedEntities: guestUpgradeMode == .mergeRequired,
                     chatDraft: chatDraft
+                )
+                try self.acceptGuestUpgradeSignIn(
+                    linkContext: linkContext, selection: selection, checkpoint: inFlightState
                 )
                 try self.savePendingGuestUpgradeState(state: inFlightState)
 
@@ -168,6 +190,224 @@ extension FlashcardsStore {
         }
     }
 
+    private func acceptGuestUpgradeSignIn(
+        linkContext: CloudWorkspaceLinkContext,
+        selection: CloudWorkspaceLinkSelection,
+        checkpoint: PendingGuestUpgradeState
+    ) throws {
+        let configuration = try self.currentCloudServiceConfiguration()
+        let operation: CloudPostAuthSyncOperation = linkContext.guestUpgradeMode == nil
+            ? .completeLink(linkContext: linkContext, selection: selection)
+            : .completeGuestLink(linkContext: linkContext, selection: selection)
+        let attempt = self.cloudSignInAttempt
+        if let upgrade = attempt.guestUpgrade {
+            guard upgrade.ownership == self.cloudRuntime.credentialOwnership(configuration: configuration),
+                  attempt.postAuthSyncState?.operation == operation else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
+            if upgrade.checkpoint.requiresCompletion {
+                guard upgrade.operation == operation, upgrade.checkpoint == checkpoint else {
+                    throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+                }
+                return
+            }
+            // A new choice changes the destination, never the owner of the rotated credentials.
+            guard case .selectionRequired(let rejected) = upgrade.checkpoint,
+                  case .inFlight(let next) = checkpoint,
+                  next.guestIdentity == rejected.guestIdentity, next.common.userId == rejected.common.userId,
+                  try self.loadPendingGuestUpgradeState() == upgrade.checkpoint else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
+        } else {
+            try self.saveSignInCredentials(credentials: linkContext.credentials)
+        }
+        guard attempt.sessionConfiguration == configuration,
+              attempt.postAuthSyncState?.operation == operation else { return }
+        self.cloudSignInAttempt.guestUpgrade = CloudSignInGuestUpgrade(
+            operation: operation,
+            ownership: self.cloudRuntime.credentialOwnership(configuration: configuration),
+            checkpoint: checkpoint
+        )
+    }
+
+    // A recovery already running at presentation can clear its checkpoint before verification.
+    func captureGuestRecoveryForSignIn() {
+        guard self.cloudSignInAttempt.guestRecovery == nil else { return }
+        do {
+            guard let checkpoint = try self.loadPendingGuestUpgradeState(), checkpoint.requiresCompletion else { return }
+            let configuration = try self.currentCloudServiceConfiguration()
+            let task = self.cloudRuntime.state.activeWorkspaceCompletionTask?.task
+            if task != nil, case .inFlight(let state) = checkpoint {
+                guard self.cloudSettings?.cloudState == .guest,
+                      self.cloudSettings?.linkedUserId == state.guestIdentity.userId,
+                      self.workspace?.workspaceId == state.guestIdentity.workspaceId else {
+                    throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+                }
+            }
+            self.cloudSignInAttempt.guestRecovery = .success(CloudSignInGuestRecovery(
+                checkpoint: checkpoint, task: task,
+                ownership: self.cloudRuntime.credentialOwnership(configuration: configuration)
+            ))
+        } catch {
+            self.cloudSignInAttempt.guestRecovery = .failure(error)
+        }
+    }
+
+    private func prepareRecoveringGuestLink(
+        verifiedContext: CloudVerifiedAuthContext, recovery: CloudSignInGuestRecovery
+    ) async throws -> CloudWorkspaceLinkContext {
+        guard let loadingId = self.cloudSignInAttempt.postAuthLoadingState?.id else { throw CancellationError() }
+        let configuration = recovery.ownership.configuration
+        let checkpoint = recovery.checkpoint
+        func validateAttempt() throws {
+            try self.cloudRuntime.checkCredentialOwnership(recovery.ownership)
+            guard self.cloudSignInAttempt.postAuthLoadingState?.id == loadingId,
+                  !self.cloudSignInAttempt.isLoggingOut,
+                  self.cloudSignInAttempt.sessionConfiguration == configuration,
+                  try self.currentCloudServiceConfiguration() == configuration else { throw CancellationError() }
+            guard checkpoint.common.apiBaseUrl == configuration.apiBaseUrl,
+                  checkpoint.common.configurationMode == configuration.mode,
+                  verifiedContext.apiBaseUrl == configuration.apiBaseUrl else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
+        }
+
+        guard let task = recovery.task else {
+            try validateAttempt()
+            guard try self.loadPendingGuestUpgradeState() == checkpoint else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
+            self.cloudSignInAttempt.guestRecovery = nil
+            return try await self.prepareCloudLink(verifiedContext: verifiedContext)
+        }
+        let result = await task.result
+        try validateAttempt()
+        switch result {
+        case .failure(let error):
+            guard let current = try self.loadPendingGuestUpgradeState(), current.common == checkpoint.common else {
+                throw error
+            }
+            self.cloudSignInAttempt.guestRecovery = nil
+            // Only draft binding and credential recovery require the verified attempt to take over immediately.
+            guard error is GuestUpgradeDraftBindingRequired || self.cloudCredentialRecoveryState != nil else {
+                throw error
+            }
+            return try await self.prepareCloudLink(verifiedContext: verifiedContext)
+        case .success(let workspace):
+            let account = try await self.cloudRuntime.fetchCloudAccount(verifiedContext: verifiedContext)
+            try validateAttempt()
+            guard account.userId == checkpoint.common.userId else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
+            guard account.workspaces.contains(where: { $0.workspaceId == workspace.workspaceId }) else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryBlockedMessage(reason: .linkedWorkspaceUnavailable))
+            }
+            let preparation: CloudGuestUpgradePreparation?
+            switch checkpoint {
+            case .inFlight(let state):
+                preparation = state.preparation
+            case .completed(let state) where state.workspace.workspaceId == workspace.workspaceId:
+                preparation = nil
+            default:
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
+            let context = CloudWorkspaceLinkContext(
+                userId: account.userId, email: account.email, apiBaseUrl: verifiedContext.apiBaseUrl,
+                credentials: verifiedContext.credentials, workspaces: [workspace], preferences: account.preferences,
+                guestUpgradeMode: preparation?.mode, demoOnlyDestinationWorkspaceId: preparation?.demoOnlyDestinationWorkspaceId,
+                postAuthRecoveryRoute: .pendingGuestUpgradeRecovery
+            )
+            try self.validateJoinedGuestUpgrade(context: context, workspace: workspace)
+            return context
+        }
+    }
+
+    func prepareSignInLink(verifiedContext: CloudVerifiedAuthContext) async throws -> CloudWorkspaceLinkContext {
+        if let recovery = try self.cloudSignInAttempt.guestRecovery?.get() {
+            return try await self.prepareRecoveringGuestLink(verifiedContext: verifiedContext, recovery: recovery)
+        }
+        guard let upgrade = self.cloudSignInAttempt.guestUpgrade,
+              case .selectionRequired = upgrade.checkpoint else {
+            return try await self.prepareCloudLink(verifiedContext: verifiedContext)
+        }
+
+        func validateSelection() throws {
+            try Task.checkCancellation()
+            let configuration = try self.currentCloudServiceConfiguration()
+            guard self.cloudSignInAttempt.guestUpgrade?.ownership == upgrade.ownership,
+                  upgrade.operation.linkContext?.credentials == verifiedContext.credentials,
+                  verifiedContext.apiBaseUrl == configuration.apiBaseUrl,
+                  try self.loadPendingGuestUpgradeState() == upgrade.checkpoint,
+                  self.cloudRuntime.credentialOwnership(configuration: configuration) == upgrade.ownership else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
+        }
+        try validateSelection()
+        guard let credentials = try await self.cloudRuntime.refreshCloudCredentials(
+            forceRefresh: false, ownership: upgrade.ownership, now: Date(), validateContext: validateSelection
+        ) else {
+            throw LocalStoreError.validation(localizedCloudCredentialRecoveryBlockedMessage(reason: .linkedCredentialsMissing))
+        }
+        let context = try await self.prepareCloudLink(verifiedContext: CloudVerifiedAuthContext(
+            apiBaseUrl: verifiedContext.apiBaseUrl, credentials: credentials
+        ))
+        try validateSelection()
+        return context
+    }
+
+    func joinGuestUpgradeForSignIn(_ sync: CloudPostAuthSyncState) async throws -> CloudWorkspaceLinkContext? {
+        guard let context = sync.operation.linkContext else { return nil }
+        if let recovery = sync.resumedGuestUpgrade {
+            let workspace = try await recovery.task.value
+            try self.cloudRuntime.checkCredentialOwnership(recovery.ownership)
+            try self.validateJoinedGuestUpgrade(context: context, workspace: workspace)
+            return context
+        }
+        guard let recovery = try self.cloudSignInAttempt.guestRecovery?.get(), let task = recovery.task else { return nil }
+        let workspace = try await task.value
+        try self.cloudRuntime.checkCredentialOwnership(recovery.ownership)
+        // A create or redirected merge can commit to a different workspace than the saved request.
+        switch (recovery.checkpoint, sync.operation) {
+        case (.inFlight(let state), .completeGuestLink(_, let selection))
+            where state.selection.linkSelection == selection && state.preparation.mode == context.guestUpgradeMode
+                && state.preparation.demoOnlyDestinationWorkspaceId == context.demoOnlyDestinationWorkspaceId:
+            break
+        case (.completed(let state), .completeLink(_, let selection)):
+            try self.validateCompletedPendingGuestUpgradeRecoverySelection(selection: selection, workspace: state.workspace)
+        default:
+            throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+        }
+        try self.validateJoinedGuestUpgrade(context: context, workspace: workspace)
+        return context
+    }
+
+    private func validateJoinedGuestUpgrade(context: CloudWorkspaceLinkContext, workspace: CloudWorkspaceSummary) throws {
+        let configuration = try self.currentCloudServiceConfiguration()
+        guard configuration == self.cloudSignInAttempt.sessionConfiguration,
+              try self.loadPendingGuestUpgradeState() == nil,
+              self.cloudSettings?.cloudState == .linked, self.cloudSettings?.linkedUserId == context.userId,
+              self.workspace?.workspaceId == workspace.workspaceId,
+              let session = self.cloudRuntime.activeCloudSession(), case .bearer = session.authorization,
+              session.userId == context.userId, session.workspaceId == workspace.workspaceId,
+              session.apiBaseUrl == context.apiBaseUrl, session.configurationMode == configuration.mode else {
+            throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+        }
+    }
+
+    private func observeGuestUpgradeRecovery(checkpoint: PendingGuestUpgradeState) throws {
+        guard let upgrade = self.cloudSignInAttempt.guestUpgrade,
+              upgrade.checkpoint == checkpoint,
+              self.cloudSignInAttempt.postAuthFailureState != nil,
+              !self.cloudSignInAttempt.isLoggingOut, !self.cloudSignInAttempt.isPostAuthActionInFlight,
+              let active = self.cloudRuntime.state.activeWorkspaceCompletionTask else { return }
+        let configuration = try self.currentCloudServiceConfiguration()
+        guard upgrade.ownership == self.cloudRuntime.credentialOwnership(configuration: configuration) else { return }
+        // Keep the failure underneath so cancellation restores Retry. The sheet may rebuild after the task finishes.
+        self.cloudSignInAttempt.postAuthSyncState = CloudPostAuthSyncState(
+            operation: upgrade.operation, resumedGuestUpgrade: (active.task, upgrade.ownership)
+        )
+    }
+
     func resumePendingGuestUpgradeIfNeeded(trigger: CloudSyncTrigger) async throws -> Bool {
         guard let state = try self.loadPendingGuestUpgradeState(), state.requiresCompletion else {
             return false
@@ -177,7 +417,13 @@ extension FlashcardsStore {
             if let active = self.cloudRuntime.state.activeWorkspaceCompletionTask {
                 _ = try await active.task.value
             } else {
-                guard !self.requiresGuestUpgradeDraftBinding(state.common.chatDraft) else { throw CancellationError() }
+                // Until sign-in accepts credentials it owns preparation and retry. A later automatic retry
+                // can be observed only once the attempt has a matching operation and credential owner.
+                let attempt = self.cloudSignInAttempt
+                guard !attempt.isLoggingOut,
+                      (attempt.guestRecovery == nil && attempt.verifiedMethod == nil)
+                        || (attempt.guestUpgrade != nil && !attempt.isPostAuthActionInFlight),
+                      !self.requiresGuestUpgradeDraftBinding(state.common.chatDraft) else { throw CancellationError() }
                 _ = try await self.cloudRuntime.runWorkspaceCompletion { [weak self] in
                     guard let self else {
                         throw LocalStoreError.uninitialized("Flashcards store is unavailable")
@@ -208,6 +454,8 @@ extension FlashcardsStore {
     }
 
     func clearPendingGuestUpgradeStateAndUnblockMutations() {
+        self.cloudSignInAttempt.guestUpgrade = nil
+        self.guestUpgradeStage = nil
         self.deferredGuestUpgradeChatRequests.removeAll()
         self.withMutation(keyPath: \.isGuestUpgradeBlockingLocalOutboxMutations) {
             clearPendingGuestUpgradeState(userDefaults: self.userDefaults)
@@ -224,16 +472,7 @@ extension FlashcardsStore {
             return nil
         }
         if let pendingState = try self.matchingInFlightPendingGuestUpgradeState(apiBaseUrl: verifiedContext.apiBaseUrl) {
-            let destinationWorkspaceId: String?
-            if case .discardDemoOnly(let workspaceId) = pendingState.selection {
-                destinationWorkspaceId = workspaceId
-            } else {
-                destinationWorkspaceId = nil
-            }
-            return CloudGuestUpgradePreparation(
-                mode: pendingState.supportsDroppedEntities ? .mergeRequired : .bound,
-                demoOnlyDestinationWorkspaceId: destinationWorkspaceId
-            )
+            return pendingState.preparation
         }
         guard let guestSession = try self.loadUsableGuestSessionForCurrentConfiguration() else {
             try self.markPendingGuestUpgradeGuestSessionMissing(detectedAt: detectedAt)
@@ -250,6 +489,8 @@ extension FlashcardsStore {
         } else {
             requiresExplicitSelection = false
         }
+        self.guestUpgradeStage = .syncingChanges
+        defer { self.guestUpgradeStage = nil }
         await self.blockGuestUpgradeLocalOutboxMutationsBeforeDrain()
         do {
             try Task.checkCancellation()
@@ -380,7 +621,10 @@ extension FlashcardsStore {
         }
 
         let updated = try self.bindCompletedGuestUpgradeDraftForSignIn(completedState)
-        try self.saveSignInCredentials(credentials: linkContext.credentials)
+        try self.acceptGuestUpgradeSignIn(
+            linkContext: linkContext, selection: .existing(workspaceId: updated.workspace.workspaceId),
+            checkpoint: .completed(updated)
+        )
         try await self.finalizePendingGuestUpgradeCompletion(
             state: updated,
             trigger: trigger
@@ -529,6 +773,7 @@ extension FlashcardsStore {
             throw LocalStoreError.uninitialized("Pending guest upgrade state is unavailable")
         }
 
+        try self.observeGuestUpgradeRecovery(checkpoint: pendingState)
         let completionState = try await self.completePendingGuestUpgradeIfNeeded(
             state: pendingState,
             detectedAt: trigger.now
@@ -613,6 +858,8 @@ extension FlashcardsStore {
         // `applyCloudAccountPreferences` defer, which is safe on its own terms: it is keyed on the
         // current account identity and returns early once the reset has changed that key.
         try Task.checkCancellation()
+        self.guestUpgradeStage = .loadingWorkspace
+        defer { self.guestUpgradeStage = nil }
         let credentials = try await self.loadPendingGuestUpgradeCredentials(
             commonState: state.common,
             detectedAt: trigger.now
@@ -681,15 +928,29 @@ extension FlashcardsStore {
         case .completed(let completedState):
             return completedState
         case .inFlight(let inFlightState):
+            try Task.checkCancellation()
             let guestSession = try self.loadPendingGuestUpgradeGuestSession(
                 state: inFlightState,
                 detectedAt: detectedAt
             )
+            let ownership = self.cloudRuntime.credentialOwnership(configuration: try self.currentCloudServiceConfiguration())
             let credentials = try await self.loadPendingGuestUpgradeCredentials(
                 commonState: inFlightState.common,
                 detectedAt: detectedAt
             )
-            try Task.checkCancellation()
+            func validateTransferContext() throws {
+                try self.cloudRuntime.checkCredentialOwnership(ownership)
+                guard try self.currentCloudServiceConfiguration() == ownership.configuration,
+                      try self.loadPendingGuestUpgradeState() == state,
+                      self.cloudSettings?.cloudState == .guest,
+                      self.cloudSettings?.linkedUserId == guestSession.userId,
+                      self.workspace?.workspaceId == guestSession.workspaceId else {
+                    throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+                }
+            }
+            try validateTransferContext()
+            self.guestUpgradeStage = .transferring
+            defer { self.guestUpgradeStage = nil }
             let completion: GuestUpgradeCompleteEnvelope
             do {
                 completion = try await self.dependencies.guestCloudAuthService.completeGuestUpgrade(
@@ -703,10 +964,7 @@ extension FlashcardsStore {
             } catch {
                 if case .discardDemoOnly = inFlightState.selection,
                    isDemoOnlyGuestUpgradeEligibilityRefusal(error: error) {
-                    try Task.checkCancellation()
-                    guard try self.loadPendingGuestUpgradeState() == .inFlight(inFlightState) else {
-                        throw error
-                    }
+                    try validateTransferContext()
                     self.cloudRuntime.setActiveCloudSession(linkedSession: CloudLinkedSession(
                         userId: guestSession.userId,
                         workspaceId: guestSession.workspaceId,
@@ -716,18 +974,32 @@ extension FlashcardsStore {
                         authorization: .guest(guestSession.guestToken)
                     ))
                     try self.savePendingGuestUpgradeState(state: .selectionRequired(inFlightState))
+                    if self.cloudSignInAttempt.guestUpgrade?.checkpoint == state {
+                        self.cloudSignInAttempt.guestUpgrade?.checkpoint = .selectionRequired(inFlightState)
+                    }
                     if let recovery = self.cloudCredentialRecoveryState,
                        recovery.reason == .linkedCredentialsMissing,
                        recovery.previousCloudState == .guest,
                        recovery.apiBaseUrl == inFlightState.common.apiBaseUrl,
-                       recovery.configurationMode == inFlightState.common.configurationMode {
+                       recovery.configurationMode == inFlightState.common.configurationMode,
+                       recovery.installationId == self.cloudSettings?.installationId,
+                       recovery.linkedUserId == guestSession.userId {
+                        if self.syncStatus == .blocked(message: localizedCloudCredentialRecoveryBlockedMessage(reason: recovery.reason)) {
+                            self.syncStatus = .idle
+                        }
                         self.clearCloudCredentialRecoveryState()
                     }
                     try self.unblockGuestUpgradeLocalOutboxMutationsIfPossible()
                 }
                 throw error
             }
+            try validateTransferContext()
             let workspace = completion.workspace
+            // An ordinary merge may redirect to a new workspace to preserve chat instructions.
+            guard !workspace.workspaceId.isEmpty,
+                  inFlightState.common.userId == guestSession.userId || workspace.workspaceId != guestSession.workspaceId else {
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
+            }
             if case .discardDemoOnly(let destination) = inFlightState.selection {
                 guard destination == workspace.workspaceId, destination != inFlightState.guestIdentity.workspaceId else {
                     throw LocalStoreError.validation("Guest demo discard returned an unexpected destination workspace")
@@ -737,16 +1009,10 @@ extension FlashcardsStore {
                 state: inFlightState,
                 workspace: workspace
             )
-            // The backend completion above suspends. Persisting the checkpoint after an erase would
-            // leave a pending-upgrade record naming the abandoned account behind a reset that has
-            // already cleared it, so the write re-reads cancellation rather than trusting the await.
-            try Task.checkCancellation()
             self.isDrainingGuestChatAttachments = true
             defer { self.isDrainingGuestChatAttachments = false }
             try await self.drainGuestChatAttachments()
-            guard try self.loadPendingGuestUpgradeState() == state else {
-                throw LocalStoreError.validation(localizedCloudCredentialRecoveryInterruptedUpgradeAccountMessage())
-            }
+            try validateTransferContext()
             try self.aiConsent.transferAcknowledgedGuest(
                 guest: AIConsentActor(session: CloudLinkedSession(
                     userId: guestSession.userId, workspaceId: guestSession.workspaceId, email: nil,
@@ -768,6 +1034,9 @@ extension FlashcardsStore {
                 guest: inFlightState.guestIdentity, linkedUserId: completionState.common.userId
             )
             try self.savePendingGuestUpgradeState(state: .completed(completionState))
+            if self.cloudSignInAttempt.guestUpgrade?.checkpoint == state {
+                self.cloudSignInAttempt.guestUpgrade?.checkpoint = .completed(completionState)
+            }
             return completionState
         }
     }

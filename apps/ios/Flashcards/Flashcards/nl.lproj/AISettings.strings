@@ -563,6 +563,9 @@
 "settings.account.cloudSignIn.sync.title" = "Je account wordt met de cloud gesynchroniseerd.";
 "settings.account.cloudSignIn.sync.message" = "Houd Nibomo open terwijl je account wordt gesynchroniseerd. Dit duurt meestal een paar minuten.";
 "settings.account.cloudSignIn.cloudSyncTitle" = "Cloudsynchronisatie";
+"settings.account.cloudSignIn.guestUpgrade.syncing" = "Wijzigingen uit de gastmodus synchroniseren…";
+"settings.account.cloudSignIn.guestUpgrade.transferring" = "Gastgegevens overzetten naar je account…";
+"settings.account.cloudSignIn.guestUpgrade.loading" = "Je werkruimte laden…";
 "settings.account.cloudSignIn.loadingWorkspaces" = "Werkruimtes laden…";
 "settings.account.cloudSignIn.loadingWorkspacesDescription" = "Je bent aangemeld. De app laadt nu de stap voor de cloudwerkruimte.";
 "settings.account.cloudSignIn.guestLocalRecovery.prepare.title" = "Herstelde werkruimte voorbereiden...";
