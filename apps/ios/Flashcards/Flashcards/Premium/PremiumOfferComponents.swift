@@ -28,7 +28,18 @@ struct PremiumOfferPage<Content: View>: View {
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
+        #if targetEnvironment(macCatalyst)
+        .presentationBackground {
+            Color(uiColor: .systemGroupedBackground)
+                .mix(with: Color(uiColor: .secondarySystemGroupedBackground), by: 0.4)
+                .overlay {
+                    ContainerRelativeShape().stroke(.separator, lineWidth: 2)
+                }
+                .allowsHitTesting(false)
+        }
+        #else
         .background(Color(uiColor: .systemGroupedBackground))
+        #endif
         .scrollPosition(self.$position)
         .onChange(of: self.showsStyles) { self.position.scrollTo(edge: .top) }
         .navigationTitle(self.title)
