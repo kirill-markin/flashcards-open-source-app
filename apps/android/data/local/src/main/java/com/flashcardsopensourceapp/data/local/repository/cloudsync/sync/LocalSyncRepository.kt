@@ -679,11 +679,15 @@ class LocalSyncRepository(
                 "no single server-selected replacement workspace exists. " +
                 "listedWorkspaceIds=$listedWorkspaceIds"
         }
-        transitionCoordinator.applyDeletedWorkspaceReplacement(
-            authenticatedSession = authenticatedSession,
-            deletedWorkspaceId = deletedWorkspaceId,
-            replacementWorkspace = workspaces.first { workspace -> workspace.workspaceId == replacementWorkspaceId }
-        )
+        preferencesStore.runWithLocalOutboxWritesBlocked(
+            reason = "Wait for workspace replacement to finish before changing cards."
+        ) {
+            transitionCoordinator.applyDeletedWorkspaceReplacement(
+                authenticatedSession = authenticatedSession,
+                deletedWorkspaceId = deletedWorkspaceId,
+                replacementWorkspace = workspaces.first { workspace -> workspace.workspaceId == replacementWorkspaceId }
+            )
+        }
         return replacementWorkspaceId
     }
 

@@ -495,7 +495,7 @@ internal fun AiRouteContent(
                 },
                 event = event,
                 textProvider = textProvider,
-                onAddPendingAttachment = { onAddPendingAttachment(it) },
+                onAddPendingAttachment = { val _ = onAddPendingAttachment(it) },
                 onImportPendingAttachment = importSingleDocument,
                 onShowAlert = currentShowAlertAction
             )
@@ -713,7 +713,7 @@ internal fun AiRouteContent(
                                     context = context,
                                     uris = uris,
                                     textProvider = textProvider,
-                                    onAddPendingAttachment = { onAddPendingAttachment(it) },
+                                    onAddPendingAttachment = { val _ = onAddPendingAttachment(it) },
                                     onImportPendingAttachment = importSingleDocument,
                                     onShowAlert = currentShowAlertAction
                                 )

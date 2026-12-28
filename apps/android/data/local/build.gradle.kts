@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val playInternalSandboxOffers: Boolean by rootProject.extra
+val playInternalSandboxOffers: Boolean = rootProject.extra["playInternalSandboxOffers"] as Boolean
 
 android {
     namespace = "com.flashcardsopensourceapp.data.local"
