@@ -593,13 +593,13 @@ export function ChatPanel(props: Props): ReactElement {
     }
   }, [aiUsageLoadStatus, aiUsage, awaitingLimitRefresh]);
 
-  function openChatOffer(entryPoint: "ai_limit" | "ai_low_balance"): boolean {
+  function openChatOffer(entryPoint: "ai_limit" | "ai_low_balance", chatDraftTab: "current" | "other"): boolean {
     if (presentPremium === null || getDraftNavigationBlocker() !== null) return false;
     const held = getChatMessageBalance(aiUsage);
     const result = entryPoint === "ai_limit" && isMonthlyLimit
-      ? presentPremium({ reason: "ai-limit", entryPoint,
+      ? presentPremium({ reason: "ai-limit", entryPoint, chatDraftTab,
         aiUsage: held?.scope === "account" && held.remaining === 0 ? aiUsage : null })
-      : presentPremium({ reason: "offer", entryPoint });
+      : presentPremium({ reason: "offer", entryPoint, chatDraftTab });
     if (result === "unavailable") appData.setErrorMessage(t("stripe.subscription.accountChanged"));
     return result === "presented";
   }
@@ -609,7 +609,7 @@ export function ChatPanel(props: Props): ReactElement {
     accountId, workspaceId: activeWorkspaceId, entry: canShowPremium && navigationBlocker !== null ? offerEntry : null,
     canReceive: mode === "fullscreen" && !isChatActionLocked && !hasOwnOpenAIKey && canShowPremium
       && (aiUsageLoadStatus === "ready" || aiUsageLoadStatus === "error") && navigationBlocker === null,
-    present: openChatOffer,
+    present: (entry) => openChatOffer(entry, "other"),
   });
 
   const restoreRefusal = useEffectEvent((refusal: RefusedSend): void => {
@@ -624,7 +624,7 @@ export function ChatPanel(props: Props): ReactElement {
     }
     restoredSelection.current = refusal;
     if (isMonthlyLimit && refusal.monthly && navigationBlocker === null) {
-      presentAiLimitOnce(refusal.updatedAt, () => openChatOffer("ai_limit"));
+      presentAiLimitOnce(refusal.updatedAt, () => openChatOffer("ai_limit", "current"));
     }
   });
   useLayoutEffect(() => {
@@ -960,7 +960,7 @@ export function ChatPanel(props: Props): ReactElement {
                 : navigationBlocker === "dictation" ? "chatPanel.finishDictation" : "chatPanel.errors.draftSaveFailed")}
             </> : null}
             offerTab={navigationBlocker === null ? null : offerTab}
-            openOffer={canShowPremium ? () => openChatOffer(offerEntry) : null}
+            openOffer={canShowPremium ? () => openChatOffer(offerEntry, "current") : null}
             disabled={isChatActionLocked || isSendButtonBusy} />
         ) : null}
 

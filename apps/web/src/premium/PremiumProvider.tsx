@@ -26,7 +26,11 @@ import { canCollectPaywallAnalytics, isSamePremiumContinuation, isStripeBillingI
 
 type AppOpenClaim = PaywallReservation & Readonly<{ tryAttach: () => boolean }>;
 
-export type PremiumRequest = Readonly<{ product?: StripeProduct; preview?: StylePreview | null }> & (
+export type PremiumRequest = Readonly<{
+  product?: StripeProduct;
+  preview?: StylePreview | null;
+  chatDraftTab?: "current" | "other";
+}> & (
   | Readonly<{ reason: "offer"; isTestPreview?: true; entryPoint: AnalyticsPaywallEntryPoint | null; presentation?: PaywallPresentation | null;
     settingsPresentationId?: string;
     reviewTrigger?: ReviewPaywallTrigger; continuation?: PremiumContinuation | null; restoredIntent?: StripeIntent | null;
