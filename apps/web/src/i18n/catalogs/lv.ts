@@ -13,6 +13,7 @@ const lvCatalog: TranslationCatalog = {
     warning: "Pierakstieties, lai saglabātu piekļuvi citās ierīcēs. Vietnes datu dzēšana var izraisīt viesa piekļuves zaudēšanu.",
     accountSyncTitle: "Konta sinhronizācija",
     accountSyncDescription: "Sinhronizējam jūsu kartītes un atkārtošanas vēsturi starp šo ierīci un jūsu kontu.",
+    transferring: "Pārsūtām jūsu progresu...",
     mergeExplanation: "Jūsu kartītes un atkārtošanas vēsture tiks saglabāta. Izvēlieties konta darbvietu vai izveidojiet jaunu.",
     aiSignIn: "Pierakstieties, lai turpinātu izmantot Nibomo AI.",
     aiTrialExhausted: "Šis viesu MI limits ir iztērēts. Pierakstieties, lai turpinātu.",

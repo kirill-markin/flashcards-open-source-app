@@ -13,6 +13,7 @@ const skCatalog: TranslationCatalog = {
     warning: "Prihláste sa, aby ste si zachovali prístup na iných zariadeniach. Vymazaním údajov webu môžete stratiť prístup hosťa.",
     accountSyncTitle: "Synchronizácia účtu",
     accountSyncDescription: "Synchronizujeme vaše kartičky a históriu opakovania medzi týmto zariadením a vaším účtom.",
+    transferring: "Prenášame váš pokrok...",
     mergeExplanation: "Vaše kartičky a história opakovania sa zachovajú. Vyberte pracovný priestor účtu alebo vytvorte nový.",
     aiSignIn: "Prihláste sa a pokračujte s Nibomo AI.",
     aiTrialExhausted: "Tento limit AI pre hostí je vyčerpaný. Prihláste sa a pokračujte.",

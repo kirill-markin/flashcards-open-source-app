@@ -4,8 +4,8 @@ import { toAnalyticsAuthGuestUpgradeFailureOutcome, track } from "../../../../an
 import { useAppData } from "../../../../appData";
 import { bindAcceptedSignIn, consumeAcceptedSignIn, readStoredAcceptedSignIn, recordGuestUpgradeCompleted,
   withdrawGuestUpgradeCompleted, type AcceptedSignInAnswer } from "../../../../appData/session/acceptedSignIn";
-import { applyFinalizedGuestConversion, completePendingGuestConversion, isReadyForGuestAuth, probePendingGuestConversion, readAuthAttempt,
-  reconcileGuestConversionDrops, resumeGuestAfterCancelledSignIn, resumePendingGuestConversion, retireGuestCredential, verifyRetiredGuestConversion } from "../../../../appData/session/guest/browserGuestConversion";
+import { applyFinalizedGuestConversion, completePendingGuestConversion, guestSignInAttemptKey, isReadyForGuestAuth, probePendingGuestConversion, readAuthAttempt,
+  reconcileGuestConversionDrops, resumeGuestAfterCancelledSignIn, resumePendingGuestConversion, retireGuestCredential, verifyCancelledGuestSignIn, verifyRetiredGuestConversion } from "../../../../appData/session/guest/browserGuestConversion";
 import { readPendingGuestConversion, runWithBrowserGuestLock, subscribeToBrowserGuestChanges, type PendingGuestConversion } from "../../../../appData/session/guest/browserGuestStorage";
 import { captureGuestDemoCards, type GuestDemoCapture } from "../../../../appData/session/guest/demoCardCleanup";
 import type { GuestUpgradeSelection } from "../../../../apiContracts/guestAuth";
@@ -26,20 +26,34 @@ function canContinueAuth(pending: PendingGuestConversion | null): boolean {
   return pending !== null && pending.phase !== "draining" && pending.guestWorkspaceSyncedAndOutboxDrained;
 }
 
+function savedProgressPhase(): "loading" | "transfer" | "hydrate" {
+  const phase = readPendingGuestConversion()?.phase;
+  return phase === "completed" ? "hydrate" : phase === "completing" ? "transfer" : "loading";
+}
+
+// Ownership generation changes during cache installation, even if installation fails.
+function readConversionProgress(): string | null {
+  const pending = readPendingGuestConversion();
+  if (pending === null) return null;
+  return JSON.stringify([guestSignInAttemptKey(pending),
+    pending.phase, pending.destinationUserId, pending.selectionRequired, pending.completionFailureId, pending.result?.workspace.workspaceId]);
+}
+
 export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): ReactElement {
   const app = useAppData();
   const latest = useRef(app); latest.current = app;
   const { locale, t } = useI18n();
-  const [phase, setPhase] = useState<"loading" | "auth" | "choose" | "hydrate" | "error">("loading");
+  const [phase, setPhase] = useState<"loading" | "auth" | "choose" | "transfer" | "hydrate" | "error">(savedProgressPhase);
   const [workspaces, setWorkspaces] = useState<ReadonlyArray<WorkspaceSummary>>([]);
   const [isNamingWorkspace, setIsNamingWorkspace] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
   const [error, setError] = useState("");
   const running = useRef(false);
+  const lifetime = useRef<AbortController | null>(null);
   const bootstrapSettled = useRef(false);
   const [attempt, setAttempt] = useState(0);
-  const [sharedVersion, setSharedVersion] = useState(0);
-  const observedSharedVersion = useRef(0);
+  const progress = useSyncExternalStore(subscribeToBrowserGuestChanges, readConversionProgress);
+  const observedProgress = useRef(progress);
   const [probedAttempt, setProbedAttempt] = useState(readPendingGuestConversion);
   const authAttempt = phase === "auth" ? readAuthAttempt(probedAttempt) : null;
   const returnUrl = authAttempt === null ? null : guestStripeCheckoutReturnUrl(authAttempt.sourceUserId);
@@ -87,7 +101,7 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
       workspaceId: readPendingGuestConversion()?.result?.workspace.workspaceId ?? null, installationId: null, entityId: null });
   }
 
-  async function complete(selection: GuestUpgradeSelection): Promise<void> {
+  async function complete(selection: GuestUpgradeSelection, retryFailureId?: string): Promise<void> {
     if (destination.current === null) throw new Error("Verified conversion destination is unavailable.");
     const pending = readPendingGuestConversion();
     if (fresh.current && pending?.phase === "prepared" && !(selection.type === "existing" && selection.discardDemoOnly === true)) {
@@ -96,25 +110,60 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
       } catch (failure) { reportCleanupFailure(failure); }
     }
     fresh.current = false;
-    await completePendingGuestConversion(selection, destination.current);
+    const signal = lifetime.current?.signal;
+    if (signal === undefined || signal.aborted) return;
+    setPhase("transfer");
+    const result = await completePendingGuestConversion(selection, destination.current, signal, retryFailureId);
+    if (signal.aborted) return;
+    if (result === "selection_required") {
+      setPhase("loading");
+      await prepareAndContinue();
+      return;
+    }
+    if (result === "failed_in_another_tab") {
+      demo.current = null;
+      setError(t("app.syncFailed")); setPhase("error");
+      return;
+    }
     setPhase("hydrate");
     await latest.current.initialize();
   }
 
-  async function resume(): Promise<void> {
+  async function prepareAndContinue(retryFailureId?: string): Promise<void> {
+    const prepared = await resumePendingGuestConversion();
+    bindVerifiedDestination(prepared.destinationUserId);
+    if (prepared.mode === "bound" || prepared.pending.selection !== null) {
+      if (prepared.mode === "bound") fresh.current = false;
+      await complete(prepared.pending.selection ?? { type: "create_new" }, retryFailureId);
+    } else {
+      const visibleWorkspaces = (await listWorkspaces()).filter((workspace) => workspace.isVisible !== false);
+      if (prepared.pending.selectionRequired || visibleWorkspaces.length > 1) {
+        setWorkspaces(visibleWorkspaces);
+        setPhase("choose");
+      } else {
+        await complete(visibleWorkspaces.length === 0 ? { type: "create_new" } : { type: "existing", workspaceId: visibleWorkspaces[0].workspaceId });
+      }
+    }
+  }
+
+  async function resume(retryFailureId?: string): Promise<void> {
     if (running.current) return;
-    running.current = true; setError(""); setPhase("loading");
+    running.current = true; setError("");
     try {
+      setPhase(savedProgressPhase());
       if (!bootstrapSettled.current) {
         // Bootstrap owns the transport pause until its full initialization has settled.
         await latest.current.initialize();
         bootstrapSettled.current = true;
       }
+      if (lifetime.current?.signal.aborted) return;
       const probing = readPendingGuestConversion();
       const { probe, pending } = await probePendingGuestConversion();
+      if (lifetime.current?.signal.aborted) return;
       if (pending === null) {
         fresh.current = false; demo.current = null;
-        await verifyRetiredGuestConversion(destination.current);
+        if (probe.registeredSession.present) await verifyRetiredGuestConversion(destination.current);
+        else verifyCancelledGuestSignIn(probe);
         setPhase("hydrate");
         await latest.current.initialize();
         return;
@@ -131,21 +180,9 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
         await latest.current.initialize();
         return;
       }
-      const prepared = await resumePendingGuestConversion();
-      bindVerifiedDestination(prepared.session.userId);
-      if (prepared.mode === "bound" || prepared.pending.selection !== null) {
-        if (prepared.mode === "bound") fresh.current = false;
-        await complete(prepared.pending.selection ?? { type: "create_new" });
-      } else {
-        const visibleWorkspaces = (await listWorkspaces()).filter((workspace) => workspace.isVisible !== false);
-        if (prepared.pending.selectionRequired || visibleWorkspaces.length > 1) {
-          setWorkspaces(visibleWorkspaces);
-          setPhase("choose");
-        } else {
-          await complete(visibleWorkspaces.length === 0 ? { type: "create_new" } : { type: "existing", workspaceId: visibleWorkspaces[0].workspaceId });
-        }
-      }
+      await prepareAndContinue(retryFailureId);
     } catch (failure) {
+      if (lifetime.current?.signal.aborted) return;
       fresh.current = false; demo.current = null;
       reportUpgradeFailure(failure);
       setError(describeFailure(failure)); setPhase("error");
@@ -164,27 +201,40 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
       return consumeAcceptedSignIn();
     })().catch((): null => null);
   }, []);
-  useEffect(() => { void resume(); }, []);
-  useEffect(() => subscribeToBrowserGuestChanges(() => setSharedVersion((value) => value + 1)), []);
   useEffect(() => {
-    if (sharedVersion === observedSharedVersion.current || running.current || phase === "hydrate") return;
-    observedSharedVersion.current = sharedVersion;
+    const controller = new AbortController();
+    lifetime.current = controller;
+    void resume(probedAttempt?.completionFailureId);
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    if (progress === observedProgress.current || (running.current && phase !== "hydrate")) return;
+    observedProgress.current = progress;
+    if (phase === "hydrate") return;
     const pending = readPendingGuestConversion();
     // Another tab can replace an attempt without this tab seeing the intervening cancellation.
     if (pending === null || pending.phase === "completed"
+      || (pending.phase === "prepared" && phase === "auth" && readAuthAttempt(probedAttempt) === null)
+      || (pending.phase === "completing" && (phase === "auth" || phase === "choose"
+        || (phase === "error" && pending.completionFailureId === undefined)))
       || (pending.phase === "awaiting_auth" && readAuthAttempt(probedAttempt) === null)) void resume();
-  }, [sharedVersion, attempt, phase, probedAttempt]);
+  }, [progress, attempt, phase, probedAttempt]);
 
   useEffect(() => {
     const pending = readPendingGuestConversion();
-    if (phase === "hydrate" && !running.current && (app.sessionLoadState === "error" || app.sessionLoadState === "storage_unavailable")) {
-      demo.current = null; fresh.current = false;
-      setError(app.sessionErrorMessage); setPhase("error");
+    if (phase !== "hydrate" || running.current || app.sessionLoadState === "loading") return;
+    if (app.sessionLoadState === "guest_conversion" && pending?.phase === "completed") {
+      setProbedAttempt(pending);
+      setPhase("auth");
       return;
     }
-    if (phase !== "hydrate" || running.current || pending?.phase !== "completed" || pending.result === null
-      || pending.destinationUserId === null || app.sessionLoadState !== "ready" || !app.isSessionVerified || app.session?.userId !== pending.destinationUserId
-      || app.activeWorkspace?.workspaceId !== pending.result.workspace.workspaceId) return;
+    if (pending?.phase !== "completed" || pending.result === null || pending.destinationUserId === null
+      || app.sessionLoadState !== "ready" || !app.isSessionVerified || app.session?.userId !== pending.destinationUserId
+      || app.activeWorkspace?.workspaceId !== pending.result.workspace.workspaceId) {
+      demo.current = null; fresh.current = false;
+      setError(app.sessionErrorMessage || t("app.workspaceUnavailable")); setPhase("error");
+      return;
+    }
     const result = pending.result;
     const destinationUserId = pending.destinationUserId;
     running.current = true;
@@ -227,7 +277,10 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
     if (running.current) return;
     running.current = true; setPhase("loading"); setError("");
     try { await complete(selection); }
-    catch (failure) { demo.current = null; fresh.current = false; reportUpgradeFailure(failure); setError(describeFailure(failure)); setPhase("error"); }
+    catch (failure) {
+      if (lifetime.current?.signal.aborted) return;
+      demo.current = null; fresh.current = false; reportUpgradeFailure(failure); setError(describeFailure(failure)); setPhase("error");
+    }
     finally { running.current = false; setAttempt((value) => value + 1); }
   }
 
@@ -237,7 +290,7 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
       const pending = readAuthAttempt(authAttempt);
       if (!running.current && canContinueAuth(pending)
         && (pending?.phase !== "awaiting_auth" || isReadyForGuestAuth(pending, t("chatPanel.errors.currentChatDraftConflict")))) return;
-      setSharedVersion((value) => value + 1);
+      setAttempt((value) => value + 1);
     } catch (failure) {
       setError(describeFailure(failure));
     }
@@ -261,21 +314,21 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
           return true;
         });
       if (cancelled) await latest.current.initialize();
-      else setSharedVersion((value) => value + 1);
     }
     catch (failure) { setError(describeFailure(failure)); setPhase("error"); }
     finally { running.current = false; setAttempt((value) => value + 1); }
   }
 
-  const isSyncing = phase === "loading" || phase === "hydrate";
+  const stage = phase === "loading" ? savedProgressPhase() : phase;
+  const isSyncing = stage === "loading" || stage === "transfer" || stage === "hydrate";
   const panel = (
     <section className="panel state-panel guest-conversion-panel" aria-busy={isSyncing}>
       <h1 className="title">{isSyncing ? t("guest.accountSyncTitle") : t("guest.saveProgress")}</h1>
       {isSyncing ? <>
         <p className="subtitle">{t("guest.accountSyncDescription")}</p>
-        <p className="subtitle" role="status">
+        <p className="subtitle" role="status" data-stage={stage}>
           <span className="sign-out-link-spinner" aria-hidden="true" />
-          {t("app.syncing")}
+          {t(stage === "transfer" ? "guest.transferring" : stage === "hydrate" ? "loading.currentWorkspace" : "app.syncing")}
         </p>
       </> : null}
       {phase === "choose" ? <p className="subtitle">{t("guest.mergeExplanation")}</p> : null}
@@ -302,12 +355,12 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
       {phase === "auth" ? <div className="screen-actions">
         {authError === "" && canContinueAuth(authAttempt) ? <a className="primary-btn" data-testid="guest-continue-auth"
           href={buildLoginUrl(returnUrl ?? props.returnUrl, locale)} onClick={checkAuthLink} onAuxClick={checkAuthLink}>{t("guest.signIn")}</a> : null}
-        <button className="ghost-btn" type="button" data-testid="guest-cancel-auth" disabled={authAttempt === null}
+        <button className="ghost-btn" type="button" data-testid="guest-cancel-auth" disabled={authAttempt?.phase !== "awaiting_auth" && authAttempt?.phase !== "draining"}
           onClick={() => void cancel()}>{t("common.cancel")}</button>
       </div> : null}
       {visibleError === "" ? null : <p role="alert" className="error-banner" data-testid="guest-conversion-error">{visibleError}</p>}
       {phase === "error" ? <button type="button" className="primary-btn" data-testid="guest-conversion-retry"
-        onClick={() => void resume()}>{t("common.retry")}</button> : null}
+        onClick={() => void resume(readPendingGuestConversion()?.completionFailureId)}>{t("common.retry")}</button> : null}
     </section>
   );
 

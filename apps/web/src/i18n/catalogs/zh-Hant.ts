@@ -13,6 +13,7 @@ export const zhHantCatalog = {
     warning: "登入後就能在其他裝置上繼續使用。清除網站資料可能會讓你失去訪客存取權限。",
     accountSyncTitle: "帳號同步",
     accountSyncDescription: "正在這部裝置與你的帳號之間同步卡片和複習紀錄。",
+    transferring: "正在移轉你的學習進度...",
     mergeExplanation: "你的卡片和複習紀錄都會保留。請選擇帳號中現有的工作區，或建立新工作區。",
     aiSignIn: "登入以繼續使用 Nibomo AI。",
     aiTrialExhausted: "這項功能的訪客 AI 額度已用完。登入以繼續。",

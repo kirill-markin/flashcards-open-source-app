@@ -13,6 +13,7 @@ const ptPtCatalog: TranslationCatalog = {
     warning: "Inicie sessão para manter o acesso noutros dispositivos. Se limpar os dados do site, pode perder o acesso como visitante.",
     accountSyncTitle: "Sincronização da conta",
     accountSyncDescription: "Estamos a sincronizar os seus cartões e o histórico de revisões entre este dispositivo e a sua conta.",
+    transferring: "A transferir o seu progresso...",
     mergeExplanation: "Os seus cartões e o histórico de revisões serão mantidos. Escolha um espaço de trabalho na sua conta ou crie um novo.",
     aiSignIn: "Inicie sessão para continuar a usar a IA do Nibomo.",
     aiTrialExhausted: "Atingiu o limite de IA para visitantes. Inicie sessão para continuar.",

@@ -13,6 +13,7 @@ const idCatalog: TranslationCatalog = {
     warning: "Masuk agar tetap dapat mengakses di perangkat lain. Menghapus data situs dapat menghilangkan akses tamu.",
     accountSyncTitle: "Sinkronisasi akun",
     accountSyncDescription: "Kami sedang menyinkronkan kartu dan riwayat ulasan Anda antara perangkat ini dan akun Anda.",
+    transferring: "Mentransfer progres Anda...",
     mergeExplanation: "Kartu dan riwayat ulasan Anda akan tetap tersimpan. Pilih ruang kerja di akun atau buat yang baru.",
     aiSignIn: "Masuk untuk melanjutkan dengan Nibomo AI.",
     aiTrialExhausted: "Kuota AI tamu untuk fitur ini sudah habis. Masuk untuk melanjutkan.",

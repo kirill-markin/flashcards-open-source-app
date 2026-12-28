@@ -13,6 +13,7 @@ export const zhHansCatalog = {
     warning: "登录后即可在其他设备上继续访问。清除网站数据可能导致访客访问权限丢失。",
     accountSyncTitle: "账户同步",
     accountSyncDescription: "正在此设备和你的账户之间同步卡片和复习记录。",
+    transferring: "正在转移你的学习进度...",
     mergeExplanation: "你的卡片和复习记录将被保留。请选择账户中的工作区或新建工作区。",
     aiSignIn: "登录以继续使用 Nibomo AI。",
     aiTrialExhausted: "这项功能的访客 AI 额度已用完。登录以继续。",
