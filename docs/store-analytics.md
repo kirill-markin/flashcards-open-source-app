@@ -75,7 +75,9 @@ Set `GOOGLE_PLAY_REPORTS_CONFIG` with `workloadIdentityProvider`, `serviceAccoun
 
 ## Freshness
 
-Operational success means every source completed without an error; it does not guarantee complete historical coverage. A single failed run does not alert; the freshness alert reports two consecutive hours without a successful completion, including failed or missing runs and hard crashes.
+Operational success means every source completed without an error; it does not guarantee complete historical coverage. Freshness alarms report two consecutive hours without a successful completion, including failed or missing runs and hard crashes.
+
+Only the production store import alarm uses the last two completed UTC clock hours. A success in either hour prevents an alert. Failures and recoveries count after the hour closes.
 
 For each job, read its own log group for `store_analytics_import_completed` with `succeeded=0` or `1`, and its own `RunSucceeded` metric under `FlashcardsOpenSourceApp/StoreAnalyticsImport`, `FlashcardsOpenSourceApp/StoreSandboxImport`, `FlashcardsOpenSourceApp/AppleAdsImport` or `FlashcardsOpenSourceApp/GoogleBillingDiscovery`. Freshness alarms use the hourly maximum with missing hours filled as zero. For billing jobs and discovery, resolve current functions and inspect configuration/results as in [billing history](billing-history.md#invoke-after-deployment). For [Apple Ads](../apps/backend/src/entrypoints/scheduledJobs/lambda-apple-ads-import.ts), inspect `store_analytics_import_failed` and both receipts. In Sentry, inspect each job's actual environment; sandbox/discovery exception grouping is separate from production even for identical stacks. Historical events retain their original environments.
 

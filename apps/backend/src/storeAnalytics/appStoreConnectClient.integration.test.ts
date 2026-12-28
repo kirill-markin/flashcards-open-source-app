@@ -22,6 +22,7 @@ test("App Store Connect discovery and downloads honor source cancellation over r
   const retries: Array<AppStoreConnectRetry> = [];
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const counts = new Map<string, number>();
+  const recoveryAuthorizations = new Set<string>();
   const discoveryRequests: Array<string> = [];
   const pendingDiscoveryResponses = new Set<string>();
   let maximumDiscovery = 0;
@@ -36,10 +37,12 @@ test("App Store Connect discovery and downloads honor source cancellation over r
     requests.push(url.pathname + url.search);
     const count = (counts.get(url.pathname) ?? 0) + 1;
     counts.set(url.pathname, count);
+    const authorization = request.headers.authorization;
     if (url.pathname.startsWith("/segment/")) {
-      assert.equal(request.headers.authorization, undefined);
+      assert.ok(authorization === undefined);
     } else {
-      assert.match(request.headers.authorization ?? "", /^Bearer /);
+      assert.ok(authorization !== undefined && authorization.startsWith("Bearer "));
+      if (url.pathname.includes("401-recovery")) recoveryAuthorizations.add(authorization);
     }
     const discoveryApp = url.pathname.match(/^\/v1\/apps\/discovery-([^/]+)\/analyticsReportRequests$/);
     const discoveryReports = url.pathname.match(/^\/v1\/analyticsReportRequests\/(catalog|terminal|malformed|deadline|lock)-([ab])\/reports$/);
@@ -133,6 +136,11 @@ test("App Store Connect discovery and downloads honor source cancellation over r
       setImmediate(() => response.destroy());
       return;
     }
+    if (url.pathname.includes("401") && (!url.pathname.includes("recovery") || count === 1)) {
+      response.writeHead(url.pathname.includes("401-budget") && count < 3 ? 503 : 401);
+      response.end(`rejection ${count}`);
+      return;
+    }
     if (url.pathname.includes("retry") && (!url.pathname.includes("recovery") || count === 1)) {
       response.writeHead(url.pathname.includes("429") ? 429 : 503);
       response.end("provider busy");
@@ -201,14 +209,14 @@ test("App Store Connect discovery and downloads honor source cancellation over r
     });
 
     await t.test("deadline cancels headers, bodies, retry delay and incomplete discovery without another attempt", async () => {
-      for (const id of ["slow-headers", "slow-body", "retry-deadline", "partial"]) {
+      for (const id of ["slow-headers", "slow-body", "retry-deadline", "retry-401-deadline", "partial"]) {
         const before = requests.length;
         const retryCount = retries.length;
         const started = Date.now();
         await assert.rejects(client(started + 300, new AbortController().signal).listReportRequests(id), /deadline exceeded/);
         assert.ok(Date.now() - started < 1_500);
         assert.equal(requests.length - before, id === "partial" ? 2 : 1);
-        assert.equal(retries.length - retryCount, id === "retry-deadline" ? 1 : 0);
+        assert.equal(retries.length - retryCount, id.startsWith("retry-") ? 1 : 0);
       }
     });
 
@@ -251,6 +259,37 @@ test("App Store Connect discovery and downloads honor source cancellation over r
         label: "GET /v1/apps/retry-429-recovery/analyticsReportRequests?limit=200", attempt: 1, status: 429,
       });
       await assert.rejects(active.listReportRequests("terminal"), /HTTP 403: provider denied/);
+      assert.equal(counts.get("/v1/apps/terminal/analyticsReportRequests"), 1);
+    });
+
+    await t.test("metadata retries one 401 with fresh authorization and surfaces a second rejection", async () => {
+      const active = client(Date.now() + 8_000, new AbortController().signal);
+      const retryCount = retries.length;
+      assert.equal((await active.listReportRequests("401-recovery")).length, 1);
+      assert.equal(counts.get("/v1/apps/401-recovery/analyticsReportRequests"), 2);
+      assert.equal(recoveryAuthorizations.size, 2);
+      await assert.rejects(active.listReportRequests("401-persistent"), /HTTP 401: rejection 2/);
+      assert.equal(counts.get("/v1/apps/401-persistent/analyticsReportRequests"), 2);
+      assert.deepEqual(retries.slice(retryCount), [
+        { label: "GET /v1/apps/401-recovery/analyticsReportRequests?limit=200", attempt: 1, status: 401 },
+        { label: "GET /v1/apps/401-persistent/analyticsReportRequests?limit=200", attempt: 1, status: 401 },
+      ]);
+    });
+
+    await t.test("a metadata 401 cannot extend the shared attempt budget", async () => {
+      const active = client(Date.now() + 10_000, new AbortController().signal);
+      const retryCount = retries.length;
+      await assert.rejects(active.listReportRequests("401-budget"), /HTTP 401: rejection 3/);
+      assert.equal(counts.get("/v1/apps/401-budget/analyticsReportRequests"), 3);
+      assert.deepEqual(retries.slice(retryCount).map(({ status }) => status), [503, 503]);
+    });
+
+    await t.test("a pre-signed segment 401 is terminal without authorization", async () => {
+      const active = client(Date.now() + 5_000, new AbortController().signal);
+      const retryCount = retries.length;
+      await assert.rejects(active.downloadSegment(origin + "/segment/401", "local segment"), /local segment: HTTP 401: rejection 1/);
+      assert.equal(counts.get("/segment/401"), 1);
+      assert.equal(retries.length, retryCount);
     });
 
     await t.test("pre-signed segment bodies share the deadline and retry transport without authorization", async () => {

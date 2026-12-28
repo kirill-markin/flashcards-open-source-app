@@ -225,7 +225,7 @@ export class AppStoreConnectClient {
 
   /** `label` names the segment in errors; the pre-signed URL itself is never logged. */
   async downloadSegment(url: string, label: string): Promise<Buffer> {
-    return this.fetchWithRetry(url, {}, label, segmentTimeoutMs);
+    return this.fetchWithRetry(url, label, "segment");
   }
 
   private createToken(): string {
@@ -262,8 +262,7 @@ export class AppStoreConnectClient {
       visited.add(url.href);
 
       const label = `GET ${url.pathname}${url.search}`;
-      this.assertActive(label);
-      const body = await this.fetchWithRetry(url.href, { Authorization: `Bearer ${this.createToken()}` }, label, metadataTimeoutMs);
+      const body = await this.fetchWithRetry(url.href, label, "metadata");
       let json: unknown;
       try {
         json = JSON.parse(body.toString("utf8"));
@@ -289,12 +288,18 @@ export class AppStoreConnectClient {
 
   private async fetchWithRetry(
     url: string,
-    headers: Readonly<Record<string, string>>,
     label: string,
-    requestTimeoutMs: number,
+    kind: "metadata" | "segment",
   ): Promise<Buffer> {
+    const requestTimeoutMs = kind === "metadata" ? metadataTimeoutMs : segmentTimeoutMs;
+    let canRetryUnauthorized = kind === "metadata";
     for (let attempt = 1; ; attempt += 1) {
       this.assertActive(label);
+      const headers: Record<string, string> = {};
+      if (kind === "metadata") {
+        headers.Authorization = `Bearer ${this.createToken()}`;
+        this.assertActive(label);
+      }
       let response: Response;
       let body: Buffer;
       try {
@@ -316,9 +321,11 @@ export class AppStoreConnectClient {
       if (response.ok) {
         return body;
       }
-      if (attempt >= maxAttempts || !isRetryableStatus(response.status)) {
+      const retryUnauthorized = response.status === 401 && canRetryUnauthorized;
+      if (attempt >= maxAttempts || (!retryUnauthorized && !isRetryableStatus(response.status))) {
         throw new Error(`${label}: HTTP ${response.status}: ${body.toString("utf8").slice(0, 2_000)}`);
       }
+      if (retryUnauthorized) canRetryUnauthorized = false;
       await this.retryAfterDelay({ label, attempt, status: response.status });
     }
   }
