@@ -43,6 +43,13 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
             }
             return .noChanges
         }
+        let linkedWorkspace = CloudWorkspaceSummary(
+            workspaceId: "workspace-linked",
+            name: "Personal",
+            createdAt: "2026-04-01T00:00:00.000Z",
+            isSelected: true
+        )
+        let responseBody = try encoder.encode(["workspace": linkedWorkspace])
         GuestCloudAuthServiceTestURLProtocol.reset()
         GuestCloudAuthServiceTestURLProtocol.requestHandler = { request in
             let body = try guestCloudAuthServiceTestRequestBody(request: request)
@@ -72,18 +79,6 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
                     httpVersion: nil,
                     headerFields: nil
                 )
-            )
-            let responseBody = Data(
-                """
-                {
-                  "workspace": {
-                    "workspaceId": "workspace-linked",
-                    "name": "Personal",
-                    "createdAt": "2026-04-01T00:00:00.000Z",
-                    "isSelected": true
-                  }
-                }
-                """.utf8
             )
             return (response, responseBody)
         }
@@ -198,6 +193,18 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
         }
         XCTAssertTrue(try database.loadOutboxEntries(workspaceId: localWorkspace.workspaceId, limit: 1).isEmpty)
 
+        cloudSyncService.fetchCloudAccountHandler = { apiBaseUrl, bearerToken in
+            XCTAssertNil(userDefaults.data(forKey: pendingGuestUpgradeUserDefaultsKey))
+            XCTAssertNil(try guestCredentialStore.loadGuestSession())
+            XCTAssertEqual(linkContext.apiBaseUrl, apiBaseUrl)
+            XCTAssertEqual(linkContext.credentials.idToken, bearerToken)
+            return CloudAccountSnapshot(
+                userId: linkContext.userId,
+                email: linkContext.email,
+                workspaces: [linkedWorkspace],
+                preferences: linkContext.preferences
+            )
+        }
         allowBackendComplete.signal()
         try await upgradeTask.value
 
