@@ -683,7 +683,8 @@ struct CloudSignInSheet: View {
             if Task.isCancelled || isRequestCancellationError(error: error) {
                 self.store.cloudSignInAttempt.postAuthSyncState = nil
                 let attempt = self.store.cloudSignInAttempt
-                guard !attempt.isLoggingOut, !attempt.isCompleted, attempt.postAuthFailureState == nil,
+                guard !attempt.isLoggingOut, !attempt.isCompleted,
+                      attempt.postAuthFailureState == nil || attempt.postAuthFailureState?.kind == .interruptedGuestPreparation,
                       let upgrade = attempt.guestUpgrade, upgrade.operation == syncState.operation,
                       upgrade.checkpoint.requiresCompletion else { return }
                 do {
