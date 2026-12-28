@@ -864,6 +864,7 @@ class AppGraph(
         aiChatRepository = aiChatRepository,
         cloudPreferencesStore = cloudPreferencesStore
     )
+    val guestTransferStage = cloudPreferencesStore.guestTransferStage
     val startupState: StateFlow<AppStartupState> = startupStateMutable.asStateFlow()
 
     init {

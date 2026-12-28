@@ -5,6 +5,9 @@
     <string name="top_level_progress">Progresso</string>
     <string name="top_level_library">Biblioteca</string>
     <string name="top_level_settings">Definições</string>
+    <string name="guest_transfer_syncing">A sincronizar as alterações feitas como convidado…</string>
+    <string name="guest_transfer_transferring">A transferir os dados de convidado para a sua conta…</string>
+    <string name="guest_transfer_loading">A carregar o seu espaço de trabalho…</string>
     <string name="startup_error_title">Falha no arranque</string>
     <string name="startup_error_message">O Nibomo não conseguiu concluir o arranque. Tente novamente ou abra os detalhes técnicos se o apoio os pedir.</string>
     <string name="startup_error_retry">Tentar novamente</string>

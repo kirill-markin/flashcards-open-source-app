@@ -5,6 +5,9 @@
     <string name="top_level_progress">進度</string>
     <string name="top_level_library">資料庫</string>
     <string name="top_level_settings">設定</string>
+    <string name="guest_transfer_syncing">正在同步訪客模式下的變更…</string>
+    <string name="guest_transfer_transferring">正在將訪客資料轉移到您的帳號…</string>
+    <string name="guest_transfer_loading">正在載入您的工作區…</string>
     <string name="startup_error_title">啟動失敗</string>
     <string name="startup_error_message">Nibomo 無法完成啟動。請重試。如果客服需要，請開啟技術詳細資料。</string>
     <string name="startup_error_retry">重新啟動</string>

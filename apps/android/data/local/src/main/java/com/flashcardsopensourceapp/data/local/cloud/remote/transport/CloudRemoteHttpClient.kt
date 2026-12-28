@@ -40,7 +40,11 @@ internal enum class CloudHttpMethod(
     PATCH(requestMethod = "PATCH")
 }
 
-internal data class CloudJsonHttpResponse(val body: JSONObject, val deviceAheadMillis: Long?)
+internal data class CloudJsonHttpResponse(
+    val body: JSONObject,
+    val deviceAheadMillis: Long?,
+    val statusCode: Int
+)
 
 internal data class CloudBinaryHttpResponse(
     val bodyBytes: ByteArray,
@@ -459,7 +463,9 @@ internal class CloudJsonHttpClient(
                             val json = if (responseBody.isBlank()) JSONObject() else JSONObject(responseBody)
                             val serverDate = response.headers.getDate("Date")
                             successfulResponse = CloudJsonHttpResponse(
-                                json, serverDate?.let { response.receivedResponseAtMillis - it.time }
+                                body = json,
+                                deviceAheadMillis = serverDate?.let { response.receivedResponseAtMillis - it.time },
+                                statusCode = statusCode
                             )
                         } catch (error: JSONException) {
                             if (isExpectedCloudHealthValidationFailure(path = path, method = method.requestMethod)) {

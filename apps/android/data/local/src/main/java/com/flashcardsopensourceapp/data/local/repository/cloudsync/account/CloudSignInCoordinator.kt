@@ -16,6 +16,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestTransferStage
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradePreparation
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEmailSession
@@ -320,6 +321,7 @@ internal class CloudSignInCoordinator(
     private suspend fun continueGuestUpgradePreparation(pending: PendingGuestUpgradePreparation): CloudWorkspaceLinkContext {
         requireGuestUpgradePreparationSource(pending, database, preferencesStore, guestSessionStore)
         try {
+            if (!pending.readyToPrepare) preferencesStore.activeGuestTransfer.value = CloudGuestTransferStage.SYNCING_GUEST
             return prepareGuestUpgrade(pending)
         } catch (error: Exception) {
             // The durable ready flag is set before prepare can leave the device.
@@ -356,6 +358,8 @@ internal class CloudSignInCoordinator(
                 resetCoordinator.preserveUnverifiedGuestTransfer(guest, unconfirmed, syncLocalStore)
             }
             throw BoundCloudAccountDeletedException(error)
+        } finally {
+            preferencesStore.activeGuestTransfer.value = null
         }
     }
 

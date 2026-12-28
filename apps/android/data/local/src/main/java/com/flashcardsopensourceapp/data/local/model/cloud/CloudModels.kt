@@ -70,6 +70,12 @@ enum class CloudGuestUpgradeMode {
     MERGE_REQUIRED
 }
 
+enum class CloudGuestTransferStage {
+    SYNCING_GUEST,
+    TRANSFERRING,
+    LOADING_WORKSPACE
+}
+
 data class CloudGuestUpgradePreparation(
     val mode: CloudGuestUpgradeMode,
     val demoOnlyDestinationWorkspaceId: String?
