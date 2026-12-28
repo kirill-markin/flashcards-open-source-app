@@ -45,7 +45,10 @@ const msCatalog: TranslationCatalog = {
     changedSetting: "Tetapan diubah untuk pratonton",
   },
   paywall: {
-    notesHeading: "Hasilkan lebih banyak kad daripada nota anda",
+    notesHeading: "Tukar nota kepada kad imbas dengan AI",
+    savePercent: "Jimat {{percent}}",
+    trialStart: "7 hari percuma. Kaedah pembayaran diperlukan.",
+    trialCancel: "Anggaran caj pertama. Batalkan sebelum percubaan tamat untuk mengelakkan caj.",
     nextLectureHeading: "Jadikan kuliah seterusnya sebagai kad",
     continueChatHeading: "Sambung dari tempat anda berhenti",
     lifetimeStyles: "Gaya seumur hidup",

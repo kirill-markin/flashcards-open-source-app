@@ -45,7 +45,10 @@ export const jaCatalog = {
     changedSetting: "プレビュー中に変更した設定",
   },
   paywall: {
-    notesHeading: "ノートからもっと多くのカードを作成",
+    notesHeading: "AIでノートを単語カードに",
+    savePercent: "{{percent}}お得",
+    trialStart: "7日間無料。お支払い方法の登録が必要です。",
+    trialCancel: "初回請求予定日です。無料体験の終了前に解約すると料金はかかりません。",
     nextLectureHeading: "次の講義もカードにしよう",
     continueChatHeading: "前回の続きから再開",
     lifetimeStyles: "スタイルを永久に利用",

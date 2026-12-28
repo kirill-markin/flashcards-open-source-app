@@ -45,7 +45,10 @@ const mrCatalog: TranslationCatalog = {
     changedSetting: "पूर्वावलोकनासाठी हे सेटिंग बदलले आहे",
   },
   paywall: {
-    notesHeading: "तुमच्या नोंदींमधून आणखी कार्ड तयार करा",
+    notesHeading: "AI वापरून नोट्समधून फ्लॅशकार्ड तयार करा",
+    savePercent: "{{percent}} वाचवा",
+    trialStart: "७ दिवस मोफत. पेमेंटची पद्धत आवश्यक आहे.",
+    trialCancel: "पहिल्या शुल्काची अंदाजित तारीख. शुल्क टाळण्यासाठी चाचणी कालावधी संपण्यापूर्वी रद्द करा.",
     nextLectureHeading: "पुढच्या व्याख्यानावर आधारित कार्ड तयार करा",
     continueChatHeading: "जिथे थांबलात तिथून पुढे सुरू ठेवा",
     lifetimeStyles: "सर्व शैली कायमच्या",

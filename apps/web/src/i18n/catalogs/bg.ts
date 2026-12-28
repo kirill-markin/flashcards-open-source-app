@@ -45,7 +45,10 @@ const bgCatalog: TranslationCatalog = {
     changedSetting: "Настройката е променена за прегледа",
   },
   paywall: {
-    notesHeading: "Създайте повече карти от записките си",
+    notesHeading: "Превърнете записките си в карти с ИИ",
+    savePercent: "Спестете {{percent}}",
+    trialStart: "7 дни безплатно. Нужен е начин на плащане.",
+    trialCancel: "Очаквано първо плащане. Откажете се преди края на пробния период, за да го избегнете.",
     nextLectureHeading: "Превърнете следващата лекция в карти",
     continueChatHeading: "Продължете оттам, докъдето стигнахте",
     lifetimeStyles: "Стилове завинаги",

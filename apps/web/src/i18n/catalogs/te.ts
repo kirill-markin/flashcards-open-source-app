@@ -45,7 +45,10 @@ const teCatalog: TranslationCatalog = {
     changedSetting: "ప్రివ్యూ కోసం ఈ సెట్టింగ్ మార్చారు",
   },
   paywall: {
-    notesHeading: "మీ నోట్స్‌ నుంచి మరిన్ని కార్డులు తయారు చేయండి",
+    notesHeading: "AIతో నోట్స్‌ను ఫ్లాష్‌కార్డులుగా మార్చండి",
+    savePercent: "{{percent}} ఆదా",
+    trialStart: "7 రోజులు ఉచితం. చెల్లింపు పద్ధతి అవసరం.",
+    trialCancel: "మొదటి చెల్లింపు అంచనా తేదీ. ఛార్జీని నివారించడానికి ట్రయల్ ముగిసేలోపు రద్దు చేయండి.",
     nextLectureHeading: "తర్వాతి పాఠాన్ని కార్డులుగా మార్చండి",
     continueChatHeading: "ఆపిన చోటు నుంచి కొనసాగించండి",
     lifetimeStyles: "శాశ్వతంగా అన్ని శైలులు",

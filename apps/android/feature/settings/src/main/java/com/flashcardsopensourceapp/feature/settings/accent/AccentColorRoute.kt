@@ -57,9 +57,9 @@ import com.flashcardsopensourceapp.feature.settings.stylePreviewItem
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private data class AccentPreset(val color: String, @param:StringRes val label: Int)
+data class AccentPreset(val color: String, @param:StringRes val label: Int)
 
-private val accentPresets: List<AccentPreset> = listOf(
+val accentPresets: List<AccentPreset> = listOf(
     AccentPreset(defaultAccentColor, R.string.settings_accent_default),
     AccentPreset("#4D8DFF", R.string.settings_accent_blue),
     AccentPreset("#A78BFA", R.string.settings_accent_purple),

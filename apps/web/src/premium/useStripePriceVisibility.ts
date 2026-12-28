@@ -1,6 +1,7 @@
 import { useLayoutEffect, type RefObject } from "react";
-import type { StripeProduct } from "../apiContracts/stripeBilling";
+import type { PremiumPeriod, StripeProduct } from "../apiContracts/stripeBilling";
 import { useAppData } from "../appData";
+import { comparablePeriodPrices, isPeriodVerified } from "./StripePeriods";
 import { useStripeBilling, type DisplayedStripePrice, type StripeBilling } from "./useStripeBilling";
 
 type PriceVisibility = NonNullable<StripeBilling["selection"]>["setPriceVisible"];
@@ -12,9 +13,14 @@ function canSeePrices(root: HTMLElement, product: StripeProduct | undefined): bo
   return product === undefined ? modals.length === 0 : dialog !== null && modals.length === 1 && modals[0] === dialog;
 }
 
-function isCurrentAmount(node: Element, verified: StripeBilling["verifiedPrices"], blockers: Set<Element>): boolean {
-  const frozen = node.closest("[data-price-source]")?.getAttribute("data-price-source") === "resume";
-  if (frozen ? !verified.reservation : verified.offer !== "all" && verified.offer !== node.getAttribute("data-paywall-price")) return false;
+function isCurrentAmount(node: Element, billing: StripeBilling, blockers: Set<Element>): boolean {
+  const verified = billing.verifiedPrices;
+  if (node.closest("[data-price-source]")?.getAttribute("data-price-source") === "resume") {
+    if (!verified.reservation) return false;
+  } else if (node.getAttribute("data-paywall-price") === "premium") {
+    const period = node.getAttribute("data-paywall-period");
+    if ((period !== "annual" && period !== "monthly") || !isPeriodVerified(billing, period)) return false;
+  } else if (verified.offer !== "all" && verified.offer !== "styles") return false;
   if (node.closest('[hidden], [inert], [aria-hidden="true"], [data-unverified-price]') !== null
     || node.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
   if (typeof document.elementFromPoint === "function") {
@@ -29,24 +35,27 @@ function isCurrentAmount(node: Element, verified: StripeBilling["verifiedPrices"
   return expiry == null || Date.parse(expiry) > Date.now();
 }
 
-function displayedPrice(visible: Element): DisplayedStripePrice {
-  // A short viewport may only show the unselected row. Report the actual choice for this offer.
+function displayedPrice(visible: Element, billing: StripeBilling): DisplayedStripePrice {
   const selector = visible.closest("[data-selected-period]");
   const period = selector?.getAttribute("data-selected-period") ?? visible.getAttribute("data-paywall-period");
   if (period !== "annual" && period !== "monthly") return { product: "styles", trialEligible: null };
-  // Only combine prices in the same selector. A frozen reservation can have different terms.
-  const amount = (value: string): Element | null => visible.getAttribute("data-paywall-period") === value
-    ? visible : selector?.querySelector(`[data-paywall-period="${value}"]`) ?? null;
+  // A short viewport may show only the unselected row. Its verification cannot establish the other price.
+  const comparable = billing.verifiedPrices.offer === "all" && comparablePeriodPrices(billing.offer);
+  const amount = (value: PremiumPeriod): Element | null => {
+    if (visible.getAttribute("data-paywall-period") === value) return visible;
+    return comparable ? selector?.querySelector(`[data-paywall-period="${value}"]`) ?? null : null;
+  };
   const selected = amount(period);
   const trial = selected?.getAttribute("data-paywall-trial");
   const priceCurrency = (selected ?? visible).getAttribute("data-paywall-currency")?.toUpperCase();
-  const micros = (value: string): number | undefined => {
+  const micros = (value: PremiumPeriod): number | undefined => {
     const node = amount(value);
     if (node == null || node.getAttribute("data-paywall-currency")?.toUpperCase() !== priceCurrency) return undefined;
     return Number(node.getAttribute("data-paywall-amount")) * 10_000;
   };
   return {
-    product: "premium", period, trialEligible: trial === "true" || trial === "false" ? trial === "true" : null,
+    product: "premium", period: selected === null ? undefined : period,
+    trialEligible: trial === "true" || trial === "false" ? trial === "true" : null,
     monthlyPriceMicros: micros("monthly"), annualPriceMicros: micros("annual"), priceCurrency,
   };
 }
@@ -77,12 +86,12 @@ export function useStripePriceVisibility(
     const reportAmounts = (): void => {
       blockers.clear();
       const amounts = [...visible].filter((node) => root.contains(node) && node.matches(selector)
-        && isCurrentAmount(node, billing.verifiedPrices, blockers));
+        && isCurrentAmount(node, billing, blockers));
       const selected = amounts.filter((node) => product === undefined || node.getAttribute("data-paywall-price") === product);
       const amount = selected.find((node) => node.closest('[data-selected="true"]') !== null)
         ?? selected.find((node) => node.hasAttribute("data-paywall-trial")) ?? selected[0] ?? amounts[0];
       if (amount === undefined) return report(false);
-      report(true, displayedPrice(amount));
+      report(true, displayedPrice(amount, billing));
     };
     const observe = (): void => {
       stop();

@@ -4,14 +4,14 @@ func accentColorSettingsTitle() -> String {
     aiSettingsLocalized("settings.accentColor.title", "Accent color")
 }
 
-private struct AccentColorPreset: Identifiable {
+struct AccentColorPreset: Identifiable {
     let name: String
     let color: AccountAccentColor
 
     var id: String { self.color.hex }
 }
 
-private func accentColorPresets() -> [AccentColorPreset] {
+func accentColorPresets() -> [AccentColorPreset] {
     [
         AccentColorPreset(name: aiSettingsLocalized("settings.accentColor.default", "Default"), color: .defaultColor),
         AccentColorPreset(name: aiSettingsLocalized("settings.accentColor.blue", "Blue"), color: AccountAccentColor(rgb: 0x4D8DFF)),

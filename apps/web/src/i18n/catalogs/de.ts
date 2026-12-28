@@ -45,7 +45,10 @@ const deCatalog: TranslationCatalog = {
     changedSetting: "Für die Vorschau geänderte Einstellung",
   },
   paywall: {
-    notesHeading: "Erstelle mehr Karten aus deinen Notizen",
+    notesHeading: "Mit KI aus Notizen Karteikarten machen",
+    savePercent: "{{percent}} sparen",
+    trialStart: "7 Tage kostenlos. Zahlungsmethode erforderlich.",
+    trialCancel: "Voraussichtliche erste Zahlung. Kündige vor Ablauf der Testphase, um sie zu vermeiden.",
     nextLectureHeading: "Erstelle Karten zur nächsten Vorlesung",
     continueChatHeading: "Mach da weiter, wo du aufgehört hast",
     lifetimeStyles: "Designs für immer",

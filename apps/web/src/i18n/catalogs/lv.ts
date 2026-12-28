@@ -45,7 +45,10 @@ const lvCatalog: TranslationCatalog = {
     changedSetting: "Priekšskatījumam mainīts iestatījums",
   },
   paywall: {
-    notesHeading: "Izveidojiet vairāk kartīšu no savām piezīmēm",
+    notesHeading: "Pārvērtiet piezīmes kartītēs ar MI",
+    savePercent: "Ietaupiet {{percent}}",
+    trialStart: "7 dienas bez maksas. Jānorāda maksājuma veids.",
+    trialCancel: "Paredzamais pirmais maksājums. Lai no tā izvairītos, atceliet pirms izmēģinājuma perioda beigām.",
     nextLectureHeading: "Pārvērtiet nākamo lekciju kartītēs",
     continueChatHeading: "Turpiniet no vietas, kur apstājāties",
     lifetimeStyles: "Stili uz visiem laikiem",

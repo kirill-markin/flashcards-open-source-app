@@ -1,0 +1,16 @@
+<svg viewBox="0 0 310 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<linearGradient id="pap" x2=".8" y2="1"><stop stop-color="#fffdf3"/><stop offset="1" stop-color="#e9ddc9"/></linearGradient>
+<linearGradient id="or" x2=".6" y2="1"><stop stop-color="#ffab51"/><stop offset=".6" stop-color="#ff741e"/><stop offset="1" stop-color="#e24809"/></linearGradient>
+<radialGradient id="fruit" cx=".28" cy=".22" r=".88"><stop stop-color="#ffc552"/><stop offset=".56" stop-color="#ff7a0a"/><stop offset="1" stop-color="#ce3b00"/></radialGradient>
+<filter id="grain"><feTurbulence baseFrequency=".67" numOctaves="3" seed="3" type="fractalNoise"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+<filter id="shadow" x="-60%" y="-70%" width="220%" height="270%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-opacity=".32"/></filter>
+<path id="spark" d="M0 -10 Q1 -1 8 0 Q1 1 0 10 Q-1 1 -8 0 Q-1 -1 0 -10" />
+</defs>
+<ellipse cx="149" cy="74" rx="136" ry="38" fill="none" stroke="#fd9b5b" stroke-opacity=".38" stroke-width=".8" transform="rotate(-16 149 74)"/>
+<use href="#spark" transform="translate(38 46)" fill="#ff8638"/><use href="#spark" transform="translate(266 74) scale(.8)" fill="#ffd7a4"/><use href="#spark" transform="translate(265 93) scale(.4)" fill="#ff803b"/><circle cx="245" cy="22" r="2" fill="#ff9d5a"/><circle cx="26" cy="94" r="2.2" fill="#ffa573"/>
+<g transform="rotate(-12 114 66)" filter="url(#shadow)"><rect x="64" y="12" width="100" height="116" rx="15" fill="url(#pap)"/><rect x="64" y="12" width="100" height="116" rx="15" filter="url(#grain)" opacity=".18"/>
+<ellipse cx="112" cy="91" rx="23" ry="3" fill="#6e3215" opacity=".14"/><circle cx="111" cy="65" r="26" fill="url(#fruit)"/><circle cx="111" cy="65" r="26" filter="url(#grain)" opacity=".35" style="mix-blend-mode:multiply"/><path d="M110 42q-1-12 6-16" stroke="#482f16" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M111 39Q88 43 84 23Q106 22 111 39" fill="#27804a"/><path d="M113 35Q119 18 138 27Q129 42 113 35" fill="#154f34"/><path d="M89 26l20 12m6-4 18-7" stroke="#d3da78" stroke-width=".9" opacity=".7"/><text x="103" y="111" text-anchor="middle" fill="#362315" font-size="12" font-weight="650">la naranja</text></g>
+<g class="orangeCard"><g transform="translate(11 0) rotate(10 190 82)" filter="url(#shadow)"><rect x="140" y="25" width="100" height="114" rx="15" fill="url(#or)" stroke="#ffac66" stroke-width=".7"/><rect x="140" y="25" width="100" height="114" rx="15" filter="url(#grain)" opacity=".28" style="mix-blend-mode:soft-light"/>
+<g fill="#331b0b"><text x="190" y="87" text-anchor="middle" font-family="Georgia,serif" font-size="23" font-weight="bold" letter-spacing="-1">orange</text><text x="154" y="44" font-size="9" font-weight="700">EN</text></g>
+<path d="M208 118h10l-4 -4m4 4-4 4" fill="none" stroke="#4d240c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g></g></svg>

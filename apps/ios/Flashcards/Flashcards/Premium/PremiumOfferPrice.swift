@@ -92,15 +92,20 @@ struct PremiumOfferPrices {
 
 struct PremiumPriceComparison: Equatable {
     let equivalent: String
-    let savings: String?
+    private let annual: Decimal
+    private let monthly: Decimal?
+
+    var savings: String? {
+        guard let monthly, monthly * 12 > self.annual else { return nil }
+        let fraction = 1 - self.annual / (monthly * 12)
+        guard fraction > 0.005, fraction < 0.995 else { return nil }
+        return PremiumCopy.annualSavings(fraction.formatted(.percent.precision(.fractionLength(0))))
+    }
 
     init(annual: Decimal, monthly: Decimal?, format: Decimal.FormatStyle.Currency) {
         self.equivalent = PremiumCopy.monthlyEquivalent((annual / 12).formatted(format))
-        if let monthly, monthly * 12 > annual {
-            self.savings = PremiumCopy.annualSavings((monthly * 12 - annual).formatted(format))
-        } else {
-            self.savings = nil
-        }
+        self.annual = annual
+        self.monthly = monthly
     }
 }
 
@@ -108,10 +113,12 @@ struct PremiumPriceText: Equatable {
     let price: String
     let terms: String
     let action: String
+    let annualFirstCharge: String?
 
     init(styles displayPrice: String) {
-        self.price = PremiumCopy.chargeToday(displayPrice: displayPrice)
-        self.terms = PremiumCopy.stylesTerms
+        self.price = aiSettingsLocalizedFormat("premium.styles.once", "%@ once", displayPrice)
+        self.annualFirstCharge = nil
+        self.terms = PremiumCopy.chargeToday(displayPrice: displayPrice) + " " + PremiumCopy.stylesTerms
         self.action = PremiumCopy.buyStyles(displayPrice: displayPrice)
     }
 
@@ -120,12 +127,17 @@ struct PremiumPriceText: Equatable {
             ? PremiumCopy.annualPrice(displayPrice: displayPrice)
             : PremiumCopy.monthlyPrice(displayPrice: displayPrice)
         if let firstCharge {
-            let duration = Duration.seconds(7 * 86400).formatted(.units(allowed: [.days], width: .wide))
-            self.terms = period == .annual
-                ? PremiumCopy.annualTrialTerms(duration: duration, displayPrice: displayPrice, firstChargeDate: firstCharge)
-                : PremiumCopy.trialTerms(duration: duration, displayPrice: displayPrice, firstChargeDate: firstCharge)
+            if period == .annual {
+                self.terms = aiSettingsLocalized("premium.apple.trialToday", "Today · 7 days free")
+                self.annualFirstCharge = firstCharge.formatted(date: .abbreviated, time: .omitted) + " · " + self.price
+            } else {
+                let duration = Duration.seconds(7 * 86400).formatted(.units(allowed: [.days], width: .wide))
+                self.terms = PremiumCopy.trialTerms(duration: duration, displayPrice: displayPrice, firstChargeDate: firstCharge)
+                self.annualFirstCharge = nil
+            }
             self.action = aiSettingsLocalized("premium.offer.startSevenDayTrial", "Start 7-day free trial")
         } else {
+            self.annualFirstCharge = nil
             self.terms = PremiumCopy.chargeToday(displayPrice: displayPrice)
             self.action = aiSettingsLocalizedFormat("premium.offer.subscribeWithPrice", "Subscribe — %@", displayPrice)
         }

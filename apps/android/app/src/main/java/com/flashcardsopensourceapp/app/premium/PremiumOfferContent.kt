@@ -1,98 +1,112 @@
 package com.flashcardsopensourceapp.app.premium
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.toColorInt
 import com.flashcardsopensourceapp.app.R
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsStyleEntryPoint
-import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
-import com.flashcardsopensourceapp.core.ui.theme.FlashcardsTheme
-import com.flashcardsopensourceapp.core.ui.theme.displayedAccentColor
+import com.flashcardsopensourceapp.core.ui.theme.FlashcardsOrange
 import com.flashcardsopensourceapp.data.local.appicon.AppIcon
-import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
-import com.flashcardsopensourceapp.feature.cards.R as CardsR
+import com.flashcardsopensourceapp.data.local.cloud.remote.billing.GooglePlayProduct
+import com.flashcardsopensourceapp.feature.ai.R as AiR
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.feature.settings.accent.accentTextColorLabel
-import com.flashcardsopensourceapp.feature.settings.theme.ThemeChoice
-import com.flashcardsopensourceapp.feature.settings.theme.savedThemeChoice
 import com.flashcardsopensourceapp.feature.settings.theme.themeChoiceLabel
-import java.text.NumberFormat
 
 @Composable
-internal fun PremiumOfferHeading(reason: PremiumReason) {
-    val title = when {
-        reason.paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LIMIT -> R.string.premium_chat_heading
-        reason is PremiumReason.Feature -> SettingsR.string.settings_style_preview_keep
-        reason.paywallEntryPoint == AnalyticsPaywallEntryPoint.CHAT_RESULT -> R.string.premium_next_lecture_heading
-        else -> R.string.premium_notes_heading
+internal fun offerAccent(): Color {
+    val colors = MaterialTheme.colorScheme
+    val surface = colors.surface.toArgb()
+    val accent = colors.primary.toArgb()
+    if (ColorUtils.calculateContrast(accent, surface) >= 4.5) return colors.primary
+    val shaded = ColorUtils.blendARGB(accent, colors.onSurface.toArgb(), 0.35f)
+    return if (ColorUtils.calculateContrast(shaded, surface) >= 4.5) Color(shaded) else colors.onSurface
+}
+
+@Composable
+internal fun PremiumOfferIntro(reason: PremiumReason, products: List<GooglePlayProduct>, usage: PremiumUsage) {
+    val limit = reason.paywallEntryPoint == AnalyticsPaywallEntryPoint.AI_LIMIT
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (!limit) {
+            Image(
+                painterResource(R.drawable.premium_cards), contentDescription = null,
+                modifier = Modifier.fillMaxWidth().height(150.dp).testTag("premium_example_card")
+                    .background(Brush.radialGradient(listOf(FlashcardsOrange.copy(alpha = 0.14f), Color.Transparent)))
+            )
+        }
+        OfferHeading(stringResource(when (reason.paywallEntryPoint) {
+            AnalyticsPaywallEntryPoint.AI_LIMIT -> R.string.premium_chat_heading
+            AnalyticsPaywallEntryPoint.CHAT_RESULT -> R.string.premium_next_lecture_heading
+            else -> R.string.premium_notes_heading
+        }))
+        if (GooglePlayProduct.PREMIUM in products) {
+            if (usage.status == null) {
+                PremiumUsageLoading(usage)
+            } else {
+                val count = usage.status.premiumAiMonthlyMessages
+                val allowance = if (count != null) pluralStringResource(AiR.plurals.ai_premium_monthly_messages, count, count)
+                    else stringResource(R.string.premium_ai_unlimited)
+                val benefit = if (GooglePlayProduct.STYLES in products) {
+                    allowance + "\n" + stringResource(R.string.premium_styles_included)
+                } else allowance
+                Text(
+                    benefit, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("premium_ai_allowance")
+                )
+            }
+        }
     }
+}
+
+@Composable
+internal fun OfferHeading(title: String) {
     Text(
-        text = stringResource(title),
-        style = MaterialTheme.typography.headlineSmall,
-        modifier = Modifier.testTag("premium_heading").semantics { heading() }
+        title, textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, lineBreak = LineBreak.Heading),
+        modifier = Modifier.fillMaxWidth().testTag("premium_heading").semantics { heading() }
     )
 }
 
 @Composable
-internal fun PremiumExample(selection: StyleSelection?, preferences: AccountPreferences?) {
-    if (selection == null) {
-        ExampleCard()
-        return
-    }
-    if (preferences == null) {
-        CircularProgressIndicator()
-        return
-    }
-    val changed = selection.changed
-    val theme = if (AnalyticsStyleEntryPoint.THEME in changed) selection.theme else savedThemeChoice(preferences)
-    val color = if (AnalyticsStyleEntryPoint.ACCENT_COLOR in changed) selection.accentColor else preferences.accentColor
-    val textColor = if (AnalyticsStyleEntryPoint.ACCENT_TEXT_COLOR in changed) selection.accentTextColor else preferences.accentTextColor
-    val appearance = when (theme) {
-        ThemeChoice.DARK -> FlashcardsAppearance.DARK
-        ThemeChoice.LIGHT -> FlashcardsAppearance.LIGHT
-        ThemeChoice.SYSTEM -> if (isSystemInDarkTheme()) FlashcardsAppearance.DARK else FlashcardsAppearance.LIGHT
-    }
-    val accent = displayedAccentColor(Color(color.toColorInt()), appearance)
-    val overrideArgb = textColor.overrideArgb
-    FlashcardsTheme(
-        appearance = appearance,
-        accentColor = accent,
-        accentTextOverrideArgb = overrideArgb
+internal fun StyleSummary(selection: StyleSelection) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth().testTag("premium_style_selection")
     ) {
-        ExampleCard()
-    }
-    if (overrideArgb != null && ColorUtils.calculateContrast(overrideArgb, accent.toArgb()) < 4.5) {
-        Text(stringResource(SettingsR.string.settings_accent_text_warning), color = MaterialTheme.colorScheme.error)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("premium_style_selection")) {
-        changed.forEach { change ->
+        selection.changed.forEach { change ->
             when (change) {
                 AnalyticsStyleEntryPoint.THEME -> StyleValue(
                     stringResource(SettingsR.string.settings_theme_title), stringResource(themeChoiceLabel(selection.theme))
@@ -130,27 +144,4 @@ internal fun PremiumExample(selection: StyleSelection?, preferences: AccountPref
 @Composable
 private fun StyleValue(label: String, value: String) {
     Text("$label · $value", style = MaterialTheme.typography.bodyMedium)
-}
-
-@Composable
-private fun ExampleCard() {
-    val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
-    Card(modifier = Modifier.fillMaxWidth().testTag("premium_example_card")) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(CardsR.string.cards_front_title), style = MaterialTheme.typography.labelMedium)
-            Text(
-                "√(${numbers.format(3)}² + ${numbers.format(4)}²) = ?",
-                style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr)
-            )
-            Text(stringResource(CardsR.string.cards_back_title), style = MaterialTheme.typography.labelMedium)
-            Surface(
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = MaterialTheme.shapes.small
-            ) {
-                Text(numbers.format(5), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.titleMedium)
-            }
-        }
-    }
 }

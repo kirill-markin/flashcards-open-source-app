@@ -963,8 +963,8 @@
 "settings.appIcon.premiumNote" = "Az alkalmazásikon módosítása a Premium része. A mentett ikon visszatér, amikor a Premium aktív.";
 "settings.appIcon.systemAlertNote" = "Az iOS minden ikonváltást egy figyelmeztetéssel erősít meg.";
 
-"premium.apple.monthlyProduct" = "%@ · Havi";
-"premium.apple.annualProduct" = "%@ · Éves";
+"premium.apple.monthly" = "Havi";
+"premium.apple.annual" = "Éves";
 "premium.apple.renewal" = "Automatikus megújítás. Kezelés vagy lemondás az App Store-előfizetéseknél.";
 "premium.apple.trial" = "%@ ingyen, utána";
 "premium.apple.loadFailed" = "Nem sikerült betölteni az App Store ajánlatát. Ellenőrizze a kapcsolatot, és próbálja újra.";
@@ -1091,13 +1091,15 @@
 "premium.preview.keepPrevious" = "Ennek a megjelenésnek a megtartása";
 "premium.preview.remaining" = "A stílus előnézetéből hátralévő idő: %@";
 "premium.offer.continueFree" = "Folytatás ingyen";
+"premium.styles.previewOnly" = "Csak előnézet";
+"premium.styles.once" = "Egyszeri díj %@";
 "premium.styles.title" = "Stílusok örökre";
 "premium.styles.only" = "Csak a stílusok örökre";
 "premium.styles.buy" = "Stílusok megvásárlása örökre – %@";
 "premium.styles.terms" = "Egyszeri vásárlás. Az AI-üzenetkereted nem változik.";
 "premium.styles.included" = "Az összes stílus elérhető, amíg aktív a Premium-előfizetésed.";
 "premium.styles.selection" = "A kiválasztott stílusok";
-"premium.offer.notes" = "Készíts több kártyát a jegyzeteidből";
+"premium.offer.notes" = "Készíts tanulókártyákat a jegyzeteidből MI-vel";
 "premium.offer.lecture" = "Készíts kártyákat a következő előadásból";
 "premium.offer.allStyles" = "Minden stílus";
 "premium.offer.messageLimit.one" = "Havonta egy AI-üzenet";
@@ -1107,11 +1109,12 @@
 "premium.apple.monthlyPrice" = "Havonta %@";
 "premium.apple.annualPrice" = "Évente %@";
 "premium.apple.monthlyEquivalent" = "Havonta kb. %@";
-"premium.apple.annualSavings" = "A 12 havi díjhoz képest %@ megtakarítást érhetsz el.";
+"premium.apple.annualSavings" = "%@ kedvezmény";
 "premium.apple.chargeToday" = "Ma ennyit fizetsz: %@.";
 "premium.apple.renewsOn" = "A megújítás dátuma: %@";
 "premium.apple.trialTerms" = "%1$@ ingyen, utána havonta %2$@. Az első terhelés dátuma: %3$@";
-"premium.apple.annualTrialTerms" = "%1$@ ingyen, utána évente %2$@. Az első terhelés dátuma: %3$@";
+"premium.apple.trialToday" = "Ma · 7 nap ingyen";
+"premium.apple.cancelBefore" = "Ha nem szeretnél fizetni, mondd le az előfizetést legalább 24 órával a próbaidőszak vége előtt.";
 "premium.apple.termsChanged" = "Az ajánlat megváltozott. Vásárlás előtt ellenőrizd az aktuális árat és feltételeket.";
 "premium.apple.noPurchases" = "Nincs visszaállítható vásárlás.";
 "premium.apple.stylesUnavailable" = "A stílusok örökös hozzáféréssel nem vásárolhatók meg az App Store-ban.";

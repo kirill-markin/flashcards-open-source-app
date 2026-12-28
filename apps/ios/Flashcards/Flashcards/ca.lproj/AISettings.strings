@@ -963,8 +963,8 @@
 "settings.appIcon.premiumNote" = "Canviar la icona de l’aplicació està disponible amb Premium. La icona desada torna quan Premium està actiu.";
 "settings.appIcon.systemAlertNote" = "iOS confirma cada canvi d’icona amb un avís.";
 
-"premium.apple.monthlyProduct" = "%@ · Mensual";
-"premium.apple.annualProduct" = "%@ · Anual";
+"premium.apple.monthly" = "Mensual";
+"premium.apple.annual" = "Anual";
 "premium.apple.renewal" = "Renovació automàtica. Gestiona o cancel·la a les subscripcions de l’App Store.";
 "premium.apple.trial" = "%@ gratis, després";
 "premium.apple.loadFailed" = "No s’ha pogut carregar l’oferta de l’App Store. Comprova la connexió i torna-ho a provar.";
@@ -1091,13 +1091,15 @@
 "premium.preview.keepPrevious" = "Conserva aquest aspecte";
 "premium.preview.remaining" = "Temps que queda de previsualització dels estils: %@";
 "premium.offer.continueFree" = "Continua de franc";
+"premium.styles.previewOnly" = "Només previsualització";
+"premium.styles.once" = "%@ en un sol pagament";
 "premium.styles.title" = "Estils per sempre";
 "premium.styles.only" = "Només els estils per sempre";
 "premium.styles.buy" = "Compra l’accés permanent als estils per %@";
 "premium.styles.terms" = "Pagament únic. El límit de missatges d’IA no canvia.";
 "premium.styles.included" = "Tots els estils estan inclosos mentre la subscripció a Premium estigui activa.";
 "premium.styles.selection" = "Els estils que has triat";
-"premium.offer.notes" = "Crea més targetes a partir dels apunts";
+"premium.offer.notes" = "Converteix els apunts en fitxes amb IA";
 "premium.offer.lecture" = "Converteix la propera classe en targetes";
 "premium.offer.allStyles" = "Tots els estils";
 "premium.offer.messageLimit.one" = "Un missatge d’IA al mes";
@@ -1107,11 +1109,12 @@
 "premium.apple.monthlyPrice" = "%@ al mes";
 "premium.apple.annualPrice" = "%@ a l’any";
 "premium.apple.monthlyEquivalent" = "Uns %@ al mes";
-"premium.apple.annualSavings" = "Estalvia %@ respecte de 12 pagaments mensuals.";
+"premium.apple.annualSavings" = "Estalvia un %@";
 "premium.apple.chargeToday" = "Avui pagaràs %@.";
 "premium.apple.renewsOn" = "La subscripció es renovarà el %@.";
 "premium.apple.trialTerms" = "%1$@ de franc i, a partir del %3$@, %2$@ al mes.";
-"premium.apple.annualTrialTerms" = "%1$@ de franc i, a partir del %3$@, %2$@ a l’any.";
+"premium.apple.trialToday" = "Avui · 7 dies gratis";
+"premium.apple.cancelBefore" = "Per evitar el càrrec, cancel·la la subscripció almenys 24 hores abans que acabi la prova.";
 "premium.apple.termsChanged" = "L’oferta ha canviat. Revisa el preu i les condicions actuals abans de comprar.";
 "premium.apple.noPurchases" = "No hi ha cap compra per restaurar.";
 "premium.apple.stylesUnavailable" = "La compra d’estils per sempre no està disponible a l’App Store.";

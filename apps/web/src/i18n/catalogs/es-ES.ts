@@ -45,7 +45,10 @@ const esEsCatalog: TranslationCatalog = {
     changedSetting: "Ajuste modificado en la vista previa",
   },
   paywall: {
-    notesHeading: "Crea más tarjetas a partir de tus apuntes",
+    notesHeading: "Convierte tus apuntes en tarjetas con IA",
+    savePercent: "Ahorra un {{percent}}",
+    trialStart: "7 días gratis. Se requiere un método de pago.",
+    trialCancel: "Primer cobro previsto. Cancela antes de que termine la prueba para evitarlo.",
     nextLectureHeading: "Convierte tu próxima clase en tarjetas",
     continueChatHeading: "Retoma el chat donde lo dejaste",
     lifetimeStyles: "Estilos para siempre",

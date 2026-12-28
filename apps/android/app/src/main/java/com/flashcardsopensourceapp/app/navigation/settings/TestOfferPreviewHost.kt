@@ -51,6 +51,7 @@ import com.flashcardsopensourceapp.app.premium.PremiumSheetBody
 import com.flashcardsopensourceapp.app.premium.PremiumUsage
 import com.flashcardsopensourceapp.app.premium.PremiumUsageSummary
 import com.flashcardsopensourceapp.app.premium.StyleSelection
+import com.flashcardsopensourceapp.app.premium.StyleSummary
 import com.flashcardsopensourceapp.app.premium.premiumOfferDetails
 import com.flashcardsopensourceapp.app.premium.premiumOfferProducts
 import com.flashcardsopensourceapp.app.premium.premiumSheetTag
@@ -254,7 +255,10 @@ private fun TestStylePreview(scenario: Scenario, deadline: Long, onKeep: () -> U
         onKeep = onKeep,
         onReset = onReset
     )
-    if (active) PremiumExample(sampleStyle, defaultAccountPreferences())
+    if (active) {
+        PremiumExample(sampleStyle, defaultAccountPreferences())
+        StyleSummary(sampleStyle)
+    }
 }
 
 @Composable
@@ -297,6 +301,7 @@ private fun TestOffer(
         accountPreferences = defaultAccountPreferences(),
         showStatus = false,
         showSignIn = scenario == Scenario.GUEST_LIMIT,
+        draftExcerpt = if (scenario.isLimit) stringResource(SettingsR.string.settings_test_draft) else null,
         keyEditor = null,
         dismiss = dismiss,
         onContinueFree = dismiss,
@@ -304,14 +309,15 @@ private fun TestOffer(
         onEditKey = explain,
         onOpenMcp = explain,
         onOpenLegal = { explain() },
-        plans = { primary ->
-            PremiumPlans(products, primary, usage) { product, tag ->
+        plans = { primary, onSwitch ->
+            val stylesPrice = usd.format(9.99)
+            PremiumPlans(products, primary, stylesPrice, null, onSwitch) { product, tag ->
                 val details = when (product) {
                     GooglePlayProduct.PREMIUM -> {
                         PremiumPeriodOptions(quotes, period, true, { period = it }, null)
                         premiumOfferDetails(quotes.getValue(period), resources, now.toLocalDate())
                     }
-                    GooglePlayProduct.STYLES -> stylesOfferDetails(usd.format(9.99), resources)
+                    GooglePlayProduct.STYLES -> stylesOfferDetails(stylesPrice, resources)
                 }
                 if (product == GooglePlayProduct.STYLES) PremiumPrice(details, tag, null)
                 PremiumPlanPurchase(details, tag, details.purchaseLabel, product == primary, true, null, onPurchase)
