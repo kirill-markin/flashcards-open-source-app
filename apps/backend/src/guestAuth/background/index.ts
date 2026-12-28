@@ -20,8 +20,8 @@ function normalizeSelection(selection: GuestUpgradeSelection): GuestUpgradeSelec
     return { ...selection, workspaceId };
   }
   const name = selection.name;
-  if (name !== undefined && (name.trim() === "" || name.includes("\0") || Buffer.byteLength(name) > 1024)) {
-    throw new HttpError(400, "Choose a workspace name of 1–1024 bytes.", "GUEST_UPGRADE_SELECTION_INVALID");
+  if (name !== undefined && (name.trim() === "" || name.includes("\0"))) {
+    throw new HttpError(400, "Choose a nonempty workspace name without null characters.", "GUEST_UPGRADE_SELECTION_INVALID");
   }
   return selection;
 }
