@@ -389,9 +389,6 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
 ]);
-// Boundaries whose tests need a service beyond PostgreSQL. Each runs only when its opt-in variable
-// is exactly "1"; then every required variable must be set, or the run fails before any database
-// work. Unset, the standard run (including AWS release CI) is unchanged.
 const rustfsEnvironmentVariableNames = Object.freeze([
   "RUSTFS_IT_ENDPOINT",
   "RUSTFS_IT_PUBLIC_ENDPOINT",
@@ -399,6 +396,14 @@ const rustfsEnvironmentVariableNames = Object.freeze([
   "RUSTFS_IT_SECRET_ACCESS_KEY",
 ]);
 export const optionalBoundaryDefinitions = Object.freeze([
+  Object.freeze({
+    optInEnvironmentVariableName: "POSTGRES_INTEGRATION_GUEST_SCALE",
+    requiredEnvironmentVariableNames: Object.freeze([]),
+    migrationFileName: "0297_guest_transfer_session_status.sql",
+    expectedMigrationCount: 297,
+    deployment: "standalone",
+    testFiles: Object.freeze(["src/guestAuth/upgrade/scale.postgres.integration.ts"]),
+  }),
   Object.freeze({
     optInEnvironmentVariableName: "POSTGRES_INTEGRATION_RUSTFS",
     requiredEnvironmentVariableNames: rustfsEnvironmentVariableNames,
@@ -437,6 +442,7 @@ export function selectBoundaryDefinitions(environment) {
     selected.push(Object.freeze({
       migrationFileName: optional.migrationFileName,
       expectedMigrationCount: optional.expectedMigrationCount,
+      deployment: optional.deployment,
       testFiles: optional.testFiles,
     }));
   }
