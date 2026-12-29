@@ -350,11 +350,8 @@ function parseSqlExecuteBatch(sql: string): ReadonlyArray<AgentSqlMutationStatem
 }
 
 /**
- * Read entrypoint for the in-app chat `sql_query` tool and the chat sandbox's
- * SQL bridge: the direction rule of `runSqlQuery` without its result-size
- * budget, because the chat sizes its own output in
- * `apps/backend/src/chat/openai/tools/`, so it builds no agent envelope and
- * reports no emitted size.
+ * Skips the Agent API result-size budget because the in-app chat tool and the
+ * sandbox SQL bridge each apply their own output limit.
  */
 export async function runChatSqlQuery(
   context: AgentSqlContext,
