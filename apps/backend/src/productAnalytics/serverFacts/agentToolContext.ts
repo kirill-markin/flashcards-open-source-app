@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { productAnalyticsEventCatalog } from "../catalog";
+import type { productAnalyticsEventCatalog, SqlBatchCountKey } from "../catalog";
 import type { createToolAnalyticsQueue } from "./postCommitBudget";
 import type { ServerDerivedProductAnalyticsEvent } from "./serverEvents";
 
@@ -8,6 +8,7 @@ export type AgentToolSql = Readonly<{
   operation: ToolProperties["sql_operation"]["values"][number] | null;
   resource: ToolProperties["sql_resource"]["values"][number] | null;
   rowCount: number | null;
+  batchCounts?: Readonly<Partial<Record<SqlBatchCountKey, number>>>;
 }>;
 
 export type ToolBatch = {

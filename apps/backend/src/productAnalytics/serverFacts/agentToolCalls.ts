@@ -178,6 +178,7 @@ function createAgentToolEvent(
       ...(fact.sql?.operation != null && { sql_operation: fact.sql.operation }),
       ...(fact.sql?.resource != null && { sql_resource: fact.sql.resource }),
       ...(fact.sql?.rowCount != null && { row_count: fact.sql.rowCount }),
+      ...(fact.surface === "mcp" && fact.outcome === "success" && fact.sql?.operation === "batch" && fact.sql.batchCounts),
       ...(guideTopic !== undefined && { guide_topic: guideTopic }),
     },
     details: null,

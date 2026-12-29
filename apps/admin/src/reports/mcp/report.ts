@@ -37,7 +37,7 @@ export type McpMetrics = Counts & Readonly<{
   successRate: number | null;
 }>;
 
-type Dimension = keyof McpOptions | "operation" | "resource";
+type Dimension = keyof McpOptions | "operation" | "resource" | "sqlActions" | "reviewTools" | "otherSql" | "undetailedSql";
 type Chart = Dimension | "active" | "repeaters" | "calls" | "successRate" | "effects";
 type Series = ReadonlyMap<string, number>;
 
@@ -120,5 +120,7 @@ export function buildCharts(
     user: breakdown("user"), tool: breakdown("tool"), client: breakdown("client"), plugin: breakdown("plugin"),
     outcome: breakdown("outcome"), error: breakdown("error"), origin: breakdown("origin"),
     operation: breakdown("operation"), resource: breakdown("resource"),
+    sqlActions: breakdown("sqlActions"), reviewTools: breakdown("reviewTools"),
+    otherSql: breakdown("otherSql"), undetailedSql: breakdown("undetailedSql"),
   };
 }
