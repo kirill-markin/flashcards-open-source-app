@@ -1,12 +1,6 @@
 import type { Context } from "hono";
 import { z } from "zod";
 import { runWithChatToolCall } from "../../chat/openai/tools/toolAnalytics";
-import {
-  createChatSandboxSqlFailure,
-  executeChatSandboxSqlCall,
-  type ChatSandboxSqlCall,
-  type ChatSandboxSqlRequest,
-} from "../../chat/openai/tools/tools";
 import { getActiveChatRunClientDeviceWithExecutor } from "../../chat/runs";
 import {
   ChatRunClaimBusyError,
@@ -29,6 +23,12 @@ import {
   verifyChatSandboxSqlAuthorization,
   type ChatSandboxSqlCapability,
 } from "./capability";
+import {
+  createChatSandboxSqlFailure,
+  executeChatSandboxSqlCall,
+  type ChatSandboxSqlCall,
+  type ChatSandboxSqlRequest,
+} from "./operation";
 
 const sqlRequestFields = {
   sql: z.string(),

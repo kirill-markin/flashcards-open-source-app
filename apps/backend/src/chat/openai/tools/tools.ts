@@ -10,25 +10,22 @@ import type {
 } from "../../../productAnalytics/catalog";
 import { setAgentToolWorkspaceId } from "../../../productAnalytics/serverFacts/agentToolCalls";
 import { captureCommittedContentWrite } from "../../../productAnalytics/serverFacts/contentWrites";
-import type { AiChatRunClientDevice } from "../../../productAnalytics/serverFacts/reviewAnswers";
 import { resolveAccessibleChatWorkspaceId } from "../../../server/requestContext";
-import { createPublicHttpErrorDetails, HttpError } from "../../../shared/errors";
+import { HttpError } from "../../../shared/errors";
 import {
   ensureAIChatSyncReplica,
   ensureAIChatSyncReplicaWithDeadline,
 } from "../../../sync/identity/aiChatIdentity";
 import { listUserWorkspacesWithStatsForSelectedWorkspace } from "../../../workspaces";
-import { runChatSqlExecute, runChatSqlExecuteWithReceipt, runChatSqlQuery } from "../../../aiTools/agentSql";
-import { readChatSqlBatchStatus } from "../../../aiTools/agentSql/chatBatchReceipt";
+import { runChatSqlExecute, runChatSqlQuery } from "../../../aiTools/agentSql";
+import type { AgentToolOperationDependencies } from "../../../aiTools/agentSql/operations";
+import type { AgentSqlPayloadWithWorkspace } from "../../../aiTools/agentSql/shared";
 import {
-  DEFAULT_AGENT_TOOL_OPERATION_DEPENDENCIES,
-  type AgentToolOperationDependencies,
-} from "../../../aiTools/agentSql/operations";
-import type { AgentSqlPayload, AgentSqlPayloadWithWorkspace } from "../../../aiTools/agentSql/shared";
-import { createAgentToolErrorMessage } from "../../../aiTools/toolContract/remediationInstructions";
-import { GUIDE_TOPICS } from "../../../aiTools/toolContract/sqlToolContract";
+  GUIDE_TOPICS,
+  SQL_EXECUTE_TOOL_INPUT_SCHEMA,
+  SQL_QUERY_TOOL_INPUT_SCHEMA,
+} from "../../../aiTools/toolContract/sqlToolContract";
 import {
-  buildAgentSqlToolPayload,
   findAgentToolSpecForSurface,
   getAgentToolInputSchema,
   listAgentToolSpecsForSurface,
@@ -37,9 +34,7 @@ import {
   LIST_WORKSPACES_TOOL_SPEC,
   NEXT_REVIEW_CARD_TOOL_SPEC,
   REVEAL_ANSWER_TOOL_SPEC,
-  SQL_EXECUTE_TOOL_INPUT_SCHEMA,
   SQL_EXECUTE_TOOL_SPEC,
-  SQL_QUERY_TOOL_INPUT_SCHEMA,
   SQL_QUERY_TOOL_SPEC,
   SUBMIT_REVIEW_TOOL_SPEC,
   UPLOAD_MEDIA_SPEC,
@@ -47,10 +42,18 @@ import {
 } from "../../../aiTools/toolRegistry/specs";
 import type { AgentToolContext, AgentToolSpec } from "../../../aiTools/toolRegistry/types";
 import { executeUploadMedia } from "../../../aiTools/toolRegistry/uploadMedia";
-import { chatKeyedSqlRecovery } from "../../../chatSandbox/sqlBridge/batchKey";
 import { generateCardImage } from "../../cardImages";
-import { ChatRunClaimBusyError, InactiveChatRunClaimError, type ChatRunClaimFenceParams } from "../../runs/claimFence";
+import { ChatRunClaimBusyError, InactiveChatRunClaimError } from "../../runs/claimFence";
 import { buildChatGuide } from "../../shared";
+import {
+  chatSqlConnectionId,
+  createChatSqlOperationDependencies,
+  createChatToolErrorPayload,
+  createSqlToolFailure,
+  createSqlToolSuccessTelemetry,
+  serializeToolError,
+  type SqlToolTelemetry,
+} from "../../sqlTools";
 import {
   bindGeneratedCardImageAttemptPayload,
   reserveGeneratedCardImageAttempt,
@@ -81,10 +84,10 @@ import {
   createSqlToolSuccessResult,
   createToolErrorResult,
   createToolSuccessResult,
-  createWholeSqlToolSuccessResult,
-  type ToolErrorPayload,
 } from "./toolResults";
 import { bindChatUploadMedia } from "./uploadMediaAction";
+
+export type { SqlToolTelemetry } from "../../sqlTools";
 
 export type OpenAIToolContext = GeneratedImageToolContext & Readonly<{
   toolCallId: string;
@@ -102,17 +105,6 @@ export type OpenAIToolContext = GeneratedImageToolContext & Readonly<{
    * resolves the account kind from it rather than asking the identity tables.
    */
   initiatingAuthIsSignedIn: boolean;
-}>;
-
-export type SqlToolTelemetry = Readonly<{
-  succeeded: boolean;
-  errorCode: string | null;
-  errorClass: string | null;
-  dialectReason: string | null;
-  statementType: string | null;
-  statementCount: number | null;
-  rowOrAffectedCount: number | null;
-  durationMs: number;
 }>;
 
 export type ExecutedChatToolCall = Readonly<{
@@ -148,66 +140,12 @@ export type OpenAIToolDependencies = GeneratedImageToolDependencies & Readonly<{
   uploadMedia: typeof executeUploadMedia;
 }>;
 
-/** There is no agent connection behind the chat, so its SQL runs under this fixed label. */
-const chatSqlConnectionId = "chat-v2";
-
-/**
- * The chat's SQL writes, from its tools and from the sandbox's SQL bridge, carry the workspace's
- * AI-chat replica. That replica names no device, so their analytics device is aiChatClient.
- */
-function createChatSqlOperationDependencies(
-  signal: AbortSignal | null,
-  aiChatClient: AiChatRunClientDevice | null,
-): AgentToolOperationDependencies {
-  return {
-    ...DEFAULT_AGENT_TOOL_OPERATION_DEPENDENCIES,
-    ensureAgentSyncReplica: async (workspaceId: string, userId: string): Promise<string> =>
-      ensureAIChatSyncReplica(
-        workspaceId,
-        userId,
-        "web",
-        signal,
-      ),
-    aiChatClient,
-  };
-}
-
 function createToolDependencies(context: OpenAIToolContext): AgentToolOperationDependencies {
   return createChatSqlOperationDependencies(context.signal, {
     platform: context.clientPlatform,
     osName: context.clientOsName,
     deviceType: context.clientDeviceType,
   });
-}
-
-/**
- * The status the chat remediates a failed tool call as. A call whose arguments never parsed -
- * malformed JSON, or arguments the tool schema rejects - is the model's to fix rather than ours,
- * so it is remediated as a rejected request instead of as a server-side failure.
- */
-function getChatToolFailureStatusCode(error: unknown): number {
-  if (error instanceof HttpError) {
-    return error.statusCode;
-  }
-
-  return error instanceof z.ZodError || error instanceof SyntaxError ? 400 : 500;
-}
-
-function serializeToolError(error: unknown): Readonly<{
-  name: string;
-  message: string;
-}> {
-  if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message,
-    };
-  }
-
-  return {
-    name: "Error",
-    message: String(error),
-  };
 }
 
 function getSqlFromRawArguments(rawArguments: string): string | null {
@@ -217,33 +155,6 @@ function getSqlFromRawArguments(rawArguments: string): string | null {
   } catch {
     return null;
   }
-}
-
-function getSqlStatementCount(payload: AgentSqlPayload): number {
-  return payload.statementType === "batch" ? payload.statementCount : 1;
-}
-
-function getSqlRowOrAffectedCount(payload: AgentSqlPayload): number | null {
-  switch (payload.statementType) {
-    case "batch":
-      return payload.affectedCountTotal;
-    case "insert":
-    case "update":
-    case "delete":
-      return payload.affectedCount;
-    default:
-      return payload.rowCount;
-  }
-}
-
-/**
- * Reads the dialect reason of a failed SQL tool call without depending on the dialect vocabulary.
- * The value is whatever the dialect reports today and stays valid when those codes change.
- */
-function getSqlDialectReason(error: unknown): string | null {
-  return error instanceof HttpError
-    ? error.details?.validationIssues?.[0]?.code ?? null
-    : null;
 }
 
 const OPENAI_SQL_TOOL_PARAMETERS: OpenAI.Responses.FunctionTool["parameters"] = {
@@ -638,87 +549,6 @@ function buildChatAgentToolContext(
 
 type SqlToolInputSchema = typeof SQL_QUERY_TOOL_INPUT_SCHEMA | typeof SQL_EXECUTE_TOOL_INPUT_SCHEMA;
 
-type SqlToolFailure = Readonly<{
-  output: string;
-  sqlTelemetry: SqlToolTelemetry;
-}>;
-
-function createSqlToolSuccessTelemetry(data: AgentSqlPayload, startedAt: number): SqlToolTelemetry {
-  return {
-    succeeded: true,
-    errorCode: null,
-    errorClass: null,
-    dialectReason: null,
-    statementType: data.statementType,
-    statementCount: getSqlStatementCount(data),
-    rowOrAffectedCount: getSqlRowOrAffectedCount(data),
-    durationMs: Date.now() - startedAt,
-  };
-}
-
-/** What a failed registry tool call answers with, carrying an `HttpError`'s `code` and `details`. */
-function createChatToolErrorPayload(
-  toolName: string,
-  error: unknown,
-  sandboxBatchKey?: string,
-): ToolErrorPayload {
-  const serializedError = serializeToolError(error);
-  const code = error instanceof HttpError ? error.code : null;
-  const hasReceiptStatusMessage = code === "CHAT_SANDBOX_SQL_BATCH_STATUS_TIMEOUT"
-    || code === "CHAT_SANDBOX_SQL_BATCH_STATUS_UNCONFIRMED";
-  const toolError = {
-    name: serializedError.name,
-    message: hasReceiptStatusMessage ? serializedError.message
-      : sandboxBatchKey === undefined
-        ? createAgentToolErrorMessage(serializedError.message, code, getChatToolFailureStatusCode(error), { surface: "chat", toolName })
-        : createKeyedSqlErrorMessage(serializedError.message, code),
-  };
-
-  return error instanceof HttpError
-    ? {
-      error: toolError,
-      code: error.code ?? "REQUEST_FAILED",
-      details: createPublicHttpErrorDetails(error.details) ?? undefined,
-    }
-    : { error: toolError };
-}
-
-function createKeyedSqlErrorMessage(message: string, code: string | null): string {
-  if (code === "DATABASE_COMMIT_OUTCOME_UNKNOWN") {
-    return `The database did not confirm whether this batch committed. ${chatKeyedSqlRecovery}`;
-  }
-  if (code === "QUERY_TIME_LIMIT_EXCEEDED") {
-    return `This attempt timed out and rolled back. Confirm that no attempt committed before splitting. ${chatKeyedSqlRecovery}`;
-  }
-  if (code === "SERVICE_UNAVAILABLE") {
-    return `${message} ${chatKeyedSqlRecovery}`;
-  }
-  return message;
-}
-
-/** The `{ ok: false }` envelope a failed SQL call answers with, echoing the statement it was sent. */
-function createSqlToolFailure(
-  toolName: string,
-  sql: string | null,
-  error: unknown,
-  startedAt: number,
-  sandboxBatchKey: string | undefined,
-): SqlToolFailure {
-  return {
-    output: createToolErrorResult(toolName, { sql, ...createChatToolErrorPayload(toolName, error, sandboxBatchKey) }),
-    sqlTelemetry: {
-      succeeded: false,
-      errorCode: error instanceof HttpError ? error.code : null,
-      errorClass: serializeToolError(error).name,
-      dialectReason: getSqlDialectReason(error),
-      statementType: null,
-      statementCount: null,
-      rowOrAffectedCount: null,
-      durationMs: Date.now() - startedAt,
-    },
-  };
-}
-
 /**
  * The arguments are parsed here as well as inside the spec because this envelope echoes the
  * statement that ran, and the echo has to be the trimmed string the executor received.
@@ -776,152 +606,6 @@ async function executeSqlChatToolCall(
       modelContent: null,
       sqlTelemetry: failure.sqlTelemetry,
     };
-  }
-}
-
-type ChatSandboxSqlRequestFields = Readonly<{ sql: string; workspaceId: string | null }>;
-
-export type ChatSandboxSqlRequest = ChatSandboxSqlRequestFields & (
-  | Readonly<{ kind: "query"; batchKey?: never }>
-  | Readonly<{ kind: "execute"; batchKey?: string }>
-  | Readonly<{ kind: "batchStatus"; batchKey: string }>
-);
-
-export type ChatSandboxSqlCall = Readonly<{
-  /** The tool's JSON result, which the bridge answers with. */
-  output: string;
-  sqlTelemetry: SqlToolTelemetry;
-}>;
-
-function sandboxSqlToolName(kind: ChatSandboxSqlRequest["kind"]): string {
-  return kind === "batchStatus"
-    ? "sql_batch_status"
-    : kind === "query" ? SQL_QUERY_TOOL_SPEC.name : SQL_EXECUTE_TOOL_SPEC.name;
-}
-
-export function createChatSandboxSqlFailure(
-  request: ChatSandboxSqlRequest,
-  error: unknown,
-  startedAt: number,
-): ChatSandboxSqlCall {
-  if (error instanceof InactiveChatRunClaimError || error instanceof ChatRunClaimBusyError) {
-    throw error;
-  }
-  const { kind, sql, batchKey } = request;
-  const toolName = sandboxSqlToolName(kind);
-  if (kind === "batchStatus" && error instanceof HttpError
-    && (error.code === "QUERY_TIME_LIMIT_EXCEEDED" || error.code === "DATABASE_COMMIT_OUTCOME_UNKNOWN")
-  ) {
-    const statusError = new HttpError(
-      error.statusCode,
-      "The receipt check did not return a confirmed result. Retry tools.sql.batchStatus with the original key and byte-for-byte SQL.",
-      error.code === "QUERY_TIME_LIMIT_EXCEEDED" ? "CHAT_SANDBOX_SQL_BATCH_STATUS_TIMEOUT" : "CHAT_SANDBOX_SQL_BATCH_STATUS_UNCONFIRMED",
-      undefined,
-      error,
-    );
-    return createSqlToolFailure(toolName, sql, statusError, startedAt, undefined);
-  }
-  return createSqlToolFailure(toolName, sql, error, startedAt, kind === "execute" ? batchKey : undefined);
-}
-
-/**
- * A read answer above this would exceed Lambda's 6 MB response limit and reach the sandbox as an
- * opaque gateway error. Only a read is refused for it: a write has already committed by then.
- */
-const maximumChatSandboxReadOutputBytes = 4 * 1024 * 1024;
-
-/**
- * One SQL call a `bash` command's code sent through the chat sandbox's SQL bridge
- * (`apps/backend/src/chatSandbox/sqlBridge/route.ts`), run the way `sql_query` and `sql_execute` run
- * theirs: the same argument schema, workspace resolver, chat executors and AI-chat replica, recorded as the
- * `chat-sandbox` surface, and answered with the same envelope. The success envelope is not cut to
- * `MAX_TOOL_OUTPUT_CHARS`, because the command's code reads it rather than the model.
- */
-export async function executeChatSandboxSqlCall(
-  request: ChatSandboxSqlRequest,
-  claim: ChatRunClaimFenceParams,
-  runClientDevice: AiChatRunClientDevice | null,
-): Promise<ChatSandboxSqlCall> {
-  const { kind, sql, workspaceId: explicitWorkspaceId, batchKey } = request;
-  const toolName = sandboxSqlToolName(kind);
-  const startedAt = Date.now();
-  try {
-    const rawInput = explicitWorkspaceId === null ? { sql } : { sql, workspaceId: explicitWorkspaceId };
-    const parsed = kind === "query"
-      ? SQL_QUERY_TOOL_INPUT_SCHEMA.parse(rawInput)
-      : SQL_EXECUTE_TOOL_INPUT_SCHEMA.parse(rawInput);
-    if (batchKey !== undefined && parsed.workspaceId !== undefined
-      && parsed.workspaceId.toLowerCase() !== claim.workspaceId
-    ) {
-      throw new HttpError(
-        400,
-        "A batch key is scoped to this chat's workspace. Omit workspaceId or use this chat's workspaceId.",
-        "CHAT_SANDBOX_SQL_BATCH_WORKSPACE",
-      );
-    }
-    const workspaceId = await resolveAccessibleChatWorkspaceId(
-      { userId: claim.userId, selectedWorkspaceId: claim.workspaceId },
-      batchKey === undefined ? parsed.workspaceId : undefined,
-    );
-    setAgentToolWorkspaceId(workspaceId);
-    if (kind === "batchStatus") {
-      const status = await readChatSqlBatchStatus(claim, batchKey, sql);
-      return {
-        output: createToolSuccessResult(toolName, { workspaceId, batchKey, ...status }),
-        sqlTelemetry: {
-          succeeded: true,
-          errorCode: null,
-          errorClass: null,
-          dialectReason: null,
-          statementType: null,
-          statementCount: null,
-          rowOrAffectedCount: status.status === "committed" ? status.affectedCount : null,
-          durationMs: Date.now() - startedAt,
-        },
-      };
-    }
-    const sqlContext = {
-      userId: claim.userId,
-      workspaceId,
-      selectedWorkspaceId: claim.workspaceId,
-      connectionId: chatSqlConnectionId,
-      surface: "chat-sandbox",
-      caller: null,
-    } as const;
-    const operationDependencies = createChatSqlOperationDependencies(null, runClientDevice);
-    if (batchKey !== undefined) {
-      const result = await runChatSqlExecuteWithReceipt(sqlContext, sql, operationDependencies, {
-        claim,
-        batchKey,
-      });
-      return {
-        output: createToolSuccessResult(toolName, {
-          workspaceId,
-          batchKey,
-          affectedCount: result.data.affectedCountTotal,
-          replayed: result.replayed === true,
-        }),
-        sqlTelemetry: createSqlToolSuccessTelemetry(result.data, startedAt),
-      };
-    }
-    const result = kind === "query"
-      ? await runChatSqlQuery(sqlContext, parsed.sql, operationDependencies)
-      : await runChatSqlExecute(sqlContext, parsed.sql, operationDependencies, claim);
-    const output = createWholeSqlToolSuccessResult(toolName, {
-      sql: parsed.sql,
-      data: buildAgentSqlToolPayload(result.data, workspaceId),
-    });
-    if (kind === "query" && Buffer.byteLength(output) > maximumChatSandboxReadOutputBytes) {
-      throw new HttpError(
-        400,
-        `The result is too large to return (${Buffer.byteLength(output)} bytes, limit ${maximumChatSandboxReadOutputBytes}). Read fewer rows per call: split a batch into separate calls, lower LIMIT, or SELECT fewer columns.`,
-        "QUERY_RESULT_TOO_LARGE",
-      );
-    }
-
-    return { output, sqlTelemetry: createSqlToolSuccessTelemetry(result.data, startedAt) };
-  } catch (error) {
-    return createChatSandboxSqlFailure(request, error, startedAt);
   }
 }
 
