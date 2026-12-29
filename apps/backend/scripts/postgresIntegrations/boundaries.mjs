@@ -134,10 +134,11 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0298_card_addition_recovery_lookup.sql",
-    expectedMigrationCount: 298,
+    migrationFileName: "0299_derive_server_event_id.sql",
+    expectedMigrationCount: 299,
     testFiles: Object.freeze([
       "src/productAnalytics/cardAdditionRecovery.postgres.integration.ts",
+      "src/productAnalytics/serverFacts/serverEvents.postgres.integration.ts",
       "src/cards/onboardingDemo.postgres.integration.ts",
     ]),
   }),
