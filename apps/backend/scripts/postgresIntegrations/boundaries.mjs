@@ -134,8 +134,8 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0285_study_actions.sql",
-    expectedMigrationCount: 285,
+    migrationFileName: "0298_card_addition_recovery_lookup.sql",
+    expectedMigrationCount: 298,
     testFiles: Object.freeze([
       "src/productAnalytics/cardAdditionRecovery.postgres.integration.ts",
       "src/cards/onboardingDemo.postgres.integration.ts",
