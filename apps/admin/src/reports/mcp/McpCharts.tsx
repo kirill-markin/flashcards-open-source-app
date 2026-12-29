@@ -1,7 +1,6 @@
-import { useState, type CSSProperties, type JSX } from "react";
+import { useState, type JSX } from "react";
 import { ChartColorKey, type ChartColorKeyLink } from "../../charts/ChartLegends";
 import { buildInProgressChartNote, placeChartNotes } from "../../charts/chartNotes";
-import { chartMargin, chartWidth } from "../../charts/chartPrimitives";
 import { escapeHtml, formatGeneratedAt } from "../../charts/formatting";
 import type { ReportBucketRange } from "../../charts/reportBucketChart";
 import { breakdownOtherValue, breakdownUnknownValue, buildBreakdownValueColors } from "../../charts/stackedBreakdownChart";
@@ -34,6 +33,10 @@ const charts: ReadonlyArray<Chart> = [
     explanation: "Each call counts under the invoked MCP tool, including calls that failed or were refused." },
   { field: "client", title: "Calls by client family", unit: "Calls",
     explanation: "Request markers and registered client names can identify a family without identifying the exact app. A shared connection can serve multiple clients." },
+  { field: "sqlActions", title: "Card and deck actions", unit: "Successful SQL statements",
+    explanation: "Each INSERT, UPDATE, DELETE or SELECT counts once, including repeats in detailed batches. A statement can affect any number of rows. Calls without statement details appear separately." },
+  { field: "reviewTools", title: "Review tool activity", unit: "Successful calls",
+    explanation: "Counts successful next_review_card, reveal_answer and submit_review calls. A submission can repeat a previous rating. See Linked reviews answered for confirmed answers." },
   { field: "outcome", title: "Call outcomes", unit: "Calls",
     explanation: "Success, error, refused and unknown are separate outcomes. Unknown calls are included in call totals." },
   { field: "successRate", title: "Success rate", unit: "Success (%)",
@@ -46,6 +49,10 @@ const charts: ReadonlyArray<Chart> = [
     explanation: "Each SQL invocation counts once under its recorded operation. Batch status checks are excluded." },
   { field: "resource", title: "SQL resources", unit: "SQL calls",
     explanation: "SQL calls by recorded resource. Unknown includes calls without a recorded resource." },
+  { field: "otherSql", title: "Other SQL activity", unit: "Successful SQL statements",
+    explanation: "Counts reads of review history and workspace data, DESCRIBE and SHOW TABLES, including repeats in detailed batches." },
+  { field: "undetailedSql", title: "SQL calls without statement details", unit: "Successful calls",
+    explanation: "Each batch without statement counts appears once. Other calls lack a known operation or required resource. These calls are excluded from both statement charts." },
   { field: "effects", effect: "Cards", title: "Linked cards created", unit: "Cards",
     explanation: "Cards created by the selected calls, by call date. A link needs the same person and a unique request ID. Unlinkable calls cannot contribute." },
   { field: "effects", effect: "Reviews", title: "Linked reviews answered", unit: "Reviews",
@@ -68,6 +75,10 @@ function unavailable(chart: Chart): string {
   if (chart.field === "successRate") return "— No known outcomes";
   if (chart.field === "effects") return "— Linkage unavailable";
   return "— Incomplete history";
+}
+
+function noMatches(chart: Chart): string {
+  return chart.field === "sqlActions" || chart.field === "otherSql" ? "No recorded statements" : "No matching calls";
 }
 
 function chartRange(
@@ -96,7 +107,7 @@ function chartRange(
       }
       const hints: Array<string> = [];
       if (countsByValue === null) hints.push(unavailable(chart));
-      else if (rows.length === 0) hints.push("No matching calls.");
+      else if (rows.length === 0) hints.push(`${noMatches(chart)}.`);
       if (metrics !== null && chart.field === "successRate") {
         hints.push(`${formatCount(metrics.successes)} of ${formatCount(metrics.knownOutcomes)} known outcomes.`);
       }
@@ -149,7 +160,7 @@ function McpDataTable(props: Readonly<{
               <tr key={bucket.key}>
                 <th scope="row">{formatReportBucketTitle(data.period, bucket)}{bucket.to === data.today ? " · in progress" : ""}</th>
                 {countsByValue === null ? <td colSpan={columns}>{unavailable(chart)}</td>
-                  : values.length === 0 ? <td>No matching calls</td>
+                  : values.length === 0 ? <td>{noMatches(chart)}</td>
                   : values.map((value) => {
                     const count = countsByValue.get(value) ?? 0;
                     return <td key={value}>{rate ? formatRate(count) : formatCount(count)}</td>;
@@ -188,12 +199,8 @@ function McpChart(props: McpChartsProps & Readonly<{ chart: Chart }>): JSX.Eleme
   }
 
   const empty = ranges.every(({ report }) => report.charts[chart.field].buckets.every(({ countsByValue }) => countsByValue === null));
-  const bucketCount = Math.max(...ranges.map(({ report }) => report.buckets.length));
-  const bucketWidth = comparison === undefined ? 20 : 36;
-  const plotWidth = empty || values.length === 0 ? chartWidth
-    : Math.max(chartWidth, chartMargin.left + bucketCount * bucketWidth + chartMargin.right);
   return (
-    <section className="dashboard-section" data-testid={id} style={{ "--mcp-plot-width": `${plotWidth}px` } as CSSProperties}>
+    <section className="dashboard-section" data-testid={id}>
       <header className="dashboard-section-header level-1-metric-section-header">
         <div className="explained-heading-row">
           <h2>{chart.title}</h2>
@@ -207,7 +214,6 @@ function McpChart(props: McpChartsProps & Readonly<{ chart: Chart }>): JSX.Eleme
       </header>
       <ReportBucketChart
         primary={primary.load}
-        plotWidth={plotWidth}
         comparison={comparison === undefined ? null : {
           primaryDateRange: primary.dateRange, dateRange: comparison.dateRange, load: comparison.load,
         }}
@@ -222,8 +228,11 @@ function McpChart(props: McpChartsProps & Readonly<{ chart: Chart }>): JSX.Eleme
             ? primary.report : comparison.report, value)} />}
         showZeroLine={false}
         sharedPeak={chart.field === "successRate" ? 100 : null}
-        emptyNote={empty ? unavailable(chart) : values.length === 0 ? "No matching calls." : null}
+        emptyNote={empty ? unavailable(chart) : values.length === 0 ? `${noMatches(chart)}.` : null}
       />
+      {(chart.field === "sqlActions" || chart.field === "otherSql") && ranges.some(({ report }) => report.charts.undetailedSql.values.length > 0) ? (
+        <p className="activity-coverage-note">Statement counts are partial. See “SQL calls without statement details” for the excluded calls.</p>
+      ) : null}
       {values.includes(breakdownOtherValue) ? (
         <p className="activity-coverage-note">Each range ranks its own top five. Other groups the rest, except Unknown. Filter for an exact value.</p>
       ) : null}

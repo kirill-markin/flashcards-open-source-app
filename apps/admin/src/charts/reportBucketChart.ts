@@ -108,7 +108,6 @@ function buildBucketTitle(period: ReportPeriod, entry: ChartedReportBucket | nul
 
 export function renderReportBucketChart(params: Readonly<{
   svgElement: SVGSVGElement;
-  plotWidth?: number;
   primary: ReportBucketRange;
   comparison: ReportBucketRange | null;
   comparisonDetails: ReportBucketComparisonDetails | null;
@@ -164,7 +163,6 @@ export function renderReportBucketChart(params: Readonly<{
         `B ${pair.b === null ? "—" : formatReportBucketTick(period, pair.b.bucket.from)}`,
       ].join("\n");
     },
-    params.plotWidth === undefined ? undefined : { width: params.plotWidth, height: stackedChartHeight, margin: chartMargin },
   );
   const barWidth = comparison === null ? frame.x.bandwidth() : frame.x.bandwidth() / 2;
   frame.group.selectAll(".bar-segment").data(bars).join("rect")

@@ -84,6 +84,8 @@ function parseBucket(row: AdminQueryRow, liveFrom: string | null): McpBucket {
     user: values("user"), tool: values("tool"), client: values("client"), plugin: values("plugin"),
     outcome: values("outcome"), error: values("error"), origin: values("origin"),
     operation: values("operation"), resource: values("resource"),
+    sqlActions: values("sqlActions"), reviewTools: values("reviewTools"),
+    otherSql: values("otherSql"), undetailedSql: values("undetailedSql"),
   };
   for (const field of ["user", "tool", "client", "plugin", "outcome", "origin"] as const) {
     if ([...series[field].values()].reduce((sum, n) => sum + n, 0) !== calls) {

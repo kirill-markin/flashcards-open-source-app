@@ -187,7 +187,7 @@ Run it locally with `make local-admin` on `http://localhost:3001` before merge; 
 - Open `/analytics/mcp` at desktop and phone widths. Verify daily grouping, then compare unequal date ranges by week and month. Check the first and last partial periods against the chart tables. People count once per range, even when active on multiple days.
 - Pick a tool from its chart legend, then combine user, client, plugin, outcome, error code and data source. Reload, visit Agent activity and return. Check that the selection survives, the other tab makes no MCP report request and Reset all clears the comparison and filters.
 - Focus a success-rate bar and compare it with the table. Divide successes by successes, errors and refusals combined. Check a fractional rate, a known zero and an unavailable rate. Check the incomplete history notice and the number of linkable calls.
-- Sort and page through usage by person, open a profile, go back and filter to that person. On a phone, check that horizontal scrolling stays inside charts and tables.
+- Sort and page through usage by person, open a profile, go back and filter to that person. On a phone, check that the y-axis and full date range fit together and only wide tables scroll sideways.
 
 ### Users and Events ([Users](../apps/admin/src/users/UsersPage.tsx), [user page](../apps/admin/src/users/userPage/UserPage.tsx), [Events](../apps/admin/src/events/EventsPage.tsx))
 

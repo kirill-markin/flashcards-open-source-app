@@ -28,7 +28,7 @@ export function buildMcpSql(selection: McpSelection): string {
   return `WITH ${buildReportBucketsCteSql(period, range)}, agent_calls AS (
   ${buildAgentCallRowsSql("TRUE")}
 ), history AS MATERIALIZED (
-  SELECT actor_id, request_id, (occurred_at AT TIME ZONE 'UTC')::date AS day,
+  SELECT actor_id, event_id, request_id, (occurred_at AT TIME ZONE 'UTC')::date AS day,
     (MIN(occurred_at) OVER (PARTITION BY actor_id) AT TIME ZONE 'UTC')::date AS first_day,
     tool, client, plugin, outcome, error, origin,
     CASE WHEN sql IS NOT NULL THEN COALESCE(NULLIF(sql_operation, ''), 'unknown') END AS operation,
@@ -84,11 +84,45 @@ ${buildExcludedActorSqlLines("h.actor_id::text").join("\n")}
     SUM(a.calls) AS calls, SUM(a.linkable) AS linkable, SUM(a.cards) AS cards, SUM(a.reviews) AS reviews
   FROM report_buckets AS b JOIN per_person AS a USING (bucket_date)
   GROUP BY b.bucket_date
+), statement_types(kind, dimension, label) AS (VALUES
+  ('insert_cards', 'sqlActions', 'Create cards'),
+  ('update_cards', 'sqlActions', 'Edit cards'),
+  ('delete_cards', 'sqlActions', 'Delete cards'),
+  ('select_cards', 'sqlActions', 'Read cards'),
+  ('insert_decks', 'sqlActions', 'Create decks'),
+  ('update_decks', 'sqlActions', 'Edit decks'),
+  ('delete_decks', 'sqlActions', 'Delete decks'),
+  ('select_decks', 'sqlActions', 'Read decks'),
+  ('select_review_events', 'otherSql', 'Read review history'),
+  ('select_workspace', 'otherSql', 'Read workspace'),
+  ('describe_cards', 'otherSql', 'Describe tables'),
+  ('describe_decks', 'otherSql', 'Describe tables'),
+  ('describe_review_events', 'otherSql', 'Describe tables'),
+  ('describe_workspace', 'otherSql', 'Describe tables'),
+  ('show_tables', 'otherSql', 'Show tables')
+), sql_activity AS (
+  SELECT c.bucket_date, COALESCE(t.dimension, 'undetailedSql') AS dimension,
+    COALESCE(t.label, 'Other calls') AS value, 1 AS amount
+  FROM matching AS c
+  LEFT JOIN statement_types AS t ON t.kind = CASE WHEN c.operation = 'show_tables' THEN c.operation
+    ELSE c.operation || '_' || c.resource END
+  WHERE c.outcome = 'success' AND c.operation <> 'batch'
+  UNION ALL
+  SELECT c.bucket_date, COALESCE(t.dimension, 'undetailedSql'), COALESCE(t.label, 'Batches'),
+    CASE WHEN t.kind IS NULL THEN 1 ELSE (e.event_properties ->> ('sql_batch_' || t.kind))::integer END
+  FROM matching AS c
+  JOIN analytics.product_events AS e USING (event_id)
+  LEFT JOIN statement_types AS t ON e.event_properties ? ('sql_batch_' || t.kind)
+  WHERE c.outcome = 'success' AND c.operation = 'batch'
 ), by_value AS (
   SELECT c.bucket_date, dimension, value, COUNT(*) AS calls
   FROM matching AS c
   CROSS JOIN LATERAL (VALUES
     ('user', c.actor_id::text),
+    ('reviewTools', CASE WHEN c.outcome = 'success' THEN CASE c.tool
+      WHEN 'next_review_card' THEN 'Next card'
+      WHEN 'reveal_answer' THEN 'Reveal answer'
+      WHEN 'submit_review' THEN 'Submit review' END END),
     ${[...callFields, "operation", "resource"].map((key) => `('${key}', c.${key})`).join(",\n    ")}
   ) AS groups(dimension, value)
   WHERE value IS NOT NULL
@@ -101,11 +135,14 @@ ${buildExcludedActorSqlLines("h.actor_id::text").join("\n")}
   SELECT bucket_date, dimension,
     CASE WHEN dimension IN ('user', 'tool', 'client', 'error') AND value_rank > 5 AND value <> 'unknown'
       THEN ${escapeSqlStringLiteral(breakdownOtherValue)} ELSE value END AS series_value,
-    SUM(calls) AS calls
+    SUM(calls) AS amount
   FROM by_value JOIN ranked USING (dimension, value)
   GROUP BY 1, 2, 3
+  UNION ALL
+  SELECT bucket_date, dimension, value, SUM(amount)
+  FROM sql_activity GROUP BY bucket_date, dimension, value
 ), series AS (
-  SELECT bucket_date, dimension, json_object_agg(series_value, calls) AS counts
+  SELECT bucket_date, dimension, json_object_agg(series_value, amount) AS counts
   FROM grouped GROUP BY bucket_date, dimension
 ), buckets AS (
   SELECT ${buildReportBucketColumnsSql("b")},
