@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_SQL_BATCH_STATEMENT_COUNT } from "../aiTools/toolContract/sqlToolLimits";
 import { validateIanaTimeZone } from "../progress/timeZone";
 import { agentClients, agentPlugins } from "./agentClient";
 
@@ -639,6 +640,7 @@ type ProductAnalyticsPropertySpec =
     | Readonly<{ kind: "timeZone" }>
     | Readonly<{ kind: "boolean" }>
     | Readonly<{ kind: "delaySeconds" }>
+    | Readonly<{ kind: "sqlBatchStatementCount" }>
     // Every numeric property in this catalog is a counter or a measure. The table is append-only, so a
     // client that writes -1 or 1.5 cannot be repaired afterwards; the contract admits neither.
     | Readonly<{ kind: "nonNegativeInteger" }>
@@ -848,6 +850,30 @@ export const agentToolNames = [
   "unknown",
 ] as const;
 
+const sqlBatchStatementCount = { kind: "sqlBatchStatementCount", optional: true } as const;
+const sqlBatchProperties = {
+  sql_batch_select_cards: sqlBatchStatementCount,
+  sql_batch_select_decks: sqlBatchStatementCount,
+  sql_batch_select_review_events: sqlBatchStatementCount,
+  sql_batch_select_workspace: sqlBatchStatementCount,
+  sql_batch_describe_cards: sqlBatchStatementCount,
+  sql_batch_describe_decks: sqlBatchStatementCount,
+  sql_batch_describe_review_events: sqlBatchStatementCount,
+  sql_batch_describe_workspace: sqlBatchStatementCount,
+  sql_batch_insert_cards: sqlBatchStatementCount,
+  sql_batch_insert_decks: sqlBatchStatementCount,
+  sql_batch_update_cards: sqlBatchStatementCount,
+  sql_batch_update_decks: sqlBatchStatementCount,
+  sql_batch_delete_cards: sqlBatchStatementCount,
+  sql_batch_delete_decks: sqlBatchStatementCount,
+  sql_batch_show_tables: sqlBatchStatementCount,
+} as const;
+export type SqlBatchCountKey = keyof typeof sqlBatchProperties;
+
+export function isSqlBatchCountKey(key: string): key is SqlBatchCountKey {
+  return Object.hasOwn(sqlBatchProperties, key);
+}
+
 const agentToolProperties = {
   tool: { kind: "enum", values: agentToolNames },
   client: { kind: "enum", values: agentClients },
@@ -876,7 +902,7 @@ export const productAnalyticsEventCatalog = {
   mcp_tool_called: {
     serverOnly: true,
     requiresScreen: false,
-    properties: { ...agentToolProperties, surface: { kind: "enum", values: ["mcp"] } },
+    properties: { ...agentToolProperties, ...sqlBatchProperties, surface: { kind: "enum", values: ["mcp"] } },
     validateEvent: (_screen, _properties, platform) => platform === "agent",
   },
   agent_tool_called: {
@@ -3162,6 +3188,10 @@ function createRequiredPropertySchema(spec: ProductAnalyticsPropertySpec) {
 
   if (spec.kind === "delaySeconds") {
     return z.int32().positive();
+  }
+
+  if (spec.kind === "sqlBatchStatementCount") {
+    return z.int32().positive().max(MAX_SQL_BATCH_STATEMENT_COUNT);
   }
 
   if (spec.kind === "localDate") {

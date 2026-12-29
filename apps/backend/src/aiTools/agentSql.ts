@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ChatRunClaimFenceParams } from "../chat/runs/claimFence";
+import { isSqlBatchCountKey, type SqlBatchCountKey } from "../productAnalytics/catalog";
 import { recordAgentToolSql } from "../productAnalytics/serverFacts/agentToolCalls";
 import { cutHeadAtCodePoint } from "../shared/codePointCuts";
 import { HttpError } from "../shared/errors";
@@ -128,6 +129,19 @@ function getAgentSqlRowOrAffectedCount(payload: AgentSqlPayload): number {
   }
 
   return getSingleStatementRowOrAffectedCount(payload);
+}
+
+function getSqlBatchCounts(statements: ReadonlyArray<AgentSqlSinglePayload>): Partial<Record<SqlBatchCountKey, number>> {
+  const counts: Partial<Record<SqlBatchCountKey, number>> = {};
+  for (const { statementType, resource } of statements) {
+    const key = statementType === "show_tables" ? "sql_batch_show_tables" : `sql_batch_${statementType}_${resource}`;
+    if (!isSqlBatchCountKey(key)) {
+      console.warn({ domain: "backend", action: "unknown_sql_batch_property", statementType, resource });
+      return {};
+    }
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
 }
 
 function getAgentSqlStatementCount(payload: AgentSqlPayload): number {
@@ -260,6 +274,9 @@ async function withAgentSqlTelemetry<Result extends AgentSqlExecutionResult>(
       operation: result.data.statementType,
       resource: result.data.resource,
       rowCount: rowOrAffectedCount,
+      ...(context.surface === "mcp" && result.data.statementType === "batch" && {
+        batchCounts: getSqlBatchCounts(result.data.statements),
+      }),
     }, null);
     logAgentSqlEvent({
       ...executionDetails,
