@@ -1,3 +1,4 @@
+import type { ChatSandboxSqlCall } from "../../../chatSandbox/sqlBridge/operation";
 import {
   runWithAgentToolCall,
   runWithAgentToolCallBatch,
@@ -5,7 +6,7 @@ import {
   type AgentToolResult,
 } from "../../../productAnalytics/serverFacts/agentToolCalls";
 import type { ClaimedChatRun } from "../../runs";
-import type { ChatSandboxSqlCall, ExecutedChatToolCall } from "./tools";
+import type { ExecutedChatToolCall } from "./tools";
 
 type ChatTool = Pick<Extract<AgentToolCall, { surface: "ai_chat" }>,
   "userId" | "workspaceId" | "platform" | "transportRequestId" | "tool" | "guideTopic">;

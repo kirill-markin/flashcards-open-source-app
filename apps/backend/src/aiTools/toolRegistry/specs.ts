@@ -10,28 +10,26 @@ import {
 } from "../../agent/reviewContract";
 import type { AgentReviewContext } from "../../agent/reviews";
 import type { AiUsageStatus } from "../../aiUsage";
-import type {
-  AgentSqlContext,
-  AgentSqlPayload,
-  AgentSqlPayloadWithWorkspace,
-  AgentSqlSinglePayload,
-} from "../agentSql/shared";
+import type { AgentSqlContext, AgentSqlPayloadWithWorkspace } from "../agentSql/shared";
 import {
   USAGE_LIMITS_TOOL_DESCRIPTION,
   USAGE_LIMITS_TOOL_NAME,
 } from "../toolContract/usageToolContract";
 import {
   APP_HELP_GUIDE_TOPIC,
-  buildWorkspaceReviewUrl,
+  buildAgentSqlToolPayload,
   CARD_IMAGES_GUIDE_TOPIC,
   GUIDE_BODIES,
   GUIDE_TOPIC_DESCRIPTIONS,
   GUIDE_TOPICS,
   type GuideTopic,
+  optionalWorkspaceIdArgument,
   PRODUCT_CAPABILITIES_GUIDE_TOPIC,
   SQL_EXECUTE_TOOL_DESCRIPTION,
+  SQL_EXECUTE_TOOL_INPUT_SCHEMA,
   SQL_EXECUTE_TOOL_NAME,
   SQL_QUERY_TOOL_DESCRIPTION,
+  SQL_QUERY_TOOL_INPUT_SCHEMA,
   SQL_QUERY_TOOL_NAME,
 } from "../toolContract/sqlToolContract";
 import type {
@@ -46,19 +44,13 @@ import {
   UPLOAD_MEDIA_TOOL_NAME,
 } from "./uploadMedia";
 
+export { buildAgentSqlToolPayload, optionalWorkspaceIdArgument } from "../toolContract/sqlToolContract";
+
 export const LIST_WORKSPACES_TOOL_NAME = "list_workspaces";
 export const GET_GUIDE_TOOL_NAME = "get_guide";
 export const NEXT_REVIEW_CARD_TOOL_NAME = "next_review_card";
 export const REVEAL_ANSWER_TOOL_NAME = "reveal_answer";
 export const SUBMIT_REVIEW_TOOL_NAME = "submit_review";
-
-const workspaceIdStringSchema = z.string().trim().check(z.guid()).toLowerCase();
-
-export const optionalWorkspaceIdArgument = workspaceIdStringSchema
-  .optional()
-  .describe(
-    "Workspace UUID from list_workspaces; omit for the selected default.",
-  );
 
 const LIST_WORKSPACES_TOOL_DESCRIPTION =
   "Lists the user's workspaces; isSelected marks the default used when workspaceId is omitted.";
@@ -140,42 +132,6 @@ function buildReviewActor(context: AgentToolContext, workspaceId: string): Agent
   return { userId: context.userId, workspaceId, connectionId: context.connectionId };
 }
 
-function hasInsertedCards(data: AgentSqlPayload): boolean {
-  const statements: ReadonlyArray<AgentSqlSinglePayload> = data.statementType === "batch"
-    ? data.statements
-    : [data];
-  return statements.some((statement) =>
-    statement.statementType === "insert" && statement.resource === "cards" && statement.affectedCount > 0);
-}
-
-/**
- * What a SQL tool returns for an executed payload. Exported so a surface that budgets its emitted
- * result measures exactly this payload rather than the one before it.
- */
-export function buildAgentSqlToolPayload(
-  data: AgentSqlPayload,
-  workspaceId: string,
-): AgentSqlPayloadWithWorkspace {
-  const reviewUrl = hasInsertedCards(data) ? buildWorkspaceReviewUrl(workspaceId) : null;
-  return reviewUrl === null ? { ...data, workspaceId } : { ...data, workspaceId, reviewUrl };
-}
-
-/**
- * Both SQL input schemas are exported because the chat parses with them too: its result envelope
- * echoes the trimmed statement, and whether a write invalidates the open workspace depends on the
- * workspaceId it targeted.
- */
-export const SQL_QUERY_TOOL_INPUT_SCHEMA = z.strictObject({
-  sql: z
-    .string()
-    .trim()
-    .min(1)
-    .describe(
-      "One or more semicolon-separated read statements.",
-    ),
-  workspaceId: optionalWorkspaceIdArgument,
-});
-
 export const SQL_QUERY_TOOL_SPEC = defineAgentTool({
   name: SQL_QUERY_TOOL_NAME,
   surfaces: ["mcp", "chat"],
@@ -189,17 +145,6 @@ export const SQL_QUERY_TOOL_SPEC = defineAgentTool({
     );
     return { data: buildAgentSqlToolPayload(result.data, workspaceId) };
   },
-});
-
-export const SQL_EXECUTE_TOOL_INPUT_SCHEMA = z.strictObject({
-  sql: z
-    .string()
-    .trim()
-    .min(1)
-    .describe(
-      "One or more semicolon-separated write statements.",
-    ),
-  workspaceId: optionalWorkspaceIdArgument,
 });
 
 export const SQL_EXECUTE_TOOL_SPEC = defineAgentTool({

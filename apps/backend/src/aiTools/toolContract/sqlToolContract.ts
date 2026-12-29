@@ -1,13 +1,45 @@
+import { z } from "zod";
 import { REVIEW_FLOW_INSTRUCTIONS } from "../../agent/reviewContract";
 import { supportedChatFileExtensions, supportedChatImageMediaTypes } from "../../chat/attachmentPolicy";
 import { maximumImageIngestionOriginalBytes } from "../../mediaAssets/validators";
 import { getConfiguredPublicAppOrigin } from "../../shared/publicUrls";
+import type { AgentSqlPayload, AgentSqlPayloadWithWorkspace, AgentSqlSinglePayload } from "../agentSql/shared";
 import { REVIEW_EVENT_RATING_DESCRIPTION } from "../sqlDialect/schema";
 import { NIBOMO_APP_CLAUSE } from "./assistantContract";
 import { MAX_SQL_BATCH_STATEMENT_COUNT, MAX_SQL_RECORD_LIMIT } from "./sqlToolLimits";
 
 export const SQL_QUERY_TOOL_NAME = "sql_query";
 export const SQL_EXECUTE_TOOL_NAME = "sql_execute";
+
+const workspaceIdStringSchema = z.string().trim().check(z.guid()).toLowerCase();
+
+export const optionalWorkspaceIdArgument = workspaceIdStringSchema
+  .optional()
+  .describe(
+    "Workspace UUID from list_workspaces; omit for the selected default.",
+  );
+
+export const SQL_QUERY_TOOL_INPUT_SCHEMA = z.strictObject({
+  sql: z
+    .string()
+    .trim()
+    .min(1)
+    .describe(
+      "One or more semicolon-separated read statements.",
+    ),
+  workspaceId: optionalWorkspaceIdArgument,
+});
+
+export const SQL_EXECUTE_TOOL_INPUT_SCHEMA = z.strictObject({
+  sql: z
+    .string()
+    .trim()
+    .min(1)
+    .describe(
+      "One or more semicolon-separated write statements.",
+    ),
+  workspaceId: optionalWorkspaceIdArgument,
+});
 
 export const FRONT_BACK_CONTRACT = [
   "Card side contract. front_text is a recall prompt that never reveals the correct answer. Use a term for vocabulary and definitions or a question for concepts, facts and procedures. back_text holds the answer and may be long. One fact per card.",
@@ -422,7 +454,7 @@ const CARD_WEB_APP_ORIGIN: string | undefined = resolveCardWebAppOrigin();
  * It names no surface-specific field, because `get_guide` answers the MCP and
  * chat tools and the REST agent routes alike, and only the tools put the
  * resolved workspace on the payload
- * (`apps/backend/src/aiTools/toolRegistry/specs.ts`). The route accepts any
+ * (`buildAgentSqlToolPayload`). The route accepts any
  * workspace id this backend mints rather than a strict RFC 4122 UUID.
  *
  * The origin resolves once at module load, because `GUIDE_BODIES` below hands
@@ -443,6 +475,22 @@ export const CARD_WEB_URL_LINES: ReadonlyArray<string> = CARD_WEB_APP_ORIGIN ===
  */
 export function buildWorkspaceReviewUrl(workspaceId: string): string | null {
   return CARD_WEB_APP_ORIGIN === undefined ? null : `${CARD_WEB_APP_ORIGIN}/w/${workspaceId}/review`;
+}
+
+function hasInsertedCards(data: AgentSqlPayload): boolean {
+  const statements: ReadonlyArray<AgentSqlSinglePayload> = data.statementType === "batch"
+    ? data.statements
+    : [data];
+  return statements.some((statement) =>
+    statement.statementType === "insert" && statement.resource === "cards" && statement.affectedCount > 0);
+}
+
+export function buildAgentSqlToolPayload(
+  data: AgentSqlPayload,
+  workspaceId: string,
+): AgentSqlPayloadWithWorkspace {
+  const reviewUrl = hasInsertedCards(data) ? buildWorkspaceReviewUrl(workspaceId) : null;
+  return reviewUrl === null ? { ...data, workspaceId } : { ...data, workspaceId, reviewUrl };
 }
 
 /**
