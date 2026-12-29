@@ -22,7 +22,7 @@ type RecoveryCandidate = Readonly<{
 }>;
 
 // The same proof revision names every retry; per-card event ids name the individual facts.
-const insertRecoveredAdditionSql = `
+const insertRecoveredAdditionsSql = `
   INSERT INTO analytics.product_events (
     event_id, schema_version, event_name, origin, trust_level, backfill_id,
     user_id, subject_user_id, workspace_id, platform, occurred_at, server_received_at,
@@ -34,12 +34,25 @@ const insertRecoveredAdditionSql = `
     proof.occurred_at, proof.server_received_at, '{}'::jsonb,
     '{"proof":"original_card_and_same_replica_demo","version":1}'::jsonb
   FROM analytics.card_addition_recovery_candidates($1::uuid) AS proof
-  WHERE proof.event_id = $2::uuid AND proof.source_event_id = $3::uuid
-    AND proof.user_id = $4::uuid AND proof.actor_id = $5::uuid
+  JOIN unnest($2::uuid[], $3::uuid[]) AS scanned(event_id, source_event_id)
+    ON proof.event_id = scanned.event_id AND proof.source_event_id = scanned.source_event_id
+  WHERE proof.user_id = $4::uuid AND proof.actor_id = $5::uuid
   ON CONFLICT (event_id) DO NOTHING
 `;
 
-async function persistRecoveredAddition(candidate: RecoveryCandidate): Promise<number> {
+function groupByRecoveryScope(batch: ReadonlyArray<RecoveryCandidate>): Iterable<ReadonlyArray<RecoveryCandidate>> {
+  const groups = new Map<string, Array<RecoveryCandidate>>();
+  for (const candidate of batch) {
+    const key = `${candidate.workspace_id}:${candidate.user_id}:${candidate.actor_id}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [candidate]);
+    else group.push(candidate);
+  }
+  return groups.values();
+}
+
+async function persistRecoveredAdditions(group: ReadonlyArray<RecoveryCandidate>): Promise<number> {
+  const [candidate] = group;
   return unsafeTransaction(async (executor) => {
     // The proof accepts only the writer and at most one direct erasing owner.
     await lockAccountLifecyclesInExecutor(executor, [candidate.user_id, candidate.actor_id]);
@@ -62,8 +75,10 @@ async function persistRecoveredAddition(candidate: RecoveryCandidate): Promise<n
       userId: candidate.user_id,
       workspaceId: candidate.workspace_id,
     });
-    const result = await executor.query(insertRecoveredAdditionSql, [
-      candidate.workspace_id, candidate.event_id, candidate.source_event_id,
+    const result = await executor.query(insertRecoveredAdditionsSql, [
+      candidate.workspace_id,
+      group.map((row) => row.event_id),
+      group.map((row) => row.source_event_id),
       candidate.user_id, candidate.actor_id,
     ]);
     return result.rowCount ?? 0;
@@ -81,21 +96,22 @@ export async function reconcileCardAdditions(
     throw new RangeError("Card addition recovery maxBatches must be an integer from 1 to 1000.");
   }
 
-  let scannedCount = 0;
+  const candidates = await withReportingReadOnlyTransaction(async (client) => {
+    const result = await client.query<RecoveryCandidate>(`
+      SELECT event_id, source_event_id, user_id, actor_id, workspace_id
+      FROM analytics.card_addition_recovery_candidates(NULL::uuid)
+      ORDER BY occurred_at, event_id
+      LIMIT $1::integer
+    `, [request.batchSize * request.maxBatches]);
+    return result.rows;
+  });
+  const scannedCount = candidates.length;
   let recoveredCount = 0;
   for (let batchCount = 1; batchCount <= request.maxBatches; batchCount += 1) {
-    const candidates = await withReportingReadOnlyTransaction(async (client) => {
-      const result = await client.query<RecoveryCandidate>(`
-        SELECT event_id, source_event_id, user_id, actor_id, workspace_id
-        FROM analytics.card_addition_recovery_candidates(NULL::uuid)
-        ORDER BY occurred_at, event_id
-        LIMIT $1::integer
-      `, [request.batchSize]);
-      return result.rows;
-    });
-    scannedCount += candidates.length;
-    for (const candidate of candidates) recoveredCount += await persistRecoveredAddition(candidate);
-    if (candidates.length < request.batchSize) {
+    const offset = (batchCount - 1) * request.batchSize;
+    const batch = candidates.slice(offset, offset + request.batchSize);
+    for (const group of groupByRecoveryScope(batch)) recoveredCount += await persistRecoveredAdditions(group);
+    if (batch.length < request.batchSize) {
       return { scannedCount, recoveredCount, batchCount, finished: true };
     }
   }

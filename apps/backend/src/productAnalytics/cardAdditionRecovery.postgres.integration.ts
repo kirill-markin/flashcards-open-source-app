@@ -123,6 +123,10 @@ async function insertCard(owner: pg.Pool, actor: Fixture, card: CardProof): Prom
     [card.cardId, actor.workspaceId, JSON.stringify(card.metadata), card.createdAt, actor.otherReplicaId, randomUUID()],
   );
   if (card.hotAt !== null) await insertHot(owner, actor, card, card.hotAt);
+  await insertCardEvent(owner, card);
+}
+
+async function insertCardEvent(owner: pg.Pool | pg.PoolClient, card: CardProof): Promise<void> {
   await owner.query(
     "INSERT INTO analytics.product_events(event_id,schema_version,event_name,origin,trust_level,user_id,subject_user_id,"
     + "workspace_id,platform,occurred_at,server_received_at,event_properties)"
@@ -322,6 +326,41 @@ async function waitForRecoveryAccountLock(owner: pg.Pool): Promise<void> {
   }
   assert.fail("Recovery did not reach the account lifecycle lock within five seconds.");
 }
+
+test("recovery groups one scan into bounded writes and defers changed sources until the next run", async () => {
+  const owner = ownerPool();
+  const writer = await owner.connect();
+  try {
+    const actor = await fixture(owner);
+    await insertSeed(owner, actor);
+    const stable = [legacyCard(actor), legacyCard(actor), legacyCard(actor)];
+    const changed = { ...legacyCard(actor), createdAt: "2026-01-01T10:02:00.000Z" };
+    const cards = [...stable, changed];
+    for (const card of cards) await insertCard(owner, actor, card);
+    await writer.query("BEGIN");
+    await writer.query("SELECT auth.lock_account_lifecycle($1)", [actor.userId]);
+    const request = { batchSize: 2, maxBatches: 3 };
+    const recovery = reconcileCardAdditions(request, scope);
+    await waitForRecoveryAccountLock(owner);
+    await insertCardEvent(writer, { ...changed, eventName: "card_addition_committed", properties: { demo_status: "unknown" } });
+    await writer.query("COMMIT");
+    assert.deepEqual(await recovery, { scannedCount: 4, recoveredCount: 3, batchCount: 3, finished: true });
+    assert.deepEqual(await recoveredCardIds(owner, cards), stable.map((card) => card.cardId).sort());
+    const writes = await owner.query(`
+      SELECT count(*)::int AS additions FROM analytics.product_events
+      WHERE workspace_id=$1 AND event_name='card_addition_recovered' GROUP BY xmin ORDER BY additions
+    `, [actor.workspaceId]);
+    assert.deepEqual(writes.rows, [{ additions: 1 }, { additions: 2 }]);
+    assert.deepEqual(await reconcileCardAdditions(request, scope),
+      { scannedCount: 1, recoveredCount: 1, batchCount: 1, finished: true });
+    assert.deepEqual(await reconcileCardAdditions(request, scope),
+      { scannedCount: 0, recoveredCount: 0, batchCount: 1, finished: true });
+  } finally {
+    await writer.query("ROLLBACK");
+    writer.release();
+    await owner.end();
+  }
+});
 
 test("account erasure wins against a stale scan for a linked guest whose shared content survives", async () => {
   const owner = ownerPool();
