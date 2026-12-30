@@ -232,7 +232,7 @@ export function createCachedNodejsFunction(
       ...(bundling.forceDockerBundling
         ? {
             dockerImage: new OnDemandDockerImage(resolveFromRepoRoot("infra", "aws", "docker", "lambda-nodejs"), {
-              buildArgs: { IMAGE: props.runtime.bundlingImage.image, ESBUILD_VERSION: esbuild.version },
+              buildArgs: { ESBUILD_VERSION: esbuild.version },
               platform: (props.architecture ?? lambda.Architecture.X86_64).dockerPlatform,
             }),
           }

@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
@@ -48,10 +48,10 @@ jobs:
             echo "has_tag=false" >> "$GITHUB_OUTPUT"
             echo "No companion tag for this core release. Executor publication skipped." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: github.event_name == 'workflow_dispatch' || steps.companion.outputs.has_tag == 'true'
         with:
-          python-version: '3.15'
+          python-version: '3.15.3'
       - name: Publish reviewed release to the existing Executor app
         if: github.event_name == 'workflow_dispatch' || steps.companion.outputs.has_tag == 'true'
         env:

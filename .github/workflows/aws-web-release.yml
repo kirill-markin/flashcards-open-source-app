@@ -69,14 +69,14 @@ jobs:
       admin_read_sha: ${{ steps.deployed.outputs.admin_sha || 'unreadable' }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Configure AWS credentials (OIDC)
         id: aws_credentials
         continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@v6.3.3
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -171,9 +171,9 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -187,13 +187,13 @@ jobs:
       # A service container would pull before any step could log in, and
       # anonymous ECR Public pulls hit a shared data limit.
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.3
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
 
       - name: Log in to Amazon ECR Public
-        uses: aws-actions/amazon-ecr-login@v2.2.1
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
         with:
           registry-type: public
 
@@ -213,7 +213,7 @@ jobs:
             --health-interval 5s \
             --health-timeout 5s \
             --health-retries 10 \
-            public.ecr.aws/docker/library/postgres:18
+            public.ecr.aws/docker/library/postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
           # 20 polls x 5s covers 10 health retries of up to 5s interval + 5s timeout.
           for _ in $(seq 1 20); do
             status="$(docker inspect --format '{{.State.Health.Status}}' postgres)"
@@ -246,7 +246,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare checksum-pinned Node runtime layers
         run: python3 scripts/deploy/prepare-node-runtime.py
       - name: Exercise the AWS Node 24 bootstrap and RIC with constrained resources
@@ -262,11 +262,11 @@ jobs:
       admin_first_launch_seed_outcome: ${{ steps.admin_first_launch_seed.outcome }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -310,16 +310,15 @@ jobs:
         run: npm run build --prefix apps/admin
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.3
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # The bundling image prebuild below pulls public.ecr.aws/sam/build-nodejs24.x.
-      # The action authenticates ECR Public in us-east-1 itself.
+      # The prebuild pulls from ECR Public. The action authenticates in us-east-1.
       - name: Log in to Amazon ECR Public
         if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
-        uses: aws-actions/amazon-ecr-login@v2.2.1
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
         with:
           registry-type: public
 
@@ -335,7 +334,6 @@ jobs:
           (
             status=0
             docker build --platform linux/arm64 \
-              --build-arg IMAGE=public.ecr.aws/sam/build-nodejs24.x \
               --build-arg "ESBUILD_VERSION=${esbuild_version}" \
               infra/aws/docker/lambda-nodejs \
               > "${RUNNER_TEMP}/lambda-bundling-image.log" 2>&1 || status=$?
@@ -347,7 +345,7 @@ jobs:
       - name: Restore Lambda asset cache
         id: lambda_cache
         if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
-        uses: actions/cache/restore@v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/lambda-assets/v1
           key: lambda-assets-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-deployed
@@ -549,7 +547,7 @@ jobs:
 
       - name: Upload patched runtime evidence
         if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: node-runtime-evidence
           path: ${{ runner.temp }}/node-runtime-evidence
@@ -558,7 +556,7 @@ jobs:
       # Only the files upload-lambda-source-maps.py reads, in the cdk.out layout.
       - name: Upload Lambda source map inputs
         if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lambda-source-map-inputs
           path: |
@@ -572,7 +570,7 @@ jobs:
 
       - name: Save current Lambda assets
         if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
-        uses: actions/cache/save@v6.1.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/lambda-assets/v1
           key: lambda-assets-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-deployed
@@ -626,9 +624,9 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -638,7 +636,7 @@ jobs:
         run: npm ci --prefix apps/backend
 
       - name: Download Lambda source map inputs
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lambda-source-map-inputs
           path: ${{ runner.temp }}/lambda-source-map-inputs
@@ -665,10 +663,10 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.3
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -700,14 +698,14 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.3
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -742,16 +740,16 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.3
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Download checksum-verified runtime evidence
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: node-runtime-evidence
           path: ${{ runner.temp }}/node-runtime-evidence
@@ -774,15 +772,15 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.aws_deploy.result == 'success' && (needs.changes.outputs.deploy_web == 'true' || needs.changes.outputs.deploy_platform == 'true') }}
     runs-on: ubuntu-24.04
     container:
-      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
       options: --init --ipc=host
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
 
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
           node-version-file: .nvmrc
@@ -858,7 +856,7 @@ jobs:
 
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-playwright-report
           if-no-files-found: ignore
@@ -866,7 +864,7 @@ jobs:
 
       - name: Upload Playwright test results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-playwright-test-results
           if-no-files-found: ignore
@@ -903,7 +901,7 @@ jobs:
 
       - name: Upload live smoke failure diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-live-smoke-failure-diagnostics
           if-no-files-found: warn
@@ -930,7 +928,7 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Run agent API smoke test
         id: agent_smoke
@@ -966,7 +964,7 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Run MCP smoke test
         id: mcp_smoke
@@ -1021,7 +1019,7 @@ jobs:
 
       - name: Configure AWS credentials for isolated capacity smoke
         if: ${{ needs.changes.outputs.mcp_capacity == 'true' }}
-        uses: aws-actions/configure-aws-credentials@v6.3.3
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -1084,7 +1082,7 @@ jobs:
 
     steps:
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6.3.3
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}

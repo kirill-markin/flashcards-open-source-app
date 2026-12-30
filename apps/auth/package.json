@@ -10,22 +10,22 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@aws-sdk/client-cognito-identity-provider": "^3.1196.0",
-    "@aws-sdk/client-kms": "^3.1196.0",
-    "@aws-sdk/client-lambda": "^3.1196.0",
-    "@aws-sdk/client-secrets-manager": "^3.1196.0",
-    "@hono/node-server": "^2.1.13",
-    "@sentry/aws-serverless": "^11.29.0",
-    "@sentry/server-runtime-injection": "11.29.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1199.0",
+    "@aws-sdk/client-kms": "^3.1199.0",
+    "@aws-sdk/client-lambda": "^3.1199.0",
+    "@aws-sdk/client-secrets-manager": "^3.1199.0",
+    "@hono/node-server": "^2.2.0",
+    "@sentry/aws-serverless": "^11.30.0",
+    "@sentry/server-runtime-injection": "11.30.0",
     "aws-jwt-verify": "^5.2.1",
     "hono": "^4.13.28",
-    "nodemailer": "11.1.0",
+    "nodemailer": "11.4.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
-    "tsx": "^4.23.16",
+    "tsx": "^4.23.18",
     "typescript": "^7.1.2"
   },
   "overrides": {

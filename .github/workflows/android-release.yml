@@ -36,7 +36,7 @@ jobs:
       android_wear_play_release_name: ${{ steps.release-metadata.outputs.android_wear_play_release_name }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target_sha || github.sha }}
           fetch-depth: 0
@@ -122,7 +122,7 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
       - name: Check out release-notes tooling from the workflow source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: .release-tools
@@ -140,7 +140,7 @@ jobs:
         run: python3 .release-tools/scripts/android/play_release_notes.py
 
       - name: Retain original Play release notes
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release-notes-r${{ github.run_id }}a${{ github.run_attempt }}
           if-no-files-found: error
@@ -216,24 +216,24 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.preflight.outputs.target_sha }}
 
-      - uses: google-github-actions/auth@v3
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
           project_id: ${{ vars.GCP_PROJECT_ID }}
 
-      - uses: google-github-actions/setup-gcloud@v3
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
-          version: '596.0.1'
+          version: '596.0.2'
           install_components: beta
 
       - name: Check out Device Run evidence tooling from the workflow source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: .release-tools
@@ -252,7 +252,7 @@ jobs:
             > "${RUNNER_TEMP}/device-run-destinations.json"
 
       - name: Download debug APKs
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-debug-apks
           path: /tmp/android-debug-apks
@@ -349,7 +349,7 @@ jobs:
 
       - name: Preserve public-safe Device Run named results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-device-run-submissions
           if-no-files-found: ignore
@@ -397,7 +397,7 @@ jobs:
       SENTRY_ANDROID_PROJECT: ${{ vars.SENTRY_ANDROID_PROJECT }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.preflight.outputs.target_sha }}
 
@@ -426,13 +426,13 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
           check-latest: true
 
-      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Install Android SDK packages
         env:
@@ -512,7 +512,7 @@ jobs:
 
       - name: Upload signed Android App Bundle artifact
         id: upload-bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release-bundle-r${{ github.run_id }}a${{ github.run_attempt }}
           if-no-files-found: error
@@ -521,7 +521,7 @@ jobs:
       - name: Upload signed Wear OS App Bundle artifact
         if: ${{ inputs.include_wear_os }}
         id: upload-wear-bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-wear-release-bundle-r${{ github.run_id }}a${{ github.run_attempt }}
           if-no-files-found: error
@@ -662,7 +662,7 @@ jobs:
           fi
 
       - name: Check out publisher tooling from the workflow source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: .release-tools
@@ -672,19 +672,19 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download signed Android App Bundle for this attempt
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-release-bundle-r${{ github.run_id }}a${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-release-bundle
 
       - name: Download original Play release notes
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-release-notes-r${{ github.run_id }}a${{ github.run_attempt }}
           path: ${{ runner.temp }}/play-release-notes
 
       - name: Authenticate to Google Play
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         id: auth
         with:
           create_credentials_file: false
@@ -711,7 +711,7 @@ jobs:
 
       - name: Retain Play publisher correlation
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-play-publisher-provenance
           if-no-files-found: ignore
@@ -753,7 +753,7 @@ jobs:
 
     steps:
       - name: Check out publisher tooling from the workflow source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: .release-tools
@@ -763,13 +763,13 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download signed Wear OS App Bundle for this attempt
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-wear-release-bundle-r${{ github.run_id }}a${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-wear-release-bundle
 
       - name: Authenticate to Google Play
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         id: auth
         with:
           create_credentials_file: false
@@ -792,7 +792,7 @@ jobs:
 
       - name: Retain Wear OS Play publisher correlation
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-wear-play-publisher-provenance
           if-no-files-found: ignore
