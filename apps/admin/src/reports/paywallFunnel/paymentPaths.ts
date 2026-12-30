@@ -57,7 +57,7 @@ function readPath(paths: AdminQueryRow, name: string) {
     entered, maturing: count(row, "maturing"), advanced, priced: count(row, "priced"), chosen: count(row, "chosen"),
     hintTapped, tapPartial: flag(row, "tap_partial"), paywallOpened, openingPartial: flag(row, "opening_partial"),
     checkout, androidCheckout, checkoutLaunched, launchPartial: flag(row, "launch_partial"), confirmed,
-    offers: name === "styles" ? null : readOffers(row, name, checkout, confirmed),
+    offers: name === "styles" || name === "settings_styles" ? null : readOffers(row, name, checkout, confirmed),
   };
 }
 
@@ -79,7 +79,11 @@ function trialSteps(path: PaymentPathCounts) {
   return { ...path, chosePremium: path.chosen, trial: path.confirmed };
 }
 
-function readSettings(row: AdminQueryRow, path: PaymentPathCounts) {
+function stylesSteps(path: PaymentPathCounts) {
+  return { ...path, choseStyles: path.chosen, paid: path.confirmed };
+}
+
+function readSettingsSteps(row: AdminQueryRow, path: PaymentPathCounts) {
   const tapped = count(row, "settings_tapped");
   const paywallOpened = count(row, "settings_opened");
   if (paywallOpened > tapped || tapped > path.entered) {
@@ -92,7 +96,6 @@ function readSettings(row: AdminQueryRow, path: PaymentPathCounts) {
     throw new Error(`${paymentPathsReportLabel} returned inconsistent tracking coverage for Settings visits.`);
   }
   return {
-    ...trialSteps(path),
     tapped: tapped > 0 || tapCoveredVisits > 0 ? tapped : null,
     paywallOpened: paywallOpened > 0 || openingCoveredVisits > 0 ? paywallOpened : null,
     tapPartial: tapCoveredVisits < visits,
@@ -134,6 +137,8 @@ export async function loadPaymentPathsReport(
 
   const appOpen = readPath(row.paths, "app_open");
   const chatResult = readPath(row.paths, "chat_result");
+  const settings = readPath(row.paths, "subscription_settings");
+  const settingsSteps = readSettingsSteps(row, settings);
   const styles = readPath(row.paths, "styles");
   return {
     generatedAtUtc: response.executedAtUtc,
@@ -147,10 +152,10 @@ export async function loadPaymentPathsReport(
       coverage: readCoverage(row, "open_coverage"),
     },
     chatResult: { ...trialSteps(chatResult), hint: chatResult.advanced },
-    settings: readSettings(row, readPath(row.paths, "subscription_settings")),
+    settings: { ...trialSteps(settings), ...settingsSteps },
+    settingsStyles: { ...stylesSteps(readPath(row.paths, "settings_styles")), ...settingsSteps },
     styles: {
-      ...styles, previewed: count(row, "style_previewers"), kept: styles.advanced,
-      choseStyles: styles.chosen, paid: styles.confirmed,
+      ...stylesSteps(styles), previewed: count(row, "style_previewers"), kept: styles.advanced,
     },
     // The standalone count uses the UTC charge date, not the funnel entry date.
     directStylesBuyers: count(row, "direct_styles_buyers"),
