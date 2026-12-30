@@ -349,27 +349,34 @@ Accept both `privaterelay.appleid.com` and `private.icloud.com`
 
 ## Unknown GET observation
 
-After promotion, confirm both public auth host mappings target the same REST stage and use
-`wafv2 get-web-acl-for-resource` on that stage ARN. Confirm the associated regional ACL has
-default Allow, Count rules and request sampling disabled. Collect evidence after the association
-and rules have propagated. On each host, GET `/health`, the OAuth discovery documents, and
-`/auth-observation-check`. Repeat the health GET with the observation header set to the candidate
-value from [the contract](../apps/auth/src/wafObservation.json), using the `x-amzn-waf-` prefix.
-Health and discovery should succeed, the unknown path should retain its 404, and only the unknown
-requests should produce outcome records. Use the response `X-Request-Id` to check the Lambda log.
+After deployment, confirm `auth.nibomo.com` and `auth.flashcards-open-source-app.com` map to
+the same REST stage (`v1`). Run `aws wafv2 get-web-acl-for-resource` with that stage's ARN.
+Check for default Allow, request sampling disabled, and `DiscardClientObservationMarker`
+in Count before `UnknownAuthGet`. Allow time for propagation.
 
-Compare the `UnknownAuthGet` rule's `CountedRequests` sum in `AWS/WAFV2` with auth Lambda
-outcomes over the same time window. WAF counts requests that never reach the Lambda as well.
+On each host, GET `/health`, the OAuth and OpenID discovery documents, and
+`/auth-observation-check`. Repeat the health GET with the `x-amzn-waf-`-prefixed header and
+candidate value from [the contract](../apps/auth/src/wafObservation.json). Both health requests
+and discovery should succeed without observation records. Verify email, Google, Apple, refresh,
+browser preflight and legacy-client flows on their applicable domains.
+
+- **Block (live)** — Confirm `UnknownAuthGet` has a custom 404 response. The unknown GET should
+  return 404 without the auth Lambda's `X-Request-Id` or an outcome record. Check that the rule's
+  `BlockedRequests` sum in `AWS/WAFV2` increases during the probes across both hosts.
+- **Count (rollback)** — If a valid route is blocked, set `blockUnknownAuthGet` to `false` in
+  [the stack](../infra/aws/lib/auth-waf-stack.ts), deploy through CI and repeat the checks.
+  Confirm `UnknownAuthGet` inserts the candidate marker. Only the unknown probe should produce
+  a Lambda outcome (404, `registeredGetRoute=false`). Match its `X-Request-Id` to the log.
+  Compare the rule's `CountedRequests` sum with Lambda outcomes over the same window. WAF
+  also counts requests that never reach Lambda.
 
 ```text
 filter action = "waf_unknown_get_outcome"
 | stats count(*) as responses by statusCode, registeredGetRoute
 ```
 
-Before any early 404, require representative observations with no marked registered GET routes,
-including routes that return 404 themselves. Verify email, Google, Apple, refresh, browser preflight
-and legacy-client flows on their applicable domains. Keep [Count](../infra/aws/lib/auth-waf-stack.ts)
-as the immediate rollback action through the usual CI deployment if a later rule starts enforcing.
+Before re-enabling Block, require representative Count observations with no marked registered
+GET routes, including routes that return 404 themselves.
 
 ## Login facts
 
