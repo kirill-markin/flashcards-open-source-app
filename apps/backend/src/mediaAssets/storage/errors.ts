@@ -62,6 +62,18 @@ export class MultipartCompletionReconciliationStorageTerminalError extends Error
   }
 }
 
+export function createMultipartReconciliationTerminalError(
+  code: MultipartCompletionReconciliationStorageTerminalErrorCode,
+  safeMessage: string,
+): MultipartCompletionReconciliationStorageTerminalError {
+  return new MultipartCompletionReconciliationStorageTerminalError(
+    code,
+    safeMessage,
+    null,
+    null,
+  );
+}
+
 type S3ResponseMetadata = Readonly<{
   httpStatusCode?: unknown;
   requestId?: unknown;
