@@ -153,7 +153,8 @@ jobs:
   selected_tests:
     name: Run explicitly selected native diagnostics
     needs: build
-    if: ${{ inputs.run_selected_tests }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (inputs.run_selected_tests) }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     concurrency:
@@ -163,8 +164,8 @@ jobs:
       contents: read
       id-token: write
     env:
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      ANDROID_DEVICE_RUN_RESULTS_BUCKET: ${{ vars.ANDROID_DEVICE_RUN_RESULTS_BUCKET }}
+      GCP_PROJECT_ID: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
+      ANDROID_DEVICE_RUN_RESULTS_BUCKET: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_DEVICE_RUN_RESULTS_BUCKET }}
       DEVICE_RUN_TARGETED_DEVICE: ${{ inputs.device }}
       DEVICE_RUN_SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
     steps:
@@ -179,8 +180,8 @@ jobs:
 
       - name: Require existing Device Run identity and private bucket
         env:
-          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          WIF_PROVIDER: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_SERVICE_ACCOUNT_EMAIL }}
         run: |
           set -euo pipefail
           for variable_name in GCP_PROJECT_ID ANDROID_DEVICE_RUN_RESULTS_BUCKET WIF_PROVIDER SERVICE_ACCOUNT; do
@@ -194,13 +195,13 @@ jobs:
 
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
-          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_SERVICE_ACCOUNT_EMAIL }}
+          project_id: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
-          project_id: ${{ vars.GCP_PROJECT_ID }}
+          project_id: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
           version: '596.0.2'
           install_components: beta
 

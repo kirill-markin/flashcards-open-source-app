@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Configure GitHub Actions vars and secrets for this repository.
-# This helper is bootstrap-only: it creates missing repo vars and secrets,
+# This helper is bootstrap-only: it creates missing production vars and secrets,
 # but it does not update or remove existing values. If a configured value
 # needs to change later, update it manually in GitHub or via `gh`.
 # This includes CDK_ADMIN_EMAILS for CI/CD-driven bootstrap admin grants.
@@ -35,7 +34,7 @@ fi
 has_variable() {
   local variable_name="$1"
 
-  gh variable list --repo "$REPO" --json name --jq ".[] | select(.name == \"${variable_name}\") | .name" | grep -qx "$variable_name"
+  gh variable list --env production --repo "$REPO" --json name --jq ".[] | select(.name == \"${variable_name}\") | .name" | grep -qx "$variable_name"
 }
 
 set_variable_if_missing() {
@@ -50,7 +49,7 @@ set_variable_if_missing() {
     return
   fi
 
-  gh variable set "$variable_name" --body "$variable_value" --repo "$REPO"
+  gh variable set --env production "$variable_name" --body "$variable_value" --repo "$REPO"
 }
 
 validate_sentry_traces_sample_rate() {
@@ -86,7 +85,7 @@ set_required_variable_if_missing() {
   fi
 
   variable_value="$(require_non_empty_value "$variable_value" "$error_message")"
-  gh variable set "$variable_name" --body "$variable_value" --repo "$REPO"
+  gh variable set --env production "$variable_name" --body "$variable_value" --repo "$REPO"
 }
 
 set_required_sentry_traces_sample_rate_variable_if_missing() {
@@ -100,13 +99,13 @@ set_required_sentry_traces_sample_rate_variable_if_missing() {
 
   variable_value="$(require_non_empty_value "$variable_value" "$error_message")"
   validate_sentry_traces_sample_rate "$variable_name" "$variable_value"
-  gh variable set "$variable_name" --body "$variable_value" --repo "$REPO"
+  gh variable set --env production "$variable_name" --body "$variable_value" --repo "$REPO"
 }
 
 has_secret() {
   local secret_name="$1"
 
-  gh secret list --repo "$REPO" --json name --jq ".[] | select(.name == \"${secret_name}\") | .name" | grep -qx "$secret_name"
+  gh secret list --env production --repo "$REPO" --json name --jq ".[] | select(.name == \"${secret_name}\") | .name" | grep -qx "$secret_name"
 }
 
 set_secret_if_missing() {
@@ -117,11 +116,11 @@ set_secret_if_missing() {
     return
   fi
 
-  if has_secret "$secret_name"; then
+  if has_secret "PROD_${secret_name}"; then
     return
   fi
 
-  printf '%s' "$secret_value" | gh secret set "$secret_name" --repo "$REPO"
+  printf '%s' "$secret_value" | gh secret set --env production "PROD_${secret_name}" --repo "$REPO"
 }
 
 set_required_secret_if_missing() {
@@ -129,12 +128,12 @@ set_required_secret_if_missing() {
   local secret_value="$2"
   local error_message="$3"
 
-  if has_secret "$secret_name"; then
+  if has_secret "PROD_${secret_name}"; then
     return
   fi
 
   secret_value="$(require_non_empty_value "$secret_value" "$error_message")"
-  printf '%s' "$secret_value" | gh secret set "$secret_name" --repo "$REPO"
+  printf '%s' "$secret_value" | gh secret set --env production "PROD_${secret_name}" --repo "$REPO"
 }
 
 get_output() {
@@ -232,7 +231,9 @@ set_variable_if_missing CDK_ANALYTICS_ACCESS_ENABLED "$ANALYTICS_ACCESS_ENABLED"
 set_secret_if_missing AWS_DEPLOY_ROLE_ARN "$DEPLOY_ROLE_ARN"
 set_required_secret_if_missing SENTRY_AUTH_TOKEN "$SENTRY_AUTH_TOKEN" "Set SENTRY_AUTH_TOKEN in root .env before running setup-github.sh."
 
+bash "${SCRIPT_DIR}/sync-release-config.sh" "$REPO"
+
 echo "Global metrics visibility input: root .env GLOBAL_METRICS_VISIBLE -> GitHub variable CDK_GLOBAL_METRICS_VISIBLE."
 echo "Only the exact raw string 'true' exposes GET /v1/global/snapshot; any other value or an unset variable keeps it hidden."
-echo "setup-github.sh does not overwrite an existing CDK_GLOBAL_METRICS_VISIBLE. If deployed visibility must change, update or delete that GitHub variable manually before redeploying."
+echo "setup-github.sh does not overwrite an existing CDK_GLOBAL_METRICS_VISIBLE. If deployed visibility must change, edit the production variable and run sync-release-config.sh before redeploying."
 echo "Missing GitHub Actions variables and secrets configured for ${REPO}."

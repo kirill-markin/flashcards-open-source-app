@@ -46,12 +46,15 @@ permissions:
   id-token: write
 
 env:
-  AWS_REGION: ${{ vars.AWS_REGION }}
   STACK_NAME: FlashcardsOpenSourceApp
 
 jobs:
   changes:
     name: Select release components
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
+    environment: { name: production, deployment: false }
+    env:
+      AWS_REGION: ${{ fromJSON(secrets.RELEASE_CONFIG).AWS_REGION }}
     runs-on: ubuntu-24.04
     # A failed selection step deploys every component instead of skipping one.
     outputs:
@@ -78,7 +81,7 @@ jobs:
         continue-on-error: true
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       # Each value is the component's last successfully released SHA,
@@ -166,7 +169,8 @@ jobs:
   postgres_checks:
     name: PostgreSQL integration checks
     needs: changes
-    if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (needs.changes.outputs.deploy_platform == 'true') }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -189,7 +193,7 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
 
       - name: Log in to Amazon ECR Public
@@ -255,7 +259,10 @@ jobs:
   aws_deploy:
     name: Deploy AWS release
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.deploy_any == 'true' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (!cancelled() && needs.changes.outputs.deploy_any == 'true') }}
+    environment: { name: production, deployment: false }
+    env:
+      AWS_REGION: ${{ fromJSON(secrets.RELEASE_CONFIG).AWS_REGION }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     outputs:
@@ -295,14 +302,14 @@ jobs:
       - name: Build web app
         if: ${{ needs.changes.outputs.deploy_web == 'true' }}
         env:
-          VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+          VITE_SENTRY_DSN: ${{ fromJSON(secrets.RELEASE_CONFIG).VITE_SENTRY_DSN }}
           VITE_SENTRY_ENVIRONMENT: production
-          VITE_SENTRY_TRACES_SAMPLE_RATE: ${{ vars.VITE_SENTRY_TRACES_SAMPLE_RATE }}
+          VITE_SENTRY_TRACES_SAMPLE_RATE: ${{ fromJSON(secrets.RELEASE_CONFIG).VITE_SENTRY_TRACES_SAMPLE_RATE }}
           VITE_APP_BUILD: ${{ github.sha }}
-          SENTRY_UPLOAD_SOURCEMAPS: ${{ vars.VITE_SENTRY_DSN != '' && 'true' || 'false' }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-          SENTRY_PROJECT: ${{ vars.SENTRY_WEB_PROJECT }}
+          SENTRY_UPLOAD_SOURCEMAPS: ${{ fromJSON(secrets.RELEASE_CONFIG).VITE_SENTRY_DSN != '' && 'true' || 'false' }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.PROD_SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ fromJSON(secrets.RELEASE_CONFIG).SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ fromJSON(secrets.RELEASE_CONFIG).SENTRY_WEB_PROJECT }}
         run: npm run build --prefix apps/web
 
       - name: Build admin app
@@ -312,7 +319,7 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       # The prebuild pulls from ECR Public. The action authenticates in us-east-1.
@@ -423,57 +430,57 @@ jobs:
         working-directory: infra/aws
         env:
           STAGED_PLATFORM: ${{ needs.changes.outputs.staged_platform }}
-          AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
-          CDK_CONTEXT_ALERT_EMAIL: ${{ vars.CDK_ALERT_EMAIL }}
-          CDK_CONTEXT_ANALYTICS_ACCESS_ENABLED: ${{ vars.CDK_ANALYTICS_ACCESS_ENABLED }}
-          CDK_CONTEXT_ANTHROPIC_API_KEY_SECRET_ARN: ${{ vars.CDK_ANTHROPIC_API_KEY_SECRET_ARN }}
-          CDK_CONTEXT_APPLE_SIGN_IN_CONFIG: ${{ vars.CDK_APPLE_SIGN_IN_CONFIG }}
-          CDK_CONTEXT_APPLE_SIGN_IN_SECRET_ARN: ${{ vars.CDK_APPLE_SIGN_IN_SECRET_ARN }}
-          CDK_CONTEXT_GOOGLE_SIGN_IN_CONFIG: ${{ vars.CDK_GOOGLE_SIGN_IN_CONFIG }}
-          CDK_CONTEXT_GOOGLE_SIGN_IN_SECRET_ARN: ${{ vars.CDK_GOOGLE_SIGN_IN_SECRET_ARN }}
-          CDK_CONTEXT_APPLE_IAP_SECRET_ARN: ${{ vars.CDK_APPLE_IAP_SECRET_ARN }}
-          CDK_CONTEXT_GOOGLE_PLAY_BILLING_CONFIG: ${{ vars.CDK_GOOGLE_PLAY_BILLING_CONFIG }}
-          CDK_CONTEXT_GOOGLE_PLAY_REPORTS_CONFIG: ${{ vars.CDK_GOOGLE_PLAY_REPORTS_CONFIG }}
-          CDK_CONTEXT_STRIPE_BILLING_SECRET_ARN: ${{ vars.CDK_STRIPE_BILLING_SECRET_ARN }}
-          CDK_CONTEXT_STRIPE_CHECKOUT_LIVE_ENABLED: ${{ vars.CDK_STRIPE_CHECKOUT_LIVE_ENABLED }}
-          CDK_CONTEXT_API_CERTIFICATE_ARN: ${{ vars.CDK_API_CERTIFICATE_ARN }}
-          CDK_CONTEXT_APEX_REDIRECT_CERTIFICATE_ARN_US_EAST_1: ${{ vars.CDK_APEX_REDIRECT_CERTIFICATE_ARN_US_EAST_1 }}
-          CDK_CONTEXT_AUTH_CERTIFICATE_ARN: ${{ vars.CDK_AUTH_CERTIFICATE_ARN }}
-          CDK_CONTEXT_API_ALTERNATE_DOMAIN_NAME: ${{ vars.CDK_API_ALTERNATE_DOMAIN_NAME }}
-          CDK_CONTEXT_API_ALTERNATE_CERTIFICATE_ARN: ${{ vars.CDK_API_ALTERNATE_CERTIFICATE_ARN }}
-          CDK_CONTEXT_AUTH_ALTERNATE_DOMAIN_NAME: ${{ vars.CDK_AUTH_ALTERNATE_DOMAIN_NAME }}
-          CDK_CONTEXT_AUTH_ALTERNATE_CERTIFICATE_ARN: ${{ vars.CDK_AUTH_ALTERNATE_CERTIFICATE_ARN }}
-          CDK_CONTEXT_API_ALTERNATE_HOST_LIVE: ${{ vars.CDK_API_ALTERNATE_HOST_LIVE }}
-          CDK_CONTEXT_AUTH_ALTERNATE_HOST_LIVE: ${{ vars.CDK_AUTH_ALTERNATE_HOST_LIVE }}
-          CDK_CONTEXT_COOKIE_DOMAIN: ${{ vars.CDK_COOKIE_DOMAIN }}
-          CDK_CONTEXT_MCP_CERTIFICATE_ARN: ${{ vars.CDK_MCP_CERTIFICATE_ARN }}
-          CDK_CONTEXT_MCP_ALTERNATE_DOMAIN_NAME: ${{ vars.CDK_MCP_ALTERNATE_DOMAIN_NAME }}
-          CDK_CONTEXT_MCP_ALTERNATE_CERTIFICATE_ARN: ${{ vars.CDK_MCP_ALTERNATE_CERTIFICATE_ARN }}
-          CDK_CONTEXT_MCP_ALTERNATE_HOST_LIVE: ${{ vars.CDK_MCP_ALTERNATE_HOST_LIVE }}
-          CDK_CONTEXT_ADMIN_CERTIFICATE_ARN_US_EAST_1: ${{ vars.CDK_ADMIN_CERTIFICATE_ARN_US_EAST_1 }}
-          CDK_CONTEXT_ADMIN_ADDITIONAL_DOMAIN_NAME: ${{ vars.CDK_ADMIN_ADDITIONAL_DOMAIN_NAME }}
-          CDK_CONTEXT_ADMIN_ADDITIONAL_CERTIFICATE_ARN_US_EAST_1: ${{ vars.CDK_ADMIN_ADDITIONAL_CERTIFICATE_ARN_US_EAST_1 }}
-          CDK_CONTEXT_ADMIN_EMAILS: ${{ vars.CDK_ADMIN_EMAILS }}
-          CDK_CONTEXT_DEMO_EMAIL_DOSTIP: ${{ secrets.CDK_DEMO_EMAIL_DOSTIP }}
-          CDK_CONTEXT_DEMO_PASSWORD_SECRET_ARN: ${{ vars.CDK_DEMO_PASSWORD_SECRET_ARN }}
-          CDK_CONTEXT_DOMAIN_NAME: ${{ vars.CDK_DOMAIN_NAME }}
-          CDK_CONTEXT_GITHUB_REPO: ${{ vars.CDK_GITHUB_REPO }}
-          CDK_CONTEXT_GUEST_CHALLENGE_SECRET_NAME: ${{ vars.CDK_GUEST_CHALLENGE_SECRET_NAME }}
-          CDK_CONTEXT_GLOBAL_METRICS_VISIBLE: ${{ vars.CDK_GLOBAL_METRICS_VISIBLE }}
-          CDK_CONTEXT_OPENAI_API_KEY_SECRET_ARN: ${{ vars.CDK_OPENAI_API_KEY_SECRET_ARN }}
-          CDK_CONTEXT_REGION: ${{ vars.AWS_REGION }}
-          CDK_CONTEXT_RESEND_API_KEY_SECRET_ARN: ${{ vars.CDK_RESEND_API_KEY_SECRET_ARN }}
-          CDK_CONTEXT_RESEND_SENDER_EMAIL: ${{ vars.CDK_RESEND_SENDER_EMAIL }}
-          CDK_CONTEXT_SENTRY_DSN_SECRET_ARN: ${{ vars.CDK_SENTRY_DSN_SECRET_ARN }}
-          CDK_CONTEXT_SENTRY_ENVIRONMENT: ${{ vars.CDK_SENTRY_ENVIRONMENT }}
+          AWS_DEPLOY_ROLE_ARN: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
+          CDK_CONTEXT_ALERT_EMAIL: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_ALERT_EMAIL }}
+          CDK_CONTEXT_ANALYTICS_ACCESS_ENABLED: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_ANALYTICS_ACCESS_ENABLED }}
+          CDK_CONTEXT_ANTHROPIC_API_KEY_SECRET_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_ANTHROPIC_API_KEY_SECRET_ARN }}
+          CDK_CONTEXT_APPLE_SIGN_IN_CONFIG: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_APPLE_SIGN_IN_CONFIG }}
+          CDK_CONTEXT_APPLE_SIGN_IN_SECRET_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_APPLE_SIGN_IN_SECRET_ARN }}
+          CDK_CONTEXT_GOOGLE_SIGN_IN_CONFIG: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_GOOGLE_SIGN_IN_CONFIG }}
+          CDK_CONTEXT_GOOGLE_SIGN_IN_SECRET_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_GOOGLE_SIGN_IN_SECRET_ARN }}
+          CDK_CONTEXT_APPLE_IAP_SECRET_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_APPLE_IAP_SECRET_ARN }}
+          CDK_CONTEXT_GOOGLE_PLAY_BILLING_CONFIG: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_GOOGLE_PLAY_BILLING_CONFIG }}
+          CDK_CONTEXT_GOOGLE_PLAY_REPORTS_CONFIG: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_GOOGLE_PLAY_REPORTS_CONFIG }}
+          CDK_CONTEXT_STRIPE_BILLING_SECRET_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_STRIPE_BILLING_SECRET_ARN }}
+          CDK_CONTEXT_STRIPE_CHECKOUT_LIVE_ENABLED: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_STRIPE_CHECKOUT_LIVE_ENABLED }}
+          CDK_CONTEXT_API_CERTIFICATE_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_API_CERTIFICATE_ARN }}
+          CDK_CONTEXT_APEX_REDIRECT_CERTIFICATE_ARN_US_EAST_1: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_APEX_REDIRECT_CERTIFICATE_ARN_US_EAST_1 }}
+          CDK_CONTEXT_AUTH_CERTIFICATE_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_AUTH_CERTIFICATE_ARN }}
+          CDK_CONTEXT_API_ALTERNATE_DOMAIN_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_API_ALTERNATE_DOMAIN_NAME }}
+          CDK_CONTEXT_API_ALTERNATE_CERTIFICATE_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_API_ALTERNATE_CERTIFICATE_ARN }}
+          CDK_CONTEXT_AUTH_ALTERNATE_DOMAIN_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_AUTH_ALTERNATE_DOMAIN_NAME }}
+          CDK_CONTEXT_AUTH_ALTERNATE_CERTIFICATE_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_AUTH_ALTERNATE_CERTIFICATE_ARN }}
+          CDK_CONTEXT_API_ALTERNATE_HOST_LIVE: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_API_ALTERNATE_HOST_LIVE }}
+          CDK_CONTEXT_AUTH_ALTERNATE_HOST_LIVE: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_AUTH_ALTERNATE_HOST_LIVE }}
+          CDK_CONTEXT_COOKIE_DOMAIN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_COOKIE_DOMAIN }}
+          CDK_CONTEXT_MCP_CERTIFICATE_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_MCP_CERTIFICATE_ARN }}
+          CDK_CONTEXT_MCP_ALTERNATE_DOMAIN_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_MCP_ALTERNATE_DOMAIN_NAME }}
+          CDK_CONTEXT_MCP_ALTERNATE_CERTIFICATE_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_MCP_ALTERNATE_CERTIFICATE_ARN }}
+          CDK_CONTEXT_MCP_ALTERNATE_HOST_LIVE: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_MCP_ALTERNATE_HOST_LIVE }}
+          CDK_CONTEXT_ADMIN_CERTIFICATE_ARN_US_EAST_1: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_ADMIN_CERTIFICATE_ARN_US_EAST_1 }}
+          CDK_CONTEXT_ADMIN_ADDITIONAL_DOMAIN_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_ADMIN_ADDITIONAL_DOMAIN_NAME }}
+          CDK_CONTEXT_ADMIN_ADDITIONAL_CERTIFICATE_ARN_US_EAST_1: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_ADMIN_ADDITIONAL_CERTIFICATE_ARN_US_EAST_1 }}
+          CDK_CONTEXT_ADMIN_EMAILS: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_ADMIN_EMAILS }}
+          CDK_CONTEXT_DEMO_EMAIL_DOSTIP: ${{ secrets.PROD_CDK_DEMO_EMAIL_DOSTIP }}
+          CDK_CONTEXT_DEMO_PASSWORD_SECRET_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_DEMO_PASSWORD_SECRET_ARN }}
+          CDK_CONTEXT_DOMAIN_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_DOMAIN_NAME }}
+          CDK_CONTEXT_GITHUB_REPO: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_GITHUB_REPO }}
+          CDK_CONTEXT_GUEST_CHALLENGE_SECRET_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_GUEST_CHALLENGE_SECRET_NAME }}
+          CDK_CONTEXT_GLOBAL_METRICS_VISIBLE: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_GLOBAL_METRICS_VISIBLE }}
+          CDK_CONTEXT_OPENAI_API_KEY_SECRET_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_OPENAI_API_KEY_SECRET_ARN }}
+          CDK_CONTEXT_REGION: ${{ fromJSON(secrets.RELEASE_CONFIG).AWS_REGION }}
+          CDK_CONTEXT_RESEND_API_KEY_SECRET_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_RESEND_API_KEY_SECRET_ARN }}
+          CDK_CONTEXT_RESEND_SENDER_EMAIL: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_RESEND_SENDER_EMAIL }}
+          CDK_CONTEXT_SENTRY_DSN_SECRET_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_SENTRY_DSN_SECRET_ARN }}
+          CDK_CONTEXT_SENTRY_ENVIRONMENT: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_SENTRY_ENVIRONMENT }}
           CDK_CONTEXT_SENTRY_RELEASE: ${{ github.sha }}
-          CDK_CONTEXT_SENTRY_TRACES_SAMPLE_RATE: ${{ vars.CDK_SENTRY_TRACES_SAMPLE_RATE }}
-          CDK_CONTEXT_SITE_BASE_URL: ${{ vars.CDK_SITE_BASE_URL }}
-          CDK_CONTEXT_API_BASE_URL: ${{ vars.CDK_API_BASE_URL }}
-          CDK_CONTEXT_WEB_CERTIFICATE_ARN_US_EAST_1: ${{ vars.CDK_WEB_CERTIFICATE_ARN_US_EAST_1 }}
-          CDK_CONTEXT_WEB_ADDITIONAL_DOMAIN_NAME: ${{ vars.CDK_WEB_ADDITIONAL_DOMAIN_NAME }}
-          CDK_CONTEXT_WEB_ADDITIONAL_CERTIFICATE_ARN_US_EAST_1: ${{ vars.CDK_WEB_ADDITIONAL_CERTIFICATE_ARN_US_EAST_1 }}
-          CDK_CONTEXT_WEB_PRIMARY_HOST_RETIRED: ${{ vars.CDK_WEB_PRIMARY_HOST_RETIRED }}
+          CDK_CONTEXT_SENTRY_TRACES_SAMPLE_RATE: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_SENTRY_TRACES_SAMPLE_RATE }}
+          CDK_CONTEXT_SITE_BASE_URL: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_SITE_BASE_URL }}
+          CDK_CONTEXT_API_BASE_URL: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_API_BASE_URL }}
+          CDK_CONTEXT_WEB_CERTIFICATE_ARN_US_EAST_1: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_WEB_CERTIFICATE_ARN_US_EAST_1 }}
+          CDK_CONTEXT_WEB_ADDITIONAL_DOMAIN_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_WEB_ADDITIONAL_DOMAIN_NAME }}
+          CDK_CONTEXT_WEB_ADDITIONAL_CERTIFICATE_ARN_US_EAST_1: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_WEB_ADDITIONAL_CERTIFICATE_ARN_US_EAST_1 }}
+          CDK_CONTEXT_WEB_PRIMARY_HOST_RETIRED: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_WEB_PRIMARY_HOST_RETIRED }}
         run: |
           set -euo pipefail
           stage_started="$(date +%s)"
@@ -578,8 +585,8 @@ jobs:
       - name: Ensure fresh private GeoLite Country database
         if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
         env:
-          MAXMIND_ACCOUNT_ID: ${{ secrets.MAXMIND_ACCOUNT_ID }}
-          MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
+          MAXMIND_ACCOUNT_ID: ${{ secrets.PROD_MAXMIND_ACCOUNT_ID }}
+          MAXMIND_LICENSE_KEY: ${{ secrets.PROD_MAXMIND_LICENSE_KEY }}
         run: bash scripts/geolite/ensure-country.sh
 
       - name: Deploy web assets
@@ -619,7 +626,8 @@ jobs:
     needs:
       - changes
       - aws_deploy
-    if: ${{ !cancelled() && needs.aws_deploy.result == 'success' && needs.changes.outputs.deploy_platform == 'true' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (!cancelled() && needs.aws_deploy.result == 'success' && needs.changes.outputs.deploy_platform == 'true') }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -643,9 +651,9 @@ jobs:
 
       - name: Upload Lambda source maps to Sentry
         env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-          SENTRY_PROJECT: ${{ vars.SENTRY_BACKEND_PROJECT }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.PROD_SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ fromJSON(secrets.RELEASE_CONFIG).SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ fromJSON(secrets.RELEASE_CONFIG).SENTRY_BACKEND_PROJECT }}
         run: python3 scripts/deploy/upload-lambda-source-maps.py "${RUNNER_TEMP}/lambda-source-map-inputs"
 
   # Seeding and checks that need the deployed release run beside the smokes
@@ -658,7 +666,10 @@ jobs:
       - aws_deploy
     # The private seed runs only after a healthy platform deploy. Its failure stops Admin
     # asset publication, while public snapshots and the catalog can use the live platform.
-    if: ${{ !cancelled() && (needs.aws_deploy.result == 'success' || needs.aws_deploy.outputs.admin_first_launch_seed_outcome == 'failure') }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (!cancelled() && (needs.aws_deploy.result == 'success' || needs.aws_deploy.outputs.admin_first_launch_seed_outcome == 'failure')) }}
+    environment: { name: production, deployment: false }
+    env:
+      AWS_REGION: ${{ fromJSON(secrets.RELEASE_CONFIG).AWS_REGION }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -668,7 +679,7 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Seed global metrics snapshot
@@ -693,7 +704,10 @@ jobs:
     needs:
       - changes
       - aws_deploy
-    if: ${{ !cancelled() && needs.aws_deploy.result == 'success' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (!cancelled() && needs.aws_deploy.result == 'success') }}
+    environment: { name: production, deployment: false }
+    env:
+      AWS_REGION: ${{ fromJSON(secrets.RELEASE_CONFIG).AWS_REGION }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -707,7 +721,7 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Verify cleanup-capable reconciliation schedules are enabled
@@ -735,7 +749,10 @@ jobs:
       - web_smoke
       - agent_api_smoke
       - mcp_smoke
-    if: ${{ !cancelled() && needs.aws_deploy.result == 'success' && needs.changes.outputs.deploy_platform == 'true' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (!cancelled() && needs.aws_deploy.result == 'success' && needs.changes.outputs.deploy_platform == 'true') }}
+    environment: { name: production, deployment: false }
+    env:
+      AWS_REGION: ${{ fromJSON(secrets.RELEASE_CONFIG).AWS_REGION }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -745,7 +762,7 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Download checksum-verified runtime evidence
@@ -769,7 +786,8 @@ jobs:
     needs:
       - changes
       - aws_deploy
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.aws_deploy.result == 'success' && (needs.changes.outputs.deploy_web == 'true' || needs.changes.outputs.deploy_platform == 'true') }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (!cancelled() && needs.changes.result == 'success' && needs.aws_deploy.result == 'success' && (needs.changes.outputs.deploy_web == 'true' || needs.changes.outputs.deploy_platform == 'true')) }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
@@ -807,7 +825,7 @@ jobs:
           FLASHCARDS_E2E_APP_BASE_URL: https://app.nibomo.com
           FLASHCARDS_E2E_AUTH_BASE_URL: https://auth.nibomo.com
           FLASHCARDS_LIVE_REVIEW_EMAIL: google-review@example.com
-          E2E_GUEST_CHALLENGE_BYPASS_TOKEN: ${{ secrets.E2E_GUEST_CHALLENGE_BYPASS_TOKEN }}
+          E2E_GUEST_CHALLENGE_BYPASS_TOKEN: ${{ secrets.PROD_E2E_GUEST_CHALLENGE_BYPASS_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -923,7 +941,8 @@ jobs:
     needs:
       - changes
       - aws_deploy
-    if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (needs.changes.outputs.deploy_platform == 'true') }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -938,7 +957,7 @@ jobs:
           # What the deploy advertises, which the smoke asserts on, as distinct from the
           # host above that it calls: CDK_API_BASE_URL moves only the former. Unset, it
           # is the same primary API base the stack publishes by default.
-          FLASHCARDS_AGENT_SMOKE_EXPECTED_ADVERTISED_API_BASE_URL: ${{ vars.CDK_API_BASE_URL != '' && format('{0}/v1', vars.CDK_API_BASE_URL) || 'https://api.flashcards-open-source-app.com/v1' }}
+          FLASHCARDS_AGENT_SMOKE_EXPECTED_ADVERTISED_API_BASE_URL: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_API_BASE_URL != '' && format('{0}/v1', fromJSON(secrets.RELEASE_CONFIG).CDK_API_BASE_URL) || 'https://api.flashcards-open-source-app.com/v1' }}
           FLASHCARDS_AGENT_SMOKE_DEMO_EMAIL: google-review@example.com
           FLASHCARDS_AGENT_SMOKE_WORKSPACE_PREFIX: "E2E agent api "
           FLASHCARDS_AGENT_SMOKE_CONNECTION_LABEL_PREFIX: "E2E agent api "
@@ -959,7 +978,10 @@ jobs:
     needs:
       - changes
       - aws_deploy
-    if: ${{ needs.changes.outputs.deploy_platform == 'true' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (needs.changes.outputs.deploy_platform == 'true') }}
+    environment: { name: production, deployment: false }
+    env:
+      AWS_REGION: ${{ fromJSON(secrets.RELEASE_CONFIG).AWS_REGION }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -974,20 +996,14 @@ jobs:
           # What the deploy advertises, which the smoke asserts on, as distinct from the
           # host above that it calls: CDK_API_BASE_URL moves only the former. Unset, it
           # is the same primary API base the stack publishes by default.
-          FLASHCARDS_MCP_SMOKE_EXPECTED_ADVERTISED_API_BASE_URL: ${{ vars.CDK_API_BASE_URL != '' && format('{0}/v1', vars.CDK_API_BASE_URL) || 'https://api.flashcards-open-source-app.com/v1' }}
+          FLASHCARDS_MCP_SMOKE_EXPECTED_ADVERTISED_API_BASE_URL: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_API_BASE_URL != '' && format('{0}/v1', fromJSON(secrets.RELEASE_CONFIG).CDK_API_BASE_URL) || 'https://api.flashcards-open-source-app.com/v1' }}
           FLASHCARDS_MCP_SMOKE_MCP_BASE_URL: https://mcp.flashcards-open-source-app.com
           FLASHCARDS_MCP_SMOKE_DEMO_EMAIL: google-review@example.com
           FLASHCARDS_MCP_SMOKE_WORKSPACE_PREFIX: "E2E mcp "
           FLASHCARDS_MCP_SMOKE_CONNECTION_LABEL_PREFIX: "E2E mcp "
-          # The same three repository variables the deploy jobs pass to CDK, raw: the
-          # gate below reads them with the stack's own rule instead of a second,
-          # weaker reading. The liveness switch is separate from the two that create
-          # the host because the Cloudflare CNAME can only be created from the
-          # McpAlternateCustomDomainTarget output of the deploy that creates the
-          # custom domain, so that deploy must not already probe the name.
-          MCP_ALTERNATE_DOMAIN_NAME: ${{ vars.CDK_MCP_ALTERNATE_DOMAIN_NAME }}
-          MCP_ALTERNATE_CERTIFICATE_ARN: ${{ vars.CDK_MCP_ALTERNATE_CERTIFICATE_ARN }}
-          MCP_ALTERNATE_HOST_LIVE: ${{ vars.CDK_MCP_ALTERNATE_HOST_LIVE }}
+          MCP_ALTERNATE_DOMAIN_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_MCP_ALTERNATE_DOMAIN_NAME }}
+          MCP_ALTERNATE_CERTIFICATE_ARN: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_MCP_ALTERNATE_CERTIFICATE_ARN }}
+          MCP_ALTERNATE_HOST_LIVE: ${{ fromJSON(secrets.RELEASE_CONFIG).CDK_MCP_ALTERNATE_HOST_LIVE }}
         run: |
           # One rule decides whether the alternate MCP host is policed, and it is the
           # stack's rule, mirrored here: the domain name and the certificate ARN must
@@ -1021,7 +1037,7 @@ jobs:
         if: ${{ needs.changes.outputs.mcp_capacity == 'true' }}
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Run isolated MCP capacity smoke
@@ -1077,14 +1093,17 @@ jobs:
       - agent_api_smoke
       - mcp_smoke
       - node_runtime_proof
-    if: ${{ always() && needs.changes.result == 'success' && needs.aws_deploy.result != 'skipped' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (always() && needs.changes.result == 'success' && needs.aws_deploy.result != 'skipped') }}
+    environment: { name: production, deployment: false }
+    env:
+      AWS_REGION: ${{ fromJSON(secrets.RELEASE_CONFIG).AWS_REGION }}
     runs-on: ubuntu-24.04
 
     steps:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Record deployed SHAs in SSM

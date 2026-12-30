@@ -144,6 +144,7 @@ jobs:
         run: python3 scripts/checks/check-node-runtime-startup.py ${{ matrix.architecture }}
 
   checks:
+    environment: { name: ci, deployment: false }
     name: Type checks and builds
     needs: changes
     if: ${{ needs.changes.outputs.node_changed == 'true' }}
@@ -230,23 +231,22 @@ jobs:
         if: ${{ needs.changes.outputs.infra_changed == 'true' }}
         working-directory: infra/aws
         env:
-          CDK_VARS_JSON: ${{ toJSON(vars) }}
-          CDK_CONTEXT_REGION: ${{ vars.AWS_REGION }}
+          CDK_VARS_JSON: ${{ secrets.CI_CDK_CONFIG }}
           CDK_CONTEXT_SENTRY_RELEASE: ${{ github.sha }}
-          CDK_CONTEXT_DEMO_EMAIL_DOSTIP: ${{ secrets.CDK_DEMO_EMAIL_DOSTIP }}
-          # Only parsed to derive githubOidcProviderArn; without it the template gains a resource.
-          AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           set -euo pipefail
 
-          if [[ "${IS_FORK}" == "true" ]] && { [[ -z "${CDK_CONTEXT_DEMO_EMAIL_DOSTIP}" ]] || ! jq -e '(.CDK_DOMAIN_NAME // "") != ""' <<<"${CDK_VARS_JSON}" > /dev/null; }; then
-            echo "::notice::The CloudFormation resource budget check needs repository variables and the review-email secret, which this fork pull request does not receive. A maintainer must verify the per-stack resource count before merging."
+          if [[ "${IS_FORK}" == "true" ]]; then
+            echo "::notice::Fork PRs have no CI context. Verify the CloudFormation resource count before merging."
             exit 0
           fi
 
-          # Same mapping as the aws-web-release.yml synth env: vars.CDK_<suffix> -> CDK_CONTEXT_<suffix>,
-          # except REGION, SENTRY_RELEASE, and DEMO_EMAIL_DOSTIP, which come from the step env above.
+          # Model the demo gate and existing OIDC provider without production credentials.
+          CDK_CONTEXT_REGION="$(jq -er '.AWS_REGION' <<<"${CDK_VARS_JSON}")"
+          account="$(jq -er '.CDK_SENTRY_DSN_SECRET_ARN | split(":")[4]' <<<"${CDK_VARS_JSON}")"
+          export CDK_CONTEXT_REGION CDK_CONTEXT_ALERT_EMAIL=alerts@example.com CDK_CONTEXT_DEMO_EMAIL_DOSTIP=review@example.com
+          AWS_DEPLOY_ROLE_ARN="arn:aws:iam::${account}:role/ci-synth"
           vars_path="${RUNNER_TEMP}/cdk-vars.bin"
           jq -j 'to_entries[]
             | select((.key | startswith("CDK_")) and .key != "CDK_REGION" and .key != "CDK_SENTRY_RELEASE" and .key != "CDK_DEMO_EMAIL_DOSTIP")

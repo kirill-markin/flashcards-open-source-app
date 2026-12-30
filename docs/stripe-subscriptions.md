@@ -236,7 +236,7 @@ Configure exactly the events exported by
 The HTTP backend receives these nonsecret deployment inputs; the hourly importer
 also receives the secret ARN for [native history reads](billing-history.md#stripe-inventory-and-backfill):
 
-| GitHub repository variable | CI context environment | CDK context | Runtime environment |
+| GitHub production variable | CI context environment | CDK context | Runtime environment |
 | --- | --- | --- | --- |
 | `CDK_STRIPE_BILLING_SECRET_ARN` | `CDK_CONTEXT_STRIPE_BILLING_SECRET_ARN` | `stripeBillingSecretArn` | `STRIPE_BILLING_SECRET_ARN` |
 | `CDK_STRIPE_CHECKOUT_LIVE_ENABLED` | `CDK_CONTEXT_STRIPE_CHECKOUT_LIVE_ENABLED` | `stripeCheckoutLiveEnabled` | `STRIPE_CHECKOUT_LIVE_ENABLED` |
@@ -247,7 +247,7 @@ runtime `false`. Set the GitHub flag to `false` during provisioning.
 `scripts/setup/setup-github.sh` can create missing variables from root `.env`
 `STRIPE_BILLING_SECRET_ARN` and `STRIPE_CHECKOUT_LIVE_ENABLED` (default `false`),
 and never overwrites existing variables. No Stripe secret discovery is needed in
-`scripts/lib/deploy-config.sh`. Update the two repository variables explicitly for
+`scripts/lib/deploy-config.sh`. Update the two [production settings](backend-web-deployment.md#github-variables-after-bootstrap) explicitly for
 an existing installation, then use normal CI/CD.
 
 Set `STRIPE_BILLING_SECRET_ARN` in operator configuration to the complete vault ARN for the target deployment.

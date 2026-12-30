@@ -49,6 +49,8 @@ permissions:
 jobs:
   recover_upload:
     name: Recover exact signed Android Play draft upload
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -65,9 +67,9 @@ jobs:
       NATIVE_SUMMARY_SHA256: ${{ inputs.native_summary_sha256 }}
       ANDROID_VERSION_CODE: ${{ inputs.version_code }}
       PLAY_PREFLIGHT_CONFIRMED: ${{ inputs.play_preflight_confirmed }}
-      ANDROID_PLAY_PACKAGE_NAME: ${{ vars.ANDROID_PLAY_PACKAGE_NAME }}
-      ANDROID_DEVICE_RUN_DEVICE: ${{ vars.ANDROID_DEVICE_RUN_DEVICE }}
-      ANDROID_DEVICE_RUN_COMPAT_DEVICES: ${{ vars.ANDROID_DEVICE_RUN_COMPAT_DEVICES }}
+      ANDROID_PLAY_PACKAGE_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_PLAY_PACKAGE_NAME }}
+      ANDROID_DEVICE_RUN_DEVICE: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_DEVICE_RUN_DEVICE }}
+      ANDROID_DEVICE_RUN_COMPAT_DEVICES: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_DEVICE_RUN_COMPAT_DEVICES }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify and download pinned original release evidence
@@ -77,9 +79,9 @@ jobs:
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         id: auth
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
-          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
+          project_id: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
       - name: Commit exact original bundle as guarded production draft

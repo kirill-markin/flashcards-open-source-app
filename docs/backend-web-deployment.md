@@ -114,7 +114,7 @@ Public hosts after deploy: `https://<domain>` (an optional redirect to the app, 
 Adding `admin.<domain>` to an existing deploy follows the [admin rollout](./admin-app.md#self-hosted-deploy). Adding `mcp.<domain>`:
 
 1. `bash scripts/cloudflare/setup-mcp-domain.sh --domain <domain> --region <region>` requests the certificate.
-2. `bash scripts/setup/setup-github.sh`, then deploy. GitHub variables bind when a workflow run is created, so a run queued before the certificate variable exists deploys without it and still goes green; deploy again after the variable exists.
+2. `bash scripts/setup/setup-github.sh`, then deploy. Publish the [environment settings](#github-variables-after-bootstrap) before starting a release.
 3. `bash scripts/cloudflare/setup-dns.sh --stack-name <stack-name> --domain <domain>` creates the CNAME from the `McpCustomDomainTarget` output.
 
 ### Second hosts outside `<domain>`
@@ -159,13 +159,40 @@ Variables: `CDK_WEB_ADDITIONAL_DOMAIN_NAME` with `CDK_WEB_ADDITIONAL_CERTIFICATE
 
 `CDK_WEB_PRIMARY_HOST_RETIRED=true` makes `app.<domain>` answer a permanent redirect to the same path and query on `CDK_WEB_ADDITIONAL_DOMAIN_NAME`, and moves the links the backend generates (invites, catalog install links) to that host ([`web.ts`](../infra/aws/lib/web.ts)). Share links are not among them: the web app builds its own from its build configuration and the mobile apps compile theirs in, so they keep reaching the retired host through the redirect until the clients change.
 
-- Set or unset the variable before the release run is queued: a run already queued deploys the old value and still goes green.
+- Publish the [environment settings](#github-variables-after-bootstrap) before starting a release.
 - Rolling back is unsetting it and running a full AWS/Web release; a browser that already saw the redirect follows it for up to five more minutes.
 - `api.<domain>`, `auth.<domain>` and `mcp.<domain>` are never redirected: shipped mobile clients keep calling them, and a redirect on an API host loses the method and body in some HTTP clients.
 
 ## GitHub variables after bootstrap
 
-After the first setup, GitHub repository variables are the deploy-time source of truth and root `.env` is not. [`setup-github.sh`](../scripts/setup/setup-github.sh) only creates missing variables and secrets, so change a deployed value (for example `CDK_ADMIN_EMAILS`) in GitHub and redeploy, and disable an optional feature by deleting its variable. Later secret updates:
+Only the owner updates upstream branches and tags. Contributors work from forks.
+Keep the strict PR and CI protection on `main` separate from the owner-only
+rulesets. In Actions policies allow only the owner to run workflows except
+`pr-checks.yml` and `store-screenshot-processing.yml`. Only allow push, pull_request, schedule, release, workflow_call and workflow_dispatch events. Keep the repository OIDC
+subject template set to `["repo","ref"]` so AWS still requires `refs/heads/main`
+when a job uses an environment.
+
+Configure GitHub Environments before bootstrap. Restrict `production` to the
+`main` branch and `publishing` to the `main` branch and `v*` tags. The `ci`
+environment holds only synthesis settings. Keep credentials in the corresponding
+environment as `PROD_<name>`. Repository secrets and variables are writable by
+collaborators and must stay empty. Never rerun release workflows from before
+the migration.
+
+Edit variables such as `CDK_ADMIN_EMAILS` in the `production` environment.
+Delete an optional variable there to disable it. After edits run the following
+before dispatching the release, with no release in flight.
+
+```bash
+bash scripts/setup/sync-release-config.sh "${GITHUB_REPO:?}"
+```
+
+This publishes the environment settings as `RELEASE_CONFIG` and a reduced
+`CI_CDK_CONFIG` for PRs. Workflows consume those environment secrets because
+a repository variable can affect the `vars` context. Both setup scripts refresh
+the snapshots automatically. `setup-github.sh` creates missing values only.
+
+Later secret updates:
 
 ```bash
 bash scripts/setup/setup-resend-secret.sh --region eu-central-1
@@ -188,7 +215,7 @@ The daily snapshot job always runs, and CI seeds the snapshot after every platfo
 
 ## CI/CD
 
-`AWS/Web Release` runs on push to `main` and assembles its CDK context from the GitHub variables inside the job. For the order of its jobs, the component selection and what each smoke covers, read [release gates](./release-gates.md) and [`aws-web-release.yml`](../.github/workflows/aws-web-release.yml); manual `workflow_dispatch` runs deploy every component.
+`AWS/Web Release` runs on push to `main` and assembles its CDK context from the protected configuration inside the job. For the order of its jobs, the component selection and what each smoke covers, read [release gates](./release-gates.md) and [`aws-web-release.yml`](../.github/workflows/aws-web-release.yml); manual `workflow_dispatch` runs deploy every component.
 
 After pushing to `main`, watch `AWS/Web Release` until it finishes green or fails clearly after deploy. The pipeline is fix-forward only: a failed post-deploy smoke leaves the release in place and marks the run failed, and the next push must still be allowed to deploy. There is no automated production admin login smoke; use the [admin manual smoke checklist](./admin-app.md#manual-smoke-checklist).
 

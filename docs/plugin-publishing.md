@@ -81,39 +81,14 @@ Registry and provider publication are separate actions.
 
 ## Publishing credentials
 
-Core Actions owns MCP_PRIVATE_KEY and EXECUTOR_API_TOKEN. These release secrets
-are separate from customer OAuth, DCR and reviewer-account credentials. Preserve
-provider identities, customer connections and namespace keys during migration.
-Keep secrets out of source, command arguments, logs, ZIPs and release artifacts.
-
-### Migrate publishing secrets
-
-After core publishers land on main, review and run the core
-[migration helper](../scripts/plugins/migrate_publishing_secrets.py) with existing
-local gh authentication and openssl on PATH:
-
-~~~sh
-python3 scripts/plugins/migrate_publishing_secrets.py
-~~~
-
-It has fixed companion-source/core-destination repositories and needs no secret
-arguments or environment values. Both main branches must contain the active manual
-mcp-registry-publish.yml workflow. Temporary branches replace only that workflow
-path to export CMS-encrypted secret values using an ephemeral public certificate.
-The helper decrypts locally, writes destination secrets through standard input,
-exports encrypted destination values and compares them in memory. It cleans its
-own temporary branches, artifacts and key files; it never deletes source secrets.
-
-Retain companion secrets and publishers until core is merged and encrypted
-readback confirms both destination values match. Secret-name presence is
-insufficient. Only then remove companion publishers/operator docs and old
-publishing secrets. Do not run old/new publishers simultaneously or dispatch
-a release merely to test migration.
+The core [publishing environment](backend-web-deployment.md#github-variables-after-bootstrap)
+owns `PROD_MCP_PRIVATE_KEY` and `PROD_EXECUTOR_API_TOKEN`. Preserve existing
+provider identities and namespace keys. Keep credentials out of source, command
+arguments, logs and release artifacts.
 
 ### One-time credential setup
 
-For existing credentials, [transfer the originals](#migrate-publishing-secrets);
-do not rotate them because ownership moved. For a genuinely missing registry
+For a genuinely missing registry
 credential, use the core main checkout's
 [setup helper](../scripts/setup/setup-mcp-registry-credential.sh):
 
@@ -127,7 +102,7 @@ The ignored core root .env must supply CLOUDFLARE_API_TOKEN and CLOUDFLARE_ZONE_
 for the **nibomo.com** zone while it runs. Restore their normal
 flashcards-open-source-app.com zone values immediately afterwards. Keep .env and
 DNS helpers in core. The helper creates an Ed25519 keypair and root public-key TXT
-record, stores MCP_PRIVATE_KEY in the explicit destination and deletes its
+record, stores PROD_MCP_PRIVATE_KEY in the explicit destination and deletes its
 temporary key file. It is idempotent when both secret and record exist, and fails
 rather than rotating if only one exists. For a missing record, check zone/domain
 selection and deletion; never delete an existing secret to bypass the error.
@@ -139,7 +114,7 @@ owner/admin access and edit/publish permission for the existing app. Retain the
 one-time value in the secret manager, choose an expiry, and use the hidden prompt:
 
 ~~~sh
-gh secret set EXECUTOR_API_TOKEN --repo kirill-markin/flashcards-open-source-app
+gh secret set PROD_EXECUTOR_API_TOKEN --env publishing --repo kirill-markin/flashcards-open-source-app
 ~~~
 
 Rotate/revoke that dedicated token in Account settings and update core's secret.
@@ -178,7 +153,7 @@ The workflow checks out the selected companion release and validates its exact
 manifest with core's validator and requirements. It reuses an existing
 exact version as a successful no-op when its manifest matches. A conflicting
 immutable manifest fails. For an unpublished version, it authenticates with core's
-MCP_PRIVATE_KEY, publishes and verifies the exact registry endpoint.
+`PROD_MCP_PRIVATE_KEY`, publishes and verifies the exact registry endpoint.
 Check source/version and successful run evidence;
 there is no console publication step. Registry versions cannot be overwritten.
 A manifest update selected under the MCP gate needs a user-selected new version

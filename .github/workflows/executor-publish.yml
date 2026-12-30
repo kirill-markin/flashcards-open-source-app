@@ -19,7 +19,8 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'kirill-markin/flashcards-open-source-app' && ((github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft && startsWith(github.event.release.tag_name, 'v') && !contains(github.event.release.tag_name, '-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.repository == 'kirill-markin/flashcards-open-source-app' && ((github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft && startsWith(github.event.release.tag_name, 'v') && !contains(github.event.release.tag_name, '-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
+    environment: { name: publishing, deployment: false }
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -56,6 +57,6 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || steps.companion.outputs.has_tag == 'true'
         env:
           PLUGIN_SOURCE_DIR: ${{ runner.temp }}/nibomo-plugins
-          EXECUTOR_API_TOKEN: ${{ secrets.EXECUTOR_API_TOKEN }}
+          EXECUTOR_API_TOKEN: ${{ secrets.PROD_EXECUTOR_API_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: python scripts/plugins/publish_executor.py
