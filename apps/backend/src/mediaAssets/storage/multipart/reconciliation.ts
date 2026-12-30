@@ -2,29 +2,24 @@ import {
   CompleteMultipartUploadCommand,
   CopyObjectCommand,
   HeadObjectCommand,
-  ListPartsCommand,
   S3ServiceException,
   type CompletedPart,
   type HeadObjectCommandOutput,
-  type ListPartsCommandOutput,
 } from "@aws-sdk/client-s3";
-import { addBackendRuntimeBreadcrumb } from "../../../observability/runtime";
 import { HttpError } from "../../../shared/errors";
 import type { MediaAssetObjectMetadata } from "../../types";
 import { headMediaObjectWithFullObjectChecksum } from "../checksumHead";
 import type {
   AssertMediaAssetObjectInput,
   MediaAssetStorageDependencies,
-  MediaAssetStorageOperation,
   ReconcileMultipartMediaAssetUploadInput,
 } from "../contracts";
 import {
-  createMultipartCompletionReconciliationS3Diagnostics,
+  createMultipartReconciliationTerminalError,
   getS3ErrorStatusCode,
   isCopyObjectIfNoneMatchFailure,
   isNoSuchMultipartUploadError,
   mediaAssetStorageMaximumAttemptCount,
-  MultipartCompletionReconciliationStorageTerminalError,
   MultipartCompletionReconciliationStorageTransientError,
 } from "../errors";
 import {
@@ -32,7 +27,6 @@ import {
   assertMediaAssetObjectMetadataMatches,
   assertMediaAssetObjectShapeAndProofMatches,
   createUploadProofMetadata,
-  toBase64Sha256Digest,
   toHexSha256Digest,
   uploadProofSha256Key,
   uploadProofLastOperationIdSha256Key,
@@ -40,73 +34,29 @@ import {
   uploadProofWorkspaceIdKey,
 } from "../proof";
 import {
-  CompletedPartsManifestInvalidError,
-  createCompletedPartsManifest,
-  digestCompletedPartsManifest,
-  parseCompletedPartsManifest,
-  type CompletedPartsManifestPart,
-} from "./completedPartsManifest";
+  assertMultipartCompletionPartsIntent,
+  verifyMultipartCompletionParts,
+} from "./reconciliationParts";
+import {
+  addStorageRetryBreadcrumb,
+  createTerminalS3StorageError,
+  isRecognizedS3Error,
+  isTransientS3Error,
+  runS3Operation,
+  S3OperationRejectedError,
+} from "./reconciliationS3";
 import {
   createThrottledProgress,
   readMultipartObjectContentUnderETag,
 } from "./rustfsMultipartContent";
 
-const maximumMultipartPartCount = 10_000;
-const listPartsPageSize = 1_000;
-const sha256Pattern = /^[0-9a-f]{64}$/u;
-const verificationLeaseRenewalIntervalMs = 5_000;
+export { createMultipartCompletedPartsFingerprint } from "./completedPartsManifest";
 
-type ListedMultipartPart = Readonly<{
-  partNumber: number;
-  eTag: string;
-  sha256: string;
-}>;
+const verificationLeaseRenewalIntervalMs = 5_000;
 
 type MultipartReconciliationObjectMetadata =
   MediaAssetObjectMetadata
   & Readonly<{ customMetadata: Readonly<Record<string, string>> }>;
-
-class S3OperationRejectedError extends Error {
-  constructor(readonly s3Error: unknown) {
-    super("Multipart reconciliation S3 operation was rejected.", {
-      cause: s3Error,
-    });
-    this.name = "S3OperationRejectedError";
-  }
-}
-
-type S3ErrorFields = Readonly<{
-  $retryable?: unknown;
-  code?: unknown;
-  name?: unknown;
-}>;
-
-function readS3ErrorFields(error: unknown): S3ErrorFields | null {
-  return typeof error === "object" && error !== null
-    ? error as S3ErrorFields
-    : null;
-}
-
-function isS3TransportError(error: unknown): boolean {
-  const fields = readS3ErrorFields(error);
-  return fields?.name === "TimeoutError"
-    || (typeof fields?.code === "string"
-      && [
-        "ECONNRESET",
-        "ECONNREFUSED",
-        "EPIPE",
-        "ETIMEDOUT",
-        "EHOSTUNREACH",
-        "ENETUNREACH",
-        "ENOTFOUND",
-        "EAI_AGAIN",
-      ].includes(fields.code));
-}
-
-function isRecognizedS3Error(error: unknown): boolean {
-  return error instanceof S3ServiceException
-    || isS3TransportError(error);
-}
 
 function isMissingS3ObjectError(error: unknown): boolean {
   return error instanceof S3ServiceException
@@ -118,16 +68,6 @@ function isMissingS3ObjectError(error: unknown): boolean {
 
 function createCopySource(bucketName: string, storageKey: string): string {
   return `${bucketName}/${storageKey.split("/").map(encodeURIComponent).join("/")}`;
-}
-
-function isTransientS3Error(error: unknown): boolean {
-  if (isRecognizedS3Error(error) === false) return false;
-  const statusCode = getS3ErrorStatusCode(error);
-  const fields = readS3ErrorFields(error);
-  return fields?.$retryable !== undefined
-    || isS3TransportError(error)
-    || (statusCode !== null
-      && ([408, 409, 425, 429].includes(statusCode) || statusCode >= 500));
 }
 
 function readBucketName(
@@ -144,105 +84,6 @@ function readBucketName(
     );
   }
   return bucketName;
-}
-
-function createTerminalStorageError(
-  code:
-    | "MULTIPART_UPLOAD_NOT_FOUND"
-    | "MULTIPART_PARTS_INVALID"
-    | "MULTIPART_PARTS_FINGERPRINT_MISMATCH"
-    | "MULTIPART_STAGING_OBJECT_MISMATCH"
-    | "MULTIPART_BLOB_OBJECT_MISMATCH"
-    | "S3_REQUEST_REJECTED",
-  safeMessage: string,
-): MultipartCompletionReconciliationStorageTerminalError {
-  return new MultipartCompletionReconciliationStorageTerminalError(
-    code,
-    safeMessage,
-    null,
-    null,
-  );
-}
-
-function createTerminalS3StorageError(
-  input: ReconcileMultipartMediaAssetUploadInput,
-  operation: MediaAssetStorageOperation,
-  safeMessage: string,
-  error: unknown,
-): MultipartCompletionReconciliationStorageTerminalError {
-  const diagnostics =
-    createMultipartCompletionReconciliationS3Diagnostics(operation, error);
-  addBackendRuntimeBreadcrumb({
-    action: "media_asset_storage_terminal",
-    scope: input.observationScope,
-    details: {
-      workspaceId: input.workspaceId,
-      mediaAssetId: input.mediaAssetId,
-      ...diagnostics,
-    },
-  });
-  return new MultipartCompletionReconciliationStorageTerminalError(
-    "S3_REQUEST_REJECTED",
-    safeMessage,
-    diagnostics,
-    error,
-  );
-}
-
-async function runS3Operation<Result>(
-  input: ReconcileMultipartMediaAssetUploadInput,
-  operation: MediaAssetStorageOperation,
-  run: () => Promise<Result>,
-): Promise<Result> {
-  let lastError: unknown = null;
-  for (
-    let attempt = 1;
-    attempt <= mediaAssetStorageMaximumAttemptCount;
-    attempt += 1
-  ) {
-    input.signal.throwIfAborted();
-    await input.renewLease();
-    input.signal.throwIfAborted();
-    try {
-      return await run();
-    } catch (error) {
-      input.signal.throwIfAborted();
-      if (isRecognizedS3Error(error) === false) throw error;
-      lastError = error;
-      if (isTransientS3Error(error) === false) {
-        throw new S3OperationRejectedError(error);
-      }
-      if (attempt === mediaAssetStorageMaximumAttemptCount) break;
-      addStorageRetryBreadcrumb(input, operation, attempt, error);
-    }
-  }
-
-  throw new MultipartCompletionReconciliationStorageTransientError(
-    operation,
-    getS3ErrorStatusCode(lastError),
-    lastError,
-  );
-}
-
-function addStorageRetryBreadcrumb(
-  input: ReconcileMultipartMediaAssetUploadInput,
-  operation: MediaAssetStorageOperation,
-  attempt: number,
-  error: unknown,
-): void {
-  addBackendRuntimeBreadcrumb({
-    action: "media_asset_storage_retry",
-    scope: input.observationScope,
-    details: {
-      operation,
-      attempt,
-      maxAttempts: mediaAssetStorageMaximumAttemptCount,
-      workspaceId: input.workspaceId,
-      mediaAssetId: input.mediaAssetId,
-      statusCode: getS3ErrorStatusCode(error),
-      errorClass: error instanceof Error ? error.name : "UnknownError",
-    },
-  });
 }
 
 function toObjectMetadata(response: Readonly<{
@@ -353,7 +194,7 @@ function assertStagingShapeAndProof(
     );
   } catch (error) {
     if (error instanceof HttpError) {
-      throw createTerminalStorageError(
+      throw createMultipartReconciliationTerminalError(
         "MULTIPART_STAGING_OBJECT_MISMATCH",
         "Multipart staging object does not match its durable completion proof.",
       );
@@ -373,7 +214,7 @@ function assertStagingFullObject(
     );
   } catch (error) {
     if (error instanceof HttpError) {
-      throw createTerminalStorageError(
+      throw createMultipartReconciliationTerminalError(
         "MULTIPART_STAGING_OBJECT_MISMATCH",
         "Multipart staging object does not match its durable full-object checksum.",
       );
@@ -403,7 +244,7 @@ function assertBlobFullObject(
     }
   } catch (error) {
     if (error instanceof HttpError) {
-      throw createTerminalStorageError(
+      throw createMultipartReconciliationTerminalError(
         "MULTIPART_BLOB_OBJECT_MISMATCH",
         "Existing media blob does not match the durable multipart completion.",
       );
@@ -412,214 +253,13 @@ function assertBlobFullObject(
   }
 }
 
-export function createMultipartCompletedPartsFingerprint(
-  parts: ReadonlyArray<ListedMultipartPart>,
-): string {
-  return digestCompletedPartsManifest(createCompletedPartsManifest(parts));
-}
-
-function readListedPart(
-  part: Readonly<{
-    PartNumber?: number;
-    ETag?: string;
-    ChecksumSHA256?: string;
-  }>,
-  manifestParts: ReadonlyArray<CompletedPartsManifestPart> | null,
-): ListedMultipartPart {
-  const partNumber = part.PartNumber;
-  const eTag = part.ETag;
-  const listedSha256 = toHexSha256Digest(part.ChecksumSHA256);
-  const manifestPart = manifestParts === null || typeof partNumber !== "number"
-    ? undefined
-    : manifestParts[partNumber - 1];
-  // RustFS lists no part checksum; the SHA-256 then comes from the manifest that
-  // hashes to the fingerprint, and the listed ETag must equal the manifest's ETag.
-  if (
-    manifestParts !== null
-    && (
-      manifestPart === undefined
-      || manifestPart.partNumber !== partNumber
-      || manifestPart.eTag !== eTag
-      || (listedSha256 !== null && listedSha256 !== manifestPart.sha256)
-    )
-  ) {
-    throw createTerminalStorageError(
-      "MULTIPART_PARTS_FINGERPRINT_MISMATCH",
-      "S3 multipart parts do not match the immutable completion manifest.",
-    );
-  }
-  const sha256 = manifestPart === undefined ? listedSha256 : manifestPart.sha256;
-  if (
-    typeof partNumber !== "number"
-    || Number.isSafeInteger(partNumber) === false
-    || partNumber < 1
-    || partNumber > maximumMultipartPartCount
-    || typeof eTag !== "string"
-    || eTag.trim() === ""
-    || eTag.length > 256
-    || sha256 === null
-    || sha256Pattern.test(sha256) === false
-  ) {
-    throw createTerminalStorageError(
-      "MULTIPART_PARTS_INVALID",
-      "S3 returned an invalid multipart part number, ETag, or SHA-256 checksum.",
-    );
-  }
-  return { partNumber, eTag, sha256 };
-}
-
-async function loadCompletedPartsManifestParts(
-  input: ReconcileMultipartMediaAssetUploadInput,
-  dependencies: MediaAssetStorageDependencies,
-): Promise<ReadonlyArray<CompletedPartsManifestPart>> {
-  const store = dependencies.completedPartsManifestStore;
-  if (store === undefined) {
-    throw createTerminalStorageError(
-      "S3_REQUEST_REJECTED",
-      "Multipart reconciliation under this storage profile requires the completed-parts manifest store.",
-    );
-  }
-  input.signal.throwIfAborted();
-  await input.renewLease();
-  input.signal.throwIfAborted();
-  const manifest = await store.read(input.attemptToken, input.leaseToken);
-  input.signal.throwIfAborted();
-  if (manifest === null) {
-    throw createTerminalStorageError(
-      "MULTIPART_PARTS_INVALID",
-      "No completed-parts manifest is available for this multipart reconciliation attempt.",
-    );
-  }
-  try {
-    return parseCompletedPartsManifest(
-      manifest,
-      input.completedPartsFingerprint,
-      input.partCount,
-    );
-  } catch (error) {
-    if (error instanceof CompletedPartsManifestInvalidError) {
-      throw createTerminalStorageError(
-        "MULTIPART_PARTS_INVALID",
-        "Stored completed-parts manifest does not match the durable completion fingerprint.",
-      );
-    }
-    throw error;
-  }
-}
-
-async function listMultipartParts(
-  input: ReconcileMultipartMediaAssetUploadInput,
-  bucketName: string,
-  dependencies: MediaAssetStorageDependencies,
-): Promise<ReadonlyArray<ListedMultipartPart>> {
-  const manifestParts =
-    dependencies.getMediaAssetsStorageConfigFn().profile === "rustfs"
-      ? await loadCompletedPartsManifestParts(input, dependencies)
-      : null;
-  const parts: Array<ListedMultipartPart> = [];
-  let partNumberMarker: string | undefined;
-  while (true) {
-    let response: ListPartsCommandOutput;
-    const command = new ListPartsCommand({
-      Bucket: bucketName,
-      Key: input.stagingStorageKey,
-      UploadId: input.s3UploadId,
-      MaxParts: listPartsPageSize,
-      PartNumberMarker: partNumberMarker,
-    });
-    try {
-      response = await runS3Operation(
-        input,
-        "list_multipart_upload_parts",
-        async () => dependencies.s3Client.send(
-          command,
-          { abortSignal: input.signal },
-        ),
-      );
-    } catch (error) {
-      input.signal.throwIfAborted();
-      if (
-        error instanceof MultipartCompletionReconciliationStorageTransientError
-      ) {
-        throw error;
-      }
-      if (!(error instanceof S3OperationRejectedError)) throw error;
-      if (isNoSuchMultipartUploadError(error.s3Error)) throw error.s3Error;
-      throw createTerminalS3StorageError(
-        input,
-        "list_multipart_upload_parts",
-        `Object storage rejected ListParts. statusCode=${String(getS3ErrorStatusCode(error.s3Error))}`,
-        error.s3Error,
-      );
-    }
-
-    for (const rawPart of response.Parts ?? []) {
-      parts.push(readListedPart(rawPart, manifestParts));
-      if (parts.length > maximumMultipartPartCount) {
-        throw createTerminalStorageError(
-          "MULTIPART_PARTS_INVALID",
-          "Multipart upload exceeded the supported 10,000-part limit.",
-        );
-      }
-    }
-
-    if (response.IsTruncated !== true) break;
-    const nextMarker = response.NextPartNumberMarker;
-    if (
-      typeof nextMarker !== "string"
-      || nextMarker.trim() === ""
-      || nextMarker === partNumberMarker
-    ) {
-      throw createTerminalStorageError(
-        "MULTIPART_PARTS_INVALID",
-        "S3 returned an invalid ListParts pagination marker.",
-      );
-    }
-    partNumberMarker = nextMarker;
-  }
-
-  const orderedParts = [...parts].sort(
-    (left, right) => left.partNumber - right.partNumber,
-  );
-  if (
-    orderedParts.length !== input.partCount
-    || orderedParts.some((part, index) => part.partNumber !== index + 1)
-  ) {
-    throw createTerminalStorageError(
-      "MULTIPART_PARTS_INVALID",
-      "S3 multipart parts are incomplete, duplicated, or non-contiguous.",
-    );
-  }
-  if (
-    createMultipartCompletedPartsFingerprint(orderedParts)
-    !== input.completedPartsFingerprint
-  ) {
-    throw createTerminalStorageError(
-      "MULTIPART_PARTS_FINGERPRINT_MISMATCH",
-      "S3 multipart parts do not match the immutable completion fingerprint.",
-    );
-  }
-  return orderedParts;
-}
-
-function toCompletedParts(
-  parts: ReadonlyArray<ListedMultipartPart>,
-): Array<CompletedPart> {
-  return parts.map((part) => ({
-    PartNumber: part.partNumber,
-    ETag: part.eTag,
-    ChecksumSHA256: toBase64Sha256Digest(part.sha256),
-  }));
-}
-
 async function completeMultipartUpload(
   input: ReconcileMultipartMediaAssetUploadInput,
-  parts: ReadonlyArray<ListedMultipartPart>,
+  completedParts: Array<CompletedPart>,
   bucketName: string,
   dependencies: MediaAssetStorageDependencies,
 ): Promise<MultipartReconciliationObjectMetadata> {
   let lastError: unknown = null;
-  const completedParts = toCompletedParts(parts);
   for (
     let attempt = 1;
     attempt <= mediaAssetStorageMaximumAttemptCount;
@@ -709,7 +349,7 @@ async function verifyRustfsStagingObject(
   assertStagingShapeAndProof(input, metadata);
   const eTag = metadata.eTag;
   if (eTag === null) {
-    throw createTerminalStorageError(
+    throw createMultipartReconciliationTerminalError(
       "MULTIPART_STAGING_OBJECT_MISMATCH",
       "Multipart staging object is missing the ETag required for fenced verification.",
     );
@@ -759,7 +399,7 @@ async function verifyRustfsStagingObject(
     || observation.sha256 !== input.sha256
     || observation.sizeBytes !== input.sizeBytes
   ) {
-    throw createTerminalStorageError(
+    throw createMultipartReconciliationTerminalError(
       "MULTIPART_STAGING_OBJECT_MISMATCH",
       "Multipart staging object bytes do not match the durable completion SHA-256 and size.",
     );
@@ -794,7 +434,7 @@ async function normalizeStagingObject(
     }
     assertStagingShapeAndProof(input, metadata);
     if (metadata.eTag === null) {
-      throw createTerminalStorageError(
+      throw createMultipartReconciliationTerminalError(
         "MULTIPART_STAGING_OBJECT_MISMATCH",
         "Multipart staging object is missing the ETag required for fenced normalization.",
       );
@@ -850,7 +490,7 @@ async function normalizeStagingObject(
       dependencies,
     );
     if (observed === null) {
-      throw createTerminalStorageError(
+      throw createMultipartReconciliationTerminalError(
         "MULTIPART_STAGING_OBJECT_MISMATCH",
         "Multipart staging object disappeared during normalization.",
       );
@@ -959,17 +599,7 @@ export async function reconcileMultipartMediaAssetUploadWithDependencies(
   dependencies: MediaAssetStorageDependencies,
 ): Promise<void> {
   input.signal.throwIfAborted();
-  if (
-    input.partCount < 1
-    || input.partCount > maximumMultipartPartCount
-    || Number.isSafeInteger(input.partCount) === false
-    || sha256Pattern.test(input.completedPartsFingerprint) === false
-  ) {
-    throw createTerminalStorageError(
-      "MULTIPART_PARTS_INVALID",
-      `Durable multipart completion payload is invalid for workspaceId=${input.workspaceId} mediaAssetId=${input.mediaAssetId}.`,
-    );
-  }
+  assertMultipartCompletionPartsIntent(input);
 
   const bucketName = readBucketName(dependencies);
   const existingBlob = await headObjectWithFullChecksum(
@@ -990,14 +620,14 @@ export async function reconcileMultipartMediaAssetUploadWithDependencies(
   );
   if (staging === null) {
     try {
-      const parts = await listMultipartParts(
+      const completedParts = await verifyMultipartCompletionParts(
         input,
         bucketName,
         dependencies,
       );
       staging = await completeMultipartUpload(
         input,
-        parts,
+        completedParts,
         bucketName,
         dependencies,
       );
@@ -1022,7 +652,7 @@ export async function reconcileMultipartMediaAssetUploadWithDependencies(
         dependencies,
       );
       if (staging === null) {
-        throw createTerminalStorageError(
+        throw createMultipartReconciliationTerminalError(
           "MULTIPART_UPLOAD_NOT_FOUND",
           "Multipart upload no longer exists and no completed object was found.",
         );

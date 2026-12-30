@@ -18,7 +18,17 @@ export type CompletedPartsManifestPart = CompleteMediaAssetUploadPartInput;
 
 const sha256Pattern = /^[0-9a-f]{64}$/u;
 const printableAsciiPattern = /^[ -~]+$/u;
-const maximumPartCount = 10_000;
+export const maximumMultipartPartCount = 10_000;
+
+export function isValidMultipartPartCount(partCount: number): boolean {
+  return partCount >= 1
+    && partCount <= maximumMultipartPartCount
+    && Number.isSafeInteger(partCount);
+}
+
+export function isLowercaseSha256Digest(value: string): boolean {
+  return sha256Pattern.test(value);
+}
 
 export class CompletedPartsManifestInvalidError extends Error {
   constructor(message: string) {
@@ -41,13 +51,19 @@ export function digestCompletedPartsManifest(manifest: string): string {
   return createHash("sha256").update(manifest, "utf8").digest("hex");
 }
 
+export function createMultipartCompletedPartsFingerprint(
+  parts: ReadonlyArray<CompletedPartsManifestPart>,
+): string {
+  return digestCompletedPartsManifest(createCompletedPartsManifest(parts));
+}
+
 export function parseCompletedPartsManifest(
   manifest: string,
   completedPartsFingerprint: string,
   partCount: number,
 ): ReadonlyArray<CompletedPartsManifestPart> {
   if (
-    sha256Pattern.test(completedPartsFingerprint) === false
+    isLowercaseSha256Digest(completedPartsFingerprint) === false
     || printableAsciiPattern.test(manifest) === false
     || digestCompletedPartsManifest(manifest) !== completedPartsFingerprint
   ) {
@@ -66,8 +82,7 @@ export function parseCompletedPartsManifest(
   if (
     Array.isArray(parsed) === false
     || parsed.length !== partCount
-    || partCount < 1
-    || partCount > maximumPartCount
+    || isValidMultipartPartCount(partCount) === false
   ) {
     throw new CompletedPartsManifestInvalidError(
       "Completed-parts manifest has the wrong part count.",
@@ -82,7 +97,7 @@ export function parseCompletedPartsManifest(
       || entry[1].length < 1
       || entry[1].length > 256
       || typeof entry[2] !== "string"
-      || sha256Pattern.test(entry[2]) === false
+      || isLowercaseSha256Digest(entry[2]) === false
     ) {
       throw new CompletedPartsManifestInvalidError(
         "Completed-parts manifest lists an invalid part.",
