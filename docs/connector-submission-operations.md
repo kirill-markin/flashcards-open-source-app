@@ -78,7 +78,7 @@ synthetic account for each directory review, with only disposable data and no
 access to real users' workspaces.
 
 The deployment wiring already exists, so enabling an account is configuration,
-not code: `AWS/Web Release` passes the repository secret `CDK_DEMO_EMAIL_DOSTIP`
+not code: `AWS/Web Release` passes the production environment secret `PROD_CDK_DEMO_EMAIL_DOSTIP`
 (a secret so GitHub masks the allowlist in release step headers) and the
 variable `CDK_DEMO_PASSWORD_SECRET_ARN`, which names the Secrets Manager secret
 `flashcards-open-source-app/demo-password-dostip`, as CDK context, consumed in
@@ -112,13 +112,13 @@ password throughout.
    it cannot receive mail. The allowlist settings do not provision Cognito users.
 4. Append the selected email to the canonical local allowlist, preserving the
    complete existing list. Keep local `DEMO_PASSWORD_DOSTIP` aligned with the
-   existing AWS secret. Update the GitHub repository secret
-   `CDK_DEMO_EMAIL_DOSTIP` with the complete list via `gh secret set`, passing
+   existing AWS secret. Update the GitHub production environment secret
+   `PROD_CDK_DEMO_EMAIL_DOSTIP` with the complete list via `gh secret set --env production`, passing
    its value through standard input from the loaded local config, without shell
    tracing or printing it. `scripts/setup/setup-github.sh` only creates missing
    secrets and does not update an existing allowlist.
-5. Confirm `CDK_DEMO_EMAIL_DOSTIP` is present with
-   `gh secret list --repo kirill-markin/flashcards-open-source-app --json name`
+5. Confirm `PROD_CDK_DEMO_EMAIL_DOSTIP` is present with
+   `gh secret list --env production --repo kirill-markin/flashcards-open-source-app --json name`
    before queuing the release. Presence does not verify its value. Merge a
    release-triggering change to `main` and watch `AWS/Web Release` through a
    successful platform deploy and post-deploy checks. Configuration changes

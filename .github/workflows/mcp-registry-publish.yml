@@ -17,8 +17,9 @@ permissions:
 
 jobs:
   publish:
-    if: github.repository == 'kirill-markin/flashcards-open-source-app'
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.repository == 'kirill-markin/flashcards-open-source-app') }}
     name: Publish server.json to MCP Registry
+    environment: { name: publishing, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -150,11 +151,11 @@ jobs:
       - name: Check for registry credential
         if: steps.manifest.outputs.publish == 'true'
         env:
-          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+          MCP_PRIVATE_KEY: ${{ secrets.PROD_MCP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           if [ -z "${MCP_PRIVATE_KEY}" ]; then
-            echo "::error::Configure the existing DNS-verified MCP_PRIVATE_KEY repository secret before publishing."
+            echo "::error::Configure the existing DNS-verified PROD_MCP_PRIVATE_KEY secret in the publishing environment before publishing."
             exit 1
           fi
 
@@ -174,7 +175,7 @@ jobs:
       - name: Authenticate to MCP Registry (DNS namespace)
         if: steps.manifest.outputs.publish == 'true'
         env:
-          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+          MCP_PRIVATE_KEY: ${{ secrets.PROD_MCP_PRIVATE_KEY }}
         run: ./mcp-publisher login dns --domain nibomo.com --private-key "${MCP_PRIVATE_KEY}"
 
       - name: Publish server to MCP Registry

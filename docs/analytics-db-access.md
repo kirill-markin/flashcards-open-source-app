@@ -28,7 +28,8 @@ An installation that never enabled analytical access gets the bastion, its insta
 1. Set the GitHub Actions variable to `false`:
 
 ```bash
-gh variable set CDK_ANALYTICS_ACCESS_ENABLED --body false --repo "${GITHUB_REPO:?}"
+gh variable set CDK_ANALYTICS_ACCESS_ENABLED --env production --body false --repo "${GITHUB_REPO:?}"
+bash scripts/setup/sync-release-config.sh "$GITHUB_REPO"
 ```
 
 2. Trigger the normal AWS deploy flow so CloudFormation removes the analytical access resources.

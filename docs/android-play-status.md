@@ -3,7 +3,7 @@
 Use **Android Play Status** ([workflow](../.github/workflows/android-play-status.yml))
 in GitHub Actions to inspect the lifecycle of an exact version code on the phone
 `production` track or the Wear OS `wear:production` track.
-It reads with the existing Play repository variables, creates no Play edit and
+It reads with the existing Play production environment settings, creates no Play edit and
 changes no release.
 
 1. Find the exact phone or Wear OS version code in the original Android Release

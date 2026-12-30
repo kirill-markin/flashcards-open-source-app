@@ -118,7 +118,7 @@ price differs, stop for an explicit commercial correction instead of overwriting
 1. Preserve the existing Secrets Manager secret
    `flashcards-open-source-app/apple-in-app-purchase` in `eu-central-1`. Its JSON contains
    `privateKey`, `keyId`, and `issuerId`. `CDK_APPLE_IAP_SECRET_ARN` is already configured
-   as a GitHub repository variable; verify its ARN privately without printing the secret.
+   as a [production setting](backend-web-deployment.md#github-variables-after-bootstrap); verify its ARN privately without printing the secret.
    Do not create another key, secret, group, or subscription. The catalog uses separate
    App Store Connect credentials.
 2. Require green `Repository static checks`, merge the reviewed patch to `main`, then wait

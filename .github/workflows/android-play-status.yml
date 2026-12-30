@@ -15,6 +15,8 @@ permissions:
 jobs:
   play_status:
     name: Read phone and Wear OS Play release lifecycle
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -27,10 +29,10 @@ jobs:
       - name: Validate Play status inputs and configuration
         env:
           ANDROID_VERSION_CODE: ${{ inputs.version_code }}
-          ANDROID_PLAY_PACKAGE_NAME: ${{ vars.ANDROID_PLAY_PACKAGE_NAME }}
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          GCP_PLAY_SERVICE_ACCOUNT_EMAIL: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
+          ANDROID_PLAY_PACKAGE_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_PLAY_PACKAGE_NAME }}
+          GCP_PROJECT_ID: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_PLAY_SERVICE_ACCOUNT_EMAIL: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
         run: |
           set -euo pipefail
           for variable_name in GCP_PROJECT_ID GCP_WORKLOAD_IDENTITY_PROVIDER GCP_PLAY_SERVICE_ACCOUNT_EMAIL; do
@@ -53,15 +55,15 @@ jobs:
         with:
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
-          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
+          project_id: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
 
       - name: Read exact phone and Wear OS production release status
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           ANDROID_VERSION_CODE: ${{ inputs.version_code }}
-          ANDROID_PLAY_PACKAGE_NAME: ${{ vars.ANDROID_PLAY_PACKAGE_NAME }}
+          ANDROID_PLAY_PACKAGE_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_PLAY_PACKAGE_NAME }}
           PLAY_STATUS_PATH: ${{ runner.temp }}/android-play-status.json
         run: python3 scripts/android/read-play-release-status.py
 

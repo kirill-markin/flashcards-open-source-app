@@ -174,14 +174,14 @@ jobs:
     with:
       target_ref: ${{ needs.preflight.outputs.target_sha }}
       android_version_code: ${{ needs.preflight.outputs.android_version_code }}
-    secrets: inherit
 
   device_run_submission:
     name: Device Run app instrumentation
     needs:
       - preflight
       - android_ci
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.android_ci.result == 'success' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (!cancelled() && needs.preflight.result == 'success' && needs.android_ci.result == 'success') }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     concurrency:
@@ -191,12 +191,12 @@ jobs:
       contents: read
       id-token: write
     env:
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-      GCP_SERVICE_ACCOUNT_EMAIL: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
-      ANDROID_DEVICE_RUN_DEVICE: ${{ vars.ANDROID_DEVICE_RUN_DEVICE }}
-      ANDROID_DEVICE_RUN_COMPAT_DEVICES: ${{ vars.ANDROID_DEVICE_RUN_COMPAT_DEVICES }}
-      ANDROID_DEVICE_RUN_RESULTS_BUCKET: ${{ vars.ANDROID_DEVICE_RUN_RESULTS_BUCKET }}
+      GCP_PROJECT_ID: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT_EMAIL: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_SERVICE_ACCOUNT_EMAIL }}
+      ANDROID_DEVICE_RUN_DEVICE: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_DEVICE_RUN_DEVICE }}
+      ANDROID_DEVICE_RUN_COMPAT_DEVICES: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_DEVICE_RUN_COMPAT_DEVICES }}
+      ANDROID_DEVICE_RUN_RESULTS_BUCKET: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_DEVICE_RUN_RESULTS_BUCKET }}
       RELEASE_ID: ${{ needs.preflight.outputs.android_release_id }}
       TARGET_SHA: ${{ needs.preflight.outputs.target_sha }}
 
@@ -222,13 +222,13 @@ jobs:
 
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
-          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_SERVICE_ACCOUNT_EMAIL }}
+          project_id: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
-          project_id: ${{ vars.GCP_PROJECT_ID }}
+          project_id: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
           version: '596.0.2'
           install_components: beta
 
@@ -378,6 +378,8 @@ jobs:
     needs:
       - preflight
       - android_ci
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -391,10 +393,10 @@ jobs:
       WEAR_AAB_PATH: apps/android/wear/build/outputs/bundle/release/wear-release.aab
       ANDROID_VERSION_CODE: ${{ needs.preflight.outputs.android_version_code }}
       ANDROID_WEAR_VERSION_CODE: ${{ needs.preflight.outputs.android_wear_version_code }}
-      ANDROID_SENTRY_DSN: ${{ vars.ANDROID_SENTRY_DSN }}
-      ANDROID_SENTRY_TRACES_SAMPLE_RATE: ${{ vars.ANDROID_SENTRY_TRACES_SAMPLE_RATE || '0' }}
-      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-      SENTRY_ANDROID_PROJECT: ${{ vars.SENTRY_ANDROID_PROJECT }}
+      ANDROID_SENTRY_DSN: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_SENTRY_DSN }}
+      ANDROID_SENTRY_TRACES_SAMPLE_RATE: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_SENTRY_TRACES_SAMPLE_RATE || '0' }}
+      SENTRY_ORG: ${{ fromJSON(secrets.RELEASE_CONFIG).SENTRY_ORG }}
+      SENTRY_ANDROID_PROJECT: ${{ fromJSON(secrets.RELEASE_CONFIG).SENTRY_ANDROID_PROJECT }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -403,10 +405,10 @@ jobs:
 
       - name: Validate Android Sentry configuration
         env:
-          ANDROID_SENTRY_DSN: ${{ vars.ANDROID_SENTRY_DSN }}
-          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-          SENTRY_ANDROID_PROJECT: ${{ vars.SENTRY_ANDROID_PROJECT }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          ANDROID_SENTRY_DSN: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_SENTRY_DSN }}
+          SENTRY_ORG: ${{ fromJSON(secrets.RELEASE_CONFIG).SENTRY_ORG }}
+          SENTRY_ANDROID_PROJECT: ${{ fromJSON(secrets.RELEASE_CONFIG).SENTRY_ANDROID_PROJECT }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.PROD_SENTRY_AUTH_TOKEN }}
         run: |
           missing_values=()
 
@@ -422,7 +424,7 @@ jobs:
 
           if [[ "${#missing_values[@]}" -gt 0 ]]; then
             printf 'Missing required Android Sentry release values: %s\n' "${missing_values[*]}" >&2
-            echo "Configure repository variables/secrets or run bash scripts/android/setup-github-android.sh." >&2
+            echo "Configure production environment variables/secrets or run bash scripts/android/setup-github-android.sh." >&2
             exit 1
           fi
 
@@ -447,10 +449,10 @@ jobs:
 
       - name: Validate Android signing secrets
         env:
-          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
-          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
-          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PROD_ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.PROD_ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.PROD_ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.PROD_ANDROID_UPLOAD_KEY_PASSWORD }}
         run: |
           missing_secrets=()
 
@@ -472,7 +474,7 @@ jobs:
 
       - name: Prepare Android upload keystore
         env:
-          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PROD_ANDROID_UPLOAD_KEYSTORE_BASE64 }}
         run: |
           umask 077
           keystore_path="${RUNNER_TEMP}/android-upload-key.jks"
@@ -488,10 +490,10 @@ jobs:
       - name: Build signed Android App Bundle
         env:
           ANDROID_RELEASE_STORE_FILE: ${{ env.ANDROID_KEYSTORE_PATH }}
-          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
-          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.PROD_ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.PROD_ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.PROD_ANDROID_UPLOAD_KEY_PASSWORD }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.PROD_SENTRY_AUTH_TOKEN }}
         run: |
           release_args=(--version-code "${ANDROID_VERSION_CODE}")
           if [[ -n "${ANDROID_WEAR_VERSION_CODE}" ]]; then
@@ -623,7 +625,8 @@ jobs:
       - android_ci
       - device_run_submission
       - build_signed_android
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.android_ci.result == 'success' && needs.device_run_submission.result == 'success' && needs.build_signed_android.result == 'success' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (!cancelled() && needs.preflight.result == 'success' && needs.android_ci.result == 'success' && needs.device_run_submission.result == 'success' && needs.build_signed_android.result == 'success') }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     concurrency:
@@ -638,10 +641,10 @@ jobs:
     steps:
       - name: Validate Google Play configuration
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          GCP_PLAY_SERVICE_ACCOUNT_EMAIL: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
-          ANDROID_PLAY_PACKAGE_NAME: ${{ vars.ANDROID_PLAY_PACKAGE_NAME }}
+          GCP_PROJECT_ID: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_PLAY_SERVICE_ACCOUNT_EMAIL: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
+          ANDROID_PLAY_PACKAGE_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_PLAY_PACKAGE_NAME }}
         run: |
           missing_values=()
 
@@ -690,16 +693,16 @@ jobs:
           create_credentials_file: false
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
-          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
+          project_id: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
 
       - name: Upload bundle to Google Play production track as draft release
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           AAB_PATH: ${{ runner.temp }}/android-release-bundle/app-release.aab
           AAB_SHA256: ${{ needs.build_signed_android.outputs.aab_sha256 }}
-          ANDROID_PLAY_PACKAGE_NAME: ${{ vars.ANDROID_PLAY_PACKAGE_NAME }}
+          ANDROID_PLAY_PACKAGE_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_PLAY_PACKAGE_NAME }}
           ANDROID_PLAY_TRACK: production
           ARTIFACT_SOURCE_SHA: ${{ needs.preflight.outputs.target_sha }}
           PLAY_PROVENANCE_PATH: ${{ runner.temp }}/play-publisher-provenance.json
@@ -741,7 +744,8 @@ jobs:
       - preflight
       - build_signed_android
       - publish_android
-    if: ${{ !cancelled() && inputs.include_wear_os && needs.publish_android.result == 'success' }}
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (!cancelled() && inputs.include_wear_os && needs.publish_android.result == 'success') }}
+    environment: { name: production, deployment: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     concurrency:
@@ -775,16 +779,16 @@ jobs:
           create_credentials_file: false
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
-          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PLAY_SERVICE_ACCOUNT_EMAIL }}
+          project_id: ${{ fromJSON(secrets.RELEASE_CONFIG).GCP_PROJECT_ID }}
 
       - name: Upload Wear OS bundle to Google Play Wear OS production track as draft release
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           AAB_PATH: ${{ runner.temp }}/android-wear-release-bundle/wear-release.aab
           AAB_SHA256: ${{ needs.build_signed_android.outputs.wear_aab_sha256 }}
-          ANDROID_PLAY_PACKAGE_NAME: ${{ vars.ANDROID_PLAY_PACKAGE_NAME }}
+          ANDROID_PLAY_PACKAGE_NAME: ${{ fromJSON(secrets.RELEASE_CONFIG).ANDROID_PLAY_PACKAGE_NAME }}
           ANDROID_PLAY_TRACK: 'wear:production'
           ARTIFACT_SOURCE_SHA: ${{ needs.preflight.outputs.target_sha }}
           PLAY_PROVENANCE_PATH: ${{ runner.temp }}/play-wear-publisher-provenance.json

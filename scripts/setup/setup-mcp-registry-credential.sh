@@ -8,7 +8,7 @@ source "${SCRIPT_DIR}/../cloudflare/dns-utils.sh"
 
 DOMAIN=""
 REPO=""
-SECRET_NAME="MCP_PRIVATE_KEY"
+SECRET_NAME="PROD_MCP_PRIVATE_KEY"
 
 usage() {
   echo "Usage: bash scripts/setup/setup-mcp-registry-credential.sh --domain <domain> --repo <owner/name>" >&2
@@ -55,7 +55,7 @@ fi
 ensure_cloudflare_env
 
 fetch_github_secrets() {
-  gh secret list --repo "$REPO" --json name
+  gh secret list --env publishing --repo "$REPO" --json name
 }
 
 github_secret_exists() {
@@ -201,7 +201,7 @@ if [[ "${#PRIVATE_KEY}" -ne 64 ]]; then
 fi
 
 create_mcp_registry_txt_record "$PUBLIC_KEY"
-printf '%s' "$PRIVATE_KEY" | gh secret set "$SECRET_NAME" --repo "$REPO" >/dev/null
+printf '%s' "$PRIVATE_KEY" | gh secret set "$SECRET_NAME" --env publishing --repo "$REPO" >/dev/null
 
 echo "Created MCP Registry TXT record for ${DOMAIN}."
 echo "Stored ${SECRET_NAME} GitHub Actions secret in ${REPO}."

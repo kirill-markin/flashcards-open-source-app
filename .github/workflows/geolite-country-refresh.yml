@@ -14,12 +14,14 @@ permissions:
   id-token: write
 
 env:
-  AWS_REGION: ${{ vars.AWS_REGION }}
   STACK_NAME: FlashcardsOpenSourceApp
 
 jobs:
   refresh:
-    if: github.ref == 'refs/heads/main'
+    if: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.ref == 'refs/heads/main') }}
+    environment: { name: production, deployment: false }
+    env:
+      AWS_REGION: ${{ fromJSON(secrets.RELEASE_CONFIG).AWS_REGION }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -34,7 +36,7 @@ jobs:
       - name: Resolve restricted refresh role
         id: role
         env:
-          DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          DEPLOY_ROLE_ARN: ${{ secrets.PROD_AWS_DEPLOY_ROLE_ARN }}
         run: |
           set -euo pipefail
           echo "arn=${DEPLOY_ROLE_ARN%:role/*}:role/flashcards-open-source-app-geolite-refresh" >> "$GITHUB_OUTPUT"
@@ -44,6 +46,6 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - name: Refresh private GeoLite databases
         env:
-          MAXMIND_ACCOUNT_ID: ${{ secrets.MAXMIND_ACCOUNT_ID }}
-          MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
+          MAXMIND_ACCOUNT_ID: ${{ secrets.PROD_MAXMIND_ACCOUNT_ID }}
+          MAXMIND_LICENSE_KEY: ${{ secrets.PROD_MAXMIND_LICENSE_KEY }}
         run: bash scripts/geolite/refresh-country.sh

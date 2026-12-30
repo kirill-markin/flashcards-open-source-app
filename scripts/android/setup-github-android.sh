@@ -27,7 +27,7 @@ fi
 has_variable() {
   local variable_name="$1"
 
-  gh variable list --repo "${REPO}" --json name --jq ".[] | select(.name == \"${variable_name}\") | .name" | grep -qx "${variable_name}"
+  gh variable list --env production --repo "${REPO}" --json name --jq ".[] | select(.name == \"${variable_name}\") | .name" | grep -qx "${variable_name}"
 }
 
 set_or_delete_variable() {
@@ -35,12 +35,12 @@ set_or_delete_variable() {
   local variable_value="$2"
 
   if [[ -n "${variable_value}" ]]; then
-    gh variable set "${variable_name}" --body "${variable_value}" --repo "${REPO}"
+    gh variable set --env production "${variable_name}" --body "${variable_value}" --repo "${REPO}"
     return
   fi
 
   if has_variable "${variable_name}"; then
-    gh variable delete "${variable_name}" --repo "${REPO}"
+    gh variable delete --env production "${variable_name}" --repo "${REPO}"
   fi
 }
 
@@ -49,7 +49,7 @@ set_secret_if_present() {
   local secret_value="$2"
 
   if [[ -n "${secret_value}" ]]; then
-    printf '%s' "${secret_value}" | gh secret set "${secret_name}" --repo "${REPO}"
+    printf '%s' "${secret_value}" | gh secret set --env production "PROD_${secret_name}" --repo "${REPO}"
   fi
 }
 
@@ -71,23 +71,25 @@ ANDROID_UPLOAD_KEY_ALIAS_VALUE="${ANDROID_UPLOAD_KEY_ALIAS:-}"
 ANDROID_UPLOAD_KEY_PASSWORD_VALUE="${ANDROID_UPLOAD_KEY_PASSWORD:-}"
 SENTRY_AUTH_TOKEN_VALUE="${SENTRY_AUTH_TOKEN:-}"
 
-gh variable set GCP_PROJECT_ID --body "${GCP_PROJECT_ID_VALUE}" --repo "${REPO}"
-gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER --body "${GCP_WORKLOAD_IDENTITY_PROVIDER_VALUE}" --repo "${REPO}"
-gh variable set GCP_SERVICE_ACCOUNT_EMAIL --body "${GCP_SERVICE_ACCOUNT_EMAIL_VALUE}" --repo "${REPO}"
-gh variable set ANDROID_DEVICE_RUN_DEVICE --body "${ANDROID_DEVICE_RUN_DEVICE_VALUE}" --repo "${REPO}"
-gh variable set ANDROID_DEVICE_RUN_COMPAT_DEVICES --body "${ANDROID_DEVICE_RUN_COMPAT_DEVICES_VALUE}" --repo "${REPO}"
-gh variable set ANDROID_DEVICE_RUN_RESULTS_BUCKET --body "${ANDROID_DEVICE_RUN_RESULTS_BUCKET_VALUE}" --repo "${REPO}"
+gh variable set --env production GCP_PROJECT_ID --body "${GCP_PROJECT_ID_VALUE}" --repo "${REPO}"
+gh variable set --env production GCP_WORKLOAD_IDENTITY_PROVIDER --body "${GCP_WORKLOAD_IDENTITY_PROVIDER_VALUE}" --repo "${REPO}"
+gh variable set --env production GCP_SERVICE_ACCOUNT_EMAIL --body "${GCP_SERVICE_ACCOUNT_EMAIL_VALUE}" --repo "${REPO}"
+gh variable set --env production ANDROID_DEVICE_RUN_DEVICE --body "${ANDROID_DEVICE_RUN_DEVICE_VALUE}" --repo "${REPO}"
+gh variable set --env production ANDROID_DEVICE_RUN_COMPAT_DEVICES --body "${ANDROID_DEVICE_RUN_COMPAT_DEVICES_VALUE}" --repo "${REPO}"
+gh variable set --env production ANDROID_DEVICE_RUN_RESULTS_BUCKET --body "${ANDROID_DEVICE_RUN_RESULTS_BUCKET_VALUE}" --repo "${REPO}"
 set_or_delete_variable GCP_PLAY_SERVICE_ACCOUNT_EMAIL "${GCP_PLAY_SERVICE_ACCOUNT_EMAIL_VALUE}"
 set_or_delete_variable ANDROID_PLAY_PACKAGE_NAME "${ANDROID_PLAY_PACKAGE_NAME_VALUE}"
-gh variable set ANDROID_SENTRY_DSN --body "${ANDROID_SENTRY_DSN_VALUE}" --repo "${REPO}"
+gh variable set --env production ANDROID_SENTRY_DSN --body "${ANDROID_SENTRY_DSN_VALUE}" --repo "${REPO}"
 set_or_delete_variable ANDROID_SENTRY_TRACES_SAMPLE_RATE "${ANDROID_SENTRY_TRACES_SAMPLE_RATE_VALUE}"
-gh variable set SENTRY_ORG --body "${SENTRY_ORG_VALUE}" --repo "${REPO}"
-gh variable set SENTRY_ANDROID_PROJECT --body "${SENTRY_ANDROID_PROJECT_VALUE}" --repo "${REPO}"
+gh variable set --env production SENTRY_ORG --body "${SENTRY_ORG_VALUE}" --repo "${REPO}"
+gh variable set --env production SENTRY_ANDROID_PROJECT --body "${SENTRY_ANDROID_PROJECT_VALUE}" --repo "${REPO}"
 
 set_secret_if_present ANDROID_UPLOAD_KEYSTORE_BASE64 "${ANDROID_UPLOAD_KEYSTORE_BASE64_VALUE}"
 set_secret_if_present ANDROID_UPLOAD_KEYSTORE_PASSWORD "${ANDROID_UPLOAD_KEYSTORE_PASSWORD_VALUE}"
 set_secret_if_present ANDROID_UPLOAD_KEY_ALIAS "${ANDROID_UPLOAD_KEY_ALIAS_VALUE}"
 set_secret_if_present ANDROID_UPLOAD_KEY_PASSWORD "${ANDROID_UPLOAD_KEY_PASSWORD_VALUE}"
 set_secret_if_present SENTRY_AUTH_TOKEN "${SENTRY_AUTH_TOKEN_VALUE}"
+
+bash "${SCRIPT_DIR}/../setup/sync-release-config.sh" "$REPO"
 
 echo "Android GitHub Actions variables configured for ${REPO}."

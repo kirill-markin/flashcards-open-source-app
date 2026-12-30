@@ -78,9 +78,7 @@ retain the migration gates and capacity checks. Every platform release still
 checks the deployed MCP endpoint contract; selected capacity experiments must
 also pass proxy/capacity probes and temporary-stack cleanup. Pure web/admin uploads skip the PostgreSQL job.
 
-Repository variables such as `vars.CDK_*` and `vars.VITE_SENTRY_*` never appear
-in a diff, so a change to one ships with no push. Set the variable first, then
-dispatch `AWS/Web Release` manually: variables bind when the run is created.
+Configuration changes have no source diff. [Publish the production settings](backend-web-deployment.md#github-variables-after-bootstrap) before dispatching `AWS/Web Release` manually.
 
 The `Web post-deploy smoke` job never loads the deployed web assets: it serves a
 `dist` built from the merge commit on `app.nibomo.com` through `/etc/hosts`, so
