@@ -10,6 +10,7 @@ interface AuthWafStackProps extends cdk.StackProps {
 
 const aclName = "nibomo-auth";
 const countMetric = "UnknownAuthGet";
+const blockUnknownAuthGet = true;
 const observation = JSON.parse(
   readFileSync(resolveFromRepoRoot("apps", "auth", "src", "wafObservation.json"), "utf8"),
 ) as Readonly<{
@@ -108,13 +109,15 @@ export class AuthWafStack extends cdk.Stack {
               ],
             },
           },
-          action: {
-            count: {
-              customRequestHandling: {
-                insertHeaders: [{ name: observation.headerName, value: observation.candidateMarker }],
+          action: blockUnknownAuthGet
+            ? { block: { customResponse: { responseCode: 404 } } }
+            : {
+              count: {
+                customRequestHandling: {
+                  insertHeaders: [{ name: observation.headerName, value: observation.candidateMarker }],
+                },
               },
             },
-          },
           visibilityConfig: {
             cloudWatchMetricsEnabled: true,
             metricName: countMetric,
