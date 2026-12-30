@@ -29,7 +29,7 @@ jobs:
       RELEASE_TAG: ${{ inputs.release_tag }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
@@ -43,9 +43,9 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.15'
+          python-version: '3.15.3'
 
       - name: Clone public companion source without credentials
         working-directory: ${{ github.workspace }}
@@ -160,11 +160,16 @@ jobs:
 
       - name: Install mcp-publisher CLI
         if: steps.manifest.outputs.publish == 'true'
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.59
+          MCP_PUBLISHER_SHA256: e0ba114f5b674f9284de511a88103fbd9a3ec0020c036638ac755adca86e9808
         run: |
           set -euo pipefail
-          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
-          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_${os}_${arch}.tar.gz" | tar xz mcp-publisher
+          archive="${RUNNER_TEMP}/mcp-publisher.tar.gz"
+          curl --fail --silent --show-error --location --output "${archive}" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          printf '%s  %s\n' "${MCP_PUBLISHER_SHA256}" "${archive}" | sha256sum --check --strict -
+          tar -xzf "${archive}" mcp-publisher
 
       - name: Authenticate to MCP Registry (DNS namespace)
         if: steps.manifest.outputs.publish == 'true'

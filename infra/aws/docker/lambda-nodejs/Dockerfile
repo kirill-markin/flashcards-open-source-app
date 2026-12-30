@@ -1,13 +1,12 @@
-ARG IMAGE=public.ecr.aws/sam/build-nodejs24.x
-FROM $IMAGE
+FROM public.ecr.aws/sam/build-nodejs24.x@sha256:134b0be8d78f1e91599621baae91d7cfd9fece322009b8051b19c1c1dfec427b
 
 RUN npm install --global --allow-scripts=yarn@1.22.22 yarn@1.22.22
 
-RUN npm install --global --allow-scripts=pnpm@12.30.1 pnpm@12.30.1
+RUN npm install --global --allow-scripts=pnpm@12.31.0 pnpm@12.31.0
 
 RUN npm install --global --allow-scripts=bun@1.5.0 bun@1.5.0
 
-RUN npm install --global typescript
+RUN npm install --global typescript@7.1.2
 
 ARG ESBUILD_VERSION=0.28.2
 RUN npm install --global --allow-scripts=esbuild@$ESBUILD_VERSION esbuild@$ESBUILD_VERSION

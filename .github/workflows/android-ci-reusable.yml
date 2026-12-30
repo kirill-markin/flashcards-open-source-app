@@ -21,18 +21,18 @@ jobs:
       GRADLE_OPTS: -Dorg.gradle.java.installations.auto-detect=false
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target_ref }}
           persist-credentials: ${{ !inputs.lint_only }}
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
           check-latest: true
 
-      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: ${{ (inputs.lint_only && github.event_name == 'workflow_dispatch') || (github.event.repository != null && github.ref_name != github.event.repository.default_branch) }}
 
@@ -67,7 +67,7 @@ jobs:
 
       - name: Upload debug APKs
         if: ${{ !inputs.lint_only }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-debug-apks
           if-no-files-found: error
@@ -77,7 +77,7 @@ jobs:
 
       - name: Upload lint report
         if: always() && (steps.android-lint.outcome == 'success' || steps.android-build.outcome == 'success' || hashFiles('apps/android/app/build/reports/lint-results-debug.html', 'apps/android/wear/build/reports/lint-results-debug.html') != '')
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-lint-report
           if-no-files-found: error
@@ -87,7 +87,7 @@ jobs:
 
       - name: Upload unit test reports
         if: always() && !inputs.lint_only && (steps.android-build.outcome == 'success' || hashFiles('apps/android/**/build/reports/tests/**', 'apps/android/**/build/test-results/**') != '')
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-unit-test-reports
           if-no-files-found: error
@@ -104,17 +104,17 @@ jobs:
       GRADLE_OPTS: -Dorg.gradle.java.installations.auto-detect=false
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target_ref }}
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
           check-latest: true
 
-      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Install Android SDK Command-line Tools
         env:
@@ -191,7 +191,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Run data:local instrumentation suite on emulator
-        uses: reactivecircus/android-emulator-runner@v2.38.0
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           # Quote the SDK package ID so YAML preserves 37.0 instead of normalizing it to 37.
           api-level: "37.0"
@@ -228,7 +228,7 @@ jobs:
 
       - name: Upload data:local instrumentation reports
         if: always() && steps.instrumentation-reports.outputs.reports_found == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-data-local-instrumentation-reports
           if-no-files-found: error

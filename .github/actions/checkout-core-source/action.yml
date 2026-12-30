@@ -3,7 +3,7 @@ description: Validate the companion pin before checking out core source.
 runs:
   using: composite
   steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: kirill-markin/flashcards-open-source-app
         ref: refs/heads/main
@@ -14,9 +14,9 @@ runs:
           scripts/plugins
         persist-credentials: false
 
-    - uses: actions/setup-python@v7
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: '3.15'
+        python-version: '3.15.3'
 
     - name: Validate and check out the core pin
       shell: bash

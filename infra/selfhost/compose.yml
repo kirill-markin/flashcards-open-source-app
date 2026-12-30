@@ -50,7 +50,7 @@ x-private-start: &private-start
 
 services:
   postgres:
-    image: postgres:18.7
+    image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
     restart: unless-stopped
     environment:
       POSTGRES_USER: flashcards_owner
@@ -66,7 +66,7 @@ services:
     stop_grace_period: 60s
 
   migrate:
-    image: postgres:18.7
+    image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
     depends_on:
       postgres:
         condition: service_healthy
