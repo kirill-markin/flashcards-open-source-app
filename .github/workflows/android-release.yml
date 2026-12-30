@@ -229,7 +229,7 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v3
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
-          version: '596.0.1'
+          version: '596.0.2'
           install_components: beta
 
       - name: Check out Device Run evidence tooling from the workflow source
