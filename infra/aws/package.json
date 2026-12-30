@@ -17,7 +17,7 @@
     "@aws-sdk/client-s3": "^3.1199.0",
     "@sentry/aws-serverless": "^11.30.0",
     "@sentry/server-runtime-injection": "11.30.0",
-    "aws-cdk-lib": "^2.280.0",
+    "aws-cdk-lib": "2.279.0",
     "constructs": "^10.8.1"
   },
   "devDependencies": {
