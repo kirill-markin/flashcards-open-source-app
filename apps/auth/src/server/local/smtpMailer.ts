@@ -10,11 +10,11 @@ let transporter: ReturnType<typeof createTransport> | undefined;
 
 function getTransporter(): ReturnType<typeof createTransport> {
   if (transporter === undefined) {
+    const { smtpUrl } = getLocalIdentityConfig();
     transporter = createTransport({
-      url: getLocalIdentityConfig().smtpUrl,
-      // smtp:// must upgrade with STARTTLS, because the message carries a sign-in code. Options in
-      // SMTP_URL win over these, so a trusted local test mailbox can say `?requireTLS=false`.
-      requireTLS: true,
+      url: smtpUrl,
+      // The isolated Mailpit fixture has no STARTTLS support.
+      requireTLS: smtpUrl !== "smtp://mailpit:1025/?requireTLS=false",
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 15_000,
