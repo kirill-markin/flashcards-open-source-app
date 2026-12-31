@@ -16,6 +16,9 @@ import Foundation
 final class LocalDatabase {
     let databaseURL: URL
     let core: DatabaseCore
+    #if !os(watchOS)
+    let cardMaintenanceRefreshStore: CardMaintenanceRefreshStore
+    #endif
     let cardStore: CardStore
     let deckStore: DeckStore
     let mediaAssetStore: MediaAssetStore
@@ -44,6 +47,9 @@ final class LocalDatabase {
     private init(core: DatabaseCore) {
         self.databaseURL = core.databaseURL
         self.core = core
+        #if !os(watchOS)
+        self.cardMaintenanceRefreshStore = CardMaintenanceRefreshStore(core: core)
+        #endif
         self.cardStore = CardStore(core: core)
         self.deckStore = DeckStore(core: core)
         self.mediaAssetStore = MediaAssetStore(core: core)

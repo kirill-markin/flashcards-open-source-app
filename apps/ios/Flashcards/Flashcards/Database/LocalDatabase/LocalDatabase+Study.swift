@@ -44,7 +44,7 @@ extension LocalDatabase {
               try workspaceSettingsStore.loadWorkspace().workspaceId == workspaceId else {
             throw StudyConflict.unavailable.validationError("Study account or workspace changed before saving card \(cardId)")
         }
-        try outboxStore.assertCardMaintenanceAllowsSnapshotWrites(workspaceId: workspaceId)
+        try cardMaintenanceRefreshStore.assertCardMaintenanceAllowsSnapshotWrites(workspaceId: workspaceId)
         guard let card = try cardStore.loadOptionalCardIncludingDeleted(workspaceId: workspaceId, cardId: cardId),
               card.isReviewable else {
             throw StudyConflict.unavailable.validationError("Study card \(cardId) is unavailable")
