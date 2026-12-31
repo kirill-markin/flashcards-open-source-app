@@ -63,6 +63,60 @@ final class LocalCardCreationSyncTests: LocalDatabaseTestCase {
         }
     }
 
+    func testCardMaintenanceRefreshBlocksCardAndOutboxWritesUntilMatchingCompletion() throws {
+        let database = try self.makeDatabase()
+        let workspaceId = try database.workspaceSettingsStore.loadWorkspace().workspaceId
+        let refreshStore = database.cardMaintenanceRefreshStore
+        let token = "refresh-token"
+        let staleToken = "stale-token"
+        let input = CardEditorInput(frontText: "Question", backText: "Answer", tags: [])
+
+        func saveCard() throws -> Card {
+            try database.saveCard(
+                workspaceId: workspaceId,
+                input: input,
+                cardId: nil,
+                mediaAssetIdsReadyForUpload: []
+            )
+        }
+
+        func assertCardWriteBlocked() {
+            XCTAssertThrowsError(try saveCard()) { error in
+                guard case LocalStoreError.validation(let message) = error else {
+                    XCTFail("Expected card maintenance validation error, received \(error)")
+                    return
+                }
+                XCTAssertEqual(message, CardMaintenanceError.refreshRequiredMessage)
+            }
+            XCTAssertTrue(try database.loadActiveCards(workspaceId: workspaceId).isEmpty)
+            XCTAssertTrue(try database.loadOutboxEntries(workspaceId: workspaceId, limit: 10).isEmpty)
+        }
+
+        try refreshStore.beginCardMaintenanceRefresh(
+            workspaceId: workspaceId,
+            token: token,
+            previewFingerprint: "preview"
+        )
+        assertCardWriteBlocked()
+
+        try refreshStore.acknowledgeCardMaintenanceRefresh(workspaceId: workspaceId, token: staleToken)
+        XCTAssertEqual(try refreshStore.pendingCardMaintenanceRefresh(workspaceId: workspaceId)?.status, .unresolved)
+        try refreshStore.acknowledgeCardMaintenanceRefresh(workspaceId: workspaceId, token: token)
+        XCTAssertEqual(try refreshStore.pendingCardMaintenanceRefresh(workspaceId: workspaceId)?.status, .acknowledged)
+        assertCardWriteBlocked()
+
+        try refreshStore.finishCardMaintenanceRefresh(workspaceId: workspaceId, token: staleToken)
+        assertCardWriteBlocked()
+
+        try refreshStore.finishCardMaintenanceRefresh(workspaceId: workspaceId, token: token)
+        let card = try saveCard()
+        XCTAssertEqual(try database.loadActiveCards(workspaceId: workspaceId).map(\.cardId), [card.cardId])
+        XCTAssertEqual(
+            try database.loadOutboxEntries(workspaceId: workspaceId, limit: 10).map(\.operationId),
+            [card.lastOperationId]
+        )
+    }
+
     func testEmptyRemoteBootstrapReplaysLiveCreationBeforeDeletionAndKeepsItsReview() throws {
         let database = try self.makeDatabase()
         let workspaceId = try database.workspaceSettingsStore.loadWorkspace().workspaceId

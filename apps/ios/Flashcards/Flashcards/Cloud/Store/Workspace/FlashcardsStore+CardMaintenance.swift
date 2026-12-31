@@ -38,9 +38,9 @@ extension FlashcardsStore {
             guard self.executingCardMaintenanceWorkspaceIds.contains(workspaceId) == false else {
                 throw CardMaintenanceError.refreshRequired
             }
-            let outbox = try requireLocalDatabase(database: self.database).outboxStore
+            let refreshStore = try requireLocalDatabase(database: self.database).cardMaintenanceRefreshStore
             let token = UUID().uuidString
-            try outbox.beginCardMaintenanceRefresh(
+            try refreshStore.beginCardMaintenanceRefresh(
                 workspaceId: workspaceId,
                 token: token,
                 previewFingerprint: preview.response.previewFingerprint
@@ -58,7 +58,7 @@ extension FlashcardsStore {
             } catch {
                 try self.cloudRuntime.checkSyncGeneration(syncGeneration)
                 try self.checkCurrentCardMaintenanceSession(scope: preview.scope, session: session)
-                try outbox.finishCardMaintenanceRefresh(workspaceId: workspaceId, token: token)
+                try refreshStore.finishCardMaintenanceRefresh(workspaceId: workspaceId, token: token)
                 throw error
             }
 
@@ -72,7 +72,7 @@ extension FlashcardsStore {
                 try self.cloudRuntime.checkSyncGeneration(syncGeneration)
                 try self.checkCurrentCardMaintenanceSession(scope: preview.scope, session: session)
                 if isDefinitiveCardMaintenanceRejection(error: error) {
-                    try outbox.finishCardMaintenanceRefresh(workspaceId: workspaceId, token: token)
+                    try refreshStore.finishCardMaintenanceRefresh(workspaceId: workspaceId, token: token)
                     // The authentication wrapper retries its operation on a raw 401.
                     if self.isCloudAuthorizationError(error) {
                         throw CardMaintenanceError.executionRejected(Flashcards.errorMessage(error: error))
@@ -86,7 +86,7 @@ extension FlashcardsStore {
             try self.cloudRuntime.checkSyncGeneration(syncGeneration)
             try self.checkCurrentCardMaintenanceSession(scope: preview.scope, session: session)
             do {
-                try outbox.acknowledgeCardMaintenanceRefresh(workspaceId: workspaceId, token: token)
+                try refreshStore.acknowledgeCardMaintenanceRefresh(workspaceId: workspaceId, token: token)
             } catch {
                 throw CardMaintenanceError.executionUnconfirmed(Flashcards.errorMessage(error: error))
             }
@@ -107,8 +107,8 @@ extension FlashcardsStore {
     }
 
     func pendingCardMaintenanceRefresh(workspaceId: String) throws -> PendingCardMaintenanceRefresh? {
-        let outbox = try requireLocalDatabase(database: self.database).outboxStore
-        return try outbox.pendingCardMaintenanceRefresh(workspaceId: workspaceId)
+        let refreshStore = try requireLocalDatabase(database: self.database).cardMaintenanceRefreshStore
+        return try refreshStore.pendingCardMaintenanceRefresh(workspaceId: workspaceId)
     }
 
     func cardMaintenanceRefreshTokenAfterReconciliation(linkedSession: CloudLinkedSession) async throws -> String? {
@@ -181,8 +181,8 @@ extension FlashcardsStore {
             return
         }
         try self.checkCurrentCardMaintenanceSyncSession(linkedSession: linkedSession)
-        let outbox = try requireLocalDatabase(database: self.database).outboxStore
-        try outbox.finishCardMaintenanceRefresh(workspaceId: linkedSession.workspaceId, token: token)
+        let refreshStore = try requireLocalDatabase(database: self.database).cardMaintenanceRefreshStore
+        try refreshStore.finishCardMaintenanceRefresh(workspaceId: linkedSession.workspaceId, token: token)
         self.cardMaintenanceRefreshGeneration = UUID()
     }
 

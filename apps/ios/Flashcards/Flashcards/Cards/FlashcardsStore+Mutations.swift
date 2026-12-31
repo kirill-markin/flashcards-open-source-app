@@ -246,7 +246,7 @@ extension FlashcardsStore {
         try self.assertLocalOutboxMutationAllowedDuringPendingGuestUpgrade()
 
         let workspaceId = try requireWorkspaceId(workspace: self.workspace)
-        try requireLocalDatabase(database: self.database).outboxStore
+        try requireLocalDatabase(database: self.database).cardMaintenanceRefreshStore
             .assertCardMaintenanceAllowsSnapshotWrites(workspaceId: workspaceId)
         let currentReviewState = self.currentReviewPublishedState()
         let owner = self.dependencies.reviewSubmissionExecutor is any ReviewModeSubmissionExecuting

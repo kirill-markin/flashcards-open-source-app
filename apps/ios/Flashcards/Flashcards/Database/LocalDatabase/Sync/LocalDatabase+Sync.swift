@@ -494,8 +494,8 @@ extension LocalDatabase {
                 try outboxStore.deleteContentOperations(workspaceId: id)
                 try core.execute(sql: "DELETE FROM pending_card_tag_revisions WHERE workspace_id = ?", values: [.text(id)])
                 #if !os(watchOS)
-                if let pending = try outboxStore.pendingCardMaintenanceRefresh(workspaceId: id) {
-                    try outboxStore.finishCardMaintenanceRefresh(workspaceId: id, token: pending.token)
+                if let pending = try cardMaintenanceRefreshStore.pendingCardMaintenanceRefresh(workspaceId: id) {
+                    try cardMaintenanceRefreshStore.finishCardMaintenanceRefresh(workspaceId: id, token: pending.token)
                 }
                 #endif
                 try workspaceSyncStateStore.resetCheckpointsForDisconnect(workspaceId: id)

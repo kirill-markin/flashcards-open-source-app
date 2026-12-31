@@ -384,7 +384,7 @@ func loadPendingCardMaintenanceRefreshInBackground(
     let task = Task.detached(priority: .utility) { () throws -> PendingCardMaintenanceRefresh? in
         try Task.checkCancellation()
         let core = try DatabaseCore(readOnlyDatabaseURL: databaseURL)
-        let pending = try OutboxStore(core: core).pendingCardMaintenanceRefresh(workspaceId: workspaceId)
+        let pending = try CardMaintenanceRefreshStore(core: core).pendingCardMaintenanceRefresh(workspaceId: workspaceId)
         try core.close()
         return pending
     }
