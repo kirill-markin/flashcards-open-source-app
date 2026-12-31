@@ -21,6 +21,7 @@ const labels = {
 };
 
 const trialSteps = ["paywallOpened", "priced", "chosePremium", "checkout", "checkoutLaunched", "trial"] as const;
+const stylesSteps = ["paywallOpened", "priced", "choseStyles", "checkout", "checkoutLaunched", "paid"] as const;
 
 type PaymentStage = FunnelStage<string> & Readonly<{ partial?: boolean }>;
 
@@ -69,6 +70,8 @@ export const paymentPathCharts = [
     ["hint", "hintTapped", ...trialSteps], (report) => report.chatResult),
   definePath("settings", "Settings → Premium trial", "Opened Settings",
     ["tapped", ...trialSteps], (report) => report.settings),
+  definePath("settings-styles", "Settings → Styles payment", "Opened Settings",
+    ["tapped", ...stylesSteps], (report) => report.settingsStyles),
   definePath("styles", "Style settings → Styles payment", "Opened style settings",
-    ["previewed", "kept", "paywallOpened", "priced", "choseStyles", "checkout", "checkoutLaunched", "paid"], (report) => report.styles),
+    ["previewed", "kept", ...stylesSteps], (report) => report.styles),
 ];

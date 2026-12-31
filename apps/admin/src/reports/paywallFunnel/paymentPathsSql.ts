@@ -317,8 +317,15 @@ export function buildPaymentPathsSql(filters: AnalyticsFilterState): string {
   const rangeEnd = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
   return `WITH ${buildPaywallEventCtes(filters, "now()")}, ${buildFreeChatCtes(`${rangeEnd} + ${stepWindow}`)},
 ${buildActivityCtes(rangeStart, rangeEnd)}, ${buildEntryCtes(filters, rangeStart, rangeEnd)},
-${openingCountsSql}, ${buildConfirmationCtes()}, people AS (
-  SELECT path, actor_id, closes_at,
+${openingCountsSql}, ${buildConfirmationCtes()}, paths(path, entry_path, kind) AS (
+  VALUES ('ai_limit', 'ai_limit', 'subscription'),
+    ('app_open', 'app_open', 'subscription'),
+    ('chat_result', 'chat_result', 'subscription'),
+    ('subscription_settings', 'subscription_settings', 'subscription'),
+    ('settings_styles', 'subscription_settings', 'one_time'),
+    ('styles', 'styles', 'one_time')
+), people AS (
+  SELECT paths.path, actor_id, closes_at,
     bool_or(price.actor_id IS NOT NULL) AS advanced, bool_or(price.event_id IS NOT NULL) AS priced,
     bool_or(action.chose_product) AS chosen, bool_or(action.checkout) AS checkout,
     bool_or(action.checkout AND action.confirmed_at < closes_at) AS confirmed,
@@ -329,11 +336,12 @@ ${openingCountsSql}, ${buildConfirmationCtes()}, people AS (
     -- Keep the matched trial's request, including an unknown offer, ahead of any later retries.
     (array_agg(CASE WHEN action.offer_type IN ('free_trial', 'standard') THEN action.offer_type ELSE 'unknown' END
       ORDER BY (action.confirmed_at < closes_at) IS TRUE DESC, action.occurred_at DESC, action.event_id DESC)
-      FILTER (WHERE action.checkout AND path <> 'styles'))[1] AS offer
+      FILTER (WHERE action.checkout AND paths.kind = 'subscription'))[1] AS offer
   FROM entries LEFT JOIN path_prices AS price USING (path, actor_id)
+  JOIN paths ON paths.entry_path = entries.path
   LEFT JOIN actions AS action ON action.shown_event_id = price.event_id AND action.occurred_at < closes_at
-    AND action.kind = CASE WHEN path = 'styles' THEN 'one_time' ELSE 'subscription' END
-  GROUP BY path, actor_id, closes_at
+    AND action.kind = paths.kind
+  GROUP BY paths.path, actor_id, closes_at
 ), ${appOpenOutcomesSql}, counts AS (
   SELECT paths.path, count(actor_id) AS entered, count(*) FILTER (WHERE closes_at > now()) AS maturing,
     count(*) FILTER (WHERE advanced) AS advanced, count(*) FILTER (WHERE priced) AS priced,
@@ -347,8 +355,7 @@ ${openingCountsSql}, ${buildConfirmationCtes()}, people AS (
     count(*) FILTER (WHERE offer = 'standard') AS standard_checkout,
     count(*) FILTER (WHERE offer = 'unknown') AS unknown_checkout,
     count(*) FILTER (WHERE offer = 'unknown' AND confirmed) AS unknown_confirmed
-  FROM (VALUES ('ai_limit'), ('app_open'), ('chat_result'), ('subscription_settings'), ('styles')) AS paths(path)
-  LEFT JOIN people USING (path) GROUP BY paths.path
+  FROM paths LEFT JOIN people USING (path) GROUP BY paths.path
 ), path_summary AS (
   SELECT counts.*, openings.hint_tapped, openings.paywall_opened,
     COALESCE(openings.tap_partial, false) AS tap_partial,

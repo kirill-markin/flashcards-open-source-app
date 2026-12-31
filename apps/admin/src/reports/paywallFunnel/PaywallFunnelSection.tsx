@@ -149,8 +149,8 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
   chart: PaymentChart;
   ranges: ReadonlyArray<ReturnType<typeof rangeCoverage>>;
 }>): JSX.Element {
-  const styles = chart.anchor.funnelId === "styles";
-  const unavailable = styles
+  const styleSettings = chart.anchor.funnelId === "styles";
+  const unavailable = styleSettings
     ? "Style settings tracking is unavailable for the selected platforms and dates."
     : "No offer data for the selected platforms and dates.";
   const allViews = ranges.map((range) => {
@@ -173,10 +173,10 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
         warnings={warnings}
         onDetailsNavigate={null}
       />
-      {styles ? (
+      {styleSettings ? (
         <p className="activity-coverage-note">First style settings opening (UTC) · {coverageDates(ranges[0].report.styleCoverage)}</p>
       ) : null}
-      {styles && first !== undefined ? ranges.map((range) => (
+      {styleSettings && first !== undefined ? ranges.map((range) => (
         range.available && !range.partial ? null : (
           <p className="activity-coverage-note" key={range.key}>
             {range.seriesLabel === null ? "" : `${range.seriesLabel} · `}
@@ -201,7 +201,7 @@ function PaymentPathChart({ chart, ranges }: Readonly<{
         />
       )}
       {views.map((range) => <TrackingNote key={range.key} range={range} />)}
-      {!styles && hasEntries ? <TrialBreakdown ranges={allViews} /> : null}
+      {hasEntries && first?.counts.offers ? <TrialBreakdown ranges={allViews} /> : null}
       {chart.anchor.funnelId === "app-open" ? <AppOpenBreakdown ranges={views} /> : null}
     </section>
   );
@@ -221,7 +221,7 @@ function PaymentPaths({ ranges, filters }: Readonly<{
     { title: "App open", coverage: appOpen.coverage, views: openViews },
     { title: "Settings", coverage: settings.coverage, views: settingsViews },
   ].filter((note) => platforms.some((platform) => coverage[platform] !== note.coverage[platform]));
-  notes.push({ title: notes.length ? "Other Premium trials and direct buyers" : "Premium trials and direct buyers", coverage, views });
+  notes.push({ title: notes.length ? "Other offers and direct buyers" : "Offers and direct buyers", coverage, views });
   return (
     <>
       <p className="activity-coverage-note">
@@ -253,7 +253,7 @@ function PaymentPaths({ ranges, filters }: Readonly<{
             key={chart.anchor.funnelId}
             chart={chart}
             ranges={chart.anchor.funnelId === "app-open" ? openViews : chart.anchor.funnelId === "styles" ? styleViews
-              : chart.anchor.funnelId === "settings" ? settingsViews : views}
+              : chart.anchor.funnelId === "settings" || chart.anchor.funnelId === "settings-styles" ? settingsViews : views}
           />
         ))}
         <section>
