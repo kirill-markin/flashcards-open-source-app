@@ -211,15 +211,19 @@ export function runWithGuestChatDraftCheck(
   return check(0);
 }
 
+export function supportsBrowserGuestLock(): boolean {
+  return typeof navigator.locks?.request === "function";
+}
+
 export async function runWithBrowserGuestLock<T>(mode: LockMode, action: () => Promise<T>): Promise<T> {
-  if (typeof navigator.locks?.request !== "function") {
+  if (!supportsBrowserGuestLock()) {
     throw new Error("This browser cannot coordinate guest ownership between tabs (Web Locks unavailable).");
   }
   return navigator.locks.request(browserGuestLockName, { mode }, action);
 }
 
 export async function runWithBrowserGuestWorkLock<T>(signal: AbortSignal, action: () => Promise<T>): Promise<T> {
-  if (typeof navigator.locks?.request !== "function") {
+  if (!supportsBrowserGuestLock()) {
     throw new Error("This browser cannot coordinate guest ownership between tabs (Web Locks unavailable).");
   }
   return navigator.locks.request(browserGuestLockName, { mode: "shared", signal }, action);
