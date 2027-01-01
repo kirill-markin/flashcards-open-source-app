@@ -14,7 +14,9 @@ import { listWorkspaces, revalidateSession } from "../../api";
 import { loadCloudSettings, putCloudSettings } from "../../localDb/sync/cloudSettings";
 import { buildLinkedCloudSettings } from "../session/cloud/workspaceSessionCloud";
 
+import { registerAnalyticsSessionOwnerPublisher } from "../../analytics";
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
+import { StandaloneMessagePage } from "../../components/StandaloneMessagePage";
 import {
   useWorkspaceChatInstructionsScope,
   scopeWorkspaceChatInstructions,
@@ -48,6 +50,7 @@ import { useAppLanguageSave } from "../session/useAppLanguageSave";
 import { useWorkspaceSession } from "../session/useWorkspaceSession";
 import type { SessionVerificationState } from "../session/workspaceSessionTypes";
 import { loadWarmStartSnapshot, storeWarmStartSnapshot } from "../session/activation/warmStart";
+import { supportsBrowserGuestLock } from "../session/guest/browserGuestStorage";
 import {
   activateWorkspaceReviewFilterState,
   loadSelectedReviewFilterForWorkspace,
@@ -102,6 +105,30 @@ function resolveTechnicalErrorAction(
 }
 
 export function AppDataProvider(props: Props): ReactElement {
+  // Warm starts and pending guest conversions can render before session verification runs.
+  if (import.meta.env.VITE_LOCAL_AUTH_MODE !== "none" && !supportsBrowserGuestLock()) {
+    return <WebLocksUnavailablePanel />;
+  }
+  return <WorkspaceDataProvider {...props} />;
+}
+
+function WebLocksUnavailablePanel(): ReactElement {
+  const { locale, t } = useI18n();
+
+  // Keep the first analytics flush and later retries from probing a blocked guest session.
+  useLayoutEffect(registerAnalyticsSessionOwnerPublisher, []);
+
+  return (
+    <StandaloneMessagePage locale={locale} className="page-state" data-testid="web-locks-unavailable">
+      <section className="panel panel-center state-panel">
+        <h1 className="panel-subtitle">{t("app.sessionUnavailable")}</h1>
+        <p className="subtitle">{t("appError.storageUnavailable.guidance")}</p>
+      </section>
+    </StandaloneMessagePage>
+  );
+}
+
+function WorkspaceDataProvider(props: Props): ReactElement {
   const { children } = props;
   const { locale, t } = useI18n();
   const { indexedDbOpenRecoveryState, requireSyncCacheOwnerReload, showCapturedTechnicalError } = useAppErrorDialog();
