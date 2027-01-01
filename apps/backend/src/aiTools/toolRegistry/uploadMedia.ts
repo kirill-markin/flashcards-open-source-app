@@ -11,17 +11,19 @@ import {
   type CompleteImageUploadSessionResult,
   type ImageUploadSessionScope,
 } from "../../mediaAssets/imageUploadSessions";
+import { ingestImageMediaAssetWithRequestDeadline } from "../../mediaAssets/ingestion";
 import {
   createDirectImageIngestionDeadlineError,
   createDirectImageIngestionRequestDeadline,
-  directImageIngestionMinimumAcquisitionBudgetMs,
-  directImageIngestionRequestBudgetMs,
-  ingestImageMediaAssetWithRequestDeadline,
   matchesLocalMediaDatabaseDeadlineExpiry,
   type DirectImageIngestionRequestDeadline,
-} from "../../mediaAssets/ingestion";
+} from "../../mediaAssets/ingestion/deadline";
 import { fetchRemoteImageBytes } from "../../mediaAssets/ingestion/remoteImage";
 import type { BackendObservationScope } from "../../observability/sentry/events";
+import {
+  directImageIngestionMinimumAcquisitionBudgetMs,
+  directImageIngestionRequestBudgetMs,
+} from "../../server/mediaRequests/directImageIngestionRequestTiming";
 import { HttpError } from "../../shared/errors";
 
 export const UPLOAD_MEDIA_TOOL_NAME = "upload_media";

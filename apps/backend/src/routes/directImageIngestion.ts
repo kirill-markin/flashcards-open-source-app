@@ -3,12 +3,12 @@ import { AuthError } from "../auth";
 import {
   assertImageMediaAssetIngestionPreconditionsForWorkspace,
 } from "../mediaAssets";
+import { ingestImageMediaAssetWithRequestDeadline } from "../mediaAssets/ingestion";
 import {
   createDirectImageIngestionDeadlineError,
   createDirectImageIngestionRequestDeadline,
-  ingestImageMediaAssetWithRequestDeadline,
   type DirectImageIngestionRequestDeadline,
-} from "../mediaAssets/ingestion";
+} from "../mediaAssets/ingestion/deadline";
 import {
   parseMediaAssetImageIngestionMetadataHeaders,
   readMediaAssetImageIngestionBytesWithAbortSignal,
