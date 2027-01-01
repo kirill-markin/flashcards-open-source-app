@@ -3,6 +3,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as snsSubscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import { Construct } from "constructs";
+import { resolveFromRepoRoot } from "./nodejs-project-paths";
 import { networking } from "./networking";
 import { database } from "./database";
 import { preSignUp } from "./pre-signup";
@@ -54,6 +55,10 @@ import { geoLiteCountry } from "./geolite-country";
 import { mcpAgentSqlFailureLog } from "./agent-sql-failure-log";
 import { parsePublicOrigin } from "./public-origin";
 import { resolvePublishedApiOrigin } from "./published-api-origin";
+
+const nibomoSenders = require(
+  resolveFromRepoRoot("apps", "backend", "src", "shared", "nibomoSenders.json"),
+) as Readonly<{ configured: string; auth: string }>;
 
 function getOptionalContextValue(stack: cdk.Stack, key: string): string | undefined {
   const value = stack.node.tryGetContext(key);
@@ -542,7 +547,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       preSignUpFn,
       nativeProofChallengeFn,
       resendApiKeySecretArn,
-      resendSenderEmail,
+      resendSenderEmail: resendSenderEmail === nibomoSenders.configured ? nibomoSenders.auth : resendSenderEmail,
       ...sentryContext,
     });
     const authApi = authGateway(this, {

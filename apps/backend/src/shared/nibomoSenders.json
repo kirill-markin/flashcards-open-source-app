@@ -1,0 +1,6 @@
+{
+  "configured": "no-reply@mail.nibomo.com",
+  "auth": "auth@mail.nibomo.com",
+  "billing": "billing@mail.nibomo.com",
+  "feedback": "feedback@mail.nibomo.com"
+}

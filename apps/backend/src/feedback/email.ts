@@ -1,4 +1,6 @@
+import { z } from "zod";
 import { captureBackendWarning, type BackendObservationScope } from "../observability/sentry";
+import { resolveResendSenders } from "../shared/resendSenders";
 import { feedbackNotificationRecipientEmail, type FeedbackNotificationEmailInput } from "./types";
 
 type FetchFunction = typeof fetch;
@@ -64,7 +66,7 @@ function getRequiredEnvironmentValue(name: string): string {
 function getResendEmailConfig(): ResendEmailConfig {
   return {
     apiKey: getRequiredEnvironmentValue("RESEND_API_KEY"),
-    fromEmail: getRequiredEnvironmentValue("RESEND_FROM_EMAIL"),
+    fromEmail: resolveResendSenders(getRequiredEnvironmentValue("RESEND_FROM_EMAIL")).feedback,
     fromName: "Nibomo",
   };
 }
@@ -119,6 +121,7 @@ function buildFeedbackNotificationSubject(input: FeedbackNotificationEmailInput)
 }
 
 async function sendResendFeedbackEmail(request: ResendEmailRequest, fetchFn: FetchFunction): Promise<void> {
+  const replyTo = z.email({ pattern: z.regexes.html5Email }).safeParse(request.input.userEmail);
   const response = await fetchFn("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -128,6 +131,7 @@ async function sendResendFeedbackEmail(request: ResendEmailRequest, fetchFn: Fet
     body: JSON.stringify({
       from: `${request.config.fromName} <${request.config.fromEmail}>`,
       to: [feedbackNotificationRecipientEmail],
+      reply_to: replyTo.success ? replyTo.data : request.config.fromEmail,
       subject: buildFeedbackNotificationSubject(request.input),
       html: buildFeedbackNotificationHtml(request.input),
     }),

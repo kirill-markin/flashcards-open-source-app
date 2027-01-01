@@ -1,13 +1,26 @@
-# Resend Setup For Cognito OTP
+# Resend setup for transactional email
 
-One-time setup for sending Cognito `EMAIL_OTP` emails through Resend with a Cognito `CustomEmailSender` Lambda. Cognito still issues the OTP; only delivery moves from AWS-managed email to Resend.
+Cognito issues login codes and its custom sender Lambda delivers them through Resend.
+The HTTP backend uses the same Resend key for Nibomo billing messages and feedback notifications.
 
-This repository officially supports Resend for transactional auth email delivery. If you want a different provider, modify the custom sender Lambda in your own fork.
+## Senders and replies
 
-## Naming
+Setup generates `no-reply@mail.<domain>` for transactional mail. The separate
+`updates.<domain>` subdomain is reserved for marketing.
 
-- Transactional sender: `no-reply@mail.<domain>`.
-- `mail.<domain>` is dedicated to transactional auth traffic so future marketing traffic, reserved for `updates.<domain>`, can live on a separate reputation domain.
+Keep `CDK_RESEND_SENDER_EMAIL` set to `no-reply@mail.nibomo.com` for hosted Nibomo.
+The [sender mapping](../apps/backend/src/shared/nibomoSenders.json) applies only to that
+address. Other deployments keep their configured sender for all three purposes.
+
+| Message | Hosted sender | Reply destination |
+| --- | --- | --- |
+| Cognito codes | `auth@mail.nibomo.com` | Sender |
+| [Billing notices](stripe-subscriptions.md#product-billing-email-verification) | `billing@mail.nibomo.com` | Sender |
+| Feedback notifications | `feedback@mail.nibomo.com` | Submitter’s account email when valid, otherwise the sender |
+
+Before enabling these addresses, verify the sending domain in Resend, configure inbound
+routes for all three addresses in Cloudflare and check [Apple relay registration](auth-service.md#provider-proof-setup).
+Keep the original source registered while saved billing requests can still retry.
 
 ## Prerequisites
 
@@ -33,4 +46,4 @@ bash scripts/setup/setup-resend-domain.sh --domain flashcards-open-source-app.co
 bash scripts/setup/setup-github.sh
 ```
 
-4. Push the repo changes to `main` so CI/CD deploys the updated Cognito custom sender flow.
+4. Push the repo changes to `main` so CI/CD deploys the senders.
