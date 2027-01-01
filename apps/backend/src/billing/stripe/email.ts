@@ -2,6 +2,7 @@ import { z } from "zod";
 import type Stripe from "stripe";
 import type { DatabaseExecutor } from "../../database";
 import { unsafeTransaction } from "../../database/unsafe";
+import { resolveResendSenders } from "../../shared/resendSenders";
 import { StripeBillingError, type StripeEnvironment } from "./contracts";
 import { resolveStripeCopyLocale, stripeEmailCopy } from "./copy/catalog";
 import { requireStripeEmailData, stripeEmailNoticeSchema, type StripeEmailNotice } from "./emailProjection";
@@ -54,7 +55,7 @@ function buildRequest(notice: StripeEmailNotice, email: string, locale: string):
   }).format(new Date(notice.trialEnd * 1000));
   const text = message.replaceAll("{price}", formatAmount(notice, locale))
     .replaceAll("{date}", date).replaceAll("{url}", notice.url);
-  const request = requestSchema.safeParse({ from: `Nibomo <${sender.data}>`, to: [email],
+  const request = requestSchema.safeParse({ from: `Nibomo <${resolveResendSenders(sender.data).billing}>`, to: [email],
     subject: copy[`email.${template}Subject`], text });
   requireStripeEmailData(request.success);
   return request.data;

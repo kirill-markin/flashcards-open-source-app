@@ -320,8 +320,9 @@ unaffected. Billing-history anonymization is in
 ## Product billing email verification
 
 [Email dispatch](../apps/backend/src/billing/stripe/email.ts) owns selection, amounts, locks,
-retries and deduplication. The existing HTTP backend `RESEND_API_KEY` and `RESEND_FROM_EMAIL` supply
-the private transport and sender, with display name Nibomo.
+retries and deduplication. The HTTP backend uses `RESEND_API_KEY` and selects the
+[billing sender](resend-setup.md#senders-and-replies) from `RESEND_FROM_EMAIL` for new requests,
+with display name Nibomo. Retries reuse the saved request, including its original sender.
 Resend acceptance is recorded separately from inbox delivery, which still needs the checks below.
 Use only sanitized error codes and provider message IDs when recording evidence.
 

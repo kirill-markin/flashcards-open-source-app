@@ -342,8 +342,8 @@ no browser session cookies and still require guest upgrade before generic produc
 
 For relay delivery, register exact header From and envelope MAIL FROM sources and configure
 aligned DKIM/SPF under [Apple's relay procedure](https://developer.apple.com/help/account/capabilities/configure-private-email-relay-service/).
-The production sender is `no-reply@mail.nibomo.com`, DKIM domain `mail.nibomo.com`, envelope domain
-`send.mail.nibomo.com`; the existing Resend delivery path remains responsible for OTP.
+Register the [hosted Resend senders](resend-setup.md#senders-and-replies), including the OTP sender
+`auth@mail.nibomo.com`. The DKIM domain is `mail.nibomo.com` and the envelope domain is `send.mail.nibomo.com`.
 Accept both `privaterelay.appleid.com` and `private.icloud.com`
 ([Apple relay domain update](https://developer.apple.com/news/?id=1ptvdtcm)).
 
