@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { resolveAmbientDatabaseCallDeadline } from "../../database/core";
 import type { BackendObservationScope } from "../../observability/sentry/events";
 import { HttpError } from "../../shared/errors";
+import { ingestImageMediaAssetWithExpectedMimeType } from "../ingestion";
 import {
   DirectImageIngestionDeadlineError,
-  ingestImageMediaAssetWithExpectedMimeType,
   matchesLocalMediaDatabaseDeadlineExpiry,
   type DirectImageIngestionRequestDeadline,
-} from "../ingestion";
+} from "../ingestion/deadline";
 import { isSupportedImageIngestionMimeType } from "../ingestion/imageNormalization";
 import { toIsoString } from "../persistence/rows";
 import { createPresignedMediaAssetUpload, loadMediaAssetObjectBytesWithAbortSignal } from "../storage";

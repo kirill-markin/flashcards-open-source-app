@@ -3,6 +3,10 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { DatabaseCommitOutcomeUnknownError } from "../../database/transient";
 import { createBackendObservationScope } from "../../observability/sentry";
+import {
+  directImageIngestionMinimumAcquisitionBudgetMs,
+  directImageIngestionRequestBudgetMs,
+} from "../../server/mediaRequests/directImageIngestionRequestTiming";
 import { HttpError } from "../../shared/errors";
 import {
   beginDirectMediaBlobWriterAttemptWithOwner,
@@ -25,11 +29,11 @@ import {
 } from "../types";
 import {
   directImageIngestionLeaseTerminalMarginMs,
-  directImageIngestionMinimumAcquisitionBudgetMs,
-  directImageIngestionRequestBudgetMs,
   directImageIngestionWorkCompletionMarginMs,
-  ingestImageMediaAssetWithDependencies as ingestImageMediaAssetWithDependenciesAndDeadline,
   type DirectImageIngestionRequestDeadline,
+} from "./deadline";
+import {
+  ingestImageMediaAssetWithDependencies as ingestImageMediaAssetWithDependenciesAndDeadline,
   type ImageMediaAssetIngestionDependencies,
 } from "./index";
 

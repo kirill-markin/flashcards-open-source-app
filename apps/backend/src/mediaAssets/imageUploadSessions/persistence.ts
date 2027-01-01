@@ -1,7 +1,7 @@
 import { transactionWithWorkspaceScopeDeadline, type DatabaseExecutor } from "../../database";
 import { HttpError } from "../../shared/errors";
 import { lockWorkspaceAccessLifecycleInExecutor } from "../../workspaces/accessLocks";
-import type { DirectImageIngestionRequestDeadline } from "../ingestion";
+import type { DirectImageIngestionRequestDeadline } from "../ingestion/deadline";
 import type { SupportedImageIngestionMimeType } from "../ingestion/imageNormalization";
 import type { MediaAsset, TimestampValue } from "../types";
 

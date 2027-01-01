@@ -40,7 +40,7 @@ import {
   createDirectImageIngestionDeadlineError,
   createDirectImageIngestionRequestDeadline,
   type DirectImageIngestionRequestDeadline,
-} from "../../mediaAssets/ingestion";
+} from "../../mediaAssets/ingestion/deadline";
 import {
   createStandaloneDirectImageIngestionRequestTiming,
   getDirectImageIngestionRequestTiming,

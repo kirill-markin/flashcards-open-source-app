@@ -45,7 +45,8 @@ import {
   completeImageUploadSession,
   type ImageUploadSessionScope,
 } from "../imageUploadSessions";
-import { createDirectImageIngestionRequestDeadline, ingestImageMediaAsset } from "../ingestion";
+import { ingestImageMediaAsset } from "../ingestion";
+import { createDirectImageIngestionRequestDeadline } from "../ingestion/deadline";
 import { buildMediaBlobStorageKey, buildMediaUploadStagingStorageKey } from "../storageKeys";
 import { imageJpegCardMediaBlobNormalizationVersion } from "../types";
 import {
