@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Pemulihan naik taraf akaun mesti diselesaikan dalam ruang kerja %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Sesi tetamu perlu dipulihkan";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Sesi tetamu pada peranti ini tidak dapat dipulihkan. Data setempat anda masih ada. Log masuk dengan e-mel untuk menyimpannya dalam ruang kerja yang dipulihkan, atau padam data setempat dan mula semula.";
+"settings.sync.recoveryGate.studyOffline" = "Belajar di luar talian";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Log masuk semula untuk menyambung semula";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Maklumat pengesahan untuk log masuk selamat tiada pada peranti ini. Data setempat anda masih ada. Log masuk dengan akaun awan asal untuk menyambungkannya semula, atau padam data setempat dan mula semula.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Akses ruang kerja awan telah berubah";

@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "ಖಾತೆ ಉನ್ನತೀಕರಣ ಮರುಪಡೆಯುವಿಕೆ %@ ಕಾರ್ಯಸ್ಥಳದಲ್ಲಿ ಮುಗಿಯಬೇಕು.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "ಅತಿಥಿ ಸೆಷನ್ ಮರುಪಡೆಯಬೇಕಿದೆ";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "ಈ ಸಾಧನದ ಅತಿಥಿ ಸೆಷನ್ ಮರುಸ್ಥಾಪಿಸಲಾಗಲಿಲ್ಲ. ನಿಮ್ಮ ಸ್ಥಳೀಯ ಡೇಟಾ ಇಲ್ಲಿಯೇ ಇದೆ. ಮರುಪಡೆದ ಕಾರ್ಯಸ್ಥಳದಲ್ಲಿ ಉಳಿಸಲು ಇಮೇಲ್ ಮೂಲಕ ಸೈನ್ ಇನ್ ಮಾಡಿ ಅಥವಾ ಸ್ಥಳೀಯ ಡೇಟಾ ಅಳಿಸಿ ಹೊಸದಾಗಿ ಪ್ರಾರಂಭಿಸಿ.";
+"settings.sync.recoveryGate.studyOffline" = "ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ಅಧ್ಯಯನ ಮಾಡಿ";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "ಮರುಸಂಪರ್ಕಿಸಲು ಮತ್ತೆ ಸೈನ್ ಇನ್ ಮಾಡಿ";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "ಈ ಸಾಧನದಲ್ಲಿ ಸುರಕ್ಷಿತ ಸೈನ್ ಇನ್ ರುಜುವಾತುಗಳಿಲ್ಲ. ನಿಮ್ಮ ಸ್ಥಳೀಯ ಡೇಟಾ ಇಲ್ಲಿಯೇ ಇದೆ. ಮರುಸಂಪರ್ಕಿಸಲು ಮೂಲ ಕ್ಲೌಡ್ ಖಾತೆಯಿಂದ ಸೈನ್ ಇನ್ ಮಾಡಿ ಅಥವಾ ಸ್ಥಳೀಯ ಡೇಟಾ ಅಳಿಸಿ ಹೊಸದಾಗಿ ಪ್ರಾರಂಭಿಸಿ.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "ಕ್ಲೌಡ್ ಕಾರ್ಯಸ್ಥಳ ಪ್ರವೇಶ ಬದಲಾಗಿದೆ";

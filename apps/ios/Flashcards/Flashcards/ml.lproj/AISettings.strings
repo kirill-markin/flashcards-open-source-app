@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "അക്കൗണ്ട് അപ്‌ഗ്രേഡ് വീണ്ടെടുക്കൽ %@ വർക്ക്‌സ്‌പേസിൽ പൂർത്തിയാക്കണം.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "അതിഥി സെഷൻ വീണ്ടെടുക്കണം";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "ഈ ഉപകരണത്തിലെ അതിഥി സെഷൻ വീണ്ടെടുക്കാനായില്ല. പ്രാദേശിക ഡാറ്റ ഇവിടെയുണ്ട്. വീണ്ടെടുത്ത വർക്ക്‌സ്‌പേസിൽ സംരക്ഷിക്കാൻ ഇമെയിൽ ഉപയോഗിച്ച് സൈൻ ഇൻ ചെയ്യുക, അല്ലെങ്കിൽ പ്രാദേശിക ഡാറ്റ മായ്ച്ച് പുതുതായി തുടങ്ങുക.";
+"settings.sync.recoveryGate.studyOffline" = "ഓഫ്‌ലൈനായി പഠിക്കുക";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "വീണ്ടും ബന്ധിപ്പിക്കാൻ സൈൻ ഇൻ ചെയ്യുക";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "ഈ ഉപകരണത്തിൽ സുരക്ഷിത സൈൻ ഇൻ വിവരങ്ങളില്ല. പ്രാദേശിക ഡാറ്റ ഇവിടെയുണ്ട്. വീണ്ടും ബന്ധിപ്പിക്കാൻ പഴയ ക്ലൗഡ് അക്കൗണ്ടിൽ സൈൻ ഇൻ ചെയ്യുക, അല്ലെങ്കിൽ പ്രാദേശിക ഡാറ്റ മായ്ച്ച് പുതുതായി തുടങ്ങുക.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "ക്ലൗഡ് വർക്ക്‌സ്‌പേസ് ആക്സസ് മാറി";

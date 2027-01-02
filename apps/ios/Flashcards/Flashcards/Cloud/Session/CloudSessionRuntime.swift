@@ -428,6 +428,12 @@ final class CloudSessionRuntime {
         }
     }
 
+    func cancelCloudLinkTransition() {
+        self.state.activeCloudLinkTask?.task.cancel()
+        self.state.activeCloudLinkTask = nil
+        self.linkRestorationGeneration = nil
+    }
+
     func runCloudLinkTransition(
         operation: @escaping @MainActor () async throws -> Void
     ) async throws {
@@ -1189,9 +1195,8 @@ final class CloudSessionRuntime {
      * new await needs its own read, and a write that relies on its callers reaching it with nothing
      * suspended in between has to say so where it is written.
      *
-     * Where such a read may go is bounded too. The workspace completion and the link transition
-     * are cancelled nowhere else, so only inside those two does a cancel mean an abandoned identity
-     * and nothing else. A read in code the other slots also reach, as `refreshCloudCredentials`
+     * A link transition can also be cancelled when recovery abandons the stored credentials.
+     * A read in code the other slots also reach, as `refreshCloudCredentials`
      * above is, needs its own justification: it is allowed only where a cancel arriving from
      * `cancelForWorkspaceSwitch` abandons that same work anyway, so throwing there costs nothing.
      * The same bound ends a body at the reset it performs on itself: past that the cancel is its
@@ -1203,9 +1208,7 @@ final class CloudSessionRuntime {
         self.workspaceSyncTransition = nil
         self.state.activeWorkspaceCompletionTask?.task.cancel()
         self.state.activeWorkspaceCompletionTask = nil
-        self.state.activeCloudLinkTask?.task.cancel()
-        self.state.activeCloudLinkTask = nil
-        self.linkRestorationGeneration = nil
+        self.cancelCloudLinkTransition()
         self.cancelAndClearActiveCloudSyncTask(stage: "clear_active_sync_task_account_deletion")
         self.state.activeAIChatSessionPreparation?.task.cancel()
         self.state.activeAIChatSessionPreparation = nil

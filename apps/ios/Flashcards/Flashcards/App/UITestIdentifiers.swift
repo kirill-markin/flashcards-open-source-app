@@ -15,6 +15,8 @@ enum UITestIdentifier {
     static let cloudSignInPostAuthFailureMessage: String = "cloudSignIn.postAuthFailure.message"
     static let cloudCredentialRecoveryGateScreen: String = "cloudCredentialRecoveryGate.screen"
     static let cloudCredentialRecoveryGateSignInButton: String = "cloudCredentialRecoveryGate.signInButton"
+    static let cloudCredentialRecoveryStudyOffline = "cloudCredentialRecoveryGate.studyOffline"
+    static let cloudCredentialRecoveryReconnect = "cloudCredentialRecoveryGate.reconnect"
     static let cloudCredentialRecoveryGateEraseButton: String = "cloudCredentialRecoveryGate.eraseButton"
     static let cloudCredentialRecoveryGateEraseProgress: String = "cloudCredentialRecoveryGate.eraseProgress"
     static let rootTabReviewItem: String = "rootTab.review.item"

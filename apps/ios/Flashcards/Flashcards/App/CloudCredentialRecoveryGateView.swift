@@ -31,6 +31,14 @@ struct CloudCredentialRecoveryGateView: View {
                                 .font(.title2.weight(.semibold))
                                 .multilineTextAlignment(.center)
 
+                            if self.recoveryState.reason.requiresOriginalLinkedIdentity,
+                               let email = self.recoveryState.linkedEmail, !email.isEmpty {
+                                Text(verbatim: email)
+                                    .font(.headline)
+                                    .textSelection(.enabled)
+                                    .privacySensitive()
+                            }
+
                             Text(self.presentation.message)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -71,6 +79,23 @@ struct CloudCredentialRecoveryGateView: View {
                         }
                         .disabled(self.isErasing)
                         .accessibilityIdentifier(UITestIdentifier.cloudCredentialRecoveryGateSignInButton)
+
+                        if self.store.canStudyDuringCredentialRecovery {
+                            Button {
+                                do {
+                                    try self.store.beginOfflineStudyDuringCredentialRecovery()
+                                } catch {
+                                    self.store.presentTechnicalError(error)
+                                }
+                            } label: {
+                                Label(
+                                    aiSettingsLocalized("settings.sync.recoveryGate.studyOffline", "Study offline"),
+                                    systemImage: "icloud.slash"
+                                )
+                            }
+                            .disabled(self.isErasing)
+                            .accessibilityIdentifier(UITestIdentifier.cloudCredentialRecoveryStudyOffline)
+                        }
 
                         Button(role: .destructive) {
                             self.isEraseConfirmationPresented = true

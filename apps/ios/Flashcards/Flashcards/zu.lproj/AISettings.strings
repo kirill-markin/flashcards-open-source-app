@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Ukubuyisela ukuthuthukiswa kwe-akhawunti kufanele kuqedwe endaweni yokusebenza %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Isikhathi sesivakashi sidinga ukubuyiselwa";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Isikhathi sesivakashi kule divayisi asibuyiselwanga. Idatha yakho yasendaweni isekhona. Ngena nge-imeyili ukuze uyilondoloze endaweni yokusebenza ebuyiselwe, noma usule idatha yasendaweni bese uqala kabusha.";
+"settings.sync.recoveryGate.studyOffline" = "Funda ungaxhunyiwe ku-inthanethi";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Ngena futhi ukuze uphinde uxhume";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Imininingwane ephephile yokungena ayikho kule divayisi. Idatha yakho yasendaweni isekhona. Ngena nge-akhawunti yefu yasekuqaleni ukuze uyixhume futhi, noma usule idatha yasendaweni bese uqala kabusha.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Ukufinyelela endaweni yokusebenza yefu kushintshile";

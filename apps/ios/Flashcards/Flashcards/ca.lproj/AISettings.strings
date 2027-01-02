@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "La recuperació de l'actualització del compte ha d'acabar a l'espai de treball %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "La sessió de convidat necessita una recuperació";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "No s'ha pogut restaurar la sessió de convidat en aquest dispositiu. Les vostres dades locals encara són aquí. Inicieu la sessió amb el correu electrònic per desar-lo en un espai de treball recuperat o esborrar les dades locals i començar de nou.";
+"settings.sync.recoveryGate.studyOffline" = "Estudia sense connexió";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Torna a iniciar la sessió per tornar a connectar-te";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Falten les credencials d'inici de sessió segures en aquest dispositiu. Les vostres dades locals encara són aquí. Inicieu la sessió amb el compte de núvol original per tornar a connectar-lo o esborrar les dades locals i començar de nou.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "S'ha canviat l'accés a l'espai de treball al núvol";

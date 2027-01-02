@@ -425,7 +425,7 @@ struct RootTabView: View {
             previousTab: previousTab,
             scenePhase: self.scenePhase,
             isStartupReady: nil,
-            isRecoveryGateActive: self.store.cloudCredentialRecoveryState != nil,
+            isRecoveryGateActive: self.store.presentedCredentialRecovery != nil,
             now: Date()
         )
     }
@@ -452,7 +452,7 @@ struct RootTabView: View {
 
     var body: some View {
         Group {
-            if let recoveryState = store.cloudCredentialRecoveryState ?? store.cloudSignInAttempt.credentialRecoveryPresentation {
+            if let recoveryState = store.presentedCredentialRecovery {
                 CloudCredentialRecoveryGateView(recoveryState: recoveryState)
                     .environment(store)
                     .overlay {
@@ -467,7 +467,21 @@ struct RootTabView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let stage = store.guestUpgradeStage, store.activeCloudSignInSheetCount == 0 {
+            if store.isStudyingDuringCredentialRecovery && store.canStudyDuringCredentialRecovery {
+                Button {
+                    store.isStudyingDuringCredentialRecovery = false
+                } label: {
+                    Label(
+                        aiSettingsLocalized("settings.sync.recoveryGate.linkedCredentialsMissing.title", "Sign in again to reconnect"),
+                        systemImage: "icloud.slash"
+                    )
+                    .font(.subheadline)
+                    .padding(8)
+                    .frame(maxWidth: .infinity)
+                    .background(.bar)
+                }
+                .accessibilityIdentifier(UITestIdentifier.cloudCredentialRecoveryReconnect)
+            } else if let stage = store.guestUpgradeStage, store.activeCloudSignInSheetCount == 0 {
                 HStack {
                     ProgressView()
                     Text(stage.localizedTitle)
@@ -887,7 +901,7 @@ struct RootTabView: View {
     #if targetEnvironment(macCatalyst)
     private func macToolbarConfiguration(_ preferences: MacToolbarPreferences) -> MacWindowToolbarConfiguration {
         let tab = self.macPresentedTab
-        if let recovery = self.store.cloudCredentialRecoveryState ?? self.store.cloudSignInAttempt.credentialRecoveryPresentation {
+        if let recovery = self.store.presentedCredentialRecovery {
             return MacWindowToolbarConfiguration(
                 tab: tab, title: makeCloudCredentialRecoveryGatePresentation(reason: recovery.reason).title,
                 leading: [], trailing: []

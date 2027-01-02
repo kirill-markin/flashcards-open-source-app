@@ -981,9 +981,7 @@ struct CloudSignInSheetModifier: ViewModifier {
         }
 
         self.hasOpenedAttemptForCurrentPresentation = true
-        self.store.beginCloudSignInAttempt(
-            originSurface: self.presentationContext.originSurface
-        )
+        self.store.beginCloudSignInAttempt(presentationContext: self.presentationContext)
     }
 }
 

@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Hesap yükseltmesi kurtarma işlemi %@ çalışma alanında tamamlanmalıdır.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Misafir oturumunun kurtarılması gerekiyor";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Bu aygıttaki misafir oturumu geri yüklenemedi. Yerel verileriniz hâlâ burada. Kurtarılan bir çalışma alanına kaydetmek için e-posta ile giriş yapın veya yerel verileri silip yeniden başlayın.";
+"settings.sync.recoveryGate.studyOffline" = "Çevrimdışı çalış";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Yeniden bağlanmak için giriş yapın";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Bu aygıtta güvenli giriş bilgileri eksik. Yerel verileriniz hâlâ burada. Yeniden bağlamak için asıl bulut hesabıyla giriş yapın veya yerel verileri silip yeniden başlayın.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Bulut çalışma alanına erişim değişti";

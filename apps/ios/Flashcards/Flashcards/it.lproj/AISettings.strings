@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Il recupero dell’aggiornamento dell’account deve terminare nello spazio di lavoro %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "La sessione ospite richiede un recupero";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Impossibile ripristinare la sessione ospite su questo dispositivo. I tuoi dati locali sono ancora qui. Accedi con l’email per salvarli in uno spazio di lavoro recuperato oppure cancella i dati locali e ricomincia.";
+"settings.sync.recoveryGate.studyOffline" = "Studia offline";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Accedi di nuovo per ricollegarti";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Le credenziali di accesso sicure non sono presenti sul dispositivo. I tuoi dati locali sono ancora qui. Accedi con l’account cloud originale per ricollegarli oppure cancella i dati locali e ricomincia.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Accesso allo spazio di lavoro cloud cambiato";

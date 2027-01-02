@@ -171,7 +171,8 @@ extension FlashcardsStore {
         guard self.isAccountPreferencesUpdateInFlight == false else {
             return
         }
-        guard let session = try await self.cloudSessionForAccountContextRefresh() else {
+        let refreshGeneration = self.accountPreferencesRefreshGeneration
+        guard let (session, verifiedContext) = try await self.resolveAccountSession() else {
             // No cloud session, and for most people there never is one: the only identity this install
             // holds is the analytics-only guest credential. An answer owed to it still has to reach
             // the server, so it goes out here. Its failure is reported rather than thrown: a refresh
@@ -182,8 +183,6 @@ extension FlashcardsStore {
         guard self.isAccountPreferencesUpdateInFlight == false else {
             return
         }
-        let refreshGeneration = self.accountPreferencesRefreshGeneration
-        let serverRevision = self.cloudServerIdentityRevision
         let installationId = self.cloudSettings?.installationId
         let refreshIdentity = AccountPreferencesIdentity(
             userId: session.userId,
@@ -191,22 +190,19 @@ extension FlashcardsStore {
             apiBaseUrl: session.apiBaseUrl
         )
 
-        let cloudSyncService = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
-        let accountContext = try await cloudSyncService.fetchCloudAccountContext(
-            apiBaseUrl: session.apiBaseUrl,
-            authorizationHeader: session.authorizationHeaderValue
-        )
-        guard self.cloudServerIdentityRevision == serverRevision,
-              self.cloudSettings?.installationId == installationId else { return }
+        let accountContext: CloudAccountContext
+        if let verifiedContext {
+            accountContext = verifiedContext
+        } else {
+            accountContext = try await self.fetchVerifiedAccountContext(session: session)
+        }
         if let reviewPrompts = accountContext.reviewPrompts {
             self.applyRemoteReviewPromptConfig(json: reviewPrompts)
         }
-        try self.applyRefreshedCloudAccountContext(
-            accountContext: accountContext,
-            session: session,
-            refreshGeneration: refreshGeneration,
-            refreshIdentityKey: refreshIdentity.storageKey
-        )
+        if self.isCurrentAccountPreferencesUpdate(identityKey: refreshIdentity.storageKey, updateGeneration: refreshGeneration),
+           !self.isAccountPreferencesUpdateInFlight {
+            self.applyCloudAccountPreferences(preferences: accountContext.preferences, session: session)
+        }
         self.triggerAppLanguageSaveIfNeeded()
         // After the read, never before it. The read is what decides whether anything is owed: an
         // identity with no answer of its own is handed the one this device holds just above, and an
@@ -214,7 +210,7 @@ extension FlashcardsStore {
         await self.pushPendingProductAnalyticsPreferenceIfNeeded(identity: refreshIdentity)
         await self.pushPendingFirstReviewOnboardingIfNeeded()
         await self.pushPendingReviewTimingIfNeeded(identity: refreshIdentity)
-        if accountContext.userId == session.userId, let installationId {
+        if let installationId {
             await self.migrateLegacySuggestions(identity: refreshIdentity, installationId: installationId)
         }
     }
@@ -1327,18 +1323,22 @@ extension FlashcardsStore {
     }
 
     func cloudSessionForAccountContextRefresh() async throws -> CloudLinkedSession? {
+        try await self.resolveAccountSession()?.session
+    }
+
+    private func resolveAccountSession() async throws -> (session: CloudLinkedSession, context: CloudAccountContext?)? {
         try self.throwIfCloudCredentialRecoveryRequired()
         switch self.cloudSettings?.cloudState {
         case .linked:
             return try await self.linkedCloudSessionForAccountContextRefresh()
         case .guest:
-            return try self.guestCloudSessionForAccountContextRefresh()
+            return (try self.guestCloudSessionForAccountContextRefresh(), nil)
         case .disconnected, .linkingReady, nil:
             return nil
         }
     }
 
-    private func linkedCloudSessionForAccountContextRefresh() async throws -> CloudLinkedSession {
+    private func linkedCloudSessionForAccountContextRefresh() async throws -> (session: CloudLinkedSession, context: CloudAccountContext?) {
         return try await self.withStoredAuthenticatedCredentials { credentials, configuration in
             let cloudSettings = try requireCloudSettings(cloudSettings: self.cloudSettings)
             guard cloudSettings.cloudState == .linked else {
@@ -1360,8 +1360,13 @@ extension FlashcardsStore {
                 apiBaseUrl: configuration.apiBaseUrl,
                 authorization: .bearer(credentials.idToken)
             )
+            if self.cloudRuntime.activeCloudSession() == session {
+                return (session, nil)
+            }
+            // Only /me may use the candidate bearer until it proves ownership. Reuse that read for refresh.
+            let context = try await self.fetchVerifiedAccountContext(session: session)
             self.cloudRuntime.setActiveCloudSession(linkedSession: session)
-            return session
+            return (session, context)
         }
     }
 
@@ -1386,33 +1391,32 @@ extension FlashcardsStore {
         return session
     }
 
-    private func applyRefreshedCloudAccountContext(
-        accountContext: CloudAccountContext,
-        session: CloudLinkedSession,
-        refreshGeneration: Int,
-        refreshIdentityKey: String
-    ) throws {
-        guard refreshGeneration == self.accountPreferencesRefreshGeneration,
-            self.accountPreferencesIdentityKey == refreshIdentityKey else {
-            return
-        }
-
-        guard accountContext.userId == session.userId else {
-            switch session.authorization {
-            case .bearer:
+    private func fetchVerifiedAccountContext(session: CloudLinkedSession) async throws -> CloudAccountContext {
+        let service = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
+        let serverRevision = self.cloudServerIdentityRevision
+        let installationId = self.cloudSettings?.installationId
+        let generation = self.cloudRuntime.syncGeneration
+        let ownership = self.cloudRuntime.credentialOwnership(configuration: try self.currentCloudServiceConfiguration())
+        let credentialRevision = self.dependencies.credentialStore.revision
+        let context = try await service.fetchCloudAccountContext(
+            apiBaseUrl: session.apiBaseUrl, authorizationHeader: session.authorizationHeaderValue
+        )
+        try self.cloudRuntime.checkSyncGeneration(generation)
+        guard self.cloudServerIdentityRevision == serverRevision,
+              self.cloudSettings?.installationId == installationId,
+              self.cloudSettings?.linkedUserId == session.userId else { throw CancellationError() }
+        if case .bearer = session.authorization {
+            try self.cloudRuntime.checkCredentialOwnership(ownership)
+            guard self.dependencies.credentialStore.revision == credentialRevision else { throw CancellationError() }
+            guard context.userId == session.userId else {
                 try self.throwIfLinkedWorkspaceUnavailableRecoveryRequired()
-                try self.resetAfterInvalidCredentials()
-                return
-            case .guest:
-                throw LocalStoreError.validation("Guest cloud session resolved to a different account")
+                try self.recoverInvalidLinkedCredentials()
+                throw LocalStoreError.validation(localizedCloudCredentialRecoveryBlockedMessage(reason: .linkedCredentialsMissing))
             }
+        } else if context.userId != session.userId {
+            throw LocalStoreError.validation("Guest cloud session resolved to a different account")
         }
-
-        guard self.isAccountPreferencesUpdateInFlight == false else {
-            return
-        }
-
-        self.applyCloudAccountPreferences(preferences: accountContext.preferences, session: session)
+        return context
     }
 
     /**

@@ -314,6 +314,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Восстановление обновления аккаунта нужно завершить в рабочем пространстве %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Гостевой сеанс требует восстановления";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Гостевой сеанс на этом устройстве не удалось восстановить. Ваши локальные данные все еще здесь. Войдите по email, чтобы сохранить их в восстановленном рабочем пространстве, или сотрите локальные данные и начните заново.";
+"settings.sync.recoveryGate.studyOffline" = "Заниматься офлайн";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Войдите снова, чтобы подключиться";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "На этом устройстве отсутствуют защищенные учетные данные для входа. Ваши локальные данные все еще здесь. Войдите в исходную облачную учетную запись, чтобы подключить их снова, или сотрите локальные данные и начните заново.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Доступ к облачному рабочему пространству изменился";

@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "ต้องกู้คืนการอัปเกรดบัญชีให้เสร็จในพื้นที่ทำงาน %@";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "ต้องกู้คืนเซสชันผู้เยี่ยมชม";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "กู้คืนเซสชันผู้เยี่ยมชมบนอุปกรณ์นี้ไม่ได้ ข้อมูลในเครื่องยังอยู่ ลงชื่อเข้าใช้ด้วยอีเมลเพื่อบันทึกลงพื้นที่ทำงานที่กู้คืน หรือลบข้อมูลในเครื่องแล้วเริ่มใหม่";
+"settings.sync.recoveryGate.studyOffline" = "เรียนแบบออฟไลน์";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "ลงชื่อเข้าใช้อีกครั้งเพื่อเชื่อมต่อใหม่";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "ไม่มีข้อมูลลงชื่อเข้าใช้ที่ปลอดภัยบนอุปกรณ์นี้ ข้อมูลในเครื่องยังอยู่ ลงชื่อเข้าใช้ด้วยบัญชีคลาวด์เดิมเพื่อเชื่อมต่อ หรือลบข้อมูลในเครื่องแล้วเริ่มใหม่";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "สิทธิ์เข้าถึงพื้นที่ทำงานคลาวด์เปลี่ยนไป";

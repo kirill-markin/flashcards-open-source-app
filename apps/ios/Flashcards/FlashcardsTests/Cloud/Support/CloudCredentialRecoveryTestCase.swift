@@ -70,20 +70,22 @@ class CloudCredentialRecoveryTestCase: LocalWorkspaceSyncTestCase {
         credentialStore: CloudCredentialStore,
         guestCredentialStore: GuestCloudCredentialStore,
         guestCloudAuthService: GuestCloudAuthService,
-        cloudSyncService: GuestUpgradeDrainCloudSyncService
+        cloudSyncService: GuestUpgradeDrainCloudSyncService,
+        authSession: URLSession? = nil
     ) -> FlashcardsStore {
-        FlashcardsStore(
+        let mutationGate = ReviewSubmissionOutboxMutationGate()
+        return FlashcardsStore(
             userDefaults: userDefaults,
             encoder: encoder,
             decoder: decoder,
             database: database,
-            cloudAuthService: CloudAuthService(),
+            cloudAuthService: CloudAuthService(session: authSession),
             cloudSyncService: cloudSyncService,
             credentialStore: credentialStore,
             guestCloudAuthService: guestCloudAuthService,
             guestCredentialStore: guestCredentialStore,
-            reviewSubmissionOutboxMutationGate: ReviewSubmissionOutboxMutationGate(),
-            reviewSubmissionExecutor: nil,
+            reviewSubmissionOutboxMutationGate: mutationGate,
+            reviewSubmissionExecutor: ReviewSubmissionExecutor(databaseURL: database.databaseURL, outboxMutationGate: mutationGate),
             reviewHeadLoader: defaultReviewHeadLoader,
             reviewCountsLoader: defaultReviewCountsLoader,
             reviewQueueChunkLoader: defaultReviewQueueChunkLoader,

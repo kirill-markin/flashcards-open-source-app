@@ -314,6 +314,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "يجب إنهاء استرداد ترقية الحساب في مساحة العمل %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "جلسة الضيف تحتاج إلى استعادة";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "تعذرت استعادة جلسة الضيف على هذا الجهاز. لا تزال بياناتك المحلية هنا. سجّل الدخول بالبريد الإلكتروني لحفظها في مساحة عمل مستردة، أو امسح البيانات المحلية وابدأ من جديد.";
+"settings.sync.recoveryGate.studyOffline" = "متابعة الدراسة دون اتصال";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "سجّل الدخول مجددًا لإعادة الاتصال";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "بيانات اعتماد تسجيل الدخول الآمنة مفقودة على هذا الجهاز. لا تزال بياناتك المحلية هنا. سجّل الدخول بالحساب السحابي الأصلي لإعادة ربطها، أو امسح البيانات المحلية وابدأ من جديد.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "تغيّر الوصول إلى مساحة العمل السحابية";

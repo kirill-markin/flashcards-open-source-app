@@ -95,6 +95,12 @@ struct ServerSettingsView: View {
                 }
             }
 
+            if let recovery = self.store.cloudCredentialRecoveryState {
+                Section {
+                    Label(localizedCloudCredentialRecoveryBlockedMessage(reason: recovery.reason), systemImage: "icloud.slash")
+                }
+            }
+
             Section(aiSettingsLocalized("settings.account.server.section.customServer", "Custom Server")) {
                 Text(
                     aiSettingsLocalized(
@@ -152,6 +158,7 @@ struct ServerSettingsView: View {
                 }
                 .disabled(self.isApplyDisabled)
             }
+            .disabled(self.store.isCloudCredentialRecoveryRequired)
 
             Section(aiSettingsLocalized("settings.account.server.section.officialServer", "Official Server")) {
                 Text(
@@ -168,6 +175,7 @@ struct ServerSettingsView: View {
                 }
                 .disabled(self.isResetDisabled)
             }
+            .disabled(self.store.isCloudCredentialRecoveryRequired)
         }
         .nativeNavigationTitle(aiSettingsLocalized("settings.account.advanced.server", "Server"))
         .accessibilityIdentifier(UITestIdentifier.serverSettingsScreen)

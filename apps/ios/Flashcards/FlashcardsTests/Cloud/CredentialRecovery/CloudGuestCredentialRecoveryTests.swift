@@ -326,6 +326,8 @@ final class CloudGuestCredentialRecoveryTests: CloudCredentialRecoveryTestCase {
             XCTAssertEqual(configuration.apiBaseUrl, linkedSession.apiBaseUrl)
             XCTAssertEqual(.bearer(credentials.idToken), linkedSession.authorization)
             try database.deleteAllOutboxEntries(workspaceId: linkedSession.workspaceId)
+            _ = try database.loadFirstCardAdditionOnboarding()
+            try database.recordFirstCardAdditionOnboardingRefresh(userId: linkedSession.userId)
             return .noChanges
         }
         let urlSessionConfiguration: URLSessionConfiguration = URLSessionConfiguration.ephemeral
@@ -421,13 +423,26 @@ final class CloudGuestCredentialRecoveryTests: CloudCredentialRecoveryTestCase {
             XCTFail("Unexpected error: \(Flashcards.errorMessage(error: error))")
         }
 
+        let reconciliation = expectation(description: "Read onboarding after guest recovery")
+        cloudSyncService.fetchCloudAccountHandler = { [weak store] _, token in
+            XCTAssertNil(try XCTUnwrap(store).cloudCredentialRecoveryState)
+            XCTAssertEqual(token, credentials.idToken)
+            var preferences = makeDefaultAccountPreferences()
+            preferences.firstCardAdditionOnboardingSnapshot = try database.beginFirstCardAdditionOnboardingSnapshot()
+            reconciliation.fulfill()
+            return CloudAccountSnapshot(
+                userId: linkContext.userId, email: linkContext.email, workspaces: [recoveredWorkspace], preferences: preferences
+            )
+        }
         try await store.completeCloudLink(
             linkContext: linkContext,
             selection: .createNew
         )
 
+        await fulfillment(of: [reconciliation], timeout: 2)
+        XCTAssertFalse(try database.loadFirstCardAdditionOnboarding().hasPendingServerRead)
         XCTAssertEqual(0, GuestCloudAuthServiceTestURLProtocol.requestCount)
-        XCTAssertEqual(1, cloudSyncService.fetchCloudAccountCallCount)
+        XCTAssertEqual(2, cloudSyncService.fetchCloudAccountCallCount)
         XCTAssertEqual(0, cloudSyncService.selectWorkspaceCallCount)
         XCTAssertEqual(1, cloudSyncService.createWorkspaceCallCount)
         XCTAssertEqual(0, cloudSyncService.isWorkspaceEmptyForBootstrapCallCount)

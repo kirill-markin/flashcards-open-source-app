@@ -314,6 +314,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "खाता अपग्रेड रिकवरी को %@ कार्यक्षेत्र में पूरा करना होगा।";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "अतिथि सत्र की रिकवरी चाहिए";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "इस डिवाइस पर अतिथि सत्र बहाल नहीं किया जा सका। आपका स्थानीय डेटा अभी भी यहीं है। इसे रिकवर किए गए कार्यक्षेत्र में सहेजने के लिए ईमेल से साइन इन करें, या स्थानीय डेटा मिटाकर नए सिरे से शुरू करें।";
+"settings.sync.recoveryGate.studyOffline" = "ऑफ़लाइन पढ़ें";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "फिर से कनेक्ट करने के लिए साइन इन करें";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "इस डिवाइस पर सुरक्षित साइन-इन क्रेडेंशियल गायब हैं। आपका स्थानीय डेटा अभी भी यहीं है। इसे फिर से कनेक्ट करने के लिए मूल क्लाउड खाते से साइन इन करें, या स्थानीय डेटा मिटाकर नए सिरे से शुरू करें।";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "क्लाउड वर्कस्पेस की पहुँच बदल गई";

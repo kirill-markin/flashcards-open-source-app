@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Obnova upgradu účtu musí být dokončena v pracovním prostoru %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Relaci hosta je potřeba obnovit";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Relaci hosta v tomto zařízení se nepodařilo obnovit. Vaše místní data tu stále jsou. Přihlaste se e-mailem a uložte je do obnoveného pracovního prostoru, nebo smažte místní data a začněte znovu.";
+"settings.sync.recoveryGate.studyOffline" = "Studovat offline";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Znovu se přihlaste pro obnovení připojení";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "V tomto zařízení chybí zabezpečené přihlašovací údaje. Vaše místní data tu stále jsou. Přihlaste se původním cloudovým účtem a znovu je připojte, nebo smažte místní data a začněte znovu.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Přístup ke cloudovému pracovnímu prostoru se změnil";

@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "ખાતાના અપગ્રેડની પુનઃપ્રાપ્તિ %@ કાર્યક્ષેત્રમાં પૂર્ણ થવી જોઈએ.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "અતિથિ સત્રની પુનઃપ્રાપ્તિ જરૂરી છે";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "આ ઉપકરણ પર અતિથિ સત્ર પુનઃસ્થાપિત થઈ શક્યું નહીં. તમારો સ્થાનિક ડેટા હજી અહીં છે. તેને પુનઃપ્રાપ્ત કાર્યક્ષેત્રમાં સાચવવા ઇમેઇલથી સાઇન-ઇન કરો અથવા સ્થાનિક ડેટા ભૂંસીને નવેસરથી શરૂ કરો.";
+"settings.sync.recoveryGate.studyOffline" = "ઑફલાઇન અભ્યાસ કરો";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "ફરી જોડવા ફરી સાઇન-ઇન કરો";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "આ ઉપકરણ પર સુરક્ષિત સાઇન-ઇન ઓળખમાહિતી નથી. તમારો સ્થાનિક ડેટા હજી અહીં છે. તેને ફરી જોડવા મૂળ ક્લાઉડ ખાતાથી સાઇન-ઇન કરો અથવા સ્થાનિક ડેટા ભૂંસીને નવેસરથી શરૂ કરો.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "ક્લાઉડ કાર્યક્ષેત્રની ઍક્સેસ બદલાઈ";

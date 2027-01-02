@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Paskyros atnaujinimo atkūrimas turi būti baigtas darbo srityje %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Reikia atkurti svečio seansą";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Nepavyko atkurti svečio seanso šiame įrenginyje. Jūsų vietiniai duomenys tebėra čia. Prisijunkite el. paštu, kad juos išsaugotumėte atkurtoje darbo srityje, arba ištrinkite vietinius duomenis ir pradėkite iš naujo.";
+"settings.sync.recoveryGate.studyOffline" = "Mokytis neprisijungus";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Prisijunkite dar kartą, kad atkurtumėte ryšį";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Šiame įrenginyje trūksta saugių prisijungimo duomenų. Jūsų vietiniai duomenys tebėra čia. Prisijunkite prie pradinės debesijos paskyros, kad juos vėl susietumėte, arba ištrinkite vietinius duomenis ir pradėkite iš naujo.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Pasikeitė prieiga prie debesijos darbo srities";

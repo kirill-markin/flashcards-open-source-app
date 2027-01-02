@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Възстановяването на надстройката на акаунта трябва да завърши в работното пространство %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Сесията за гости се нуждае от възстановяване";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Сесията за гости на това устройство не можа да бъде възстановена. Вашите местни данни все още са тук. Влезте с имейл, за да го запазите във възстановено работно пространство или изтрийте локалните данни и започнете отначало.";
+"settings.sync.recoveryGate.studyOffline" = "Учи офлайн";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Влезте отново, за да се свържете отново";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "На това устройство липсват идентификационни данни за защитен вход. Вашите местни данни все още са тук. Влезте с оригиналния облачен акаунт, за да го свържете отново, или изтрийте локалните данни и започнете отначало.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Достъпът до работното пространство в облака е променен";

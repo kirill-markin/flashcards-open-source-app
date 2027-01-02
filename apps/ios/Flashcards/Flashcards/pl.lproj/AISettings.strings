@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Odzyskiwanie uaktualnienia konta musi zakończyć się w obszarze roboczym %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Sesja gościa wymaga odzyskania";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Nie udało się przywrócić sesji gościa na tym urządzeniu. Dane lokalne nadal tu są. Zaloguj się przez e-mail, aby zapisać je w odzyskanym obszarze roboczym, albo wymaż dane lokalne i zacznij od nowa.";
+"settings.sync.recoveryGate.studyOffline" = "Ucz się offline";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Zaloguj się ponownie, aby połączyć";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Na tym urządzeniu brakuje bezpiecznych danych logowania. Dane lokalne nadal tu są. Zaloguj się na oryginalne konto w chmurze, aby je ponownie połączyć, albo wymaż dane lokalne i zacznij od nowa.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Dostęp do obszaru roboczego w chmurze zmienił się";

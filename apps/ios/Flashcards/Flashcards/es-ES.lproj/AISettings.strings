@@ -314,6 +314,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "La recuperacion de la actualizacion de cuenta debe terminar en el espacio de trabajo %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "La sesion de invitado necesita recuperacion";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "No se pudo restaurar la sesion de invitado en este dispositivo. Tus datos locales siguen aqui. Inicia sesion con email para guardarlos en un espacio de trabajo recuperado, o borra los datos locales y empieza de nuevo.";
+"settings.sync.recoveryGate.studyOffline" = "Estudiar sin conexión";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Inicia sesion de nuevo para reconectar";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Faltan credenciales seguras de inicio de sesion en este dispositivo. Tus datos locales siguen aqui. Inicia sesion con la cuenta en la nube original para reconectarlos, o borra los datos locales y empieza de nuevo.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Ha cambiado el acceso al espacio en la nube";

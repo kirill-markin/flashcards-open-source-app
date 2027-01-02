@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "اکاؤنٹ اپ گریڈ کی بحالی ورک اسپیس %@ میں مکمل ہونا ضروری ہے۔";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "مہمان سیشن کی بحالی درکار ہے";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "اس آلے کا مہمان سیشن بحال نہیں ہو سکا۔ آپ کا مقامی ڈیٹا یہیں موجود ہے۔ اسے بحال شدہ ورک اسپیس میں محفوظ کرنے کے لیے ای میل سے سائن اِن کریں، یا مقامی ڈیٹا مٹا کر نئے سرے سے شروع کریں۔";
+"settings.sync.recoveryGate.studyOffline" = "آف لائن پڑھیں";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "دوبارہ جڑنے کے لیے سائن اِن کریں";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "اس آلے پر محفوظ سائن اِن معلومات موجود نہیں ہیں۔ آپ کا مقامی ڈیٹا یہیں موجود ہے۔ اسے دوبارہ جوڑنے کے لیے اصل کلاؤڈ اکاؤنٹ سے سائن اِن کریں، یا مقامی ڈیٹا مٹا کر نئے سرے سے شروع کریں۔";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "کلاؤڈ ورک اسپیس کی رسائی بدل گئی";

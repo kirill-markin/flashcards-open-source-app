@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "שחזור שדרוג החשבון חייב להסתיים בסביבת העבודה %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "נדרש שחזור של סשן האורח";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "לא ניתן לשחזר את סשן האורח במכשיר הזה. הנתונים המקומיים שלך עדיין כאן. אפשר להיכנס עם דוא״ל כדי לשמור אותם בסביבת עבודה משוחזרת, או למחוק את הנתונים המקומיים ולהתחיל מחדש.";
+"settings.sync.recoveryGate.studyOffline" = "לימוד ללא חיבור לאינטרנט";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "כניסה מחדש לחידוש החיבור";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "פרטי הכניסה המאובטחים חסרים במכשיר הזה. הנתונים המקומיים שלך עדיין כאן. אפשר להיכנס עם חשבון הענן המקורי כדי לחבר אותם מחדש, או למחוק את הנתונים המקומיים ולהתחיל מחדש.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "הגישה לסביבת העבודה בענן השתנתה";

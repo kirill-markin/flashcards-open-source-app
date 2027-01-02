@@ -441,7 +441,7 @@ extension FlashcardsStore {
                 )
                 return
             }
-            if self.blockCloudSyncForCredentialRecoveryIfNeeded() {
+            if self.isCloudCredentialRecoveryRequired {
                 self.addCloudSyncForegroundOperationBreadcrumb(
                     stage: "sync_if_linked",
                     phase: .success,
@@ -507,7 +507,7 @@ extension FlashcardsStore {
                 && hasStoredCredentials == false
                 && hasStoredGuestSession == false {
                 if self.cloudSettings?.cloudState == .linked {
-                    try self.resetAfterInvalidCredentials()
+                    try self.recoverInvalidLinkedCredentials()
                 }
 
                 self.addCloudSyncForegroundOperationBreadcrumb(
@@ -687,26 +687,9 @@ extension FlashcardsStore {
                     hasStoredCredentials: hasStoredCredentials,
                     hasStoredGuestSession: hasStoredGuestSession
                 ) {
-                    do {
-                        try await self.restoreAuthenticatedCloudSessionAfterReinstall(trigger: trigger)
-                        self.globalErrorMessage = ""
-                        return .stopSync
-                    } catch {
-                        // A restore can have linked the workspace or accepted a local edit during the request.
-                        if self.shouldResetLocalStateAfterAuthenticatedSilentRestoreFailure(
-                            error: technicalErrorPresentationSource(error: error)
-                        ), try self.isAuthenticatedSilentRestoreEligible(
-                            configuration: configuration,
-                            hasStoredCredentials: hasStoredCredentials,
-                            hasStoredGuestSession: hasStoredGuestSession
-                        ) {
-                            try self.resetForAccountReplacement()
-                            self.globalErrorMessage = ""
-                            return .stopSync
-                        }
-
-                        throw error
-                    }
+                    try await self.restoreAuthenticatedCloudSessionAfterReinstall(trigger: trigger)
+                    self.globalErrorMessage = ""
+                    return .stopSync
                 }
 
                 // No analytics identity boundary here on purpose. `analyticsCredentials()` reads the

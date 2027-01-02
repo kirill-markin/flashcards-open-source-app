@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Việc khôi phục nâng cấp tài khoản phải hoàn tất trong không gian làm việc %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Cần khôi phục phiên khách";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Không thể khôi phục phiên khách trên thiết bị này. Dữ liệu trên thiết bị vẫn còn. Đăng nhập bằng email để lưu vào không gian làm việc được khôi phục, hoặc xóa dữ liệu trên thiết bị và bắt đầu lại.";
+"settings.sync.recoveryGate.studyOffline" = "Học ngoại tuyến";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Đăng nhập lại để kết nối lại";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Thiết bị này thiếu thông tin đăng nhập bảo mật. Dữ liệu trên thiết bị vẫn còn. Đăng nhập bằng tài khoản đám mây gốc để kết nối lại, hoặc xóa dữ liệu trên thiết bị và bắt đầu lại.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Quyền truy cập không gian làm việc đám mây đã thay đổi";

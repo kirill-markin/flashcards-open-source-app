@@ -178,7 +178,7 @@ extension FlashcardsStore {
      * gate into the latch and resets the sheet's state, the caller owes exactly one call per
      * presentation: `CloudSignInSheetModifier` is the only caller and holds that guarantee.
      */
-    func beginCloudSignInAttempt(originSurface: AnalyticsSurface?) {
+    func beginCloudSignInAttempt(presentationContext: CloudSignInPresentationContext) {
         self.cancelCloudSignInPostAuthTasks()
         self.cloudSignInAttempt.nativeTask?.cancel()
         self.cloudNativeSignIn.onStageChanged = nil
@@ -186,9 +186,11 @@ extension FlashcardsStore {
         self.cloudNativeSignIn.resetPendingSignIn()
         self.cloudSignInAttempt = CloudSignInAttemptState()
         self.captureGuestRecoveryForSignIn()
-        self.cloudSignInAttempt.credentialRecoveryPresentation = self.cloudCredentialRecoveryState
+        if presentationContext == .credentialRecoveryGate {
+            self.cloudSignInAttempt.credentialRecoveryPresentation = self.cloudCredentialRecoveryState
+        }
         self.isCloudSignInAttemptOpen = true
-        self.cloudSignInOriginSurface = originSurface
+        self.cloudSignInOriginSurface = presentationContext.originSurface
         self.wasCredentialRecoveryGateActiveAtSignInStart = self.isCloudCredentialRecoveryGateActive
         // The sign-in screen's own `screen_viewed`, reported per presentation for the same reason the
         // attempt is opened here: the sheet's content is destroyed and rebuilt while the presentation
@@ -344,7 +346,7 @@ extension FlashcardsStore {
     }
 
     private var isCloudCredentialRecoveryGateActive: Bool {
-        self.cloudCredentialRecoveryState != nil
+        self.cloudCredentialRecoveryState != nil && self.presentedCredentialRecovery != nil
     }
 
     /// Where closing the sign-in sheet leaves the person, read live rather than latched at the start

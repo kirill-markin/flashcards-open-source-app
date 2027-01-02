@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Obnovitev nadgradnje računa se mora končati v delovnem prostoru %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Sejo gosta je treba obnoviti";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Seje gosta v tej napravi ni bilo mogoče obnoviti. Vaši lokalni podatki so še vedno tukaj. Prijavite se z e-pošto in jih shranite v obnovljen delovni prostor ali izbrišite lokalne podatke in začnite znova.";
+"settings.sync.recoveryGate.studyOffline" = "Učenje brez povezave";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Znova se prijavite za povezavo";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "V tej napravi manjkajo varne prijavne poverilnice. Vaši lokalni podatki so še vedno tukaj. Prijavite se z izvirnim računom v oblaku, da jih znova povežete, ali izbrišite lokalne podatke in začnite znova.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Dostop do delovnega prostora v oblaku se je spremenil";

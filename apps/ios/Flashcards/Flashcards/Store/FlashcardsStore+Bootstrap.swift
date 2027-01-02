@@ -149,6 +149,7 @@ extension FlashcardsStore {
             database: database,
             snapshot: bootstrapSnapshot
         )
+        self.resetReviewRuntimeForWorkspace(nextWorkspaceId: bootstrapSnapshot.workspace.workspaceId)
         self.applyLoadedCredentialRecoveryGateSnapshot(
             snapshot: bootstrapSnapshot,
             localReadModels: localReadModels,

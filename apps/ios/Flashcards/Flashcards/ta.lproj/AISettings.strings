@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "கணக்கு மேம்பாட்டு மீட்பு %@ பணியிடத்தில் முடிக்கப்பட வேண்டும்.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "விருந்தினர் அமர்வை மீட்டெடுக்க வேண்டும்";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "இந்தச் சாதனத்தின் விருந்தினர் அமர்வை மீட்டெடுக்க முடியவில்லை. உங்கள் உள்ளூர் தரவு இன்னும் உள்ளது. மீட்டெடுத்த பணியிடத்தில் அதைச் சேமிக்க மின்னஞ்சல் மூலம் உள்நுழையவும் அல்லது உள்ளூர் தரவை அழித்துப் புதிதாகத் தொடங்கவும்.";
+"settings.sync.recoveryGate.studyOffline" = "ஆஃப்லைனில் படிக்கவும்";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "மீண்டும் இணைக்க உள்நுழையவும்";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "இந்தச் சாதனத்தில் பாதுகாப்பான உள்நுழைவுச் சான்றுகள் இல்லை. உங்கள் உள்ளூர் தரவு இன்னும் உள்ளது. அதை மீண்டும் இணைக்க அசல் கிளவுட் கணக்கில் உள்நுழையவும் அல்லது உள்ளூர் தரவை அழித்துப் புதிதாகத் தொடங்கவும்.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "கிளவுட் பணியிட அணுகல் மாறிவிட்டது";

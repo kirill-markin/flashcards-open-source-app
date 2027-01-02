@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "ਖਾਤਾ ਅੱਪਗ੍ਰੇਡ ਦੀ ਮੁੜ-ਪ੍ਰਾਪਤੀ ਵਰਕਸਪੇਸ %@ ਵਿੱਚ ਮੁਕੰਮਲ ਹੋਣੀ ਲਾਜ਼ਮੀ ਹੈ।";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "ਮਹਿਮਾਨ ਸੈਸ਼ਨ ਨੂੰ ਮੁੜ ਪ੍ਰਾਪਤ ਕਰਨ ਦੀ ਲੋੜ ਹੈ";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "ਇਸ ਡਿਵਾਈਸ ਦਾ ਮਹਿਮਾਨ ਸੈਸ਼ਨ ਬਹਾਲ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਤੁਹਾਡਾ ਸਥਾਨਕ ਡਾਟਾ ਅਜੇ ਵੀ ਇੱਥੇ ਹੈ। ਇਸਨੂੰ ਮੁੜ ਪ੍ਰਾਪਤ ਵਰਕਸਪੇਸ ਵਿੱਚ ਸੰਭਾਲਣ ਲਈ ਈਮੇਲ ਨਾਲ ਸਾਈਨ ਇਨ ਕਰੋ ਜਾਂ ਸਥਾਨਕ ਡਾਟਾ ਮਿਟਾ ਕੇ ਨਵੇਂ ਸਿਰਿਓਂ ਸ਼ੁਰੂ ਕਰੋ।";
+"settings.sync.recoveryGate.studyOffline" = "ਆਫ਼ਲਾਈਨ ਪੜ੍ਹੋ";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "ਮੁੜ ਜੁੜਨ ਲਈ ਦੁਬਾਰਾ ਸਾਈਨ ਇਨ ਕਰੋ";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਸੁਰੱਖਿਅਤ ਸਾਈਨ ਇਨ ਪ੍ਰਮਾਣ ਨਹੀਂ ਹਨ। ਤੁਹਾਡਾ ਸਥਾਨਕ ਡਾਟਾ ਅਜੇ ਵੀ ਇੱਥੇ ਹੈ। ਇਸਨੂੰ ਮੁੜ ਜੋੜਨ ਲਈ ਮੂਲ ਕਲਾਊਡ ਖਾਤੇ ਨਾਲ ਸਾਈਨ ਇਨ ਕਰੋ ਜਾਂ ਸਥਾਨਕ ਡਾਟਾ ਮਿਟਾ ਕੇ ਨਵੇਂ ਸਿਰਿਓਂ ਸ਼ੁਰੂ ਕਰੋ।";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "ਕਲਾਊਡ ਵਰਕਸਪੇਸ ਦੀ ਪਹੁੰਚ ਬਦਲ ਗਈ";

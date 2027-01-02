@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Återställningen av kontouppgraderingen måste slutföras i arbetsytan %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Gästsessionen behöver återställas";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Gästsessionen på den här enheten kunde inte återställas. Dina lokala data finns kvar. Logga in med e-post för att spara dem i en återställd arbetsyta, eller radera lokala data och börja om.";
+"settings.sync.recoveryGate.studyOffline" = "Studera offline";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Logga in igen för att återansluta";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Säkra inloggningsuppgifter saknas på den här enheten. Dina lokala data finns kvar. Logga in med det ursprungliga molnkontot för att återansluta dem, eller radera lokala data och börja om.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Åtkomsten till molnarbetsytan har ändrats";

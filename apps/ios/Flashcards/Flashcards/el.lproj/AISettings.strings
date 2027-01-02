@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Η ανάκτηση της αναβάθμισης λογαριασμού πρέπει να ολοκληρωθεί στον χώρο εργασίας %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Η συνεδρία επισκέπτη χρειάζεται ανάκτηση";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Δεν ήταν δυνατή η ανάκτηση της συνεδρίας επισκέπτη σε αυτήν τη συσκευή. Τα τοπικά δεδομένα σας παραμένουν εδώ. Συνδεθείτε με email για να τα αποθηκεύσετε σε ανακτημένο χώρο εργασίας ή διαγράψτε τα τοπικά δεδομένα και ξεκινήστε από την αρχή.";
+"settings.sync.recoveryGate.studyOffline" = "Μελέτη εκτός σύνδεσης";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Συνδεθείτε ξανά για επανασύνδεση";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Λείπουν τα ασφαλή διαπιστευτήρια σύνδεσης από αυτήν τη συσκευή. Τα τοπικά δεδομένα σας παραμένουν εδώ. Συνδεθείτε με τον αρχικό λογαριασμό cloud για να τα επανασυνδέσετε ή διαγράψτε τα τοπικά δεδομένα και ξεκινήστε από την αρχή.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Η πρόσβαση στον χώρο εργασίας cloud άλλαξε";
