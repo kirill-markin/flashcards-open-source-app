@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "%@ 작업 공간에서 계정 전환 복구를 완료해야 합니다.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "게스트 세션 복구 필요";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "이 기기의 게스트 세션을 복원하지 못했습니다. 로컬 데이터는 그대로 있습니다. 이메일로 로그인해 복구된 작업 공간에 저장하거나 로컬 데이터를 지우고 새로 시작하세요.";
+"settings.sync.recoveryGate.studyOffline" = "오프라인으로 학습하기";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "다시 로그인하여 연결";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "이 기기에 보안 로그인 자격 증명이 없습니다. 로컬 데이터는 그대로 있습니다. 원래 클라우드 계정으로 로그인해 다시 연결하거나 로컬 데이터를 지우고 새로 시작하세요.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "클라우드 작업 공간 접근 변경됨";

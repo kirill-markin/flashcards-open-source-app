@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Konta jaunināšanas atkopšana jāpabeidz darbvietā %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Viesa sesija jāatkopj";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Neizdevās atjaunot viesa sesiju šajā ierīcē. Jūsu vietējie dati joprojām ir šeit. Pierakstieties ar e-pastu, lai tos saglabātu atkoptā darbvietā, vai dzēsiet vietējos datus un sāciet no jauna.";
+"settings.sync.recoveryGate.studyOffline" = "Mācīties bezsaistē";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Pierakstieties vēlreiz, lai atjaunotu savienojumu";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Šajā ierīcē trūkst drošo pierakstīšanās datu. Jūsu vietējie dati joprojām ir šeit. Pierakstieties sākotnējā mākoņa kontā, lai tos atkārtoti saistītu, vai dzēsiet vietējos datus un sāciet no jauna.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Piekļuve mākoņa darbvietai ir mainījusies";

@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Ljúka þarf endurheimt uppfærslu aðgangs á vinnusvæðinu %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Endurheimta þarf gestalotu";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Ekki tókst að endurheimta gestalotuna á þessu tæki. Staðbundnu gögnin þín eru enn hér. Skráðu þig inn með netfangi til að vista þau á endurheimtu vinnusvæði eða eyddu staðbundnum gögnum og byrjaðu upp á nýtt.";
+"settings.sync.recoveryGate.studyOffline" = "Læra án nettengingar";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Skráðu þig aftur inn til að endurtengja";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Örugg innskráningargögn vantar á þetta tæki. Staðbundnu gögnin þín eru enn hér. Skráðu þig inn með upprunalega skýjaaðganginum til að endurtengja þau eða eyddu staðbundnum gögnum og byrjaðu upp á nýtt.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Aðgangur að skýjavinnusvæði breyttist";

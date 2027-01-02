@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Pemulihan peningkatan akun harus diselesaikan di ruang kerja %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Sesi tamu perlu dipulihkan";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Sesi tamu perangkat ini tidak dapat dipulihkan. Data lokal Anda masih ada. Masuk dengan email untuk menyimpannya di ruang kerja yang dipulihkan, atau hapus data lokal dan mulai baru.";
+"settings.sync.recoveryGate.studyOffline" = "Belajar offline";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Masuk lagi untuk menghubungkan kembali";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Kredensial masuk aman tidak ada di perangkat ini. Data lokal masih ada. Masuk dengan akun cloud semula untuk menghubungkannya kembali, atau hapus data lokal dan mulai baru.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Akses ruang kerja cloud berubah";

@@ -6,6 +6,62 @@ extension FlashcardsStore {
         self.cloudCredentialRecoveryState != nil
     }
 
+    var canStudyDuringCredentialRecovery: Bool {
+        guard let recovery = self.cloudCredentialRecoveryState,
+              recovery.reason == .linkedCredentialsMissing, recovery.previousCloudState == .linked,
+              let settings = self.cloudSettings, settings.cloudState == .linked,
+              let userId = recovery.linkedUserId, !userId.isEmpty, settings.linkedUserId == userId,
+              settings.installationId == recovery.installationId,
+              let workspaceId = recovery.activeWorkspaceId ?? recovery.linkedWorkspaceId,
+              self.workspace?.workspaceId == workspaceId,
+              self.userDefaults.data(forKey: pendingGuestUpgradeUserDefaultsKey) == nil,
+              !self.userDefaults.bool(forKey: accountDeletionPendingUserDefaultsKey) else { return false }
+        return true
+    }
+
+    func beginOfflineStudyDuringCredentialRecovery() throws {
+        guard self.canStudyDuringCredentialRecovery else { throw CancellationError() }
+        if self.appliedReviewDueCutoff == nil && !self.isReviewHeadLoading {
+            try self.rebuildReviewData(reason: .initialLoad, now: Date())
+        }
+        guard self.canStudyDuringCredentialRecovery else { throw CancellationError() }
+        self.isStudyingDuringCredentialRecovery = true
+    }
+
+    var presentedCredentialRecovery: CloudCredentialRecoveryState? {
+        if self.isStudyingDuringCredentialRecovery && self.canStudyDuringCredentialRecovery { return nil }
+        return self.cloudCredentialRecoveryState ?? self.cloudSignInAttempt.credentialRecoveryPresentation
+    }
+
+    func recoverRejectedRefreshIfNeeded(error: Error) throws {
+        guard case .invalidResponse(let details, 401) = technicalErrorPresentationSource(error: error) as? CloudAuthError,
+              details.code == "REFRESH_TOKEN_FAILED" || details.code == "REFRESH_TOKEN_MISSING" else { return }
+        try self.recoverInvalidLinkedCredentials()
+    }
+
+    func recoverInvalidLinkedCredentials() throws {
+        guard self.cloudCredentialRecoveryState == nil else { return }
+        let settings = try requireLocalDatabase(database: self.database).workspaceSettingsStore.loadCloudSettings()
+        guard let current = self.cloudSettings,
+              current.installationId == settings.installationId,
+              current.cloudState == settings.cloudState,
+              current.linkedUserId == settings.linkedUserId else { throw CancellationError() }
+        switch settings.cloudState {
+        case .linked:
+            try self.markCloudCredentialRecoveryRequired(
+                reason: .linkedCredentialsMissing,
+                cloudSettings: settings,
+                configuration: self.currentCloudServiceConfiguration(),
+                detectedAt: Date()
+            )
+        case .guest:
+            return
+        case .disconnected, .linkingReady:
+            self.cloudRuntime.disconnectSession()
+        }
+        try self.cloudRuntime.clearCredentials()
+    }
+
     func markCloudCredentialRecoveryRequired(
         reason: CloudCredentialRecoveryReason,
         cloudSettings: CloudSettings,
@@ -31,6 +87,9 @@ extension FlashcardsStore {
             encoder: self.encoder
         )
         self.cloudCredentialRecoveryState = recoveryState
+        if cloudSettings.cloudState == .linked {
+            self.cloudRuntime.cancelCloudLinkTransition()
+        }
         self.blockCloudSyncForCredentialRecovery()
     }
 
@@ -89,7 +148,6 @@ extension FlashcardsStore {
             return
         }
 
-        self.blockCloudSyncForCredentialRecovery()
         throw LocalStoreError.validation(
             localizedCloudCredentialRecoveryBlockedMessage(reason: recoveryState.reason)
         )

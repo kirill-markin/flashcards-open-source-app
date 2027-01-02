@@ -314,6 +314,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "アカウントアップグレードの復旧はワークスペース %@ で完了する必要があります。";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "ゲストセッションの復旧が必要です";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "このデバイスのゲストセッションを復元できませんでした。ローカルデータはまだこのデバイスにあります。メールでサインインして復旧済みワークスペースに保存するか、ローカルデータを消去して最初から始めてください。";
+"settings.sync.recoveryGate.studyOffline" = "オフラインで学習";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "もう一度サインインして再接続";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "このデバイスに安全なサインイン認証情報がありません。ローカルデータはまだこのデバイスにあります。元のクラウドアカウントでサインインして再接続するか、ローカルデータを消去して最初から始めてください。";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "クラウドワークスペースへのアクセスが変更されました";

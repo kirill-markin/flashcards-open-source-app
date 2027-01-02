@@ -567,6 +567,9 @@ extension FlashcardsStore {
                 try self.clearGuestSessionIfNeeded()
             }
             self.clearCloudCredentialRecoveryState()
+            if linkContext.postAuthRecoveryRoute == .linkedCredentialRestore {
+                self.retryPendingFirstCardAdditionOnboardingRefresh(session: linkedSession)
+            }
             self.globalErrorMessage = ""
             // Started, never awaited: nothing analytics does may delay or fail a completed sign-in,
             // and this claim retries over the network. Started here as well as at startup, because
@@ -703,6 +706,7 @@ extension FlashcardsStore {
             // link is finished for this identity. Placed outside the `do` on purpose: a throw here
             // must not run the `defer` that applies the abandoned account's preferences.
             try Task.checkCancellation()
+            let linkedSession: CloudLinkedSession
             do {
                 defer {
                     self.applyCloudAccountPreferences(
@@ -711,7 +715,7 @@ extension FlashcardsStore {
                     )
                 }
 
-                _ = try await self.finishGuestLocalRecoveryCloudLink(
+                linkedSession = try await self.finishGuestLocalRecoveryCloudLink(
                     linkContext: linkContext,
                     linkedWorkspace: linkedWorkspace,
                     configuration: configuration,
@@ -727,6 +731,7 @@ extension FlashcardsStore {
             // that clear point ever moves.
             try self.clearGuestSessionIfNeeded()
             self.clearCloudCredentialRecoveryState()
+            self.retryPendingFirstCardAdditionOnboardingRefresh(session: linkedSession)
             self.globalErrorMessage = ""
             return linkedWorkspace
         }
@@ -1062,7 +1067,8 @@ extension FlashcardsStore {
                 localWorkspaceId: context.workspaceId,
                 linkedSession: linkedSession,
                 remoteWorkspaceIsEmpty: remoteWorkspaceIsEmpty,
-                destinationScheduler: destinationScheduler
+                destinationScheduler: destinationScheduler,
+                userDefaults: self.userDefaults
             )
             if linkedSession.authorization.isGuest {
                 if remoteWorkspaceIsEmpty {

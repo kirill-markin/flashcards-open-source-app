@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "بازیابی ارتقای حساب باید در فضای کاری %@ تمام شود.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "نشست مهمان نیاز به بازیابی دارد";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "بازیابی نشست مهمان در این دستگاه ممکن نشد. داده‌های محلی شما هنوز اینجا هستند. با ایمیل وارد شوید تا آن‌ها را در فضای کاری بازیابی‌شده ذخیره کنید، یا داده‌های محلی را پاک کرده و از نو شروع کنید.";
+"settings.sync.recoveryGate.studyOffline" = "مطالعه آفلاین";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "برای اتصال دوباره وارد شوید";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "اطلاعات امن ورود در این دستگاه وجود ندارد. داده‌های محلی شما هنوز اینجا هستند. با حساب ابری اصلی وارد شوید تا دوباره متصل شوند، یا داده‌های محلی را پاک کرده و از نو شروع کنید.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "دسترسی فضای کاری ابری تغییر کرده است";

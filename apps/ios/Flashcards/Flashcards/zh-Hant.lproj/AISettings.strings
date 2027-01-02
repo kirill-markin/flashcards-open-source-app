@@ -314,6 +314,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "請在「%@」工作區完成帳號升級復原。";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "需要復原訪客工作階段";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "無法復原這部裝置上的訪客工作階段。本機資料仍在裝置上。請用電子郵件登入，將資料儲存至復原的工作區，或清除本機資料後重新開始。";
+"settings.sync.recoveryGate.studyOffline" = "離線學習";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "再次登入以重新連線";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "這部裝置缺少安全登入憑證。本機資料仍保留在這部裝置上。請使用原本的雲端帳號重新登入，以重新連結本機資料，或清除本機資料後重新開始。";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "雲端工作區存取權已變更";

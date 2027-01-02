@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Відновлення оновлення облікового запису потрібно завершити в робочому просторі %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Гостьовий сеанс потребує відновлення";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Не вдалося відновити гостьовий сеанс на цьому пристрої. Локальні дані залишилися. Увійдіть через пошту, щоб зберегти їх у відновленому просторі, або зітріть локальні дані та почніть заново.";
+"settings.sync.recoveryGate.studyOffline" = "Навчатися офлайн";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Увійдіть знову для підключення";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "На цьому пристрої відсутні захищені облікові дані. Локальні дані залишилися. Увійдіть у початковий хмарний запис, щоб підключити їх, або зітріть локальні дані та почніть заново.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Доступ до хмарного простору змінився";

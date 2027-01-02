@@ -25,25 +25,6 @@ extension FlashcardsStore {
         try self.reloadAfterCloudIdentityReset()
     }
 
-    func resetAfterInvalidCredentials() throws {
-        self.cloudNativeSignIn.resetPendingSignIn()
-        do {
-            try self.resetForAccountReplacement()
-        } catch {
-            // A rejected replacement must not leave the mismatched bearer active for sync.
-            self.cloudRuntime.cancelForWorkspaceSwitch()
-            self.cloudRuntime.disconnectSession()
-            if let settings = self.cloudSettings, settings.cloudState == .linked,
-               try self.database?.workspaceSettingsStore.loadCloudSettings().installationId == settings.installationId {
-                try self.markCloudCredentialRecoveryRequired(
-                    reason: .linkedCredentialsMissing, cloudSettings: settings,
-                    configuration: self.currentCloudServiceConfiguration(), detectedAt: Date()
-                )
-            }
-            throw error
-        }
-    }
-
     /// The same reset without the onboarding demo card: every UI-test launch scenario builds its own
     /// starting content on top of an empty workspace.
     func resetLocalStateForUITestLaunch() throws {
@@ -477,29 +458,12 @@ extension FlashcardsStore {
         }
     }
 
-    func shouldResetLocalStateAfterAuthenticatedSilentRestoreFailure(error: Error) -> Bool {
-        if self.cloudCredentialRecoveryState?.reason == .linkedWorkspaceUnavailable {
-            return false
-        }
-        if error is URLError {
-            return true
-        }
-        if error is CloudAuthError {
-            return true
-        }
-        if error is CloudSyncError {
-            return true
-        }
-
-        return false
-    }
-
     /**
      Prevents stored credentials from silently restoring a different cloud
      account into local state that still belongs to the previous user.
      */
     @discardableResult
-    private func resetLocalStateIfStoredCredentialsBelongToDifferentUser(
+    private func requireRecoveryIfStoredCredentialsBelongToDifferentUser(
         credentials: StoredCloudCredentials,
         configuration: CloudServiceConfiguration,
         validateContext: @MainActor () throws -> Void
@@ -508,10 +472,14 @@ extension FlashcardsStore {
             return false
         }
 
+        let ownership = self.cloudRuntime.credentialOwnership(configuration: configuration)
+        let credentialRevision = self.dependencies.credentialStore.revision
         let authenticatedAccount = try await self.loadAuthenticatedCloudAccountSnapshot(
             credentials: credentials,
             configuration: configuration
         )
+        try self.cloudRuntime.checkCredentialOwnership(ownership)
+        guard self.dependencies.credentialStore.revision == credentialRevision else { throw CancellationError() }
         try validateContext()
         guard let linkedUserId = self.cloudSettings?.linkedUserId, linkedUserId.isEmpty == false else {
             return false
@@ -523,7 +491,7 @@ extension FlashcardsStore {
         }
 
         try self.throwIfLinkedWorkspaceUnavailableRecoveryRequired()
-        try self.resetAfterInvalidCredentials()
+        try self.recoverInvalidLinkedCredentials()
         return true
     }
 
@@ -537,11 +505,16 @@ extension FlashcardsStore {
 
     func refreshCloudCredentials(forceRefresh: Bool) async throws -> StoredCloudCredentials {
         let configuration = try self.currentCloudServiceConfiguration()
-        return try await self.cloudRuntime.refreshCloudCredentials(
-            forceRefresh: forceRefresh,
-            configuration: configuration,
-            now: Date()
-        )
+        do {
+            return try await self.cloudRuntime.refreshCloudCredentials(
+                forceRefresh: forceRefresh,
+                configuration: configuration,
+                now: Date()
+            )
+        } catch {
+            try self.recoverRejectedRefreshIfNeeded(error: error)
+            throw error
+        }
     }
 
     func withStoredAuthenticatedCredentials<Result>(
@@ -592,6 +565,7 @@ extension FlashcardsStore {
             } catch {
                 if self.isCloudCredentialRecoveryValidation(error) == false {
                     try validateCredentialContext()
+                    try self.recoverRejectedRefreshIfNeeded(error: error)
                 }
                 throw error
             }
@@ -600,7 +574,8 @@ extension FlashcardsStore {
         do {
             return try await performOperation(forceRefresh: false)
         } catch {
-            guard self.isCloudAuthorizationError(technicalErrorPresentationSource(error: error)) else {
+            guard !self.isCloudCredentialRecoveryRequired,
+                  self.isCloudAuthorizationError(technicalErrorPresentationSource(error: error)) else {
                 throw error
             }
         }
@@ -614,7 +589,7 @@ extension FlashcardsStore {
         validateContext: @MainActor () throws -> Void,
         didChangeSyncGeneration: @MainActor (UUID) -> Void
     ) async throws {
-        if try await self.resetLocalStateIfStoredCredentialsBelongToDifferentUser(
+        if try await self.requireRecoveryIfStoredCredentialsBelongToDifferentUser(
             credentials: credentials,
             configuration: configuration,
             validateContext: validateContext

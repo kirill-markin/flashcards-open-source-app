@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Obnova prevodu účtu sa musí dokončiť v pracovnom priestore %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Hosťovská relácia potrebuje obnovu";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Hosťovskú reláciu na tomto zariadení sa nepodarilo obnoviť. Vaše miestne údaje sú stále tu. Prihláste sa e-mailom a uložte ich do obnoveného pracovného priestoru alebo vymažte miestne údaje a začnite odznova.";
+"settings.sync.recoveryGate.studyOffline" = "Študovať offline";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Znova sa prihlásiť a pripojiť";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Na tomto zariadení chýbajú bezpečné prihlasovacie údaje. Vaše miestne údaje sú stále tu. Prihláste sa pôvodným cloudovým účtom a znova ich pripojte alebo vymažte miestne údaje a začnite odznova.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Prístup ku cloudovému pracovnému priestoru sa zmenil";

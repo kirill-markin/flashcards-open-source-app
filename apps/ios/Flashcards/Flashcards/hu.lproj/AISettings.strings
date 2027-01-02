@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "A fiókfrissítés helyreállítását ebben a munkaterületben kell befejezni: %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "A vendégmunkamenetet helyre kell állítani";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Nem sikerült helyreállítani az eszköz vendégmunkamenetét. A helyi adataid megvannak. Jelentkezz be e-maillel, hogy egy helyreállított munkaterületbe mentsd őket, vagy töröld a helyi adatokat, és kezdj újra.";
+"settings.sync.recoveryGate.studyOffline" = "Tanulás offline";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Jelentkezz be újra az újracsatlakozáshoz";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Hiányoznak a biztonságos bejelentkezési adatok az eszközről. A helyi adataid megvannak. Jelentkezz be az eredeti felhőfiókkal az újracsatlakoztatáshoz, vagy töröld a helyi adatokat, és kezdj újra.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Megváltozott a felhőbeli munkaterület hozzáférése";

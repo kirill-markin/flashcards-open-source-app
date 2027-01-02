@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "অ্যাকাউন্ট আপগ্রেড পুনরুদ্ধার অবশ্যই কর্মক্ষেত্রে শেষ করতে হবে %@।";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "অতিথি অধিবেশন পুনরুদ্ধার প্রয়োজন";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "এই ডিভাইসে গেস্ট সেশন পুনরুদ্ধার করা যায়নি। আপনার স্থানীয় তথ্য এখনও এখানে আছে। একটি পুনরুদ্ধার কর্মক্ষেত্রে সংরক্ষণ করতে ইমেল দিয়ে সাইন ইন করুন, অথবা স্থানীয় ডেটা মুছে দিন এবং নতুন করে শুরু করুন।";
+"settings.sync.recoveryGate.studyOffline" = "অফলাইনে পড়ুন";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "পুনরায় সংযোগ করতে আবার সাইন ইন করুন।";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "এই ডিভাইসে নিরাপদ সাইন-ইন শংসাপত্রগুলি অনুপস্থিত। আপনার স্থানীয় তথ্য এখনও এখানে আছে। এটি পুনরায় সংযোগ করতে মূল ক্লাউড অ্যাকাউন্ট দিয়ে সাইন ইন করুন, অথবা স্থানীয় ডেটা মুছে দিন এবং নতুন করে শুরু করুন।";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "ক্লাউড কর্মক্ষেত্র অ্যাক্সেস পরিবর্তন করা হয়েছে";

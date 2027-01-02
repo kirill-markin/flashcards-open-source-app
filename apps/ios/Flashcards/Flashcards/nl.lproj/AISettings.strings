@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Herstel van de accountupgrade moet in werkruimte %@ worden voltooid.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Gastsessie moet worden hersteld";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "De gastsessie op dit apparaat kon niet worden hersteld. Je lokale gegevens zijn er nog. Meld je aan met e-mail om ze in een herstelde werkruimte op te slaan, of wis lokale gegevens en begin opnieuw.";
+"settings.sync.recoveryGate.studyOffline" = "Offline studeren";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Meld je opnieuw aan om de verbinding te herstellen";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Beveiligde aanmeldgegevens ontbreken op dit apparaat. Je lokale gegevens zijn er nog. Meld je aan met het oorspronkelijke cloudaccount om ze opnieuw te koppelen, of wis lokale gegevens en begin opnieuw.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Toegang tot cloudwerkruimte gewijzigd";

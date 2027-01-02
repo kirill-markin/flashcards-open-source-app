@@ -144,8 +144,12 @@ final class FlashcardsStore {
     var syncStatus: SyncStatus
     var lastSuccessfulCloudSyncAt: String?
     var cloudSyncFastPollingUntil: Date?
+    var isStudyingDuringCredentialRecovery = false
     var cloudCredentialRecoveryState: CloudCredentialRecoveryState? {
-        didSet { offlineMedia.contextChanged() }
+        didSet {
+            isStudyingDuringCredentialRecovery = false
+            offlineMedia.contextChanged()
+        }
     }
     var customGuestWorkspacePauseState: CustomGuestWorkspacePauseState? {
         didSet { offlineMedia.contextChanged() }

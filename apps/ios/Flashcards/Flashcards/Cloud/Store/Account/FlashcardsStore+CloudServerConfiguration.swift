@@ -64,6 +64,7 @@ extension FlashcardsStore {
     }
 
     private func switchCloudServer(override: CloudServerOverride?) async throws {
+        try self.throwIfCloudCredentialRecoveryRequired()
         let context = try requireLocalMutationContext(database: self.database, workspace: self.workspace)
 
         let encodedOverride = try override.map { try self.encoder.encode($0) }
@@ -71,6 +72,7 @@ extension FlashcardsStore {
         let snapshot = try context.database.prepareCloudServerDisconnect()
         try await self.verifySourceHistory(snapshot: snapshot, workspaceId: context.workspaceId)
         try Task.checkCancellation()
+        try self.throwIfCloudCredentialRecoveryRequired()
         guard revision == self.cloudServerIdentityRevision, self.database === context.database,
               self.cloudSettings?.installationId == snapshot.settings.installationId else { throw CancellationError() }
         try self.withRecoverableCredentialClear { clear in

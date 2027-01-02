@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Tilin päivityksen palautus on viimeisteltävä työtilassa %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Vierasistunto on palautettava";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Tämän laitteen vierasistuntoa ei voitu palauttaa. Paikalliset tietosi ovat yhä tallessa. Kirjaudu sähköpostilla tallentaaksesi ne palautettuun työtilaan tai poista paikalliset tiedot ja aloita alusta.";
+"settings.sync.recoveryGate.studyOffline" = "Opiskele offline-tilassa";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Yhdistä kirjautumalla uudelleen";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Turvalliset kirjautumistiedot puuttuvat tältä laitteelta. Paikalliset tietosi ovat yhä tallessa. Yhdistä ne kirjautumalla alkuperäisellä pilvitilillä tai poista paikalliset tiedot ja aloita alusta.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Pilvityötilan käyttöoikeus on muuttunut";

@@ -376,7 +376,8 @@ extension LocalDatabase {
         localWorkspaceId: String,
         linkedSession: CloudLinkedSession,
         remoteWorkspaceIsEmpty: Bool,
-        destinationScheduler: WorkspaceSchedulerSettings?
+        destinationScheduler: WorkspaceSchedulerSettings?,
+        userDefaults: UserDefaults = .standard
     ) throws {
         if localWorkspaceId == linkedSession.workspaceId {
             try self.core.inTransaction {
@@ -424,7 +425,9 @@ extension LocalDatabase {
                 try prepareSchedulerTransfer(
                     localWorkspaceId: localWorkspaceId, destinationWorkspaceId: linkedSession.workspaceId, remote: destinationScheduler
                 )
-                let staged = try self.stageReviewModesForLink(localWorkspaceId: localWorkspaceId, session: linkedSession)
+                let staged = try self.stageReviewModesForLink(
+                    localWorkspaceId: localWorkspaceId, session: linkedSession, userDefaults: userDefaults
+                )
                 if staged == nil { try requireNoPendingStudy(workspaceId: localWorkspaceId) }
                 try workspaceForker.preserveLocalDataForEmptyRemoteWorkspace(
                     sourceWorkspaceId: localWorkspaceId,
@@ -459,12 +462,14 @@ extension LocalDatabase {
         }
     }
 
-    private func stageReviewModesForLink(localWorkspaceId: String, session: CloudLinkedSession) throws -> ReviewModeScope? {
+    private func stageReviewModesForLink(
+        localWorkspaceId: String, session: CloudLinkedSession, userDefaults: UserDefaults
+    ) throws -> ReviewModeScope? {
         let settings = try self.workspaceSettingsStore.loadCloudSettings()
         if settings.linkedUserId != nil {
             // An empty workspace alone does not establish continuity with a signed-in guest.
             guard settings.cloudState == .guest, !session.authorization.isGuest,
-                  let recovery = loadCloudCredentialRecoveryState(userDefaults: .standard, decoder: self.core.decoder),
+                  let recovery = loadCloudCredentialRecoveryState(userDefaults: userDefaults, decoder: self.core.decoder),
                   recovery.reason == .guestSessionMissing else { return nil }
             let hosts = equivalentStoredCloudApiBaseUrls(apiBaseUrl: session.apiBaseUrl, mode: session.configurationMode)
             guard recovery.previousCloudState == .guest,
@@ -473,7 +478,7 @@ extension LocalDatabase {
                   (recovery.activeWorkspaceId ?? recovery.linkedWorkspaceId) == localWorkspaceId,
                   (settings.activeWorkspaceId ?? settings.linkedWorkspaceId) == localWorkspaceId,
                   recovery.configurationMode == session.configurationMode, hosts.contains(recovery.apiBaseUrl),
-                  let checkpoint = try loadGuestLocalRecoveryWorkspaceCheckpoint(userDefaults: .standard, decoder: self.core.decoder),
+                  let checkpoint = try loadGuestLocalRecoveryWorkspaceCheckpoint(userDefaults: userDefaults, decoder: self.core.decoder),
                   checkpoint.recoveryDetectedAt == recovery.detectedAt,
                   checkpoint.userId == session.userId, checkpoint.workspace.workspaceId == session.workspaceId,
                   checkpoint.configurationMode == session.configurationMode, hosts.contains(checkpoint.apiBaseUrl) else {

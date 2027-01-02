@@ -513,12 +513,6 @@ extension FlashcardsStore {
                 throw CancellationError()
             }
 
-            // Same already-captured error as the branch above: the restore path boxed it in
-            // `ObservedTechnicalError`, so this classification has to look through the box.
-            if self.isCloudAuthorizationError(technicalErrorPresentationSource(error: error)) {
-                try self.resetAfterInvalidCredentials()
-            }
-
             throw error
         }
     }
@@ -534,13 +528,7 @@ extension FlashcardsStore {
         } catch {
             if self.isCloudAccountDeletedError(error) {
                 self.handleRemoteAccountDeletedCleanup()
-                throw error
             }
-
-            if self.isCloudAuthorizationError(error) {
-                try self.resetAfterInvalidCredentials()
-            }
-
             throw error
         }
     }
@@ -601,14 +589,8 @@ extension FlashcardsStore {
                 throw error
             }
             try validateContext()
-            if linkedSession.authorization.isGuest == false {
-                if self.isCloudAccountDeletedError(error) {
-                    self.handleRemoteAccountDeletedCleanup()
-                }
-
-                if self.isCloudAuthorizationError(error) {
-                    try self.resetAfterInvalidCredentials()
-                }
+            if !linkedSession.authorization.isGuest, self.isCloudAccountDeletedError(error) {
+                self.handleRemoteAccountDeletedCleanup()
             }
 
             throw error

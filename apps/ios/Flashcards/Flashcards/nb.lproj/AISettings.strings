@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Gjenoppretting av kontooppgraderingen må fullføres i arbeidsområdet %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Gjesteøkten må gjenopprettes";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Gjesteøkten på denne enheten kunne ikke gjenopprettes. De lokale dataene dine er fortsatt her. Logg inn med e-post for å lagre dem i et gjenopprettet arbeidsområde, eller slett lokale data og start på nytt.";
+"settings.sync.recoveryGate.studyOffline" = "Studer uten nett";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Logg inn igjen for å koble til på nytt";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Sikre påloggingsopplysninger mangler på denne enheten. De lokale dataene dine er fortsatt her. Logg inn med den opprinnelige skykontoen for å koble dem til igjen, eller slett lokale data og start på nytt.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Tilgang til skyarbeidsområdet er endret";

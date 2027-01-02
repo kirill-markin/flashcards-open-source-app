@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Recuperarea actualizării contului trebuie finalizată în spațiul de lucru %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Sesiunea de vizitator necesită recuperare";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Sesiunea de vizitator de pe acest dispozitiv nu a putut fi restabilită. Datele locale sunt încă aici. Autentifică-te prin e-mail pentru a le salva într-un spațiu de lucru recuperat sau șterge datele locale și începe de la zero.";
+"settings.sync.recoveryGate.studyOffline" = "Învață offline";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Autentifică-te din nou pentru reconectare";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Pe acest dispozitiv lipsesc datele de autentificare securizate. Datele locale sunt încă aici. Autentifică-te cu contul original din cloud pentru a le reconecta sau șterge datele locale și începe de la zero.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Accesul la spațiul de lucru din cloud s-a schimbat";

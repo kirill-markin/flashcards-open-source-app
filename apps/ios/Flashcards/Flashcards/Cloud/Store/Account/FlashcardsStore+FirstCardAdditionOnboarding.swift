@@ -52,7 +52,8 @@ extension FlashcardsStore {
     }
 
     func retryPendingFirstCardAdditionOnboardingRefresh(session: CloudLinkedSession) {
-        guard self.matchesFirstCardAdditionOnboardingIdentity(session),
+        guard !self.isCloudCredentialRecoveryRequired,
+              self.matchesFirstCardAdditionOnboardingIdentity(session),
               let database = self.database,
               let installationId = self.cloudSettings?.installationId else { return }
         let serverRevision = self.cloudServerIdentityRevision

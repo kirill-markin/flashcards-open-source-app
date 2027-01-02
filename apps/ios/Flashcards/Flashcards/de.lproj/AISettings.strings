@@ -314,6 +314,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Die Wiederherstellung des Kontoupgrades muss im Arbeitsbereich %@ abgeschlossen werden.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Gastsitzung muss wiederhergestellt werden";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Die Gastsitzung auf diesem Gerät konnte nicht wiederhergestellt werden. Deine lokalen Daten sind noch hier. Melde dich per E-Mail an, um sie in einem wiederhergestellten Arbeitsbereich zu speichern, oder lösche lokale Daten und beginne neu.";
+"settings.sync.recoveryGate.studyOffline" = "Offline lernen";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Erneut anmelden, um die Verbindung wiederherzustellen";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Sichere Anmeldedaten fehlen auf diesem Gerät. Deine lokalen Daten sind noch hier. Melde dich mit dem ursprünglichen Cloud-Konto an, um sie wieder zu verbinden, oder lösche lokale Daten und beginne neu.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Cloud-Arbeitsbereichszugriff geändert";

@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Konto täiendamise taastamine peab lõppema tööruumis %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Külalisseanss vajab taastamist";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Selle seadme külalisseanssi ei saanud taastada. Sinu kohalikud andmed on alles. Logi sisse e-postiga, et salvestada need taastatud tööruumi, või kustuta kohalikud andmed ja alusta uuesti.";
+"settings.sync.recoveryGate.studyOffline" = "Õpi võrguühenduseta";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Uuesti ühendamiseks logi sisse";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Turvalised sisselogimisandmed puuduvad selles seadmes. Sinu kohalikud andmed on alles. Logi sisse algse pilvekontoga, et need uuesti ühendada, või kustuta kohalikud andmed ja alusta uuesti.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Pilvetööruumi juurdepääs on muutunud";

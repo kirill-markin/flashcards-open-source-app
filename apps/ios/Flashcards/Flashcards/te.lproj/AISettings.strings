@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "ఖాతా అప్‌గ్రేడ్ పునరుద్ధరణ %@ వర్క్‌స్పేస్‌లో పూర్తవ్వాలి.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "అతిథి సెషన్ పునరుద్ధరణ అవసరం";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "ఈ పరికరంలోని అతిథి సెషన్‌ను పునరుద్ధరించలేకపోయాము. మీ స్థానిక డేటా ఇంకా ఇక్కడే ఉంది. పునరుద్ధరించిన వర్క్‌స్పేస్‌లో సేవ్ చేయడానికి ఇమెయిల్‌తో సైన్ ఇన్ చేయండి లేదా స్థానిక డేటాను తొలగించి కొత్తగా ప్రారంభించండి.";
+"settings.sync.recoveryGate.studyOffline" = "ఆఫ్‌లైన్‌లో చదవండి";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "మళ్లీ అనుసంధానించడానికి సైన్ ఇన్ చేయండి";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "ఈ పరికరంలో సురక్షిత సైన్ ఇన్ ఆధారాలు లేవు. మీ స్థానిక డేటా ఇంకా ఇక్కడే ఉంది. మళ్లీ అనుసంధానించడానికి అసలు క్లౌడ్ ఖాతాతో సైన్ ఇన్ చేయండి లేదా స్థానిక డేటాను తొలగించి కొత్తగా ప్రారంభించండి.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "క్లౌడ్ వర్క్‌స్పేస్ యాక్సెస్ మారింది";

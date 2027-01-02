@@ -235,7 +235,7 @@ struct FlashcardsApp: App {
             scenePhase: nil,
             selectedTab: selectedTab,
             isStartupReady: false,
-            isRecoveryGateActive: store.cloudCredentialRecoveryState != nil,
+            isRecoveryGateActive: store.presentedCredentialRecovery != nil,
             messageSummary: nil
         )
         if let launchScenario {
@@ -562,7 +562,7 @@ struct FlashcardsApp: App {
     }
 
     private var isCloudCredentialRecoveryGateActive: Bool {
-        self.store.cloudCredentialRecoveryState != nil
+        self.store.presentedCredentialRecovery != nil
     }
 
     @MainActor

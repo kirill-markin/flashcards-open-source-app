@@ -311,6 +311,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "Urejeshaji wa uboreshaji wa akaunti lazima ukamilike katika nafasi ya kazi %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "Kipindi cha mgeni kinahitaji kurejeshwa";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "Kipindi cha mgeni kwenye kifaa hiki hakikuweza kurejeshwa. Data yako ya kifaa bado ipo. Ingia kwa barua pepe ili kuihifadhi kwenye nafasi ya kazi iliyorejeshwa, au futa data ya kifaa na uanze upya.";
+"settings.sync.recoveryGate.studyOffline" = "Jifunze bila mtandao";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Ingia tena ili kuunganisha upya";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Kitambulisho salama cha kuingia hakipo kwenye kifaa hiki. Data yako ya kifaa bado ipo. Ingia kwa akaunti ya awali ya wingu ili kuiunganisha upya, au futa data ya kifaa na uanze upya.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "Ufikiaji wa nafasi ya kazi ya wingu umebadilika";

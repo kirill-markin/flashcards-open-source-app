@@ -314,6 +314,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "La récupération de la mise à niveau du compte doit se terminer dans l’espace de travail %@.";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "La session invité doit être récupérée";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "La session invité de cet appareil n’a pas pu être restaurée. Vos données locales sont toujours là. Connectez-vous avec un e-mail pour les enregistrer dans un espace de travail récupéré, ou effacez les données locales et repartez de zéro.";
+"settings.sync.recoveryGate.studyOffline" = "Étudier hors ligne";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "Reconnectez-vous pour rétablir la liaison";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "Les identifiants de connexion sécurisés sont absents de cet appareil. Vos données locales sont toujours là. Connectez-vous avec le compte cloud d’origine pour les reconnecter, ou effacez les données locales et repartez de zéro.";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "L’accès à l’espace de travail cloud a changé";

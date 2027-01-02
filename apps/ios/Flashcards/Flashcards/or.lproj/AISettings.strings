@@ -314,6 +314,7 @@
 "settings.sync.recovery.upgradeWorkspace" = "ଆକାଉଣ୍ଟ ଅପଗ୍ରେଡ୍ ପୁନରୁଦ୍ଧାର %@ କାର୍ଯ୍ୟକ୍ଷେତ୍ର‌ରେ ଶେଷ କରିବାକୁ ପଡ଼ିବ।";
 "settings.sync.recoveryGate.guestSessionMissing.title" = "ଅତିଥି ସେସନ୍ ଫେରାଇବା ଆବଶ୍ୟକ";
 "settings.sync.recoveryGate.guestSessionMissing.body" = "ଏହି ଡିଭାଇସ୍‌ର ଅତିଥି ସେସନ୍ ଫେରାଇହେଲା ନାହିଁ। Nibomoର ତଥ୍ୟ ଏହି ଡିଭାଇସ୍‌ରେ ରହିଛି। ତାହାକୁ ଏକ ପୁନରୁଦ୍ଧାର କାର୍ଯ୍ୟକ୍ଷେତ୍ରରେ ସେଭ୍ କରିବାକୁ ଇମେଲ୍ ଦ୍ୱାରା ସାଇନ୍ ଇନ୍ କରନ୍ତୁ, କିମ୍ବା ଏହି ଡିଭାଇସ୍‌ରୁ Nibomoର ତଥ୍ୟ ଲିଭାଇ ପୁଣି ଆରମ୍ଭ କରନ୍ତୁ।";
+"settings.sync.recoveryGate.studyOffline" = "ଅଫଲାଇନ୍‌ରେ ପଢ଼ନ୍ତୁ";
 "settings.sync.recoveryGate.linkedCredentialsMissing.title" = "ପୁଣି ଯୋଡ଼ିବାକୁ ସାଇନ୍ ଇନ୍ କରନ୍ତୁ";
 "settings.sync.recoveryGate.linkedCredentialsMissing.body" = "ଏହି ଡିଭାଇସ୍‌ରେ ସୁରକ୍ଷିତ ସାଇନ୍ ଇନ୍ ତଥ୍ୟ ମିଳୁନାହିଁ। Nibomoର ତଥ୍ୟ ଏହି ଡିଭାଇସ୍‌ରେ ରହିଛି। ତାହାକୁ ପୁଣି ଯୋଡ଼ିବାକୁ ମୂଳ କ୍ଲାଉଡ୍ ଆକାଉଣ୍ଟରେ ସାଇନ୍ ଇନ୍ କରନ୍ତୁ, କିମ୍ବା ଏହି ଡିଭାଇସ୍‌ରୁ Nibomoର ତଥ୍ୟ ଲିଭାଇ ପୁଣି ଆରମ୍ଭ କରନ୍ତୁ।";
 "settings.sync.recoveryGate.linkedWorkspaceUnavailable.title" = "କ୍ଲାଉଡ୍ କାର୍ଯ୍ୟକ୍ଷେତ୍ର ଆକ୍ସେସ୍ ବଦଳିଛି";
